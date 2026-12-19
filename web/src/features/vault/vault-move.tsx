@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Select,
   SelectContent,
@@ -45,6 +46,7 @@ import {
   exportFileName,
   importBatches,
   importInput,
+  importList,
   importPreview,
   isVaultFile,
   type ParsedImport,
@@ -164,6 +166,7 @@ function ImportForm({
 
   const inTarget = entries.filter((e) => e.vaultId === target);
   const preview = parsed ? importPreview(parsed.rows, inTarget, addDuplicates) : null;
+  const listed = preview ? importList(preview) : [];
   const labelOf = (v: string) => vaults.find((x) => x.id === v)?.label ?? '';
 
   const choose = async (file: File | undefined) => {
@@ -287,6 +290,29 @@ function ImportForm({
               <li>{VAULT.importing.notesSkipped(parsed.notesSkipped)}</li>
             )}
           </ul>
+          {listed.length > 0 && (
+            <ScrollArea className="rounded-md border *:data-[slot=scroll-area-viewport]:max-h-48">
+              <ul aria-label={VAULT.importing.list} className="grid gap-0.5 p-2 text-xs">
+                {listed.map((item) => (
+                  <li
+                    key={item.line}
+                    data-vault-import-item=""
+                    className="flex min-w-0 items-baseline gap-2"
+                  >
+                    <span className="min-w-0 truncate font-medium">{item.name}</span>
+                    {item.site && (
+                      <span className="min-w-0 truncate text-muted-foreground">{item.site}</span>
+                    )}
+                    {item.duplicate && (
+                      <span className="ml-auto shrink-0 text-muted-foreground">
+                        {VAULT.importing.duplicate}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </ScrollArea>
+          )}
           {parsed.problems.length > 0 && (
             <div className="grid gap-1">
               <p className="text-destructive">{VAULT.importing.problems(parsed.problems.length)}</p>

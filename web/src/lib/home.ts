@@ -62,6 +62,16 @@ export function needsCards(todo: Pick<TodoResponse, 'items' | 'dialogs'> | undef
   ];
 }
 
+/**
+ * Whether the Sessions page with no session open shows the home pane rather than its intro:
+ * whenever something needs the owner (`needs`: needsCards' count, whoever runs the session,
+ * Vitrine or a terminal of the owner's own), and while Vitrine runs a session or its list is still
+ * loading (`hosted`: how many, null until known). No session run by Vitrine and nothing needing
+ * the owner: the intro, which says how to start one.
+ */
+export const homeShows = (hosted: number | null, needs: number): boolean =>
+  needs > 0 || hosted !== 0;
+
 // ---------------------------------------------------------------- the since-mark
 
 /** The stored mark, read: a moment no later than now; null when never set or unreadable. */

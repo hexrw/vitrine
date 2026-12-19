@@ -246,6 +246,10 @@ export const VAULT = {
         ? '1 is in that vault already (same name and site): imported too'
         : `${n} are in that vault already (same name and site): imported too`,
     addDuplicates: 'Import those too',
+    /** The preview's list of the entries Import adds: names and sites only. */
+    list: 'Entries to import',
+    /** Beside a listed entry that is in the vault already and is imported too. */
+    duplicate: 'in the vault already',
     notesSkipped: (n: number) =>
       n === 1
         ? '1 secure note skipped: the vault keeps logins'

@@ -115,7 +115,6 @@ export function PlanLimits({ className }: { className?: string }) {
       {data?.limits && data.reason && data.reason !== 'off' && (
         <p className="text-muted-foreground text-xs">{words.lastFailed}</p>
       )}
-      <p className="text-muted-foreground text-xs">{words.note}</p>
     </section>
   );
 }

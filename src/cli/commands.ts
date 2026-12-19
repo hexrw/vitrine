@@ -10,7 +10,7 @@ import { COMPACT } from './compact.ts';
 import { CONNECTIONS_COMMANDS } from './connections.ts';
 import { HOOK } from './hook.ts';
 import { ICON } from './icon.ts';
-import { MAIL } from './mail.ts';
+import { asksMailHelp, MAIL, mailHelp } from './mail.ts';
 import { MASTER } from './master.ts';
 import { MCP } from './mcp.ts';
 import { NOTIFY } from './notify.ts';
@@ -78,7 +78,13 @@ async function main(argv: string[]): Promise<void> {
   }
   if (name === 'help') {
     const { spec } = lookup(rest[0] ?? '', rest.slice(1));
-    console.log(spec ? commandHelp(spec) : mainHelp(COMMANDS));
+    if (!spec && rest[0] === 'mail' && rest.length === 1) console.log(mailHelp());
+    else console.log(spec ? commandHelp(spec) : mainHelp(COMMANDS));
+    return;
+  }
+  // `vitrine mail --help`, `-h` or `help`: its own help, whatever the settings.
+  if (name === 'mail' && asksMailHelp(rest)) {
+    console.log(mailHelp());
     return;
   }
   // `vitrine slot` and `vitrine master` alone: their status.

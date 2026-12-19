@@ -393,6 +393,34 @@ export function importPreview(
   return { add, duplicates, withTotp: add.filter((r) => r.totp !== null).length };
 }
 
+/** One entry Import would add, as the preview lists it: its name and site, never a value. */
+export interface ImportListItem {
+  /** Its row's line (or place in the file): unique in one file. */
+  line: number;
+  name: string;
+  /** The site's host, without a user name or password a URL may carry; '' for none. */
+  site: string;
+  /** An entry of the target vault (or an earlier row) has its name and site: imported too. */
+  duplicate: boolean;
+}
+
+/**
+ * The entries the preview would add, in the file's order, as the dialog lists them: the name and
+ * the site's host only. The user name, password, 2FA secret, notes and fields are never in it.
+ */
+export function importList(preview: ImportPreview): ImportListItem[] {
+  const duplicates = new Set(preview.duplicates);
+  return preview.add.map((row) => {
+    const host = siteHost(row.site);
+    return {
+      line: row.line,
+      name: row.name,
+      site: host.slice(host.lastIndexOf('@') + 1).replace(/^www\./, ''),
+      duplicate: duplicates.has(row),
+    };
+  });
+}
+
 /** What the entries route is sent for a row. */
 export const importInput = (row: ImportRow, vaultId: string): VaultEntryInput => ({
   vaultId,

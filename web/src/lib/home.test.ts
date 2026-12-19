@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { Milestone, TodoDialog, TodoItem } from '@shared/types';
 import {
   homeSentence,
+  homeShows,
   needsCards,
   newItems,
   nextSeen,
@@ -57,6 +58,19 @@ describe('needs you', () => {
     const cards = needsCards({ items: [item('q2'), item('a1')], dialogs: [dialog('s1')] });
     expect(cards.map((c) => c.key)).toEqual(['dialog-s1', 'q2', 'a1']);
     expect(cards.map((c) => c.kind)).toEqual(['dialog', 'item', 'item']);
+  });
+
+  test('the home pane, not the intro, whenever something needs the owner, whoever runs it', () => {
+    // An open question of a session Vitrine does not run, and no session run by Vitrine.
+    const elsewhere = needsCards({ items: [item('q-terminal')], dialogs: [] });
+    expect(homeShows(0, elsewhere.length)).toBe(true);
+    expect(homeShows(0, needsCards({ items: [], dialogs: [dialog('s1')] }).length)).toBe(true);
+    // Nothing needs the owner: the intro only when Vitrine runs no session.
+    expect(homeShows(0, 0)).toBe(false);
+    expect(homeShows(3, 0)).toBe(true);
+    // The list not loaded yet: the home pane, as before.
+    expect(homeShows(null, 0)).toBe(true);
+    expect(homeShows(0, needsCards(undefined).length)).toBe(false);
   });
 
   test('nothing loaded yet, or an older server without dialogs', () => {

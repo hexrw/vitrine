@@ -980,7 +980,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     type: 'boolean',
     label: 'Read plan limits',
     description:
-      'How much of your plan’s 5-hour and weekly limits is used, asked of Claude Code when Vitrine runs the helper, the master agent, the reviewer or a routine anyway. Claude Code reads them with its own login; Vitrine never sees it.',
+      'How much of your plan’s 5-hour and weekly limits is used, asked of Claude Code when Vitrine runs the helper, the master agent, the reviewer or a routine anyway.',
     default: true,
   },
   planLimitsRefresh: {

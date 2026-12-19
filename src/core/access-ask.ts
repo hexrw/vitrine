@@ -3,7 +3,7 @@
 // would hold (a code sent by e-mail, a confirmation or sign-in link, a password reset); the searches it
 // made, read back from the vault's record; what Vitrine decides; and the lines the session and
 // the owner read. Pure: src/cli/ask-check.ts runs the search and reads the store.
-import type { AccessHit, AccessKind, AccessVaultState } from '../shared/types.ts';
+import type { AccessHit, AccessKind, AccessMailState, AccessVaultState } from '../shared/types.ts';
 import {
   ACCESS_HINT_WORDS,
   type AccessHint,
@@ -113,8 +113,9 @@ function asksBefore(w: readonly string[], i: number): boolean {
     if (BEFORE.has(word)) return true;
     // "can't", "couldn't": split at the apostrophe.
     if (word === 't' && (w[j - 1] === 'can' || w[j - 1] === 'couldn')) return true;
-    // "what is the password", "where's the token"
+    // "what is the password", "where's the token", "where can I find the API key"
     if ((word === 'what' || word === 'where') && ['is', 's', 'are'].includes(next)) return true;
+    if (word === 'where' && next === 'can') return true;
   }
   return false;
 }
@@ -128,8 +129,45 @@ function asksBefore(w: readonly string[], i: number): boolean {
  * e-mail code"), read so alone. `asking`: the text asks the owner to provide something (an
  * action item of kind provide), so a word naming one is enough, even a loose one ("the code").
  */
-export function readsLikeMissing(text: string, opts: { asking?: boolean } = {}): boolean {
+export function readsLikeMissing(text: string, opts: MissingOptions = {}): boolean {
   return missingKinds(text, opts).size > 0;
+}
+
+/**
+ * `asking`: an action item asking the owner to provide; `options`: how many options a question
+ * offers (`--option`, the tool's options).
+ */
+export interface MissingOptions {
+  asking?: boolean | undefined;
+  options?: number | undefined;
+}
+
+/** A question beginning so asks leave or a choice: a decision, never an access ask. */
+// biome-ignore format: a list
+const DECIDING = [
+  'may i', 'may we', 'should i', 'should we', 'shall i', 'shall we', 'can i go ahead',
+  'can we go ahead', 'do you want', 'would you like', 'which', 'would you prefer', 'do you prefer',
+  'is it ok', 'is it okay', 'is it alright', 'is it all right', 'is it fine',
+];
+
+/** After "may I", a word asking to be given something: "May I have the token?" states a lack. */
+const RECEIVING = new Set(['have', 'get', 'receive', 'borrow']);
+
+/**
+ * Whether a question is a decision for the owner, not an ask for a missing login or tool: it offers
+ * options (`options` above 0), or it begins by asking leave or a choice ("May I start stage 1
+ * (install Docker...)?", "Should I...", "Which...", "Do you want...", "Is it ok..."), unless leave
+ * to be given something ("May I have the staging password?"). A question stating a lack ("Do you
+ * have the staging password?", "Where can I find the API key?") is not one.
+ */
+export function readsLikeDecision(text: string, options = 0): boolean {
+  if (options > 0) return true;
+  const w = accessTokens(text).slice(0, 6);
+  const head = w.join(' ');
+  const opener = DECIDING.find((d) => head === d || head.startsWith(`${d} `));
+  if (!opener) return false;
+  const next = w[opener.split(' ').length] ?? '';
+  return !(opener.startsWith('may ') && RECEIVING.has(next));
 }
 
 /** Whether the words before position `i` are "sign in", "log in", "sign up": "the sign-in link". */
@@ -181,10 +219,12 @@ function readsLikeMail(
  * "the e-mail code", "the reset link"), a login for every other word naming one ("token",
  * "password", "access", "the 2FA code"); several when it names several; none when it does not
  * read so. A code of a kind that may come either way ("the verification code") is both a login
- * (a 2FA secret) and mail.
+ * (a 2FA secret) and mail. A question that reads like a decision (readsLikeDecision: it offers
+ * options or begins by asking leave or a choice) lacks nothing, whatever words it holds.
  */
-export function missingKinds(text: string, opts: { asking?: boolean } = {}): Set<MissingKind> {
+export function missingKinds(text: string, opts: MissingOptions = {}): Set<MissingKind> {
   const kinds = new Set<MissingKind>();
+  if (!opts.asking && readsLikeDecision(text, opts.options)) return kinds;
   for (const sentence of text.split(/[.?!;:\n]+/)) {
     const w = accessTokens(sentence);
     const hasMail = w.some((x) => IN_MAIL.has(x));
@@ -259,6 +299,8 @@ export interface AskSearch {
    */
   named?: readonly AccessHit[];
   vault: { state: AccessVaultState | 'not-searched' };
+  /** The mailboxes: searched, or why not. Absent or null: the server did not say (an older one). */
+  mail?: { state: AccessMailState } | null;
   /** Why the server did not answer; null when it did. */
   server: string | null;
 }
@@ -273,20 +315,49 @@ export type AskVerdict =
   | { pass: true; line: string | null; past: boolean; said: string | null };
 
 export const ASK_LINE_NOTHING = 'Vitrine was searched: nothing matches.';
+/** Nothing found, with a part the ask concerns not searched (askNotSearched says which and why). */
+export const ASK_LINE_NOTHING_PART = 'Nothing matches in what Vitrine searched.';
 export const ASK_LINE_LOCKED = 'The vault is locked: it was not searched.';
 export const ASK_LINE_UNREADABLE = 'The vault could not be read: it was not searched.';
+export const ASK_LINE_VAULT_OFF = 'The vault is off: it was not searched.';
+export const ASK_LINE_MAIL_OFF = 'Reading mailboxes is off: they were not searched.';
+export const ASK_LINE_MAIL_NO_VAULT = 'Mailboxes live in the vault, so none was searched either.';
 
 const things = (n: number) => (n === 1 ? '1 thing' : `${n} things`);
 
 /**
- * What the session and the owner are told of the vault as an ask is checked: locked or unreadable,
- * that it was not searched; off (or anything else), nothing, so a person without a vault does not
- * hear of one.
+ * What the session is told of the vault as an ask is checked: locked or unreadable, that it was
+ * not searched; off (or anything else), nothing, so a person without a vault does not hear of one.
  */
 export function askVaultLine(state: AskSearch['vault']['state']): string | null {
   if (state === 'locked') return ASK_LINE_LOCKED;
   if (state === 'unreadable') return ASK_LINE_UNREADABLE;
   return null;
+}
+
+/**
+ * The owner's lines for what the search of an ask (`kinds`: what it lacks) did not cover, and why:
+ * the vault off, locked or unreadable, to an ask for a login or mail; the mailboxes, reading them
+ * off or the vault not searched, to an ask for mail. Nothing of a part the ask does not concern: a
+ * token ask hears nothing of mailboxes, a tool ask nothing of the vault. Not set up: nothing, as
+ * the vault then holds nothing to search.
+ */
+export function askNotSearched(
+  s: Pick<AskSearch, 'vault' | 'mail'>,
+  kinds: ReadonlySet<MissingKind>,
+): string[] {
+  const lines: string[] = [];
+  const vault = s.vault.state;
+  const unsearched = vault === 'off' || vault === 'locked' || vault === 'unreadable';
+  if (kinds.has('login') || kinds.has('mail')) {
+    const line = vault === 'off' ? ASK_LINE_VAULT_OFF : askVaultLine(vault);
+    if (line) lines.push(line);
+  }
+  if (kinds.has('mail')) {
+    if (unsearched) lines.push(ASK_LINE_MAIL_NO_VAULT);
+    else if (s.mail?.state === 'mail-off') lines.push(ASK_LINE_MAIL_OFF);
+  }
+  return lines;
 }
 
 // -------------------------------------------------------------- what an ask names
@@ -469,9 +540,10 @@ export function foundLine(hits: readonly AccessHit[]): string {
 
 /**
  * What Vitrine does with an ask that reads like a missing login or tool (`kinds`: what it lacks,
- * missingKinds). The server not reached: recorded as before. The vault's state decides only what
- * is said of it (askVaultLine), never whether the check runs. Nothing found: recorded, saying
- * Vitrine was searched. The session asks again (`again`: a nearly same ask was turned back in the
+ * missingKinds). The server not reached: recorded as before. The vault's and the mailboxes' states
+ * decide only what the owner is told of them (askNotSearched), never whether the check runs.
+ * Nothing found: recorded, saying Vitrine was searched, or, with a part the ask concerns not
+ * searched, that nothing it searched matches and what it did not search. The session asks again (`again`: a nearly same ask was turned back in the
  * window) or already searched (`looked`): recorded, naming what was found, even when the added
  * words leave only partial matches. Only things that do not turn the ask (`text`) back (turnsBack:
  * a partial match it does not name, a command for a login ask...): recorded at once, naming them
@@ -485,10 +557,10 @@ export function askVerdict(
   text: string,
 ): AskVerdict {
   if (s.server !== null) return { pass: true, line: null, past: false, said: null };
-  const vault = askVaultLine(s.vault.state);
+  const unsearched = askNotSearched(s, kinds);
   const through = (found: string, said: string | null, wentPast = false): AskVerdict => ({
     pass: true,
-    line: vault ? `${found} ${vault}` : found,
+    line: [found, ...unsearched].join(' '),
     past: wentPast,
     said,
   });
@@ -497,7 +569,9 @@ export function askVerdict(
   const back = [...s.hits, ...named].filter((h) => turnsBack(h, kinds, text));
   // What the owner is told of: the things found, and those named that turn the ask back.
   const shown = [...s.hits, ...back.filter((b) => !s.hits.includes(b))];
-  if (shown.length === 0) return through(ASK_LINE_NOTHING, null);
+  if (shown.length === 0) {
+    return through(unsearched.length > 0 ? ASK_LINE_NOTHING_PART : ASK_LINE_NOTHING, null);
+  }
   if (past.again || past.looked) return through(foundLine(shown), passedPast(shown), true);
   if (back.length === 0) {
     const related = relatedLine(s.hits);

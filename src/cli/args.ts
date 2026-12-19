@@ -307,6 +307,35 @@ export function commandHelp(spec: CommandSpec): string {
   return parts.join('\n');
 }
 
+/**
+ * The help of a command with verbs (`vitrine mail --help`): its usage, what it is, each verb on one
+ * line with its summary, examples, and where each verb's own help is.
+ */
+export function groupHelp(
+  name: string,
+  about: string,
+  commands: readonly CommandSpec[],
+  examples: readonly string[],
+): string {
+  const rows = commands.map((c): [string, string] => [c.name.slice(name.length + 1), c.summary]);
+  return [
+    `usage: vitrine ${name} <command> [options]`,
+    '',
+    ...wrap(about, WIDTH),
+    '',
+    'commands:',
+    ...table(rows),
+    '',
+    'examples:',
+    ...examples.map((e) => `  ${e}`),
+    '',
+    ...wrap(
+      `Run \`vitrine ${name} <command> --help\` for a command's arguments, options and examples.`,
+      WIDTH,
+    ),
+  ].join('\n');
+}
+
 const GROUPS: [Group, string][] = [
   ['publish', "publish to this session's page:"],
   ['records', "keep this session's card (goal, checks, decisions, changes, questions):"],

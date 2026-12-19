@@ -3,7 +3,8 @@
 // with things found turned back, not recorded; the next nearly same ask recorded with a line for
 // the owner; --looked with and without a search of the session's own; nothing found; an unrelated
 // question untouched; the vault locked and off, where the check still runs (a connection turns a
-// token ask back, partial matches are recorded at once, off says nothing of the vault); commands
+// token ask back, partial matches are recorded at once, off says nothing of the vault to the
+// session and tells the owner it was not searched); commands
 // and skills answering a tool ask, not a login ask; a provide action item; the ask_owner tool the
 // same. Against a bridge in this process sharing the command's store.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
@@ -15,11 +16,16 @@ import { ASK_TURNED_BACK, checkAsk } from '../src/cli/ask-check.ts';
 import { serveMcp } from '../src/cli/mcp.ts';
 import {
   ASK_LINE_LOCKED,
+  ASK_LINE_MAIL_NO_VAULT,
+  ASK_LINE_MAIL_OFF,
   ASK_LINE_NOTHING,
+  ASK_LINE_NOTHING_PART,
   ASK_LINE_UNREADABLE,
+  ASK_LINE_VAULT_OFF,
   ASK_SHOWN,
   type AskSearch,
   askNamer,
+  askNotSearched,
   askObject,
   askVaultLine,
   foundLine,
@@ -29,6 +35,7 @@ import {
   nearlySame,
   passedPast,
   pastLookup,
+  readsLikeDecision,
   readsLikeMissing,
   relatedLine,
   siteWords,
@@ -174,7 +181,7 @@ describe('reads like a missing login or tool', () => {
     "I don't have access to the staging database",
     'Please share the API key for the payments sandbox',
     'Do you have an account on the error tracker?',
-    'Should I install the gcloud CLI?',
+    'I need to install the gcloud CLI',
     'I need an invite to the team chat workspace',
     "I can't sign in to the admin panel",
     'The e-mail code has not arrived yet',
@@ -210,11 +217,50 @@ describe('reads like a missing login or tool', () => {
     expect(kinds('I need a GitHub token')).toEqual(['login']);
     expect(kinds('I need the 2FA code for the billing site')).toEqual(['login']);
     expect(kinds("I don't have access to the staging database")).toEqual(['login']);
-    expect(kinds('Should I install the gcloud CLI?')).toEqual(['tool']);
+    expect(kinds('I need to install the gcloud CLI')).toEqual(['tool']);
     expect(kinds('I need a tool to resize the screenshots')).toEqual(['tool']);
     expect(kinds('I need the gcloud tool and a token for it')).toEqual(['login', 'tool']);
     expect(kinds('Provide the code from the text message', true)).toEqual(['login']);
     expect(kinds('Which layout do you prefer for the cart?')).toEqual([]);
+  });
+});
+
+describe('a decision is not an access ask', () => {
+  // A question offering options, or beginning by asking leave or a choice, is recorded at once;
+  // one stating a lack stays an access ask, question mark or not. [text, options, decision]
+  // biome-ignore format: a table
+  const table: [string, number, boolean][] = [
+    ['May I start stage 1 (install Docker on the server and create the app repository)?', 3, true],
+    ['May I start stage 1 (install Docker on the server and create the app repository)?', 0, true],
+    ['Should I install the gcloud CLI now or after the review?', 0, true],
+    ['Shall I add the API key field to the settings form?', 0, true],
+    ['Can I go ahead and install the new linter?', 0, true],
+    ['Do you want me to install Playwright in the e2e folder?', 0, true],
+    ['Which token store should the helper use?', 0, true],
+    ['Would you prefer the password reset link in the footer or the header?', 0, true],
+    ['Is it ok to install the beta build on the staging server?', 0, true],
+    ['I need to install a test runner: Vitest or the built-in one?', 2, true],
+    ['Do you have the staging password?', 0, false],
+    ['Where can I find the API key?', 0, false],
+    ['May I have the staging admin login?', 0, false],
+    ['I need the 2FA code for the billing site, should I wait?', 0, false],
+    ['Can you give me the password for the staging admin?', 0, false],
+    ["I can't sign in to the admin panel: is it ok if I wait?", 0, false],
+    ['What is the login for example.com?', 0, false],
+    ['The GitHub token expired: can you make a new one?', 0, false],
+    ['I need to install the quarvex CLI; may I?', 0, false],
+  ];
+  for (const [text, options, decision] of table) {
+    test(`${decision ? 'decision' : 'access ask'}${options ? ` (${options} options)` : ''}: ${text}`, () => {
+      expect(readsLikeDecision(text, options)).toBe(decision);
+      expect(readsLikeMissing(text, { options })).toBe(!decision);
+    });
+  }
+
+  test('an item asking the owner to provide is never a decision', () => {
+    expect(
+      readsLikeMissing('Should I get the deploy key from the staging admin?', { asking: true }),
+    ).toBe(true);
   });
 });
 
@@ -248,6 +294,45 @@ describe('the pieces', () => {
     expect(nearlySame(ASK, 'Which layout for the cart?')).toBe(false);
   });
 
+  test('what the owner is told was not searched: only the parts the ask concerns', () => {
+    const k = (...kinds: MissingKind[]): ReadonlySet<MissingKind> => new Set(kinds);
+    const at = (
+      vault: AskSearch['vault']['state'],
+      mail?: NonNullable<AskSearch['mail']>['state'],
+    ): Pick<AskSearch, 'vault' | 'mail'> => ({
+      vault: { state: vault },
+      mail: mail ? { state: mail } : null,
+    });
+    // A mail ask with reading mailboxes off: the mailboxes, never "Vitrine was searched".
+    expect(askNotSearched(at('searched', 'mail-off'), k('mail'))).toEqual([ASK_LINE_MAIL_OFF]);
+    expect(askNotSearched(at('searched', 'searched'), k('mail'))).toEqual([]);
+    // The vault off: it, and the mailboxes in it for a mail ask.
+    expect(askNotSearched(at('off', 'off'), k('mail', 'login'))).toEqual([
+      ASK_LINE_VAULT_OFF,
+      ASK_LINE_MAIL_NO_VAULT,
+    ]);
+    expect(askNotSearched(at('locked', 'locked'), k('mail'))).toEqual([
+      ASK_LINE_LOCKED,
+      ASK_LINE_MAIL_NO_VAULT,
+    ]);
+    // A token ask says nothing of mailboxes; a tool ask nothing of the vault.
+    expect(askNotSearched(at('searched', 'mail-off'), k('login'))).toEqual([]);
+    expect(askNotSearched(at('off', 'off'), k('login'))).toEqual([ASK_LINE_VAULT_OFF]);
+    expect(askNotSearched(at('off', 'off'), k('tool'))).toEqual([]);
+    expect(askNotSearched(at('locked'), k('tool'))).toEqual([]);
+    // Not set up: the vault holds nothing to search.
+    expect(askNotSearched(at('not-set-up', 'not-set-up'), k('login'))).toEqual([]);
+    const mailAsk = 'I need the confirmation link from the e-mail';
+    const nothing = { hits: [], server: null };
+    const none = { again: false, looked: false };
+    expect(
+      verdictOf({ ...nothing, ...at('searched', 'mail-off') }, none, k('mail'), mailAsk),
+    ).toMatchObject({ pass: true, line: `${ASK_LINE_NOTHING_PART} ${ASK_LINE_MAIL_OFF}` });
+    expect(
+      verdictOf({ ...nothing, ...at('searched', 'mail-off') }, none, k('login'), GH_ASK),
+    ).toMatchObject({ pass: true, line: ASK_LINE_NOTHING });
+  });
+
   test('the verdict', () => {
     const searched = { state: 'searched' as const };
     const found = { hits: [hit('Billing')], vault: searched, server: null };
@@ -272,16 +357,24 @@ describe('the pieces', () => {
     expect(askVerdict({ ...found, vault: { state: 'off' } }, none, login)).toEqual(back);
     expect(askVerdict({ ...found, hits: [], vault: { state: 'locked' } }, none, login)).toEqual({
       pass: true,
-      line: `${ASK_LINE_NOTHING} ${ASK_LINE_LOCKED}`,
+      line: `${ASK_LINE_NOTHING_PART} ${ASK_LINE_LOCKED}`,
       past: false,
       said: null,
     });
     expect(
       askVerdict({ ...found, hits: [], vault: { state: 'unreadable' } }, none, login),
-    ).toMatchObject({ line: `${ASK_LINE_NOTHING} ${ASK_LINE_UNREADABLE}` });
+    ).toMatchObject({ line: `${ASK_LINE_NOTHING_PART} ${ASK_LINE_UNREADABLE}` });
+    // The owner is told the vault was not searched when it is off, never "Vitrine was searched".
     expect(askVerdict({ ...found, hits: [], vault: { state: 'off' } }, none, login)).toMatchObject({
-      line: ASK_LINE_NOTHING,
+      line: `${ASK_LINE_NOTHING_PART} ${ASK_LINE_VAULT_OFF}`,
     });
+    expect(
+      askVerdict({ ...found, hits: [], vault: { state: 'not-set-up' } }, none, login),
+    ).toMatchObject({ line: ASK_LINE_NOTHING });
+    // Found things keep their line, with what was not searched after it.
+    expect(
+      askVerdict({ ...found, vault: { state: 'off' } }, { again: true, looked: false }, login),
+    ).toMatchObject({ line: `${foundLine([hit('Billing')])} ${ASK_LINE_VAULT_OFF}` });
     expect(askVaultLine('off')).toBeNull();
     expect(askVaultLine('locked')).toBe(ASK_LINE_LOCKED);
     expect(askVerdict({ ...found, server: 'down' }, none, login)).toMatchObject({
@@ -679,7 +772,7 @@ describe('the vault locked or off', () => {
     expect(run.out).toContain(ASK_LINE_LOCKED);
     expect(run.out).not.toContain(ACCESS_VAULT_LOCKED);
     // Nothing else holds the words: searched, nothing matches, the vault not searched.
-    expect(questions('ask-locked')[0]?.detail).toBe(`${ASK_LINE_NOTHING} ${ASK_LINE_LOCKED}`);
+    expect(questions('ask-locked')[0]?.detail).toBe(`${ASK_LINE_NOTHING_PART} ${ASK_LINE_LOCKED}`);
   });
 
   test('locked: a connection still turns a token ask back', async () => {
@@ -690,13 +783,13 @@ describe('the vault locked or off', () => {
     expect(questions('ask-locked-gh')).toHaveLength(0);
   });
 
-  test('off: nothing found is recorded as such, and nothing is said of the vault', async () => {
+  test('off: nothing found is recorded as such; the owner hears the vault was not searched', async () => {
     setSettings(db, { vault: false });
     const run = await as('ask-off', ['question', ASK, '--default', 'wait']);
     expect(run.code).toBe(0);
     expect(run.out).not.toContain(ACCESS_VAULT_OFF);
     expect(run.out).not.toMatch(/vault/i);
-    expect(questions('ask-off')[0]?.detail).toBe(ASK_LINE_NOTHING);
+    expect(questions('ask-off')[0]?.detail).toBe(`${ASK_LINE_NOTHING_PART} ${ASK_LINE_VAULT_OFF}`);
   });
 
   test('off: a token of a connected service turns the first ask back, the second is recorded', async () => {
@@ -782,6 +875,30 @@ describe('commands and skills', () => {
     expect(first?.text).toContain('1. vitrine quarvex  [command]');
     const second = await checkAsk(db, 'cmd-tool', text, { from: 'question', commands });
     expect(second).toMatchObject({ pass: true, line: foundLine([hit('vitrine quarvex')]) });
+  });
+
+  test('the same words offering options, or asking leave, are a decision: not searched', async () => {
+    const text = 'I need to install the quarvex tool';
+    const commands = [spec('quarvex', 'Install and run the quarvex tool')];
+    expect(
+      await checkAsk(db, 'cmd-choice', text, { from: 'question', commands, options: 2 }),
+    ).toBeNull();
+    const leave = 'May I install the quarvex tool on the server and create its repository?';
+    expect(await checkAsk(db, 'cmd-leave', leave, { from: 'question', commands })).toBeNull();
+    const run = await as('cli-choice', [
+      'question',
+      leave,
+      '--option',
+      'yes',
+      '--option',
+      'not yet',
+      '--option',
+      'never',
+      '--default',
+      'wait',
+    ]);
+    expect(run.code).toBe(0);
+    expect(questions('cli-choice')).toHaveLength(1);
   });
 
   test('a tool ask is turned back by a skill that gives it', async () => {

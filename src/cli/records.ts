@@ -322,9 +322,11 @@ async function question(input: Input): Promise<void> {
   const { db, sid } = openSession(input);
   const fallback = input.str('default');
   const text = input.str('text') ?? '';
-  // A question that reads like a missing login or tool: Vitrine looks first (ask-check.ts).
+  // A question that reads like a missing login or tool: Vitrine looks first (ask-check.ts); one
+  // offering options is a decision, recorded at once.
   const checked = await checkAsk(db, sid, text, {
     from: 'question',
+    options: options.length,
     looked: input.flag('looked'),
     lookedName: '--looked',
   });

@@ -6,9 +6,8 @@ import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 
 const TICKET = 'PRJ-4242';
-// A row shows the key in its own span beside the rest of the title, so its text has no space
-// between them (session-list.tsx): match the title with or without one.
-const titled = (rest: string) => new RegExp(`${TICKET}\\s*${rest}`);
+// A row shows the key in its own span, then a space, then the rest of the title (session-list.tsx).
+const titled = (rest: string) => `${TICKET} ${rest}`;
 
 /** Starts a session Vitrine runs in the shop project; its id. */
 async function start(page: Page, headers: Record<string, string>, title: string) {

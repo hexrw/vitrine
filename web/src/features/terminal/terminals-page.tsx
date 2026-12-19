@@ -65,7 +65,7 @@ import {
   useWakeUpAction,
 } from '@/api/lifecycle';
 import { doingFrom, useNowData, useNowPoller } from '@/api/now';
-import { boardQuery, settingsQuery } from '@/api/queries';
+import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
 import { useGroupWrites } from '@/api/session-groups';
 import { slotQuery } from '@/api/slot';
 import { AppHeader } from '@/components/app-header';
@@ -125,6 +125,7 @@ import {
   WAKE_UP,
 } from '@/lib/glossary-terminal';
 import { ANSWER } from '@/lib/glossary-todo';
+import { homeShows, needsCards } from '@/lib/home';
 import {
   automaticTitle,
   hostedLook,
@@ -1005,9 +1006,55 @@ export function TerminalsPage({
   // The list draws in the app's column (components/column-slot.ts); on a phone with no session
   // open, where the column is a drawer, in the page as before.
   const listInPage = !listOnly && !wide && !id && !columnSlot;
-  // Nothing open: the home pane, unless the sessions cannot be listed or none was ever started
-  // (the empty state then says why, or how to start one). On a phone it sits over the list.
-  const home = !listOnly && !id && !refused && !(list.data && sessions.length === 0);
+  // Nothing open: the home pane, unless the sessions cannot be listed, or none was ever started
+  // and nothing needs the owner (lib/home.ts homeShows; the empty state then says why, or how to
+  // start one). Questions and items of sessions Vitrine does not run count too. On a phone it
+  // sits over the list.
+  const noneHosted =
+    !listOnly && !id && !refused && list.data !== undefined && sessions.length === 0;
+  const todo = useQuery({ ...todoQuery('open'), enabled: noneHosted }).data;
+  const home =
+    !listOnly &&
+    !id &&
+    !refused &&
+    homeShows(list.data ? sessions.length : null, noneHosted ? needsCards(todo).length : 0);
+  // The empty state: why nothing lists, or how to start a first session (with herdr's import).
+  const intro = (
+    <EmptyState
+      icon={refused ? ServerOff : SquareTerminal}
+      title={
+        refused
+          ? TERMINAL.offTitle
+          : list.data && sessions.length === 0
+            ? TERMINAL.noneTitle
+            : TERMINAL.noneOpen
+      }
+      className="m-auto border-0 bg-transparent"
+      action={
+        refused ? undefined : (
+          <>
+            <Button onClick={(event) => openNewSession({}, event.currentTarget)}>
+              <Plus aria-hidden="true" /> {TERMINAL.newSession}
+            </Button>
+            {/* A first start where herdr is on the machine: its import, here as in Settings. */}
+            {list.data && sessions.length === 0 && herdr.data?.installed && (
+              <Button variant="outline" onClick={() => setHerdrOpen(true)}>
+                <ArrowDownToLine aria-hidden="true" /> {TERMINAL.importHerdr}
+              </Button>
+            )}
+          </>
+        )
+      }
+    >
+      <p>
+        {refused
+          ? list.error?.message
+          : list.data && sessions.length === 0
+            ? TERMINAL.noneBody
+            : TERMINAL.pickOne}
+      </p>
+    </EmptyState>
+  );
 
   const nav = (
     <nav
@@ -1557,43 +1604,10 @@ export function TerminalsPage({
         </div>
       ) : home ? (
         <Suspense fallback={null}>
-          <HomePane />
+          <HomePane intro={noneHosted ? intro : undefined} />
         </Suspense>
       ) : (
-        <EmptyState
-          icon={refused ? ServerOff : SquareTerminal}
-          title={
-            refused
-              ? TERMINAL.offTitle
-              : list.data && sessions.length === 0
-                ? TERMINAL.noneTitle
-                : TERMINAL.noneOpen
-          }
-          className="m-auto border-0 bg-transparent"
-          action={
-            refused ? undefined : (
-              <>
-                <Button onClick={(event) => openNewSession({}, event.currentTarget)}>
-                  <Plus aria-hidden="true" /> {TERMINAL.newSession}
-                </Button>
-                {/* A first start where herdr is on the machine: its import, here as in Settings. */}
-                {list.data && sessions.length === 0 && herdr.data?.installed && (
-                  <Button variant="outline" onClick={() => setHerdrOpen(true)}>
-                    <ArrowDownToLine aria-hidden="true" /> {TERMINAL.importHerdr}
-                  </Button>
-                )}
-              </>
-            )
-          }
-        >
-          <p>
-            {refused
-              ? list.error?.message
-              : list.data && sessions.length === 0
-                ? TERMINAL.noneBody
-                : TERMINAL.pickOne}
-          </p>
-        </EmptyState>
+        intro
       )}
     </section>
   );
