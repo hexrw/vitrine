@@ -39,9 +39,11 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  * "reply: ..."), before it reports idle, as Claude Code shows them before it goes idle: a read
  * right after a wait for idle finds them.
  * Its arguments go to claude.args (one per line) in its folder. In a folder holding .untrusted it
- * first shows Claude Code's folder trust dialog as Claude Code 2.1 draws it ("No, exit" chosen
- * first, then "Yes, I trust this folder", no numbers); in one holding .untrusted-numbered, as
- * older versions drew it ("❯ 1. Yes, proceed" chosen first). The arrow keys move the choice and
+ * first shows Claude Code's folder trust dialog as Claude Code 2.1.353 draws it ("Trust this
+ * folder?", "No, exit" chosen first, then "Yes, I trust this folder", no numbers); in one holding
+ * .untrusted-2.1, in 2.1's words to 2.1.336 ("Is this a project you created or one you trust?",
+ * the same options); in one holding .untrusted-numbered, as older versions drew it ("❯ 1. Yes,
+ * proceed" chosen first). The arrow keys move the choice and
  * Enter takes it: Yes goes on, No exits 1 as Claude Code does. In a folder holding .slow-start it
  * first waits as many seconds as the file says, as a Claude Code that is slow to start (its dialog
  * then shows after the record's last write). In a folder holding .box it draws
@@ -91,7 +93,8 @@ status() {
     $$ "$sid" "$PWD" "$1" "\${2:-null}" "$now" "$now" > "$dir/$$.tmp" && mv "$dir/$$.tmp" "$dir/$$.json"
 }
 trap 'rm -f "$dir/$$.json"' EXIT
-# The folder trust dialog: $1 is "numbered" for the older wording. Option 0 is chosen first.
+# The folder trust dialog: $1 is "numbered" for the oldest wording, "2.1" for 2.1's to 2.1.336,
+# empty for 2.1.353's. Option 0 is chosen first.
 trust() {
   saved=$(stty -g)
   stty -icanon -echo min 1 time 0
@@ -102,6 +105,9 @@ trust() {
     if [ "$1" = numbered ]; then
       printf ' Do you trust the files in this folder?\\n\\n %s\\n\\n' "$PWD"
       first='1. Yes, proceed'; second='2. No, exit'; yes=0
+    elif [ -z "$1" ]; then
+      printf ' Trust this folder?\\n\\n %s\\n\\n Files here can run code without asking. Learn more\\n\\n' "$PWD"
+      first='No, exit'; second='Yes, I trust this folder'; yes=1
     else
       printf ' Accessing workspace:\\n\\n %s\\n\\n Quick safety check: Is this a project you created or one you trust? (Like your own\\n code, or work from your team.)\\n\\n Security guide\\n\\n' "$PWD"
       first='No, exit'; second='Yes, I trust this folder'; yes=1
@@ -121,11 +127,12 @@ trust() {
     echo "Claude Code didn't start because this folder isn't trusted."
     exit 1
   fi
-  rm -f "$PWD/.untrusted" "$PWD/.untrusted-numbered"
+  rm -f "$PWD/.untrusted" "$PWD/.untrusted-2.1" "$PWD/.untrusted-numbered"
   echo "trusted"
 }
 if [ -f "$PWD/.slow-start" ]; then sleep "$(cat "$PWD/.slow-start")"; fi
 if [ -f "$PWD/.untrusted" ]; then trust; fi
+if [ -f "$PWD/.untrusted-2.1" ]; then trust 2.1; fi
 if [ -f "$PWD/.untrusted-numbered" ]; then trust numbered; fi
 hook "$source"
 echo "fake claude $sid ready"

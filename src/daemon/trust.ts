@@ -22,6 +22,7 @@ import {
   readTrustDialog,
   showsBeforeClaude,
   statusOf,
+  type TrustDialog,
 } from '../core/hosted.ts';
 import { readLive } from '../core/sessions.ts';
 import { call } from './client.ts';
@@ -41,6 +42,15 @@ const WAITING_POLL_MS = 1000;
 
 const UP = '\x1b[A';
 const DOWN = '\x1b[B';
+
+/**
+ * The one key to press next on the trust dialog as a read shows it: Enter only when the pointer
+ * is on the Yes option, else one arrow toward it. Read again after each arrow.
+ */
+export function trustKey(dialog: TrustDialog): string {
+  if (dialog.chosen === dialog.yes) return '\r';
+  return dialog.yes > dialog.chosen ? DOWN : UP;
+}
 
 /**
  * How the watch ended: the dialog was answered (`trusted`), it shows and was left for the owner
@@ -84,13 +94,14 @@ export async function watchTrust(
     const dialog = status === null ? readTrustDialog(screen) : null;
     if (dialog) {
       if (!answer) return 'asks';
-      if (dialog.chosen === dialog.yes) {
-        await call('send', { id, data: '\r' }, opts);
+      const key = trustKey(dialog);
+      if (key === '\r') {
+        await call('send', { id, data: key }, opts);
         return 'trusted';
       }
       if (moves >= dialog.options.length) return 'asks';
       moves++;
-      await call('send', { id, data: dialog.yes > dialog.chosen ? DOWN : UP }, opts);
+      await call('send', { id, data: key }, opts);
       // The next look is at the screen the key made: wait for it to change (a while at most).
       const before = screen;
       const redrawn = Math.min(end, Date.now() + REDRAW_MS);

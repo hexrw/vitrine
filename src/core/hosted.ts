@@ -487,9 +487,20 @@ export function showsBeforeClaude(screen: string): boolean {
   );
 }
 
-/** The folder trust dialog's question, in older Claude Code versions' words and in 2.1's. */
+/**
+ * The folder trust dialog's question in the known wordings: older Claude Code versions' and
+ * 2.1's (to 2.1.336), which may wrap over two lines.
+ */
 const TRUST_QUESTION =
   /Do you trust the files in this folder\?|Is this a project you created or one you trust\?/i;
+/**
+ * A question in other words, on one line of its own: it starts with a letter (not a prompt's `>`
+ * or a reply's `●`), ends with its question mark and speaks of trusting a folder, project or
+ * files ("Trust this folder?", Claude Code 2.1.353).
+ */
+const TRUST_QUESTION_LINE = /^[A-Za-z][^?]{0,100}\?$/;
+const TRUST_WORDS = /\btrust\b/i;
+const TRUST_WHAT = /\b(?:folder|project|files)\b/i;
 /**
  * One option of the dialog: the pointer when it is the chosen one, a number in older versions,
  * then Yes or No. A box side may stand on either end.
@@ -510,10 +521,11 @@ export interface TrustDialog {
 
 /**
  * Claude Code's folder trust dialog, when a screen shows it: its question ("Do you trust the
- * files in this folder?", or 2.1's "Is this a project you created or one you trust?", also
- * wrapped over two lines), and below it a list of options with exactly one Yes, a No, and the
- * pointer on exactly one of them. Null for anything else, also for the question's words in a
- * conversation or a screen where the chosen option cannot be told.
+ * files in this folder?", 2.1's "Is this a project you created or one you trust?", also wrapped
+ * over two lines, or a line of its own asking about trusting a folder, project or files, as
+ * 2.1.353's "Trust this folder?"), and below it a list of options with exactly one Yes, exactly
+ * one No, and the pointer on exactly one of them. Null for anything else, also for the
+ * question's words in a conversation or a screen where the chosen option cannot be told.
  */
 export function readTrustDialog(screen: string): TrustDialog | null {
   const lines = screen.split('\n');
@@ -529,8 +541,15 @@ export function readTrustDialog(screen: string): TrustDialog | null {
   for (const match of joined.matchAll(new RegExp(TRUST_QUESTION, 'gi'))) {
     asked = match.index + match[0].length;
   }
-  if (asked < 0) return null;
-  const question = ends.findIndex((end) => end >= asked);
+  let question = asked < 0 ? -1 : ends.findIndex((end) => end >= asked);
+  for (let i = inner.length - 1; i > question; i--) {
+    const line = inner[i] ?? '';
+    if (TRUST_QUESTION_LINE.test(line) && TRUST_WORDS.test(line) && TRUST_WHAT.test(line)) {
+      question = i;
+      break;
+    }
+  }
+  if (question < 0) return null;
   let first = -1;
   for (let i = question + 1; i < Math.min(lines.length, question + TRUST_OPTIONS_WITHIN); i++) {
     if (TRUST_OPTION.test(lines[i] ?? '')) {
@@ -551,7 +570,7 @@ export function readTrustDialog(screen: string): TrustDialog | null {
   const no = options.filter((o) => /^No\b/.test(o));
   const chosen = pointed[0];
   const trusts = yes[0];
-  if (yes.length !== 1 || no.length === 0 || pointed.length !== 1) return null;
+  if (yes.length !== 1 || no.length !== 1 || pointed.length !== 1) return null;
   if (chosen === undefined || trusts === undefined) return null;
   return { options, chosen, yes: trusts };
 }

@@ -20,6 +20,7 @@ import {
   TERMINAL_ENV,
   updateHosted,
 } from '../src/core/hosted.ts';
+import { readScreenDialog } from '../src/core/screen-dialog.ts';
 import {
   getSettings,
   parseSettingsPatch,
@@ -36,6 +37,7 @@ import {
   type ShellEnv,
   ShellEnvCache,
 } from '../src/daemon/shell-env.ts';
+import { trustKey } from '../src/daemon/trust.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-hosted-'));
 process.env.VITRINE_HOME = HOME;
@@ -271,6 +273,65 @@ describe('the screen', () => {
     expect(
       readTrustDialog('> what does "Do you trust the files in this folder?" mean\n● It asks.'),
     ).toBeNull();
+  });
+
+  test("Claude Code 2.1.353's dialog: read, Yes second, the pointer on No; Down then Enter", () => {
+    // The real screen at 120 columns, its path line replaced; then after one Down.
+    const real = [
+      '',
+      '─'.repeat(120),
+      ' Trust this folder?',
+      '',
+      ' /Users/me/project',
+      '',
+      ' Files here can run code without asking. Learn more',
+      '',
+      ' ❯ No, exit',
+      '   Yes, I trust this folder',
+      '',
+      ' enter to confirm · esc to cancel',
+    ].join('\n');
+    const down = real.replace(' ❯ No, exit', '   No, exit').replace('   Yes, I', ' ❯ Yes, I');
+    const dialog = readTrustDialog(real);
+    expect(dialog).toEqual({
+      options: ['No, exit', 'Yes, I trust this folder'],
+      chosen: 0,
+      yes: 1,
+    });
+    expect(trustKey(dialog ?? { options: [], chosen: 0, yes: 0 })).toBe('\x1b[B');
+    const moved = readTrustDialog(down);
+    expect(moved?.chosen).toBe(1);
+    expect(trustKey(moved ?? { options: [], chosen: 0, yes: 1 })).toBe('\r');
+    // Yes above the pointer: Up; the chat view calls it the trust dialog
+    expect(trustKey({ options: ['Yes', 'No'], chosen: 1, yes: 0 })).toBe('\x1b[A');
+    expect(readScreenDialog(real)?.kind).toBe('trust');
+    // Reordered and numbered, Yes first and chosen: Enter at once
+    const reordered = ' Trust this folder?\n\n ❯ 1. Yes, I trust this folder\n   2. No, exit';
+    expect(readTrustDialog(reordered)).toEqual({
+      options: ['Yes, I trust this folder', 'No, exit'],
+      chosen: 0,
+      yes: 0,
+    });
+    // Two Yes, or two No: not read, so nothing is pressed
+    expect(
+      readTrustDialog(real.replace('   Yes, I trust', '   Yes, once\n   Yes, I trust')),
+    ).toBeNull();
+    expect(readTrustDialog(real.replace(' ❯ No, exit', ' ❯ No, exit\n   No, never'))).toBeNull();
+  });
+
+  test('a conversation about trusting a folder is not the dialog', () => {
+    const talk = [
+      '> What does "Trust this folder?" mean? Which do I pick?',
+      '',
+      '● Claude Code asks it on a new folder. Do you trust this folder? Its options:',
+      '  No, exit',
+      '  Yes, I trust this folder',
+      '',
+      '> Should I trust this project folder?',
+      '> Yes',
+      '  No',
+    ].join('\n');
+    expect(readTrustDialog(talk)).toBeNull();
   });
 });
 
