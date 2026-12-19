@@ -1013,6 +1013,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     pattern: '^(~|/)[^\\u0000-\\u001f]*$',
     maxLength: 512,
     hint: 'a file: an absolute path or one starting with ~, at most 512 characters',
+    helper: 'never',
   },
 
   // -------------------------------------------------------- permission prompts
