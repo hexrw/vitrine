@@ -1745,10 +1745,12 @@ describe("upgrading to the gate's paired devices", () => {
 });
 
 describe("upgrading to Composio's relay", () => {
-  // The last step: the scopes' sessions and the record of calls.
-  const RELAY_STEP = MIGRATIONS.length - 1;
+  // The step that makes the scopes' sessions and the record of calls, found by its content.
+  const RELAY_STEP = MIGRATIONS.findIndex((m) =>
+    String(m).includes('CREATE TABLE IF NOT EXISTS composio_sessions'),
+  );
 
-  test('the step is the last one and makes only composio_sessions and composio_calls', () => {
+  test('the step makes only composio_sessions and composio_calls', () => {
     const step = String(MIGRATIONS[RELAY_STEP]);
     expect(step).toContain('CREATE TABLE IF NOT EXISTS composio_sessions');
     expect(step).toContain('CREATE TABLE IF NOT EXISTS composio_calls');
