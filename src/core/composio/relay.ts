@@ -22,6 +22,7 @@ import { type AppsContext, REFUSED_TOOLKITS } from './apps.ts';
 import type { ComposioAnswer } from './client.ts';
 import {
   type CallerScope,
+  configHash,
   dropEmptyScopes,
   forgetScopeSession,
   type ScopeFailure,
@@ -29,6 +30,7 @@ import {
   type ScopeSession,
   scopeFor,
   scopeSession,
+  scopeSessionBody,
   scopeVersion,
   toolkitModes,
 } from './scopes.ts';
@@ -429,6 +431,30 @@ async function scopeTools(
   const tools = relayTools({ tools: all }, s.modes);
   listings.set(key, { at: now, tools });
   return { tools, problem: null };
+}
+
+/**
+ * The caller scope's listing as this process keeps it, asking Composio nothing (`vitrine access`
+ * reads it): its tools and whether it is fresh (TOOLS_FRESH_MS); null when none is kept for the
+ * scope's present configuration.
+ */
+export function keptListing(
+  db: Db,
+  userId: string,
+  projectId: string | null,
+  now: number,
+): { tools: ComposioAgentTool[]; fresh: boolean } | null {
+  const found = scopeFor(db, userId, projectId);
+  if (!found) return null;
+  const hash = configHash(scopeSessionBody(userId, found.apps));
+  const row = db
+    .select({ sessionId: t.composioSessions.sessionId, configHash: t.composioSessions.configHash })
+    .from(t.composioSessions)
+    .where(and(eq(t.composioSessions.userId, userId), eq(t.composioSessions.scope, found.scope)))
+    .get();
+  if (!row || row.configHash !== hash) return null;
+  const kept = listings.get(`${row.sessionId} ${hash}`);
+  return kept ? { tools: kept.tools, fresh: now - kept.at < TOOLS_FRESH_MS } : null;
 }
 
 /** The scope the caller's tools come from: its session made or changed first. */

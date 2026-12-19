@@ -8457,9 +8457,18 @@ export interface AccessHit {
   gives?: ('login' | 'code' | 'token' | 'mail')[] | null;
   /** Its site (a vault entry's, a connection's host), for the same check. Absent: none. */
   site?: string | null;
+  /**
+   * A Composio app (docs/composio.md, "Finding an app"): its name, toolkit and mode, for the check
+   * as a session asks the owner, which turns an ask naming a usable one back. Absent: not an app.
+   */
+  app?: { name: string; toolkit: string; mode: 'read' | 'all' } | null;
 }
 
-/** The vault as `vitrine access` found it: searched, or why its entries could not be. */
+/**
+ * Composio's apps as `vitrine access` found them: searched, the `composio` setting off, or no key
+ * kept (docs/composio.md).
+ */
+export type AccessComposioState = 'searched' | 'off' | 'no-key';
 export type AccessVaultState = 'searched' | 'off' | 'locked' | 'not-set-up' | 'unreadable';
 
 /**
@@ -8496,6 +8505,12 @@ export interface AccessResponse {
    * Absent from older servers: not searched.
    */
   mail?: { state: AccessMailState; message: string | null };
+  /**
+   * Composio's apps (docs/composio.md): searched, or why not. `message` is set when they were not
+   * searched and the words are about an app (a connected app's name, "app", "composio").
+   * Absent from older servers: not said.
+   */
+  composio?: { state: AccessComposioState; message: string | null };
 }
 
 // ------------------------------------------------------------- vitrine mail (docs/mail.md)

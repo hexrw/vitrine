@@ -15,6 +15,8 @@ import { and, eq } from 'drizzle-orm';
 import { ASK_TURNED_BACK, checkAsk } from '../src/cli/ask-check.ts';
 import { serveMcp } from '../src/cli/mcp.ts';
 import {
+  ASK_LINE_COMPOSIO_NO_KEY,
+  ASK_LINE_COMPOSIO_OFF,
   ASK_LINE_LOCKED,
   ASK_LINE_MAIL_NO_VAULT,
   ASK_LINE_MAIL_OFF,
@@ -1060,5 +1062,88 @@ describe('mailboxes', () => {
     expect(checked?.pass).toBe(true);
     expect(checked?.text ?? '').not.toMatch(/mailbox|Team inbox/i);
     expect(checked?.line).toBe(`${ASK_LINE_NOTHING_PART} ${ASK_LINE_MAIL_OFF}`);
+  });
+});
+
+describe('Composio apps', () => {
+  const app = (usable: boolean, partial = true): AccessHit => ({
+    ...hit('Gmail (Composio app)'),
+    kind: 'tool',
+    usable,
+    partial,
+    gives: [],
+    site: null,
+    app: { name: 'Gmail', toolkit: 'gmail', mode: 'read' },
+  });
+  const search = (hits: AccessHit[], named: AccessHit[] = []): AskSearch => ({
+    hits,
+    named,
+    vault: { state: 'searched' },
+    mail: { state: 'searched' },
+    composio: { state: 'searched', message: null },
+    server: null,
+  });
+
+  test('a usable app the ask names turns back an ask of any kind', () => {
+    const text = 'I need access to Gmail to read the invoice';
+    expect(turnsBack(app(true), missingKinds(text), text)).toBe(true);
+    expect(turnsBack(app(true), new Set(['tool']), 'I need the gmail app')).toBe(true);
+    expect(turnsBack(app(true), new Set(['mail']), 'the code from the Gmail mail')).toBe(true);
+  });
+
+  test('scoped out, unnamed or with nothing missing, it never does', () => {
+    const text = 'I need access to Gmail to read the invoice';
+    expect(turnsBack(app(false), missingKinds(text), text)).toBe(false);
+    expect(turnsBack(app(true), missingKinds(text), 'I need access to the invoice')).toBe(false);
+    expect(turnsBack(app(true), new Set(), text)).toBe(false);
+  });
+
+  test('it comes first among what turns an ask back', () => {
+    const text = 'I need access to Gmail for the staging deploy';
+    const other: AccessHit = { ...hit('Staging deploy'), kind: 'vault', gives: ['login'] };
+    const v = verdictOf(
+      search([other], [app(true)]),
+      { again: false, looked: false },
+      missingKinds(text),
+      text,
+    );
+    expect(v.pass).toBe(false);
+    if (!v.pass) expect(v.hits[0]?.app?.toolkit).toBe('gmail');
+  });
+
+  test('an approval question stays a decision', () => {
+    const text = 'Should I read the invoices through Gmail?';
+    expect(missingKinds(text).size).toBe(0);
+    expect(missingKinds('Do you want me to use Gmail or Outlook?', { options: 2 }).size).toBe(0);
+  });
+
+  test('off or without a key, the owner line names the part to an ask about an app', () => {
+    const kinds = new Set<MissingKind>(['tool']);
+    const off = { vault: { state: 'searched' as const }, mail: null };
+    expect(askNotSearched({ ...off, composio: { state: 'off', message: 'off' } }, kinds)).toEqual([
+      ASK_LINE_COMPOSIO_OFF,
+    ]);
+    expect(
+      askNotSearched({ ...off, composio: { state: 'no-key', message: 'no key' } }, kinds),
+    ).toEqual([ASK_LINE_COMPOSIO_NO_KEY]);
+    // Not about an app (no message), or nothing missing: nothing said.
+    expect(askNotSearched({ ...off, composio: { state: 'off', message: null } }, kinds)).toEqual(
+      [],
+    );
+    expect(
+      askNotSearched({ ...off, composio: { state: 'off', message: 'off' } }, new Set()),
+    ).toEqual([]);
+    const v = verdictOf(
+      {
+        hits: [],
+        vault: { state: 'searched' },
+        composio: { state: 'off', message: 'off' },
+        server: null,
+      },
+      { again: false, looked: false },
+      kinds,
+      'I need the gmail app',
+    );
+    expect(v.pass && v.line).toBe(`${ASK_LINE_NOTHING_PART} ${ASK_LINE_COMPOSIO_OFF}`);
   });
 });

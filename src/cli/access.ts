@@ -19,6 +19,7 @@ import {
 import { askNamer } from '../core/access-ask.ts';
 import { terminalToken } from '../daemon/paths.ts';
 import type {
+  AccessComposioState,
   AccessHit,
   AccessMailState,
   AccessResponse,
@@ -50,6 +51,11 @@ export interface AccessResult {
   named?: AccessHit[];
   /** The mailboxes: searched, or why not; null when the server did not say (an older one). */
   mail?: { state: AccessMailState; message: string | null } | null;
+  /**
+   * Composio's apps: searched, or why not (`message` set only for words about an app, for the
+   * owner's line as a session asks; never printed); null when the server did not say.
+   */
+  composio?: { state: AccessComposioState; message: string | null } | null;
   /** A code asked and found both in a vault entry with 2FA and in a mailbox: which gives which. */
   which?: string | null;
 }
@@ -237,6 +243,7 @@ export async function lookUp(
     server: 'why' in asked ? asked.why : null,
     next: hits.length === 0 ? nextStep(q.text) : null,
     mail: answer?.mail ?? null,
+    composio: answer?.composio ?? null,
     which: whichCode(q, hits),
     named: asking
       ? [...(answer?.named ?? []).filter((h) => !askingSkill(h)), ...namedLocal]
