@@ -1512,6 +1512,15 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     unit: 'minutes',
     helper: 'never',
   },
+  mailboxes: {
+    group: 'vault',
+    type: 'boolean',
+    label: 'Mailboxes',
+    description:
+      'Let sessions read the mailboxes you add to the vault: every folder and every mail, whole, including sign-in codes and password-reset links. A mailbox in the Global vault is read by every session, one in a project’s vault by that project’s sessions alone. Each read is recorded; nothing is ever sent, moved, deleted or marked read. Off, no session reads any mail.',
+    default: false,
+    helper: 'never',
+  },
   composio: {
     group: 'composio',
     type: 'boolean',

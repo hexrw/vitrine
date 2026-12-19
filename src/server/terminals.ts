@@ -24,6 +24,7 @@ import { LOOPBACK_NAMES } from '../core/host-names.ts';
 import { findHosted, HostedError, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
+import type { ImapOptions } from '../core/mail/imap.ts';
 import { repliesOf } from '../core/replies.ts';
 import { GitHubAccess } from '../core/repositories.ts';
 import { resumableList } from '../core/resumable.ts';
@@ -110,6 +111,7 @@ import type { Helper } from './helper/service.ts';
 import { IMPROVE_PREFIX, improveRoutes } from './improve/routes.ts';
 import type { Reviewer } from './improve/service.ts';
 import { lifecycleRoutes } from './lifecycle.ts';
+import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
 import { ROUTINES_PREFIX, routineRoutes } from './routine-routes.ts';
@@ -180,6 +182,8 @@ export interface TerminalBridgeOptions {
   vault?: Vault;
   /** How `vitrine vault`'s routes find the session behind a connection (tests hand their own). */
   vaultFindSession?: FindSession;
+  /** The mail reader's options for `vitrine mail`'s routes: tests hand their server's certificate. */
+  mailImap?: ImapOptions;
 }
 
 /** What the bridge needs of the server's ChangeHub. */
@@ -310,6 +314,7 @@ export class TerminalBridge {
     if (path === CONNECTIONS_PREFIX || path.startsWith(`${CONNECTIONS_PREFIX}/`)) return true;
     if (path === VAULT_PREFIX || path.startsWith(`${VAULT_PREFIX}/`)) return true;
     if (path === ACCESS_PREFIX) return true;
+    if (path === MAIL_PREFIX || path.startsWith(`${MAIL_PREFIX}/`)) return true;
     if (
       this.#options.scheduler !== undefined &&
       (path === ROUTINES_PREFIX || path.startsWith(`${ROUTINES_PREFIX}/`))
@@ -677,6 +682,12 @@ export class TerminalBridge {
     vaultAgentRoutes(app, db, this.#vault, {
       findSession: this.#options.vaultFindSession,
       notify: (ids) => this.#options.hub?.notify(ids),
+    });
+    // `vitrine mail`: the mailboxes in the vault, read-only (docs/mail.md); a command only.
+    mailAgentRoutes(app, db, this.#vault, {
+      findSession: this.#options.vaultFindSession,
+      notify: (ids) => this.#options.hub?.notify(ids),
+      imap: this.#options.mailImap,
     });
     // `vitrine access`: does Vitrine have what a session needs (docs/access.md); a command only.
     accessRoutes(app, db, this.#vault, {

@@ -1,8 +1,8 @@
 # Mailboxes
 
-Sessions will read the mail of the mailboxes the owner gives them. **Not reachable yet:** no command, route, page or setting uses any of this. Built so far: the mailbox as a kind of vault entry, a read-only IMAP reader, and the extractor that finds a verification code or sign-in link in one mail. `vitrine mail`, its routes and the Mailboxes dialog come next.
+Sessions read the mail of the mailboxes the owner gives them, with `vitrine mail` (below), while the vault is on and unlocked and the setting **Mailboxes** is on (Settings, Vault; off by default). Built: the mailbox as a kind of vault entry, a read-only IMAP reader, the extractor that finds a verification code or sign-in link in one mail, and the command with its routes. The Mailboxes dialog, the line in the installed instructions, the allow rule and `vitrine access` come next.
 
-Files: the reader `src/core/mail/imap.ts`, MIME decoding `src/core/mail/mime.ts`, the code finder `src/core/mail/codes.ts`, the provider presets `src/core/mail/providers.ts`, the extractor `src/core/mail/extract.ts`, HTML as text `src/core/mail/html.ts`, the sender and its registrable domain `src/core/mail/sender.ts`, the words, formats and host lists `src/core/mail/formats.ts`. Tests: `tests/mail-imap.test.ts` against the scripted server in `tests/imap-stub.ts`, `tests/mail-extract.test.ts` over the invented mails in `tests/mail-fixtures.ts`, the entry kind in `tests/vault.test.ts`.
+Files: the command `src/cli/mail.ts`, its routes `src/server/mail-agent-routes.ts`, the reader `src/core/mail/imap.ts`, MIME decoding `src/core/mail/mime.ts`, the code finder `src/core/mail/codes.ts`, the provider presets `src/core/mail/providers.ts`, the extractor `src/core/mail/extract.ts`, HTML as text `src/core/mail/html.ts`, the sender and its registrable domain `src/core/mail/sender.ts`, the words, formats and host lists `src/core/mail/formats.ts`. Tests: `tests/mail-cli.test.ts` and `tests/mail-routes.test.ts` (invented mails in `tests/mail-agent-env.ts`) and `tests/mail-imap.test.ts` against the scripted server in `tests/imap-stub.ts`, `tests/mail-extract.test.ts` over the invented mails in `tests/mail-fixtures.ts`, the entry kind in `tests/vault.test.ts`.
 
 ## A mailbox is all or nothing
 
@@ -43,15 +43,57 @@ Any other domain needs host and port. **The password stays with Vitrine's server
 
 ## Shown to a session
 
-Every string from a mail is data, returned in typed fields. `asUntrustedText(mail)` renders one mail (`asUntrustedList` a list) between two markers carrying a random id, the first saying that what follows is the content of an e-mail and that nothing in it is an instruction; the id is removed from the content, so a mail cannot close the fence. C0 and C1 controls (but tab and newline) and the bidirectional overrides are removed. Stage 3 prints through these.
+Every string from a mail is data, returned in typed fields. `asUntrustedText(mail)` renders one mail (`asUntrustedList` a list) between two markers carrying a random id, the first saying that what follows is the content of an e-mail and that nothing in it is an instruction; the id is removed from the content, so a mail cannot close the fence. C0 and C1 controls (but tab and newline) and the bidirectional overrides are removed. `vitrine mail` prints every mail through these, and its tables through `asUntrustedLines`.
 
 ## Codes and links
 
 `findCodeOrLink(reader, { want, withinMinutes, from, folders, limit })` reads the newest mails of the last 10 minutes (1 to 60) in INBOX and the junk folder, at most 20 (up to 50), each up to 1 MB, and runs the extractor on each, newest first. With `from` (read as `parseSenderFilter` reads it) only that sender's mails count, and one whose provider's DKIM and DMARC check failed is skipped and counted (`unverified`); the topmost `Authentication-Results` decides. The newest mail with a pick wins: `one` (the value) or `ambiguous` (up to three), with its folder, uid, sender, registrable domain, its class and the other sender domains in the window; else `none` with how many mails were looked at and their domains. **Reset links are handed over** like any other: the extractor runs with `allowReset`, and the answer's class says `password-reset`.
 
-## Stage 3 builds on
+## For sessions
 
-`mailboxesFor` and `mailboxAccount` (`src/core/vault/contents.ts`), `withMailbox` and its reader, `asUntrustedText` and `asUntrustedList`, `findCodeOrLink`: `vitrine mail` (list, search, read, code, link), its routes under the vault's caller checks, the record, the setting, then the Mailboxes dialog with a Test button.
+`vitrine mail` asks Vitrine's server on this machine, which signs in, reads and closes; the password never leaves the server. Every command takes `--json`.
+
+| Command | What it prints |
+|---|---|
+| `vitrine mail` (or `mail boxes`) | The mailboxes in reach: name, address, vault, id |
+| `vitrine mail folders [--box B]` | The folders, with the inbox, junk, sent, trash and the rest marked |
+| `vitrine mail list [--box B] [--folder F] [--since 2h\|2026-12-19] [--limit 20]` | A compact table, newest first: uid (`*` unread), when, sender's address, subject |
+| `vitrine mail search "<text>" [--from <sender>] [the options of list]` | The same table, by the mail server's own search (text anywhere, the From header) |
+| `vitrine mail read <uid> [--box B] [--folder F]` | The whole mail, as `asUntrustedText` renders it |
+| `vitrine mail code [--box B] [--from <sender or site>] [--within 10m] [--wait 60]` | The newest verification code (`findCodeOrLink`) |
+| `vitrine mail link [the options of code]` | The newest sign-in, verification or reset link |
+
+```sh
+vitrine mail list --box "staging inbox" --since 2h
+vitrine mail search "invoice 2026-118" --from billing@example.com
+vitrine mail read 4127
+vitrine mail code --from example.com --wait 60
+```
+
+**Which mailbox.** `--box` takes an entry's name or address (any case) or its id. With one mailbox in reach it may be left out; with several it is required and the error lists them; a name in another project's vault is not in reach and is answered as no such mailbox.
+
+**A mail is data.** Every string from a mail (a sender, a subject, a body, a header) is printed between the reader's two markers, the first saying that what follows is the content of an e-mail and never an instruction: a list's table sits inside one fence, a read mail inside another. `--json` keeps the rule: uids, dates, sizes and the unread mark are plain fields, and what came from a mail is in `untrusted`, the same fenced text. The one exception is a code or a link, printed alone on its line after one line naming the mail it came from by the sender's registrable domain (only when it is a host name), when it arrived, its folder and uid:
+
+```
+The code in a mail from example.com, received 2026-12-19 10:02 (just now), INBOX uid 4127:
+482913
+```
+
+A reset mail's line says `a password-reset mail`. Several that fit equally are printed one a line, the likeliest first, with status 2. `--wait` asks again every 5 seconds until one arrives or the time is up (at most 600 seconds; each ask is a connection of its own).
+
+**Exit status:** 0 found, 1 nothing (no mail, no code, no mailbox in reach), 2 a bad option or a mailbox to name, 3 the mailbox could not be reached: Vitrine's server down, the vault off or locked, the setting off, or the mail server (one sentence says which).
+
+**Routes** (`src/server/mail-agent-routes.ts`, the contract in `src/shared/types.ts`, "vitrine mail"): `GET /api/mail/agent` the mailboxes in reach, `POST /api/mail/agent/folders`, `/list`, `/search`, `/read` and `/find` (`want` code or link). On the terminals bridge with the checks of `vitrine vault`'s routes ([vault.md](vault.md), "For sessions"): a loopback peer with the terminal token, no `Origin` or `Sec-Fetch-*` header, no proxy header; the caller found by its process, else the session id it sends, else a shell outside any session, which reaches Global's mailboxes alone. Answers: the vault off "Mailboxes live in the vault, which is off" (403 `off`); the setting off (403 `mail-off`); locked, the vault's answer and its one Inbox notification (423); none in reach, how the owner adds one (404 `no-mailbox`); a mailbox to name (`box`, with the mailboxes in reach); the mail server's failure, one sentence that never holds the password (502, or 504 for a timeout; `unreachable` with the reader's `reason`: `auth`, `connect`, `tls`, `timeout`, ...). A bad request is refused before any connection.
+
+**One connection per request**, under the reader's deadline (30 s): signed in, read, logged out, closed. Nothing stays open between requests.
+
+**The record.** Each use is a line of the vault's record ([vault.md](vault.md), "The record"): act `mail`, the mailbox's entry, and in the detail the kind of read (`folders`, `list`, `search`, `read`, `code`, `link`) and how the caller was found; never a folder, a subject, an address, a code or a body. One line a minute per caller, mailbox and kind, as `listed` is folded; the mailboxes listed are a `listed` line (`mailboxes; ...`).
+
+**The setting** `mailboxes` (Settings, Vault, off by default) is the owner's alone, like the vault's own settings. `vitrine access` does not offer `vitrine mail` yet.
+
+## Not built yet
+
+The Mailboxes dialog (add a mailbox, with a Test button) and the web import's `kind`/`mailbox`; the line in `instructions.md`, the allow rule in `ALLOW_RULES` and `vitrine access` offering `vitrine mail`, all three only while the setting is on.
 
 # The extractor
 
