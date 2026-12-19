@@ -677,10 +677,7 @@ function RemoveDialog({
         )}
         <AlertDialogFooter>
           <AlertDialogCancel>{CONNECTIONS.cancel}</AlertDialogCancel>
-          <AlertDialogAction
-            className="bg-destructive text-white hover:bg-destructive/90"
-            onClick={() => app && remove.mutate(app)}
-          >
+          <AlertDialogAction variant="destructive" onClick={() => app && remove.mutate(app)}>
             {app && app.state === 'removing' ? COMPOSIO_APPS.removeAgain : CONNECTIONS.remove}
           </AlertDialogAction>
         </AlertDialogFooter>

@@ -152,6 +152,7 @@ describe('the text edits', () => {
       'Bash(vitrine suggest *)',
       'Bash(vitrine vault *)',
       'Bash(vitrine access *)',
+      'Bash(vitrine mail *)',
     ]);
     const bare = '{\n  "model": "opus"\n}\n';
     const once = installHooks(bare, BIN, ON);

@@ -171,10 +171,7 @@ function ConnectionItem({ c }: { c: LoginConnection }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{CONNECTIONS.cancel}</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
-              onClick={() => remove.mutate()}
-            >
+            <AlertDialogAction variant="destructive" onClick={() => remove.mutate()}>
               {CONNECTIONS.remove}
             </AlertDialogAction>
           </AlertDialogFooter>

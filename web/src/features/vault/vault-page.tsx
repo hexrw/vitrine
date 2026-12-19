@@ -447,11 +447,21 @@ function VaultOpen({
             <Plus aria-hidden="true" />
             {NEW_ENTRY}
           </Button>
-          <Button size="sm" variant="outline" onClick={() => openDialog('mailbox')}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="max-sm:hidden"
+            onClick={() => openDialog('mailbox')}
+          >
             <Mail aria-hidden="true" />
             {ADD_MAILBOX}
           </Button>
-          <Button size="sm" variant="outline" onClick={() => openDialog('import')}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="max-sm:hidden"
+            onClick={() => openDialog('import')}
+          >
             <Upload aria-hidden="true" />
             {VAULT.header.import}
           </Button>
