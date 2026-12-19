@@ -28,7 +28,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { toastFailure } from '@/features/errors/toast-failure';
-import { ago } from '@/lib/format';
+import { ago, clockTime } from '@/lib/format';
 import { DECIDE } from '@/lib/glossary-improvements';
 import { reviewAbout, reviewBlocked, reviewerLines, reviewerRun } from '@/lib/improvements';
 
@@ -75,9 +75,7 @@ export function ReviewerPanel({ now, ask }: { now: number; ask?: boolean }) {
         )}
         {status.nextSweepAt && lines.on && (
           <p className="text-muted-foreground text-xs">
-            {DECIDE.nextSweep(
-              new Date(status.nextSweepAt).toLocaleTimeString([], { timeStyle: 'short' }),
-            )}
+            {DECIDE.nextSweep(clockTime(status.nextSweepAt))}
           </p>
         )}
       </div>

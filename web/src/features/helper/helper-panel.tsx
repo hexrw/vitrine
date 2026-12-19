@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useNow } from '@/hooks/use-now';
 import { loadNewSessionDialog } from '@/lazy';
 import { HELPER } from '@/lib/glossary';
@@ -293,7 +294,21 @@ export function HelperPanel({
           {state && (
             <p className="truncate text-muted-foreground text-xs">
               {HELPER_TEXT.model(state.model)} ·{' '}
-              {HELPER_TEXT.today(money(state.today.costUsd), money(state.today.capUsd))}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  {/* Focusable, so the keyboard reaches the tooltip that explains the cap. */}
+                  <span
+                    // biome-ignore lint/a11y/noNoninteractiveTabindex: a tooltip's trigger.
+                    tabIndex={0}
+                    className="rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  >
+                    {HELPER_TEXT.today(money(state.today.costUsd), money(state.today.capUsd))}
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-72">
+                  {HELPER_TEXT.todayHint(money(state.today.capUsd))}
+                </TooltipContent>
+              </Tooltip>
             </p>
           )}
         </div>

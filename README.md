@@ -26,6 +26,8 @@ A local board of Claude Code sessions and what each one produced: videos, screen
 
 Install with `./install.sh`, on your own Mac or Linux machine, with your own Claude Code. The Ansible deploy is for the repository's own machines ([below](#for-the-repositorys-own-deploy)).
 
+Supported systems: macOS and Linux, where `install.sh` runs the two services as launchd agents or as systemd user units; Windows is not supported. macOS gets most of the use, so on Linux the desktop parts (notifications through `notify-send`, screenshots and recordings with Chromium's system libraries) and the services on a desktop session rather than a server are the least tested.
+
 ### Before you start
 
 | Need | Why | Check or get it |

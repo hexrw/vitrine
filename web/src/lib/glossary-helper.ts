@@ -50,6 +50,9 @@ export const HELPER_TEXT = {
   stopped: 'Stopped.',
   failed: 'No answer',
   today: (cost: string, cap: string) => `${cost} of ${cap} today`,
+  /** The tooltip of the line above: what the cap is and where it is changed. */
+  todayHint: (cap: string) =>
+    `The helper may spend ${cap} a day at list price; past it, it waits for tomorrow. Change it in Settings, Helper, Daily limit.`,
   model: (name: string) => name.charAt(0).toUpperCase() + name.slice(1),
   limitWarning: 'Close to your Claude usage limit.',
   limitReached: (at: string | null) =>

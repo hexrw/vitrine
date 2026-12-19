@@ -1,9 +1,19 @@
 // What install.sh shows before it asks: `vitrine hooks install --plan` and the lines behind it name
 // every hook and allow rule an install writes, and the README's list of what an install changes
 // names the same ones. install.sh's question itself (the terminal, --yes, exit 2) has no test
-// here: no test runs the installer.
+// here: no test runs the installer. One of its functions does run alone: launchd_start, the
+// agent's bootstrap tried again while launchd refuses it.
 import { afterAll, describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { MIN_CLAUDE } from '../src/core/agent/claude.ts';
 import { installChatHooks, uninstallChatHooks } from '../src/hooks/chat-hooks.ts';
@@ -16,7 +26,7 @@ import {
   uninstallHooks,
   VAULT_RULE,
 } from '../src/hooks/settings.ts';
-import { makeCli, stubClaude } from './run-cli.ts';
+import { child, makeCli, stubClaude } from './run-cli.ts';
 
 const BIN = '/Users/me/.local/bin/vitrine';
 const CHAT = { base: 'http://127.0.0.1:4747', secret: 'secret' };
@@ -181,5 +191,68 @@ describe('vitrine hooks install --plan', () => {
       `remove ${realpathSync(settings)}.vitrine-backup, the copy made at install`,
     );
     expect(readFileSync(settings, 'utf8')).toBe(installed);
+  });
+});
+
+describe("install.sh's launchd_start", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'vitrine-launchd-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const source = readFileSync(resolve(import.meta.dir, '../install.sh'), 'utf8');
+  const fn = /^launchd_start\(\) \{\n[\s\S]*?\n\}\n/m.exec(source)?.[0] ?? '';
+  // A launchctl that refuses the first `refusals` bootstraps as launchd does right after a
+  // bootout, and a sleep that only counts: the test waits for neither.
+  const stub = (name: string, body: string) => {
+    writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(dir, name), 0o755);
+  };
+  stub(
+    'launchctl',
+    [
+      `n=$(cat "${dir}/tries" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "${dir}/tries"`,
+      `[ "$n" -gt "$(cat "${dir}/refusals")" ] || { echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; }`,
+    ].join('\n'),
+  );
+  stub('sleep', `echo "$1" >> "${dir}/slept"`);
+  writeFileSync(join(dir, 'run.sh'), `set -eu\n${fn}launchd_start "$1"\necho started\n`);
+  const run = async (refusals: number) => {
+    for (const f of ['tries', 'slept']) rmSync(join(dir, f), { force: true });
+    writeFileSync(join(dir, 'refusals'), String(refusals));
+    const ran = await child(['/bin/sh', join(dir, 'run.sh'), '/Users/me/agent.plist'], {
+      env: { ...process.env, PATH: `${dir}:/usr/bin:/bin` },
+    });
+    const read = (f: string) =>
+      existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : '';
+    return {
+      ...ran,
+      tries: Number(read('tries')),
+      slept: read('slept').trim().split('\n').filter(Boolean),
+    };
+  };
+
+  test('is in install.sh, and both agents start through it', () => {
+    expect(fn).toContain('launchctl bootstrap');
+    expect(source).toContain('launchd_start "$PLIST" || exit 1');
+    expect(source).toContain('launchd_start "$SPLIST" || exit 1');
+  });
+
+  test('a refusal or three: tried again, two seconds apart, and the agent starts', async () => {
+    const once = await run(1);
+    expect(once.code).toBe(0);
+    expect(once.out).toBe('started\n');
+    expect(once.tries).toBe(2);
+    expect(once.slept).toEqual(['2']);
+    const thrice = await run(3);
+    expect(thrice.code).toBe(0);
+    expect(thrice.tries).toBe(4);
+  });
+
+  test("four refusals stop it loudly with launchd's words and how to start it by hand", async () => {
+    const ran = await run(4);
+    expect(ran.code).toBe(1);
+    expect(ran.out).toBe('');
+    expect(ran.tries).toBe(4);
+    expect(ran.err).toContain('launchd did not start /Users/me/agent.plist after 4 tries');
+    expect(ran.err).toContain('Bootstrap failed: 5');
+    expect(ran.err).toContain('launchctl bootstrap gui/');
   });
 });

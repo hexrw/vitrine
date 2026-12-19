@@ -90,6 +90,10 @@ test('the Usage page: ranges, the split, the most expensive sessions and one ses
   await expect(
     main.getByRole('heading', { name: /per day, own conversations and subagents/ }),
   ).toBeVisible();
+  // The chart is named by its heading, not by its axis labels.
+  await expect(
+    main.getByRole('application', { name: /per day, own conversations and subagents/ }),
+  ).toBeVisible();
 
   // Ranges: 30 days and today by pointer, back to 7 days by keyboard, then a custom one.
   await page.getByRole('radio', { name: '30 days' }).click();
