@@ -26,13 +26,14 @@ import {
 import { getSettings } from '../core/settings.ts';
 import { callerVaults, FOUND_BY, vaultCallerOf } from '../core/vault/agent.ts';
 import { type FindSession, sessionByProcess } from '../core/vault/caller.ts';
-import { mailboxAccount, mailboxesFor } from '../core/vault/contents.ts';
+import { listEntries, listVaults, mailboxAccount, mailboxesFor } from '../core/vault/contents.ts';
 import { VaultError } from '../core/vault/errors.ts';
 import type { Vault } from '../core/vault/vault.ts';
 import type {
   MailAgentBox,
   MailAgentBoxesResponse,
   MailAgentBoxRefusal,
+  MailAgentCountsResponse,
   MailAgentFindResponse,
   MailAgentFoldersResponse,
   MailAgentListResponse,
@@ -320,6 +321,24 @@ export function mailAgentRoutes(
         boxes,
         hint: boxes.length === 0 ? NO_MAILBOX : null,
       } satisfies MailAgentBoxesResponse;
+    }),
+  );
+
+  // ---------------------------------------------------------------- counts, for the doctor
+  // How many mailboxes the vault holds, in Global and in projects' vaults: counts only, never a
+  // name or an address, so `vitrine doctor` can say it from any shell. Nothing is recorded.
+  app.get(`${MAIL_AGENT_PREFIX}/counts`, (c) =>
+    answer(c, () => {
+      const vaults = listVaults(vault);
+      const global = new Set(vaults.filter((v) => v.global).map((v) => v.id));
+      const boxes = listEntries(vault, { vaultIds: vaults.map((v) => v.id) }).filter(
+        (e) => e.kind === 'mailbox',
+      );
+      const inGlobal = boxes.filter((e) => global.has(e.vaultId)).length;
+      return {
+        global: inGlobal,
+        scoped: boxes.length - inGlobal,
+      } satisfies MailAgentCountsResponse;
     }),
   );
 

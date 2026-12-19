@@ -1,5 +1,6 @@
 // The check as a session asks the owner (docs/access.md, "When a session asks"): whether what it
-// asks reads like a missing login, password, code, token, account, app or tool; the searches it
+// asks reads like a missing login, password, code, token, account, app or tool, or mail a mailbox
+// would hold (a code sent by e-mail, a confirmation or sign-in link, a password reset); the searches it
 // made, read back from the vault's record; what Vitrine decides; and the lines the session and
 // the owner read. Pure: src/cli/ask-check.ts runs the search and reads the store.
 import type { AccessHit, AccessKind, AccessVaultState } from '../shared/types.ts';
@@ -64,11 +65,31 @@ const INSTALL = new Set(['install', 'installs', 'installed', 'installing']);
 /** Words naming an app or a tool; every other word naming something missing names a login. */
 const TOOL_NAMES = new Set(['tool', 'tools', 'app', 'apps']);
 
+/** A code of these kinds may come by e-mail: "the e-mail code", "the verification code". */
+// biome-ignore format: a list
+const MAIL_CODE_KINDS = new Set([
+  'mail', 'email', 'confirmation', 'verification', 'login', 'signin', 'security', 'activation',
+]);
+
+/** A link or a mail of these kinds comes by e-mail: "the sign-in link", "the confirmation mail". */
+// biome-ignore format: a list
+const MAIL_KINDS = new Set([
+  'confirmation', 'confirm', 'verification', 'verify', 'activation', 'login', 'signin', 'magic',
+  'reset', 'invite', 'invitation', 'unlock', 'welcome', 'email', 'mail',
+]);
+
+const LINKS = new Set(['link', 'links']);
+const MAILS = new Set(['mail', 'mails', 'email', 'emails']);
+/** Words saying mail is where a code or a link is: "the code from the e-mail", "it was e-mailed". */
+const IN_MAIL = new Set([...MAILS, 'emailed', 'mailed', 'inbox', 'mailbox']);
+const PASSWORDS = new Set(['password', 'passwords']);
+
 /**
  * What an ask reads like it lacks: a login, a password, a code, a token, an account or access to
- * something (`login`), or an app or a tool (`tool`).
+ * something (`login`), an app or a tool (`tool`), or mail a mailbox would hold (`mail`): a code
+ * sent by e-mail, a confirmation, sign-in or reset link or mail, a password reset.
  */
-export type MissingKind = 'login' | 'tool';
+export type MissingKind = 'login' | 'tool' | 'mail';
 
 /** Before the word, in the same sentence: someone needs, lacks or asks for it. */
 // biome-ignore format: a list
@@ -111,18 +132,66 @@ export function readsLikeMissing(text: string, opts: { asking?: boolean } = {}):
   return missingKinds(text, opts).size > 0;
 }
 
+/** Whether the words before position `i` are "sign in", "log in", "sign up": "the sign-in link". */
+const signIn = (w: readonly string[], i: number): boolean =>
+  ['in', 'up'].includes(w[i - 1] ?? '') && ['sign', 'log'].includes(w[i - 2] ?? '');
+
+/** After a link or a mail, in the same sentence: it has not come. */
+const ARRIVE = new Set(['arrive', 'arrives', 'arrived', 'come', 'came', 'received']);
+
+/** Verbs of giving: after "I" or "we" they are the session's own act ("should I send the e-mail"). */
+const GIVING = new Set(['send', 'share', 'give', 'provide', 'grant']);
+
+/** asksBefore, without the session's own giving: "Should I send the confirmation e-mail?" asks nothing. */
+function asksForMail(w: readonly string[], i: number): boolean {
+  const own = w.map((x, j) =>
+    GIVING.has(x) && ['i', 'we', 'll'].includes(w[j - 1] ?? '') ? '' : x,
+  );
+  return asksBefore(own, i);
+}
+
+/**
+ * Whether the word at `i` reads like mail a mailbox would hold: a code of a kind that comes by
+ * e-mail, alone as a code of a kind reads ("the e-mail code"); asked for (asksForMail, `asking`)
+ * or said not to have come ("expired", "arrived"), a link or a mail of such a kind ("the sign-in
+ * link", "the confirmation e-mail"), a code or a link in a sentence naming mail ("I need the code
+ * from the e-mail"), or a password reset ("I need a password reset").
+ */
+function readsLikeMail(
+  w: readonly string[],
+  i: number,
+  hasMail: boolean,
+  asking: boolean,
+): boolean {
+  const word = w[i] ?? '';
+  const prev = w[i - 1] ?? '';
+  const code = word === 'code' || word === 'codes';
+  if (code && MAIL_CODE_KINDS.has(prev)) return true;
+  const kindOf = (LINKS.has(word) || MAILS.has(word)) && (MAIL_KINDS.has(prev) || signIn(w, i));
+  const inMail = (code || LINKS.has(word)) && hasMail;
+  const reset =
+    word === 'reset' && [prev, w[i + 1] ?? '', w[i + 2] ?? ''].some((x) => PASSWORDS.has(x));
+  if (!kindOf && !inMail && !reset) return false;
+  return asking || asksForMail(w, i) || w.slice(i + 1).some((x) => AFTER.has(x) || ARRIVE.has(x));
+}
+
 /**
  * What a text that reads like something missing (readsLikeMissing) lacks: a tool when it says
- * installing or names a tool or an app, a login for every other word naming one ("token",
- * "password", "access", "the 2FA code"); both when it names both; none when it does not read so.
+ * installing or names a tool or an app, mail when it asks for what a mailbox holds (readsLikeMail:
+ * "the e-mail code", "the reset link"), a login for every other word naming one ("token",
+ * "password", "access", "the 2FA code"); several when it names several; none when it does not
+ * read so. A code of a kind that may come either way ("the verification code") is both a login
+ * (a 2FA secret) and mail.
  */
 export function missingKinds(text: string, opts: { asking?: boolean } = {}): Set<MissingKind> {
   const kinds = new Set<MissingKind>();
   for (const sentence of text.split(/[.?!;:\n]+/)) {
     const w = accessTokens(sentence);
+    const hasMail = w.some((x) => IN_MAIL.has(x));
     for (let i = 0; i < w.length; i++) {
       const word = w[i] ?? '';
       const prev = w[i - 1] ?? '';
+      if (readsLikeMail(w, i, hasMail, opts.asking === true)) kinds.add('mail');
       if (INSTALL.has(word)) kinds.add('tool');
       else if ((word === 'code' || word === 'codes') && CODE_KINDS.has(prev)) kinds.add('login');
       else {
@@ -348,6 +417,7 @@ export function askNamer(text: string): (h: Nameable) => boolean {
 /** What a thing gives: the server's, else (an older one) read from its kind. */
 function givesOf(h: AccessHit): readonly AccessHint[] {
   if (h.gives) return h.gives;
+  if (h.kind === 'mailbox') return ['mail', 'code'];
   if (h.kind === 'connection') return ['login', 'token'];
   return h.kind === 'vault' ? ['login'] : [];
 }
@@ -360,10 +430,12 @@ function givesOf(h: AccessHit): readonly AccessHint[] {
  * question tool, for a tool ask, when the ask names it ("I need to install the quarvex tool":
  * vitrine quarvex) or its name and summary hold all it asks for ("I need a tool to take a
  * screenshot": vitrine shot, "Take screenshots…"). Either, as before, when it holds every word
- * asked. Anything else, a partial match, only might be related: "I need a token for the payment
- * provider" names no connection.
+ * asked. A mailbox, for a mail ask, whoever sent the mail: "I need the code from the confirmation
+ * e-mail" is turned back by every mailbox the search found. Anything else, a partial match, only
+ * might be related: "I need a token for the payment provider" names no connection.
  */
 export function turnsBack(h: AccessHit, kinds: ReadonlySet<MissingKind>, text: string): boolean {
+  if (h.kind === 'mailbox') return kinds.has('mail');
   const login = h.kind === 'vault' || h.kind === 'connection';
   if (!kinds.has(login ? 'login' : 'tool')) return false;
   if (h.partial !== true) return true;
@@ -374,7 +446,9 @@ export function turnsBack(h: AccessHit, kinds: ReadonlySet<MissingKind>, text: s
     return fit !== null && !fit.partial;
   }
   const gives = givesOf(h);
-  return named && [...accessQuery(askObject(text).join(' ')).hints].every((k) => gives.includes(k));
+  // Mail is a mailbox's to give: a login is asked for the other kinds it names.
+  const asked = [...accessQuery(askObject(text).join(' ')).hints].filter((k) => k !== 'mail');
+  return named && asked.every((k) => gives.includes(k));
 }
 
 /** Said when more things turn an ask back than are shown. */

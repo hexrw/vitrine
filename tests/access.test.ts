@@ -8,9 +8,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import type { AccessResult } from '../src/cli/access.ts';
+import { ACCESS_WHICH_CODE, type AccessResult } from '../src/cli/access.ts';
 import {
   ACCESS_TOOLS_CAP,
+  type AccessHaystack,
   accessFit,
   accessQuery,
   rankAccess,
@@ -23,14 +24,17 @@ import type { Credentials } from '../src/core/providers/credentials.ts';
 import * as t from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
-import { createEntry, createVault } from '../src/core/vault/contents.ts';
+import { createEntry, createVault, listVaults } from '../src/core/vault/contents.ts';
 import { recordUse } from '../src/core/vault/uses.ts';
 import { Vault } from '../src/core/vault/vault.ts';
 import {
+  ACCESS_MAIL_NO_VAULT,
+  ACCESS_MAIL_OFF,
   ACCESS_VAULT_LOCKED,
   ACCESS_VAULT_NOT_SET_UP,
   ACCESS_VAULT_OFF,
 } from '../src/server/access-routes.ts';
+import { NO_MAILBOX } from '../src/server/mail-agent-routes.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import type { AccessHit } from '../src/shared/types.ts';
 import { makeCli, type Run } from './run-cli.ts';
@@ -53,8 +57,10 @@ const BILLING_PASSWORD = 'billing-Pa55word-4471';
 const TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
 const GH_TOKEN = 'gh-token-marker-11223344';
 const JIRA_TOKEN = 'jira-token-marker-55667788';
+const MAILBOX_PASSWORD = 'mailbox-Pa55word-5813';
 const SECRETS = [
   MASTER,
+  MAILBOX_PASSWORD,
   STAGING_PASSWORD,
   DEPLOY_KEY,
   BLOG_PASSWORD,
@@ -204,6 +210,45 @@ describe('the pieces', () => {
     // One of two is half: a fit only through a word that is not a kind.
     expect(accessFit(accessQuery('billing token'), { name: 'billing' })?.partial).toBe(true);
     expect(accessFit(accessQuery('billing token'), { name: 'x', gives: ['token'] })).toBeNull();
+  });
+
+  test('mail: "e-mail" is one word; a mailbox holds an ask for mail or a code, whoever sent it', () => {
+    const box: AccessHaystack = {
+      name: 'Team inbox',
+      keys: ['team@example.net'],
+      gives: ['mail', 'code'],
+      anySender: true,
+    };
+    const billing: AccessHaystack = {
+      name: 'Billing',
+      keys: ['https://billing.example.com', 'finance'],
+      gives: ['login', 'code'],
+    };
+    const q = accessQuery('the e-mail code for billing');
+    expect(q.words).toEqual(['email', 'code', 'billing']);
+    expect([...q.hints].sort()).toEqual(['code', 'mail']);
+    // The sender's word scores as a site would (2), each kind given asked 1.
+    expect(accessFit(q, box)).toEqual({ score: 4, partial: false });
+    // The 2FA entry does not give mail: a partial fit, left out beside the whole one.
+    expect(accessFit(q, billing)?.partial).toBe(true);
+    // A login word asked for mail is what the mail is for.
+    for (const text of ['the sign-in link', 'password reset for staging', 'confirmation mail']) {
+      expect(accessFit(accessQuery(text), box)?.partial).toBe(false);
+      expect(accessFit(accessQuery(text), billing)).toBeNull();
+    }
+    // A code ask: both, the entry with a 2FA secret and the mailbox.
+    const code = accessQuery('the verification code');
+    expect(accessFit(code, box)?.partial).toBe(false);
+    expect(accessFit(code, billing)?.partial).toBe(false);
+    // Not asked for mail or a code: matched as any thing, by name and address only.
+    expect(accessFit(accessQuery('staging admin login'), box)).toBeNull();
+    expect(accessFit(accessQuery('billing'), box)).toBeNull();
+    expect(accessFit(accessQuery('team'), box)?.partial).toBe(false);
+    // A word of mail is a word too: found in a description.
+    expect(accessFit(accessQuery('link'), { name: 'x', text: 'Adds a link to the page' })).toEqual({
+      score: 1,
+      partial: false,
+    });
   });
 
   test('whole words, plurals and stems: never inside another word', () => {
@@ -522,5 +567,136 @@ describe('vitrine access', () => {
     db.sqlite.exec('PRAGMA wal_checkpoint(TRUNCATE)');
     const bytes = readFileSync(join(ROOT, 'vitrine.db')).toString('latin1');
     expect(holdsSecret(bytes)).toBe(false);
+  });
+});
+
+describe('mailboxes', () => {
+  const mailbox = (name: string, address: string, vaultId?: string) =>
+    createEntry(vault, {
+      ...(vaultId ? { vaultId } : {}),
+      name,
+      kind: 'mailbox',
+      username: address,
+      password: MAILBOX_PASSWORD,
+      mailbox: { address, host: '127.0.0.1', port: 993 },
+    });
+
+  test('set up: unlocked, a mailbox in the shop project and one in the blog project', async () => {
+    await vault.unlock({ password: MASTER });
+    const byName = new Map(listVaults(vault).map((v) => [v.name, v.id]));
+    mailbox('Shop inbox', 'agent@shop.example.net', byName.get('Shop'));
+    mailbox('Blog inbox', 'agent@blog.example.net', byName.get('Blog'));
+  });
+
+  test('reading them off: an ask for an e-mail code hears so, any other nothing; never a login', async () => {
+    const code = await access(['e-mail code']);
+    expect(code.out).toContain(ACCESS_MAIL_OFF);
+    expect(code.out).not.toContain('[mailbox]');
+    expect(code.out).not.toContain('Shop inbox');
+    const jira = await access(['jira']);
+    expect(jira.out).not.toMatch(/mailbox/i);
+    // A mailbox entry is never offered as a login, whatever the setting.
+    const login = await access(['shop login']);
+    expect(login.out).not.toContain('Shop inbox');
+    noSecret(code);
+  });
+
+  test('on, none in reach: said to an ask for mail, not to another', async () => {
+    setSettings(db, { mailboxes: true });
+    // A shell reaches Global alone, which holds no mailbox yet.
+    const run = await access(['e-mail code'], { shell: true });
+    expect(run.out).toContain(NO_MAILBOX);
+    expect(run.out).not.toContain('[mailbox]');
+    expect(run.out).toContain('mailboxes (0 in reach)');
+    expect((await access(['jira'], { shell: true })).out).not.toContain(NO_MAILBOX);
+  });
+
+  test('a mailbox added to Global', () => {
+    mailbox('Team inbox', 'team@example.net');
+  });
+
+  test('"e-mail code": the mailboxes in reach with their commands, never a password', async () => {
+    const run = await access(['e-mail code']);
+    expect(run.code).toBe(0);
+    expect(run.out).toContain('Team inbox  [mailbox]');
+    expect(run.out).toContain('Shop inbox  [mailbox]');
+    expect(run.out).not.toContain('Blog inbox');
+    expect(run.out).not.toContain('[vault entry]');
+    expect(run.out).toContain('team@example.net');
+    // Two in reach: each command names its mailbox.
+    expect(run.out).toContain('vitrine mail code --from <site> --box "Team inbox"');
+    expect(run.out).toContain('vitrine mail read <uid> --box "Shop inbox"');
+    expect(run.out).toContain('mailboxes (2 in reach)');
+    expect(run.out).not.toContain(ACCESS_MAIL_OFF);
+    noSecret(run);
+    expect((await access(['jira'])).code).toBe(0);
+  });
+
+  test('the asks of mail find them; a code ask finds the 2FA entries too, saying which is which', async () => {
+    for (const ask of [
+      'the sign-in link',
+      'the reset link',
+      'the confirmation mail',
+      'password reset for staging',
+      'e-mail code for billing',
+    ]) {
+      const run = await access([ask]);
+      expect(run.out).toContain('Shop inbox  [mailbox]');
+      expect(run.out).toContain('vitrine mail link --from <site>');
+      expect(run.out).not.toContain('[vault entry]');
+    }
+    const code = await access(['the verification code']);
+    expect(code.out).toContain('[mailbox]');
+    expect(code.out).toContain('staging admin  [vault entry]');
+    expect(code.out).toContain('Billing  [vault entry]');
+    expect(code.out).toContain(ACCESS_WHICH_CODE);
+    const login = await access(['staging admin login']);
+    expect(login.out).not.toContain('[mailbox]');
+    expect(login.out).not.toContain(ACCESS_WHICH_CODE);
+  });
+
+  test("a shell reaches Global's mailbox alone, its commands without --box", async () => {
+    const run = await access(['e-mail code'], { shell: true });
+    expect(run.out).toContain('Team inbox  [mailbox]');
+    expect(run.out).not.toContain('Shop inbox');
+    expect(run.out).toContain('vitrine mail code --from <site>');
+    expect(run.out).not.toContain('--box');
+  });
+
+  test("--json: the mailboxes' state, the hits and which is which", async () => {
+    const run = await access(['the verification code', '--json']);
+    const result = JSON.parse(run.out) as AccessResult;
+    expect(result.mail).toEqual({ state: 'searched', message: null });
+    expect(result.which).toBe(ACCESS_WHICH_CODE);
+    const box = result.hits.find((h) => h.kind === 'mailbox');
+    expect(box?.gives).toEqual(['mail', 'code']);
+    expect(box?.usable).toBe(true);
+    noSecret(run);
+  });
+
+  test('the vault locked: the mailboxes were not searched either, said once', async () => {
+    vault.lock('owner');
+    const run = await access(['e-mail code']);
+    expect(run.out).toContain(ACCESS_VAULT_LOCKED);
+    expect(run.out).toContain(ACCESS_MAIL_NO_VAULT);
+    expect(run.out).not.toContain('[mailbox]');
+    const jira = await access(['jira']);
+    expect(jira.out).not.toContain(ACCESS_MAIL_NO_VAULT);
+  });
+
+  test('recorded with the mailboxes counted while they are searched', () => {
+    const uses = db.select().from(t.vaultUses).where(eq(t.vaultUses.act, 'access')).all();
+    expect(
+      uses.some((u) =>
+        /^access "e-mail code": 2 found \(vault 0, mailboxes 2, connections 0,/.test(
+          u.detail ?? '',
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      uses.some((u) =>
+        /^access "jira": \d+ found \(vault 0, mailboxes 0, connections 1,/.test(u.detail ?? ''),
+      ),
+    ).toBe(true);
   });
 });

@@ -1,8 +1,9 @@
-// What a switch of a setting changes outside the store, at once. The vault (docs/vault.md): its
-// allow rule in Claude Code's settings.json (vaultRuleEdit, only where Vitrine's hooks are). The
-// Vitrine block of the global instructions (refreshBlock, only where the block is) holds the parts
-// marked for the vault, the heavy slot, improvements and the question tool only while each is on,
-// as install.sh writes it, so a switch of any of them writes the block again. Run by the settings'
+// What a switch of a setting changes outside the store, at once. The vault (docs/vault.md) and the
+// mailboxes (docs/mail.md): each one's allow rule in Claude Code's settings.json (ruleEdit, only
+// where Vitrine's hooks are). The Vitrine block of the global instructions (refreshBlock, only
+// where the block is) holds the parts marked for the vault, the mailboxes, the heavy slot,
+// improvements and the question tool only while each is on, as install.sh writes it, so a switch
+// of any of them writes the block again. Run by the settings'
 // routes (src/server/settings-routes.ts) and `vitrine settings set|reset`; the heavy slot's switch
 // (`vitrine slot on|off`, the slot's config route) runs followSlot.
 import { join } from 'node:path';
@@ -10,7 +11,7 @@ import { claudeDir, rootDir } from '../core/paths.ts';
 import { readConfig } from '../core/slot-config.ts';
 import type { AppSettings } from '../shared/types.ts';
 import { type BlockFlags, refreshBlock } from './instructions.ts';
-import { editSettingsFile, VAULT_RULE, vaultRuleEdit } from './settings.ts';
+import { editSettingsFile, MAIL_RULE, ruleEdit, VAULT_RULE } from './settings.ts';
 
 export interface FollowPlaces {
   /** Claude Code's folder: settings.json and CLAUDE.md (tests: a temporary one). */
@@ -22,11 +23,16 @@ export interface FollowPlaces {
 }
 
 /** The settings the block's marked parts follow. */
-export type BlockSettings = Pick<AppSettings, 'vault' | 'improvements' | 'questionTool'>;
+export type BlockSettings = Pick<
+  AppSettings,
+  'vault' | 'mailboxes' | 'improvements' | 'questionTool'
+>;
 
 /** The block's features from the settings (each at its default when unset) and the slot's switch. */
 export const blockFlags = (settings: BlockSettings, slot: boolean): BlockFlags => ({
   vault: settings.vault === true,
+  // The mailboxes' sentence needs the vault on too: they live in it.
+  mailboxes: settings.vault === true && settings.mailboxes === true,
   slot,
   improvements: settings.improvements !== false,
   questionTool: settings.questionTool !== false,
@@ -58,13 +64,18 @@ export function followSettings(
   const was = blockFlags(before, false);
   const now = blockFlags(after, false);
   const lines: string[] = [];
-  if (was.vault !== now.vault) {
+  // Each allow rule follows its own setting: the vault's `vault`, the mailboxes' `mailboxes`.
+  const rules: [string, boolean | undefined, boolean | undefined][] = [
+    [VAULT_RULE, before.vault, after.vault],
+    [MAIL_RULE, before.mailboxes, after.mailboxes],
+  ];
+  for (const [rule, from, to] of rules) {
+    const on = to === true;
+    if ((from === true) === on) continue;
     const settings = join(claude, 'settings.json');
     try {
-      if (editSettingsFile(settings, vaultRuleEdit(now.vault)).changed) {
-        lines.push(
-          `${now.vault ? 'added' : 'removed'} the allow rule ${VAULT_RULE} in ${settings}`,
-        );
+      if (editSettingsFile(settings, ruleEdit(rule, on)).changed) {
+        lines.push(`${on ? 'added' : 'removed'} the allow rule ${rule} in ${settings}`);
       }
     } catch (error) {
       lines.push(`${settings} left as it is: ${message(error)}`);
@@ -72,6 +83,7 @@ export function followSettings(
   }
   const changed = [
     was.vault !== now.vault ? said(now.vault, 'the vault') : null,
+    was.mailboxes !== now.mailboxes ? said(now.mailboxes, 'the mailboxes') : null,
     was.improvements !== now.improvements ? said(now.improvements, 'improvements') : null,
     was.questionTool !== now.questionTool ? said(now.questionTool, 'the ask_owner tool') : null,
   ].filter((part): part is string => part !== null);

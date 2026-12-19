@@ -12,6 +12,7 @@ import {
   allowRules,
   HOOKS,
   installHooks,
+  MAIL_RULE,
   uninstallHooks,
   VAULT_RULE,
 } from '../src/hooks/settings.ts';
@@ -21,10 +22,10 @@ const BIN = '/Users/me/.local/bin/vitrine';
 const CHAT = { base: 'http://127.0.0.1:4747', secret: 'secret' };
 /**
  * A whole install's settings: every hook, the heavy slot's and the question tool's included, and
- * every allow rule (the vault's: `vault`).
+ * every allow rule (the vault's: `vault`; the mailboxes': `mail`).
  */
-const full = (text: string, slot = true, vault = true) =>
-  installChatHooks(installHooks(text, BIN, { slot, ask: true, vault }), CHAT);
+const full = (text: string, slot = true, vault = true, mail = true) =>
+  installChatHooks(installHooks(text, BIN, { slot, ask: true, vault, mail }), CHAT);
 /** Whether a plan line adds the hook of this event (PostToolUse is not PostToolUseFailure). */
 const adds = (line: string, event: string) =>
   line.startsWith(`add hook ${event}:`) || line.startsWith(`add hook ${event} on `);
@@ -60,6 +61,20 @@ describe('settingsPlan', () => {
     ]);
     expect(settingsPlan(full(before, true, false), before, { bin: BIN, slot: true })).toEqual([
       `add allow rule ${VAULT_RULE}`,
+    ]);
+  });
+
+  test("the mailboxes' rule only while reading them is on: switched off, an update lists its removal", () => {
+    const off = settingsPlan('', full('', true, true, false), { bin: BIN, slot: true, ask: true });
+    expect(off).not.toContain(`add allow rule ${MAIL_RULE}`);
+    expect(off).toContain(`add allow rule ${VAULT_RULE}`);
+    const before = full('');
+    const without = full(before, true, true, false);
+    expect(settingsPlan(before, without, { bin: BIN, slot: true })).toEqual([
+      `remove allow rule ${MAIL_RULE}`,
+    ]);
+    expect(settingsPlan(without, before, { bin: BIN, slot: true })).toEqual([
+      `add allow rule ${MAIL_RULE}`,
     ]);
   });
 
@@ -140,6 +155,8 @@ describe('vitrine hooks install --plan', () => {
     // The vault is off in a new store: its rule is not written.
     for (const rule of allowRules()) expect(lines).toContain(`add allow rule ${rule}`);
     expect(lines).not.toContain(`add allow rule ${VAULT_RULE}`);
+    // Nor the mailboxes': reading them is off in a new store.
+    expect(lines).not.toContain(`add allow rule ${MAIL_RULE}`);
     expect(lines).toContain(`copy ${settings} to ${copy} first`);
     expect(lines.some((l) => l.startsWith('add the ask_owner tool for every session'))).toBe(true);
     expect(readFileSync(settings, 'utf8')).toBe(USERS);

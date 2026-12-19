@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
+import { mailboxesDoctorLine } from '../src/cli/mail.ts';
 import { open } from '../src/core/db.ts';
 import * as t from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
@@ -26,6 +27,7 @@ import { AGENT_LOCKED, SESSION_HEADER } from '../src/server/vault-agent-routes.t
 import type {
   MailAgentBoxesResponse,
   MailAgentBoxRefusal,
+  MailAgentCountsResponse,
   MailAgentFindResponse,
   MailAgentFoldersResponse,
   MailAgentListResponse,
@@ -413,5 +415,41 @@ describe('the record and the failures', () => {
     expect(asked[0]?.count).toBe(2);
     await vault.unlock({ password: MASTER });
     expect((await mail('GET', '', undefined, SHOP)).status).toBe(200);
+  });
+});
+
+describe('the counts, for vitrine doctor', () => {
+  test("how many in Global and in projects' vaults, from any caller: counts only", async () => {
+    const counted = await mail('GET', '/counts');
+    expect(counted.status).toBe(200);
+    const answer = counted.json<MailAgentCountsResponse>();
+    expect(Object.keys(answer).sort()).toEqual(['global', 'scoped']);
+    // Shop inbox and Blog inbox are scoped; Team inbox and the failures' mailboxes are Global's.
+    expect(answer.scoped).toBe(2);
+    expect(answer.global).toBeGreaterThanOrEqual(1);
+    expect(counted.text).not.toContain('inbox');
+    expect((await mail('GET', '/counts', undefined, SHOP)).json()).toEqual(answer);
+    vault.lock('owner');
+    expect((await mail('GET', '/counts')).status).toBe(423);
+    await vault.unlock({ password: MASTER });
+    setSettings(db, { mailboxes: false });
+    expect((await mail('GET', '/counts')).status).toBe(403);
+    setSettings(db, { mailboxes: true });
+  });
+
+  test("the doctor's line: off; on with the vault off; on with the counts; not counted", () => {
+    expect(mailboxesDoctorLine(false, true, '')).toBe('off (vitrine settings set mailboxes true)');
+    expect(mailboxesDoctorLine(true, false, '')).toBe(
+      'on, but the vault is off, so none can be read (Settings, Vault)',
+    );
+    expect(mailboxesDoctorLine(true, true, { global: 1, scoped: 3 })).toBe(
+      'on, 1 mailbox in reach of all projects (the Global vault) and 3 scoped to a project',
+    );
+    expect(mailboxesDoctorLine(true, true, { global: 0, scoped: 0 })).toBe(
+      'on, 0 mailboxes in reach of all projects (the Global vault) and 0 scoped to a project',
+    );
+    expect(mailboxesDoctorLine(true, true, 'the vault is locked')).toBe(
+      'on; not counted: the vault is locked',
+    );
   });
 });

@@ -31,7 +31,9 @@ import {
   installedRules,
   installHooks,
   isVitrineCommand,
+  MAIL_RULE,
   removeAt,
+  ruleEdit,
   uninstallHooks,
   VAULT_RULE,
   vaultRuleEdit,
@@ -221,13 +223,15 @@ describe('the text edits', () => {
   });
 
   test("the vault's rule only while the vault is on: an install with it off takes it out, a switch adds or removes it", () => {
-    expect(allowRules()).toEqual(ALLOW_RULES.filter((rule) => rule !== VAULT_RULE));
-    expect(allowRules({ vault: true })).toEqual([...ALLOW_RULES]);
+    const noMail = ALLOW_RULES.filter((rule) => rule !== MAIL_RULE);
+    expect(allowRules()).toEqual(noMail.filter((rule) => rule !== VAULT_RULE));
+    expect(allowRules({ vault: true })).toEqual(noMail);
+    expect(allowRules({ vault: true, mail: true })).toEqual([...ALLOW_RULES]);
     const bare = '{\n  "model": "opus"\n}\n';
     const off = installHooks(bare, BIN);
     expect(installedRules(off)).toEqual(allowRules());
     const on = installHooks(off, BIN, { vault: true });
-    expect(installedRules(on)).toEqual([...ALLOW_RULES]);
+    expect(installedRules(on)).toEqual(noMail);
     // An install made while the rule went in for everyone, run again with the vault off.
     expect(installHooks(on, BIN)).toBe(off);
     expect(uninstallHooks(on)).toBe(bare);
@@ -240,6 +244,28 @@ describe('the text edits', () => {
     const theirs = '{"permissions":{"allow":["Bash(vitrine vault *)"]}}';
     expect(vaultRuleEdit(false)(theirs)).toBe(theirs);
     expect(vaultRuleEdit(true)(bare)).toBe(bare);
+  });
+
+  test("the mailboxes' rule only while reading them is on, as the vault's follows the vault", () => {
+    const bare = '{\n  "model": "opus"\n}\n';
+    const off = installHooks(bare, BIN);
+    expect(installedRules(off)).not.toContain(MAIL_RULE);
+    const on = installHooks(off, BIN, { mail: true });
+    expect(installedRules(on)).toEqual(allowRules({ mail: true }));
+    expect(installedRules(on)).toContain(MAIL_RULE);
+    expect(installedRules(on)).not.toContain(VAULT_RULE);
+    // Run again with the setting off: the rule goes; with both on: both are in.
+    expect(installHooks(on, BIN)).toBe(off);
+    expect(installedRules(installHooks(on, BIN, { vault: true, mail: true }))).toEqual([
+      ...ALLOW_RULES,
+    ]);
+    expect(uninstallHooks(on)).toBe(bare);
+    expect(ruleEdit(MAIL_RULE, true)(off)).toBe(on);
+    expect(ruleEdit(MAIL_RULE, true)(on)).toBe(on);
+    expect(ruleEdit(MAIL_RULE, false)(on)).toBe(off);
+    const theirs = '{"permissions":{"allow":["Bash(vitrine mail *)"]}}';
+    expect(ruleEdit(MAIL_RULE, false)(theirs)).toBe(theirs);
+    expect(ruleEdit(MAIL_RULE, true)(bare)).toBe(bare);
   });
 
   test('a handler of ours that shares a group with the user’s keeps the user’s', () => {
@@ -439,6 +465,11 @@ describe('vitrine doctor expects what an install writes', () => {
   const hooksLine = async () =>
     (await own.run(['doctor'], { env: QUIET })).out.split('\n').find((l) => l.startsWith('hooks '));
 
+  test('the mailboxes: off by default, said on a line of their own', async () => {
+    const out = (await own.run(['doctor'], { env: QUIET })).out;
+    expect(out).toMatch(/^mailboxes +off \(vitrine settings set mailboxes true\)$/m);
+  });
+
   test('installed after an install; any one part of it taken out is missed', async () => {
     await own.run(['hooks', 'install', '--bin', BIN], { env: QUIET });
     expect(await hooksLine()).toBe(`hooks      installed in ${settings}`);
@@ -480,6 +511,15 @@ describe('vitrine doctor expects what an install writes', () => {
     expect(installCheck(off, { ...only, vault: true }).missing).toEqual([`allow ${VAULT_RULE}`]);
     expect(installCheck(on, { ...only, vault: true }).missing).toEqual([]);
   });
+
+  test("the mailboxes' rule is expected only while reading them is on", () => {
+    const off = installHooks('', BIN);
+    const on = installHooks(off, BIN, { mail: true });
+    const only = { chat: false, ask: false };
+    expect(installCheck(off, only).expected).not.toContain(`allow ${MAIL_RULE}`);
+    expect(installCheck(off, { ...only, mail: true }).missing).toEqual([`allow ${MAIL_RULE}`]);
+    expect(installCheck(on, { ...only, mail: true }).missing).toEqual([]);
+  });
 });
 
 describe('the vault setting, switched: its allow rule and its sentences in the instructions', () => {
@@ -492,15 +532,20 @@ describe('the vault setting, switched: its allow rule and its sentences in the i
   const OWN = '# My rules\n\nKeep it short.\n';
   // The slot off (as followSettings is told here), improvements and the question tool at their
   // default, on.
+  // The mailboxes off (their own switch is below).
   const block = (vault: boolean) =>
-    blockText(OWN, 'add', instructionsBody(source, { ...ALL_ON, slot: false, vault })).text;
+    blockText(
+      OWN,
+      'add',
+      instructionsBody(source, { ...ALL_ON, slot: false, vault, mailboxes: false }),
+    ).text;
   const follow = (was: boolean, now: boolean) =>
     followSettings({ vault: was }, { vault: now }, { claude, root: ROOT, slot: false });
 
   test('instructions.md marks the vault sentences; the block holds them only while the vault is on', () => {
     expect(source).toContain('<!-- if vault --> Logins and 2FA codes I keep');
-    const off = instructionsBody(source, { ...ALL_ON, vault: false });
-    const on = instructionsBody(source, ALL_ON);
+    const off = instructionsBody(source, { ...ALL_ON, vault: false, mailboxes: false });
+    const on = instructionsBody(source, { ...ALL_ON, mailboxes: false });
     for (const text of [off, on]) {
       expect(text).not.toContain('<!--');
       expect(text).toContain('`vitrine access "<what you need>"`');
