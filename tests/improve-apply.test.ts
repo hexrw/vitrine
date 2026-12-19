@@ -256,6 +256,31 @@ describe('applying one change', () => {
     expect(readFileSync(GLOBAL, 'utf8')).toBe(ORIGINAL);
   });
 
+  test('another tool’s marked block comes out byte-identical, or nothing is written', async () => {
+    const other = '<!-- other:start -->\n- Managed by another tool.\n<!-- other:end -->';
+    const withOther = ORIGINAL.replace('- Be concise.\n', `- Be concise.\n\n${other}\n`);
+    writeFileSync(GLOBAL, withOther);
+    const inside = approved({ heading: null, replaces: '- Managed by another tool.' }, '- Mine.');
+    expect((await applyChanges(ctx, [inside], [])).results[0]?.why).toBe(BLOCK_TOUCHED);
+    expect(readFileSync(GLOBAL, 'utf8')).toBe(withOther);
+    const added = approved({ heading: 'Style' }, '- Lead with the answer.');
+    expect((await applyChanges(ctx, [added], [])).results[0]?.outcome).toBe('applied');
+    expect(readFileSync(GLOBAL, 'utf8')).toContain(
+      `- Be concise.\n- Lead with the answer.\n\n${other}\n\n${VITRINE_BLOCK}\n`,
+    );
+  });
+
+  test('no backup, no write: the file stays as it was', async () => {
+    const id = approved({ sectionHash: hashed() });
+    // The backups' folder cannot be made: a file stands in its place.
+    mkdirSync(join(DATA, 'improvements'), { recursive: true });
+    writeFileSync(backupsRoot(DATA), 'not a folder\n');
+    await applyChanges(ctx, [id], []).catch(() => null);
+    expect(readFileSync(GLOBAL, 'utf8')).toBe(ORIGINAL);
+    expect(getSuggestion(db, id)?.state).toBe('approved');
+    rmSync(backupsRoot(DATA), { force: true });
+  });
+
   test('a change that weakens a rule needs the owner’s tick', async () => {
     const id = approved(
       { replaces: '- Never run the whole suite.' },
@@ -597,6 +622,21 @@ describe('the routes', () => {
     );
     expect(local.status).toBe(200);
     expect((await local.json()).results[0].outcome).toBe('applied');
+    // With improveApply off the owner's page is refused as well, and nothing is written.
+    setSettings(db, { improveApply: false });
+    const before = readFileSync(GLOBAL, 'utf8');
+    const off = await app.request(
+      `${IMPROVE_PREFIX}/apply`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
+        body: JSON.stringify({ ids: [approved({ heading: 'Style' }, '- Lead with the answer.')] }),
+      },
+      { requestIP: () => ({ address: '127.0.0.1' }) },
+    );
+    expect(off.status).toBe(403);
+    expect(await off.json()).toEqual({ error: APPLY_OFF });
+    expect(readFileSync(GLOBAL, 'utf8')).toBe(before);
     expect(readApply({ ids: [] })).toHaveProperty('error');
     expect(readApply({ ids: ['sg-1'], agree: ['../x'] })).toHaveProperty('error');
     expect(readApply({ ids: ['sg-1'] })).toEqual({ ids: ['sg-1'], agree: [] });
