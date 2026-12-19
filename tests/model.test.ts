@@ -1699,10 +1699,12 @@ describe("upgrading to Composio's apps", () => {
 });
 
 describe("upgrading to the gate's paired devices", () => {
-  // The last step: the tables of paired devices and their writes.
-  const DEVICES_STEP = MIGRATIONS.length - 1;
+  // The step that makes the tables of paired devices and their writes, found by its content.
+  const DEVICES_STEP = MIGRATIONS.findIndex((m) =>
+    String(m).includes('CREATE TABLE IF NOT EXISTS devices'),
+  );
 
-  test('the step is the last one and makes only devices and device_actions', () => {
+  test('the step makes only devices and device_actions', () => {
     const step = String(MIGRATIONS[DEVICES_STEP]);
     expect(step).toContain('CREATE TABLE IF NOT EXISTS devices');
     expect(step).toContain('CREATE TABLE IF NOT EXISTS device_actions');
@@ -1738,6 +1740,47 @@ describe("upgrading to the gate's paired devices", () => {
     expect(again.sqlite.query('SELECT id, revoked_at FROM devices').all()).toEqual([
       { id: 'd1', revoked_at: null },
     ]);
+    again.sqlite.close();
+  });
+});
+
+describe("upgrading to Composio's relay", () => {
+  // The last step: the scopes' sessions and the record of calls.
+  const RELAY_STEP = MIGRATIONS.length - 1;
+
+  test('the step is the last one and makes only composio_sessions and composio_calls', () => {
+    const step = String(MIGRATIONS[RELAY_STEP]);
+    expect(step).toContain('CREATE TABLE IF NOT EXISTS composio_sessions');
+    expect(step).toContain('CREATE TABLE IF NOT EXISTS composio_calls');
+    expect(step).not.toMatch(/ALTER|DROP|hosted_sessions/);
+  });
+
+  test('a store gains the two empty tables, keeps the rest, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-composio-relay.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE composio_sessions;
+       DROP TABLE composio_calls;
+       INSERT INTO composio_apps (id, user_id, toolkit, created_at, updated_at)
+         VALUES ('a1', 'vitrine_000000000001', 'gmail', 1, 1);
+       PRAGMA user_version = ${RELAY_STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM composio_sessions').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM composio_calls').get()).toEqual({ n: 0 });
+    expect(describeDb(up.sqlite, 'composio_sessions')).toEqual(
+      describeSchema(schema.composioSessions),
+    );
+    expect(describeDb(up.sqlite, 'composio_calls')).toEqual(describeSchema(schema.composioCalls));
+    expect(up.sqlite.query('SELECT id FROM composio_apps').all()).toEqual([{ id: 'a1' }]);
+    up.sqlite.exec(`PRAGMA user_version = ${RELAY_STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('PRAGMA user_version').get()).toEqual({
+      user_version: SCHEMA_VERSION,
+    });
     again.sqlite.close();
   });
 });

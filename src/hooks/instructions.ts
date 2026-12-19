@@ -3,7 +3,8 @@
 // instructions.md, `<!-- if vault -->...<!-- end vault -->`, and is in the block only while that
 // feature is on; the markers never are. The features: the vault (`vault`), the mailboxes
 // (`mailboxes`: the setting, with the vault on), the heavy slot (its config's `enabled`),
-// improvements (`improvements`) and the question tool (`questionTool`).
+// improvements (`improvements`), the question tool (`questionTool`) and Composio's apps
+// (`composio`).
 // install.sh writes the block through blockText (its inline script requires this file, so it
 // imports nothing but Node's own modules); a switch of one of them rewrites a block that is there
 // through refreshBlock (src/hooks/follow-settings.ts).
@@ -20,6 +21,8 @@ export interface BlockFlags {
   slot: boolean;
   improvements: boolean;
   questionTool: boolean;
+  /** Composio's apps as tools of the vitrine MCP server: the `composio` setting. */
+  composio: boolean;
 }
 
 /** Every marked part in: what an unknown name gets too. */
@@ -29,6 +32,7 @@ export const ALL_ON: BlockFlags = {
   slot: true,
   improvements: true,
   questionTool: true,
+  composio: true,
 };
 
 /** Every marked part out. */
@@ -38,6 +42,7 @@ export const ALL_OFF: BlockFlags = {
   slot: false,
   improvements: false,
   questionTool: false,
+  composio: false,
 };
 
 const MARKED = /<!-- if (\w+) -->([\s\S]*?)<!-- end \1 -->/g;

@@ -19,6 +19,7 @@ import {
 } from '../core/composio/apps.ts';
 import { ComposioClient } from '../core/composio/client.ts';
 import { COMPOSIO_OFF, composioOn } from '../core/composio/login.ts';
+import { dropEmptyScopes } from '../core/composio/scopes.ts';
 import { composioLogin } from '../core/connections.ts';
 import type { Db } from '../core/db.ts';
 import type { FetchLike } from '../core/providers/http.ts';
@@ -125,6 +126,8 @@ export function composioAppRoutes(
     const ctx = contextOf();
     if ('error' in ctx) return refused(c, ctx);
     const outcome = await removeApp(ctx, c.req.param('id'));
+    // A scope left without apps loses its Composio session (src/core/composio/scopes.ts).
+    if (outcome.ok) dropEmptyScopes(ctx.db, ctx.login.userId);
     options.log(
       outcome.ok
         ? `vitrine: composio app removed${outcome.value.revoked ? ' (revoked at its provider)' : ''}`
@@ -137,6 +140,7 @@ export function composioAppRoutes(
     const ctx = contextOf();
     if ('error' in ctx) return refused(c, ctx);
     const outcome = setScope(ctx, c.req.param('id'), await readBody(c.req.raw));
+    if (outcome.ok) dropEmptyScopes(ctx.db, ctx.login.userId);
     return answer(c, outcome, (app): ComposioAppResponse => ({ app }));
   });
 
@@ -144,6 +148,7 @@ export function composioAppRoutes(
     const ctx = contextOf();
     if ('error' in ctx) return refused(c, ctx);
     const outcome = setMode(ctx, c.req.param('id'), await readBody(c.req.raw));
+    if (outcome.ok) dropEmptyScopes(ctx.db, ctx.login.userId);
     return answer(c, outcome, (app): ComposioAppResponse => ({ app }));
   });
 }

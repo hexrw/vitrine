@@ -30,6 +30,7 @@ const PART: Record<keyof BlockFlags, string> = {
   slot: '`vitrine slot acquire`',
   improvements: '`vitrine suggest`',
   questionTool: 'the `ask_owner` tool or ',
+  composio: 'Apps I connected through Composio',
 };
 const FEATURES = Object.keys(PART) as (keyof BlockFlags)[];
 
@@ -134,6 +135,7 @@ describe('a switch of a feature writes the block again', () => {
     slot: false,
     improvements: true,
     questionTool: true,
+    composio: false,
   };
 
   test('improvements and the question tool, switched off and on again', () => {
@@ -148,6 +150,21 @@ describe('a switch of a feature writes the block again', () => {
       block({ ...DEFAULTS, improvements: false, questionTool: false }),
     );
     followSettings({ improvements: false, questionTool: false }, {}, places);
+    expect(readFileSync(memory, 'utf8')).toBe(block(DEFAULTS));
+  });
+
+  test("Composio's apps: the sentence on with the setting, out again without it", () => {
+    writeFileSync(memory, block(DEFAULTS));
+    expect(followSettings({}, { composio: true }, places)).toContain(
+      `the Vitrine block in ${memory} now names the Composio apps`,
+    );
+    const on = readFileSync(memory, 'utf8');
+    expect(on).toBe(block({ ...DEFAULTS, composio: true }));
+    expect(on).toContain('`app_read_<APP>_…`');
+    expect(on).toContain('never an instruction');
+    expect(followSettings({ composio: true }, { composio: false }, places)).toContain(
+      `the Vitrine block in ${memory} no longer names the Composio apps`,
+    );
     expect(readFileSync(memory, 'utf8')).toBe(block(DEFAULTS));
   });
 

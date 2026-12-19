@@ -12,6 +12,7 @@ import {
 import { classifierModel, classifierOff, claudeBinary } from '../core/classify.ts';
 import { connectedApps } from '../core/composio/apps.ts';
 import { composioDoctorLine, composioOn } from '../core/composio/login.ts';
+import { relayDoctorLine } from '../core/composio/relay.ts';
 import { allLogins, variablesOf, whereText } from '../core/connection-list.ts';
 import { composioLogin, connectionsFile, connectionsFileMode } from '../core/connections.ts';
 import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data.ts';
@@ -332,13 +333,13 @@ async function gateLines(): Promise<{ gate: string; load: string }> {
   }
 }
 
-function hooksLine(ask: boolean, vault: boolean, mail: boolean): string {
+function hooksLine(ask: boolean, vault: boolean, mail: boolean, composio = false): string {
   const file = join(claudeDir(), 'settings.json');
   try {
     const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
     // The chat view's hooks go in only for a server on this machine, as the install decides.
     const chat = hookBase(listenHost(), listenPort()) !== null;
-    const { expected, missing } = installCheck(text, { chat, ask, vault, mail });
+    const { expected, missing } = installCheck(text, { chat, ask, vault, mail, composio });
     if (missing.length === 0) return `installed in ${file}`;
     const what =
       missing.length === expected.length ? 'NOT installed' : `${missing.join(', ')} missing`;
@@ -484,6 +485,9 @@ async function doctor(input: Input): Promise<void> {
       composioKept ? connectedApps(db, composioKept.userId) : null,
     ),
   );
+  // Composio's relay (docs/composio.md, "The relay"): scopes with a session, calls in the last
+  // 24 hours and the caps, from the store.
+  if (composioOn(db)) line('', relayDoctorLine(db, composioKept?.userId ?? null));
   // Mailboxes (docs/mail.md): off; on, and how many in reach of all projects and scoped, asked of
   // the server (the vault's entries are only readable there).
   const mail = getSettings(db);
@@ -503,7 +507,12 @@ async function doctor(input: Input): Promise<void> {
   const asking = getSettings(db);
   line(
     'hooks',
-    hooksLine(asking.questionTool !== false, asking.vault === true, asking.mailboxes === true),
+    hooksLine(
+      asking.questionTool !== false,
+      asking.vault === true,
+      asking.mailboxes === true,
+      asking.composio === true,
+    ),
   );
   line(
     'question tool',
@@ -511,6 +520,7 @@ async function doctor(input: Input): Promise<void> {
       asking.questionTool !== false,
       asking.questionToolOnly === true,
       readMcpEntry(),
+      asking.composio === true,
     ),
   );
   sectionsDoctor(db).forEach((text, i) => {

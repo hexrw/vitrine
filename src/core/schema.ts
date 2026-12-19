@@ -1905,3 +1905,56 @@ export const deviceActions = sqliteTable(
   },
   (table) => [index('device_actions_device').on(table.deviceId, table.at)],
 );
+
+// Composio's relay (src/core/composio/scopes.ts, docs/composio.md "The relay"): one Composio
+// session per scope that has apps, made with only that scope's apps, accounts and (read-only apps)
+// reading tools; made when first needed, changed when its apps change, dropped with its last app.
+export const composioSessions = sqliteTable(
+  'composio_sessions',
+  {
+    id: text('id').primaryKey(),
+    /** The Composio user (vitrine_…) the session acts as. */
+    userId: text('user_id').notNull(),
+    /** `global` (the apps for all projects) or a project id (global's apps and its own). */
+    scope: text('scope').notNull(),
+    /** Composio's session id (trs_…). */
+    sessionId: text('session_id').notNull(),
+    /** The path of the session's MCP endpoint on the region's host; the key goes nowhere else. */
+    mcpPath: text('mcp_path').notNull(),
+    /** A hash of the configuration it was made or last changed with. */
+    configHash: text('config_hash').notNull(),
+    /** Composio's configuration version, for a change (not confirmed). */
+    configVersion: text('config_version'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [uniqueIndex('composio_sessions_scope').on(table.userId, table.scope)],
+);
+
+// Every tool call a session made through Vitrine's relay (src/core/composio/relay.ts), refused or
+// sent: never its arguments or its result, only their sizes.
+export const composioCalls = sqliteTable(
+  'composio_calls',
+  {
+    id: text('id').primaryKey(),
+    at: integer('at').notNull(),
+    /** The Claude Code session that called, as the relay found it. */
+    sessionId: text('session_id'),
+    hostedId: text('hosted_id'),
+    projectId: text('project_id'),
+    /** The scope whose session it went through: `global` or a project id. */
+    scope: text('scope'),
+    toolkit: text('toolkit'),
+    /** The tool as the session named it. */
+    tool: text('tool').notNull(),
+    /** ok, tool-error, refused-<why>, capped, down, limited, key or failed (relay.ts, OUTCOMES). */
+    outcome: text('outcome').notNull(),
+    ms: integer('ms'),
+    argsBytes: integer('args_bytes'),
+    resultBytes: integer('result_bytes'),
+  },
+  (table) => [
+    index('composio_calls_at').on(table.at),
+    index('composio_calls_hosted').on(table.hostedId, table.at),
+  ],
+);

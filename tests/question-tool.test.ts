@@ -115,6 +115,22 @@ describe('registration', () => {
     expect(none.err).toContain('ask_owner not registered: no claude command on PATH');
   });
 
+  test("kept with the question tool off while Composio is on, with the reading tools' rule", async () => {
+    setSettings(store(), { questionTool: false, composio: true });
+    await install();
+    expect(readMcpEntry(CLAUDE_JSON)).toEqual({ command: BIN, args: ['mcp'] });
+    const text = readFileSync(SETTINGS, 'utf8');
+    expect(askHooked(text)).toBe(false);
+    expect(text).toContain('"mcp__vitrine__app_read_*"');
+    setSettings(store(), { composio: false });
+    const off = await install();
+    expect(off.out).toStartWith('changed: ask_owner taken out of');
+    expect(readMcpEntry(CLAUDE_JSON)).toBeNull();
+    expect(readFileSync(SETTINGS, 'utf8')).not.toContain('app_read_');
+    setSettings(store(), { questionTool: true });
+    await install();
+  });
+
   test('a CLAUDE_CONFIG_DIR that names the default folder is not where sessions read', async () => {
     expect(claudeJsonPath({ HOME: '/Users/me' })).toBe('/Users/me/.claude.json');
     expect(claudeJsonPath({ HOME: '/Users/me', CLAUDE_CONFIG_DIR: '/srv/claude' })).toBe(
@@ -158,6 +174,11 @@ describe('registration', () => {
       'off; ask_owner still registered (vitrine hooks install takes it out)',
     );
     expect(questionToolLine(false, false, null)).toBe('off (questionTool)');
+    // Composio on: the entry stays for its apps' tools, and its absence is said.
+    expect(questionToolLine(false, false, here, true)).toBe(
+      "off; the vitrine MCP server stays registered for Composio's apps",
+    );
+    expect(questionToolLine(false, false, null, true)).toContain('NOT registered');
   });
 });
 

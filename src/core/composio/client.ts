@@ -118,10 +118,32 @@ export interface ComposioClientOptions {
 }
 
 export type ComposioAnswer =
-  | { ok: true; status: number; body: unknown }
+  | {
+      ok: true;
+      status: number;
+      body: unknown;
+      /** The `mcp-session-id` header an MCP endpoint answered with, when one did. */
+      mcpSession?: string | null;
+    }
   | { ok: false; status: number | null; problem: string; field: ConnectField | null };
 
 const sleeper = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * An MCP endpoint may answer a POST as a stream of server-sent events (MCP, Streamable HTTP): the
+ * last `data:` event is the answer. Anything else is the text as it came.
+ */
+export function eventData(raw: string, contentType: string | null): string {
+  if (!(contentType ?? '').includes('text/event-stream')) return raw;
+  const events = raw.split(/\r?\n\r?\n/).map((block) =>
+    block
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).replace(/^ /, ''))
+      .join('\n'),
+  );
+  return events.filter((e) => e.trim() !== '').at(-1) ?? '';
+}
 
 export class ComposioClient {
   readonly region: ComposioRegion;
@@ -163,7 +185,13 @@ export class ComposioClient {
   async request(
     method: string,
     path: string,
-    options: { query?: Record<string, string>; body?: unknown; retry?: boolean } = {},
+    options: {
+      query?: Record<string, string>;
+      body?: unknown;
+      retry?: boolean;
+      /** More headers (an MCP endpoint's Accept and session); never x-api-key, which is set here. */
+      headers?: Record<string, string>;
+    } = {},
   ): Promise<ComposioAnswer> {
     const where = keyDestination(this.#base, this.region);
     if ('problem' in where) return this.#fail(where.problem, null, null);
@@ -171,7 +199,13 @@ export class ComposioClient {
     for (const [k, v] of Object.entries(options.query ?? {})) url.searchParams.set(k, v);
     let waited = false;
     for (;;) {
-      const sent = await this.#send(method, url.toString(), where.host, options.body);
+      const sent = await this.#send(
+        method,
+        url.toString(),
+        where.host,
+        options.body,
+        options.headers,
+      );
       if ('problem' in sent) return this.#fail(sent.problem, null, null);
       const { response } = sent;
       if (response.status === 429 && options.retry && !waited) {
@@ -192,8 +226,13 @@ export class ComposioClient {
     url: string,
     host: string,
     body: unknown,
+    more: Record<string, string> = {},
   ): Promise<{ response: Response } | { problem: string }> {
-    const headers: Record<string, string> = { 'x-api-key': this.#key, Accept: 'application/json' };
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      ...Object.fromEntries(Object.entries(more).filter(([k]) => k.toLowerCase() !== 'x-api-key')),
+      'x-api-key': this.#key,
+    };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     try {
       const response = await this.#fetch(url, {
@@ -218,7 +257,7 @@ export class ComposioClient {
     const raw = await response.text().catch(() => '');
     let body: unknown = raw;
     try {
-      body = raw ? JSON.parse(raw) : null;
+      body = raw ? JSON.parse(eventData(raw, response.headers.get('content-type'))) : null;
     } catch {
       // Not JSON: kept as text, for the error's words.
     }
@@ -230,7 +269,7 @@ export class ComposioClient {
           'site',
         );
       }
-      return { ok: true, status, body };
+      return { ok: true, status, body, mcpSession: response.headers.get('mcp-session-id') };
     }
     const said = serviceSays(body);
     const quoted = said ? ` ("${said}")` : '';

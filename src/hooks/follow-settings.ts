@@ -2,7 +2,8 @@
 // mailboxes (docs/mail.md): each one's allow rule in Claude Code's settings.json (ruleEdit, only
 // where Vitrine's hooks are). The Vitrine block of the global instructions (refreshBlock, only
 // where the block is) holds the parts marked for the vault, the mailboxes, the heavy slot,
-// improvements and the question tool only while each is on, as install.sh writes it, so a switch
+// improvements, the question tool and Composio's apps only while each is on, as install.sh writes
+// it, so a switch
 // of any of them writes the block again. Run by the settings'
 // routes (src/server/settings-routes.ts) and `vitrine settings set|reset`; the heavy slot's switch
 // (`vitrine slot on|off`, the slot's config route) runs followSlot.
@@ -11,7 +12,7 @@ import { claudeDir, rootDir } from '../core/paths.ts';
 import { readConfig } from '../core/slot-config.ts';
 import type { AppSettings } from '../shared/types.ts';
 import { type BlockFlags, refreshBlock } from './instructions.ts';
-import { editSettingsFile, MAIL_RULE, ruleEdit, VAULT_RULE } from './settings.ts';
+import { COMPOSIO_RULE, editSettingsFile, MAIL_RULE, ruleEdit, VAULT_RULE } from './settings.ts';
 
 export interface FollowPlaces {
   /** Claude Code's folder: settings.json and CLAUDE.md (tests: a temporary one). */
@@ -25,7 +26,7 @@ export interface FollowPlaces {
 /** The settings the block's marked parts follow. */
 export type BlockSettings = Pick<
   AppSettings,
-  'vault' | 'mailboxes' | 'improvements' | 'questionTool'
+  'vault' | 'mailboxes' | 'improvements' | 'questionTool' | 'composio'
 >;
 
 /** The block's features from the settings (each at its default when unset) and the slot's switch. */
@@ -36,6 +37,7 @@ export const blockFlags = (settings: BlockSettings, slot: boolean): BlockFlags =
   slot,
   improvements: settings.improvements !== false,
   questionTool: settings.questionTool !== false,
+  composio: settings.composio === true,
 });
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -64,10 +66,12 @@ export function followSettings(
   const was = blockFlags(before, false);
   const now = blockFlags(after, false);
   const lines: string[] = [];
-  // Each allow rule follows its own setting: the vault's `vault`, the mailboxes' `mailboxes`.
+  // Each allow rule follows its own setting: the vault's `vault`, the mailboxes' `mailboxes`, the
+  // relayed reading tools' `composio`.
   const rules: [string, boolean | undefined, boolean | undefined][] = [
     [VAULT_RULE, before.vault, after.vault],
     [MAIL_RULE, before.mailboxes, after.mailboxes],
+    [COMPOSIO_RULE, before.composio, after.composio],
   ];
   for (const [rule, from, to] of rules) {
     const on = to === true;
@@ -86,6 +90,7 @@ export function followSettings(
     was.mailboxes !== now.mailboxes ? said(now.mailboxes, 'the mailboxes') : null,
     was.improvements !== now.improvements ? said(now.improvements, 'improvements') : null,
     was.questionTool !== now.questionTool ? said(now.questionTool, 'the ask_owner tool') : null,
+    was.composio !== now.composio ? said(now.composio, 'the Composio apps') : null,
   ].filter((part): part is string => part !== null);
   if (changed.length === 0) return lines;
   const flags = { ...now, slot: slot ?? readConfig().enabled };

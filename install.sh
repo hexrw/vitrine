@@ -177,24 +177,28 @@ write_file() {
 # the vault's sentences while the vault is on, the mailboxes' sentence while they and the vault
 # are on, the heavy slot's line while the slot is on (its
 # config's "enabled"), the improvements' line while improvements are on and the ask_owner tool's
-# words while the question tool is on. Without a store yet, each setting's default.
+# words while the question tool is on, the Composio apps' sentence while Composio is on. Without a
+# store yet, each setting's default.
 block() {
   vault=false
   mailboxes=false
   improvements=true
   questions=true
+  composio=false
   if [ "$1" = add ] && [ -x "$BINARY" ] && [ -f "$DATA/vitrine.db" ]; then
     vault=$(VITRINE_HOME=$DATA "$BINARY" settings get vault 2>/dev/null) || vault=false
     mailboxes=$(VITRINE_HOME=$DATA "$BINARY" settings get mailboxes 2>/dev/null) || mailboxes=false
     improvements=$(VITRINE_HOME=$DATA "$BINARY" settings get improvements 2>/dev/null) || improvements=true
     questions=$(VITRINE_HOME=$DATA "$BINARY" settings get questionTool 2>/dev/null) || questions=true
+    composio=$(VITRINE_HOME=$DATA "$BINARY" settings get composio 2>/dev/null) || composio=false
   fi
   # shellcheck disable=SC2016 # JavaScript, not shell
   out=$(cd / && ACTION=$1 MEMORY=$MEMORY ROOT=$ROOT DATA=$DATA VAULT=$vault IMPROVEMENTS=$improvements \
-    QUESTIONS=$questions MAILBOXES=$mailboxes DRY=$DRY "$BUN" -e '
+    QUESTIONS=$questions MAILBOXES=$mailboxes COMPOSIO=$composio DRY=$DRY "$BUN" -e '
     const fs = require("node:fs");
-    const { ACTION, MEMORY: path, ROOT, DATA, VAULT, IMPROVEMENTS, QUESTIONS, MAILBOXES, DRY } =
+    const { ACTION, MEMORY: path, ROOT, DATA, VAULT, IMPROVEMENTS, QUESTIONS, MAILBOXES, COMPOSIO } =
       process.env;
+    const { DRY } = process.env;
     const { blockText, instructionsBody } = require(`${ROOT}/src/hooks/instructions.ts`);
     let text = "";
     try {
@@ -211,6 +215,7 @@ block() {
       slot,
       improvements: IMPROVEMENTS !== "false",
       questionTool: QUESTIONS !== "false",
+      composio: COMPOSIO === "true",
     };
     const source = ACTION === "add" ? fs.readFileSync(`${ROOT}/instructions.md`, "utf8") : "";
     const next = blockText(text, ACTION, instructionsBody(source, flags));

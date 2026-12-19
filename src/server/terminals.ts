@@ -98,6 +98,7 @@ import { answerRoutes } from './answer-routes.ts';
 import type { ChatLive } from './chat-live.ts';
 import { chatBridgeRoutes } from './chat-routes.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
+import { COMPOSIO_AGENT_PREFIX, composioAgentRoutes } from './composio-agent-routes.ts';
 import {
   CONNECTIONS_PREFIX,
   type ConnectionOptions,
@@ -320,6 +321,7 @@ export class TerminalBridge {
     if (path === CONNECTIONS_PREFIX || path.startsWith(`${CONNECTIONS_PREFIX}/`)) return true;
     if (path === VAULT_PREFIX || path.startsWith(`${VAULT_PREFIX}/`)) return true;
     if (path === ACCESS_PREFIX) return true;
+    if (path === COMPOSIO_AGENT_PREFIX || path.startsWith(`${COMPOSIO_AGENT_PREFIX}/`)) return true;
     if (path === MAIL_PREFIX || path.startsWith(`${MAIL_PREFIX}/`)) return true;
     if (
       this.#options.scheduler !== undefined &&
@@ -708,6 +710,8 @@ export class TerminalBridge {
       notify: (ids) => this.#options.hub?.notify(ids),
       credentials: this.#options.connections?.credentials,
     });
+    // Composio's relay for `vitrine mcp`: the apps' tools for hosted sessions (docs/composio.md).
+    composioAgentRoutes(app, db, { findSession: this.#options.vaultFindSession });
     // Open (wake on open), Keep awake, Continue, archive and what it leaves open (lifecycle.ts).
     lifecycleRoutes(
       app,

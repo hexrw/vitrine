@@ -1,5 +1,6 @@
 // Vitrine's question tool in Claude Code (docs/questions.md): the user-scope MCP entry that starts
-// `vitrine mcp` for every session, added and removed through Claude Code's own command (`claude
+// `vitrine mcp` for every session (kept while the question tool or Composio is on: it also relays
+// Composio's apps' tools, docs/composio.md), added and removed through Claude Code's own command (`claude
 // mcp add --scope user`, `claude mcp remove`) rather than by editing its file, and read back from
 // that file (`.claude.json`) to know whether it is there and matches; and the PreToolUse refusal
 // of Claude Code's own question tool while questionToolOnly is on.
@@ -92,8 +93,16 @@ export async function syncMcpEntry(
   return { did, note: null };
 }
 
-/** `vitrine doctor`'s line: the setting, and whether the entry is there and starts `vitrine mcp`. */
-export function questionToolLine(on: boolean, only: boolean, entry: McpEntry | null): string {
+/**
+ * `vitrine doctor`'s line: the setting, and whether the entry is there and starts `vitrine mcp`.
+ * The entry stays while Composio is on (`composio`), for its apps' tools.
+ */
+export function questionToolLine(
+  on: boolean,
+  only: boolean,
+  entry: McpEntry | null,
+  composio = false,
+): string {
   const runs =
     entry !== null &&
     entry.args.length === 1 &&
@@ -101,6 +110,11 @@ export function questionToolLine(on: boolean, only: boolean, entry: McpEntry | n
     existsSync(entry.command);
   const tail = only ? "; Claude Code's own question tool refused" : '';
   if (!on) {
+    if (composio) {
+      return entry
+        ? "off; the vitrine MCP server stays registered for Composio's apps"
+        : "off; the vitrine MCP server NOT registered for Composio's apps (vitrine hooks install)";
+    }
     return entry
       ? 'off; ask_owner still registered (vitrine hooks install takes it out)'
       : 'off (questionTool)';

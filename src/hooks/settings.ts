@@ -127,6 +127,7 @@ export const ALLOW_RULES: readonly string[] = [
   'Bash(vitrine vault *)',
   'Bash(vitrine access *)',
   'Bash(vitrine mail *)',
+  'mcp__vitrine__app_read_*',
 ];
 
 /** The vault's rule: installed only while the `vault` setting is on (docs/vault.md). */
@@ -136,12 +137,24 @@ export const VAULT_RULE = 'Bash(vitrine vault *)';
 export const MAIL_RULE = 'Bash(vitrine mail *)';
 
 /**
- * The allow rules an install writes: every one, the vault's only while the vault is on, the
- * mailboxes' only while reading them is on.
+ * The relayed reading tools' rule (docs/composio.md, "Tools in Claude Code"): the tools of
+ * Composio's apps that Composio marks read-only, which Vitrine names `app_read_<SLUG>`, run without
+ * a prompt; `app_write_…` tools keep Claude Code's ordinary prompt. Claude Code's permissions page:
+ * "Allow rules accept tool-name globs only after a literal `mcp__<server>__` prefix … and
+ * `mcp__github__get_*` matches its `get_` tools." Installed only while `composio` is on.
  */
-export function allowRules({ vault = false, mail = false } = {}): string[] {
+export const COMPOSIO_RULE = 'mcp__vitrine__app_read_*';
+
+/**
+ * The allow rules an install writes: every one, the vault's only while the vault is on, the
+ * mailboxes' only while reading them is on, the relayed reading tools' only while Composio is on.
+ */
+export function allowRules({ vault = false, mail = false, composio = false } = {}): string[] {
   return ALLOW_RULES.filter(
-    (rule) => (vault || rule !== VAULT_RULE) && (mail || rule !== MAIL_RULE),
+    (rule) =>
+      (vault || rule !== VAULT_RULE) &&
+      (mail || rule !== MAIL_RULE) &&
+      (composio || rule !== COMPOSIO_RULE),
   );
 }
 
@@ -387,12 +400,13 @@ function removeRules(text: string, rules: readonly string[] = ALLOW_RULES): stri
  * settings.json text with Vitrine's hooks in it; the same text when they already are. `slot`:
  * the heavy slot's hooks too; without it they are taken out. `ask`: PreToolUse sees
  * AskUserQuestion (hookSpecs). Vitrine's allow rules go in too; `vault`: the vault's with them,
- * without it it is taken out; `mail`: the mailboxes' the same (allowRules).
+ * without it it is taken out; `mail`: the mailboxes' the same; `composio`: the relayed reading
+ * tools' the same (allowRules).
  */
 export function installHooks(
   text: string,
   bin: string,
-  { slot = false, ask = false, vault = false, mail = false } = {},
+  { slot = false, ask = false, vault = false, mail = false, composio = false } = {},
 ): string {
   let out = text.trim() === '' ? '{}\n' : text;
   read(out);
@@ -415,8 +429,12 @@ export function installHooks(
       out = insertAt(out, ['hooks'], spec.event, [want], format);
     } else out = insertAt(out, ['hooks', spec.event], null, want, format);
   }
-  out = addRules(out, format, allowRules({ vault, mail }));
-  const off = [...(vault ? [] : [VAULT_RULE]), ...(mail ? [] : [MAIL_RULE])];
+  out = addRules(out, format, allowRules({ vault, mail, composio }));
+  const off = [
+    ...(vault ? [] : [VAULT_RULE]),
+    ...(mail ? [] : [MAIL_RULE]),
+    ...(composio ? [] : [COMPOSIO_RULE]),
+  ];
   return off.length > 0 ? removeRules(out, off) : out;
 }
 

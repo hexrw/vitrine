@@ -790,10 +790,13 @@ async function hooksCommand(input: Input): Promise<void> {
     const stored = install && existsSync(dbPath()) ? getSettings(open()) : null;
     const vault = stored?.vault === true;
     const mail = stored?.mailboxes === true;
+    // Composio's apps (docs/composio.md): their reading tools' allow rule, and the vitrine MCP
+    // entry, which relays them, kept while Composio is on even with the question tool off.
+    const composio = stored?.composio === true;
     const edit = install
-      ? (t: string) => chat(installHooks(t, bin, { slot, ask, vault, mail }))
+      ? (t: string) => chat(installHooks(t, bin, { slot, ask, vault, mail, composio }))
       : (t: string) => chat(uninstallHooks(t));
-    const mcp = await syncMcpEntry(ask, bin, { dryRun });
+    const mcp = await syncMcpEntry(ask || composio, bin, { dryRun });
     const backup = backupPath(file);
     if (plan) {
       // What would change, part by part, for install.sh to show before it asks.
@@ -805,7 +808,8 @@ async function hooksCommand(input: Input): Promise<void> {
       }
       if (!install && existsSync(backup)) parts.push(`remove ${backup}, the copy made at install`);
       if (mcp.did) parts.push(mcpPlanLine(mcp.did, bin));
-      if (mcp.note) warn(`ask_owner not ${ask ? 'registered' : 'taken out'}: ${mcp.note}`);
+      if (mcp.note)
+        warn(`ask_owner not ${ask || composio ? 'registered' : 'taken out'}: ${mcp.note}`);
       for (const part of parts) console.log(part);
       return;
     }
@@ -816,7 +820,8 @@ async function hooksCommand(input: Input): Promise<void> {
           `Claude Code's user-scope MCP servers (${claudeJsonPath()})`,
       );
     }
-    if (mcp.note) warn(`ask_owner not ${ask ? 'registered' : 'taken out'}: ${mcp.note}`);
+    if (mcp.note)
+      warn(`ask_owner not ${ask || composio ? 'registered' : 'taken out'}: ${mcp.note}`);
     const result = editSettingsFile(file, edit, { dryRun });
     const copy = result.backup ? ` (copy of the old one: ${result.backup})` : '';
     console.log(`${result.changed ? 'changed' : 'unchanged'}: ${file}${copy}`);
