@@ -7816,6 +7816,34 @@ export interface VaultInfo {
   updatedAt?: number | null;
 }
 
+/** What an entry is: a login (also when absent: older files and requests) or a mailbox. */
+export type VaultEntryKind = 'login' | 'mailbox';
+
+/** How Vitrine reaches a mailbox's server: TLS from the first byte (IMAPS), never plain text. */
+export type VaultMailboxSecurity = 'tls';
+
+/**
+ * A mailbox entry's server, nothing secret (docs/mail.md): the user name and the password (an app
+ * password or the account's own) are the entry's own fields.
+ */
+export interface VaultMailbox {
+  address: string;
+  host: string;
+  port: number;
+  security: VaultMailboxSecurity;
+}
+
+/**
+ * A mailbox to add or change: `address` is required for a new one; host and port come from the
+ * address's provider when absent (src/core/mail/providers.ts), and are required for any other.
+ */
+export interface VaultMailboxInput {
+  address?: string;
+  host?: string | null;
+  port?: number | null;
+  security?: VaultMailboxSecurity;
+}
+
 /** An entry without its secrets: what every list and change answers. */
 export interface VaultEntrySummary {
   id: string;
@@ -7833,6 +7861,10 @@ export interface VaultEntrySummary {
   createdBy?: string | null;
   createdAt?: number | null;
   updatedAt?: number | null;
+  /** Absent or null: a login. */
+  kind?: VaultEntryKind | null;
+  /** A mailbox entry's server; null for a login. */
+  mailbox?: VaultMailbox | null;
 }
 
 export interface VaultField {
@@ -7857,6 +7889,9 @@ export interface VaultEntryInput {
   totpPeriod?: number;
   notes?: string | null;
   fields?: VaultField[] | null;
+  /** `mailbox` needs `mailbox`; `login` drops it. Absent on add: a login. */
+  kind?: VaultEntryKind;
+  mailbox?: VaultMailboxInput | null;
 }
 
 export type VaultRevealField = 'password' | 'notes' | 'totp' | 'field';
@@ -7886,7 +7921,12 @@ export type VaultAct =
   /** The page opened an exported vault file to import from: detail says how many entries it held. */
   | 'import'
   /** A new recovery key replaced the old one. */
-  | 'recovery-key';
+  | 'recovery-key'
+  /**
+   * Vitrine's server signed in to a mailbox entry to read its mail: detail says what was read
+   * (folders, list, search, read, codes) and for whom; never a subject, an address or a body.
+   */
+  | 'mail';
 
 /** One line of the record: never a value, only which entry and what was done. */
 export interface VaultUse {
@@ -7946,6 +7986,9 @@ export interface VaultExportEntry {
   totp?: string | null;
   notes?: string | null;
   fields?: VaultField[] | null;
+  /** Absent: a login. */
+  kind?: VaultEntryKind | null;
+  mailbox?: VaultMailbox | null;
 }
 
 /**

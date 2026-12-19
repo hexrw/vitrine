@@ -3,7 +3,7 @@
 // its own, and such a file opened again (on another install) for the page's import preview. Each
 // export asks the master password again and is recorded (the kind and how many, never a value);
 // nothing here writes a file: the page downloads what it is answered.
-import type { VaultExportEntry } from '../../shared/types.ts';
+import type { VaultEntryKind, VaultExportEntry, VaultMailbox } from '../../shared/types.ts';
 import { KEY_BYTES, newKdf, passwordKey, randomKey, seal, unseal } from './crypto.ts';
 import { VaultError } from './errors.ts';
 import { formatVaultFile, parseVaultFile, type SealedRecord, type VaultFile } from './file.ts';
@@ -31,6 +31,8 @@ interface ExportedData {
   totp: Totp | null;
   notes: string | null;
   fields: { name: string; value: string }[];
+  kind?: VaultEntryKind;
+  mailbox?: VaultMailbox;
 }
 
 /** A 2FA secret as an otpauth://totp/ address with every parameter, so nothing is guessed back. */
@@ -61,6 +63,7 @@ function plainEntries(key: Buffer, file: VaultFile): VaultExportEntry[] {
         totp: d.totp ? totpAddress(d.name, d.totp) : null,
         notes: d.notes,
         fields: d.fields.length > 0 ? d.fields : null,
+        ...(d.kind === 'mailbox' && d.mailbox ? { kind: d.kind, mailbox: d.mailbox } : {}),
       };
     })
     .sort((a, b) => a.vault.localeCompare(b.vault) || a.name.localeCompare(b.name));

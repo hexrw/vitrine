@@ -14,9 +14,12 @@ import {
   deleteEntry,
   deleteVault,
   entryCode,
+  entryValue,
   getEntry,
   listEntries,
   listVaults,
+  mailboxAccount,
+  mailboxesFor,
   revealValue,
   updateEntry,
   vaultsFor,
@@ -28,7 +31,11 @@ import { vaultPath } from '../src/core/vault/file.ts';
 import { parseTotp, type Totp, totpCode } from '../src/core/vault/totp.ts';
 import { listUses, recordUse } from '../src/core/vault/uses.ts';
 import {
+  entryAd,
+  newVaultId,
+  openRecord,
   PAGE,
+  sealRecord,
   Vault,
   type VaultOptions,
   type VaultUseInput,
@@ -678,5 +685,166 @@ describe('export and import', () => {
     const made = createEntries(vault, [{ name: 'One' }, { name: 'Two', totp: TOTP_SECRET }]);
     expect(made.map((e) => e.name)).toEqual(['One', 'Two']);
     expect(listEntries(vault)).toHaveLength(2);
+  });
+});
+
+describe('mailbox entries', () => {
+  const APP_PASSWORD = 'abcd-efgh-ijkl-mnop';
+  const MAILBOX = {
+    name: 'Agents mailbox',
+    password: APP_PASSWORD,
+    mailbox: { address: 'agents.example@gmail.com' },
+  };
+
+  test('a mailbox round-trips: preset server, user name from the address, no secret in a summary', async () => {
+    const vault = newVault();
+    await vault.setup(MASTER);
+    const made = createEntry(vault, MAILBOX);
+    expect(made).toMatchObject({
+      kind: 'mailbox',
+      username: 'agents.example@gmail.com',
+      hasPassword: true,
+      mailbox: {
+        address: 'agents.example@gmail.com',
+        host: 'imap.gmail.com',
+        port: 993,
+        security: 'tls',
+      },
+    });
+    vault.lock();
+    const again = new Vault({ dir: vault.dir, cost: CHEAP, tickMs: 0 });
+    await again.unlock({ password: MASTER });
+    expect(getEntry(again, made.id)).toEqual(made);
+    expect(JSON.stringify(listEntries(again)).includes(APP_PASSWORD)).toBe(false);
+    expect(revealValue(again, made.id, 'password', null)).toBe(APP_PASSWORD);
+
+    const custom = createEntry(again, {
+      name: 'Work mail',
+      kind: 'mailbox',
+      username: 'me',
+      mailbox: { address: 'me@mail.example.org', host: 'IMAP.Example.org', port: 10993 },
+    });
+    expect(custom.mailbox).toEqual({
+      address: 'me@mail.example.org',
+      host: 'imap.example.org',
+      port: 10993,
+      security: 'tls',
+    });
+    expect(custom.username).toBe('me');
+    const changed = updateEntry(again, custom.id, { notes: 'shared inbox' });
+    expect(changed.mailbox).toEqual(custom.mailbox);
+    const plain = await exportPlain(again, MASTER);
+    expect(plain.find((e) => e.name === 'Work mail')).toMatchObject({
+      kind: 'mailbox',
+      mailbox: custom.mailbox,
+    });
+    expect(plain.find((e) => e.name === 'Agents mailbox')?.password).toBe(APP_PASSWORD);
+  });
+
+  test('what a mailbox refuses: no host for an unknown domain, a bad port, plain text, a login with a server', async () => {
+    const vault = newVault();
+    await vault.setup(MASTER);
+    const unknown = { address: 'me@mail.example.org' };
+    for (const input of [
+      { name: 'A', mailbox: unknown },
+      { name: 'B', mailbox: { ...unknown, host: 'imap.example.org', port: 70000 } },
+      { name: 'C', mailbox: { ...unknown, host: 'imap.example.org', security: 'plain' } },
+      { name: 'D', mailbox: { ...unknown, host: 'https://imap.example.org/' } },
+      { name: 'E', mailbox: { address: 'not an address' } },
+      { name: 'F', kind: 'mailbox' },
+      { name: 'G', kind: 'login', mailbox: { address: 'agents.example@gmail.com' } },
+      { name: 'H', kind: 'note' },
+    ]) {
+      expect(await refusal(() => createEntry(vault, input))).toBe('bad-input');
+    }
+    expect(listEntries(vault)).toHaveLength(0);
+    const m = createEntry(vault, MAILBOX);
+    const login = updateEntry(vault, m.id, { kind: 'login' });
+    expect(login).toMatchObject({ kind: 'login', mailbox: null, hasPassword: true });
+    expect(await refusal(() => updateEntry(vault, m.id, { kind: 'mailbox' }))).toBe('bad-input');
+  });
+
+  test('an entry an older Vitrine wrote, without a kind, reads as a login', async () => {
+    const vault = newVault();
+    await vault.setup(MASTER);
+    const { key, file } = vault.use();
+    const global = listVaults(vault)[0];
+    const old = {
+      vaultId: global?.id,
+      name: 'Old login',
+      site: 'staging.example.com',
+      username: 'me@example.com',
+      password: PASSWORD,
+      totp: null,
+      notes: null,
+      fields: [],
+      createdBy: 'page',
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const record = sealRecord(key, entryAd, newVaultId(), 1, old);
+    vault.save({ ...file, entries: [...file.entries, record] });
+    expect(getEntry(vault, record.id)).toMatchObject({
+      name: 'Old login',
+      kind: 'login',
+      mailbox: null,
+      hasPassword: true,
+    });
+    expect(mailboxesFor(vault, null)).toEqual([]);
+    expect(await refusal(() => mailboxAccount(vault, record.id, PAGE, 'test'))).toBe('not-found');
+    // A login is written as before: no kind, no mailbox in its sealed data.
+    const fresh = createEntry(vault, { name: 'New login', username: 'me' });
+    const sealed = vault.use().file.entries.find((r) => r.id === fresh.id);
+    if (!sealed) throw new Error('the new login was not written');
+    const data = openRecord<Record<string, unknown>>(vault.use().key, sealed, entryAd);
+    expect('kind' in data || 'mailbox' in data).toBe(false);
+  });
+
+  test("reach is the vault's: Global everywhere, a project's mailbox only in that project", async () => {
+    const uses: VaultUseInput[] = [];
+    const vault = newVault({ record: (use) => uses.push(use) });
+    await vault.setup(MASTER);
+    const billing = createVault(vault, { name: 'Billing', projectId: 'project-1' });
+    const search = createVault(vault, { name: 'Search', projectId: 'project-2' });
+    const shared = createEntry(vault, MAILBOX);
+    createEntry(vault, {
+      ...MAILBOX,
+      name: 'Billing mailbox',
+      vaultId: billing.id,
+      mailbox: { address: 'billing.example@icloud.com' },
+    });
+    createEntry(vault, { ...MAILBOX, name: 'Search mailbox', vaultId: search.id });
+    createEntry(vault, { name: 'Staging admin', vaultId: billing.id, password: PASSWORD });
+    expect(mailboxesFor(vault, null).map((e) => e.name)).toEqual(['Agents mailbox']);
+    expect(mailboxesFor(vault, 'project-1').map((e) => e.name)).toEqual([
+      'Agents mailbox',
+      'Billing mailbox',
+    ]);
+    expect(mailboxesFor(vault, 'project-2').map((e) => e.name)).toEqual([
+      'Agents mailbox',
+      'Search mailbox',
+    ]);
+    const billingBox = mailboxesFor(vault, 'project-1').find((e) => e.name === 'Billing mailbox');
+    expect(billingBox?.mailbox).toMatchObject({ host: 'imap.mail.me.com', port: 993 });
+
+    const session = { who: 'session' as const, sessionId: 'session-1' };
+    const account = mailboxAccount(vault, shared.id, { who: 'vitrine' }, 'list for session-1');
+    expect(account).toMatchObject({
+      host: 'imap.gmail.com',
+      port: 993,
+      username: 'agents.example@gmail.com',
+      password: APP_PASSWORD,
+    });
+    expect(uses.at(-1)).toMatchObject({ act: 'mail', entryId: shared.id, outcome: 'ok' });
+    expect(JSON.stringify(uses).includes(APP_PASSWORD)).toBe(false);
+    // vitrine vault get and run never hand out a mailbox's password; its user name they may.
+    expect(
+      await refusal(() =>
+        entryValue(vault, shared.id, 'password', session, { act: 'reveal', note: 'get' }),
+      ),
+    ).toBe('bad-input');
+    expect(entryValue(vault, shared.id, 'username', session, { act: 'reveal', note: 'get' })).toBe(
+      'agents.example@gmail.com',
+    );
   });
 });

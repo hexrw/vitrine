@@ -1,17 +1,20 @@
 // What the open vault holds (docs/vault.md, "Vaults and entries"): vaults, Global and any number
 // scoped to a project, and entries (a name, a site, a user name, a password, a 2FA secret, notes,
-// custom fields). Each act opens only the records it needs from the file the vault holds, and a
+// custom fields; a mailbox entry adds its server, docs/mail.md). Each act opens only the records it needs from the file the vault holds, and a
 // change writes the whole file before it answers. Summaries never carry a password, notes, a
 // custom field's value or a 2FA secret; reveal and code are the only ways to a value, and each is
 // recorded before it answers.
 import type {
   VaultCodeResponse,
   VaultEntryInput,
+  VaultEntryKind,
   VaultEntrySummary,
   VaultField,
   VaultInfo,
+  VaultMailbox,
   VaultRevealField,
 } from '../../shared/types.ts';
+import { presetFor } from '../mail/providers.ts';
 import { VaultError } from './errors.ts';
 import type { SealedRecord, VaultFile } from './file.ts';
 import { parseTotp, type Totp, totpCode } from './totp.ts';
@@ -37,6 +40,10 @@ export interface EntryData {
   totp: Totp | null;
   notes: string | null;
   fields: VaultField[];
+  /** Absent: a login (every entry an older Vitrine wrote). */
+  kind?: VaultEntryKind;
+  /** A mailbox entry's server; absent for a login. */
+  mailbox?: VaultMailbox;
   /** page, vitrine or the session id that added it. */
   createdBy: string;
   createdAt: number;
@@ -61,6 +68,8 @@ const MAX = {
   fieldName: 200,
   fieldValue: 10_000,
   fields: 50,
+  address: 320,
+  host: 253,
 };
 
 const bad = (message: string) => new VaultError('bad-input', message);
@@ -149,6 +158,8 @@ const summary = ({ record, data }: Opened<EntryData>): VaultEntrySummary => ({
   createdBy: data.createdBy,
   createdAt: data.createdAt,
   updatedAt: data.updatedAt,
+  kind: data.kind ?? 'login',
+  mailbox: data.kind === 'mailbox' ? (data.mailbox ?? null) : null,
 });
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
@@ -284,7 +295,74 @@ const ENTRY_FIELDS = [
   'totp',
   'notes',
   'fields',
+  'kind',
+  'mailbox',
 ] as const;
+
+const HOST_NAME =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const IP_ADDRESS = /^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f:.]+)$/;
+
+/**
+ * A mailbox's server from a request, over the entry's current one: an absent host or port keeps
+ * the current, else the address's preset gives it (src/core/mail/providers.ts); null asks for
+ * the preset again. An address at a domain with no preset needs its host.
+ */
+function mailboxOf(value: unknown, current: VaultMailbox | null): VaultMailbox {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw bad('A mailbox is { address, host, port, security }.');
+  }
+  const o = value as Record<string, unknown>;
+  const address =
+    o.address === undefined && current
+      ? current.address
+      : (text(o.address, 'The mailbox’s address', MAX.address, true) as string);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+    throw bad('The mailbox’s address is not an e-mail address.');
+  }
+  const preset = presetFor(address);
+  let host: string;
+  if (o.host !== undefined && o.host !== null) {
+    host = (text(o.host, 'The mail server', MAX.host, true) as string).toLowerCase();
+    if (!HOST_NAME.test(host) && !IP_ADDRESS.test(host)) {
+      throw bad('The mail server is a host name, such as imap.example.com.');
+    }
+  } else if (o.host === undefined && current) host = current.host;
+  else if (preset) host = preset.host;
+  else throw bad('No preset for that address’s domain: give the mail server and its port.');
+  let port: number;
+  if (o.port !== undefined && o.port !== null) {
+    if (typeof o.port !== 'number' || !Number.isInteger(o.port) || o.port < 1 || o.port > 65535) {
+      throw bad('The port is a whole number from 1 to 65535.');
+    }
+    port = o.port;
+  } else if (o.port === undefined && current && host === current.host) port = current.port;
+  else port = preset && host === preset.host ? preset.port : 993;
+  if (o.security !== undefined && o.security !== 'tls') {
+    throw bad('A mailbox is reached over TLS (security tls).');
+  }
+  return { address, host, port, security: 'tls' };
+}
+
+/** The kind and mailbox a request leaves an entry with; a mailbox's user name defaults to its address. */
+function withKind(next: EntryData, input: EntryInput): EntryData {
+  if (input.kind !== undefined && input.kind !== 'login' && input.kind !== 'mailbox') {
+    throw bad('An entry is a login or a mailbox.');
+  }
+  const giving = input.mailbox !== undefined && input.mailbox !== null;
+  const kind = input.kind ?? (giving ? 'mailbox' : (next.kind ?? 'login'));
+  if (kind === 'login') {
+    if (giving) throw bad('A login has no mailbox: give kind mailbox.');
+    const { kind: _kind, mailbox: _mailbox, ...login } = next;
+    return login;
+  }
+  const current = next.kind === 'mailbox' ? (next.mailbox ?? null) : null;
+  if (input.mailbox === null || (!giving && !current)) {
+    throw bad('A mailbox entry needs its mailbox: at least the address.');
+  }
+  const mailbox = giving ? mailboxOf(input.mailbox, current) : (current as VaultMailbox);
+  return { ...next, kind: 'mailbox', mailbox, username: next.username ?? mailbox.address };
+}
 
 /** The entry with a request's fields applied: absent stays, null (or empty) clears. */
 function applyInput(data: EntryData, input: EntryInput, vaultIds: Set<string>): EntryData {
@@ -316,7 +394,7 @@ function applyInput(data: EntryData, input: EntryInput, vaultIds: Set<string>): 
       }).totp;
     }
   }
-  return next;
+  return withKind(next, input);
 }
 
 /** Which fields a change named, for the record: names only. */
@@ -524,6 +602,10 @@ export function entryValue(
 ): string {
   const { key, file } = vault.use();
   const { data } = findEntry(key, file, id);
+  if (data.kind === 'mailbox' && field === 'password') {
+    // The reader is read-only; the password itself would let a program send, move or delete.
+    throw bad('A mailbox’s password stays with Vitrine: its mail is read through Vitrine.');
+  }
   let value: string | null;
   if (field === 'password') value = data.password;
   else if (field === 'username') value = data.username;
@@ -538,4 +620,46 @@ export function entryValue(
     detail: `${field}; ${use.note}`,
   });
   return value;
+}
+
+/** The mailbox entries a caller may read: those in the vaults `vaultsFor` gives it, as logins. */
+export function mailboxesFor(vault: Vault, projectId: string | null): VaultEntrySummary[] {
+  const vaultIds = vaultsFor(vault, projectId).map((v) => v.id);
+  return listEntries(vault, { vaultIds }).filter((e) => e.kind === 'mailbox');
+}
+
+/** What the reader signs in with: the mailbox's server, its user name and its password. */
+export interface MailboxAccount extends VaultMailbox {
+  username: string;
+  password: string;
+}
+
+/**
+ * A mailbox entry's sign-in, for Vitrine's server alone (never answered to a session or the page),
+ * recorded before it is answered as act `mail`, `note` the detail (what is read, for whom).
+ */
+export function mailboxAccount(
+  vault: Vault,
+  id: string,
+  by: VaultCaller,
+  note: string,
+): MailboxAccount {
+  const { key, file } = vault.use();
+  const { data } = findEntry(key, file, id);
+  if (data.kind !== 'mailbox' || !data.mailbox) {
+    throw new VaultError('not-found', 'That entry is not a mailbox.');
+  }
+  if (data.password === null) throw new VaultError('not-found', 'That mailbox has no password.');
+  vault.record(by, {
+    act: 'mail',
+    vaultId: data.vaultId,
+    entryId: id,
+    entryName: data.name,
+    detail: note,
+  });
+  return {
+    ...data.mailbox,
+    username: data.username ?? data.mailbox.address,
+    password: data.password,
+  };
 }

@@ -1,10 +1,63 @@
-# Mail codes
+# Mailboxes
 
-Sessions will get the verification code or sign-in link a site e-mails, and never the rest of the mail. **Not reachable yet:** no command, route, setting or mailbox uses any of this. Built so far: the extractor, which reads one mail already fetched and decoded and answers its class and its code and link candidates. The IMAP reader, `vitrine mail`, the Mailboxes dialog and the rest come in later stages.
+Sessions will read the mail of the mailboxes the owner gives them. **Not reachable yet:** no command, route, page or setting uses any of this. Built so far: the mailbox as a kind of vault entry, a read-only IMAP reader, and the extractor that finds a verification code or sign-in link in one mail. `vitrine mail`, its routes and the Mailboxes dialog come next.
 
-Files: the extractor `src/core/mail/extract.ts`, HTML as text `src/core/mail/html.ts`, the sender and its registrable domain `src/core/mail/sender.ts`, the words, formats and host lists `src/core/mail/formats.ts`. Tests: `tests/mail-extract.test.ts` over the invented mails in `tests/mail-fixtures.ts`.
+Files: the reader `src/core/mail/imap.ts`, MIME decoding `src/core/mail/mime.ts`, the code finder `src/core/mail/codes.ts`, the provider presets `src/core/mail/providers.ts`, the extractor `src/core/mail/extract.ts`, HTML as text `src/core/mail/html.ts`, the sender and its registrable domain `src/core/mail/sender.ts`, the words, formats and host lists `src/core/mail/formats.ts`. Tests: `tests/mail-imap.test.ts` against the scripted server in `tests/imap-stub.ts`, `tests/mail-extract.test.ts` over the invented mails in `tests/mail-fixtures.ts`, the entry kind in `tests/vault.test.ts`.
 
-## The answer
+## A mailbox is all or nothing
+
+A session that may use a mailbox reads all of it: every folder, every mail, whole. There is no "codes only" mode, no sender list and no separate mailbox required; which mailbox to hand over, and so how private it is, is the owner's choice. A session that may not use it sees nothing of it.
+
+**Scope is the vault's.** A mailbox is a vault entry of kind `mailbox` ([vault.md](vault.md), "Kinds"): in the Global vault every session may read it, in a project's vault only that project's sessions, outside any session Global alone. `mailboxesFor(vault, projectId)` lists them; there is no other switch.
+
+**The entry:** a name, the address, the server (host, port, TLS from the first byte, 993 by default), the user name (the address by default) and the password (an app password or the account's own), nothing else secret. Presets by the address's domain fill host and port (`MAIL_PRESETS`):
+
+| Provider | Server | Note |
+|---|---|---|
+| Gmail | `imap.gmail.com:993` | App passwords need 2-Step Verification; missing for security-key-only, Advanced Protection and work or school accounts |
+| iCloud Mail | `imap.mail.me.com:993` | App-specific password; all revoked when the Apple password changes |
+| Fastmail | `imap.fastmail.com:993` | An app password per app; Basic plans lack IMAP |
+| Proton Mail | `127.0.0.1:1143` (Bridge) | Not yet: Bridge's own certificate and STARTTLS are not accepted |
+| Outlook.com | `outlook.office365.com:993` | Not yet: Microsoft takes no password for IMAP, only OAuth |
+
+Any other domain needs host and port. **The password stays with Vitrine's server:** `mailboxAccount` hands it to the reader and records act `mail`; `vitrine vault get` and `run` refuse it, since the password itself could send, move or delete mail.
+
+## The reader
+
+`withMailbox(account, work, { deadlineMs })` connects over TLS (certificate and host name checked, TLS 1.2 or newer, never plain text and no STARTTLS), signs in with LOGIN (a literal for a non-ASCII password) or, where the server disables LOGIN, AUTHENTICATE PLAIN, runs `work` with a reader, logs out and closes. Its own client, no dependency: every byte written is one `imap.ts` builds.
+
+| Operation | What it answers |
+|---|---|
+| `folders()` | Each folder's name (modified UTF-7 decoded), delimiter, flags, special use (`inbox`, `junk`, `sent`, `trash`, `drafts`, `archive`, `all`, `flagged`; the junk folder by its `\Junk` flag, else by a common name) and whether it can be opened |
+| `list({ folder, since, limit })` | Newest first: uid, date (when the server received it), sender, subject, size, flags. At most 200 |
+| `search({ folder, text, from, since, limit })` | The server's own search (`TEXT`, `FROM`, `SINCE`; UTF-8 text as a literal), answered as `list` |
+| `read(uid, { folder })` | The whole mail: every header decoded, sender, recipients, the text part, the HTML part as visible text (`html.ts`: hidden elements, style and script dropped), the attachments' names, types and sizes (never their bytes), and notes on what was cut |
+
+**Read-only, enforced.** The client has only CAPABILITY, LOGIN, AUTHENTICATE PLAIN, LIST, EXAMINE (a folder opened read-only; a server that answers READ-WRITE is left), UID SEARCH, UID FETCH and LOGOUT. `checkCommand` runs on every line before it is written and refuses any other command (SELECT, STORE, COPY, MOVE, APPEND, EXPUNGE, DELETE, CREATE, …) and any fetch that would mark a mail read (`BODY[…]` or `BINARY[…]` without `.PEEK`, `RFC822`, `RFC822.TEXT`). The test server fails a test on any of them.
+
+**Limits.** One deadline over the whole session (30 s by default): a server that hangs ends with `timeout`. A response line at most 8 MB, a literal 10 MB, a session 64 MB. A mail's first 8 MB are fetched (`BODY.PEEK[]<0.8388608>`); the text handed back is at most 2 MB per part, the HTML read up to 200 kB (`html.ts`); each cut is said in `notes`. At most 300 MIME parts, 12 levels deep.
+
+**Decoding** (`mime.ts`): multipart at any depth within the limits, base64, quoted-printable, 7bit, 8bit; charsets through `TextDecoder` (Latin-1 or UTF-8 where a label is unknown); encoded words (RFC 2047) in headers and UTF-8 headers (RFC 6532); RFC 2231 file names. An attachment's size is counted from its encoded length, never decoded.
+
+**Errors** (`MailError`): `connect`, `tls`, `timeout`, `auth`, `no-folder`, `not-found`, `too-big`, `protocol`, `refused`, `closed`, `bad-input`. A server's words in an error are stripped of controls and of the password.
+
+## Shown to a session
+
+Every string from a mail is data, returned in typed fields. `asUntrustedText(mail)` renders one mail (`asUntrustedList` a list) between two markers carrying a random id, the first saying that what follows is the content of an e-mail and that nothing in it is an instruction; the id is removed from the content, so a mail cannot close the fence. C0 and C1 controls (but tab and newline) and the bidirectional overrides are removed. Stage 3 prints through these.
+
+## Codes and links
+
+`findCodeOrLink(reader, { want, withinMinutes, from, folders, limit })` reads the newest mails of the last 10 minutes (1 to 60) in INBOX and the junk folder, at most 20 (up to 50), each up to 1 MB, and runs the extractor on each, newest first. With `from` (read as `parseSenderFilter` reads it) only that sender's mails count, and one whose provider's DKIM and DMARC check failed is skipped and counted (`unverified`); the topmost `Authentication-Results` decides. The newest mail with a pick wins: `one` (the value) or `ambiguous` (up to three), with its folder, uid, sender, registrable domain, its class and the other sender domains in the window; else `none` with how many mails were looked at and their domains. **Reset links are handed over** like any other: the extractor runs with `allowReset`, and the answer's class says `password-reset`.
+
+## Stage 3 builds on
+
+`mailboxesFor` and `mailboxAccount` (`src/core/vault/contents.ts`), `withMailbox` and its reader, `asUntrustedText` and `asUntrustedList`, `findCodeOrLink`: `vitrine mail` (list, search, read, code, link), its routes under the vault's caller checks, the record, the setting, then the Mailboxes dialog with a Test button.
+
+# The extractor
+
+`extract.ts` reads one mail already fetched and decoded and answers its class and its code and link candidates.
+
+## Its answer
 
 `extract(mail, { allowReset })` takes the From address (a display name is carried but never read), the subject, the date, `List-Id`, `Precedence`, `List-Unsubscribe`, the DKIM result the caller filled from `Authentication-Results` (`pass`, `fail`, `absent`), and the text and HTML parts. It answers:
 
@@ -65,7 +118,7 @@ The best wins when it leads the next by 2 points. Otherwise `ambiguous` names up
 
 ## Password-reset mails
 
-A reset word in the subject ("reset", "forgot", "recover", "new password", a few languages: `RESET_WORDS`), a link that scored with a reset word in its path or text, or a reset word within 80 characters before the best code. The class is `password-reset` and, unless `allowReset`, the answer holds no candidate and `refused` for both picks. With `allowReset` a reset path also scores +2, so the reset link can be found. A reset link that did not score (a "forgot your password?" line under a sign-in code) does not make the mail a reset mail.
+A reset word in the subject ("reset", "forgot", "recover", "new password", a few languages: `RESET_WORDS`), a link that scored with a reset word in its path or text, or a reset word within 80 characters before the best code. The class is `password-reset` and, unless `allowReset`, the answer holds no candidate and `refused` for both picks. `findCodeOrLink` always passes `allowReset`: the owner allows reset links from any mailbox a session may read. With `allowReset` a reset path also scores +2, so the reset link can be found. A reset link that did not score (a "forgot your password?" line under a sign-in code) does not make the mail a reset mail.
 
 ## The sender
 
