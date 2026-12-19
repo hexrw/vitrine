@@ -25,12 +25,13 @@ import {
   setIssueKeyPrefix,
 } from '../core/issue-keys.ts';
 import {
-  baseUrl,
   claudeDir,
   dbPath,
   homeDir,
   listenHost,
   listenPort,
+  localUrl,
+  publicUrl,
   rootDir,
   webDir,
 } from '../core/paths.ts';
@@ -224,13 +225,13 @@ async function restoreCommand(input: Input): Promise<void> {
   if (!isFile(file)) die(`restore: no such file ${file}`);
   let up = false;
   try {
-    up = (await fetch(`${baseUrl()}/api/sessions`, { signal: AbortSignal.timeout(1500) })).ok;
+    up = (await fetch(`${localUrl()}/api/sessions`, { signal: AbortSignal.timeout(1500) })).ok;
   } catch {
     up = false;
   }
   if (up)
     die(
-      `restore: the server at ${baseUrl()} keeps the store open: stop it first, then start it again`,
+      `restore: the server at ${localUrl()} keeps the store open: stop it first, then start it again`,
       1,
     );
   try {
@@ -292,7 +293,7 @@ const line = (label: string, value: string) => console.log(`${label.padEnd(10)} 
 
 /** The names the server answers to in Host (src/server/gate.ts), and the extra ones set. */
 function hostNameLines(): string[] {
-  const own = [...allowedNames({ listen: listenHost(), url: baseUrl() })].map(shownName);
+  const own = [...allowedNames({ listen: listenHost(), url: publicUrl() })].map(shownName);
   const { names, ignored } = extraHostNames();
   const from = process.env.VITRINE_ALLOWED_HOSTS
     ? 'VITRINE_ALLOWED_HOSTS'
@@ -312,7 +313,7 @@ function hostNameLines(): string[] {
  */
 async function gateLines(): Promise<{ gate: string; load: string }> {
   try {
-    const res = await fetch(`${baseUrl()}/api/gate`, { signal: AbortSignal.timeout(3000) });
+    const res = await fetch(`${localUrl()}/api/gate`, { signal: AbortSignal.timeout(3000) });
     if (res.status === 404) {
       const older = 'the server does not count them (an older build)';
       return { gate: 'the server does not count refusals (an older build)', load: older };
@@ -421,14 +422,14 @@ async function doctor(input: Input): Promise<void> {
   line('store', `${counts.s} sessions, ${counts.i} items`);
   let up = false;
   try {
-    const res = await fetch(`${baseUrl()}/api/sessions`, { signal: AbortSignal.timeout(3000) });
+    const res = await fetch(`${localUrl()}/api/sessions`, { signal: AbortSignal.timeout(3000) });
     up = res.ok;
   } catch {
     up = false;
   }
   line(
     'server',
-    up ? `up at ${baseUrl()}` : `NOT reachable at ${baseUrl()} (start: vitrine serve)`,
+    up ? `up at ${localUrl()}` : `NOT reachable at ${localUrl()} (start: vitrine serve)`,
   );
   if (up) {
     const said = await gateLines();

@@ -4,24 +4,62 @@
 // the app and the terminal bridge register, the terminal WebSocket, the event streams, the hooks'
 // intake, the routes that hold the whole store, and the `vitrine` command.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { open } from '../src/core/db.ts';
+import { createDevice } from '../src/core/devices.ts';
 import { allowedNames, extraHostNames, parseHost } from '../src/core/host-names.ts';
+import { terminalToken } from '../src/daemon/paths.ts';
 import { HOOK_HEADER, hookSecret } from '../src/hooks/chat-hooks.ts';
 import {
   clip,
+  DEVICE_COOKIE,
+  decide,
+  type GateContext,
   GateLog,
+  type GateStep,
   gate,
+  heldAnswer,
+  isProxied,
   LINES_IN_ALL,
   LINES_PER_VALUE,
+  RemoteSwitch,
   refusalSummary,
+  type Verdict,
 } from '../src/server/gate.ts';
+import {
+  DEVICE_MAY,
+  MAC_ONLY,
+  MAC_ONLY_SETTINGS,
+  macOnlyRoute,
+  routeAnswer,
+} from '../src/server/mac-only.ts';
 import { type Running, serve } from '../src/server/serve.ts';
+import { SETTINGS } from '../src/shared/settings-registry.ts';
 import { makeCli } from './run-cli.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-gate-'));
+/** Remote access's name and login, while a test turns it on; and the board token, a marker. */
+const TAILNET = 'mac.tailnet.example';
+const OWNER = 'owner@example.com';
+const BOARD = 'board-token-marker-5c1e';
+/** Test only: the gate's checks switched off (VITRINE_GATE_SKIP=proxy,...), to prove each red. */
+const STEPS: GateStep[] = [
+  'host',
+  'funnel',
+  'proxy',
+  'remote',
+  'login',
+  'origin',
+  'device',
+  'mac-only',
+  'token',
+  'off',
+];
+const SKIPPED = (process.env.VITRINE_GATE_SKIP ?? '').split(',');
+const SKIP: ReadonlySet<GateStep> = new Set(STEPS.filter((step) => SKIPPED.includes(step)));
 const ENV = {
   VITRINE_HOME: HOME,
   CLAUDE_CONFIG_DIR: join(HOME, 'claude'),
@@ -33,6 +71,7 @@ const ENV = {
   VITRINE_GITHUB_TOKEN: '',
   VITRINE_GITLAB_TOKEN: '',
   VITRINE_JIRA_TOKEN: '',
+  VITRINE_BOARD_TOKEN: BOARD,
 };
 const before = Object.fromEntries(Object.keys(ENV).map((key) => [key, process.env[key]]));
 Object.assign(process.env, ENV);
@@ -42,7 +81,14 @@ const MISDIRECTED = 'Misdirected request: this server does not answer to that na
 const BAD_HOST = 'Bad request: the Host header is missing or is not one host name.\n';
 const OTHER_SITE = 'Forbidden: a page of another site sent this request.\n';
 const NO_ORIGIN = "Forbidden: a WebSocket opens only from this server's own pages.\n";
-const GATE_TEXTS = [MISDIRECTED, BAD_HOST, OTHER_SITE, NO_ORIGIN];
+const GATE_TEXTS = [
+  MISDIRECTED,
+  BAD_HOST,
+  OTHER_SITE,
+  NO_ORIGIN,
+  'Forbidden.\n',
+  'Unauthorized.\n',
+];
 
 /** A page whose own name was re-pointed at 127.0.0.1 (DNS rebinding) sends its own name. */
 const REBOUND = 'rebound.example';
@@ -291,6 +337,544 @@ describe('refusals in the log', () => {
       `6 refused since the server started 2 h ago: ${REBOUND}:4747 (Host, 4), ` +
         'http://evil.example (Origin, 1), no Host (1)',
     );
+  });
+});
+
+/**
+ * The ten checks, one request each that only that check refuses, and the nearest that passes.
+ * Remote access is on here (a RemoteSwitch only tests make): checks 3 to 8 and 10 hold only for
+ * a request through the remote proxy. Prove a row red by switching its check off:
+ * VITRINE_GATE_SKIP=<check> (host, funnel, proxy, remote, login, origin, device, mac-only, token,
+ * off) makes that check's rows fail; with host off, the rows that lean on the remote name being
+ * forgotten (10, and remote access off) fail too.
+ */
+describe('the ten checks, one request each', () => {
+  const names = allowedNames({ listen: '127.0.0.1' });
+  const book = {
+    find: (token: string) =>
+      token === 'paired-token'
+        ? { id: 'phone-1', login: OWNER }
+        : token === 'other-login-token'
+          ? { id: 'phone-2', login: 'someone@example.com' }
+          : null,
+    seen: () => {},
+  };
+  const context: GateContext = {
+    names,
+    remote: new RemoteSwitch({ name: TAILNET, login: OWNER }),
+    devices: book,
+    bridge: {
+      needsToken: (p) => p.startsWith('/api/hosted-sessions') && p !== '/api/hosted-sessions/token',
+      token: () => 'terminal-token',
+    },
+    skip: SKIP,
+  };
+  /** A request as the proxy brings a paired device's: every header right. */
+  const remote = (path: string, change: Record<string, string | null> = {}, method = 'GET') => {
+    const headers: Record<string, string> = {
+      Host: TAILNET,
+      'X-Forwarded-For': '100.64.0.9',
+      'X-Forwarded-Host': TAILNET,
+      'X-Forwarded-Proto': 'https',
+      'Tailscale-User-Login': OWNER,
+      'Tailscale-User-Name': 'Owner',
+      Cookie: `${DEVICE_COOKIE}=paired-token`,
+      ...(method === 'GET' ? {} : { Origin: `https://${TAILNET}` }),
+    };
+    for (const [key, value] of Object.entries(change)) {
+      if (value === null) delete headers[key];
+      else headers[key] = value;
+    }
+    return decide(
+      new Request(`http://${TAILNET}${path}`, { method, headers }),
+      context,
+      '127.0.0.1',
+    );
+  };
+  /** A request from this machine: a loopback peer, no proxy header. */
+  const local = (path: string, headers: Record<string, string> = {}, method = 'GET') =>
+    decide(
+      new Request(`http://localhost:4747${path}`, {
+        method,
+        headers: { Host: 'localhost:4747', ...headers },
+      }),
+      context,
+      '127.0.0.1',
+    );
+  const by = (verdict: Verdict) =>
+    verdict.kind === 'refused'
+      ? `${verdict.refusal.status} ${verdict.refusal.check}`
+      : verdict.kind;
+
+  test('1 host: a name this server does not answer to; the remote name while remote access is on', () => {
+    expect(by(local('/api/sessions', { Host: `${REBOUND}:4747` }))).toBe('421 host');
+    expect(by(remote('/api/sessions', { Host: REBOUND, 'X-Forwarded-Host': REBOUND }))).toBe(
+      '421 host',
+    );
+    expect(by(local('/api/sessions'))).toBe('local');
+    expect(by(remote('/api/sessions'))).toBe('device');
+  });
+
+  test('2 funnel: anything Tailscale Funnel brought in, even from a paired device', () => {
+    expect(by(remote('/api/sessions', { 'Tailscale-Funnel-Request': '?1' }))).toBe('403 funnel');
+    expect(by(remote('/'))).toBe('device');
+  });
+
+  test('3 proxy: through the proxy naming localhost; from this machine naming the remote name', () => {
+    expect(
+      by(remote('/api/sessions', { Host: 'localhost:4747', 'X-Forwarded-Host': 'localhost:4747' })),
+    ).toBe('403 proxy');
+    expect(by(local('/api/sessions', { Host: TAILNET }))).toBe('403 proxy');
+    // A proxy header from a peer beyond loopback (a listen address beyond it).
+    const away = decide(
+      new Request(`http://${TAILNET}/api/sessions`, {
+        headers: {
+          Host: TAILNET,
+          'X-Forwarded-For': '100.64.0.9',
+          'X-Forwarded-Host': TAILNET,
+          'X-Forwarded-Proto': 'https',
+          'Tailscale-User-Login': OWNER,
+          Cookie: `${DEVICE_COOKIE}=paired-token`,
+        },
+      }),
+      context,
+      '192.0.2.4',
+    );
+    expect(by(away)).toBe('403 proxy');
+    expect(by(remote('/api/sessions'))).toBe('device');
+  });
+
+  test("4 remote: the proxy's shape, HTTPS and the Host it forwarded", () => {
+    expect(by(remote('/api/sessions', { 'X-Forwarded-Proto': 'http' }))).toBe('403 remote');
+    expect(by(remote('/api/sessions', { 'X-Forwarded-Host': 'elsewhere.example' }))).toBe(
+      '403 remote',
+    );
+    expect(by(remote('/api/sessions', { 'X-Forwarded-Proto': null }))).toBe('403 remote');
+    expect(by(remote('/api/sessions'))).toBe('device');
+  });
+
+  test("5 login: another person's, or none (a tagged machine)", () => {
+    expect(by(remote('/api/sessions', { 'Tailscale-User-Login': 'someone@example.com' }))).toBe(
+      '403 login',
+    );
+    expect(by(remote('/api/sessions', { 'Tailscale-User-Login': null }))).toBe('403 login');
+    expect(by(remote('/api/sessions'))).toBe('device');
+  });
+
+  test("6 origin: another site's page; through the proxy, a write without one or a cross-site read", () => {
+    expect(by(local('/api/sessions', { Origin: 'http://localhost:5173' }, 'POST'))).toBe(
+      '403 origin',
+    );
+    expect(by(remote('/api/sessions', { Origin: 'https://evil.example' }, 'POST'))).toBe(
+      '403 origin',
+    );
+    expect(by(remote('/api/sessions', { Origin: `http://${TAILNET}` }, 'POST'))).toBe('403 origin');
+    expect(by(remote('/api/sessions', { Origin: null }, 'POST'))).toBe('403 origin');
+    expect(by(remote('/api/sessions', { 'Sec-Fetch-Site': 'cross-site' }))).toBe('403 origin');
+    // A link opened from another site is a navigation: its page loads; the API reads do not.
+    expect(
+      by(remote('/sessions', { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate' })),
+    ).toBe('device');
+    // From this machine a write needs no Origin (the hooks, the vault command), as before.
+    expect(by(local('/api/sessions', {}, 'POST'))).toBe('local');
+    expect(by(remote('/api/sessions', {}, 'POST'))).toBe('device');
+  });
+
+  test('7 device: no cookie, an unknown or revoked one, or one paired under another login', () => {
+    for (const cookie of [null, `${DEVICE_COOKIE}=gone`, `${DEVICE_COOKIE}=other-login-token`]) {
+      expect(by(remote('/api/sessions', { Cookie: cookie }))).toBe('401 device');
+    }
+    // The cookie twice: neither counts.
+    expect(
+      by(
+        remote('/api/sessions', {
+          Cookie: `${DEVICE_COOKIE}=paired-token; ${DEVICE_COOKIE}=paired-token`,
+        }),
+      ),
+    ).toBe('401 device');
+    for (const path of ['/files/x', '/api/events', '/%61pi/sessions', '//api/sessions', '/API/x']) {
+      expect(`${path} ${by(remote(path, { Cookie: null }))}`).toBe(`${path} 401 device`);
+    }
+    // Only the app's empty shell loads without one.
+    expect(by(remote('/', { Cookie: null }))).toBe('unpaired');
+    expect(by(remote('/assets/x.js', { Cookie: null }))).toBe('unpaired');
+    expect(by(remote('/api/sessions'))).toBe('device');
+  });
+
+  test('8 mac-only: a paired device on the Mac-only list, in any spelling; this machine passes', () => {
+    for (const [method, path] of [
+      ['GET', '/api/backup'],
+      ['GET', '/api//backup'],
+      ['GET', '/api/backup/'],
+      ['GET', '/API/Backup'],
+      ['GET', '/api/%62ackup'],
+      ['POST', '/api/data/query'],
+      ['PUT', '/api/hosted-sessions/x/auto-accept'],
+      ['POST', '/api/hosted-sessions/chat/hooks/install'],
+      ['POST', '/api/skills/x/switch'],
+      ['PATCH', '/api/slot/config'],
+      ['POST', '/api/vault/unlock'],
+      ['PUT', '/api/connections/composio'],
+      ['POST', '/api/remote/pair'],
+    ] as const) {
+      expect(`${method} ${path} ${by(remote(path, {}, method))}`).toBe(
+        `${method} ${path} 403 mac-only`,
+      );
+    }
+    expect(by(remote('/api/skills'))).toBe('device');
+    expect(by(remote('/api/slot/config'))).toBe('device');
+    expect(by(local('/api/backup'))).toBe('local');
+  });
+
+  test('9 token: a bridge route without the terminal token, from anyone', () => {
+    const path = '/api/hosted-sessions/x/stop';
+    expect(by(local(path, {}, 'POST'))).toBe('403 token');
+    expect(by(remote(path, {}, 'POST'))).toBe('403 token');
+    expect(by(local(path, { 'X-Vitrine-Token': 'wrong' }, 'POST'))).toBe('403 token');
+    expect(by(local(path, { 'X-Vitrine-Token': 'terminal-token' }, 'POST'))).toBe('local');
+    expect(by(remote(path, { 'X-Vitrine-Token': 'terminal-token' }, 'POST'))).toBe('device');
+    // The one route that hands it out needs none.
+    expect(by(local('/api/hosted-sessions/token'))).toBe('local');
+  });
+
+  test('10 off: the remote name is forgotten at once and every held answer ends', () => {
+    const remote = new RemoteSwitch({ name: TAILNET, login: OWNER }, { keepOpen: SKIP.has('off') });
+    const ended: string[] = [];
+    remote.hold('phone-1', () => ended.push('stream'));
+    const release = remote.hold('phone-1', () => ended.push('released'));
+    release();
+    remote.hold('phone-1', () => ended.push('socket'));
+    const ask = () =>
+      decide(
+        new Request(`http://${TAILNET}/api/sessions`, {
+          headers: {
+            Host: TAILNET,
+            'X-Forwarded-For': '100.64.0.9',
+            'X-Forwarded-Host': TAILNET,
+            'X-Forwarded-Proto': 'https',
+            'Tailscale-User-Login': OWNER,
+            Cookie: `${DEVICE_COOKIE}=paired-token`,
+          },
+        }),
+        { ...context, remote },
+        '127.0.0.1',
+      );
+    expect(by(ask())).toBe('device');
+    remote.off();
+    expect(remote.on).toBeNull();
+    expect(ended).toEqual(['stream', 'socket']);
+    expect(by(ask())).toBe('421 host');
+  });
+
+  test('remote access off: a request through a proxy is outside, as before the gate', () => {
+    const off: GateContext = { ...context, remote: new RemoteSwitch(null) };
+    const proxied = (headers: Record<string, string>) =>
+      decide(new Request('http://localhost:4747/api/sessions', { headers }), off, '127.0.0.1');
+    expect(by(proxied({ Host: 'localhost:4747', 'X-Forwarded-For': '203.0.113.9' }))).toBe(
+      'outside',
+    );
+    expect(by(proxied({ Host: 'localhost:4747', 'Tailscale-User-Login': OWNER }))).toBe('outside');
+    // The remote name is no name of this server's while off.
+    expect(by(proxied({ Host: TAILNET, 'X-Forwarded-For': '100.64.0.9' }))).toBe('421 host');
+    expect(by(proxied({ Host: 'localhost:4747' }))).toBe('local');
+    // No peer known (a test calling the gate alone): not this machine.
+    expect(
+      by(decide(new Request('http://localhost/x', { headers: { Host: 'localhost' } }), off)),
+    ).toBe('outside');
+    expect(isProxied(new Headers({ 'Tailscale-Headers-Info': 'x' }))).toBe(true);
+  });
+
+  test("a device's answer ends when remote access goes off", async () => {
+    const remote = new RemoteSwitch({ name: TAILNET, login: OWNER }, { keepOpen: SKIP.has('off') });
+    const endless = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: 1\n\n'));
+        },
+      }),
+    );
+    const held = heldAnswer(remote, 'phone-1', endless);
+    const reader = held.body?.getReader();
+    expect(new TextDecoder().decode((await reader?.read())?.value)).toBe('data: 1\n\n');
+    remote.off();
+    const ended = await Promise.race([
+      reader?.read().then(
+        (r) => (r.done ? 'done' : 'more'),
+        () => 'ended',
+      ),
+      Bun.sleep(1000).then(() => 'open'),
+    ]);
+    expect(ended).toBe('ended');
+  });
+});
+
+describe('the Mac-only list', () => {
+  test('every Mac-only setting is one the helper never changes either', () => {
+    for (const key of MAC_ONLY_SETTINGS) {
+      expect(`${key} ${SETTINGS.find((s) => s.key === key)?.helper}`).toBe(`${key} never`);
+    }
+  });
+
+  test('a rule names a route as Hono registers it', () => {
+    expect(macOnlyRoute('GET', '/api/data/tables/x/rows')).toBe(true);
+    expect(macOnlyRoute('HEAD', '/api/backup')).toBe(true);
+    expect(macOnlyRoute('GET', '/api/skills/x')).toBe(false);
+    expect(macOnlyRoute('DELETE', '/api/skills/x')).toBe(true);
+    expect(macOnlyRoute('GET', '/api/projects/x/sections')).toBe(false);
+    expect(macOnlyRoute('PUT', '/api/projects/x/sections/order')).toBe(true);
+    expect(macOnlyRoute('GET', '/api/sessions')).toBe(false);
+    expect(routeAnswer('PATCH', '/api/slot/config')).toBe('mac-only');
+    expect(routeAnswer('GET', '/api/slot/config')).toBe('device');
+    expect(routeAnswer('GET', '/api/nothing-like-it')).toBeNull();
+    for (const [, path] of [...MAC_ONLY, ...DEVICE_MAY]) {
+      expect(path === '*' || path.startsWith('/')).toBe(true);
+    }
+  });
+});
+
+/**
+ * The real server with remote access on (test only): every route meets the gate, a paired device
+ * passes but on the Mac-only list, and no answer hands a remote caller a secret. Before 'the
+ * server' below, which starts its own.
+ */
+describe('the server with remote access on (test only)', () => {
+  let running: Running;
+  let base = '';
+  let token = '';
+  let terminal = '';
+
+  beforeAll(() => {
+    running = serve({
+      host: '127.0.0.1',
+      port: 0,
+      remote: { name: TAILNET, login: OWNER },
+      gateSkip: SKIP,
+      helper: {
+        sdk: async () => {
+          throw new Error('no helper runs in this test');
+        },
+        claude: async () => ({ ok: false, why: 'no claude in this test' }),
+      },
+      master: {
+        sdk: async () => {
+          throw new Error('no master runs in this test');
+        },
+        claude: async () => ({ ok: false, why: 'no claude in this test' }),
+      },
+    });
+    base = `http://127.0.0.1:${running.server.port}`;
+    const db = open();
+    token = createDevice(db, { name: 'Test phone', login: OWNER }).token;
+    db.sqlite.close();
+    terminal = terminalToken();
+  });
+
+  afterAll(async () => {
+    await running?.stop();
+  });
+
+  const device = (method: string, path: string, change: Record<string, string | null> = {}) => {
+    const headers: Record<string, string> = {
+      Host: TAILNET,
+      'X-Forwarded-For': '100.64.0.9',
+      'X-Forwarded-Host': TAILNET,
+      'X-Forwarded-Proto': 'https',
+      'Tailscale-User-Login': OWNER,
+      Cookie: `${DEVICE_COOKIE}=${token}`,
+      Origin: `https://${TAILNET}`,
+      'X-Vitrine-Token': terminal,
+    };
+    for (const [key, value] of Object.entries(change)) {
+      if (value === null) delete headers[key];
+      else headers[key] = value;
+    }
+    const bodyless = method === 'GET' || method === 'OPTIONS';
+    return fetch(`${base}${path}`, {
+      method,
+      redirect: 'manual',
+      headers: bodyless ? headers : { 'Content-Type': 'application/json', ...headers },
+      body: bodyless ? undefined : '{',
+    });
+  };
+
+  /** What an answer says, its headers and at most a moment of its body (a stream never ends). */
+  const peek = async (res: Response) => {
+    let text = [...res.headers].map(([k, v]) => `${k}: ${v}`).join('\n');
+    const reader = res.body?.getReader();
+    if (!reader) return text;
+    const until = Date.now() + 300;
+    for (;;) {
+      const next = await Promise.race([
+        reader.read(),
+        Bun.sleep(until - Date.now()).then(() => null),
+      ]);
+      if (next === null || next.done) break;
+      text += new TextDecoder().decode(next.value);
+      if (Date.now() >= until) break;
+    }
+    await reader.cancel().catch(() => {});
+    return text;
+  };
+
+  /** One request per registered route, params filled (as 'the server' below does). */
+  const inventory = () => {
+    const seen = new Map<string, { method: string; path: string }>();
+    for (const route of running.routes) {
+      const method = route.method === 'ALL' ? 'GET' : route.method;
+      const path = route.path.replace(/:\w+(\{[^}]*\})?\??/g, 'x').replace(/\*/g, 'x');
+      seen.set(`${method} ${path}`, { method, path });
+    }
+    return [...seen.values()];
+  };
+
+  test('every route is answered for: Mac-only, or an area a device may use', () => {
+    const gaps = running.routes
+      // app.use and app.all register under ALL: middleware and the 404s, no route of their own.
+      .filter((r) => r.method !== 'ALL')
+      .filter((r) => routeAnswer(r.method, r.path) === null)
+      .map((r) => `${r.method} ${r.path}`);
+    expect(gaps).toEqual([]);
+    // Each Mac-only rule names a route that exists, but remote access's own (none yet).
+    const stale = MAC_ONLY.filter(
+      ([, rule]) =>
+        !rule.startsWith('/api/remote') &&
+        !running.routes.some(
+          (r) => r.path === rule || (rule.endsWith('/*') && r.path.startsWith(rule.slice(0, -1))),
+        ),
+    );
+    expect(stale).toEqual([]);
+  });
+
+  test('every route meets the gate: without a paired device, only the shell answers', async () => {
+    const open: string[] = [];
+    for (const { method, path } of inventory()) {
+      const res = await device(method, path, { Cookie: null });
+      const shell = !path.startsWith('/api') && !path.startsWith('/files');
+      const text = await peek(res);
+      if (shell ? res.status === 401 : res.status !== 401 || !text.endsWith('Unauthorized.\n')) {
+        open.push(`${method} ${path} ${res.status}`);
+      }
+    }
+    expect(open).toEqual([]);
+  }, 60_000);
+
+  test('a paired device passes everywhere but the Mac-only list; no answer hands it a secret', async () => {
+    const secrets = { hook: hookSecret(), board: BOARD, terminal };
+    const wrong: string[] = [];
+    const leaked: string[] = [];
+    for (const { method, path } of inventory()) {
+      const res = await device(method, path);
+      const text = await peek(res);
+      const refused = res.status === 403 && text.endsWith('Forbidden.\n');
+      if (macOnlyRoute(method, path) !== refused) wrong.push(`${method} ${path} ${res.status}`);
+      for (const [name, value] of Object.entries(secrets)) {
+        // The terminal token's own route hands it to a paired device's page, by design.
+        if (name === 'terminal' && path === '/api/hosted-sessions/token' && !refused) continue;
+        if (text.includes(value)) leaked.push(`${method} ${path} ${name}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(leaked).toEqual([]);
+  }, 60_000);
+
+  test("a device's stored file answers a Range request in part, through the held body", async () => {
+    mkdirSync(join(HOME, 'files', 'gate'), { recursive: true });
+    writeFileSync(join(HOME, 'files', 'gate', 'clip.txt'), '0123456789');
+    const part = await device('GET', '/files/gate/clip.txt', { Range: 'bytes=2-5' });
+    expect(part.status).toBe(206);
+    expect(part.headers.get('content-range')).toBe('bytes 2-5/10');
+    expect(await part.text()).toBe('2345');
+    const whole = await device('GET', '/files/gate/clip.txt');
+    expect(whole.status).toBe(200);
+    expect(await whole.text()).toBe('0123456789');
+  });
+
+  test('the terminal token reaches a device from its own route only', async () => {
+    // Its own route hands it to a paired device's page; the walk above finds it in no other answer.
+    const res = await device('GET', '/api/hosted-sessions/token');
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain(terminal);
+  });
+
+  test('no refused answer carries a secret, whichever check refused', async () => {
+    const secrets = [hookSecret(), BOARD, terminal];
+    for (const change of [
+      { Cookie: null },
+      { 'Tailscale-User-Login': 'someone@example.com' },
+      { 'X-Forwarded-Proto': 'http' },
+      { 'Tailscale-Funnel-Request': '?1' },
+      { Origin: 'https://evil.example' },
+      { 'X-Vitrine-Token': null },
+    ]) {
+      for (const path of ['/api/hosted-sessions/token', '/api/chat/hooks', '/api/settings']) {
+        const res = await device('GET', path, change);
+        // Let in (the token's own route needs no token): what a device may read, checked above.
+        if (res.ok) {
+          await res.body?.cancel();
+          continue;
+        }
+        const text = await peek(res);
+        for (const secret of secrets)
+          expect(`${path} ${text.includes(secret)}`).toBe(`${path} false`);
+      }
+    }
+  });
+
+  test('settings: a device changes an ordinary one, never a Mac-only one; its writes are recorded', async () => {
+    const patch = (body: unknown) =>
+      fetch(`${base}/api/settings`, {
+        method: 'PATCH',
+        headers: {
+          Host: TAILNET,
+          'X-Forwarded-For': '100.64.0.9',
+          'X-Forwarded-Host': TAILNET,
+          'X-Forwarded-Proto': 'https',
+          'Tailscale-User-Login': OWNER,
+          Cookie: `${DEVICE_COOKIE}=${token}`,
+          Origin: `https://${TAILNET}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    const refused = await patch({ autoAccept: 'everything', theme: 'dark' });
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: string }).error).toContain('autoAccept');
+    expect((await patch({ theme: 'dark' })).status).toBe(200);
+    const db = open();
+    const rows = db.sqlite
+      .query(
+        "SELECT method, path, status FROM device_actions WHERE path = '/api/settings' ORDER BY at",
+      )
+      .all();
+    db.sqlite.close();
+    expect(rows).toContainEqual({ method: 'PATCH', path: '/api/settings', status: 403 });
+    expect(rows).toContainEqual({ method: 'PATCH', path: '/api/settings', status: 200 });
+  });
+
+  test("10 off: a device's event stream ends, and the remote name is refused at once", async () => {
+    const events = await device('GET', '/api/events');
+    expect(events.status).toBe(200);
+    expect(events.headers.get('content-type')).toStartWith('text/event-stream');
+    const reader = events.body?.getReader();
+    await reader?.read();
+    running.remote.off();
+    const ended = await Promise.race([
+      (async () => {
+        try {
+          for (;;) if ((await reader?.read())?.done !== false) return 'ended';
+        } catch {
+          return 'ended';
+        }
+      })(),
+      Bun.sleep(2000).then(() => 'open'),
+    ]);
+    if (ended === 'open') await reader?.cancel();
+    expect(ended).toBe('ended');
+    const after = await device('GET', '/api/sessions');
+    expect(after.status).toBe(421);
+    // This machine is unchanged.
+    const mine = await fetch(`${base}/api/sessions`);
+    expect(mine.status).toBe(200);
   });
 });
 
@@ -550,7 +1134,7 @@ describe('the server', () => {
       // The requests the tests above sent under a foreign name, counted since the server started.
       expect(ran.out).toMatch(
         new RegExp(
-          `gate +\\d+ refused since the server started .+ ago: ${REBOUND}:\\d+ \\(Host, \\d+\\)`,
+          `gate +\\d+ refused since the server started .+ ago: .*${REBOUND}:\\d+ \\(Host, \\d+\\)`,
         ),
       );
       // What kept the server busy (src/server/load-log.ts), from the same answer.

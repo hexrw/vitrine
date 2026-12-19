@@ -3810,11 +3810,30 @@ export interface DataQueryResponse {
 //                         says it in one line. Its `load`: the slow requests, loop lags and slow
 //                         periodic tasks of the last hour (src/server/load-log.ts), another line
 
+/**
+ * The gate's checks that refuse, by the reason code its log and count name (src/server/gate.ts,
+ * docs/architecture.md "How a request is checked"): host (1), funnel (2), proxy (3), remote (4),
+ * login (5), origin (6), device (7), mac-only (8), token (9).
+ */
+export type GateCheckName =
+  | 'host'
+  | 'funnel'
+  | 'proxy'
+  | 'remote'
+  | 'login'
+  | 'origin'
+  | 'device'
+  | 'mac-only'
+  | 'token';
+
 /** One name the gate refused: a Host or Origin value, counted per check and status. */
 export interface GateRefusedName {
-  /** The header whose check refused: Host (400 missing or malformed, 421 not this server) or Origin (403). */
-  check: 'host' | 'origin';
-  status: 400 | 403 | 421;
+  /**
+   * The check that refused: Host (400 missing or malformed, 421 not this server), Origin (403), or
+   * one of the later checks (GateCheckName).
+   */
+  check: GateCheckName;
+  status: 400 | 401 | 403 | 421;
   /** The value as the log shows it: control characters removed, clipped; "(none)" when absent. */
   value: string;
   count: number;

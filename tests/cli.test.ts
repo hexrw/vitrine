@@ -63,6 +63,9 @@ async function cli(
       VITRINE_HOME: HOME,
       CLAUDE_CONFIG_DIR: join(HOME, 'claude'),
       VITRINE_URL: BASE,
+      // The listen port nothing answers on: a command's probe of this machine's server (doctor,
+      // restore: paths.ts localUrl) reaches no real one.
+      VITRINE_PORT: '9',
       CLAUDE_CODE_SESSION_ID: SID,
     },
     opts.env,

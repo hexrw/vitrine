@@ -53,7 +53,7 @@ import {
   toHosted,
   updateHosted,
 } from '../core/hosted.ts';
-import { baseUrl } from '../core/paths.ts';
+import { localUrl } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
 import { pidAlive, readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
@@ -1194,7 +1194,8 @@ export class SessionDaemon {
       }
       if (now - rt.term.lastInputAt < 10_000) continue;
       const title = row.title ?? basename(row.cwd);
-      const url = live ? `${baseUrl()}/s/${live.sessionId}` : undefined;
+      // Opened on this machine, from its notification: its own address (paths.ts, localUrl).
+      const url = live ? `${localUrl()}/s/${live.sessionId}` : undefined;
       if (status === 'waiting') {
         this.#notifier.notify({
           session: id,

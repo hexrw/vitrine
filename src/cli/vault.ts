@@ -7,7 +7,7 @@
 // them to a program in its environment or on its standard input and prints its output with the
 // values replaced by dots; `add` reads them on standard input or asks the server to make one.
 import { basename } from 'node:path';
-import { baseUrl, listenHost, listenPort } from '../core/paths.ts';
+import { listenHost, listenPort, localUrl } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
 import { terminalToken } from '../daemon/paths.ts';
 import { hookBase } from '../hooks/chat-hooks.ts';
@@ -36,7 +36,7 @@ const DEFAULT_TIMEOUT_S = 600;
 export function base(): string {
   const explicit = process.env.VITRINE_URL?.trim();
   if (explicit) return explicit.replace(/\/+$/, '');
-  return hookBase(listenHost(), listenPort()) ?? baseUrl();
+  return hookBase(listenHost(), listenPort()) ?? localUrl();
 }
 
 /** The session id this shell names, sent as the fallback for the server's process walk. */

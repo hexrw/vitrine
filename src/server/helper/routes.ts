@@ -3,6 +3,7 @@
 // spends the owner's usage and can change their settings. While the helper is off they answer 403.
 import type { Context, Hono } from 'hono';
 import type { HelperEvent, HelperState } from '../../shared/types.ts';
+import { callerOf } from '../gate.ts';
 import { type Helper, HelperError } from './service.ts';
 
 export const HELPER_PREFIX = '/api/helper';
@@ -85,7 +86,7 @@ export function helperRoutes(
     const input = await body(c.req.raw);
     const words = text(input, 'text');
     if (words === null) return c.json({ error: 'expected { text, page? }' }, 400);
-    return answer(c, () => helper.send(words, text(input, 'page')));
+    return answer(c, () => helper.send(words, text(input, 'page'), callerOf(c)));
   });
 
   app.post(`${HELPER_PREFIX}/stop`, (c) => answer(c, () => helper.stop()));

@@ -117,12 +117,14 @@ describe('tables', () => {
     expect(storage.body.databaseFiles).toEqual(files);
   });
 
-  test('no column of the store holds a secret, so none is masked', async () => {
+  test('no column of the store holds a secret; the one named like one is a hash, masked', async () => {
     const { body } = await get<DataTablesResponse>('/api/data/tables');
     const secretish = body.tables.flatMap((t) =>
       t.columns.filter((c) => isSecretColumn(c.name)).map((c) => `${t.name}.${c.name}`),
     );
-    expect(secretish).toEqual([]);
+    // A paired device's cookie is never stored, only its SHA-256 (src/core/devices.ts): no one can
+    // sign in with it. The Data page masks it all the same, by its name.
+    expect(secretish).toEqual(['devices.token_hash']);
   });
 });
 

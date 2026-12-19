@@ -401,7 +401,9 @@ describe('vitrine session', () => {
         `#!/bin/sh\nif [ "$1" = --version ]; then echo "${version}"; else echo ${protocol}; fi\n`,
       );
       chmodSync(binary, 0o755);
-      return (await vitrine(box, ['doctor'], { env: { VITRINE_ROOT: root } })).out;
+      // VITRINE_PORT: doctor's probe of this machine's server (paths.ts localUrl) reaches no real one.
+      const env = { VITRINE_ROOT: root, VITRINE_PORT: '9' };
+      return (await vitrine(box, ['doctor'], { env })).out;
     };
     expect(await doctor(99)).toContain(
       `the daemon speaks protocol ${PROTOCOL}, the installed binary (${binary}) 99: ./install.sh restarts it`,
@@ -624,6 +626,8 @@ describe('vitrine session', () => {
     const wake = await run('session', 'wake', listed.sessions[0]?.id ?? '');
     expect(wake.code).toBe(1);
     expect(wake.err).toContain('the session daemon is not running');
-    expect((await run('doctor')).out).toMatch(/sessions\s+daemon NOT running/);
+    expect((await vitrine(box, ['doctor'], { env: { VITRINE_PORT: '9' } })).out).toMatch(
+      /sessions\s+daemon NOT running/,
+    );
   });
 });

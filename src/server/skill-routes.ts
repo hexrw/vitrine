@@ -51,7 +51,7 @@ import type {
   SkillsResponse,
   SkillTrashResponse,
 } from '../shared/types.ts';
-import { isLoopback, PROXY_HEADERS, sameOrigin } from './gate.ts';
+import { callerOf, sameOrigin } from './gate.ts';
 import { pluginRoutes } from './plugin-routes.ts';
 
 const SKILL_ID = /^[0-9a-f]{16}$/;
@@ -69,16 +69,6 @@ export function refused(req: Request): string | null {
   return null;
 }
 
-/** The peer's address, from the Bun server the app is fetched with (`app.fetch(req, server)`). */
-export function peerOf(c: Context): string | null {
-  const env = c.env as { requestIP?: (req: Request) => { address: string } | null } | undefined;
-  try {
-    return env?.requestIP?.(c.req.raw)?.address ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /** Why a change is refused, or null. */
 function writeRefused(c: Context, token: () => string): string | null {
   const req = c.req.raw;
@@ -86,10 +76,8 @@ function writeRefused(c: Context, token: () => string): string | null {
   if (site !== null && site !== 'same-origin' && site !== 'none') {
     return 'only this board may change skills (cross-site request refused)';
   }
-  const peer = peerOf(c);
-  if (peer === null || !isLoopback(peer) || PROXY_HEADERS.some((h) => req.headers.has(h))) {
-    return 'skills change only from this machine';
-  }
+  // Only this machine, as the gate decided: no paired device, no board access token.
+  if (callerOf(c).kind !== 'local') return 'skills change only from this machine';
   if (!sameToken(req.headers.get('X-Vitrine-Token'), token())) {
     return 'missing or wrong terminal token';
   }

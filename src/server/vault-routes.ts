@@ -55,8 +55,7 @@ import type {
   VaultsResponse,
   VaultUsesResponse,
 } from '../shared/types.ts';
-import { isLoopback, PROXY_HEADERS } from './gate.ts';
-import { peerOf } from './skill-routes.ts';
+import { callerOf } from './gate.ts';
 
 export const VAULT_PREFIX = '/api/vault';
 export const VAULT_AGENT_PREFIX = `${VAULT_PREFIX}/agent`;
@@ -84,8 +83,8 @@ const REVEAL_FIELDS: readonly VaultRevealField[] = ['password', 'notes', 'totp',
 /** This board's page, on this machine, not through a proxy. */
 function fromOwnPage(c: Context): boolean {
   if (c.req.header('sec-fetch-site') !== 'same-origin') return false;
-  const peer = peerOf(c);
-  return peer !== null && isLoopback(peer) && !PROXY_HEADERS.some((h) => c.req.raw.headers.has(h));
+  // This machine, as the gate decided: no paired device, no board access token.
+  return callerOf(c).kind === 'local';
 }
 
 /** The largest body a vault route reads: an entry at every field's limit fits well inside. */

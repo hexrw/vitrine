@@ -152,6 +152,7 @@ describe('the Bun a vitrine was built with', () => {
       VITRINE_HOME: HOME,
       CLAUDE_CONFIG_DIR: join(HOME, 'claude'),
       VITRINE_URL: 'http://127.0.0.1:9',
+      VITRINE_PORT: '9',
       VITRINE_CLASSIFIER_MODEL: 'off',
       VITRINE_TOKEN_HELPERS: 'off',
     });

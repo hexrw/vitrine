@@ -3,7 +3,7 @@
 // lower case and without a trailing dot; an IPv6 address without its brackets, in its shortest
 // form. The port does not count: a browser cannot send this machine's name for a page of another
 // site, whatever the port, and a development proxy forwards the page's own (Vite's 5173).
-import { allowedHostsSetting, baseUrl, listenHost } from './paths.ts';
+import { allowedHostsSetting, listenHost, publicUrl } from './paths.ts';
 
 /** This machine's own names, which every install answers to. */
 export const LOOPBACK_NAMES: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '::1']);
@@ -91,7 +91,7 @@ export function extraHostNames(): { names: string[]; ignored: string[] } {
 
 /** What this install answers to, from its settings; `listen` when the server was given its own. */
 export function serverNames(listen = listenHost()): ServerNames {
-  return { listen, url: baseUrl(), extra: extraHostNames().names };
+  return { listen, url: publicUrl(), extra: extraHostNames().names };
 }
 
 /** A name as it is written in a URL: an IPv6 address in brackets. */

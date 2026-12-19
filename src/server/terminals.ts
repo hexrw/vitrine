@@ -104,7 +104,7 @@ import {
   connectionRoutes,
 } from './connection-routes.ts';
 import { internalError } from './errors.ts';
-import { isLoopback, PROXY_HEADERS, sameOrigin } from './gate.ts';
+import { boardTokenHeld, isLoopback, type RemoteSwitch, sameOrigin, verdictOf } from './gate.ts';
 import { releaseHeadBody } from './head.ts';
 import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
 import type { Helper } from './helper/service.ts';
@@ -140,6 +140,10 @@ export interface BridgeSocket {
   /** Output was dropped; a snapshot has been or will be asked for. */
   behind: boolean;
   asked: boolean;
+  /** The paired device that opened it (the gate's verdict); none from this machine. */
+  device?: string;
+  /** Lets go of the remote switch's hold on it (check 10, src/server/gate.ts). */
+  release?: () => void;
 }
 
 export interface TerminalBridgeOptions {
@@ -167,6 +171,8 @@ export interface TerminalBridgeOptions {
   improve?: Reviewer;
   /** The chat view's live state (src/server/chat-live.ts); its writes are left out when not given. */
   chat?: ChatLive;
+  /** Remote access (src/server/gate.ts): a device's WebSocket closes when it goes off (check 10). */
+  remote?: RemoteSwitch;
   /** The scheduler (src/server/scheduler.ts); the wake-up routes are left out when not given. */
   scheduler?: Scheduler;
   /** The When box's small-model reader (src/server/routine-when.ts); unavailable when not given. */
@@ -339,6 +345,16 @@ export class TerminalBridge {
     );
   }
 
+  /** Whether a path of the bridge's needs the terminal token: all but the one that hands it out. */
+  needsToken(path: string): boolean {
+    return this.handles(path) && path !== `${HOSTED_PREFIX}/token`;
+  }
+
+  /** The per-install terminal token, for the gate's check 9. */
+  token(): string {
+    return this.#token();
+  }
+
   /** Why the feature is off, or null when it is on. */
   disabled(): string | null {
     const host = this.#options.host;
@@ -379,6 +395,8 @@ export class TerminalBridge {
         behind: false,
         asked: false,
       };
+      const caller = verdictOf(req, () => server.requestIP(req)?.address ?? null);
+      if (caller.kind === 'device') data.device = caller.device;
       if (server.upgrade(req, { data })) return undefined;
       return Response.json(
         { error: 'WebSocket upgrade failed' },
@@ -423,18 +441,13 @@ export class TerminalBridge {
     if (site !== null && site !== 'same-origin' && site !== 'none') {
       return 'only this board may open terminals (cross-site request refused)';
     }
-    const peer = server.requestIP(req)?.address ?? '';
-    const local = isLoopback(peer) && !PROXY_HEADERS.some((h) => req.headers.has(h));
-    if (!local) {
-      const board = this.#boardToken();
-      const given =
-        req.headers.get('x-vitrine-board-token') ??
-        req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ??
-        null;
-      if (!board || !sameToken(given, board)) {
-        return 'terminals open only from this machine, or with the board access token';
-      }
-    }
+    // This machine or a paired device, as the gate decided; outside it, the board access token.
+    const caller = verdictOf(req, () => server.requestIP(req)?.address ?? null);
+    const allowed =
+      caller.kind === 'local' ||
+      caller.kind === 'device' ||
+      (caller.kind === 'outside' && boardTokenHeld(req, this.#boardToken()));
+    if (!allowed) return 'terminals open only from this machine, or with the board access token';
     if (url.pathname === `${HOSTED_PREFIX}/token`) return null;
     const token =
       req.headers.get('x-vitrine-token') ?? (websocket ? url.searchParams.get('token') : null);
@@ -853,6 +866,12 @@ export class TerminalBridge {
 
   #open(ws: Bun.ServerWebSocket<BridgeSocket>): void {
     this.#sockets.add(ws);
+    const { device } = ws.data;
+    if (device !== undefined && this.#options.remote) {
+      ws.data.release = this.#options.remote.hold(device, () =>
+        ws.close(1008, 'remote access ended'),
+      );
+    }
     const { session, cols, rows, wake } = ws.data;
     DaemonConnection.open(
       {
@@ -954,6 +973,7 @@ export class TerminalBridge {
 
   #close(ws: Bun.ServerWebSocket<BridgeSocket>): void {
     this.#sockets.delete(ws);
+    ws.data.release?.();
     ws.data.conn?.close();
     ws.data.conn = null;
   }

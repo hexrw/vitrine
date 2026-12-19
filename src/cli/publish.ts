@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { buildCard, type Card } from '../core/card.ts';
 import { open } from '../core/db.ts';
-import { baseUrl, sessionUrl } from '../core/paths.ts';
+import { publicUrl, sessionUrl } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
 import { syncLive } from '../core/sessions.ts';
 import {
@@ -260,11 +260,11 @@ function rm(input: Input): void {
 }
 
 function url(input: Input): void {
-  console.log(input.flag('board') ? baseUrl() : sessionUrl(sessionId(input)));
+  console.log(input.flag('board') ? publicUrl() : sessionUrl(sessionId(input)));
 }
 
 async function openPage(input: Input): Promise<void> {
-  const target = input.flag('board') ? baseUrl() : sessionUrl(sessionId(input));
+  const target = input.flag('board') ? publicUrl() : sessionUrl(sessionId(input));
   console.log(target);
   const opener = browserOpener(process.platform, process.env, (command) => Bun.which(command));
   if (!opener) {

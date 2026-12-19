@@ -56,13 +56,25 @@ export function allowedHostsSetting(): unknown[] {
   return Array.isArray(saved) ? saved : [];
 }
 
-/** The address a person opens, as printed after every command. */
-export function baseUrl(): string {
-  const explicit = process.env.VITRINE_URL || config().url;
-  if (explicit) return explicit.replace(/\/+$/, '');
+/**
+ * The address this machine reaches its own server at, never VITRINE_URL: for what the server and
+ * the command use themselves (`vitrine doctor`'s and `restore`'s probes, the vault command's
+ * calls) and links opened on this machine (the daemon's notifications). Through VITRINE_URL a
+ * probe could go out over a tailnet or a proxy and back.
+ */
+export function localUrl(): string {
   const host = listenHost();
   const shown = host === '127.0.0.1' || host === '0.0.0.0' ? 'localhost' : host;
   return `http://${shown}:${listenPort()}`;
 }
 
-export const sessionUrl = (id: string) => `${baseUrl()}/s/${id}`;
+/**
+ * The address a person opens, perhaps on another device: VITRINE_URL (`url` in config.json), else
+ * localUrl(). Printed after every command (`view:`) and in links a session hands on.
+ */
+export function publicUrl(): string {
+  const explicit = process.env.VITRINE_URL || config().url;
+  return explicit ? explicit.replace(/\/+$/, '') : localUrl();
+}
+
+export const sessionUrl = (id: string) => `${publicUrl()}/s/${id}`;

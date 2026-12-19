@@ -672,6 +672,19 @@ export const MIGRATIONS: readonly Migration[] = [
      revoked_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
    CREATE INDEX IF NOT EXISTS composio_apps_user ON composio_apps (user_id, created_at);
    CREATE INDEX IF NOT EXISTS composio_apps_account ON composio_apps (account_id);`,
+  // Paired devices (src/core/devices.ts, docs/architecture.md "How a request is checked"): the
+  // gate's check 7 looks a remote request's cookie up here by its hash; the token itself is never
+  // stored. device_actions records each write a device made through the gate. Nothing pairs a
+  // device yet (remote access cannot be turned on), so both stay empty. Tables of their own:
+  // nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS devices (
+     id TEXT PRIMARY KEY, name TEXT NOT NULL, login TEXT NOT NULL, token_hash TEXT NOT NULL,
+     paired_at INTEGER NOT NULL, last_seen_at INTEGER, revoked_at INTEGER);
+   CREATE UNIQUE INDEX IF NOT EXISTS devices_token ON devices (token_hash);
+   CREATE TABLE IF NOT EXISTS device_actions (
+     id TEXT PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices (id), at INTEGER NOT NULL, method TEXT NOT NULL,
+     path TEXT NOT NULL, session_id TEXT, status INTEGER);
+   CREATE INDEX IF NOT EXISTS device_actions_device ON device_actions (device_id, at);`,
 ];
 
 /**

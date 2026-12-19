@@ -41,7 +41,9 @@ import type {
   MasterState,
   MasterTarget,
 } from '../../shared/types.ts';
+import type { Caller } from '../gate.ts';
 import { knownSessions } from '../helper/tools.ts';
+import { MAC_ONLY_TOOLS } from '../mac-only.ts';
 import { daemonActs, type MasterActs, type MasterAnswers } from './acts.ts';
 import { type CardDeps, runCard } from './cards.ts';
 import { boardNote, digestable, refreshDigests } from './digests.ts';
@@ -383,7 +385,12 @@ export class Master {
   }
 
   /** Takes an owner message and starts the answer; the state comes back at once. */
-  async send(text: string, pickIds: readonly string[] = []): Promise<MasterState> {
+  /** `caller`: who sent the words, as the gate decided (the route passes it); its tools heed it. */
+  async send(
+    text: string,
+    pickIds: readonly string[] = [],
+    caller: Caller = { kind: 'local' },
+  ): Promise<MasterState> {
     this.#refuseIfOff();
     const words = text.trim();
     if (!words) throw new MasterError('Write a message first.', 400);
@@ -452,7 +459,7 @@ export class Master {
       picks: picks.map((p) => p.hosted),
       done: new Set(),
     };
-    this.#done = this.#answer(turn, picks).catch((error: unknown) => {
+    this.#done = this.#answer(turn, picks, caller).catch((error: unknown) => {
       console.error('vitrine: master answer failed:', error);
     });
     this.#emitState();
@@ -494,7 +501,7 @@ export class Master {
     return tools.filter((t) => startedBy === 'owner' || !t.acts).map((t) => t.name);
   }
 
-  async #answer(turnFacts: TurnFacts, picks: MasterTarget[]): Promise<void> {
+  async #answer(turnFacts: TurnFacts, picks: MasterTarget[], caller: Caller): Promise<void> {
     const running = this.#running;
     if (!running) return;
     const { db } = this.#o;
@@ -531,6 +538,12 @@ export class Master {
       ...tool,
       run: async (args: unknown) => {
         calls++;
+        // The Mac-only list (src/server/mac-only.ts): never for words a paired device sent.
+        if (caller.kind === 'device' && MAC_ONLY_TOOLS.has(tool.name)) {
+          throw new ToolRefusal(
+            `${tool.name} runs only for the owner at their own machine, never from a paired device.`,
+          );
+        }
         if (calls > this.#limits.toolCalls) {
           running.why ??= 'tools';
           this.#halt(running);

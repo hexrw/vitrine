@@ -74,8 +74,8 @@ import type {
   ScreenDialog,
 } from '../shared/types.ts';
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
-import { isLoopback, PROXY_HEADERS } from './gate.ts';
-import { peerOf, refused } from './skill-routes.ts';
+import { callerOf } from './gate.ts';
+import { refused } from './skill-routes.ts';
 
 export const HOOKS_PREFIX = '/api/hooks/';
 const SESSION_ID = /^[\w.-]{1,100}$/;
@@ -157,10 +157,8 @@ export function chatHooksNow(live: ChatLive): ChatHooksResponse {
 /** Why a hook's request is refused, or null. */
 export function hookRefused(c: Context, secret: () => string): string | null {
   const req = c.req.raw;
-  const peer = peerOf(c);
-  if (peer === null || !isLoopback(peer) || PROXY_HEADERS.some((h) => req.headers.has(h))) {
-    return 'hooks come from this machine only';
-  }
+  // This machine, as the gate decided (a loopback peer, no proxy header).
+  if (callerOf(c).kind !== 'local') return 'hooks come from this machine only';
   const host = parseHost(req.headers.get('host'));
   if (!host || !LOOPBACK_NAMES.has(host.name)) {
     return 'hooks name this machine in Host';
