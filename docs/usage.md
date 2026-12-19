@@ -97,22 +97,37 @@ Claude Code reads the usage endpoint with its own login. Vitrine never reads a t
 - **By itself**, with `planLimitsRefresh` on and only while a page is connected to the event stream: every 10 minutes, a Query of its own that sends no prompt, with no tools, no MCP servers, no setting sources and no transcript kept, closed as soon as it answers. It is off by default until a real run confirms it costs no model turn.
 - **The owner's Refresh** on the Usage page: the same Query of its own, at most once per 5 minutes.
 
-The latest read is kept in memory and in one row of `settings` (`planLimitsSeen`, not a setting), so a restart shows the last figures with their age. A failed read keeps the figures it had and says the last read failed.
+The latest read of each account is kept in memory and in one row of `settings` (`planLimitsSeen`, not a setting), so a restart shows the last figures with their age. A failed read keeps the figures it had and says the last read failed.
 
 **Why they may not be known:** `not-a-subscription` (an API key, Bedrock, Vertex), `no-login` (Claude Code is not logged in), `unavailable` (the read failed, the usage endpoint answered nothing, or the login lacks the profile scope, as a setup token does), `unsupported` (the installed SDK has no such method).
 
-**Warnings.** A window at `planLimitsWarnAt` or past it, or one Claude Code warned or refused on, raises one Inbox notification (kind `plan-limit`, key `plan-limit:<window>:<reset>`), "Plan limit: the 5-hour window is at 92%, resets at 14:00"; a refusal after the warning folds into it as "is used up". Once per window and reset period.
+**Several accounts.** Claude Code reads the limits of the account it is logged in as, so a person who switches accounts would lose the other account's figures at each switch. Each read names its login (`accountInfo()`), and the last reading of every account is kept:
 
-**The route.** `GET /api/usage/limits` returns `PlanLimitsResponse`: the latest limits however old, why none, when the last read was tried and when the next may run; `?refresh=1` is the owner's Refresh. Without it nothing is read.
+- **The key** (`src/shared/plan-accounts.ts`): the login's e-mail in lower case, else `org:<organization>`. The Agent SDK names a login by these two only, with no id, so the e-mail is what both sources share. Never a token.
+- **The label** on the page and in a notification: the organization's name when the account has one (and it holds no e-mail), else the e-mail shortened: the first two letters, an ellipsis and the domain (`ad…@example.com`).
+- **The active account** is the one the latest read named. A read that names none updates the active account when exactly one is known, else is kept as `unknown` ("Unknown account"). A rate-limit event updates the active account's window.
+- **A change of login** keeps the other accounts' readings, shown with their age. A window whose reset time has passed shows as reset (0%, "has reset since it was read"), never its old share.
+- **Forget** on the group of an account that is not the active one removes its reading (`POST /api/usage/limits/forget`, from this machine only). The file's readings of it from before stay out; a newer one brings it back.
+- **The row** (`planLimitsSeen`) holds `accounts` (key, label, reading), `active` and `forgotten`, and still `limits`, the active account's reading, for a build that knows one account. A row without `accounts` (that build's) loads as the first account, its notifications kept under the account's key; the row is rewritten in the new shape at the next read.
+
+**The accounts file** (`planLimitsAccountsFile`, empty and off by default; `src/core/agent/limits-file.ts`). For people who run an account switcher that keeps every account's numbers in a cache file. One adapter: the published tool claude-swap (command `cswap`), whose file is `~/.claude-swap-backup/cache/usage.json`: per account an `email`, an `organizationUuid`, `fetchedAt` (seconds) and `lastGood` with `five_hour`, `seven_day` and `scoped[]`, each a `pct` (0 to 100) and a `resets_at`. Only those fields are read; the file holds no credential, and its other fields (claims, back-off, fingerprints) are never looked at.
+
+- Read-only, looked at at most once a minute (when a page asks for the limits, or the timer runs) and read only when its modification time changed; at most 2 MB; every field checked; at most 50 accounts.
+- Its readings merge in by account key with `source: 'file'`; for one account the newer reading wins. The file never makes an account active. One e-mail in two organizations is two accounts, told apart by the organization.
+- A file that cannot be read or is not one Vitrine knows gives no accounts and one plain `vitrine doctor` line; the page shows no error.
+
+**Warnings.** A window at `planLimitsWarnAt` or past it, or one Claude Code warned or refused on, raises one Inbox notification (kind `plan-limit`, key `plan-limit:<account>:<window>:<reset>`), "Plan limit: the 5-hour window is at 92%, resets at 14:00"; with more than one account known it names the account: "Plan limit, ad…@example.com: …". A refusal after the warning folds into it as "is used up". Once per account, window and reset period. An account that is not active raises none from an old reading; only a fresh one (under 15 minutes) from the accounts file can.
+
+**The routes.** `GET /api/usage/limits` returns `PlanLimitsResponse`: the active account's latest limits however old (`limits`), every account's (`accounts`: key, label, active, readAt, plan, windows, source), why none, when the last read was tried and when the next may run; `?refresh=1` is the owner's Refresh. Without it nothing is read from Claude Code; the accounts file is looked at when a minute has passed. `POST /api/usage/limits/forget` with `{account}` forgets an account that is not the active one (403 from another machine, 409 for the active one, 404 for one not known).
 
 ## Where it shows
 
-- **The Usage page** (`/usage`), first: Plan limits, one row per window with its bar, the share used and when it resets, how old the read is and Refresh, or why they are not known. Then: today, 7 or 30 days, or from-to (up to 400 days); cost at list price, tokens, sessions and working time against the period as long before it; a chart per day (per week past 45 days) with the subagents' part; what the cost went on; a split by project, model or kind of subagent; the ten most expensive sessions and subagents; `?session=<id>` shows one session's part first. Below, working time and turns per day, project or ticket (a month at most).
+- **The Usage page** (`/usage`), first: Plan limits, one row per window with its bar, the share used and when it resets, how old the read is and Refresh, or why they are not known. With more than one account known: "Weekly, across 2 accounts: 41% used" on top (the mean of each account's all-models weekly share, a reset one counting as 0, the unknown account left out), then a group per account, the active one first and marked "active", each with its age and the others with Forget. Then: today, 7 or 30 days, or from-to (up to 400 days); cost at list price, tokens, sessions and working time against the period as long before it; a chart per day (per week past 45 days) with the subagents' part; what the cost went on; a split by project, model or kind of subagent; the ten most expensive sessions and subagents; `?session=<id>` shows one session's part first. Below, working time and turns per day, project or ticket (a month at most).
 - **A flagged session**: a mark with the factor ("4x usual") on its board card and its row in the Sessions list; on its page and its terminal, a notice with the figures and the reasons in words, linking to its part of the Usage page.
 - **The Activity panel**, State section, Context group: the session's usage so far and its subagents' part.
 - **The Inbox**: kinds `heavy-use` and `plan-limit`, on by default.
-- **The sidebar's Usage entry and the heavy-use notice**: the highest window's percent once it is at `planLimitsWarnAt` or past it.
-- **`vitrine doctor`**: a `limits` line, read when and the highest window, or why they are not known.
+- **The sidebar's Usage entry and the heavy-use notice**: the active account's highest window's percent once it is at `planLimitsWarnAt` or past it.
+- **`vitrine doctor`**: a `limits` line, read when and the highest window, or why they are not known; with several accounts, how many and a line per account (label, age, highest window); a line when the accounts file is not used and why.
 - **The helper**: `usage_summary` (a period: today, yesterday, this week, the last 7 days, this month, the last 30 days, or from-to) and `usage_now` (sessions working now against usual).
 
 ## Settings (group Usage)
@@ -127,6 +142,7 @@ The latest read is kept in memory and in one row of `settings` (`planLimitsSeen`
 | `planLimits` | true | read the plan's limits on turns Vitrine runs anyway |
 | `planLimitsRefresh` | false | also read them by themselves every 10 minutes while a page is open |
 | `planLimitsWarnAt` | 90 | percent from which a window is near its limit; 0 only Claude Code's own warning |
+| `planLimitsAccountsFile` | empty (off) | an account switcher's cache file with every account's limits, an absolute path or one starting with `~` |
 
 ## What cannot be known
 
