@@ -1857,6 +1857,10 @@ export interface AppSettings {
   // Composio (docs/composio.md).
   /** Composio's login can be tested and used; off, nothing of Composio runs. Default false. */
   composio?: boolean;
+  /** Calls to connected apps one session may make in an hour (the relay's cap). Default 120. */
+  composioCallsPerHour?: number;
+  /** Calls to connected apps all sessions may make in 24 hours. Default 2000. */
+  composioCallsPerDay?: number;
   // The modes (docs/web.md, "Simple mode and Advanced mode").
   /**
    * Every page (Advanced mode); off is the simple mode: Sessions, To do, the Inbox and the basics
@@ -8619,4 +8623,61 @@ export interface MailAgentBoxRefusal {
   error: string;
   code: 'box';
   boxes: MailAgentBox[];
+}
+
+// ------------------------------------------------------------- Composio relay
+//
+// The routes `vitrine mcp` uses to offer a hosted session the tools of the apps in its scope
+// (docs/composio.md, "The relay"; src/server/composio-agent-routes.ts): under /api/composio/agent,
+// a command on this machine only (the terminal token, a loopback peer, no Origin, no proxy), with
+// the caller found as `vitrine vault` finds it. 403 { code: 'off' } while the `composio` setting is
+// off, { code: 'refused' } for a page or a proxy; 422 { code: 'no-key' } while no key is kept.
+//
+//   GET  /api/composio/agent/version   ComposioAgentVersionResponse: changes when the caller's apps do
+//   GET  /api/composio/agent/tools     ComposioAgentToolsResponse
+//   POST /api/composio/agent/call      ComposioAgentCallRequest → ComposioAgentCallResponse; a
+//                                      refusal, a cap or Composio failing: { error, code } in words
+
+/** A relayed tool: `app_read_<SLUG>` (marked read-only by Composio) or `app_write_<SLUG>`. */
+export interface ComposioAgentTool {
+  name: string;
+  /** Composio's tool slug (GMAIL_FETCH_EMAILS). */
+  slug: string;
+  toolkit: string;
+  readOnly: boolean;
+  /** Composio's description, cut to a size. */
+  description: string;
+  /** Composio's input schema; a schema too large is given without its descriptions, else open. */
+  inputSchema: Record<string, unknown>;
+}
+
+export interface ComposioAgentToolsResponse {
+  /** The caller's scope and its configuration; `none` when no app reaches it. */
+  version: string;
+  tools: ComposioAgentTool[];
+  /** Why the list is empty or old, in a sentence; null when it is fresh. */
+  problem?: string | null;
+}
+
+export interface ComposioAgentVersionResponse {
+  version: string;
+}
+
+export interface ComposioAgentCallRequest {
+  name: string;
+  arguments?: Record<string, unknown>;
+}
+
+export interface ComposioAgentCallResponse {
+  /** The tool's MCP content as Composio answered it (cut to a size). */
+  content: unknown[];
+  /** The app or Composio said the call failed. */
+  isError: boolean;
+  /** The toolkit the tool belongs to (for the leading line). */
+  toolkit: string;
+}
+
+export interface ComposioAgentRefusal {
+  error: string;
+  code: string;
 }

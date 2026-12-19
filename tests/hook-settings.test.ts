@@ -25,6 +25,7 @@ import {
 import {
   ALLOW_RULES,
   allowRules,
+  COMPOSIO_RULE,
   HOOKS,
   hookCommand,
   installedHooks,
@@ -153,6 +154,7 @@ describe('the text edits', () => {
       'Bash(vitrine vault *)',
       'Bash(vitrine access *)',
       'Bash(vitrine mail *)',
+      'mcp__vitrine__app_read_*',
     ]);
     const bare = '{\n  "model": "opus"\n}\n';
     const once = installHooks(bare, BIN, ON);
@@ -224,10 +226,10 @@ describe('the text edits', () => {
   });
 
   test("the vault's rule only while the vault is on: an install with it off takes it out, a switch adds or removes it", () => {
-    const noMail = ALLOW_RULES.filter((rule) => rule !== MAIL_RULE);
+    const noMail = ALLOW_RULES.filter((rule) => rule !== MAIL_RULE && rule !== COMPOSIO_RULE);
     expect(allowRules()).toEqual(noMail.filter((rule) => rule !== VAULT_RULE));
     expect(allowRules({ vault: true })).toEqual(noMail);
-    expect(allowRules({ vault: true, mail: true })).toEqual([...ALLOW_RULES]);
+    expect(allowRules({ vault: true, mail: true, composio: true })).toEqual([...ALLOW_RULES]);
     const bare = '{\n  "model": "opus"\n}\n';
     const off = installHooks(bare, BIN);
     expect(installedRules(off)).toEqual(allowRules());
@@ -257,9 +259,9 @@ describe('the text edits', () => {
     expect(installedRules(on)).not.toContain(VAULT_RULE);
     // Run again with the setting off: the rule goes; with both on: both are in.
     expect(installHooks(on, BIN)).toBe(off);
-    expect(installedRules(installHooks(on, BIN, { vault: true, mail: true }))).toEqual([
-      ...ALLOW_RULES,
-    ]);
+    expect(installedRules(installHooks(on, BIN, { vault: true, mail: true }))).toEqual(
+      ALLOW_RULES.filter((rule) => rule !== COMPOSIO_RULE),
+    );
     expect(uninstallHooks(on)).toBe(bare);
     expect(ruleEdit(MAIL_RULE, true)(off)).toBe(on);
     expect(ruleEdit(MAIL_RULE, true)(on)).toBe(on);
@@ -267,6 +269,21 @@ describe('the text edits', () => {
     const theirs = '{"permissions":{"allow":["Bash(vitrine mail *)"]}}';
     expect(ruleEdit(MAIL_RULE, false)(theirs)).toBe(theirs);
     expect(ruleEdit(MAIL_RULE, true)(bare)).toBe(bare);
+  });
+
+  test("the relayed reading tools' rule only while Composio is on, as the mailboxes' follows theirs", () => {
+    const bare = '{\n  "model": "opus"\n}\n';
+    const off = installHooks(bare, BIN);
+    expect(installedRules(off)).not.toContain(COMPOSIO_RULE);
+    const on = installHooks(off, BIN, { composio: true });
+    expect(installedRules(on)).toEqual(allowRules({ composio: true }));
+    expect(installedRules(on)).toContain('mcp__vitrine__app_read_*');
+    expect(installedRules(on)).not.toContain('mcp__vitrine__app_write_*');
+    expect(installHooks(on, BIN)).toBe(off);
+    expect(uninstallHooks(on)).toBe(bare);
+    expect(ruleEdit(COMPOSIO_RULE, true)(off)).toBe(on);
+    expect(ruleEdit(COMPOSIO_RULE, false)(on)).toBe(off);
+    expect(ruleEdit(COMPOSIO_RULE, true)(bare)).toBe(bare);
   });
 
   test('a handler of ours that shares a group with the user’s keeps the user’s', () => {

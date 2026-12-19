@@ -685,6 +685,21 @@ export const MIGRATIONS: readonly Migration[] = [
      id TEXT PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices (id), at INTEGER NOT NULL, method TEXT NOT NULL,
      path TEXT NOT NULL, session_id TEXT, status INTEGER);
    CREATE INDEX IF NOT EXISTS device_actions_device ON device_actions (device_id, at);`,
+  // Composio's relay (src/core/composio/scopes.ts and relay.ts, docs/composio.md "The relay"):
+  // one Composio session per scope that has apps (global, or a project with apps of its own), and
+  // the record of every tool call a session made through Vitrine, never its arguments or result.
+  // Tables of their own: nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS composio_sessions (
+     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, scope TEXT NOT NULL, session_id TEXT NOT NULL,
+     mcp_path TEXT NOT NULL, config_hash TEXT NOT NULL, config_version TEXT,
+     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+   CREATE UNIQUE INDEX IF NOT EXISTS composio_sessions_scope ON composio_sessions (user_id, scope);
+   CREATE TABLE IF NOT EXISTS composio_calls (
+     id TEXT PRIMARY KEY, at INTEGER NOT NULL, session_id TEXT, hosted_id TEXT, project_id TEXT,
+     scope TEXT, toolkit TEXT, tool TEXT NOT NULL, outcome TEXT NOT NULL, ms INTEGER,
+     args_bytes INTEGER, result_bytes INTEGER);
+   CREATE INDEX IF NOT EXISTS composio_calls_at ON composio_calls (at);
+   CREATE INDEX IF NOT EXISTS composio_calls_hosted ON composio_calls (hosted_id, at);`,
 ];
 
 /**

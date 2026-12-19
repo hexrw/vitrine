@@ -19,7 +19,7 @@ export interface InstallCheck {
  * install writes the chat view's hooks, which it does only for a server on this machine
  * (chatHooksEdit); `ask`: whether it writes the question tool's PreToolUse on AskUserQuestion
  * (questionTool); `vault`: whether it writes the vault's allow rule (the vault setting); `mail`:
- * the mailboxes' (the mailboxes setting).
+ * the mailboxes' (the mailboxes setting); `composio`: the relayed reading tools' (composio).
  */
 export function installCheck(
   text: string,
@@ -28,7 +28,8 @@ export function installCheck(
     ask = true,
     vault = false,
     mail = false,
-  }: { chat?: boolean; ask?: boolean; vault?: boolean; mail?: boolean } = {},
+    composio = false,
+  }: { chat?: boolean; ask?: boolean; vault?: boolean; mail?: boolean; composio?: boolean } = {},
 ): InstallCheck {
   const hooks = new Set(installedHooks(text));
   const chatHooks = new Set(installedChatHooks(text));
@@ -39,7 +40,7 @@ export function installCheck(
       spec.event,
       chatHooks.has(spec.event),
     ]),
-    ...allowRules({ vault, mail }).map((rule): [string, boolean] => [
+    ...allowRules({ vault, mail, composio }).map((rule): [string, boolean] => [
       `allow ${rule}`,
       rules.has(rule),
     ]),

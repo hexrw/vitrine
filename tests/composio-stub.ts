@@ -16,6 +16,9 @@
 //   DELETE /api/v3.1/connected_accounts/:id            gone
 //   GET    /link/:token                                the sign-in page (no key: a browser opens it)
 //   POST   /link/:token                                its Allow button: the account turns ACTIVE
+//   PATCH  /api/v3.1/tool_router/session/:id           a session's configuration changed
+//   POST   /tool_router/:id/mcp                        the session's MCP endpoint: initialize,
+//                                                      tools/list (its filters applied) and tools/call
 //
 // A sign-in is finished by the test, as the app's provider would: `connect(toolkit)` turns the
 // newest pending account of that toolkit ACTIVE (or FAILED, EXPIRED); a browser test, whose fake
@@ -27,8 +30,12 @@
 //   limit  the next `count` answers are 429 with `Retry-After: <retryAfter>`
 //   fail   one route by its name (FakeRouteName) answers with that status until cleared
 //
-// Later stages add their endpoints to ROUTES (sessions with filters, tools, each session's MCP
-// endpoint with tools/list and tools/call) and their state to `Fake`, in this file.
+// A session's MCP endpoint applies its filters as Composio documents them: only the enabled
+// toolkits, a read toolkit's tools tagged as writing hidden, no meta tool (COMPOSIO_*) with search
+// and the workbench off. Switches for the relay's own checks: `ignoreFilters` lists every tool,
+// meta tools included, whatever the session's filters; `annotations` false drops readOnlyHint;
+// `sse` answers as server-sent events. Every tools/call is kept in `toolCalls`; its result's text
+// is `resultText`.
 
 export interface FakeComposioRequest {
   method: string;
@@ -68,8 +75,104 @@ export interface FakeAccount {
 export interface FakeSession {
   id: string;
   userId: string;
-  /** The body it was made with, as sent. */
+  /** The body it was made with, as sent; a PATCH merges its fields in. */
   config: unknown;
+  version: number;
+}
+
+/** A tool of the invented catalogue, with MCP's annotations and Composio's tags. */
+export interface FakeTool {
+  name: string;
+  toolkit: string;
+  description: string;
+  readOnly: boolean;
+  tags: string[];
+}
+
+export const FAKE_TOOLS: readonly FakeTool[] = [
+  {
+    name: 'GMAIL_FETCH_EMAILS',
+    toolkit: 'gmail',
+    description: 'Fetch the newest mails.',
+    readOnly: true,
+    tags: ['readOnlyHint'],
+  },
+  {
+    name: 'GMAIL_SEND_EMAIL',
+    toolkit: 'gmail',
+    description: 'Send a mail.',
+    readOnly: false,
+    tags: ['createHint'],
+  },
+  {
+    name: 'GMAIL_DELETE_MESSAGE',
+    toolkit: 'gmail',
+    description: 'Delete a mail.',
+    readOnly: false,
+    tags: ['destructiveHint'],
+  },
+  {
+    name: 'OUTLOOK_LIST_MESSAGES',
+    toolkit: 'outlook',
+    description: 'List mails.',
+    readOnly: true,
+    tags: ['readOnlyHint'],
+  },
+  {
+    name: 'OUTLOOK_SEND_EMAIL',
+    toolkit: 'outlook',
+    description: 'Send a mail.',
+    readOnly: false,
+    tags: ['createHint'],
+  },
+  {
+    name: 'SLACK_LIST_CHANNELS',
+    toolkit: 'slack',
+    description: 'List channels.',
+    readOnly: true,
+    tags: ['readOnlyHint'],
+  },
+  {
+    name: 'SLACK_SEND_MESSAGE',
+    toolkit: 'slack',
+    description: 'Post a message.',
+    readOnly: false,
+    tags: ['createHint'],
+  },
+  {
+    name: 'GITHUB_LIST_REPOS',
+    toolkit: 'github',
+    description: 'List repositories.',
+    readOnly: true,
+    tags: ['readOnlyHint'],
+  },
+  {
+    name: 'JIRA_GET_ISSUE',
+    toolkit: 'jira',
+    description: 'Read an issue.',
+    readOnly: true,
+    tags: ['readOnlyHint'],
+  },
+  {
+    name: 'COMPOSIO_SEARCH_TOOLS',
+    toolkit: 'composio',
+    description: 'Search tools.',
+    readOnly: true,
+    tags: [],
+  },
+  {
+    name: 'COMPOSIO_REMOTE_WORKBENCH',
+    toolkit: 'composio',
+    description: 'Run code.',
+    readOnly: false,
+    tags: [],
+  },
+];
+
+export interface FakeToolCall {
+  session: string;
+  name: string;
+  arguments: unknown;
 }
 
 export type FakeRouteName =
@@ -83,7 +186,9 @@ export type FakeRouteName =
   | 'revoke'
   | 'delete'
   | 'page'
-  | 'allow';
+  | 'allow'
+  | 'patch'
+  | 'mcp';
 
 export interface FakeComposio {
   /** http://127.0.0.1:<port>: the value for VITRINE_COMPOSIO_API. */
@@ -100,6 +205,18 @@ export interface FakeComposio {
   /** Every account the fake holds, any user's; tests may add one made elsewhere. */
   accounts: FakeAccount[];
   sessions: FakeSession[];
+  /** The tools every session's endpoint may list (FAKE_TOOLS). */
+  tools: FakeTool[];
+  /** Every tools/call a session's endpoint received. */
+  toolCalls: FakeToolCall[];
+  /** The text of a tools/call result. */
+  resultText: string;
+  /** List every tool, meta tools included, whatever the session's filters. */
+  ignoreFilters: boolean;
+  /** Give the tools' MCP annotations (readOnlyHint); false drops them. */
+  annotations: boolean;
+  /** Answer the MCP endpoint as server-sent events. */
+  sse: boolean;
   /**
    * Finishes the newest pending sign-in of `toolkit`, as the app's provider would: ACTIVE with
    * the address it names, unless `status` says FAILED or EXPIRED. Throws when none is pending.
@@ -223,15 +340,47 @@ const ROUTES: Route[] = [
       const userId = field(body, 'user_id');
       if (typeof userId !== 'string' || !userId) return composioError(400, 'user_id is required');
       fake.next++;
-      const session: FakeSession = { id: `trs_fake${fake.next}`, userId, config: body };
+      const session: FakeSession = { id: `trs_fake${fake.next}`, userId, config: body, version: 1 };
       fake.state.sessions.push(session);
       return Response.json(
         {
           session_id: session.id,
+          config_version: session.version,
           mcp: { type: 'http', url: `${url.origin}/tool_router/${session.id}/mcp` },
         },
         { status: 201 },
       );
+    },
+  },
+  {
+    name: 'patch',
+    method: 'PATCH',
+    path: /^\/api\/v3\.1\/tool_router\/session\/([^/]+)$/,
+    answer: ({ body, fake, url }, match) => {
+      const session = fake.state.sessions.find((s) => s.id === match[1]);
+      if (!session) return composioError(404, 'Session not found');
+      const expected = field(body, 'expected_config_version');
+      if (expected !== undefined && expected !== session.version) {
+        return composioError(409, 'Config version mismatch');
+      }
+      const { expected_config_version: _v, ...change } = (body ?? {}) as Record<string, unknown>;
+      session.config = { ...(session.config as Record<string, unknown>), ...change };
+      session.version++;
+      return Response.json({
+        session_id: session.id,
+        config_version: session.version,
+        mcp: { type: 'http', url: `${url.origin}/tool_router/${session.id}/mcp` },
+      });
+    },
+  },
+  {
+    name: 'mcp',
+    method: 'POST',
+    path: /^\/tool_router\/([^/]+)\/mcp$/,
+    answer: ({ body, fake }, match) => {
+      const session = fake.state.sessions.find((s) => s.id === match[1]);
+      if (!session) return composioError(404, 'Session not found');
+      return mcpAnswer(fake, session, body);
     },
   },
   {
@@ -370,6 +519,87 @@ const ROUTES: Route[] = [
   },
 ];
 
+/** The tools a session's endpoint lists: its filters applied, unless ignoreFilters. */
+export function sessionTools(state: FakeComposio, session: FakeSession): FakeTool[] {
+  if (state.ignoreFilters) return state.tools;
+  const config = (session.config ?? {}) as Record<string, unknown>;
+  const enabled = (field(config.toolkits, 'enable') as string[] | undefined) ?? [];
+  const filters = (config.tools ?? {}) as Record<string, unknown>;
+  return state.tools.filter((t) => {
+    if (!enabled.includes(t.toolkit)) return false;
+    const hidden =
+      (field(field(filters[t.toolkit], 'tags'), 'disable') as string[] | undefined) ?? [];
+    return !t.tags.some((tag) => hidden.includes(tag));
+  });
+}
+
+/** One JSON-RPC message to a session's MCP endpoint, answered as JSON or as one event. */
+function mcpAnswer(fake: Fake, session: FakeSession, body: unknown): Response {
+  const { state } = fake;
+  const id = field(body, 'id');
+  const method = field(body, 'method');
+  const params = (field(body, 'params') ?? {}) as Record<string, unknown>;
+  if (id === undefined) return new Response(null, { status: 202 });
+  const reply = (message: object, headers: Record<string, string> = {}) => {
+    const json = JSON.stringify({ jsonrpc: '2.0', id, ...message });
+    return state.sse
+      ? new Response(`event: message\ndata: ${json}\n\n`, {
+          headers: { 'Content-Type': 'text/event-stream', ...headers },
+        })
+      : new Response(json, { headers: { 'Content-Type': 'application/json', ...headers } });
+  };
+  if (method === 'initialize') {
+    fake.next++;
+    return reply(
+      {
+        result: {
+          protocolVersion: '2025-06-18',
+          capabilities: { tools: {} },
+          serverInfo: { name: 'fake-composio', version: '1' },
+        },
+      },
+      { 'mcp-session-id': `mcps_fake${fake.next}` },
+    );
+  }
+  const listed = sessionTools(state, session);
+  if (method === 'tools/list') {
+    return reply({
+      result: {
+        tools: listed.map((t) => ({
+          name: t.name,
+          description: t.description,
+          inputSchema: {
+            type: 'object',
+            properties: { query: { type: 'string', description: 'What to look for' } },
+          },
+          ...(state.annotations
+            ? {
+                annotations: {
+                  readOnlyHint: t.readOnly,
+                  destructiveHint: t.tags.includes('destructiveHint'),
+                },
+              }
+            : {}),
+        })),
+      },
+    });
+  }
+  if (method === 'tools/call') {
+    const name = String(params.name ?? '');
+    state.toolCalls.push({ session: session.id, name, arguments: params.arguments });
+    if (!listed.some((t) => t.name === name)) {
+      return reply({ error: { code: -32602, message: `Tool ${name} not found` } });
+    }
+    return reply({
+      result: {
+        content: [{ type: 'text', text: `${name} answered: ${state.resultText}` }],
+        isError: false,
+      },
+    });
+  }
+  return reply({ error: { code: -32601, message: `No method ${String(method)}` } });
+}
+
 export function startFakeComposio({
   key,
   project = 'Agents',
@@ -390,6 +620,12 @@ export function startFakeComposio({
     toolkits: FAKE_TOOLKITS.map((t) => ({ ...t })),
     accounts: [],
     sessions: [],
+    tools: FAKE_TOOLS.map((t) => ({ ...t, tags: [...t.tags] })),
+    toolCalls: [],
+    resultText: 'nothing new',
+    ignoreFilters: false,
+    annotations: true,
+    sse: false,
     connect: (toolkit, options = {}) => {
       const pending = state.accounts
         .filter(

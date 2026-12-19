@@ -57,6 +57,10 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // toolkits it offers (connection-routes.ts, composio-routes.ts).
   ['all', '/api/connections/composio'],
   ['all', '/api/connections/composio/*'],
+  // Composio's relay: `vitrine mcp` calls apps' tools for a hosted session, for a command on this
+  // machine only (composio-agent-routes.ts).
+  ['all', '/api/composio/agent'],
+  ['all', '/api/composio/agent/*'],
   // What the gate refused, for `vitrine doctor` on this machine, and `vitrine access`'s search,
   // which answers only a command on this machine (access-routes.ts).
   ['GET', '/api/gate'],

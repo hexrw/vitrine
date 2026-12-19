@@ -1530,6 +1530,32 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     default: false,
     helper: 'never',
   },
+  composioCallsPerHour: {
+    group: 'composio',
+    type: 'number',
+    label: 'Calls a session may make in an hour',
+    description:
+      'How many calls to connected apps one session may make in an hour before Vitrine refuses more, so a loop cannot spend the month’s calls.',
+    default: 120,
+    min: 1,
+    max: 10000,
+    step: 1,
+    unit: 'calls',
+    helper: 'never',
+  },
+  composioCallsPerDay: {
+    group: 'composio',
+    type: 'number',
+    label: 'Calls all sessions may make in a day',
+    description:
+      'How many calls to connected apps all sessions together may make in 24 hours before Vitrine refuses more.',
+    default: 2000,
+    min: 1,
+    max: 100000,
+    step: 1,
+    unit: 'calls',
+    helper: 'never',
+  },
 };
 
 export const SETTINGS: SettingDefinition[] = Object.entries(DEFINITIONS).map(
