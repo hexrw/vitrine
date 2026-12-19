@@ -4,7 +4,10 @@
 // the reviewer drafted, a change card's lines, decisions and menu, and the reviewer's panel
 // ("Deciding"). Plain data, no DOM, so the page and the block draw it and the tests check it.
 import {
+  type ImproveApplyHow,
+  type ImproveApplyResult,
   type ImproveBatch,
+  type ImproveChange,
   type ImproveRunEntry,
   type ImproveStatus,
   SUGGESTION_STATES,
@@ -377,7 +380,38 @@ export function decisionWords(
 export const canUndo = (e: Pick<SuggestionEntry, 'state' | 'decidedAt'>): boolean =>
   (e.state === 'approved' || e.state === 'rejected') && !!e.decidedAt;
 
-export type ChangeAction = 'approve' | 'edit' | 'reject' | 'later' | 'undo' | 'copy' | 'session';
+export type ChangeAction =
+  | 'approve'
+  | 'edit'
+  | 'reject'
+  | 'later'
+  | 'undo'
+  | 'apply'
+  | 'undoApply'
+  | 'copy'
+  | 'session';
+
+/** What applying offers on a change card: the setting, where it goes, its latest apply. */
+export interface ApplyFacts {
+  /** The setting improveApply. */
+  on: boolean;
+  how?: ImproveApplyHow;
+  /** Its latest apply is in place (not undone). */
+  applied?: boolean;
+}
+
+/** The apply facts of a change card. */
+export const applyFacts = (c: ImproveChange, on: boolean): ApplyFacts => ({
+  on,
+  ...(c.applyTo ? { how: c.applyTo.how } : {}),
+  applied: !!c.applied && !c.applied.undoneAt && c.suggestion.state === 'applied',
+});
+
+/** Apply is offered: applying on, an approved change Vitrine writes or a card's session to start. */
+export const canApply = (e: Pick<SuggestionEntry, 'state'>, a?: ApplyFacts): boolean =>
+  !!a?.on &&
+  e.state === 'approved' &&
+  (a.how === 'file' || a.how === 'section' || a.how === 'card');
 
 /**
  * What a change card offers, in its menu, its buttons and its keys: Approve, Edit, Reject and Later
@@ -385,6 +419,7 @@ export type ChangeAction = 'approve' | 'edit' | 'reject' | 'later' | 'undo' | 'c
  */
 export function changeMenu(
   e: Pick<SuggestionEntry, 'state' | 'decidedAt' | 'approvedText' | 'sessionId'>,
+  apply?: ApplyFacts,
 ): MenuEntry<ChangeAction>[] {
   const waiting = e.state === 'proposed';
   const entries: (MenuEntry<ChangeAction> | null)[] = [
@@ -400,6 +435,15 @@ export function changeMenu(
     waiting
       ? { id: 'later', label: DECIDE.later, group: 'answer', shortcut: 'improvements.later' }
       : null,
+    canApply(e, apply)
+      ? {
+          id: 'apply',
+          label: apply?.how === 'card' ? DECIDE.startSession : DECIDE.apply,
+          group: 'answer',
+          shortcut: 'improvements.apply',
+        }
+      : null,
+    apply?.applied ? { id: 'undoApply', label: DECIDE.undoApply, group: 'state' } : null,
     canUndo(e) ? { id: 'undo', label: DECIDE.undo, group: 'state' } : null,
     {
       id: 'copy',
@@ -485,4 +529,88 @@ export function reviewBlocked(s: ImproveStatus): string | null {
   if (s.running) return DECIDE.running;
   if (s.waiting === 0) return DECIDE.nothingWaits;
   return null;
+}
+
+// ------------------------------------------------------------------ applying
+
+export interface ApplyListEntry {
+  id: string;
+  label: string;
+  /** The file, the home folder shortened; null for a section. */
+  path: string | null;
+  /** The owner's tick is needed. */
+  tick: boolean;
+}
+
+/** Apply all approved's confirmation: the files to be written, the cards, the ones to copy. */
+export interface ApplyPlan {
+  write: ApplyListEntry[];
+  cards: ApplyListEntry[];
+  copy: ApplyListEntry[];
+}
+
+/** The plan of the batch's approved changes, in the cards' order. */
+export function applyPlan(changes: readonly ImproveChange[]): ApplyPlan {
+  const plan: ApplyPlan = { write: [], cards: [], copy: [] };
+  for (const c of changes) {
+    if (c.suggestion.state !== 'approved' || !c.applyTo) continue;
+    const entry: ApplyListEntry = {
+      id: c.suggestion.id,
+      label: c.applyTo.label,
+      path: c.applyTo.path ?? null,
+      tick: !!c.applyTo.tick,
+    };
+    if (c.applyTo.how === 'file' || c.applyTo.how === 'section') plan.write.push(entry);
+    else if (c.applyTo.how === 'card') plan.cards.push(entry);
+    else plan.copy.push(entry);
+  }
+  return plan;
+}
+
+/** The ids Apply all approved sends: those written, those ticked among them. */
+export function applyRequest(
+  plan: ApplyPlan,
+  ticked: ReadonlySet<string>,
+): { ids: string[]; agree: string[] } {
+  const ids = plan.write.map((e) => e.id);
+  return { ids, agree: ids.filter((id) => ticked.has(id)) };
+}
+
+/**
+ * The card's line about applying: off (today's sentence, Copy), ready (Apply), card (a session
+ * to start), copy or refused (why), applied (when, Undo) or undone (when, how).
+ */
+export type ApplyState =
+  | { kind: 'off' }
+  | { kind: 'ready'; target: string }
+  | { kind: 'card'; why: string }
+  | { kind: 'copy'; why: string }
+  | { kind: 'refused'; why: string }
+  | { kind: 'applied'; at: number; target: string }
+  | { kind: 'undone'; at: number; how: string };
+
+export function applyState(c: ImproveChange, on: boolean): ApplyState | null {
+  const e = c.suggestion;
+  const a = c.applied;
+  if (e.state === 'applied' && a) {
+    return { kind: 'applied', at: a.at, target: a.path ?? a.target };
+  }
+  if (e.state !== 'approved') return null;
+  if (a?.undoneAt) {
+    return { kind: 'undone', at: a.undoneAt, how: DECIDE.undoneHow[a.undoneHow ?? ''] ?? '' };
+  }
+  if (!on || !c.applyTo) return { kind: 'off' };
+  const to = c.applyTo;
+  if (to.how === 'file' || to.how === 'section') {
+    return { kind: 'ready', target: to.path ?? to.label };
+  }
+  if (to.how === 'card') return { kind: 'card', why: to.why ?? '' };
+  if (to.how === 'copy') return { kind: 'copy', why: to.why ?? DECIDE.applyCopy };
+  return { kind: 'refused', why: to.why ?? '' };
+}
+
+/** One result of an Apply, in words: "Applied" or "Refused: <why>". */
+export function resultLine(r: Pick<ImproveApplyResult, 'outcome' | 'why'>): string {
+  const word = DECIDE.result[r.outcome] ?? r.outcome;
+  return r.outcome === 'applied' || !r.why ? word : `${word}: ${r.why}`;
 }

@@ -262,6 +262,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'improve-applied',
+    label: 'Improvements applied',
+    description:
+      'Approved improvements were written to their files (the global instructions, a skill, a project’s); Undo is on the Improvements page.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'vault',
     label: 'Vault',
     description:
@@ -304,6 +313,7 @@ export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
   /** The import's row in Settings (Sessions), found by its search. */
   'herdr-import': { label: 'Import from herdr', path: '/settings?q=herdr' },
   agenda: { label: 'Agenda', path: '/agenda' },
+  improvements: { label: 'Improvements', path: '/improvements?view=batches' },
 };
 
 export const isInboxPage = (value: string): value is InboxPage => Object.hasOwn(INBOX_PAGES, value);

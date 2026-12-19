@@ -156,6 +156,7 @@ const LABEL: Record<ShortcutId, string> = {
   'improvements.edit': 'Edit the change in focus; saving approves your text',
   'improvements.reject': 'Reject the change in focus, with a reason or a quick choice',
   'improvements.later': 'Later: leave the change in focus waiting and go on to the next',
+  'improvements.apply': 'Apply the approved change in focus to its file (while applying is on)',
   'calendar.open': 'Open the entry, or a new one on the day or at the time in focus',
   'routines.new': 'New routine: a session started with a prompt, or a command, on a schedule',
   'vault.new': 'New entry: a login, its password and its 2FA secret',

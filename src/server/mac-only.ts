@@ -65,6 +65,10 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // which answers only a command on this machine (access-routes.ts).
   ['GET', '/api/gate'],
   ['all', '/api/access'],
+  // Applying approved improvements writes Claude Code's instructions and skills here, and Undo
+  // puts them back (src/server/improve/routes.ts).
+  ['all', '/api/improve/apply'],
+  ['all', '/api/improve/apply/*'],
 ];
 
 /**
@@ -151,6 +155,8 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'questionToolOnly',
   // A file this machine reads: a device must not point the server at one.
   'planLimitsAccountsFile',
+  // Writing approved improvements into Claude Code's instructions and skills on this machine.
+  'improveApply',
 ]);
 
 /**
