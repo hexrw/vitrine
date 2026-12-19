@@ -11,6 +11,7 @@ import type {
   MasterPress,
   MasterState,
 } from '../../shared/types.ts';
+import { callerOf } from '../gate.ts';
 import { MEMORY_KINDS, MEMORY_MAX } from './memory.ts';
 import { type Master, MasterError } from './service.ts';
 
@@ -153,7 +154,7 @@ export function masterRoutes(
     if (words === null || ids === null) {
       return c.json({ error: 'expected { text, picks?: string[] }' }, 400);
     }
-    return answer(c, () => master.send(words, ids));
+    return answer(c, () => master.send(words, ids, callerOf(c)));
   });
 
   app.post(`${MASTER_PREFIX}/stop`, (c) => answer(c, () => master.stop()));

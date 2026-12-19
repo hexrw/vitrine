@@ -1866,3 +1866,42 @@ export const composioApps = sqliteTable(
     index('composio_apps_account').on(table.accountId),
   ],
 );
+
+// --------------------------------------------------------------------------------- devices
+// Paired devices (src/core/devices.ts): the gate's check 7 finds a remote request's device by the
+// hash of its cookie's token; the token is never stored. Nothing pairs one yet.
+export const devices = sqliteTable(
+  'devices',
+  {
+    id: text('id').primaryKey(),
+    /** What the owner called it when pairing. */
+    name: text('name').notNull(),
+    /** The Tailscale login it was paired under; a request under another login is refused. */
+    login: text('login').notNull(),
+    /** SHA-256 of the cookie's token, hex. */
+    tokenHash: text('token_hash').notNull(),
+    pairedAt: integer('paired_at').notNull(),
+    lastSeenAt: integer('last_seen_at'),
+    revokedAt: integer('revoked_at'),
+  },
+  (table) => [uniqueIndex('devices_token').on(table.tokenHash)],
+);
+
+// Each write a paired device made through the gate (src/server/serve.ts): when, which device,
+// what and on which session, and the status it was answered with.
+export const deviceActions = sqliteTable(
+  'device_actions',
+  {
+    id: text('id').primaryKey(),
+    deviceId: text('device_id')
+      .notNull()
+      .references(() => devices.id),
+    at: integer('at').notNull(),
+    method: text('method').notNull(),
+    /** The path without its query. */
+    path: text('path').notNull(),
+    sessionId: text('session_id'),
+    status: integer('status'),
+  },
+  (table) => [index('device_actions_device').on(table.deviceId, table.at)],
+);

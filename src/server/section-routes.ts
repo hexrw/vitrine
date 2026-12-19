@@ -23,8 +23,8 @@ import type {
   ProjectSectionsResponse,
   SectionExpected,
 } from '../shared/types.ts';
-import { isLoopback, PROXY_HEADERS } from './gate.ts';
-import { peerOf, refused } from './skill-routes.ts';
+import { callerOf } from './gate.ts';
+import { refused } from './skill-routes.ts';
 
 const ID = /^[\w-]{1,64}$/;
 
@@ -35,10 +35,8 @@ export function sectionChangeRefused(c: Context, token: () => string): string | 
   if (site !== null && site !== 'same-origin' && site !== 'none') {
     return "only this board may change a project's sections (cross-site request refused)";
   }
-  const peer = peerOf(c);
-  if (peer === null || !isLoopback(peer) || PROXY_HEADERS.some((h) => req.headers.has(h))) {
-    return "a project's sections change only from this machine";
-  }
+  // Only this machine, as the gate decided: no paired device, no board access token.
+  if (callerOf(c).kind !== 'local') return "a project's sections change only from this machine";
   if (!sameToken(req.headers.get('X-Vitrine-Token'), token())) {
     return 'missing or wrong terminal token';
   }

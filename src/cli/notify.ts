@@ -9,7 +9,7 @@ import {
   sendNotification,
   TITLE_MAX,
 } from '../core/inbox.ts';
-import { baseUrl } from '../core/paths.ts';
+import { publicUrl } from '../core/paths.ts';
 import { ensureSession } from '../core/store.ts';
 import { INBOX_SEVERITIES, SENT_KINDS } from '../shared/inbox-kinds.ts';
 import type { InboxSeverity } from '../shared/types.ts';
@@ -59,7 +59,7 @@ async function notify(input: Input): Promise<void> {
         ? `folded into "${n.title}" (${n.count} times, unread again${about})`
         : `added "${n.title}" (${n.kind}, ${n.severity}${about})`,
     );
-    console.log(`inbox: ${baseUrl()}/inbox`);
+    console.log(`inbox: ${publicUrl()}/inbox`);
   } catch (error) {
     if (error instanceof InboxError) {
       throw new CliError(`notify: ${error.message}`, error.status === 429 ? 1 : 2);

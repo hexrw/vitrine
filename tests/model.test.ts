@@ -1656,10 +1656,12 @@ describe('upgrading to the modes', () => {
 });
 
 describe("upgrading to Composio's apps", () => {
-  // The last step: the table of Composio's apps.
-  const APPS_STEP = MIGRATIONS.length - 1;
+  // The step that makes the table of Composio's apps.
+  const APPS_STEP = MIGRATIONS.findIndex(
+    (step) => typeof step === 'string' && step.includes('CREATE TABLE IF NOT EXISTS composio_apps'),
+  );
 
-  test('the step is the last one and makes only composio_apps', () => {
+  test('the step makes only composio_apps', () => {
     const step = String(MIGRATIONS[APPS_STEP]);
     expect(step).toContain('CREATE TABLE IF NOT EXISTS composio_apps');
     expect(step).not.toMatch(/ALTER|DROP|hosted_sessions/);
@@ -1692,6 +1694,50 @@ describe("upgrading to Composio's apps", () => {
     expect(
       again.sqlite.query('SELECT state, scope, project_ids, mode FROM composio_apps').all(),
     ).toEqual([{ state: 'pending', scope: 'all', project_ids: '[]', mode: 'read' }]);
+    again.sqlite.close();
+  });
+});
+
+describe("upgrading to the gate's paired devices", () => {
+  // The last step: the tables of paired devices and their writes.
+  const DEVICES_STEP = MIGRATIONS.length - 1;
+
+  test('the step is the last one and makes only devices and device_actions', () => {
+    const step = String(MIGRATIONS[DEVICES_STEP]);
+    expect(step).toContain('CREATE TABLE IF NOT EXISTS devices');
+    expect(step).toContain('CREATE TABLE IF NOT EXISTS device_actions');
+    expect(step).not.toMatch(/ALTER|DROP|hosted_sessions/);
+  });
+
+  test('a store gains both empty tables, keeps the rest, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-devices.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE device_actions;
+       DROP TABLE devices;
+       INSERT INTO settings (key, value, updated_at) VALUES ('theme', '"dark"', 1);
+       PRAGMA user_version = ${DEVICES_STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM devices').get()).toEqual({ n: 0 });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM device_actions').get()).toEqual({ n: 0 });
+    expect(describeDb(up.sqlite, 'devices')).toEqual(describeSchema(schema.devices));
+    expect(describeDb(up.sqlite, 'device_actions')).toEqual(describeSchema(schema.deviceActions));
+    expect(up.sqlite.query("SELECT value FROM settings WHERE key = 'theme'").get()).toEqual({
+      value: '"dark"',
+    });
+    up.sqlite.exec(
+      `INSERT INTO devices (id, name, login, token_hash, paired_at)
+         VALUES ('d1', 'Phone', 'me@example.com', 'ab', 1);
+       PRAGMA user_version = ${DEVICES_STEP};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, revoked_at FROM devices').all()).toEqual([
+      { id: 'd1', revoked_at: null },
+    ]);
     again.sqlite.close();
   });
 });

@@ -41,7 +41,7 @@ import type {
   VaultEntryResponse,
   VaultEntrySummary,
 } from '../shared/types.ts';
-import { isLoopback, PROXY_HEADERS } from './gate.ts';
+import { callerOf as askedBy } from './gate.ts';
 import { body, STATUS, VAULT_AGENT_PREFIX } from './vault-routes.ts';
 
 /** The header a command sends its session id in (a fallback: the process walk comes first). */
@@ -75,9 +75,8 @@ class Ambiguous extends Error {
 /** A command on this machine: a loopback peer, no proxy header, nothing a browser sends. */
 export function fromCommand(c: Context): boolean {
   const headers = c.req.raw.headers;
-  const peer = peerAddress(c);
-  if (peer === null || !isLoopback(peer.address)) return false;
-  if (PROXY_HEADERS.some((h) => headers.has(h))) return false;
+  // This machine, as the gate decided (a loopback peer, no proxy header).
+  if (askedBy(c).kind !== 'local') return false;
   for (const name of headers.keys()) {
     if (name === 'origin' || name.startsWith('sec-fetch-')) return false;
   }

@@ -490,6 +490,8 @@ describe('backup and restore', () => {
 
 describe('the commands', () => {
   test('vitrine backup, then vitrine restore into an empty store, then a refusal', async () => {
+    // restore asks whether this machine's server is up (paths.ts localUrl): at a port nothing answers.
+    const QUIET = { env: { VITRINE_PORT: '9' } };
     const from = makeCli('vitrine-backup-cli-', 'one');
     const to = makeCli('vitrine-restore-cli-', 'two');
     try {
@@ -498,10 +500,10 @@ describe('the commands', () => {
       const made = await from.run(['backup', file]);
       expect(made.code).toBe(0);
       expect(made.out).toContain(`wrote ${file}: 1 sessions, 1 items`);
-      const restored = await to.run(['restore', file]);
+      const restored = await to.run(['restore', file], QUIET);
       expect(restored.err).toBe('');
       expect(restored.out).toContain('restored 1 sessions, 1 items and 0 files');
-      const again = await to.run(['restore', file]);
+      const again = await to.run(['restore', file], QUIET);
       expect(again.code).toBe(1);
       expect(again.err).toContain('--force');
     } finally {

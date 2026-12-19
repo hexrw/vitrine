@@ -3,11 +3,15 @@
 // that is not this server's in Host is the gate's, before the bridge (tests/gate.test.ts).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
+import { createDevice, deviceBook } from '../src/core/devices.ts';
+import { allowedNames } from '../src/core/host-names.ts';
 import { getHosted } from '../src/core/hosted.ts';
 import { call } from '../src/daemon/client.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
+import { DEVICE_COOKIE, type GateContext, gate, RemoteSwitch } from '../src/server/gate.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import type {
   HerdrImportResponse,
@@ -453,5 +457,189 @@ describe('groups on the Sessions list', () => {
         .get(session.id),
     ).toEqual({ n: 0 });
     expect((await listed()).groups).toHaveLength(2);
+  });
+});
+
+/**
+ * The gate in front of the bridge, as serve() puts it, with remote access on (test only): a
+ * WebSocket upgrade refused by each check that applies to it, and an open one ended when remote
+ * access goes off (check 10). Check 8 does not apply: the terminal is session work a paired device
+ * may do. VITRINE_GATE_SKIP=<check> proves a row red, as in tests/gate.test.ts.
+ */
+describe('the gate in front of the terminal WebSocket', () => {
+  const NAME = 'mac.tailnet.example';
+  const OWNER = 'owner@example.com';
+  const skipped = (process.env.VITRINE_GATE_SKIP ?? '').split(',');
+  let gated: Bun.Server<BridgeSocket>;
+  let remote: RemoteSwitch;
+  let id = '';
+  let cookie = '';
+
+  beforeAll(async () => {
+    remote = new RemoteSwitch({ name: NAME, login: OWNER }, { keepOpen: skipped.includes('off') });
+    const bridge = new TerminalBridge({ db, host: '127.0.0.1', boardToken: () => board, remote });
+    const STEPS = [
+      'host',
+      'funnel',
+      'proxy',
+      'remote',
+      'login',
+      'origin',
+      'device',
+      'token',
+    ] as const;
+    const context: GateContext = {
+      names: allowedNames({ listen: '127.0.0.1' }),
+      remote,
+      devices: deviceBook(db),
+      bridge: { needsToken: (p) => bridge.needsToken(p), token: () => bridge.token() },
+      skip: new Set(STEPS.filter((step) => skipped.includes(step))),
+    };
+    gated = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      websocket: bridge.websocket,
+      fetch: (req, srv) =>
+        gate(req, context, srv.requestIP(req)?.address ?? null) ?? bridge.fetch(req, srv),
+    });
+    cookie = `${DEVICE_COOKIE}=${createDevice(db, { name: 'Phone', login: OWNER }).token}`;
+    const cwd = join(box.work, 'gated');
+    mkdirSync(cwd, { recursive: true });
+    const created = await api('', {
+      method: 'POST',
+      body: JSON.stringify({ cwd, title: 'Gated' }),
+    });
+    expect(created.status).toBe(201);
+    id = ((await created.json()) as HostedSessionResponse).session.id;
+    await until(async () => (await readScreen(id)).includes('fake claude'), 'the claude');
+  });
+
+  afterAll(async () => {
+    gated?.stop(true);
+    if (id) await api(`/${id}`, { method: 'DELETE' });
+  });
+
+  /** The opcodes of the whole WebSocket frames in what the server sent after its 101. */
+  function opcodes(bytes: Buffer): number[] {
+    const found: number[] = [];
+    let i = 0;
+    while (i + 2 <= bytes.length) {
+      const op = bytes.readUInt8(i) & 0x0f;
+      let length = bytes.readUInt8(i + 1) & 0x7f;
+      let at = i + 2;
+      if (length === 126) {
+        if (at + 2 > bytes.length) break;
+        length = bytes.readUInt16BE(at);
+        at += 2;
+      } else if (length === 127) {
+        if (at + 8 > bytes.length) break;
+        length = Number(bytes.readBigUInt64BE(at));
+        at += 8;
+      }
+      if (at + length > bytes.length) break;
+      found.push(op);
+      i = at + length;
+    }
+    return found;
+  }
+
+  /**
+   * An upgrade as the proxy brings a paired device's, on its own connection, with headers
+   * changed (null removes one): its status, and `closed`, which settles when the server closes
+   * the WebSocket (a close frame) or the connection.
+   */
+  function upgrade(
+    change: Record<string, string | null> = {},
+    query = `token=${token}`,
+  ): Promise<{ status: number; closed: Promise<void>; end: () => void }> {
+    const headers: Record<string, string> = {
+      Host: NAME,
+      'X-Forwarded-For': '100.64.0.9',
+      'X-Forwarded-Host': NAME,
+      'X-Forwarded-Proto': 'https',
+      'Tailscale-User-Login': OWNER,
+      Cookie: cookie,
+      Origin: `https://${NAME}`,
+      Upgrade: 'websocket',
+      Connection: 'Upgrade',
+      'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+      'Sec-WebSocket-Version': '13',
+    };
+    for (const [key, value] of Object.entries(change)) {
+      if (value === null) delete headers[key];
+      else headers[key] = value;
+    }
+    const head = [
+      `GET /api/hosted-sessions/${id}/terminal?${query} HTTP/1.1`,
+      ...Object.entries(headers).map(([key, value]) => `${key}: ${value}`),
+      '',
+      '',
+    ].join('\r\n');
+    return new Promise((resolve) => {
+      const chunks: Buffer[] = [];
+      let answered = false;
+      let socket: ReturnType<typeof connect> | null = null;
+      const statusOf = (all: Buffer) =>
+        Number(/^HTTP\/1\.1 (\d{3})/.exec(all.toString('latin1'))?.[1] ?? 0);
+      const closed = new Promise<void>((onClosed) => {
+        socket = connect(Number(gated.port), '127.0.0.1', () => socket?.write(head));
+        socket.on('error', () => {});
+        socket.on('data', (chunk: Buffer) => {
+          chunks.push(chunk);
+          const all = Buffer.concat(chunks);
+          const end = all.indexOf('\r\n\r\n');
+          if (end < 0) return;
+          if (!answered) {
+            answered = true;
+            resolve({ status: statusOf(all), closed, end: () => socket?.destroy() });
+          }
+          if (opcodes(all.subarray(end + 4)).includes(8)) onClosed();
+        });
+        socket.on('close', () => {
+          if (!answered) {
+            answered = true;
+            resolve({ status: statusOf(Buffer.concat(chunks)), closed, end: () => {} });
+          }
+          onClosed();
+        });
+      });
+    });
+  }
+
+  test("a paired device's upgrade opens; each check refuses the one thing it checks", async () => {
+    const open = await upgrade();
+    expect(open.status).toBe(101);
+    open.end();
+    for (const [check, change, query, status] of [
+      ['1 host', { Host: 'rebound.example', 'X-Forwarded-Host': 'rebound.example' }, null, 421],
+      ['2 funnel', { 'Tailscale-Funnel-Request': '?1' }, null, 403],
+      ['3 proxy', { Host: 'localhost', 'X-Forwarded-Host': 'localhost' }, null, 403],
+      ['4 remote', { 'X-Forwarded-Proto': 'http' }, null, 403],
+      ['5 login', { 'Tailscale-User-Login': 'someone@example.com' }, null, 403],
+      ['6 origin', { Origin: null }, null, 403],
+      ['6 origin', { Origin: 'https://evil.example' }, null, 403],
+      ['7 device', { Cookie: null }, null, 401],
+      ['9 token', {}, '', 403],
+    ] as const) {
+      const refused = await upgrade(change, query ?? undefined);
+      refused.end();
+      expect(`${check} ${refused.status}`).toBe(`${check} ${status}`);
+    }
+  });
+
+  test('10 off: an open WebSocket of a device closes when remote access goes off', async () => {
+    const open = await upgrade();
+    expect(open.status).toBe(101);
+    remote.off();
+    const ended = await Promise.race([
+      open.closed.then(() => 'closed'),
+      Bun.sleep(3000).then(() => 'open'),
+    ]);
+    open.end();
+    expect(ended).toBe('closed');
+    // The remote name is forgotten: the next upgrade is misdirected.
+    const after = await upgrade();
+    after.end();
+    expect(after.status).toBe(421);
   });
 });

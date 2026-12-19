@@ -87,6 +87,8 @@ import type {
   SettingDefinition,
   StartWhere,
 } from '../../shared/types.ts';
+import type { Caller } from '../gate.ts';
+import { MAC_ONLY_SETTINGS } from '../mac-only.ts';
 
 /** What a tool may reach, and the helper message it adds to. */
 export interface HelperContext {
@@ -104,6 +106,11 @@ export interface HelperContext {
   save: (message: HelperMessage) => void;
   /** The box should show the message as it now is. */
   changed: () => void;
+  /**
+   * Who sent the words being answered, as the gate decided (src/server/gate.ts); absent: this
+   * machine. A paired device's words never change a Mac-only setting (src/server/mac-only.ts).
+   */
+  caller?: Caller;
 }
 
 export interface HelperTool extends AgentTool {
@@ -642,6 +649,12 @@ const settingPath = (def: SettingDefinition) => `/settings?q=${encodeURIComponen
 function settingOrRefuse(ctx: HelperContext, key: string): SettingDefinition {
   const def = settingOf(key);
   if (!def) throw new ToolRefusal(`No setting "${key}". list_settings names them.`);
+  // The Mac-only list, for words a paired device sent: first, whatever else the setting allows.
+  if (ctx.caller?.kind === 'device' && (MAC_ONLY_SETTINGS as ReadonlySet<string>).has(def.key)) {
+    throw new ToolRefusal(
+      `${def.label} (${def.key}) changes only on the owner's own machine, never from a paired device.`,
+    );
+  }
   if (!changeable(def)) {
     const group = SETTING_GROUPS.find((g) => g.id === def.group)?.label ?? def.group;
     addRows(ctx.message.links, {

@@ -16,12 +16,12 @@ import {
   SettingsError,
   setSettings,
 } from '../core/settings.ts';
-import { sameToken } from '../daemon/paths.ts';
 import { followSettings } from '../hooks/follow-settings.ts';
 import { SETTING_GROUPS, SETTINGS } from '../shared/settings-registry.ts';
 import type { SettingsRegistryResponse, SettingsResponse } from '../shared/types.ts';
-import { isLoopback, PROXY_HEADERS } from './gate.ts';
-import { peerOf, refused } from './skill-routes.ts';
+import { boardTokenHeld, type Caller, callerOf } from './gate.ts';
+import { MAC_ONLY_SETTINGS, macOnlyRoute } from './mac-only.ts';
+import { refused } from './skill-routes.ts';
 
 export interface SettingsRouteOptions {
   /** Tells every open page that something changed. */
@@ -32,7 +32,8 @@ export interface SettingsRouteOptions {
 
 /**
  * Why a change is refused, or null: its own pages or no browser (Host is the gate's,
- * src/server/gate.ts), and this machine or the board access token. The Inbox's raise route takes
+ * src/server/gate.ts), and this machine, a paired device (not on a Mac-only route: the gate
+ * refused it before this) or, from outside, the board access token. The Inbox's raise route takes
  * the same check, and so do the data and the backup (app.ts).
  */
 export function writeRefused(
@@ -43,17 +44,18 @@ export function writeRefused(
   const req = c.req.raw;
   const why = refused(req);
   if (why) return why;
-  const peer = peerOf(c);
-  if (peer !== null && isLoopback(peer) && !PROXY_HEADERS.some((h) => req.headers.has(h))) {
-    return null;
-  }
-  const board = boardToken();
-  const given =
-    req.headers.get('x-vitrine-board-token') ??
-    req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ??
-    null;
-  if (board && sameToken(given, board)) return null;
+  const caller = callerOf(c);
+  if (caller.kind === 'local') return null;
+  if (caller.kind === 'device' && !macOnlyRoute(req.method, new URL(req.url).pathname)) return null;
+  if (caller.kind === 'outside' && boardTokenHeld(req, boardToken())) return null;
   return `${what} only from this machine, or with the board access token`;
+}
+
+/** Why a device may not change these settings (the Mac-only list), or null. */
+export function macOnlySettingsRefused(caller: Caller, keys: readonly string[]): string | null {
+  if (caller.kind !== 'device') return null;
+  const named = keys.filter((key) => (MAC_ONLY_SETTINGS as ReadonlySet<string>).has(key));
+  return named.length > 0 ? `${named.join(', ')} change only on this machine` : null;
 }
 
 async function body(c: Context): Promise<unknown> {
@@ -65,6 +67,9 @@ async function body(c: Context): Promise<unknown> {
     throw new SettingsError('expected JSON');
   }
 }
+
+/** A device asked to change a Mac-only setting. */
+class MacOnly extends Error {}
 
 export function settingsRoutes(
   app: Hono,
@@ -89,6 +94,7 @@ export function settingsRoutes(
       return c.json(answer);
     } catch (error) {
       if (error instanceof SettingsError) return c.json({ error: error.message }, 400);
+      if (error instanceof MacOnly) return c.json({ error: error.message }, 403);
       throw error;
     }
   };
@@ -110,6 +116,8 @@ export function settingsRoutes(
   app.patch('/api/settings', (c) =>
     change(c, async () => {
       const patch = parseSettingsPatch(await body(c));
+      const no = macOnlySettingsRefused(callerOf(c), Object.keys(patch));
+      if (no) throw new MacOnly(no);
       return followed(() => setSettings(db, patch));
     }),
   );
@@ -117,6 +125,9 @@ export function settingsRoutes(
   app.post('/api/settings/reset', (c) =>
     change(c, async () => {
       const keys = parseResetKeys(await body(c));
+      // Every setting, when no keys are named: the Mac-only ones among them.
+      const no = macOnlySettingsRefused(callerOf(c), keys ?? [...MAC_ONLY_SETTINGS]);
+      if (no) throw new MacOnly(no);
       return followed(() => resetSettings(db, keys));
     }),
   );

@@ -13,7 +13,8 @@ const GH_TOKEN = 'ghp_cliTEST0123456789abcdefABCDEF';
 const GL_TOKEN = 'glpat-cliTEST0123456789abcd';
 const EMAIL = 'me@example.com';
 const cli = makeCli('vitrine-connections-cli-', 'connections-cli');
-const env = { VITRINE_TEST_JIRA_HTTP: '1' };
+// VITRINE_PORT: doctor's probe of this machine's server (paths.ts localUrl) reaches no real one.
+const env = { VITRINE_TEST_JIRA_HTTP: '1', VITRINE_PORT: '9' };
 let jira: FakeJira;
 let forge: ReturnType<typeof Bun.serve>;
 let forgeHost = '';

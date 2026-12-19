@@ -303,6 +303,34 @@ describe('the tools', () => {
     );
   });
 
+  test("a paired device's words never change a Mac-only setting; this machine's are told the owner's rule", async () => {
+    // The gate's verdict reaches the tools (src/server/mac-only.ts, MAC_ONLY_SETTINGS).
+    const run = (caller: HelperContext['caller'], name: string, args: unknown) => {
+      const tool = helperTools({ ...context(blank()), caller }).find((x) => x.name === name);
+      if (!tool) throw new Error(`no tool ${name}`);
+      return tool.run(z.object(tool.input).parse(args) as never);
+    };
+    const device = { kind: 'device', device: 'phone-1' } as const;
+    for (const key of ['autoAccept', 'vault', 'composio', 'questionTool']) {
+      await expect(
+        run(device, 'change_settings', { changes: [{ key, value: true }] }),
+      ).rejects.toThrow(/never from a paired device/);
+      await expect(run(device, 'reset_settings', { keys: [key] })).rejects.toThrow(
+        /never from a paired device/,
+      );
+      // From this machine the same key is still the owner's alone, as before.
+      await expect(
+        run({ kind: 'local' }, 'change_settings', { changes: [{ key, value: true }] }),
+      ).rejects.toThrow(/only by the owner/);
+    }
+    // An ordinary setting: a device's words change it as this machine's do.
+    const result = (await run(device, 'change_settings', {
+      changes: [{ key: 'theme', value: 'dark' }],
+    })) as Record<string, unknown>;
+    expect(result.changed).toBeArray();
+    expect(getSettings(db).theme).toBe('dark');
+  });
+
   test('change_settings: several at once, by value or label, each recorded for Undo', async () => {
     const before = notified;
     const { result, message } = await use('change_settings', {

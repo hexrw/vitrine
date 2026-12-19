@@ -35,6 +35,7 @@ import type {
   HelperState,
   HostedSession,
 } from '../../shared/types.ts';
+import type { Caller } from '../gate.ts';
 import { ownerPrompt, summaryOf, systemPrompt } from './prompt.ts';
 import {
   activate,
@@ -296,7 +297,12 @@ export class Helper {
   }
 
   /** Takes an owner message and starts the answer; the state comes back at once. */
-  async send(text: string, page: string | null = null): Promise<HelperState> {
+  /** `caller`: who sent the words, as the gate decided (the route passes it); its tools heed it. */
+  async send(
+    text: string,
+    page: string | null = null,
+    caller: Caller = { kind: 'local' },
+  ): Promise<HelperState> {
     this.#refuseIfOff();
     const words = text.trim();
     if (!words) throw new HelperError('Write a message first.', 400);
@@ -367,7 +373,7 @@ export class Helper {
       hardStop: null,
     };
     const carried = first ? (row.carried ?? null) : null;
-    this.#done = this.#answer(words, page, carried).catch((error: unknown) => {
+    this.#done = this.#answer(words, page, carried, caller).catch((error: unknown) => {
       console.error('vitrine: helper answer failed:', error);
     });
     this.#emitState();
@@ -383,7 +389,12 @@ export class Helper {
     return this.transcriptFolders().map((dir) => join(dir, `${claudeSession}.jsonl`));
   }
 
-  async #answer(text: string, page: string | null, carried: string | null): Promise<void> {
+  async #answer(
+    text: string,
+    page: string | null,
+    carried: string | null,
+    caller: Caller,
+  ): Promise<void> {
     const running = this.#running;
     if (!running) return;
     const { db } = this.#o;
@@ -413,6 +424,7 @@ export class Helper {
           .map((m) => m),
       save: (m) => saveMessage(db, m),
       changed: () => this.#changed(),
+      caller,
     };
     const tools: HelperTool[] = helperTools(ctx).map((tool) => ({
       ...tool,

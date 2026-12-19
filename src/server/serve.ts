@@ -16,6 +16,7 @@ import { sweepAttachments } from '../core/attachments.ts';
 import { tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { sweepTemporary } from '../core/backup.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
+import { deviceBook, recordDeviceAction, sessionOfPath } from '../core/devices.ts';
 import { pruneHistory } from '../core/history.ts';
 import { allowedNames, serverNames } from '../core/host-names.ts';
 import { getHosted, listHosted, toHosted } from '../core/hosted.ts';
@@ -43,7 +44,15 @@ import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { ChatLive } from './chat-live.ts';
 import { longRequest } from './chat-routes.ts';
-import { GateLog, gate } from './gate.ts';
+import {
+  GateLog,
+  type GateStep,
+  gate,
+  heldAnswer,
+  type RemoteOn,
+  RemoteSwitch,
+  verdictOf,
+} from './gate.ts';
 import { Helper, type HelperOptions, helperFolder } from './helper/service.ts';
 import { Reviewer, type ReviewerOptions } from './improve/service.ts';
 import { InboxEvents } from './inbox-events.ts';
@@ -198,6 +207,14 @@ export interface ServeOptions {
   master?: Pick<MasterOptions, 'sdk' | 'claude'>;
   /** The improvements' reviewer's Agent SDK and claude (tests hand it a fake). */
   improve?: Pick<ReviewerOptions, 'sdk' | 'claude'>;
+  /**
+   * Test only: remote access on, under this name and login, so the gate's checks 3 to 8 and 10 can
+   * be proved before pairing exists. No setting, variable or route passes it: `vitrine serve`
+   * starts with remote access off, and nothing turns it on (src/server/gate.ts).
+   */
+  remote?: RemoteOn;
+  /** Test only: the gate's checks switched off, one at a time, to prove each test red. */
+  gateSkip?: ReadonlySet<GateStep>;
 }
 
 export interface Running {
@@ -205,6 +222,8 @@ export interface Running {
   url: string;
   /** Every route the server answers, the app's and the bridge's (tests/gate.test.ts requests each). */
   routes: readonly { method: string; path: string }[];
+  /** Remote access: off, unless a test turned it on (ServeOptions.remote); off() is check 10. */
+  remote: RemoteSwitch;
   stop(): Promise<void>;
 }
 
@@ -215,8 +234,11 @@ export function serve({
   helper: helperOptions,
   master: masterOptions,
   improve: improveOptions,
+  remote: remoteOn,
+  gateSkip,
 }: ServeOptions = {}): Running {
   const db = open();
+  const remote = new RemoteSwitch(remoteOn ?? null, { keepOpen: gateSkip?.has('off') ?? false });
   // A backup's snapshot or a restore's staging left by a process stopped midway: a copy of the store.
   for (const name of sweepTemporary(homeDir()))
     console.warn(`vitrine: removed ${name}, left by a stopped backup or restore`);
@@ -361,34 +383,87 @@ export function serve({
     master,
     improve,
     chat,
+    remote,
   });
   // The names Host may give, read once as the server starts: a change to config.json or the
   // environment takes a restart, as the address and port do.
   const names = allowedNames(serverNames(host));
+  const gateContext = {
+    names,
+    log: gateLog,
+    remote,
+    devices: deviceBook(db),
+    bridge: {
+      needsToken: (path: string) => terminals.needsToken(path),
+      token: () => terminals.token(),
+    },
+    skip: gateSkip,
+  };
+  /**
+   * A paired device's answer: each write recorded with the device and its status, and the body
+   * held, so that turning remote access off or revoking the device ends it (check 10).
+   */
+  const forDevice = async (
+    device: string,
+    req: Request,
+    answer: Response | undefined | Promise<Response | undefined>,
+  ) => {
+    let res: Response | undefined;
+    try {
+      res = await answer;
+      return res ? heldAnswer(remote, device, res) : res;
+    } finally {
+      // Recorded also when the route failed: the attempt, without a status.
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) {
+        const path = new URL(req.url).pathname;
+        try {
+          recordDeviceAction(db, {
+            deviceId: device,
+            at: Date.now(),
+            method: req.method.toUpperCase().slice(0, 16),
+            path: path.slice(0, 500),
+            sessionId: sessionOfPath(path),
+            status: res?.status ?? null,
+          });
+        } catch (error) {
+          console.error(error);
+        }
+      }
+    }
+  };
   const server = Bun.serve({
     hostname: host,
     port,
     websocket: terminals.websocket,
     fetch(req, srv) {
-      // Every request meets the gate first, whatever it asks for (src/server/gate.ts).
-      const refused = gate(req, { names, log: gateLog });
+      // Every request meets the gate first, whatever it asks for (src/server/gate.ts); it keeps
+      // who is asking for the routes behind it (callerOf).
+      const refused = gate(req, gateContext, srv.requestIP(req)?.address ?? null);
       if (refused) return refused;
-      // The event stream is quiet between changes; keep Bun from closing it.
-      // A provider sync of every record can take a minute before it answers.
-      const path = new URL(req.url).pathname;
-      // Each answer is timed, but those that wait by design (the event streams, a sync of every
-      // record, a model's read): a slow one is a line in the log (src/server/load-log.ts).
-      if (terminals.handles(path))
-        return loadLog.request(req.method, path, () => terminals.fetch(req, srv));
-      if (path === '/api/events' || longRequest(path)) srv.timeout(req, 0);
-      else if (path === '/api/providers/sync') srv.timeout(req, 600);
-      // The When box's model read may take its whole 20 s timeout (routine-when.ts).
-      else if (path === '/api/routines/read-when') srv.timeout(req, 30);
-      // The server goes along as the app's env: the Skills page's changes check the peer's address.
-      else return loadLog.request(req.method, path, () => app.fetch(req, srv));
-      return app.fetch(req, srv);
+      const caller = verdictOf(req, () => null);
+      const answer = route(req, srv);
+      // A WebSocket upgrade answers nothing here; the bridge holds the socket (terminals.ts).
+      if (caller.kind !== 'device' || answer === undefined) return answer;
+      return forDevice(caller.device, req, answer);
     },
   });
+  /** Where a request the gate let in goes. */
+  function route(req: Request, srv: typeof server) {
+    // The event stream is quiet between changes; keep Bun from closing it.
+    // A provider sync of every record can take a minute before it answers.
+    const path = new URL(req.url).pathname;
+    // Each answer is timed, but those that wait by design (the event streams, a sync of every
+    // record, a model's read): a slow one is a line in the log (src/server/load-log.ts).
+    if (terminals.handles(path))
+      return loadLog.request(req.method, path, () => terminals.fetch(req, srv));
+    if (path === '/api/events' || longRequest(path)) srv.timeout(req, 0);
+    else if (path === '/api/providers/sync') srv.timeout(req, 600);
+    // The When box's model read may take its whole 20 s timeout (routine-when.ts).
+    else if (path === '/api/routines/read-when') srv.timeout(req, 30);
+    // The server goes along as the app's env: the Skills page's changes check the peer's address.
+    else return loadLog.request(req.method, path, () => app.fetch(req, srv));
+    return app.fetch(req, srv);
+  }
   // VITRINE_PROVIDER_SYNC=off: no background refresh (tests, demos); a manual sync still runs.
   const background = process.env.VITRINE_PROVIDER_SYNC !== 'off';
   const stopWatching = watchChanges({
@@ -525,6 +600,7 @@ export function serve({
     server,
     url,
     routes: [...app.routes.map(({ method, path }) => ({ method, path })), ...terminals.routes],
+    remote,
     async stop() {
       clearInterval(purging);
       stopLoopWatch();
