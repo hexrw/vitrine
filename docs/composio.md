@@ -107,6 +107,10 @@ How a hosted session's call reaches an app: `claude` ⇄ stdio `vitrine mcp` ⇄
 
 **The record** counts apps found (`apps N` in the access line) while they were searched.
 
+## Mailboxes through Composio (stage 6)
+
+A Gmail or Outlook app may be read as a mailbox: a vault entry names its account, the vault's rule scopes it, and `vitrine mail` reads it with the read-only tools of `MAIL_READ_TOOLS` (`src/core/mail/composio.ts`) through `mailToolCall` (relay.ts): the account's own session (scope `mail:<account>`, read mode, kept by `dropEmptyScopes` while the app is active), the caps, the record. See [mail.md](mail.md), "Through Composio".
+
 ## The client
 
 `src/core/composio/client.ts`: plain `fetch` of Composio's REST API v3.1, no SDK.
@@ -210,3 +214,7 @@ The apps' routes (src/server/composio-routes.ts; `src/shared/types.ts`, Composio
 | A tool's app | The longest toolkit slug, upper case, that starts the tool's slug followed by `_` | `toolkitOf` in relay.ts |
 | Tool names' length | At most 64 characters with `mcp__vitrine__` | `NAME_MAX` in relay.ts |
 | Whether `tools/list` counts as a billed call | Asked at most every 5 minutes a scope | `TOOLS_FRESH_MS` in relay.ts |
+| How long `vitrine access` waits for a stale listing | 1.5 s, then the prefix | `LISTING_WAIT_MS` in access-routes.ts |
+| The mail tools' arguments | Gmail `{ user_id, query, max_results, include_payload, verbose }`, read `{ user_id, message_id, format: 'raw' }`; Outlook `{ user_id, folder, top, orderby, filter }`, search `{ user_id, query, size }` (KQL), read `{ user_id, message_id }` | `listArgs`, `searchArgs`, `readArgs` in mail/composio.ts |
+| The mail tools' answers | Composio's `{ successful, error, data }`; mails under `messages`, `value`, `emails`, `items` or `results`; a mail's id `messageId` or `id`; raw under `raw`, else Gmail's `payload`, else Outlook's `body` | `answerOf`, `messagesOf`, `summaryOf`, `rawOf` in mail/composio.ts |
+| Whether a read mail carries Authentication-Results and List-Id (the extractor's DKIM and bulk rules) | Gmail's raw format does if Composio passes `format` through; a rebuilt mail only with Outlook's `internetMessageHeaders` | `readArgs`, `rawOf` in mail/composio.ts |

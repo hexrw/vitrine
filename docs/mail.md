@@ -20,7 +20,7 @@ A session that may use a mailbox reads all of it: every folder, every mail, whol
 | Proton Mail | `127.0.0.1:1143` (Bridge) | Not yet: Bridge's own certificate and STARTTLS are not accepted |
 | Outlook.com | `outlook.office365.com:993` | Not yet: Microsoft takes no password for IMAP, only OAuth |
 
-Any other domain needs host and port. **The password stays with Vitrine's server:** `mailboxAccount` hands it to the reader and records act `mail`; `vitrine vault get` and `run` refuse it, since the password itself could send, move or delete mail.
+Any other domain needs host and port. Gmail and Outlook may instead be read through a connected Composio app, with no password at all (see "Through Composio" below). **The password stays with Vitrine's server:** `mailboxAccount` hands it to the reader and records act `mail`; `vitrine vault get` and `run` refuse it, since the password itself could send, move or delete mail.
 
 ## The reader
 
@@ -39,7 +39,7 @@ Any other domain needs host and port. **The password stays with Vitrine's server
 
 **Decoding** (`mime.ts`): multipart at any depth within the limits, base64, quoted-printable, 7bit, 8bit; charsets through `TextDecoder` (Latin-1 or UTF-8 where a label is unknown); encoded words (RFC 2047) in headers and UTF-8 headers (RFC 6532); RFC 2231 file names. An attachment's size is counted from its encoded length, never decoded.
 
-**Errors** (`MailError`): `connect`, `tls`, `timeout`, `auth`, `no-folder`, `not-found`, `too-big`, `protocol`, `refused`, `closed`, `bad-input`. A server's words in an error are stripped of controls and of the password.
+**Errors** (`MailError`): `connect`, `tls`, `timeout`, `auth`, `no-folder`, `not-found`, `too-big`, `protocol`, `refused`, `closed`, `composio` (a mailbox through Composio not read: off, no key, its app not connected), `bad-input`. A server's words in an error are stripped of controls and of the password.
 
 ## Shown to a session
 
@@ -125,6 +125,20 @@ Everything here follows the setting: with it off, a session hears nothing of mai
 | `vitrine doctor` | `mailboxes`: off; on with the vault off; on, with how many are in reach of all projects (the Global vault) and how many are scoped to a project, asked of the counts route |
 
 `vitrine mail` itself is not in `vitrine access`'s list of commands: the mailboxes found carry its commands, and with none in reach it would read nothing.
+
+## Through Composio
+
+For mail providers that give no IMAP password, Gmail and Outlook (`COMPOSIO_MAIL_TOOLKITS`), a mailbox entry may point at an app the owner connected through Composio ([composio.md](composio.md)) instead of a server and a password.
+
+**The entry.** `mailbox: { address, transport: 'composio', composio: { toolkit: 'gmail' | 'outlook', accountId }, host: '', port: 0, security: 'tls' }`, no password. An entry without `transport` is IMAP, as every entry made before; the vault is one encrypted file, so no migration. Changing the address keeps the app; giving `transport: 'imap'` turns it back into an IMAP entry with its preset's server. Whether the account is still connected is checked when it is read, not when it is saved.
+
+**Scope.** The vault's, like every mailbox: in the Global vault every session may read it, in a project's vault that project's sessions. The vault's rule is the only rule: an app used as a mailbox does not also need its own scope in Settings, Composio to include the project. The owner decides who reads a mailbox where they decide it for every mailbox (which vault it is in); the app's scope decides which sessions get the app's own tools through the vitrine MCP server, a different thing. Asking for both would make a mailbox in the Global vault unreadable whenever the app is scoped to one project, with nothing on the Vault page saying why.
+
+**The reader.** `composioReader` (`src/core/mail/composio.ts`) is a `MailReader` like IMAP's, so `vitrine mail boxes|folders|list|search|read|code|link` and the extractor work unchanged. It calls only the tools in `MAIL_READ_TOOLS` in that file (Gmail: `GMAIL_FETCH_EMAILS` for list and search, `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID` for read; Outlook: `OUTLOOK_LIST_MESSAGES`, `OUTLOOK_SEARCH_MESSAGES`, `OUTLOOK_GET_MESSAGE`); `mailToolCall` (relay.ts) refuses any other name before a request, so nothing sends, deletes, labels or marks read. Each call goes through the account's own read-only Composio session (scope `mail:<account>`), within the relay's caps (a hosted session's hour, the install's day), and is a row of `composio_calls` with its sizes, never its arguments or result; Composio's tool runs the request, so Vitrine's server needs no MCP in the session. A mail read whole is its raw bytes where the tool gives them (Gmail's `format: raw`), else rebuilt as a plain MIME mail from the fields answered (Gmail's payload, Outlook's body and `internetMessageHeaders`), then parsed by `mime.ts`. The mail reaches a session only as typed data, printed between the untrusted markers as IMAP's. A provider message id becomes a uid (48 bits of its hash); a read of a uid this process has not listed lists the newest mails once to find it. Composio off, no key or the app not connected: the request is refused in one sentence before any call.
+
+**What IMAP gives and this does not.** Folders: one, INBOX; Gmail's other labels, spam and Outlook's other folders are not read, so a code that landed in spam is not found. Search: the provider's own (Gmail's search operators, Outlook's KQL), not IMAP's exact `TEXT` and `FROM`, so a sender or a word may match differently.
+
+**Adding one.** On the Vault page, Add mailbox with a Gmail or Outlook address shows "Read it": With a password (IMAP) or Through Composio, offered while the `composio` setting is on and the app connected (a choice of account when several are); else one sentence says what to do first (turn Composio on and connect the app, or connect the app). Through Composio, no server, user name or password is asked. Test lists the newest mail with the app's list tool and answers as IMAP's Test does (`POST /api/vault/mailbox-test` with `{ address, composio }`, or the entry's own Test); a failure through Composio reads "Composio did not read it".
 
 ## Not built yet
 
