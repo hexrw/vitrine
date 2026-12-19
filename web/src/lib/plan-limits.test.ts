@@ -1,13 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import type { PlanLimitsResponse, PlanLimitWindow } from '@shared/types';
+import type { PlanLimitsAccount, PlanLimitsResponse, PlanLimitWindow } from '@shared/types';
 import { setTimePrefs } from './format';
 import { USAGE } from './glossary-usage';
 import {
+  accountLabel,
+  accountName,
+  accountRows,
+  accountsOf,
+  combinedWeekly,
   limitRows,
   limitsState,
   limitsSummary,
   readText,
   resetText,
+  severalAccounts,
   timeLeft,
   toneOf,
   windowLabel,
@@ -154,5 +160,100 @@ describe('plan limits in words', () => {
     expect(limitsSummary(response({ reason: 'off' }))).toBeNull();
     expect(limitsSummary(response({ now: TUESDAY + MINUTE }))).toBeNull();
     expect(limitsSummary(undefined)).toBeNull();
+  });
+});
+
+describe('several accounts', () => {
+  const account = (over: Partial<PlanLimitsAccount>): PlanLimitsAccount => ({
+    key: 'ada@example.com',
+    label: 'ad…@example.com',
+    active: true,
+    readAt: NOW - 3 * MINUTE,
+    plan: 'max',
+    windows: [
+      win({ usedPercent: 50 }),
+      win({
+        key: 'seven_day',
+        kind: 'weekly',
+        label: 'Weekly',
+        usedPercent: 50,
+        resetsAt: TUESDAY,
+      }),
+    ],
+    source: 'sdk',
+    ...over,
+  });
+
+  test('the label: the organization’s name, else the e-mail shortened', () => {
+    expect(accountLabel({ email: 'ada@example.com' })).toBe('ad…@example.com');
+    expect(accountLabel({ email: 'a@example.com' })).toBe('a…@example.com');
+    expect(accountLabel({ email: 'ada@example.com', organization: 'Example Labs' })).toBe(
+      'Example Labs',
+    );
+    // A personal organization named after its e-mail shows the e-mail shortened.
+    expect(
+      accountLabel({ email: 'ada@example.com', organization: 'ada@example.com’s Organization' }),
+    ).toBe('ad…@example.com');
+    expect(accountLabel({ organization: "ada@example.com's Organization" })).toBe(
+      'ad…@example.com',
+    );
+    expect(accountLabel({ email: 'not an e-mail' })).toBeNull();
+    expect(accountLabel({})).toBeNull();
+    expect(accountName({ label: null })).toBe(USAGE.limits.accounts.unknown);
+  });
+
+  test('one account: the block as before, no line across accounts', () => {
+    // An older server's answer, without accounts: its limits are the one account.
+    const old = response();
+    expect(severalAccounts(old)).toBe(false);
+    expect(accountsOf(old)).toHaveLength(1);
+    expect(accountsOf(old)[0]).toMatchObject({ key: 'unknown', active: true, source: 'sdk' });
+    expect(combinedWeekly(old)).toBeNull();
+    const one = response({ accounts: [account({})] });
+    expect(severalAccounts(one)).toBe(false);
+    expect(combinedWeekly(one)).toBeNull();
+    expect(limitRows(one)).toEqual(limitRows(old));
+    expect(accountsOf(response({ limits: null }))).toEqual([]);
+  });
+
+  test('the line across accounts: the mean weekly share, a reset week counting as 0', () => {
+    const several = response({
+      accounts: [
+        account({}),
+        account({
+          key: 'grace@example.com',
+          label: 'gr…@example.com',
+          active: false,
+          windows: [
+            win({
+              key: 'seven_day',
+              kind: 'weekly',
+              label: 'Weekly',
+              usedPercent: 32,
+              resetsAt: TUESDAY,
+            }),
+          ],
+          source: 'file',
+        }),
+        account({ key: 'unknown', label: null, active: false }),
+      ],
+    });
+    expect(severalAccounts(several)).toBe(true);
+    expect(combinedWeekly(several)).toEqual({
+      count: 2,
+      percent: 41,
+      text: 'Weekly, across 2 accounts: 41% used',
+    });
+    // Both weeks have reset since: each counts as 0.
+    expect(combinedWeekly({ ...several, now: TUESDAY + MINUTE })?.percent).toBe(0);
+    expect(combinedWeekly(response({ reason: 'off', accounts: several.accounts }))).toBeNull();
+  });
+
+  test('an account’s rows: a window reset since shows 0% and says so', () => {
+    const rows = accountRows(account({}), 90, AT_TWO + MINUTE);
+    expect(rows.map((r) => [r.key, r.percent, r.tone, r.reset])).toEqual([
+      ['five_hour', 0, 'normal', USAGE.limits.resetPassed],
+      ['seven_day', 50, 'normal', resetText(TUESDAY, AT_TWO + MINUTE)],
+    ]);
   });
 });

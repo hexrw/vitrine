@@ -12,7 +12,7 @@ export interface AccountFields {
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+$/;
-const EMAIL_IN = /[^\s@'"<>()]+@[^\s@'"<>()]+\.[^\s@'"<>()]+/;
+const EMAIL_IN = /[^\s@'’"<>()]+@[^\s@'’"<>()]+\.[^\s@'’"<>()]+/;
 
 const clean = (v: unknown): string | null =>
   typeof v === 'string' && v.trim() !== '' ? v.trim().slice(0, 200) : null;

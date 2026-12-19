@@ -1,7 +1,13 @@
 // The plan's limits in words (docs/usage.md, "Plan limits"): each window's name, how loud it is,
 // when it resets, how old the read is and the one-line summary other screens show. Plain data
 // only; the words come from glossary-usage.ts.
-import type { PlanLimitSeverity, PlanLimitsResponse, PlanLimitWindow } from '@shared/types';
+import { hasReset, UNKNOWN_ACCOUNT, usedNow } from '@shared/plan-accounts';
+import type {
+  PlanLimitSeverity,
+  PlanLimitsAccount,
+  PlanLimitsResponse,
+  PlanLimitWindow,
+} from '@shared/types';
 import { ago, clockTime, language } from './format';
 import { USAGE } from './glossary-usage';
 
@@ -133,5 +139,81 @@ export function limitsSummary(
     label,
     tone: toneOf(near, r.warnAt),
     text: USAGE.limits.summary(label, percent),
+  };
+}
+
+// ------------------------------------------------------------ several accounts
+
+/** The short label of an account ("ad…@example.com", or its organization's name). */
+export { accountLabel } from '@shared/plan-accounts';
+
+/** Every account's reading, the active one first; an older server's answer is its one account. */
+export function accountsOf(r: PlanLimitsResponse): PlanLimitsAccount[] {
+  if (r.accounts) return r.accounts;
+  if (!r.limits) return [];
+  return [
+    {
+      key: r.limits.accountKey ?? UNKNOWN_ACCOUNT,
+      label: r.limits.accountLabel ?? null,
+      active: true,
+      readAt: r.limits.readAt,
+      plan: r.limits.plan ?? null,
+      windows: r.limits.windows,
+      source: 'sdk',
+    },
+  ];
+}
+
+/** Whether the block shows a group per account: more than one is known. With one, as before. */
+export const severalAccounts = (r: PlanLimitsResponse): boolean =>
+  r.reason !== 'off' && accountsOf(r).length > 1;
+
+/** An account's name on screen: its label, or "Unknown account". */
+export const accountName = (a: Pick<PlanLimitsAccount, 'label'>): string =>
+  a.label ?? USAGE.limits.accounts.unknown;
+
+/**
+ * An account's windows as rows. A window whose reset has passed shows as reset: 0% and "has reset
+ * since it was read", never its old share (the server says so too; the page's clock moves on).
+ */
+export function accountRows(
+  a: Pick<PlanLimitsAccount, 'windows'>,
+  warnAt: number,
+  now: number,
+  locale?: string,
+): LimitRow[] {
+  return a.windows.map((w) => {
+    const reset = hasReset(w, now);
+    const shown = { usedPercent: usedNow(w, now), severity: reset ? null : (w.severity ?? null) };
+    return {
+      key: w.key,
+      label: windowLabel(w),
+      percent: Math.round(shown.usedPercent),
+      tone: toneOf(shown, warnAt),
+      reset: resetText(w.resetsAt, now, locale),
+    };
+  });
+}
+
+/**
+ * The line on top with several accounts: the mean of their all-models weekly share, a window
+ * reset since counting as 0 ("Weekly, across 2 accounts: 41% used"). The unknown account is left
+ * out; null with fewer than two weekly figures.
+ */
+export function combinedWeekly(
+  r: PlanLimitsResponse,
+): { count: number; percent: number; text: string } | null {
+  if (!severalAccounts(r)) return null;
+  const shares = accountsOf(r)
+    .filter((a) => a.key !== UNKNOWN_ACCOUNT)
+    .map((a) => a.windows.find((w) => w.kind === 'weekly'))
+    .filter((w): w is PlanLimitWindow => w !== undefined)
+    .map((w) => usedNow(w, r.now));
+  if (shares.length < 2) return null;
+  const percent = Math.round(shares.reduce((sum, s) => sum + s, 0) / shares.length);
+  return {
+    count: shares.length,
+    percent,
+    text: USAGE.limits.accounts.combined(shares.length, percent),
   };
 }
