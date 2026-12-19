@@ -8,6 +8,7 @@ import {
   type ImapOptions,
   MailError,
   type MailErrorCode,
+  type MailReader,
   withMailbox,
 } from './imap.ts';
 
@@ -22,6 +23,7 @@ const REASONS: Partial<Record<MailErrorCode, VaultMailboxTestReason>> = {
   closed: 'closed',
   protocol: 'protocol',
   'too-big': 'protocol',
+  composio: 'composio',
 };
 
 /** Why a reader's failure happened, as the Test answers it. */
@@ -29,27 +31,37 @@ export const checkReason = (code: MailErrorCode): VaultMailboxTestReason =>
   REASONS[code] ?? 'other';
 
 /** Signs in and out once; never throws a reader's failure, only answers it. */
-export async function checkMailbox(
+export function checkMailbox(
   account: ImapAccount,
   options: ImapOptions = {},
 ): Promise<VaultMailboxTestResponse> {
+  return checkReader((work) =>
+    withMailbox(account, work, { deadlineMs: CHECK_DEADLINE_MS, ...options }),
+  );
+}
+
+/**
+ * The Test over any transport: `open` runs the work with a reader (IMAP's sign-in, or a mailbox
+ * through Composio, src/core/mail/composio.ts); never throws a reader's failure, only answers it.
+ */
+export async function checkReader(
+  open: (
+    work: (reader: MailReader) => Promise<VaultMailboxTestResponse>,
+  ) => Promise<VaultMailboxTestResponse>,
+): Promise<VaultMailboxTestResponse> {
   try {
-    return await withMailbox(
-      account,
-      async (reader) => {
-        const folders = await reader.folders();
-        let newest: number | null = null;
-        try {
-          // The newest mail's headers are read here and dropped: only its time is kept.
-          const [last] = await reader.list({ folder: 'INBOX', limit: 1 });
-          newest = last?.date ?? null;
-        } catch (error) {
-          if (!(error instanceof MailError) || error.code !== 'no-folder') throw error;
-        }
-        return { reached: true, folders: folders.length, newest, reason: null };
-      },
-      { deadlineMs: CHECK_DEADLINE_MS, ...options },
-    );
+    return await open(async (reader) => {
+      const folders = await reader.folders();
+      let newest: number | null = null;
+      try {
+        // The newest mail's headers are read here and dropped: only its time is kept.
+        const [last] = await reader.list({ folder: 'INBOX', limit: 1 });
+        newest = last?.date ?? null;
+      } catch (error) {
+        if (!(error instanceof MailError) || error.code !== 'no-folder') throw error;
+      }
+      return { reached: true, folders: folders.length, newest, reason: null };
+    });
   } catch (error) {
     if (!(error instanceof MailError)) throw error;
     return { reached: false, folders: null, newest: null, reason: checkReason(error.code) };

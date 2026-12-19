@@ -13,6 +13,7 @@ By the words asked, any case; filler words ("for", "my", "need", "nothing", "lik
 | The vault's entries this caller may use (Global and its project's vaults, as `vitrine vault`; a shell outside any session, Global alone) | Name, site, user name, custom fields' names | The server |
 | The mailboxes this caller may read, while the `mailboxes` setting is on ([mail.md](mail.md)) | Name, address, mail server; any ask for mail, a code or a link, whoever sent it | The server |
 | The GitHub, GitLab and Jira logins Vitrine reads (Settings' Connections, `src/core/connection-list.ts`) | Provider, host, address, account, the projects that use it | The server |
+| The apps the owner connected through Composio, while the `composio` setting is on and a key is kept ([composio.md](composio.md), "Finding an app") | App name, toolkit, alias, account label | The server, from the store; the tool names from the relay's listing, asked again only when stale and an app this session may use matches |
 | The skills on this machine (`src/core/skills.ts`), turned-off ones left out | Name, source, description | The server |
 | Vitrine's own commands and the question tool (ask_owner) | Name and one-line summary | The command |
 
@@ -64,7 +65,7 @@ With nothing found and the vault not searched, the headline says nothing was fou
 
 ## The record
 
-Every search is one line of the vault's record (`vault_uses`, act `access`, outcome `ok`), shown on the Vault page's Uses and the Data page: who, when, and in its detail the words (at most 100 characters), how many things were found by source (`N found (vault …)`, with `mailboxes N` after the vault while they were searched, or `N partial matches (vault …)` when none holds every word), or "nothing found", the vault's state and how the caller was found. Never a value. The owner sees there what sessions looked for and did not find.
+Every search is one line of the vault's record (`vault_uses`, act `access`, outcome `ok`), shown on the Vault page's Uses and the Data page: who, when, and in its detail the words (at most 100 characters), how many things were found by source (`N found (vault …)`, with `mailboxes N` after the vault and `apps N` after the connections while they were searched, or `N partial matches (vault …)` when none holds every word), or "nothing found", the vault's state and how the caller was found. Never a value. The owner sees there what sessions looked for and did not find.
 
 ## When a session asks
 
@@ -79,6 +80,7 @@ The rule is not left to the agent alone. When a session asks the owner (`vitrine
 - `--looked` (`looked: true` on the tool): when the record holds a `vitrine access` by this session in the last 30 minutes, the first ask goes through the same way; without one, it is turned back, saying so.
 - Only other things found (partial matches the ask does not name, or a match that does not give what is asked): recorded at once, its detail gaining "Vitrine found N things that might be related: <names>", names only; the session reads the same line, so it can still use them.
 - Nothing found: recorded, its detail gaining "Vitrine was searched: nothing matches.", or, when a part the ask concerns was not searched, "Nothing matches in what Vitrine searched." and what was not searched and why (below).
+- A Composio app this session may use turns back an ask of any kind that names it (its name, alias or toolkit) or holds every word of it, and comes first among what is shown: "I need access to Gmail" is turned back with the Gmail app and its tool names. One connected for other projects only never turns an ask back. With `composio` off or no key kept, an ask about an app (an app's name, "app", "composio") tells the owner "Composio is off: its apps were not searched." ("has no key" without one); the session hears nothing of it.
 - The vault's state decides only what is said of it, never whether the check runs: connections, skills, commands and the question tool are searched and decide as above whatever it is. Off: nothing is said of the vault to the session; the owner's line, when the ask goes through, ends "The vault is off: it was not searched." Locked (or unreadable): one line, "The vault is locked: it was not searched." ("could not be read" for unreadable), in the session's answer and, when the ask goes through, after the line above in its detail. An ask for mail tells the owner of the mailboxes too: "Reading mailboxes is off: they were not searched." with the `mailboxes` setting off, "Mailboxes live in the vault, so none was searched either." with the vault not searched. The owner hears only of a part the ask concerns: the vault to an ask for a login or mail, the mailboxes to an ask for mail; a token ask says nothing of mailboxes, a tool ask nothing of the vault (`askNotSearched`). Not set up: the session is told as `vitrine access` tells it. The server not reached: told, recorded as before.
 
 ## Where agents are told

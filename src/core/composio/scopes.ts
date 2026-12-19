@@ -16,6 +16,8 @@ import { APP_PATHS, type AppsContext, REFUSED_TOOLKITS } from './apps.ts';
 
 /** The scope of the apps for all projects. */
 export const GLOBAL_SCOPE = 'global';
+/** The scope of a mailbox through Composio: its account's own read-only session. */
+export const mailScopeOf = (accountId: string): string => `mail:${accountId}`;
 
 /** Tags whose tools a read-only app's toolkit hides at Composio (design §3, tool-access). */
 export const WRITE_TAGS = ['destructiveHint', 'createHint', 'updateHint'] as const;
@@ -106,6 +108,8 @@ export function liveScopes(db: Db, userId: string): Set<string> {
   for (const r of usableApps(db, userId)) {
     if (r.scope !== 'projects') scopes.add(GLOBAL_SCOPE);
     else for (const id of parseIds(r.projectIds)) scopes.add(id);
+    // A mailbox through Composio reads through its account's own session (relay.ts, mailToolCall).
+    if (r.accountId) scopes.add(mailScopeOf(r.accountId));
   }
   return scopes;
 }

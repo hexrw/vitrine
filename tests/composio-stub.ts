@@ -211,6 +211,11 @@ export interface FakeComposio {
   toolCalls: FakeToolCall[];
   /** The text of a tools/call result. */
   resultText: string;
+  /**
+   * Answers a tools/call itself, listed or not, when it returns text (the mailbox tests' invented
+   * mails, tests/mail-composio.test.ts); null or absent: as before.
+   */
+  answer: ((name: string, args: unknown) => string | null) | null;
   /** List every tool, meta tools included, whatever the session's filters. */
   ignoreFilters: boolean;
   /** Give the tools' MCP annotations (readOnlyHint); false drops them. */
@@ -587,6 +592,10 @@ function mcpAnswer(fake: Fake, session: FakeSession, body: unknown): Response {
   if (method === 'tools/call') {
     const name = String(params.name ?? '');
     state.toolCalls.push({ session: session.id, name, arguments: params.arguments });
+    const own = state.answer?.(name, params.arguments) ?? null;
+    if (own !== null) {
+      return reply({ result: { content: [{ type: 'text', text: own }], isError: false } });
+    }
     if (!listed.some((t) => t.name === name)) {
       return reply({ error: { code: -32602, message: `Tool ${name} not found` } });
     }
@@ -623,6 +632,7 @@ export function startFakeComposio({
     tools: FAKE_TOOLS.map((t) => ({ ...t, tags: [...t.tags] })),
     toolCalls: [],
     resultText: 'nothing new',
+    answer: null,
     ignoreFilters: false,
     annotations: true,
     sse: false,

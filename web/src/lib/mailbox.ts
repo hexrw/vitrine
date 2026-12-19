@@ -2,9 +2,12 @@
 // its domain's preset (src/shared/mail-presets.ts) giving the server, port and the provider's hint,
 // the server and port typed for any other domain, the user name and name defaulting to the
 // address, a provider not supported yet refused, the entry sent and the Test asked for, and the
-// Test's answer in words. No DOM here: the dialog is features/vault/mailbox-dialog.tsx.
+// Test's answer in words; for Gmail and Outlook, reading through a connected Composio app instead
+// (docs/mail.md, "Through Composio"), offered while Composio is on and the app connected, else what
+// to do first in one sentence. No DOM here: the dialog is features/vault/mailbox-dialog.tsx.
 import { addressDomain, type MailPreset, presetFor } from '@shared/mail-presets';
 import type {
+  ComposioApp,
   VaultEntryInput,
   VaultEntrySummary,
   VaultInfo,
@@ -28,6 +31,10 @@ export interface MailboxForm {
   /** Empty on an edit: the stored one stays. */
   password: string;
   vaultId: string;
+  /** How it is read: IMAP (the default) or a connected Composio app. */
+  through?: 'imap' | 'composio';
+  /** Through Composio: the connected account read. */
+  accountId?: string;
 }
 
 export const DEFAULT_PORT = 993;
@@ -58,7 +65,54 @@ export function mailboxFormOf(e: VaultEntrySummary): MailboxForm {
     username: e.username && e.username !== address ? e.username : '',
     password: '',
     vaultId: e.vaultId,
+    through: box?.transport === 'composio' ? 'composio' : 'imap',
+    accountId: box?.composio?.accountId ?? '',
   };
+}
+
+/** The Composio apps a mailbox may be read through, by the address's provider. */
+const COMPOSIO_MAIL: Record<string, 'gmail' | 'outlook'> = {
+  Gmail: 'gmail',
+  'Outlook.com': 'outlook',
+};
+
+/** Whether a mailbox is read through Composio. */
+export const throughComposio = (form: MailboxForm): boolean => form.through === 'composio';
+
+/** What Composio offers the address: nothing, what to do first, or its connected accounts. */
+export type ComposioChoice =
+  | { kind: 'none' }
+  | { kind: 'first'; text: string }
+  | { kind: 'offer'; toolkit: 'gmail' | 'outlook'; accounts: { id: string; label: string }[] };
+
+/**
+ * For a Gmail or Outlook address: the accounts of that app connected through Composio, while it
+ * is on (`apps` null: off or not read); else the one sentence saying what to do first.
+ */
+export function composioChoice(
+  address: string,
+  apps: readonly ComposioApp[] | null,
+): ComposioChoice {
+  const choice = serverChoice(address);
+  const preset = choice.kind === 'preset' || choice.kind === 'not-yet' ? choice.preset : null;
+  const toolkit = preset ? COMPOSIO_MAIL[preset.provider] : undefined;
+  if (!preset || !toolkit) return { kind: 'none' };
+  if (apps === null) return { kind: 'first', text: VAULT.mailbox.composioOff(preset.provider) };
+  const accounts = apps
+    .filter((a) => a.toolkit.toLowerCase() === toolkit && a.state === 'active' && a.accountId)
+    .map((a) => ({ id: a.accountId ?? '', label: a.label ?? a.alias ?? a.accountId ?? '' }));
+  if (accounts.length === 0) {
+    return { kind: 'first', text: VAULT.mailbox.composioConnect(preset.provider) };
+  }
+  return { kind: 'offer', toolkit, accounts };
+}
+
+/** The account a form reads through Composio: the chosen one, else the only one offered. */
+export function composioAccount(form: MailboxForm, choice: ComposioChoice): string | null {
+  if (choice.kind !== 'offer') return null;
+  const chosen = choice.accounts.find((a) => a.id === form.accountId);
+  if (chosen) return chosen.id;
+  return choice.accounts.length === 1 ? (choice.accounts[0]?.id ?? null) : null;
 }
 
 /** What the address's domain gives the dialog. */
@@ -111,17 +165,26 @@ export interface MailboxProblems {
   host?: string;
   port?: string;
   password?: string;
+  /** Through Composio: no account chosen, or the app not connected. */
+  composio?: string;
 }
 
 /** What keeps the form from being saved; `editing` keeps its stored password when none is typed. */
 export function mailboxProblems(
   form: MailboxForm,
   editing: Pick<VaultEntrySummary, 'hasPassword'> | null,
+  composio: ComposioChoice = { kind: 'none' },
 ): MailboxProblems {
   const out: MailboxProblems = {};
   const choice = serverChoice(form.address);
   if (form.address.trim() === '') out.address = VAULT.mailboxCheck.address;
   else if (choice.kind === 'none') out.address = VAULT.mailboxCheck.notAddress;
+  if (throughComposio(form)) {
+    // No server, no password: the app's account is read; a provider not yet over IMAP is fine.
+    if (composio.kind === 'first') out.composio = composio.text;
+    else if (composioAccount(form, composio) === null) out.composio = VAULT.mailboxCheck.account;
+    return out;
+  }
   if (choice.kind === 'not-yet') {
     out.notYet = VAULT.mailbox.notYet(choice.preset.provider, choice.preset.notYet ?? '');
   }
@@ -140,8 +203,25 @@ export const canSaveMailbox = (problems: MailboxProblems): boolean =>
   Object.keys(problems).length === 0;
 
 /** The entry to add or the change to send; the server checks it again. */
-export function mailboxInput(form: MailboxForm): VaultEntryInput {
+export function mailboxInput(
+  form: MailboxForm,
+  composio: ComposioChoice = { kind: 'none' },
+): VaultEntryInput {
   const address = form.address.trim();
+  const account = throughComposio(form) ? composioAccount(form, composio) : null;
+  if (account !== null && composio.kind === 'offer') {
+    return {
+      kind: 'mailbox',
+      name: form.name.trim() || address,
+      username: address,
+      vaultId: form.vaultId,
+      mailbox: {
+        address,
+        transport: 'composio',
+        composio: { toolkit: composio.toolkit, accountId: account },
+      },
+    };
+  }
   const server = mailboxServer(form);
   const input: VaultEntryInput = {
     kind: 'mailbox',
@@ -167,8 +247,23 @@ export type MailboxTestCall =
 /** Null while Test cannot run: no server yet, a provider not supported yet, no password. */
 export function mailboxTestCall(
   form: MailboxForm,
-  editing: Pick<VaultEntrySummary, 'id' | 'hasPassword'> | null,
+  editing: Pick<VaultEntrySummary, 'id' | 'hasPassword' | 'mailbox'> | null,
+  composio: ComposioChoice = { kind: 'none' },
 ): MailboxTestCall | null {
+  if (throughComposio(form)) {
+    const account = composioAccount(form, composio);
+    if (account !== null && composio.kind === 'offer') {
+      const address = form.address.trim();
+      return {
+        route: 'typed',
+        request: { address, composio: { toolkit: composio.toolkit, accountId: account } },
+      };
+    }
+    // Stored and unchanged: the entry's own Test.
+    if (editing?.mailbox?.transport === 'composio')
+      return { route: 'entry', id: editing.id, request: {} };
+    return null;
+  }
   const server = mailboxServer(form);
   if (!server) return null;
   const address = form.address.trim();
@@ -197,7 +292,7 @@ export function testText(
       answer.newest !== null ? when(answer.newest) : null,
     );
   }
-  const where = server ? `${server.host}:${server.port}` : VAULT.mailbox.server;
+  const where = server?.host ? `${server.host}:${server.port}` : VAULT.mailbox.server;
   return VAULT.mailbox.reason[answer.reason ?? 'other'](where);
 }
 

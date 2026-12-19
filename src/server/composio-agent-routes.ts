@@ -6,6 +6,7 @@
 // Vitrine hosts gets tools. The key stays in the server: no answer and no log line carries it,
 // and nothing here logs a call's arguments or result.
 import type { Context, Hono, Next } from 'hono';
+import type { AppsContext } from '../core/composio/apps.ts';
 import { ComposioClient } from '../core/composio/client.ts';
 import { COMPOSIO_OFF, composioOn } from '../core/composio/login.ts';
 import { listRelayTools, relayCall, relayVersion } from '../core/composio/relay.ts';
@@ -31,6 +32,24 @@ export interface ComposioAgentOptions {
   now?: () => number;
 }
 
+/**
+ * The store, the kept login and a client for it; null while no key is kept. Shared with
+ * `vitrine access` (its listing refresh) and `vitrine mail` (a mailbox through Composio).
+ */
+export function composioContext(
+  db: Db,
+  options: Pick<ComposioAgentOptions, 'fetch' | 'now'> = {},
+): AppsContext | null {
+  const login = composioLogin();
+  if (!login) return null;
+  const client = new ComposioClient({
+    region: login.region,
+    key: login.key,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+  });
+  return { db, login, client, ...(options.now ? { now: options.now } : {}) };
+}
+
 export function composioAgentRoutes(app: Hono, db: Db, options: ComposioAgentOptions = {}): void {
   const P = COMPOSIO_AGENT_PREFIX;
   const findSession = options.findSession ?? sessionByProcess;
@@ -45,17 +64,7 @@ export function composioAgentRoutes(app: Hono, db: Db, options: ComposioAgentOpt
   app.use(P, guard);
   app.use(`${P}/*`, guard);
 
-  /** The store, the kept login and a client for it; null while no key is kept. */
-  const contextOf = () => {
-    const login = composioLogin();
-    if (!login) return null;
-    const client = new ComposioClient({
-      region: login.region,
-      key: login.key,
-      ...(options.fetch ? { fetch: options.fetch } : {}),
-    });
-    return { db, login, client, ...(options.now ? { now: options.now } : {}) };
-  };
+  const contextOf = () => composioContext(db, options);
   const noKey = (c: Context) => c.json({ error: NO_COMPOSIO_KEY, code: 'no-key' }, 422);
 
   app.get(`${P}/version`, async (c) => {
