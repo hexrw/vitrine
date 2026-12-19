@@ -59,6 +59,7 @@ const PROVIDER: Record<ConnectionProvider, string> = {
   github: 'GitHub',
   gitlab: 'GitLab',
   jira: 'Jira',
+  composio: 'Composio',
 };
 
 export interface AccessOptions {
@@ -235,7 +236,9 @@ async function connectionPart(
 ): Promise<Part> {
   let connections: Connection[];
   try {
-    connections = await listConnections(db, credentials);
+    // Composio's apps become a source of their own in a later stage (docs/composio.md); its key
+    // is Vitrine's alone and no session uses it yet.
+    connections = (await listConnections(db, credentials)).filter((c) => c.provider !== 'composio');
   } catch {
     return { hits: [], searched: null, notSearched: 'connections: they could not be read' };
   }

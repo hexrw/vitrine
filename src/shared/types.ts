@@ -1849,6 +1849,9 @@ export interface AppSettings {
   vault?: boolean;
   /** Minutes without use before the unlocked vault locks itself. Default 60. */
   vaultLockMinutes?: number;
+  // Composio (docs/composio.md).
+  /** Composio's login can be tested and used; off, nothing of Composio runs. Default false. */
+  composio?: boolean;
 }
 
 export type TimeFormat = 'auto' | '24h' | '12h';
@@ -1941,7 +1944,8 @@ export type SettingGroupId =
   | 'permissions'
   | 'scheduling'
   | 'improvements'
-  | 'vault';
+  | 'vault'
+  | 'composio';
 
 export interface SettingGroup {
   id: SettingGroupId;
@@ -3402,8 +3406,15 @@ export interface JiraConnectError {
 //   DELETE /api/connections/:provider/:host            -> ConnectionRemoveResponse; 404, 409
 //   POST   /api/connections/:provider/:host/move       -> ConnectionMoveResponse; 404, 409 (not from
 //          the environment or secrets.env), 422 (the test failed: nothing copied)
+//
+// Composio (docs/composio.md) is one more provider, `composio`, with one login at most: a project
+// API key, its region and the Composio user Vitrine acts as, listed under its region's API host
+// (backend.composio.dev, backend-eu.composio.dev). Its test, add and remove are the routes above
+// with :provider composio; the request's `token` is the key and `region` (or `site`) us or eu.
+// While the `composio` setting is off, its test and add answer 409; remove still works. Its key is
+// in no answer: `keyHint` shows its first and last two characters at most.
 
-export type ConnectionProvider = 'github' | 'gitlab' | 'jira';
+export type ConnectionProvider = 'github' | 'gitlab' | 'jira' | 'composio';
 
 /** env: the server's environment; file: secrets.env; settings: added here; gh, glab: their login. */
 export type ConnectionSource = 'env' | 'file' | 'settings' | 'gh' | 'glab';
@@ -3445,6 +3456,12 @@ export interface Connection {
   copied: boolean;
   /** The projects whose repositories or ticket sources resolve to it. */
   projects: ConnectionProject[];
+  /** Composio: the region its key belongs to. */
+  region?: 'us' | 'eu' | null;
+  /** Composio: the Composio user Vitrine acts as (vitrine_…). */
+  userId?: string | null;
+  /** Composio: the key's first and last two characters, never more. */
+  keyHint?: string | null;
 }
 
 export interface ConnectionsResponse {
@@ -3460,6 +3477,10 @@ export interface ConnectRequest {
   email?: string;
   /** Empty in a test: the token kept for that host; in an edit: the token kept here. */
   token: string;
+  /** Composio: us or eu; empty: the kept login's, else us. */
+  region?: 'us' | 'eu';
+  /** Composio: the user Vitrine acts as; empty: the kept one, else a new vitrine_… id. */
+  userId?: string;
 }
 
 export interface ConnectResponse {

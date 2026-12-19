@@ -51,8 +51,10 @@ import { InboxKindsEditor } from '@/features/inbox/inbox-kinds-editor';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { COMPOSIO_PALETTE } from '@/lib/composio';
 import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { HOOKS } from '@/lib/glossary-chat';
+import { COMPOSIO } from '@/lib/glossary-composio';
 import { SETTINGS, SETTINGS_PAGE } from '@/lib/glossary-settings';
 import { SLOT } from '@/lib/glossary-terminal';
 import type { SettingsSearch } from '@/lib/route-search';
@@ -70,6 +72,7 @@ import {
 } from '@/lib/settings-page';
 import { sidebarOrder } from '@/lib/sidebar';
 import { CHAT_HOOKS_WORDS, ChatHooksSection } from './chat-hooks-section';
+import { ComposioEntry } from './composio-entry';
 import { type Choice, ChoiceSelect, NumberField, Segmented, TextField } from './controls';
 import { anchorOf, GroupIndex, jumpToGroup } from './group-index';
 import { HERDR_WORDS, HerdrImportRow, useHerdrInstalled } from './herdr-row';
@@ -420,6 +423,7 @@ const LAID_OUT = [
   'usage',
   'slot',
   'providers',
+  'composio',
   'chat-hooks',
   'permissions',
   'retention',
@@ -442,6 +446,7 @@ const EXTRA: Partial<Record<string, string>> = {
   layout: `${SETTINGS.sidebar} ${SETTINGS.sidebarAbout}`,
   board: `${GROUP_BY} ${defOf('hiddenProjects').label}`,
   sessions: BROWSER_NOTIFICATIONS_WORDS,
+  composio: `${COMPOSIO.key} ${COMPOSIO.region} ${COMPOSIO_PALETTE.words}`,
   permissions: `${SETTINGS.autoAcceptWarning} ${SETTINGS.neverBuiltIn} ${NEVER_ACCEPT.map((n) => n.label).join(' ')}`,
 };
 if (LAST) EXTRA[LAST] = `${EXTRA[LAST] ?? ''} ${UNINSTALL_WORDS}`;
@@ -1014,6 +1019,13 @@ function Groups({
           onOpened={ctx.connection.onOpened}
         />
       </div>
+    ),
+    composio: (
+      <RegistryGroup
+        ctx={ctx}
+        id="composio"
+        after={<ComposioEntry on={ctx.settings.composio === true} />}
+      />
     ),
     'chat-hooks': (
       <div hidden={!groupShown('chat-hooks', query)}>

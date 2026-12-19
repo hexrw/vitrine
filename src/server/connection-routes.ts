@@ -1,5 +1,6 @@
 // Settings' Connections (src/shared/types.ts, Jira connections and Connections): every login
 // Vitrine reads for GitHub, GitLab and Jira and where each comes from (src/core/connection-list.ts),
+// and the Composio login (docs/composio.md; tested and added only while its setting is on),
 // testing a login, adding one (checked against the provider first, kept in
 // <data>/connections.json, src/core/connections.ts), removing one added here, and Move into
 // Vitrine for one from the environment or secrets.env. Mounted on the terminal bridge, so behind the same checks as every
@@ -7,9 +8,17 @@
 // reachable only from this server's own pages on this machine. The token goes one way: nothing
 // here answers with it, and every message is scrubbed of it before it leaves or is logged.
 import type { Hono } from 'hono';
+import { checkComposioKey } from '../core/composio/client.ts';
+import {
+  COMPOSIO_OFF,
+  composioHost,
+  composioLoginInput,
+  composioOn,
+} from '../core/composio/login.ts';
 import {
   allLogins,
   checkLogin,
+  composioLoginOf,
   connectionView,
   keepLogin,
   listConnections,
@@ -20,6 +29,7 @@ import {
   type CheckOptions,
   checkJiraLogin,
   checkTokenLogin,
+  composioLogin,
   connectionsFile,
   type ForgeKind,
   forgeAddress,
@@ -27,8 +37,11 @@ import {
   jiraLoginInput,
   jiraSiteAddress,
   rememberCheck,
+  rememberComposioCheck,
+  removeComposioLogin,
   removeJiraSite,
   removeLogin,
+  saveComposioLogin,
   saveGitHubLogin,
   saveGitLabLogin,
   saveJiraSite,
@@ -81,6 +94,7 @@ const NAME: Record<ConnectionProvider, string> = {
   github: 'GitHub',
   gitlab: 'GitLab',
   jira: 'Jira',
+  composio: 'Composio',
 };
 
 function siteView(site: JiraCredential): JiraConnection {
@@ -248,6 +262,94 @@ export function connectionRoutes(
     if (!removeJiraSite(host)) return c.json({ error: `${host} is not connected here.` }, 404);
     log(`vitrine: jira ${host}: removed`);
     return c.json({ ok: true, projects } satisfies ConnectionRemoveResponse);
+  });
+
+  // ------------------------------------------- Composio (docs/composio.md), before the rest
+  // One login: a project API key, its region and the user Vitrine acts as. Test and add make a
+  // request to Composio, so they are refused while the `composio` setting is off; removing is not.
+
+  const composioOff = () => ({ error: COMPOSIO_OFF, field: null }) satisfies JiraConnectError;
+  const composioView = (): Connection | null => {
+    const kept = composioLogin();
+    return kept ? connectionView(composioLoginOf(kept), using()) : null;
+  };
+
+  app.post(`${CONNECTIONS_PREFIX}/composio/test`, async (c) => {
+    if (!composioOn(db)) return c.json(composioOff(), 409);
+    const kept = composioLogin();
+    const input = composioLoginInput(await body(c.req.raw), kept);
+    if ('problem' in input) {
+      return c.json({ error: input.problem, field: input.field } satisfies JiraConnectError, 400);
+    }
+    const { login } = input;
+    try {
+      const checked = await checkComposioKey(login, options);
+      // Only a test of the kept key, in its own region, says what the kept login is.
+      if (login.keptKey && kept?.region === login.region) rememberComposioCheck(checked, login.key);
+      if (!checked.ok) {
+        return c.json(
+          { error: checked.problem, field: checked.field } satisfies JiraConnectError,
+          422,
+        );
+      }
+      return c.json({ account: checked.account } satisfies JiraTestResponse);
+    } catch (error) {
+      const why = scrub(error instanceof Error ? error.message : String(error), login.key);
+      return c.json({ error: `The test did not run: ${why}`, field: null }, 500);
+    }
+  });
+
+  app.put(`${CONNECTIONS_PREFIX}/composio`, async (c) => {
+    if (!composioOn(db)) return c.json(composioOff(), 409);
+    const kept = composioLogin();
+    const input = composioLoginInput(await body(c.req.raw), kept);
+    if ('problem' in input) {
+      return c.json({ error: input.problem, field: input.field } satisfies JiraConnectError, 400);
+    }
+    const { login } = input;
+    const host = composioHost(login.region);
+    try {
+      const checked = await checkComposioKey(login, options);
+      if (!checked.ok) {
+        log(`vitrine: composio ${host}: not connected: ${checked.problem}`);
+        return c.json(
+          { error: checked.problem, field: checked.field } satisfies JiraConnectError,
+          422,
+        );
+      }
+      const now = Date.now();
+      saveComposioLogin({
+        region: login.region,
+        key: login.key,
+        userId: login.userId,
+        account: checked.account,
+        problem: null,
+        checkedAt: now,
+        connectedAt: login.keptKey && kept ? (kept.connectedAt ?? now) : now,
+      });
+      log(`vitrine: composio ${host}: connected as ${checked.account}, user ${login.userId}`);
+      const connection = composioView();
+      if (!connection) throw new Error('the Composio login was saved but cannot be read back');
+      return c.json({ connection } satisfies ConnectResponse, 201);
+    } catch (error) {
+      const why = scrub(error instanceof Error ? error.message : String(error), login.key);
+      log(`vitrine: composio ${host}: not connected: ${why}`);
+      return c.json(
+        { error: `Composio was not connected: ${why}`, field: null } satisfies JiraConnectError,
+        500,
+      );
+    }
+  });
+
+  app.delete(`${CONNECTIONS_PREFIX}/composio/:host`, (c) => {
+    const host = c.req.param('host').toLowerCase();
+    const kept = composioLogin();
+    if (!kept || composioHost(kept.region) !== host) {
+      return c.json({ error: `No Composio key is kept for ${host}.` }, 404);
+    }
+    removeComposioLogin();
+    log(`vitrine: composio ${host}: removed`);
+    return c.json({ ok: true, projects: [] } satisfies ConnectionRemoveResponse);
   });
 
   // ------------------------------------------------- every provider (Connections)

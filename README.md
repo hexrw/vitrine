@@ -521,13 +521,14 @@ The provider sync fills in what the work model only knows by address: a pull req
 
 The environment and `data/secrets.env` are read first, so a server or a script can set its logins there; for a person the app is the way. Settings, Pull requests and tickets, **Connections** lists every login, however it was given: the provider and host, where it comes from (the environment or `secrets.env`, naming the variables; added here; `gh` or `glab`), who it is (the account the provider reports when tested, or why it refused), and which projects use it, as links. Add takes a GitHub token (with the host for Enterprise), a GitLab host and token, or a Jira site with an email and API token; each form links to the provider's page that makes the token and says what it must be allowed to read, and saving asks the provider who the login is first, keeping nothing when it refuses. A login added here has Test, Edit and Remove (which names the projects that stop searching it). One from the environment or `secrets.env` has Test and **Move into Vitrine**: once a test passes it is copied into `data/connections.json`, and the page names the variables or lines to delete; Vitrine never edits a shell profile or `secrets.env`, and until they are deleted the environment still wins, as the page says.
 
-Logins added in the app are kept in `data/connections.json`: JSON with a list per provider (`jira`: url, email, token, account, connectedAt; `github`: host, token, account, connectedAt; `gitlab`: url, token, account, connectedAt), mode 0600, written whole and renamed over the old file. It is never in the database, an answer or a log line, and backups do not carry it (as they do not carry `secrets.env`).
+Logins added in the app are kept in `data/connections.json`: JSON with a list per provider (`jira`: url, email, token, account, connectedAt; `github`: host, token, account, connectedAt; `gitlab`: url, token, account, connectedAt; and `composio`, one login: region, key, the Composio user Vitrine acts as and the last test, docs/composio.md), mode 0600, written whole and renamed over the old file. It is never in the database, an answer or a log line, and backups do not carry it (as they do not carry `secrets.env`).
 
 ```bash
 vitrine connections                                   # every login: where from, account, projects; never a token
 vitrine connections add jira example.atlassian.net --email me@example.com   # the token on standard input or a hidden prompt
 pbpaste | vitrine connections add github              # github.com; give the host for Enterprise
 vitrine connections add gitlab gitlab.example.com < token.txt
+pbpaste | vitrine connections add composio eu         # a Composio project API key and its region; only while the composio setting is on
 vitrine connections test [site]                       # ask each provider who the login is
 vitrine connections remove example.atlassian.net     # one added here; names the projects that stop searching it
 vitrine connections move github.com                  # Move into Vitrine; prints the variables to delete

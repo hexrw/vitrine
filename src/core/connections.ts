@@ -1,5 +1,6 @@
-// Logins added in Settings (Connections): Jira sites, GitHub tokens and GitLab hosts, and the check
-// each login passes: Test, and before it is kept. The provider sync and the ticket search
+// Logins added in Settings (Connections): Jira sites, GitHub tokens and GitLab hosts, the Composio
+// login (its key is checked in composio/client.ts), and the check each login passes: Test, and
+// before it is kept. The provider sync and the ticket search
 // (src/core/ticket-search.ts) read them through providers/credentials.ts, after the environment
 // and secrets.env.
 //
@@ -30,11 +31,21 @@
 //     ],
 //     "gitlab": [
 //       { "url": "https://gitlab.example.com", "token": "…", "account": "mira", "connectedAt": … }
-//     ]
+//     ],
+//     "composio": {
+//       "region": "us",                 us or eu: the key works only on its region's host
+//       "key": "…",                     the project API key: sent to Composio only, never shown
+//       "userId": "vitrine_3f9a0c12b4d7", the Composio user Vitrine acts as
+//       "account": "project Agents in Example Org",  who the key answered as at the last test
+//       "problem": null,                why the last test failed; null when it passed
+//       "checkedAt": 1765000000000,     when the kept key was last tested, in ms
+//       "connectedAt": 1765000000000
+//     }
 //   }
 //
-// One entry per host and kind, in the order connected. An entry missing a part is ignored. A file
-// written before GitHub and GitLab could be added has only "jira"; the other lists are then empty.
+// One entry per host and kind, in the order connected; one Composio login at most. An entry
+// missing a part is ignored. A file written before GitHub and GitLab could be added has only
+// "jira"; the other lists are then empty, and "composio" absent is no Composio login.
 import { lookup as dnsLookup } from 'node:dns/promises';
 import {
   closeSync,
@@ -79,11 +90,29 @@ export interface StoredGitLabLogin {
   connectedAt: number | null;
 }
 
+/**
+ * The Composio login (docs/composio.md): one project API key, its region and the Composio user
+ * Vitrine acts as. Here and not in the vault: every call needs it, and the vault locks.
+ */
+export interface StoredComposioLogin {
+  region: 'us' | 'eu';
+  key: string;
+  /** vitrine_<random>: never an address, since Composio keeps it as given. */
+  userId: string;
+  /** Who the key answered as when it was added or last tested. */
+  account: string | null;
+  /** Why the last test of the kept key failed; null when it passed. */
+  problem: string | null;
+  checkedAt: number | null;
+  connectedAt: number | null;
+}
+
 export interface ConnectionsFile {
   version: 1;
   jira: StoredJiraSite[];
   github: StoredGitHubLogin[];
   gitlab: StoredGitLabLogin[];
+  composio: StoredComposioLogin | null;
 }
 
 export type ConnectionKind = 'jira' | 'github' | 'gitlab';
@@ -109,7 +138,7 @@ export function readConnections(): ConnectionsFile {
   try {
     raw = JSON.parse(readFileSync(connectionsFile(), 'utf8'));
   } catch {
-    return { version: 1, jira: [], github: [], gitlab: [] };
+    return { version: 1, jira: [], github: [], gitlab: [], composio: null };
   }
   const jira: StoredJiraSite[] = [];
   for (const e of listOf(raw, 'jira')) {
@@ -135,7 +164,27 @@ export function readConnections(): ConnectionsFile {
     if (gitlab.some((g) => hostOf(g.url) === hostOf(url))) continue;
     gitlab.push({ url, token, ...stamp(e) });
   }
-  return { version: 1, jira, github, gitlab };
+  return { version: 1, jira, github, gitlab, composio: composioOf(raw) };
+}
+
+const USER_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+function composioOf(raw: unknown): StoredComposioLogin | null {
+  const e = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).composio : null;
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
+  const c = e as Record<string, unknown>;
+  const key = text(c.key);
+  const userId = text(c.userId);
+  const region = c.region === 'eu' ? 'eu' : c.region === 'us' ? 'us' : null;
+  if (!key || !region || !userId || !USER_ID.test(userId)) return null;
+  return {
+    region,
+    key,
+    userId,
+    problem: text(c.problem),
+    checkedAt: typeof c.checkedAt === 'number' ? c.checkedAt : null,
+    ...stamp(c),
+  };
 }
 
 /**
@@ -189,6 +238,37 @@ export function saveGitLabLogin(login: StoredGitLabLogin): void {
   if (at >= 0) data.gitlab[at] = login;
   else data.gitlab.push(login);
   writeConnections(data);
+}
+
+/** Keeps the Composio login, replacing the one kept. */
+export function saveComposioLogin(login: StoredComposioLogin): void {
+  writeConnections({ ...readConnections(), composio: login });
+}
+
+/** The Composio login kept, or null. Never logged: it holds the key. */
+export const composioLogin = (): StoredComposioLogin | null => readConnections().composio;
+
+/** Removes the Composio login; false when none is kept. */
+export function removeComposioLogin(): boolean {
+  const data = readConnections();
+  if (!data.composio) return false;
+  writeConnections({ ...data, composio: null });
+  return true;
+}
+
+/** Keeps what a test of the kept Composio key found (never the key's own words), if one is kept. */
+export function rememberComposioCheck(result: CheckResult, key: string): void {
+  const data = readConnections();
+  if (!data.composio || data.composio.key !== key) return;
+  writeConnections({
+    ...data,
+    composio: {
+      ...data.composio,
+      account: result.ok ? result.account : data.composio.account,
+      problem: result.ok ? null : result.problem,
+      checkedAt: Date.now(),
+    },
+  });
 }
 
 /** The host of a stored login of any kind. */

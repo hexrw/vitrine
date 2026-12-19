@@ -3,7 +3,6 @@
 // Enterprise) or a GitLab host and token. Test asks the provider who the login is; Save tests
 // first and keeps nothing when it fails (src/server/connection-routes.ts). The token is sent once
 // and never comes back; the field is empty again after saving.
-import type { ConnectionProvider } from '@shared/types';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, ExternalLink } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
@@ -13,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
-import { savedHost, tokenPage } from '@/lib/connections';
+import { type LoginProvider, savedHost, tokenPage } from '@/lib/connections';
 import { CONNECTIONS } from '@/lib/glossary-tickets';
 import { cn } from '@/lib/utils';
 
@@ -60,7 +59,7 @@ export function ConnectionForm({
   onSaved,
   onCancel,
 }: {
-  provider: ConnectionProvider;
+  provider: LoginProvider;
   initialSite?: string;
   initialEmail?: string;
   /** A login added here: its address stays, an empty token keeps the one saved. */

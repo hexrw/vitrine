@@ -1,4 +1,5 @@
-// Every login Vitrine reads for GitHub, GitLab and Jira, wherever it comes from, for Settings'
+// Every login Vitrine reads for GitHub, GitLab and Jira, wherever it comes from, and the Composio
+// login (docs/composio.md), for Settings'
 // Connections, `vitrine connections` and `vitrine doctor`: where it comes from (the variables by
 // name, never their values), who it is (the account it was added with, or the last Test), and
 // which projects use it (their repository's host, or their ticket sources' Jira site). The logins
@@ -10,6 +11,8 @@ import type {
   ConnectionProvider,
   ConnectionVariable,
 } from '../shared/types.ts';
+import { checkComposioKey } from './composio/client.ts';
+import { composioHost, keyHint } from './composio/login.ts';
 import {
   type CheckOptions,
   type CheckResult,
@@ -18,6 +21,7 @@ import {
   keptHere,
   lastCheck,
   readConnections,
+  type StoredComposioLogin,
   saveGitHubLogin,
   saveGitLabLogin,
   saveJiraSite,
@@ -44,6 +48,12 @@ export interface Login {
   /** Jira only. */
   email: string | null;
   credential: Credential;
+  /** Composio only: its region, the user Vitrine acts as, and what the last test found. */
+  composio?: {
+    region: 'us' | 'eu';
+    userId: string;
+    check: { account: string | null; problem: string | null; at: number } | null;
+  };
 }
 
 const DEFAULT_HOST = { github: 'github.com', gitlab: 'gitlab.com' } as const;
@@ -129,7 +139,32 @@ export async function allLogins(db: Db | null, credentials: Credentials | null):
       out.push({ provider: 'gitlab', host, url, email: null, credential });
     }
   }
+  if (file.composio) out.push(composioLoginOf(file.composio));
   return out;
+}
+
+/** The Composio login kept, as a login: listed under its region's API host. */
+export function composioLoginOf(kept: StoredComposioLogin): Login {
+  const host = composioHost(kept.region);
+  return {
+    provider: 'composio',
+    host,
+    url: `https://${host}`,
+    email: null,
+    credential: {
+      token: kept.key,
+      source: 'settings',
+      account: kept.account,
+      connectedAt: kept.connectedAt,
+    },
+    composio: {
+      region: kept.region,
+      userId: kept.userId,
+      check: kept.checkedAt
+        ? { account: kept.account, problem: kept.problem, at: kept.checkedAt }
+        : null,
+    },
+  };
 }
 
 /** Which projects use each login: by their repository's host, or their Jira source's site. */
@@ -142,6 +177,8 @@ export function projectsUsing(
   return (provider, host) =>
     projects
       .filter((p) => {
+        // Composio is not per project yet: its apps come in a later stage (docs/composio.md).
+        if (provider === 'composio') return false;
         if (provider !== 'jira') return forgeHost(p, provider) === host;
         if (!jira.has(p.id) && db) {
           const plan = sourcePlan(db, p.id, sites);
@@ -158,9 +195,16 @@ export function connectionView(
   using: (provider: ConnectionProvider, host: string) => ConnectionProject[],
 ): Connection {
   const { provider, host, credential: c } = login;
-  const check = lastCheck(provider, host);
+  const check = login.composio
+    ? login.composio.check
+    : provider === 'composio'
+      ? null
+      : lastCheck(provider, host);
   const outside = c.source === 'env' || c.source === 'file';
-  const kept = outside && keptHere(provider, host);
+  const kept = outside && provider !== 'composio' && keptHere(provider, host);
+  const composio = login.composio
+    ? { region: login.composio.region, userId: login.composio.userId, keyHint: keyHint(c.token) }
+    : {};
   return {
     provider,
     host,
@@ -176,6 +220,7 @@ export function connectionView(
     movable: outside && !kept,
     copied: kept,
     projects: using(provider, host),
+    ...composio,
   };
 }
 
@@ -191,6 +236,10 @@ export async function listConnections(
 /** Tests a login as it is read (any source), with its own token. */
 export function checkLogin(login: Login, options: CheckOptions = {}): Promise<CheckResult> {
   const { token } = login.credential;
+  if (login.provider === 'composio') {
+    const region = login.composio?.region ?? 'us';
+    return checkComposioKey({ region, key: token }, options);
+  }
   if (login.provider === 'jira') {
     const email = login.email ?? '';
     return checkJiraLogin({ url: login.url, host: login.host, email, token }, options);
@@ -203,6 +252,8 @@ export function checkLogin(login: Login, options: CheckOptions = {}): Promise<Ch
 
 /** Keeps a login that passed a test in connections.json (Move into Vitrine), with the account. */
 export function keepLogin(login: Login, account: string): void {
+  // The Composio login is only ever added here: there is nothing to move.
+  if (login.provider === 'composio') return;
   const stamp = { token: login.credential.token, account, connectedAt: Date.now() };
   if (login.provider === 'jira')
     saveJiraSite({ url: login.url, email: login.email ?? '', ...stamp });

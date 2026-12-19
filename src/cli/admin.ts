@@ -10,8 +10,9 @@ import {
   pinnedBun,
 } from '../core/bun-version.ts';
 import { classifierModel, classifierOff, claudeBinary } from '../core/classify.ts';
+import { composioDoctorLine, composioOn } from '../core/composio/login.ts';
 import { allLogins, variablesOf, whereText } from '../core/connection-list.ts';
-import { connectionsFile, connectionsFileMode } from '../core/connections.ts';
+import { composioLogin, connectionsFile, connectionsFileMode } from '../core/connections.ts';
 import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data.ts';
 import { SqliteData, sqliteSyntaxError } from '../core/data-sqlite.ts';
 import { open } from '../core/db.ts';
@@ -468,6 +469,9 @@ async function doctor(input: Input): Promise<void> {
     const others = (kept & 0o077) !== 0 ? ', readable by others: chmod 600 it' : '';
     line('', `${connectionsFile()} (mode ${kept.toString(8)}${others})`);
   }
+  // Composio (docs/composio.md): off; on with no key; on, and what the last test found. Read from
+  // connections.json, never asked of Composio here.
+  line('composio', composioDoctorLine(composioOn(db), composioLogin()));
   const sid =
     input.str('session') || process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
   line('session', sid || 'none in env');

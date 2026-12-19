@@ -71,6 +71,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
 import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
+import { COMPOSIO_PALETTE } from '@/lib/composio';
 import { CONNECTIONS_PALETTE } from '@/lib/connections';
 import { ago } from '@/lib/format';
 import {
@@ -446,6 +447,13 @@ export default function CommandPalette({
       icon: entry === CONNECTIONS_PALETTE.add ? Plus : Cable,
       run: then(() => void navigate({ to: '/settings', search: entry.search })),
     })),
+    {
+      id: COMPOSIO_PALETTE.id,
+      label: COMPOSIO_PALETTE.label,
+      words: COMPOSIO_PALETTE.words,
+      icon: Cable,
+      run: then(() => void navigate({ to: '/settings', search: COMPOSIO_PALETTE.search })),
+    },
     ...(!masterOn
       ? []
       : [
