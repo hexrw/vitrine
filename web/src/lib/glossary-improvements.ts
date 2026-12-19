@@ -228,6 +228,8 @@ export const DECIDE = {
   applyTickWhy: 'It deletes or rewrites a line holding never, must, limit, confirm or ask.',
   applyingFailed: 'Could not apply',
   appliedToast: (n: number) => `Applied ${n} ${n === 1 ? 'change' : 'changes'}`,
+  refitting: (n: number) =>
+    `The reviewer places ${n} ${n === 1 ? 'change' : 'changes'} whose section moved, or sends ${n === 1 ? 'it' : 'them'} back to you.`,
   applied: (when: string) => `Applied ${when}`,
   appliedTo: (target: string) => `Written to ${target}`,
   undone: (when: string, how: string) => `Undone ${when} (${how})`,

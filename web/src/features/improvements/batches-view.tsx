@@ -833,8 +833,11 @@ export function BatchesView({
         });
         const applied = r.results.filter((x) => x.outcome === 'applied').length;
         if (applied > 0) toast.success(DECIDE.appliedToast(applied), { id: 'improve' });
-        const refused = r.results.find((x) => x.outcome === 'refused');
+        const refused = r.results.find(
+          (x) => x.outcome === 'refused' && !r.refitting?.includes(x.suggestionId),
+        );
         if (refused) toast.error(resultLine(refused), { id: 'improve-refused' });
+        if (r.refitting?.length) toast.message(DECIDE.refitting(r.refitting.length));
         // A repository's file: its session waits for the owner's start, never started by itself.
         const card = r.results.find((x) => x.card)?.card;
         if (card && body.ids.length === 1) {

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { type ClaudeCheck, checkClaude } from '../../core/agent/claude.ts';
 import { type AgentSdk, agentEnv, loadSdk, startTurn, type Turn } from '../../core/agent/driver.ts';
 import type { Db } from '../../core/db.ts';
-import { APPLY_OFF, applyOn } from '../../core/improve-apply.ts';
+import { APPLY_OFF, applyOn, CHANGED } from '../../core/improve-apply.ts';
 import { claudeDir, homeDir } from '../../core/paths.ts';
 import {
   gatherFacts,
@@ -59,6 +59,7 @@ import {
   undoApply,
   undoBatch,
 } from './apply.ts';
+import { startApplyRun } from './apply-run.ts';
 import { reviewerPrompt, reviewMessage } from './prompt.ts';
 import { IMPROVE_SERVER, type ReviewContext, reviewTools } from './tools.ts';
 
@@ -317,7 +318,15 @@ export class Reviewer {
     agree: readonly string[],
   ): Promise<ImproveApplyResponse | { error: string; status: 403 }> {
     if (!this.applying()) return { error: APPLY_OFF, status: 403 };
-    return applyChanges(this.#apply(), ids, agree);
+    const ctx = this.#apply();
+    const out = await applyChanges(ctx, ids, agree);
+    // Changes whose section moved go to the reviewer's apply mode, while the reviewer is on.
+    const moved = out.results.filter((r) => r.why === CHANGED).map((r) => r.suggestionId);
+    if (moved.length === 0 || !reviewerOn(this.#o.db)) return out;
+    const started = startApplyRun(this.#o, ctx, moved, agree);
+    if ('error' in started) return out;
+    started.done.catch((error: unknown) => this.#o.log?.(`reviewer: ${String(error)}\n`));
+    return { ...out, refitting: moved };
   }
 
   /** Undo of one apply; it works while improveApply is off too, so a change can be taken back. */

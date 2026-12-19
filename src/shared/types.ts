@@ -7814,7 +7814,8 @@ export type ImproveRunOutcome = 'running' | 'done' | 'capped' | 'limited' | 'fai
 export interface ImproveRunEntry {
   /** ir- and eight hex digits. */
   id: string;
-  mode: 'review';
+  /** review, or apply (the reviewer's apply mode, for changes whose section moved). */
+  mode: 'review' | 'apply';
   /** owner (started by hand) or schedule. */
   trigger: string;
   startedAt: number;
@@ -8009,6 +8010,11 @@ export interface ImproveApplyResult {
 export interface ImproveApplyResponse {
   batch: string | null;
   results: ImproveApplyResult[];
+  /**
+   * The changes check 2 refused that the reviewer's apply run now looks at (while the reviewer is
+   * on): each is applied where it moved, or sent back to the owner. Absent when none.
+   */
+  refitting?: string[];
 }
 
 /**

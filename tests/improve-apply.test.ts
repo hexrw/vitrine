@@ -22,6 +22,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
+import type { AgentSdk } from '../src/core/agent/driver.ts';
 import { open } from '../src/core/db.ts';
 import {
   APPLY_OFF,
@@ -65,6 +66,7 @@ import {
   readApply,
 } from '../src/server/improve/routes.ts';
 import { Reviewer } from '../src/server/improve/service.ts';
+import { IMPROVE_SERVER } from '../src/server/improve/tools.ts';
 import type { SuggestionDraft } from '../src/shared/types.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-apply-')));
@@ -591,5 +593,159 @@ describe('the routes', () => {
     expect(readApply({ ids: [] })).toHaveProperty('error');
     expect(readApply({ ids: ['sg-1'], agree: ['../x'] })).toHaveProperty('error');
     expect(readApply({ ids: ['sg-1'] })).toEqual({ ids: ['sg-1'], agree: [] });
+  });
+});
+
+// ------------------------------------------------------------------ the apply mode, SDK faked
+
+interface FakeRun {
+  prompt: string;
+  call: (name: string, args: unknown) => Promise<unknown>;
+}
+let script: (run: FakeRun) => Promise<void> = async () => {};
+const fakeSdk = {
+  tool: (name: string, description: string, inputSchema: unknown, handler: unknown) => ({
+    name,
+    description,
+    inputSchema,
+    handler,
+  }),
+  createSdkMcpServer: (o: { name: string; tools: unknown[] }) => ({
+    type: 'sdk',
+    name: o.name,
+    instance: { tools: o.tools },
+  }),
+  query({
+    prompt,
+    options,
+  }: {
+    prompt: AsyncIterable<{ message: { content: string } }>;
+    options: {
+      mcpServers: Record<
+        string,
+        {
+          instance: {
+            tools: { name: string; handler: (a: unknown, e: unknown) => Promise<unknown> }[];
+          };
+        }
+      >;
+    };
+  }) {
+    const run: FakeRun = {
+      prompt: '',
+      call: async (name, args) => {
+        const found = options.mcpServers[IMPROVE_SERVER]?.instance.tools.find(
+          (x) => x.name === name,
+        );
+        if (!found) throw new Error(`no tool ${name}`);
+        return found.handler(args, {});
+      },
+    };
+    const steps = script;
+    async function* go() {
+      const input = prompt[Symbol.asyncIterator]();
+      const first = await input.next();
+      run.prompt = first.value?.message.content ?? '';
+      yield { type: 'system', subtype: 'init', session_id: 'claude-session-apply' };
+      await steps(run);
+      yield {
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: '',
+        total_cost_usd: 0.12,
+        num_turns: 3,
+        usage: { input_tokens: 9000, output_tokens: 300 },
+        errors: [],
+      };
+    }
+    return Object.assign(go(), { interrupt: async () => {}, close: () => {} });
+  },
+} as unknown as AgentSdk;
+
+/** Waits for the apply run the answer left going to close. */
+async function applyRunEnded(): Promise<void> {
+  const open = () =>
+    db
+      .select()
+      .from(t.improveRuns)
+      .all()
+      .some((x) => x.mode === 'apply' && x.outcome === 'running');
+  for (let i = 0; i < 200 && open(); i++) await Bun.sleep(10);
+}
+
+describe('the reviewer’s apply mode', () => {
+  const reviewer = () =>
+    new Reviewer({
+      db,
+      sdk: async () => fakeSdk,
+      claude: async () => ({ ok: true, path: '/usr/bin/false', version: '2.1.400' }),
+      folder: join(root, 'improve'),
+      claudeDir: CLAUDE,
+      home: DATA,
+      now: () => clock,
+      tracked: async () => false,
+    });
+
+  test('a change whose heading moved is placed where the agent says, word for word', async () => {
+    setSettings(db, { improveReviewer: true });
+    const id = approved({ sectionHash: hashed() });
+    writeFileSync(GLOBAL, ORIGINAL.replace('## Tests', '## Testing'));
+    const seen: unknown[] = [];
+    script = async (run) => {
+      seen.push(run.prompt);
+      seen.push(await run.call('get_approved', {}));
+      seen.push(await run.call('apply_change', { id, heading: 'Testing' }));
+      await run.call('finish', { lines: [`${id}: applied under Testing`] });
+    };
+    const r = reviewer();
+    const out = await r.apply([id], []);
+    if (!('results' in out)) throw new Error(out.error);
+    expect(out.results[0]?.why).toBe(CHANGED);
+    expect(out.refitting).toEqual([id]);
+    // The run goes on after the answer: wait for it.
+    await applyRunEnded();
+    expect(seen[0]).toContain('Apply mode, run ir-');
+    expect(seen[0]).toContain(': 1 approved change whose section changed');
+    expect(seen[2]).toEqual({ outcome: 'applied', why: null });
+    expect(readFileSync(GLOBAL, 'utf8')).toContain(
+      '- Lint changed files only.\n- Run one test file at a time.\n\n## Style',
+    );
+    expect(
+      db
+        .select()
+        .from(t.improveRuns)
+        .all()
+        .find((x) => x.mode === 'apply')?.outcome,
+    ).toBe('done');
+  });
+
+  test('a change that no longer fits goes back to the owner with the new fit', async () => {
+    setSettings(db, { improveReviewer: true });
+    const id = approved(
+      { replaces: '- Lint changed files only.', sectionHash: hashed() },
+      '- Lint only what changed.',
+    );
+    writeFileSync(
+      GLOBAL,
+      ORIGINAL.replace('- Lint changed files only.', '- Lint the changed files.'),
+    );
+    script = async (run) => {
+      await run.call('refit_change', {
+        id,
+        heading: 'Tests',
+        replaces: '- Lint the changed files.',
+        text: '- Lint only what changed.',
+        why: 'The replaced line was reworded since.',
+      });
+      await run.call('finish', { lines: [`${id}: refitted`] });
+    };
+    await reviewer().apply([id], []);
+    await applyRunEnded();
+    const row = getSuggestion(db, id);
+    expect(row?.state).toBe('proposed');
+    expect(row?.approvedText).toBeNull();
+    expect(JSON.parse(row?.draft ?? '{}').replaces).toBe('- Lint the changed files.');
+    expect(readFileSync(GLOBAL, 'utf8')).toContain('- Lint the changed files.');
   });
 });
