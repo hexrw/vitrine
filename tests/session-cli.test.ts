@@ -241,7 +241,7 @@ describe('vitrine session', () => {
   }, 60_000);
 
   test('new says when Claude Code asks to trust the folder, and presses nothing there', async () => {
-    // Claude Code 2.1's dialog: "No, exit" chosen first.
+    // Claude Code 2.1.353's dialog: "No, exit" chosen first.
     const asked = folder('lambda');
     writeFileSync(join(asked, '.untrusted'), '');
     const plain = await run('session', 'new', asked, '-t', 'lambda', '-p', 'after the dialog');
@@ -249,7 +249,7 @@ describe('vitrine session', () => {
     expect(plain.out).toContain("the session waits at Claude Code's folder trust dialog");
     const id = /started (\S+)/.exec(plain.out)?.[1] ?? '';
     const screen = (await run('session', 'read', id)).out;
-    expect(screen).toContain('Is this a project you created or one you trust?');
+    expect(screen).toContain('Trust this folder?');
     expect(screen).toContain('❯ No, exit');
     // The list says what it waits on.
     const asking = await until(
@@ -294,9 +294,11 @@ describe('vitrine session', () => {
   });
 
   test('--trust moves to Yes, sees it chosen, then presses Enter; the first prompt follows', async () => {
-    // Claude Code 2.1's dialog, "No, exit" chosen first; then the older numbered one, Yes first.
+    // Claude Code 2.1.353's dialog and 2.1's, "No, exit" chosen first; then the older numbered
+    // one, Yes first.
     for (const [name, marker] of [
       ['mu', '.untrusted'],
+      ['mu3', '.untrusted-2.1'],
       ['mu2', '.untrusted-numbered'],
     ] as const) {
       const trusting = folder(name);
