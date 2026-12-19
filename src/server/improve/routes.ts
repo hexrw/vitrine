@@ -25,7 +25,6 @@ import type {
   ImproveDecided,
   ImproveRunStarted,
   ImproveStatus,
-  ImproveUndoRefused,
   ImproveUndoResponse,
 } from '../../shared/types.ts';
 import { callerOf } from '../gate.ts';
@@ -124,10 +123,15 @@ export function improveRoutes(app: Hono, reviewer: Reviewer): void {
         : undefined;
     const result = reviewer.undo(c.req.param('id'), typeof confirm === 'string' ? confirm : null);
     if ('error' in result) {
-      return c.json(
-        { error: result.error, backupText: result.backupText ?? null } satisfies ImproveUndoRefused,
-        result.status,
-      );
+      // Not there, or undone already: an error. Anything else is the owner's to act on: why
+      // nothing was written, and the backup to put back by hand.
+      if (result.status === 404 || !('backupText' in result)) {
+        return c.json({ error: result.error }, result.status);
+      }
+      return c.json({
+        refused: result.error,
+        backupText: result.backupText ?? null,
+      } satisfies ImproveUndoResponse);
     }
     if ('preview' in result) {
       return c.json({ preview: result.preview, base: result.base } satisfies ImproveUndoResponse);

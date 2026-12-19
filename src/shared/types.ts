@@ -8012,19 +8012,19 @@ export interface ImproveApplyResponse {
 }
 
 /**
- * POST /api/improve/apply/:id/undo ({ "confirm"?: base }): the apply undone, or, when the file
- * changed since, the text with only the added lines taken out, to confirm with its base.
+ * POST /api/improve/apply/:id/undo ({ "confirm"?: base }): the apply undone; or, when the file
+ * changed since, the text with only the added lines taken out, to confirm with its base; or, when
+ * those lines are gone too, why nothing was written and the backup's text to copy. 404 unknown,
+ * 409 undone already.
  */
 export interface ImproveUndoResponse {
   entry?: ImproveApplyEntry | null;
   preview?: string | null;
   /** The hash of the text the preview was made from; sent back as confirm. */
   base?: string | null;
-}
-
-/** An undo refused (409): why, and the backup's text to copy when there is one. */
-export interface ImproveUndoRefused {
-  error: string;
+  /** Why nothing was written. */
+  refused?: string | null;
+  /** The backup's text, to copy and put back by hand; null once pruned. */
   backupText?: string | null;
 }
 

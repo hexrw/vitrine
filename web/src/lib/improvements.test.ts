@@ -1,7 +1,16 @@
 import { describe, expect, test } from 'bun:test';
-import type { ImproveRunEntry, ImproveStatus, SuggestionEntry } from '@shared/types';
+import type {
+  ImproveApplyTo,
+  ImproveChange,
+  ImproveRunEntry,
+  ImproveStatus,
+  SuggestionEntry,
+} from '@shared/types';
 import { DECIDE, IMPROVE } from './glossary-improvements';
 import {
+  applyPlan,
+  applyRequest,
+  applyState,
   batchHead,
   canUndo,
   canWithdraw,
@@ -17,6 +26,7 @@ import {
   type Names,
   NO_FILTERS,
   nextWaiting,
+  resultLine,
   reviewAbout,
   reviewBlocked,
   reviewerLines,
@@ -356,5 +366,92 @@ describe('the reviewer’s panel', () => {
     expect(reviewBlocked(status({ reviewer: false }))).toBe(DECIDE.reviewOff);
     expect(reviewBlocked(status({ running: run({ outcome: 'running' }) }))).toBe(DECIDE.running);
     expect(reviewBlocked(status({ waiting: 0 }))).toBe(DECIDE.nothingWaits);
+  });
+});
+
+describe('applying', () => {
+  const change = (
+    id: string,
+    state: SuggestionEntry['state'],
+    applyTo: ImproveApplyTo | null,
+    applied: ImproveChange['applied'] = null,
+  ): ImproveChange => ({
+    suggestion: entry({ id, state }),
+    merged: [],
+    flags: [],
+    sessions: [],
+    applyTo,
+    applied,
+  });
+  const FILE: ImproveApplyTo = {
+    how: 'file',
+    label: 'Global instructions',
+    path: '~/.claude/CLAUDE.md',
+  };
+
+  test('the confirmation lists each file to be written, the cards and the copies apart', () => {
+    const plan = applyPlan([
+      change('sg-1', 'approved', { ...FILE, tick: true }),
+      change('sg-2', 'approved', { how: 'section', label: 'Section: Decisions in shop' }),
+      change('sg-3', 'approved', { how: 'card', label: 'CLAUDE.md in shop', why: 'a repo' }),
+      change('sg-4', 'approved', { how: 'copy', label: 'A hook', why: 'never' }),
+      change('sg-5', 'proposed', FILE),
+      change('sg-6', 'applied', FILE),
+    ]);
+    expect(plan.write).toEqual([
+      { id: 'sg-1', label: 'Global instructions', path: '~/.claude/CLAUDE.md', tick: true },
+      { id: 'sg-2', label: 'Section: Decisions in shop', path: null, tick: false },
+    ]);
+    expect(plan.cards.map((e) => e.id)).toEqual(['sg-3']);
+    expect(plan.copy.map((e) => e.id)).toEqual(['sg-4']);
+    // Only the written ones are sent; a change needing the tick is agreed only once ticked.
+    expect(applyRequest(plan, new Set())).toEqual({ ids: ['sg-1', 'sg-2'], agree: [] });
+    expect(applyRequest(plan, new Set(['sg-1', 'sg-3']))).toEqual({
+      ids: ['sg-1', 'sg-2'],
+      agree: ['sg-1'],
+    });
+  });
+
+  test('the card’s states: off keeps the sentence, then ready, card, copy, applied, undone', () => {
+    expect(applyState(change('a', 'approved', FILE), false)).toEqual({ kind: 'off' });
+    expect(applyState(change('a', 'approved', null), true)).toEqual({ kind: 'off' });
+    expect(applyState(change('a', 'approved', FILE), true)).toEqual({
+      kind: 'ready',
+      target: '~/.claude/CLAUDE.md',
+    });
+    expect(
+      applyState(change('a', 'approved', { how: 'card', label: 'x', why: 'A repo.' }), true),
+    ).toEqual({ kind: 'card', why: 'A repo.' });
+    expect(
+      applyState(change('a', 'approved', { how: 'refused', label: 'x', why: 'Gone.' }), true),
+    ).toEqual({ kind: 'refused', why: 'Gone.' });
+    const applied = {
+      id: 'ia-1',
+      batch: 'ab-1',
+      suggestionId: 'a',
+      kind: 'global',
+      target: 'Global instructions',
+      path: '~/.claude/CLAUDE.md',
+      at: 5,
+    };
+    expect(applyState(change('a', 'applied', FILE, applied), true)).toEqual({
+      kind: 'applied',
+      at: 5,
+      target: '~/.claude/CLAUDE.md',
+    });
+    expect(
+      applyState(
+        change('a', 'approved', FILE, { ...applied, undoneAt: 9, undoneHow: 'restored' }),
+        true,
+      ),
+    ).toEqual({ kind: 'undone', at: 9, how: DECIDE.undoneHow.restored });
+    expect(applyState(change('a', 'proposed', FILE), true)).toBeNull();
+  });
+
+  test('each result in words', () => {
+    expect(resultLine({ outcome: 'applied' })).toBe('Applied');
+    expect(
+      resultLine({ outcome: 'refused', why: 'The file changed since this was drafted.' }),
+    ).toBe('Refused: The file changed since this was drafted.');
   });
 });

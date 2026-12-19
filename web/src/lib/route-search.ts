@@ -302,7 +302,7 @@ export interface ImprovementsSearch {
   view?: 'batches' | 'reviewer';
   batch?: string;
   /** A confirm the palette opens: Review now (review) or Approve the rest (rest). */
-  ask?: 'review' | 'rest';
+  ask?: 'review' | 'rest' | 'apply';
 }
 
 /** The Improvements page's address: its Batches or Reviewer tab, and one batch. */
@@ -311,6 +311,6 @@ export function parseImprovementsSearch(raw: Record<string, unknown>): Improveme
   return {
     ...(raw.view === 'batches' || raw.view === 'reviewer' ? { view: raw.view } : {}),
     ...(batch ? { batch } : {}),
-    ...(raw.ask === 'review' || raw.ask === 'rest' ? { ask: raw.ask } : {}),
+    ...(raw.ask === 'review' || raw.ask === 'rest' || raw.ask === 'apply' ? { ask: raw.ask } : {}),
   };
 }

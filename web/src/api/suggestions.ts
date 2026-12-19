@@ -2,12 +2,15 @@
 // (src/server/suggestion-routes.ts), the reviewer's state and batches and the owner's decisions
 // (src/server/improve/routes.ts; docs/improvements.md, "Deciding").
 import type {
+  ImproveApplyResponse,
   ImproveApprovedRest,
   ImproveBatchesResponse,
+  ImproveBatchUndoResponse,
   ImproveDecided,
   ImproveDecision,
   ImproveRunStarted,
   ImproveStatus,
+  ImproveUndoResponse,
   SuggestionSaved,
   SuggestionsResponse,
 } from '@shared/types';
@@ -110,6 +113,48 @@ export function useReviewNow() {
   const askAgain = useAskAgain();
   return useMutation({
     mutationFn: () => bridgeApi<ImproveRunStarted>('/api/improve/review', { method: 'POST' }),
+    onSuccess: askAgain,
+  });
+}
+
+/**
+ * Applies approved changes (docs/improvements.md, "Applying"): `agree` names those the owner
+ * ticked "weakens a rule: I agree". Each change's result comes back; nothing is retried.
+ */
+export function useApplyChanges() {
+  const askAgain = useAskAgain();
+  return useMutation({
+    mutationFn: (body: { ids: string[]; agree: string[] }) =>
+      bridgeApi<ImproveApplyResponse>('/api/improve/apply', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: askAgain,
+  });
+}
+
+/** Undo of one apply; `confirm` is a preview's base, to write the result it showed. */
+export function useUndoApply() {
+  const askAgain = useAskAgain();
+  return useMutation({
+    mutationFn: ({ id, confirm }: { id: string; confirm?: string }) =>
+      bridgeApi<ImproveUndoResponse>(`/api/improve/apply/${encodeURIComponent(id)}/undo`, {
+        method: 'POST',
+        body: JSON.stringify(confirm ? { confirm } : {}),
+      }),
+    onSuccess: askAgain,
+  });
+}
+
+/** Undo of a whole Apply, newest first. */
+export function useUndoBatch() {
+  const askAgain = useAskAgain();
+  return useMutation({
+    mutationFn: (batch: string) =>
+      bridgeApi<ImproveBatchUndoResponse>(
+        `/api/improve/apply/batch/${encodeURIComponent(batch)}/undo`,
+        { method: 'POST' },
+      ),
     onSuccess: askAgain,
   });
 }

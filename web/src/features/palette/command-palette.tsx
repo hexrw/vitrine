@@ -592,6 +592,24 @@ export default function CommandPalette({
                 void navigate({ to: '/improvements', search: { view: 'batches', ask: 'rest' } }),
             ),
           },
+          // Applying: opens the first batch's confirmation, which lists each file to be written.
+          ...(appSettings?.improveApply === true
+            ? [
+                {
+                  id: 'improve-apply-all',
+                  label: IMPROVE_ACTIONS.applyAll,
+                  words: IMPROVE_ACTIONS.applyAllWords,
+                  icon: Lightbulb,
+                  run: then(
+                    () =>
+                      void navigate({
+                        to: '/improvements',
+                        search: { view: 'batches', ask: 'apply' },
+                      }),
+                  ),
+                },
+              ]
+            : []),
         ]),
     // The vault's page says how to turn it on; locking and adding need the setting on.
     {
