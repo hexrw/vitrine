@@ -202,6 +202,12 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     await expect.poll(async () => (await field(two.id))?.status, { timeout: 15_000 }).toBe('idle');
     await rowOf(two.id).click({ button: 'right' });
     await expect(menu).toHaveAccessibleName('Actions for Menu two');
+    // The page may learn of the idle a moment after the server says it: until then Compact is
+    // disabled with its reason on a line of its own, which is not the menu being measured.
+    await expect(menu.getByRole('menuitem', { name: 'Compact' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     const height = Math.round((await menu.boundingBox())?.height ?? 900);
     console.log(`row menu of a running session at 1440×900: ${height} px of 868`);
 

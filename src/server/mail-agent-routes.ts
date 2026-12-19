@@ -420,7 +420,9 @@ export function mailAgentRoutes(
   );
 
   // ---------------------------------------------------------------------------- read
-  const uidOf = (b: Record<string, unknown>): number | null => wholeIn(b.uid, 1, 0xffffffff);
+  // An IMAP uid is 32 bits; a mailbox read through Composio names a mail by 48 bits of its id's
+  // hash (core/mail/composio.ts uidOf).
+  const uidOf = (b: Record<string, unknown>): number | null => wholeIn(b.uid, 1, 2 ** 48 - 1);
   app.post(`${MAIL_AGENT_PREFIX}/read`, (c) =>
     withBox(
       c,

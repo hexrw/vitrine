@@ -122,6 +122,8 @@ describe('the entry sent', () => {
       address: 'me@gmail.com',
       name: 'Shop inbox',
       host: 'imap.gmail.com',
+      through: 'imap',
+      accountId: '',
     });
     const own: VaultEntrySummary = {
       ...entry,
