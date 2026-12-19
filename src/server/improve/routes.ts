@@ -7,17 +7,28 @@
 // command (or the master's) can do neither. Starting is refused too while the setting
 // improveReviewer (or improvements) is off; deciding is not, so a batch already drafted can be
 // decided after the reviewer is turned off.
-import type { Hono } from 'hono';
+//
+// Applying (POST /api/improve/apply) and Undo (POST /api/improve/apply/:id/undo, and
+// /api/improve/apply/batch/:batch/undo for a whole Apply) write Claude Code's instructions and
+// skills on this machine: only a browser page's request from this machine (the gate's local
+// caller) may, never a paired device (they are on the Mac-only list), a session's command or the
+// master. Applying is refused while improveApply is off; Undo is not, so a change can be taken back.
+import type { Context, Hono } from 'hono';
 import { readDecision } from '../../core/suggestion-decide.ts';
 import { REVIEWER_OFF, runView } from '../../core/suggestion-review.ts';
 import { suggestionView } from '../../core/suggestions.ts';
 import type {
+  ImproveApplyResponse,
   ImproveApprovedRest,
   ImproveBatchesResponse,
+  ImproveBatchUndoResponse,
   ImproveDecided,
   ImproveRunStarted,
   ImproveStatus,
+  ImproveUndoRefused,
+  ImproveUndoResponse,
 } from '../../shared/types.ts';
+import { callerOf } from '../gate.ts';
 import type { Reviewer } from './service.ts';
 
 export const IMPROVE_PREFIX = '/api/improve';
@@ -28,7 +39,33 @@ export const REVIEW_OWNER_ONLY =
 export const DECIDE_OWNER_ONLY =
   'A proposed change is approved or rejected by the owner on the Improvements page; a session cannot decide one.';
 
+export const APPLY_OWNER_ONLY =
+  'Approved changes are applied and undone by the owner on the Improvements page of this machine; a session or another device cannot.';
+
 const fromPage = (header: string | undefined): boolean => header === 'same-origin';
+
+/** The owner at this machine: a browser page's request, and the gate's local caller. */
+const ownerHere = (c: Context): boolean =>
+  fromPage(c.req.header('sec-fetch-site')) && callerOf(c).kind === 'local';
+
+const ID = /^[\w-]{1,40}$/;
+
+/** POST /api/improve/apply's body: the changes to apply and those the owner ticked. */
+export function readApply(body: unknown): { ids: string[]; agree: string[] } | { error: string } {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return { error: 'Apply takes a JSON object: { "ids": ["sg-..."], "agree": [] }.' };
+  }
+  const b = body as Record<string, unknown>;
+  const list = (v: unknown): string[] | null =>
+    Array.isArray(v) && v.length <= 50 && v.every((x) => typeof x === 'string' && ID.test(x))
+      ? (v as string[])
+      : null;
+  const ids = list(b.ids);
+  if (!ids || ids.length === 0) return { error: 'ids lists the changes to apply (1 to 50).' };
+  const agree = b.agree === undefined ? [] : list(b.agree);
+  if (!agree) return { error: 'agree lists the changes ticked "weakens a rule: I agree".' };
+  return { ids, agree };
+}
 
 export function improveRoutes(app: Hono, reviewer: Reviewer): void {
   // What waits, the last runs, the week's use against the caps and why nothing started.
@@ -66,5 +103,40 @@ export function improveRoutes(app: Hono, reviewer: Reviewer): void {
     const result = reviewer.approveRest(c.req.param('run'));
     if ('error' in result) return c.json({ error: result.error }, result.status);
     return c.json({ approved: result.approved } satisfies ImproveApprovedRest);
+  });
+  // Applying approved changes: each through the server's checks, backed up, written, recorded.
+  app.post(`${IMPROVE_PREFIX}/apply`, async (c) => {
+    if (!ownerHere(c)) return c.json({ error: APPLY_OWNER_ONLY }, 403);
+    const body: unknown = await c.req.json().catch(() => null);
+    const req = readApply(body);
+    if ('error' in req) return c.json({ error: req.error }, 400);
+    const result = await reviewer.apply(req.ids, req.agree);
+    if ('error' in result) return c.json({ error: result.error }, result.status);
+    return c.json(result satisfies ImproveApplyResponse);
+  });
+  // Undo of one apply: put back, or (the file changed since) a preview to confirm with its base.
+  app.post(`${IMPROVE_PREFIX}/apply/:id/undo`, async (c) => {
+    if (!ownerHere(c)) return c.json({ error: APPLY_OWNER_ONLY }, 403);
+    const body: unknown = await c.req.json().catch(() => ({}));
+    const confirm =
+      typeof body === 'object' && body !== null && 'confirm' in body
+        ? (body as { confirm?: unknown }).confirm
+        : undefined;
+    const result = reviewer.undo(c.req.param('id'), typeof confirm === 'string' ? confirm : null);
+    if ('error' in result) {
+      return c.json(
+        { error: result.error, backupText: result.backupText ?? null } satisfies ImproveUndoRefused,
+        result.status,
+      );
+    }
+    if ('preview' in result) {
+      return c.json({ preview: result.preview, base: result.base } satisfies ImproveUndoResponse);
+    }
+    return c.json({ entry: result.entry } satisfies ImproveUndoResponse);
+  });
+  // Undo of a whole Apply, newest first.
+  app.post(`${IMPROVE_PREFIX}/apply/batch/:batch/undo`, (c) => {
+    if (!ownerHere(c)) return c.json({ error: APPLY_OWNER_ONLY }, 403);
+    return c.json(reviewer.undoBatch(c.req.param('batch')) satisfies ImproveBatchUndoResponse);
   });
 }

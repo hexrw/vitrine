@@ -1878,6 +1878,8 @@ export interface AppSettings {
   improveBudgetWeekUsd?: number;
   /** The whole hour batches start by themselves in ('06:00'); empty: any hour. Default ''. */
   improveRunAt?: string;
+  /** Approved changes may be applied to their files from the Improvements page. Default false. */
+  improveApply?: boolean;
   // The vault (docs/vault.md).
   /** The vault answers; off, its routes refuse and its file is not touched. Default false. */
   vault?: boolean;
@@ -6748,7 +6750,8 @@ export type InboxPage =
   | 'trash'
   | 'settings'
   | 'herdr-import'
-  | 'agenda';
+  | 'agenda'
+  | 'improvements';
 
 /** What a notification is about, as the server found it. */
 export interface InboxAbout {
@@ -7797,6 +7800,11 @@ export interface SuggestionDraft {
   text: string;
   /** Its estimated tokens per session. */
   tokens: number;
+  /**
+   * A hash of the target's section under its heading (the whole file without one) when the
+   * change was drafted; applying compares it. Absent from a draft recorded before applying shipped.
+   */
+  sectionHash?: string | null;
 }
 
 /** How a reviewer run ended; running while it goes. */
@@ -7876,6 +7884,8 @@ export interface ImproveStatus {
   /** The settings improvements and improveReviewer; the sweep starts batches only with both on. */
   improvements?: boolean;
   reviewer?: boolean;
+  /** The setting improveApply: approved changes may be applied from the page. */
+  apply?: boolean;
   /** Suggestions waiting for a batch (state new), and when the oldest was filed. */
   waiting: number;
   oldestWaitingAt?: number | null;
@@ -7916,6 +7926,111 @@ export interface ImproveChange {
   sessions: string[];
   /** The transcript line behind it (the owner's prompt or the failure), clipped; while proposed. */
   excerpt?: string | null;
+  /**
+   * Where applying it would write (docs/improvements.md, "Applying"): a file, a project section,
+   * a start card for a repository's file, or nothing (copy the text); absent from an older server.
+   */
+  applyTo?: ImproveApplyTo | null;
+  /** Its latest apply, applied or undone; absent before one. */
+  applied?: ImproveApplyEntry | null;
+}
+
+/**
+ * Where an approved change goes when applied: file (the server writes it, with a backup and
+ * Undo), section (a project section's instructions, the same), card (a file tracked in a
+ * repository: a session started with the card's prompt applies it through a pull request), copy
+ * (not applied here: settings, hooks, permission rules, memory) or refused (why says it).
+ */
+export type ImproveApplyHow = 'file' | 'section' | 'card' | 'copy' | 'refused';
+
+export interface ImproveApplyTo {
+  how: ImproveApplyHow;
+  /** The file or section in words, as the confirmation lists it. */
+  label: string;
+  /** The file's path, the home folder shortened to ~; absent for a section. */
+  path?: string | null;
+  /** Why it is a card, copy or refused: one plain sentence. */
+  why?: string | null;
+  /**
+   * It deletes or rewrites a line holding never, must, limit, confirm or ask: applied only with the
+   * owner's tick ("weakens a rule: I agree").
+   */
+  tick?: boolean;
+}
+
+/** One change applied (improve_applies): where, when, its backup and whether it was undone. */
+export interface ImproveApplyEntry {
+  /** ia- and eight hex digits. */
+  id: string;
+  /** The Apply it was part of (ab- and eight hex digits): its backups' folder. */
+  batch: string;
+  suggestionId: string;
+  /** global, local, skill or section. */
+  kind: string;
+  /** The file or section in words. */
+  target: string;
+  /** The file written, the home folder shortened to ~; absent for a section. */
+  path?: string | null;
+  at: number;
+  /** The backup's place, inside Vitrine's data folder; null once pruned. */
+  backup?: string | null;
+  /** The owner ticked "weakens a rule: I agree" for it. */
+  agreed?: boolean;
+  undoneAt?: number | null;
+  /** restored (the backup put back) or removed (only the added lines taken out). */
+  undoneHow?: string | null;
+}
+
+/** A repository's file: the session that applies it through the repository's pull request. */
+export interface ImproveStartCard {
+  /** The project, and its checkout on this machine when one is known. */
+  projectId?: string | null;
+  folder?: string | null;
+  /** The file in words (CLAUDE.md in web-shop). */
+  label: string;
+  /** The new session's first prompt: the exact change and how to apply it. */
+  prompt: string;
+}
+
+/** What Apply did with one change. */
+export interface ImproveApplyResult {
+  suggestionId: string;
+  /** applied; refused (why says it, nothing written); card (a start card); copy (not applied here). */
+  outcome: 'applied' | 'refused' | 'card' | 'copy';
+  why?: string | null;
+  entry?: ImproveApplyEntry | null;
+  card?: ImproveStartCard | null;
+}
+
+/**
+ * POST /api/improve/apply ({ "ids": [...], "agree": [...] }): each change's result, and the
+ * Apply's batch when something was written.
+ */
+export interface ImproveApplyResponse {
+  batch: string | null;
+  results: ImproveApplyResult[];
+}
+
+/**
+ * POST /api/improve/apply/:id/undo ({ "confirm"?: base }): the apply undone, or, when the file
+ * changed since, the text with only the added lines taken out, to confirm with its base.
+ */
+export interface ImproveUndoResponse {
+  entry?: ImproveApplyEntry | null;
+  preview?: string | null;
+  /** The hash of the text the preview was made from; sent back as confirm. */
+  base?: string | null;
+}
+
+/** An undo refused (409): why, and the backup's text to copy when there is one. */
+export interface ImproveUndoRefused {
+  error: string;
+  backupText?: string | null;
+}
+
+/** POST /api/improve/apply/batch/:batch/undo: each apply of the batch, undone or why not. */
+export interface ImproveBatchUndoResponse {
+  results: { id: string; undone: boolean; why?: string | null }[];
 }
 
 /** A reviewer run's batch: its changes and how it judged the rest. */

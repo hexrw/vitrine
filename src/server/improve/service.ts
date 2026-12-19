@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { type ClaudeCheck, checkClaude } from '../../core/agent/claude.ts';
 import { type AgentSdk, agentEnv, loadSdk, startTurn, type Turn } from '../../core/agent/driver.ts';
 import type { Db } from '../../core/db.ts';
+import { APPLY_OFF, applyOn } from '../../core/improve-apply.ts';
 import { claudeDir, homeDir } from '../../core/paths.ts';
 import {
   gatherFacts,
@@ -43,7 +44,21 @@ import {
   reviewModel,
   runUsd,
 } from '../../core/suggestion-review.ts';
-import type { ImproveBatch, ImproveDecision, ImproveStatus } from '../../shared/types.ts';
+import type {
+  ImproveApplyResponse,
+  ImproveBatch,
+  ImproveBatchUndoResponse,
+  ImproveDecision,
+  ImproveStatus,
+} from '../../shared/types.ts';
+import {
+  type ApplyContext,
+  applyChanges,
+  changeExtra,
+  type UndoResult,
+  undoApply,
+  undoBatch,
+} from './apply.ts';
 import { reviewerPrompt, reviewMessage } from './prompt.ts';
 import { IMPROVE_SERVER, type ReviewContext, reviewTools } from './tools.ts';
 
@@ -61,6 +76,10 @@ export interface ReviewerOptions {
   folder?: string;
   /** Claude Code's folder, whose CLAUDE.md and skills the tools read (tests: a temporary one). */
   claudeDir?: string;
+  /** Vitrine's data folder, where applying keeps its backups (tests: a temporary one). */
+  home?: string;
+  /** Whether git tracks a file, for applying (tests hand their own). */
+  tracked?: (path: string) => Promise<boolean>;
   now?: () => number;
   /** One run's caps: 12 turns, 20 tool calls and the setting improveRunUsd by default. */
   maxTurns?: number;
@@ -267,12 +286,48 @@ export class Reviewer {
 
   /** The page's view: switches, what waits, the last runs, the week, the last hold. */
   status(): ImproveStatus {
-    return statusOf(this.#o.db, this.#now(), this.#memory);
+    return { ...statusOf(this.#o.db, this.#now(), this.#memory), apply: applyOn(this.#o.db) };
   }
 
   /** The last runs' batches with their changes, those with changes waiting first. */
   batches(): ImproveBatch[] {
-    return listBatches(this.#o.db, this.#o.locate, this.#evidence);
+    return listBatches(this.#o.db, this.#o.locate, this.#evidence, changeExtra(this.#apply()));
+  }
+
+  /** What applying works with: the store, Claude Code's folder, the data folder, the clock. */
+  #apply(): ApplyContext {
+    return {
+      db: this.#o.db,
+      claudeDir: this.#o.claudeDir ?? claudeDir(),
+      home: this.#o.home ?? homeDir(),
+      now: () => this.#now(),
+      ...(this.#o.notify ? { notify: this.#o.notify } : {}),
+      ...(this.#o.tracked ? { tracked: this.#o.tracked } : {}),
+    };
+  }
+
+  /** The setting improveApply (with improvements on). */
+  applying(): boolean {
+    return applyOn(this.#o.db);
+  }
+
+  /** Applies approved changes (src/server/improve/apply.ts); refused while improveApply is off. */
+  async apply(
+    ids: readonly string[],
+    agree: readonly string[],
+  ): Promise<ImproveApplyResponse | { error: string; status: 403 }> {
+    if (!this.applying()) return { error: APPLY_OFF, status: 403 };
+    return applyChanges(this.#apply(), ids, agree);
+  }
+
+  /** Undo of one apply; it works while improveApply is off too, so a change can be taken back. */
+  undo(id: string, confirm?: string | null): UndoResult {
+    return undoApply(this.#apply(), id, confirm);
+  }
+
+  /** Undo of a whole Apply, newest first. */
+  undoBatch(batch: string): ImproveBatchUndoResponse {
+    return undoBatch(this.#apply(), batch);
   }
 
   /** The owner's decision on one change (src/core/suggestion-decide.ts); the pages are told. */

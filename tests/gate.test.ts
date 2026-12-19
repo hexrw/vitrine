@@ -623,6 +623,12 @@ describe('the Mac-only list', () => {
     expect(macOnlyRoute('GET', '/api/projects/x/sections')).toBe(false);
     expect(macOnlyRoute('PUT', '/api/projects/x/sections/order')).toBe(true);
     expect(macOnlyRoute('GET', '/api/sessions')).toBe(false);
+    // Applying improvements and Undo write Claude Code's files here; deciding does not.
+    expect(macOnlyRoute('POST', '/api/improve/apply')).toBe(true);
+    expect(macOnlyRoute('POST', '/api/improve/apply/ia-00000001/undo')).toBe(true);
+    expect(macOnlyRoute('POST', '/api/improve/apply/batch/ab-00000001/undo')).toBe(true);
+    expect(macOnlyRoute('POST', '/api/improve/changes/sg-00000001')).toBe(false);
+    expect(MAC_ONLY_SETTINGS.has('improveApply')).toBe(true);
     expect(routeAnswer('PATCH', '/api/slot/config')).toBe('mac-only');
     expect(routeAnswer('GET', '/api/slot/config')).toBe('device');
     expect(routeAnswer('GET', '/api/nothing-like-it')).toBeNull();
