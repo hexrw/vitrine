@@ -240,73 +240,76 @@ describe('through Composio', () => {
       toolkit: 'gmail',
       name: 'Gmail',
       accountId: 'ca_1',
-      label: 'agents@gmail.com',
+      label: 'agents.example@gmail.com',
       alias: null,
       state: 'active',
       ...p,
     }) as ComposioApp;
   const through = (p: Partial<MailboxForm> = {}): MailboxForm => ({
     ...emptyMailboxForm('v-global'),
-    address: 'agents@gmail.com',
+    address: 'agents.example@gmail.com',
     through: 'composio',
     ...p,
   });
 
   test('offered for Gmail while Composio is on and the app connected', () => {
-    const choice = composioChoice('agents@gmail.com', [gmailApp()]);
+    const choice = composioChoice('agents.example@gmail.com', [gmailApp()]);
     expect(choice).toEqual({
       kind: 'offer',
       toolkit: 'gmail',
-      accounts: [{ id: 'ca_1', label: 'agents@gmail.com' }],
+      accounts: [{ id: 'ca_1', label: 'agents.example@gmail.com' }],
     });
   });
 
   test('else one sentence saying what to do first; nothing for other providers', () => {
-    expect(composioChoice('agents@gmail.com', null)).toEqual({
+    expect(composioChoice('agents.example@gmail.com', null)).toEqual({
       kind: 'first',
       text: VAULT.mailbox.composioOff('Gmail'),
     });
-    expect(composioChoice('agents@gmail.com', [gmailApp({ state: 'expired' })])).toEqual({
+    expect(composioChoice('agents.example@gmail.com', [gmailApp({ state: 'expired' })])).toEqual({
       kind: 'first',
       text: VAULT.mailbox.composioConnect('Gmail'),
     });
-    expect(composioChoice('agents@gmail.com', [gmailApp({ toolkit: 'outlook' })]).kind).toBe(
-      'first',
-    );
+    expect(
+      composioChoice('agents.example@gmail.com', [gmailApp({ toolkit: 'outlook' })]).kind,
+    ).toBe('first');
     expect(composioChoice('me@example.net', [gmailApp()])).toEqual({ kind: 'none' });
   });
 
   test('no server and no password needed; an account is', () => {
-    const offer = composioChoice('agents@gmail.com', [gmailApp()]);
+    const offer = composioChoice('agents.example@gmail.com', [gmailApp()]);
     expect(mailboxProblems(through(), null, offer)).toEqual({});
-    const two = composioChoice('agents@gmail.com', [
+    const two = composioChoice('agents.example@gmail.com', [
       gmailApp(),
-      gmailApp({ id: 'r2', accountId: 'ca_2', label: 'other@gmail.com' }),
+      gmailApp({ id: 'r2', accountId: 'ca_2', label: 'other.example@gmail.com' }),
     ]);
     expect(mailboxProblems(through(), null, two).composio).toBe(VAULT.mailboxCheck.account);
     expect(mailboxProblems(through({ accountId: 'ca_2' }), null, two)).toEqual({});
-    const first = composioChoice('agents@gmail.com', null);
+    const first = composioChoice('agents.example@gmail.com', null);
     expect(mailboxProblems(through(), null, first).composio).toBe(
       VAULT.mailbox.composioOff('Gmail'),
     );
   });
 
   test('the entry sent and the Test asked for', () => {
-    const offer = composioChoice('agents@gmail.com', [gmailApp()]);
+    const offer = composioChoice('agents.example@gmail.com', [gmailApp()]);
     expect(mailboxInput(through(), offer)).toEqual({
       kind: 'mailbox',
-      name: 'agents@gmail.com',
-      username: 'agents@gmail.com',
+      name: 'agents.example@gmail.com',
+      username: 'agents.example@gmail.com',
       vaultId: 'v-global',
       mailbox: {
-        address: 'agents@gmail.com',
+        address: 'agents.example@gmail.com',
         transport: 'composio',
         composio: { toolkit: 'gmail', accountId: 'ca_1' },
       },
     });
     expect(mailboxTestCall(through(), null, offer)).toEqual({
       route: 'typed',
-      request: { address: 'agents@gmail.com', composio: { toolkit: 'gmail', accountId: 'ca_1' } },
+      request: {
+        address: 'agents.example@gmail.com',
+        composio: { toolkit: 'gmail', accountId: 'ca_1' },
+      },
     });
     expect(composioAccount(through({ accountId: 'ca_9' }), offer)).toBe('ca_1');
   });
@@ -315,10 +318,10 @@ describe('through Composio', () => {
     const entry = {
       id: 'e1',
       vaultId: 'v-global',
-      name: 'agents@gmail.com',
+      name: 'agents.example@gmail.com',
       kind: 'mailbox',
       mailbox: {
-        address: 'agents@gmail.com',
+        address: 'agents.example@gmail.com',
         host: '',
         port: 0,
         security: 'tls',

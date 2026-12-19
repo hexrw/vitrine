@@ -71,7 +71,7 @@ function rawMail(m: MailIn, at: number): string {
   const domain = m.from.address.split('@')[1] ?? 'example.com';
   const head = [
     `From: ${m.from.name ? `${m.from.name} ` : ''}<${m.from.address}>`,
-    'To: agents@gmail.com',
+    'To: agents.example@gmail.com',
     `Subject: ${m.subject}`,
     `Date: ${new Date(at).toUTCString()}`,
     `Message-ID: <${at}@${domain}>`,
@@ -181,7 +181,7 @@ beforeAll(async () => {
       userId: USER,
       toolkit: 'gmail',
       name: 'Gmail',
-      label: 'agents@gmail.com',
+      label: 'agents.example@gmail.com',
       accountId: ACCOUNT,
       state: 'active',
       scope: 'projects',
@@ -199,7 +199,7 @@ beforeAll(async () => {
     name: 'Shop gmail',
     kind: 'mailbox',
     mailbox: {
-      address: 'agents@gmail.com',
+      address: 'agents.example@gmail.com',
       transport: 'composio',
       composio: { toolkit: 'gmail', accountId: ACCOUNT },
     },
@@ -348,14 +348,14 @@ describe('the entry', () => {
   test('through Composio: an app and an account, no server', () => {
     const box = mailboxOf(
       {
-        address: 'agents@gmail.com',
+        address: 'agents.example@gmail.com',
         transport: 'composio',
         composio: { toolkit: 'gmail', accountId: ACCOUNT },
       },
       null,
     );
     expect(box).toEqual({
-      address: 'agents@gmail.com',
+      address: 'agents.example@gmail.com',
       host: '',
       port: 0,
       security: 'tls',
@@ -363,11 +363,13 @@ describe('the entry', () => {
       composio: { toolkit: 'gmail', accountId: ACCOUNT },
     });
     // A change of address keeps the app.
-    expect(mailboxOf({ address: 'other@gmail.com' }, box).composio?.accountId).toBe(ACCOUNT);
+    expect(mailboxOf({ address: 'other.example@gmail.com' }, box).composio?.accountId).toBe(
+      ACCOUNT,
+    );
   });
 
   test('refused: another app, no account, a server given', () => {
-    const base = { address: 'agents@gmail.com', transport: 'composio' };
+    const base = { address: 'agents.example@gmail.com', transport: 'composio' };
     expect(() =>
       mailboxOf({ ...base, composio: { toolkit: 'slack', accountId: ACCOUNT } }, null),
     ).toThrow();
@@ -381,16 +383,16 @@ describe('the entry', () => {
   });
 
   test('an IMAP entry keeps its old shape, and one through Composio may turn back to IMAP', () => {
-    const imap = mailboxOf({ address: 'agents@gmail.com' }, null);
+    const imap = mailboxOf({ address: 'agents.example@gmail.com' }, null);
     expect(imap).toEqual({
-      address: 'agents@gmail.com',
+      address: 'agents.example@gmail.com',
       host: 'imap.gmail.com',
       port: 993,
       security: 'tls',
     });
     const through = mailboxOf(
       {
-        address: 'agents@gmail.com',
+        address: 'agents.example@gmail.com',
         transport: 'composio',
         composio: { toolkit: 'gmail', accountId: ACCOUNT },
       },
