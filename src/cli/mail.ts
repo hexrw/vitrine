@@ -26,7 +26,7 @@ import type {
   MailAgentSummary,
 } from '../shared/types.ts';
 import { parseDuration } from '../shared/when.ts';
-import { type CommandSpec, die, type Input, type OptionSpec } from './args.ts';
+import { type CommandSpec, die, groupHelp, type Input, type OptionSpec } from './args.ts';
 import { base, SESSION_HEADER, sentSession } from './vault.ts';
 
 const PREFIX = '/api/mail/agent';
@@ -567,3 +567,19 @@ export const MAIL: CommandSpec[] = [
   findSpec('code'),
   findSpec('link'),
 ];
+
+/**
+ * `vitrine mail --help` (also `-h`, `help` and `vitrine help mail`): its commands, one line each,
+ * and examples. Printed without asking the server, so it works with the setting off.
+ */
+export function mailHelp(): string {
+  return groupHelp('mail', ABOUT, MAIL, [
+    'vitrine mail code --from example.com --wait 60',
+    'vitrine mail link --box "staging inbox" --from app.example.com',
+    'vitrine mail search "order 4417" --since 2d',
+  ]);
+}
+
+/** Whether `vitrine mail <rest>` asks for that help. */
+export const asksMailHelp = (rest: readonly string[]): boolean =>
+  rest.length === 1 && ['-h', '--help', 'help'].includes(rest[0] ?? '');

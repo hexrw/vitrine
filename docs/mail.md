@@ -51,7 +51,7 @@ Every string from a mail is data, returned in typed fields. `asUntrustedText(mai
 
 ## For sessions
 
-`vitrine mail` asks Vitrine's server on this machine, which signs in, reads and closes; the password never leaves the server. Every command takes `--json`.
+`vitrine mail` asks Vitrine's server on this machine, which signs in, reads and closes; the password never leaves the server. Every command takes `--json`. `vitrine mail --help` (also `-h`, `help`, `vitrine help mail`) lists its commands, one line each, with examples, without asking the server, so it works with the setting off; `vitrine mail <command> --help` gives a command's options.
 
 | Command | What it prints |
 |---|---|

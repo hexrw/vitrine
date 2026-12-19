@@ -5,7 +5,7 @@ import type { SessionCard } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CheckCheck, LayoutGrid, ListChecks, Play } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { boardQuery, daysQuery, sessionQuery, todoQuery } from '@/api/queries';
 import { IconMark } from '@/components/icon-mark';
@@ -82,7 +82,11 @@ function useSeenMark(): { seen: number | null; markAll: () => void } {
   return { seen, markAll };
 }
 
-export default function HomePane() {
+/**
+ * `intro`: the Sessions page's empty state, shown first while Vitrine runs no session and something
+ * needs the owner (lib/home.ts homeShows), so its New session stays in reach above Needs you.
+ */
+export default function HomePane({ intro }: { intro?: ReactNode }) {
   const now = useNow();
   const { seen, markAll } = useSeenMark();
   // The simple mode has no Everything (lib/modes.ts).
@@ -124,6 +128,7 @@ export default function HomePane() {
   return (
     <div data-home="" className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-5 sm:px-6">
+        {intro}
         <header className="grid gap-3">
           {/* The page's own heading is the Sessions page's (sr-only); this is its visible title. */}
           <p aria-hidden="true" className="font-semibold text-2xl leading-8">

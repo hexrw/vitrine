@@ -8,6 +8,7 @@ import {
   type ImportRow,
   importBatches,
   importInput,
+  importList,
   importPreview,
   isVaultFile,
   parseCsv,
@@ -182,6 +183,37 @@ describe('the preview', () => {
     const all = importPreview(rows, existing, true);
     expect(all.add).toHaveLength(4);
     expect(all.withTotp).toBe(2);
+  });
+
+  test('the list of what Import adds: names and hosts only, duplicates imported too marked', () => {
+    const existing = [{ name: 'Staging admin', site: 'https://staging.example.com/' }];
+    const rows: ImportRow[] = [
+      { ...row('staging admin', 'https://staging.example.com', SECRET), line: 2 },
+      {
+        ...row('Shop', 'https://shopper:hunter2@www.Shop.example.com/login?token=abc'),
+        line: 3,
+        username: 'shopper',
+        notes: 'PIN 4417',
+        fields: [{ name: 'Recovery', value: 'r3cov3ry' }],
+      },
+      { ...row('No site', null), line: 5 },
+    ];
+    const skip = importList(importPreview(rows, existing, false));
+    expect(skip).toEqual([
+      { line: 3, name: 'Shop', site: 'shop.example.com', duplicate: false },
+      { line: 5, name: 'No site', site: '', duplicate: false },
+    ]);
+    const all = importList(importPreview(rows, existing, true));
+    expect(all.map((i) => [i.name, i.duplicate])).toEqual([
+      ['staging admin', true],
+      ['Shop', false],
+      ['No site', false],
+    ]);
+    // Never a user name, a password, a 2FA secret, a note, a field or a URL's own secrets.
+    const shown = JSON.stringify(all);
+    for (const secret of ['shopper', 'hunter2', 'pw', SECRET, 'PIN 4417', 'r3cov3ry', 'token']) {
+      expect(shown).not.toContain(secret);
+    }
   });
 
   test('a site’s host: scheme, www, path and case aside', () => {

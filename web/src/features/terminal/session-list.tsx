@@ -453,7 +453,11 @@ function DragGhost({ session, more }: { session: HostedSession | undefined; more
     <div className="flex h-full cursor-grabbing items-center gap-2 rounded-(--list-radius) bg-popover px-4 text-[0.875rem] shadow-lg ring-1 ring-foreground/10">
       <GripVertical aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate">
-        {ticket && <span className="mr-1.5 font-semibold">{ticket}</span>}
+        {ticket && (
+          <>
+            <span className="mr-0.5 font-semibold">{ticket}</span>{' '}
+          </>
+        )}
         {name}
       </span>
       {more > 0 && (
@@ -931,10 +935,14 @@ function Row({
                 data-row-room=""
                 className="float-right h-[calc(var(--list-title-lh)_-_1px)] w-(--list-title-pr) pointer-coarse:hidden"
               />
+              {/* A real space after the key, so the row reads "PRJ-123 Coupon rounding" to a
+                  screen reader; with mr-0.5 the gap stays about the 6 px it was. */}
               {ticket && (
-                <span className="mr-1.5 font-semibold tabular-nums tracking-[-0.01em]">
-                  {ticket}
-                </span>
+                <>
+                  <span className="mr-0.5 font-semibold tabular-nums tracking-[-0.01em]">
+                    {ticket}
+                  </span>{' '}
+                </>
               )}
               <span className={cn(running && 'font-medium', unseen && 'font-semibold')}>
                 {name}

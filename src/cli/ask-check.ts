@@ -42,6 +42,8 @@ export interface AskChecked {
 
 export interface AskCheckOptions {
   from: AskFrom;
+  /** How many options a question offers (`--option`, the tool's options): any makes it a decision. */
+  options?: number | undefined;
   /** The session says it ran `vitrine access` already (`--looked`, the tool's `looked`). */
   looked?: boolean;
   /** How the session gave `looked`, for the answer: --looked or looked. */
@@ -61,7 +63,7 @@ export async function checkAsk(
   text: string,
   o: AskCheckOptions,
 ): Promise<AskChecked | null> {
-  const kinds = missingKinds(text, { asking: o.from === 'action' });
+  const kinds = missingKinds(text, { asking: o.from === 'action', options: o.options });
   if (kinds.size === 0) return null;
   const q = accessQuery(text);
   if (q.words.length === 0) return null;

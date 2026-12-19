@@ -130,7 +130,6 @@ export const USAGE = {
     title: 'Plan limits',
     intro:
       'How much of your Claude plan’s limits is used and when each resets, as Claude Code reports it.',
-    note: 'Claude Code reads them with its own login; Vitrine never sees it.',
     windows: {
       fiveHour: '5-hour window',
       weekly: 'Weekly, all models',
