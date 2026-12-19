@@ -149,7 +149,7 @@ describe('vitrine mail', () => {
     db.update(t.sessions).set({ projectId: 'p-shop' }).where(eq(t.sessions.id, SID)).run();
     const run = await mailCmd([]);
     expect(run.code).toBe(1);
-    expect(run.err).toContain('Settings, Vault, add a mailbox');
+    expect(run.err).toContain('the Vault page (Add mailbox)');
   });
 
   test("boxes: the session's own and Global's, never another project's", async () => {

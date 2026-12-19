@@ -159,6 +159,8 @@ const LABEL: Record<ShortcutId, string> = {
   'calendar.open': 'Open the entry, or a new one on the day or at the time in focus',
   'routines.new': 'New routine: a session started with a prompt, or a command, on a schedule',
   'vault.new': 'New entry: a login, its password and its 2FA secret',
+  'vault.newMailbox':
+    'Add mailbox: an address whose mail Vitrine reads for sessions, read-only, codes and links included',
   'vault.lock': 'Lock the vault: it asks for the master password again',
   'vault.import':
     'Import entries: a CSV of Bitwarden, Vaultwarden or 1Password, or a file this vault exported',

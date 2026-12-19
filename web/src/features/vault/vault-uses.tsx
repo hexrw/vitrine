@@ -1,6 +1,7 @@
 // The record of uses (docs/vault.md, "The record"): when, who (this page, a session with a link
 // to it, Vitrine), what was done, which entry and which field; never a value. One entry's in its
 // sheet, the whole vault's in a sheet of its own.
+import type { VaultAct } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useEffect } from 'react';
@@ -20,10 +21,13 @@ import { recordLine } from '@/lib/vault';
 
 export function UsesList({
   entryId,
+  acts,
   onClosed,
 }: {
   /** One entry's uses; null for the whole vault's. */
   entryId: string | null;
+  /** Only these acts (a mailbox's sheet: its mail reads); all when absent. */
+  acts?: readonly VaultAct[];
   /** The vault locked or went off under the page. */
   onClosed: () => void;
 }) {
@@ -39,7 +43,9 @@ export function UsesList({
         {VAULT.failed.load}: {error.message}
       </p>
     );
-  const lines = (data?.uses ?? []).map((u) => recordLine(u, { when: (ms) => whenLabel(ms, now) }));
+  const lines = (data?.uses ?? [])
+    .filter((u) => !acts || acts.includes(u.act))
+    .map((u) => recordLine(u, { when: (ms) => whenLabel(ms, now) }));
   if (lines.length === 0)
     return <p className="text-muted-foreground text-sm">{VAULT.uses.empty}</p>;
   return (

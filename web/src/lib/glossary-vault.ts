@@ -2,9 +2,10 @@
 // first time, locked, unlocked), an entry's sheet, the entry form, the vaults, the record of uses,
 // the rows' menu and the palette. One word per thing: the vault is the whole encrypted file, a
 // vault (Global or a project's) a group of entries in it, an entry one login, its 2FA secret what
-// its 2FA codes come from, and Uses the record. Loaded with the page and the palette; the column's
-// one word is VAULT_PAGE in glossary.ts.
-import type { VaultAct, VaultWho } from '@shared/types';
+// its 2FA codes come from, a mailbox an entry whose mail Vitrine reads for sessions (docs/mail.md),
+// and Uses the record. Loaded with the page and the palette; the column's one word is VAULT_PAGE
+// in glossary.ts.
+import type { VaultAct, VaultMailboxTestReason, VaultWho } from '@shared/types';
 
 export { VAULT_PAGE } from './glossary';
 
@@ -13,6 +14,7 @@ export const LOCK_VAULT = 'Lock the vault';
 export const IMPORT_ENTRIES = 'Import entries';
 export const EXPORT_VAULT = 'Export the vault';
 export const NEW_RECOVERY_KEY = 'New recovery key';
+export const ADD_MAILBOX = 'Add mailbox';
 
 /** What the palette finds them by. */
 export const VAULT_PALETTE_WORDS = {
@@ -22,6 +24,8 @@ export const VAULT_PALETTE_WORDS = {
   import: 'import csv bitwarden vaultwarden 1password logins passwords move in file vault',
   export: 'export backup csv download file move out logins passwords vault',
   recoveryKey: 'new recovery key replace rescue lost master password vault',
+  newMailbox:
+    'add mailbox mail email e-mail inbox imap gmail icloud fastmail verification codes sign-in links vault',
 } as const;
 
 /** What a row's menu, the sheet's buttons and the palette call each action on an entry. */
@@ -33,6 +37,7 @@ export type VaultEntryAction =
   | 'edit'
   | 'move'
   | 'uses'
+  | 'test'
   | 'delete';
 
 export const ENTRY_ACTIONS: Record<VaultEntryAction, string> = {
@@ -43,7 +48,21 @@ export const ENTRY_ACTIONS: Record<VaultEntryAction, string> = {
   edit: 'Edit…',
   move: 'Move to',
   uses: 'Uses',
+  test: 'Test',
   delete: 'Delete…',
+};
+
+/** Why a mailbox's Test did not reach it, in words; `where` is host:port. */
+const TEST_REASONS: Record<VaultMailboxTestReason, (where: string) => string> = {
+  auth: () =>
+    'The server refused the user name and password: check them, and whether the provider needs an app password.',
+  connect: (where: string) => `${where} could not be reached: check the server and port.`,
+  tls: (where: string) =>
+    `The secure connection to ${where} was refused: no TLS on that port, or a certificate that does not check.`,
+  timeout: (where: string) => `${where} did not answer in time.`,
+  closed: (where: string) => `${where} closed the connection before answering.`,
+  protocol: (where: string) => `${where} answered something that is not IMAP as Vitrine reads it.`,
+  other: () => 'The mailbox could not be checked.',
 };
 
 export const VAULT = {
@@ -293,6 +312,76 @@ export const VAULT = {
     cancel: 'Cancel',
   },
 
+  /** Adding, testing and showing a mailbox (docs/mail.md, "The owner's side"). */
+  mailbox: {
+    kind: 'Mailbox',
+    titleNew: ADD_MAILBOX,
+    titleEdit: (name: string) => `Edit ${name}`,
+    body: 'Sessions read its mail through Vitrine, never with its password: every folder and every mail, whole, nothing ever sent, moved, deleted or marked read.',
+    address: 'Address',
+    addressPlaceholder: 'name@example.com',
+    name: 'Name',
+    server: 'Mail server',
+    serverPlaceholder: 'imap.example.com',
+    port: 'Port',
+    presetServer: (provider: string, host: string, port: number) =>
+      `${provider}: ${host}, port ${port}, over TLS.`,
+    otherServer: 'Use another server',
+    presetAgain: (provider: string) => `Use ${provider}’s server`,
+    unknownServer:
+      'No preset for this domain: give its IMAP server and port (TLS from the first byte, usually 993).',
+    username: 'User name',
+    usernameHint: 'The address unless the provider says otherwise.',
+    password: 'Password',
+    passwordHint: 'An app password where the provider has them, else the account’s own.',
+    help: (provider: string) => `${provider}’s help on passwords for mail apps`,
+    notYet: (provider: string, why: string) => `${provider} cannot be added yet. ${why}`,
+    vault: 'Vault',
+    scopeGlobal: 'Every session may read all mail in this mailbox, password-reset links included.',
+    scopeProject: (project: string) =>
+      `Sessions of ${project} may read all mail in this mailbox, password-reset links included.`,
+    test: 'Test',
+    testing: 'Testing…',
+    add: 'Add mailbox',
+    save: 'Save',
+    cancel: 'Cancel',
+    working: 'Saving…',
+    reached: (folders: number, newest: string | null) =>
+      `Reached: ${folders === 1 ? '1 folder' : `${folders} folders`}, ${
+        newest ? `the newest mail arrived ${newest}` : 'nothing in the inbox'
+      }.`,
+    /** Why a Test did not reach it; `where` is host:port. */
+    reason: TEST_REASONS,
+    staysHere:
+      'Sessions cannot get this password through vitrine vault get or run: Vitrine signs in for them and reads only.',
+    uses: 'Mail read',
+    settingOff: 'Mailboxes can be added now; sessions cannot read them until Mailboxes is on.',
+    settingSwitch: 'Let sessions read mailboxes',
+    settingOn: 'Sessions may now read the mailboxes in reach',
+    settingOffSaved: 'Sessions no longer read mailboxes',
+  },
+
+  /** The record's detail of a mail act: which kind of read (docs/mail.md, "The record"). */
+  mailReads: {
+    folders: 'listed the folders',
+    list: 'listed mails',
+    search: 'searched',
+    read: 'read a mail',
+    code: 'looked for a code',
+    link: 'looked for a link',
+    test: 'tested',
+  } as Readonly<Record<string, string>>,
+
+  /** The mailbox dialog's checks; the server checks the same (src/core/vault/contents.ts). */
+  mailboxCheck: {
+    address: 'An address is needed.',
+    notAddress: 'That is not an e-mail address.',
+    host: 'No preset for this domain: give its mail server.',
+    badHost: 'The mail server is a host name, such as imap.example.com.',
+    port: 'The port is a whole number from 1 to 65535.',
+    password: 'The password is needed: an app password or the account’s own.',
+  },
+
   /** Why a menu entry cannot run now. */
   menu: {
     noUsername: 'It has no user name',
@@ -336,6 +425,8 @@ export const VAULT = {
     open: 'The file could not be read',
     export: 'The vault could not be exported',
     recoveryKey: 'No new recovery key was made',
+    test: 'The mailbox could not be tested',
+    setting: 'The setting could not be changed',
   },
 } as const;
 
@@ -368,6 +459,7 @@ export const VAULT_ACTS: Record<VaultAct, string> = {
   export: 'Exported',
   import: 'Opened an exported file',
   'recovery-key': 'Made a new recovery key',
+  mail: 'Read mail',
 };
 
 /**

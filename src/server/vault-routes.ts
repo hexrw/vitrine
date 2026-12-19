@@ -15,6 +15,9 @@ import { eq } from 'drizzle-orm';
 import type { Context, Hono, Next } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { Db } from '../core/db.ts';
+import { checkMailbox } from '../core/mail/check.ts';
+import type { ImapAccount, ImapOptions } from '../core/mail/imap.ts';
+import { presetFor } from '../core/mail/providers.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
 import {
@@ -27,6 +30,8 @@ import {
   getEntry,
   listEntries,
   listVaults,
+  mailboxAccount,
+  mailboxOf,
   revealValue,
   updateEntry,
   updateVault,
@@ -41,6 +46,7 @@ import type {
   VaultEntryResponse,
   VaultExportResponse,
   VaultImportOpenResponse,
+  VaultMailboxTestResponse,
   VaultRevealField,
   VaultRevealResponse,
   VaultSaved,
@@ -168,7 +174,55 @@ async function run(
   }
 }
 
-export function vaultRoutes(app: Hono, db: Db, vault: Vault): void {
+/** The longest user name and password a mailbox's Test takes, as an entry's (contents.ts). */
+const MAX_USERNAME = 500;
+const MAX_PASSWORD = 10_000;
+
+const bad = (message: string) => new VaultError('bad-input', message);
+
+/** A user name from a Test's body; null when absent or empty. */
+function usernameOf(b: Record<string, unknown>): string | null {
+  if (b.username === undefined || b.username === null) return null;
+  if (typeof b.username !== 'string' || b.username.length > MAX_USERNAME) {
+    throw bad(`The user name is text of at most ${MAX_USERNAME} characters.`);
+  }
+  return b.username.trim() || null;
+}
+
+/**
+ * The dialog's typed sign-in: the address and its server (the preset's when host and port are
+ * absent, as an entry's), the user name (the address by default) and the password. A provider the
+ * presets mark not yet is refused before any connection.
+ */
+function typedAccount(b: Record<string, unknown>): ImapAccount {
+  const server = mailboxOf(
+    { address: b.address, host: b.host ?? null, port: b.port ?? null },
+    null,
+  );
+  const preset = presetFor(server.address);
+  if (preset?.notYet && server.host === preset.host) throw bad(preset.notYet);
+  if (typeof b.password !== 'string' || b.password === '' || b.password.length > MAX_PASSWORD) {
+    throw bad('Type the mailbox’s password to test it.');
+  }
+  return {
+    host: server.host,
+    port: server.port,
+    username: usernameOf(b) ?? server.address,
+    password: b.password,
+  };
+}
+
+export interface VaultRouteOptions {
+  /** The mailbox Test's reader options: the tests' certificate authority, a shorter deadline. */
+  imap?: ImapOptions;
+}
+
+export function vaultRoutes(
+  app: Hono,
+  db: Db,
+  vault: Vault,
+  options: VaultRouteOptions = {},
+): void {
   const guard = async (c: Context, next: Next) => {
     const path = c.req.path;
     if (path === VAULT_AGENT_PREFIX || path.startsWith(`${VAULT_AGENT_PREFIX}/`)) return next();
@@ -376,6 +430,44 @@ export function vaultRoutes(app: Hono, db: Db, vault: Vault): void {
       const refresh = b.refresh === true;
       const note = refresh ? 'asked again by the open page' : null;
       return entryCode(vault, c.req.param('id'), PAGE, note, !refresh) satisfies VaultCodeResponse;
+    }),
+  );
+
+  // ---------------------------------------------------------------------------- mailbox Test
+  // The owner's Test (docs/mail.md, "The owner's side"): one connection, signed in, the folders
+  // counted, the newest mail's time read, signed out. The answer never holds a mail's sender,
+  // subject or text, nor a word of the server's (src/core/mail/check.ts). Allowed with the
+  // `mailboxes` setting off: the owner checks a mailbox before letting sessions read it.
+  app.post(`${VAULT_PREFIX}/mailbox-test`, (c) =>
+    run(c, async () => {
+      vault.use();
+      const account = typedAccount(await body(c));
+      return (await checkMailbox(account, options.imap)) satisfies VaultMailboxTestResponse;
+    }),
+  );
+
+  app.post(`${VAULT_PREFIX}/entries/:id/test`, (c) =>
+    run(c, async () => {
+      const b = await body(c).catch((): Record<string, unknown> => ({}));
+      const id = c.req.param('id');
+      // The request is checked before the stored sign-in is taken, so a bad one records nothing.
+      const username = usernameOf(b);
+      const entry = getEntry(vault, id);
+      if (entry.kind !== 'mailbox' || !entry.mailbox) {
+        throw new VaultError('not-found', 'That entry is not a mailbox.');
+      }
+      const server =
+        b.host !== undefined || b.port !== undefined
+          ? mailboxOf({ host: b.host ?? undefined, port: b.port ?? undefined }, entry.mailbox)
+          : entry.mailbox;
+      const stored = mailboxAccount(vault, id, PAGE, 'test');
+      const account: ImapAccount = {
+        host: server.host,
+        port: server.port,
+        username: username ?? stored.username,
+        password: stored.password,
+      };
+      return (await checkMailbox(account, options.imap)) satisfies VaultMailboxTestResponse;
     }),
   );
 

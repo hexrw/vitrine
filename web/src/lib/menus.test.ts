@@ -14,6 +14,7 @@ import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines
 import { CONNECTIONS } from './glossary-tickets';
 import { MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
 import {
+  ADD_MAILBOX,
   ENTRY_ACTIONS,
   EXPORT_VAULT,
   IMPORT_ENTRIES,
@@ -83,6 +84,7 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'improvements.next': 'moves the focus: the rows themselves',
   'improvements.prev': 'moves the focus: the rows themselves',
   'vault.new': 'the New entry button in the header',
+  'vault.newMailbox': 'the Add mailbox button in the header',
   'vault.lock': 'the Lock the vault button in the header',
   'vault.import': 'the Import entries button in the header',
   'vault.export': 'Export the vault in the header’s more menu',
@@ -413,6 +415,8 @@ describe('the Vault: a row’s buttons are in its menu, under one name', () => {
     expect(label('vault.export').startsWith(EXPORT_VAULT)).toBe(true);
     expect(findShortcuts(IMPORT_ENTRIES).map((f) => f.shortcut.id)).toContain('vault.import');
     expect(findShortcuts(NEW_ENTRY).map((f) => f.shortcut.id)).toContain('vault.new');
+    expect(label('vault.newMailbox').startsWith(ADD_MAILBOX)).toBe(true);
+    expect(findShortcuts(ADD_MAILBOX).map((f) => f.shortcut.id)).toContain('vault.newMailbox');
     expect(findShortcuts(VAULT_PAGE).map((f) => f.shortcut.id)).toContain('goVault');
     expect(bindingKeys('goVault')).toEqual(['g e']);
   });

@@ -267,8 +267,8 @@ export interface RoutinesSearch {
   runs?: string;
 }
 
-export type VaultDialog = 'import' | 'export' | 'recovery';
-const VAULT_DIALOGS: readonly VaultDialog[] = ['import', 'export', 'recovery'];
+export type VaultDialog = 'import' | 'export' | 'recovery' | 'mailbox';
+const VAULT_DIALOGS: readonly VaultDialog[] = ['import', 'export', 'recovery', 'mailbox'];
 
 export interface VaultSearch {
   /** Open the New entry dialog (the palette's "New entry"). */

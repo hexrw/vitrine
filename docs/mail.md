@@ -1,8 +1,8 @@
 # Mailboxes
 
-Sessions read the mail of the mailboxes the owner gives them, with `vitrine mail` (below), while the vault is on and unlocked and the setting **Mailboxes** is on (Settings, Vault; off by default). Built: the mailbox as a kind of vault entry, a read-only IMAP reader, the extractor that finds a verification code or sign-in link in one mail, and the command with its routes. The Mailboxes dialog, the line in the installed instructions, the allow rule and `vitrine access` come next.
+Sessions read the mail of the mailboxes the owner gives them, with `vitrine mail` (below), while the vault is on and unlocked and the setting **Mailboxes** is on (Settings, Vault; off by default). Built: the mailbox as a kind of vault entry, a read-only IMAP reader, the extractor that finds a verification code or sign-in link in one mail, the command with its routes, and the owner's side on the Vault page (adding, testing and showing a mailbox). The line in the installed instructions, the allow rule and `vitrine access` come next.
 
-Files: the command `src/cli/mail.ts`, its routes `src/server/mail-agent-routes.ts`, the reader `src/core/mail/imap.ts`, MIME decoding `src/core/mail/mime.ts`, the code finder `src/core/mail/codes.ts`, the provider presets `src/core/mail/providers.ts`, the extractor `src/core/mail/extract.ts`, HTML as text `src/core/mail/html.ts`, the sender and its registrable domain `src/core/mail/sender.ts`, the words, formats and host lists `src/core/mail/formats.ts`. Tests: `tests/mail-cli.test.ts` and `tests/mail-routes.test.ts` (invented mails in `tests/mail-agent-env.ts`) and `tests/mail-imap.test.ts` against the scripted server in `tests/imap-stub.ts`, `tests/mail-extract.test.ts` over the invented mails in `tests/mail-fixtures.ts`, the entry kind in `tests/vault.test.ts`.
+Files: the command `src/cli/mail.ts`, its routes `src/server/mail-agent-routes.ts`, the reader `src/core/mail/imap.ts`, MIME decoding `src/core/mail/mime.ts`, the code finder `src/core/mail/codes.ts`, the provider presets `src/shared/mail-presets.ts` (re-exported by `src/core/mail/providers.ts`; the page reads the same data), the owner's Test `src/core/mail/check.ts`, the extractor `src/core/mail/extract.ts`, HTML as text `src/core/mail/html.ts`, the sender and its registrable domain `src/core/mail/sender.ts`, the words, formats and host lists `src/core/mail/formats.ts`. The page: `web/src/features/vault/mailbox-dialog.tsx`, its logic `web/src/lib/mailbox.ts`. Tests: `tests/vault-mailbox-test.test.ts` (the Test routes), `web/src/lib/mailbox.test.ts`, `tests/mail-cli.test.ts` and `tests/mail-routes.test.ts` (invented mails in `tests/mail-agent-env.ts`) and `tests/mail-imap.test.ts` against the scripted server in `tests/imap-stub.ts`, `tests/mail-extract.test.ts` over the invented mails in `tests/mail-fixtures.ts`, the entry kind in `tests/vault.test.ts`.
 
 ## A mailbox is all or nothing
 
@@ -89,11 +89,31 @@ A reset mail's line says `a password-reset mail`. Several that fit equally are p
 
 **The record.** Each use is a line of the vault's record ([vault.md](vault.md), "The record"): act `mail`, the mailbox's entry, and in the detail the kind of read (`folders`, `list`, `search`, `read`, `code`, `link`) and how the caller was found; never a folder, a subject, an address, a code or a body. One line a minute per caller, mailbox and kind, as `listed` is folded; the mailboxes listed are a `listed` line (`mailboxes; ...`).
 
-**The setting** `mailboxes` (Settings, Vault, off by default) is the owner's alone, like the vault's own settings. `vitrine access` does not offer `vitrine mail` yet.
+**The setting** `mailboxes` (Settings, Vault, off by default; also the switch on the Vault page while it is off) is the owner's alone, like the vault's own settings. `vitrine access` does not offer `vitrine mail` yet.
+
+## The owner's side
+
+On the Vault page ([vault.md](vault.md), "The page"), while the vault is on and unlocked. The `mailboxes` setting does not gate any of it: mailboxes can be added and tested with it off, and sessions read none until it is on.
+
+**Add mailbox** is a button beside New entry, an entry of the page's menu, a palette entry (Advanced mode, or the simple mode with the vault on, like the vault's other entries; `?open=mailbox`) and the key M. The dialog:
+
+- **The address first.** Its domain picks the preset (`serverChoice` in `web/src/lib/mailbox.ts` over `MAIL_PRESETS`): the server and port are filled and shown as a line, with which password the provider needs and its own help link (the preset's `password` and `help`); "Use another server" types one instead. A domain without a preset shows the server and port fields (993 by default). A provider the presets mark not yet (Proton Mail, Outlook.com) is said plainly with the reason and its help link, and neither Test nor Add runs.
+- **User name** and **Name** default to the address when left empty. **Password** is a password field; on an edit an empty one keeps the stored password.
+- **Vault**: the same picker entries use, with one sentence under it saying what the choice means: Global, every session may read all mail in this mailbox, password-reset links included; a project's vault, that project's sessions may.
+- **Test** signs in with what is typed and answers one sentence; a change to any field takes the last answer away. While the setting is off, the dialog says mailboxes can be added now but sessions cannot read them until it is on, with its switch.
+
+**Test** (`checkMailbox` in `check.ts`): one connection under a 20-second deadline: sign in, list the folders, ask INBOX for its newest mail (its headers are read on the server and dropped; only the time is kept), log out. The answer is `{ reached, folders, newest, reason }`: reached with the folders' count and when the newest mail arrived (or an empty inbox), or the reason the page words: `auth` (the user name or password refused), `connect` (not reached), `tls` (no TLS on that port or a certificate that does not check), `timeout`, `closed`, `protocol`, `other`. It never holds a mail's sender, subject or text, nor any word the server said. Two owner-only routes, with the page routes' checks ([vault.md](vault.md), "Routes"):
+
+| Route | Signs in with | Recorded |
+|---|---|---|
+| `POST /api/vault/mailbox-test` `{ address, host?, port?, username?, password }` | What the dialog has typed; host and port from the preset when absent; a provider marked not yet is refused (400) before any connection | No: no entry is used |
+| `POST /api/vault/entries/:id/test` `{ host?, port?, username? }` | The stored mailbox, any of these given over it (an edit with no new password); the password is always the stored one | Act `mail`, detail `test`, by this page; a bad request or a login is refused before the sign-in is taken |
+
+**A mailbox on the page.** Listed with the logins of its vault, told apart by a mail icon and the word Mailbox, its address where a login shows its site, and Test as its row's button (the answer in a toast); its menu adds Test to a login's. Its sheet shows the address, the server (`host:port`) and the user name, says that sessions cannot get this password through `vitrine vault get` or `run`, and offers Test (the answer under it), Edit (this dialog again), Move to and Delete; its record shows only its mail acts: when, who and which kind of read (`listed the folders`, `listed mails`, `searched`, `read a mail`, `looked for a code`, `looked for a link`, `tested`), never a mail's words. While the setting is off and the vault holds a mailbox, the page says so above the vaults, with the switch.
 
 ## Not built yet
 
-The Mailboxes dialog (add a mailbox, with a Test button) and the web import's `kind`/`mailbox`; the line in `instructions.md`, the allow rule in `ALLOW_RULES` and `vitrine access` offering `vitrine mail`, all three only while the setting is on.
+The web import's `kind`/`mailbox` (re-importing a Vitrine export turns a mailbox into a login); the line in `instructions.md`, the allow rule in `ALLOW_RULES` and `vitrine access` offering `vitrine mail`, all three only while the setting is on.
 
 # The extractor
 

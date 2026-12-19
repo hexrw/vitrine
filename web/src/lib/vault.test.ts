@@ -84,6 +84,7 @@ describe('rows', () => {
       vault: 'shop',
       hasPassword: true,
       has2fa: true,
+      mailbox: false,
     });
     expect(vaultRow(summary({ id: 'e2', name: 'x' }), [GLOBAL], project).has2fa).toBe(false);
   });
