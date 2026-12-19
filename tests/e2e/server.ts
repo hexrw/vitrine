@@ -14,11 +14,12 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { startFakeComposio } from '../composio-stub.ts';
 import { fakeIconCdn } from '../fake-icon-cdn.ts';
 import { bareRepository, stubCredentials, stubGitHub, writeFakeGh } from '../github-stub.ts';
 import { startFakeJira } from '../jira-stub.ts';
 import { MAIN, writeFakeClaude } from '../sessions-env.ts';
-import { GITHUB, TICKET_SEARCH } from './fixture.ts';
+import { COMPOSIO_KEY, GITHUB, TICKET_SEARCH } from './fixture.ts';
 import { seed } from './seed.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-e2e-')));
@@ -120,6 +121,10 @@ writeFileSync(
 // Icons come from a stand-in for the npm CDN (tests/fake-icon-cdn.ts): nothing reaches esm.sh.
 const iconCdn = fakeIconCdn();
 process.env.VITRINE_ICON_CDN = iconCdn.url;
+// Composio, faked (tests/composio-stub.ts): its client is pointed here. The setting stays off and
+// no key is kept until a spec adds one (tests/e2e/composio.e2e.ts); nothing reaches Composio.
+const composio = startFakeComposio({ key: COMPOSIO_KEY });
+process.env.VITRINE_COMPOSIO_API = composio.url;
 
 // Imported only now: the store's paths come from the environment set above.
 const { serve } = await import('../../src/server/serve.ts');

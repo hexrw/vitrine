@@ -59,9 +59,9 @@ export interface SettingsSearch {
   q?: string;
   /**
    * What of the page to open at once, then forgotten (the palette's): the herdr import; the
-   * Connections row's Add buttons.
+   * Connections row's Add buttons; Composio's Connect an app.
    */
-  open?: 'herdr' | 'connection';
+  open?: 'herdr' | 'connection' | 'composio-connect';
 }
 
 /** The Settings page's address: the search it opens with, a dialog; anything else is dropped. */
@@ -69,7 +69,9 @@ export function parseSettingsSearch(raw: Record<string, unknown>): SettingsSearc
   const q = typeof raw.q === 'string' ? raw.q.slice(0, 100) : '';
   return {
     ...(q.trim() ? { q } : {}),
-    ...(raw.open === 'herdr' || raw.open === 'connection' ? { open: raw.open } : {}),
+    ...(raw.open === 'herdr' || raw.open === 'connection' || raw.open === 'composio-connect'
+      ? { open: raw.open }
+      : {}),
   };
 }
 

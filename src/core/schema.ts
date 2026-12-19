@@ -1823,3 +1823,46 @@ export const vaultUses = sqliteTable(
     index('vault_uses_entry').on(table.entryId, table.at),
   ],
 );
+
+// ------------------------------------------------------------------------------ composio
+// Composio's apps (src/core/composio/apps.ts, docs/composio.md "Apps"): one row per account
+// Vitrine's Composio user connected, with the scope and mode Vitrine keeps for it. No secret: the
+// account's tokens stay at Composio, the project key in connections.json.
+export const composioApps = sqliteTable(
+  'composio_apps',
+  {
+    id: text('id').primaryKey(),
+    /** The Composio user the account belongs to (vitrine_…), as the login named it then. */
+    userId: text('user_id').notNull(),
+    /** Composio's toolkit slug: gmail, outlook. */
+    toolkit: text('toolkit').notNull(),
+    /** The toolkit's name as the catalogue gave it. */
+    name: text('name'),
+    /** Composio's connected-account id (ca_…); null until the service names one. */
+    accountId: text('account_id'),
+    alias: text('alias'),
+    /** The account as the service named it (an address) when last read. */
+    label: text('label'),
+    /** pending, active, failed, expired, inactive, gone or removing (types.ts, ComposioAppState). */
+    state: text('state').notNull().default('pending'),
+    /** What went wrong last, in words. */
+    problem: text('problem'),
+    /** all or projects. */
+    scope: text('scope').notNull().default('all'),
+    /** JSON array of project ids, for the `projects` scope. */
+    projectIds: text('project_ids').notNull().default('[]'),
+    /** read or all. */
+    mode: text('mode').notNull().default('read'),
+    /** Until when a pending sign-in is waited for. */
+    linkExpiresAt: integer('link_expires_at'),
+    connectedAt: integer('connected_at'),
+    /** Revoked at the app's provider by a removal that has not finished deleting. */
+    revokedAt: integer('revoked_at'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('composio_apps_user').on(table.userId, table.createdAt),
+    index('composio_apps_account').on(table.accountId),
+  ],
+);

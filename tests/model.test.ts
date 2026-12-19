@@ -1591,8 +1591,10 @@ describe("upgrading to the master's entries on events", () => {
 });
 
 describe('upgrading to the modes', () => {
-  // The last step: Advanced mode for a store that was already in use.
-  const MODE_STEP = MIGRATIONS.length - 1;
+  // Advanced mode for a store that was already in use: the step that writes its row.
+  const MODE_STEP = MIGRATIONS.findIndex(
+    (step) => typeof step === 'string' && step.includes("'advancedMode'"),
+  );
   const advanced = (d: Db) =>
     d.sqlite.query("SELECT value FROM settings WHERE key = 'advancedMode'").get() as {
       value: string;
@@ -1608,7 +1610,8 @@ describe('upgrading to the modes', () => {
     return path;
   };
 
-  test('the step is the last one and adds no table or column', () => {
+  test('the step adds no table or column', () => {
+    expect(MODE_STEP).toBeGreaterThan(0);
     const step = MIGRATIONS[MODE_STEP];
     expect(typeof step).toBe('string');
     expect(String(step)).toContain("'advancedMode'");
@@ -1649,5 +1652,46 @@ describe('upgrading to the modes', () => {
     const fresh = open(join(HOME, 'new-mode.db'));
     expect(advanced(fresh)).toBeNull();
     fresh.sqlite.close();
+  });
+});
+
+describe("upgrading to Composio's apps", () => {
+  // The last step: the table of Composio's apps.
+  const APPS_STEP = MIGRATIONS.length - 1;
+
+  test('the step is the last one and makes only composio_apps', () => {
+    const step = String(MIGRATIONS[APPS_STEP]);
+    expect(step).toContain('CREATE TABLE IF NOT EXISTS composio_apps');
+    expect(step).not.toMatch(/ALTER|DROP|hosted_sessions/);
+  });
+
+  test('a store gains the empty table, keeps the rest, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-composio-apps.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE composio_apps;
+       INSERT INTO settings (key, value, updated_at) VALUES ('composio', 'true', 1);
+       PRAGMA user_version = ${APPS_STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM composio_apps').get()).toEqual({ n: 0 });
+    expect(describeDb(up.sqlite, 'composio_apps')).toEqual(describeSchema(schema.composioApps));
+    expect(up.sqlite.query("SELECT value FROM settings WHERE key = 'composio'").get()).toEqual({
+      value: 'true',
+    });
+    // A row with only what an older build would write: the defaults fill the rest.
+    up.sqlite.exec(
+      `INSERT INTO composio_apps (id, user_id, toolkit, created_at, updated_at)
+         VALUES ('a1', 'vitrine_000000000001', 'gmail', 1, 1);
+       PRAGMA user_version = ${APPS_STEP};`,
+    );
+    up.sqlite.close();
+    const again = open(path);
+    expect(
+      again.sqlite.query('SELECT state, scope, project_ids, mode FROM composio_apps').all(),
+    ).toEqual([{ state: 'pending', scope: 'all', project_ids: '[]', mode: 'read' }]);
+    again.sqlite.close();
   });
 });

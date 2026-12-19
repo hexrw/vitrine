@@ -2,6 +2,7 @@
 // project API key (a password field, sent once and never shown again), its region, Test (asks
 // Composio who the key is), Save (tests first, keeps nothing when it fails) and Remove. Off, it
 // says how to turn Composio on; a kept key can still be removed. The logic is in lib/composio.ts.
+// Under a kept key that tests, the apps connected through it (composio-apps.tsx).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
@@ -43,9 +44,11 @@ import {
   isComposioRegion,
   keptLine,
 } from '@/lib/composio';
+import { appsShown } from '@/lib/composio-apps';
 import { COMPOSIO } from '@/lib/glossary-composio';
 import { CONNECTIONS } from '@/lib/glossary-tickets';
 import { cn } from '@/lib/utils';
+import { ComposioApps } from './composio-apps';
 import { type Outcome, OutcomeLine, why } from './connection-form';
 
 const refreshKeys = [['connections']] as const;
@@ -174,7 +177,14 @@ function KeyForm({
 }
 
 /** The Composio entry: `on` is the `composio` setting. */
-export function ComposioEntry({ on }: { on: boolean }) {
+export function ComposioEntry({
+  on,
+  connect = { open: false, onOpened: () => undefined },
+}: {
+  on: boolean;
+  /** The palette's Connect an app: its dialog opens once the apps show. */
+  connect?: { open: boolean; onOpened: () => void };
+}) {
   const queryClient = useQueryClient();
   const { data, error, refetch, isFetching } = useQuery(connectionsQuery);
   const kept = composioOf(data?.connections ?? []);
@@ -274,6 +284,7 @@ export function ComposioEntry({ on }: { on: boolean }) {
           onCancel={() => setChanging(false)}
         />
       )}
+      {appsShown(view.kind, view.kept) && <ComposioApps connect={connect} />}
     </>
   );
   return (

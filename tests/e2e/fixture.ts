@@ -7,6 +7,9 @@
  * (Advanced mode, which the last migration turns on for such a store; simple-mode.e2e.ts takes it
  * off to see a new install). A spec that resets settings puts these back after.
  */
+/** The only project key the e2e server's fake Composio accepts (tests/composio-stub.ts). */
+export const COMPOSIO_KEY = 'ak_e2eFakeComposioKey0123456789';
+
 export const SEEDED_SETTINGS = { sessionDefaultView: 'terminal', advancedMode: true } as const;
 
 /** The sessions, one per board state, with and without evidence. */
