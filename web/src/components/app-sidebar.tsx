@@ -12,6 +12,7 @@ import {
   HardDrive,
   Inbox,
   Keyboard,
+  Layers,
   LayoutGrid,
   Library,
   Lightbulb,
@@ -55,6 +56,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { helperOnMac, setHelperOpen } from '@/features/helper/helper-store';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
+import { useMode } from '@/hooks/use-mode';
 import { useRootScale } from '@/hooks/use-root-scale';
 import { boardTally } from '@/lib/board';
 import {
@@ -84,8 +86,10 @@ import {
   TODO_PAGE,
   VAULT_PAGE,
 } from '@/lib/glossary';
+import { ADVANCED_MODE, MODE } from '@/lib/glossary-mode';
 import { CALENDAR_PAGE } from '@/lib/glossary-reminders';
 import { ROUTINES_PAGE } from '@/lib/glossary-routine-mark';
+import { columnShows } from '@/lib/modes';
 import { sidebarLayout } from '@/lib/sidebar';
 import { cn } from '@/lib/utils';
 import { oneTabStop } from './one-tab-stop';
@@ -486,20 +490,28 @@ export function AppSidebar({
   const improvements = settings?.improvements !== false;
   // The vault's page shows in the column only while its setting is on (docs/vault.md).
   const vault = settings?.vault === true;
+  // The simple mode's column (lib/modes.ts): Sessions, To do, the Inbox, Usage, Search, Settings.
+  const modes = useMode();
   const icons = columnIcons(
     layout.main.filter(
       (id) =>
-        id !== 'unread' && (improvements || id !== 'improvements') && (vault || id !== 'vault'),
+        id !== 'unread' &&
+        (improvements || id !== 'improvements') &&
+        (vault || id !== 'vault') &&
+        columnShows(id, modes.ctx),
     ),
   );
+  const system = layout.system.filter((id) => columnShows(id, modes.ctx));
+  const masterShown = master && columnShows('master', modes.ctx);
+  // The switch between the modes; a phone is always simple and has none.
+  const switchable = !modes.phone;
+  const advanced = modes.mode === 'advanced';
   const size = 28 * scale;
   const gap = 2 * scale;
-  const fixed = 3 + (master ? 1 : 0) + (helper ? 1 : 0);
+  const fixed = 3 + (masterShown ? 1 : 0) + (helper ? 1 : 0) + (switchable ? 1 : 0);
   const measured = !collapsed && rowWidth > 0;
   const top = measured ? topRow(icons, rowWidth, size, gap) : { shown: icons, more: [] };
-  const foot = measured
-    ? footRow(layout.system, fixed, rowWidth, size, gap)
-    : { shown: layout.system, more: [] };
+  const foot = measured ? footRow(system, fixed, rowWidth, size, gap) : { shown: system, more: [] };
 
   const badge = (page: Page) => {
     if (page === 'board' && tally.waiting > 0)
@@ -622,7 +634,7 @@ export function AppSidebar({
         <SidebarFooter className="px-1.5 pt-1 pb-2 group-data-[collapsible=icon]:px-1">
           <ul aria-label={COLUMN.foot} className={ROW} {...rowKeys}>
             {icon('settings', footSide)}
-            {master && icon('master', footSide)}
+            {masterShown && icon('master', footSide)}
             {helper && (
               <li className="flex">
                 <Tip text={`${ASK_HELPER} (${helperOnMac() ? '⌘J' : 'Ctrl+J'})`} side={footSide}>
@@ -673,6 +685,26 @@ export function AppSidebar({
                 </Button>
               </Tip>
             </li>
+            {switchable && (
+              <li className="flex">
+                <Tip text={advanced ? MODE.footOn : MODE.footOff} side={footSide}>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={ADVANCED_MODE}
+                    aria-pressed={advanced}
+                    data-mode-switch=""
+                    className={cn(
+                      footButton,
+                      advanced && 'bg-sidebar-accent text-sidebar-accent-foreground',
+                    )}
+                    onClick={() => modes.turn(!advanced)}
+                  >
+                    <Layers aria-hidden="true" />
+                  </Button>
+                </Tip>
+              </li>
+            )}
             {/* The system pages after a gap, as far as the row has room. */}
             {foot.shown.length + foot.more.length > 0 && (
               <li aria-hidden="true" className="flex-1 group-data-[collapsible=icon]:hidden" />

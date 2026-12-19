@@ -10,7 +10,9 @@ import {
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
 import { lastBoardSearch } from '@/features/board/last-search';
-import { EVERYTHING } from '@/lib/glossary';
+import { useMode } from '@/hooks/use-mode';
+import { EVERYTHING, SESSIONS_PAGE } from '@/lib/glossary';
+import { pageShows } from '@/lib/modes';
 import { cn } from '@/lib/utils';
 import { AppHeader } from './app-header';
 
@@ -36,6 +38,8 @@ export function PageFrame({
   children: React.ReactNode;
 }) {
   const trail = parents ?? [];
+  // The simple mode has no Everything: the pages under it sit under Sessions (lib/modes.ts).
+  const home = pageShows('/everything', useMode().ctx);
   return (
     <>
       <AppHeader actions={actions}>
@@ -56,13 +60,23 @@ export function PageFrame({
               <BreadcrumbItem className={crumb ? 'shrink-0 max-sm:hidden' : undefined}>
                 {crumb ? (
                   <BreadcrumbLink asChild>
-                    <Link
-                      to="/everything"
-                      search={lastBoardSearch()}
-                      className="text-muted-foreground no-underline"
-                    >
-                      {EVERYTHING}
-                    </Link>
+                    {home ? (
+                      <Link
+                        to="/everything"
+                        search={lastBoardSearch()}
+                        className="text-muted-foreground no-underline"
+                      >
+                        {EVERYTHING}
+                      </Link>
+                    ) : (
+                      <Link
+                        to="/sessions/{-$id}"
+                        params={{ id: undefined }}
+                        className="text-muted-foreground no-underline"
+                      >
+                        {SESSIONS_PAGE}
+                      </Link>
+                    )}
                   </BreadcrumbLink>
                 ) : (
                   <BreadcrumbPage>{EVERYTHING}</BreadcrumbPage>

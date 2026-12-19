@@ -21,6 +21,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { ErrorHosts } from '@/features/errors/error-host';
 import { HelperHost } from '@/features/helper/helper-host';
 import { InboxHost } from '@/features/inbox/inbox-host';
+import { publishMode } from '@/features/mode/mode-store';
 import { PaletteHost } from '@/features/palette/palette-host';
 import { RemindHost } from '@/features/reminders/remind-host';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
@@ -29,6 +30,7 @@ import { ShortcutsHost } from '@/features/shortcuts/shortcuts-host';
 import { NotifyHost } from '@/features/terminal/notify-host';
 import { useAppearance } from '@/hooks/use-appearance';
 import { useWindowTitle } from '@/hooks/use-document-title';
+import { useMode } from '@/hooks/use-mode';
 import { useRootScale } from '@/hooks/use-root-scale';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { useTheme } from '@/hooks/use-theme';
@@ -123,6 +125,8 @@ export function RootLayout(): ReactNode {
   const waiting = useWindowTitle(boardTally(sessions).waiting);
   useFaviconBadge(waiting);
   useFocusOnNavigate();
+  // The key listener, which is no component, reads the mode from here (lib/modes.ts KEYS).
+  publishMode(useMode().ctx);
   useShortcuts('everywhere', {
     help: () => setShortcutsOpen(true),
     // Plain Everything, as the sidebar's link goes: no filters, the default view.

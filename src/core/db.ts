@@ -651,6 +651,15 @@ export const MIGRATIONS: readonly Migration[] = [
      entry_name TEXT, detail TEXT);
    CREATE INDEX IF NOT EXISTS vault_uses_at ON vault_uses (at);
    CREATE INDEX IF NOT EXISTS vault_uses_entry ON vault_uses (entry_id, at);`,
+  // Advanced mode (the advancedMode setting, docs/web.md): a new install starts in the simple
+  // mode, while a store that already holds sessions or settings when this build first opens it
+  // keeps the full app it had. checksSince is the store's own row, which every store gains from
+  // an earlier step, so it does not count. Data only: a settings row, no table changes; INSERT OR
+  // IGNORE keeps any choice already made.
+  `INSERT OR IGNORE INTO settings (key, value, updated_at)
+     SELECT 'advancedMode', 'true', CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
+     WHERE EXISTS (SELECT 1 FROM sessions) OR EXISTS (SELECT 1 FROM hosted_sessions)
+        OR EXISTS (SELECT 1 FROM settings WHERE key <> 'checksSince');`,
 ];
 
 /**

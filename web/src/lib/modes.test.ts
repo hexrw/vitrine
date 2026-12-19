@@ -1,0 +1,404 @@
+// The mode table (modes.ts) has an answer for everything the app offers, and says what the simple
+// mode shows. A new route, palette entry, key, menu, menu entry or Settings group fails here until
+// the table says whether the simple mode shows it.
+import { describe, expect, test } from 'bun:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { SETTING_GROUPS } from '@shared/settings-registry';
+import { SIDEBAR_ITEMS } from '@shared/sidebar-items';
+import type { HostedSession } from '@shared/types';
+import { CONNECTIONS_PALETTE } from './connections';
+import { inboxMenu } from './inbox-menu';
+import { KEYMAP, SCOPES } from './keymap';
+import {
+  COLUMN,
+  columnShows,
+  KEY_SCOPES,
+  KEYS,
+  keyAnswers,
+  keyShows,
+  MENUS,
+  type MenuName,
+  type ModeContext,
+  menuIn,
+  modeOf,
+  ownChoice,
+  PAGE_MENUS,
+  PAGES,
+  PALETTE,
+  pageShows,
+  paletteShows,
+  parseOwnMode,
+  partShows,
+  SETTINGS_GROUPS,
+  settingsGroupShows,
+  shows,
+  startIn,
+} from './modes';
+import type { MenuEntry } from './row-menu';
+import {
+  barMenu,
+  choiceMenu,
+  headingMenu,
+  pageMenu,
+  type SessionMenuContext,
+  sessionMenu,
+} from './session-menu';
+import { todoMenu } from './todo-menu';
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const SIMPLE: ModeContext = { mode: 'simple', vault: false };
+const SIMPLE_VAULT: ModeContext = { mode: 'simple', vault: true };
+const ADVANCED: ModeContext = { mode: 'advanced', vault: false };
+
+/** Every route's path, as router.tsx declares it. */
+const ROUTES = [...read('../router.tsx').matchAll(/\bpath: '([^']+)'/g)].map((m) => m[1] ?? '');
+
+/** Every palette entry's id as command-palette.tsx writes it: `id: '…'`, a tuple's first word, `id: \`x:…\``. */
+const PALETTE_SOURCE = read('../features/palette/command-palette.tsx');
+const PALETTE_IDS = [
+  ...[...PALETTE_SOURCE.matchAll(/\bid: '([^']+)'/g)].map((m) => m[1] ?? ''),
+  ...[...PALETTE_SOURCE.matchAll(/\[\s*'([a-z-]+)',\s*`/g)].map((m) => m[1] ?? ''),
+  ...[...PALETTE_SOURCE.matchAll(/\bid: `([a-z-]+:)\$\{/g)].map((m) => m[1] ?? ''),
+  ...Object.values(CONNECTIONS_PALETTE).map((e) => e.id),
+];
+
+/** Every row or page menu the lib builds, by the name its builder has. */
+const BUILDERS = readdirSync(new URL('.', import.meta.url))
+  .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+  .flatMap((f) => [...read(`./${f}`).matchAll(/export function (\w+Menu)\(/g)].map((m) => m[1]));
+
+/** Each builder's answer: a menu of the table, or the hidden page whose menu it is. */
+const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
+  sessionMenu: 'session',
+  barMenu: 'session',
+  choiceMenu: 'choice',
+  headingMenu: 'heading',
+  pageMenu: 'page',
+  todoMenu: 'todo',
+  inboxMenu: 'inbox',
+  cardMenu: 'card',
+  skillMenu: 'skill',
+  routineMenu: 'routine',
+  entryMenu: 'vaultEntry',
+  improvementMenu: 'improvement',
+  changeMenu: 'change',
+  memoryMenu: 'memory',
+};
+
+const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
+  id: 'h1',
+  title: 'Notes',
+  cwd: '/Users/me/Work/shop',
+  claudeSessionId: 'c1',
+  backing: 'terminal',
+  state: 'running',
+  position: 0,
+  origin: 'new',
+  originRef: null,
+  pid: 1,
+  exitCode: null,
+  cols: 80,
+  rows: 24,
+  createdAt: 1,
+  updatedAt: 1,
+  startedAt: 1,
+  exitedAt: null,
+  lastAttachedAt: null,
+  status: 'idle',
+  waitingFor: null,
+  viewers: 0,
+  project: null,
+  ...over,
+});
+
+const ctx = (over: Partial<SessionMenuContext> = {}): SessionMenuContext => ({
+  daemon: true,
+  open: false,
+  chosen: false,
+  unseen: true,
+  ...over,
+});
+
+const withSubs = (entries: readonly MenuEntry[]) =>
+  entries.flatMap((e) => (e.sub ? [e, ...e.sub] : [e])).map((e) => e.id);
+
+/** Every entry each menu of the simple mode's pages can show, over a row's states. */
+const MENU_ENTRIES: Record<MenuName, string[]> = {
+  session: withSubs([
+    ...sessionMenu(hosted(), ctx()),
+    ...sessionMenu(hosted(), ctx({ open: true, list: 'shown' })),
+    ...sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, view: 'terminal' })),
+    ...sessionMenu(hosted({ state: 'sleeping', status: null }), ctx()),
+    ...sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx()),
+    ...sessionMenu(
+      hosted(),
+      ctx({
+        groups: { shown: true, to: [{ id: 'g1', name: 'Release' }], inGroup: true, off: null },
+      }),
+    ),
+    ...barMenu(hosted(), { ...ctx({ open: true }), selection: true, asShown: false }),
+  ]),
+  choice: withSubs([
+    ...choiceMenu([hosted(), hosted({ id: 'h2', archivedAt: 1 })], { daemon: true }),
+    ...choiceMenu([hosted({ state: 'sleeping', status: null })], { daemon: true }),
+  ]),
+  heading: withSubs([
+    ...headingMenu({
+      kind: 'project',
+      label: 'shop',
+      collapsed: false,
+      project: true,
+      groups: true,
+    }),
+    ...headingMenu({ kind: 'group', collapsed: true, first: false, last: false }),
+  ]),
+  page: withSubs([
+    ...pageMenu(
+      { archived: false, prUrl: 'https://github.com/example/shop/pull/1' },
+      {
+        rename: true,
+        resume: true,
+      },
+    ),
+    ...pageMenu({ archived: true, prUrl: null }, { rename: false, resume: false }),
+  ]),
+  todo: (['open', 'closed'] as const).flatMap((view) =>
+    withSubs(
+      todoMenu(
+        {
+          record: { kind: 'action', draft: 'Hello', link: 'https://example.com' },
+          session: { hostedId: 'h1' },
+        } as unknown as Parameters<typeof todoMenu>[0],
+        { view, selected: false, history: false, busy: false } as Parameters<typeof todoMenu>[1],
+      ),
+    ),
+  ),
+  inbox: withSubs(
+    inboxMenu(
+      { readAt: null, about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' } },
+      { open: false, path: '/s/c1', kind: 'Note' },
+    ),
+  ),
+};
+
+describe('the table answers for everything the app offers', () => {
+  test('every route, and nothing that is no route', () => {
+    expect(ROUTES.length).toBeGreaterThan(20);
+    expect([...new Set(ROUTES)].sort()).toEqual(Object.keys(PAGES).sort());
+  });
+
+  test('every page of the column and its other buttons', () => {
+    for (const item of SIDEBAR_ITEMS) expect(COLUMN[item]).toBeDefined();
+  });
+
+  test('every palette entry, and nothing the palette no longer has', () => {
+    expect(PALETTE_IDS.length).toBeGreaterThan(40);
+    const unanswered = PALETTE_IDS.filter((id) => !(id in PALETTE));
+    expect(unanswered).toEqual([]);
+    const gone = Object.keys(PALETTE).filter((id) => !PALETTE_IDS.includes(id));
+    expect(gone).toEqual([]);
+  });
+
+  test('every key: its own answer or its screen’s, and each that answers everywhere by name', () => {
+    expect(Object.keys(KEY_SCOPES).sort()).toEqual([...SCOPES].sort());
+    for (const scope of SCOPES) {
+      for (const binding of KEYMAP[scope]) {
+        expect(KEYS[binding.id] ?? KEY_SCOPES[scope]).toBeDefined();
+        if (scope === 'everywhere')
+          expect([binding.id, KEYS[binding.id]]).toEqual([binding.id, expect.any(String)]);
+      }
+    }
+    const ids = new Set(SCOPES.flatMap((s) => KEYMAP[s].map((b) => b.id)));
+    expect(Object.keys(KEYS).filter((id) => !ids.has(id as never))).toEqual([]);
+  });
+
+  test('every menu the lib builds is in the table, or follows the hidden page it belongs to', () => {
+    expect(BUILDERS.length).toBeGreaterThan(10);
+    for (const builder of BUILDERS) {
+      const name = BUILT[builder ?? ''];
+      expect([builder, name]).toEqual([builder, expect.any(String)]);
+      expect(name !== undefined && (name in MENUS || name in PAGE_MENUS)).toBe(true);
+    }
+    // A hidden page's menu follows a page that the simple mode hides.
+    for (const page of Object.values(PAGE_MENUS)) expect(pageShows(page, SIMPLE)).toBe(false);
+  });
+
+  test('every entry those menus show, over a row’s states', () => {
+    for (const [menu, ids] of Object.entries(MENU_ENTRIES)) {
+      const table = MENUS[menu as MenuName] as Readonly<Record<string, string>>;
+      expect([menu, ids.filter((id) => !(id in table))]).toEqual([menu, []]);
+    }
+  });
+
+  test('every group of the Settings page, its own sections too', () => {
+    const laidOut = read('../features/settings/settings-page.tsx').match(
+      /const LAID_OUT = \[([^\]]+)\]/,
+    )?.[1];
+    const own = [...(laidOut ?? '').matchAll(/'([a-z-]+)'/g)].map((m) => m[1] ?? '');
+    expect(own.length).toBeGreaterThan(5);
+    const ids = [...SETTING_GROUPS.map((g) => g.id), ...own];
+    expect(ids.filter((id) => !(id in SETTINGS_GROUPS))).toEqual([]);
+  });
+});
+
+describe('what the simple mode shows', () => {
+  test('the column: Sessions, To do, the Inbox, Usage, Search, Settings and the foot’s buttons', () => {
+    const shown = Object.keys(COLUMN).filter((p) => columnShows(p as keyof typeof COLUMN, SIMPLE));
+    expect(shown.sort()).toEqual(
+      [
+        'inbox',
+        'todo',
+        'sessions',
+        'usage',
+        'settings',
+        'search',
+        'helper',
+        'shortcuts',
+        'theme',
+        'mode',
+      ].sort(),
+    );
+    expect(columnShows('vault', SIMPLE)).toBe(false);
+    expect(columnShows('vault', SIMPLE_VAULT)).toBe(true);
+    for (const p of Object.keys(COLUMN))
+      expect(columnShows(p as keyof typeof COLUMN, ADVANCED)).toBe(true);
+  });
+
+  test('pages: the hidden ones are Everything, Day by day, Projects, Skills, Routines, Improvements, the Master page and the rest', () => {
+    for (const path of [
+      '/sessions/{-$id}',
+      '/s/$id',
+      '/todo',
+      '/inbox',
+      '/search',
+      '/settings',
+      '/usage',
+    ])
+      expect(pageShows(path, SIMPLE)).toBe(true);
+    for (const path of [
+      '/everything',
+      '/days',
+      '/projects',
+      '/skills/{-$id}',
+      '/routines',
+      '/improvements',
+      '/master',
+      '/calendar',
+    ])
+      expect(pageShows(path, SIMPLE)).toBe(false);
+    expect(pageShows('/vault', SIMPLE)).toBe(false);
+    expect(pageShows('/vault', SIMPLE_VAULT)).toBe(true);
+    // A path the table does not know (not found) is never hidden.
+    expect(pageShows('/nowhere', SIMPLE)).toBe(true);
+  });
+
+  test('the palette: by id and by prefix', () => {
+    expect(paletteShows('new-session', SIMPLE)).toBe(true);
+    expect(paletteShows('board', SIMPLE)).toBe(false);
+    expect(paletteShows('mode', SIMPLE)).toBe(true);
+    expect(paletteShows('new-in:p1', SIMPLE)).toBe(true);
+    expect(paletteShows('project:p1', SIMPLE)).toBe(false);
+    expect(paletteShows('project:p1', ADVANCED)).toBe(true);
+    expect(paletteShows('vault-lock', SIMPLE_VAULT)).toBe(true);
+  });
+
+  test('keys: the way to a hidden page does nothing; a shown screen’s keys answer, bar the Activity panel’s', () => {
+    expect(keyShows('goBoard', 'everywhere', SIMPLE)).toBe(false);
+    expect(keyShows('goTodo', 'everywhere', SIMPLE)).toBe(true);
+    expect(keyShows('board.next', 'board', SIMPLE)).toBe(false);
+    expect(keyShows('terminals.next', 'terminals', SIMPLE)).toBe(true);
+    expect(keyShows('terminals.activity', 'terminals', SIMPLE)).toBe(false);
+    expect(keyShows('goVault', 'everywhere', SIMPLE_VAULT)).toBe(true);
+    expect(keyShows('goBoard', 'everywhere', ADVANCED)).toBe(true);
+    // Pressed: the way to a hidden page does nothing; a screen's own key answers while it shows.
+    expect(keyAnswers('goBoard', SIMPLE)).toBe(false);
+    expect(keyAnswers('goInbox', SIMPLE)).toBe(true);
+    expect(keyAnswers('board.next', SIMPLE)).toBe(true);
+    expect(keyAnswers('terminals.activity', SIMPLE)).toBe(false);
+  });
+
+  test('menus: the Activity panel, the project, grouping, compaction and accepting by itself go; a submenu left empty goes too', () => {
+    const entries = sessionMenu(
+      hosted(),
+      ctx({
+        open: true,
+        groups: { shown: true, to: [{ id: 'g1', name: 'Release' }], inGroup: true, off: null },
+      }),
+    );
+    const simple = withSubs(menuIn(entries, 'session', SIMPLE));
+    for (const id of [
+      'activity',
+      'project',
+      'moveToGroup',
+      'newGroup',
+      'leaveGroup',
+      'compact',
+      'autoAccept',
+    ])
+      expect(simple).not.toContain(id);
+    expect(simple).toContain('rename');
+    expect(menuIn(entries, 'session', ADVANCED)).toEqual(entries);
+    for (const e of menuIn(entries, 'session', SIMPLE))
+      if (e.sub) expect(e.sub.length).toBeGreaterThan(0);
+  });
+
+  test('Settings: the mode, Appearance, Sessions, the Inbox and the chat’s hooks', () => {
+    const shown = Object.keys(SETTINGS_GROUPS).filter((g) => settingsGroupShows(g, SIMPLE));
+    expect(shown.sort()).toEqual(['appearance', 'chat-hooks', 'inbox', 'mode', 'sessions'].sort());
+    expect(settingsGroupShows('vault', SIMPLE_VAULT)).toBe(true);
+    expect(settingsGroupShows('anything-new', SIMPLE)).toBe(false);
+    expect(settingsGroupShows('anything-new', ADVANCED)).toBe(true);
+  });
+
+  test('parts of shown pages: the Activity panel, the slot, the list’s grouping and ordering, herdr', () => {
+    for (const part of ['activity', 'slot', 'listView', 'herdr'] as const) {
+      expect(partShows(part, SIMPLE)).toBe(false);
+      expect(partShows(part, ADVANCED)).toBe(true);
+    }
+  });
+
+  test('an unanswered thing shows in Advanced mode only', () => {
+    expect(shows(undefined, SIMPLE)).toBe(false);
+    expect(shows(undefined, ADVANCED)).toBe(true);
+  });
+
+  test('`/` never opens Everything in the simple mode', () => {
+    expect(startIn('/everything', 'simple')).toBe('/sessions');
+    expect(startIn('/everything', 'advanced')).toBe('/everything');
+    expect(startIn('/todo', 'simple')).toBe('/todo');
+  });
+});
+
+describe('which mode a screen is in', () => {
+  test('by the install: a new one (no row, the default off) is simple; one the migration marked is advanced', () => {
+    expect(modeOf({ setting: undefined, own: null, phone: false })).toBe('simple');
+    expect(modeOf({ setting: false, own: null, phone: false })).toBe('simple');
+    expect(modeOf({ setting: true, own: null, phone: false })).toBe('advanced');
+  });
+
+  test('a browser’s own choice wins over the install’s', () => {
+    expect(modeOf({ setting: true, own: 'simple', phone: false })).toBe('simple');
+    expect(modeOf({ setting: false, own: 'advanced', phone: false })).toBe('advanced');
+  });
+
+  test('a phone is always simple, whatever the setting or the browser says', () => {
+    expect(modeOf({ setting: true, own: null, phone: true })).toBe('simple');
+    expect(modeOf({ setting: true, own: 'advanced', phone: true })).toBe('simple');
+  });
+
+  test('a quick switch keeps a choice for this browser, and drops it once it matches the install', () => {
+    expect(ownChoice(false, true)).toBe('advanced');
+    expect(ownChoice(undefined, true)).toBe('advanced');
+    expect(ownChoice(true, false)).toBe('simple');
+    expect(ownChoice(true, true)).toBeNull();
+    expect(ownChoice(false, false)).toBeNull();
+    expect(ownChoice(undefined, false)).toBeNull();
+  });
+
+  test('the browser’s stored choice: only the two words count', () => {
+    expect(parseOwnMode('simple')).toBe('simple');
+    expect(parseOwnMode('advanced')).toBe('advanced');
+    expect(parseOwnMode('everything')).toBeNull();
+    expect(parseOwnMode(null)).toBeNull();
+  });
+});

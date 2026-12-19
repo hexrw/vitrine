@@ -51,11 +51,13 @@ import {
 } from 'lucide-react';
 import { answersQuery } from '@/api/answers';
 import { MenuEntries, RowMenu, type RowMenuControl } from '@/components/row-menu';
+import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { sendNowPlan } from '@/lib/answers';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { LIFECYCLE } from '@/lib/glossary-terminal';
 import { hostedTitle } from '@/lib/hosted';
+import { menuIn } from '@/lib/modes';
 import { resumeCommand } from '@/lib/names';
 import { keyHint } from '@/lib/row-menu';
 import type { GroupChoices } from '@/lib/session-groups';
@@ -332,8 +334,14 @@ function SingleEntries({
   bar?: { selection: boolean; asShown: boolean };
 }) {
   const sendNow = useSendNow(session);
+  const modes = useMode();
   const full = { ...ctx, sendNow };
-  const entries = bar ? barMenu(session, { ...full, ...bar }) : sessionMenu(session, full);
+  // The simple mode leaves some out (lib/modes.ts MENUS).
+  const entries = menuIn(
+    bar ? barMenu(session, { ...full, ...bar }) : sessionMenu(session, full),
+    'session',
+    modes.ctx,
+  );
   return (
     <MenuEntries<SessionAction | BarAction>
       entries={entries}
@@ -378,6 +386,7 @@ export function SessionRowMenu({
   startRename,
   groupsFor,
 }: SessionMenuProps) {
+  const modes = useMode();
   const run = useSessionRunner(actions, startRename, 'row');
   return (
     <RowMenu
@@ -396,7 +405,11 @@ export function SessionRowMenu({
           return (
             <MenuEntries<ChoiceAction>
               heading={LIFECYCLE.selected(many.length)}
-              entries={choiceMenu(many, { daemon, groups: groupsFor?.(many) })}
+              entries={menuIn(
+                choiceMenu(many, { daemon, groups: groupsFor?.(many) }),
+                'choice',
+                modes.ctx,
+              )}
               icons={CHOICE_ICONS}
               run={(id, arg) => runChoice(actions, s, many, id, arg)}
             />
@@ -505,21 +518,24 @@ export function OfferSessionActions({
   startRename: (s: HostedSession) => void;
 }) {
   const run = useSessionRunner(actions, startRename, 'palette');
+  const modes = useMode();
   const mac = onMac();
   useOfferActions(
     session
       ? {
           title: hostedTitle(session),
           // A submenu's entries each on their own ("Copy: Last reply", "Move to group: Release").
-          actions: flatEntries(sessionMenu(session, ctx)).map((entry) => ({
-            id: entry.arg ? `${entry.id}:${entry.arg}` : entry.id,
-            label: entry.label,
-            hint: keyHint(entry, mac),
-            disabled: entry.disabled ?? null,
-            checked: entry.checked,
-            note: entry.note ?? null,
-            run: () => run(session, entry.id, entry.arg),
-          })),
+          actions: flatEntries(menuIn(sessionMenu(session, ctx), 'session', modes.ctx)).map(
+            (entry) => ({
+              id: entry.arg ? `${entry.id}:${entry.arg}` : entry.id,
+              label: entry.label,
+              hint: keyHint(entry, mac),
+              disabled: entry.disabled ?? null,
+              checked: entry.checked,
+              note: entry.note ?? null,
+              run: () => run(session, entry.id, entry.arg),
+            }),
+          ),
         }
       : null,
   );
@@ -542,11 +558,12 @@ export function HeadingRowMenu<T>({
   label: (target: T) => string;
   run: (target: T, id: HeadingAction) => void;
 }) {
+  const modes = useMode();
   return (
     <RowMenu menu={menu} label={label}>
       {(target) => (
         <MenuEntries<HeadingAction>
-          entries={headingMenu(of(target))}
+          entries={menuIn(headingMenu(of(target)), 'heading', modes.ctx)}
           icons={HEADING_ICONS}
           run={(id) => run(target, id)}
         />

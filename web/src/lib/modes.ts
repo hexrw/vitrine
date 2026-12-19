@@ -1,0 +1,489 @@
+// The simple mode and Advanced mode: the one table that says, for every page, entry of the
+// column, palette entry, key, row or page action and Settings group, whether the simple mode shows
+// it. The column, the palette, the keys and their ? overlay, the menus and the Settings page read
+// it through one hook (hooks/use-mode.ts); `modes.test.ts` fails when a route, a palette entry, a
+// key or a menu entry has no answer here. Hidden is not removed: a hidden page opened by its
+// address still works (with one line saying it is part of Advanced mode), and what it shows keeps
+// being recorded; the hooks, the heavy slot and archiving run as before.
+//
+// Advanced mode is the `advancedMode` setting (src/shared/settings-registry.ts); a browser may
+// keep its own choice, and a phone is always simple (lib/device.ts). Loads with the column: types only
+// from the modules it names.
+import type { SettingGroupId, SidebarItem } from '@shared/types';
+import type { InboxAction } from './inbox-menu';
+import type { ShortcutId, ShortcutScope } from './keymap';
+import type { BarAction, ChoiceAction, HeadingAction, PageAction } from './session-menu';
+import type { TodoAction } from './todo-menu';
+
+export type Mode = 'simple' | 'advanced';
+
+/**
+ * Where something belongs: in both modes, in Advanced mode only, or in Advanced mode and, while
+ * the vault is on (its setting), in the simple mode too.
+ */
+export type Belongs = 'both' | 'advanced' | 'vault';
+
+type Table<K extends string> = Readonly<Record<K, Belongs>>;
+
+/** What decides whether something shows: the mode on this screen and whether the vault is on. */
+export interface ModeContext {
+  mode: Mode;
+  vault: boolean;
+}
+
+/** Every route of web/src/router.tsx, by its path. */
+export const PAGES = {
+  // Where `/` goes: the start page, which is never Everything in the simple mode (startIn).
+  '/': 'both',
+  '/everything': 'advanced',
+  // A session's own page (its videos, screenshots, checks): reached from the session's menu, its
+  // Overview and a search hit, with no entry in the column.
+  '/s/$id': 'both',
+  // A ticket's and a work item's page: reached from a session, a search hit or To do.
+  '/t/$ticket': 'both',
+  '/w/$id': 'both',
+  '/sessions/{-$id}': 'both',
+  // The old address of Sessions, which sends on to it.
+  '/terminals/{-$id}': 'both',
+  '/todo': 'both',
+  '/inbox': 'both',
+  '/search': 'both',
+  '/settings': 'both',
+  '/usage': 'both',
+  '/vault': 'vault',
+  '/calendar': 'advanced',
+  '/agenda': 'advanced',
+  '/routines': 'advanced',
+  '/improvements': 'advanced',
+  '/master': 'advanced',
+  '/master/memory': 'advanced',
+  '/days': 'advanced',
+  '/projects': 'advanced',
+  '/p/$id': 'advanced',
+  '/skills/{-$id}': 'advanced',
+  '/skills/plugins/{-$plugin}': 'advanced',
+  '/data': 'advanced',
+  '/storage': 'advanced',
+  '/trash': 'advanced',
+} as const satisfies Table<string>;
+
+export type PagePath = keyof typeof PAGES;
+
+/** The column's parts that are not pages of the owner's order. */
+export type ColumnPart = 'search' | 'master' | 'helper' | 'shortcuts' | 'theme' | 'mode';
+
+/** The column: its pages (the owner's order, lib/sidebar.ts) and its other buttons. */
+export const COLUMN: Table<SidebarItem | ColumnPart> = {
+  board: 'advanced',
+  unread: 'advanced',
+  inbox: 'both',
+  todo: 'both',
+  calendar: 'advanced',
+  routines: 'advanced',
+  improvements: 'advanced',
+  vault: 'vault',
+  sessions: 'both',
+  skills: 'advanced',
+  days: 'advanced',
+  projects: 'advanced',
+  usage: 'both',
+  data: 'advanced',
+  storage: 'advanced',
+  trash: 'advanced',
+  settings: 'both',
+  search: 'both',
+  master: 'advanced',
+  // The helper is how a newcomer finds and changes things (the plan keeps it).
+  helper: 'both',
+  shortcuts: 'both',
+  theme: 'both',
+  mode: 'both',
+};
+
+/** The palette's pages and actions (features/palette/command-palette.tsx), by id; `x:` ids by prefix. */
+export const PALETTE = {
+  board: 'advanced',
+  'board-layout': 'advanced',
+  'columns-layout': 'advanced',
+  'list-layout': 'advanced',
+  'tickets-group': 'advanced',
+  'sessions-group': 'advanced',
+  terminals: 'both',
+  'new-session': 'both',
+  'herdr-import': 'advanced',
+  'new-session-github': 'both',
+  inbox: 'both',
+  unread: 'advanced',
+  search: 'both',
+  days: 'advanced',
+  projects: 'advanced',
+  usage: 'both',
+  data: 'advanced',
+  storage: 'advanced',
+  settings: 'both',
+  // Settings' Connections (the providers' section): Advanced mode's.
+  connections: 'advanced',
+  'connection-add': 'advanced',
+  // Settings' Composio group: Advanced mode's.
+  composio: 'advanced',
+  master: 'advanced',
+  'master-memory': 'advanced',
+  helper: 'both',
+  // Reminders live on the Calendar page.
+  remind: 'advanced',
+  calendar: 'advanced',
+  routines: 'advanced',
+  'new-routine': 'advanced',
+  agenda: 'advanced',
+  improvements: 'advanced',
+  'improve-review-now': 'advanced',
+  'improve-approve-rest': 'advanced',
+  vault: 'vault',
+  'vault-lock': 'vault',
+  'vault-new-entry': 'vault',
+  'vault-import': 'vault',
+  'vault-export': 'vault',
+  'vault-recovery-key': 'vault',
+  todo: 'both',
+  skills: 'advanced',
+  trash: 'advanced',
+  sidebar: 'both',
+  light: 'both',
+  dark: 'both',
+  system: 'both',
+  keys: 'both',
+  // The switch between the modes.
+  mode: 'both',
+  // A project's page, and a new session in a project's folder.
+  'project:': 'advanced',
+  'new-in:': 'both',
+} as const satisfies Table<string>;
+
+export type PaletteId = keyof typeof PALETTE;
+
+/**
+ * The menus of the pages the simple mode shows (docs/web.md, "Where an action lives"), each entry
+ * by its id. The palette lists the open session's entries from the same menus, so it follows.
+ */
+export const MENUS: {
+  session: Table<BarAction>;
+  choice: Table<ChoiceAction>;
+  heading: Table<HeadingAction>;
+  page: Table<PageAction>;
+  todo: Table<TodoAction>;
+  inbox: Table<InboxAction>;
+} = {
+  // The Sessions list's rows and the open session's bar.
+  session: {
+    open: 'both',
+    focus: 'both',
+    showChat: 'both',
+    showTerminal: 'both',
+    find: 'both',
+    openElsewhere: 'both',
+    openTab: 'both',
+    // The Activity panel.
+    activity: 'advanced',
+    full: 'both',
+    list: 'both',
+    sessionPage: 'both',
+    // The project's page.
+    project: 'advanced',
+    answer: 'both',
+    sendAnswers: 'both',
+    wake: 'both',
+    stop: 'both',
+    interrupt: 'both',
+    continue: 'both',
+    // Self-compaction and accepting prompts by themselves: their settings are Advanced mode's.
+    compact: 'advanced',
+    wakeUpNow: 'both',
+    cancelWakeUp: 'both',
+    remind: 'advanced',
+    keepAwake: 'both',
+    autoAccept: 'advanced',
+    rename: 'both',
+    changeIcon: 'both',
+    newHere: 'both',
+    // Grouping the list.
+    moveToGroup: 'advanced',
+    newGroup: 'advanced',
+    leaveGroup: 'advanced',
+    choose: 'both',
+    markRead: 'both',
+    done: 'both',
+    bringBack: 'both',
+    copy: 'both',
+    copyReply: 'both',
+    copyPieces: 'both',
+    copyId: 'both',
+    copyResume: 'both',
+    copyPath: 'both',
+    remove: 'both',
+    copyPlain: 'both',
+    copyShown: 'both',
+    asShown: 'both',
+  },
+  choice: {
+    wakeAll: 'both',
+    stopAll: 'both',
+    keepAwakeAll: 'both',
+    doneAll: 'both',
+    bringBackAll: 'both',
+    moveToGroup: 'advanced',
+    newGroup: 'advanced',
+    leaveGroup: 'advanced',
+    leaveOut: 'both',
+    clear: 'both',
+  },
+  // A heading of the list: a project's or a group's. Making and ordering groups is Advanced
+  // mode's; a group made before can still be renamed and removed.
+  heading: {
+    fold: 'both',
+    newHere: 'both',
+    newGroup: 'advanced',
+    openProject: 'advanced',
+    changeIcon: 'both',
+    rename: 'both',
+    moveUp: 'advanced',
+    moveDown: 'advanced',
+    remove: 'both',
+  },
+  // A session's own page.
+  page: {
+    rename: 'both',
+    copyResume: 'both',
+    copyLink: 'both',
+    openPr: 'both',
+    changeIcon: 'both',
+    remind: 'advanced',
+    archive: 'both',
+    bringBack: 'both',
+  },
+  todo: {
+    session: 'both',
+    terminal: 'both',
+    link: 'both',
+    close: 'both',
+    drop: 'both',
+    reopen: 'both',
+    select: 'both',
+    history: 'both',
+    copyText: 'both',
+    copyDraft: 'both',
+  },
+  inbox: { open: 'both', go: 'both', read: 'both', dismiss: 'both', copy: 'both', mute: 'both' },
+};
+
+export type MenuName = keyof typeof MENUS;
+
+/**
+ * The menus of the pages the simple mode hides, by their page: they follow it, so a hidden page
+ * opened by its address keeps its whole menu.
+ */
+export const PAGE_MENUS = {
+  card: '/everything',
+  skill: '/skills/{-$id}',
+  routine: '/routines',
+  vaultEntry: '/vault',
+  improvement: '/improvements',
+  change: '/improvements',
+  memory: '/master/memory',
+} as const satisfies Record<string, PagePath>;
+
+/**
+ * The keys, by screen: a screen's keys answer only while it shows, so those of a hidden page do
+ * nothing unless the page is opened by its address. The ? overlay lists a hidden screen's keys
+ * only while it is open.
+ */
+export const KEY_SCOPES: Table<ShortcutScope> = {
+  everywhere: 'both',
+  board: 'advanced',
+  session: 'both',
+  terminals: 'both',
+  skills: 'advanced',
+  inbox: 'both',
+  calendar: 'advanced',
+  routines: 'advanced',
+  improvements: 'advanced',
+  vault: 'vault',
+  settings: 'both',
+  player: 'both',
+  lightbox: 'both',
+};
+
+/**
+ * Every key that answers on every page, which goes to a page or opens a panel, and the keys of
+ * a shown screen that the simple mode leaves out. A key not named here follows its screen.
+ */
+export const KEYS: Readonly<Partial<Record<ShortcutId, Belongs>>> = {
+  help: 'both',
+  palette: 'both',
+  helper: 'both',
+  sidebar: 'both',
+  search: 'both',
+  goSettings: 'both',
+  goTerminals: 'both',
+  goTodo: 'both',
+  goInbox: 'both',
+  goUsage: 'both',
+  goVault: 'vault',
+  goBoard: 'advanced',
+  goUnread: 'advanced',
+  goTrash: 'advanced',
+  goDays: 'advanced',
+  goProjects: 'advanced',
+  goData: 'advanced',
+  goStorage: 'advanced',
+  goSkills: 'advanced',
+  goMaster: 'advanced',
+  goCalendar: 'advanced',
+  goRoutines: 'advanced',
+  goImprovements: 'advanced',
+  // Back to the board, which the simple mode has not.
+  'session.back': 'advanced',
+  // The Activity panel.
+  'terminals.activity': 'advanced',
+};
+
+/** The Settings page's own sections, which are not groups of the registry. */
+export type SettingsSection = 'slot' | 'providers' | 'chat-hooks';
+
+/**
+ * The Settings page's groups. The simple mode keeps what a newcomer needs: the mode itself, how
+ * the app looks, how sessions start and notify (browser notifications are in Sessions), what the
+ * Inbox raises, and the chat view's hooks, without which a reply does not come line by line.
+ */
+export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
+  mode: 'both',
+  appearance: 'both',
+  sessions: 'both',
+  inbox: 'both',
+  'chat-hooks': 'both',
+  vault: 'vault',
+  terminal: 'advanced',
+  layout: 'advanced',
+  board: 'advanced',
+  retention: 'advanced',
+  helper: 'advanced',
+  master: 'advanced',
+  compaction: 'advanced',
+  usage: 'advanced',
+  permissions: 'advanced',
+  scheduling: 'advanced',
+  composio: 'advanced',
+  improvements: 'advanced',
+  slot: 'advanced',
+  providers: 'advanced',
+};
+
+/** Parts of pages the simple mode shows that it leaves out (each reads this, not the mode). */
+export const PARTS: Table<'activity' | 'slot' | 'listView' | 'herdr'> = {
+  // The Activity panel beside a session.
+  activity: 'advanced',
+  // The heavy slot's mark over the Sessions list and its panel.
+  slot: 'advanced',
+  // The Sessions list's grouping and ordering (its view options).
+  listView: 'advanced',
+  // Bringing sessions over from herdr (Settings' Sessions group).
+  herdr: 'advanced',
+};
+
+/** Whether something that belongs where it does shows; one with no answer shows in Advanced mode only. */
+export const shows = (belongs: Belongs | undefined, ctx: ModeContext): boolean =>
+  ctx.mode === 'advanced' || belongs === 'both' || (belongs === 'vault' && ctx.vault);
+
+/** Whether a route (its path, as router.tsx names it) shows; the root and not found always do. */
+export function pageShows(path: string | undefined, ctx: ModeContext): boolean {
+  if (!path || !(path in PAGES)) return true;
+  return shows(PAGES[path as PagePath], ctx);
+}
+
+/** Whether a palette entry shows: `project:<id>` by its prefix. */
+export function paletteShows(id: string, ctx: ModeContext): boolean {
+  const colon = id.indexOf(':');
+  const key = colon >= 0 ? id.slice(0, colon + 1) : id;
+  return shows((PALETTE as Readonly<Record<string, Belongs>>)[key], ctx);
+}
+
+/** A menu's entries that show, submenus' too; a submenu left empty goes. */
+export function menuIn<E extends { id: string; sub?: readonly E[] }>(
+  entries: readonly E[],
+  menu: MenuName,
+  ctx: ModeContext,
+): E[] {
+  if (ctx.mode === 'advanced') return [...entries];
+  const table = MENUS[menu] as Readonly<Record<string, Belongs>>;
+  return entries.flatMap((e) => {
+    if (!shows(table[e.id], ctx)) return [];
+    if (!e.sub) return [e];
+    const sub = e.sub.filter((s) => shows(table[s.id], ctx));
+    return sub.length > 0 ? [{ ...e, sub }] : [];
+  });
+}
+
+/** Whether a key answers and is listed: its own answer, else its screen's. */
+export const keyShows = (id: ShortcutId, scope: ShortcutScope, ctx: ModeContext): boolean =>
+  shows(KEYS[id] ?? KEY_SCOPES[scope], ctx);
+
+/**
+ * Whether a pressed key answers: one named in KEYS by its answer; any other belongs to a screen,
+ * which answers only while that screen shows, so a hidden page opened by its address keeps its keys.
+ */
+export const keyAnswers = (id: ShortcutId, ctx: ModeContext): boolean => {
+  const own = KEYS[id];
+  return own === undefined || shows(own, ctx);
+};
+
+/** Whether a group of the Settings page shows. */
+export const settingsGroupShows = (id: string, ctx: ModeContext): boolean =>
+  shows((SETTINGS_GROUPS as Readonly<Record<string, Belongs>>)[id], ctx);
+
+/** Whether a page or button of the column shows. */
+export const columnShows = (part: SidebarItem | ColumnPart, ctx: ModeContext): boolean =>
+  shows(COLUMN[part], ctx);
+
+/** Whether a part of a shown page shows. */
+export const partShows = (part: keyof typeof PARTS, ctx: ModeContext): boolean =>
+  shows(PARTS[part], ctx);
+
+/** Where `/` goes in a mode: the start page, but Sessions in place of Everything when simple. */
+export function startIn<T extends string>(to: T, mode: Mode): T | '/sessions' {
+  return mode === 'simple' && to === '/everything' ? '/sessions' : to;
+}
+
+/** This browser's own choice, kept in it; absent, it follows the install's setting. */
+export type OwnMode = Mode | null;
+
+export const OWN_MODE_KEY = 'vitrine.mode';
+
+export function parseOwnMode(raw: string | null | undefined): OwnMode {
+  return raw === 'simple' || raw === 'advanced' ? raw : null;
+}
+
+/** What decides the mode on this screen. */
+export interface ModeInputs {
+  /** The install's `advancedMode` setting; undefined while the settings are not read yet. */
+  setting: boolean | undefined;
+  /** This browser's own choice. */
+  own: OwnMode;
+  /** The device is a phone (lib/device.ts): decided by the device, not the window's width. */
+  phone: boolean;
+}
+
+/** The mode here: a phone is always simple; else this browser's choice, else the install's. */
+export function modeOf({ setting, own, phone }: ModeInputs): Mode {
+  if (phone) return 'simple';
+  if (own) return own;
+  return setting === true ? 'advanced' : 'simple';
+}
+
+/**
+ * What a quick switch (the column's foot, the palette, the line on a hidden page) keeps: this
+ * browser's own choice, or none once it matches the install's setting again, so the browser goes
+ * back to following the install. Settings changes the install's setting itself.
+ */
+export function ownChoice(setting: boolean | undefined, on: boolean): OwnMode {
+  if (on === (setting === true)) return null;
+  return on ? 'advanced' : 'simple';
+}

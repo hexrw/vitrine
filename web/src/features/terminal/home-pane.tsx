@@ -18,6 +18,7 @@ import { useOfferActions } from '@/features/palette/page-actions';
 import { ItemActions } from '@/features/session/item-actions';
 import { Source, TodoRow } from '@/features/todo/todo-row';
 import { focusNextTodo, useTodoChange, useTodoRun } from '@/features/todo/todo-run';
+import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { boardTally } from '@/lib/board';
@@ -38,6 +39,7 @@ import {
   wallLayout,
   wallRange,
 } from '@/lib/home';
+import { pageShows } from '@/lib/modes';
 import { displayTitle } from '@/lib/names';
 import { cn } from '@/lib/utils';
 
@@ -83,6 +85,8 @@ function useSeenMark(): { seen: number | null; markAll: () => void } {
 export default function HomePane() {
   const now = useNow();
   const { seen, markAll } = useSeenMark();
+  // The simple mode has no Everything (lib/modes.ts).
+  const everything = pageShows('/everything', useMode().ctx);
   const board = useQuery(boardQuery);
   const todo = useQuery(todoQuery('open'));
   const since = sinceOf(seen, now);
@@ -153,12 +157,14 @@ export default function HomePane() {
                 {HOME.openTodo}
               </Link>
             </Button>
-            <Button size="sm" variant="ghost" asChild>
-              <Link to="/everything" search={{}} className="no-underline">
-                <LayoutGrid aria-hidden="true" />
-                {HOME.everything}
-              </Link>
-            </Button>
+            {everything && (
+              <Button size="sm" variant="ghost" asChild>
+                <Link to="/everything" search={{}} className="no-underline">
+                  <LayoutGrid aria-hidden="true" />
+                  {HOME.everything}
+                </Link>
+              </Button>
+            )}
           </div>
         </header>
 

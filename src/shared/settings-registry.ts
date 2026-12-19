@@ -9,6 +9,12 @@ import type { AppSettings, SettingDefinition, SettingGroup, SettingOption } from
 
 export const SETTING_GROUPS: SettingGroup[] = [
   {
+    id: 'mode',
+    label: 'Mode',
+    description:
+      'How much of Vitrine shows: Sessions, To do, the Inbox and the basics, or every page with Advanced mode.',
+  },
+  {
     id: 'appearance',
     label: 'Appearance',
     description: 'How Vitrine looks in every browser.',
@@ -147,6 +153,15 @@ const days = (
 
 /** Every key of AppSettings has one, in the order the Settings page shows them. */
 const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
+  // ------------------------------------------------------------------------ mode
+  advancedMode: {
+    group: 'mode',
+    type: 'boolean',
+    label: 'Advanced mode',
+    description:
+      'Every page: Everything, Day by day, Projects, Skills, Routines, Improvements and the rest. Off, Vitrine shows Sessions, To do, the Inbox, Search, Usage and the Settings a newcomer needs. A narrow screen always shows those only.',
+    default: false,
+  },
   // ------------------------------------------------------------------ appearance
   theme: {
     group: 'appearance',

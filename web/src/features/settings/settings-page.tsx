@@ -51,12 +51,14 @@ import { InboxKindsEditor } from '@/features/inbox/inbox-kinds-editor';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useMode } from '@/hooks/use-mode';
 import { COMPOSIO_PALETTE } from '@/lib/composio';
 import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { HOOKS } from '@/lib/glossary-chat';
 import { COMPOSIO } from '@/lib/glossary-composio';
 import { SETTINGS, SETTINGS_PAGE } from '@/lib/glossary-settings';
 import { SLOT } from '@/lib/glossary-terminal';
+import { type ModeContext, partShows, settingsGroupShows } from '@/lib/modes';
 import type { SettingsSearch } from '@/lib/route-search';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
 import {
@@ -71,6 +73,7 @@ import {
   valueText,
 } from '@/lib/settings-page';
 import { sidebarOrder } from '@/lib/sidebar';
+import { OWN_MODE_WORDS, OwnModeRow } from '../mode/own-mode-row';
 import { CHAT_HOOKS_WORDS, ChatHooksSection } from './chat-hooks-section';
 import { ComposioEntry } from './composio-entry';
 import { type Choice, ChoiceSelect, NumberField, Segmented, TextField } from './controls';
@@ -110,6 +113,8 @@ interface Ctx {
   herdr: { installed: boolean; open: boolean; onOpened: () => void };
   /** The address asked for Connections' Add buttons (the palette's Add a connection). */
   connection: { open: boolean; onOpened: () => void };
+  /** The mode on this screen: which groups show (lib/modes.ts SETTINGS_GROUPS). */
+  modes: ModeContext;
 }
 
 /** Decorations of a choice's options: an icon before the label, or in its place. */
@@ -413,6 +418,7 @@ const PLACED = new Set<string>([
  * index lists them all from the same list (`GROUPS`).
  */
 const LAID_OUT = [
+  'mode',
   'appearance',
   'terminal',
   'layout',
@@ -443,6 +449,7 @@ const GROUPS = pageGroups(
 const LAST = GROUPS[GROUPS.length - 1]?.id;
 /** Words of a registry group's rows that are not settings, for the search. */
 const EXTRA: Partial<Record<string, string>> = {
+  mode: OWN_MODE_WORDS,
   layout: `${SETTINGS.sidebar} ${SETTINGS.sidebarAbout}`,
   board: `${GROUP_BY} ${defOf('hiddenProjects').label}`,
   sessions: BROWSER_NOTIFICATIONS_WORDS,
@@ -451,8 +458,12 @@ const EXTRA: Partial<Record<string, string>> = {
 };
 if (LAST) EXTRA[LAST] = `${EXTRA[LAST] ?? ''} ${UNINSTALL_WORDS}`;
 
-/** Whether the search leaves a group on the page; `extra` adds words of rows not always shown. */
-function groupShown(id: string, query: string, extra = EXTRA): boolean {
+/**
+ * Whether a group is on the page: the mode shows it, and the search leaves it; `extra` adds words
+ * of rows not always shown.
+ */
+function groupShown(id: string, query: string, modes: ModeContext, extra = EXTRA): boolean {
+  if (!settingsGroupShows(id, modes)) return false;
   const own = OWN[id];
   if (own) return matchesText(own.words, query);
   const group = groupOf(id as SettingGroupId);
@@ -486,7 +497,7 @@ function RegistryGroup({
       title={group.label}
       description={group.description}
       anchor={anchorOf(id)}
-      hidden={!groupShown(id, ctx.query, ctx.extra)}
+      hidden={!groupShown(id, ctx.query, ctx.modes, ctx.extra)}
       aside={
         <>
           {aside}
@@ -568,7 +579,8 @@ export function SettingsPage({
   };
   const connection = { open: open === 'connection', onOpened: onOpened ?? (() => {}) };
   // The group index: the groups the search leaves, the one the page is at, a jump to one.
-  const shown = GROUPS.filter((g) => groupShown(g.id, query, extra));
+  const modes = useMode();
+  const shown = GROUPS.filter((g) => groupShown(g.id, query, modes.ctx, extra));
   const anything = !query || shown.length > 0;
   const [current, choose] = useCurrentGroup(settings !== undefined, query);
   const go = (id: string) => {
@@ -678,7 +690,7 @@ export function SettingsPage({
                 </p>
               )}
               <Groups
-                ctx={{ settings, save, reset, query, extra, herdr, connection }}
+                ctx={{ settings, save, reset, query, extra, herdr, connection, modes: modes.ctx }}
                 projects={projects}
               />
             </div>
@@ -768,6 +780,8 @@ function Groups({
   const neverDef = defOf('autoAcceptNever');
 
   const laidOut: Record<string, ReactNode> = {
+    // At the top: Advanced mode for the install, and this browser's own choice.
+    mode: <RegistryGroup ctx={ctx} id="mode" after={<OwnModeRow query={query} />} />,
     appearance: (
       <RegistryGroup ctx={ctx} id="appearance" aside={<AppearancePreview />}>
         <Setting ctx={ctx} setting="theme" decor={THEME_ICONS} />
@@ -937,7 +951,7 @@ function Groups({
           match={query !== '' && matchesText(BROWSER_NOTIFICATIONS_WORDS, query)}
           query={query}
         />
-        {ctx.herdr.installed && (
+        {ctx.herdr.installed && partShows('herdr', ctx.modes) && (
           <HerdrImportRow
             match={query !== '' && matchesText(HERDR_WORDS, query)}
             query={query}
@@ -1006,12 +1020,12 @@ function Groups({
       </RegistryGroup>
     ),
     slot: (
-      <div hidden={!groupShown('slot', query)}>
+      <div hidden={!groupShown('slot', query, ctx.modes)}>
         <SlotSection anchor={anchorOf('slot')} query={query} />
       </div>
     ),
     providers: (
-      <div hidden={!groupShown('providers', query)}>
+      <div hidden={!groupShown('providers', query, ctx.modes)}>
         <ProvidersSection
           anchor={anchorOf('providers')}
           query={query}
@@ -1028,7 +1042,7 @@ function Groups({
       />
     ),
     'chat-hooks': (
-      <div hidden={!groupShown('chat-hooks', query)}>
+      <div hidden={!groupShown('chat-hooks', query, ctx.modes)}>
         <ChatHooksSection anchor={anchorOf('chat-hooks')} query={query} />
       </div>
     ),

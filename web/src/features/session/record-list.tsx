@@ -3,12 +3,14 @@ import { Check, RotateCcw } from 'lucide-react';
 import { DraftBlock } from '@/components/draft-block';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
 import { Button } from '@/components/ui/button';
+import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { ASKED, HUMAN_ACTION, UNASKED } from '@/lib/glossary';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { ACTION_KIND, AUTHOR_LABEL, MARK_ANSWERED, MARK_DONE, REOPEN } from '@/lib/glossary-todo';
 import { KIND_LABEL } from '@/lib/kinds';
+import { menuIn } from '@/lib/modes';
 import { todoMenu, todoViewOf } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
 import { TODO_ICONS } from '../todo/todo-row';
@@ -193,18 +195,23 @@ export function RecordList({
 }) {
   const now = useNow();
   const menu = useRowMenu<TodoRunItem>((a, b) => a.record.id === b.record.id);
+  const modes = useMode();
   const owned = (record: WorkRecord): TodoRunItem | null =>
     todo && (record.kind === 'action' || record.kind === 'question')
       ? { record, session: { id: todo.sessionId, hostedId: todo.hostedId ?? null } }
       : null;
   const entries = (item: TodoRunItem) =>
-    todoMenu(item, {
-      view: todoViewOf(item.record),
-      selected: false,
-      history: null,
-      busy: todo?.busy === item.record.id,
-      place: 'session',
-    });
+    menuIn(
+      todoMenu(item, {
+        view: todoViewOf(item.record),
+        selected: false,
+        history: null,
+        busy: todo?.busy === item.record.id,
+        place: 'session',
+      }),
+      'todo',
+      modes.ctx,
+    );
   return (
     <>
       <ol className="grid max-w-[80ch] gap-3">

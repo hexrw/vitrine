@@ -105,6 +105,7 @@ import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
+import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { useStored } from '@/hooks/use-stored';
 import { loadChatView, loadHomePane } from '@/lazy';
@@ -143,6 +144,7 @@ import {
   type LifecycleLimits,
   restartWords,
 } from '@/lib/lifecycle';
+import { partShows } from '@/lib/modes';
 import type { NewSessionSeed } from '@/lib/new-session';
 import { type CopyFormat, plainText } from '@/lib/reply-pieces';
 import { takeFocus } from '@/lib/return-focus';
@@ -981,7 +983,10 @@ export function TerminalsPage({
   // The Activity panel sits beside the terminal while the terminal keeps a usable width.
   const [boxRef, boxWidth] = useWidth<HTMLElement>();
   const docked = wide && boxWidth >= DOCK_WIDTH + TERMINAL_MIN;
-  const panelOpen = docked ? activityOpen : sheetOpen;
+  // The simple mode has no Activity panel, nor the heavy slot's mark (lib/modes.ts PARTS).
+  const modes = useMode();
+  const activityShown = partShows('activity', modes.ctx);
+  const panelOpen = activityShown && (docked ? activityOpen : sheetOpen);
   const setPanelOpen = (on: boolean) => (docked ? setActivityOpen(on) : setSheetOpen(on));
   // What each running session does now (its newest calls), for its row and the bar.
   useNowPoller(sessions.some((s) => s.state === 'running'));
@@ -1357,23 +1362,25 @@ export function TerminalsPage({
               onView={setPaneView}
               onOverview={current.claudeSessionId ? () => openOverview(current) : null}
             />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  data-activity-toggle=""
-                  aria-pressed={panelOpen}
-                  aria-keyshortcuts="a"
-                  className="pointer-coarse:size-11"
-                  aria-label={PANEL.title}
-                  onClick={() => setPanelOpen(!panelOpen)}
-                >
-                  <ActivityIcon aria-hidden="true" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{PANEL.toggle} (A)</TooltipContent>
-            </Tooltip>
+            {activityShown && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    data-activity-toggle=""
+                    aria-pressed={panelOpen}
+                    aria-keyshortcuts="a"
+                    className="pointer-coarse:size-11"
+                    aria-label={PANEL.title}
+                    onClick={() => setPanelOpen(!panelOpen)}
+                  >
+                    <ActivityIcon aria-hidden="true" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{PANEL.toggle} (A)</TooltipContent>
+              </Tooltip>
+            )}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -1742,7 +1749,7 @@ export function TerminalsPage({
       <AppHeader
         actions={
           <>
-            <SlotIndicator view={slot.data} now={now} />
+            {partShows('slot', modes.ctx) && <SlotIndicator view={slot.data} now={now} />}
             {/* Beside the list on a wide screen; here for a phone, whose list is hidden while a
                 session is open. */}
             <Button

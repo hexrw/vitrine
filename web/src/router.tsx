@@ -22,12 +22,14 @@ import {
   workItemQuery,
 } from '@/api/queries';
 import { chunk, NotFoundPage, RootError, RouteError } from '@/features/errors/error-host';
+import { onPhone } from '@/features/mode/mode-store';
 import { readStored } from '@/hooks/use-stored';
 import { parseStartPage, START_KEY, startRedirect } from '@/lib/appearance';
 import { sessionsOfTicket } from '@/lib/board';
 import { crossFades } from '@/lib/cross-fade';
 import { parseDataSearch } from '@/lib/data-search';
 import { addDays, isoDay } from '@/lib/days';
+import { modeOf, OWN_MODE_KEY, parseOwnMode, startIn } from '@/lib/modes';
 import { parseBoardSearch } from '@/lib/search';
 // Keeps the on-demand chunks' shared modules in the first load (see lazy.ts).
 import '@/lazy';
@@ -79,13 +81,18 @@ const startRoute = createRoute({
     if (Object.keys(old).length > 0) {
       throw redirect({ to: '/everything', search: old, replace: true });
     }
-    const start =
-      parseStartPage(readStored(START_KEY)) ??
-      (await context.queryClient
-        .ensureQueryData(settingsQuery)
-        .then((r) => r.settings.startPage ?? null)
-        .catch(() => null));
-    const to = startRedirect(start);
+    const settings = await context.queryClient
+      .ensureQueryData(settingsQuery)
+      .then((r) => r.settings)
+      .catch(() => null);
+    const start = parseStartPage(readStored(START_KEY)) ?? settings?.startPage ?? null;
+    // The simple mode has no Everything: its start page opens Sessions (lib/modes.ts).
+    const mode = modeOf({
+      setting: settings?.advancedMode,
+      own: parseOwnMode(readStored(OWN_MODE_KEY)),
+      phone: onPhone(),
+    });
+    const to = startIn(startRedirect(start), mode);
     if (to === '/todo') throw redirect({ to: '/todo', replace: true });
     if (to === '/everything') throw redirect({ to: '/everything', search: {}, replace: true });
     throw redirect({ to: '/sessions/{-$id}', params: { id: undefined }, replace: true });

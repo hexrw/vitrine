@@ -24,6 +24,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { QuestionAnswerBox } from '@/features/answers/answer-box';
+import { useMode } from '@/hooks/use-mode';
 import { deliveryWord } from '@/lib/answers';
 import { ago } from '@/lib/format';
 import { SESSIONS_PAGE } from '@/lib/glossary';
@@ -39,6 +40,7 @@ import {
   SESSION_ENDED,
   SETTLED_WHY,
 } from '@/lib/glossary-todo';
+import { menuIn } from '@/lib/modes';
 import { displayTitle } from '@/lib/names';
 import { AUTHOR, expiryText, purgeText, sessionEnded, settledText } from '@/lib/todo';
 import { type TodoAction, todoMenu, whereLink } from '@/lib/todo-menu';
@@ -143,6 +145,7 @@ export function TodoRow({
   selected?: boolean;
   onSelect?: (on: boolean) => void;
 }) {
+  const modes = useMode();
   const [history, setHistory] = useState(false);
   const r = item.record;
   const onTodo = place === 'todo';
@@ -326,7 +329,11 @@ export function TodoRow({
       <RowMenu menu={menu} label={() => ROW_MENU.menuFor(r.text)}>
         {() => (
           <MenuEntries<TodoAction>
-            entries={todoMenu(item, { view, selected, history, busy, place })}
+            entries={menuIn(
+              todoMenu(item, { view, selected, history, busy, place }),
+              'todo',
+              modes.ctx,
+            )}
             run={act}
             icons={TODO_ICONS}
           />

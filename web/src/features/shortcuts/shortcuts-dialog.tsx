@@ -6,7 +6,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { listedHere, SHORTCUT_GROUPS, type ShortcutScope } from '@/lib/shortcuts';
+import { useMode } from '@/hooks/use-mode';
+import { keyAnswers, keyShows } from '@/lib/modes';
+import { listedHere, SHORTCUT_GROUPS, type Shortcut, type ShortcutScope } from '@/lib/shortcuts';
 import { Keys, onMac } from './keys-view';
 import { activeScopes } from './registry';
 
@@ -27,6 +29,18 @@ export default function ShortcutsDialog({
   // A key whose control only some views have (x: the Evidence view's Expand all) is listed on its
   // page only while that control is there.
   const present = (selector: string) => document.querySelector(selector) !== null;
+  // The simple mode lists what answers in it: a hidden screen's keys only while it is open, and
+  // never the way to a hidden page (lib/modes.ts).
+  const { ctx } = useMode();
+  const listed = (scope: ShortcutScope, shortcut: Shortcut) =>
+    here(scope) ? keyAnswers(shortcut.id, ctx) : keyShows(shortcut.id, scope, ctx);
+  const groups = SHORTCUT_GROUPS.map((group) => ({
+    ...group,
+    shortcuts: group.shortcuts.filter(
+      (shortcut) =>
+        listed(group.scope, shortcut) && listedHere(shortcut, here(group.scope), present),
+    ),
+  })).filter((group) => group.shortcuts.length > 0);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -47,7 +61,7 @@ export default function ShortcutsDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="gap-x-10 sm:columns-2">
-          {SHORTCUT_GROUPS.map((group) => (
+          {groups.map((group) => (
             <section
               key={group.scope}
               aria-labelledby={`keys-${group.scope}`}
@@ -66,19 +80,17 @@ export default function ShortcutsDialog({
               </h3>
               {group.note && <p className="mb-1.5 text-muted-foreground text-xs">{group.note}</p>}
               <dl className="grid">
-                {group.shortcuts
-                  .filter((shortcut) => listedHere(shortcut, here(group.scope), present))
-                  .map((shortcut) => (
-                    <div
-                      key={shortcut.id}
-                      className="flex items-center justify-between gap-4 border-b py-1.5 last:border-b-0"
-                    >
-                      <dt className="min-w-0 text-sm">{shortcut.label}</dt>
-                      <dd className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-                        <Keys keys={shortcut.keys} mac={mac} />
-                      </dd>
-                    </div>
-                  ))}
+                {group.shortcuts.map((shortcut) => (
+                  <div
+                    key={shortcut.id}
+                    className="flex items-center justify-between gap-4 border-b py-1.5 last:border-b-0"
+                  >
+                    <dt className="min-w-0 text-sm">{shortcut.label}</dt>
+                    <dd className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                      <Keys keys={shortcut.keys} mac={mac} />
+                    </dd>
+                  </div>
+                ))}
               </dl>
             </section>
           ))}

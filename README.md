@@ -199,6 +199,8 @@ vitrine --help               # every command; vitrine <command> --help for its o
 
 The session comes from `--session`, `$VITRINE_SESSION` or `$CLAUDE_CODE_SESSION_ID`.
 
+The web app starts in the simple view: Sessions, To do, the Inbox, Search, Usage, the helper and the Settings you need first. **Advanced mode** shows every page (Everything, Day by day, Projects, Skills, Routines, Improvements and the rest): turn it on in Settings' Mode group for the install, or for one browser with the switch at the foot of the left column or the palette (⌘K). An install that already held sessions when it updated keeps every page. A phone always shows the simple view. Hidden pages keep recording; opened by their address, they work and offer the switch.
+
 A session's title is Claude Code's until you rename it: the pencil beside the title on its page, `r`, the page's menu or the palette (⌘K), and on the Sessions page its row's or bar's menu or `r`. The name shows on the board, its page, the Sessions list, To do, the Inbox and in search, for any session, whether Vitrine runs it or not; a title Claude Code gives the session later does not replace it, and an empty name brings back the automatic one.
 
 ## Skills
