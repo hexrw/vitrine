@@ -16,6 +16,7 @@ import type {
   SessionSpendResponse,
   UsageHistoryResponse,
 } from '../shared/types.ts';
+import { callerOf } from './gate.ts';
 import type { PlanLimitsService } from './limits.ts';
 
 /** The longest range a page may ask for. */
@@ -29,7 +30,7 @@ export function usageRoutes(
   options: {
     indexer: Pick<Indexer, 'request'>;
     /** The plan's limits (src/server/limits.ts); absent: GET /api/usage/limits says not read. */
-    limits?: Pick<PlanLimitsService, 'response' | 'refresh'>;
+    limits?: Pick<PlanLimitsService, 'response' | 'refresh' | 'poll' | 'forget'>;
   },
 ) {
   // The comparisons a session's page shows, kept as the server's check keeps its own.
@@ -70,6 +71,30 @@ export function usageRoutes(
       } satisfies PlanLimitsResponse);
     }
     if (c.req.query('refresh') === '1') await limits.refresh();
+    // The account switcher's file, when the setting names one: looked at once a minute at most.
+    await limits.poll();
+    return c.json(limits.response() satisfies PlanLimitsResponse);
+  });
+
+  // The owner's Forget on an account that is not the active one: its reading goes. From this
+  // machine only.
+  app.post('/api/usage/limits/forget', async (c) => {
+    if (callerOf(c).kind !== 'local') return c.json({ error: 'only from this machine' }, 403);
+    const limits = options.limits;
+    if (!limits) return c.json({ error: 'no such account' }, 404);
+    const body: unknown = await c.req.json().catch(() => null);
+    const account =
+      body && typeof body === 'object' && !Array.isArray(body)
+        ? (body as { account?: unknown }).account
+        : undefined;
+    if (typeof account !== 'string' || account === '' || account.length > 400) {
+      return c.json({ error: 'account: the key of a known account' }, 400);
+    }
+    const done = limits.forget(account);
+    if (done === 'active') {
+      return c.json({ error: 'the account Claude Code is logged in as cannot be forgotten' }, 409);
+    }
+    if (done === 'unknown') return c.json({ error: 'no such account' }, 404);
     return c.json(limits.response() satisfies PlanLimitsResponse);
   });
 

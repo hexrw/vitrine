@@ -117,7 +117,7 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `reminder-due` | Reminder | notice | yes | The scheduler (`fireReminders` in `src/core/reminders.ts`): a reminder came due; it waits in To do; once per occurrence (`reminder-due:<entry>`), pointing at To do ([scheduling.md](scheduling.md), "Reminders and events") |
 | `event-start` | Event | notice | yes | The scheduler: an event starts, or its notice ahead came; once per occurrence (`event-start:<entry>`), pointing at its session or the agenda |
 | `heavy-use` | Heavy use | notice at the first step, warning above | yes | `checkHeavy` in `src/core/heavy.ts`: a session working now, or one of its subagents, reached a step of its usual cost ([usage.md](usage.md)); one per session and day (`heavy-use:<session>:<day>`), raised again on each sweep that passes a step and rewritten from every flag of the session, its own first; only while a page is open, every minute. Its test is in `tests/heavy.test.ts` |
-| `plan-limit` | Plan limit | warning | yes | `src/server/limits.ts`: a window of the plan's limits reached `planLimitsWarnAt`, or Claude Code warned or refused on a run Vitrine made ([usage.md](usage.md), "Plan limits"); once per window and reset (`plan-limit:<window>:<reset>`); a refusal after the warning folds into it. Its test is in `tests/limits.test.ts` |
+| `plan-limit` | Plan limit | warning | yes | `src/server/limits.ts`: a window of the plan's limits reached `planLimitsWarnAt`, or Claude Code warned or refused on a run Vitrine made ([usage.md](usage.md), "Plan limits"); once per account, window and reset (`plan-limit:<account>:<window>:<reset>`); a refusal after the warning folds into it. Its test is in `tests/limits.test.ts` |
 
 ### Adding a kind
 

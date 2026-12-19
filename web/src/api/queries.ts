@@ -64,6 +64,13 @@ export const planLimitsQuery = queryOptions({
 /** The owner's Refresh: the server reads again when 5 minutes have passed since the last read. */
 export const refreshPlanLimits = () => api<PlanLimitsResponse>('/api/usage/limits?refresh=1');
 
+/** The owner's Forget on an account that is not the active one: its reading goes. */
+export const forgetPlanLimitsAccount = (account: string) =>
+  api<PlanLimitsResponse>('/api/usage/limits/forget', {
+    method: 'POST',
+    body: JSON.stringify({ account }),
+  });
+
 /** Usage rolled up by day, project or work item. */
 export const usageRollupQuery = (by: UsageGroupBy, from: string, to: string) =>
   queryOptions({
