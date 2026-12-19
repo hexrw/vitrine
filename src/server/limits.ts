@@ -475,7 +475,8 @@ export class PlanLimitsService {
 
   /** The timer's look while a page is open: a read of its own when planLimitsRefresh is on. */
   async tick(): Promise<boolean> {
-    await this.poll();
+    // The accounts file, beside the read: it never holds the read up.
+    void this.poll();
     const readAlone = this.o.readAlone;
     const s = this.#settings();
     if (!readAlone || !s.on || !s.refresh || (this.o.clients?.() ?? 0) === 0) return false;
