@@ -538,6 +538,13 @@ describe('the text rules', () => {
     expect(placeText('## H\n\nProse.\n', { heading: 'H', text: 'More.' })?.text).toBe(
       '## H\n\nProse.\n\nMore.\n',
     );
+    // A marked block opening in the section (its own heading inside) stays below the addition.
+    expect(
+      placeText('## H\n\n- one\n\n<!-- x:start -->\n## X\n<!-- x:end -->\n', {
+        heading: 'H',
+        text: '- two',
+      })?.text,
+    ).toBe('## H\n\n- one\n- two\n\n<!-- x:start -->\n## X\n<!-- x:end -->\n');
     const placed = placeText('## H\n\n- one\n', { heading: 'H', text: '- two' });
     expect(placed && undoText(placed.text, placed.added, placed.removed)).toBe('## H\n\n- one\n');
   });

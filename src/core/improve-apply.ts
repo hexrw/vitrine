@@ -215,8 +215,12 @@ export function placeText(content: string, p: Placement): Placed | null {
       removed: replaces,
     };
   }
-  // An addition: after the section's last line that is not blank.
-  const kept = region.replace(/\s+$/, '');
+  // An addition: after the section's last line that is not blank, above a marked block that opens
+  // in it (Vitrine's block holds its own "## Vitrine", so the section before it runs into it).
+  const lines = region.split('\n');
+  const opens = p.heading ? lines.findIndex((l) => OPEN.test(l) || BEGIN.test(l)) : -1;
+  const own = opens < 0 ? region : lines.slice(0, opens).join('\n');
+  const kept = own.replace(/\s+$/, '');
   const from = span.start + kept.length;
   const lastLine = kept.slice(kept.lastIndexOf('\n') + 1);
   const joined = kept === '' || (LIST.test(text) && LIST.test(lastLine)) ? '\n' : '\n\n';
