@@ -3,7 +3,7 @@
 // server's service with its refresh rules on a fake clock and its notification
 // (src/server/limits.ts), and GET /api/usage/limits. No real SDK or claude: fakes throughout.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SDKControlGetUsageResponse } from '@anthropic-ai/claude-agent-sdk';
@@ -18,19 +18,23 @@ import {
   USAGE_METHOD,
   windowOfEvent,
 } from '../src/core/agent/limits.ts';
+import { AccountsFile, accountsOfClaudeSwap, expandPath } from '../src/core/agent/limits-file.ts';
 import { type Db, open } from '../src/core/db.ts';
 import * as t from '../src/core/schema.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import {
   KEPT_KEY,
+  loadKept,
   type PlanLimitsOptions,
   PlanLimitsService,
   planLimitsLine,
+  planLimitsLines,
   READ_EVERY_MS,
   REFRESH_EVERY_MS,
   resetClock,
 } from '../src/server/limits.ts';
+import { accountKey, accountLabel } from '../src/shared/plan-accounts.ts';
 import type { PlanLimitsRead, PlanLimitsResponse } from '../src/shared/types.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-limits-'));
@@ -782,5 +786,436 @@ describe('GET /api/usage/limits', () => {
     const app = createApp({ db, hub: new ChangeHub(5), webRoot: join(HOME, 'no-web') });
     const body = (await (await app.request('/api/usage/limits')).json()) as PlanLimitsResponse;
     expect(body.reason).toBe('not-read');
+  });
+});
+
+// ------------------------------------------------------------ several accounts
+
+const ADA = 'ada@example.com';
+const GRACE = 'grace@example.com';
+
+/** limitsRead, as a read that names the login it ran on. */
+function readAs(email: string, five: number, at: number, fiveReset = FIVE_RESET): PlanLimitsRead {
+  const r = limitsRead(five, at, fiveReset);
+  if (!r.ok) return r;
+  const named = { email };
+  return {
+    ok: true,
+    limits: {
+      ...r.limits,
+      account: email,
+      accountKey: accountKey(named),
+      accountLabel: accountLabel(named),
+    },
+  };
+}
+
+/** A service whose reads give what `next` holds at the time. */
+function accountsService(over: Partial<PlanLimitsOptions> = {}) {
+  const box: { next: PlanLimitsRead } = { next: readAs(ADA, 40, NOW) };
+  const made = serviceWith({ readAlone: async () => box.next, ...over });
+  /** Reads `read` as the owner's Refresh would, 5 minutes after the last. */
+  const readNow = async (read: PlanLimitsRead) => {
+    box.next = read;
+    made.clock.now += READ_EVERY_MS;
+    await made.service.refresh();
+  };
+  return { ...made, readNow };
+}
+
+describe('several accounts', () => {
+  test('the one-reading row of an older build loads as the first account, its notices kept', () => {
+    const limits = readAs(ADA, 92, NOW);
+    if (!limits.ok) throw new Error('not ok');
+    const { accountKey: _k, accountLabel: _l, ...old } = limits.limits;
+    const told = { 'plan-limit:five_hour:123': { level: 'near', until: FIVE_RESET } };
+    db.insert(t.settings)
+      .values({
+        key: KEPT_KEY,
+        value: JSON.stringify({ limits: old, reason: null, checkedAt: NOW, told }),
+        updatedAt: NOW,
+      })
+      .run();
+    const kept = loadKept(db);
+    expect(kept.accounts).toEqual([{ key: ADA, label: 'ad…@example.com', limits: old }]);
+    expect(kept.active).toBe(ADA);
+    expect(kept.told).toEqual({
+      [`plan-limit:${ADA}:five_hour:123`]: { level: 'near', until: FIVE_RESET },
+    });
+    const r = serviceWith().service.response();
+    expect(r.limits).toEqual(old);
+    expect(r.accounts?.map((a) => [a.key, a.label, a.active, a.source])).toEqual([
+      [ADA, 'ad…@example.com', true, 'sdk'],
+    ]);
+  });
+
+  test('a change of login keeps the other account’s reading; both survive a restart', async () => {
+    const { service, clock, readNow } = accountsService();
+    await service.refresh();
+    const adaAt = clock.now;
+    await readNow(readAs(GRACE, 20, clock.now + READ_EVERY_MS));
+    const r = service.response();
+    expect(r.limits?.accountKey).toBe(GRACE);
+    expect(r.accounts?.map((a) => [a.key, a.active, a.readAt])).toEqual([
+      [GRACE, true, clock.now],
+      [ADA, false, adaAt],
+    ]);
+    expect(r.accounts?.[1]?.windows[0]?.usedPercent).toBe(40);
+    const again = serviceWith({ at: clock }).service.response();
+    expect(again.accounts).toEqual(r.accounts);
+    const lines = await planLimitsLines(db, { now: clock.now });
+    expect(lines[0]).toBe('2 accounts known');
+    expect(lines[1]).toStartWith('gr…@example.com (active): read 0 min ago, highest 30%');
+    expect(lines[2]).toStartWith('ad…@example.com: read 5 min ago, highest 40%');
+    // A read that names no login, with two known: kept apart as an unknown account.
+    await readNow(limitsRead(70, clock.now + READ_EVERY_MS));
+    expect(service.response().accounts?.map((a) => [a.key, a.label, a.active])).toEqual([
+      ['unknown', null, true],
+      [ADA, 'ad…@example.com', false],
+      [GRACE, 'gr…@example.com', false],
+    ]);
+  });
+
+  test('a read that names no login updates the one account known', async () => {
+    const { service, clock, readNow } = accountsService();
+    await service.refresh();
+    await readNow(limitsRead(66, clock.now + READ_EVERY_MS));
+    const r = service.response();
+    expect(r.accounts?.map((a) => [a.key, a.label, a.active])).toEqual([
+      [ADA, 'ad…@example.com', true],
+    ]);
+    expect(r.accounts?.[0]?.windows[0]?.usedPercent).toBe(66);
+  });
+
+  test('a window whose reset has passed shows as reset, never its old share', async () => {
+    const { service, clock, readNow } = accountsService();
+    await readNow(readAs(ADA, 80, NOW));
+    await readNow(readAs(GRACE, 20, clock.now, FIVE_RESET + 5 * HOUR));
+    clock.now = FIVE_RESET + MINUTE;
+    const ada = service.response().accounts?.find((a) => a.key === ADA);
+    expect(ada?.windows[0]).toMatchObject({ key: 'five_hour', usedPercent: 0, severity: null });
+    expect(ada?.windows[0]?.resetsAt).toBe(FIVE_RESET);
+    // The week has not reset: its share stays.
+    expect(ada?.windows[1]?.usedPercent).toBe(30);
+    expect((await planLimitsLines(db, { now: clock.now }))[2]).toContain('highest 30%');
+  });
+
+  test('a rate-limit event updates the active account only', async () => {
+    const { service, clock, readNow } = accountsService();
+    await readNow(readAs(ADA, 40, NOW));
+    await readNow(readAs(GRACE, 20, clock.now));
+    service.limit({
+      status: 'allowed',
+      resetsAt: FIVE_RESET,
+      rateLimitType: 'five_hour',
+      usedPercent: 77,
+    });
+    const r = service.response();
+    expect(r.accounts?.find((a) => a.key === GRACE)?.windows[0]?.usedPercent).toBe(77);
+    expect(r.accounts?.find((a) => a.key === ADA)?.windows[0]?.usedPercent).toBe(40);
+    expect(r.limits?.windows[0]?.usedPercent).toBe(77);
+  });
+
+  test('notices per account, naming it; none from an old reading of an account not active', async () => {
+    setSettings(db, { planLimitsWarnAt: 95 });
+    const { service, clock, readNow } = accountsService();
+    await readNow(readAs(ADA, 92, NOW));
+    expect(notes()).toHaveLength(0);
+    await readNow(readAs(GRACE, 93, clock.now));
+    setSettings(db, { planLimitsWarnAt: 90 });
+    // Grace's window is near now; Ada's old 92% raises nothing.
+    service.limit({
+      status: 'allowed',
+      resetsAt: FIVE_RESET,
+      rateLimitType: 'five_hour',
+      usedPercent: 93,
+    });
+    expect(notes().map((n) => [n.title, n.key])).toEqual([
+      [
+        `Plan limit, gr…@example.com: the 5-hour window is at 93%, resets at ${resetClock(FIVE_RESET, clock.now)}`,
+        `plan-limit:${GRACE}:five_hour:${Math.round(FIVE_RESET / (15 * MINUTE))}`,
+      ],
+    ]);
+  });
+
+  test('forget: an account not active goes, the active one cannot, an unknown one is not found', async () => {
+    const { service, clock, readNow } = accountsService();
+    await readNow(readAs(ADA, 40, NOW));
+    await readNow(readAs(GRACE, 20, clock.now));
+    expect(service.forget(GRACE)).toBe('active');
+    expect(service.forget('nobody@example.com')).toBe('unknown');
+    expect(service.forget(ADA)).toBe('forgotten');
+    expect(service.response().accounts?.map((a) => a.key)).toEqual([GRACE]);
+    expect(service.forget(ADA)).toBe('unknown');
+    expect(loadKept(db).accounts.map((a) => a.key)).toEqual([GRACE]);
+  });
+
+  test('POST /api/usage/limits/forget: this machine only; 409 for the active account', async () => {
+    const { service, clock, readNow } = accountsService();
+    await readNow(readAs(ADA, 40, NOW));
+    await readNow(readAs(GRACE, 20, clock.now));
+    const app = createApp({
+      db,
+      hub: new ChangeHub(5),
+      webRoot: join(HOME, 'no-web'),
+      planLimits: service,
+    });
+    const forget = (account: unknown, address = '127.0.0.1') =>
+      app.request(
+        '/api/usage/limits/forget',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ account }),
+        },
+        { requestIP: () => ({ address }) },
+      );
+    expect((await forget(ADA, '192.168.1.20')).status).toBe(403);
+    expect((await forget(3)).status).toBe(400);
+    expect((await forget(GRACE)).status).toBe(409);
+    const done = await forget(ADA);
+    expect(done.status).toBe(200);
+    expect(((await done.json()) as PlanLimitsResponse).accounts?.map((a) => a.key)).toEqual([
+      GRACE,
+    ]);
+    expect((await forget(ADA)).status).toBe(404);
+  });
+});
+
+// ------------------------------------------------------------ the accounts file
+
+/** A cache file as claude-swap writes it, with invented accounts. */
+function swapCache(
+  accounts: { email: string; at: number; five: number; week?: number; org?: string }[],
+): string {
+  const window = (pct: number, at: number) => ({
+    pct,
+    resets_at: new Date(at).toISOString(),
+    countdown: '4h',
+    clock: '14:00',
+  });
+  return JSON.stringify({
+    schemaVersion: 1,
+    accounts: Object.fromEntries(
+      accounts.map((a, i) => [
+        String(i + 1),
+        {
+          email: a.email,
+          organizationUuid: a.org ?? `0000000${i}-aaaa-4bbb-8ccc-dddddddddddd`,
+          claimId: null,
+          claimUntil: 0,
+          consecutiveFailures: 0,
+          lastError: null,
+          lastGood: {
+            five_hour: window(a.five, FIVE_RESET),
+            seven_day: window(a.week ?? 10, WEEK_RESET),
+            scoped: [{ name: 'Fable', ...window(12, WEEK_RESET) }],
+          },
+          fetchedAt: a.at / 1000,
+          nextPollAt: a.at / 1000 + 300,
+          pollIntervalS: 300,
+          last429At: 0,
+        },
+      ]),
+    ),
+  });
+}
+
+const FILE_DIR = join(HOME, 'switcher');
+const FILE = join(FILE_DIR, 'usage.json');
+
+/** Writes the cache file with this modification time. */
+function writeCache(text: string, mtime: number): void {
+  mkdirSync(FILE_DIR, { recursive: true });
+  writeFileSync(FILE, text);
+  utimesSync(FILE, mtime / 1000, mtime / 1000);
+}
+
+/** An accounts file whose `~` is the test's home, counting its reads. */
+function countedFile() {
+  let reads = 0;
+  const file = new AccountsFile({
+    home: () => HOME,
+    read: async (path) => {
+      reads++;
+      return await Bun.file(path).text();
+    },
+  });
+  return { file, reads: () => reads };
+}
+
+describe('the accounts file', () => {
+  test('claude-swap’s cache: every account with its windows; fields checked, the rest unread', () => {
+    const read = accountsOfClaudeSwap(
+      JSON.parse(swapCache([{ email: 'Ada@Example.com', at: NOW - MINUTE, five: 42.5 }])),
+      NOW,
+    );
+    expect(read).toEqual({
+      ok: true,
+      accounts: [
+        {
+          key: ADA,
+          label: 'Ad…@Example.com',
+          limits: {
+            readAt: NOW - MINUTE,
+            plan: null,
+            windows: [
+              {
+                key: 'five_hour',
+                kind: 'five-hour',
+                label: '5-hour window',
+                usedPercent: 42.5,
+                resetsAt: FIVE_RESET,
+                severity: null,
+                readAt: NOW - MINUTE,
+              },
+              {
+                key: 'seven_day',
+                kind: 'weekly',
+                label: 'Weekly',
+                usedPercent: 10,
+                resetsAt: WEEK_RESET,
+                severity: null,
+                readAt: NOW - MINUTE,
+              },
+              {
+                key: 'model:Fable',
+                kind: 'weekly-model',
+                label: 'Fable',
+                usedPercent: 12,
+                resetsAt: WEEK_RESET,
+                severity: null,
+                readAt: NOW - MINUTE,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    // One e-mail in two organizations: two accounts, told apart.
+    const twice = accountsOfClaudeSwap(
+      JSON.parse(
+        swapCache([
+          { email: ADA, at: NOW, five: 1, org: '11111111-aaaa-4bbb-8ccc-dddddddddddd' },
+          { email: ADA, at: NOW, five: 2, org: '22222222-aaaa-4bbb-8ccc-dddddddddddd' },
+        ]),
+      ),
+      NOW,
+    );
+    expect(twice.ok && twice.accounts.map((a) => a.key)).toEqual([
+      `${ADA}#11111111`,
+      `${ADA}#22222222`,
+    ]);
+    // Bad fields are left out; a file without accounts is foreign.
+    const bad = JSON.parse(swapCache([{ email: ADA, at: NOW, five: 1 }]));
+    bad.accounts['2'] = { email: 'not an e-mail', lastGood: {}, fetchedAt: 1 };
+    bad.accounts['3'] = { email: GRACE, lastGood: { five_hour: { pct: 'x' } }, fetchedAt: 1 };
+    bad.accounts['4'] = { email: GRACE, fetchedAt: 1 };
+    const checked = accountsOfClaudeSwap(bad, NOW);
+    expect(checked.ok && checked.accounts.map((a) => a.key)).toEqual([ADA]);
+    expect(accountsOfClaudeSwap({ something: 'else' }, NOW).ok).toBe(false);
+    expect(accountsOfClaudeSwap([], NOW).ok).toBe(false);
+    expect(expandPath('~/x/usage.json', '/Users/me')).toBe('/Users/me/x/usage.json');
+    expect(expandPath('x/usage.json', '/Users/me')).toBeNull();
+  });
+
+  test('off while the setting is empty: nothing read', async () => {
+    writeCache(swapCache([{ email: GRACE, at: NOW, five: 5 }]), NOW);
+    const { file, reads } = countedFile();
+    const { service } = serviceWith({ accountsFile: file });
+    expect(await service.poll()).toBe(false);
+    expect(reads()).toBe(0);
+    const r = service.response();
+    expect(r.accounts).toEqual([]);
+    expect(r.accountsFileProblem).toBeNull();
+  });
+
+  test('merged by account: the newer reading wins, the file never makes one active', async () => {
+    setSettings(db, { planLimitsAccountsFile: '~/switcher/usage.json' });
+    writeCache(
+      swapCache([
+        { email: ADA, at: NOW - 10 * MINUTE, five: 10 },
+        { email: GRACE, at: NOW - 2 * MINUTE, five: 5 },
+      ]),
+      NOW - MINUTE,
+    );
+    const { file } = countedFile();
+    const { service, clock } = serviceWith({
+      accountsFile: file,
+      readAlone: async () => readAs(ADA, 40, clock.now),
+    });
+    await service.refresh();
+    expect(await service.poll()).toBe(true);
+    let r = service.response();
+    expect(r.accounts?.map((a) => [a.key, a.active, a.source, a.windows[0]?.usedPercent])).toEqual([
+      [ADA, true, 'sdk', 40],
+      [GRACE, false, 'file', 5],
+    ]);
+    // The file's reading of Ada is newer now: it wins, and Ada stays the active account.
+    clock.now += 2 * MINUTE;
+    writeCache(
+      swapCache([
+        { email: ADA, at: clock.now - 30_000, five: 55 },
+        { email: GRACE, at: NOW - 2 * MINUTE, five: 5 },
+      ]),
+      clock.now,
+    );
+    expect(await service.poll()).toBe(true);
+    r = service.response();
+    expect(r.accounts?.[0]).toMatchObject({ key: ADA, active: true, source: 'file' });
+    expect(r.accounts?.[0]?.windows[0]?.usedPercent).toBe(55);
+    expect(r.limits?.windows[0]?.usedPercent).toBe(55);
+    expect(r.accountsFileProblem).toBeNull();
+    // A file account can be forgotten; its older readings stay out.
+    expect(service.forget(GRACE)).toBe('forgotten');
+    expect(service.response().accounts?.map((a) => a.key)).toEqual([ADA]);
+  });
+
+  test('looked at once a minute at most, and read only when its modification time changed', async () => {
+    setSettings(db, { planLimitsAccountsFile: FILE });
+    writeCache(swapCache([{ email: GRACE, at: NOW, five: 5 }]), NOW - MINUTE);
+    const { file, reads } = countedFile();
+    const { service, clock } = serviceWith({ accountsFile: file });
+    await service.poll();
+    expect(reads()).toBe(1);
+    clock.now += 30_000;
+    writeCache(swapCache([{ email: GRACE, at: NOW, five: 6 }]), NOW);
+    await service.poll();
+    expect(reads()).toBe(1);
+    // A minute on, the same modification time: not read again.
+    utimesSync(FILE, (NOW - MINUTE) / 1000, (NOW - MINUTE) / 1000);
+    clock.now += MINUTE;
+    expect(await service.poll()).toBe(false);
+    expect(reads()).toBe(1);
+    // Changed: read.
+    utimesSync(FILE, (NOW + MINUTE) / 1000, (NOW + MINUTE) / 1000);
+    clock.now += MINUTE;
+    expect(await service.poll()).toBe(true);
+    expect(reads()).toBe(2);
+    expect(service.response().accounts?.[0]?.windows[0]?.usedPercent).toBe(6);
+  });
+
+  test('a file that cannot be read or is foreign: no accounts from it, one plain doctor line', async () => {
+    setSettings(db, { planLimitsAccountsFile: FILE });
+    writeCache('{"not": "a cache"', NOW);
+    const { file } = countedFile();
+    const { service, clock } = serviceWith({
+      accountsFile: file,
+      readAlone: async () => readAs(ADA, 40, clock.now),
+    });
+    await service.refresh();
+    await service.poll();
+    const r = service.response();
+    expect(r.accounts?.map((a) => a.key)).toEqual([ADA]);
+    expect(r.accountsFileProblem).toBe('it is not an account switcher’s cache file Vitrine knows');
+    const lines = await planLimitsLines(db, { now: clock.now, accountsFile: countedFile().file });
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toBe(
+      'accounts file not used: it is not an account switcher’s cache file Vitrine knows',
+    );
+    rmSync(FILE);
+    clock.now += MINUTE;
+    await service.poll();
+    expect(service.response().accountsFileProblem).toContain('cannot be read');
   });
 });

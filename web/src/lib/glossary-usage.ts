@@ -158,5 +158,14 @@ export const USAGE = {
       off: 'Reading plan limits is turned off in Settings, Usage.',
     },
     summary: (label: string, pct: number) => `Your plan: ${label} at ${pct}%`,
+    accounts: {
+      active: 'active',
+      unknown: 'Unknown account',
+      fromFile: 'from the accounts file',
+      combined: (count: number, pct: number) => `Weekly, across ${count} accounts: ${pct}% used`,
+      forget: 'Forget',
+      forgetLabel: (name: string) => `Forget the limits of ${name}`,
+      forgetFailed: 'Could not forget this account. Try again.',
+    },
   },
 } as const;

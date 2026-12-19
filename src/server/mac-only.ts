@@ -149,6 +149,8 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'composio',
   'questionTool',
   'questionToolOnly',
+  // A file this machine reads: a device must not point the server at one.
+  'planLimitsAccountsFile',
 ]);
 
 /**

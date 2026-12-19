@@ -1003,6 +1003,18 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     step: 1,
     unit: '%',
   },
+  planLimitsAccountsFile: {
+    group: 'usage',
+    type: 'text',
+    label: 'Accounts file',
+    description:
+      'For people who switch between several Claude accounts with a tool that keeps every account’s limits in a file: that file, read-only, at most once a minute, so the Usage page shows each account. The switcher Vitrine reads keeps it at ~/.claude-swap-backup/cache/usage.json. Empty: off.',
+    default: '',
+    pattern: '^(~|/)[^\\u0000-\\u001f]*$',
+    maxLength: 512,
+    hint: 'a file: an absolute path or one starting with ~, at most 512 characters',
+    helper: 'never',
+  },
 
   // -------------------------------------------------------- permission prompts
   autoAccept: {

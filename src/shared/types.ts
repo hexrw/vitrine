@@ -1100,6 +1100,8 @@ export interface SessionSpendResponse {
 //
 //   GET /api/usage/limits[?refresh=1]  -> PlanLimitsResponse (refresh: the owner's click, at most
 //                                         once per 5 minutes)
+//   POST /api/usage/limits/forget {account} -> PlanLimitsResponse (this machine only; 409 for the
+//                                         active account, 404 for one not known)
 
 /** five-hour: the rolling 5-hour window; weekly: the 7-day one; weekly-model: one model's 7 days. */
 export type PlanLimitKind = 'five-hour' | 'weekly' | 'weekly-model' | 'other';
@@ -1129,6 +1131,29 @@ export interface PlanLimits {
   /** The plan's type (pro, max, team, enterprise) when given. */
   plan?: string | null;
   windows: PlanLimitWindow[];
+  /** The login's key (src/shared/plan-accounts.ts: its e-mail in lower case); absent when unnamed. */
+  accountKey?: string | null;
+  /** The login's short label ("ad…@example.com", or its organization's name); absent when unnamed. */
+  accountLabel?: string | null;
+}
+
+/** Where an account's reading came from: Claude Code's Agent SDK, or an account switcher's file. */
+export type PlanLimitsSource = 'sdk' | 'file';
+
+/** One account's last reading (docs/usage.md, "Several accounts"). */
+export interface PlanLimitsAccount {
+  /** Its key: the login's e-mail in lower case, `org:<name>`, or `unknown`; never a token. */
+  key: string;
+  /** Its short label ("ad…@example.com", or the organization's name); null for `unknown`. */
+  label: string | null;
+  /** The account Claude Code is logged in as, as of the last read that named one. */
+  active: boolean;
+  /** When this reading was taken, ms. */
+  readAt: number;
+  plan: string | null;
+  /** Its windows; one whose reset has passed shows 0% (its resetsAt then lies in the past). */
+  windows: PlanLimitWindow[];
+  source: PlanLimitsSource;
 }
 
 /**
@@ -1157,6 +1182,13 @@ export interface PlanLimitsResponse {
   /** planLimitsWarnAt: the percent from which a window counts as near its limit. */
   warnAt: number;
   now: number;
+  /**
+   * Every account's last reading, the active one first; `limits` above is the active one's. Absent
+   * from an older server: then `limits` is the only account.
+   */
+  accounts?: PlanLimitsAccount[];
+  /** Why the account switcher's file (planLimitsAccountsFile) gave nothing; null when it is off or fine. */
+  accountsFileProblem?: string | null;
 }
 
 // ---------------------------------------------------------------- diffs
@@ -1764,6 +1796,8 @@ export interface AppSettings {
   planLimitsRefresh?: boolean;
   /** The percent from which a window is near its limit; 0: only Claude Code's own warning. Default 90. */
   planLimitsWarnAt?: number;
+  /** An account switcher's cache file with every account's limits; empty (the default): off. */
+  planLimitsAccountsFile?: string;
   /** Which permission prompts are accepted by themselves (docs/chat.md). Default 'nothing'. */
   autoAccept?: AutoAcceptKinds;
   /** Seconds a prompt waits for the owner before it is accepted, 0 to 600. Default 20. */
