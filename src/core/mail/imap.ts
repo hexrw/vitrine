@@ -1044,3 +1044,14 @@ export function asUntrustedList(mails: readonly MailSummary[]): string {
         ),
   );
 }
+
+/** One line of a mail's text as a session may see it: controls removed, line breaks as spaces. */
+export const safeLine = (s: string): string => safe(s).replace(/\n/g, ' ');
+
+/**
+ * Lines built from mails (`vitrine mail list`'s table) fenced as `asUntrustedText` fences one
+ * mail; each line through `safeLine`.
+ */
+export function asUntrustedLines(lines: readonly string[]): string {
+  return fence(() => (lines.length === 0 ? ['(no mail)'] : lines.map(safeLine)));
+}

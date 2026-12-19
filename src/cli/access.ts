@@ -75,6 +75,8 @@ export function localHits(
   const hits: AccessHit[] = [];
   for (const spec of commands) {
     if (spec.name === 'access' || (asking && ASKING.has(spec.name))) continue;
+    // vitrine mail is offered where the mailboxes setting decides it, not from this list yet.
+    if (spec.name.startsWith('mail ')) continue;
     const fit = accessFit(q, { name: spec.name, text: spec.summary });
     if (fit) hits.push(commandHit(spec, fit.score, fit.partial));
   }

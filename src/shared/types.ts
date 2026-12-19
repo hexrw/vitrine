@@ -1849,6 +1849,11 @@ export interface AppSettings {
   vault?: boolean;
   /** Minutes without use before the unlocked vault locks itself. Default 60. */
   vaultLockMinutes?: number;
+  /**
+   * Sessions may read the mailboxes kept in the vault (`vitrine mail`, docs/mail.md); off, its
+   * routes refuse. Default false.
+   */
+  mailboxes?: boolean;
   // Composio (docs/composio.md).
   /** Composio's login can be tested and used; off, nothing of Composio runs. Default false. */
   composio?: boolean;
@@ -8256,4 +8261,155 @@ export interface AccessResponse {
    * `partial` true. Absent from older servers and for a session's own search.
    */
   named?: AccessHit[];
+}
+
+// ------------------------------------------------------------- vitrine mail (docs/mail.md)
+// Under /api/mail/agent on the terminals bridge, with the checks of `vitrine vault`'s routes: a
+// command on this machine, never a page or a proxy; the caller found by its process, else the
+// session id it sends, else a shell. A session reads the mailboxes in the Global vault and its
+// project's, a shell Global's alone. Refusals: 403 { code: 'off' } with the vault off, 403
+// { code: 'mail-off' } with the `mailboxes` setting off, 423 { code: 'locked' }, 409
+// { code: 'not-set-up' }, 404 { code: 'no-mailbox' } with none in reach, MailAgentBoxRefusal
+// (400, 404 or 409) for a mailbox to name, 502 or 504 { code: 'unreachable', reason } when the
+// mail server cannot be read. Every string from a mail is data: the command prints it between
+// the reader's untrusted markers.
+
+/** A mailbox in reach: its entry's name, its address and its vault, never its server or password. */
+export interface MailAgentBox {
+  id: string;
+  name: string;
+  address: string;
+  vault: string;
+}
+
+export interface MailAgentAddress {
+  address: string;
+  name: string | null;
+}
+
+/** One mail in a list: a few header fields, never its body (src/core/mail/imap.ts, MailSummary). */
+export interface MailAgentSummary {
+  uid: number;
+  folder: string;
+  /** When the server received it, else its Date header; epoch ms. */
+  date: number | null;
+  from: MailAgentAddress | null;
+  subject: string;
+  size: number;
+  flags: string[];
+}
+
+/** One mail read whole (MailMessage): headers decoded, the text, the HTML as text, attachments' names. */
+export interface MailAgentMessage extends MailAgentSummary {
+  to: MailAgentAddress[];
+  cc: MailAgentAddress[];
+  replyTo: MailAgentAddress[];
+  messageId: string | null;
+  headers: { name: string; value: string }[];
+  text: string | null;
+  htmlText: string | null;
+  attachments: { name: string; type: string; size: number }[];
+  notes: string[];
+}
+
+export interface MailAgentFolder {
+  name: string;
+  delimiter: string | null;
+  flags: string[];
+  /** inbox, junk, sent, trash, drafts, archive, all or flagged; null for any other. */
+  specialUse: string | null;
+  selectable: boolean;
+}
+
+/** GET /api/mail/agent: the mailboxes the caller may read; `hint` says how the owner adds one when none. */
+export interface MailAgentBoxesResponse {
+  caller: VaultAgentCaller;
+  boxes: MailAgentBox[];
+  hint?: string | null;
+}
+
+/**
+ * Every POST names its mailbox by the entry's name, its address (any case) or its id; with one
+ * mailbox in reach `box` may be left out. `folder` is INBOX when absent.
+ */
+export interface MailAgentRequest {
+  box?: string | null;
+  folder?: string | null;
+}
+
+/** POST /api/mail/agent/folders { box }. */
+export interface MailAgentFoldersResponse {
+  box: MailAgentBox;
+  folders: MailAgentFolder[];
+}
+
+/**
+ * POST /api/mail/agent/list { box, folder, since, limit } and /search (the same, with `text`, `from`
+ * or both): newest first, at most 200.
+ */
+export interface MailAgentListRequest extends MailAgentRequest {
+  /** Epoch ms: mails the server received from then on. */
+  since?: number | null;
+  limit?: number | null;
+  text?: string | null;
+  from?: string | null;
+}
+
+export interface MailAgentListResponse {
+  box: MailAgentBox;
+  folder: string;
+  mails: MailAgentSummary[];
+}
+
+/** POST /api/mail/agent/read { box, folder, uid }. */
+export interface MailAgentReadRequest extends MailAgentRequest {
+  uid: number;
+}
+
+export interface MailAgentReadResponse {
+  box: MailAgentBox;
+  mail: MailAgentMessage;
+}
+
+/** A mail's class as the extractor reads it (src/core/mail/extract.ts). */
+export type MailAgentClass = 'verification' | 'sign-in-link' | 'password-reset' | 'bulk' | 'other';
+
+/** Where a code or link was found: the mail's folder, uid, sender, its registrable domain, its time. */
+export interface MailAgentFoundIn {
+  folder: string;
+  uid: number;
+  from: string;
+  domain: string | null;
+  receivedAt: number | null;
+  mailClass: MailAgentClass;
+  /** The window's other sender domains, for a retry with `from`. */
+  otherSenders: string[];
+}
+
+/** src/core/mail/codes.ts's FindAnswer. */
+export type MailAgentFindAnswer =
+  | ({ found: 'one'; value: string } & MailAgentFoundIn)
+  | ({ found: 'ambiguous'; values: string[] } & MailAgentFoundIn)
+  | { found: 'none'; looked: number; domains: string[]; unverified: number };
+
+/**
+ * POST /api/mail/agent/find { box, want, from, withinMinutes }: the newest code (or link) in the
+ * mails of the last minutes (10 by default, 1 to 60) in INBOX and the junk folder.
+ */
+export interface MailAgentFindRequest extends MailAgentRequest {
+  want: 'code' | 'link';
+  from?: string | null;
+  withinMinutes?: number | null;
+}
+
+export interface MailAgentFindResponse {
+  box: MailAgentBox;
+  answer: MailAgentFindAnswer;
+}
+
+/** A mailbox to name: several in reach and none named, or a name that fits none or several. */
+export interface MailAgentBoxRefusal {
+  error: string;
+  code: 'box';
+  boxes: MailAgentBox[];
 }

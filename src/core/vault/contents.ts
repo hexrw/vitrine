@@ -637,12 +637,14 @@ export interface MailboxAccount extends VaultMailbox {
 /**
  * A mailbox entry's sign-in, for Vitrine's server alone (never answered to a session or the page),
  * recorded before it is answered as act `mail`, `note` the detail (what is read, for whom).
+ * `record` false: a use the caller folds into one it recorded within the minute.
  */
 export function mailboxAccount(
   vault: Vault,
   id: string,
   by: VaultCaller,
   note: string,
+  record = true,
 ): MailboxAccount {
   const { key, file } = vault.use();
   const { data } = findEntry(key, file, id);
@@ -650,13 +652,15 @@ export function mailboxAccount(
     throw new VaultError('not-found', 'That entry is not a mailbox.');
   }
   if (data.password === null) throw new VaultError('not-found', 'That mailbox has no password.');
-  vault.record(by, {
-    act: 'mail',
-    vaultId: data.vaultId,
-    entryId: id,
-    entryName: data.name,
-    detail: note,
-  });
+  if (record) {
+    vault.record(by, {
+      act: 'mail',
+      vaultId: data.vaultId,
+      entryId: id,
+      entryName: data.name,
+      detail: note,
+    });
+  }
   return {
     ...data.mailbox,
     username: data.username ?? data.mailbox.address,
