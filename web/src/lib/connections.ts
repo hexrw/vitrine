@@ -12,6 +12,14 @@ import type {
 import { CONNECTIONS, TICKET_SOURCES } from './glossary-tickets';
 import type { SettingsSearch } from './route-search';
 
+/** The providers Connections adds with its form; Composio has its own entry (composio-entry.tsx). */
+export type LoginProvider = Exclude<ConnectionProvider, 'composio'>;
+
+export type LoginConnection = Connection & { provider: LoginProvider };
+
+/** A login of the Connections list itself: every one but Composio's. */
+export const isLoginConnection = (c: Connection): c is LoginConnection => c.provider !== 'composio';
+
 /** What people call Settings' Connections besides what it shows, for the Settings search. */
 export const CONNECTIONS_WORDS = `${CONNECTIONS.title} GitHub GitLab Jira atlassian token api login environment secrets.env ${CONNECTIONS.move}`;
 

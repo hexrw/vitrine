@@ -2,8 +2,8 @@
 // reads, however it was given (src/core/connection-list.ts): the provider and host, where the
 // login comes from (naming the variables), who it is, which projects use it, and its actions:
 // Test; Edit and Remove for one added here; Move into Vitrine for one from the environment or
-// secrets.env. Add for all three providers (connection-form.tsx).
-import type { Connection, ConnectionProvider } from '@shared/types';
+// secrets.env. Add for all three providers (connection-form.tsx). The Composio login has its own
+// entry, under its setting (composio-entry.tsx).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Plus } from 'lucide-react';
@@ -27,7 +27,10 @@ import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
 import {
   CONNECTIONS_WORDS,
+  isLoginConnection,
   joined,
+  type LoginConnection,
+  type LoginProvider,
   removeQuestion,
   toDelete,
   whereFrom,
@@ -39,9 +42,9 @@ import { cn } from '@/lib/utils';
 import { ConnectionForm, type Outcome, OutcomeLine, why } from './connection-form';
 import { Marked } from './settings-group';
 
-const PROVIDERS: ConnectionProvider[] = ['github', 'gitlab', 'jira'];
+const PROVIDERS: LoginProvider[] = ['github', 'gitlab', 'jira'];
 
-function ConnectionItem({ c }: { c: Connection }) {
+function ConnectionItem({ c }: { c: LoginConnection }) {
   const queryClient = useQueryClient();
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [asking, setAsking] = useState(false);
@@ -200,7 +203,7 @@ export function ConnectionsRow({
 }) {
   const match = query !== '' && matchesText(`${CONNECTIONS.about} ${CONNECTIONS_WORDS}`, query);
   const { data, error, refetch, isFetching } = useQuery(connectionsQuery);
-  const [adding, setAdding] = useState<ConnectionProvider | null>(null);
+  const [adding, setAdding] = useState<LoginProvider | null>(null);
   const buttons = useRef<HTMLDivElement>(null);
   const shown = data !== undefined;
   useEffect(() => {
@@ -210,7 +213,7 @@ export function ConnectionsRow({
     requestAnimationFrame(() => buttons.current?.querySelector('button')?.focus());
     onOpened?.();
   }, [open, shown, onOpened]);
-  const list = data?.connections ?? [];
+  const list = (data?.connections ?? []).filter(isLoginConnection);
   return (
     <div data-match={match || undefined} className={rowClass(match)} id="connections">
       <p className="font-medium text-[0.9375rem]">

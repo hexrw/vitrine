@@ -87,6 +87,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
       'Logins and 2FA secrets kept encrypted on this Mac, opened with a master password. Only you change these, here or with vitrine settings outside a session.',
   },
   {
+    id: 'composio',
+    label: 'Composio',
+    description:
+      'Apps other than GitHub, GitLab and Jira, through Composio, a hosted service. Every call a session makes to a connected app, with its data, passes through Composio’s servers, and Composio keeps the connected apps’ logins.',
+  },
+  {
     id: 'improvements',
     label: 'Improvements',
     description:
@@ -1489,6 +1495,15 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     max: 1440,
     step: 1,
     unit: 'minutes',
+    helper: 'never',
+  },
+  composio: {
+    group: 'composio',
+    type: 'boolean',
+    label: 'Composio',
+    description:
+      'On, its key can be added and tested here. Off, nothing of Composio runs: no request leaves this Mac for it, and a key kept stays as it is until removed.',
+    default: false,
     helper: 'never',
   },
 };

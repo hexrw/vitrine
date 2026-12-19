@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { type FakeComposio, startFakeComposio } from './composio-stub.ts';
 import { type FakeJira, startFakeJira } from './jira-stub.ts';
 import { makeCli } from './run-cli.ts';
 
@@ -116,5 +117,79 @@ describe('vitrine connections', () => {
     for (const text of seen) {
       for (const token of [JIRA_TOKEN, GH_TOKEN, GL_TOKEN]) expect(text).not.toContain(token);
     }
+  });
+});
+
+describe('vitrine connections: Composio', () => {
+  const KEY = 'ak_cliMARKERcomposio0123456789ab';
+  let composio: FakeComposio;
+  const at = () => ({ env: { VITRINE_COMPOSIO_API: composio.url } });
+
+  beforeAll(() => {
+    composio = startFakeComposio({ key: KEY, project: 'Agents', org: 'Example Org' });
+  });
+  afterAll(() => composio.stop());
+
+  test('off: not added, nothing sent; on: a user key refused, a wrong one kept nowhere', async () => {
+    const off = await run(['connections', 'add', 'composio'], { stdin: KEY, ...at() });
+    expect(off.code).toBe(1);
+    expect(off.err).toContain('Composio is off');
+    expect(composio.requests).toEqual([]);
+    // Only the owner turns it on: never from inside a Claude Code session (the runner's default).
+    const inside = await run(['settings', 'set', 'composio', 'true']);
+    expect(inside.code).toBe(2);
+    expect(inside.err).toContain('composio is one of the Composio settings');
+    const outside = { env: { CLAUDE_CODE_SESSION_ID: '' } };
+    expect((await run(['settings', 'set', 'composio', 'true'], outside)).code).toBe(0);
+
+    const user = await run(['connections', 'add', 'composio'], {
+      stdin: 'uak_0123456789abcdef',
+      ...at(),
+    });
+    expect(user.code).toBe(2);
+    expect(user.err).toContain('That is a Composio user key');
+    expect(composio.requests).toEqual([]);
+
+    const wrong = await run(['connections', 'add', 'composio'], {
+      stdin: 'ak_wrong0123456789abcdef',
+      ...at(),
+    });
+    expect(wrong.code).toBe(1);
+    expect(wrong.err).toContain('Not added: Composio did not accept this key');
+    const file = JSON.parse(readFileSync(join(cli.home, 'connections.json'), 'utf8'));
+    expect(file.composio ?? null).toBeNull();
+  });
+
+  test('add, list, test and the doctor: who it answered as, never the key; remove forgets it', async () => {
+    const added = await run(['connections', 'add', 'composio', 'us'], {
+      stdin: `${KEY}\n`,
+      ...at(),
+    });
+    expect(added.code).toBe(0);
+    expect(added.out).toMatch(
+      /^Composio backend\.composio\.dev: added, as project Agents in Example Org; Vitrine acts as user vitrine_[0-9a-f]{12}\.\n$/,
+    );
+    expect(composio.requests.at(-1)).toMatchObject({ path: '/api/v3.1/auth/session/info' });
+
+    const listed = await run(['connections'], at());
+    expect(listed.out).toContain(
+      'Composio backend.composio.dev\n  from     added in Vitrine\n  account  project Agents in Example Org\n  region   US, user vitrine_',
+    );
+    expect(listed.out).toContain(', key ak…ab\n');
+
+    const tested = await run(['connections', 'test', 'composio'], at());
+    expect(tested.out).toBe(
+      'Composio backend.composio.dev: works, as project Agents in Example Org\n',
+    );
+
+    const doctor = await run(['doctor'], at());
+    expect(doctor.out).toMatch(
+      /composio +on, US region, user vitrine_[0-9a-f]{12}; key answered as project Agents in Example Org at the last test/,
+    );
+
+    const removed = await run(['connections', 'remove', 'composio'], at());
+    expect(removed.out).toBe('Composio backend.composio.dev: removed.\n');
+    expect(readFileSync(join(cli.home, 'connections.json'), 'utf8')).not.toContain(KEY);
+    for (const text of seen) expect(text).not.toContain(KEY);
   });
 });

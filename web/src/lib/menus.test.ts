@@ -6,6 +6,7 @@ import { describe, expect, test } from 'bun:test';
 import type { HostedSession, TodoItem } from '@shared/types';
 import type { BoardEntry } from './board';
 import { type CardAction, cardMenu } from './board-menu';
+import { COMPOSIO_PALETTE } from './composio';
 import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
 import { EVERYTHING, IMPROVE_ACTIONS } from './glossary';
 import { DECIDE, IMPROVE } from './glossary-improvements';
@@ -321,6 +322,14 @@ describe('Change icon… beside Rename, wherever a session or a project has a me
       });
     expect(project(true).find((e) => e.id === 'changeIcon')?.label).toBe('Change icon…');
     expect(project(false).some((e) => e.id === 'changeIcon')).toBe(false);
+  });
+});
+
+describe('Composio in the palette', () => {
+  test('opens Settings searched to its group, under the group’s name', () => {
+    expect(parseSettingsSearch(COMPOSIO_PALETTE.search)).toEqual(COMPOSIO_PALETTE.search);
+    expect(COMPOSIO_PALETTE.search.q).toBe(COMPOSIO_PALETTE.label);
+    expect(COMPOSIO_PALETTE.words).toContain('gmail');
   });
 });
 

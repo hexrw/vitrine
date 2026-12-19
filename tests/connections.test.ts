@@ -9,6 +9,7 @@ import { Hono } from 'hono';
 import {
   connectionsFileMode,
   readConnections,
+  saveComposioLogin,
   saveGitHubLogin,
   saveGitLabLogin,
   saveJiraSite,
@@ -495,5 +496,58 @@ describe('every connection: GitHub, GitLab and Jira', () => {
     expect(sourcePlan(db, LAB, [])?.view.sources[0]?.reason).toBe(
       'its repository is not on GitHub (gitlab.example.com)',
     );
+  });
+});
+
+describe('the Composio login among the connections', () => {
+  const KEY = 'ak_listMARKERcomposio0123456789ef';
+  const post = (path: string, data: unknown) =>
+    app.request(`/api/connections${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+
+  test('listed under its region’s host with its user and key ends, never the key', async () => {
+    saveComposioLogin({
+      region: 'eu',
+      key: KEY,
+      userId: 'vitrine_0a1b2c3d4e5f',
+      account: 'project Agents',
+      problem: null,
+      checkedAt: null,
+      connectedAt: 1765000000000,
+    });
+    const text = await (await app.request('/api/connections')).text();
+    expect(text).not.toContain(KEY);
+    const list = JSON.parse(text) as ConnectionsResponse;
+    expect(list.connections.find((c) => c.provider === 'composio')).toMatchObject({
+      host: 'backend-eu.composio.dev',
+      url: 'https://backend-eu.composio.dev',
+      source: 'settings',
+      region: 'eu',
+      userId: 'vitrine_0a1b2c3d4e5f',
+      keyHint: 'ak…ef',
+      account: 'project Agents',
+      testedAt: null,
+      removable: true,
+      movable: false,
+      projects: [],
+    });
+    // Nothing to move: it is only ever added here.
+    expect((await post('/composio/backend-eu.composio.dev/move', {})).status).toBe(404);
+  });
+
+  test('with no store to read its setting from, Composio is off: not tested; removed all the same', async () => {
+    const tested = await post('/composio/test', { site: '', token: '' });
+    expect(tested.status).toBe(409);
+    expect(((await tested.json()) as { error: string }).error).toContain('Composio is off');
+    const removed = await app.request('/api/connections/composio/backend-eu.composio.dev', {
+      method: 'DELETE',
+    });
+    expect(removed.status).toBe(200);
+    expect(readConnections().composio).toBeNull();
+    expect(readFileSync(FILE, 'utf8')).not.toContain(KEY);
+    for (const line of logged) expect(line).not.toContain(KEY);
   });
 });
