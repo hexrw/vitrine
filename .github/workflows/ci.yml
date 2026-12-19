@@ -1,9 +1,9 @@
 name: CI
 
+# Started by hand for now (`gh workflow run CI --ref <branch>`): pushes and pull requests
+# start it again once the self-hosted pool runs these jobs.
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}

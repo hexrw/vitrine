@@ -12,7 +12,7 @@
 
 ffmpeg is installed in `server` and `e2e` only (`web` needs none), from apt through a cache of the packages keyed on the runner's system release (`awalsh128/cache-apt-pkgs-action`), so the mirror is asked only when that cache misses. The install has 6 minutes; a try that stalls is cut off and made once more straight from apt, with apt's own retries and a 30 s network timeout. Bump the `-1` in the cache's version to refill it.
 
-CI is the only place the full typecheck and the full suites run. Locally, run the files that cover the change. One check in `tests/bun-pin.test.ts` runs only in CI: the Bun running the tests and `scripts/pinned-bun --version` both report the pin.
+CI is the only place the full typecheck and the full suites run. It starts by hand for now (`gh workflow run CI --ref <branch>`), not on pushes or pull requests, until a self-hosted pool runs its jobs; `smoke.yml` is that pool's first check, also started by hand. Locally, run the files that cover the change. One check in `tests/bun-pin.test.ts` runs only in CI: the Bun running the tests and `scripts/pinned-bun --version` both report the pin.
 
 ## Running one file
 
