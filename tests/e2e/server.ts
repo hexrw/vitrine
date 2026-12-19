@@ -41,8 +41,15 @@ writeFileSync(
     mode: 0o755,
   },
 );
+// VITRINE_ROOT goes too: a run started from a terminal of an installed Vitrine inherits that
+// install's root, and the page served would be the install's build, not this checkout's.
 for (const key of Object.keys(process.env)) {
-  if (key.startsWith('HERDR_') || key === 'CLAUDECODE' || key.startsWith('CLAUDE_CODE_')) {
+  if (
+    key.startsWith('HERDR_') ||
+    key === 'CLAUDECODE' ||
+    key.startsWith('CLAUDE_CODE_') ||
+    key === 'VITRINE_ROOT'
+  ) {
     delete process.env[key];
   }
 }

@@ -394,7 +394,8 @@ async function rpc(
   return { result: body?.result ?? null };
 }
 
-const isFailure = (v: object): v is ScopeFailure => 'problem' in v;
+// A failure has a status; a listing has a problem too (its note), but no status.
+const isFailure = (v: object): v is ScopeFailure => 'status' in v && 'problem' in v;
 
 /** Each scope session's last good listing (by its configuration), and when it was read. */
 const listings = new Map<string, { at: number; tools: ComposioAgentTool[] }>();

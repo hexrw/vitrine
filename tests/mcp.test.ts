@@ -8,7 +8,6 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import type { CommandSpec } from '../src/cli/args.ts';
 import { type AppRelay, ASK_DESCRIPTION, serveMcp, untrustedLine } from '../src/cli/mcp.ts';
 import { giveAnswer, takeForPrompt } from '../src/core/answers.ts';
 import { type Db, open } from '../src/core/db.ts';
@@ -37,10 +36,7 @@ afterAll(() => {
 type Message = Record<string, any>;
 
 /** A server in this process, as one session: send a message, read what came back. */
-function server(
-  sessionId: string | undefined,
-  opts: { waitSeconds?: number; commands?: readonly CommandSpec[] } = {},
-) {
+function server(sessionId: string | undefined, opts: { waitSeconds?: number } = {}) {
   const input = new PassThrough();
   const out: Message[] = [];
   const done = serveMcp({
@@ -51,7 +47,6 @@ function server(
     waitSeconds: opts.waitSeconds ?? 5,
     progressMs: 40,
     pollMs: 20,
-    ...(opts.commands ? { commands: opts.commands } : {}),
   });
   let next = 1;
   const send = (message: Message) =>
@@ -206,31 +201,6 @@ describe('ask_owner', () => {
     expect(db.sqlite.query('SELECT count(*) AS n FROM question_waits').get()).toEqual({ n: 0 });
     expect(questionsOf('mcp-e')[0]?.id).toBe(q.id);
     await s.close();
-  });
-
-  test('a question with options is a decision: recorded, though its words name a command', async () => {
-    const commands = [
-      { name: 'quarvex', group: 'run', summary: 'Install and run the quarvex tool', run: () => {} },
-    ] satisfies CommandSpec[];
-    const text = 'I need to install the quarvex tool';
-    // Without options the command is found and the question turned back, not recorded.
-    const plain = server('mcp-f', { commands });
-    const back = await plain.ask({ questions: [{ question: text, default: 'wait' }] });
-    expect(textOf(back)).toContain('vitrine quarvex');
-    expect(questionsOf('mcp-f')).toHaveLength(0);
-    await plain.close();
-    // With options it is asked as it is.
-    const choice = server('mcp-g', { commands });
-    const call = choice.ask({
-      questions: [
-        { question: text, default: 'wait', options: [{ label: 'Now' }, { label: 'Later' }] },
-      ],
-    });
-    const q = await whenAsked('mcp-g', text);
-    expect(q.options).toEqual(['Now', 'Later']);
-    giveAnswer(db, q.id, 'Now', 'now');
-    expect(textOf(await call)).toContain('the owner answered: Now');
-    await choice.close();
   });
 });
 

@@ -22,10 +22,10 @@ const BIN = '/Users/me/.local/bin/vitrine';
 const CHAT = { base: 'http://127.0.0.1:4747', secret: 'secret' };
 /**
  * A whole install's settings: every hook, the heavy slot's and the question tool's included, and
- * every allow rule (the vault's: `vault`; the mailboxes': `mail`).
+ * every allow rule (the vault's: `vault`; the mailboxes': `mail`; Composio's: `composio`).
  */
-const full = (text: string, slot = true, vault = true, mail = true) =>
-  installChatHooks(installHooks(text, BIN, { slot, ask: true, vault, mail }), CHAT);
+const full = (text: string, slot = true, vault = true, mail = true, composio = true) =>
+  installChatHooks(installHooks(text, BIN, { slot, ask: true, vault, mail, composio }), CHAT);
 /** Whether a plan line adds the hook of this event (PostToolUse is not PostToolUseFailure). */
 const adds = (line: string, event: string) =>
   line.startsWith(`add hook ${event}:`) || line.startsWith(`add hook ${event} on `);
