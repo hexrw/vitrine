@@ -472,6 +472,7 @@ export function UsagePage() {
                   names={{ own: USAGE.ownConversations, subagents: USAGE.subagentsPart }}
                   format={format}
                   tick={tick}
+                  labelledBy="usage-chart"
                 />
               </Suspense>
             )}

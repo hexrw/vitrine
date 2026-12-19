@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { SETTING_GROUPS, SETTINGS } from '@shared/settings-registry';
 import type { HelperConversation, HelperMessage, HelperState } from '@shared/types';
+import { HELPER_TEXT } from './glossary-helper';
 import {
   applyEvent,
   backToInput,
@@ -295,5 +297,15 @@ describe('sending', () => {
     expect(money(0.002)).toBe('<$0.01');
     expect(money(0)).toBe('$0.00');
     expect(money(1)).toBe('$1.00');
+  });
+});
+
+describe('the daily cost line’s tooltip', () => {
+  test('names the cap and where it is changed, in the Settings page’s own words', () => {
+    const group = SETTING_GROUPS.find((g) => g.id === 'helper')?.label;
+    const label = SETTINGS.find((d) => d.key === 'helperDailyBudgetUsd')?.label;
+    const hint = HELPER_TEXT.todayHint('$1.00');
+    expect(hint).toContain('$1.00 a day');
+    expect(hint).toContain(`Settings, ${group}, ${label}`);
   });
 });
