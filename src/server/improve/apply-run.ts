@@ -193,9 +193,11 @@ export function applyTools(
       },
     },
   ];
+  // read_target comes counted from the review tools; the others are counted here, the same way.
   return tools.map((tool) => ({
     ...tool,
     run: async (args) => {
+      if (tool === readTarget) return tool.run(args);
       review.calls += 1;
       if (review.calls > review.maxCalls) {
         review.capped ??= `tool calls: the cap of ${review.maxCalls} was reached`;
