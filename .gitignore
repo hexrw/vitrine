@@ -12,6 +12,8 @@ package-lock.json
 *.vault-password
 vault-password.txt
 .vault-pass*
+# The deploy's vault is kept outside the repository and copied in before a deploy (ansible/README.md, "Secrets")
+ansible/group_vars/all/vault.yml
 # Claude Code: notes for one machine, and worktrees made inside the checkout
 CLAUDE.local.md
 .claude/worktrees/

@@ -20,10 +20,10 @@ The `vitrine` role installs Vitrine for one user per host: the same install `./i
 | `site.yml` | The `vitrine` role on every host |
 | `system.yml` | Optional root play: packages, Chromium's system libraries, linger |
 | `group_vars/all/vars.yml` | Settings for every host; maps the vault's secrets to the role's |
-| `group_vars/all/vault.yml` | The secrets, encrypted |
+| `group_vars/all/vault.yml` | The secrets, encrypted; not in the repository (`vault.yml.example` lists the variables) |
 | `roles/vitrine/` | The role: `defaults/` (settings), `tasks/`, `templates/secrets.env.j2` |
 | `vault-password.sh` | Prints the vault password |
-| `check-vault.sh` | Fails when a vault file is not encrypted; CI runs it |
+| `check-vault.sh` | Fails when a vault file is present and not encrypted; CI runs it |
 
 ## Who does what
 
@@ -74,7 +74,7 @@ Role variables, set per host in `inventory.yml` or for all in `group_vars/all/va
 
 | Step | Where |
 |---|---|
-| Kept | `group_vars/all/vault.yml`, encrypted, committed; `vault_vitrine_*` variables (below) |
+| Kept | `group_vars/all/vault.yml`, encrypted, outside the repository: keep the real file elsewhere and copy it into `ansible/group_vars/all/` before a deploy (it is in `.gitignore`); `vault.yml.example` lists the `vault_vitrine_*` variables (below) |
 | Mapped | `group_vars/all/vars.yml`: `vitrine_github_token: "{{ vault_vitrine_github_token }}"` and so on; the two lists default to none when the vault has no such variable |
 | Written | `<data>/secrets.env`, mode 0600, only the ones that are set. The task is `no_log`, so no value reaches the output, even with `--diff` |
 | Read | `src/core/secrets.ts`, at each use, so a changed secret needs no restart. A variable in the environment wins over the file. `vitrine doctor` lists which are set and where from, never the values |
