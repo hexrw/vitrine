@@ -299,7 +299,7 @@ export function ComposioEntry({
           <AlertDialogFooter>
             <AlertDialogCancel>{CONNECTIONS.cancel}</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
+              variant="destructive"
               onClick={() => kept && remove.mutate(kept.host)}
             >
               {CONNECTIONS.remove}

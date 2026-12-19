@@ -818,6 +818,7 @@ describe('reads like mail a mailbox holds', () => {
     'Should I reset the password field after a failed save?',
     'I need the 2FA code for the billing site',
     'Can you add a link to the docs in the footer?',
+    'Which mailbox layout do you prefer?',
   ];
   for (const text of yes) test(`yes: ${text}`, () => expect(mail(text)).toBe(true));
   for (const text of no) test(`no: ${text}`, () => expect(mail(text)).toBe(false));
@@ -836,7 +837,9 @@ describe('reads like mail a mailbox holds', () => {
     expect(turnsBack({ ...box, partial: true }, missingKinds(text), text)).toBe(true);
     expect(turnsBack(box, missingKinds(ASK), ASK)).toBe(false);
     // An older server's mailbox, without gives: the same.
-    expect(turnsBack({ ...box, gives: undefined }, new Set<MissingKind>(['mail']), text)).toBe(true);
+    expect(turnsBack({ ...box, gives: undefined }, new Set<MissingKind>(['mail']), text)).toBe(
+      true,
+    );
     // A login is not asked to give mail: the token it names is still its own.
     const github: AccessHit = {
       ...hit('GitHub github.com'),
@@ -910,6 +913,12 @@ describe('mailboxes', () => {
     expect(checked?.pass).toBe(false);
     expect(checked?.text).toContain('1. Billing  [vault entry]');
     expect(checked?.text).not.toContain('[mailbox]');
+  });
+
+  test('an ordinary question that names a mailbox is not turned back', async () => {
+    const text = 'Which mailbox layout do you prefer?';
+    const checked = await checkAsk(db, 'ask-mail-plain', text, { from: 'question' });
+    expect(checked === null || checked.pass).toBe(true);
   });
 
   test('reading them off: the same ask is not turned back, and nothing is said of mailboxes', async () => {
