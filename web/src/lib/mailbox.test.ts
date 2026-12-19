@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { MAIL_PRESETS } from '@shared/mail-presets';
-import type { VaultEntrySummary, VaultUse } from '@shared/types';
+import type { ComposioApp, VaultEntrySummary, VaultUse } from '@shared/types';
 import { ENTRY_ACTIONS, VAULT } from './glossary-vault';
 import {
   canSaveMailbox,
+  composioAccount,
+  composioChoice,
   emptyMailboxForm,
   type MailboxForm,
   mailboxFormOf,
@@ -228,5 +230,110 @@ describe('a mailbox entry on the page', () => {
     const line = recordLine(use, { when: () => 'now' });
     expect(line.act).toBe('Read mail');
     expect(line.detail).toBe(VAULT.mailReads.test);
+  });
+});
+
+describe('through Composio', () => {
+  const gmailApp = (p: Partial<ComposioApp> = {}): ComposioApp =>
+    ({
+      id: 'r1',
+      toolkit: 'gmail',
+      name: 'Gmail',
+      accountId: 'ca_1',
+      label: 'agents.example@gmail.com',
+      alias: null,
+      state: 'active',
+      ...p,
+    }) as ComposioApp;
+  const through = (p: Partial<MailboxForm> = {}): MailboxForm => ({
+    ...emptyMailboxForm('v-global'),
+    address: 'agents.example@gmail.com',
+    through: 'composio',
+    ...p,
+  });
+
+  test('offered for Gmail while Composio is on and the app connected', () => {
+    const choice = composioChoice('agents.example@gmail.com', [gmailApp()]);
+    expect(choice).toEqual({
+      kind: 'offer',
+      toolkit: 'gmail',
+      accounts: [{ id: 'ca_1', label: 'agents.example@gmail.com' }],
+    });
+  });
+
+  test('else one sentence saying what to do first; nothing for other providers', () => {
+    expect(composioChoice('agents.example@gmail.com', null)).toEqual({
+      kind: 'first',
+      text: VAULT.mailbox.composioOff('Gmail'),
+    });
+    expect(composioChoice('agents.example@gmail.com', [gmailApp({ state: 'expired' })])).toEqual({
+      kind: 'first',
+      text: VAULT.mailbox.composioConnect('Gmail'),
+    });
+    expect(
+      composioChoice('agents.example@gmail.com', [gmailApp({ toolkit: 'outlook' })]).kind,
+    ).toBe('first');
+    expect(composioChoice('me@example.net', [gmailApp()])).toEqual({ kind: 'none' });
+  });
+
+  test('no server and no password needed; an account is', () => {
+    const offer = composioChoice('agents.example@gmail.com', [gmailApp()]);
+    expect(mailboxProblems(through(), null, offer)).toEqual({});
+    const two = composioChoice('agents.example@gmail.com', [
+      gmailApp(),
+      gmailApp({ id: 'r2', accountId: 'ca_2', label: 'other.example@gmail.com' }),
+    ]);
+    expect(mailboxProblems(through(), null, two).composio).toBe(VAULT.mailboxCheck.account);
+    expect(mailboxProblems(through({ accountId: 'ca_2' }), null, two)).toEqual({});
+    const first = composioChoice('agents.example@gmail.com', null);
+    expect(mailboxProblems(through(), null, first).composio).toBe(
+      VAULT.mailbox.composioOff('Gmail'),
+    );
+  });
+
+  test('the entry sent and the Test asked for', () => {
+    const offer = composioChoice('agents.example@gmail.com', [gmailApp()]);
+    expect(mailboxInput(through(), offer)).toEqual({
+      kind: 'mailbox',
+      name: 'agents.example@gmail.com',
+      username: 'agents.example@gmail.com',
+      vaultId: 'v-global',
+      mailbox: {
+        address: 'agents.example@gmail.com',
+        transport: 'composio',
+        composio: { toolkit: 'gmail', accountId: 'ca_1' },
+      },
+    });
+    expect(mailboxTestCall(through(), null, offer)).toEqual({
+      route: 'typed',
+      request: {
+        address: 'agents.example@gmail.com',
+        composio: { toolkit: 'gmail', accountId: 'ca_1' },
+      },
+    });
+    expect(composioAccount(through({ accountId: 'ca_9' }), offer)).toBe('ca_1');
+  });
+
+  test('an entry through Composio opens as one, and a failed Test says Composio', () => {
+    const entry = {
+      id: 'e1',
+      vaultId: 'v-global',
+      name: 'agents.example@gmail.com',
+      kind: 'mailbox',
+      mailbox: {
+        address: 'agents.example@gmail.com',
+        host: '',
+        port: 0,
+        security: 'tls',
+        transport: 'composio',
+        composio: { toolkit: 'gmail', accountId: 'ca_1' },
+      },
+    } satisfies VaultEntrySummary;
+    const f = mailboxFormOf(entry);
+    expect(f.through).toBe('composio');
+    expect(f.accountId).toBe('ca_1');
+    expect(
+      testText({ reached: false, folders: null, newest: null, reason: 'composio' }, null, String),
+    ).toBe(VAULT.mailbox.reason.composio(VAULT.mailbox.server));
   });
 });

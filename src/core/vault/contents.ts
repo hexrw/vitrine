@@ -12,8 +12,10 @@ import type {
   VaultField,
   VaultInfo,
   VaultMailbox,
+  VaultMailboxComposio,
   VaultRevealField,
 } from '../../shared/types.ts';
+import { isMailToolkit } from '../mail/composio.ts';
 import { presetFor } from '../mail/providers.ts';
 import { VaultError } from './errors.ts';
 import type { SealedRecord, VaultFile } from './file.ts';
@@ -308,18 +310,25 @@ const IP_ADDRESS = /^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f:.]+)$/;
  * the current, else the address's preset gives it (src/core/mail/providers.ts); null asks for
  * the preset again. An address at a domain with no preset needs its host.
  */
-export function mailboxOf(value: unknown, current: VaultMailbox | null): VaultMailbox {
+export function mailboxOf(value: unknown, prior: VaultMailbox | null): VaultMailbox {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw bad('A mailbox is { address, host, port, security }.');
   }
   const o = value as Record<string, unknown>;
   const address =
-    o.address === undefined && current
-      ? current.address
+    o.address === undefined && prior
+      ? prior.address
       : (text(o.address, 'The mailbox’s address', MAX.address, true) as string);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
     throw bad('The mailbox’s address is not an e-mail address.');
   }
+  const transport = o.transport ?? prior?.transport ?? 'imap';
+  if (transport !== 'imap' && transport !== 'composio') {
+    throw bad('A mailbox is read over imap or through composio.');
+  }
+  if (transport === 'composio') return throughComposio(address, o, prior);
+  // An entry that was read through Composio has no server of its own to keep.
+  const current = prior?.transport === 'composio' ? null : prior;
   const preset = presetFor(address);
   let host: string;
   if (o.host !== undefined && o.host !== null) {
@@ -342,6 +351,40 @@ export function mailboxOf(value: unknown, current: VaultMailbox | null): VaultMa
     throw bad('A mailbox is reached over TLS (security tls).');
   }
   return { address, host, port, security: 'tls' };
+}
+
+/**
+ * A mailbox through Composio (docs/mail.md, "Through Composio"): a mail app (gmail, outlook) and
+ * the connected account it reads, no server and no password. Whether the account is connected is
+ * checked when it is read, not here: the vault does not know Composio's apps.
+ */
+function throughComposio(
+  address: string,
+  o: Record<string, unknown>,
+  prior: VaultMailbox | null,
+): VaultMailbox {
+  const given = o.composio === undefined ? (prior?.composio ?? null) : o.composio;
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
+    throw bad('A mailbox through Composio names its app: { toolkit, accountId }.');
+  }
+  const c = given as Record<string, unknown>;
+  if (!isMailToolkit(c.toolkit)) {
+    throw bad('A mailbox through Composio is a gmail or an outlook app.');
+  }
+  if (typeof c.accountId !== 'string' || !/^[\w.-]{1,200}$/.test(c.accountId)) {
+    throw bad('A mailbox through Composio names its connected account by its id.');
+  }
+  if ((o.host !== undefined && o.host !== null) || (o.port !== undefined && o.port !== null)) {
+    throw bad('A mailbox through Composio has no mail server or port.');
+  }
+  return {
+    address,
+    host: '',
+    port: 0,
+    security: 'tls',
+    transport: 'composio',
+    composio: { toolkit: c.toolkit, accountId: c.accountId },
+  };
 }
 
 /** The kind and mailbox a request leaves an entry with; a mailbox's user name defaults to its address. */
@@ -651,6 +694,9 @@ export function mailboxAccount(
   if (data.kind !== 'mailbox' || !data.mailbox) {
     throw new VaultError('not-found', 'That entry is not a mailbox.');
   }
+  if (data.mailbox.transport === 'composio') {
+    throw new VaultError('not-found', 'That mailbox is read through Composio: it has no sign-in.');
+  }
   if (data.password === null) throw new VaultError('not-found', 'That mailbox has no password.');
   if (record) {
     vault.record(by, {
@@ -666,4 +712,40 @@ export function mailboxAccount(
     username: data.username ?? data.mailbox.address,
     password: data.password,
   };
+}
+
+/** What a mailbox through Composio reads: its address, its app and the connected account. */
+export interface ComposioMailbox {
+  address: string;
+  toolkit: VaultMailboxComposio['toolkit'];
+  accountId: string;
+}
+
+/**
+ * A mailbox through Composio, for Vitrine's server alone, recorded as `mailboxAccount` records
+ * (act `mail`, `note` the detail; `record` false: folded into a use recorded within the minute).
+ */
+export function composioMailbox(
+  vault: Vault,
+  id: string,
+  by: VaultCaller,
+  note: string,
+  record = true,
+): ComposioMailbox {
+  const { key, file } = vault.use();
+  const { data } = findEntry(key, file, id);
+  const box = data.kind === 'mailbox' ? data.mailbox : null;
+  if (box?.transport !== 'composio' || !box.composio) {
+    throw new VaultError('not-found', 'That entry is not a mailbox read through Composio.');
+  }
+  if (record) {
+    vault.record(by, {
+      act: 'mail',
+      vaultId: data.vaultId,
+      entryId: id,
+      entryName: data.name,
+      detail: note,
+    });
+  }
+  return { address: box.address, toolkit: box.composio.toolkit, accountId: box.composio.accountId };
 }

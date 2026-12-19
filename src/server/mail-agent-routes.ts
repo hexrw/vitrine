@@ -13,6 +13,7 @@
 // prints every string of it between the reader's untrusted markers. A mail server's failure is
 // one plain sentence, never the password.
 import type { Context, Hono, Next } from 'hono';
+import type { CallOutcome } from '../core/composio/relay.ts';
 import type { Db } from '../core/db.ts';
 import { findCodeOrLink } from '../core/mail/codes.ts';
 import {
@@ -26,7 +27,13 @@ import {
 import { getSettings } from '../core/settings.ts';
 import { callerVaults, FOUND_BY, vaultCallerOf } from '../core/vault/agent.ts';
 import { type FindSession, sessionByProcess } from '../core/vault/caller.ts';
-import { listEntries, listVaults, mailboxAccount, mailboxesFor } from '../core/vault/contents.ts';
+import {
+  composioMailbox,
+  listEntries,
+  listVaults,
+  mailboxAccount,
+  mailboxesFor,
+} from '../core/vault/contents.ts';
 import { VaultError } from '../core/vault/errors.ts';
 import type { Vault } from '../core/vault/vault.ts';
 import type {
@@ -40,6 +47,7 @@ import type {
   MailAgentReadResponse,
   VaultEntrySummary,
 } from '../shared/types.ts';
+import { composioMailReader } from './mail-composio.ts';
 import {
   AGENT_LOCKED,
   AGENT_NOT_SET_UP,
@@ -81,7 +89,7 @@ export interface MailAgentOptions {
 /** A refusal with its status, code and sentence; `boxes` for a mailbox to name. */
 export class Refusal extends Error {
   constructor(
-    readonly status: 400 | 403 | 404 | 409 | 500 | 502 | 504,
+    readonly status: 400 | 403 | 404 | 409 | 429 | 500 | 502 | 503 | 504,
     readonly code: string,
     message: string,
     readonly extra: Record<string, unknown> = {},
@@ -142,6 +150,15 @@ export function mailRefusal(
     'bad-input': () => new Refusal(400, 'bad-input', error.message),
   };
   return said[error.code]?.() ?? unreachable(502, `The mail of ${name} could not be read.`);
+}
+
+/** Composio's outcomes as a refusal's status. */
+function composioStatus(outcome: CallOutcome | 'off' | 'no-key'): Refusal['status'] {
+  if (outcome === 'capped' || outcome === 'limited') return 429;
+  if (outcome === 'down') return 503;
+  if (outcome === 'off' || outcome.startsWith('refused-')) return 403;
+  if (outcome === 'no-key') return 409;
+  return 502;
 }
 
 export function mailAgentRoutes(
@@ -216,6 +233,7 @@ export function mailAgentRoutes(
         name: entry.name,
         address: entry.mailbox?.address ?? '',
         vault: vaultName.get(entry.vaultId) ?? '',
+        transport: entry.mailbox?.transport === 'composio' ? 'composio' : 'imap',
       },
     }));
   }
@@ -271,6 +289,24 @@ export function mailAgentRoutes(
       const kind = typeof kindOf === 'function' ? kindOf(b) : kindOf;
       const { entry, box } = pick(caller, b.box);
       const who = caller.sessionId ?? 'shell';
+      if (entry.mailbox?.transport === 'composio') {
+        const through = composioMailbox(
+          vault,
+          entry.id,
+          vaultCallerOf(caller),
+          `${kind}; through Composio; ${FOUND_BY[caller.foundBy]}`,
+          due(`${who}\u0000${entry.id}\u0000${kind}`),
+        );
+        const reader = composioMailReader(db, caller, through, (outcome, error) => {
+          throw new Refusal(composioStatus(outcome), outcome, error);
+        });
+        try {
+          return await work(reader, b, box);
+        } catch (error) {
+          if (!(error instanceof MailError)) throw error;
+          throw mailRefusal(error, box, { host: 'Composio', port: 443 });
+        }
+      }
       const account = mailboxAccount(
         vault,
         entry.id,

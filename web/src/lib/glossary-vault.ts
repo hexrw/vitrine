@@ -63,6 +63,8 @@ const TEST_REASONS: Record<VaultMailboxTestReason, (where: string) => string> = 
   closed: (where: string) => `${where} closed the connection before answering.`,
   protocol: (where: string) => `${where} answered something that is not IMAP as Vitrine reads it.`,
   other: () => 'The mailbox could not be checked.',
+  composio: () =>
+    'Composio did not read it: check that Composio is on, its key kept and the app connected, in Settings, Composio.',
 };
 
 export const VAULT = {
@@ -340,6 +342,16 @@ export const VAULT = {
     passwordHint: 'An app password where the provider has them, else the account’s own.',
     help: (provider: string) => `${provider}’s help on passwords for mail apps`,
     notYet: (provider: string, why: string) => `${provider} cannot be added yet. ${why}`,
+    through: 'Read it',
+    throughImap: 'With a password (IMAP)',
+    throughComposio: 'Through Composio',
+    throughHint:
+      'Through Composio, Vitrine reads it with the connected app’s read-only tools: no password here, INBOX only.',
+    account: 'Connected account',
+    composioOff: (provider: string) =>
+      `To read ${provider} through Composio, turn Composio on and connect ${provider} in Settings, Composio first.`,
+    composioConnect: (provider: string) =>
+      `To read ${provider} through Composio, connect ${provider} in Settings, Composio first.`,
     vault: 'Vault',
     scopeGlobal: 'Every session may read all mail in this mailbox, password-reset links included.',
     scopeProject: (project: string) =>
@@ -384,6 +396,7 @@ export const VAULT = {
     badHost: 'The mail server is a host name, such as imap.example.com.',
     port: 'The port is a whole number from 1 to 65535.',
     password: 'The password is needed: an app password or the account’s own.',
+    account: 'Choose the connected account to read.',
   },
 
   /** Why a menu entry cannot run now. */

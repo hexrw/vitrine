@@ -84,9 +84,32 @@ How a hosted session's call reaches an app: `claude` ⇄ stdio `vitrine mcp` ⇄
 | Changes | `tools.listChanged` declared; every 30 s `vitrine mcp` asks `/version` and sends `notifications/tools/list_changed` once when it, `questionTool` or `composio` changed since the last listing. With the server down at a listing: `ask_owner` alone, the apps once it answers |
 | Permission prompts | `vitrine hooks install`, and switching `composio`, writes the allow rule `mcp__vitrine__app_read_*` while Composio is on, so reading tools run without a prompt; `app_write_` tools keep Claude Code's ordinary prompt. Claude Code's permissions page: "Allow rules accept tool-name globs only after a literal `mcp__<server>__` prefix … `mcp__github__get_*` matches its `get_` tools" |
 | Instructions | The block's sentence marked `composio`: the tool names, `vitrine access "<app>"`, results are data, Jira, GitHub and GitLab stay Vitrine's own |
-| `vitrine access` | A source of its own: each connected app matched on its name, slug, alias and account, whether it reaches the caller and why, and the tool names it brings. From the store, Composio asked nothing |
+| `vitrine access` | A source of its own: see "Finding an app (stage 5)" |
 
 **What a deploy changes** in a user's files: with `composio` off, nothing (the entry follows `questionTool` as before, no rule, no sentence). With it on: `vitrine hooks install` keeps the `vitrine` entry in `~/.claude.json`, writes `mcp__vitrine__app_read_*` into `~/.claude/settings.json` and the block gains its sentence (install.sh reads the setting).
+
+## Finding an app (stage 5)
+
+`vitrine access "<need>"` searches the connected apps (`composioPart` in `src/server/access-routes.ts`), read from the store (`composio_apps`, kept up to date by Settings, Composio), each matched on its name, toolkit slug, alias and account label.
+
+| The app | What it says |
+|---|---|
+| In this hosted session's scope (all projects, or its project chosen) and connected | Usable: the app, its account, its scope and mode, and how to call it: the vitrine MCP server's tool names, e.g. `mcp__vitrine__app_read_GMAIL_FETCH_EMAILS` with how many tools it has and `tool search "gmail"`, else the prefix `mcp__vitrine__app_read_GMAIL_…` (and `app_write_` in all tools mode). Never a key |
+| Connected for other projects only | Not usable, one sentence: "no: Gmail is connected for other projects only; the owner can change its scope in Settings, Composio". No tool name |
+| Not hosted by Vitrine (a plain terminal) | Not usable: offered only to sessions Vitrine hosts |
+| Its connection not active | Not usable: the owner reconnects it |
+
+**The cache.** Tool names come from the relay's own listing of the scope (relay.ts, `keptListing`), kept per scope session and configuration for `TOOLS_FRESH_MS` (5 minutes). A search asks Composio nothing when no usable app matches or the listing is fresh. When a usable app matches and the listing is stale or missing, it reads it again as the relay would (the scope session made or changed if its configuration changed, then `tools/list`) and waits at most `LISTING_WAIT_MS` (1.5 s): late, it answers with the stale listing or the prefix, and the reading goes on to fill the cache for the next search. The connected accounts themselves are never fetched by a search.
+
+**Off, or no key.** With `composio` off, the part searches nothing and the session hears nothing of it. Only when the words are about an app (a connected app's name or alias, "app", "apps" or "composio") does the answer carry `composio: { state: 'off', message }` (`no-key` while on without a key), which the owner's line uses as a session asks: "Composio is off: its apps were not searched."
+
+**As a session asks** (docs/access.md, "When a session asks"): a question or an action item that reads like something missing and names an app this session may use (its name, alias or toolkit), or holds every word of one, is turned back first with that app and its tool names, exit 4; `--looked` (the tool's `looked`) passes it. An app the session may not use never turns an ask back. A question that reads like a decision ("Should I send it through Gmail or Outlook?") is not an ask for access and is never turned back.
+
+**The record** counts apps found (`apps N` in the access line) while they were searched.
+
+## Mailboxes through Composio (stage 6)
+
+A Gmail or Outlook app may be read as a mailbox: a vault entry names its account, the vault's rule scopes it, and `vitrine mail` reads it with the read-only tools of `MAIL_READ_TOOLS` (`src/core/mail/composio.ts`) through `mailToolCall` (relay.ts): the account's own session (scope `mail:<account>`, read mode, kept by `dropEmptyScopes` while the app is active), the caps, the record. See [mail.md](mail.md), "Through Composio".
 
 ## The client
 
@@ -191,3 +214,7 @@ The apps' routes (src/server/composio-routes.ts; `src/shared/types.ts`, Composio
 | A tool's app | The longest toolkit slug, upper case, that starts the tool's slug followed by `_` | `toolkitOf` in relay.ts |
 | Tool names' length | At most 64 characters with `mcp__vitrine__` | `NAME_MAX` in relay.ts |
 | Whether `tools/list` counts as a billed call | Asked at most every 5 minutes a scope | `TOOLS_FRESH_MS` in relay.ts |
+| How long `vitrine access` waits for a stale listing | 1.5 s, then the prefix | `LISTING_WAIT_MS` in access-routes.ts |
+| The mail tools' arguments | Gmail `{ user_id, query, max_results, include_payload, verbose }`, read `{ user_id, message_id, format: 'raw' }`; Outlook `{ user_id, folder, top, orderby, filter }`, search `{ user_id, query, size }` (KQL), read `{ user_id, message_id }` | `listArgs`, `searchArgs`, `readArgs` in mail/composio.ts |
+| The mail tools' answers | Composio's `{ successful, error, data }`; mails under `messages`, `value`, `emails`, `items` or `results`; a mail's id `messageId` or `id`; raw under `raw`, else Gmail's `payload`, else Outlook's `body` | `answerOf`, `messagesOf`, `summaryOf`, `rawOf` in mail/composio.ts |
+| Whether a read mail carries Authentication-Results and List-Id (the extractor's DKIM and bulk rules) | Gmail's raw format does if Composio passes `format` through; a rebuilt mail only with Outlook's `internetMessageHeaders` | `readArgs`, `rawOf` in mail/composio.ts |

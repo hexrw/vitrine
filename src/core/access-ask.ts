@@ -3,7 +3,13 @@
 // would hold (a code sent by e-mail, a confirmation or sign-in link, a password reset); the searches it
 // made, read back from the vault's record; what Vitrine decides; and the lines the session and
 // the owner read. Pure: src/cli/ask-check.ts runs the search and reads the store.
-import type { AccessHit, AccessKind, AccessMailState, AccessVaultState } from '../shared/types.ts';
+import type {
+  AccessComposioState,
+  AccessHit,
+  AccessKind,
+  AccessMailState,
+  AccessVaultState,
+} from '../shared/types.ts';
 import {
   ACCESS_HINT_WORDS,
   type AccessHint,
@@ -301,6 +307,11 @@ export interface AskSearch {
   vault: { state: AccessVaultState | 'not-searched' };
   /** The mailboxes: searched, or why not. Absent or null: the server did not say (an older one). */
   mail?: { state: AccessMailState } | null;
+  /**
+   * Composio's apps: searched, or why not; `message` set when they were not and the words are
+   * about an app. Absent or null: the server did not say (an older one).
+   */
+  composio?: { state: AccessComposioState; message: string | null } | null;
   /** Why the server did not answer; null when it did. */
   server: string | null;
 }
@@ -322,6 +333,8 @@ export const ASK_LINE_UNREADABLE = 'The vault could not be read: it was not sear
 export const ASK_LINE_VAULT_OFF = 'The vault is off: it was not searched.';
 export const ASK_LINE_MAIL_OFF = 'Reading mailboxes is off: they were not searched.';
 export const ASK_LINE_MAIL_NO_VAULT = 'Mailboxes live in the vault, so none was searched either.';
+export const ASK_LINE_COMPOSIO_OFF = 'Composio is off: its apps were not searched.';
+export const ASK_LINE_COMPOSIO_NO_KEY = 'Composio has no key: its apps were not searched.';
 
 const things = (n: number) => (n === 1 ? '1 thing' : `${n} things`);
 
@@ -340,10 +353,11 @@ export function askVaultLine(state: AskSearch['vault']['state']): string | null 
  * the vault off, locked or unreadable, to an ask for a login or mail; the mailboxes, reading them
  * off or the vault not searched, to an ask for mail. Nothing of a part the ask does not concern: a
  * token ask hears nothing of mailboxes, a tool ask nothing of the vault. Not set up: nothing, as
- * the vault then holds nothing to search.
+ * the vault then holds nothing to search. Composio's apps, off or without a key, to an ask the
+ * server says is about an app (its `message`), whatever it lacks.
  */
 export function askNotSearched(
-  s: Pick<AskSearch, 'vault' | 'mail'>,
+  s: Pick<AskSearch, 'vault' | 'mail' | 'composio'>,
   kinds: ReadonlySet<MissingKind>,
 ): string[] {
   const lines: string[] = [];
@@ -356,6 +370,10 @@ export function askNotSearched(
   if (kinds.has('mail')) {
     if (unsearched) lines.push(ASK_LINE_MAIL_NO_VAULT);
     else if (s.mail?.state === 'mail-off') lines.push(ASK_LINE_MAIL_OFF);
+  }
+  const apps = s.composio;
+  if (kinds.size > 0 && apps?.message && apps.state !== 'searched') {
+    lines.push(apps.state === 'off' ? ASK_LINE_COMPOSIO_OFF : ASK_LINE_COMPOSIO_NO_KEY);
   }
   return lines;
 }
@@ -502,11 +520,23 @@ function givesOf(h: AccessHit): readonly AccessHint[] {
  * vitrine quarvex) or its name and summary hold all it asks for ("I need a tool to take a
  * screenshot": vitrine shot, "Take screenshots…"). Either, as before, when it holds every word
  * asked. A mailbox, for a mail ask, whoever sent the mail: "I need the code from the confirmation
- * e-mail" is turned back by every mailbox the search found. Anything else, a partial match, only
- * might be related: "I need a token for the payment provider" names no connection.
+ * e-mail" is turned back by every mailbox the search found. A Composio app this session may use,
+ * for an ask of any kind, when the ask names it or it holds every word asked: "I need access to
+ * Gmail" is turned back by the Gmail app; one it may not use never turns an ask back. Anything
+ * else, a partial match, only might be related: "I need a token for the payment provider" names
+ * no connection.
  */
 export function turnsBack(h: AccessHit, kinds: ReadonlySet<MissingKind>, text: string): boolean {
   if (h.kind === 'mailbox') return kinds.has('mail');
+  if (h.app) {
+    if (!h.usable || kinds.size === 0) return false;
+    const namer = askNamer(text);
+    return (
+      h.partial !== true ||
+      namer({ kind: 'tool', name: h.app.name }) ||
+      namer({ kind: 'tool', name: h.app.toolkit })
+    );
+  }
   const login = h.kind === 'vault' || h.kind === 'connection';
   if (!kinds.has(login ? 'login' : 'tool')) return false;
   if (h.partial !== true) return true;
@@ -566,7 +596,10 @@ export function askVerdict(
   });
   const same = (a: AccessHit, b: AccessHit) => a.kind === b.kind && a.name === b.name;
   const named = (s.named ?? []).filter((n) => !s.hits.some((h) => same(h, n)));
-  const back = [...s.hits, ...named].filter((h) => turnsBack(h, kinds, text));
+  // A usable Composio app the ask names comes first: it is the most direct answer.
+  const back = [...s.hits, ...named]
+    .filter((h) => turnsBack(h, kinds, text))
+    .sort((a, b) => Number(Boolean(b.app)) - Number(Boolean(a.app)));
   // What the owner is told of: the things found, and those named that turn the ask back.
   const shown = [...s.hits, ...back.filter((b) => !s.hits.includes(b))];
   if (shown.length === 0) {
