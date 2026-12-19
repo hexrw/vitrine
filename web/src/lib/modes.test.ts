@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { SETTING_GROUPS } from '@shared/settings-registry';
 import { SIDEBAR_ITEMS } from '@shared/sidebar-items';
 import type { HostedSession } from '@shared/types';
+import { COMPOSIO_PALETTE } from './composio';
 import { CONNECTIONS_PALETTE } from './connections';
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, SCOPES } from './keymap';
@@ -53,13 +54,17 @@ const ADVANCED: ModeContext = { mode: 'advanced', vault: false };
 /** Every route's path, as router.tsx declares it. */
 const ROUTES = [...read('../router.tsx').matchAll(/\bpath: '([^']+)'/g)].map((m) => m[1] ?? '');
 
-/** Every palette entry's id as command-palette.tsx writes it: `id: '…'`, a tuple's first word, `id: \`x:…\``. */
+/**
+ * Every palette entry's id as command-palette.tsx writes it: `id: '…'`, a tuple's first word,
+ * `id: \`x:…\``, and the ids it takes from a lib constant.
+ */
 const PALETTE_SOURCE = read('../features/palette/command-palette.tsx');
 const PALETTE_IDS = [
   ...[...PALETTE_SOURCE.matchAll(/\bid: '([^']+)'/g)].map((m) => m[1] ?? ''),
   ...[...PALETTE_SOURCE.matchAll(/\[\s*'([a-z-]+)',\s*`/g)].map((m) => m[1] ?? ''),
   ...[...PALETTE_SOURCE.matchAll(/\bid: `([a-z-]+:)\$\{/g)].map((m) => m[1] ?? ''),
   ...Object.values(CONNECTIONS_PALETTE).map((e) => e.id),
+  COMPOSIO_PALETTE.id,
 ];
 
 /** Every row or page menu the lib builds, by the name its builder has. */

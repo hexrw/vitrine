@@ -32,6 +32,26 @@ test.afterEach(async ({ request }) => {
 const column = (page: Page) => page.getByRole('navigation', { name: 'Vitrine', exact: true });
 const icon = (page: Page, name: string) => column(page).locator(`[data-column-icon="${name}"]`);
 
+/**
+ * Whether the column offers a page: its icon in a row, or an entry in one of the More menus that
+ * take what a row has no room for (at 1440 px in Advanced mode, Projects among them).
+ */
+async function offered(page: Page, name: string): Promise<boolean> {
+  if ((await icon(page, name).count()) > 0) return true;
+  const path = name === 'board' ? '/everything' : `/${name}`;
+  const mores = column(page).getByRole('button', { name: 'More pages', exact: true });
+  for (let i = 0; i < (await mores.count()); i++) {
+    await mores.nth(i).click();
+    const list = page.getByRole('list', { name: 'More pages' });
+    await expect(list).toBeVisible();
+    const found = (await list.locator(`a[href="${path}"]`).count()) > 0;
+    await page.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
+    if (found) return true;
+  }
+  return false;
+}
+
 /** The simple mode's pages in the column, and those it hides. */
 const SIMPLE_PAGES = ['sessions', 'todo', 'inbox', 'usage', 'search', 'settings'];
 const HIDDEN_PAGES = [
@@ -97,7 +117,8 @@ test('a hidden page opened by its address works, with one line and the switch', 
   await line.getByRole('button', { name: 'Turn on Advanced mode' }).click();
   await expect(line).toHaveCount(0);
   // Every page shows now, in this browser: the install's setting is unchanged.
-  for (const name of HIDDEN_PAGES) await expect(icon(page, name)).toHaveCount(1);
+  await expect(icon(page, 'board')).toHaveCount(1);
+  for (const name of HIDDEN_PAGES) expect(await offered(page, name), name).toBe(true);
   expect(await page.evaluate(() => localStorage.getItem('vitrine.mode'))).toBe('advanced');
   expect(await installSetting(page.request)).toBe(false);
 });
