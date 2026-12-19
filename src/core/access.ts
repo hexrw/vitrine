@@ -19,8 +19,12 @@ export const ACCESS_LIMIT = 12;
 /** The longest words asked that are kept, in the record and in a request. */
 export const ACCESS_TEXT_MAX = 200;
 
-/** A kind of thing asked for: a word naming it lifts the things that give it. */
-export type AccessHint = 'login' | 'code' | 'token';
+/**
+ * A kind of thing asked for: a word naming it lifts the things that give it. `mail`: a mail, or
+ * what one carries ("the confirmation mail", "the sign-in link", "a password reset"), which a
+ * mailbox gives (docs/mail.md).
+ */
+export type AccessHint = 'login' | 'code' | 'token' | 'mail';
 
 // biome-ignore format: a list
 const STOP = new Set([
@@ -49,10 +53,19 @@ const HINTS: Record<AccessHint, readonly string[]> = {
   ],
   code: ['2fa', 'mfa', 'otp', 'totp', 'code', 'codes', 'authenticator', 'verification'],
   token: ['token', 'tokens', 'pat', 'api', 'key', 'keys', 'apikey', 'auth', 'secret'],
+  mail: [
+    'mail', 'mails', 'email', 'emails', 'emailed', 'mailed', 'inbox', 'inboxes', 'mailbox',
+    'mailboxes', 'imap', 'link', 'links', 'reset', 'confirmation', 'confirm', 'activation',
+    'magic', 'verify',
+  ],
 };
 
-/** Every word that names a kind of thing, for the check when a session asks (access-ask.ts). */
-export const ACCESS_HINT_WORDS: readonly string[] = Object.values(HINTS).flat();
+/**
+ * Every word that names a login, a code or a token, for the check when a session asks
+ * (access-ask.ts). The words of mail are not among them: they read so only in a pair ("the
+ * sign-in link"), so access-ask.ts has its own rules for them.
+ */
+export const ACCESS_HINT_WORDS: readonly string[] = [...HINTS.login, ...HINTS.code, ...HINTS.token];
 
 const hintOf = (word: string): AccessHint | null =>
   (Object.keys(HINTS) as AccessHint[]).find(
@@ -81,10 +94,14 @@ export interface AccessQuery {
   onlyHints: boolean;
 }
 
-/** A text's words, in lower case: whatever is not a letter or a digit splits them. */
+/**
+ * A text's words, in lower case: whatever is not a letter or a digit splits them, except that
+ * "e-mail" is one word, "email".
+ */
 export const accessTokens = (text: string): string[] =>
   text
     .toLowerCase()
+    .replace(/\be-(?=mail)/g, 'e')
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 const tokens = accessTokens;
@@ -126,6 +143,11 @@ export interface AccessHaystack {
   text?: string | null;
   /** The kinds of thing it gives: a word naming one of them is found without being written. */
   gives?: readonly AccessHint[];
+  /**
+   * It reads mail from whoever sent it (a mailbox): asked for mail or a code, a word that names no
+   * kind names the sender, held as a site would be.
+   */
+  anySender?: boolean;
 }
 
 /**
@@ -151,7 +173,11 @@ export interface AccessFit {
 /**
  * Whether a thing fits: it must hold every word asked (a word naming a kind is held by a thing
  * that gives that kind). One that holds at least half of them, rounded up, and at least one word
- * that does not merely name a kind, is a partial fit: shown only when nothing fits whole.
+ * that does not merely name a kind, is a partial fit: shown only when nothing fits whole. A word
+ * of mail ("link", "reset") is a word as well, found in a description too. Asked for mail, a login
+ * word is what the mail is for ("the sign-in link", "a password reset"): a thing giving mail holds
+ * it. A thing reading mail from any sender (anySender), asked for mail or a code, holds every word
+ * that names no kind as the sender's.
  */
 export function accessFit(q: AccessQuery, h: AccessHaystack): AccessFit | null {
   if (q.words.length === 0) return null;
@@ -160,24 +186,40 @@ export function accessFit(q: AccessQuery, h: AccessHaystack): AccessFit | null {
   const text = h.text ? tokens(h.text) : [];
   const gives = h.gives ?? [];
   const holds = (list: readonly string[], w: string) => list.some((t) => wordFits(w, t));
+  const mailAsk = q.hints.has('mail');
+  const sender = h.anySender === true && (mailAsk || q.hints.has('code'));
+  const given = (hint: AccessHint) =>
+    gives.includes(hint) || (hint === 'login' && mailAsk && gives.includes('mail'));
   let score = 0;
   let held = 0;
   let plain = 0;
   for (const w of q.words) {
     const hint = hintOf(w);
+    const word = hint === null || hint === 'mail';
     if (holds(name, w)) score += 3;
     else if (holds(keys, w)) score += 2;
-    else if (hint === null && holds(text, w)) score += 1;
-    else if (hint === null || !gives.includes(hint)) continue;
+    else if (word && holds(text, w)) score += 1;
+    else if (hint !== null && given(hint)) {
+      held++;
+      continue;
+    } else if (hint === null && sender) score += 2;
+    else continue;
     held++;
-    if (hint === null) plain++;
+    if (word) plain++;
   }
   const whole = held === q.words.length;
   if (!whole && (held < Math.ceil(q.words.length / 2) || plain === 0)) return null;
   return { score: score + gives.filter((g) => q.hints.has(g)).length, partial: !whole };
 }
 
-const KIND_ORDER: readonly AccessKind[] = ['vault', 'connection', 'tool', 'command', 'skill'];
+const KIND_ORDER: readonly AccessKind[] = [
+  'vault',
+  'mailbox',
+  'connection',
+  'tool',
+  'command',
+  'skill',
+];
 
 /** Commands and skills shown at most, when a vault entry or a connection fits too. */
 export const ACCESS_TOOLS_CAP = 5;
@@ -192,8 +234,8 @@ export function accessPool(hits: readonly AccessHit[]): AccessHit[] {
 /**
  * The best first, at most `limit`; one that fits far worse than the best (under a third of its
  * score) is left out, so a strong answer is not buried under words that merely occur somewhere.
- * When a vault entry or a connection fits, commands and skills take at most ACCESS_TOOLS_CAP of
- * the places, so what an agent most needs comes first.
+ * When a vault entry, a mailbox or a connection fits, commands and skills take at most
+ * ACCESS_TOOLS_CAP of the places, so what an agent most needs comes first.
  */
 export function rankAccess(hits: readonly AccessHit[], limit = ACCESS_LIMIT): AccessHit[] {
   const pool = accessPool(hits);
@@ -206,7 +248,9 @@ export function rankAccess(hits: readonly AccessHit[], limit = ACCESS_LIMIT): Ac
         KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) ||
         a.name.localeCompare(b.name),
     );
-  const lead = ranked.some((h) => h.kind === 'vault' || h.kind === 'connection');
+  const lead = ranked.some(
+    (h) => h.kind === 'vault' || h.kind === 'mailbox' || h.kind === 'connection',
+  );
   let tools = 0;
   return ranked
     .filter(

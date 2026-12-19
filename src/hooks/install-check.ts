@@ -18,7 +18,8 @@ export interface InstallCheck {
  * The parts of an install and which of them `text` (settings.json) lacks. `chat`: whether the
  * install writes the chat view's hooks, which it does only for a server on this machine
  * (chatHooksEdit); `ask`: whether it writes the question tool's PreToolUse on AskUserQuestion
- * (questionTool); `vault`: whether it writes the vault's allow rule (the vault setting).
+ * (questionTool); `vault`: whether it writes the vault's allow rule (the vault setting); `mail`:
+ * the mailboxes' (the mailboxes setting).
  */
 export function installCheck(
   text: string,
@@ -26,7 +27,8 @@ export function installCheck(
     chat = true,
     ask = true,
     vault = false,
-  }: { chat?: boolean; ask?: boolean; vault?: boolean } = {},
+    mail = false,
+  }: { chat?: boolean; ask?: boolean; vault?: boolean; mail?: boolean } = {},
 ): InstallCheck {
   const hooks = new Set(installedHooks(text));
   const chatHooks = new Set(installedChatHooks(text));
@@ -37,7 +39,10 @@ export function installCheck(
       spec.event,
       chatHooks.has(spec.event),
     ]),
-    ...allowRules({ vault }).map((rule): [string, boolean] => [`allow ${rule}`, rules.has(rule)]),
+    ...allowRules({ vault, mail }).map((rule): [string, boolean] => [
+      `allow ${rule}`,
+      rules.has(rule),
+    ]),
     // The question tool's PreToolUse on AskUserQuestion, while its setting is on.
     ...(ask ? [['PreToolUse (AskUserQuestion)', askHooked(text)] as [string, boolean]] : []),
   ];

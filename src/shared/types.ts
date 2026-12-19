@@ -8246,7 +8246,7 @@ export interface VaultAgentAmbiguous {
 // -------------------------------------------------------------- vitrine access (docs/access.md)
 
 /** Where a thing `vitrine access` found lives. */
-export type AccessKind = 'vault' | 'connection' | 'command' | 'tool' | 'skill';
+export type AccessKind = 'vault' | 'connection' | 'command' | 'tool' | 'skill' | 'mailbox';
 
 /** One thing Vitrine has that fits the words asked: never a value, a token or a code. */
 export interface AccessHit {
@@ -8272,15 +8272,22 @@ export interface AccessHit {
   /**
    * The kinds of thing it gives, for the check as a session asks the owner
    * (src/core/access-ask.ts): a vault entry a login, a code with a 2FA secret, a token with other
-   * fields; a connection a login and a token. Absent from older servers: read from its kind.
+   * fields; a connection a login and a token; a mailbox mail and the codes and links it carries.
+   * Absent from older servers: read from its kind.
    */
-  gives?: ('login' | 'code' | 'token')[] | null;
+  gives?: ('login' | 'code' | 'token' | 'mail')[] | null;
   /** Its site (a vault entry's, a connection's host), for the same check. Absent: none. */
   site?: string | null;
 }
 
 /** The vault as `vitrine access` found it: searched, or why its entries could not be. */
 export type AccessVaultState = 'searched' | 'off' | 'locked' | 'not-set-up' | 'unreadable';
+
+/**
+ * The mailboxes as `vitrine access` found them: searched, the `mailboxes` setting off, or the
+ * vault's own state when the vault was not searched (mailboxes live in it).
+ */
+export type AccessMailState = AccessVaultState | 'mail-off';
 
 /**
  * GET /api/access?q=<words>&commands=<n>&partial=<n>&from=<command|question|action>&named=<n> (on the
@@ -8304,6 +8311,12 @@ export interface AccessResponse {
    * `partial` true. Absent from older servers and for a session's own search.
    */
   named?: AccessHit[];
+  /**
+   * The mailboxes in the caller's reach (docs/mail.md): searched, or why not. `message` is set
+   * when the words ask for mail, a code or a link and none could be searched or none is in reach.
+   * Absent from older servers: not searched.
+   */
+  mail?: { state: AccessMailState; message: string | null };
 }
 
 // ------------------------------------------------------------- vitrine mail (docs/mail.md)
@@ -8369,6 +8382,16 @@ export interface MailAgentBoxesResponse {
   caller: VaultAgentCaller;
   boxes: MailAgentBox[];
   hint?: string | null;
+}
+
+/**
+ * GET /api/mail/agent/counts, for `vitrine doctor`: how many mailboxes the vault holds, in the
+ * Global vault (in reach of every project's sessions) and in projects' vaults. Counts only: never
+ * a name, an address or a password. The refusals of the other routes.
+ */
+export interface MailAgentCountsResponse {
+  global: number;
+  scoped: number;
 }
 
 /**

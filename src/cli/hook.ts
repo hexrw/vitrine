@@ -785,10 +785,13 @@ async function hooksCommand(input: Input): Promise<void> {
     // The question tool (docs/questions.md): ask_owner for every session, and PreToolUse on
     // AskUserQuestion, while its setting is on (on by default: no store yet is not made here).
     const ask = install && (!existsSync(dbPath()) || getSettings(open()).questionTool !== false);
-    // The vault's allow rule, while the vault is on (off by default: no store yet is off).
-    const vault = install && existsSync(dbPath()) && getSettings(open()).vault === true;
+    // The vault's allow rule, while the vault is on (off by default: no store yet is off), and the
+    // mailboxes' while reading them is on (off by default too).
+    const stored = install && existsSync(dbPath()) ? getSettings(open()) : null;
+    const vault = stored?.vault === true;
+    const mail = stored?.mailboxes === true;
     const edit = install
-      ? (t: string) => chat(installHooks(t, bin, { slot, ask, vault }))
+      ? (t: string) => chat(installHooks(t, bin, { slot, ask, vault, mail }))
       : (t: string) => chat(uninstallHooks(t));
     const mcp = await syncMcpEntry(ask, bin, { dryRun });
     const backup = backupPath(file);

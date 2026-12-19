@@ -174,23 +174,27 @@ write_file() {
 
 # block add|remove <what>: the marked block in Claude's instructions, from instructions.md with
 # the parts it marks for a setting kept only while the setting is on (src/hooks/instructions.ts):
-# the vault's sentences while the vault is on, the heavy slot's line while the slot is on (its
+# the vault's sentences while the vault is on, the mailboxes' sentence while they and the vault
+# are on, the heavy slot's line while the slot is on (its
 # config's "enabled"), the improvements' line while improvements are on and the ask_owner tool's
 # words while the question tool is on. Without a store yet, each setting's default.
 block() {
   vault=false
+  mailboxes=false
   improvements=true
   questions=true
   if [ "$1" = add ] && [ -x "$BINARY" ] && [ -f "$DATA/vitrine.db" ]; then
     vault=$(VITRINE_HOME=$DATA "$BINARY" settings get vault 2>/dev/null) || vault=false
+    mailboxes=$(VITRINE_HOME=$DATA "$BINARY" settings get mailboxes 2>/dev/null) || mailboxes=false
     improvements=$(VITRINE_HOME=$DATA "$BINARY" settings get improvements 2>/dev/null) || improvements=true
     questions=$(VITRINE_HOME=$DATA "$BINARY" settings get questionTool 2>/dev/null) || questions=true
   fi
   # shellcheck disable=SC2016 # JavaScript, not shell
   out=$(cd / && ACTION=$1 MEMORY=$MEMORY ROOT=$ROOT DATA=$DATA VAULT=$vault IMPROVEMENTS=$improvements \
-    QUESTIONS=$questions DRY=$DRY "$BUN" -e '
+    QUESTIONS=$questions MAILBOXES=$mailboxes DRY=$DRY "$BUN" -e '
     const fs = require("node:fs");
-    const { ACTION, MEMORY: path, ROOT, DATA, VAULT, IMPROVEMENTS, QUESTIONS, DRY } = process.env;
+    const { ACTION, MEMORY: path, ROOT, DATA, VAULT, IMPROVEMENTS, QUESTIONS, MAILBOXES, DRY } =
+      process.env;
     const { blockText, instructionsBody } = require(`${ROOT}/src/hooks/instructions.ts`);
     let text = "";
     try {
@@ -203,6 +207,7 @@ block() {
     } catch {}
     const flags = {
       vault: VAULT === "true",
+      mailboxes: VAULT === "true" && MAILBOXES === "true",
       slot,
       improvements: IMPROVEMENTS !== "false",
       questionTool: QUESTIONS !== "false",

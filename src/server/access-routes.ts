@@ -4,8 +4,10 @@
 // else the session id it sends, else a shell outside any session.
 //
 // It searches, by the words asked, the vault's entries the caller may use (names, sites, user
-// names and which fields each holds), the connections (where each login comes from) and the skills
-// on the machine; the command adds Vitrine's own commands and the question tool. Nothing answered
+// names and which fields each holds), the mailboxes in its reach while the `mailboxes` setting is
+// on (docs/mail.md: an ask for mail, a code or a link finds each, whoever sent it), the
+// connections (where each login comes from) and the skills on the machine; the command adds
+// Vitrine's own commands and the question tool. Nothing answered
 // holds a value, a token or a code: entries are read as summaries, connections as their views.
 // The vault off, locked or not set up is said as such, never as "nothing"; locked also raises
 // the Inbox notification the vault's commands raise. Every search is a line of the vault's record
@@ -13,6 +15,7 @@
 import type { Context, Hono } from 'hono';
 import {
   type AccessHaystack,
+  type AccessHint,
   type AccessQuery,
   accessFit,
   accessQuery,
@@ -32,13 +35,16 @@ import { VaultError } from '../core/vault/errors.ts';
 import type { Vault } from '../core/vault/vault.ts';
 import type {
   AccessHit,
+  AccessMailState,
   AccessResponse,
   AccessVaultState,
   Connection,
   ConnectionProvider,
   VaultEntrySummary,
+  VaultInfo,
 } from '../shared/types.ts';
 import { sharedCredentials } from './connection-routes.ts';
+import { NO_MAILBOX } from './mail-agent-routes.ts';
 import { agentCallerOf, askToUnlock, fromCommand, type KnownCaller } from './vault-agent-routes.ts';
 
 export const ACCESS_PREFIX = '/api/access';
@@ -49,6 +55,9 @@ export const ACCESS_VAULT_LOCKED =
   'The vault is locked, so its entries could not be searched: the owner unlocks it on the Vault page (their Inbox asks them to). Run vitrine access again after.';
 export const ACCESS_VAULT_NOT_SET_UP =
   'The vault is not set up, so it holds nothing yet: the owner sets it up on the Vault page.';
+export const ACCESS_MAIL_OFF =
+  'Reading mailboxes is off, so none was searched: the owner turns it on in Settings, Vault (Mailboxes).';
+export const ACCESS_MAIL_NO_VAULT = 'Mailboxes live in the vault, so none was searched either.';
 export const ACCESS_NOT_SEARCHED_MCP =
   'MCP servers configured in Claude Code: Vitrine does not read their settings; look at your own tool list';
 
@@ -111,6 +120,12 @@ function entryUse(e: VaultEntrySummary): string[] {
   return use;
 }
 
+/** A mailbox entry in the caller's reach and its vault, set aside for the mailboxes' part. */
+interface Box {
+  entry: VaultEntrySummary;
+  vault: VaultInfo | undefined;
+}
+
 function vaultPart(
   db: Db,
   vault: Vault,
@@ -118,19 +133,25 @@ function vaultPart(
   q: AccessQuery,
   notify: AccessOptions['notify'],
   namer: Namer,
-): Part & { state: AccessVaultState; message: string | null } {
+): Part & { state: AccessVaultState; message: string | null; boxes: Box[] } {
   const none = (state: AccessVaultState, message: string) => ({
     hits: [],
     searched: null,
     notSearched: `the vault: ${message}`,
     state,
     message,
+    boxes: [],
   });
   if (getSettings(db).vault !== true) return none('off', ACCESS_VAULT_OFF);
   try {
     const vaults = callerVaults(vault, caller);
     const byId = new Map(vaults.map((v) => [v.id, v]));
-    const entries = listEntries(vault, { vaultIds: vaults.map((v) => v.id) });
+    const all = listEntries(vault, { vaultIds: vaults.map((v) => v.id) });
+    // A mailbox's password is for Vitrine's reader alone: it is found as a mailbox (mailPart).
+    const boxes = all
+      .filter((e) => e.kind === 'mailbox')
+      .map((entry) => ({ entry, vault: byId.get(entry.vaultId) }));
+    const entries = all.filter((e) => e.kind !== 'mailbox');
     const hits: AccessHit[] = [];
     const named: AccessHit[] = [];
     for (const e of entries) {
@@ -176,6 +197,7 @@ function vaultPart(
       notSearched: null,
       state: 'searched',
       message: null,
+      boxes,
     };
   } catch (error) {
     if (!(error instanceof VaultError)) throw error;
@@ -187,6 +209,80 @@ function vaultPart(
     // Every refusal of the vault is fixed text: never a value.
     return none('unreadable', `the vault could not be read (${error.message})`);
   }
+}
+
+// ------------------------------------------------------------------------------ mailboxes
+
+/** What a mailbox gives: mail, and the codes and links mail carries. */
+const MAILBOX_GIVES: readonly AccessHint[] = ['mail', 'code'];
+
+/**
+ * The mailboxes in the caller's reach (docs/mail.md), set aside by vaultPart: found by name and
+ * address, and by any ask for mail, a code or a link whoever sent it (anySender), with the
+ * `vitrine mail` commands that read it; never a password. Not searched while the vault was not
+ * or the `mailboxes` setting is off; said, with none in reach too, only to an ask for mail or a
+ * code, so a search for anything else does not hear of mailboxes each time.
+ */
+function mailPart(
+  db: Db,
+  q: AccessQuery,
+  fromVault: { state: AccessVaultState; boxes: readonly Box[] },
+): Part & { state: AccessMailState; message: string | null } {
+  const asked = q.hints.has('mail') || q.hints.has('code');
+  const none = (state: AccessMailState, message: string) => ({
+    hits: [],
+    searched: null,
+    notSearched: asked ? `mailboxes: ${message}` : null,
+    state,
+    message: asked ? message : null,
+  });
+  if (fromVault.state !== 'searched') return none(fromVault.state, ACCESS_MAIL_NO_VAULT);
+  if (getSettings(db).mailboxes !== true) return none('mail-off', ACCESS_MAIL_OFF);
+  const boxes = fromVault.boxes;
+  const hits: AccessHit[] = [];
+  for (const { entry: e, vault: v } of boxes) {
+    const address = e.mailbox?.address ?? '';
+    const fit = accessFit(q, {
+      name: e.name,
+      keys: [address, e.mailbox?.host],
+      gives: MAILBOX_GIVES,
+      anySender: true,
+    });
+    if (!fit) continue;
+    // With several in reach, each command names its mailbox.
+    const box = boxes.length > 1 ? ` --box ${shellQuote(e.name)}` : '';
+    hits.push({
+      kind: 'mailbox',
+      name: e.name,
+      what: clipLine(
+        `${address || 'no address'} · a mailbox: Vitrine reads the codes, links and mails sent ` +
+          'to it; its password is never handed out',
+        WHAT_MAX,
+      ),
+      where: `the ${v?.name ?? 'Global'} vault`,
+      usable: true,
+      reach: v?.global
+        ? 'yes: every session may read the Global vault’s mailboxes'
+        : 'yes: this session’s project vault',
+      use: [
+        `vitrine mail code --from <site>${box}`,
+        `vitrine mail link --from <site>${box}`,
+        `vitrine mail list${box}`,
+        `vitrine mail read <uid>${box}`,
+      ],
+      score: fit.score,
+      partial: fit.partial,
+      gives: [...MAILBOX_GIVES],
+      site: null,
+    });
+  }
+  return {
+    hits,
+    searched: `mailboxes (${boxes.length} in reach): by name and address; an ask for mail, a code or a link finds each, whoever sent it`,
+    notSearched: null,
+    state: 'searched',
+    message: asked && boxes.length === 0 ? NO_MAILBOX : null,
+  };
 }
 
 // ---------------------------------------------------------------------------- connections
@@ -352,18 +448,21 @@ const FROM = new Map([
 /**
  * How many things were found, by source, for the record: those holding every word; when none
  * does, the partial ones; when none either, those an ask names ("2 named"); else "nothing found".
+ * The mailboxes are counted only when they were searched.
  */
 function foundText(
-  parts: { vault: Part; connections: Part; skills: Part },
+  parts: { vault: Part; mail: Part | null; connections: Part; skills: Part },
   commands: number,
   partialCommands: number,
   namedCommands: number,
 ): string {
   const whole = (p: Part) => p.hits.filter((h) => h.partial !== true).length;
   const all = (p: Part) => p.hits.length;
-  const sum = (n: (p: Part) => number) => n(parts.vault) + n(parts.connections) + n(parts.skills);
+  const mail = parts.mail;
+  const sum = (n: (p: Part) => number) =>
+    n(parts.vault) + (mail ? n(mail) : 0) + n(parts.connections) + n(parts.skills);
   const by = (n: (p: Part) => number, own: number) =>
-    `(vault ${n(parts.vault)}, connections ${n(parts.connections)}, skills ${n(parts.skills)}, commands ${own})`;
+    `(vault ${n(parts.vault)}, ${mail ? `mailboxes ${n(mail)}, ` : ''}connections ${n(parts.connections)}, skills ${n(parts.skills)}, commands ${own})`;
   const found = sum(whole) + commands;
   if (found > 0) return `${found} found ${by(whole, commands)}`;
   const partial = sum(all) + partialCommands;
@@ -394,6 +493,7 @@ export function accessRoutes(app: Hono, db: Db, vault: Vault, options: AccessOpt
     const namer = from ? askNamer(q.text) : null;
     const caller = await agentCallerOf(db, findSession, c);
     const fromVault = vaultPart(db, vault, caller, q, options.notify, namer);
+    const mail = mailPart(db, q, fromVault);
     const connections = await connectionPart(
       db,
       caller,
@@ -402,7 +502,7 @@ export function accessRoutes(app: Hono, db: Db, vault: Vault, options: AccessOpt
       namer,
     );
     const skills = skillPart(db, caller, q, places, namer);
-    const parts = [fromVault, connections, skills];
+    const parts = [fromVault, mail, connections, skills];
     const hits = parts.flatMap((p) => p.hits).sort((a, b) => b.score - a.score);
     vault.record(vaultCallerOf(caller), {
       act: 'access',
@@ -410,7 +510,12 @@ export function accessRoutes(app: Hono, db: Db, vault: Vault, options: AccessOpt
         // A session's own search keeps 100 characters; one made as it asks, the words searched.
         `access${from} "${from ? q.text : q.text.slice(0, 100)}": ` +
         foundText(
-          { vault: fromVault, connections, skills },
+          {
+            vault: fromVault,
+            mail: mail.state === 'searched' ? mail : null,
+            connections,
+            skills,
+          },
           commands,
           partialCommands,
           namedCommands,
@@ -424,6 +529,7 @@ export function accessRoutes(app: Hono, db: Db, vault: Vault, options: AccessOpt
       searched: parts.flatMap((p) => p.searched ?? []),
       notSearched: [...parts.flatMap((p) => p.notSearched ?? []), ACCESS_NOT_SEARCHED_MCP],
       ...(from ? { named: parts.flatMap((p) => p.named ?? []) } : {}),
+      mail: { state: mail.state, message: mail.message },
     } satisfies AccessResponse);
   });
 }

@@ -1,8 +1,8 @@
 // vitrine access "<what I need>" (docs/access.md): does Vitrine have it? Before a session stops,
 // waits, asks the owner or reports a blocker because a login, a code, a token, an account or a
 // tool is missing, it asks here. The server searches the vault's entries this session may use,
-// the connections and the skills (src/server/access-routes.ts, through the same checks as
-// `vitrine vault`); this command adds Vitrine's own commands and the question tool, ranks the
+// the mailboxes in its reach (while the `mailboxes` setting is on), the connections and the
+// skills (src/server/access-routes.ts, through the same checks as `vitrine vault`); this command adds Vitrine's own commands and the question tool, ranks the
 // whole, and says what was searched, so a "nothing" can be trusted.
 //
 // Exit status: 0 something found, 1 nothing, 2 bad use, 3 no answer from the server.
@@ -18,7 +18,12 @@ import {
 } from '../core/access.ts';
 import { askNamer } from '../core/access-ask.ts';
 import { terminalToken } from '../daemon/paths.ts';
-import type { AccessHit, AccessResponse, AccessVaultState } from '../shared/types.ts';
+import type {
+  AccessHit,
+  AccessMailState,
+  AccessResponse,
+  AccessVaultState,
+} from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { ASK_DESCRIPTION } from './mcp.ts';
 import { base, SESSION_HEADER, sentSession } from './vault.ts';
@@ -43,6 +48,22 @@ export interface AccessResult {
   next: string | null;
   /** As a session asks: the things in reach its words name that the search did not find. */
   named?: AccessHit[];
+  /** The mailboxes: searched, or why not; null when the server did not say (an older one). */
+  mail?: { state: AccessMailState; message: string | null } | null;
+  /** A code asked and found both in a vault entry with 2FA and in a mailbox: which gives which. */
+  which?: string | null;
+}
+
+/** Said when a code ask finds both a vault entry with 2FA and a mailbox. */
+export const ACCESS_WHICH_CODE =
+  'Which is which: a vault entry with 2FA makes the code from its authenticator secret ' +
+  '(vitrine vault code); a mailbox reads the code a site sent by e-mail (vitrine mail code).';
+
+/** Whether the things found answer a code ask both ways: the line saying which is which. */
+export function whichCode(q: AccessQuery, hits: readonly AccessHit[]): string | null {
+  if (!q.hints.has('code')) return null;
+  const totp = hits.some((h) => h.kind === 'vault' && (h.gives ?? []).includes('code'));
+  return totp && hits.some((h) => h.kind === 'mailbox') ? ACCESS_WHICH_CODE : null;
 }
 
 /** The commands a session asking the owner already uses: never an answer to its question. */
@@ -75,7 +96,8 @@ export function localHits(
   const hits: AccessHit[] = [];
   for (const spec of commands) {
     if (spec.name === 'access' || (asking && ASKING.has(spec.name))) continue;
-    // vitrine mail is offered where the mailboxes setting decides it, not from this list yet.
+    // vitrine mail is offered by the server's mailboxes, each with its commands, while the
+    // `mailboxes` setting is on and one is in reach: alone it reads nothing.
     if (spec.name.startsWith('mail ')) continue;
     const fit = accessFit(q, { name: spec.name, text: spec.summary });
     if (fit) hits.push(commandHit(spec, fit.score, fit.partial));
@@ -214,6 +236,8 @@ export async function lookUp(
       : ['the vault, the connections and the skills: the server did not answer'],
     server: 'why' in asked ? asked.why : null,
     next: hits.length === 0 ? nextStep(q.text) : null,
+    mail: answer?.mail ?? null,
+    which: whichCode(q, hits),
     named: asking
       ? [...(answer?.named ?? []).filter((h) => !askingSkill(h)), ...namedLocal]
       : undefined,
@@ -226,6 +250,7 @@ const KIND: Record<AccessHit['kind'], string> = {
   command: 'command',
   tool: 'tool',
   skill: 'skill',
+  mailbox: 'mailbox',
 };
 
 /** The things found, numbered: what each is, where, whether this session may use it, how. */
@@ -250,6 +275,7 @@ export function accessText(r: AccessResult): string {
   const quoted = `"${r.words}"`;
   if (r.server) lines.push(`Vitrine's server did not answer: ${r.server}`);
   if (r.vault.message) lines.push(`Note: ${r.vault.message}`);
+  if (r.mail?.message) lines.push(`Note: ${r.mail.message}`);
   if (lines.length > 0) lines.push('');
   if (r.hits.length > 0) {
     const shown = r.hits.length < r.found ? ` (the best ${r.hits.length} of ${r.found})` : '';
@@ -259,6 +285,7 @@ export function accessText(r: AccessResult): string {
         ? `No one thing holds every word of ${quoted}. Partial matches: ${things} holding at least half of them${shown}:`
         : `Vitrine has ${things} for ${quoted}${shown}:`,
     );
+    if (r.which) lines.push(r.which);
     lines.push(...hitLines(r.hits));
   } else if (r.server) {
     lines.push(`Nothing for ${quoted} among Vitrine's commands, the only part searched.`);
@@ -298,7 +325,9 @@ export function accessCommands(commands: () => readonly CommandSpec[]): CommandS
         'Does Vitrine have it? A login, a 2FA code, a token, an account or a tool: run this before saying it is missing',
       details: [
         'Searches, by your words: the vault’s entries this session may use (names, sites, user ' +
-          'names, never a value), the GitHub, GitLab and Jira logins Vitrine reads (where each ' +
+          'names, never a value), the mailboxes this session may read while reading them is on ' +
+          '(an e-mail code, a sign-in or reset link, a confirmation mail: with the vitrine mail ' +
+          'command to read it), the GitHub, GitLab and Jira logins Vitrine reads (where each ' +
           'comes from, never a token), the skills on this machine, Vitrine’s own commands and its ' +
           'question tool. Each thing found says what it is, where it lives, whether this session ' +
           'may use it and the exact command to use it, the best first, at most ' +
@@ -316,6 +345,7 @@ export function accessCommands(commands: () => readonly CommandSpec[]): CommandS
       examples: [
         'vitrine access "staging admin login"',
         'vitrine access "2fa code for billing"',
+        'vitrine access "e-mail code"',
         'vitrine access jira',
         'vitrine access "github token" --json',
       ],

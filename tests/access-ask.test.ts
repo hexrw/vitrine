@@ -65,6 +65,7 @@ const TOKEN = 'ef'.repeat(32);
 const MASTER = 'correct horse battery staple';
 const BILLING_PASSWORD = 'billing-Pa55word-4471';
 const TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
+const MAILBOX_PASSWORD = 'mailbox-Pa55word-7741';
 const ASK = 'I need the 2FA code for billing';
 const AGAIN = 'I need the 2FA code for billing: the Billing entry is for the old site';
 
@@ -793,5 +794,128 @@ describe('commands and skills', () => {
     expect(run.code).toBe(ASK_TURNED_BACK);
     expect(run.out).toMatch(/1\. \S*frobnicate-widgets {2}\[skill\]/);
     expect(questions('skill-tool')).toHaveLength(0);
+  });
+});
+
+describe('reads like mail a mailbox holds', () => {
+  const mail = (text: string, asking = false) => missingKinds(text, { asking }).has('mail');
+  // biome-ignore format: a list
+  const yes = [
+    'The e-mail code has not arrived yet',
+    'I need the verification code',
+    'Can you send me the sign-in link for the staging site?',
+    'I need the confirmation e-mail for the new account',
+    'The reset link expired',
+    'I need the code from the e-mail',
+    'I need a password reset for the admin panel',
+    'Has the confirmation email arrived?',
+  ];
+  // biome-ignore format: a list
+  const no = [
+    'Should the confirmation email use the new template?',
+    'Should I send the confirmation e-mail to the customer?',
+    'I need the link to the design doc',
+    'Should I reset the password field after a failed save?',
+    'I need the 2FA code for the billing site',
+    'Can you add a link to the docs in the footer?',
+  ];
+  for (const text of yes) test(`yes: ${text}`, () => expect(mail(text)).toBe(true));
+  for (const text of no) test(`no: ${text}`, () => expect(mail(text)).toBe(false));
+
+  test('a provide item needs only the words; a code that may come either way is both', () => {
+    expect(mail('Provide the sign-in link', true)).toBe(true);
+    expect(mail('Provide the link to the design doc', true)).toBe(false);
+    expect([...missingKinds('I need the verification code')].sort()).toEqual(['login', 'mail']);
+    expect([...missingKinds('I need the 2FA code for billing')]).toEqual(['login']);
+  });
+
+  test('a mailbox turns back a mail ask, whoever sent it, and nothing else', () => {
+    const box: AccessHit = { ...hit('Team inbox'), kind: 'mailbox', gives: ['mail', 'code'] };
+    const text = 'I need the code from the e-mail';
+    expect(turnsBack(box, missingKinds(text), text)).toBe(true);
+    expect(turnsBack({ ...box, partial: true }, missingKinds(text), text)).toBe(true);
+    expect(turnsBack(box, missingKinds(ASK), ASK)).toBe(false);
+    // An older server's mailbox, without gives: the same.
+    expect(turnsBack({ ...box, gives: undefined }, new Set<MissingKind>(['mail']), text)).toBe(true);
+    // A login is not asked to give mail: the token it names is still its own.
+    const github: AccessHit = {
+      ...hit('GitHub github.com'),
+      kind: 'connection',
+      site: 'github.com',
+      gives: ['login', 'token'],
+      partial: true,
+    };
+    const token = 'I need the GitHub token from the e-mail';
+    expect(turnsBack(github, missingKinds(token), token)).toBe(true);
+  });
+});
+
+describe('mailboxes', () => {
+  const MAIL_ASK = 'Can you send me the sign-in link for the staging site?';
+
+  test('set up: the vault on and unlocked, reading mailboxes on, one in Global', async () => {
+    setSettings(db, { vault: true, mailboxes: true });
+    vault.lock('owner');
+    await vault.unlock({ password: MASTER });
+    createEntry(vault, {
+      name: 'Team inbox',
+      kind: 'mailbox',
+      username: 'team@example.net',
+      password: MAILBOX_PASSWORD,
+      mailbox: { address: 'team@example.net', host: '127.0.0.1', port: 993 },
+    });
+  });
+
+  test('an ask for an e-mailed link: turned back with the mailbox and its command; exit 4', async () => {
+    const run = await as('ask-mail', ['question', MAIL_ASK, '--default', 'wait']);
+    expect(run.code).toBe(ASK_TURNED_BACK);
+    expect(run.out).toContain('Not asked yet: Vitrine has 1 thing that may cover');
+    expect(run.out).toContain('1. Team inbox  [mailbox]');
+    expect(run.out).toContain('vitrine mail link --from <site>');
+    expect(run.out).not.toContain(MAILBOX_PASSWORD);
+    expect(questions('ask-mail')).toHaveLength(0);
+  });
+
+  test('asked again nearly the same: recorded, the owner told of the mailbox', async () => {
+    const again = `${MAIL_ASK} It goes to the old address.`;
+    const run = await as('ask-mail', ['question', again, '--default', 'wait']);
+    expect(run.code).toBe(0);
+    expect(questions('ask-mail')[0]?.detail).toBe(foundLine([hit('Team inbox')]));
+  });
+
+  test('--looked after its own vitrine access: recorded at once', async () => {
+    expect((await as('ask-mail-looked', ['access', 'sign-in link'])).code).toBe(0);
+    const run = await as('ask-mail-looked', [
+      'question',
+      MAIL_ASK,
+      '--default',
+      'wait',
+      '--looked',
+    ]);
+    expect(run.code).toBe(0);
+    expect(questions('ask-mail-looked')[0]?.detail).toBe(foundLine([hit('Team inbox')]));
+  });
+
+  test('a password reset as a provide action item: turned back the first time', async () => {
+    const checked = await checkAsk(db, 'ask-mail-reset', 'I need a password reset for the shop', {
+      from: 'action',
+    });
+    expect(checked?.pass).toBe(false);
+    expect(checked?.text).toContain('Not recorded yet');
+    expect(checked?.text).toContain('Team inbox  [mailbox]');
+  });
+
+  test('a 2FA code ask is turned back by the 2FA entry alone, not the mailbox', async () => {
+    const checked = await checkAsk(db, 'ask-mail-2fa', ASK, { from: 'question' });
+    expect(checked?.pass).toBe(false);
+    expect(checked?.text).toContain('1. Billing  [vault entry]');
+    expect(checked?.text).not.toContain('[mailbox]');
+  });
+
+  test('reading them off: the same ask is not turned back, and nothing is said of mailboxes', async () => {
+    setSettings(db, { mailboxes: false });
+    const checked = await checkAsk(db, 'ask-mail-off', MAIL_ASK, { from: 'question' });
+    expect(checked?.pass).toBe(true);
+    expect(`${checked?.text} ${checked?.line}`).not.toMatch(/mailbox|Team inbox/i);
   });
 });

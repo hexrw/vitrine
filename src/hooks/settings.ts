@@ -109,10 +109,13 @@ export const askHooked = (text: string): boolean => preToolSees(text, ASK_TOOL);
  * `vitrine routine` proposes a routine (it runs nothing until the owner accepts it on the Routines
  * page; inside a session the command only lists, shows and proposes), `vitrine suggest` files
  * an improvement, `vitrine vault` uses a login or a 2FA code the owner keeps in the vault (each
- * use recorded) and `vitrine access` looks for what a session lacks before it says so: things a session must be able to do by itself (Claude Code asks before any
- * unlisted command in Manual and accept-edits mode). The question tool's rule is here for the
- * same reason: a session's question for the owner must not wait behind a permission prompt first.
- * Every rule an install may write; the vault's only while the vault is on (allowRules).
+ * use recorded), `vitrine mail` reads a code, a link or a mail from a mailbox the owner added
+ * (read-only, each read recorded) and `vitrine access` looks for what a session lacks before it
+ * says so: things a session must be able to do by itself (Claude Code asks before any unlisted
+ * command in Manual and accept-edits mode). The question tool's rule is here for the same reason:
+ * a session's question for the owner must not wait behind a permission prompt first. Every rule
+ * an install may write; the vault's only while the vault is on, the mailboxes' only while reading
+ * them is on (allowRules).
  */
 export const ALLOW_RULES: readonly string[] = [
   'Bash(vitrine compact *)',
@@ -123,14 +126,23 @@ export const ALLOW_RULES: readonly string[] = [
   'Bash(vitrine suggest *)',
   'Bash(vitrine vault *)',
   'Bash(vitrine access *)',
+  'Bash(vitrine mail *)',
 ];
 
 /** The vault's rule: installed only while the `vault` setting is on (docs/vault.md). */
 export const VAULT_RULE = 'Bash(vitrine vault *)';
 
-/** The allow rules an install writes: every one, the vault's only while the vault is on. */
-export function allowRules({ vault = false } = {}): string[] {
-  return ALLOW_RULES.filter((rule) => vault || rule !== VAULT_RULE);
+/** The mailboxes' rule: installed only while the `mailboxes` setting is on (docs/mail.md). */
+export const MAIL_RULE = 'Bash(vitrine mail *)';
+
+/**
+ * The allow rules an install writes: every one, the vault's only while the vault is on, the
+ * mailboxes' only while reading them is on.
+ */
+export function allowRules({ vault = false, mail = false } = {}): string[] {
+  return ALLOW_RULES.filter(
+    (rule) => (vault || rule !== VAULT_RULE) && (mail || rule !== MAIL_RULE),
+  );
 }
 
 const TIMEOUT = 10;
@@ -375,12 +387,12 @@ function removeRules(text: string, rules: readonly string[] = ALLOW_RULES): stri
  * settings.json text with Vitrine's hooks in it; the same text when they already are. `slot`:
  * the heavy slot's hooks too; without it they are taken out. `ask`: PreToolUse sees
  * AskUserQuestion (hookSpecs). Vitrine's allow rules go in too; `vault`: the vault's with them,
- * without it it is taken out (allowRules).
+ * without it it is taken out; `mail`: the mailboxes' the same (allowRules).
  */
 export function installHooks(
   text: string,
   bin: string,
-  { slot = false, ask = false, vault = false } = {},
+  { slot = false, ask = false, vault = false, mail = false } = {},
 ): string {
   let out = text.trim() === '' ? '{}\n' : text;
   read(out);
@@ -403,21 +415,25 @@ export function installHooks(
       out = insertAt(out, ['hooks'], spec.event, [want], format);
     } else out = insertAt(out, ['hooks', spec.event], null, want, format);
   }
-  out = addRules(out, format, allowRules({ vault }));
-  return vault ? out : removeRules(out, [VAULT_RULE]);
+  out = addRules(out, format, allowRules({ vault, mail }));
+  const off = [...(vault ? [] : [VAULT_RULE]), ...(mail ? [] : [MAIL_RULE])];
+  return off.length > 0 ? removeRules(out, off) : out;
 }
 
 /**
- * The edit a switch of the vault setting makes in settings.json: the vault's rule in while it is
- * on, out while it is off. Only where Vitrine's hooks are installed: a file the install left alone
- * (--no-hooks) stays as it is.
+ * The edit a switch of a setting makes in settings.json: its rule (VAULT_RULE for `vault`,
+ * MAIL_RULE for `mailboxes`) in while it is on, out while it is off. Only where Vitrine's hooks are
+ * installed: a file the install left alone (--no-hooks) stays as it is.
  */
-export function vaultRuleEdit(on: boolean): (text: string) => string {
+export function ruleEdit(rule: string, on: boolean): (text: string) => string {
   return (text) => {
     if (installedHooks(text).length === 0) return text;
-    return on ? addRules(text, formatOf(text), [VAULT_RULE]) : removeRules(text, [VAULT_RULE]);
+    return on ? addRules(text, formatOf(text), [rule]) : removeRules(text, [rule]);
   };
 }
+
+/** The edit a switch of the vault setting makes in settings.json (ruleEdit with VAULT_RULE). */
+export const vaultRuleEdit = (on: boolean): ((text: string) => string) => ruleEdit(VAULT_RULE, on);
 
 /** settings.json text without Vitrine's hooks and rules; the same text when there were none. */
 export function uninstallHooks(text: string): string {

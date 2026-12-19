@@ -54,6 +54,7 @@ import { loadSummary } from '../server/load-log.ts';
 import type { GateResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { isFile, missingLine, warn } from './common.ts';
+import { mailboxCounts, mailboxesDoctorLine } from './mail.ts';
 
 async function serveCommand(input: Input): Promise<void> {
   const { serve } = await import('../server/serve.ts');
@@ -329,13 +330,13 @@ async function gateLines(): Promise<{ gate: string; load: string }> {
   }
 }
 
-function hooksLine(ask: boolean, vault: boolean): string {
+function hooksLine(ask: boolean, vault: boolean, mail: boolean): string {
   const file = join(claudeDir(), 'settings.json');
   try {
     const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
     // The chat view's hooks go in only for a server on this machine, as the install decides.
     const chat = hookBase(listenHost(), listenPort()) !== null;
-    const { expected, missing } = installCheck(text, { chat, ask, vault });
+    const { expected, missing } = installCheck(text, { chat, ask, vault, mail });
     if (missing.length === 0) return `installed in ${file}`;
     const what =
       missing.length === expected.length ? 'NOT installed' : `${missing.join(', ')} missing`;
@@ -472,6 +473,15 @@ async function doctor(input: Input): Promise<void> {
   // Composio (docs/composio.md): off; on with no key; on, and what the last test found. Read from
   // connections.json, never asked of Composio here.
   line('composio', composioDoctorLine(composioOn(db), composioLogin()));
+  // Mailboxes (docs/mail.md): off; on, and how many in reach of all projects and scoped, asked of
+  // the server (the vault's entries are only readable there).
+  const mail = getSettings(db);
+  const mailOn = mail.mailboxes === true;
+  const vaultOn = mail.vault === true;
+  line(
+    'mailboxes',
+    mailboxesDoctorLine(mailOn, vaultOn, mailOn && vaultOn ? await mailboxCounts() : ''),
+  );
   const sid =
     input.str('session') || process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
   line('session', sid || 'none in env');
@@ -480,7 +490,10 @@ async function doctor(input: Input): Promise<void> {
     line('page', `${n} item${n === 1 ? '' : 's'}, ${missingLine(db, sid)}`);
   }
   const asking = getSettings(db);
-  line('hooks', hooksLine(asking.questionTool !== false, asking.vault === true));
+  line(
+    'hooks',
+    hooksLine(asking.questionTool !== false, asking.vault === true, asking.mailboxes === true),
+  );
   line(
     'question tool',
     questionToolLine(

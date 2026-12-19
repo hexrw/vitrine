@@ -1,8 +1,9 @@
 // The Vitrine block in Claude Code's global instructions (~/.claude/CLAUDE.md), from
 // instructions.md. A part of it that only fits an install with a feature on is marked in
 // instructions.md, `<!-- if vault -->...<!-- end vault -->`, and is in the block only while that
-// feature is on; the markers never are. The features: the vault (`vault`), the heavy slot (its
-// config's `enabled`), improvements (`improvements`) and the question tool (`questionTool`).
+// feature is on; the markers never are. The features: the vault (`vault`), the mailboxes
+// (`mailboxes`: the setting, with the vault on), the heavy slot (its config's `enabled`),
+// improvements (`improvements`) and the question tool (`questionTool`).
 // install.sh writes the block through blockText (its inline script requires this file, so it
 // imports nothing but Node's own modules); a switch of one of them rewrites a block that is there
 // through refreshBlock (src/hooks/follow-settings.ts).
@@ -14,6 +15,8 @@ export const BLOCK_END = '<!-- vitrine:end -->';
 /** The features a marked part follows, by the name in its markers. */
 export interface BlockFlags {
   vault: boolean;
+  /** Reading mailboxes: the `mailboxes` setting, and the vault on (mailboxes live in it). */
+  mailboxes: boolean;
   slot: boolean;
   improvements: boolean;
   questionTool: boolean;
@@ -22,6 +25,7 @@ export interface BlockFlags {
 /** Every marked part in: what an unknown name gets too. */
 export const ALL_ON: BlockFlags = {
   vault: true,
+  mailboxes: true,
   slot: true,
   improvements: true,
   questionTool: true,
@@ -30,6 +34,7 @@ export const ALL_ON: BlockFlags = {
 /** Every marked part out. */
 export const ALL_OFF: BlockFlags = {
   vault: false,
+  mailboxes: false,
   slot: false,
   improvements: false,
   questionTool: false,

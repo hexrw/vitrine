@@ -17,6 +17,7 @@ import { terminalToken } from '../daemon/paths.ts';
 import type {
   MailAgentBox,
   MailAgentBoxesResponse,
+  MailAgentCountsResponse,
   MailAgentFindAnswer,
   MailAgentFindResponse,
   MailAgentFoldersResponse,
@@ -77,6 +78,49 @@ async function call<T>(method: 'GET' | 'POST', path: string, payload?: object): 
       ? EXIT.usage
       : EXIT.nothing;
   die(answer.error ?? `Vitrine answered ${res.status}`, exit);
+}
+
+// ------------------------------------------------------------------------------ the doctor
+
+const mailboxes = (n: number) => (n === 1 ? '1 mailbox' : `${n} mailboxes`);
+
+/**
+ * What `vitrine doctor` says of the mailboxes: off; on with the vault off; on, and how many the
+ * vault holds in reach of every project (the Global vault) and scoped to one; or why they could
+ * not be counted (`counted` a sentence: the server down, the vault locked or not set up).
+ */
+export function mailboxesDoctorLine(
+  on: boolean,
+  vaultOn: boolean,
+  counted: MailAgentCountsResponse | string,
+): string {
+  if (!on) return 'off (vitrine settings set mailboxes true)';
+  if (!vaultOn) return 'on, but the vault is off, so none can be read (Settings, Vault)';
+  if (typeof counted === 'string') return `on; not counted: ${counted}`;
+  return (
+    `on, ${mailboxes(counted.global)} in reach of all projects (the Global vault) and ` +
+    `${counted.scoped} scoped to a project`
+  );
+}
+
+/** The counts the doctor shows, asked of the server; a sentence when it cannot answer. */
+export async function mailboxCounts(): Promise<MailAgentCountsResponse | string> {
+  try {
+    const res = await fetch(`${base()}${PREFIX}/counts`, {
+      headers: { 'x-vitrine-token': terminalToken() },
+      signal: AbortSignal.timeout(3000),
+    });
+    const answer = (await res.json().catch(() => ({}))) as Partial<MailAgentCountsResponse> &
+      Refusal;
+    if (res.ok && typeof answer.global === 'number' && typeof answer.scoped === 'number') {
+      return { global: answer.global, scoped: answer.scoped };
+    }
+    if (res.status === 404 && !answer.code)
+      return 'the server does not count them (an older build)';
+    return answer.error ?? `Vitrine answered ${res.status}`;
+  } catch {
+    return `the server did not answer at ${base()}`;
+  }
 }
 
 // ------------------------------------------------------------------------------ the pieces
