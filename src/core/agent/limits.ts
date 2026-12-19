@@ -9,6 +9,7 @@
 // throws into a caller, so a renamed SDK is a change of one line. Nothing here reads a token, the
 // Keychain or a credential file, or calls an Anthropic endpoint itself.
 import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
+import { accountKey, accountLabel } from '../../shared/plan-accounts.ts';
 import type {
   PlanLimitKind,
   PlanLimitSeverity,
@@ -137,10 +138,19 @@ export function planLimitsOf(response: unknown, account: unknown, now: number): 
   }
   // Stable: five hours first, then the week, the models' weeks and the rest, each in its order.
   windows.sort((x, y) => ORDER.indexOf(x.kind) - ORDER.indexOf(y.kind));
-  const label = textOf(a?.email) ?? textOf(a?.organization);
+  const named = { email: textOf(a?.email), organization: textOf(a?.organization) };
+  const label = named.email ?? named.organization;
+  // The key and the short label the readings of several accounts are kept and shown by.
+  const key = accountKey(named);
   return {
     ok: true,
-    limits: { readAt: now, account: label, plan, windows } satisfies PlanLimits,
+    limits: {
+      readAt: now,
+      account: label,
+      plan,
+      windows,
+      ...(key ? { accountKey: key, accountLabel: accountLabel(named) } : {}),
+    } satisfies PlanLimits,
   };
 }
 
