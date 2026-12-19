@@ -115,6 +115,7 @@ export type ShortcutId =
   | 'calendar.open'
   | 'routines.new'
   | 'vault.new'
+  | 'vault.newMailbox'
   | 'vault.lock'
   | 'vault.import'
   | 'vault.export'
@@ -302,6 +303,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
   routines: [{ id: 'routines.new', keys: ['c'] }],
   vault: [
     { id: 'vault.new', keys: ['c'] },
+    { id: 'vault.newMailbox', keys: ['m'] },
     { id: 'vault.lock', keys: ['l'] },
     { id: 'vault.import', keys: ['i'] },
     { id: 'vault.export', keys: ['x'] },

@@ -17,6 +17,8 @@ import type {
   VaultExportResponse,
   VaultImportOpenRequest,
   VaultImportOpenResponse,
+  VaultMailboxTestRequest,
+  VaultMailboxTestResponse,
   VaultPasswordRequest,
   VaultRecoveryRequest,
   VaultRevealRequest,
@@ -128,6 +130,12 @@ export const vaultCalls = {
     post<VaultImportOpenResponse>('/api/vault/import/open', request),
   newRecoveryKey: (password: string) =>
     post<VaultSetupResponse>('/api/vault/recovery', { password } satisfies VaultRecoveryRequest),
+  /** A mailbox's Test with the dialog's typed sign-in: nothing stored, nothing recorded. */
+  testMailbox: (request: VaultMailboxTestRequest) =>
+    post<VaultMailboxTestResponse>('/api/vault/mailbox-test', request),
+  /** A stored mailbox's Test, the typed server and user name over its own; recorded. */
+  testEntry: (id: string, request: VaultMailboxTestRequest = {}) =>
+    post<VaultMailboxTestResponse>(entryPath(id, 'test'), request),
   changeEntry: (id: string, input: VaultEntryInput) =>
     bridgeApi<VaultEntryResponse>(entryPath(id), { method: 'PATCH', body: jsonBody(input) }),
   deleteEntry: (id: string) => bridgeApi<{ ok: true }>(entryPath(id), { method: 'DELETE' }),

@@ -71,6 +71,8 @@ export interface VaultRow {
   vault: string;
   hasPassword: boolean;
   has2fa: boolean;
+  /** A mailbox entry (docs/mail.md): shown with its icon and word, its address for a site. */
+  mailbox: boolean;
 }
 
 /** An entry's row: its name, site, user name, its vault and whether it has a 2FA secret. */
@@ -83,11 +85,12 @@ export function vaultRow(
   return {
     id: e.id,
     name: e.name,
-    site: e.site?.trim() || null,
+    site: (e.kind === 'mailbox' ? e.mailbox?.address : e.site)?.trim() || null,
     username: e.username?.trim() || null,
     vault: vault ? vaultLabel(vault, project) : '',
     hasPassword: e.hasPassword === true,
     has2fa: e.totp != null,
+    mailbox: e.kind === 'mailbox',
   };
 }
 
@@ -429,6 +432,13 @@ export function detailText(detail: string | null | undefined): string | null {
     .join(', ');
 }
 
+/** A mail act's detail: the kind of read in words, then how the caller was found, as it is. */
+export function mailDetailText(detail: string | null | undefined): string | null {
+  if (!detail) return null;
+  const [kind = '', ...rest] = detail.split('; ');
+  return [VAULT.mailReads[kind] ?? kind, ...rest].filter((part) => part !== '').join('; ');
+}
+
 export function recordLine(u: VaultUse, fmt: UseFormat): UseLine {
   return {
     id: u.id,
@@ -437,17 +447,18 @@ export function recordLine(u: VaultUse, fmt: UseFormat): UseLine {
     sessionId: u.who === 'session' ? (u.sessionId ?? null) : null,
     act: VAULT_ACTS[u.act] ?? u.act,
     entry: u.entryName ?? null,
-    detail: detailText(u.detail),
+    detail: u.act === 'mail' ? mailDetailText(u.detail) : detailText(u.detail),
     refused: u.outcome === 'refused',
   };
 }
 
 // ------------------------------------------------------------------ an entry's menu
 
-/** The buttons a row shows, besides opening it: copy what it has. */
+/** The buttons a row shows, besides opening it: copy what it has; a mailbox's Test. */
 export function entryButtons(
-  e: Pick<VaultEntrySummary, 'hasPassword' | 'totp'>,
+  e: Pick<VaultEntrySummary, 'hasPassword' | 'totp' | 'kind'>,
 ): VaultEntryAction[] {
+  if (e.kind === 'mailbox') return ['test'];
   const out: VaultEntryAction[] = [];
   if (e.hasPassword) out.push('copyPassword');
   if (e.totp) out.push('copyCode');
@@ -456,11 +467,11 @@ export function entryButtons(
 
 /**
  * An entry's menu, the one definition its row, its sheet and the palette use: Open, the copies
- * (disabled saying why when it lacks that value), Uses, Edit, Move to (a submenu of the other
- * vaults), Delete last.
+ * (disabled saying why when it lacks that value), Uses, a mailbox's Test, Edit, Move to (a submenu
+ * of the other vaults), Delete last.
  */
 export function entryMenu(
-  e: Pick<VaultEntrySummary, 'vaultId' | 'username' | 'hasPassword' | 'totp'>,
+  e: Pick<VaultEntrySummary, 'vaultId' | 'username' | 'hasPassword' | 'totp' | 'kind'>,
   others: readonly { id: string; label: string }[],
 ): MenuEntry<VaultEntryAction>[] {
   const entry = (
@@ -475,6 +486,7 @@ export function entryMenu(
     entry('copyPassword', 'copy', { disabled: e.hasPassword ? null : VAULT.menu.noPassword }),
     entry('copyCode', 'copy', { disabled: e.totp ? null : VAULT.menu.noCode }),
     entry('uses', 'open'),
+    ...(e.kind === 'mailbox' ? [entry('test', 'open')] : []),
     entry('edit', 'organise'),
     entry('move', 'organise', {
       disabled: elsewhere.length > 0 ? null : VAULT.menu.noOtherVault,

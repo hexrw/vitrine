@@ -182,7 +182,7 @@ export interface TerminalBridgeOptions {
   vault?: Vault;
   /** How `vitrine vault`'s routes find the session behind a connection (tests hand their own). */
   vaultFindSession?: FindSession;
-  /** The mail reader's options for `vitrine mail`'s routes: tests hand their server's certificate. */
+  /** The mail reader's options for `vitrine mail`'s routes and the Vault page's Test: tests hand their server's certificate. */
   mailImap?: ImapOptions;
 }
 
@@ -677,7 +677,7 @@ export class TerminalBridge {
     // Settings' Jira connections: they take an API token, so they sit behind these checks.
     connectionRoutes(app, this.#options.connections ?? {}, jsonBody, db);
     // The vault's page routes: owner-only on top of these checks (src/server/vault-routes.ts).
-    vaultRoutes(app, db, this.#vault);
+    vaultRoutes(app, db, this.#vault, { imap: this.#options.mailImap });
     // The vault's routes for `vitrine vault`: a command on this machine, never a page.
     vaultAgentRoutes(app, db, this.#vault, {
       findSession: this.#options.vaultFindSession,

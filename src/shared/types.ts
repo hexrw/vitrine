@@ -7929,6 +7929,49 @@ export interface VaultEntryInput {
   mailbox?: VaultMailboxInput | null;
 }
 
+/**
+ * Why a mailbox's Test did not reach it: `auth` the user name or password refused, `connect` the
+ * server not reached, `tls` the secure connection refused or its certificate not checking,
+ * `timeout` no answer in time, `closed` the connection closed early, `protocol` an answer Vitrine
+ * cannot read, `other` anything else.
+ */
+export type VaultMailboxTestReason =
+  | 'auth'
+  | 'connect'
+  | 'tls'
+  | 'timeout'
+  | 'closed'
+  | 'protocol'
+  | 'other';
+
+/**
+ * POST /api/vault/mailbox-test: the dialog's typed values (address and password required; host
+ * and port from the address's preset when absent), nothing stored and nothing recorded; a provider
+ * the presets mark not yet is refused (400). POST /api/vault/entries/:id/test: a mailbox entry's
+ * stored sign-in, `host`, `port` and `username` given over it when present (the password always
+ * the stored one); recorded as act `mail`, detail `test`. Both are the page's (owner-only) routes.
+ */
+export interface VaultMailboxTestRequest {
+  address?: string;
+  host?: string | null;
+  port?: number | null;
+  username?: string | null;
+  password?: string;
+}
+
+/**
+ * A mailbox's Test (src/core/mail/check.ts): reached or not, and nothing of any mail but when the
+ * newest arrived; never a sender, a subject, a text or a word of the server's.
+ */
+export interface VaultMailboxTestResponse {
+  reached: boolean;
+  /** How many folders the account has; null when not reached. */
+  folders: number | null;
+  /** When the newest mail in INBOX arrived (epoch ms); null when INBOX is empty or not reached. */
+  newest: number | null;
+  reason: VaultMailboxTestReason | null;
+}
+
 export type VaultRevealField = 'password' | 'notes' | 'totp' | 'field';
 
 export type VaultAct =

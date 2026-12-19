@@ -28,6 +28,7 @@ import {
   ListChecks,
   Lock,
   type LucideIcon,
+  Mail,
   MessageCircle,
   Monitor,
   Moon,
@@ -103,6 +104,7 @@ import {
 import { ROUTINES } from '@/lib/glossary-routines';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import {
+  ADD_MAILBOX,
   EXPORT_VAULT,
   IMPORT_ENTRIES,
   LOCK_VAULT,
@@ -606,6 +608,13 @@ export default function CommandPalette({
             words: VAULT_PALETTE_WORDS.newEntry,
             icon: Vault,
             run: then(() => void navigate({ to: '/vault', search: { new: true } })),
+          },
+          {
+            id: 'vault-new-mailbox',
+            label: ADD_MAILBOX,
+            words: VAULT_PALETTE_WORDS.newMailbox,
+            icon: Mail,
+            run: then(() => void navigate({ to: '/vault', search: { open: 'mailbox' } })),
           },
           {
             id: 'vault-import',

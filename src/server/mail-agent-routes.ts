@@ -56,7 +56,7 @@ export const MAIL_VAULT_OFF =
 export const MAIL_OFF =
   'Reading mailboxes is off: the owner turns it on in Settings, Vault (Mailboxes).';
 export const NO_MAILBOX =
-  'No mailbox is in reach: the owner adds one to the vault (Settings, Vault, add a mailbox), in the Global vault for every session or in this project’s vault for its sessions.';
+  'No mailbox is in reach: the owner adds one on the Vault page (Add mailbox), in the Global vault for every session or in this project’s vault for its sessions.';
 export const MAIL_COMMAND_ONLY = 'These routes answer vitrine mail on this machine only.';
 
 /** One line of the record a minute per caller, mailbox and kind of read. */

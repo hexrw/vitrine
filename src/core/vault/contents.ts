@@ -308,7 +308,7 @@ const IP_ADDRESS = /^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f:.]+)$/;
  * the current, else the address's preset gives it (src/core/mail/providers.ts); null asks for
  * the preset again. An address at a domain with no preset needs its host.
  */
-function mailboxOf(value: unknown, current: VaultMailbox | null): VaultMailbox {
+export function mailboxOf(value: unknown, current: VaultMailbox | null): VaultMailbox {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw bad('A mailbox is { address, host, port, security }.');
   }

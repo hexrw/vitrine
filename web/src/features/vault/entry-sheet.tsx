@@ -2,12 +2,16 @@
 // with Reveal and Copy, its 2FA code with a countdown ring, which vault holds it with Move, Edit,
 // Delete and its record. A revealed value and the current code live in EntryDetails' state only:
 // a value hides itself again after 30 seconds and when the tab is hidden, and all of them go when
-// the sheet closes, another entry opens or the vault locks (the component unmounts).
-import type { VaultCodeResponse, VaultEntrySummary } from '@shared/types';
-import { Copy, Eye, EyeOff, FolderInput, Pencil, Trash2 } from 'lucide-react';
+// the sheet closes, another entry opens or the vault locks (the component unmounts). A mailbox's
+// sheet (docs/mail.md, "The owner's side") shows its address, server and user name, that sessions
+// never get its password, Test, and its record of mail reads instead of the values.
+import type { VaultCodeResponse, VaultEntrySummary, VaultMailboxTestResponse } from '@shared/types';
+import { useQueryClient } from '@tanstack/react-query';
+import { Copy, Eye, EyeOff, FolderInput, Mail, Pencil, PlugZap, Trash2 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { closedVault, vaultCalls } from '@/api/vault';
+import { closedVault, vaultCalls, vaultUsesQuery } from '@/api/vault';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -34,6 +38,7 @@ import {
   revealRequest,
   siteHref,
 } from '@/lib/vault';
+import { TestAnswer } from './mailbox-dialog';
 import { UsesList } from './vault-uses';
 
 export interface EntrySheetProps {
@@ -182,6 +187,89 @@ function EntryDetails({
 
   const site = siteHref(entry.site);
   const clock = code ? codeClock(code, code.at, now) : null;
+  const queryClient = useQueryClient();
+  const mailbox = entry.kind === 'mailbox' ? (entry.mailbox ?? null) : null;
+  const [testing, setTesting] = useState(false);
+  const [tested, setTested] = useState<VaultMailboxTestResponse | null>(null);
+  const test = async () => {
+    if (testing) return;
+    setTesting(true);
+    setTested(null);
+    try {
+      setTested(await vaultCalls.testEntry(entry.id));
+    } catch (error) {
+      fail(VAULT.failed.test, error);
+    } finally {
+      setTesting(false);
+      void queryClient.invalidateQueries({ queryKey: vaultUsesQuery(entry.id).queryKey });
+    }
+  };
+
+  if (mailbox) {
+    return (
+      <>
+        <SheetHeader>
+          <SheetTitle data-vault-entry-name="" className="flex items-center gap-2">
+            {entry.name}
+            <Badge variant="secondary" data-vault-kind="mailbox">
+              <Mail aria-hidden="true" />
+              {VAULT.mailbox.kind}
+            </Badge>
+          </SheetTitle>
+          <SheetDescription>
+            {VAULT.entry.vault}: {vaultName}
+          </SheetDescription>
+        </SheetHeader>
+        <dl className="grid gap-4 px-4 pb-4" data-vault-entry={entry.id}>
+          <Row label={VAULT.mailbox.address}>
+            <span className="min-w-0 flex-1 break-all">{mailbox.address}</span>
+          </Row>
+          <Row label={VAULT.mailbox.server}>
+            <span className="min-w-0 flex-1 break-all font-mono text-sm" data-vault-server="">
+              {mailbox.host}:{mailbox.port}
+            </span>
+          </Row>
+          {entry.username && (
+            <Row label={VAULT.entry.username}>
+              <span className="min-w-0 flex-1 break-all">{entry.username}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => act(entry, 'copyUsername')}
+                aria-label={ENTRY_ACTIONS.copyUsername}
+              >
+                <Copy aria-hidden="true" />
+              </Button>
+            </Row>
+          )}
+        </dl>
+        <p className="px-4 pb-4 text-muted-foreground text-sm" data-vault-password-stays="">
+          {VAULT.mailbox.staysHere}
+        </p>
+        <div className="grid gap-2 px-4 pb-4">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={testing}
+              onClick={() => void test()}
+              data-vault-entry-test=""
+            >
+              <PlugZap aria-hidden="true" />
+              {testing ? VAULT.mailbox.testing : ENTRY_ACTIONS.test}
+            </Button>
+            <EntryButtons entry={entry} others={others} act={act} />
+          </div>
+          {tested && <TestAnswer answer={tested} server={mailbox} />}
+        </div>
+        <Separator />
+        <section className="grid gap-2 p-4" aria-label={VAULT.mailbox.uses}>
+          <h3 className="font-medium text-sm">{VAULT.mailbox.uses}</h3>
+          <UsesList entryId={entry.id} acts={['mail']} onClosed={onClosed} />
+        </section>
+      </>
+    );
+  }
 
   return (
     <>
@@ -287,35 +375,48 @@ function EntryDetails({
         })}
       </dl>
       <div className="flex flex-wrap gap-2 px-4 pb-4">
-        <Button variant="outline" size="sm" onClick={() => act(entry, 'edit')}>
-          <Pencil aria-hidden="true" />
-          {ENTRY_ACTIONS.edit}
-        </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" disabled={others.length === 0}>
-              <FolderInput aria-hidden="true" />
-              {ENTRY_ACTIONS.move}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            {others.map((v) => (
-              <DropdownMenuItem key={v.id} onSelect={() => act(entry, 'move', v.id)}>
-                {v.label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Button variant="outline" size="sm" onClick={() => act(entry, 'delete')}>
-          <Trash2 aria-hidden="true" />
-          {ENTRY_ACTIONS.delete}
-        </Button>
+        <EntryButtons entry={entry} others={others} act={act} />
       </div>
       <Separator />
       <section className="grid gap-2 p-4" aria-label={VAULT.uses.title}>
         <h3 className="font-medium text-sm">{VAULT.uses.title}</h3>
         <UsesList entryId={entry.id} onClosed={onClosed} />
       </section>
+    </>
+  );
+}
+
+/** Edit, Move to and Delete, as every entry's sheet offers them. */
+function EntryButtons({
+  entry,
+  others,
+  act,
+}: Pick<EntrySheetProps, 'others' | 'act'> & { entry: VaultEntrySummary }) {
+  return (
+    <>
+      <Button variant="outline" size="sm" onClick={() => act(entry, 'edit')}>
+        <Pencil aria-hidden="true" />
+        {ENTRY_ACTIONS.edit}
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm" disabled={others.length === 0}>
+            <FolderInput aria-hidden="true" />
+            {ENTRY_ACTIONS.move}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          {others.map((v) => (
+            <DropdownMenuItem key={v.id} onSelect={() => act(entry, 'move', v.id)}>
+              {v.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Button variant="outline" size="sm" onClick={() => act(entry, 'delete')}>
+        <Trash2 aria-hidden="true" />
+        {ENTRY_ACTIONS.delete}
+      </Button>
     </>
   );
 }

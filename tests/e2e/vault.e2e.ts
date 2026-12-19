@@ -1,7 +1,8 @@
 // The Vault page (docs/vault.md, "The page") on the e2e server with the `vault` setting on for this
 // spec: first-time setup and the recovery key's checkbox; an entry with RFC 6238's test secret
 // shows a six-digit code and its countdown; a revealed password hides itself again; search; a
-// project vault and Move; Delete; Lock now leaves no name on the page, and Unlock brings them back.
+// project vault and Move; Delete; Lock now leaves no name on the page, and Unlock brings them back;
+// Import entries; Add mailbox at a preset domain and its sheet.
 // The vault's file lives in the e2e server's own data folder, so a second run of this spec against
 // the same server finds it set up (Locked, not First time).
 import { expect, type Page, test } from '@playwright/test';
@@ -180,6 +181,29 @@ test('set up, an entry with a 2FA code, reveal, search, move, delete, lock and u
   await expect(importing).toBeHidden();
   await expect(rows).toHaveCount(4);
   for (const name of names) await expect(rows.filter({ hasText: name })).toHaveCount(1);
+
+  // Add mailbox at a preset domain: the preset's server, no server field, Global's sentence. Test
+  // is enabled but not pressed: the e2e server reaches no mail server (tests/vault-mailbox-test
+  // covers it). The row says Mailbox; its sheet shows the server and that sessions never get the
+  // password.
+  const box = `inbox-${run}@fastmail.com`;
+  await page.getByRole('button', { name: 'Add mailbox' }).first().click();
+  const boxForm = page.locator('[data-vault-mailbox-form]');
+  await boxForm.locator('[data-vault-mailbox-address]').fill(box);
+  await expect(boxForm.locator('[data-vault-mailbox-server]')).toContainText('imap.fastmail.com');
+  await expect(boxForm.locator('[data-vault-mailbox-host]')).toHaveCount(0);
+  await expect(boxForm.locator('[data-vault-mailbox-scope]')).toContainText('Every session');
+  await boxForm.locator('[data-vault-mailbox-password]').fill('app-pass-e2e');
+  await expect(boxForm.locator('[data-vault-mailbox-test]')).toBeEnabled();
+  await boxForm.locator('[data-vault-mailbox-save]').click();
+  await expect(page.locator('[data-vault-mailbox-dialog]')).toBeHidden();
+  const boxRow = rows.filter({ hasText: box });
+  await expect(boxRow.locator('[data-vault-kind="mailbox"]')).toBeVisible();
+  await boxRow.getByRole('button', { name: box, exact: true }).click();
+  await expect(sheet.locator('[data-vault-server]')).toHaveText('imap.fastmail.com:993');
+  await expect(sheet.locator('[data-vault-password-stays]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
 
   // Locked again from the page's key, for the next spec.
   await page.locator('body').press('l');

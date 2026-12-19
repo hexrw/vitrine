@@ -1,14 +1,15 @@
 // The Vault page (docs/vault.md, "The page"; docs/web.md, routes): off, first time, locked, or
 // open. Open: the vaults as tabs (Global first, then each project's), the entries with search, an
 // entry's sheet, New entry and Edit in a dialog, Lock now, Change master password, the record,
-// Import entries, Export the vault and New recovery key (vault-move.tsx).
+// Import entries, Export the vault and New recovery key (vault-move.tsx); Add mailbox, a
+// mailbox's Edit and Test (mailbox-dialog.tsx, docs/mail.md "The owner's side").
 //
 // What a secret may live in: a revealed value and a 2FA code in the entry sheet's state, what is
 // typed in each form's state, the recovery key in this page's state until "I have stored it". The
 // query cache holds only what has no value (the status; under VAULT_OPEN_KEY the vaults, the
 // entries' summaries and the record), and VAULT_OPEN_KEY is removed on lock, on an idle lock or a
 // 403/423 noticed, and on leaving the page. Nothing goes in the address but `new` (New entry open)
-// and `open` (which of Import, Export and New recovery key is open).
+// and `open` (which of Import, Export, New recovery key and Add mailbox is open).
 import { clockText } from '@shared/time-format';
 import type { VaultEntrySummary, VaultStatus, VaultStatusResponse } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -19,7 +20,9 @@ import {
   History,
   KeyRound,
   Lock,
+  Mail,
   MoreHorizontal,
+  PlugZap,
   Plus,
   Search,
   Trash2,
@@ -64,14 +67,17 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { language, timePrefsNow } from '@/lib/format';
+import { whenLabel } from '@/lib/format-when';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import {
+  ADD_MAILBOX,
   ENTRY_ACTIONS,
   NEW_ENTRY,
   VAULT,
   VAULT_PAGE,
   type VaultEntryAction,
 } from '@/lib/glossary-vault';
+import { mailboxScope, testText } from '@/lib/mailbox';
 import type { VaultDialog } from '@/lib/route-search';
 import {
   entryButtons,
@@ -88,6 +94,7 @@ import {
 } from '@/lib/vault';
 import { EntryDialog } from './entry-dialog';
 import { EntrySheet } from './entry-sheet';
+import { MailboxDialog, MailboxesOff } from './mailbox-dialog';
 import { ChangePasswordDialog, NewVaultDialog } from './vault-dialogs';
 import { VaultLocked, VaultOff, VaultRecovery, VaultSetup } from './vault-gate';
 import { ExportDialog, ImportDialog, RecoveryKeyDialog } from './vault-move';
@@ -100,6 +107,7 @@ const ICONS = {
   copyPassword: Copy,
   copyCode: Copy,
   uses: History,
+  test: PlugZap,
   delete: Trash2,
 } satisfies Partial<Record<VaultEntryAction, unknown>>;
 
@@ -280,6 +288,8 @@ function VaultOpen({
   const [editing, setEditing] = useState<VaultEntrySummary | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [deleting, setDeleting] = useState<VaultEntrySummary | null>(null);
+  /** The mailbox whose Edit is open; Add mailbox opens through `dialog`. */
+  const [mailboxEditing, setMailboxEditing] = useState<VaultEntrySummary | null>(null);
   const [deletingVault, setDeletingVault] = useState(false);
   const [usesOpen, setUsesOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -316,6 +326,7 @@ function VaultOpen({
 
   useShortcuts('vault', {
     'vault.new': openNew,
+    'vault.newMailbox': () => openDialog('mailbox'),
     'vault.lock': () => void onLockNow(),
     'vault.import': () => openDialog('import'),
     'vault.export': () => openDialog('export'),
@@ -363,6 +374,18 @@ function VaultOpen({
       fail(VAULT.failed.remove, error);
     }
   };
+  /** A row's Test: its answer in a toast, the record of the sheet asked again. */
+  const testMailbox = async (e: VaultEntrySummary) => {
+    try {
+      const answer = await vaultCalls.testEntry(e.id);
+      const server = e.mailbox ?? null;
+      const text = `${e.name}: ${testText(answer, server, (ms) => whenLabel(ms, Date.now()))}`;
+      if (answer.reached) vaultToast(text);
+      else toast.error(text);
+    } catch (error) {
+      fail(VAULT.failed.test, error);
+    }
+  };
   const removeVault = async () => {
     if (!current || current.global) return;
     try {
@@ -393,8 +416,15 @@ function VaultOpen({
         return;
       case 'edit':
         setOpenId(null);
+        if (e.kind === 'mailbox') {
+          setMailboxEditing(e);
+          return;
+        }
         setEditing(e);
         setFormOpen(true);
+        return;
+      case 'test':
+        void testMailbox(e);
         return;
       case 'move':
         if (arg) void move(e, arg);
@@ -417,6 +447,10 @@ function VaultOpen({
             <Plus aria-hidden="true" />
             {NEW_ENTRY}
           </Button>
+          <Button size="sm" variant="outline" onClick={() => openDialog('mailbox')}>
+            <Mail aria-hidden="true" />
+            {ADD_MAILBOX}
+          </Button>
           <Button size="sm" variant="outline" onClick={() => openDialog('import')}>
             <Upload aria-hidden="true" />
             {VAULT.header.import}
@@ -432,6 +466,10 @@ function VaultOpen({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => openDialog('mailbox')}>
+                <Mail aria-hidden="true" />
+                {ADD_MAILBOX}
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setUsesOpen(true)}>
                 <History aria-hidden="true" />
                 {VAULT.uses.ofVault}
@@ -469,6 +507,11 @@ function VaultOpen({
             {VAULT.header.changePassword}
           </Button>
         </p>
+      )}
+      {all.some((e) => e.kind === 'mailbox') && (
+        <div className="mt-3 max-w-[70ch]">
+          <MailboxesOff />
+        </div>
       )}
       <div className="mt-5 flex flex-wrap items-center gap-2">
         <Tabs
@@ -565,6 +608,12 @@ function VaultOpen({
                       </p>
                     )}
                   </div>
+                  {row.mailbox && (
+                    <Badge variant="secondary" data-vault-kind="mailbox">
+                      <Mail aria-hidden="true" />
+                      {VAULT.mailbox.kind}
+                    </Badge>
+                  )}
                   {row.has2fa && (
                     <Badge variant="secondary" data-vault-has-2fa="">
                       {VAULT.list.has2fa}
@@ -581,7 +630,11 @@ function VaultOpen({
                           act(e, action);
                         }}
                       >
-                        <Copy aria-hidden="true" />
+                        {action === 'test' ? (
+                          <PlugZap aria-hidden="true" />
+                        ) : (
+                          <Copy aria-hidden="true" />
+                        )}
                         {ENTRY_ACTIONS[action]}
                       </Button>
                     ))}
@@ -621,6 +674,26 @@ function VaultOpen({
         vaults={labels}
         vaultId={current?.id ?? ''}
         onOpenChange={(open) => (open ? undefined : closeForm())}
+        onSaved={(entry, added) => {
+          vaultToast(added ? VAULT.toast.added(entry.name) : VAULT.toast.saved(entry.name));
+          refresh();
+        }}
+        onClosed={onClosed}
+      />
+      <MailboxDialog
+        open={shownDialog === 'mailbox' || mailboxEditing !== null}
+        editing={mailboxEditing}
+        vaults={vaults.map((v) => ({
+          id: v.id,
+          label: vaultLabel(v, projectName),
+          scope: mailboxScope(v, projectName),
+        }))}
+        vaultId={current?.id ?? ''}
+        onOpenChange={(open) => {
+          if (open) return;
+          setMailboxEditing(null);
+          dialogChange('mailbox')(false);
+        }}
         onSaved={(entry, added) => {
           vaultToast(added ? VAULT.toast.added(entry.name) : VAULT.toast.saved(entry.name));
           refresh();

@@ -141,6 +141,7 @@ export const PALETTE = {
   vault: 'vault',
   'vault-lock': 'vault',
   'vault-new-entry': 'vault',
+  'vault-new-mailbox': 'vault',
   'vault-import': 'vault',
   'vault-export': 'vault',
   'vault-recovery-key': 'vault',
