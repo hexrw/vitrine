@@ -1499,6 +1499,15 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     hint: 'a whole hour such as 06:00, or empty for any hour',
     helper: 'never',
   },
+  improveApply: {
+    group: 'improvements',
+    type: 'boolean',
+    label: 'Apply approved changes',
+    description:
+      'Apply writes the changes you approved to their files (the global instructions, a project’s CLAUDE.local.md, a personal skill, a project section), after checks, with a backup and Undo. Changes to files in a repository become a session to start instead. Off: copy the text.',
+    default: false,
+    helper: 'never',
+  },
 
   // ---------------------------------------------------------------------- vault
   // Whether the vault answers and how long it stays open are the owner's alone: a planted

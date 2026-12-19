@@ -212,6 +212,55 @@ export const DECIDE = {
   copyDraft: 'Copy the drafted text',
   copiedDraft: 'the drafted text',
   applyLater: 'Applying comes later; copy the text to use it now.',
+  // applying (docs/improvements.md, "Applying")
+  apply: 'Apply',
+  applyAll: IMPROVE_ACTIONS.applyAll,
+  writesTo: (target: string) => `Apply writes it to ${target}.`,
+  applyAsk: (n: number) => `Write ${n} approved ${n === 1 ? 'change' : 'changes'} to your files?`,
+  applyAbout:
+    'Each file is backed up first, and each change can be undone from its card. New sessions read the change from their start; running sessions keep what they read.',
+  applyNothing: 'No approved change here can be written by Vitrine.',
+  applyFiles: 'These files will be written:',
+  applyCards:
+    'These are files in a repository: each becomes a session to start, nothing is written now.',
+  applyCopy: 'Not applied here: copy the text.',
+  applyTick: 'Weakens a rule: I agree',
+  applyTickWhy: 'It deletes or rewrites a line holding never, must, limit, confirm or ask.',
+  applyingFailed: 'Could not apply',
+  appliedToast: (n: number) => `Applied ${n} ${n === 1 ? 'change' : 'changes'}`,
+  refitting: (n: number) =>
+    `The reviewer places ${n} ${n === 1 ? 'change' : 'changes'} whose section moved, or sends ${n === 1 ? 'it' : 'them'} back to you.`,
+  applied: (when: string) => `Applied ${when}`,
+  appliedTo: (target: string) => `Written to ${target}`,
+  undone: (when: string, how: string) => `Undone ${when} (${how})`,
+  undoneHow: { restored: 'the backup put back', removed: 'the added lines taken out' } as Record<
+    string,
+    string
+  >,
+  undoApply: 'Undo the apply',
+  undoApplyFailed: 'Could not undo',
+  undoBatch: 'Undo this Apply',
+  undoBatchAsk: 'Undo every change of this Apply, newest first?',
+  undoBatchAbout:
+    'Each file goes back to its backup while nobody changed it since; a file changed since is left for its own card, which shows the result first.',
+  undoneToast: (n: number) => `Undid ${n} ${n === 1 ? 'change' : 'changes'}`,
+  previewTitle: 'The file changed since this was applied',
+  previewAbout:
+    'Undo takes out only the added lines (and puts back the lines they replaced). This is the result; nothing is written until you confirm.',
+  previewWrite: 'Write the result',
+  backupTitle: 'Undo could not take the change out',
+  copyBackup: 'Copy the backup',
+  copiedBackup: 'the backup’s text',
+  close: 'Close',
+  result: {
+    applied: 'Applied',
+    refused: 'Refused',
+    card: 'A session to start',
+    copy: 'Not applied here',
+  } as Record<string, string>,
+  startSession: 'Start the session',
+  startAbout:
+    'A new session in that repository, started with the exact change and its pull request.',
   approveRest: IMPROVE_ACTIONS.approveRest,
   approveRestAsk: (n: number) =>
     `Approve the ${n} ${n === 1 ? 'change' : 'changes'} still waiting, as drafted?`,

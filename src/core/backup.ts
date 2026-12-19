@@ -1,7 +1,8 @@
 // Backups: one tar archive holding manifest.json, a consistent snapshot of the
 // database (VACUUM INTO: one read transaction, so writers are never blocked),
 // every file the snapshot's objects table lists and the projects' folders
-// (projects/: the project sections' instructions), and the vault's file as it is
+// (projects/: the project sections' instructions), the applied improvements' backups
+// (improvements/backups/), and the vault's file as it is
 // on disk, encrypted (vault/vault.json, docs/vault.md). Restore refuses a store
 // that already holds sessions or files unless told to, keeps what it replaces
 // in before-restore-<time>/, and migrates an older archive's database by
@@ -24,6 +25,7 @@ import { dirname, join, normalize } from 'node:path';
 import packageJson from '../../package.json' with { type: 'json' };
 import type { BackupManifest } from '../shared/types.ts';
 import { type Db, open, SCHEMA_VERSION } from './db.ts';
+import { backupFiles } from './improve-apply.ts';
 import { HOST } from './paths.ts';
 import { projectFiles } from './project-sections.ts';
 import { copyEntry, type TarEntry, TarError, tarChunks, tarEntries, tarSize } from './tar.ts';
@@ -173,7 +175,7 @@ export function snapshot(db: Db, home: string): Snapshot {
     }
     // The projects' folders: the owner's section instructions, read as they are now.
     let projectCount = 0;
-    for (const rel of projectFiles(home)) {
+    for (const rel of [...projectFiles(home), ...backupFiles(home)]) {
       const path = join(home, rel);
       try {
         const st = statSync(path);
@@ -413,7 +415,9 @@ export function restoreBackup(file: string, home: string, { force = false } = {}
       const allowed =
         clean === BACKUP_DB ||
         clean === BACKUP_VAULT ||
-        ((clean.startsWith('files/') || clean.startsWith('projects/')) &&
+        ((clean.startsWith('files/') ||
+          clean.startsWith('projects/') ||
+          clean.startsWith('improvements/backups/')) &&
           !clean.split('/').includes('..'));
       if (!allowed || clean.includes('\0')) {
         throw new BackupError(`not a Vitrine backup: unexpected entry ${entry.path}`);
@@ -422,7 +426,7 @@ export function restoreBackup(file: string, home: string, { force = false } = {}
       // The vault's folder as the vault makes it: 0700.
       mkdirSync(dirname(target), {
         recursive: true,
-        ...(clean === BACKUP_VAULT ? { mode: 0o700 } : {}),
+        ...(clean === BACKUP_VAULT || clean.startsWith('improvements/') ? { mode: 0o700 } : {}),
       });
       const out = openSync(target, 'w', 0o600);
       try {
@@ -444,6 +448,7 @@ export function restoreBackup(file: string, home: string, { force = false } = {}
       `${BACKUP_DB}-shm`,
       'files',
       'projects',
+      'improvements',
       ...(sawVault ? ['vault'] : []),
     ].filter((name) => existsSync(join(home, name)));
     if (current.length > 0) {
@@ -454,6 +459,10 @@ export function restoreBackup(file: string, home: string, { force = false } = {}
     renameSync(join(staging, 'files'), join(home, 'files'));
     if (existsSync(join(staging, 'projects'))) {
       renameSync(join(staging, 'projects'), join(home, 'projects'));
+    }
+    // The applied improvements' backups (src/core/improve-apply.ts): folders 0700, files 0600.
+    if (existsSync(join(staging, 'improvements'))) {
+      renameSync(join(staging, 'improvements'), join(home, 'improvements'));
     }
     if (sawVault) {
       // As the vault writes it: folder 0700, file 0600. It stays locked until the master

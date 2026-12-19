@@ -99,7 +99,7 @@ export function listRuns(db: Db, limit = 20): RunRow[] {
 export function runView(r: RunRow): ImproveRunEntry {
   return {
     id: r.id,
-    mode: 'review',
+    mode: r.mode === 'apply' ? 'apply' : 'review',
     trigger: r.trigger,
     startedAt: r.startedAt,
     endedAt: r.endedAt,

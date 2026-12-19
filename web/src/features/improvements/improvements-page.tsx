@@ -349,7 +349,13 @@ export function ImprovementsPage() {
     }
     if (view === 'batches') {
       return (
-        <BatchesView names={names} now={now} first={search.batch} ask={search.ask === 'rest'} />
+        <BatchesView
+          names={names}
+          now={now}
+          first={search.batch}
+          ask={search.ask === 'rest'}
+          askApply={search.ask === 'apply'}
+        />
       );
     }
     if (view === 'reviewer') return <ReviewerPanel now={now} ask={search.ask === 'review'} />;

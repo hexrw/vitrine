@@ -19,6 +19,7 @@ import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data
 import { SqliteData, sqliteSyntaxError } from '../core/data-sqlite.ts';
 import { open } from '../core/db.ts';
 import { allowedNames, extraHostNames, shownName } from '../core/host-names.ts';
+import { applyDoctor } from '../core/improve-apply.ts';
 import {
   cleanPrefix,
   inferIssueKeys,
@@ -526,6 +527,7 @@ async function doctor(input: Input): Promise<void> {
   sectionsDoctor(db).forEach((text, i) => {
     line(i === 0 ? 'sections' : '', text);
   });
+  line('improve', applyDoctor(db));
   slotLines().forEach((text, i) => {
     line(i === 0 ? 'heavy slot' : '', text);
   });

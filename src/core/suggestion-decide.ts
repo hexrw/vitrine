@@ -94,11 +94,15 @@ function flagsOf(lead: SuggestionRow, merged: SuggestionRow[]): ImproveFlag[] {
   return flags;
 }
 
+/** Fields a change card gains from outside the store's rows (where Apply writes, its apply). */
+export type ChangeExtra = (lead: SuggestionRow) => Partial<ImproveChange>;
+
 function changeOf(
   lead: SuggestionRow,
   merged: SuggestionRow[],
   locate?: Locate,
   memo?: EvidenceMemo,
+  extra?: ChangeExtra,
 ): ImproveChange {
   const sessions = [
     ...new Set([lead, ...merged].flatMap((r) => (r.sessionId ? [r.sessionId] : []))),
@@ -116,6 +120,7 @@ function changeOf(
           ).excerpt,
         }
       : {}),
+    ...(extra ? extra(lead) : {}),
   };
 }
 
@@ -127,6 +132,7 @@ export function batchView(
   run: RunRow,
   locate?: Locate,
   memo?: EvidenceMemo,
+  extra?: ChangeExtra,
 ): ImproveBatch | null {
   const rows = batchOf(db, run.id);
   if (!rows.some((r) => r.verdict !== null)) return null;
@@ -140,6 +146,7 @@ export function batchView(
         rows.filter((m) => m.mergedInto === lead.id),
         locate,
         memo,
+        extra,
       ),
     );
   const waiting = leads.filter((r) => r.state === 'proposed');
@@ -166,9 +173,14 @@ export function batchView(
  * The last runs' batches: those with changes waiting first, then newest first. With a memo, a
  * waiting change's excerpt is read again only when its transcript changed.
  */
-export function listBatches(db: Db, locate?: Locate, memo?: EvidenceMemo): ImproveBatch[] {
+export function listBatches(
+  db: Db,
+  locate?: Locate,
+  memo?: EvidenceMemo,
+  extra?: ChangeExtra,
+): ImproveBatch[] {
   const batches = listRuns(db, BATCHES_SHOWN).flatMap((run) => {
-    const b = batchView(db, run, locate, memo);
+    const b = batchView(db, run, locate, memo, extra);
     return b ? [b] : [];
   });
   return [...batches].sort((a, b) => (b.waiting > 0 ? 1 : 0) - (a.waiting > 0 ? 1 : 0));

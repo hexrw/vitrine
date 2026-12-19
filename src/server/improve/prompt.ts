@@ -1,6 +1,6 @@
 // The improvements' reviewer's system prompt (docs/improvements.md, "The reviewer"): its rubric,
-// whole and in its order. Apply mode is written but left out of the prompt until applying ships
-// (APPLY_MODE_ON); nothing applies a change yet.
+// whole and in its order. The review runs leave Apply mode out (APPLY_MODE_ON); the apply runs
+// (src/server/improve/apply-run.ts) ask for it.
 import { RUN_TOOL_CALLS, RUN_TURNS } from '../../core/suggestion-review.ts';
 
 /** Off until the apply step ships: the prompt then gains its Apply mode section. */

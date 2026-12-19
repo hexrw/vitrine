@@ -700,6 +700,18 @@ export const MIGRATIONS: readonly Migration[] = [
      args_bytes INTEGER, result_bytes INTEGER);
    CREATE INDEX IF NOT EXISTS composio_calls_at ON composio_calls (at);
    CREATE INDEX IF NOT EXISTS composio_calls_hosted ON composio_calls (hosted_id, at);`,
+  // Applied improvements (src/core/improve-apply.ts, docs/improvements.md "Applying"): one row per
+  // change written to its file or section, with the hashes before and after, the backup's place,
+  // the text added and the lines it replaced (for Undo), and when it was undone. A table of its
+  // own: nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS improve_applies (
+     id TEXT PRIMARY KEY, batch TEXT NOT NULL, suggestion_id TEXT NOT NULL, run_id TEXT,
+     kind TEXT NOT NULL, target TEXT NOT NULL, path TEXT, project_id TEXT, section_id TEXT,
+     before_hash TEXT NOT NULL, after_hash TEXT NOT NULL, backup TEXT, added TEXT NOT NULL,
+     removed TEXT, agreed INTEGER NOT NULL DEFAULT 0, applied_at INTEGER NOT NULL,
+     undone_at INTEGER, undone_how TEXT);
+   CREATE INDEX IF NOT EXISTS improve_applies_suggestion ON improve_applies (suggestion_id, applied_at);
+   CREATE INDEX IF NOT EXISTS improve_applies_batch ON improve_applies (batch);`,
 ];
 
 /**

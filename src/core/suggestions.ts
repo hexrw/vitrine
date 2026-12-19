@@ -489,6 +489,7 @@ export function parseDraft(text: string | null): SuggestionDraft | null {
     replaces: str(v.replaces),
     text: v.text,
     tokens: typeof v.tokens === 'number' && Number.isFinite(v.tokens) ? v.tokens : 0,
+    ...(typeof v.sectionHash === 'string' ? { sectionHash: v.sectionHash } : {}),
   };
 }
 

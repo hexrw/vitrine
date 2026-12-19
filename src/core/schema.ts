@@ -1765,6 +1765,51 @@ export const improveRuns = sqliteTable(
   (table) => [index('improve_runs_started').on(table.startedAt)],
 );
 
+/**
+ * One approved change applied (src/core/improve-apply.ts): the file or section written, the hashes
+ * before and after, the backup's place in the data folder, what was added and what it replaced,
+ * and when it was undone.
+ */
+export const improveApplies = sqliteTable(
+  'improve_applies',
+  {
+    /** 'ia-' and eight hex digits. */
+    id: text('id').primaryKey(),
+    /** The Apply it was part of ('ab-' and eight hex digits): its backups' folder. */
+    batch: text('batch').notNull(),
+    suggestionId: text('suggestion_id').notNull(),
+    /** The reviewer run whose batch drafted it. */
+    runId: text('run_id'),
+    /** global, local, skill or section. */
+    kind: text('kind').notNull(),
+    /** The file or section in words. */
+    target: text('target').notNull(),
+    /** The real path written; null for a section. */
+    path: text('path'),
+    projectId: text('project_id'),
+    sectionId: text('section_id'),
+    /** sha256 of the whole text before and after the write. */
+    beforeHash: text('before_hash').notNull(),
+    afterHash: text('after_hash').notNull(),
+    /** The backup, relative to the data folder; null once pruned. */
+    backup: text('backup'),
+    /** The text placed, with the line breaks put before it; Undo takes exactly this out. */
+    added: text('added').notNull(),
+    /** The lines it replaced; null for an addition. */
+    removed: text('removed'),
+    /** The owner ticked "weakens a rule: I agree". */
+    agreed: integer('agreed', { mode: 'boolean' }).notNull().default(false),
+    appliedAt: integer('applied_at').notNull(),
+    undoneAt: integer('undone_at'),
+    /** restored (the backup put back) or removed (the added lines taken out). */
+    undoneHow: text('undone_how'),
+  },
+  (table) => [
+    index('improve_applies_suggestion').on(table.suggestionId, table.appliedAt),
+    index('improve_applies_batch').on(table.batch),
+  ],
+);
+
 /** The reviewer's own notes (update_notes): at most 40 short items, read back at every run. */
 export const improveNotes = sqliteTable('improve_notes', {
   /** 'in-' and eight hex digits. */

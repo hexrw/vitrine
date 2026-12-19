@@ -212,6 +212,10 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
         ...improvementMenu({ state: 'proposed', sessionId: null }, { open: true }),
         ...improvementMenu({ state: 'withdrawn', sessionId: null }, { open: false }),
         ...changeMenu({ state: 'proposed', decidedAt: null, approvedText: null, sessionId: 'c1' }),
+        ...changeMenu(
+          { state: 'approved', decidedAt: 1, approvedText: 'x', sessionId: null },
+          { on: true, how: 'file' },
+        ),
       ];
     case 'vault':
       return entryMenu({ vaultId: 'g', username: 'me', hasPassword: true, totp: TOTP }, [
@@ -517,12 +521,13 @@ describe('a change card: its menu, its buttons, its keys and the palette under o
     approvedText: null,
     sessionId: 'c1',
   });
-  const approved = changeMenu({
+  const approvedEntry = {
     state: 'approved',
     decidedAt: 1,
     approvedText: 'Run one test file per command.',
     sessionId: null,
-  });
+  } as const;
+  const approved = changeMenu(approvedEntry);
 
   test('a waiting change: Approve, Edit, Reject and Later, each behind its key', () => {
     const keyed = waiting.filter((e) => e.shortcut).map((e) => [e.id, e.label, e.shortcut]);
@@ -550,6 +555,31 @@ describe('a change card: its menu, its buttons, its keys and the palette under o
       sessionId: null,
     });
     expect(rejectedByReviewer.map((e) => e.id)).toEqual(['copy']);
+  });
+
+  test('an approved change while applying is on: Apply behind its key, Undo the apply once applied', () => {
+    const facts = { on: true, how: 'file' } as const;
+    const ready = changeMenu({ ...approvedEntry, state: 'approved' }, facts);
+    expect(ready.map((e) => e.id)).toEqual(['apply', 'undo', 'copy']);
+    expect(ready[0]).toMatchObject({ label: DECIDE.apply, shortcut: 'improvements.apply' });
+    expect(bindingKeys('improvements.apply')).toEqual(['p']);
+    // A repository's file: the same action starts the card's session.
+    expect(changeMenu(approvedEntry, { on: true, how: 'card' })[0]?.label).toBe(
+      DECIDE.startSession,
+    );
+    // Off, or a change only copied: no Apply.
+    expect(changeMenu(approvedEntry, { on: false, how: 'file' }).map((e) => e.id)).toEqual([
+      'undo',
+      'copy',
+    ]);
+    expect(changeMenu(approvedEntry, { on: true, how: 'copy' }).map((e) => e.id)).not.toContain(
+      'apply',
+    );
+    const applied = changeMenu(
+      { ...approvedEntry, state: 'applied' },
+      { on: true, how: 'file', applied: true },
+    );
+    expect(applied.map((e) => e.id)).toEqual(['undoApply', 'copy']);
   });
 
   test('Review now and Approve the rest: the page’s buttons and the palette use one name', () => {

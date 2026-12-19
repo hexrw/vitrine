@@ -17,6 +17,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { type AgentTool, ToolRefusal } from '../../core/agent/driver.ts';
 import type { Db } from '../../core/db.ts';
+import { sectionHash } from '../../core/improve-apply.ts';
 import { HOST } from '../../core/paths.ts';
 import { listSections } from '../../core/project-sections.ts';
 import * as t from '../../core/schema.ts';
@@ -623,6 +624,30 @@ function runSearchRules(ctx: ReviewContext, args: SearchArgs) {
   return { hits: searchRules(ctx, args.query, args.project ?? null).map(hitView) };
 }
 
+/**
+ * The hash of the drafted change's section as the target reads now (the whole file without a
+ * heading), for applying's check that nothing moved since; null when the target or heading cannot
+ * be read.
+ */
+export function draftHash(
+  ctx: Pick<ReviewContext, 'db' | 'claudeDir'>,
+  target: string,
+  project: string | null,
+  heading: string | null,
+): string | null {
+  const at = target.indexOf(':');
+  const kind = at < 0 ? target : target.slice(0, at);
+  const name = at < 0 ? undefined : target.slice(at + 1);
+  const read = READ_TARGETS.find((k) => k === kind);
+  if (!read) return null;
+  try {
+    const found = readTargetText(ctx, read, project ?? undefined, name);
+    return found ? sectionHash(found.text, heading) : null;
+  } catch {
+    return null;
+  }
+}
+
 function runRecordVerdict(ctx: ReviewContext, args: VerdictArgs) {
   const c = args.change;
   const result = recordVerdict(
@@ -642,6 +667,7 @@ function runRecordVerdict(ctx: ReviewContext, args: VerdictArgs) {
             replaces: c.replaces ?? null,
             text: c.text,
             tokens: c.tokens,
+            sectionHash: draftHash(ctx, c.target, c.project ?? null, c.heading ?? null),
           }
         : null,
     },
