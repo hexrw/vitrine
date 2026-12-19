@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { MasterCard, MasterMessage, MasterState } from '@shared/types';
+import { setTimePrefs } from './format';
 import {
   actsSwitchOn,
   applyEvent,
@@ -23,6 +24,10 @@ import {
 import { masterEntries } from './master-activity';
 
 const NOW = Date.UTC(2026, 11, 16, 12, 0);
+
+// Times by the 24-hour clock and "9 Dec" dates, as the expectations write them; reset after.
+beforeEach(() => setTimePrefs({ timeFormat: '24h', dateFormat: 'd MMM yyyy' }));
+afterEach(() => setTimePrefs({}));
 
 function message(fields: Partial<MasterMessage> & { id: string }): MasterMessage {
   return {

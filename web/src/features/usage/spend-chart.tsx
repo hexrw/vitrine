@@ -32,11 +32,14 @@ export default function SpendChart({
   names,
   format,
   tick,
+  labelledBy,
 }: {
   bars: readonly SpendBar[];
   names: { own: string; subagents: string };
   format: (value: number) => string;
   tick: (value: number) => string;
+  /** The id of the chart's heading: its name, where its axis labels would be read otherwise. */
+  labelledBy: string;
 }): ReactNode {
   const config = {
     own: { label: names.own, theme: { light: '#0071e3', dark: '#0a84ff' } },
@@ -49,6 +52,7 @@ export default function SpendChart({
       className="aspect-auto h-60 w-full [&_.recharts-surface:focus-visible]:rounded-md [&_.recharts-surface:focus-visible]:outline-2 [&_.recharts-surface:focus-visible]:outline-ring [&_.recharts-surface:focus-visible]:outline-solid"
     >
       <BarChart
+        aria-labelledby={labelledBy}
         data={[...bars]}
         margin={{ top: 8, right: 4, bottom: 0, left: 4 }}
         barCategoryGap="22%"

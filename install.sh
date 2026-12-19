@@ -397,6 +397,24 @@ EOF
 
 launchd_loaded() { launchctl print "gui/$(id -u)/${1:-$LABEL}" >/dev/null 2>&1; }
 
+# launchd_start <plist>: registers a launchd agent (bootstrap). Right after the bootout before it,
+# launchd can refuse for a moment ("Bootstrap failed: 5: Input/output error"), which once left the
+# server down until the next run: a refusal is tried again up to three times, two seconds apart,
+# and one after that stops the install with launchd's words and how to start the agent by hand.
+launchd_start() {
+  tries=0
+  while :; do
+    if out=$(launchctl bootstrap "gui/$(id -u)" "$1" 2>&1); then return 0; fi
+    tries=$((tries + 1))
+    if [ "$tries" -gt 3 ]; then
+      echo "install.sh: launchd did not start $1 after $tries tries: $out" >&2
+      echo "  start it with: launchctl bootstrap gui/$(id -u) $1 (or run ./install.sh again)" >&2
+      return 1
+    fi
+    sleep 2
+  done
+}
+
 # The running session daemon's protocol; empty when none answers.
 daemon_protocol() {
   [ -x "$BINARY" ] || return 0
@@ -672,8 +690,7 @@ elif [ "$(uname)" = Darwin ]; then
     run_change "server restart (launchd: $LABEL)"
     if [ -z "$DRY" ]; then
       launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-      launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null ||
-        { sleep 1; launchctl bootstrap "gui/$(id -u)" "$PLIST"; }
+      launchd_start "$PLIST" || exit 1
     fi
   fi
 elif command -v systemctl >/dev/null 2>&1; then
@@ -719,8 +736,7 @@ elif [ "$(uname)" = Darwin ]; then
     if [ -z "$DRY" ]; then
       mark_sessions_stop
       launchctl bootout "gui/$(id -u)/$SLABEL" 2>/dev/null || true
-      launchctl bootstrap "gui/$(id -u)" "$SPLIST" 2>/dev/null ||
-        { sleep 1; launchctl bootstrap "gui/$(id -u)" "$SPLIST"; }
+      launchd_start "$SPLIST" || exit 1
     fi
   fi
 elif command -v systemctl >/dev/null 2>&1; then

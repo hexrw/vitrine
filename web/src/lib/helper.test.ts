@@ -1,5 +1,8 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { SETTING_GROUPS, SETTINGS } from '@shared/settings-registry';
 import type { HelperConversation, HelperMessage, HelperState } from '@shared/types';
+import { setTimePrefs } from './format';
+import { HELPER_TEXT } from './glossary-helper';
 import {
   applyEvent,
   backToInput,
@@ -18,6 +21,10 @@ import {
 } from './helper';
 
 const NOW = new Date(2026, 11, 10, 15, 0).getTime();
+
+// Times by the 24-hour clock and "9 Dec" dates, as the expectations write them; reset after.
+beforeEach(() => setTimePrefs({ timeFormat: '24h', dateFormat: 'd MMM yyyy' }));
+afterEach(() => setTimePrefs({}));
 
 const message = (fields: Partial<HelperMessage> & { id: string }): HelperMessage => ({
   role: 'helper',
@@ -290,10 +297,31 @@ describe('sending', () => {
   });
 
   test('times and money as the panel says them', () => {
-    expect(clockOf(new Date(2026, 11, 10, 9, 5).getTime(), NOW)).toBe('09:05');
-    expect(clockOf(new Date(2026, 11, 9, 9, 5).getTime(), NOW)).toBe('9 Dec, 09:05');
+    // By the clock and date-format settings, as every other time.
+    const today = new Date(2026, 11, 10, 9, 5).getTime();
+    const before = new Date(2026, 11, 9, 14, 5).getTime();
+    try {
+      setTimePrefs({ timeFormat: '24h', dateFormat: 'd MMM yyyy' });
+      expect(clockOf(today, NOW)).toBe('09:05');
+      expect(clockOf(before, NOW)).toBe('9 Dec, 14:05');
+      setTimePrefs({ timeFormat: '12h', dateFormat: 'yyyy-MM-dd' });
+      expect(clockOf(today, NOW)).toBe('9:05 AM');
+      expect(clockOf(before, NOW)).toBe('2026-12-09, 2:05 PM');
+    } finally {
+      setTimePrefs({});
+    }
     expect(money(0.002)).toBe('<$0.01');
     expect(money(0)).toBe('$0.00');
     expect(money(1)).toBe('$1.00');
+  });
+});
+
+describe('the daily cost line’s tooltip', () => {
+  test('names the cap and where it is changed, in the Settings page’s own words', () => {
+    const group = SETTING_GROUPS.find((g) => g.id === 'helper')?.label;
+    const label = SETTINGS.find((d) => d.key === 'helperDailyBudgetUsd')?.label;
+    const hint = HELPER_TEXT.todayHint('$1.00');
+    expect(hint).toContain('$1.00 a day');
+    expect(hint).toContain(`Settings, ${group}, ${label}`);
   });
 });
