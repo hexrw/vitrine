@@ -9,6 +9,7 @@ import type {
   HelperStep,
   StartWhere,
 } from '@shared/types';
+import { stamp } from './format';
 import { HELPER_STEP, HELPER_TEXT } from './glossary-helper';
 
 /** The complete lines of a stream's text so far, and what is left for the next read. */
@@ -146,15 +147,12 @@ export function stepLabel(step: HelperStep): string {
   return step.failed ? HELPER_STEP.failed(line) : line;
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
-
-/** A time as the panel says it: 14:02 today, otherwise with its day. */
+/**
+ * A time as the panel says it: the clock time today, otherwise with its day ("14:02", "9 Dec,
+ * 2:02 PM"), by the clock and date-format settings as every other time.
+ */
 export function clockOf(ms: number, now: number): string {
-  const d = new Date(ms);
-  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  const today = new Date(now);
-  if (d.toDateString() === today.toDateString()) return time;
-  return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`;
+  return stamp(ms, now);
 }
 
 /** Dollars at list price, as the header shows them. */
