@@ -1,5 +1,6 @@
 #!/bin/sh
 # Fails when a vault file under ansible/ is not encrypted with ansible-vault. CI runs it.
+# The deploy's vault.yml is not in the repository (copied in before a deploy), so none found passes.
 set -eu
 cd "$(dirname "$0")"
 
@@ -16,6 +17,6 @@ done <<FILES
 $(find . -name 'vault*.yml' -o -name '*.vault.yml' | sort)
 FILES
 
-[ "$found" -gt 0 ] || { echo "no vault file found under ansible/" >&2; exit 1; }
+[ "$found" -gt 0 ] || { echo "no vault file under ansible/: nothing to check"; exit 0; }
 [ "$failed" -eq 0 ] || exit 1
 echo "$found vault file(s) encrypted"
