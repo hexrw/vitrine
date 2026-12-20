@@ -6,6 +6,7 @@
 // The vault's file lives in the e2e server's own data folder, so a second run of this spec against
 // the same server finds it set up (Locked, not First time).
 import { expect, type Page, test } from '@playwright/test';
+import { BW_SECRETS } from '../bw-stub.ts';
 
 // RFC 6238's test secret, the ASCII "12345678901234567890", as base32.
 const RFC_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
@@ -206,6 +207,58 @@ test('set up, an entry with a 2FA code, reveal, search, move, delete, lock and u
   await expect(sheet).toBeHidden();
 
   // Locked again from the page's key, for the next spec.
+  await page.locator('body').press('l');
+  await expect(page.locator('[data-vault-locked]')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+// Runs after the case above, which set the vault up and left it locked. The e2e server puts a
+// fake bw on PATH (tests/e2e/server.ts, tests/fake-bw.ts).
+test('a Vaultwarden access: add, Test, its entries listed read-only', async ({ page }) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  expect((await setVault(page, true)).ok()).toBe(true);
+  await page.goto('/vault');
+  const locked = page.locator('[data-vault-locked]');
+  await expect(locked).toBeVisible();
+  await locked.getByLabel(/master password/i).fill(MASTER);
+  await locked.getByRole('button', { name: /unlock/i }).click();
+  const part = page.locator('[data-vaultwarden]');
+  await expect(part).toBeVisible();
+
+  await part.locator('[data-vaultwarden-add]').click();
+  const form = page.locator('[data-vaultwarden-dialog]');
+  await form.locator('[data-vaultwarden-field="name"]').fill('Home server');
+  await form.locator('[data-vaultwarden-field="url"]').fill('https://vault.example.com');
+  await form.locator('[data-vaultwarden-field="clientId"]').fill(BW_SECRETS.clientId);
+  await form.locator('[data-vaultwarden-field="clientSecret"]').fill(BW_SECRETS.clientSecret);
+  await form.locator('[data-vaultwarden-field="password"]').fill(BW_SECRETS.password);
+  await form.locator('[data-vaultwarden-save]').click();
+  await expect(form).toBeHidden();
+
+  // Adding runs Test: reached, with its counts.
+  const row = part.locator('[data-vaultwarden-access="Home server"]');
+  await expect(row.locator('[data-vaultwarden-said]')).toHaveText(
+    'Reached: 2 items, 1 with a one-time code.',
+    { timeout: 30_000 },
+  );
+  await row.locator('[data-vaultwarden-test]').click();
+  await expect(row.locator('[data-vaultwarden-sync]')).toContainText('2 items');
+
+  await row.locator('[data-vaultwarden-show]').click();
+  const entries = row.locator('[data-vaultwarden-entry]');
+  await expect(entries).toHaveCount(2);
+  const staging = row.locator('[data-vaultwarden-entry="Staging admin"]');
+  await expect(staging).toContainText('https://staging.example.com');
+  await expect(staging.locator('[data-vault-store="vaultwarden"]')).toHaveText(
+    'Kept in Vaultwarden',
+  );
+  // Read-only: no Reveal, no Copy, no Edit on its entries.
+  await expect(staging.getByRole('button')).toHaveCount(0);
+  const html = await page.content();
+  for (const secret of Object.values(BW_SECRETS)) expect(html).not.toContain(secret);
+
   await page.locator('body').press('l');
   await expect(page.locator('[data-vault-locked]')).toBeVisible();
   expect(problems).toEqual([]);

@@ -37,7 +37,9 @@ import { callerVaults, FOUND_BY, vaultCallerOf } from '../core/vault/agent.ts';
 import { type FindSession, sessionByProcess } from '../core/vault/caller.ts';
 import { listEntries } from '../core/vault/contents.ts';
 import { VaultError } from '../core/vault/errors.ts';
+import { callerAccesses } from '../core/vault/stores.ts';
 import type { Vault } from '../core/vault/vault.ts';
+import type { Warden } from '../core/vault/warden.ts';
 import type {
   AccessComposioState,
   AccessHit,
@@ -80,6 +82,8 @@ const PROVIDER: Record<ConnectionProvider, string> = {
 };
 
 export interface AccessOptions {
+  /** The vault's Vaultwarden accesses, searched with its own entries. */
+  warden?: Warden;
   /** Finds the session behind a connection; tests hand their own. */
   findSession?: FindSession;
   /** Tells open pages that the Inbox changed. */
@@ -134,6 +138,33 @@ interface Box {
   vault: VaultInfo | undefined;
 }
 
+/** The Vaultwarden entries a caller may use (names only), read before vaultPart. */
+interface Far {
+  accesses: VaultInfo[];
+  entries: VaultEntrySummary[];
+  notes: string[];
+}
+
+/** The caller's Vaultwarden accesses and their entries; none while the vault is off or closed. */
+async function wardenEntries(
+  db: Db,
+  warden: Warden | undefined,
+  caller: KnownCaller,
+): Promise<Far> {
+  const none: Far = { accesses: [], entries: [], notes: [] };
+  if (!warden || getSettings(db).vault !== true) return none;
+  try {
+    const accesses = callerAccesses(warden, caller);
+    if (accesses.length === 0) return none;
+    const { entries, notes } = await warden.entries(accesses);
+    return { accesses, entries, notes };
+  } catch (error) {
+    // Locked or not set up: vaultPart says so.
+    if (error instanceof VaultError) return none;
+    throw error;
+  }
+}
+
 function vaultPart(
   db: Db,
   vault: Vault,
@@ -141,6 +172,7 @@ function vaultPart(
   q: AccessQuery,
   notify: AccessOptions['notify'],
   namer: Namer,
+  far: Far = { accesses: [], entries: [], notes: [] },
 ): Part & { state: AccessVaultState; message: string | null; boxes: Box[] } {
   const none = (state: AccessVaultState, message: string) => ({
     hits: [],
@@ -153,8 +185,8 @@ function vaultPart(
   if (getSettings(db).vault !== true) return none('off', ACCESS_VAULT_OFF);
   try {
     const vaults = callerVaults(vault, caller);
-    const byId = new Map(vaults.map((v) => [v.id, v]));
-    const all = listEntries(vault, { vaultIds: vaults.map((v) => v.id) });
+    const byId = new Map([...vaults, ...far.accesses].map((v) => [v.id, v]));
+    const all = [...listEntries(vault, { vaultIds: vaults.map((v) => v.id) }), ...far.entries];
     // A mailbox's password is for Vitrine's reader alone: it is found as a mailbox (mailPart).
     const boxes = all
       .filter((e) => e.kind === 'mailbox')
@@ -176,6 +208,7 @@ function vaultPart(
       const fit = accessFit(q, haystack);
       if (!fit && !namer?.({ kind: 'vault', name: e.name, site: e.site })) continue;
       const v = byId.get(e.vaultId);
+      const kept = e.store === 'vaultwarden';
       const what = [
         e.site || null,
         e.username ? `user ${e.username}` : null,
@@ -185,11 +218,15 @@ function vaultPart(
         kind: 'vault',
         name: e.name,
         what: clipLine(what.join(' · '), WHAT_MAX),
-        where: `the ${v?.name ?? 'Global'} vault`,
+        where: kept ? `Vaultwarden (${v?.name ?? ''})` : `the ${v?.name ?? 'Global'} vault`,
         usable: true,
-        reach: v?.global
-          ? 'yes: every session may use the Global vault'
-          : 'yes: this session’s project vault',
+        reach: kept
+          ? v?.global
+            ? 'yes: every session may use this Vaultwarden access'
+            : 'yes: this session’s project’s Vaultwarden access'
+          : v?.global
+            ? 'yes: every session may use the Global vault'
+            : 'yes: this session’s project vault',
         use: entryUse(e),
         score: fit?.score ?? 0,
         partial: fit?.partial ?? true,
@@ -198,11 +235,15 @@ function vaultPart(
       });
     }
     const names = vaults.map((v) => v.name).join(', ');
+    const farNames =
+      far.accesses.length > 0
+        ? ` and Vaultwarden (${far.accesses.map((a) => a.name).join(', ')})`
+        : '';
     return {
       hits,
       named,
-      searched: `the vault (${names}): ${entries.length} entries this session may use, by name, site and user name`,
-      notSearched: null,
+      searched: `the vault (${names})${farNames}: ${entries.length} entries this session may use, by name, site and user name`,
+      notSearched: far.notes.length > 0 ? far.notes.join(' ') : null,
       state: 'searched',
       message: null,
       boxes,
@@ -678,7 +719,8 @@ export function accessRoutes(app: Hono, db: Db, vault: Vault, options: AccessOpt
     // As a session asks, every thing in reach is also tested for being named, cheaply.
     const namer = from ? askNamer(q.text) : null;
     const caller = await agentCallerOf(db, findSession, c);
-    const fromVault = vaultPart(db, vault, caller, q, options.notify, namer);
+    const far = await wardenEntries(db, options.warden, caller);
+    const fromVault = vaultPart(db, vault, caller, q, options.notify, namer, far);
     const mail = mailPart(db, q, fromVault);
     const connections = await connectionPart(
       db,

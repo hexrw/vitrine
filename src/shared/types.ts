@@ -1908,6 +1908,11 @@ export interface AppSettings {
   /** Minutes without use before the unlocked vault locks itself. Default 60. */
   vaultLockMinutes?: number;
   /**
+   * Where the Bitwarden command (`bw`) is, for the vault's Vaultwarden accesses; empty: looked for
+   * on PATH and in Homebrew's folders. Default ''.
+   */
+  vaultBw?: string;
+  /**
    * Sessions may read the mailboxes kept in the vault (`vitrine mail`, docs/mail.md); off, its
    * routes refuse. Default false.
    */
@@ -8339,6 +8344,8 @@ export interface VaultInfo {
   entries?: number | null;
   createdAt?: number | null;
   updatedAt?: number | null;
+  /** Vitrine's own vault (also when absent), or a Vaultwarden access listed beside the vaults. */
+  store?: VaultStore | null;
 }
 
 /** What an entry is: a login (also when absent: older files and requests) or a mailbox. */
@@ -8408,6 +8415,11 @@ export interface VaultEntrySummary {
   kind?: VaultEntryKind | null;
   /** A mailbox entry's server; null for a login. */
   mailbox?: VaultMailbox | null;
+  /**
+   * Where it is kept: Vitrine's own vault (also when absent) or a Vaultwarden access, whose id is
+   * then `vaultId`; such an entry is read-only here (docs/vault.md, "Vaultwarden").
+   */
+  store?: VaultStore | null;
 }
 
 export interface VaultField {
@@ -8698,8 +8710,11 @@ export interface VaultAgentCaller {
 /** GET /api/vault/agent?q=: the vaults the caller may use and their entries, never a value. */
 export interface VaultAgentListResponse {
   caller: VaultAgentCaller;
+  /** The caller's vaults, then its Vaultwarden accesses (`store: 'vaultwarden'`). */
   vaults: VaultInfo[];
   entries: VaultEntrySummary[];
+  /** An access that could not be read now, said in a line each; its entries are missing. */
+  notes?: string[] | null;
 }
 
 /** An entry named by its name (any case) or id, and one of its fields. */
@@ -8712,6 +8727,8 @@ export interface VaultAgentUse {
 /** POST /api/vault/agent/code { entry }: the current 2FA code, recorded. */
 export interface VaultAgentCodeResponse extends VaultCodeResponse {
   entry: { id: string; name: string };
+  /** Entries of the same name the order passed over (docs/vault.md, "When a name is in both"). */
+  also?: VaultAlsoMatched[] | null;
 }
 
 /** POST /api/vault/agent/get { entry, field }: one value, recorded as a reveal. */
@@ -8719,6 +8736,7 @@ export interface VaultAgentGetResponse {
   entry: { id: string; name: string };
   field: string;
   value: string;
+  also?: VaultAlsoMatched[] | null;
 }
 
 /** POST /api/vault/agent/run { program, uses }: the values in the order asked, each recorded. */
@@ -8730,6 +8748,7 @@ export interface VaultAgentRunRequest {
 
 export interface VaultAgentRunResponse {
   values: string[];
+  also?: VaultAlsoMatched[] | null;
 }
 
 /**
@@ -8752,7 +8771,108 @@ export interface VaultAgentAddRequest {
 export interface VaultAgentAmbiguous {
   error: string;
   code: 'ambiguous';
-  matches: { id: string; name: string; vault: string }[];
+  matches: { id: string; name: string; vault: string; store?: VaultStore | null }[];
+}
+
+// ------------------------------------------- Vaultwarden accesses (docs/vault.md, "Vaultwarden")
+// A Vaultwarden (or Bitwarden) account the owner lets sessions read through the `bw` command,
+// for every session or one project's, as a vault. Kept sealed inside the vault's file, usable only
+// while the vault is unlocked; Vitrine never writes to Vaultwarden. Its routes are the vault
+// page's (owner-only, under /api/vault): GET /api/vault/vaultwarden (VaultwardenResponse), POST
+// /api/vault/vaultwarden (VaultwardenAccessInput, 201 VaultwardenAccessResponse), POST
+// /api/vault/vaultwarden/:id/test and /sync (VaultwardenTestResponse), DELETE
+// /api/vault/vaultwarden/:id ({ ok: true }), GET /api/vault/vaultwarden/entries?access=&q=
+// (VaultEntriesResponse: names only, store `vaultwarden`).
+
+/** Where an entry is kept: Vitrine's own vault, or a Vaultwarden access. */
+export type VaultStore = 'vitrine' | 'vaultwarden';
+
+/** Another entry of the same name, in another store or scope, that the order passed over. */
+export interface VaultAlsoMatched {
+  id: string;
+  name: string;
+  vault: string;
+  store: VaultStore;
+}
+
+/**
+ * Why a Vaultwarden call failed: `missing` no `bw` found, `too-old` a `bw` older than Vitrine
+ * takes, `wrong-key` the API key refused, `wrong-password` the master password refused,
+ * `unreachable` the server not reached, `two-step` a second step asked (Vitrine logs in with the
+ * API key, which needs none), `timeout` no answer in time, `not-found` no such item, `other`
+ * anything else (its scrubbed words in `message`).
+ */
+export type VaultwardenFailure =
+  | 'missing'
+  | 'too-old'
+  | 'wrong-key'
+  | 'wrong-password'
+  | 'unreachable'
+  | 'two-step'
+  | 'timeout'
+  | 'not-found'
+  | 'other';
+
+/** An access as the page sees it: never its API key or master password. */
+export interface VaultwardenAccess {
+  id: string;
+  name: string;
+  /** The server's address. */
+  url: string;
+  /** The project whose sessions may use it; null for every session. */
+  projectId?: string | null;
+  global: boolean;
+  /** A `bw` session is open for it (in the server's memory). */
+  open: boolean;
+  /** The last sync this server made; null before its first. */
+  lastSyncAt?: number | null;
+  /** How many items the last listing held, and how many have a one-time code. */
+  items?: number | null;
+  withCode?: number | null;
+  /** The last call's failure, cleared by the next success. */
+  failure?: VaultwardenFailure | null;
+  message?: string | null;
+  createdAt?: number | null;
+}
+
+/** POST /api/vault/vaultwarden: a new access. projectId null or absent: every session. */
+export interface VaultwardenAccessInput {
+  name: string;
+  url: string;
+  clientId: string;
+  clientSecret: string;
+  password: string;
+  projectId?: string | null;
+}
+
+export interface VaultwardenAccessResponse {
+  access: VaultwardenAccess;
+}
+
+/** The `bw` command Vitrine would run: found or not, its version, and how to install it. */
+export interface VaultwardenBw {
+  found: boolean;
+  path?: string | null;
+  version?: string | null;
+  tooOld?: boolean;
+  /** The oldest version Vitrine takes. */
+  minVersion: string;
+}
+
+/** GET /api/vault/vaultwarden: the accesses and the `bw` command. */
+export interface VaultwardenResponse {
+  accesses: VaultwardenAccess[];
+  bw: VaultwardenBw;
+}
+
+/** Test and Sync now: reached or not, how many items and how many with a one-time code; no value. */
+export interface VaultwardenTestResponse {
+  ok: boolean;
+  items: number | null;
+  withCode: number | null;
+  failure: VaultwardenFailure | null;
+  message: string | null;
+  access: VaultwardenAccess;
 }
 
 // -------------------------------------------------------------- vitrine access (docs/access.md)

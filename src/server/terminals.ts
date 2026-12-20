@@ -57,6 +57,7 @@ import { timed } from '../core/timed.ts';
 import type { FindSession } from '../core/vault/caller.ts';
 import { recordUse } from '../core/vault/uses.ts';
 import { Vault } from '../core/vault/vault.ts';
+import { Warden } from '../core/vault/warden.ts';
 import { whereNow } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import {
@@ -188,6 +189,8 @@ export interface TerminalBridgeOptions {
   connections?: ConnectionOptions;
   /** The vault (src/core/vault/, src/server/vault-routes.ts); one on `<data>/vault` when not given. */
   vault?: Vault;
+  /** The vault's Vaultwarden accesses (src/core/vault/warden.ts); one on `vault` when not given. */
+  warden?: Warden;
   /** How `vitrine vault`'s routes find the session behind a connection (tests hand their own). */
   vaultFindSession?: FindSession;
   /** The mail reader's options for `vitrine mail`'s routes and the Vault page's Test: tests hand their server's certificate. */
@@ -283,6 +286,7 @@ export class TerminalBridge {
   readonly #startup: StartupWatch;
   readonly #github: GitHubAccess;
   readonly #vault: Vault;
+  readonly #warden: Warden;
 
   constructor(options: TerminalBridgeOptions) {
     this.#options = options;
@@ -294,6 +298,10 @@ export class TerminalBridge {
         idleMs: () => (getSettings(options.db).vaultLockMinutes ?? 60) * 60_000,
         record: (use) => recordUse(options.db, use),
       });
+    // Its Vaultwarden accesses, read through the `bw` the setting names or PATH finds.
+    this.#warden =
+      options.warden ??
+      new Warden(this.#vault, { bw: () => getSettings(options.db).vaultBw ?? '' });
     const socket = options.socket ?? socketPath();
     this.#startup = new StartupWatch(
       () => call('list', {}, { socket }),
@@ -702,9 +710,10 @@ export class TerminalBridge {
     // Settings' Jira connections: they take an API token, so they sit behind these checks.
     connectionRoutes(app, this.#options.connections ?? {}, jsonBody, db);
     // The vault's page routes: owner-only on top of these checks (src/server/vault-routes.ts).
-    vaultRoutes(app, db, this.#vault, { imap: this.#options.mailImap });
+    vaultRoutes(app, db, this.#vault, { imap: this.#options.mailImap, warden: this.#warden });
     // The vault's routes for `vitrine vault`: a command on this machine, never a page.
     vaultAgentRoutes(app, db, this.#vault, {
+      warden: this.#warden,
       findSession: this.#options.vaultFindSession,
       notify: (ids) => this.#options.hub?.notify(ids),
     });
@@ -716,6 +725,7 @@ export class TerminalBridge {
     });
     // `vitrine access`: does Vitrine have what a session needs (docs/access.md); a command only.
     accessRoutes(app, db, this.#vault, {
+      warden: this.#warden,
       findSession: this.#options.vaultFindSession,
       notify: (ids) => this.#options.hub?.notify(ids),
       credentials: this.#options.connections?.credentials,

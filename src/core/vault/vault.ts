@@ -105,6 +105,8 @@ export const KEY_AD = {
 /** The additional data each record is sealed with: its id and version (and kind, for vaults). */
 export const entryAd = (r: { id: string; v: number }): string => `${r.id}|${r.v}`;
 export const vaultAd = (r: { id: string; v: number }): string => `vault|${r.id}|${r.v}`;
+/** A Vaultwarden access (warden.ts): its own kind, so it cannot be swapped for an entry or a vault. */
+export const accessAd = (r: { id: string; v: number }): string => `access|${r.id}|${r.v}`;
 
 export function sealRecord(
   key: Buffer,
@@ -190,6 +192,8 @@ export class Vault {
   #retryAt = 0;
   /** It locked because its file changed on disk; until the next unlock. */
   #changedOnDisk = false;
+  /** Called on every lock (the Vaultwarden accesses drop their sessions: warden.ts). */
+  readonly #onLock: (() => void)[] = [];
 
   constructor(options: VaultOptions = {}) {
     this.dir = options.dir ?? defaultVaultDir();
@@ -346,6 +350,11 @@ export class Vault {
     });
   }
 
+  /** `listener` runs on every lock, whatever its cause; it must not throw or wait. */
+  onLock(listener: () => void): void {
+    this.#onLock.push(listener);
+  }
+
   /** Forgets the data key (overwritten, as far as JavaScript allows). Never fails. */
   lock(cause: LockCause = 'owner', by: VaultCaller = PAGE): void {
     const open = this.#open;
@@ -354,6 +363,13 @@ export class Vault {
     this.#open = null;
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;
+    for (const listener of this.#onLock) {
+      try {
+        listener();
+      } catch {
+        // a lock never fails for what follows it
+      }
+    }
     if (cause === 'stop') return;
     try {
       this.record(cause === 'owner' ? by : VITRINE, { act: 'lock', detail: cause });
@@ -492,6 +508,7 @@ export class Vault {
     try {
       const vaults = file.vaults.map((r) => openRecord<VaultData>(key, r, vaultAd));
       for (const r of file.entries) openRecord<unknown>(key, r, entryAd);
+      for (const r of file.accesses ?? []) openRecord<unknown>(key, r, accessAd);
       if (vaults.filter((v) => v.global).length !== 1) throw new VaultError('damaged');
     } catch (error) {
       key.fill(0);

@@ -502,3 +502,79 @@ export const VAULT_DETAIL: Readonly<Record<string, string>> = {
   vaultId: 'vault',
   field: 'custom field',
 };
+
+/** The vault page's Vaultwarden part (docs/vault.md, "Vaultwarden"): accesses, read-only. */
+export const VAULTWARDEN = {
+  title: 'Vaultwarden',
+  intro:
+    'Logins kept in a Vaultwarden or Bitwarden account, read through the bw command. Sessions find and use them like the vault’s own entries; Vitrine never changes anything there.',
+  add: 'Add Vaultwarden access',
+  addTitle: 'Add a Vaultwarden access',
+  addBody:
+    'Vitrine logs in with the account’s personal API key (the account’s settings, Security, Keys, View API key) and unlocks with its master password. All three are kept sealed in this vault, and used only while it is unlocked.',
+  name: 'Name',
+  namePlaceholder: 'Home server',
+  url: 'Server address',
+  urlPlaceholder: 'https://vault.example.com',
+  clientId: 'Client id',
+  clientSecret: 'Client secret',
+  password: 'Master password',
+  scope: 'Who may use it',
+  everySession: 'Every session',
+  projectScope: (project: string) => `Sessions of ${project}`,
+  save: 'Add',
+  cancel: 'Cancel',
+  test: 'Test',
+  sync: 'Sync now',
+  entries: 'Entries',
+  hideEntries: 'Hide entries',
+  remove: 'Remove…',
+  removeTitle: (name: string) => `Remove the Vaultwarden access “${name}”?`,
+  removeBody:
+    'Vitrine logs out of the account and deletes its own copy of the bw data. Nothing in Vaultwarden changes; sessions stop finding its entries.',
+  removeConfirm: 'Remove',
+  none: 'No Vaultwarden access yet.',
+  lastSync: (when: string) => `Last sync ${when}`,
+  neverSynced: 'Not synced since Vitrine started',
+  counts: (items: number, withCode: number) =>
+    `${items} ${items === 1 ? 'item' : 'items'}, ${withCode} with a one-time code`,
+  tested: (items: number, withCode: number) =>
+    `Reached: ${items} ${items === 1 ? 'item' : 'items'}, ${withCode} with a one-time code.`,
+  kept: 'Kept in Vaultwarden',
+  readOnly: 'Read-only here: change it in Vaultwarden.',
+  has2fa: '2FA',
+  noEntries: 'No entries in this account.',
+  added: (name: string) => `Added the Vaultwarden access “${name}”`,
+  removed: (name: string) => `Removed the Vaultwarden access “${name}”`,
+  bwMissing:
+    'The bw command was not found. Install it (brew install bitwarden-cli, or npm install -g @bitwarden/cli), or set its path in Settings, Vault.',
+  bwTooOld: (version: string, min: string) =>
+    `This bw is version ${version}; Vitrine needs ${min} or newer. Update it (brew upgrade bitwarden-cli).`,
+  bwFound: (path: string, version: string) => `bw ${version} at ${path}`,
+  failed: {
+    add: 'Could not add the access',
+    check: 'Could not reach the access',
+    remove: 'Could not remove the access',
+  },
+  problems: {
+    name: 'Give it a name.',
+    url: 'The server address is a full address, such as https://vault.example.com.',
+    clientId: 'Paste the client id (it starts with user.).',
+    clientSecret: 'Paste the client secret.',
+    password: 'Type the account’s master password.',
+    orgKey:
+      'This is an organization’s API key: Vitrine logs in with the account’s personal one (it starts with user.).',
+  },
+  failure: {
+    missing: 'The bw command was not found.',
+    'too-old': 'The bw command is too old.',
+    'wrong-key': 'The server refused the API key: check the client id and secret.',
+    'wrong-password': 'The server refused the master password.',
+    unreachable: 'The server could not be reached: check its address and the network.',
+    'two-step':
+      'The server asked for a second login step. Vitrine logs in with the API key, which needs none: use the account’s personal API key.',
+    timeout: 'bw did not answer in time.',
+    'not-found': 'The item is no longer in the account.',
+    other: 'bw failed.',
+  },
+} as const;

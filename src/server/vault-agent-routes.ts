@@ -24,25 +24,27 @@ import {
   FOUND_BY,
   GENERATED_LENGTH,
   generatePassword,
-  resolveEntry,
   targetVault,
   vaultCallerOf,
 } from '../core/vault/agent.ts';
 import { type FindSession, sessionByProcess } from '../core/vault/caller.ts';
-import { createEntry, entryCode, entryValue, listEntries } from '../core/vault/contents.ts';
+import { createEntry, listEntries } from '../core/vault/contents.ts';
 import { VaultError } from '../core/vault/errors.ts';
+import { anyCode, anyValue, callerEntries, resolveAny } from '../core/vault/stores.ts';
 import type { Vault } from '../core/vault/vault.ts';
+import type { Warden } from '../core/vault/warden.ts';
 import type {
   VaultAgentAmbiguous,
   VaultAgentCodeResponse,
   VaultAgentGetResponse,
   VaultAgentListResponse,
   VaultAgentRunResponse,
+  VaultAlsoMatched,
   VaultEntryResponse,
   VaultEntrySummary,
 } from '../shared/types.ts';
 import { callerOf as askedBy } from './gate.ts';
-import { body, STATUS, VAULT_AGENT_PREFIX } from './vault-routes.ts';
+import { body, STATUS, VAULT_AGENT_PREFIX, wardenRefusal } from './vault-routes.ts';
 
 /** The header a command sends its session id in (a fallback: the process walk comes first). */
 export const SESSION_HEADER = 'x-vitrine-session';
@@ -59,6 +61,8 @@ const LISTED_EVERY_MS = 60_000;
 const MAX_USES = 20;
 
 export interface VaultAgentOptions {
+  /** The Vaultwarden accesses, found and used beside the vault's own entries (stores.ts). */
+  warden?: Warden;
   /** Finds the session behind a connection; tests hand their own. */
   findSession?: FindSession;
   /** Tells open pages that the Inbox changed. */
@@ -217,24 +221,36 @@ export function vaultAgentRoutes(
         }
         return c.json({ error: error.message, code: error.code }, STATUS[error.code]);
       }
+      const refused = wardenRefusal(error);
+      if (refused) return c.json(refused.body, refused.status);
       throw error;
     }
   }
 
-  /** The entry a name or id points at among the caller's vaults; several: Ambiguous. */
-  function pick(caller: AgentCaller, ref: unknown): VaultEntrySummary {
+  const warden = options.warden ?? null;
+
+  /**
+   * The entry a name or id points at among the caller's vaults and Vaultwarden accesses, and the
+   * entries of the same name the order passed over (stores.ts); several of one rank: Ambiguous.
+   */
+  async function pick(
+    caller: AgentCaller,
+    ref: unknown,
+  ): Promise<{ entry: VaultEntrySummary; also: VaultAlsoMatched[] }> {
     if (typeof ref !== 'string') throw new VaultError('bad-input', 'Name an entry.');
-    const found = resolveEntry(vault, ref, callerVaults(vault, caller));
+    const found = await resolveAny(vault, warden, caller, ref);
     if ('matches' in found) throw new Ambiguous(found.matches);
-    return found.entry;
+    return found;
   }
+
+  /** The `also` of an answer: absent when nothing was passed over. */
+  const alsoOf = (also: VaultAlsoMatched[]) => (also.length > 0 ? { also } : {});
 
   // ------------------------------------------------------------------ find and list
   app.get(VAULT_AGENT_PREFIX, (c) =>
-    answer(c, (caller) => {
-      const vaults = callerVaults(vault, caller);
+    answer(c, async (caller) => {
       const q = text(c.req.query('q'), 200);
-      const entries = listEntries(vault, { q, vaultIds: vaults.map((v) => v.id) });
+      const { vaults, entries, notes } = await callerEntries(vault, warden, caller, q);
       const who = caller.sessionId ?? 'shell';
       const now = vault.now();
       if (now - (listedAt.get(who) ?? Number.NEGATIVE_INFINITY) >= LISTED_EVERY_MS) {
@@ -252,6 +268,7 @@ export function vaultAgentRoutes(
         },
         vaults,
         entries,
+        ...(notes.length > 0 ? { notes } : {}),
       } satisfies VaultAgentListResponse;
     }),
   );
@@ -259,11 +276,18 @@ export function vaultAgentRoutes(
   // ---------------------------------------------------------------------------- code
   app.post(`${VAULT_AGENT_PREFIX}/code`, (c) =>
     answer(c, async (caller) => {
-      const entry = pick(caller, (await body(c)).entry);
-      const code = entryCode(vault, entry.id, vaultCallerOf(caller), FOUND_BY[caller.foundBy]);
+      const { entry, also } = await pick(caller, (await body(c)).entry);
+      const code = await anyCode(
+        vault,
+        warden,
+        entry,
+        vaultCallerOf(caller),
+        FOUND_BY[caller.foundBy],
+      );
       return {
         ...code,
         entry: { id: entry.id, name: entry.name },
+        ...alsoOf(also),
       } satisfies VaultAgentCodeResponse;
     }),
   );
@@ -272,9 +296,9 @@ export function vaultAgentRoutes(
   app.post(`${VAULT_AGENT_PREFIX}/get`, (c) =>
     answer(c, async (caller) => {
       const b = await body(c);
-      const entry = pick(caller, b.entry);
+      const { entry, also } = await pick(caller, b.entry);
       const field = text(b.field, 200) ?? 'password';
-      const value = entryValue(vault, entry.id, field, vaultCallerOf(caller), {
+      const value = await anyValue(vault, warden, entry, field, vaultCallerOf(caller), {
         act: 'reveal',
         note: FOUND_BY[caller.foundBy],
       });
@@ -282,6 +306,7 @@ export function vaultAgentRoutes(
         entry: { id: entry.id, name: entry.name },
         field,
         value,
+        ...alsoOf(also),
       } satisfies VaultAgentGetResponse;
     }),
   );
@@ -300,18 +325,23 @@ export function vaultAgentRoutes(
       if (asked.length === 0 || asked.length > MAX_USES) {
         throw new VaultError('bad-input', `Name 1 to ${MAX_USES} values to hand the program.`);
       }
-      const uses = asked.map((u: unknown) => {
+      const uses: { entry: VaultEntrySummary; field: string }[] = [];
+      const also = new Map<string, VaultAlsoMatched>();
+      for (const u of asked as unknown[]) {
         const use = (u ?? {}) as Record<string, unknown>;
         const field = text(use.field, 200);
         if (!field) throw new VaultError('bad-input', 'Each value names its entry and its field.');
-        return { entry: pick(caller, use.entry), field };
-      });
+        const found = await pick(caller, use.entry);
+        for (const other of found.also) also.set(other.id, other);
+        uses.push({ entry: found.entry, field });
+      }
       const by = vaultCallerOf(caller);
       const note = `program ${program || 'unnamed'}; ${FOUND_BY[caller.foundBy]}`;
-      const values = uses.map(({ entry, field }) =>
-        entryValue(vault, entry.id, field, by, { act: 'run', note }),
-      );
-      return { values } satisfies VaultAgentRunResponse;
+      const values: string[] = [];
+      for (const { entry, field } of uses) {
+        values.push(await anyValue(vault, warden, entry, field, by, { act: 'run', note }));
+      }
+      return { values, ...alsoOf([...also.values()]) } satisfies VaultAgentRunResponse;
     }),
   );
 

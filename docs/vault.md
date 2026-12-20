@@ -1,6 +1,6 @@
 # The vault
 
-Logins and 2FA secrets kept by Vitrine in one encrypted file, managed by the owner and used by sessions through `vitrine vault`, by preference without seeing them. Here: the file, unlock and lock, vaults and entries, 2FA codes, the record of uses, the page's routes, the Vault page ("The page"), the vault's file in the store's backup and the commands for sessions ("For sessions"). Vaultwarden access comes later (see the end).
+Logins and 2FA secrets kept by Vitrine in one encrypted file, managed by the owner and used by sessions through `vitrine vault`, by preference without seeing them. Here: the file, unlock and lock, vaults and entries, 2FA codes, the record of uses, the page's routes, the Vault page ("The page"), the vault's file in the store's backup and the commands for sessions ("For sessions"), and the Vaultwarden accesses kept beside them ("Vaultwarden").
 
 Off by default: the `vault` setting (Settings, Vault) turns it on.
 
@@ -168,12 +168,68 @@ Refusals as the page's, plus 403 `{ code: 'off' }` or `{ code: 'refused' }`, 423
 
 **Telling sessions.** While the `vault` setting is on, `vitrine hooks install` adds the allow rule `Bash(vitrine vault *)`, so the commands run without a permission prompt, and the installed instructions' first rule, which tells every session to run `vitrine access` ([access.md](access.md)) before saying a login, a code, a token or a tool is missing, goes on: use the vault's logins and codes with `run` or `code` rather than printing a value; store a login you create with `add`. Those sentences are marked in `instructions.md` (`<!-- if vault -->` ... `<!-- end vault -->`, `src/hooks/instructions.ts`), so the block holds them only while the vault is on. With the vault off (the default) neither is there: installing takes the rule out and writes the block without them. Switching the setting in Settings or with `vitrine settings set vault` does both at once (`src/hooks/follow-settings.ts`): the rule goes into or out of `settings.json` where Vitrine's hooks are installed, and a Vitrine block already in `~/.claude/CLAUDE.md` is written again from `instructions.md`; a file the install left alone stays as it is. `vitrine doctor` expects the rule only while the vault is on.
 
+## Vaultwarden
+
+A Vaultwarden (or Bitwarden) account the owner lets sessions read through the `bw` command, beside the vault's own entries (`src/core/vault/warden.ts`; both kinds together: `src/core/vault/stores.ts`). As the owner decided: both stores exist side by side; no separate account for agents and no collection rules (the owner adds the access once, for every session or for one project's, like a vault); one-time codes come from both. Vitrine never writes to Vaultwarden: no add, change or delete goes there, and `vitrine vault add` stores in Vitrine's own vault only.
+
+**What is kept where.**
+
+| What | Where |
+|---|---|
+| An access: its name, the server's address, the account's API key (client id and client secret), its master password, its scope (every session, or one project) | Sealed inside `vault.json`, in `accesses` (each record sealed as `access|<id>|<v>`, like an entry). Never in a setting, `connections.json`, the store or a log. So there is none until the vault is set up, and none is usable while it is locked |
+| `bw`'s own state for an access (its login, its encrypted copy of the account) | `<data>/vaultwarden/<access id>/` (0700), Vitrine's own `BITWARDENCLI_APPDATA_DIR`. Never the person's own Bitwarden CLI folder |
+| The `bw` session key | The server's memory only, dropped on lock |
+| The names of an access's items (id, name, user name, addresses, which fields it holds, whether it has a one-time code) | The server's memory, for 5 minutes per access; never a password, a note, a field's value, a 2FA secret or a code |
+| Where `bw` is | The `vaultBw` setting (Settings, Vault; Mac-only, the helper never changes it); empty: PATH, then `/opt/homebrew/bin` and `/usr/local/bin` |
+
+**The file.** `accesses` is written only when there is at least one, after `entries`, and the checksum covers it then; a file without accesses is byte for byte what an older Vitrine wrote, and the format's version stays 1. An older file loads as one without accesses. An older Vitrine reading a newer file opens it (its checksum covers whatever fields the file holds) but drops the accesses at its first write: after a rollback, add them again. The exports leave the accesses out: the encrypted file carries the vaults and entries alone, the CSV the entries; an access is added again on the other install. The store's backup copies `vault.json` as it is, accesses included, still sealed; `bw`'s folders are not in the backup (a restored access logs in again at its first use).
+
+**`bw`, isolated.** Every call sets `BITWARDENCLI_APPDATA_DIR` to the access's own folder (even `bw --version` writes its folder: it gets `<data>/vaultwarden/.probe`), passes `--nointeraction`, and gets an environment of its own: `PATH`, `HOME`, `TMPDIR`, `LANG`, `NODE_EXTRA_CA_CERTS` and the proxy variables from the server's, nothing else (no `BW_SESSION` or other `BW_*` of the person's), plus the secrets of that call. Secrets go only in the environment, never on a command line: `BW_CLIENTID` and `BW_CLIENTSECRET` for the login, the master password in `VITRINE_BW_PASSWORD`, which `--passwordenv` names, `BW_SESSION` for the rest. `bw`'s words are scrubbed before they are shown (the call's secrets, and any run of 24 or more key-like characters, become dots; one line, 200 characters at most). Each call goes through `runCommand` with a 30-second limit, one at a time per access.
+
+| Call | When | Environment (names) |
+|---|---|---|
+| `bw --version` | Before the first call, again after 10 minutes; older than 2023.2.0 is refused | `BITWARDENCLI_APPDATA_DIR` |
+| `bw config server <url>` | Once per server start, before the login; "log out first" means it is already set | `BITWARDENCLI_APPDATA_DIR` |
+| `bw login --apikey` | Once per server start; "already logged in" is fine | `+ BW_CLIENTID, BW_CLIENTSECRET` |
+| `bw unlock --passwordenv VITRINE_BW_PASSWORD --raw` | When no session is open: answers the session key | `+ VITRINE_BW_PASSWORD` |
+| `bw sync` | At most every 5 minutes as names are listed, and at each Test and Sync now | `+ BW_SESSION` |
+| `bw list items` | When the names are older than 5 minutes; its answer holds values, which are parsed into names and dropped | `+ BW_SESSION` |
+| `bw get item <id>` | For one `get` or `run` value | `+ BW_SESSION` |
+| `bw get totp <id>` | For one `code` | `+ BW_SESSION` |
+| `bw lock` | When the vault locks, for each access with an open session | `BITWARDENCLI_APPDATA_DIR` |
+| `bw logout` | When the access is removed; its folder is then deleted | `BITWARDENCLI_APPDATA_DIR` |
+
+Kept: logins and secure notes; cards, identities and SSH keys are left out. Failures are said in plain words (`VaultwardenFailure`): `bw` missing (how to install it: `brew install bitwarden-cli` or `npm install -g @bitwarden/cli`, or its path in the setting) or too old, the API key refused, the master password refused, the server not reached, a second login step asked (Vitrine logs in with the account's personal API key, which needs none), no answer in time, the item gone, or `bw`'s scrubbed words.
+
+**Used the same way.** `vitrine vault find|list|get|code|run`, `vitrine access` and the ask-time check ([access.md](access.md)) find Vaultwarden entries by the same rules as the vault's own: a session uses the every-session accesses and its project's, a shell outside any session the every-session ones alone; an entry by its id (`vaultwarden:<access>:<item>`) or its name (any case), find and list by name or address. The same refusals and never-print rules hold: a value only through `get` and `run`, a code only through `code` (from `bw get totp`), never the 2FA secret. `find` and `list` show an access as `Vaultwarden <name>` beside the vaults, and an access that cannot be read now is said on standard error (`notes` in the answer) while the rest is listed. Every use is a line of `vault_uses`, as the vault's own: the access's id in `vault_id`, the entry's id and name, and in the detail the field, `Vaultwarden <access>` and how the caller was found. No migration: the record's columns fit. Adding and removing an access are `vault-add` and `vault-delete` with detail `Vaultwarden access <name>`; Test and Sync now are `listed` with `Vaultwarden test|sync <name>; <n> items` (refused when they fail).
+
+**When a name is in both.** A name that fits entries of one kind only is found as before (several of them: ambiguous, exit 2). A name in both Vitrine's vault and Vaultwarden is picked by the order: the project's before every session's (Global), then Vitrine's own before Vaultwarden's. The one picked is used when it is alone at the best rank (else all are listed, ambiguous), and the answer names the others (`also`); `vitrine vault` says so on standard error, with their ids.
+
+**Lock.** Locking the vault, for any cause (the owner, idle, sleep, the setting off, the file changed, the server stopping), drops every `bw` session and name list and runs `bw lock` for each access that had one; an answer under way is dropped. The next use after an unlock unlocks `bw` again (a second or two).
+
+**The page.** While the vault is unlocked, a Vaultwarden part under the entries (`web/src/features/vault/vaultwarden-part.tsx`, logic in `web/src/lib/vaultwarden.ts`): each access with its server, scope, last sync (this server's; none since it started until the first) and counts; Test (logs in, unlocks, syncs, says how many items and how many with a one-time code), Sync now, Entries (its entries by name, site and user name, marked "Kept in Vaultwarden", read-only: no reveal, no edit), Remove (confirmed: `bw logout`, its folder deleted). Add Vaultwarden access asks name, server address, client id, client secret, master password and who may use it, then runs Test. `bw` missing or too old is said, with how to install or update it.
+
+**Routes** (the page's, under `/api/vault/vaultwarden`, behind the same guard: the `vault` setting on, this board's page on this Mac, the unlock; Mac-only as `/api/vault/*`):
+
+| Method and path | Answer |
+|---|---|
+| `GET /api/vault/vaultwarden` | `{ accesses, bw }`: no API key or password |
+| `POST /api/vault/vaultwarden` `{ name, url, clientId, clientSecret, password, projectId? }` | 201 `{ access }` |
+| `POST /api/vault/vaultwarden/:id/test`, `/sync` | `{ ok, items, withCode, failure, message, access }` |
+| `DELETE /api/vault/vaultwarden/:id` | `{ ok: true }` |
+| `GET /api/vault/vaultwarden/entries?access=&q=` | `{ entries }`: names only, `store: 'vaultwarden'` |
+
+A failure of `bw` elsewhere (`vitrine vault`'s routes, the entries' route) answers `{ error, code: 'vaultwarden', failure }`: 503 `bw` missing or too old, 404 an item gone, 502 otherwise.
+
+**What it cannot hide.** `bw list items` answers every item with its values: Vitrine parses that answer into names and drops it, but the text is in the server's memory until the garbage collector takes it. A value fetched for one use is in memory the same way. `bw`'s folder holds the account's encrypted copy and its login, protected by the master password, as the Bitwarden CLI keeps them for anyone. Any process of the owner's can read the vault's routes' answers as described in "Limits".
+
 ## What it never does
 
 - Writes anything in the clear, logs a value, or puts one in an error or in the store (a plain CSV export is written by the browser, on the owner's second confirmation).
 - Answers a value outside reveal and code, an export and an exported file opened for import (the page's routes, the master password or the file's own again), and for `vitrine vault` get and run. The commands of `vitrine vault` have no import, export or recovery key.
 - Answers a remote device or another site: the page's routes answer only this board's page on this machine, those of `vitrine vault` only a command on this machine.
 - Hands a session the 2FA secret itself: codes only.
+- Writes to Vaultwarden, or uses the person's own `bw` login or folder.
 - Lets the helper change its settings (both are `helper: never`), or `vitrine settings` change them inside a Claude Code session, as with the Scheduling settings.
 
 ## Limits
@@ -192,6 +248,5 @@ Refusals as the page's, plus 403 `{ code: 'off' }` or `{ code: 'refused' }`, 423
 ## Not built yet
 
 - Masking of values in Vitrine's own views (the chat view, Activity, the search index, recordings, the terminal stream), filling a login into a browser page without the session seeing it, `askFirst` acted on, a check at the moment a session asks or reports a blocker (the instruction and the lookup, `vitrine access`, are in [access.md](access.md)).
-- Vaultwarden access, for all sessions or one project, its 2FA codes through its client.
 - On the page: custom fields' editing (they show and reveal; the form leaves them as they are), "Stay unlocked for" (the setting `vaultLockMinutes` decides), asking the master password again before Reveal.
 - Unlock with the Mac's login, staying unlocked across deploys.
