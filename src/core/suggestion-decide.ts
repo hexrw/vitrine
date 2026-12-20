@@ -165,7 +165,9 @@ export function batchView(
       .map(([target, count]) => ({ target, count }))
       .sort((a, b) => b.count - a.count),
     verdicts,
-    others: rows.filter((r) => r.verdict === 'reject' || r.verdict === 'park').map(suggestionView),
+    others: rows
+      .filter((r) => r.verdict === 'reject' || r.verdict === 'park' || r.verdict === 'keep')
+      .map(suggestionView),
   };
 }
 

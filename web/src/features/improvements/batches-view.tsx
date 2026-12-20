@@ -78,12 +78,14 @@ import {
   type ApplyPlan,
   type ApplyState,
   applyFacts,
+  applyFiles,
   applyPlan,
   applyRequest,
   applyState,
   batchHead,
   type ChangeAction,
   canApply,
+  cardLines,
   changeLines,
   changeMenu,
   changeText,
@@ -293,8 +295,8 @@ function ChangeCard({
   /** What applying offers on this card, and its line. */
   apply: ApplyFacts;
   applyLine: ApplyState | null;
-  /** The last Apply's result for this change, in words. */
-  result: string | null;
+  /** The last Apply's result for this change, in words; a refused one replaces the state line. */
+  result: { text: string; refused: boolean } | null;
   /** A start card came back for it: its session can be started. */
   hasCard: boolean;
   onSave: (text: string) => void;
@@ -433,8 +435,8 @@ function ChangeCard({
             </p>
           )}
           {result && (
-            <p data-apply-result="" className="text-xs">
-              {result}
+            <p data-apply-result="" className={cn('text-xs', result.refused && 'text-destructive')}>
+              {result.text}
             </p>
           )}
         </div>
@@ -568,21 +570,27 @@ function ApplyConfirm({
           <div className="grid gap-1.5 text-sm">
             <p className="font-medium">{DECIDE.applyFiles}</p>
             <ul data-apply-files="" className="grid gap-2">
-              {plan.write.map((f) => (
-                <li key={f.id} data-apply-file={f.id} className="grid gap-1">
-                  <span className="break-all font-mono text-xs">{f.path ?? f.label}</span>
-                  {f.tick && (
-                    <Label className="flex items-center gap-2 font-normal text-xs">
+              {applyFiles(plan).map((f) => (
+                <li key={f.key} data-apply-file={f.ids[0]} className="grid gap-1">
+                  <span className="break-all font-mono text-xs">
+                    {f.label}
+                    <span data-apply-count="" className="font-sans text-muted-foreground">
+                      {' '}
+                      · {DECIDE.applyCount(f.count)}
+                    </span>
+                  </span>
+                  {f.ticks.map((id) => (
+                    <Label key={id} className="flex items-center gap-2 font-normal text-xs">
                       <Checkbox
-                        checked={ticked.has(f.id)}
-                        onCheckedChange={(v) => tick(f.id, v === true)}
+                        checked={ticked.has(id)}
+                        onCheckedChange={(v) => tick(id, v === true)}
                       />
                       <span>
                         {DECIDE.applyTick}
                         <span className="text-muted-foreground"> ({DECIDE.applyTickWhy})</span>
                       </span>
                     </Label>
-                  )}
+                  ))}
                 </li>
               ))}
             </ul>
@@ -1085,11 +1093,10 @@ export function BatchesView({
                     menu={menu}
                     run={run}
                     apply={applyFacts(c, applyOn)}
-                    applyLine={applyState(c, applyOn)}
-                    result={(() => {
-                      const r = results.get(c.suggestion.id);
-                      return r && r.outcome !== 'card' ? resultLine(r) : null;
-                    })()}
+                    applyLine={
+                      cardLines(applyState(c, applyOn), results.get(c.suggestion.id)).state
+                    }
+                    result={cardLines(applyState(c, applyOn), results.get(c.suggestion.id)).result}
                     hasCard={!!results.get(c.suggestion.id)?.card}
                     onSave={(text) => send(c.suggestion, { decision: 'approve', text })}
                     onReject={(reason, quick) =>
