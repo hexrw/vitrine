@@ -73,6 +73,11 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // Prune now spends the owner's usage on a prune batch (src/server/improve/routes.ts).
   ['all', '/api/improve/rules'],
   ['all', '/api/improve/prune'],
+  // Removing for good cannot be undone: archived sessions with all Vitrine holds of them, and a
+  // work item (src/core/removal.ts). The preview too, so a device is never offered the step.
+  ['POST', '/api/hosted-sessions/remove-preview'],
+  ['POST', '/api/hosted-sessions/remove'],
+  ['DELETE', '/api/work-items/:id'],
 ];
 
 /**
