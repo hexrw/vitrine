@@ -2006,13 +2006,23 @@ export const composioCalls = sqliteTable(
 
 // --------------------------------------------------------------------- removed for good
 // What was removed for good (src/core/removal.ts) and must not come back by itself: a session's
-// id and when, nothing else of it (the next sync would read it back from its transcript, which
-// stays on disk), and a work item by its identity at its source (a mention would make it again).
+// id and when, and where its kept usage counts (the next sync would read it back from its
+// transcript, which stays on disk), and a work item by its identity at its source (a mention
+// would make it again).
 
 export const removedSessions = sqliteTable('removed_sessions', {
   /** The Claude session's id. */
   id: text('id').primaryKey(),
   removedAt: integer('removed_at').notNull(),
+  /**
+   * Where its kept usage counts on the Usage page (step 47): its project, and its main work item
+   * with that item's key (the item may go with it), and when it started (what is usual for its
+   * project counts it). Null: none, or removed before step 47.
+   */
+  projectId: text('project_id'),
+  workItemId: text('work_item_id'),
+  workItemKey: text('work_item_key'),
+  startedAt: integer('started_at'),
 });
 
 export const removedWorkItems = sqliteTable('removed_work_items', {

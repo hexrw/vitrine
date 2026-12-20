@@ -1,10 +1,12 @@
 // The Usage page on the seeded store (docs/usage.md): cost at list price against the period before,
 // the ranges (today, 30 days, custom, by keyboard too), the split by model, the most expensive
 // sessions and one session's part; a flagged session's mark on its card and its notice with the
-// link to its part of the page; nothing scrolls sideways at 390 px. Its Inbox notification is
+// link to its part of the page; a session removed for good named plainly, with no link, and its
+// part in one line; nothing scrolls sideways at 390 px. Its Inbox notification is
 // checked by inbox.e2e.ts, which runs earlier and empties the Inbox. Forget on another account's
 // plan limits asks first.
 import { expect, type Page, test } from '@playwright/test';
+import type { SessionSpendResponse, UsageHistoryResponse } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 
 function guard(page: Page): string[] {
@@ -240,5 +242,54 @@ test('Forget on another account asks first: Cancel keeps its reading, Forget dro
   await page.getByRole('alertdialog').getByRole('button', { name: 'Forget', exact: true }).click();
   await expect(group).toBeHidden();
   expect(forgot).toEqual(['ben@example.com']);
+  expect(problems).toEqual([]);
+});
+
+test('a session removed for good: its short id with no link, and its part in one plain line', async ({
+  page,
+}) => {
+  const problems = guard(page);
+  // The seeded store has none: the server's answers are taken as they come and one top session
+  // is marked removed, as the server marks one (removed: true, no name left).
+  const gone = 'feedface-0000-4000-8000-000000000001';
+  await page.route(
+    (url) => url.pathname === '/api/usage/history',
+    async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as UsageHistoryResponse;
+      const [first, ...rest] = body.topSessions;
+      if (first) {
+        const unnamed = { name: null, givenTitle: null, cwd: null, ticket: null };
+        body.topSessions = [{ ...first, ...unnamed, id: gone, removed: true }, ...rest];
+      }
+      await route.fulfill({ response, json: body });
+    },
+  );
+  const spend = (await (
+    await page.request.get(`/api/sessions/${SESSIONS.cart.id}/spend`)
+  ).json()) as SessionSpendResponse;
+  await page.route(
+    (url) => url.pathname === `/api/sessions/${gone}/spend`,
+    (route) =>
+      route.fulfill({
+        json: {
+          ...spend,
+          sessionId: gone,
+          session: { name: null, cwd: null, ticket: null, project: null, startedAt: null },
+          removed: true,
+        } satisfies SessionSpendResponse,
+      }),
+  );
+  await page.goto('/usage');
+  const top = page.getByRole('main').getByRole('region', { name: 'Most expensive sessions' });
+  await expect(top.getByText('Removed session feedface', { exact: true })).toBeVisible();
+  await expect(top.getByRole('link', { name: /Removed session/ })).toHaveCount(0);
+
+  await page.goto(`/usage?session=${gone}`);
+  const part = page.locator(`[data-usage-session="${gone}"]`);
+  await expect(part.getByText('Removed for good; its usage is kept in the totals.')).toBeVisible();
+  await expect(part.getByRole('heading', { name: 'Removed session feedface' })).toBeVisible();
+  await expect(part.getByRole('link')).toHaveCount(0);
+  await expect(part.getByText(/could not be loaded/)).toHaveCount(0);
   expect(problems).toEqual([]);
 });

@@ -7,6 +7,7 @@ import type { Db } from '../core/db.ts';
 import { Baselines, DEFAULT_FLOOR_USD, heavyOf, spendReasons } from '../core/heavy.ts';
 import { sessionCutoff } from '../core/history.ts';
 import type { Indexer } from '../core/indexer.ts';
+import { sessionRemovedAt } from '../core/removed.ts';
 import { getSettings } from '../core/settings.ts';
 import { PRICES, readSessionSpend, usageHistory } from '../core/spend.ts';
 import * as store from '../core/store.ts';
@@ -101,6 +102,24 @@ export function usageRoutes(
   app.get('/api/sessions/:id/spend', (c) => {
     const id = c.req.param('id') ?? '';
     const session = SESSION_ID.test(id) ? store.getSession(db, id) : null;
+    if (!session && SESSION_ID.test(id) && sessionRemovedAt(db, id) !== null) {
+      // Removed for good: its kept history, said plainly. Nothing to read for it, no comparison.
+      const now = Date.now();
+      const spend = readSessionSpend(db, id);
+      return c.json({
+        sessionId: id,
+        session: { name: null, cwd: null, ticket: null, project: null, startedAt: null },
+        ...spend,
+        reasons: spendReasons(spend),
+        heavy: heavyOf(db, id),
+        usual: null,
+        fresh: false,
+        sessionsFrom: sessionCutoff(db, now),
+        prices: PRICES,
+        now,
+        removed: true,
+      } satisfies SessionSpendResponse);
+    }
     if (!session) return c.json({ error: 'no such session' }, 404);
     // A page asking reads on what the indexer has not read yet, as the other session endpoints do.
     options.indexer.request(id, session.cwd);

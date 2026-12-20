@@ -1,7 +1,8 @@
 // Tokens and time, per session and rolled up per day, project or work item.
 // Everything comes from the per-day tables the indexer fills from the
 // transcripts (activity_usage, activity_days); see extract.ts for what is
-// counted and how.
+// counted and how. A session removed for good keeps those rows; its record
+// (removed_sessions) says where they count (removedKeeps).
 import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import type {
   ActivityState,
@@ -104,6 +105,51 @@ export function sessionUsage(
   };
 }
 
+/** Where a session removed for good counts on the Usage page, from its record. */
+export interface RemovedKeep {
+  projectId: string | null;
+  workItemId: string | null;
+  workItemKey: string | null;
+}
+
+/**
+ * Of these ids, the sessions removed for good (no session row, a removal record), with where
+ * their kept usage counts. A session that came back has a row again and no record.
+ */
+export function removedKeeps(db: Db, ids: readonly string[]): Map<string, RemovedKeep> {
+  const out = new Map<string, RemovedKeep>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const part = ids.slice(i, i + 500);
+    const live = new Set(
+      db
+        .select({ id: t.sessions.id })
+        .from(t.sessions)
+        .where(inArray(t.sessions.id, part))
+        .all()
+        .map((s) => s.id),
+    );
+    const gone = part.filter((id) => !live.has(id));
+    if (gone.length === 0) continue;
+    for (const r of db
+      .select({
+        id: t.removedSessions.id,
+        projectId: t.removedSessions.projectId,
+        workItemId: t.removedSessions.workItemId,
+        workItemKey: t.removedSessions.workItemKey,
+      })
+      .from(t.removedSessions)
+      .where(inArray(t.removedSessions.id, gone))
+      .all()) {
+      out.set(r.id, {
+        projectId: r.projectId,
+        workItemId: r.workItemId,
+        workItemKey: r.workItemKey,
+      });
+    }
+  }
+  return out;
+}
+
 interface Group {
   label: string | null;
   sessions: Set<string>;
@@ -153,8 +199,14 @@ export function usageRollup(
           .where(inArray(t.sessions.id, sessionIds))
           .all()
       : []
-    ).map((s) => [s.id, s.projectId]),
+    ).map((s): [string, string | null] => [s.id, s.projectId]),
   );
+  // Sessions removed for good: their kept rows count where their record says.
+  const removed = removedKeeps(
+    db,
+    sessionIds.filter((id) => !sessions.has(id)),
+  );
+  for (const [id, keep] of removed) sessions.set(id, keep.projectId);
   const projectNames = new Map(
     db
       .select({ id: t.projects.id, name: t.projects.name })
@@ -180,6 +232,24 @@ export function usageRollup(
       .all()) {
       mainItem.set(link.sessionId, link.id);
       itemKeys.set(link.id, link.key);
+    }
+    // A removed session's main work item, by its key now, or as it was when the item went too.
+    const items = [...removed.values()].flatMap((k) => (k.workItemId ? [k.workItemId] : []));
+    const live = new Map(
+      (items.length
+        ? db
+            .select({ id: t.workItems.id, key: t.workItems.key })
+            .from(t.workItems)
+            .where(inArray(t.workItems.id, items))
+            .all()
+        : []
+      ).map((w) => [w.id, w.key]),
+    );
+    for (const [id, keep] of removed) {
+      if (!keep.workItemId) continue;
+      mainItem.set(id, keep.workItemId);
+      const key = live.get(keep.workItemId) ?? keep.workItemKey;
+      if (key !== null && !itemKeys.has(keep.workItemId)) itemKeys.set(keep.workItemId, key);
     }
   }
   const keyOf = (sessionId: string, day: string): string => {

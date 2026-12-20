@@ -5,6 +5,7 @@ import type { SessionSpendResponse, SpendDay, SpendReason, SpendTotals } from '@
 import { addDays } from './days';
 import { USAGE } from './glossary-usage';
 import { heavyText } from './heavy-mark';
+import { displayTitle } from './names';
 import { spanOf } from './usage-range';
 
 export {
@@ -268,4 +269,18 @@ export function noticeOf(spend: SessionSpendResponse, cost: boolean): Notice | n
     : USAGE.notice.tokenFigures(tokensShort(allTokens(spend.total)));
   const reasons = spend.reasons.slice(0, 3).map((r) => reasonWords(r, cost));
   return { title, figures, reasons };
+}
+
+/**
+ * How the Usage page names a session in its lists (top sessions, top subagents' sessions): its
+ * title, linked to its part of the page; removed for good (the server says so), the glossary's
+ * words with its short id and no link, as nothing of it is left to open.
+ */
+export function usageSessionName(s: Parameters<typeof displayTitle>[0] & { removed?: boolean }): {
+  text: string;
+  link: boolean;
+} {
+  if (s.removed) return { text: USAGE.removedSession(s.id.slice(0, 8)), link: false };
+  const title = displayTitle(s);
+  return { text: title.ticket ? `${title.ticket} ${title.name}` : title.name, link: true };
 }

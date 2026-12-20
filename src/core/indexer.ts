@@ -41,6 +41,7 @@ import {
 } from './activity.ts';
 import type { Db } from './db.ts';
 import { Extractor, loadState } from './extract.ts';
+import { forgetKeptUsage } from './history.ts';
 import { claudeDir, HOST } from './paths.ts';
 import * as t from './schema.ts';
 import { timed } from './timed.ts';
@@ -146,6 +147,9 @@ export function discover(db: Db, sessionId: string, cwd: string | null): Transcr
   if (main && !existsSync(main)) main = null;
   main ??= locateTranscript(sessionId, cwd);
   if (!main) return [];
+  // No cursor yet: it is read from the start, which adds all its usage. What was kept of it (a
+  // session removed for good that came back, src/core/removed.ts) goes first, or it counts twice.
+  if (rows.length === 0) forgetKeptUsage(db, sessionId);
   const known = new Set(rows.map((r) => r.path));
   const fresh = [
     { path: main, agentId: null as string | null },

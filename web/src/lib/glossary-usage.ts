@@ -62,6 +62,12 @@ export const USAGE = {
   topAgentsTokens: 'Subagents using the most',
   agents: (n: number) => (n === 1 ? '1 subagent' : `${n} subagents`),
   ofSession: (name: string) => `in ${name}`,
+  /**
+   * A session removed for good (docs/sessions.md, "Removing for good"): named by its short id,
+   * with no link, as it has no page; its usage still counts in every total.
+   */
+  removedSession: (shortId: string) => `Removed session ${shortId}`,
+  removedNote: 'Removed for good; its usage is kept in the totals.',
   noSessions:
     'No session kept for these days: per-session usage goes after the retention set in Settings.',
   keptFrom: (day: string) =>

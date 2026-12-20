@@ -1827,11 +1827,11 @@ describe('upgrading to the record of applied improvements', () => {
 });
 
 describe('upgrading to removed for good', () => {
-  // The last step: the records of what was removed for good, two tables of their own (schema 46).
-  const REMOVED_STEP = MIGRATIONS.length - 1;
+  // Step 46: the records of what was removed for good, two tables of their own.
+  const REMOVED_STEP = 45;
 
-  test('the step is the last one, schema 46, and makes only removed_sessions and removed_work_items', () => {
-    expect(SCHEMA_VERSION).toBe(46);
+  test('the step is 46 and makes only removed_sessions and removed_work_items', () => {
+    expect(SCHEMA_VERSION).toBeGreaterThan(REMOVED_STEP);
     const step = String(MIGRATIONS[REMOVED_STEP]);
     expect(step).toContain('CREATE TABLE IF NOT EXISTS removed_sessions');
     expect(step).toContain('CREATE TABLE IF NOT EXISTS removed_work_items');
@@ -1869,6 +1869,56 @@ describe('upgrading to removed for good', () => {
     expect(again.sqlite.query('PRAGMA user_version').get()).toEqual({
       user_version: SCHEMA_VERSION,
     });
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to where a removed session’s usage counts', () => {
+  // The last step: removed_sessions gains the project and main work item its kept usage counts
+  // under (schema 47).
+  const STEP = MIGRATIONS.length - 1;
+
+  test('the step is the last one, schema 47, and only adds removed_sessions’ columns', () => {
+    expect(SCHEMA_VERSION).toBe(47);
+    const step = String(MIGRATIONS[STEP]);
+    expect(step).toContain('addRemovedColumns');
+    expect(step).not.toMatch(/DROP|hosted_sessions/);
+  });
+
+  test('a store at 46 gains the columns and keeps its records; a second run changes nothing', () => {
+    const path = join(HOME, 'before-removed-usage.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE removed_sessions;
+       CREATE TABLE removed_sessions (id TEXT PRIMARY KEY, removed_at INTEGER NOT NULL);
+       INSERT INTO removed_sessions (id, removed_at) VALUES ('fx-gone', 5);
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(describeDb(up.sqlite, 'removed_sessions')).toEqual(
+      describeSchema(schema.removedSessions),
+    );
+    expect(up.sqlite.query('SELECT * FROM removed_sessions').all()).toEqual([
+      {
+        id: 'fx-gone',
+        removed_at: 5,
+        project_id: null,
+        work_item_id: null,
+        work_item_key: null,
+        started_at: null,
+      },
+    ]);
+    up.sqlite.exec(`PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('PRAGMA user_version').get()).toEqual({
+      user_version: SCHEMA_VERSION,
+    });
+    expect(describeDb(again.sqlite, 'removed_sessions')).toEqual(
+      describeSchema(schema.removedSessions),
+    );
     again.sqlite.close();
   });
 });

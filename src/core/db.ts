@@ -726,7 +726,28 @@ export const MIGRATIONS: readonly Migration[] = [
   // transcript, and the work items removed, by their identity at their source, so a mention does
   // not make one again. Tables of their own: nothing the daemon reads changes.
   REMOVED_TABLES,
+  // Where a removed session's kept usage counts (src/core/removal.ts; docs/data-and-sync.md): its
+  // project, main work item and start, on its record. Columns added once, so a second run changes
+  // nothing; nothing the daemon reads changes.
+  (db) => addRemovedColumns(db.sqlite),
 ];
+
+/** removed_sessions' columns of step 47, each added when missing. */
+function addRemovedColumns(sqlite: Database): void {
+  const have = new Set(
+    (sqlite.query('PRAGMA table_info(removed_sessions)').all() as { name: string }[]).map(
+      (c) => c.name,
+    ),
+  );
+  for (const [column, type] of [
+    ['project_id', 'TEXT'],
+    ['work_item_id', 'TEXT'],
+    ['work_item_key', 'TEXT'],
+    ['started_at', 'INTEGER'],
+  ] as const) {
+    if (!have.has(column)) sqlite.exec(`ALTER TABLE removed_sessions ADD COLUMN ${column} ${type}`);
+  }
+}
 
 /**
  * Columns added after a code step that writes rows with today's schema (step
@@ -780,6 +801,7 @@ function addLaterColumns(sqlite: Database): void {
     sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   }
   sqlite.exec(REMOVED_TABLES);
+  addRemovedColumns(sqlite);
 }
 
 /** The reviewer's columns on suggestions (each added once), its runs and its notes. */

@@ -6,7 +6,11 @@
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
 import { keyLabel } from './shortcuts';
 
-/** The groups, in the order a menu shows them; the destructive one always last. */
+/**
+ * The groups, in the order a menu shows them; the destructive ones always last: `danger`, then
+ * `erase`, what deletes a session's records for good, behind a separator of its own so it is
+ * never taken for the entry above it.
+ */
 export const MENU_GROUPS = [
   'open',
   'answer',
@@ -15,6 +19,7 @@ export const MENU_GROUPS = [
   'copy',
   'other',
   'danger',
+  'erase',
 ] as const;
 export type MenuGroup = (typeof MENU_GROUPS)[number];
 

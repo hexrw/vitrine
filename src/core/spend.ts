@@ -20,6 +20,7 @@ import { givenTitles } from './given-titles.ts';
 import { ALL_SUBAGENTS, MAIN, sessionCutoff, UNKNOWN_KIND } from './history.ts';
 import { costOf, modelLabel, PRICES_CHECKED, PRICES_SOURCE } from './prices.ts';
 import * as t from './schema.ts';
+import { removedKeeps } from './usage.ts';
 
 export const PRICES = { source: PRICES_SOURCE, checked: PRICES_CHECKED };
 
@@ -319,6 +320,13 @@ export function usageHistory(
   const old = from < cutoff ? dailyRows(db, from, before < to ? before : to) : [];
   const ids = [...new Set(rows.map((r) => r.sessionId))];
   const info = sessionsOf(db, ids);
+  // Sessions removed for good: their kept history counts under the project their record keeps.
+  const removed = removedKeeps(
+    db,
+    ids.filter((id) => !info.has(id)),
+  );
+  const projectOf = (id: string): string | null =>
+    info.get(id)?.projectId ?? removed.get(id)?.projectId ?? null;
   const agents = agentsOf(db, ids);
   const names = projectNames(db);
 
@@ -346,7 +354,7 @@ export function usageHistory(
   const perAgent = new Map<string, SpendTotals>();
 
   for (const r of rows) {
-    const project = info.get(r.sessionId)?.projectId ?? '';
+    const project = projectOf(r.sessionId) ?? '';
     const kind = kindOf(r.agentId, agents, r.sessionId);
     addRow(total, r);
     sessions.add(r.sessionId);
@@ -408,19 +416,21 @@ export function usageHistory(
     .slice(0, TOP)
     .map(([id, s]) => {
       const i = info.get(id);
+      const projectId = projectOf(id);
       return {
         id,
         name: i?.name ?? null,
         givenTitle: given.get(id) ?? null,
         cwd: i?.cwd ?? null,
         ticket: i?.ticket ?? null,
-        projectId: i?.projectId ?? null,
-        project: i?.projectId ? (names.get(i.projectId) ?? null) : null,
+        projectId,
+        project: projectId ? (names.get(projectId) ?? null) : null,
         startedAt: i?.startedAt ?? null,
         total: s.total,
         subagents: s.subagents,
         agents: s.agents.size,
         heavy: marks.get(id) ?? null,
+        ...(removed.has(id) ? { removed: true } : {}),
       };
     });
   const topAgents: TopAgent[] = [...perAgent]
@@ -440,6 +450,7 @@ export function usageHistory(
           givenTitle: given.get(sessionId) ?? null,
           cwd: i?.cwd ?? null,
           ticket: i?.ticket ?? null,
+          ...(removed.has(sessionId) ? { removed: true } : {}),
         },
         total: totals,
       };
