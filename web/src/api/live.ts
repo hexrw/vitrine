@@ -48,7 +48,7 @@ function refreshLive(
       isStale(queryKey, sessions, only),
     refetchType: 'none',
   });
-  askAgain(queryClient, sessions === null);
+  askAgain(queryClient, sessions === null, true);
 }
 
 const waiting = new Map<string, ReturnType<typeof setTimeout>>();
@@ -59,9 +59,14 @@ const isLive = (key: readonly unknown[]) =>
  * Asks again every stale answer on screen, each once its interval allows (at once when `urgent`:
  * the change named no session); none while hidden.
  */
-function askAgain(queryClient: QueryClient, urgent = false) {
+/**
+ * Asks again the active live answers that are stale. `changed`: only those a change event just
+ * marked stale, so an answer kept always stale (staleTime 0, the held requests) is not asked
+ * again on a change that does not concern it, such as the heavy slot's.
+ */
+function askAgain(queryClient: QueryClient, urgent = false, changed = false) {
   for (const query of queryClient.getQueryCache().findAll({ type: 'active', stale: true })) {
-    if (!isLive(query.queryKey)) continue;
+    if (!isLive(query.queryKey) || (changed && !query.state.isInvalidated)) continue;
     const wait = refetchIn(query.queryKey, query.state.dataUpdatedAt, Date.now(), {
       hidden: document.hidden,
       urgent,
