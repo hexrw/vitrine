@@ -292,6 +292,26 @@ describe('a Vaultwarden access', () => {
     expect(readFileSync(vaultPath(join(DATA, 'vault')), 'utf8')).not.toContain('"accesses"');
     expect(uses.at(-1)).toMatchObject({ act: 'vault-delete', vaultId: accessId });
   });
+
+  test('only reads: nothing that writes to Vaultwarden ran, and nothing can', () => {
+    const reads = [
+      '--version',
+      'config',
+      'login',
+      'unlock',
+      'sync',
+      'list',
+      'get',
+      'lock',
+      'logout',
+    ];
+    const ran = new Set(fake.calls().map((c) => c.args[0] ?? ''));
+    expect([...ran].filter((verb) => !reads.includes(verb))).toEqual([]);
+    expect(ran.has('get')).toBe(true);
+    // No call of warden.ts names a verb that writes.
+    const source = readFileSync(join(import.meta.dir, '../src/core/vault/warden.ts'), 'utf8');
+    expect(source).not.toMatch(/\['(create|edit|delete|import|send|move|restore|share|confirm)'/);
+  });
 });
 
 describe('the vault file', () => {
