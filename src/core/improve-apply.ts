@@ -36,6 +36,8 @@ export const CHANGED = 'The file changed since this was drafted.';
 /** The file changed between reading it and writing it. */
 export const CHANGED_NOW =
   'The file changed while the change was being applied; nothing was written.';
+/** Check 5's refusal: the backup before the write could not be made. */
+export const NO_BACKUP = 'The backup could not be taken; nothing was written.';
 export const BLOCK_TOUCHED =
   "The change would touch Vitrine's block or another tool's marked block, which the loop never writes.";
 export const TICK_NEEDED =

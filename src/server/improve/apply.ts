@@ -32,6 +32,7 @@ import {
   hashOf,
   latestApplies,
   MAX_APPLY_BYTES,
+  NO_BACKUP,
   needsTick,
   newApplyBatch,
   newApplyId,
@@ -368,6 +369,15 @@ function checked(
   return placed;
 }
 
+/** 5: the backup before the write; when it cannot be taken, a refusal and nothing written. */
+function backedUp(entry: Parameters<typeof takeBackup>[0], home: string): string {
+  try {
+    return takeBackup(entry, home);
+  } catch {
+    throw new ApplyRefusal(NO_BACKUP);
+  }
+}
+
 interface One {
   batch: string;
   row: SuggestionRow;
@@ -386,7 +396,7 @@ function writeFile(ctx: ApplyContext, o: One, where: Extract<Where, { how: 'file
   // 5: the backup, then the write.
   const id = newApplyId();
   const now = ctx.now();
-  const backup = takeBackup(
+  const backup = backedUp(
     {
       batch: o.batch,
       apply: id,
@@ -429,7 +439,7 @@ function writeSection(
   const placed = checked('section', before, o.draft, o.text, o.agreed, o.fit);
   const id = newApplyId();
   const now = ctx.now();
-  const backup = takeBackup(
+  const backup = backedUp(
     {
       batch: o.batch,
       apply: id,

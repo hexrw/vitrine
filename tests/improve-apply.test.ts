@@ -32,6 +32,7 @@ import {
   CHANGED,
   getApply,
   markedBlocks,
+  NO_BACKUP,
   needsTick,
   overBudget,
   placeText,
@@ -270,14 +271,33 @@ describe('applying one change', () => {
     );
   });
 
-  test('no backup, no write: the file stays as it was', async () => {
+  test('no backup, no write: a refusal, and the file and the section stay as they were', async () => {
+    db.insert(t.projects)
+      .values({ id: 'p-nobak', name: 'nobak', createdAt: 1, updatedAt: 1 })
+      .onConflictDoNothing()
+      .run();
+    if (!listSections(db, 'p-nobak').some((s) => s.title === 'Rules')) {
+      addSection(db, 'p-nobak', { title: 'Rules', instructions: '- Keep it short.\n' });
+    }
     const id = approved({ sectionHash: hashed() });
+    const sec = approved(
+      { target: 'section:Rules', projectId: 'p-nobak', heading: null },
+      '- Say why.',
+    );
     // The backups' folder cannot be made: a file stands in its place.
     mkdirSync(join(DATA, 'improvements'), { recursive: true });
     writeFileSync(backupsRoot(DATA), 'not a folder\n');
-    await applyChanges(ctx, [id], []).catch(() => null);
+    const out = await applyChanges(ctx, [id, sec], []);
+    expect(out.results.map((r) => [r.outcome, r.why])).toEqual([
+      ['refused', NO_BACKUP],
+      ['refused', NO_BACKUP],
+    ]);
     expect(readFileSync(GLOBAL, 'utf8')).toBe(ORIGINAL);
+    expect(listSections(db, 'p-nobak').find((s) => s.title === 'Rules')?.instructions).toBe(
+      '- Keep it short.\n',
+    );
     expect(getSuggestion(db, id)?.state).toBe('approved');
+    expect(db.select().from(t.improveApplies).all()).toEqual([]);
     rmSync(backupsRoot(DATA), { force: true });
   });
 
