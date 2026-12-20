@@ -6,6 +6,7 @@
 import { compactBlock } from '@shared/compact-now';
 import type { HostedSession, Session, SessionDefaultView } from '@shared/types';
 import { isHttpUrl } from './files';
+import { REMOVE_FOR_GOOD } from './glossary';
 import { PANEL } from './glossary-activity';
 import { BOX, CHAT } from './glossary-chat';
 import { ROW_MENU } from './glossary-menus';
@@ -57,6 +58,7 @@ export type SessionAction =
   | 'copyId'
   | 'copyResume'
   | 'copyPath'
+  | 'removeForGood'
   | 'remove';
 
 export interface SessionMenuContext {
@@ -269,7 +271,15 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
         { id: 'copyPath', label: ROW_MENU.copyIn.path, name: ROW_MENU.copyPath, group: 'copy' },
       ],
     },
-    // destructive, last
+    // destructive, last: an archived one can go for good, with all Vitrine holds of it
+    archived
+      ? {
+          id: 'removeForGood',
+          label: REMOVE_FOR_GOOD.action,
+          group: 'danger',
+          note: REMOVE_FOR_GOOD.note,
+        }
+      : null,
     { id: 'remove', label: TERMINAL.remove, group: 'danger', note: TERMINAL.removeNote },
   ];
   return entries.filter((e): e is MenuEntry<SessionAction> => e !== null);
@@ -482,7 +492,8 @@ export type ChoiceAction =
   | 'bringBackAll'
   | GroupAction
   | 'leaveOut'
-  | 'clear';
+  | 'clear'
+  | 'removeForGoodAll';
 
 /**
  * The menu for several rows chosen at once, opened on one of them: what applies to each, said
@@ -534,6 +545,15 @@ export function choiceMenu(
       shortcut: 'terminals.choose',
     },
     { id: 'clear', label: LIFECYCLE.clearSelection, group: 'organise' },
+    archived > 0
+      ? {
+          id: 'removeForGoodAll',
+          label: REMOVE_FOR_GOOD.actionMany(archived),
+          name: REMOVE_FOR_GOOD.action,
+          group: 'danger',
+          note: REMOVE_FOR_GOOD.note,
+        }
+      : null,
   ];
   return entries.filter((e): e is MenuEntry<ChoiceAction> => e !== null);
 }
@@ -613,7 +633,8 @@ export type PageAction =
   | 'changeIcon'
   | 'remind'
   | 'archive'
-  | 'bringBack';
+  | 'bringBack'
+  | 'removeForGood';
 
 /**
  * The session page's menu (/s/$id, its "more" button), in the order it shows: Rename where the
@@ -637,6 +658,15 @@ export function pageMenu(
     s.archived
       ? { id: 'bringBack', label: LIFECYCLE.bringBack, group: 'other' }
       : { id: 'archive', label: LIFECYCLE.archive, group: 'other' },
+    // An archived one can go for good, with all Vitrine holds of it.
+    s.archived
+      ? {
+          id: 'removeForGood',
+          label: REMOVE_FOR_GOOD.action,
+          group: 'danger',
+          note: REMOVE_FOR_GOOD.note,
+        }
+      : null,
   ];
   return entries.filter((e): e is MenuEntry<PageAction> => e !== null);
 }

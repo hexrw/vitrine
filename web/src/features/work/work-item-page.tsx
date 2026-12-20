@@ -33,6 +33,7 @@ import { PageSkeleton } from '@/routes/root';
 import { useExhibitKeys } from '../session/use-exhibit-keys';
 import { NewSessionButton } from '../terminal/new-session-button';
 import { TicketSession } from '../ticket/ticket-page';
+import { WorkItemMenu } from './remove-work-item';
 
 const LIST =
   'divide-y overflow-hidden rounded-2xl bg-card border border-black/[0.06] dark:border-white/[0.08]';
@@ -160,6 +161,7 @@ export function WorkItemPage({ id }: { id: string }) {
               item.url,
             )}
           />
+          <WorkItemMenu id={item.id} itemKey={item.key} />
         </>
       }
     >

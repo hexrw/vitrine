@@ -1,5 +1,10 @@
 // What the UI changes on the server.
-import type { SessionPatch, SettingsPatch, SettingsResponse } from '@shared/types';
+import type {
+  SessionPatch,
+  SettingsPatch,
+  SettingsResponse,
+  WorkItemRemovalResponse,
+} from '@shared/types';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
 import { boardQuery, sessionQuery, settingsQuery } from './queries';
@@ -74,6 +79,25 @@ export function useSetHidden() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: boardQuery.queryKey }),
         ...ids.map((id) => queryClient.invalidateQueries({ queryKey: sessionQuery(id).queryKey })),
+      ]),
+  });
+}
+
+/**
+ * Removes a work item for good from its page (DELETE /api/work-items/:id): its links go, its
+ * sessions and pull requests stay. The work views are asked again.
+ */
+export function useRemoveWorkItem() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      api<WorkItemRemovalResponse>(`/api/work-items/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['work-items'] }),
+        client.invalidateQueries({ queryKey: boardQuery.queryKey }),
       ]),
   });
 }

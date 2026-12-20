@@ -3979,6 +3979,8 @@ export interface StorageResponse {
     videos: number;
     videoBytes: number;
   };
+  /** Archived sessions in the store: what Remove for good could take (docs/sessions.md). */
+  archivedSessions?: number;
   now: number;
 }
 

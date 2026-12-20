@@ -31,6 +31,7 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago, bytes } from '@/lib/format';
+import { REMOVE_FOR_GOOD } from '@/lib/glossary';
 import { groupOf, isItemKind, KIND_LABEL } from '@/lib/kinds';
 import { RESTORE_COMMAND, share, topGroups } from '@/lib/storage';
 import { cn } from '@/lib/utils';
@@ -362,6 +363,15 @@ function StorageBody({
         {bytes(total)} in all: {bytes(data.filesBytes)} of files and {bytes(data.databaseBytes)} of
         database.
       </p>
+      {(data.archivedSessions ?? 0) > 0 && (
+        // Where removing for good is found: the archived sessions, listed on the board.
+        <p className="mt-1 text-muted-foreground text-sm" data-archived-sessions="">
+          {REMOVE_FOR_GOOD.storage(data.archivedSessions ?? 0)}{' '}
+          <Link to="/everything" search={{ hidden: true }}>
+            {REMOVE_FOR_GOOD.storageLink}
+          </Link>
+        </p>
+      )}
 
       <dl className="mt-6 grid max-w-4xl grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-4">
         {[

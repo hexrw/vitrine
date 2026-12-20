@@ -8,12 +8,13 @@ import type {
   HostedSession,
   HostedSessionResponse,
   SessionLeftoversResponse,
+  SessionRemovalResponse,
   WakeUpResponse,
 } from '@shared/types';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { jsonBody } from './client';
 import { HOSTED_KEY, hostedApi, patchList } from './hosted';
-import { boardQuery } from './queries';
+import { boardQuery, storageQuery } from './queries';
 
 const post = (body?: unknown): RequestInit => ({
   method: 'POST',
@@ -96,6 +97,34 @@ export function useArchiveHosted() {
       Promise.all([
         client.invalidateQueries({ queryKey: HOSTED_KEY }),
         client.invalidateQueries({ queryKey: boardQuery.queryKey }),
+      ]),
+  });
+}
+
+/**
+ * What removing these sessions for good would take, and which may not go and why (hosted ids or
+ * Claude session ids). Changes nothing; asked afresh each time the dialog opens.
+ */
+export const removalPreviewQuery = (ids: readonly string[]) =>
+  queryOptions({
+    queryKey: ['hosted-removal', ...ids],
+    queryFn: ({ signal }) =>
+      hostedApi<SessionRemovalResponse>('/remove-preview', { ...post({ ids }), signal }),
+    staleTime: 0,
+    gcTime: 0,
+  });
+
+/** Removes ended, archived sessions for good; the list, the board and Storage are asked again. */
+export function useRemoveForGood() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: readonly string[]) =>
+      hostedApi<SessionRemovalResponse>('/remove', post({ ids })),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: HOSTED_KEY }),
+        client.invalidateQueries({ queryKey: boardQuery.queryKey }),
+        client.invalidateQueries({ queryKey: storageQuery.queryKey }),
       ]),
   });
 }

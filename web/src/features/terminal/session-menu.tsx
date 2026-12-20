@@ -122,6 +122,7 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   copyId: Copy,
   copyResume: SquareTerminal,
   copyPath: FolderOpen,
+  removeForGood: Trash2,
   remove: Trash2,
 };
 
@@ -130,6 +131,7 @@ const CHOICE_ICONS: Partial<Record<ChoiceAction, LucideIcon>> = {
   stopAll: Square,
   doneAll: Archive,
   bringBackAll: ArchiveRestore,
+  removeForGoodAll: Trash2,
   moveToGroup: FolderInput,
   newGroup: FolderPlus,
   leaveGroup: FolderOutput,
@@ -296,6 +298,9 @@ export function useSessionRunner(
         return;
       case 'copyPath':
         copyText(s.cwd, ROW_MENU.what.path);
+        return;
+      case 'removeForGood':
+        actions.removeForGood([s]);
         return;
       case 'remove':
         actions.remove(s);
@@ -472,6 +477,9 @@ function runChoice(
       return;
     case 'bringBackAll':
       actions.bringBackMany(many.filter((s) => s.archivedAt != null));
+      return;
+    case 'removeForGoodAll':
+      actions.removeForGood(many.filter((s) => s.archivedAt != null));
       return;
     case 'leaveOut':
       actions.choose(at, 'toggle');

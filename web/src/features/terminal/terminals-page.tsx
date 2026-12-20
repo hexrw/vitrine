@@ -111,7 +111,7 @@ import { useStored } from '@/hooks/use-stored';
 import { loadChatView, loadHomePane } from '@/lazy';
 import { canChange } from '@/lib/answers';
 import { listView } from '@/lib/column';
-import { SESSIONS_PAGE } from '@/lib/glossary';
+import { REMOVE_FOR_GOOD, SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
 import { BOX, CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
@@ -147,6 +147,7 @@ import {
 } from '@/lib/lifecycle';
 import { partShows } from '@/lib/modes';
 import type { NewSessionSeed } from '@/lib/new-session';
+import { removalTargets } from '@/lib/remove-for-good';
 import { type CopyFormat, plainText } from '@/lib/reply-pieces';
 import { takeFocus } from '@/lib/return-focus';
 import { focusAfter } from '@/lib/row-menu';
@@ -182,6 +183,7 @@ import {
 } from '@/lib/terminal-list';
 import { cn } from '@/lib/utils';
 import { nextWakeUp } from '@/lib/wake-ups';
+import { RemoveForGoodDialog } from '../session/remove-for-good-dialog';
 import { Keys, onMac } from '../shortcuts/keys-view';
 import { ACTIVITY_KEY, ActivityDock, DOCK_WIDTH, TERMINAL_MIN, useWidth } from './activity-dock';
 import { putOnClipboard } from './clipboard';
@@ -460,6 +462,8 @@ export function TerminalsPage({
   const query = useDeferredValue(view.filters.query);
   const filtered = filterSessions(sessions, { ...view.filters, query });
   const sorted = sortSessions(filtered, view.order);
+  // The Archived view's rows shown under the filter: what Remove for good offers to take.
+  const archivedShown = view.filters.quick === 'archived' ? sorted.filter(isArchived) : [];
   const filtering = hasFilters(view.filters);
   // By project, the owner's groups inside each project (lib/session-groups.ts).
   const sessionGroups = list.data?.groups;
@@ -563,6 +567,8 @@ export function TerminalsPage({
   // Rows chosen for Done on several at once (Cmd or Ctrl click, Shift click, x), and the last
   // one chosen, where a Shift click's run starts. Only rows still listed count.
   const [chosenIds, setChosen] = useState<string[]>([]);
+  // Remove for good: the rows its confirmation is open for.
+  const [forGood, setForGood] = useState<string[] | null>(null);
   const anchor = useRef<string | null>(null);
   const chosen = chosenShown(chosenIds, shownIds);
   const choose = (s: HostedSession, how: 'toggle' | 'range') => {
@@ -755,6 +761,9 @@ export function TerminalsPage({
     },
     bringBackMany: (list) => {
       if (list.length > 0) archive(list, false);
+    },
+    removeForGood: (list) => {
+      if (list.length > 0) setForGood(list.map((s) => s.id));
     },
     clearChoice: () => setChosen([]),
     moveToGroup: (list, group) => {
@@ -1173,17 +1182,43 @@ export function TerminalsPage({
           />
         )}
       </div>
-      {chosen.length > 0 && (
-        // The rows chosen: Done on all of them at once, or the choice cleared.
+      <RemoveForGoodDialog
+        ids={forGood}
+        onClose={() => setForGood(null)}
+        onRemoved={(done) => {
+          const went = new Set([...done.sessions, ...done.hosted]);
+          setChosen((was) => was.filter((c) => !went.has(c)));
+          if (id && went.has(id)) go(null, false);
+        }}
+      />
+      {(chosen.length > 0 || archivedShown.length > 0) && (
+        // The rows chosen: Done on all of them at once, or the choice cleared. In the Archived
+        // view: Remove for good, on the rows chosen, else on every one shown.
         <div
           role="toolbar"
           aria-label={LIFECYCLE.choiceLabel}
-          data-choice=""
+          data-choice={chosen.length > 0 ? '' : undefined}
           className="mx-1.5 mb-1.5 flex items-center gap-2 rounded-xl bg-fill px-3 py-1.5 text-sm"
         >
           <span className="min-w-0 flex-1 truncate font-medium tabular-nums">
-            {LIFECYCLE.selected(chosen.length)}
+            {chosen.length > 0 ? LIFECYCLE.selected(chosen.length) : null}
           </span>
+          {archivedShown.length > 0 && (
+            <Button
+              size="sm"
+              variant="destructive"
+              className="h-7 pointer-coarse:h-11"
+              data-remove-for-good-button=""
+              onClick={() => setForGood(removalTargets(chosen, archivedShown, isArchived))}
+            >
+              <Trash2 aria-hidden="true" />{' '}
+              {chosen.length > 0
+                ? REMOVE_FOR_GOOD.actionMany(
+                    removalTargets(chosen, archivedShown, isArchived).length,
+                  )
+                : REMOVE_FOR_GOOD.allShown(archivedShown.length)}
+            </Button>
+          )}
           {view.filters.quick !== 'archived' && (
             <Button
               size="sm"
@@ -1194,16 +1229,18 @@ export function TerminalsPage({
               <Archive aria-hidden="true" /> {LIFECYCLE.doneMany(chosen.length)}
             </Button>
           )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="pointer-coarse:size-11"
-            aria-label={LIFECYCLE.clearSelection}
-            title={LIFECYCLE.clearSelection}
-            onClick={() => setChosen([])}
-          >
-            <X aria-hidden="true" />
-          </Button>
+          {chosen.length > 0 && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="pointer-coarse:size-11"
+              aria-label={LIFECYCLE.clearSelection}
+              title={LIFECYCLE.clearSelection}
+              onClick={() => setChosen([])}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          )}
         </div>
       )}
     </nav>
