@@ -2,17 +2,20 @@
 // the terminal token, a non-loopback bind), the REST endpoints and the WebSocket relay. A name
 // that is not this server's in Host is the gate's, before the bridge (tests/gate.test.ts).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { createDevice, deviceBook } from '../src/core/devices.ts';
 import { allowedNames } from '../src/core/host-names.ts';
 import { getHosted } from '../src/core/hosted.ts';
+import * as t from '../src/core/schema.ts';
+import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { call } from '../src/daemon/client.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { DEVICE_COOKIE, type GateContext, gate, RemoteSwitch } from '../src/server/gate.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
+import { ticketStartPrompt } from '../src/shared/ticket-start.ts';
 import type {
   HerdrImportResponse,
   HerdrStatusResponse,
@@ -269,6 +272,74 @@ describe('starting from the board', () => {
     expect(getHosted(db, left.session.id)?.claudeSessionId).toBeNull();
     expect(await readScreen(left.session.id)).toContain('❯ No, exit');
     for (const s of [left, answered]) await api(`/${s.session.id}`, { method: 'DELETE' });
+  });
+
+  test('a ticket and no prompt starts on the ticket; typed, off, asked to wait, no ticket or resumed: not', async () => {
+    db.insert(t.workItems)
+      .values({
+        id: 'w-start-1',
+        ref: 'TKS-41',
+        tracker: 'jira',
+        key: 'TKS-41',
+        url: 'https://example.atlassian.net/browse/TKS-41',
+        title: 'Gift cards at\ncheckout',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    /** claude's arguments in a new session made in its own folder with this body. */
+    const argsOf = async (name: string, body: Record<string, unknown>) => {
+      const cwd = join(box.work, `ticket-${name}`);
+      mkdirSync(cwd, { recursive: true });
+      const res = await create({ cwd, ...body });
+      expect(res.status).toBe(201);
+      const { session } = (await res.json()) as HostedSessionResponse;
+      const file = join(cwd, 'claude.args');
+      const args = await until(
+        () => (existsSync(file) ? readFileSync(file, 'utf8').split('\n') : null),
+        `claude in ${name}`,
+      );
+      await api(`/${session.id}`, { method: 'DELETE' });
+      return args;
+    };
+    const made = ticketStartPrompt({
+      key: 'TKS-41',
+      title: 'Gift cards at checkout',
+      url: 'https://example.atlassian.net/browse/TKS-41',
+    });
+    // A key alone: the title (one line) and the link come from its work item.
+    expect(await argsOf('key', { ticket: 'TKS-41' })).toContain(made ?? '-');
+    // What the dialog sends: its own title and link, null ones staying null.
+    expect(
+      await argsOf('dialog', { ticket: { key: 'TKS-41', title: 'Gift cards', url: null } }),
+    ).toContain(ticketStartPrompt({ key: 'TKS-41', title: 'Gift cards' }) ?? '-');
+    const typed = await argsOf('typed', { ticket: 'TKS-41', prompt: 'look at the cart' });
+    expect(typed).toContain('look at the cart');
+    expect(typed.join('\n')).not.toContain('Start work');
+    expect((await argsOf('wait', { ticket: 'TKS-41', startWork: false })).join('\n')).not.toContain(
+      'TKS-41',
+    );
+    expect((await argsOf('none', {})).join('\n')).not.toContain('Start work');
+    const resumed = await argsOf('resume', {
+      ticket: 'TKS-41',
+      resume: 'resumed-0000-4000-8000-000000000041',
+    });
+    expect(resumed).toContain('--resume');
+    expect(resumed.join('\n')).not.toContain('TKS-41');
+    setSettings(db, { ticketStartsWork: false });
+    try {
+      expect((await argsOf('off', { ticket: 'TKS-41' })).join('\n')).not.toContain('TKS-41');
+    } finally {
+      setSettings(db, { ticketStartsWork: true });
+    }
+    setSettings(db, { ticketStartPrompt: 'Take {key} ({url})' });
+    try {
+      expect(await argsOf('words', { ticket: 'tks-41' })).toContain(
+        'Take tks-41 (https://example.atlassian.net/browse/TKS-41)',
+      );
+    } finally {
+      resetSettings(db, ['ticketStartPrompt']);
+    }
   });
 
   test('a folder under ~ is taken in the home folder', async () => {

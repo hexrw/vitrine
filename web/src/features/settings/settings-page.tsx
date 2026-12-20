@@ -390,6 +390,8 @@ const PLACED = new Set<string>([
   'sessionsOrder',
   'sessionsDensity',
   'sessionDefaultView',
+  'ticketStartsWork',
+  'ticketStartPrompt',
   'autoAccept',
   'autoAcceptWaitSeconds',
   'autoAcceptSessions',
@@ -962,6 +964,12 @@ function Groups({
         <Setting ctx={ctx} setting="sessionsOrder" />
         <Setting ctx={ctx} setting="sessionsDensity" />
         <Setting ctx={ctx} setting="sessionDefaultView" />
+        <Setting ctx={ctx} setting="ticketStartsWork" />
+        <Setting
+          ctx={ctx}
+          setting="ticketStartPrompt"
+          disabled={settingValue(ctx.settings, defOf('ticketStartsWork')) === false}
+        />
         <Setting ctx={ctx} setting="sessionNotifications" />
         <BrowserNotificationsRow
           match={query !== '' && matchesText(BROWSER_NOTIFICATIONS_WORDS, query)}

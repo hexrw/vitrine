@@ -20,6 +20,7 @@ import {
 } from '../core/hosted.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
 import { readLive } from '../core/sessions.ts';
+import { newSessionPrompt } from '../core/ticket-start.ts';
 import { whereLine, whereNow, whereOf, wherePhrase } from '../core/where-running.ts';
 import { archiveSessions, withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonConnection, DaemonError, DaemonUnavailable, hello } from '../daemon/client.ts';
@@ -260,18 +261,28 @@ async function newCommand(input: Input): Promise<void> {
     const refused = modelRefusal(model, await hello());
     if (refused) die(refused, 1);
   }
+  // A ticket named and no --prompt: its first prompt, made as the create route makes it.
+  const typed = input.str('prompt') ?? null;
+  const resume = input.str('resume') ?? null;
+  const prompt = newSessionPrompt(open(), {
+    typed,
+    resume,
+    ticket: input.str('ticket')?.trim() || null,
+    start: !input.flag('no-start'),
+  });
   const session = await daemon(() =>
     call('create', {
       cwd: folder,
       title: input.str('title') ?? null,
-      prompt: input.str('prompt') ?? null,
-      resume: input.str('resume') ?? null,
+      prompt,
+      resume,
       ...(model ? { model } : {}),
       ...size,
       sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
     }),
   );
   console.log(`started ${session.id} (pid ${session.pid}) in ${session.cwd}`);
+  if (prompt && prompt !== typed) console.log(`starts on the ticket: ${prompt}`);
   console.log(`attach: vitrine session attach ${short(session.id)}`);
   await trustCheck(session.id, input.flag('trust'));
 }
@@ -792,12 +803,27 @@ export const SESSION: CommandSpec[] = [
         'full name), as claude --model does: Claude Code writes nothing to its settings, so ' +
         'other sessions keep the default. Typing /model in a session instead saves the choice ' +
         'as the default for every new session. A later wake starts with the default again.',
+      '--ticket names the ticket the session is for. With no --prompt (and no --resume, no ' +
+        '--no-start) and the setting ticketStartsWork on, the session starts on it at once with ' +
+        'the setting ticketStartPrompt, its key, title and link filled in from what Vitrine knows ' +
+        'of it; a --prompt always comes first.',
     ],
     args: [{ name: 'folder', help: 'the folder claude works in' }],
     options: [
       { name: 'resume', type: 'string', metavar: 'ID', help: 'a Claude session to resume' },
       { name: 'title', type: 'string', short: 't', help: 'its title (default: the folder name)' },
       { name: 'prompt', type: 'string', short: 'p', help: 'the first prompt' },
+      {
+        name: 'ticket',
+        type: 'string',
+        metavar: 'KEY',
+        help: 'the ticket it is for: with no --prompt it starts on it at once (ticketStartPrompt)',
+      },
+      {
+        name: 'no-start',
+        type: 'boolean',
+        help: 'with --ticket: make no first prompt, the session waits',
+      },
       {
         name: 'model',
         type: 'string',
@@ -814,6 +840,7 @@ export const SESSION: CommandSpec[] = [
     examples: [
       'vitrine session new ~/Work/shop -t "Coupon fix" -p "Fix the coupon total"',
       'vitrine session new ~/Work/new-repo --trust -p "Set the project up"',
+      'vitrine session new ~/Work/shop/.claude/worktrees/prj-123 --ticket PRJ-123',
       'vitrine session new ~/Work/shop -m sonnet -p "Try the checkout on the cheaper model"',
       'vitrine session new ~/Work/shop --resume 2bbb1491-7803-4411-9eb1-f6966f81b562',
     ],

@@ -17,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import { ticketStartPrompt } from '../../src/shared/ticket-start.ts';
 import type {
   HostedSession,
   HostedSessionResponse,
@@ -149,6 +150,11 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await expect(
       dialog.getByText(/\/kiosk\/\.claude\/worktrees\/kio-7, on a new branch worktree-kio-7$/),
     ).toBeVisible();
+    // The First prompt holds what the session starts on (the setting's words, no title or link
+    // known for a key typed), said by the line under it.
+    const startWords = ticketStartPrompt({ key: 'KIO-7' }) ?? '-';
+    await expect(dialog.getByRole('textbox', { name: 'First prompt' })).toHaveValue(startWords);
+    await expect(dialog.getByText(/^Starts on the ticket right away\./)).toBeVisible();
     // Enter on the ticket, the list closed, starts it: the worktree is made, Claude starts in it.
     await expect(ticket).toBeFocused();
     await page.keyboard.press('Enter');
@@ -163,6 +169,8 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     expect(inTree?.cwd).toBe(tree);
     expect(inTree?.title).toBe('KIO-7');
     expect(existsSync(join(tree, 'claude.args'))).toBe(true);
+    // It started on the ticket at once: the server made the same words its first prompt.
+    expect(readFileSync(join(tree, 'claude.args'), 'utf8').split('\n')).toContain(startWords);
     expect(git(tree, 'branch', '--show-current')).toBe('worktree-kio-7');
     expect(git(tree, 'rev-parse', 'HEAD')).toBe(remoteTip);
     await expect(group('kiosk').locator('[data-session-link][data-active="true"]')).toContainText(
