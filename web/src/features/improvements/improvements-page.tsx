@@ -59,6 +59,7 @@ import { sessionName } from '@/lib/names';
 import { focusAfter } from '@/lib/row-menu';
 import { BatchesView } from './batches-view';
 import { ReviewerPanel } from './reviewer-panel';
+import { RulesView } from './rules-view';
 import {
   copyChange,
   StateChip,
@@ -224,7 +225,7 @@ function Row({
   );
 }
 
-const VIEWS: readonly ImproveView[] = ['suggestions', 'batches', 'reviewer'];
+const VIEWS: readonly ImproveView[] = ['suggestions', 'batches', 'reviewer', 'rules'];
 
 export function ImprovementsPage() {
   useDocumentTitle(IMPROVE.page);
@@ -359,6 +360,7 @@ export function ImprovementsPage() {
       );
     }
     if (view === 'reviewer') return <ReviewerPanel now={now} ask={search.ask === 'review'} />;
+    if (view === 'rules') return <RulesView now={now} ask={search.ask === 'prune'} />;
     if (query.isError) {
       return <p className="mt-4 text-destructive text-sm">{IMPROVE.loadFailed}</p>;
     }

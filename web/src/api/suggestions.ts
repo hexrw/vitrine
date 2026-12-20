@@ -8,6 +8,7 @@ import type {
   ImproveBatchUndoResponse,
   ImproveDecided,
   ImproveDecision,
+  ImproveRulesResponse,
   ImproveRunStarted,
   ImproveStatus,
   ImproveUndoResponse,
@@ -113,6 +114,21 @@ export function useReviewNow() {
   const askAgain = useAskAgain();
   return useMutation({
     mutationFn: () => bridgeApi<ImproveRunStarted>('/api/improve/review', { method: 'POST' }),
+    onSuccess: askAgain,
+  });
+}
+
+/** The loop-added rules with recurrence and cost, the files against their budgets, the prune. */
+export const improveRulesQuery = queryOptions({
+  queryKey: ['suggestions', 'rules'],
+  queryFn: ({ signal }) => bridgeApi<ImproveRulesResponse>('/api/improve/rules', { signal }),
+});
+
+/** Starts one prune batch now (the owner's Prune now). */
+export function usePruneNow() {
+  const askAgain = useAskAgain();
+  return useMutation({
+    mutationFn: () => bridgeApi<ImproveRunStarted>('/api/improve/prune', { method: 'POST' }),
     onSuccess: askAgain,
   });
 }

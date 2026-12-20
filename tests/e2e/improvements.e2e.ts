@@ -6,7 +6,8 @@
 // states. Then the batch, from To do's entry: three cards, Approve by key, Edit and save, Reject
 // with a quick choice, the entry gone, the approved text copied. It leaves the cart's skill
 // suggestion withdrawn and the batch decided. Last, with improveApply on: Apply on the edited
-// change, into the e2e server's own Claude Code folder, and Undo.
+// change, into the e2e server's own Claude Code folder, and Undo. Then the Rules view: the global
+// file against its budget with the 90% warning, and Prune now refused while pruning is off.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
@@ -228,5 +229,32 @@ test('Improvements: with improveApply on, Apply names the file and writes the ap
   expect((await page.request.patch('/api/settings', { data: { improveApply: false } })).ok()).toBe(
     true,
   );
+  expect(errors).toEqual([]);
+});
+
+test('Improvements: the Rules view shows each file against its budget, and Prune now refuses while pruning is off', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  // The e2e server's stand-in for Claude Code's folder, at 142 of its 150 lines' budget.
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  writeFileSync(
+    join(dirname(dirname(shop)), 'claude', 'CLAUDE.md'),
+    `# Global\n\n${'- A rule.\n'.repeat(140)}`,
+  );
+
+  await page.goto('/improvements?view=rules');
+  const main = page.getByRole('main');
+  const budget = main.locator('[data-budget="The global instructions"]');
+  await expect(budget).toContainText('142 of 150 lines');
+  await expect(budget).toHaveAttribute('data-warn', 'true');
+  await expect(budget.getByRole('progressbar')).toBeVisible();
+  await expect(budget.locator('[data-budget-warn]')).toBeVisible();
+  await expect(main.locator('[data-prune-now]')).toBeDisabled();
+  await expect(main.locator('[data-prune-blocked]')).toContainText('Pruning is off');
+  await expect(main).toContainText('The loop has not added a rule yet.');
   expect(errors).toEqual([]);
 });

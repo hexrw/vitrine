@@ -249,6 +249,8 @@ export const IMPROVE_ACTIONS = {
   approveRestWords: 'improvements batch changes approve all reviewer decide',
   applyAll: 'Apply all approved',
   applyAllWords: 'improvements apply write approved changes files instructions skills undo',
+  pruneNow: 'Prune now',
+  pruneNowWords: 'improvements prune rules loop budget review cost recurrence reviewer',
 } as const;
 
 /**

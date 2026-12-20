@@ -8,6 +8,11 @@ import {
   type ImproveApplyResult,
   type ImproveBatch,
   type ImproveChange,
+  type ImproveCost,
+  type ImproveFileBudget,
+  type ImproveRecurrence,
+  type ImproveRuleEntry,
+  type ImproveRulesResponse,
   type ImproveRunEntry,
   type ImproveStatus,
   SUGGESTION_STATES,
@@ -19,7 +24,7 @@ import {
   type SuggestionTarget,
   type SuggestionVerdict,
 } from '@shared/types';
-import { countsLine, DECIDE, IMPROVE } from './glossary-improvements';
+import { countsLine, DECIDE, IMPROVE, RULES } from './glossary-improvements';
 import type { MenuEntry } from './row-menu';
 
 export type ImprovementTab = SuggestionState | 'all';
@@ -298,7 +303,7 @@ export function improvementMenu(
 // ------------------------------------------------------------------ batches and decisions
 
 /** The page's three views; the address's `view` names the last two. */
-export type ImproveView = 'suggestions' | 'batches' | 'reviewer';
+export type ImproveView = 'suggestions' | 'batches' | 'reviewer' | 'rules';
 
 const isTargetKind = (v: string): v is SuggestionTarget =>
   (SUGGESTION_TARGETS as readonly string[]).includes(v);
@@ -615,4 +620,129 @@ export function applyState(c: ImproveChange, on: boolean): ApplyState | null {
 export function resultLine(r: Pick<ImproveApplyResult, 'outcome' | 'why'>): string {
   const word = DECIDE.result[r.outcome] ?? r.outcome;
   return r.outcome === 'applied' || !r.why ? word : `${word}: ${r.why}`;
+}
+
+/** Apply's confirmation lists each file once, with how many changes go to it and their ticks. */
+export interface ApplyFile {
+  key: string;
+  /** The file, the home folder shortened; the section in words without one. */
+  label: string;
+  count: number;
+  /** The changes going to it, in the cards' order. */
+  ids: string[];
+  /** Of them, those that need the owner's tick. */
+  ticks: string[];
+}
+
+export function applyFiles(plan: Pick<ApplyPlan, 'write'>): ApplyFile[] {
+  const files = new Map<string, ApplyFile>();
+  for (const e of plan.write) {
+    const label = e.path ?? e.label;
+    const f = files.get(label) ?? { key: label, label, count: 0, ids: [], ticks: [] };
+    f.count += 1;
+    f.ids.push(e.id);
+    if (e.tick) f.ticks.push(e.id);
+    files.set(label, f);
+  }
+  return [...files.values()];
+}
+
+/**
+ * What a card shows of applying: its state line, and the last Apply's result. A refused result is
+ * the card's one current line (red, as the refusal before Apply): the state it replaces (ready,
+ * undone) is no longer what holds. An applied result stands beside the applied state.
+ */
+export function cardLines(
+  state: ApplyState | null,
+  result: Pick<ImproveApplyResult, 'outcome' | 'why'> | null | undefined,
+): { state: ApplyState | null; result: { text: string; refused: boolean } | null } {
+  if (!result || result.outcome === 'card') return { state, result: null };
+  const text = resultLine(result);
+  if (result.outcome === 'refused') return { state: null, result: { text, refused: true } };
+  return { state, result: { text, refused: false } };
+}
+
+// ------------------------------------------------------------------ rules and budgets
+
+const DAY_MS = 86_400_000;
+const num = (n: number): string => Math.round(n).toLocaleString('en-US');
+const usd = (n: number): string => (n < 0.01 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`);
+const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+
+/** "came back 3 times in 14 days" (days since the apply), or "has not come back". */
+export function recurrenceWords(r: ImproveRecurrence, appliedAt: number, now: number): string {
+  if (r.count === 0) return RULES.notBack;
+  return RULES.cameBack(r.count, Math.max(1, Math.ceil((now - appliedAt) / DAY_MS)));
+}
+
+/** What a rule or file costs, in words. */
+export function costWords(c: ImproveCost): string {
+  if (c.requestsPerDay == null) return RULES.costWhenUsed(num(c.tokens));
+  return RULES.cost(
+    num(c.tokens),
+    num(c.requestsPerDay),
+    c.usdPerWeek == null ? null : usd(c.usdPerWeek),
+  );
+}
+
+/** One rule's lines on the page. */
+export interface RuleRow {
+  id: string;
+  text: string;
+  where: string;
+  facts: string[];
+  /** Past its review date. */
+  due: boolean;
+}
+
+export function ruleRow(e: ImproveRuleEntry, now: number, appliedWhen: string): RuleRow {
+  const review = e.pruning
+    ? RULES.pruning
+    : e.reviewAt <= now
+      ? RULES.reviewWasDue(isoDay(e.reviewAt))
+      : RULES.reviewDue(isoDay(e.reviewAt));
+  return {
+    id: e.applyId,
+    text: e.text,
+    where: e.path ?? e.target,
+    facts: [
+      RULES.applied(appliedWhen),
+      recurrenceWords(e.recurrence, e.appliedAt, now),
+      ...(e.notFollowed > 0 ? [RULES.notFollowed(e.notFollowed)] : []),
+      costWords(e.cost),
+      review,
+    ],
+    due: !e.pruning && e.reviewAt <= now,
+  };
+}
+
+/** A file's budget line: the bar's value (0 to 100), its words, and the warning at 90%. */
+export interface BudgetLine {
+  key: string;
+  label: string;
+  path: string | null;
+  value: number;
+  words: string;
+  warn: boolean;
+}
+
+export function budgetLine(f: ImproveFileBudget): BudgetLine {
+  const chars = RULES.chars(num(f.chars), f.budgetChars ? num(f.budgetChars) : null);
+  const lines = RULES.lines(num(f.lines), f.budgetLines ? num(f.budgetLines) : null);
+  const pct = Math.round(f.share * 100);
+  return {
+    key: f.path ?? f.label,
+    label: f.label,
+    path: f.path ?? null,
+    value: Math.min(100, Math.max(0, pct)),
+    words: `${RULES.budget(chars, lines)} (${RULES.percent(pct)})`,
+    warn: f.warn,
+  };
+}
+
+/** The prune's state in words: on or off, when the next is due, how many rules wait for it. */
+export function pruneLines(p: ImproveRulesResponse['prune'], now: number): string[] {
+  if (!p.on) return [RULES.pruneOff, RULES.dueRules(p.due)];
+  const next = p.nextAt == null || p.nextAt <= now ? RULES.dueNow : RULES.nextDue(isoDay(p.nextAt));
+  return [RULES.pruneOn, `${next}. ${RULES.dueRules(p.due)}`];
 }

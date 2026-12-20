@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { type AgentTool, ToolRefusal } from '../../core/agent/driver.ts';
 import type { Db } from '../../core/db.ts';
 import { sectionHash } from '../../core/improve-apply.ts';
+import { closingEvidence } from '../../core/improve-close.ts';
 import { HOST } from '../../core/paths.ts';
 import { listSections } from '../../core/project-sections.ts';
 import * as t from '../../core/schema.ts';
@@ -565,6 +566,9 @@ function runGetBatch(ctx: ReviewContext) {
       target: targetText(p.target, p.scope),
       change: asData(`suggestion ${p.id} change`, clip(p.text, 200)),
     })),
+    // The loop's own rules: those whose problem came back since they were applied, and the rules
+    // sessions broke ("covered, not followed"), counted (docs/improvements.md, "Closing the loop").
+    ...(run.mode === 'review' ? { closing: closingEvidence(ctx.db, asData) } : {}),
     // The owner's last 20 rejections of proposed changes, with their topic keys: the owner's
     // taste, learnt without the prompt changing (docs/improvements.md, "Deciding").
     ownerRejections: ownerRejections(ctx.db).map((r) => ({
@@ -723,7 +727,7 @@ export function reviewTools(ctx: ReviewContext): AgentTool[] {
     {
       name: 'get_batch',
       description:
-        'Your batch: each suggestion still in review with its words, flags, evidence and the server’s pre-pack (the best-matching target section, similar existing rules, similar suggestions in this batch or parked, the target’s size), the parked suggestions, the owner’s last 20 rejections of proposed changes (topic key, target, quick choice, reason) and your notes. Call it first, once.',
+        'Your batch: each suggestion still in review with its words, flags, evidence and the server’s pre-pack (the best-matching target section, similar existing rules, similar suggestions in this batch or parked, the target’s size), the parked suggestions, the owner’s last 20 rejections of proposed changes (topic key, target, quick choice, reason), the rules the loop applied whose problem came back since and the rules sessions broke (closing, counted) and your notes. Call it first, once.',
       readOnly: true,
       input: {},
       run: async () => runGetBatch(ctx),
@@ -761,7 +765,7 @@ export function reviewTools(ctx: ReviewContext): AgentTool[] {
     },
     {
       name: 'record_verdict',
-      description: `One verdict for one suggestion or a group judged once. ids: the suggestions (a change's group: the first carries the change, the others are merged into it). verdict: accept, merge, rewrite, park or reject. topic: a kebab-case key, stable across runs. reason: at most ${REASON_MAX} characters, words the session would understand. rule: for reject, R1 to R8. change: for accept, merge and rewrite: target (as read_target names it, or the suggestion's own target for one only drafted), project, heading, replaces (the lines it replaces, copied exactly; none for an addition), text (the new lines), tokens (estimated per session). Nothing is written to any file.`,
+      description: `One verdict for one suggestion or a group judged once. ids: the suggestions (a change's group: the first carries the change, the others are merged into it). verdict: accept, merge, rewrite, park or reject (in a prune batch: keep, or a change). topic: a kebab-case key, stable across runs. reason: at most ${REASON_MAX} characters, words the session would understand. rule: for reject, R1 to R8. change: for accept, merge and rewrite: target (as read_target names it, or the suggestion's own target for one only drafted), project, heading, replaces (the lines it replaces, copied exactly; none for an addition), text (the new lines; empty with replaces removes those lines), tokens (estimated per session). Nothing is written to any file.`,
       readOnly: false,
       input: {
         ids: z
@@ -778,7 +782,7 @@ export function reviewTools(ctx: ReviewContext): AgentTool[] {
             project: z.string().min(1).max(200).optional(),
             heading: z.string().max(DRAFT_HEADING_MAX).optional(),
             replaces: z.string().max(DRAFT_REPLACES_MAX).optional(),
-            text: z.string().min(1).max(DRAFT_TEXT_MAX),
+            text: z.string().max(DRAFT_TEXT_MAX),
             tokens: z.number().int().min(0).max(10_000),
           })
           .optional(),

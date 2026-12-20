@@ -610,6 +610,24 @@ export default function CommandPalette({
                 },
               ]
             : []),
+          // Pruning: opens the Rules view with Prune now's confirm (refused there with why).
+          ...(appSettings?.improvePrune === true
+            ? [
+                {
+                  id: 'improve-prune-now',
+                  label: IMPROVE_ACTIONS.pruneNow,
+                  words: IMPROVE_ACTIONS.pruneNowWords,
+                  icon: Lightbulb,
+                  run: then(
+                    () =>
+                      void navigate({
+                        to: '/improvements',
+                        search: { view: 'rules', ask: 'prune' },
+                      }),
+                  ),
+                },
+              ]
+            : []),
         ]),
     // The vault's page says how to turn it on; locking and adding need the setting on.
     {

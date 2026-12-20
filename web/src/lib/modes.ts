@@ -141,6 +141,7 @@ export const PALETTE = {
   'improve-review-now': 'advanced',
   'improve-approve-rest': 'advanced',
   'improve-apply-all': 'advanced',
+  'improve-prune-now': 'advanced',
   vault: 'vault',
   'vault-lock': 'vault',
   'vault-new-entry': 'vault',

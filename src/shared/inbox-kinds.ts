@@ -271,6 +271,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'improve-prune',
+    label: 'Prune batch waiting',
+    description:
+      'The reviewer looked again at rules the loop added past their review date and proposes changes; decide them on the Improvements page.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'vault',
     label: 'Vault',
     description:

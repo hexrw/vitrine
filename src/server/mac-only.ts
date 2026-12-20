@@ -69,6 +69,10 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // puts them back (src/server/improve/routes.ts).
   ['all', '/api/improve/apply'],
   ['all', '/api/improve/apply/*'],
+  // The loop's rules read the instruction files on this machine with their sizes and costs, and
+  // Prune now spends the owner's usage on a prune batch (src/server/improve/routes.ts).
+  ['all', '/api/improve/rules'],
+  ['all', '/api/improve/prune'],
 ];
 
 /**
@@ -157,6 +161,8 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'planLimitsAccountsFile',
   // Writing approved improvements into Claude Code's instructions and skills on this machine.
   'improveApply',
+  // Prune batches spend the owner's usage on proposals to change those files.
+  'improvePrune',
 ]);
 
 /**

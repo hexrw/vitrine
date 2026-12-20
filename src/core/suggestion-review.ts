@@ -99,7 +99,7 @@ export function listRuns(db: Db, limit = 20): RunRow[] {
 export function runView(r: RunRow): ImproveRunEntry {
   return {
     id: r.id,
-    mode: r.mode === 'apply' ? 'apply' : 'review',
+    mode: r.mode === 'apply' || r.mode === 'prune' ? r.mode : 'review',
     trigger: r.trigger,
     startedAt: r.startedAt,
     endedAt: r.endedAt,
@@ -202,8 +202,13 @@ export function closeRun(db: Db, runId: string, end: RunEnd, now: number): RunRo
   return atomic(db, () => {
     const run = getRun(db, runId);
     if (run?.outcome !== 'running') return run;
+    // A prune batch's rules it did not reach are withdrawn: the next prune asks about them again.
+    const left =
+      run.mode === 'prune'
+        ? { state: 'withdrawn', stateAt: now, stateBy: 'vitrine', updatedAt: now }
+        : { state: 'new', stateAt: now, stateBy: 'reviewer', batchId: null, updatedAt: now };
     db.update(t.suggestions)
-      .set({ state: 'new', stateAt: now, stateBy: 'reviewer', batchId: null, updatedAt: now })
+      .set(left)
       .where(and(eq(t.suggestions.batchId, runId), eq(t.suggestions.state, 'in review')))
       .run();
     const fields = {
@@ -268,6 +273,7 @@ export function verdictProblem(v: VerdictInput): string | null {
   const reason = v.reason.trim();
   if (!reason) return 'Give the reason.';
   if (reason.length > REASON_MAX) return `The reason is at most ${REASON_MAX} characters.`;
+  if (v.verdict === 'keep' && v.ids.length !== 1) return 'Keep names one rule of the prune batch.';
   if (v.verdict === 'reject' && !isRule(v.rule)) return 'A rejection names its rule, R1 to R8.';
   if (v.verdict !== 'reject' && v.rule) return 'Only a rejection names a rule.';
   const changes = CHANGES.includes(v.verdict);
@@ -276,7 +282,8 @@ export function verdictProblem(v: VerdictInput): string | null {
   const d = v.draft;
   if (d) {
     if (!d.target.trim() || d.target.length > DRAFT_TARGET_MAX) return 'Name the change’s target.';
-    if (!d.text.trim()) return 'The change needs its new text.';
+    // No new text removes the lines it replaces (a prune's "remove").
+    if (!d.text.trim() && !(d.replaces ?? '').trim()) return 'The change needs its new text.';
     if (d.text.length > DRAFT_TEXT_MAX)
       return `The new text is at most ${DRAFT_TEXT_MAX} characters.`;
     if ((d.replaces ?? '').length > DRAFT_REPLACES_MAX) {
@@ -294,7 +301,7 @@ export function verdictProblem(v: VerdictInput): string | null {
 
 /** The state a verdict leaves its i-th suggestion in. */
 const stateFor = (verdict: SuggestionVerdict, i: number): SuggestionState =>
-  verdict === 'reject'
+  verdict === 'reject' || verdict === 'keep'
     ? 'rejected'
     : verdict === 'park'
       ? 'parked'
@@ -313,6 +320,14 @@ export function recordVerdict(db: Db, runId: string, v: VerdictInput, now: numbe
   return atomic(db, () => {
     const run = getRun(db, runId);
     if (run?.outcome !== 'running') return { error: 'This run has ended.' };
+    const prune = run.mode === 'prune';
+    if (v.verdict === 'keep' && !prune) return { error: 'Keep is for a prune batch’s rules only.' };
+    if (v.verdict === 'park' && prune) {
+      return { error: 'A prune batch keeps, changes or removes a rule; it parks none.' };
+    }
+    if (prune && v.ids.some((id) => getSuggestion(db, id)?.batchId !== runId)) {
+      return { error: 'A prune batch judges only its own rules.' };
+    }
     for (const id of v.ids) {
       const row = getSuggestion(db, id);
       if (!row) return { error: `No suggestion ${id}.` };
