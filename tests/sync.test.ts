@@ -9,6 +9,7 @@ import { eq } from 'drizzle-orm';
 import { type Db, open } from '../src/core/db.ts';
 import { type Credentials, machineCredentials } from '../src/core/providers/credentials.ts';
 import type { FetchLike } from '../src/core/providers/http.ts';
+import { removeWorkItem } from '../src/core/removal.ts';
 import * as t from '../src/core/schema.ts';
 import * as store from '../src/core/store.ts';
 import { COLD_MS, dueAt, HOT_MS, ProviderSync } from '../src/core/sync.ts';
@@ -430,5 +431,18 @@ describe('more than one Jira site', () => {
       ['acme.atlassian.net', true, 2],
       ['team.atlassian.net', true, 1],
     ]);
+  });
+});
+
+describe('a work item removed for good', () => {
+  test('the pull request that closes it does not make it again', async () => {
+    const closed = item('github.com/acme/shop#3');
+    expect(closed).toBeDefined();
+    expect(removeWorkItem(db, closed?.id ?? '')).toMatchObject({ pullRequests: 1 });
+    clock += HOT_MS + 1000;
+    const run = await sync.run({ pullRequestIds: [pull(7).id] });
+    expect(run.pullRequests.checked).toBe(1);
+    expect(item('github.com/acme/shop#3')).toBeUndefined();
+    expect(links().some((l) => l.startsWith('github.com/acme/shop#3'))).toBe(false);
   });
 });
