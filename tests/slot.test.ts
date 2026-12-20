@@ -27,6 +27,7 @@ import {
   readConfig,
   type SlotConfig,
   SlotConfigError,
+  type SlotKindId,
   writeConfig,
 } from '../src/core/slot-config.ts';
 
@@ -213,6 +214,63 @@ describe('what counts as heavy', () => {
     ]) {
       expect(kind(light)).toBeNull();
     }
+  });
+
+  test('through leading wrappers, in every command of a chain', () => {
+    // The owner counts `bun test` as heavy here, as a kind's own patterns may.
+    const mine = compile(
+      parseConfig({ enabled: true, kinds: { tests: { patterns: ['^bun test( |$)'] } } }),
+    );
+    const table: [string, SlotKindId | null][] = [
+      // A wrapper script given by any path outside the OS's own folders, and its own options.
+      ['/opt/locks/one-at-a-time bun test tests/x.test.ts', 'tests'],
+      ['/usr/local/bin/one-at-a-time bun run build:web', 'build'],
+      ['/opt/homebrew/bin/one-at-a-time bun run build:web', 'build'],
+      ['/opt/locks/one-at-a-time --name web bun run build:web', 'build'],
+      ['/opt/locks/one-at-a-time --wait 30 --name web -q bun run build:web', 'build'],
+      ['/opt/locks/one-at-a-time scripts/pinned-bun test tests/x.test.ts', 'tests'],
+      // Known wrappers, by name or by path, with their options and those options' values.
+      ['env FOO=1 bun run build:web', 'build'],
+      ['/usr/bin/env FOO=1 bun run build:web', 'build'],
+      ['env -u FOO -C web bun run build', 'build'],
+      ['nice -n 10 bunx playwright test tests/e2e/a.e2e.ts --project=chromium', 'e2e'],
+      ['/usr/bin/nice -n 10 bun run build', 'build'],
+      ['time bun test tests/x.test.ts', 'tests'],
+      ['/usr/bin/time -p bun run build', 'build'],
+      ['command bun run build', 'build'],
+      ['exec bun run build', 'build'],
+      ['timeout -s KILL 600 bun run build', 'build'],
+      ['sudo -u builder npm ci', 'install'],
+      ['xargs -I {} bun run build', 'build'],
+      ['npx -p @playwright/test playwright test', 'e2e'],
+      // A quoted command given to a shell.
+      ['sh -c "bun test tests/x.test.ts"', 'tests'],
+      ["bash -c 'bun run build'", 'build'],
+      ['zsh -c "cd web && bun run build"', 'build'],
+      ['/bin/sh -c "bun run build"', 'build'],
+      ['nohup sh -c "bun run build" > log 2>&1 &', 'build'],
+      // After `cd dir &&`, inside a `;` or `&&` chain.
+      ['cd web && /opt/locks/one-at-a-time bun run build:web', 'build'],
+      ['cd web; env FOO=1 bun run build:web', 'build'],
+      ['git status && nice bun run build', 'build'],
+      ['cd web && ../scripts/pinned-bun test src/lib/x.test.ts', 'tests'],
+      // Light look-alikes: a heavy command only named.
+      ['git log --grep "bun test"', null],
+      ['echo bun test', null],
+      ['echo bun run build', null],
+      ['grep -rn "playwright test" docs', null],
+      ['grep -rn playwright test docs', null],
+      ['/usr/bin/grep -rn npm ci scripts', null],
+      ['/opt/homebrew/bin/rg -n "npm ci" src', null],
+      ['./scripts/check --name web git status', null],
+      ['cat package.json', null],
+      ['which bun', null],
+    ];
+    for (const [command, expected] of table) {
+      expect([command, classify(command, mine)?.kind ?? null]).toEqual([command, expected]);
+    }
+    // Without the owner's pattern one unit test file stays light, wrapped or not.
+    expect(kind('/opt/locks/one-at-a-time bun test tests/x.test.ts')).toBeNull();
   });
 
   test('a script only named is light: data in quotes and here-documents, an argument, -n', () => {

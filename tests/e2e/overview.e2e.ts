@@ -142,9 +142,14 @@ test('a hosted session: Overview, Chat and Terminal in one switch, by keys', asy
     await page.keyboard.press('Space');
     await expect(page).toHaveURL(new RegExp(`/s/${sid}$`));
 
-    // From the Overview, Chat: the Sessions page in that view.
-    await views(page).getByRole('radio', { name: 'Overview' }).focus();
+    // From the Overview, Chat: the Sessions page in that view. The address changes before the
+    // route's loader and cross-fade let the Overview replace the Sessions page, whose bar has the
+    // same name: wait for the Overview's own switch, the one where Overview is chosen.
+    const overview = views(page).getByRole('radio', { name: 'Overview' });
+    await expect(overview).toHaveAttribute('aria-checked', 'true');
+    await overview.focus();
     await page.keyboard.press('ArrowRight');
+    await expect(views(page).getByRole('radio', { name: 'Chat' })).toBeFocused();
     await page.keyboard.press('Space');
     await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}$`));
     await expect(views(page).getByRole('radio', { name: 'Chat' })).toHaveAttribute(

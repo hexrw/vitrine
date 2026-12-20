@@ -5,8 +5,11 @@
 
 /** A program given by path (./x, ~/x, /x, scripts/x), not a scoped package (@playwright/test). */
 const BY_PATH = /^(?:[.~]{0,2}\/|[\w.-]+\/)/;
-/** The system's own programs (grep, cat...): never a wrapper, even given by path. */
-const SYSTEM_BIN = /^\/(?:usr\/(?:local\/)?)?s?bin\/|^\/opt\/homebrew\/bin\//;
+/**
+ * The operating system's own programs (grep, cat...): never a wrapper, even given by path. Tools
+ * a person installs (`/usr/local/bin`, `/opt/homebrew/bin`) may be one, a lock script most often.
+ */
+const SYSTEM_BIN = /^\/(?:usr\/)?s?bin\//;
 
 /**
  * Whether a word may be a wrapper script that runs the words after it: a program given by a path

@@ -84,7 +84,8 @@ function useSeenMark(): { seen: number | null; markAll: () => void } {
 
 /**
  * `intro`: the Sessions page's empty state, shown first while Vitrine runs no session and something
- * needs the owner (lib/home.ts homeShows), so its New session stays in reach above Needs you.
+ * needs the owner (lib/home.ts homeShows), so its New session stays in reach above Needs you. On
+ * a phone Needs you, when it has anything in it, comes first, above the intro and the header.
  */
 export default function HomePane({ intro }: { intro?: ReactNode }) {
   const now = useNow();
@@ -173,7 +174,10 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
           </div>
         </header>
 
-        <div className="grid gap-8" {...HOME_KEYS}>
+        {/* On a phone this box lets its blocks join the pane's own grid, so Needs you, with
+            anything in it, comes first, above the intro and the header; the keys still run in
+            the DOM's order. */}
+        <div className="grid gap-8 max-sm:contents" {...HOME_KEYS}>
           {cards.length > 0 && <NeedsYou cards={cards} now={now} />}
           <Wall
             tiles={wall.tiles}
@@ -205,7 +209,11 @@ function NeedsYou({ cards, now }: { cards: readonly NeedsCard[]; now: number }) 
   const change = useTodoChange((gone) => focusNextTodo(ids, gone));
   const run = useTodoRun(change);
   return (
-    <section aria-labelledby={headingId} className="grid gap-2">
+    <section
+      aria-labelledby={headingId}
+      data-home-needs=""
+      className="grid gap-2 max-sm:order-first"
+    >
       <h2 id={headingId} className="flex items-center gap-2 px-1 font-semibold text-sm">
         <span aria-hidden="true" className="size-2 rounded-full bg-waiting" />
         {HOME.needsYou}
