@@ -100,6 +100,7 @@ import { VaultLocked, VaultOff, VaultRecovery, VaultSetup } from './vault-gate';
 import { ExportDialog, ImportDialog, RecoveryKeyDialog } from './vault-move';
 import { dismissVaultToasts, vaultToast } from './vault-toast';
 import { VaultUsesSheet } from './vault-uses';
+import { VaultwardenPart } from './vaultwarden-part';
 
 const ICONS = {
   open: KeyRound,
@@ -661,6 +662,7 @@ function VaultOpen({
           </ul>
         </>
       )}
+      <VaultwardenPart projects={projects ?? []} onClosed={onClosed} />
       <RowMenu menu={menu} label={(e) => ROW_MENU.menuFor(e.name)}>
         {(e) => (
           <MenuEntries<VaultEntryAction>

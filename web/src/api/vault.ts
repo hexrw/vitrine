@@ -30,6 +30,10 @@ import type {
   VaultsResponse,
   VaultUnlockRequest,
   VaultUsesResponse,
+  VaultwardenAccessInput,
+  VaultwardenAccessResponse,
+  VaultwardenResponse,
+  VaultwardenTestResponse,
 } from '@shared/types';
 import { type QueryClient, queryOptions } from '@tanstack/react-query';
 import { ApiError, jsonBody } from './client';
@@ -68,6 +72,25 @@ export const vaultUsesQuery = (entryId: string | null) =>
     queryFn: ({ signal }) =>
       bridgeApi<VaultUsesResponse>(
         `/api/vault/uses?limit=200${entryId ? `&entry=${encodeURIComponent(entryId)}` : ''}`,
+        { signal },
+      ),
+    retry: false,
+  });
+
+/** The Vaultwarden accesses and the `bw` command; names only, dropped on lock like the rest. */
+export const vaultwardenQuery = queryOptions({
+  queryKey: [...VAULT_OPEN_KEY, 'vaultwarden'],
+  queryFn: ({ signal }) => bridgeApi<VaultwardenResponse>('/api/vault/vaultwarden', { signal }),
+  retry: false,
+});
+
+/** One access's entries, read-only: names, user names, addresses, which fields; never a value. */
+export const vaultwardenEntriesQuery = (accessId: string) =>
+  queryOptions({
+    queryKey: [...VAULT_OPEN_KEY, 'vaultwarden', 'entries', accessId],
+    queryFn: ({ signal }) =>
+      bridgeApi<VaultEntriesResponse>(
+        `/api/vault/vaultwarden/entries?access=${encodeURIComponent(accessId)}`,
         { signal },
       ),
     retry: false,
@@ -143,6 +166,16 @@ export const vaultCalls = {
     post<VaultSaved>('/api/vault/vaults', body),
   deleteVault: (id: string) =>
     bridgeApi<{ ok: true }>(`/api/vault/vaults/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** A new Vaultwarden access: its API key and master password go once, in this call's body. */
+  addAccess: (input: VaultwardenAccessInput) =>
+    post<VaultwardenAccessResponse>('/api/vault/vaultwarden', input),
+  /** Test (logs in, unlocks, syncs) or Sync now: counts, or the failure; never a value. */
+  checkAccess: (id: string, what: 'test' | 'sync') =>
+    post<VaultwardenTestResponse>(`/api/vault/vaultwarden/${encodeURIComponent(id)}/${what}`),
+  removeAccess: (id: string) =>
+    bridgeApi<{ ok: true }>(`/api/vault/vaultwarden/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 };
 
 /** Lock now, from anywhere (the palette): the open vault's answers go with it. */

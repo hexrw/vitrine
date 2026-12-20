@@ -636,6 +636,11 @@ describe('the Mac-only list', () => {
     expect(macOnlyRoute('GET', '/api/improve/rules')).toBe(true);
     expect(macOnlyRoute('POST', '/api/improve/prune')).toBe(true);
     expect(MAC_ONLY_SETTINGS.has('improvePrune')).toBe(true);
+    // The vault's Vaultwarden accesses: their routes, under the vault's, and bw's path.
+    expect(macOnlyRoute('POST', '/api/vault/vaultwarden')).toBe(true);
+    expect(macOnlyRoute('POST', '/api/vault/vaultwarden/:id/test')).toBe(true);
+    expect(macOnlyRoute('GET', '/api/vault/vaultwarden/entries')).toBe(true);
+    expect(MAC_ONLY_SETTINGS.has('vaultBw')).toBe(true);
     expect(routeAnswer('PATCH', '/api/slot/config')).toBe('mac-only');
     expect(routeAnswer('GET', '/api/slot/config')).toBe('device');
     expect(routeAnswer('GET', '/api/nothing-like-it')).toBeNull();

@@ -11,6 +11,7 @@ By the words asked, any case; filler words ("for", "my", "need", "nothing", "lik
 | Source | Matched on | Searched by |
 |---|---|---|
 | The vault's entries this caller may use (Global and its project's vaults, as `vitrine vault`; a shell outside any session, Global alone) | Name, site, user name, custom fields' names | The server |
+| The entries of the Vaultwarden accesses this caller may use (the every-session ones and its project's, as `vitrine vault`; a shell, the every-session ones alone; [vault.md](vault.md), "Vaultwarden") | Name, address, user name, custom fields' names, from the access's name list (a few minutes old at most); never a value | The server, through `bw` |
 | The mailboxes this caller may read, while the `mailboxes` setting is on ([mail.md](mail.md)) | Name, address, mail server; any ask for mail, a code or a link, whoever sent it | The server |
 | The GitHub, GitLab and Jira logins Vitrine reads (Settings' Connections, `src/core/connection-list.ts`) | Provider, host, address, account, the projects that use it | The server |
 | The apps the owner connected through Composio, while the `composio` setting is on and a key is kept ([composio.md](composio.md), "Finding an app") | App name, toolkit, alias, account label | The server, from the store; the tool names from the relay's listing, asked again only when stale and an app this session may use matches |
@@ -44,7 +45,7 @@ Exit status: 0 something found (partial matches too), 1 nothing, 2 bad use (no w
 
 ## What it never prints
 
-A password, a 2FA secret or code, a custom field's value, a note or a token. Entries are read as their summaries (`listEntries`), connections as their views (`connectionView`), which hold none. An entry's user name and site are shown, as `vitrine vault find` shows them.
+A password, a 2FA secret or code, a custom field's value, a note or a token. Entries are read as their summaries (`listEntries`), connections as their views (`connectionView`), which hold none. A Vaultwarden entry is read from its access's name list, which holds none either; its hit says where it is kept (`Vaultwarden (<access>)`) and is used with the same `vitrine vault` commands. An access that cannot be read now (the server down, `bw` missing) is said in a "Not searched" line, and the rest is searched as usual. An entry's user name and site are shown, as `vitrine vault find` shows them.
 
 ## States
 

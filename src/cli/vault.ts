@@ -18,6 +18,7 @@ import type {
   VaultAgentListResponse,
   VaultAgentRunResponse,
   VaultAgentUse,
+  VaultAlsoMatched,
   VaultEntryResponse,
   VaultEntrySummary,
 } from '../shared/types.ts';
@@ -67,7 +68,10 @@ async function call<T>(method: 'GET' | 'POST', path: string, payload?: object): 
   const answer = (await res.json().catch(() => ({}))) as T & Refusal;
   if (res.ok) return answer;
   if (answer.code === 'ambiguous' && Array.isArray(answer.matches)) {
-    const names = answer.matches.map((m) => `  ${m.name}  (${m.vault}, id ${m.id})`);
+    const names = answer.matches.map(
+      (m) =>
+        `  ${m.name}  (${m.store === 'vaultwarden' ? `Vaultwarden ${m.vault}` : m.vault}, id ${m.id})`,
+    );
     die([answer.error ?? 'That name fits several entries.', ...names].join('\n'), 2);
   }
   die(answer.error ?? `Vitrine answered ${res.status}`, 1);
@@ -100,6 +104,28 @@ export function masked(text: string, values: readonly string[]): string {
   return out;
 }
 
+/**
+ * On standard error, the entries of the same name the order passed over (docs/vault.md, "When a
+ * name is in both"): which one was used is said, never a value.
+ */
+export function alsoLines(
+  used: string,
+  also: readonly VaultAlsoMatched[] | null | undefined,
+): string[] {
+  if (!also || also.length === 0) return [];
+  return [
+    `vitrine: "${used}" is also in ${also
+      .map((a) => (a.store === 'vaultwarden' ? `Vaultwarden ${a.vault}` : `the ${a.vault} vault`))
+      .join(
+        ', ',
+      )}; used the one the order picks (the project's before Global, then Vitrine's own before Vaultwarden). Name another by its id: ${also.map((a) => a.id).join(', ')}`,
+  ];
+}
+
+function sayAlso(used: string, also: readonly VaultAlsoMatched[] | null | undefined): void {
+  for (const line of alsoLines(used, also)) process.stderr.write(`${line}\n`);
+}
+
 /** What an entry holds, by field name: never a value. */
 function holds(e: VaultEntrySummary): string {
   const names = [
@@ -120,9 +146,12 @@ async function find(input: Input): Promise<void> {
     console.log(JSON.stringify(found, null, 2));
     return;
   }
-  const vaultName = new Map(found.vaults.map((v) => [v.id, v.name]));
+  const label = (v: { name: string; store?: string | null }) =>
+    v.store === 'vaultwarden' ? `Vaultwarden ${v.name}` : v.name;
+  const vaultName = new Map(found.vaults.map((v) => [v.id, label(v)]));
   const scope = found.caller.sessionId ? 'this session may use' : 'Global alone, outside a session';
-  console.log(`Vaults (${scope}): ${found.vaults.map((v) => v.name).join(', ')}`);
+  console.log(`Vaults (${scope}): ${found.vaults.map(label).join(', ')}`);
+  for (const note of found.notes ?? []) process.stderr.write(`vitrine: ${note}\n`);
   if (found.entries.length === 0) {
     die(
       words
@@ -140,6 +169,7 @@ async function find(input: Input): Promise<void> {
 async function code(input: Input): Promise<void> {
   const entry = input.str('entry') ?? '';
   const answer = await call<VaultAgentCodeResponse>('POST', '/code', { entry });
+  sayAlso(answer.entry?.name ?? entry, answer.also);
   if (input.flag('json')) {
     console.log(JSON.stringify(answer));
     return;
@@ -151,6 +181,7 @@ async function get(input: Input): Promise<void> {
   const entry = input.str('entry') ?? '';
   const field = input.str('field') ?? 'password';
   const answer = await call<VaultAgentGetResponse>('POST', '/get', { entry, field });
+  sayAlso(answer.entry?.name ?? entry, answer.also);
   process.stdout.write(`${answer.value}\n`);
 }
 
@@ -170,13 +201,14 @@ async function run(input: Input): Promise<void> {
   const timeout = input.num('timeout') ?? DEFAULT_TIMEOUT_S;
   if (!Number.isInteger(timeout) || timeout < 1) die('--timeout takes whole seconds, 1 or more');
 
-  const { values } = await call<VaultAgentRunResponse>('POST', '/run', {
+  const { values, also } = await call<VaultAgentRunResponse>('POST', '/run', {
     program: basename(program),
     uses,
   });
   if (!Array.isArray(values) || values.length !== uses.length) {
     die('Vitrine answered fewer values than asked', 1);
   }
+  for (const other of also ?? []) sayAlso(other.name, [other]);
   const env: Record<string, string | undefined> = { ...process.env };
   for (const [i, e] of envs.entries()) env[e.name] = values[i];
   const piped = stdinRef ? values[envs.length] : undefined;
@@ -252,13 +284,17 @@ async function add(input: Input): Promise<void> {
 // ------------------------------------------------------------------------------ the specs
 
 const ABOUT =
-  'Logins and 2FA codes the owner keeps in Vitrine’s vault. A session uses the Global vault and ' +
-  'its project’s; a shell outside any session, Global alone. Every use is recorded (who, when, ' +
+  'Logins and 2FA codes the owner keeps in Vitrine’s vault, and in the Vaultwarden accesses the ' +
+  'owner added to it (read-only: Vitrine never writes to Vaultwarden). A session uses the Global ' +
+  'vault and its project’s, and the accesses for every session and its project’s; a shell outside ' +
+  'any session, Global and the every-session accesses alone. Every use is recorded (who, when, ' +
   'which entry, what was done; never a value). The vault must be on (Settings, Vault) and ' +
   'unlocked: when it is locked the command says so and the owner is asked in their Inbox.';
 const NAMING =
-  'An entry is named by its name (any case) or its id. A name that fits several entries lists ' +
-  'them and exits 2; no such entry exits 1: check the spelling with vitrine vault find.';
+  'An entry is named by its name (any case) or its id. A name in both Vitrine’s vault and ' +
+  'Vaultwarden is picked by the order (the project’s before Global, then Vitrine’s own before ' +
+  'Vaultwarden) and the others are named on standard error. A name that fits several entries ' +
+  'otherwise lists them and exits 2; no such entry exits 1: check the spelling with vitrine vault find.';
 
 const JSON_OPTION: OptionSpec = { name: 'json', type: 'boolean', help: 'as JSON' };
 
@@ -313,7 +349,7 @@ export const VAULT: CommandSpec[] = [
     group: 'run',
     summary: 'The current 2FA code of a vault entry, and how long it is still good for',
     details: [
-      'Computed by Vitrine from the entry’s 2FA secret, which is never shown. A code is good for ' +
+      'Computed by Vitrine from the entry’s 2FA secret (by bw get totp for a Vaultwarden entry), which is never shown. A code is good for ' +
         'the rest of its 30-second step (or the entry’s own period); ask again when it is nearly ' +
         `over. ${NAMING}`,
       ABOUT,
@@ -382,7 +418,7 @@ export const VAULT: CommandSpec[] = [
         'the transcript would show them.',
       'It goes into this session’s project vault, else Global (--vault global, project or a ' +
         'vault’s name). The owner hears of it in their Inbox. A name already in that vault is ' +
-        'refused.',
+        'refused. Vitrine’s own vault only: Vitrine never writes to Vaultwarden.',
       ABOUT,
     ],
     args: [{ name: 'name', help: 'the entry’s name, e.g. "staging admin"' }],

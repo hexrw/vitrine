@@ -159,6 +159,7 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'autoAcceptNever',
   'vault',
   'vaultLockMinutes',
+  'vaultBw',
   'composio',
   'questionTool',
   'questionToolOnly',

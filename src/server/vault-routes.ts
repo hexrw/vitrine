@@ -47,6 +47,7 @@ import { VaultError, type VaultErrorCode } from '../core/vault/errors.ts';
 import { exportPlain, exportSealed, openExport } from '../core/vault/export.ts';
 import { listUses } from '../core/vault/uses.ts';
 import { PAGE, type Vault, type VaultProof } from '../core/vault/vault.ts';
+import { itemSummary, type Warden, WardenError } from '../core/vault/warden.ts';
 import type {
   VaultCodeResponse,
   VaultEntriesResponse,
@@ -61,6 +62,9 @@ import type {
   VaultStatusResponse,
   VaultsResponse,
   VaultUsesResponse,
+  VaultwardenAccessResponse,
+  VaultwardenResponse,
+  VaultwardenTestResponse,
 } from '../shared/types.ts';
 import { callerOf } from './gate.ts';
 import { composioMailReader } from './mail-composio.ts';
@@ -177,8 +181,28 @@ async function run(
     if (error instanceof VaultError) {
       return c.json({ error: error.message, code: error.code }, STATUS[error.code]);
     }
+    const refused = wardenRefusal(error);
+    if (refused) return c.json(refused.body, refused.status);
     throw error;
   }
+}
+
+/**
+ * A Vaultwarden failure as a refusal: 503 when `bw` is missing or too old, 404 an item gone, else
+ * 502 (the server or `bw` refused). Its words are scrubbed of every secret (warden.ts).
+ */
+export function wardenRefusal(error: unknown): {
+  status: ContentfulStatusCode;
+  body: { error: string; code: 'vaultwarden'; failure: string };
+} | null {
+  if (!(error instanceof WardenError)) return null;
+  const status =
+    error.failure === 'missing' || error.failure === 'too-old'
+      ? 503
+      : error.failure === 'not-found'
+        ? 404
+        : 502;
+  return { status, body: { error: error.message, code: 'vaultwarden', failure: error.failure } };
 }
 
 /** The longest user name and password a mailbox's Test takes, as an entry's (contents.ts). */
@@ -244,6 +268,8 @@ function testThroughComposio(db: Db, box: ComposioMailbox): Promise<VaultMailbox
 export interface VaultRouteOptions {
   /** The mailbox Test's reader options: the tests' certificate authority, a shorter deadline. */
   imap?: ImapOptions;
+  /** The Vaultwarden accesses (src/core/vault/warden.ts); their routes refuse without one. */
+  warden?: Warden;
 }
 
 export function vaultRoutes(
@@ -514,6 +540,114 @@ export function vaultRoutes(
         password: stored.password,
       };
       return (await checkMailbox(account, options.imap)) satisfies VaultMailboxTestResponse;
+    }),
+  );
+
+  // ----------------------------------------------------------------------- Vaultwarden
+  // The accesses (docs/vault.md, "Vaultwarden"): behind this guard like every route here, and
+  // behind the unlock (each act opens the vault's file). No answer holds an API key, a master
+  // password or a value: Test and Sync now answer counts, the entries' route names only.
+  const WARDEN = `${VAULT_PREFIX}/vaultwarden`;
+  const warden = (): Warden => {
+    if (!options.warden)
+      throw new VaultError('not-found', 'Vaultwarden accesses are not available here.');
+    return options.warden;
+  };
+
+  app.get(WARDEN, (c) =>
+    run(c, async () => {
+      const w = warden();
+      const accesses = w.listAccesses();
+      return { accesses, bw: await w.bwInfo() } satisfies VaultwardenResponse;
+    }),
+  );
+
+  app.post(WARDEN, (c) =>
+    run(
+      c,
+      async () => {
+        const b = await body(c);
+        vault.use(); // locked or not set up answers before the project is looked up
+        if (b.projectId !== undefined && b.projectId !== null) {
+          const project =
+            typeof b.projectId === 'string'
+              ? db
+                  .select({ id: t.projects.id })
+                  .from(t.projects)
+                  .where(eq(t.projects.id, b.projectId))
+                  .get()
+              : undefined;
+          if (!project) throw new VaultError('not-found', 'No such project.');
+        }
+        return { access: warden().addAccess(b, PAGE) } satisfies VaultwardenAccessResponse;
+      },
+      201,
+    ),
+  );
+
+  /** Test or Sync now: counts, or the failure in plain words; never a value. */
+  const check = (c: Context, what: 'test' | 'sync') =>
+    run(c, async () => {
+      const w = warden();
+      const id = c.req.param('id') ?? '';
+      const view = () => {
+        const access = w.listAccesses().find((a) => a.id === id);
+        if (!access) throw new VaultError('not-found', 'No such Vaultwarden access.');
+        return access;
+      };
+      view();
+      try {
+        const counts = await w.check(id, PAGE, what);
+        return {
+          ok: true,
+          items: counts.items,
+          withCode: counts.withCode,
+          failure: null,
+          message: null,
+          access: view(),
+        } satisfies VaultwardenTestResponse;
+      } catch (error) {
+        if (!(error instanceof WardenError)) throw error;
+        return {
+          ok: false,
+          items: null,
+          withCode: null,
+          failure: error.failure,
+          message: error.message,
+          access: view(),
+        } satisfies VaultwardenTestResponse;
+      }
+    });
+  app.post(`${WARDEN}/:id/test`, (c) => check(c, 'test'));
+  app.post(`${WARDEN}/:id/sync`, (c) => check(c, 'sync'));
+
+  app.delete(`${WARDEN}/:id`, (c) =>
+    run(c, async () => {
+      await warden().removeAccess(c.req.param('id'), PAGE);
+      return { ok: true };
+    }),
+  );
+
+  // An access's entries for the page's list: names, user names, addresses, which fields; read-only.
+  app.get(`${WARDEN}/entries`, (c) =>
+    run(c, async () => {
+      const w = warden();
+      const id = c.req.query('access') ?? '';
+      if (!w.listAccesses().some((a) => a.id === id)) {
+        throw new VaultError('not-found', 'No such Vaultwarden access.');
+      }
+      const q = (c.req.query('q') ?? '').trim().toLowerCase();
+      const items = await w.items(id);
+      const entries = items
+        .filter(
+          (i) =>
+            q === '' ||
+            i.name.toLowerCase().includes(q) ||
+            i.uris.some((u) => u.toLowerCase().includes(q)),
+        )
+        .map((i) => itemSummary(id, i))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      return { entries } satisfies VaultEntriesResponse;
     }),
   );
 
