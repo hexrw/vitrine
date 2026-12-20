@@ -273,7 +273,7 @@ describe('removing a session for good', () => {
         v: unknown;
       } | null;
       if (goes.has(table)) expect([key, row]).toEqual([key, null]);
-      else if (rule.how === 'unlink') expect([key, row?.v ?? 'gone']).toEqual([key, null]);
+      else if (rule.how === 'unlink') expect([key, row ? row.v : 'gone']).toEqual([key, null]);
       else if (rule.how === 'keep')
         expect([key, row?.v]).toEqual([key, /hosted_id$/.test(column) ? hosted : sid]);
     }
