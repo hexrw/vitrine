@@ -14,19 +14,15 @@ import type {
   VaultEntrySummary,
   VaultInfo,
 } from '../../shared/types.ts';
-import { type AgentCaller, callerVaults } from './agent.ts';
+import { type AgentCaller, callerProject, callerVaults } from './agent.ts';
 import { entryCode, entryValue, listEntries } from './contents.ts';
 import { VaultError } from './errors.ts';
 import type { Vault, VaultCaller } from './vault.ts';
 import { ENTRY_PREFIX, type Warden } from './warden.ts';
 
-/** The project whose vaults and accesses a caller reaches: none for a shell. */
-const projectOf = (caller: AgentCaller): string | null =>
-  caller.sessionId ? caller.projectId : null;
-
 /** The Vaultwarden accesses a caller may use, listed as vaults (`store: 'vaultwarden'`). */
 export function callerAccesses(warden: Warden | null, caller: AgentCaller): VaultInfo[] {
-  return warden ? warden.accessesFor(projectOf(caller)) : [];
+  return warden ? warden.accessesFor(callerProject(caller)) : [];
 }
 
 /** Every entry of both kinds a caller may use whose name or site holds `q`, by name. */

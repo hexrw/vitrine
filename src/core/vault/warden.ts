@@ -29,6 +29,7 @@ import type {
 } from '../../shared/types.ts';
 import { homeDir } from '../paths.ts';
 import { runCommand } from '../run.ts';
+import { withinReach } from './contents.ts';
 import { VaultError } from './errors.ts';
 import {
   accessAd,
@@ -461,7 +462,7 @@ export class Warden {
   /** The accesses a caller may use: every session's, plus its project's when it works in one. */
   accessesFor(projectId: string | null): VaultInfo[] {
     return this.listAccesses()
-      .filter((a) => a.global || (projectId !== null && a.projectId === projectId))
+      .filter((a) => withinReach(a, projectId))
       .map((a) => ({
         id: a.id,
         name: a.name,
