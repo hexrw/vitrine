@@ -2,20 +2,26 @@ import { describe, expect, test } from 'bun:test';
 import type {
   ImproveApplyTo,
   ImproveChange,
+  ImproveFileBudget,
+  ImproveRuleEntry,
   ImproveRunEntry,
   ImproveStatus,
   SuggestionEntry,
 } from '@shared/types';
-import { DECIDE, IMPROVE } from './glossary-improvements';
+import { DECIDE, IMPROVE, RULES } from './glossary-improvements';
 import {
+  applyFiles,
   applyPlan,
   applyRequest,
   applyState,
   batchHead,
+  budgetLine,
   canUndo,
   canWithdraw,
+  cardLines,
   changeLines,
   changeText,
+  costWords,
   decisionWords,
   detailFields,
   draftTargetWords,
@@ -26,11 +32,14 @@ import {
   type Names,
   NO_FILTERS,
   nextWaiting,
+  pruneLines,
+  recurrenceWords,
   resultLine,
   reviewAbout,
   reviewBlocked,
   reviewerLines,
   reviewerRun,
+  ruleRow,
   sessionSuggestions,
   shownSuggestions,
   targetWords,
@@ -455,5 +464,168 @@ describe('applying', () => {
     expect(
       resultLine({ outcome: 'refused', why: 'The file changed since this was drafted.' }),
     ).toBe('Refused: The file changed since this was drafted.');
+  });
+});
+
+describe('applying: three faults of the page', () => {
+  const entry = (id: string, path: string | null, tick = false) => ({
+    id,
+    label: path ? 'Global instructions' : 'Section: Decisions in shop',
+    path,
+    tick,
+  });
+
+  test('Apply all approved lists each file once, with the number of its changes', () => {
+    const files = applyFiles({
+      write: [
+        entry('sg-1', '~/.claude/CLAUDE.md'),
+        entry('sg-2', '~/.claude/CLAUDE.md', true),
+        entry('sg-3', null),
+        entry('sg-4', '~/.claude/CLAUDE.md'),
+      ],
+    });
+    expect(files).toEqual([
+      {
+        key: '~/.claude/CLAUDE.md',
+        label: '~/.claude/CLAUDE.md',
+        count: 3,
+        ids: ['sg-1', 'sg-2', 'sg-4'],
+        ticks: ['sg-2'],
+      },
+      {
+        key: 'Section: Decisions in shop',
+        label: 'Section: Decisions in shop',
+        count: 1,
+        ids: ['sg-3'],
+        ticks: [],
+      },
+    ]);
+    expect(DECIDE.applyCount(3)).toBe('3 changes');
+    expect(DECIDE.applyCount(1)).toBe('1 change');
+  });
+
+  test('a refused result after Apply is red and is the card’s one current line', () => {
+    const undone = { kind: 'undone' as const, at: 9, how: DECIDE.undoneHow.restored ?? '' };
+    const refused = {
+      outcome: 'refused' as const,
+      why: 'The file changed since this was drafted.',
+    };
+    expect(cardLines(undone, refused)).toEqual({
+      state: null,
+      result: { text: 'Refused: The file changed since this was drafted.', refused: true },
+    });
+    // Before any Apply, the state line alone; a refusal before Apply keeps its own red line.
+    expect(cardLines(undone, null)).toEqual({ state: undone, result: null });
+    const before = { kind: 'refused' as const, why: 'Gone.' };
+    expect(cardLines(before, undefined)).toEqual({ state: before, result: null });
+    // An applied result stands beside the applied state; a start card has no result line.
+    const done = { kind: 'applied' as const, at: 5, target: '~/.claude/CLAUDE.md' };
+    expect(cardLines(done, { outcome: 'applied' })).toEqual({
+      state: done,
+      result: { text: 'Applied', refused: false },
+    });
+    expect(cardLines(null, { outcome: 'card' })).toEqual({ state: null, result: null });
+  });
+});
+
+describe('the Rules view', () => {
+  const DAY = 86_400_000;
+  const NOW = Date.UTC(2026, 11, 16, 12);
+  const rule = (extra: Partial<ImproveRuleEntry> = {}): ImproveRuleEntry => ({
+    applyId: 'ia-1',
+    suggestionId: 'sg-1',
+    topic: 'test-output-links',
+    kind: 'global',
+    target: 'The global instructions',
+    path: '~/.claude/CLAUDE.md',
+    text: '- Link test output.',
+    appliedAt: NOW - 14 * DAY,
+    reviewAt: NOW + 46 * DAY,
+    recurrence: { count: 0 },
+    notFollowed: 0,
+    cost: { chars: 310, tokens: 100, requestsPerDay: 3100, usdPerWeek: 0.426 },
+    ...extra,
+  });
+
+  test('recurrence in words: came back, or has not come back', () => {
+    expect(recurrenceWords({ count: 3, first: 1, last: 2 }, NOW - 14 * DAY, NOW)).toBe(
+      'came back 3 times in 14 days',
+    );
+    expect(recurrenceWords({ count: 1 }, NOW - DAY / 2, NOW)).toBe('came back 1 time in 1 day');
+    expect(recurrenceWords({ count: 0 }, NOW - 14 * DAY, NOW)).toBe('has not come back');
+  });
+
+  test('cost in words, and a skill read only when used', () => {
+    expect(costWords(rule().cost)).toBe(
+      'about 100 tokens × 3,100 requests a day, about $0.43 a week',
+    );
+    expect(costWords({ chars: 31, tokens: 10, requestsPerDay: 50, usdPerWeek: 0.0007 })).toBe(
+      'about 10 tokens × 50 requests a day, about $0.001 a week',
+    );
+    expect(costWords({ chars: 310, tokens: 100, requestsPerDay: null })).toBe(
+      RULES.costWhenUsed('100'),
+    );
+  });
+
+  test('a rule’s line: its age, recurrence, cost and review date', () => {
+    const row = ruleRow(rule({ recurrence: { count: 2 }, notFollowed: 1 }), NOW, '2 weeks ago');
+    expect(row.facts).toEqual([
+      'Applied 2 weeks ago',
+      'came back 2 times in 14 days',
+      'broken 1 time since',
+      'about 100 tokens × 3,100 requests a day, about $0.43 a week',
+      'review due 2027-01-31',
+    ]);
+    expect(row.due).toBe(false);
+    const due = ruleRow(rule({ reviewAt: NOW - DAY }), NOW, 'x');
+    expect(due.due).toBe(true);
+    expect(due.facts.at(-1)).toBe('review was due 2026-12-15');
+    expect(ruleRow(rule({ reviewAt: NOW - DAY, pruning: true }), NOW, 'x').facts.at(-1)).toBe(
+      RULES.pruning,
+    );
+  });
+
+  test('the budget line: a bar’s value, its words and the warning at 90%', () => {
+    const file = (
+      chars: number,
+      lines: number,
+      share: number,
+      warn: boolean,
+    ): ImproveFileBudget => ({
+      kind: 'global',
+      label: 'The global instructions',
+      path: '~/.claude/CLAUDE.md',
+      chars,
+      lines,
+      budgetChars: 20_000,
+      budgetLines: 150,
+      share,
+      warn,
+    });
+    expect(budgetLine(file(17_592, 126, 0.8796, false))).toEqual({
+      key: '~/.claude/CLAUDE.md',
+      label: 'The global instructions',
+      path: '~/.claude/CLAUDE.md',
+      value: 88,
+      words: '17,592 of 20,000 characters; 126 of 150 lines (88% of its budget)',
+      warn: false,
+    });
+    const over = budgetLine(file(21_000, 140, 1.05, true));
+    expect(over.value).toBe(100);
+    expect(over.warn).toBe(true);
+    expect(over.words).toContain('105% of its budget');
+  });
+
+  test('the prune’s state: off, due now, or the next date', () => {
+    expect(pruneLines({ on: false, due: 2 }, NOW)).toEqual([
+      RULES.pruneOff,
+      '2 rules are past review.',
+    ]);
+    expect(pruneLines({ on: true, due: 1, nextAt: null }, NOW)[1]).toBe(
+      'A prune is due now. 1 rule is past review.',
+    );
+    expect(pruneLines({ on: true, due: 0, nextAt: NOW + 3 * DAY }, NOW)[1]).toBe(
+      'Next prune due 2026-12-19. No rule is past its review date.',
+    );
   });
 });
