@@ -376,11 +376,12 @@ export function costFrom(chars: number, load: LoadRate | null, loaded = true): I
   const tokens = tokensOf(chars);
   if (!loaded) return { chars, tokens, requestsPerDay: null, usdPerWeek: null };
   const perDay = load?.requestsPerDay ?? 0;
+  const price = load?.usdPerToken ?? null;
   return {
     chars,
     tokens,
     requestsPerDay: Math.round(perDay),
-    usdPerWeek: load?.usdPerToken == null ? null : tokens * perDay * 7 * load.usdPerToken,
+    usdPerWeek: price === null ? null : tokens * perDay * 7 * price,
   };
 }
 
