@@ -20,6 +20,7 @@ import { SqliteData, sqliteSyntaxError } from '../core/data-sqlite.ts';
 import { open } from '../core/db.ts';
 import { allowedNames, extraHostNames, shownName } from '../core/host-names.ts';
 import { applyDoctor } from '../core/improve-apply.ts';
+import { pruneDoctor } from '../core/improve-close.ts';
 import {
   cleanPrefix,
   inferIssueKeys,
@@ -528,6 +529,7 @@ async function doctor(input: Input): Promise<void> {
     line(i === 0 ? 'sections' : '', text);
   });
   line('improve', applyDoctor(db));
+  line('prune', pruneDoctor({ db, claudeDir: claudeDir(), now: Date.now() }));
   slotLines().forEach((text, i) => {
     line(i === 0 ? 'heavy slot' : '', text);
   });

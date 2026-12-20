@@ -145,7 +145,7 @@ export const countsLine = (counts: readonly (readonly [string, number])[]): stri
 /** The batches, a change card's decisions and the reviewer's panel (docs/improvements.md, "Deciding"). */
 export const DECIDE = {
   /** The page's three views. */
-  view: { suggestions: 'Suggestions', batches: 'Batches', reviewer: 'Reviewer' },
+  view: { suggestions: 'Suggestions', batches: 'Batches', reviewer: 'Reviewer', rules: 'Rules' },
   views: 'Improvements views',
   // a batch
   batch: (at: string) => `Batch reviewed ${at}`,
@@ -170,6 +170,7 @@ export const DECIDE = {
     rewrite: 'Rewritten',
     park: 'Parked',
     reject: 'Rejected',
+    keep: 'Kept',
   } satisfies Record<SuggestionVerdict, string>,
   verdictLine: (verdict: string, reason: string | null | undefined) =>
     reason ? `Reviewer: ${verdict}. ${reason}` : `Reviewer: ${verdict}`,
@@ -221,6 +222,7 @@ export const DECIDE = {
     'Each file is backed up first, and each change can be undone from its card. New sessions read the change from their start; running sessions keep what they read.',
   applyNothing: 'No approved change here can be written by Vitrine.',
   applyFiles: 'These files will be written:',
+  applyCount: (n: number) => `${n} ${n === 1 ? 'change' : 'changes'}`,
   applyCards:
     'These are files in a repository: each becomes a session to start, nothing is written now.',
   applyCopy: 'Not applied here: copy the text.',
@@ -322,4 +324,59 @@ export const DECIDE = {
   reviewOff: 'Turn the reviewer on first',
   nothingWaits: 'Nothing waits for a batch',
   statusFailed: 'The reviewer’s state could not be loaded.',
+} as const;
+
+/**
+ * The Rules view (docs/improvements.md, "Closing the loop"): the rules the loop applied with their
+ * recurrence and cost, each file against its size budget, and the prune batch.
+ */
+export const RULES = {
+  about:
+    'Rules the loop added to your instructions and skills, whether their problem came back since, and what they cost. Rules you wrote yourself are not listed and are never pruned.',
+  loadFailed: 'The rules could not be loaded.',
+  files: 'Size budgets',
+  rules: 'Rules the loop added',
+  none: 'The loop has not added a rule yet.',
+  budget: (chars: string, lines: string) => `${chars}; ${lines}`,
+  chars: (n: string, of: string | null) => (of ? `${n} of ${of} characters` : `${n} characters`),
+  lines: (n: string, of: string | null) => (of ? `${n} of ${of} lines` : `${n} lines`),
+  percent: (n: number) => `${n}% of its budget`,
+  near: 'At 90% of its budget or more: an addition must come with an equal cut, and a prune batch looks at it.',
+  cameBack: (n: number, days: number) =>
+    `came back ${n} ${n === 1 ? 'time' : 'times'} in ${days} ${days === 1 ? 'day' : 'days'}`,
+  notBack: 'has not come back',
+  notFollowed: (n: number) => `broken ${n} ${n === 1 ? 'time' : 'times'} since`,
+  cost: (tokens: string, perDay: string, usd: string | null) =>
+    usd
+      ? `about ${tokens} tokens × ${perDay} requests a day, about ${usd} a week`
+      : `about ${tokens} tokens × ${perDay} requests a day`,
+  costWhenUsed: (tokens: string) => `about ${tokens} tokens, read only when the skill is used`,
+  costNote: 'Tokens are characters ÷ 3.1, an approximation; the cost is cache reads at list price.',
+  applied: (when: string) => `Applied ${when}`,
+  reviewDue: (date: string) => `review due ${date}`,
+  reviewWasDue: (date: string) => `review was due ${date}`,
+  pruning: 'in a prune batch now',
+  brokenRules: 'Rules sessions broke',
+  brokenAbout: 'The reviewer found these rules already said what a session got wrong.',
+  broken: (n: number) => `${n} ${n === 1 ? 'time' : 'times'}`,
+  prune: 'Pruning',
+  pruneOn:
+    'Pruning is on: once a month, or when a file nears its budget, the reviewer looks again at the loop’s rules past their review date.',
+  pruneOff: 'Pruning is off.',
+  pruneSetting: 'Prune loop-added rules, in Settings',
+  /** The setting's name (settings-registry.ts), as the Settings page's search finds it. */
+  pruneSettingName: 'Prune loop-added rules',
+  nextDue: (date: string) => `Next prune due ${date}`,
+  dueNow: 'A prune is due now',
+  dueRules: (n: number) =>
+    n === 0
+      ? 'No rule is past its review date.'
+      : `${n} ${n === 1 ? 'rule is' : 'rules are'} past review.`,
+  lastPrune: (when: string) => `last ${when}`,
+  pruneNow: IMPROVE_ACTIONS.pruneNow,
+  pruneAsk: 'Start a prune batch now?',
+  pruneAbout: (n: number, usd: string) =>
+    `The reviewer looks at ${n} loop-added ${n === 1 ? 'rule' : 'rules'} past review and may spend up to ${usd} of your usage. Its proposals wait for you in Batches; nothing is written until you apply one.`,
+  pruneStarted: 'The reviewer started a prune batch',
+  pruneFailed: 'Could not start a prune batch',
 } as const;

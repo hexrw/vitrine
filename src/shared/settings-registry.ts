@@ -1528,6 +1528,15 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     default: false,
     helper: 'never',
   },
+  improvePrune: {
+    group: 'improvements',
+    type: 'boolean',
+    label: 'Prune loop-added rules',
+    description:
+      'Once a month, or when a file nears its size budget, the reviewer looks again at the rules the loop added that are past their review date, with how often their problem came back and what they cost, and proposes to keep, merge, shorten, move or remove each. You approve each change as in any batch. Rules you wrote yourself are never part of it.',
+    default: false,
+    helper: 'never',
+  },
 
   // ---------------------------------------------------------------------- vault
   // Whether the vault answers and how long it stays open are the owner's alone: a planted

@@ -629,6 +629,10 @@ describe('the Mac-only list', () => {
     expect(macOnlyRoute('POST', '/api/improve/apply/batch/ab-00000001/undo')).toBe(true);
     expect(macOnlyRoute('POST', '/api/improve/changes/sg-00000001')).toBe(false);
     expect(MAC_ONLY_SETTINGS.has('improveApply')).toBe(true);
+    // The loop's rules read this machine's instruction files; Prune now spends the owner's usage.
+    expect(macOnlyRoute('GET', '/api/improve/rules')).toBe(true);
+    expect(macOnlyRoute('POST', '/api/improve/prune')).toBe(true);
+    expect(MAC_ONLY_SETTINGS.has('improvePrune')).toBe(true);
     expect(routeAnswer('PATCH', '/api/slot/config')).toBe('mac-only');
     expect(routeAnswer('GET', '/api/slot/config')).toBe('device');
     expect(routeAnswer('GET', '/api/nothing-like-it')).toBeNull();

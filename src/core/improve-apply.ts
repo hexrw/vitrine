@@ -18,6 +18,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { FILE_BUDGETS, type FileBudget, linesOf } from '../shared/improve-budgets.ts';
 import type { ImproveApplyEntry } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import { homeDir } from './paths.ts';
@@ -202,7 +203,7 @@ function onlyAt(hay: string, needle: string): number {
  */
 export function placeText(content: string, p: Placement): Placed | null {
   const text = trimBreaks(p.text);
-  if (!text) return null;
+  if (!text && !p.replaces) return null;
   const span = p.heading ? sectionSpan(content, p.heading) : { start: 0, end: content.length };
   if (!span) return null;
   const region = content.slice(span.start, span.end);
@@ -211,6 +212,18 @@ export function placeText(content: string, p: Placement): Placed | null {
     const at = replaces ? onlyAt(region, replaces) : -1;
     if (at < 0) return null;
     const from = span.start + at;
+    if (!text) {
+      // A removal (a prune's "remove"): the lines go, with the line break after them when they
+      // were whole lines.
+      const whole =
+        (from === 0 || content[from - 1] === '\n') && content[from + replaces.length] === '\n';
+      const removed = whole ? `${replaces}\n` : replaces;
+      return {
+        text: content.slice(0, from) + content.slice(from + removed.length),
+        added: '',
+        removed,
+      };
+    }
     return {
       text: content.slice(0, from) + text + content.slice(from + replaces.length),
       added: text,
@@ -259,23 +272,20 @@ export function needsTick(replaces: string | null | undefined, text: string): bo
 
 // ------------------------------------------------------------------ budgets
 
-interface Budget {
-  chars?: number;
-  lines?: number;
-  label: string;
-}
-
-/** The size budgets (the design's section 9); a section's own limit is the project page's. */
-export const BUDGETS: Record<ApplyKind, Budget | null> = {
-  global: { chars: 20_000, lines: 150, label: 'The global instructions' },
-  local: { lines: 200, label: "The project's CLAUDE.local.md" },
-  // 5,000 tokens at about 3.1 characters a token: only that much comes back after a compaction.
-  skill: { chars: 15_500, label: "The skill's body" },
+/**
+ * The size budgets per kind written, from the one table (src/shared/improve-budgets.ts); a
+ * section's own limit is the project page's.
+ */
+export const BUDGETS: Record<ApplyKind, FileBudget | null> = {
+  global: FILE_BUDGETS.global,
+  local: FILE_BUDGETS.local,
+  skill: FILE_BUDGETS.skill,
   section: null,
 };
 
-const lineCount = (s: string) => (s === '' ? 0 : s.replace(/\n$/, '').split('\n').length);
-const skillBody = (s: string) => {
+const lineCount = linesOf;
+/** A skill's text without its frontmatter: what its budget counts. */
+export const skillBody = (s: string): string => {
   const fm = markedBlocks(s)[0];
   return s.startsWith('---') && fm ? s.slice(fm.length) : s;
 };

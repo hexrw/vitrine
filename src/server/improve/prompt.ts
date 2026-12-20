@@ -139,8 +139,24 @@ const LIMITS = `## Limits
 At most ${RUN_TURNS} turns and ${RUN_TOOL_CALLS} tool calls. If you cannot finish, record verdicts for what you
 finished and stop; the rest goes to the next run.`;
 
-/** The reviewer's system prompt. */
-export function reviewerPrompt(applyMode = APPLY_MODE_ON): string {
+/** The prune batch's section (docs/improvements.md, "Closing the loop"): only in a prune run. */
+export const PRUNE_MODE = `## Prune mode
+Each suggestion in a prune batch is one rule the loop added that is past its review date. Its
+replaced rule is the rule exactly as it stands in its target; its what and why say when it was
+applied, under which heading, how often its problem came back since (recurrence), how often a
+later session broke it ("covered, not followed") and what it costs (tokens, requests a day,
+dollars a week). For each, one verdict, with the rule's own topic key:
+- keep: it earns its place (no change; it is due again in 60 days).
+- rewrite with a change: shorten it, merge it with a rule it repeats (replace both, as one block,
+  when they are next to each other), or move it (the change adds it at its new place: a skill or
+  a path-scoped rule; the old one goes in a later prune).
+- rewrite with a change whose replaces is the rule and whose text is empty: remove it, when its
+  problem has not come back and the cost is not worth it, or another rule covers it.
+A rule broken again and again ("not followed") may need a hook or a skill rather than more words:
+say so in the reason. Never park; never touch a rule outside the batch.`;
+
+/** The reviewer's system prompt; a prune batch's gains its Prune mode section. */
+export function reviewerPrompt(applyMode = APPLY_MODE_ON, pruneMode = false): string {
   return [
     INTRO,
     DATA,
@@ -153,6 +169,7 @@ export function reviewerPrompt(applyMode = APPLY_MODE_ON): string {
     MAY_WRITE,
     NOTES,
     ...(applyMode ? [APPLY_MODE] : []),
+    ...(pruneMode ? [PRUNE_MODE] : []),
     LIMITS,
   ].join('\n\n');
 }
@@ -160,4 +177,9 @@ export function reviewerPrompt(applyMode = APPLY_MODE_ON): string {
 /** The run's first message: which batch, and where to start. */
 export function reviewMessage(runId: string, count: number): string {
   return `Review batch ${runId}: ${count} suggestion${count === 1 ? '' : 's'} wait in it. Start with get_batch.`;
+}
+
+/** A prune run's first message. */
+export function pruneMessage(runId: string, count: number): string {
+  return `Prune batch ${runId}: ${count} loop-added rule${count === 1 ? '' : 's'} past ${count === 1 ? 'its' : 'their'} review date. Start with get_batch.`;
 }
