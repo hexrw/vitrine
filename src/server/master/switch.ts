@@ -3,7 +3,7 @@
 // (src/cli/master.ts); it works on the store, with or without the server running. The server's own
 // Off (Master.off) also stops the answer being written, and its events tick stops one when Off
 // came another way (the command, Settings).
-import { and, desc, eq, gte, ne } from 'drizzle-orm';
+import { and, desc, eq, gte, notInArray } from 'drizzle-orm';
 import { type Db, newId } from '../../core/db.ts';
 import * as t from '../../core/schema.ts';
 import { getSettings, setSettings } from '../../core/settings.ts';
@@ -70,11 +70,13 @@ export function switchActs(db: Db, on: boolean, now: number): Switched {
   return { acts, was, staled: 0 };
 }
 
-/** Entries the master posted on events since `since` (the caps count them). */
+/** Entries the master posted on events since `since` (the caps count them; not check-ins). */
 export function eventsSince(db: Db, since: number): number {
   return db
     .select({ id: t.masterEvents.id })
     .from(t.masterEvents)
-    .where(and(ne(t.masterEvents.kind, 'switch'), gte(t.masterEvents.at, since)))
+    .where(
+      and(notInArray(t.masterEvents.kind, ['switch', 'checkin']), gte(t.masterEvents.at, since)),
+    )
     .all().length;
 }

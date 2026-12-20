@@ -130,6 +130,7 @@ export const PALETTE = {
   'composio-connect': 'advanced',
   master: 'advanced',
   'master-memory': 'advanced',
+  'master-check-in': 'advanced',
   helper: 'both',
   // Reminders live on the Calendar page.
   remind: 'advanced',

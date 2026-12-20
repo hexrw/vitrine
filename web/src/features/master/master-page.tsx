@@ -11,6 +11,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
 import {
+  masterCheckIn,
   masterOff,
   masterOn,
   newMasterConversation,
@@ -36,8 +37,9 @@ import { loadDraft, PromptBox } from '@/features/conversation/prompt-box';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { useNow } from '@/hooks/use-now';
 import { MASTER } from '@/lib/glossary';
-import { MASTER_TEXT, MEMORY_TEXT } from '@/lib/glossary-master';
+import { CHECKIN_TEXT, MASTER_TEXT, MEMORY_TEXT } from '@/lib/glossary-master';
 import { actsSwitchOn, boxNote, cannotSend, money, repliesUnder, submitOf } from '@/lib/master';
+import { checkInLine } from '@/lib/master-checkins';
 import { MASTER_DRAFT, masterBox } from '@/lib/prompt-box';
 import { cn } from '@/lib/utils';
 import { Message } from './master-message';
@@ -134,6 +136,12 @@ export function MasterPage(): ReactNode {
   const under = repliesUnder(messages);
   const hostedOf = (id: string) => hostedList?.find((h) => h.id === id);
   const actsOn = actsSwitchOn(state?.acts ?? settings?.masterActs);
+  // Scheduled check-ins: the quiet line (off, or the next time) and the last one's outcome.
+  const checkIns = checkInLine(state?.checkIns);
+  const checkInNow = () =>
+    void run(masterCheckIn).then((ok) => {
+      if (ok) follow.atEnd.current = true;
+    });
   // The stop switch, one function for the header's switch and the palette (switch.ts on the server).
   const switchActs = (on: boolean) =>
     void run(on ? masterOn : masterOff).then(() =>
@@ -203,6 +211,27 @@ export function MasterPage(): ReactNode {
             <p role="status" className="mt-2 text-sm text-waiting-ink">
               {MASTER_TEXT.actsOff}
             </p>
+          )}
+          {checkIns && (
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p
+                role="status"
+                aria-label={CHECKIN_TEXT.name}
+                className="text-muted-foreground text-xs"
+              >
+                {checkIns}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7"
+                title={CHECKIN_TEXT.nowHint}
+                disabled={Boolean(answering)}
+                onClick={checkInNow}
+              >
+                {CHECKIN_TEXT.now}
+              </Button>
+            </div>
           )}
         </header>
 

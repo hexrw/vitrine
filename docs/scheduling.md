@@ -67,6 +67,7 @@ Pending for this session: 1 of 3. Chain: 2 of 5. vitrine wake --cancel w-3f2a9c1
 
 - **Gaps.** Two ticks more than two minutes apart: the gap is recorded in `clock_gaps`, `down` when the server started after the last tick it kept (`<data>/scheduler.json`), else `asleep`. The tick that saw a gap delivers nothing; the next one, a normal interval on, does (after a dark wake the Mac may sleep again within seconds). A deploy inside two minutes is no gap: the first tick delivers what came due.
 - **Late.** A wake-up's late window is 15 minutes: inside it, on time; later, delivered once, the hook saying how late and why (the gap that held it); more than 7 days late, held for the owner.
+- **The master's check-ins** ride on the same tick (`checkIns` in `SchedulerOptions`, `Master.checkInTick`): a slot of `masterCheckInTimes` is decided once, on a settled tick; one missed while the Mac slept or the server was down runs once after, only under 3 hours late, several folding into one; never two within 30 minutes. The tick starts the master's turn and never waits for it ([master.md](master.md), "Check-ins").
 - **Many due at once.** Oldest first, through the daemon's one-at-a-time wake queue; at most `scheduledStartsPer10Min` (6) delivered per ten minutes and none while `scheduledAtOnce` (3) woken sessions work; the rest wait and say so.
 
 ### What a due wake-up does

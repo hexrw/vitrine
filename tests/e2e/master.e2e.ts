@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, HostedSessionsResponse } from '@shared/types';
+import { CHECK_IN_TEXT } from './master-sdk.ts';
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message the master' });
 const chat = (page: Page) => page.getByRole('list', { name: 'Master' });
@@ -250,4 +251,19 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   await page.request.delete(`/api/hosted-sessions/${notes.id}`, { headers });
   await page.request.delete(`/api/hosted-sessions/${docs.id}`, { headers });
   expect(problems).toEqual([]);
+});
+
+test('Check in now posts a check-in into the chat, marked as one, with check-ins off', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto('/master');
+  const line = page.getByRole('status', { name: 'Check-ins' });
+  await expect(line).toContainText('Check-ins are off');
+  await page.getByRole('button', { name: 'Check in now' }).click();
+  // One entry marked as the check-in the owner asked for, with the fake model's text.
+  const entry = chat(page).locator('[data-master-checkin="owner"]').last();
+  await expect(entry).toContainText('Check-in you asked for');
+  await expect(entry).toContainText(CHECK_IN_TEXT);
+  await expect(line).toContainText('was sent');
 });

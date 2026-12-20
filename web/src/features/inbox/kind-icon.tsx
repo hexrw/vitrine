@@ -36,6 +36,7 @@ const ICONS: Record<string, LucideIcon> = {
   archived: Archive,
   'helper-limit': Gauge,
   'master-limit': Gauge,
+  'master-checkin': CalendarClock,
   'plugin-update': Puzzle,
   cache: Hourglass,
   store: Database,

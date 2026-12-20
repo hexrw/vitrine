@@ -96,6 +96,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'master-checkin',
+    label: 'Check-in',
+    description:
+      'The master wrote a check-in at one of its set times; a newer one replaces it while it waits.',
+    severity: 'info',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'plugin-update',
     label: 'Plugin update',
     description: 'A newer version of an installed plugin is in its marketplace.',
@@ -323,6 +332,7 @@ export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
   'herdr-import': { label: 'Import from herdr', path: '/settings?q=herdr' },
   agenda: { label: 'Agenda', path: '/agenda' },
   improvements: { label: 'Improvements', path: '/improvements?view=batches' },
+  master: { label: 'Master', path: '/master' },
 };
 
 export const isInboxPage = (value: string): value is InboxPage => Object.hasOwn(INBOX_PAGES, value);

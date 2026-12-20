@@ -163,6 +163,8 @@ export function masterRoutes(
 
   app.post(`${MASTER_PREFIX}/off`, (c) => answer(c, () => master.off()));
   app.post(`${MASTER_PREFIX}/on`, (c) => answer(c, () => master.on()));
+  // Check in now (Mac-only, src/server/mac-only.ts): held is refused with why.
+  app.post(`${MASTER_PREFIX}/check-in`, (c) => answer(c, () => master.checkInNow()));
 
   app.post(`${MASTER_PREFIX}/cards/:id`, async (c) => {
     const input = await body(c.req.raw).catch(() => ({}) as Record<string, unknown>);

@@ -7,6 +7,7 @@
 // done, 2 refused, 1 otherwise.
 import { open } from '../core/db.ts';
 import { getSettings } from '../core/settings.ts';
+import { checkInLine, checkInStatus } from '../server/master/checkin-log.ts';
 import {
   actsOf,
   EVENTS_PER_DAY,
@@ -15,6 +16,7 @@ import {
   switchActs,
 } from '../server/master/switch.ts';
 import { settingOf } from '../shared/settings-registry.ts';
+import { clockText } from '../shared/time-format.ts';
 import type { MasterActs } from '../shared/types.ts';
 import { CliError, type CommandSpec, type Input } from './args.ts';
 
@@ -43,6 +45,7 @@ function status(input: Input): void {
         today: eventsSince(db, startOfDay(now)),
         perDay: settings.masterEventsPerDay ?? EVENTS_PER_DAY,
       },
+      checkIns: checkInStatus(db, now),
     };
     if (input.flag('json')) {
       console.log(JSON.stringify(out, null, 2));
@@ -56,6 +59,8 @@ function status(input: Input): void {
         `Entries on events: ${e.hour} of ${e.perHour} this hour, ${e.today} of ${e.perDay} today`,
       );
     }
+    const prefs = { timeFormat: settings.timeFormat ?? null };
+    console.log(checkInLine(out.checkIns, (ms) => clockText(ms, prefs)));
   } finally {
     db.sqlite.close();
   }

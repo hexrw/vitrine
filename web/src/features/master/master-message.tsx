@@ -9,6 +9,7 @@ import { StepLine } from '@/features/conversation/step-line';
 import { RowLink } from '@/features/helper/helper-rows';
 import { MASTER_TEXT } from '@/lib/glossary-master';
 import { endNote, stepLabel } from '@/lib/master';
+import { checkInMark } from '@/lib/master-checkins';
 import { Card, RememberCard } from './master-cards';
 import { NoteBody } from './master-note';
 
@@ -77,8 +78,15 @@ export function Message({
     );
   }
   const end = endNote(message);
+  // A check-in the master wrote at a set time (or for Check in now): marked so, with its time.
+  const mark = checkInMark(message);
   return (
-    <li className="grid gap-2" aria-busy={answering || undefined}>
+    <li
+      className="grid gap-2"
+      aria-busy={answering || undefined}
+      data-master-checkin={mark ? message.checkIn?.by : undefined}
+    >
+      {mark && <p className="text-muted-foreground text-xs">{mark}</p>}
       {message.steps.length > 0 && (
         <ul className="grid gap-0.5 text-muted-foreground text-xs">
           {message.steps.map((step, i) => (

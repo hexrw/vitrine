@@ -96,6 +96,7 @@ interface Parts {
   picks: MasterTarget[];
   direct: MasterMessage['direct'];
   note: MasterNote | null;
+  checkIn?: MasterMessage['checkIn'];
   navigate: string | null;
 }
 
@@ -108,6 +109,7 @@ function partsOf(text: string | null): Parts {
     picks: Array.isArray(v.picks) ? v.picks : [],
     direct: v.direct ?? null,
     note: v.note ?? null,
+    checkIn: v.checkIn ?? null,
     navigate: typeof v.navigate === 'string' ? v.navigate : null,
   };
 }
@@ -172,6 +174,7 @@ export function addMessage(
     picks?: MasterTarget[];
     direct?: MasterMessage['direct'];
     note?: MasterNote | null;
+    checkIn?: MasterMessage['checkIn'];
     model?: string | null;
     now: number;
   },
@@ -183,6 +186,7 @@ export function addMessage(
     picks: input.picks ?? [],
     direct: input.direct ?? null,
     note: input.note ?? null,
+    checkIn: input.checkIn ?? null,
     navigate: null,
   };
   const row: MessageRow = {
@@ -215,6 +219,7 @@ export function saveMessage(db: Db, message: MasterMessage, endedAt: number | nu
     picks: message.picks,
     direct: message.direct ?? null,
     note: message.note ?? null,
+    checkIn: message.checkIn ?? null,
     navigate: message.navigate ?? null,
   };
   db.update(t.masterMessages)

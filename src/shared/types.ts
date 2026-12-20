@@ -1765,6 +1765,10 @@ export interface AppSettings {
   masterMemory?: boolean;
   /** Up to three notes from a conversation when it closes, on the cheapest model. Default true. */
   masterMemoryNotes?: boolean;
+  /** Scheduled check-ins: the master writes one at each of masterCheckInTimes. Default false. */
+  masterCheckIns?: boolean;
+  /** Local times of day for check-ins, HH:MM, at most 6. Default ['09:00']. */
+  masterCheckInTimes?: string[];
   /** Kinds of notification (src/shared/inbox-kinds.ts) not raised at all. Default: the kinds off by default. */
   inboxMuted?: string[];
   /** Days a notification is kept after it was last raised, 1 to 365. Default 30. */
@@ -6525,6 +6529,9 @@ export interface HelperUndo {
 //   POST   /api/master/off             Master acts off: the answer stops, open cards go stale
 //   POST   /api/master/on              Master acts back to what it was before Off (When spoken to
 //                                      when nothing says)
+//   POST   /api/master/check-in        Check in now: one check-in by the same path as a scheduled
+//                                      one, with its holds -> MasterState; 409 with why when held.
+//                                      Mac-only (src/server/mac-only.ts)
 
 /** An act the master can propose or do on a session. */
 export type MasterCardKind =
@@ -6678,6 +6685,8 @@ export interface MasterMessage {
   links: HelperRow[];
   cards: MasterCard[];
   note?: MasterNote | null;
+  /** A check-in the master wrote at a set time (or for Check in now), not an answer to the owner. */
+  checkIn?: { at: number; by: 'schedule' | 'owner' } | null;
   navigate?: string | null;
   error?: string | null;
   model?: string | null;
@@ -6707,6 +6716,45 @@ export interface MasterState {
   problem: string | null;
   /** Sessions watched for their reply. */
   watching: { hosted: string; title: string; since: number }[];
+  /** Scheduled check-ins: on or off, the next time, the last one's outcome. Absent from older servers. */
+  checkIns?: MasterCheckIns | null;
+}
+
+/** Why a check-in was held (docs/master.md, "Check-ins"). */
+export type MasterCheckInHold =
+  | 'master-off'
+  | 'acts-off'
+  | 'answering'
+  | 'budget'
+  | 'limit'
+  | 'recent';
+
+/** sent: posted; nothing: nothing new, no model call; held; stopped by the switch; failed. */
+export type MasterCheckInOutcome = 'sent' | 'nothing' | 'held' | 'stopped' | 'failed';
+
+/** One check-in as decided: by the schedule at a slot, or by the owner's Check in now. */
+export interface MasterCheckIn {
+  /** The time it was due; for Check in now, when it was pressed. */
+  slot: number;
+  /** When it was decided. */
+  at: number;
+  by: 'schedule' | 'owner';
+  outcome: MasterCheckInOutcome;
+  hold?: MasterCheckInHold | null;
+  /** Why it was held, stopped or failed, in words. */
+  why?: string | null;
+  /** The chat entry it posted. */
+  message?: string | null;
+}
+
+export interface MasterCheckIns {
+  /** The setting masterCheckIns. */
+  on: boolean;
+  /** masterCheckInTimes, valid ones only, earliest first. */
+  times: string[];
+  /** The next time one is due while on, else null. */
+  nextAt: number | null;
+  last: MasterCheckIn | null;
 }
 
 export type MasterEvent =
@@ -6844,7 +6892,8 @@ export type InboxPage =
   | 'settings'
   | 'herdr-import'
   | 'agenda'
-  | 'improvements';
+  | 'improvements'
+  | 'master';
 
 /** What a notification is about, as the server found it. */
 export interface InboxAbout {
