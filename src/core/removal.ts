@@ -18,7 +18,7 @@
 
 import type { SQLQueryBindings } from 'bun:sqlite';
 import { lstatSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { RemoveRefused, SessionRemovalResponse, WorkItemRemoval } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
@@ -298,8 +298,9 @@ function runStep(db: Db, step: Step): void {
 
 // ------------------------------------------------------------------ who may go
 
-const USABLE = /^[\w.-]{1,200}$/;
-const usable = (id: string) => USABLE.test(id) && !/^\.+$/.test(id);
+// An id names a file only when it cannot leave its folder: never `.`, `..` or a hidden name.
+const USABLE = /^[\w-][\w.-]{0,199}$/;
+const usable = (id: string) => USABLE.test(id);
 
 /**
  * Which of the named sessions may go and which may not, and why. An id is a hosted record's or a
@@ -367,18 +368,29 @@ function placeholders(db: Db, sessions: readonly string[]): string[] {
 
 // ------------------------------------------------------------------ files
 
-/** Vitrine's own files of these sessions and hosted records under its data folder. */
+/** `name` in `folder`, when it lies strictly inside it, one level down; null otherwise. */
+function inside(folder: string, name: string): string | null {
+  const base = resolve(folder);
+  const path = resolve(base, name);
+  const rel = relative(base, path);
+  return rel && rel !== '..' && !isAbsolute(rel) && !rel.includes(sep) ? path : null;
+}
+
+/**
+ * Vitrine's own files of these sessions and hosted records under its data folder, each strictly
+ * inside its own folder there. A link among them is removed as a link, never followed.
+ */
 export function sessionFiles(sessions: readonly string[], hosted: readonly string[]): string[] {
   const home = homeDir();
+  const screens = join(home, 'terminals', 'screens');
   return [
-    ...sessions.filter(usable).flatMap((id) => [join(home, 'files', id), join(home, 'hooks', id)]),
+    ...sessions
+      .filter(usable)
+      .flatMap((id) => [inside(join(home, 'files'), id), inside(join(home, 'hooks'), id)]),
     ...hosted
       .filter(usable)
-      .flatMap((id) => [
-        join(home, 'attachments', id),
-        join(home, 'terminals', 'screens', `${id}.screen`),
-      ]),
-  ];
+      .flatMap((id) => [inside(join(home, 'attachments'), id), inside(screens, `${id}.screen`)]),
+  ].filter((path): path is string => path !== null);
 }
 
 /** How many files a path holds and their size; links are counted, never followed. */
