@@ -29,6 +29,7 @@
 // or by typing, on the entry chosen. Closed without starting, it gives the focus back to what
 // opened it.
 
+import { settingOf } from '@shared/settings-registry';
 import { fitSnippet } from '@shared/snippet';
 import type {
   HostedCloneHere,
@@ -40,6 +41,7 @@ import type {
   ProjectSummary,
 } from '@shared/types';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import {
   Check,
   CloudDownload,
@@ -77,7 +79,7 @@ import {
   useCreateHosted,
   useCreateWorktree,
 } from '@/api/hosted';
-import { boardQuery, projectsQuery } from '@/api/queries';
+import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
 import { IconMark } from '@/components/icon-mark';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -148,6 +150,16 @@ import {
   searchSize,
   stillChosen,
 } from '@/lib/resume-list';
+import {
+  promptFollows,
+  promptIsTickets,
+  promptOnPick,
+  promptOpened,
+  promptOwn,
+  promptRequest,
+  promptTyped,
+  ticketPrompt,
+} from '@/lib/ticket-prompt';
 import { whereAfterTicket } from '@/lib/ticket-search';
 import { cn } from '@/lib/utils';
 import { HitSnippet } from '../search/hit-snippet';
@@ -165,6 +177,9 @@ import { type Cloned, GitHubSource, useGitHubSource } from './github-source';
 import { type Ticket, TicketField } from './ticket-field';
 
 /** How long typing rests before the server checks a folder or a base. */
+/** The setting that holds a ticket's first prompt, by its name on the Settings page. */
+const TICKET_WORDS = settingOf('ticketStartPrompt')?.label ?? '';
+
 const CHECK_MS = 300;
 /** How long typing rests before a folder typed that is not there is said to be so. */
 const PAUSE_MS = 700;
@@ -613,7 +628,7 @@ function NewTab({
     prompt: useId(),
     trust: useId(),
   };
-  const promptField = useRef<HTMLTextAreaElement>(null);
+  const promptBox = useRef<HTMLTextAreaElement>(null);
   const { host, hosted, projectsData } = known;
   const mode = modeOn('new', choice.mode);
   const { projectChosen, projectId, project, otherPath, placeNow, placePath, cloned } = choice;
@@ -642,7 +657,13 @@ function NewTab({
         : [];
 
   const [ticketChosen, setTicket] = useState<Ticket | null>(
-    seed.ticket ? { key: seed.ticket.trim().toUpperCase(), title: seed.ticketTitle ?? null } : null,
+    seed.ticket
+      ? {
+          key: seed.ticket.trim().toUpperCase(),
+          title: seed.ticketTitle ?? null,
+          url: seed.ticketUrl ?? null,
+        }
+      : null,
   );
   const ticketList = mode === 'project' ? (tickets ?? []) : [];
   // The project's own entry for it, by its key or by another of the same issue's (#1614 for
@@ -652,6 +673,7 @@ function NewTab({
     ? {
         key: ticketKnown?.key ?? ticketChosen.key,
         title: ticketChosen.title ?? ticketKnown?.title ?? null,
+        url: ticketChosen.url ?? ticketKnown?.url ?? null,
       }
     : null;
 
@@ -683,7 +705,15 @@ function NewTab({
   const name = nameTyped ?? (ticket ? worktreeNameOf(ticket.key) : '');
   const [baseTyped, setBase] = useState<string | null>(null);
   const base = baseTyped ?? whereFolder?.base ?? '';
-  const [prompt, setPrompt] = useState(seed.prompt ?? '');
+  // The First prompt: with a ticket picked (and ticketStartsWork on) the prompt the session starts
+  // with, as the server makes it, until the person changes it (lib/ticket-prompt.ts).
+  const settings = useQuery(settingsQuery).data?.settings;
+  const ticketWords = ticketPrompt(ticket, settings);
+  const [promptField, setPromptField] = useState(() => promptOpened(seed.prompt));
+  const following = promptFollows(promptField, ticketWords);
+  if (following !== promptField) setPromptField(following);
+  const prompt = following.text;
+  const setPrompt = (text: string) => setPromptField(promptTyped(text));
   const [trustChosen, setTrust] = useState<boolean | null>(null);
   // The worktree made for this session already, when starting it failed after.
   const [made, setMade] = useState<string | null>(null);
@@ -771,16 +801,20 @@ function NewTab({
           here,
           where,
           another: !!here && anotherBeside === here.id,
-          typed: typedForNew(prompt, titleTyped, seed.title),
+          typed: typedForNew(promptOwn(following), titleTyped, seed.title),
         });
   const opening = action === 'open';
   useLayoutEffect(() => onAction(action), [action, onAction]);
   // Start another here moves the focus to the first prompt once it shows.
   const toPrompt = useRef(false);
+  const promptEdited = useRef(following.edited);
+  promptEdited.current = following.edited;
   useEffect(() => {
     if (opening || !toPrompt.current) return;
     toPrompt.current = false;
-    promptField.current?.focus();
+    promptBox.current?.focus();
+    // The ticket's prompt shown: chosen whole, so what is typed replaces it.
+    if (promptBox.current && !promptEdited.current) promptBox.current.select();
   }, [opening]);
 
   const submit = async () => {
@@ -809,7 +843,8 @@ function NewTab({
       {
         cwd: folder,
         title: title || null,
-        prompt: prompt.trim() || null,
+        // A ticket's prompt is made by the server; a typed one goes as typed.
+        ...promptRequest(following, ticket),
         trust,
         ...(size ? { cols: size.cols, rows: size.rows } : {}),
       },
@@ -849,6 +884,7 @@ function NewTab({
     setWhereBefore(after.before);
     setMade(null);
     setTicket(next);
+    setPromptField(promptOnPick);
   };
 
   const otherFolder = choice.otherFolder;
@@ -993,7 +1029,7 @@ function NewTab({
                 </Field>
                 <Field id={ids.prompt} label={TERMINAL.firstPrompt}>
                   <Textarea
-                    ref={promptField}
+                    ref={promptBox}
                     id={ids.prompt}
                     rows={2}
                     value={prompt}
@@ -1007,6 +1043,20 @@ function NewTab({
                     }}
                     className="min-h-16 pointer-coarse:text-base"
                   />
+                  {promptIsTickets(following, ticketWords) && (
+                    // One quiet line: what the words do, and where they are set.
+                    <p className="text-muted-foreground text-xs">
+                      {TERMINAL.ticketStarts}{' '}
+                      <Link
+                        to="/settings"
+                        search={{ q: TICKET_WORDS }}
+                        className="rounded-sm text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+                      >
+                        {TERMINAL.ticketStartsWhere}
+                      </Link>
+                      .
+                    </p>
+                  )}
                   {recent.length > 0 && (
                     // The latest first prompts, one line each: a click takes one.
                     <ul aria-label={TERMINAL.recentPrompts} className="grid min-w-0 gap-0.5">

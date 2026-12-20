@@ -32,6 +32,8 @@ export interface NewSessionSeed {
   ticket?: string | null;
   /** The ticket's own title, for as long as the project's tickets are not loaded (or lack it). */
   ticketTitle?: string | null;
+  /** The ticket's page at its tracker, when the page that opens the dialog knows it. */
+  ticketUrl?: string | null;
   title?: string | null;
   /** A Claude session to resume, by id: the dialog opens on Resume. */
   resume?: string | null;
@@ -373,11 +375,13 @@ export function ticketSeed(
   key: string,
   title: string | null,
   projectId: string | null,
+  url: string | null = null,
 ): NewSessionSeed {
   return {
     ...(projectId ? { project: projectId } : {}),
     ticket: key.trim(),
     ...(title?.trim() ? { ticketTitle: title.trim() } : {}),
+    ...(url?.trim() ? { ticketUrl: url.trim() } : {}),
   };
 }
 

@@ -29,7 +29,8 @@ import {
 } from '@/lib/ticket-search';
 import { Chosen, Combo } from './dialog-parts';
 
-export type Ticket = { key: string; title: string | null };
+/** A ticket chosen; its link when a source or the project's ticket gave one. */
+export type Ticket = { key: string; title: string | null; url?: string | null };
 
 const GROUP_HEADING: Record<Exclude<TicketGroup, null>, string> = {
   open: TERMINAL.openTickets,
@@ -246,7 +247,7 @@ export function TicketField({
             value={row.value}
             onSelect={() => {
               setChosenValue({ key: row.key, value: row.value });
-              pick({ key: row.key, title: row.title });
+              pick({ key: row.key, title: row.title, url: row.url });
             }}
             className="items-start gap-2 pointer-coarse:py-3 [&>svg]:mt-0.5"
           >
