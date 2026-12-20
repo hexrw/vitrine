@@ -22,7 +22,6 @@ import { loadSpendChart } from '@/lazy';
 import { isoDay, shortDay } from '@/lib/days';
 import { formatDate } from '@/lib/format';
 import { USAGE } from '@/lib/glossary-usage';
-import { displayTitle } from '@/lib/names';
 import type { UsageSearch, UsageSplit } from '@/lib/route-search';
 import { duration } from '@/lib/timeline';
 import { modelName } from '@/lib/usage';
@@ -42,6 +41,7 @@ import {
   rangeOf,
   spanOf,
   tokensShort,
+  usageSessionName,
 } from '@/lib/usage-history';
 import { cn } from '@/lib/utils';
 import { Chips } from '../session/insights/parts';
@@ -247,18 +247,28 @@ function TopSessions({ rows, cost }: { rows: readonly TopSession[]; cost: boolea
       ) : (
         <ol className="grid gap-2.5">
           {rows.map((s) => {
-            const title = displayTitle(s);
+            const named = usageSessionName(s);
             return (
               <li key={s.id} className="flex min-w-0 items-baseline gap-3 text-sm">
                 <span className="min-w-0 flex-1">
-                  <Link
-                    from="/usage"
-                    to="/usage"
-                    search={(prev) => ({ ...prev, session: s.id })}
-                    className="block truncate text-foreground no-underline hover:underline"
-                  >
-                    {title.ticket ? `${title.ticket} ${title.name}` : title.name}
-                  </Link>
+                  {named.link ? (
+                    <Link
+                      from="/usage"
+                      to="/usage"
+                      search={(prev) => ({ ...prev, session: s.id })}
+                      className="block truncate text-foreground no-underline hover:underline"
+                    >
+                      {named.text}
+                    </Link>
+                  ) : (
+                    <span
+                      className="block truncate text-muted-foreground"
+                      title={USAGE.removedNote}
+                      data-removed-session={s.id}
+                    >
+                      {named.text}
+                    </span>
+                  )}
                   <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-muted-foreground text-xs">
                     {s.project && <span className="truncate">{s.project}</span>}
                     {s.agents > 0 && <span>{USAGE.agents(s.agents)}</span>}
@@ -286,7 +296,7 @@ function TopAgents({ rows, cost }: { rows: readonly TopAgent[]; cost: boolean })
       ) : (
         <ol className="grid gap-2.5">
           {rows.map((a) => {
-            const session = displayTitle({ id: a.sessionId, ...a.session });
+            const session = usageSessionName({ id: a.sessionId, ...a.session });
             return (
               <li
                 key={`${a.sessionId}/${a.agentId}`}
@@ -297,14 +307,23 @@ function TopAgents({ rows, cost }: { rows: readonly TopAgent[]; cost: boolean })
                     <span className="font-medium">{a.kind}</span>
                     {a.label && <span className="text-muted-foreground"> · {a.label}</span>}
                   </span>
-                  <Link
-                    from="/usage"
-                    to="/usage"
-                    search={(prev) => ({ ...prev, session: a.sessionId })}
-                    className="block truncate text-muted-foreground text-xs no-underline hover:underline"
-                  >
-                    {USAGE.ofSession(session.name)}
-                  </Link>
+                  {session.link ? (
+                    <Link
+                      from="/usage"
+                      to="/usage"
+                      search={(prev) => ({ ...prev, session: a.sessionId })}
+                      className="block truncate text-muted-foreground text-xs no-underline hover:underline"
+                    >
+                      {USAGE.ofSession(session.text)}
+                    </Link>
+                  ) : (
+                    <span
+                      className="block truncate text-muted-foreground text-xs"
+                      title={USAGE.removedNote}
+                    >
+                      {USAGE.ofSession(session.text)}
+                    </span>
+                  )}
                 </span>
                 <span className="shrink-0 font-medium tabular-nums">{figure(a.total, cost)}</span>
               </li>

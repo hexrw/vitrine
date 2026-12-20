@@ -1,6 +1,9 @@
 // Removing for good (src/core/removal.ts, src/core/removed.ts; the routes in
 // src/server/lifecycle.ts): every column that holds a session's id is named; what goes, what stays
-// and what loses its link only; the refused ones keep everything; usage totals do not change;
+// and what loses its link only; the refused ones keep everything; usage totals do not change, and
+// no answer of the Usage page's routes does (per project and ticket too, after a sync, a backfill
+// and a day's rollup), while the kept rows show the session nowhere else; a session that comes
+// back counts its usage once;
 // Vitrine's own files go and nothing outside its data folder; sync, the history import and the
 // backfill do not bring a removed session back, and a transcript written again does; placeholder
 // work items go with their last session; a removed work item stays gone on a mention and comes
@@ -21,10 +24,13 @@ import { dirname, join } from 'node:path';
 import { is } from 'drizzle-orm';
 import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { Hono } from 'hono';
+import { dayOf } from '../src/core/calendar.ts';
+import { dayView } from '../src/core/days.ts';
 import { open } from '../src/core/db.ts';
 import { parsePullRequestUrl, parseWorkItemUrl } from '../src/core/forge.ts';
+import { rollupDays } from '../src/core/history.ts';
 import { createHosted } from '../src/core/hosted.ts';
-import { encodeCwd } from '../src/core/indexer.ts';
+import { encodeCwd, indexSession } from '../src/core/indexer.ts';
 import { archive } from '../src/core/lifecycle.ts';
 import { createRecord } from '../src/core/records.ts';
 import {
@@ -35,15 +41,19 @@ import {
 } from '../src/core/removal.ts';
 import { sessionRemovedAt, workItemRemoved } from '../src/core/removed.ts';
 import * as schema from '../src/core/schema.ts';
+import { searchEngine } from '../src/core/search.ts';
 import { importHistory, syncLive } from '../src/core/sessions.ts';
+import { readSessionSpend } from '../src/core/spend.ts';
 import * as store from '../src/core/store.ts';
 import { newSessionPrompt } from '../src/core/ticket-start.ts';
+import { sessionUsage, usageRollup } from '../src/core/usage.ts';
 import {
   backfillWork,
   linkRefs,
   linkSessionWorkItem,
   linkUrl,
   linkWorkItemPullRequest,
+  syncSession,
   upsertPullRequest,
   upsertWorkItem,
 } from '../src/core/work.ts';
@@ -52,8 +62,13 @@ import { writeState } from '../src/hooks/state.ts';
 import { lifecycleRoutes, removeForGood } from '../src/server/lifecycle.ts';
 import { macOnlyRoute, routeAnswer } from '../src/server/mac-only.ts';
 import { usageRoutes } from '../src/server/usage-routes.ts';
-import type { SessionRemovalResponse } from '../src/shared/types.ts';
+import type {
+  SessionRemovalResponse,
+  SessionSpendResponse,
+  UsageHistoryResponse,
+} from '../src/shared/types.ts';
 import { sandbox } from './sessions-env.ts';
+import { jsonl, lines, T0 } from './transcript-lines.ts';
 
 const box = sandbox('vitrine-removal-');
 process.env.VITRINE_HOME = box.data;
@@ -354,13 +369,22 @@ describe('removing a session for good', () => {
     expect(existsSync(join(box.work, sid, 'keep.txt'))).toBe(true);
   });
 
-  test('the Usage routes answer for its id: the day it spent on reads, its own page is gone', async () => {
+  test('the Usage routes answer for its id: the day it spent on reads; its spend says removed', async () => {
     const app = new Hono();
     usageRoutes(app, db, { indexer: { request: () => {} } });
     expect((await app.request('/api/usage/history?from=2026-01-10&to=2026-01-10')).status).toBe(
       200,
     );
-    expect((await app.request(`/api/sessions/${sid}/spend`)).status).toBe(404);
+    const spend = await app.request(`/api/sessions/${sid}/spend`);
+    expect(spend.status).toBe(200);
+    const body = (await spend.json()) as SessionSpendResponse;
+    expect(body.removed).toBe(true);
+    expect(body.session.name).toBeNull();
+    expect(body.total.output).toBe(56);
+    // An id never known is still not found.
+    expect(
+      (await app.request('/api/sessions/a1b2c3d4-0000-4000-8000-00000000beef/spend')).status,
+    ).toBe(404);
   });
 
   test('sync, the history import and the backfill do not bring it back', () => {
@@ -382,8 +406,279 @@ describe('removing a session for good', () => {
     importHistory(db, { days: 3650 });
     expect(store.getSession(db, sid)).not.toBeNull();
     expect(sessionRemovedAt(db, sid)).toBeNull();
-    // Its kept usage history went: reading the transcript again adds it anew.
+    // Its kept usage went: reading the transcript again adds it anew.
     expect(rowsOf('usage_history.session_id', [sid])).toBe(0);
+    expect(rowsOf('activity_usage.session_id', [sid])).toBe(0);
+    expect(rowsOf('activity_days.session_id', [sid])).toBe(0);
+  });
+});
+
+// ------------------------------------------------------------------ the Usage page
+
+describe('the Usage page after a removal', () => {
+  // Two projects, two models, three days; `gone` is removed, `mate` shares its project.
+  const gone = 'c0ffee00-0000-4000-8000-000000000001';
+  const mate = 'c0ffee00-0000-4000-8000-000000000002';
+  const other = 'c0ffee00-0000-4000-8000-000000000003';
+  const NOW = Date.now();
+  const days = [3, 2, 1].map((n) => dayOf(NOW - n * 86_400_000));
+  const from = days[0] ?? '';
+  const to = days[2] ?? '';
+  // A new app per read: the routes keep what is usual for a while, which would hide a change.
+  const routes = () => {
+    const app = new Hono();
+    usageRoutes(app, db, { indexer: { request: () => {} } });
+    return app;
+  };
+  const app = routes();
+  let before: Awaited<ReturnType<typeof answers>>;
+  let goneSpend: SessionSpendResponse;
+  let project = '';
+  let startedAt: number | null = null;
+
+  /** The removed session's naming fields, which go with it: everything else must not change. */
+  const unnamed = ({ now: _, ...h }: UsageHistoryResponse) => ({
+    ...h,
+    topSessions: h.topSessions.map((s) =>
+      s.id === gone
+        ? {
+            ...s,
+            name: null,
+            givenTitle: null,
+            cwd: null,
+            ticket: null,
+            startedAt: null,
+            removed: undefined,
+          }
+        : s,
+    ),
+    topAgents: h.topAgents.map((a) =>
+      a.sessionId === gone
+        ? {
+            ...a,
+            session: { name: null, givenTitle: null, cwd: null, ticket: null, removed: undefined },
+          }
+        : a,
+    ),
+  });
+
+  /** What every route the Usage page reads answers for the range, and the stored day totals. */
+  async function answers() {
+    const fresh = routes();
+    const response = await fresh.request(`/api/usage/history?from=${from}&to=${to}`);
+    const history = (await response.json()) as UsageHistoryResponse;
+    // The sessions that stay: their own part of the page, with what is usual for them.
+    const spendOf = async (id: string) => {
+      const { now: _, ...rest } = (await (
+        await fresh.request(`/api/sessions/${id}/spend`)
+      ).json()) as SessionSpendResponse;
+      return rest;
+    };
+    const rollup = (by: 'day' | 'project' | 'workItem') => {
+      const { now: _, ...rest } = usageRollup(db, from, to, by);
+      return rest;
+    };
+    return {
+      history: unnamed(history),
+      byDay: rollup('day'),
+      byProject: rollup('project'),
+      byWorkItem: rollup('workItem'),
+      mate: await spendOf(mate),
+      other: await spendOf(other),
+      paged: (({ now: _, ...rest }) => rest)(
+        usageRollup(db, from, to, 'project', { limit: 1, offset: 0 }),
+      ),
+      daily: db.sqlite
+        .query('SELECT * FROM usage_daily WHERE day >= ? ORDER BY day, project_id, kind, model')
+        .all(from),
+    };
+  }
+
+  const settle = () => {
+    syncLive(db);
+    importHistory(db, { days: 3650 });
+    backfillWork(db);
+  };
+
+  test('fixture: three sessions with usage, time and history in two projects, one with a ticket', async () => {
+    for (const [id, name, ticket] of [
+      [gone, 'Fixture Shop', 'https://example.atlassian.net/browse/FX-12'],
+      [mate, 'Fixture Shop', null],
+      [other, 'Fixture Garden', 'https://example.atlassian.net/browse/FX-34'],
+    ] as const) {
+      endedSession(id, { cwd: join(box.work, `fx-${id.slice(-1)}`) });
+      db.sqlite.query('UPDATE sessions SET ticket = ? WHERE id = ?').run(ticket, id);
+      syncSession(db, id, { projectName: name });
+    }
+    for (const [i, day] of days.entries()) {
+      for (const [n, id] of [gone, mate, other].entries()) {
+        const k = (i + 1) * (n + 2);
+        const model = n === 2 ? 'fx-model-b' : 'fx-model-a';
+        db.insert(schema.activityUsage)
+          .values({
+            sessionId: id,
+            day,
+            model,
+            replies: k,
+            input: 100 * k,
+            output: 10 * k,
+            cacheRead: 3 * k,
+            cacheWrite: k,
+          })
+          .run();
+        db.insert(schema.activityDays)
+          .values({
+            sessionId: id,
+            day,
+            activeMs: 60_000 * k,
+            workMs: 30_000 * k,
+            agentMs: 40_000 * k,
+            turns: k,
+            prompts: k + 1,
+            firstAt: NOW - (4 - i) * 86_400_000,
+            lastAt: NOW - (4 - i) * 86_400_000 + 600_000,
+          })
+          .run();
+        db.insert(schema.usageHistory)
+          .values({ sessionId: id, day, model, replies: k, input: 100 * k, output: 10 * k })
+          .run();
+      }
+      // Its subagent, on the other model.
+      db.insert(schema.activityUsage)
+        .values({ sessionId: gone, day, model: 'fx-model-b', subagent: 1, replies: 1, output: 7 })
+        .run();
+      db.insert(schema.usageHistory)
+        .values({ sessionId: gone, agentId: 'fx-agent', day, model: 'fx-model-b', output: 7 })
+        .run();
+    }
+    db.insert(schema.usageAgents)
+      .values({ sessionId: gone, agentId: 'fx-agent', kind: 'Explore', label: 'Look around' })
+      .run();
+    rollupDays(db, days);
+    settle();
+    project = store.getSession(db, gone)?.projectId ?? '';
+    startedAt = store.getSession(db, gone)?.startedAt ?? null;
+    expect(project).not.toBe('');
+    before = await answers();
+    // Not vacuous: it counts under its project and its ticket, and among the top sessions.
+    expect(before.byProject.rows.find((r) => r.key === project)?.sessions).toBe(2);
+    expect(before.byWorkItem.rows.some((r) => r.label === 'FX-12')).toBe(true);
+    expect(before.history.topSessions.find((s) => s.id === gone)?.projectId).toBe(project);
+    goneSpend = (await (
+      await app.request(`/api/sessions/${gone}/spend`)
+    ).json()) as SessionSpendResponse;
+  });
+
+  test('every answer is the same after the removal, after a sync and a backfill, and after a rollup', async () => {
+    expect(removeSessions(db, [gone]).sessions).toEqual([gone]);
+    expect(store.getSession(db, gone)).toBeNull();
+    expect(await answers()).toEqual(before);
+    settle();
+    expect(await answers()).toEqual(before);
+    rollupDays(db, days);
+    expect(await answers()).toEqual(before);
+    // The ticket was made from a mention only: it went with it, and its row keeps its key.
+    expect(db.sqlite.query("SELECT 1 FROM work_items WHERE key = 'FX-12'").get()).toBeNull();
+  });
+
+  test('the history names it as removed, under its own project; its spend says removed', async () => {
+    const history = (await (
+      await app.request(`/api/usage/history?from=${from}&to=${to}`)
+    ).json()) as UsageHistoryResponse;
+    const top = history.topSessions.find((s) => s.id === gone);
+    expect(top).toMatchObject({ removed: true, projectId: project, name: null });
+    // Its record keeps where it counts: its project, its ticket and its start.
+    expect(
+      db.sqlite
+        .query(
+          'SELECT project_id AS p, work_item_key AS k, started_at AS s FROM removed_sessions WHERE id = ?',
+        )
+        .get(gone),
+    ).toEqual({ p: project, k: 'FX-12', s: startedAt });
+    expect(history.topSessions.filter((s) => s.removed).map((s) => s.id)).toEqual([gone]);
+    expect(history.topAgents.find((a) => a.sessionId === gone)?.session.removed).toBe(true);
+    const spend = (await (
+      await app.request(`/api/sessions/${gone}/spend`)
+    ).json()) as SessionSpendResponse;
+    expect(spend.removed).toBe(true);
+    expect(spend.total).toEqual(goneSpend.total);
+    expect(goneSpend.removed).toBeUndefined();
+  });
+
+  test('its kept rows show it nowhere else', () => {
+    // The day view and its calendar.
+    const view = dayView(db, from, to);
+    expect(view.days.flatMap((d) => d.sessions.map((s) => s.sessionId))).not.toContain(gone);
+    expect(view.days.flatMap((d) => d.milestones.map((m) => m.sessionId))).not.toContain(gone);
+    // The session lists and the board.
+    expect(store.listSessions(db).map((s) => s.id)).not.toContain(gone);
+    // Search.
+    const hits = searchEngine(db).search(`Session ${gone}`, { limit: 50 });
+    expect(hits.map((h) => h.sessionId)).not.toContain(gone);
+    // The indexer's backlog and the importers: no session, no cursor, nothing read again.
+    expect(rowsOf('transcripts.session_id', [gone])).toBe(0);
+    expect(rowsOf('activity.session_id', [gone])).toBe(0);
+    // What it kept is still there, under its id only.
+    expect(rowsOf('activity_usage.session_id', [gone])).toBeGreaterThan(0);
+    expect(rowsOf('activity_days.session_id', [gone])).toBe(3);
+  });
+});
+
+describe('a removed session that comes back', () => {
+  const back = 'c0ffee00-0000-4000-8000-0000000000b1';
+  const cwd = join(box.work, 'orchard');
+  const L = lines({ sessionId: back, cwd });
+  const reply = (minute: number, id: string, output: number) =>
+    L.said(minute, id, 'Done.', {
+      usage: { input_tokens: 5, output_tokens: output, cache_read_input_tokens: 0 },
+    });
+  const path = join(box.claudeDir, 'projects', encodeCwd(cwd), `${back}.jsonl`);
+  const counted = () => ({
+    output: sessionUsage(db, back, 'ready').total.output,
+    replies: sessionUsage(db, back, 'ready').total.replies,
+    history: readSessionSpend(db, back).total.output,
+  });
+  const goAgain = () => {
+    syncLive(db);
+    archive(db, [back], 'owner');
+    expect(removeSessions(db, [back]).sessions).toEqual([back]);
+  };
+  const write = (more: unknown[]) => {
+    appendFileSync(path, jsonl(more));
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(path, later, later);
+  };
+
+  test('fixture: read once, then removed with its usage kept', () => {
+    mkdirSync(join(box.claudeDir, 'projects', encodeCwd(cwd)), { recursive: true });
+    writeFileSync(path, jsonl([L.typed(0, 'Plant the trees'), reply(1, 'm1', 40)]));
+    const then = new Date(Date.now() - HOUR);
+    utimesSync(path, then, then);
+    endedSession(back, { cwd });
+    indexSession(db, back, cwd);
+    expect(counted()).toEqual({ output: 40, replies: 1, history: 40 });
+    goAgain();
+    expect(counted()).toEqual({ output: 40, replies: 1, history: 40 });
+    expect(sessionUsage(db, back, 'ready').days.map((d) => d.day)).toEqual([dayOf(T0)]);
+  });
+
+  test('resumed (its transcript written again): read anew, its usage counted once', () => {
+    write([L.typed(5, 'Water them'), reply(6, 'm2', 2)]);
+    importHistory(db, { days: 3650 });
+    expect(store.getSession(db, back)).not.toBeNull();
+    indexSession(db, back, cwd);
+    expect(counted()).toEqual({ output: 42, replies: 2, history: 42 });
+  });
+
+  test('back without its record lifted first (a hook, no transcript found then): still once', () => {
+    goAgain();
+    expect(counted()).toEqual({ output: 42, replies: 2, history: 42 });
+    // As if it came back where its transcript could not be found: the kept rows stayed.
+    db.sqlite.query('DELETE FROM removed_sessions WHERE id = ?').run(back);
+    store.ensureSession(db, back, { cwd });
+    expect(rowsOf('activity_usage.session_id', [back])).toBeGreaterThan(0);
+    indexSession(db, back, cwd);
+    expect(counted()).toEqual({ output: 42, replies: 2, history: 42 });
   });
 });
 

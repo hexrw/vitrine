@@ -35,7 +35,9 @@ export function SessionPart({
         <div className="min-w-0 flex-1">
           <p className="text-muted-foreground text-xs">{USAGE.sessionPart}</p>
           <h2 id="usage-session" className="truncate font-semibold text-[0.9375rem]">
-            {data ? (
+            {data?.removed ? (
+              USAGE.removedSession(sessionId.slice(0, 8))
+            ) : data ? (
               <Link
                 to="/s/$id"
                 params={{ id: sessionId }}
@@ -68,6 +70,10 @@ export function SessionPart({
         ) : (
           <Skeleton className="mt-3 h-24 w-full rounded-xl" />
         )
+      ) : data.removed ? (
+        <p className="mt-3 text-sm" data-usage-removed="">
+          {USAGE.removedNote}
+        </p>
       ) : (
         <div className="mt-3 grid gap-4">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">

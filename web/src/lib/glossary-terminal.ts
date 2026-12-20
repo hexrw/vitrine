@@ -271,8 +271,13 @@ export const TERMINAL = {
   removeTitle: (name: string) => `Remove “${name}”?`,
   removeBody:
     'Ends it when it runs and deletes its terminal and its record here, for good. Claude’s own transcript stays, so claude --resume still finds it. To put a finished session away instead, use Done: it archives it.',
-  /** Under Remove in a session's menu: what it destroys and what stays, so it is never taken for Done. */
-  removeNote: 'Deletes its terminal and record; Claude’s transcript stays. No undo',
+  /**
+   * Remove in a session's menu: it takes the terminal, said in its name so it is never taken for
+   * Done or for deleting the session's records (REMOVE_FOR_GOOD.entry, below it).
+   */
+  removeEntry: 'Remove terminal',
+  /** Under it: what it destroys and what stays. */
+  removeNote: 'Ends it and takes its terminal off the list; Claude’s transcript stays. No undo',
   removeRunning: 'It is running now: removing it ends Claude in it.',
   cancel: 'Cancel',
   // the new session dialog

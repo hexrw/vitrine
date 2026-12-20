@@ -165,6 +165,30 @@ describe('a row’s menu, by state', () => {
     expect(ids(sessionMenu(hosted(), ctx()))).not.toContain('cancelWakeUp');
   });
 
+  test('archived: Remove terminal, then Delete its records for good… last, behind a separator', () => {
+    const menu = sessionMenu(hosted({ state: 'sleeping', status: null, archivedAt: 5 }), ctx());
+    expect(ids(menu).slice(-2)).toEqual(['remove', 'removeForGood']);
+    // Two groups: the menu draws a separator between them.
+    expect(
+      grouped(menu)
+        .slice(-2)
+        .map((g) => g.map((e) => e.id)),
+    ).toEqual([['remove'], ['removeForGood']]);
+    expect(entry(menu, 'remove')?.label).toBe('Remove terminal');
+    expect(entry(menu, 'removeForGood')).toMatchObject({
+      label: 'Delete its records for good…',
+      name: 'Remove for good…',
+      group: 'erase',
+      note: 'Deletes its page, records, activity and files; the transcript and usage totals stay',
+    });
+    // Plain, different words: neither name holds the other's verb.
+    expect(entry(menu, 'remove')?.label).not.toMatch(/delete/i);
+    expect(entry(menu, 'removeForGood')?.label).not.toMatch(/remove|terminal/i);
+    // Not archived: no Delete its records for good…, Remove terminal last.
+    expect(ids(sessionMenu(hosted(), ctx())).at(-1)).toBe('remove');
+    expect(ids(sessionMenu(hosted(), ctx()))).not.toContain('removeForGood');
+  });
+
   test('archived: Bring back instead of Done; no Wake and no Keep awake', () => {
     const menu = sessionMenu(hosted({ state: 'sleeping', status: null, archivedAt: 5 }), ctx());
     expect(ids(menu)).toContain('bringBack');
@@ -178,9 +202,9 @@ describe('a row’s menu, by state', () => {
       note: 'Archives it: out of the list, nothing deleted. Bring back undoes it',
     });
     expect(entry(menu, 'remove')).toMatchObject({
-      label: 'Remove',
+      label: 'Remove terminal',
       group: 'danger',
-      note: 'Deletes its terminal and record; Claude’s transcript stays. No undo',
+      note: 'Ends it and takes its terminal off the list; Claude’s transcript stays. No undo',
     });
     const many = choiceMenu([hosted({ id: 'a' }), hosted({ id: 'b' })], { daemon: true });
     expect(many.find((e) => e.id === 'doneAll')?.note).toBe(
@@ -609,8 +633,8 @@ describe('key hints', () => {
     expect(keyHint({ shortcut: 'goBoard' })).toBe('G B');
   });
 
-  test('groups keep their order, destructive last', () => {
-    expect(MENU_GROUPS.at(-1)).toBe('danger');
+  test('groups keep their order, destructive last: deleting records for good after the rest', () => {
+    expect(MENU_GROUPS.slice(-2)).toEqual(['danger', 'erase']);
   });
 });
 
@@ -644,16 +668,15 @@ describe('the session page’s menu (/s/$id)', () => {
     ]);
   });
 
-  test('its pull request only for a web address; an archived one is brought back or removed for good', () => {
+  test('its pull request only for a web address; an archived one is brought back (never shown archived)', () => {
     expect(ids(undefined, { archived: false, prUrl: 'https://example.com/pr/1' })).toContain(
       'openPr',
     );
     expect(ids(undefined, { archived: false, prUrl: 'javascript:alert(1)' })).not.toContain(
       'openPr',
     );
-    expect(ids(undefined, { archived: true, prUrl: null }).slice(-2)).toEqual([
-      'bringBack',
-      'removeForGood',
-    ]);
+    // Opening an archived session's page brings it back: Remove for good lives on the lists.
+    expect(ids(undefined, { archived: true, prUrl: null }).at(-1)).toBe('bringBack');
+    expect(ids(undefined, { archived: true, prUrl: null })).not.toContain('removeForGood');
   });
 });

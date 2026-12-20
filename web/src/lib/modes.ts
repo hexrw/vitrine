@@ -267,7 +267,6 @@ export const MENUS: {
     remind: 'advanced',
     archive: 'both',
     bringBack: 'both',
-    removeForGood: 'both',
   },
   todo: {
     session: 'both',

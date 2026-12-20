@@ -436,7 +436,10 @@ function Entry<Id extends string>({
     );
   }
   return (
-    <kit.Item {...props} variant={entry.group === 'danger' ? 'destructive' : 'default'}>
+    <kit.Item
+      {...props}
+      variant={entry.group === 'danger' || entry.group === 'erase' ? 'destructive' : 'default'}
+    >
       {Icon ? (
         <Icon aria-hidden="true" className={below ? 'mt-0.5' : undefined} />
       ) : (

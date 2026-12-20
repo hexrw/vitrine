@@ -3,14 +3,17 @@
 //
 // A session's id stays in removed_sessions until its transcript is written after the removal:
 // resumed from Claude Code, it is a session again and comes back, read anew from its transcript
-// (its usage history, kept at the removal, is taken away first: reading it again adds it again).
+// (its usage, kept at the removal, is taken away first: reading it again adds it again; the
+// indexer does the same when it first finds the transcript of a session with no cursor).
+// Its record also says where its kept usage counts on the Usage page (its project and main work
+// item): readers there name it as removed (removedKeeps in src/core/usage.ts).
 // A command or hook from the session itself (ensureSession) means it runs again too. A work item's
 // identity stays in removed_work_items until a person picks or links that ticket again.
 import { statSync } from 'node:fs';
 import { eq, or, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { parseWorkItemUrl } from './forge.ts';
-import { resetHistory } from './history.ts';
+import { forgetKeptUsage } from './history.ts';
 import { locateTranscript } from './indexer.ts';
 import * as t from './schema.ts';
 
@@ -26,14 +29,14 @@ export function sessionRemovedAt(db: Db, id: string): number | null {
 }
 
 /**
- * Ends a removed session's record: it is a session again. Its kept usage history goes when its
+ * Ends a removed session's record: it is a session again. Its kept usage goes when its
  * transcript is here to be read again from the start, which adds it anew. Returns whether there
  * was a record. Inside the caller's transaction.
  */
 export function liftRemovedSession(db: Db, id: string, cwd: string | null): boolean {
   if (sessionRemovedAt(db, id) === null) return false;
   db.delete(t.removedSessions).where(eq(t.removedSessions.id, id)).run();
-  if (locateTranscript(id, cwd) !== null) resetHistory(db, id);
+  if (locateTranscript(id, cwd) !== null) forgetKeptUsage(db, id);
   return true;
 }
 
