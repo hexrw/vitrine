@@ -129,6 +129,12 @@ export const REMOVE_FOR_GOOD = {
   actionMany: (n: number) => `Remove ${n} for good…`,
   allShown: (n: number) => `Remove all ${n} shown for good…`,
   note: 'Takes it out of Vitrine; Claude Code’s transcript stays. No undo',
+  /**
+   * An archived row's menu, below Remove terminal and a separator: what it takes, in other words
+   * than Remove's. Its key and palette name stay `action`.
+   */
+  entry: 'Delete its records for good…',
+  entryNote: 'Deletes its page, records, activity and files; the transcript and usage totals stay',
   title: (n: number) =>
     n === 1 ? 'Remove this session for good?' : `Remove ${n} sessions for good?`,
   measuring: 'Working out what would go…',

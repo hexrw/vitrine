@@ -271,16 +271,18 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
         { id: 'copyPath', label: ROW_MENU.copyIn.path, name: ROW_MENU.copyPath, group: 'copy' },
       ],
     },
-    // destructive, last: an archived one can go for good, with all Vitrine holds of it
+    // destructive, last: Remove terminal takes the terminal; then, behind a separator of its own,
+    // an archived one can go for good, with all Vitrine holds of it
+    { id: 'remove', label: TERMINAL.removeEntry, group: 'danger', note: TERMINAL.removeNote },
     archived
       ? {
           id: 'removeForGood',
-          label: REMOVE_FOR_GOOD.action,
-          group: 'danger',
-          note: REMOVE_FOR_GOOD.note,
+          label: REMOVE_FOR_GOOD.entry,
+          name: REMOVE_FOR_GOOD.action,
+          group: 'erase',
+          note: REMOVE_FOR_GOOD.entryNote,
         }
       : null,
-    { id: 'remove', label: TERMINAL.remove, group: 'danger', note: TERMINAL.removeNote },
   ];
   return entries.filter((e): e is MenuEntry<SessionAction> => e !== null);
 }
@@ -633,8 +635,7 @@ export type PageAction =
   | 'changeIcon'
   | 'remind'
   | 'archive'
-  | 'bringBack'
-  | 'removeForGood';
+  | 'bringBack';
 
 /**
  * The session page's menu (/s/$id, its "more" button), in the order it shows: Rename where the
@@ -655,18 +656,12 @@ export function pageMenu(
     isHttpUrl(s.prUrl) ? { id: 'openPr', label: ROW_MENU.openPr, group: 'open' } : null,
     { id: 'changeIcon', label: ROW_MENU.changeIcon, group: 'organise' },
     REMIND_ENTRY,
+    // No Remove for good here: opening an archived session's page brings it back (BringBackOnOpen
+    // in features/session/session-actions.tsx), so the page never shows one archived. The
+    // Sessions page's Archived view and the board's offer it.
     s.archived
       ? { id: 'bringBack', label: LIFECYCLE.bringBack, group: 'other' }
       : { id: 'archive', label: LIFECYCLE.archive, group: 'other' },
-    // An archived one can go for good, with all Vitrine holds of it.
-    s.archived
-      ? {
-          id: 'removeForGood',
-          label: REMOVE_FOR_GOOD.action,
-          group: 'danger',
-          note: REMOVE_FOR_GOOD.note,
-        }
-      : null,
   ];
   return entries.filter((e): e is MenuEntry<PageAction> => e !== null);
 }

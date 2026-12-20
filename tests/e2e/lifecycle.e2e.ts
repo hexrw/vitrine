@@ -242,9 +242,13 @@ test('Remove for good: an archived throwaway session leaves the list, also after
     const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
     await nav.getByRole('button', { name: /^Archived, \d+$/ }).click();
     await expect(rowOf(made.id)).toHaveCount(1);
-    // Its row's menu: Remove for good…, the confirmation with what goes and that it stays on disk.
+    // Its row's menu: Remove terminal, then behind a separator Delete its records for good…, last;
+    // the confirmation with what goes and that it stays on disk.
     await rowOf(made.id).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Remove for good…' }).click();
+    const items = page.getByRole('menuitem');
+    await expect(items.last()).toContainText('Delete its records for good…');
+    await expect(items.nth(-2)).toContainText('Remove terminal');
+    await page.getByRole('menuitem', { name: /^Delete its records for good…/ }).click();
     const dialog = page.getByRole('alertdialog');
     await expect(dialog).toContainText('Claude Code’s transcript files stay on disk');
     await expect(dialog).toContainText('cannot be undone');

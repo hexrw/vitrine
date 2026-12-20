@@ -141,23 +141,33 @@ export class Baselines {
     return this.floor * AGENT_FLOOR;
   }
 
-  /** Earlier sessions with history: of a project, or of all (null), started before `before`. */
+  /**
+   * Earlier sessions with history: of a project, or of all (null), started before `before`. Those
+   * removed for good count too, by their record (src/core/removal.ts): their history is kept.
+   */
   #earlier(projectId: string | null, before: number): string[] {
-    return this.db
-      .select({ id: t.sessions.id })
-      .from(t.sessions)
-      .where(
-        and(
-          projectId === null ? undefined : eq(t.sessions.projectId, projectId),
-          lt(t.sessions.startedAt, before),
-          gte(t.sessions.startedAt, before - LOOKBACK_DAYS * DAY_MS),
-          sql`EXISTS (SELECT 1 FROM usage_history h WHERE h.session_id = ${t.sessions.id})`,
-        ),
-      )
-      .orderBy(desc(t.sessions.startedAt))
-      .limit(LOOKBACK)
-      .all()
-      .map((r) => r.id);
+    const project = projectId === null ? '' : 'AND c.project_id = ?';
+    return (
+      this.db.sqlite
+        .query(
+          `SELECT c.id AS id FROM (
+             SELECT id, project_id, started_at FROM sessions
+             UNION ALL
+             SELECT r.id, r.project_id, r.started_at FROM removed_sessions r
+             WHERE NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = r.id)
+           ) c
+           WHERE c.started_at < ? AND c.started_at >= ? ${project}
+             AND EXISTS (SELECT 1 FROM usage_history h WHERE h.session_id = c.id)
+           ORDER BY c.started_at DESC
+           LIMIT ?`,
+        )
+        .all(
+          before,
+          before - LOOKBACK_DAYS * DAY_MS,
+          ...(projectId === null ? [] : [projectId]),
+          LOOKBACK,
+        ) as { id: string }[]
+    ).map((r) => r.id);
   }
 
   #compute(ids: string[], of: HeavyUsual['of']): Baseline | null {

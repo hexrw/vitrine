@@ -6,8 +6,10 @@
 // schema.ts and fails on a column it does not name), then Vitrine's own files of it under the data
 // folder (sessionFiles). Claude Code's files (the transcript under its folder), the session's
 // folder or worktree, git and a project's handoff files are never touched. Kept on purpose: the
-// usage history, so the Usage page's totals do not change. Its id goes to removed_sessions, which
-// every importer respects (src/core/removed.ts) until the transcript is written again.
+// usage history and the per-day usage and time read from its transcripts (activity_usage,
+// activity_days), so no figure of the Usage page changes. Its id goes to removed_sessions, with
+// its project and main work item (where those kept rows count), which every importer respects
+// (src/core/removed.ts) until the transcript is written again.
 //
 // A work item made from a mention only (never read at its source) that the removal leaves with no
 // session and no pull request goes too, with no record: nothing would make it again but a mention.
@@ -47,7 +49,7 @@ const unlink = (why: string, holds: 'session' | 'hosted' = 'session'): ColumnRul
   holds,
   why,
 });
-const USAGE = 'the usage history: kept so the Usage page totals do not change (docs/usage.md)';
+const USAGE = 'the usage: kept so no figure of the Usage page changes (docs/usage.md)';
 const AUDIT = 'a record of what was done with a secret, an app or a device: kept as written';
 const MADE_BY = 'it is the owner’s now; who made it is cleared';
 
@@ -63,8 +65,6 @@ export const SESSION_COLUMNS: Readonly<Record<string, ColumnRule>> = {
   'activity_reports.session_id': gone(),
   'activity_tasks.session_id': gone(),
   'activity_decisions.session_id': gone(),
-  'activity_usage.session_id': gone(),
-  'activity_days.session_id': gone(),
   'activity_events.session_id': gone(),
   'activity_skills.session_id': gone(),
   'activity_files.session_id': gone(),
@@ -125,6 +125,10 @@ export const SESSION_COLUMNS: Readonly<Record<string, ColumnRule>> = {
   'usage_history.session_id': { how: 'keep', why: USAGE },
   'usage_agents.session_id': { how: 'keep', why: USAGE },
   'usage_flags.session_id': { how: 'keep', why: USAGE },
+  // The Usage page's tokens, time, turns and prompts per day, project and ticket (src/core/usage.ts):
+  // only the Usage page reads them without its session (removed_sessions says where they count).
+  'activity_usage.session_id': { how: 'keep', why: USAGE },
+  'activity_days.session_id': { how: 'keep', why: USAGE },
   'vault_uses.session_id': { how: 'keep', why: AUDIT },
   'vault_uses.hosted_id': { how: 'keep', why: AUDIT },
   'composio_calls.session_id': { how: 'keep', why: AUDIT },
@@ -420,6 +424,45 @@ function measure(path: string): { files: number; bytes: number } {
 
 // ------------------------------------------------------------------ sessions
 
+/**
+ * Where a session's usage counts on the Usage page (src/core/usage.ts, spend.ts, history.ts): its
+ * project, its main work item with the item's key, as the roll-up by ticket finds it, and its
+ * start, for what is usual of its project (src/core/heavy.ts).
+ */
+function usageKeys(
+  db: Db,
+  id: string,
+): {
+  projectId: string | null;
+  workItemId: string | null;
+  workItemKey: string | null;
+  startedAt: number | null;
+} {
+  const row = db.sqlite
+    .query(
+      `SELECT s.project_id AS projectId, w.id AS workItemId, w.key AS workItemKey,
+         s.started_at AS startedAt
+       FROM sessions s
+       LEFT JOIN session_work_items l ON l.session_id = s.id AND l.main = 1
+       LEFT JOIN work_items w ON w.id = l.work_item_id
+       WHERE s.id = ?
+       ORDER BY w.id IS NULL
+       LIMIT 1`,
+    )
+    .get(id) as {
+    projectId: string | null;
+    workItemId: string | null;
+    workItemKey: string | null;
+    startedAt: number | null;
+  } | null;
+  return {
+    projectId: row?.projectId ?? null,
+    workItemId: row?.workItemId ?? null,
+    workItemKey: row?.workItemId ? row.workItemKey : null,
+    startedAt: row?.startedAt ?? null,
+  };
+}
+
 function plan(db: Db, ids: readonly string[]): SessionRemovalResponse & { steps: Step[] } {
   const judged = judgeRemoval(db, ids);
   const scope: Scope = { ...judged, workItems: placeholders(db, judged.sessions) };
@@ -471,11 +514,14 @@ export function removeSessions(
 ): SessionRemovalResponse {
   const done = atomic(db, () => {
     const p = plan(db, ids);
+    // Where its kept usage counts, read before its rows go.
+    const where = new Map(p.sessions.map((id) => [id, usageKeys(db, id)]));
     for (const step of p.steps) runStep(db, step);
     for (const id of p.sessions) {
+      const kept = { removedAt: now, ...where.get(id) };
       db.insert(t.removedSessions)
-        .values({ id, removedAt: now })
-        .onConflictDoUpdate({ target: t.removedSessions.id, set: { removedAt: now } })
+        .values({ id, ...kept })
+        .onConflictDoUpdate({ target: t.removedSessions.id, set: kept })
         .run();
     }
     return p;

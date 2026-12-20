@@ -544,7 +544,8 @@ export interface TimelineEntry {
 //   GET /api/sessions/:id/diff/file?path=P[&uncommitted=1][&repository=R] -> FileDiffResponse (400 without path)
 //   GET /api/usage?from=YYYY-MM-DD&to=YYYY-MM-DD&by=day|project|workItem[&limit=N][&offset=M] -> UsageRollupResponse
 //   GET /api/usage/history?from=YYYY-MM-DD&to=YYYY-MM-DD -> UsageHistoryResponse (at most 400 days)
-//   GET /api/sessions/:id/spend                    -> SessionSpendResponse
+//   GET /api/sessions/:id/spend                    -> SessionSpendResponse (removed: true for a session
+//                                                     removed for good; 404 for one never known)
 //   GET /api/usage/limits[?refresh=1]              -> PlanLimitsResponse
 //   GET /api/days?from=YYYY-MM-DD&to=YYYY-MM-DD    -> DaysResponse
 //   GET /api/search?q=TEXT[&kind=K][&limit=N]      -> SearchResponse
@@ -965,6 +966,11 @@ export interface TopSession {
   subagents: SpendTotals;
   agents: number;
   heavy: HeavyMark | null;
+  /**
+   * Removed for good (docs/sessions.md, "Removing for good"): its usage still counts, under the
+   * project it was in; it has no page and no name left, so the page names it by its short id.
+   */
+  removed?: boolean;
 }
 
 /** A subagent among the most expensive of a range. */
@@ -982,6 +988,8 @@ export interface TopAgent {
     givenTitle?: string | null;
     cwd: string | null;
     ticket: string | null;
+    /** Its session was removed for good: named by its short id, with no link. */
+    removed?: boolean;
   };
   total: SpendTotals;
 }
@@ -1090,6 +1098,11 @@ export interface SessionSpendResponse {
   sessionsFrom: string;
   prices: { source: string; checked: string };
   now: number;
+  /**
+   * The session was removed for good (docs/sessions.md, "Removing for good"): its kept history is
+   * all there is; it has no name, no page and nothing unread. The page says so in one line.
+   */
+  removed?: boolean;
 }
 
 // ---------------------------------------------------------------- plan limits

@@ -174,6 +174,18 @@ export function resetHistory(db: Db, sessionId: string): void {
 }
 
 /**
+ * Takes away all the usage kept of a session (its history, and the per-day usage and time read
+ * from its transcripts) before its transcripts are read again from the start, which adds it all
+ * again: a session removed for good keeps them (src/core/removal.ts) and may come back. Inside the
+ * caller's transaction.
+ */
+export function forgetKeptUsage(db: Db, sessionId: string): void {
+  resetHistory(db, sessionId);
+  db.delete(t.activityUsage).where(eq(t.activityUsage.sessionId, sessionId)).run();
+  db.delete(t.activityDays).where(eq(t.activityDays.sessionId, sessionId)).run();
+}
+
+/**
  * Works out the day totals of `days` again from the per-session rows. Days before the cutoff
  * keep what they have: their per-session rows are gone.
  */
@@ -188,13 +200,14 @@ export function rollupDays(db: Db, days: readonly string[], now = Date.now()): v
       `INSERT INTO usage_daily
          (day, project_id, kind, model, rate, sessions, replies, input, output, cache_read,
           cache_write_5m, cache_write_1h, cache_rewrite, web_search, tool_calls, work_ms)
-       SELECT h.day, coalesce(s.project_id, ''),
+       SELECT h.day, coalesce(s.project_id, r.project_id, ''),
          CASE WHEN h.agent_id = '' THEN '' ELSE coalesce(a.kind, '${UNKNOWN_KIND}') END,
          h.model, h.rate, count(DISTINCT h.session_id), sum(h.replies), sum(h.input),
          sum(h.output), sum(h.cache_read), sum(h.cache_write_5m), sum(h.cache_write_1h),
          sum(h.cache_rewrite), sum(h.web_search), sum(h.tool_calls), sum(h.work_ms)
        FROM usage_history h
        LEFT JOIN sessions s ON s.id = h.session_id
+       LEFT JOIN removed_sessions r ON r.id = h.session_id AND s.id IS NULL
        LEFT JOIN usage_agents a ON a.session_id = h.session_id AND a.agent_id = h.agent_id
        WHERE h.day IN (${placeholders})
        GROUP BY 1, 2, 3, 4, 5`,

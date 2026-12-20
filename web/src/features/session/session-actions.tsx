@@ -1,5 +1,4 @@
 import type { Session } from '@shared/types';
-import { useNavigate } from '@tanstack/react-router';
 import {
   Archive,
   ArchiveRestore,
@@ -14,7 +13,6 @@ import {
   Pin,
   Shapes,
   SquareTerminal,
-  Trash2,
 } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -41,7 +39,6 @@ import { displayTitle, resumeCommand } from '@/lib/names';
 import { keyHint, keyShortcut } from '@/lib/row-menu';
 import { type PageAction, pageMenu } from '@/lib/session-menu';
 import { onMac } from '../shortcuts/keys-view';
-import { RemoveForGoodDialog } from './remove-for-good-dialog';
 
 type CopyState = 'idle' | 'copied' | 'failed';
 
@@ -54,7 +51,6 @@ const PAGE_ICONS: Record<PageAction, LucideIcon> = {
   remind: BellPlus,
   archive: Archive,
   bringBack: ArchiveRestore,
-  removeForGood: Trash2,
 };
 
 /** Copies text; says so in a toast, or that the clipboard refused. */
@@ -221,8 +217,6 @@ export function SessionMenu({
   // Rename closes the menu itself, in the same render that draws the field (an entry's select
   // renders at once): the menu's focus trap is gone before the field takes the focus.
   const [open, setOpen] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const navigate = useNavigate();
   const run = (id: PageAction) => {
     switch (id) {
       case 'rename':
@@ -251,85 +245,73 @@ export function SessionMenu({
       case 'bringBack':
         hide.toggle();
         return;
-      case 'removeForGood':
-        setRemoving(true);
-        return;
       case 'openPr':
         return;
     }
   };
   return (
-    <>
-      <RemoveForGoodDialog
-        ids={removing ? [session.id] : null}
-        onClose={() => setRemoving(false)}
-        onRemoved={(done) => {
-          if (done.sessions.includes(session.id)) void navigate({ to: '/' });
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="icon-sm" aria-label="More for this session">
+              <Ellipsis aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent>More</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent
+        align="end"
+        className="min-w-56 p-1.5"
+        onCloseAutoFocus={(event) => {
+          // Rename's field keeps the focus it took as the menu closed.
+          const active = document.activeElement;
+          if (active && active !== document.body && !active.closest('[role="menu"]')) {
+            event.preventDefault();
+          }
         }}
-      />
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="icon-sm" aria-label="More for this session">
-                <Ellipsis aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-          </TooltipTrigger>
-          <TooltipContent>More</TooltipContent>
-        </Tooltip>
-        <DropdownMenuContent
-          align="end"
-          className="min-w-56 p-1.5"
-          onCloseAutoFocus={(event) => {
-            // Rename's field keeps the focus it took as the menu closed.
-            const active = document.activeElement;
-            if (active && active !== document.body && !active.closest('[role="menu"]')) {
-              event.preventDefault();
-            }
-          }}
-        >
-          {menuIn(
-            pageMenu(session, { rename: onRename !== undefined, resume }),
-            'page',
-            modes.ctx,
-          ).map((entry) => {
-            const Icon = PAGE_ICONS[entry.id];
-            if (entry.id === 'openPr' && isHttpUrl(session.prUrl)) {
-              return (
-                <DropdownMenuItem key={entry.id} asChild className="text-popover-foreground">
-                  <a href={session.prUrl} target="_blank" rel="noopener noreferrer">
-                    <Icon aria-hidden="true" />
-                    {entry.label}
-                  </a>
-                </DropdownMenuItem>
-              );
-            }
-            const hiding = entry.id === 'archive' || entry.id === 'bringBack';
+      >
+        {menuIn(
+          pageMenu(session, { rename: onRename !== undefined, resume }),
+          'page',
+          modes.ctx,
+        ).map((entry) => {
+          const Icon = PAGE_ICONS[entry.id];
+          if (entry.id === 'openPr' && isHttpUrl(session.prUrl)) {
             return (
-              <Fragment key={entry.id}>
-                {(hiding || entry.id === 'removeForGood') && <DropdownMenuSeparator />}
-                <DropdownMenuItem
-                  disabled={hiding && hide.pending}
-                  aria-keyshortcuts={entry.shortcut ? keyShortcut(entry, onMac()) : undefined}
-                  onSelect={() => run(entry.id)}
-                >
+              <DropdownMenuItem key={entry.id} asChild className="text-popover-foreground">
+                <a href={session.prUrl} target="_blank" rel="noopener noreferrer">
                   <Icon aria-hidden="true" />
                   {entry.label}
-                  {entry.shortcut && (
-                    <DropdownMenuShortcut
-                      aria-hidden="true"
-                      className="pl-4 tracking-normal pointer-coarse:hidden"
-                    >
-                      {keyHint(entry, onMac())}
-                    </DropdownMenuShortcut>
-                  )}
-                </DropdownMenuItem>
-              </Fragment>
+                </a>
+              </DropdownMenuItem>
             );
-          })}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </>
+          }
+          const hiding = entry.id === 'archive' || entry.id === 'bringBack';
+          return (
+            <Fragment key={entry.id}>
+              {hiding && <DropdownMenuSeparator />}
+              <DropdownMenuItem
+                disabled={hiding && hide.pending}
+                aria-keyshortcuts={entry.shortcut ? keyShortcut(entry, onMac()) : undefined}
+                onSelect={() => run(entry.id)}
+              >
+                <Icon aria-hidden="true" />
+                {entry.label}
+                {entry.shortcut && (
+                  <DropdownMenuShortcut
+                    aria-hidden="true"
+                    className="pl-4 tracking-normal pointer-coarse:hidden"
+                  >
+                    {keyHint(entry, onMac())}
+                  </DropdownMenuShortcut>
+                )}
+              </DropdownMenuItem>
+            </Fragment>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

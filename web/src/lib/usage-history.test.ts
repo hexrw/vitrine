@@ -13,6 +13,7 @@ import {
   rangeOf,
   tokensShort,
   usageBrief,
+  usageSessionName,
 } from './usage-history';
 
 const totals = (cost: number, extra: Partial<SpendTotals> = {}): SpendTotals => ({
@@ -295,5 +296,33 @@ describe('the heavy-use mark and notice', () => {
     expect(context).toMatchObject({ key: 'context', aside: '6x usual', items: brief.items });
     expect(stateGroups(state, { now: 1, cut: false })).toEqual([]);
     expect(usageBrief(spend(null), false).items[0]?.value).toBe('0 tokens');
+  });
+});
+
+describe('a session in the lists', () => {
+  const named = {
+    id: 'abcd1234-0000-4000-8000-000000000001',
+    cwd: '/Users/me/Work/shop',
+    ticket: null,
+  };
+
+  test('one that is there: its title, linked', () => {
+    expect(usageSessionName({ ...named, name: 'Fix the footer' })).toEqual({
+      text: 'Fix the footer',
+      link: true,
+    });
+    expect(usageSessionName({ ...named, name: 'Fix the footer', ticket: 'PRJ-123' })).toEqual({
+      text: 'PRJ-123 Fix the footer',
+      link: true,
+    });
+  });
+
+  test('one removed for good: the removed-session words and its short id, no link', () => {
+    expect(usageSessionName({ ...named, name: null, cwd: null, removed: true })).toEqual({
+      text: 'Removed session abcd1234',
+      link: false,
+    });
+    // Whatever name a list still carries, the server's word decides.
+    expect(usageSessionName({ ...named, name: 'Fix the footer', removed: true }).link).toBe(false);
   });
 });
