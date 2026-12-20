@@ -339,18 +339,65 @@ export const OVERRIDE = 'VITRINE_SLOT';
 /** Reserved words the shell reads before a command: `if ./x; then ./y; fi`, `{ ./x; }`, `! ./x`. */
 const RESERVED = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{']);
 
-/** Leading `VAR=value` words, reserved words, wrappers and their options, `timeout 600`'s duration. */
+const TIMEOUT_VALUED = ['-s', '--signal', '-k', '--kill-after'];
+
+/** Wrappers' options whose value is the next word: `env -u NAME`, `timeout -s KILL 600`. */
+const VALUED = new Map<string, readonly string[]>([
+  ['env', ['-u', '--unset', '-C', '--chdir', '-P']],
+  ['timeout', TIMEOUT_VALUED],
+  ['gtimeout', TIMEOUT_VALUED],
+  ['nice', ['-n', '--adjustment']],
+  ['time', ['-o', '--output', '-f', '--format']],
+  ['exec', ['-a']],
+  ['caffeinate', ['-t', '-w']],
+  ['xargs', ['-I', '-J', '-L', '-n', '-P', '-R', '-S', '-s', '-E', '-d', '-a']],
+  ['npx', ['-p', '--package', '-w', '--workspace']],
+  ['bunx', ['-p', '--package']],
+  ['pnpx', ['-p', '--package']],
+  [
+    'sudo',
+    ['-u', '--user', '-g', '--group', '-C', '-D', '--chdir', '-p', '--prompt', '-r', '-t', '-U'],
+  ],
+]);
+
+/**
+ * Leading `VAR=value` words, reserved words, wrappers (by name or by path: `/usr/bin/env`), their
+ * options and those options' values, `timeout 600`'s duration.
+ */
 function dropLeading(words: readonly string[]): string[] {
+  let wrapper = '';
   let i = 0;
   while (i < words.length) {
     const first = words[i] ?? '';
-    if (/^\w+=/.test(first) || WRAPPERS.has(first) || RESERVED.has(first) || first.startsWith('-'))
+    const name = first.replace(/^.*\//, '');
+    if (/^\w+=/.test(first) || RESERVED.has(first)) i++;
+    else if (WRAPPERS.has(name)) {
+      wrapper = name;
       i++;
+    } else if (first.startsWith('-')) i += VALUED.get(wrapper)?.includes(first) ? 2 : 1;
     else if (/^\d+(\.\d+)?[smhd]?$/.test(first) && i + 1 < words.length)
       i++; // timeout 600 ...
     else break;
   }
   return words.slice(i);
+}
+
+/**
+ * Where the command after a wrapper script may start when one of the script's own options takes
+ * the next word as its value (`with-lock --name web bun run build`: at `bun`). Only a word right
+ * after an option is ever passed over.
+ */
+function pastOptionValues(words: readonly string[]): number[] {
+  const starts: number[] = [];
+  let i = 1;
+  while (i + 1 < words.length && (words[i] ?? '').startsWith('-')) {
+    if ((words[i] ?? '').includes('=') || (words[i + 1] ?? '').startsWith('-')) i++;
+    else {
+      starts.push(i + 2);
+      i += 2;
+    }
+  }
+  return starts;
 }
 
 /** The program's folder dropped, a runtime under another name named so, `--prefix DIR` out. */
@@ -457,6 +504,11 @@ export function normalisations(segment: string, depth = 0): string[] {
       continue;
     }
     if (words.length < 2 || !isWrapperScript(program)) break;
+    if (depth < 3) {
+      for (const start of pastOptionValues(words)) {
+        forms.push(...normalisations(words.slice(start).join(' '), depth + 1));
+      }
+    }
     words = words.slice(1);
   }
   return forms;
