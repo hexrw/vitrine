@@ -346,10 +346,12 @@ export const RULES = {
     `came back ${n} ${n === 1 ? 'time' : 'times'} in ${days} ${days === 1 ? 'day' : 'days'}`,
   notBack: 'has not come back',
   notFollowed: (n: number) => `broken ${n} ${n === 1 ? 'time' : 'times'} since`,
-  cost: (tokens: string, perDay: string, usd: string | null) =>
-    usd
-      ? `about ${tokens} tokens × ${perDay} requests a day, about ${usd} a week`
-      : `about ${tokens} tokens × ${perDay} requests a day`,
+  cost: (tokens: string, perDay: string, usd: string | null) => {
+    const requests = `${perDay} ${perDay === '1' ? 'request' : 'requests'} a day`;
+    return usd
+      ? `about ${tokens} tokens × ${requests}, about ${usd} a week`
+      : `about ${tokens} tokens × ${requests}`;
+  },
   costWhenUsed: (tokens: string) => `about ${tokens} tokens, read only when the skill is used`,
   costNote: 'Tokens are characters ÷ 3.1, an approximation; the cost is cache reads at list price.',
   applied: (when: string) => `Applied ${when}`,

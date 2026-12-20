@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { FILE_BUDGETS, type FileBudget, linesOf } from '../shared/improve-budgets.ts';
 import type { ImproveApplyEntry } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
@@ -505,13 +505,17 @@ export const applyView = (r: ApplyRow): ImproveApplyEntry => ({
 export const getApply = (db: Db, id: string): ApplyRow | null =>
   db.select().from(t.improveApplies).where(eq(t.improveApplies.id, id)).get() ?? null;
 
-/** A batch's applies, oldest first. */
+/**
+ * A batch's applies, oldest first. The changes of one Apply often share a millisecond, and their
+ * ids are random, so the order they were written in (rowid) breaks a tie: Undo of the batch
+ * takes them back newest first.
+ */
 export const appliesOfBatch = (db: Db, batch: string): ApplyRow[] =>
   db
     .select()
     .from(t.improveApplies)
     .where(eq(t.improveApplies.batch, batch))
-    .orderBy(asc(t.improveApplies.appliedAt), asc(t.improveApplies.id))
+    .orderBy(asc(t.improveApplies.appliedAt), asc(sql`rowid`))
     .all();
 
 /** Each suggestion's latest apply. */
