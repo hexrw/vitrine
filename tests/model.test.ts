@@ -1745,10 +1745,12 @@ describe("upgrading to the gate's paired devices", () => {
 });
 
 describe("upgrading to Composio's relay", () => {
-  // The last step: the scopes' sessions and the record of calls.
-  const RELAY_STEP = MIGRATIONS.length - 1;
+  // The step that makes the scopes' sessions and the record of calls, found by its content.
+  const RELAY_STEP = MIGRATIONS.findIndex((m) =>
+    String(m).includes('CREATE TABLE IF NOT EXISTS composio_sessions'),
+  );
 
-  test('the step is the last one and makes only composio_sessions and composio_calls', () => {
+  test('the step makes only composio_sessions and composio_calls', () => {
     const step = String(MIGRATIONS[RELAY_STEP]);
     expect(step).toContain('CREATE TABLE IF NOT EXISTS composio_sessions');
     expect(step).toContain('CREATE TABLE IF NOT EXISTS composio_calls');
@@ -1776,6 +1778,44 @@ describe("upgrading to Composio's relay", () => {
     expect(describeDb(up.sqlite, 'composio_calls')).toEqual(describeSchema(schema.composioCalls));
     expect(up.sqlite.query('SELECT id FROM composio_apps').all()).toEqual([{ id: 'a1' }]);
     up.sqlite.exec(`PRAGMA user_version = ${RELAY_STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('PRAGMA user_version').get()).toEqual({
+      user_version: SCHEMA_VERSION,
+    });
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to the record of applied improvements', () => {
+  // The last step: improve_applies, a table of its own (schema 45).
+  const APPLIES_STEP = MIGRATIONS.length - 1;
+
+  test('the step is the last one, schema 45, and makes only improve_applies', () => {
+    expect(SCHEMA_VERSION).toBe(45);
+    const step = String(MIGRATIONS[APPLIES_STEP]);
+    expect(step).toContain('CREATE TABLE IF NOT EXISTS improve_applies');
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(1);
+    expect(step).not.toMatch(/ALTER|DROP|hosted_sessions/);
+  });
+
+  test('a store gains the empty table, keeps the rest, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-improve-applies.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE improve_applies;
+       INSERT INTO settings (key, value, updated_at) VALUES ('theme', '"dark"', 1);
+       PRAGMA user_version = ${APPLIES_STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM improve_applies').get()).toEqual({ n: 0 });
+    expect(describeDb(up.sqlite, 'improve_applies')).toEqual(describeSchema(schema.improveApplies));
+    expect(up.sqlite.query("SELECT value FROM settings WHERE key = 'theme'").get()).toEqual({
+      value: '"dark"',
+    });
+    up.sqlite.exec(`PRAGMA user_version = ${APPLIES_STEP};`);
     up.sqlite.close();
     const again = open(path);
     expect(again.sqlite.query('PRAGMA user_version').get()).toEqual({
