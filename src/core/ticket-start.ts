@@ -4,6 +4,7 @@
 import { desc, sql } from 'drizzle-orm';
 import { firstPrompt, type TicketFacts } from '../shared/ticket-start.ts';
 import type { Db } from './db.ts';
+import { liftRemovedTicket } from './removed.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
 
@@ -55,8 +56,14 @@ export function newSessionPrompt(
     start?: boolean | null;
   },
 ): string | null {
+  // A ticket picked on purpose brings back a work item removed for good under it.
+  const named = ticketOf(db, ticket);
+  if (named) {
+    liftRemovedTicket(db, named.key);
+    if (named.url) liftRemovedTicket(db, named.url);
+  }
   if (typed?.trim()) return typed;
-  const facts = resume ? null : ticketOf(db, ticket);
+  const facts = resume ? null : named;
   if (!facts) return null;
   return firstPrompt({ typed, resume, ticket: facts, start, settings: getSettings(db) });
 }

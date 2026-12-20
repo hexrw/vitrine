@@ -4416,6 +4416,59 @@ export interface HostedArchiveResponse {
 }
 
 /**
+ * POST /api/hosted-sessions/remove-preview and POST /api/hosted-sessions/remove (Mac-only):
+ * remove ended, archived sessions for good, named as archiving names them (hosted record ids or
+ * Claude session ids, at most 500). The preview changes nothing (docs/sessions.md, "Removing for
+ * good").
+ */
+export interface SessionRemovalRequest {
+  ids: string[];
+}
+
+/** Why a session cannot be removed for good. */
+export type RemoveRefusal = 'running' | 'hosted-alive' | 'not-archived' | 'unknown';
+
+export interface RemoveRefused {
+  /** The id as it was named. */
+  id: string;
+  reason: RemoveRefusal;
+  title: string | null;
+}
+
+export interface SessionRemovalResponse {
+  /** The board sessions (Claude session ids) that go, or would. */
+  sessions: string[];
+  /** The hosted records that go with them. */
+  hosted: string[];
+  /** Those that may not go, with why; nothing of theirs changes. */
+  refused: RemoveRefused[];
+  /** Rows that go, per table. */
+  rows: Record<string, number>;
+  /** Rows that stay with their link to the session cleared, per table. */
+  unlinked: Record<string, number>;
+  /** Vitrine's own files of them under its data folder, and their size in bytes. */
+  files: number;
+  bytes: number;
+  /** Work items made from a mention only, left with no session and no pull request: they go too. */
+  workItems: number;
+  /** True for the removal, false for the preview. */
+  removed: boolean;
+}
+
+/** DELETE /api/work-items/:id (Mac-only): a work item removed for good. */
+export interface WorkItemRemoval {
+  id: string;
+  key: string;
+  /** Links to sessions and pull requests that went with it; those stay. */
+  sessions: number;
+  pullRequests: number;
+}
+
+export interface WorkItemRemovalResponse {
+  removed: WorkItemRemoval;
+}
+
+/**
  * What archiving a session leaves open, as warnings that never block (the Done dialog). Each is
  * null or empty when it does not hold, or when it could not be told.
  */

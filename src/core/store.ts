@@ -62,6 +62,7 @@ import { filesDir, HOST } from './paths.ts';
 import { taskProgress } from './plan.ts';
 import { openCounts, openQuestionCounts } from './records.ts';
 import { sessionRefs } from './refs.ts';
+import { liftRemovedSession, liftRemovedTicket } from './removed.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
 import { heavyMarks } from './spend.ts';
@@ -152,6 +153,8 @@ export function ensureSession(
     const row = db.select().from(t.sessions).where(eq(t.sessions.id, sessionId)).get();
     const ts = nowMs();
     if (!row) {
+      // A session posting to the store runs: removed for good, it was resumed and comes back.
+      liftRemovedSession(db, sessionId, cwd);
       db.insert(t.sessions)
         .values({
           id: sessionId,
@@ -219,6 +222,8 @@ export function setSession(db: Db, sessionId: string, fields: SessionFields): bo
       .returning({ id: t.sessions.id })
       .all();
     if (updated.length === 0) return false;
+    // A ticket set on purpose brings back a work item removed for good under it.
+    if (set.ticket) liftRemovedTicket(db, set.ticket);
     if (set.ticket !== undefined || set.prUrl !== undefined || set.project !== undefined) {
       syncSession(db, sessionId, set.project !== undefined ? { projectName: set.project } : {});
     }
