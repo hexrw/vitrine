@@ -224,6 +224,8 @@ test('Improvements: with improveApply on, Apply names the file and writes the ap
   await plain.getByRole('button', { name: 'Undo the apply' }).click();
   await expect(plain).toHaveAttribute('data-change-state', 'approved');
   await expect(plain.locator('[data-apply-state="undone"]')).toContainText('Undone');
+  // The Apply's result is over once it is undone: the card says Undone, not Applied as well.
+  await expect(plain.locator('[data-apply-result]')).toHaveCount(0);
   expect(readFileSync(file, 'utf8')).toBe(before);
 
   expect((await page.request.patch('/api/settings', { data: { improveApply: false } })).ok()).toBe(

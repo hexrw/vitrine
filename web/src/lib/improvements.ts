@@ -650,7 +650,8 @@ export function applyFiles(plan: Pick<ApplyPlan, 'write'>): ApplyFile[] {
 /**
  * What a card shows of applying: its state line, and the last Apply's result. A refused result is
  * the card's one current line (red, as the refusal before Apply): the state it replaces (ready,
- * undone) is no longer what holds. An applied result stands beside the applied state.
+ * undone) is no longer what holds. An applied result stands beside the applied state; once that
+ * change is undone (from its card or with its whole Apply), the result is over and only Undone shows.
  */
 export function cardLines(
   state: ApplyState | null,
@@ -659,6 +660,7 @@ export function cardLines(
   if (!result || result.outcome === 'card') return { state, result: null };
   const text = resultLine(result);
   if (result.outcome === 'refused') return { state: null, result: { text, refused: true } };
+  if (result.outcome === 'applied' && state?.kind === 'undone') return { state, result: null };
   return { state, result: { text, refused: false } };
 }
 

@@ -524,6 +524,8 @@ describe('applying: three faults of the page', () => {
       state: done,
       result: { text: 'Applied', refused: false },
     });
+    // Undone after that Apply: Undone alone, not Applied as well.
+    expect(cardLines(undone, { outcome: 'applied' })).toEqual({ state: undone, result: null });
     expect(cardLines(null, { outcome: 'card' })).toEqual({ state: null, result: null });
   });
 });
@@ -561,6 +563,12 @@ describe('the Rules view', () => {
     );
     expect(costWords({ chars: 31, tokens: 10, requestsPerDay: 50, usdPerWeek: 0.0007 })).toBe(
       'about 10 tokens × 50 requests a day, about $0.001 a week',
+    );
+    expect(costWords({ chars: 40, tokens: 13, requestsPerDay: 1, usdPerWeek: 0.02 })).toBe(
+      'about 13 tokens × 1 request a day, about $0.02 a week',
+    );
+    expect(costWords({ chars: 40, tokens: 13, requestsPerDay: 0.6, usdPerWeek: null })).toBe(
+      'about 13 tokens × 1 request a day',
     );
     expect(costWords({ chars: 310, tokens: 100, requestsPerDay: null })).toBe(
       RULES.costWhenUsed('100'),
