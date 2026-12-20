@@ -11,6 +11,22 @@ import { type ClaudeCheck, checkClaude } from '../../core/agent/claude.ts';
 import { type AgentSdk, agentEnv, loadSdk, startTurn, type Turn } from '../../core/agent/driver.ts';
 import type { Db } from '../../core/db.ts';
 import { APPLY_OFF, applyOn, CHANGED } from '../../core/improve-apply.ts';
+import {
+  type CloseContext,
+  fileBudgets,
+  lastPruneAt,
+  nearBudget,
+  nextPruneAt,
+  notFollowedRules,
+  openPrune,
+  PRUNE_OFF,
+  type PruneFacts,
+  pruneInput,
+  pruneOn,
+  ruleEntries,
+  shouldPrune,
+} from '../../core/improve-close.ts';
+import { raiseQuietly } from '../../core/inbox.ts';
 import { claudeDir, homeDir } from '../../core/paths.ts';
 import {
   gatherFacts,
@@ -29,6 +45,7 @@ import {
   type RestResult,
 } from '../../core/suggestion-decide.ts';
 import {
+  batchOf,
   closeRun,
   EvidenceMemo,
   openReview,
@@ -49,6 +66,7 @@ import type {
   ImproveBatch,
   ImproveBatchUndoResponse,
   ImproveDecision,
+  ImproveRulesResponse,
   ImproveStatus,
 } from '../../shared/types.ts';
 import {
@@ -60,7 +78,7 @@ import {
   undoBatch,
 } from './apply.ts';
 import { startApplyRun } from './apply-run.ts';
-import { reviewerPrompt, reviewMessage } from './prompt.ts';
+import { pruneMessage, reviewerPrompt, reviewMessage } from './prompt.ts';
 import { IMPROVE_SERVER, type ReviewContext, reviewTools } from './tools.ts';
 
 /** Where the reviewer works: <data>/vitrine-improve, made with mode 0700. */
@@ -131,6 +149,52 @@ export function startReview(
   return { run: opened.run, done: runReview(o, opened.run, opened.batch.length, usd) };
 }
 
+/** What closing the loop reads: the store, Claude Code's folder, the clock. */
+const closeCtx = (o: ReviewerOptions, now: number): CloseContext => ({
+  db: o.db,
+  claudeDir: o.claudeDir ?? claudeDir(),
+  now,
+});
+
+/**
+ * Starts one prune batch (docs/improvements.md, "Closing the loop"): the loop-added rules past
+ * their review date, as an ordinary batch whose changes the owner decides and applies as any.
+ * Refused while improvePrune or the reviewer is off, while a run goes or with no rule due; the
+ * caps are the caller's to check first (shouldPrune).
+ */
+export function startPrune(
+  o: ReviewerOptions,
+  trigger: 'owner' | 'schedule',
+  usd: number = o.maxBudgetUsd ?? runUsd(o.db),
+): StartResult {
+  if (!pruneOn(o.db)) return { error: PRUNE_OFF, status: 403 };
+  if (!reviewerOn(o.db)) return { error: REVIEWER_OFF, status: 403 };
+  const now = o.now ?? Date.now;
+  const input = pruneInput(closeCtx(o, now()));
+  const model = o.model ?? reviewModel(o.db);
+  const opened = openPrune(o.db, input, { trigger, model }, now());
+  if ('error' in opened) return opened;
+  o.notify?.();
+  return { run: opened.run, done: runReview(o, opened.run, opened.batch.length, usd) };
+}
+
+/** The Inbox's line once a prune batch has changes waiting for the owner. */
+function prunedLine(o: ReviewerOptions, run: RunRow, now: number): void {
+  const waiting = batchOf(o.db, run.id).filter((r) => r.state === 'proposed').length;
+  if (waiting === 0) return;
+  raiseQuietly(
+    o.db,
+    {
+      kind: 'improve-prune',
+      title: `A prune batch waits: ${waiting} ${waiting === 1 ? 'change' : 'changes'} to decide`,
+      body: 'The reviewer looked again at rules the loop added. Nothing is written until you approve and apply a change.',
+      about: { type: 'page', id: 'improvements' },
+      key: `improve-prune-${run.id}`,
+    },
+    { now },
+  );
+}
+
 /** One batch from start to end: the closed run's record, or why it could not start. */
 export async function reviewBatch(
   o: ReviewerOptions,
@@ -175,9 +239,9 @@ async function runReview(
         sdk,
         claude: claude.path,
         cwd: folder,
-        prompt: reviewMessage(run.id, count),
+        prompt: run.mode === 'prune' ? pruneMessage(run.id, count) : reviewMessage(run.id, count),
         resume: null,
-        systemPrompt: reviewerPrompt(),
+        systemPrompt: reviewerPrompt(undefined, run.mode === 'prune'),
         model: run.model ?? REVIEW_MODEL,
         effort: REVIEW_EFFORT,
         server: IMPROVE_SERVER,
@@ -234,6 +298,7 @@ async function runReview(
   } catch (error) {
     o.log?.(`reviewer: closing ${run.id} failed: ${String(error)}\n`);
   }
+  if (closed?.mode === 'prune') prunedLine(o, closed, now());
   o.notify?.();
   return closed ?? run;
 }
@@ -274,6 +339,11 @@ export class Reviewer {
     const decision = shouldReview(now, facts);
     if (!decision.run) {
       this.#memory.hold = { reason: decision.hold, why: decision.why, at: now };
+      // No review batch: a prune batch may start instead, never both in one sweep.
+      if (pruneOn(this.#o.db)) {
+        const prune = shouldPrune(now, facts, this.#pruneFacts(now));
+        if (prune.run) this.#started(startPrune(this.#o, 'schedule', prune.usd));
+      }
       return decision;
     }
     const started = this.start('schedule', decision.usd);
@@ -283,6 +353,75 @@ export class Reviewer {
     }
     this.#memory.hold = null;
     return decision;
+  }
+
+  /** What the prune decision reads of the loop's rules and files. */
+  #pruneFacts(now: number): PruneFacts {
+    const c = closeCtx(this.#o, now);
+    const entries = ruleEntries(c);
+    const lastAt = lastPruneAt(this.#o.db);
+    return {
+      on: pruneOn(this.#o.db),
+      lastAt,
+      due: entries.filter((x) => x.entry.reviewAt <= now && !x.entry.pruning).length,
+      near: nearBudget(
+        fileBudgets(
+          c,
+          entries.map((x) => x.rule),
+        ),
+      ),
+    };
+  }
+
+  /** A started run goes on after the answer; its failure is only logged. */
+  #started(started: StartResult): StartResult {
+    if (!('error' in started)) {
+      started.done.catch((error: unknown) => this.#o.log?.(`reviewer: ${String(error)}\n`));
+    }
+    return started;
+  }
+
+  /**
+   * The owner's Prune now: refused with one sentence while improvePrune or the reviewer is off, a
+   * run goes, no rule is due or a cap holds (the week's batches or dollars, the usage limits, a
+   * heavy day).
+   */
+  prune(): StartResult {
+    const now = this.#now();
+    const facts = gatherFacts(this.#o.db, now, { limitSeenAt: this.#o.limitSeen?.() ?? null });
+    const d = shouldPrune(now, facts, this.#pruneFacts(now), true);
+    if (!d.run) return { error: d.why, status: d.hold === 'off' ? 403 : 409 };
+    return this.#started(startPrune(this.#o, 'owner', d.usd));
+  }
+
+  /** The loop's rules with recurrence and cost, the files against their budgets, the prune's state. */
+  rules(): ImproveRulesResponse {
+    const now = this.#now();
+    const c = closeCtx(this.#o, now);
+    const entries = ruleEntries(c);
+    const lastAt = lastPruneAt(this.#o.db);
+    const on = pruneOn(this.#o.db);
+    const p: PruneFacts = {
+      on,
+      lastAt,
+      due: entries.filter((x) => x.entry.reviewAt <= now && !x.entry.pruning).length,
+      near: 0,
+    };
+    const facts = gatherFacts(this.#o.db, now, {
+      limitSeenAt: this.#o.limitSeen?.() ?? null,
+      spend: on,
+    });
+    const d = shouldPrune(now, facts, p, true);
+    return {
+      rules: entries.map((x) => x.entry),
+      files: fileBudgets(
+        c,
+        entries.map((x) => x.rule),
+      ),
+      notFollowed: notFollowedRules(this.#o.db).slice(0, 20),
+      prune: { on, lastAt, nextAt: nextPruneAt(lastAt), due: p.due, blocked: d.run ? null : d.why },
+      now,
+    };
   }
 
   /** The page's view: switches, what waits, the last runs, the week, the last hold. */
@@ -358,10 +497,6 @@ export class Reviewer {
    * the answer.
    */
   start(trigger: 'owner' | 'schedule', usd?: number): StartResult {
-    const started = startReview(this.#o, trigger, usd);
-    if (!('error' in started)) {
-      started.done.catch((error: unknown) => this.#o.log?.(`reviewer: ${String(error)}\n`));
-    }
-    return started;
+    return this.#started(startReview(this.#o, trigger, usd));
   }
 }

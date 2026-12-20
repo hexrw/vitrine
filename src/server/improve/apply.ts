@@ -493,7 +493,7 @@ export async function applyOne(
   });
   const row = getSuggestion(ctx.db, id);
   if (!row) return refuse(`There is no change ${id}.`);
-  if (!isChange(row) || row.state !== 'approved' || !row.approvedText) {
+  if (!isChange(row) || row.state !== 'approved' || row.approvedText === null) {
     return refuse(`${id} is ${row.state}: only an approved change is applied.`);
   }
   const draft = parseDraft(row.draft);

@@ -13,6 +13,12 @@
 // skills on this machine: only a browser page's request from this machine (the gate's local
 // caller) may, never a paired device (they are on the Mac-only list), a session's command or the
 // master. Applying is refused while improveApply is off; Undo is not, so a change can be taken back.
+//
+// The loop's rules (GET /api/improve/rules: each loop-added rule with its recurrence and cost, the
+// files against their budgets, the prune's schedule) read the instruction files on this machine,
+// and Prune now (POST /api/improve/prune) spends the owner's usage on a prune batch: both for this
+// machine only (the Mac-only list); Prune now only for a browser page's request, refused with a
+// sentence while improvePrune is off or a cap holds.
 import type { Context, Hono } from 'hono';
 import { readDecision } from '../../core/suggestion-decide.ts';
 import { REVIEWER_OFF, runView } from '../../core/suggestion-review.ts';
@@ -23,6 +29,7 @@ import type {
   ImproveBatchesResponse,
   ImproveBatchUndoResponse,
   ImproveDecided,
+  ImproveRulesResponse,
   ImproveRunStarted,
   ImproveStatus,
   ImproveUndoResponse,
@@ -37,6 +44,9 @@ export const REVIEW_OWNER_ONLY =
 
 export const DECIDE_OWNER_ONLY =
   'A proposed change is approved or rejected by the owner on the Improvements page; a session cannot decide one.';
+
+export const PRUNE_OWNER_ONLY =
+  'A prune batch is started by the owner on the Improvements page of this machine; a session or another device cannot start one.';
 
 export const APPLY_OWNER_ONLY =
   'Approved changes are applied and undone by the owner on the Improvements page of this machine; a session or another device cannot.';
@@ -102,6 +112,17 @@ export function improveRoutes(app: Hono, reviewer: Reviewer): void {
     const result = reviewer.approveRest(c.req.param('run'));
     if ('error' in result) return c.json({ error: result.error }, result.status);
     return c.json({ approved: result.approved } satisfies ImproveApprovedRest);
+  });
+  // The loop-added rules with their recurrence and cost, the files against their budgets.
+  app.get(`${IMPROVE_PREFIX}/rules`, (c) =>
+    c.json(reviewer.rules() satisfies ImproveRulesResponse),
+  );
+  // Prune now: one prune batch of the rules past their review date.
+  app.post(`${IMPROVE_PREFIX}/prune`, (c) => {
+    if (!ownerHere(c)) return c.json({ error: PRUNE_OWNER_ONLY }, 403);
+    const started = reviewer.prune();
+    if ('error' in started) return c.json({ error: started.error }, started.status);
+    return c.json({ run: runView(started.run) } satisfies ImproveRunStarted, 202);
   });
   // Applying approved changes: each through the server's checks, backed up, written, recorded.
   app.post(`${IMPROVE_PREFIX}/apply`, async (c) => {

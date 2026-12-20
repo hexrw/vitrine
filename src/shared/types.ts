@@ -1887,6 +1887,8 @@ export interface AppSettings {
   improveRunAt?: string;
   /** Approved changes may be applied to their files from the Improvements page. Default false. */
   improveApply?: boolean;
+  /** Prune batches start (monthly, or a file near its budget) and Prune now works. Default false. */
+  improvePrune?: boolean;
   // The vault (docs/vault.md).
   /** The vault answers; off, its routes refuse and its file is not touched. Default false. */
   vault?: boolean;
@@ -7795,9 +7797,17 @@ export type SuggestionQuickReject = (typeof SUGGESTION_QUICK_REJECTS)[number];
 
 /**
  * What the reviewer decides for a suggestion or a group: accept (as proposed), merge (into an
- * existing rule), rewrite (its own version), park (evidence thin, waits under its topic), reject.
+ * existing rule), rewrite (its own version), park (evidence thin, waits under its topic), reject;
+ * and, in a prune batch only, keep (the loop-added rule stays as it is until its next review).
  */
-export const SUGGESTION_VERDICTS = ['accept', 'merge', 'rewrite', 'park', 'reject'] as const;
+export const SUGGESTION_VERDICTS = [
+  'accept',
+  'merge',
+  'rewrite',
+  'park',
+  'reject',
+  'keep',
+] as const;
 export type SuggestionVerdict = (typeof SUGGESTION_VERDICTS)[number];
 
 /** A change the reviewer drafted: nothing applies it yet. */
@@ -7832,8 +7842,11 @@ export type ImproveRunOutcome = 'running' | 'done' | 'capped' | 'limited' | 'fai
 export interface ImproveRunEntry {
   /** ir- and eight hex digits. */
   id: string;
-  /** review, or apply (the reviewer's apply mode, for changes whose section moved). */
-  mode: 'review' | 'apply';
+  /**
+   * review, apply (the reviewer's apply mode, for changes whose section moved) or prune (a batch
+   * of loop-added rules past their review date).
+   */
+  mode: 'review' | 'apply' | 'prune';
   /** owner (started by hand) or schedule. */
   trigger: string;
   startedAt: number;
@@ -8100,6 +8113,97 @@ export interface ImproveDecided {
 export interface ImproveApprovedRest {
   /** How many proposed changes were approved as drafted. */
   approved: number;
+}
+
+/** How often a loop-applied rule's problem came back after it was applied (docs/improvements.md). */
+export interface ImproveRecurrence {
+  /** Suggestions and Vitrine's signals after the apply that match its topic key or signature. */
+  count: number;
+  first?: number | null;
+  last?: number | null;
+}
+
+/** What a rule or a file costs: its size, the requests a day that load it and their cache reads. */
+export interface ImproveCost {
+  chars: number;
+  /** Approximate: characters / CHARS_PER_TOKEN (src/shared/improve-budgets.ts). */
+  tokens: number;
+  /**
+   * Requests a day that load its file, from the usage history's last 14 days (a project's file:
+   * that project's only); null for a skill, whose body loads only when it is used.
+   */
+  requestsPerDay?: number | null;
+  /** Those requests' cache reads of it, a week, at list price; null when not known. */
+  usdPerWeek?: number | null;
+}
+
+/** One rule the loop applied and that is still in its file (GET /api/improve/rules). */
+export interface ImproveRuleEntry {
+  /** Its apply (ia-...) and the suggestion that carried the change. */
+  applyId: string;
+  suggestionId: string;
+  topic?: string | null;
+  /** global, local, skill or section, and the file or section in words. */
+  kind: string;
+  target: string;
+  /** The file, the home folder shortened to ~; absent for a section. */
+  path?: string | null;
+  /** The rule's text as applied, clipped to 300 characters. */
+  text: string;
+  appliedAt: number;
+  /** When it is due for review: 60 days after its apply, or after the prune that last kept it. */
+  reviewAt: number;
+  recurrence: ImproveRecurrence;
+  /** "Covered, not followed" verdicts of later suggestions on its topic. */
+  notFollowed: number;
+  cost: ImproveCost;
+  /** In a prune batch now (its review waits for the owner). */
+  pruning?: boolean;
+}
+
+/** One instruction file against its size budget. */
+export interface ImproveFileBudget {
+  /** global, project, local, rules, skill or skillDescription (src/shared/improve-budgets.ts). */
+  kind: string;
+  label: string;
+  path?: string | null;
+  chars: number;
+  lines: number;
+  budgetChars?: number | null;
+  budgetLines?: number | null;
+  /** The larger of chars and lines against their budget (1 = full). */
+  share: number;
+  /** At 90% of its budget or more. */
+  warn: boolean;
+  cost?: ImproveCost | null;
+}
+
+/** "Covered, not followed" verdicts, counted per rule the reviewer named (path:line). */
+export interface ImproveNotFollowed {
+  rule: string;
+  count: number;
+  first: number;
+  last: number;
+}
+
+/** GET /api/improve/rules: the loop's rules with recurrence and cost, budgets and the prune schedule. */
+export interface ImproveRulesResponse {
+  /** Newest first. */
+  rules: ImproveRuleEntry[];
+  files: ImproveFileBudget[];
+  notFollowed: ImproveNotFollowed[];
+  prune: {
+    /** The setting improvePrune (with improvements on). */
+    on: boolean;
+    /** When the last prune batch started, and when the next is due (null: due now). */
+    lastAt?: number | null;
+    nextAt?: number | null;
+    /** Rules past their review date and not in a prune batch now. */
+    due: number;
+    /** Why Prune now would be refused now, in one sentence; null when it would start. */
+    blocked?: string | null;
+  };
+  now: number;
 }
 
 /** To do's entry for a batch with changes waiting for the owner. */

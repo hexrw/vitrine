@@ -120,7 +120,32 @@ export function shouldReview(now: number, f: ReviewFacts): ReviewDecision {
       `${plural(f.waiting, 'suggestion')} waiting: a batch starts at ${c.batchMin}, or at ${WAIT_MIN} once the oldest has waited ${plural(c.maxWaitDays, 'day')}.`,
     );
   }
-  if (f.lastRunAt !== null && now - f.lastRunAt < c.minHours * HOUR_MS) {
+  const capped = capHold(now, f);
+  if (capped) return capped;
+  const left = c.budgetWeekUsd - f.weekUsd;
+  return {
+    run: true,
+    why: enough
+      ? `${plural(f.waiting, 'suggestion')} waiting.`
+      : `The oldest suggestion has waited ${plural(c.maxWaitDays, 'day')} or more.`,
+    usd: Math.min(c.runUsd, left),
+  };
+}
+
+/**
+ * The holds every batch meets after its trigger, in order: the last batch too recent, the week's
+ * batches or dollars, the usage limits, a heavy day, the hour. The owner's Prune now skips the two
+ * that only pace the schedule (`schedule: false`: too recent, outside the hour). Null: none holds.
+ */
+export function capHold(
+  now: number,
+  f: ReviewFacts,
+  o: { schedule?: boolean } = {},
+): ReviewDecision | null {
+  const c = f.caps;
+  const schedule = o.schedule !== false;
+  const held = (hold: ImproveHold, why: string): ReviewDecision => ({ run: false, hold, why });
+  if (schedule && f.lastRunAt !== null && now - f.lastRunAt < c.minHours * HOUR_MS) {
     return held('recent', `The last batch started less than ${plural(c.minHours, 'hour')} ago.`);
   }
   if (f.weekRuns >= c.runsPerWeek) {
@@ -146,16 +171,10 @@ export function shouldReview(now: number, f: ReviewFacts): ReviewDecision {
       `Today’s spend, ${dollars(f.spendToday)}, is over twice a usual day’s ${dollars(f.spendUsualDay)}.`,
     );
   }
-  if (c.runAt !== null && new Date(now).getHours() !== c.runAt) {
+  if (schedule && c.runAt !== null && new Date(now).getHours() !== c.runAt) {
     return held('hour', `Batches start by themselves at ${hourText(c.runAt)}.`);
   }
-  return {
-    run: true,
-    why: enough
-      ? `${plural(f.waiting, 'suggestion')} waiting.`
-      : `The oldest suggestion has waited ${plural(c.maxWaitDays, 'day')} or more.`,
-    usd: Math.min(c.runUsd, left),
-  };
+  return null;
 }
 
 /** The caps as the settings say. */
