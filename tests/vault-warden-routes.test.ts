@@ -4,7 +4,7 @@
 // both stores; locked) and `vitrine access`. No secret in any answer that is not the value asked
 // for, nor in the fake's log.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -140,6 +140,10 @@ describe('Vaultwarden through the server', () => {
     expect((await send('page', 'DELETE', '/api/vault/vaultwarden/x')).status).toBe(403);
     expect((await send('page', 'GET', '/api/vault/vaultwarden/entries?access=x')).status).toBe(403);
     expect((await send('command', 'GET', '/api/vault/agent')).status).toBe(403);
+    expect((await send('command', 'POST', '/api/vault/agent/code', { entry: 'x' })).status).toBe(
+      403,
+    );
+    await send('command', 'GET', '/api/access?q=staging');
     expect(fake.calls()).toEqual([]);
   });
 
@@ -209,6 +213,11 @@ describe('Vaultwarden through the server', () => {
     expect(await names()).toEqual({ accesses: ['Home server'], entries: ['Staging admin @ home'] });
     processSession = { sessionId: 's-blog', cwd: null, pid: 4242 };
     expect((await names()).accesses).toEqual(['Home server']);
+    // Nor by its id: the same rule as the vault's own vaults.
+    const foreign = await send('command', 'POST', '/api/vault/agent/code', {
+      entry: `vaultwarden:${shopId}:item-staging`,
+    });
+    expect(foreign.status).toBe(404);
     processSession = { sessionId: 's-shop', cwd: null, pid: 4242 };
     expect((await names()).accesses).toEqual(['Home server', 'Shop server']);
     // The same name in two accesses of one kind: ambiguous, as two of the vault's own would be.
@@ -295,9 +304,30 @@ describe('Vaultwarden through the server', () => {
     await send('page', 'POST', '/api/vault/lock');
     await warden.settled();
     expect(fake.calls().some((c) => c.args[0] === 'lock')).toBe(true);
+    const ran = fake.calls().length;
     const got = await send('command', 'POST', '/api/vault/agent/code', { entry: 'Staging admin' });
     expect(got.status).toBe(423);
-    expect((await send('page', 'GET', '/api/vault/vaultwarden')).status).toBe(423);
+    // Every route and command refuses while locked, and none starts bw.
+    for (const [as, method, path, body] of [
+      ['page', 'GET', '/api/vault/vaultwarden', undefined],
+      ['page', 'POST', '/api/vault/vaultwarden', { name: 'x', url: 'https://x.example.com' }],
+      ['page', 'POST', `/api/vault/vaultwarden/${globalId}/test`, undefined],
+      ['page', 'POST', `/api/vault/vaultwarden/${globalId}/sync`, undefined],
+      ['page', 'GET', `/api/vault/vaultwarden/entries?access=${globalId}`, undefined],
+      ['page', 'DELETE', `/api/vault/vaultwarden/${globalId}`, undefined],
+      ['command', 'GET', '/api/vault/agent?q=staging', undefined],
+      ['command', 'POST', '/api/vault/agent/get', { entry: 'Staging admin', field: 'notes' }],
+      [
+        'command',
+        'POST',
+        '/api/vault/agent/run',
+        { program: 'deploy.sh', uses: [{ entry: 'Staging admin', field: 'password' }] },
+      ],
+    ] as const) {
+      expect([path, (await send(as, method, path, body)).status]).toEqual([path, 423]);
+    }
+    await send('command', 'GET', '/api/access?q=staging');
+    expect(fake.calls().length).toBe(ran);
     await send('page', 'POST', '/api/vault/unlock', { password: MASTER });
   });
 
@@ -319,6 +349,15 @@ describe('Vaultwarden through the server', () => {
     expect(fake.calls().at(-1)?.args[0]).toBe('logout');
     for (const text of answers) expect(holdsSecret(text)).toBe(false);
     expect(holdsSecret(fake.logText())).toBe(false);
+    // Nor in the store (settings rows and the record of uses included), nor in any file of the
+    // data folder (connections.json, the sealed vault file) but bw's own app-data folders.
+    expect(holdsSecret(Buffer.from(db.sqlite.serialize()).toString('latin1'))).toBe(false);
+    const data = join(ROOT, 'data');
+    for (const name of readdirSync(data, { recursive: true }) as string[]) {
+      const file = join(data, name);
+      if (name.startsWith('vaultwarden') || !statSync(file).isFile()) continue;
+      expect([name, holdsSecret(readFileSync(file, 'latin1'))]).toEqual([name, false]);
+    }
   });
 
   test('the Vaultwarden routes and the bw setting are Mac-only', () => {
