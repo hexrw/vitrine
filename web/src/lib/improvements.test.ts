@@ -524,6 +524,8 @@ describe('applying: three faults of the page', () => {
       state: done,
       result: { text: 'Applied', refused: false },
     });
+    // Undone after that Apply: Undone alone, not Applied as well.
+    expect(cardLines(undone, { outcome: 'applied' })).toEqual({ state: undone, result: null });
     expect(cardLines(null, { outcome: 'card' })).toEqual({ state: null, result: null });
   });
 });
