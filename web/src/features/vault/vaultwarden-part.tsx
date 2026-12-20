@@ -156,7 +156,7 @@ export function VaultwardenPart({
                 data-vaultwarden-access={a.name}
               >
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 grow basis-64">
                     <p className="flex items-center gap-2 font-medium">
                       <KeyRound aria-hidden="true" className="size-4" />
                       {a.name}
