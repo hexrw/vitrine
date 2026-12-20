@@ -1788,11 +1788,12 @@ describe("upgrading to Composio's relay", () => {
 });
 
 describe('upgrading to the record of applied improvements', () => {
-  // The last step: improve_applies, a table of its own (schema 45).
-  const APPLIES_STEP = MIGRATIONS.length - 1;
+  // The step that makes improve_applies, a table of its own, found by its content.
+  const APPLIES_STEP = MIGRATIONS.findIndex((m) =>
+    String(m).includes('CREATE TABLE IF NOT EXISTS improve_applies'),
+  );
 
-  test('the step is the last one, schema 45, and makes only improve_applies', () => {
-    expect(SCHEMA_VERSION).toBe(45);
+  test('the step makes only improve_applies', () => {
     const step = String(MIGRATIONS[APPLIES_STEP]);
     expect(step).toContain('CREATE TABLE IF NOT EXISTS improve_applies');
     expect(step.match(/CREATE TABLE/g)).toHaveLength(1);
@@ -1816,6 +1817,53 @@ describe('upgrading to the record of applied improvements', () => {
       value: '"dark"',
     });
     up.sqlite.exec(`PRAGMA user_version = ${APPLIES_STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('PRAGMA user_version').get()).toEqual({
+      user_version: SCHEMA_VERSION,
+    });
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to removed for good', () => {
+  // The last step: the records of what was removed for good, two tables of their own (schema 46).
+  const REMOVED_STEP = MIGRATIONS.length - 1;
+
+  test('the step is the last one, schema 46, and makes only removed_sessions and removed_work_items', () => {
+    expect(SCHEMA_VERSION).toBe(46);
+    const step = String(MIGRATIONS[REMOVED_STEP]);
+    expect(step).toContain('CREATE TABLE IF NOT EXISTS removed_sessions');
+    expect(step).toContain('CREATE TABLE IF NOT EXISTS removed_work_items');
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(2);
+    expect(step).not.toMatch(/ALTER|DROP|hosted_sessions/);
+  });
+
+  test('a store gains the two empty tables, keeps the rest, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-removed.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE removed_sessions;
+       DROP TABLE removed_work_items;
+       INSERT INTO settings (key, value, updated_at) VALUES ('theme', '"dark"', 1);
+       PRAGMA user_version = ${REMOVED_STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    for (const table of ['removed_sessions', 'removed_work_items']) {
+      expect(up.sqlite.query(`SELECT count(*) AS n FROM ${table}`).get()).toEqual({ n: 0 });
+    }
+    expect(describeDb(up.sqlite, 'removed_sessions')).toEqual(
+      describeSchema(schema.removedSessions),
+    );
+    expect(describeDb(up.sqlite, 'removed_work_items')).toEqual(
+      describeSchema(schema.removedWorkItems),
+    );
+    expect(up.sqlite.query("SELECT value FROM settings WHERE key = 'theme'").get()).toEqual({
+      value: '"dark"',
+    });
+    up.sqlite.exec(`PRAGMA user_version = ${REMOVED_STEP};`);
     up.sqlite.close();
     const again = open(path);
     expect(again.sqlite.query('PRAGMA user_version').get()).toEqual({

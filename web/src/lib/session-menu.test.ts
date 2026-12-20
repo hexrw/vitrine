@@ -360,7 +360,7 @@ describe('Compact', () => {
 });
 
 describe('several rows chosen', () => {
-  test('says how many each reaches; Done for the live ones, Bring back for the archived', () => {
+  test('says how many each reaches; Done for the live ones, Bring back and Remove for good for the archived', () => {
     const menu = choiceMenu(
       [
         hosted({ id: 'a' }),
@@ -377,6 +377,7 @@ describe('several rows chosen', () => {
       'Bring back 1',
       'Leave out of the choice',
       'Clear the choice',
+      'Remove 1 for good…',
     ]);
   });
 });
@@ -643,13 +644,16 @@ describe('the session page’s menu (/s/$id)', () => {
     ]);
   });
 
-  test('its pull request only for a web address; an archived one is brought back', () => {
+  test('its pull request only for a web address; an archived one is brought back or removed for good', () => {
     expect(ids(undefined, { archived: false, prUrl: 'https://example.com/pr/1' })).toContain(
       'openPr',
     );
     expect(ids(undefined, { archived: false, prUrl: 'javascript:alert(1)' })).not.toContain(
       'openPr',
     );
-    expect(ids(undefined, { archived: true, prUrl: null }).at(-1)).toBe('bringBack');
+    expect(ids(undefined, { archived: true, prUrl: null }).slice(-2)).toEqual([
+      'bringBack',
+      'removeForGood',
+    ]);
   });
 });
