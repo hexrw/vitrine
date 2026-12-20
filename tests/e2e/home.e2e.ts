@@ -71,6 +71,20 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     await expect(
       card.getByRole('link', { name: new RegExp(literal(SESSIONS.checkout.name)) }).first(),
     ).toBeVisible();
+    // At 390 Needs you, with an item in it, is the pane's first block, above the header; wide,
+    // it stays below the sentence.
+    const needs = home.locator('[data-home-needs]');
+    const header = home.locator('header').first();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(card).toBeVisible();
+    const needsAt = await needs.boundingBox();
+    const headerAt = await header.boundingBox();
+    expect(needsAt && headerAt && needsAt.y + needsAt.height <= headerAt.y + 1).toBe(true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(card).toBeVisible();
+    const wideNeeds = await needs.boundingBox();
+    const wideSentence = await sentence.boundingBox();
+    expect(wideNeeds && wideSentence && wideNeeds.y > wideSentence.y).toBe(true);
     await card.getByRole('button', { name: 'Mark answered' }).click();
     await expect(card).toHaveCount(0);
     await expect.poll(agrees).toBe(true);

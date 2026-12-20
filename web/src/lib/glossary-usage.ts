@@ -166,6 +166,11 @@ export const USAGE = {
       forget: 'Forget',
       forgetLabel: (name: string) => `Forget the limits of ${name}`,
       forgetFailed: 'Could not forget this account. Try again.',
+      // The confirmation before Forget drops another account's reading.
+      forgetTitle: (name: string) => `Forget the limits of ${name}?`,
+      forgetQuestion: (name: string) =>
+        `Its last reading is dropped now. It comes back the next time ${name} is the active account.`,
+      forgetCancel: 'Cancel',
     },
   },
 } as const;
