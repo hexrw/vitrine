@@ -450,17 +450,17 @@ describe('the routes', () => {
   });
 
   test('Mac-only: a paired device is refused the preview, the removal and a work item’s removal', () => {
-    for (const [method, path] of [
-      ['POST', '/api/hosted-sessions/remove-preview'],
-      ['POST', '/api/hosted-sessions/remove'],
-      ['DELETE', '/api/work-items/0190a0b0-0000-7000-8000-000000000001'],
+    // routeAnswer takes a route as registered; macOnlyRoute a request's path, as the gate does.
+    for (const [method, route, path] of [
+      ['POST', '/api/hosted-sessions/remove-preview', '/api/hosted-sessions/remove-preview'],
+      ['POST', '/api/hosted-sessions/remove', '/api/hosted-sessions/remove'],
+      ['DELETE', '/api/work-items/:id', '/api/work-items/0190a0b0-0000-7000-8000-000000000001'],
     ] as const) {
-      expect([method, path, routeAnswer(method, path)]).toEqual([method, path, 'mac-only']);
-      expect(macOnlyRoute(method, path)).toBe(true);
+      expect([method, route, routeAnswer(method, route)]).toEqual([method, route, 'mac-only']);
+      expect([method, path, macOnlyRoute(method, path)]).toEqual([method, path, true]);
     }
     // Reading a work item stays a device's.
-    expect(routeAnswer('GET', '/api/work-items/0190a0b0-0000-7000-8000-000000000001')).toBe(
-      'device',
-    );
+    expect(routeAnswer('GET', '/api/work-items/:id')).toBe('device');
+    expect(macOnlyRoute('GET', '/api/work-items/0190a0b0-0000-7000-8000-000000000001')).toBe(false);
   });
 });
