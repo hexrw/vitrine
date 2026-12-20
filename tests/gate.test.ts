@@ -636,6 +636,11 @@ describe('the Mac-only list', () => {
     expect(macOnlyRoute('GET', '/api/improve/rules')).toBe(true);
     expect(macOnlyRoute('POST', '/api/improve/prune')).toBe(true);
     expect(MAC_ONLY_SETTINGS.has('improvePrune')).toBe(true);
+    // The master's check-ins: Check in now and their two settings; the chat itself is a device's.
+    expect(routeAnswer('POST', '/api/master/check-in')).toBe('mac-only');
+    expect(routeAnswer('GET', '/api/master')).toBe('device');
+    expect(MAC_ONLY_SETTINGS.has('masterCheckIns')).toBe(true);
+    expect(MAC_ONLY_SETTINGS.has('masterCheckInTimes')).toBe(true);
     // The vault's Vaultwarden accesses: their routes, under the vault's, and bw's path.
     expect(macOnlyRoute('POST', '/api/vault/vaultwarden')).toBe(true);
     expect(macOnlyRoute('POST', '/api/vault/vaultwarden/:id/test')).toBe(true);

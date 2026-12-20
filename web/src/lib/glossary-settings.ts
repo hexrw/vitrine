@@ -14,6 +14,13 @@ export const SETTINGS = {
   wordAdd: 'Add',
   wordAddLabel: (setting: string) => `Add to ${setting}`,
   wordPlaceholder: 'Such as deploy or .env',
+  /** The master's check-in times: one time of day to add. */
+  timePlaceholder: 'Such as 09:00 or 17:30',
+  /** A check-in time the field cannot take. */
+  timeRefused: (word: string) =>
+    `“${word}” is not a time of day: write hours and minutes from 00:00 to 23:59, such as 09:00 or 17:30.`,
+  /** A list of words already as long as it may be. */
+  wordsFull: (max: number) => `At most ${max}: remove one to add another.`,
   wordRemove: (word: string) => `Remove “${word}”`,
   wordsNone: 'None yet.',
   wordAdded: (word: string) => `“${word}” added`,
