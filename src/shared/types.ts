@@ -1646,6 +1646,13 @@ export interface AppSettings {
   sessionRestartWithinHours?: number;
   /** Rule C: a session cut off in the middle of a turn gets a short continue prompt once resumed. Default false. */
   sessionContinueAfterRestart?: boolean;
+  /**
+   * A new session made for a ticket with no prompt typed starts on it at once, with
+   * `ticketStartPrompt` (src/shared/ticket-start.ts). Default true.
+   */
+  ticketStartsWork?: boolean;
+  /** That first prompt: `{key}`, `{title}` and `{url}` filled in; empty: the default words. */
+  ticketStartPrompt?: string;
   /** Rule D: a session nobody touched for this many days is archived (0 never). Default 30. */
   sessionArchiveAfterDays?: number;
   /**

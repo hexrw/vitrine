@@ -5,6 +5,7 @@
 // settings' words on every screen (the glossary rule): the page takes them from here.
 import { INBOX_KINDS, MUTED_BY_DEFAULT } from './inbox-kinds.ts';
 import { SIDEBAR_ITEMS } from './sidebar-items.ts';
+import { TICKET_START_TEMPLATE } from './ticket-start.ts';
 import type { AppSettings, SettingDefinition, SettingGroup, SettingOption } from './types.ts';
 
 export const SETTING_GROUPS: SettingGroup[] = [
@@ -549,6 +550,25 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     description:
       'A session resumed after a forced restart that was cut off while working gets a short prompt to continue, without waiting for Continue.',
     default: false,
+  },
+  ticketStartsWork: {
+    group: 'sessions',
+    type: 'boolean',
+    label: 'Start work on the ticket',
+    description:
+      'A new session made for a ticket, with no first prompt typed, starts on it at once with the words below. A prompt typed always comes first; a resumed session gets nothing.',
+    default: true,
+  },
+  ticketStartPrompt: {
+    group: 'sessions',
+    type: 'text',
+    label: 'Ticket’s first prompt',
+    description:
+      'What a session made for a ticket starts with. {key}, {title} and {url} are the ticket’s key, title and link; one that is not known leaves out its part. Empty: the default words.',
+    default: TICKET_START_TEMPLATE,
+    pattern: '^[^\\u0000-\\u001f\\u007f]+$',
+    maxLength: 1000,
+    hint: 'one line, at most 1000 characters; {key}, {title} and {url} are filled in',
   },
   coldSendWarn: {
     group: 'sessions',
