@@ -1,11 +1,12 @@
 // `vitrine session ...`, each command, against a daemon process and a fake claude.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { getHosted, listHosted, liveRecordOf, statusOf, updateHosted } from '../src/core/hosted.ts';
 import { readLive } from '../src/core/sessions.ts';
 import { PROTOCOL } from '../src/daemon/protocol.ts';
+import { ticketStartPrompt } from '../src/shared/ticket-start.ts';
 import type { HostedSession } from '../src/shared/types.ts';
 import { child } from './run-cli.ts';
 import { type Daemon, MAIN, sandbox, startDaemon, until, vitrine } from './sessions-env.ts';
@@ -85,6 +86,22 @@ describe('vitrine session', () => {
     const bad = await run('session', 'new', folder('unmodelled'), '-m', 'sonnet; true');
     expect(bad.code).toBe(1);
     expect(bad.err).toContain('not a model name');
+  });
+
+  test('new --ticket starts on the ticket; a --prompt comes first; --no-start waits', async () => {
+    const argsIn = (name: string) =>
+      readFileSync(join(box.work, name, 'claude.args'), 'utf8').split('\n');
+    const made = ticketStartPrompt({ key: 'CLI-7' }) ?? '-';
+    const r = await run('session', 'new', folder('ticketed'), '--ticket', 'CLI-7');
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`starts on the ticket: ${made}`);
+    await until(async () => existsSync(join(box.work, 'ticketed', 'claude.args')), 'claude');
+    expect(argsIn('ticketed')).toContain(made);
+    await started('ticket-typed', '--ticket', 'CLI-7', '-p', 'only this');
+    expect(argsIn('ticket-typed')).toContain('only this');
+    expect(argsIn('ticket-typed').join('\n')).not.toContain('Start work');
+    await started('ticket-waits', '--ticket', 'CLI-7', '--no-start');
+    expect(argsIn('ticket-waits').join('\n')).not.toContain('CLI-7');
   });
 
   test('new refuses a folder that does not exist', async () => {

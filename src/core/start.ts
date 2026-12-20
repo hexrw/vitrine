@@ -929,6 +929,7 @@ export function startTickets(db: Db, projectId: string): HostedTicketsResponse |
       stateCategory: item.stateCategory,
       lastActiveAt: item.lastActiveAt,
       aliases: [],
+      url: item.url ?? null,
     };
     const issue = issueOf(item);
     const same = issue ? byIssue.get(issue) : undefined;
@@ -948,6 +949,7 @@ export function startTickets(db: Db, projectId: string): HostedTicketsResponse |
     }
     same.title ??= ticket.title;
     same.titleFrom ??= ticket.titleFrom;
+    same.url ??= ticket.url;
     if (same.stateCategory === null) {
       same.state = ticket.state;
       same.stateCategory = ticket.stateCategory;
