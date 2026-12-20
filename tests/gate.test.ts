@@ -516,6 +516,9 @@ describe('the ten checks, one request each', () => {
       ['POST', '/api/vault/unlock'],
       ['PUT', '/api/connections/composio'],
       ['POST', '/api/remote/pair'],
+      ['POST', '/api/hosted-sessions/remove-preview'],
+      ['POST', '/api/hosted-sessions/remove'],
+      ['DELETE', '/api/work-items/0190a0b0-0000-7000-8000-000000000001'],
     ] as const) {
       expect(`${method} ${path} ${by(remote(path, {}, method))}`).toBe(
         `${method} ${path} 403 mac-only`,
