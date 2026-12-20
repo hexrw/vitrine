@@ -5,8 +5,12 @@
 // it to the Withdrawn tab, and the cart session's page shows its Suggestions block with the
 // states. Then the batch, from To do's entry: three cards, Approve by key, Edit and save, Reject
 // with a quick choice, the entry gone, the approved text copied. It leaves the cart's skill
-// suggestion withdrawn and the batch decided.
+// suggestion withdrawn and the batch decided. Last, with improveApply on: Apply on the edited
+// change, into the e2e server's own Claude Code folder, and Undo.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import type { ProjectsResponse } from '../../src/shared/types.ts';
 import { BATCH, BATCH_EDITED, BATCH_TODO, SESSIONS, SUGGESTIONS } from './fixture.ts';
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
@@ -174,5 +178,55 @@ test('Improvements: a reviewer’s batch from To do, Approve by key, Edit, Rejec
   await page.goto('/todo');
   await expect(page.getByRole('heading', { name: 'To do', level: 1 })).toBeVisible();
   await expect(page.locator('[data-todo-improvements]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('Improvements: with improveApply on, Apply names the file and writes the approved text, Undo puts it back', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The global instructions: the e2e server's stand-in for Claude Code's folder (<root>/claude),
+  // never a real home file. The change the test above approved and edited goes under "Checks".
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const file = join(dirname(dirname(shop)), 'claude', 'CLAUDE.md');
+  const before = `# Global\n\n## ${BATCH.plain.heading}\n\n- Check the page in a browser.\n\n## Subagents\n\n- Keep briefs short.\n`;
+  writeFileSync(file, before);
+  const on = await page.request.patch('/api/settings', { data: { improveApply: true } });
+  expect(on.ok()).toBe(true);
+
+  await page.goto('/improvements?view=batches');
+  const plain = page
+    .getByRole('main')
+    .locator('li[data-change]')
+    .filter({ hasText: `under “${BATCH.plain.heading}”` });
+  await expect(plain).toHaveAttribute('data-change-state', 'approved');
+  await expect(plain.locator('[data-apply-state="ready"]')).toContainText('claude/CLAUDE.md');
+
+  // Apply: the confirmation names the file; the card says it was applied.
+  await plain.getByRole('button', { name: 'Apply', exact: true }).click();
+  const confirm = page.getByRole('alertdialog');
+  await expect(confirm).toContainText('Write 1 approved change to your files?');
+  await expect(confirm.locator('[data-apply-files]')).toContainText('claude/CLAUDE.md');
+  await confirm.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(plain).toHaveAttribute('data-change-state', 'applied');
+  await expect(plain.locator('[data-apply-result]')).toHaveText('Applied');
+  await expect(plain.locator('[data-apply-state="applied"]')).toContainText('Written to');
+  // The file holds the approved text, at the end of its section.
+  const line = '- Check the page in a browser.\n';
+  expect(readFileSync(file, 'utf8')).toBe(before.replace(line, `${line}${BATCH_EDITED}\n`));
+
+  // Undo: the file as it was, the change approved again.
+  await plain.getByRole('button', { name: 'Undo the apply' }).click();
+  await expect(plain).toHaveAttribute('data-change-state', 'approved');
+  await expect(plain.locator('[data-apply-state="undone"]')).toContainText('Undone');
+  expect(readFileSync(file, 'utf8')).toBe(before);
+
+  expect((await page.request.patch('/api/settings', { data: { improveApply: false } })).ok()).toBe(
+    true,
+  );
   expect(errors).toEqual([]);
 });

@@ -32,6 +32,7 @@ import {
   CHANGED,
   getApply,
   markedBlocks,
+  NO_BACKUP,
   needsTick,
   overBudget,
   placeText,
@@ -254,6 +255,50 @@ describe('applying one change', () => {
     const marker = approved({}, '<!-- vitrine:end -->');
     expect((await applyChanges(ctx, [marker], [])).results[0]?.why).toBe(BLOCK_TOUCHED);
     expect(readFileSync(GLOBAL, 'utf8')).toBe(ORIGINAL);
+  });
+
+  test('another tool’s marked block comes out byte-identical, or nothing is written', async () => {
+    const other = '<!-- other:start -->\n- Managed by another tool.\n<!-- other:end -->';
+    const withOther = ORIGINAL.replace('- Be concise.\n', `- Be concise.\n\n${other}\n`);
+    writeFileSync(GLOBAL, withOther);
+    const inside = approved({ heading: null, replaces: '- Managed by another tool.' }, '- Mine.');
+    expect((await applyChanges(ctx, [inside], [])).results[0]?.why).toBe(BLOCK_TOUCHED);
+    expect(readFileSync(GLOBAL, 'utf8')).toBe(withOther);
+    const added = approved({ heading: 'Style' }, '- Lead with the answer.');
+    expect((await applyChanges(ctx, [added], [])).results[0]?.outcome).toBe('applied');
+    expect(readFileSync(GLOBAL, 'utf8')).toContain(
+      `- Be concise.\n- Lead with the answer.\n\n${other}\n\n${VITRINE_BLOCK}\n`,
+    );
+  });
+
+  test('no backup, no write: a refusal, and the file and the section stay as they were', async () => {
+    db.insert(t.projects)
+      .values({ id: 'p-nobak', name: 'nobak', createdAt: 1, updatedAt: 1 })
+      .onConflictDoNothing()
+      .run();
+    if (!listSections(db, 'p-nobak').some((s) => s.title === 'Rules')) {
+      addSection(db, 'p-nobak', { title: 'Rules', instructions: '- Keep it short.\n' });
+    }
+    const id = approved({ sectionHash: hashed() });
+    const sec = approved(
+      { target: 'section:Rules', projectId: 'p-nobak', heading: null },
+      '- Say why.',
+    );
+    // The backups' folder cannot be made: a file stands in its place.
+    mkdirSync(join(DATA, 'improvements'), { recursive: true });
+    writeFileSync(backupsRoot(DATA), 'not a folder\n');
+    const out = await applyChanges(ctx, [id, sec], []);
+    expect(out.results.map((r) => [r.outcome, r.why])).toEqual([
+      ['refused', NO_BACKUP],
+      ['refused', NO_BACKUP],
+    ]);
+    expect(readFileSync(GLOBAL, 'utf8')).toBe(ORIGINAL);
+    expect(listSections(db, 'p-nobak').find((s) => s.title === 'Rules')?.instructions).toBe(
+      '- Keep it short.\n',
+    );
+    expect(getSuggestion(db, id)?.state).toBe('approved');
+    expect(db.select().from(t.improveApplies).all()).toEqual([]);
+    rmSync(backupsRoot(DATA), { force: true });
   });
 
   test('a change that weakens a rule needs the owner’s tick', async () => {
@@ -538,6 +583,13 @@ describe('the text rules', () => {
     expect(placeText('## H\n\nProse.\n', { heading: 'H', text: 'More.' })?.text).toBe(
       '## H\n\nProse.\n\nMore.\n',
     );
+    // A marked block opening in the section (its own heading inside) stays below the addition.
+    expect(
+      placeText('## H\n\n- one\n\n<!-- x:start -->\n## X\n<!-- x:end -->\n', {
+        heading: 'H',
+        text: '- two',
+      })?.text,
+    ).toBe('## H\n\n- one\n- two\n\n<!-- x:start -->\n## X\n<!-- x:end -->\n');
     const placed = placeText('## H\n\n- one\n', { heading: 'H', text: '- two' });
     expect(placed && undoText(placed.text, placed.added, placed.removed)).toBe('## H\n\n- one\n');
   });
@@ -590,6 +642,21 @@ describe('the routes', () => {
     );
     expect(local.status).toBe(200);
     expect((await local.json()).results[0].outcome).toBe('applied');
+    // With improveApply off the owner's page is refused as well, and nothing is written.
+    setSettings(db, { improveApply: false });
+    const before = readFileSync(GLOBAL, 'utf8');
+    const off = await app.request(
+      `${IMPROVE_PREFIX}/apply`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
+        body: JSON.stringify({ ids: [approved({ heading: 'Style' }, '- Lead with the answer.')] }),
+      },
+      { requestIP: () => ({ address: '127.0.0.1' }) },
+    );
+    expect(off.status).toBe(403);
+    expect(await off.json()).toEqual({ error: APPLY_OFF });
+    expect(readFileSync(GLOBAL, 'utf8')).toBe(before);
     expect(readApply({ ids: [] })).toHaveProperty('error');
     expect(readApply({ ids: ['sg-1'], agree: ['../x'] })).toHaveProperty('error');
     expect(readApply({ ids: ['sg-1'] })).toEqual({ ids: ['sg-1'], agree: [] });
@@ -707,7 +774,9 @@ describe('the reviewer’s apply mode', () => {
     await applyRunEnded();
     expect(seen[0]).toContain('Apply mode, run ir-');
     expect(seen[0]).toContain(': 1 approved change whose section changed');
-    expect(seen[2]).toEqual({ outcome: 'applied', why: null });
+    // A tool's answer reaches the agent as the SDK's text content, its JSON inside.
+    const answer = seen[2] as { content: { type: string; text: string }[] };
+    expect(JSON.parse(answer.content[0]?.text ?? '')).toEqual({ outcome: 'applied', why: null });
     expect(readFileSync(GLOBAL, 'utf8')).toContain(
       '- Lint changed files only.\n- Run one test file at a time.\n\n## Style',
     );
