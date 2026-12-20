@@ -252,9 +252,16 @@ test('Remove for good: an archived throwaway session leaves the list, also after
     await expect(dialog).toHaveCount(0);
     await expect(rowOf(made.id)).toHaveCount(0);
     expect((await s.list()).some((x) => x.id === made.id)).toBe(false);
-    // After a reload the Archived view (kept in this browser) still does not list it.
+    // After a reload the list, read again, still does not have it. With no session left the
+    // list's controls are not shown, so the list's own answer says when it has loaded.
+    const listed = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'GET' &&
+        new URL(r.url()).pathname === '/api/hosted-sessions' &&
+        r.ok(),
+    );
     await page.reload();
-    await expect(nav.getByRole('button', { name: /^Archived, \d+$/ })).toBeVisible();
+    await listed;
     await expect(rowOf(made.id)).toHaveCount(0);
   } finally {
     await s.remove(made.id).catch(() => {});
