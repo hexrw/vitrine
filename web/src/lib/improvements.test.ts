@@ -272,6 +272,8 @@ describe('a batch and its change cards', () => {
   test('where a decision stands, and which can be undone', () => {
     expect(decisionWords(entry({ state: 'proposed' }))).toBeNull();
     expect(decisionWords(entry({ state: 'approved', edited: true }))).toBe(DECIDE.approvedEdited);
+    // Applied: the line names the owner's approval and its time; the apply has its own line.
+    expect(decisionWords(entry({ state: 'applied', decidedAt: 5 }))).toBe(DECIDE.approved);
     expect(
       decisionWords(
         entry({

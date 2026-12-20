@@ -365,8 +365,10 @@ export const changeText = (e: Pick<SuggestionEntry, 'approvedText' | 'draft' | '
 export function decisionWords(
   e: Pick<SuggestionEntry, 'state' | 'edited' | 'decidedAt' | 'rejectedQuick' | 'rejectedReason'>,
 ): string | null {
-  if (e.state === 'approved') return e.edited ? DECIDE.approvedEdited : DECIDE.approved;
-  if (e.state === 'applied') return IMPROVE.state.applied;
+  // Applied too: the time beside it is the approval's; the apply's time is on its own line.
+  if (e.state === 'approved' || e.state === 'applied') {
+    return e.edited ? DECIDE.approvedEdited : DECIDE.approved;
+  }
   if (e.state === 'rejected' && e.decidedAt) {
     const why = [e.rejectedQuick ? DECIDE.quick[e.rejectedQuick] : null, e.rejectedReason]
       .filter((w): w is string => !!w)
