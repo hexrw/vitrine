@@ -44,6 +44,7 @@ import * as schema from '../src/core/schema.ts';
 import { searchEngine } from '../src/core/search.ts';
 import { importHistory, syncLive } from '../src/core/sessions.ts';
 import { readSessionSpend } from '../src/core/spend.ts';
+import { storageReport } from '../src/core/storage.ts';
 import * as store from '../src/core/store.ts';
 import { newSessionPrompt } from '../src/core/ticket-start.ts';
 import { sessionUsage, usageRollup } from '../src/core/usage.ts';
@@ -416,14 +417,15 @@ describe('removing a session for good', () => {
 // ------------------------------------------------------------------ the Usage page
 
 describe('the Usage page after a removal', () => {
-  // Two projects, two models, three days; `gone` is removed, `mate` shares its project.
+  // Two projects, two models, four days up to today (the range the page opens on ends today);
+  // `gone` is removed, `mate` shares its project.
   const gone = 'c0ffee00-0000-4000-8000-000000000001';
   const mate = 'c0ffee00-0000-4000-8000-000000000002';
   const other = 'c0ffee00-0000-4000-8000-000000000003';
   const NOW = Date.now();
-  const days = [3, 2, 1].map((n) => dayOf(NOW - n * 86_400_000));
+  const days = [3, 2, 1, 0].map((n) => dayOf(NOW - n * 86_400_000));
   const from = days[0] ?? '';
-  const to = days[2] ?? '';
+  const to = days[3] ?? '';
   // A new app per read: the routes keep what is usual for a while, which would hide a change.
   const routes = () => {
     const app = new Hono();
@@ -574,6 +576,8 @@ describe('the Usage page after a removal', () => {
     expect(store.getSession(db, gone)).toBeNull();
     expect(await answers()).toEqual(before);
     settle();
+    // Its kept rows do not make it again.
+    expect(store.getSession(db, gone)).toBeNull();
     expect(await answers()).toEqual(before);
     rollupDays(db, days);
     expect(await answers()).toEqual(before);
@@ -615,12 +619,51 @@ describe('the Usage page after a removal', () => {
     // Search.
     const hits = searchEngine(db).search(`Session ${gone}`, { limit: 50 });
     expect(hits.map((h) => h.sessionId)).not.toContain(gone);
+    // The storage counts.
+    expect(JSON.stringify(storageReport(db))).not.toContain(gone);
     // The indexer's backlog and the importers: no session, no cursor, nothing read again.
     expect(rowsOf('transcripts.session_id', [gone])).toBe(0);
     expect(rowsOf('activity.session_id', [gone])).toBe(0);
     // What it kept is still there, under its id only.
     expect(rowsOf('activity_usage.session_id', [gone])).toBeGreaterThan(0);
-    expect(rowsOf('activity_days.session_id', [gone])).toBe(3);
+    expect(rowsOf('activity_days.session_id', [gone])).toBe(days.length);
+  });
+
+  test('a record from before step 47 (an id and a time only): its usage counts under no project', async () => {
+    const bare = 'c0ffee00-0000-4000-8000-000000000004';
+    const day = days[1] ?? '';
+    db.insert(schema.activityUsage)
+      .values({ sessionId: bare, day, model: 'fx-model-a', replies: 2, input: 200, output: 20 })
+      .run();
+    db.insert(schema.activityDays)
+      .values({ sessionId: bare, day, activeMs: 60_000, workMs: 30_000, turns: 2, prompts: 2 })
+      .run();
+    db.insert(schema.usageHistory)
+      .values({ sessionId: bare, day, model: 'fx-model-a', replies: 2, input: 200, output: 20 })
+      .run();
+    db.sqlite.query('INSERT INTO removed_sessions (id, removed_at) VALUES (?, ?)').run(bare, NOW);
+    rollupDays(db, [day]);
+    const after = await answers();
+    const sessionsOf = (rows: { key: string; sessions: number }[], key: string) =>
+      rows.find((r) => r.key === key)?.sessions ?? 0;
+    expect(sessionsOf(after.byDay.rows, day)).toBe(sessionsOf(before.byDay.rows, day) + 1);
+    expect(sessionsOf(after.byProject.rows, 'none')).toBe(1);
+    expect(sessionsOf(after.byWorkItem.rows, 'none')).toBe(
+      sessionsOf(before.byWorkItem.rows, 'none') + 1,
+    );
+    expect(after.history.topSessions.find((s) => s.id === bare)).toMatchObject({
+      projectId: null,
+      project: null,
+      removed: true,
+    });
+    expect(after.history.byProject.some((g) => g.key === '')).toBe(true);
+    // The sessions that stay: what is usual for them is read as before.
+    expect(after.mate).toEqual(before.mate);
+    const spend = (await (
+      await app.request(`/api/sessions/${bare}/spend`)
+    ).json()) as SessionSpendResponse;
+    expect(spend).toMatchObject({ removed: true, usual: null });
+    expect(spend.total.output).toBe(20);
   });
 });
 
