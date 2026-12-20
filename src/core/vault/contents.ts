@@ -185,9 +185,18 @@ export function listVaults(vault: Vault): VaultInfo[] {
  * routes see every vault (listVaults); the agents' commands (a later stage) see these.
  */
 export function vaultsFor(vault: Vault, projectId: string | null): VaultInfo[] {
-  return listVaults(vault).filter(
-    (v) => v.global || (projectId !== null && v.projectId === projectId),
-  );
+  return listVaults(vault).filter((v) => withinReach(v, projectId));
+}
+
+/**
+ * The one scope rule of every store a session uses (the vault's own vaults and the Vaultwarden
+ * accesses, src/core/vault/warden.ts): Global's for every caller, a project's for that project's.
+ */
+export function withinReach(
+  store: { global: boolean; projectId?: string | null },
+  projectId: string | null,
+): boolean {
+  return store.global || (projectId !== null && store.projectId === projectId);
 }
 
 function uniqueName(vaults: Opened<VaultData>[], name: string, except?: string): void {

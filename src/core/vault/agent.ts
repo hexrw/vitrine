@@ -38,7 +38,12 @@ export function vaultCallerOf(caller: AgentCaller): VaultCaller {
  * gets the narrowest scope; the owner has every vault on the Vault page.
  */
 export function callerVaults(vault: Vault, caller: AgentCaller): VaultInfo[] {
-  return vaultsFor(vault, caller.sessionId ? caller.projectId : null);
+  return vaultsFor(vault, callerProject(caller));
+}
+
+/** The project whose vaults and Vaultwarden accesses a caller reaches: none for a shell. */
+export function callerProject(caller: AgentCaller): string | null {
+  return caller.sessionId ? caller.projectId : null;
 }
 
 export type Resolved =
