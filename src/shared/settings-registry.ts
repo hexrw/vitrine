@@ -1562,6 +1562,18 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     unit: 'minutes',
     helper: 'never',
   },
+  vaultBw: {
+    group: 'vault',
+    type: 'text',
+    label: 'Bitwarden command',
+    description:
+      'Where the bw command is, for the vault’s Vaultwarden accesses. Empty: looked for on PATH and in Homebrew’s folders.',
+    default: '',
+    pattern: '^/[^\\u0000]*$',
+    maxLength: 1024,
+    hint: 'an absolute path, such as /opt/homebrew/bin/bw',
+    helper: 'never',
+  },
   mailboxes: {
     group: 'vault',
     type: 'boolean',

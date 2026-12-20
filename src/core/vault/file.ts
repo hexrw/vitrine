@@ -40,6 +40,12 @@ export interface VaultFile {
   keys: { password: Sealed; recovery: Sealed };
   vaults: SealedRecord[];
   entries: SealedRecord[];
+  /**
+   * Vaultwarden accesses (warden.ts), each sealed as `access|<id>|<v>`. Absent in a file an older
+   * Vitrine wrote, and left out of the text while there are none, so such a file and its checksum
+   * stay exactly as they were: the format's version does not change.
+   */
+  accesses?: SealedRecord[];
 }
 
 export const defaultVaultDir = (): string => join(homeDir(), 'vault');
@@ -61,15 +67,17 @@ function isKdf(v: unknown): v is Kdf {
   return kdfInBounds({ N, r, p }) && Buffer.from(v.salt, 'base64').length === 16;
 }
 
+/** The file's fields in the order they are written; `accesses` only when there are any. */
+const fieldsOf = (file: VaultFile) => {
+  const { version, kdf, keys, vaults, entries } = file;
+  const accesses = file.accesses ?? [];
+  return accesses.length > 0
+    ? { version, kdf, keys, vaults, entries, accesses }
+    : { version, kdf, keys, vaults, entries };
+};
+
 /** The text the checksum covers: the file without its `sum`, in the order it was written. */
-const body = (file: VaultFile): string =>
-  JSON.stringify({
-    version: file.version,
-    kdf: file.kdf,
-    keys: file.keys,
-    vaults: file.vaults,
-    entries: file.entries,
-  });
+const body = (file: VaultFile): string => JSON.stringify(fieldsOf(file));
 
 /** A file's text checked and parsed; throws a VaultError saying what is wrong with it. */
 export function parseVaultFile(text: string): VaultFile {
@@ -90,7 +98,7 @@ export function parseVaultFile(text: string): VaultFile {
   const { sum, ...rest } = parsed;
   if (typeof sum !== 'string' || checksum(JSON.stringify(rest)) !== sum)
     throw new VaultError('damaged');
-  const { kdf, keys, vaults, entries } = rest;
+  const { kdf, keys, vaults, entries, accesses } = rest;
   const shaped =
     isKdf(kdf) &&
     isObject(keys) &&
@@ -99,7 +107,8 @@ export function parseVaultFile(text: string): VaultFile {
     Array.isArray(vaults) &&
     vaults.every(isRecord) &&
     Array.isArray(entries) &&
-    entries.every(isRecord);
+    entries.every(isRecord) &&
+    (accesses === undefined || (Array.isArray(accesses) && accesses.every(isRecord)));
   if (!shaped) throw new VaultError('damaged');
   return {
     version: VAULT_VERSION,
@@ -107,13 +116,13 @@ export function parseVaultFile(text: string): VaultFile {
     keys: { password: keys.password, recovery: keys.recovery },
     vaults,
     entries,
+    ...(Array.isArray(accesses) && accesses.length > 0 ? { accesses } : {}),
   } as VaultFile;
 }
 
 export function formatVaultFile(file: VaultFile): string {
-  const { version, kdf, keys, vaults, entries } = file;
   const sum = checksum(body(file));
-  return `${JSON.stringify({ version, kdf, keys, vaults, entries, sum }, null, 2)}\n`;
+  return `${JSON.stringify({ ...fieldsOf(file), sum }, null, 2)}\n`;
 }
 
 /** The file, or null when there is none yet (the vault is not set up). */

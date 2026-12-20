@@ -14,6 +14,7 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { writeFakeBw } from '../bw-stub.ts';
 import { startFakeComposio } from '../composio-stub.ts';
 import { fakeIconCdn } from '../fake-icon-cdn.ts';
 import { bareRepository, stubCredentials, stubGitHub, writeFakeGh } from '../github-stub.ts';
@@ -83,7 +84,10 @@ writeFileSync(join(fakeGh.dir, 'slow'), '');
 for (const r of [...GITHUB.repositories, ...GITHUB.others]) {
   if (r.name !== GITHUB.failing) await bareRepository(fakeGh.repos, r.owner, r.name);
 }
-process.env.PATH = `${fakeGh.dir}:${process.env.PATH ?? ''}`;
+// Vaultwarden, faked: a bw on PATH that answers from a fixture (tests/fake-bw.ts), so the vault
+// page's Vaultwarden part never runs the machine's own bw (vault.e2e.ts).
+const fakeBw = writeFakeBw(join(root, 'bw'));
+process.env.PATH = `${fakeBw.dir}:${fakeGh.dir}:${process.env.PATH ?? ''}`;
 const github = stubGitHub({
   login: GITHUB.login,
   organizations: [...GITHUB.organizations],
