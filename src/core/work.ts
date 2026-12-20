@@ -21,6 +21,7 @@ import {
 import { issueKeyAddress } from './issue-keys.ts';
 import { HOST } from './paths.ts';
 import { projectForFolder, projectNamed, throwawayFolder } from './projects.ts';
+import { workItemRemoved } from './removed.ts';
 import * as t from './schema.ts';
 
 type ProjectRow = typeof t.projects.$inferSelect;
@@ -509,7 +510,9 @@ export function syncSession(
         .run();
     }
 
-    const address = row.ticket ? workItemAddress(db, row.ticket, project) : null;
+    // A work item removed for good is not made again from the session's ticket text.
+    const found = row.ticket ? workItemAddress(db, row.ticket, project) : null;
+    const address = found && !workItemRemoved(db, found.ref) ? found : null;
     if (address) {
       linkSessionWorkItem(db, sessionId, upsertWorkItem(db, address).id, 'session', true);
     } else {
@@ -542,7 +545,9 @@ export function linkUrl(db: Db, sessionId: string, url: string, source: LinkSour
   return atomic(db, () => {
     if (!sessionExists(db, sessionId)) return false;
     if (pull) linkSessionPullRequest(db, sessionId, upsertPullRequest(db, pull).id, source);
-    if (issue) linkSessionWorkItem(db, sessionId, upsertWorkItem(db, issue).id, source);
+    if (issue && !workItemRemoved(db, issue.ref)) {
+      linkSessionWorkItem(db, sessionId, upsertWorkItem(db, issue).id, source);
+    }
     return true;
   });
 }
@@ -594,7 +599,7 @@ export function linkRefs(db: Db, sessionId: string, refs: Iterable<RefLike>): st
           continue;
         }
         const issue = parseWorkItemUrl(ref.value);
-        if (issue) {
+        if (issue && !workItemRemoved(db, issue.ref)) {
           linkSessionWorkItem(db, sessionId, upsertWorkItem(db, issue).id, 'transcript');
         }
         continue;
@@ -608,7 +613,10 @@ export function linkRefs(db: Db, sessionId: string, refs: Iterable<RefLike>): st
         continue;
       }
       const address = workItemAddress(db, key, null);
-      if (address) linkSessionWorkItem(db, sessionId, upsertWorkItem(db, address).id, 'transcript');
+      // A mention does not bring back a work item removed for good.
+      if (address && !workItemRemoved(db, address.ref)) {
+        linkSessionWorkItem(db, sessionId, upsertWorkItem(db, address).id, 'transcript');
+      }
     }
     linkSessionWork(db, sessionId);
   });

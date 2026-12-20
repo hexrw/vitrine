@@ -712,6 +712,14 @@ export const MIGRATIONS: readonly Migration[] = [
      undone_at INTEGER, undone_how TEXT);
    CREATE INDEX IF NOT EXISTS improve_applies_suggestion ON improve_applies (suggestion_id, applied_at);
    CREATE INDEX IF NOT EXISTS improve_applies_batch ON improve_applies (batch);`,
+  // Removed for good (src/core/removal.ts, docs/data-and-sync.md "Removed for good"): the ids of
+  // the sessions removed, only the id and when, so the next sync does not bring one back from its
+  // transcript, and the work items removed, by their identity at their source, so a mention does
+  // not make one again. Tables of their own: nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS removed_sessions (id TEXT PRIMARY KEY, removed_at INTEGER NOT NULL);
+   CREATE TABLE IF NOT EXISTS removed_work_items (
+     ref TEXT PRIMARY KEY, key TEXT NOT NULL, tracker TEXT NOT NULL, host TEXT,
+     removed_at INTEGER NOT NULL);`,
 ];
 
 /**

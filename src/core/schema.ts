@@ -2003,3 +2003,23 @@ export const composioCalls = sqliteTable(
     index('composio_calls_hosted').on(table.hostedId, table.at),
   ],
 );
+
+// --------------------------------------------------------------------- removed for good
+// What was removed for good (src/core/removal.ts) and must not come back by itself: a session's
+// id and when, nothing else of it (the next sync would read it back from its transcript, which
+// stays on disk), and a work item by its identity at its source (a mention would make it again).
+
+export const removedSessions = sqliteTable('removed_sessions', {
+  /** The Claude session's id. */
+  id: text('id').primaryKey(),
+  removedAt: integer('removed_at').notNull(),
+});
+
+export const removedWorkItems = sqliteTable('removed_work_items', {
+  /** The work item's identity (work_items.ref): the key, or host/owner/repo#123 for a forge issue. */
+  ref: text('ref').primaryKey(),
+  key: text('key').notNull(),
+  tracker: text('tracker').notNull(),
+  host: text('host'),
+  removedAt: integer('removed_at').notNull(),
+});

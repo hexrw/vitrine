@@ -17,6 +17,7 @@ import { and, eq } from 'drizzle-orm';
 import type { SessionStatus } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import { claudeDir, HOST } from './paths.ts';
+import { staysRemoved, transcriptWrittenAt } from './removed.ts';
 import * as t from './schema.ts';
 import { deriveProject, deriveTicket, earliest, nowMs, transcriptStart } from './store.ts';
 import { syncSession } from './work.ts';
@@ -252,6 +253,8 @@ export function syncLive(db: Db): boolean {
       const project = deriveProject(rec.cwd);
       const row = known.get(id);
       if (!row) {
+        // Removed for good: back only once its transcript is written again (resumed).
+        if (staysRemoved(db, id, transcriptWrittenAt(id, rec.cwd), rec.cwd)) continue;
         db.insert(t.sessions)
           .values({
             id,
@@ -436,6 +439,8 @@ export function importHistory(
         if (fill) db.update(t.sessions).set(fill).where(eq(t.sessions.id, id)).run();
         continue;
       }
+      // Removed for good: back only once its transcript is written after the removal (resumed).
+      if (staysRemoved(db, id, mtimeMs, info.cwd)) continue;
       db.insert(t.sessions)
         .values({
           id,
