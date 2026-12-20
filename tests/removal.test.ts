@@ -8,8 +8,16 @@
 
 import type { SQLQueryBindings } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
-import { appendFileSync, existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
 import { is } from 'drizzle-orm';
 import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { Hono } from 'hono';
@@ -34,13 +42,16 @@ import {
   backfillWork,
   linkRefs,
   linkSessionWorkItem,
+  linkUrl,
   linkWorkItemPullRequest,
   upsertPullRequest,
   upsertWorkItem,
 } from '../src/core/work.ts';
+import { FrameReader, jsonFrame, parseMessage } from '../src/daemon/protocol.ts';
 import { writeState } from '../src/hooks/state.ts';
-import { lifecycleRoutes } from '../src/server/lifecycle.ts';
+import { lifecycleRoutes, removeForGood } from '../src/server/lifecycle.ts';
 import { macOnlyRoute, routeAnswer } from '../src/server/mac-only.ts';
+import { usageRoutes } from '../src/server/usage-routes.ts';
 import type { SessionRemovalResponse } from '../src/shared/types.ts';
 import { sandbox } from './sessions-env.ts';
 
@@ -142,6 +153,19 @@ const rowsOf = (key: string, ids: readonly string[]): number => {
 const footprint = (ids: readonly string[]) =>
   Object.fromEntries(sessionColumns().map((key) => [key, rowsOf(key, ids)]));
 
+/** Every table's row count: what a preview, or a removal that failed, must leave as it was. */
+const tableCounts = () =>
+  Object.fromEntries(
+    (
+      db.sqlite.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as {
+        name: string;
+      }[]
+    ).map(({ name }) => [
+      name,
+      (db.sqlite.query(`SELECT count(*) AS n FROM "${name}"`).get() as { n: number }).n,
+    ]),
+  );
+
 const usageTotals = () => ({
   history: db.sqlite.query('SELECT sum(input) AS i, sum(output) AS o FROM usage_history').get(),
   daily: db.sqlite.query('SELECT sum(input) AS i, sum(output) AS o FROM usage_daily').get(),
@@ -163,6 +187,7 @@ describe('removing a session for good', () => {
   const sid = 'a1b2c3d4-0000-4000-8000-000000000001';
   const running = 'a1b2c3d4-0000-4000-8000-000000000002';
   const notArchived = 'a1b2c3d4-0000-4000-8000-000000000003';
+  const alive = 'a1b2c3d4-0000-4000-8000-000000000004';
   const unknown = 'a1b2c3d4-0000-4000-8000-00000000dead';
   const planted = new Map<string, number>();
   let hosted = '';
@@ -205,7 +230,13 @@ describe('removing a session for good', () => {
       values[column] = /hosted_id$/.test(column) ? hosted : sid;
       tables.set(table, values);
     }
-    tables.set('usage_history', { ...tables.get('usage_history'), input: 1234, output: 56 });
+    tables.set('usage_history', {
+      ...tables.get('usage_history'),
+      day: '2026-01-10',
+      model: 'fx-model',
+      input: 1234,
+      output: 56,
+    });
     for (const [table, values] of tables) planted.set(table, plant(table, values));
     plant('usage_daily', { day: '2026-01-10', model: 'fx-model', input: 1234, output: 56 });
     planted.set(
@@ -221,34 +252,40 @@ describe('removing a session for good', () => {
     planted.set('schedule_runs:wake', plant('schedule_runs', { schedule_id: wakeId }));
     db.sqlite.exec('PRAGMA foreign_keys = ON');
 
-    // The others: one still running, one not archived; each with something of its own.
+    // The others: one still running, one not archived, one whose terminal still runs; each with
+    // something of its own.
     endedSession(running);
     endedSession(notArchived, { archived: false });
+    endedSession(alive);
+    createHosted(db, { cwd, claudeSessionId: alive, state: 'running', origin: 'new' });
     // Running again, as the live mirror would say (after the last sync of this fixture).
     db.sqlite.exec(`UPDATE sessions SET status = 'busy' WHERE id = '${running}'`);
-    for (const other of [running, notArchived]) {
+    for (const other of [running, notArchived, alive]) {
       await store.addItem(db, other, { kind: 'note', title: 'Kept', body: 'stays' });
       createRecord(db, other, { kind: 'question', text: 'Still open?' }, 'agent');
     }
-    before = { [running]: footprint([running]), [notArchived]: footprint([notArchived]) };
+    before = Object.fromEntries([running, notArchived, alive].map((id) => [id, footprint([id])]));
     usage = usageTotals();
     expect(existsSync(join(box.data, 'files', sid))).toBe(true);
   });
 
   test('the preview says what would go and changes nothing; the removal does that', () => {
-    const preview = previewRemoval(db, [sid, running, notArchived, unknown]);
+    const counts = tableCounts();
+    const preview = previewRemoval(db, [sid, running, notArchived, alive, unknown]);
+    expect(tableCounts()).toEqual(counts);
     expect(preview.sessions).toEqual([sid]);
     expect(preview.hosted).toEqual([hosted]);
     expect(preview.refused.map((r) => [r.id, r.reason])).toEqual([
       [running, 'running'],
       [notArchived, 'not-archived'],
+      [alive, 'hosted-alive'],
       [unknown, 'unknown'],
     ]);
     expect(preview.files).toBeGreaterThanOrEqual(4);
     expect(preview.bytes).toBeGreaterThan(0);
     expect(preview.rows.sessions).toBe(1);
     expect(store.getSession(db, sid)).not.toBeNull();
-    answer = removeSessions(db, [sid, running, notArchived, unknown]);
+    answer = removeSessions(db, [sid, running, notArchived, alive, unknown]);
     expect(answer).toEqual({ ...preview, removed: true });
   });
 
@@ -273,7 +310,7 @@ describe('removing a session for good', () => {
         v: unknown;
       } | null;
       if (goes.has(table)) expect([key, row]).toEqual([key, null]);
-      else if (rule.how === 'unlink') expect([key, row?.v ?? 'gone']).toEqual([key, null]);
+      else if (rule.how === 'unlink') expect([key, row ? row.v : 'gone']).toEqual([key, null]);
       else if (rule.how === 'keep')
         expect([key, row?.v]).toEqual([key, /hosted_id$/.test(column) ? hosted : sid]);
     }
@@ -290,7 +327,7 @@ describe('removing a session for good', () => {
     }
     for (const table of ['sessions', 'hosted_sessions']) {
       const n = db.sqlite.query(`SELECT count(*) AS n FROM ${table}`).get() as { n: number };
-      expect([table, n.n]).toEqual([table, table === 'sessions' ? 2 : 0]);
+      expect([table, n.n]).toEqual([table, table === 'sessions' ? 3 : 1]);
     }
     expect(
       db.sqlite
@@ -304,6 +341,7 @@ describe('removing a session for good', () => {
   test('the refused ones keep everything; usage totals are what they were', () => {
     expect(footprint([running])).toEqual(before[running] ?? {});
     expect(footprint([notArchived])).toEqual(before[notArchived] ?? {});
+    expect(footprint([alive])).toEqual(before[alive] ?? {});
     expect(usageTotals()).toEqual(usage);
   });
 
@@ -314,6 +352,15 @@ describe('removing a session for good', () => {
     expect(existsSync(join(box.data, 'terminals', 'screens', `${hosted}.screen`))).toBe(false);
     expect(existsSync(path)).toBe(true);
     expect(existsSync(join(box.work, sid, 'keep.txt'))).toBe(true);
+  });
+
+  test('the Usage routes answer for its id: the day it spent on reads, its own page is gone', async () => {
+    const app = new Hono();
+    usageRoutes(app, db, { indexer: { request: () => {} } });
+    expect((await app.request('/api/usage/history?from=2026-01-10&to=2026-01-10')).status).toBe(
+      200,
+    );
+    expect((await app.request(`/api/sessions/${sid}/spend`)).status).toBe(404);
   });
 
   test('sync, the history import and the backfill do not bring it back', () => {
@@ -337,6 +384,89 @@ describe('removing a session for good', () => {
     expect(sessionRemovedAt(db, sid)).toBeNull();
     // Its kept usage history went: reading the transcript again adds it anew.
     expect(rowsOf('usage_history.session_id', [sid])).toBe(0);
+  });
+});
+
+// ------------------------------------------------------------------ files
+
+describe('its files, only inside their own folders', () => {
+  test('a row whose id is `.`, `..` or a hidden name removes no file; the data folder stands', () => {
+    const keep = [
+      'keep.txt',
+      'files/keep.txt',
+      'files/.hidden/keep.txt',
+      'hooks/keep.txt',
+      'attachments/keep.txt',
+      'terminals/screens/keep.screen',
+    ];
+    for (const rel of keep) {
+      mkdirSync(dirname(join(box.data, rel)), { recursive: true });
+      writeFileSync(join(box.data, rel), 'keep');
+    }
+    const ids = ['.', '..', '.hidden'];
+    ids.forEach((id, n) => {
+      const real = `e2b2c3d4-0000-4000-8000-00000000010${n}`;
+      const { cwd } = endedSession(real, { archived: false });
+      createHosted(db, { cwd, claudeSessionId: real, state: 'exited', origin: 'new' });
+      archive(db, [real], 'owner');
+      db.sqlite.exec('PRAGMA foreign_keys = OFF');
+      db.sqlite.query('UPDATE sessions SET id = ? WHERE id = ?').run(id, real);
+      db.sqlite
+        .query(
+          'UPDATE hosted_sessions SET id = ?, claude_session_id = ? WHERE claude_session_id = ?',
+        )
+        .run(id, id, real);
+      db.sqlite.exec('PRAGMA foreign_keys = ON');
+    });
+    const preview = previewRemoval(db, ids);
+    expect(preview.sessions.sort()).toEqual([...ids].sort());
+    expect(preview.files).toBe(0);
+    expect(removeSessions(db, ids).sessions.sort()).toEqual([...ids].sort());
+    for (const rel of keep) expect([rel, existsSync(join(box.data, rel))]).toEqual([rel, true]);
+  });
+
+  test('a link among its files is removed as a link: what it points at stays', () => {
+    const id = 'e2b2c3d4-0000-4000-8000-000000000110';
+    endedSession(id);
+    const outside = join(box.work, 'outside');
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, 'keep.txt'), 'mine');
+    const own = join(box.data, 'files', id);
+    mkdirSync(own, { recursive: true });
+    symlinkSync(outside, join(own, 'to-folder'));
+    symlinkSync(join(outside, 'keep.txt'), join(own, 'to-file'));
+    mkdirSync(join(box.data, 'hooks'), { recursive: true });
+    symlinkSync(outside, join(box.data, 'hooks', id));
+    expect(previewRemoval(db, [id]).files).toBe(3);
+    removeSessions(db, [id]);
+    expect(existsSync(own)).toBe(false);
+    expect(readdirSync(join(box.data, 'hooks')).includes(id)).toBe(false);
+    expect(readdirSync(outside)).toEqual(['keep.txt']);
+  });
+});
+
+describe('a failure halfway', () => {
+  test('leaves the store and the files as they were', async () => {
+    const id = 'e2b2c3d4-0000-4000-8000-000000000120';
+    endedSession(id);
+    await store.addItem(db, id, { kind: 'note', title: 'Kept', body: 'stays' });
+    createRecord(db, id, { kind: 'question', text: 'Still open?' }, 'agent');
+    mkdirSync(join(box.data, 'files', id), { recursive: true });
+    writeFileSync(join(box.data, 'files', id, 'keep.txt'), 'keep');
+    const counts = tableCounts();
+    // The last step fails, after every other step has run.
+    db.sqlite.exec(
+      "CREATE TEMP TRIGGER fail_removal BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'the disk is full'); END",
+    );
+    try {
+      expect(() => removeSessions(db, [id])).toThrow('the disk is full');
+    } finally {
+      db.sqlite.exec('DROP TRIGGER fail_removal');
+    }
+    expect(tableCounts()).toEqual(counts);
+    expect(sessionRemovedAt(db, id)).toBeNull();
+    expect(existsSync(join(box.data, 'files', id, 'keep.txt'))).toBe(true);
+    expect(removeSessions(db, [id]).sessions).toEqual([id]);
   });
 });
 
@@ -379,15 +509,24 @@ describe('work items', () => {
     const c = endedSession('c1b2c3d4-0000-4000-8000-00000000000c', { archived: false }).id;
     const w = item('PRJ-201');
     linkSessionWorkItem(db, c, w.id, 'transcript');
+    const pull = parsePullRequestUrl('https://github.com/example/shop/pull/8');
+    if (!pull) throw new Error('no pull request');
+    const pullId = upsertPullRequest(db, pull).id;
+    linkWorkItemPullRequest(db, w.id, pullId, 'title');
     const removed = removeWorkItem(db, w.id);
-    expect(removed).toMatchObject({ id: w.id, key: 'PRJ-201', sessions: 1, pullRequests: 0 });
+    expect(removed).toMatchObject({ id: w.id, key: 'PRJ-201', sessions: 1, pullRequests: 1 });
     expect(byKey('PRJ-201')).toBeNull();
     expect(store.getSession(db, c)).not.toBeNull();
+    expect(db.sqlite.query('SELECT 1 AS n FROM pull_requests WHERE id = ?').get(pullId)).toEqual({
+      n: 1,
+    });
     expect(workItemRemoved(db, w.ref)).toBe(true);
     linkRefs(db, c, [
       { kind: 'link', value: url('PRJ-201'), label: null, created: false },
       { kind: 'ticket', value: 'PRJ-201', label: null, created: false },
     ]);
+    expect(byKey('PRJ-201')).toBeNull();
+    linkUrl(db, c, url('PRJ-201'), 'item');
     expect(byKey('PRJ-201')).toBeNull();
     expect(removeWorkItem(db, 'no-such-item')).toBeNull();
   });
@@ -450,17 +589,62 @@ describe('the routes', () => {
   });
 
   test('Mac-only: a paired device is refused the preview, the removal and a work item’s removal', () => {
-    for (const [method, path] of [
-      ['POST', '/api/hosted-sessions/remove-preview'],
-      ['POST', '/api/hosted-sessions/remove'],
-      ['DELETE', '/api/work-items/0190a0b0-0000-7000-8000-000000000001'],
+    // routeAnswer takes a route as registered; macOnlyRoute a request's path, as the gate does.
+    for (const [method, route, path] of [
+      ['POST', '/api/hosted-sessions/remove-preview', '/api/hosted-sessions/remove-preview'],
+      ['POST', '/api/hosted-sessions/remove', '/api/hosted-sessions/remove'],
+      ['DELETE', '/api/work-items/:id', '/api/work-items/0190a0b0-0000-7000-8000-000000000001'],
     ] as const) {
-      expect([method, path, routeAnswer(method, path)]).toEqual([method, path, 'mac-only']);
-      expect(macOnlyRoute(method, path)).toBe(true);
+      expect([method, route, routeAnswer(method, route)]).toEqual([method, route, 'mac-only']);
+      expect([method, path, macOnlyRoute(method, path)]).toEqual([method, path, true]);
     }
     // Reading a work item stays a device's.
-    expect(routeAnswer('GET', '/api/work-items/0190a0b0-0000-7000-8000-000000000001')).toBe(
-      'device',
-    );
+    expect(routeAnswer('GET', '/api/work-items/:id')).toBe('device');
+    expect(macOnlyRoute('GET', '/api/work-items/0190a0b0-0000-7000-8000-000000000001')).toBe(false);
+  });
+
+  test('the session daemon absent, answering an error or not knowing `remove`: the removal answers', async () => {
+    const removable = (n: number) => {
+      const id = `e3b2c3d4-0000-4000-8000-00000000013${n}`;
+      const { cwd } = endedSession(id, { archived: false });
+      const hosted = createHosted(db, { cwd, claudeSessionId: id, state: 'exited', origin: 'new' });
+      archive(db, [id], 'owner');
+      return { id, hosted: hosted.id };
+    };
+    const socket = join(box.root, 'older.sock');
+    const asked: string[] = [];
+    let error = '';
+    // As a daemon that answers every call with an error.
+    const listener = Bun.listen<{ reader: FrameReader }>({
+      unix: socket,
+      socket: {
+        open: (conn) => {
+          conn.data = { reader: new FrameReader() };
+        },
+        data: (conn, chunk) => {
+          for (const frame of conn.data.reader.push(new Uint8Array(chunk))) {
+            const message = parseMessage(frame.payload);
+            if (message?.t !== 'call') continue;
+            asked.push(String(message.method));
+            conn.write(jsonFrame({ t: 'result', id: Number(message.id), ok: false, error }));
+          }
+        },
+      },
+    });
+    try {
+      for (const [n, answer] of ['unknown method remove', 'no such session'].entries()) {
+        error = answer;
+        const one = removable(n);
+        const done = await removeForGood(db, [one.id], { socket });
+        expect(done).toMatchObject({ sessions: [one.id], hosted: [one.hosted], removed: true });
+        expect(store.getSession(db, one.id)).toBeNull();
+      }
+      expect(asked).toEqual(['remove', 'remove']);
+    } finally {
+      listener.stop(true);
+    }
+    const last = removable(2);
+    const done = await removeForGood(db, [last.id], { socket: join(box.root, 'no-daemon.sock') });
+    expect(done).toMatchObject({ sessions: [last.id], removed: true });
   });
 });

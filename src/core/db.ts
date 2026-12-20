@@ -12,6 +12,15 @@ import { backfillWork } from './work.ts';
 /** SQL to run, or code for data that SQL alone cannot work out. */
 type Migration = string | ((db: Db) => void);
 
+/**
+ * What was removed for good (step 46). Early steps run today's code, and the backfill asks these
+ * tables, so a store that old gets them before those steps run too (addLaterColumns).
+ */
+const REMOVED_TABLES = `CREATE TABLE IF NOT EXISTS removed_sessions (id TEXT PRIMARY KEY, removed_at INTEGER NOT NULL);
+   CREATE TABLE IF NOT EXISTS removed_work_items (
+     ref TEXT PRIMARY KEY, key TEXT NOT NULL, tracker TEXT NOT NULL, host TEXT,
+     removed_at INTEGER NOT NULL);`;
+
 // Each entry runs once, in order, in its own transaction; PRAGMA user_version
 // records how far a database has got. Never edit an entry that has shipped:
 // add a new one, and mirror it in schema.ts (tests/model.test.ts compares them).
@@ -716,10 +725,7 @@ export const MIGRATIONS: readonly Migration[] = [
   // the sessions removed, only the id and when, so the next sync does not bring one back from its
   // transcript, and the work items removed, by their identity at their source, so a mention does
   // not make one again. Tables of their own: nothing the daemon reads changes.
-  `CREATE TABLE IF NOT EXISTS removed_sessions (id TEXT PRIMARY KEY, removed_at INTEGER NOT NULL);
-   CREATE TABLE IF NOT EXISTS removed_work_items (
-     ref TEXT PRIMARY KEY, key TEXT NOT NULL, tracker TEXT NOT NULL, host TEXT,
-     removed_at INTEGER NOT NULL);`,
+  REMOVED_TABLES,
 ];
 
 /**
@@ -773,6 +779,7 @@ function addLaterColumns(sqlite: Database): void {
     if (columns.length === 0 || columns.some((c) => c.name === column)) continue;
     sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   }
+  sqlite.exec(REMOVED_TABLES);
 }
 
 /** The reviewer's columns on suggestions (each added once), its runs and its notes. */
