@@ -415,6 +415,8 @@ export async function runCard(
           model: s.model,
           resume: card.kind === 'resume' ? (s.resume ?? null) : null,
           trust: s.project !== null,
+          // With no prompt, a session for a ticket starts on it (src/core/ticket-start.ts).
+          ...(card.kind === 'start' && s.ticket ? { ticket: s.ticket } : {}),
         });
         text = s.prompt;
         outcome =

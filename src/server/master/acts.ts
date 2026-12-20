@@ -10,6 +10,7 @@ import type { Db } from '../../core/db.ts';
 import { setKeepAwake } from '../../core/lifecycle.ts';
 import { readLive } from '../../core/sessions.ts';
 import { createWorktree } from '../../core/start.ts';
+import { newSessionPrompt } from '../../core/ticket-start.ts';
 import { archiveSessions, putToSleep } from '../../daemon/archive.ts';
 import { call, hello, promptSender } from '../../daemon/client.ts';
 import { socketPath } from '../../daemon/paths.ts';
@@ -36,6 +37,8 @@ export interface StartInput {
   resume: string | null;
   /** Answer the folder trust dialog (a project's own folder). */
   trust: boolean;
+  /** The ticket it is for: with no prompt, it starts on it (src/core/ticket-start.ts). */
+  ticket?: string | null;
 }
 
 export interface MasterActs {
@@ -109,7 +112,11 @@ export function daemonActs(
         {
           cwd: input.cwd,
           title: input.title,
-          prompt: input.prompt,
+          prompt: newSessionPrompt(db, {
+            typed: input.prompt,
+            resume: input.resume,
+            ticket: input.ticket ?? null,
+          }),
           resume: input.resume,
           ...(input.model ? { model: input.model } : {}),
         },

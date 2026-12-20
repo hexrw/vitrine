@@ -157,6 +157,7 @@ export function WorkItemPage({ id }: { id: string }) {
                 sessions.map((s) => s.projectId),
                 mentions.map((s) => s.projectId),
               ),
+              item.url,
             )}
           />
         </>

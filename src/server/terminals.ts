@@ -52,6 +52,7 @@ import {
   startTickets,
 } from '../core/start.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
+import { newSessionPrompt } from '../core/ticket-start.ts';
 import { timed } from '../core/timed.ts';
 import type { FindSession } from '../core/vault/caller.ts';
 import { recordUse } from '../core/vault/uses.ts';
@@ -524,13 +525,22 @@ export class TerminalBridge {
         const refused = modelRefusal(model, await hello(socket));
         if (refused) return c.json({ error: refused }, MODEL_NAME.test(model) ? 409 : 400);
       }
+      // A ticket named and no prompt: the ticket's first prompt is made here (ticket-start.ts),
+      // passed as `prompt`, which every daemon's `create` takes.
+      const resume = text('resume');
+      const prompt = newSessionPrompt(db, {
+        typed: text('prompt'),
+        resume,
+        ticket: body.ticket,
+        start: typeof body.startWork === 'boolean' ? body.startWork : null,
+      });
       const session = await call(
         'create',
         {
           cwd,
           title: text('title'),
-          prompt: text('prompt'),
-          resume: text('resume'),
+          prompt,
+          resume,
           ...(model ? { model } : {}),
           cols: size('cols'),
           rows: size('rows'),

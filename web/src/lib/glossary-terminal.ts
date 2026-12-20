@@ -422,6 +422,10 @@ export const TERMINAL = {
   titleFromTicket: 'The ticket’s key and title',
   firstPrompt: 'First prompt',
   firstPromptPlaceholder: 'What Claude starts on (optional)',
+  /** Under the First prompt holding a ticket's prompt: the session starts on it at once. */
+  ticketStarts: 'Starts on the ticket right away. Clear the words to have it wait, or',
+  /** The link that ends it, to the setting that holds the words. */
+  ticketStartsWhere: 'change them in Settings',
   trust: 'Trust this folder',
   trustAbout: 'What trusting the folder answers',
   trustHint:

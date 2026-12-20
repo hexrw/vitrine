@@ -1646,6 +1646,13 @@ export interface AppSettings {
   sessionRestartWithinHours?: number;
   /** Rule C: a session cut off in the middle of a turn gets a short continue prompt once resumed. Default false. */
   sessionContinueAfterRestart?: boolean;
+  /**
+   * A new session made for a ticket with no prompt typed starts on it at once, with
+   * `ticketStartPrompt` (src/shared/ticket-start.ts). Default true.
+   */
+  ticketStartsWork?: boolean;
+  /** That first prompt: `{key}`, `{title}` and `{url}` filled in; empty: the default words. */
+  ticketStartPrompt?: string;
   /** Rule D: a session nobody touched for this many days is archived (0 never). Default 30. */
   sessionArchiveAfterDays?: number;
   /**
@@ -4499,6 +4506,15 @@ export interface HostedSessionCreate {
    * `vitrine session new --trust`). A folder starting with ~/ is taken in the home folder.
    */
   trust?: boolean;
+  /**
+   * The ticket the session is made for: its key, or the key with its title and link. With no
+   * `prompt` and no `resume`, the server makes the first prompt from it (the settings
+   * ticketStartsWork and ticketStartPrompt, src/shared/ticket-start.ts); a title or link left out
+   * (not null) is taken from the store's work item of that key. An older server ignores it.
+   */
+  ticket?: string | { key: string; title?: string | null; url?: string | null } | null;
+  /** false: no first prompt is made for the ticket, the session opens and waits. Default true. */
+  startWork?: boolean;
 }
 
 /** What importing a herdr pane does: adds a sleeping session, or why it does not. */
@@ -4703,6 +4719,8 @@ export interface HostedTicket {
    * it. Always sent; optional only so older fixtures compile.
    */
   aliases?: string[];
+  /** Its page at the tracker, when known; absent from older servers. */
+  url?: string | null;
 }
 
 /**
