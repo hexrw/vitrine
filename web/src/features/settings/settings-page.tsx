@@ -414,6 +414,7 @@ const PLACED = new Set<string>([
   'compactRemindEvery',
   'compactContinue',
   'compactHandoffDir',
+  'masterCheckInTimes',
 ]);
 
 /**
@@ -796,8 +797,40 @@ function Groups({
   const projectsDef = defOf('hiddenProjects');
   const mutedDef = defOf('inboxMuted');
   const neverDef = defOf('autoAcceptNever');
+  const checkInTimesDef = defOf('masterCheckInTimes');
+  const checkInTime = new RegExp(
+    checkInTimesDef.type === 'list' && checkInTimesDef.pattern ? checkInTimesDef.pattern : '.',
+  );
 
   const laidOut: Record<string, ReactNode> = {
+    // The master's check-in times: times of day added and removed one by one (checked here first,
+    // in plain words, and by the server).
+    master: (
+      <RegistryGroup
+        ctx={ctx}
+        id="master"
+        after={
+          <Setting ctx={ctx} setting="masterCheckInTimes">
+            {(id) => (
+              <WordsEditor
+                id={id}
+                label={checkInTimesDef.label}
+                words={settings.masterCheckInTimes ?? ['09:00']}
+                max={checkInTimesDef.type === 'list' ? checkInTimesDef.maxItems : 6}
+                placeholder={SETTINGS.timePlaceholder}
+                check={(word) => (checkInTime.test(word) ? null : SETTINGS.timeRefused(word))}
+                onChange={(next, word, added) =>
+                  ctx.save(
+                    { masterCheckInTimes: next },
+                    added ? SETTINGS.wordAdded(word) : SETTINGS.wordRemoved(word),
+                  )
+                }
+              />
+            )}
+          </Setting>
+        }
+      />
+    ),
     // At the top: Advanced mode for the install, and this browser's own choice.
     mode: <RegistryGroup ctx={ctx} id="mode" after={<OwnModeRow query={query} />} />,
     appearance: (

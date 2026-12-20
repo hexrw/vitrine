@@ -24,14 +24,21 @@ import { HostedError } from '../../core/hosted.ts';
 import { dayKey, raiseQuietly } from '../../core/inbox.ts';
 import { encodeCwd } from '../../core/indexer.ts';
 import { claudeDir, homeDir } from '../../core/paths.ts';
+import { timePrefs } from '../../core/reminders.ts';
+import { LIMIT_HOLD_MS, gatherFacts as reviewFacts } from '../../core/review-schedule.ts';
+import { gapAround } from '../../core/schedule-store.ts';
 import { secret, secretsFile } from '../../core/secrets.ts';
 import { MASTER_FOLDER } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
 import { timed } from '../../core/timed.ts';
+import { APART_MS, checkInTimes, dueSlot, nextSlot } from '../../shared/check-ins.ts';
+import { clockText } from '../../shared/time-format.ts';
 import type {
   HelperModel,
   HostedSession,
   MasterActs as MasterActsSetting,
+  MasterCheckInHold,
+  MasterCheckInOutcome,
   MasterEvent,
   MasterMemoryEdit,
   MasterMemoryState,
@@ -46,6 +53,26 @@ import { knownSessions } from '../helper/tools.ts';
 import { MAC_ONLY_TOOLS } from '../mac-only.ts';
 import { daemonActs, type MasterActs, type MasterAnswers } from './acts.ts';
 import { type CardDeps, runCard } from './cards.ts';
+import {
+  checkInStatus,
+  checkInsOn,
+  decidedSlot,
+  endCheckIn,
+  HOLD_WHY,
+  lastCheckIn,
+  recordCheckIn,
+} from './checkin-log.ts';
+import {
+  type CheckInFacts,
+  checkInFacts,
+  checkInPrompt,
+  FIRST_SINCE_MS,
+  factsHash,
+  factsText,
+  hasNews,
+  isEmpty,
+  noticeBody,
+} from './checkins.ts';
 import { boardNote, digestable, refreshDigests } from './digests.ts';
 import { EVENT_WHY, EVENTS_EVERY_MS, type EventEntry, MasterEvents } from './events.ts';
 import {
@@ -159,6 +186,8 @@ export interface MasterOptions {
   reply?: (hostedId: string, since: number) => { text: string; at: number } | null;
   /** How often the sessions are read for events (events.ts); 0: never by itself (tests tick). */
   eventsEveryMs?: number;
+  /** The helper's newest usage-limit warning: a check-in holds two hours after one, as the reviewer. */
+  limitSeen?: () => number | null;
 }
 
 const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
@@ -169,6 +198,8 @@ const clock = (ms: number) => {
 };
 
 const LIMIT_WAIT_MS = 5 * 60_000;
+/** Why a card a check-in carries waits for a press. */
+export const CHECKIN_WHY = 'proposed in a check-in: nothing happens until you press it';
 const SAVE_EVERY_MS = 1000;
 
 /** Where the owner changes the daily limit, in the words of the Settings page. */
@@ -347,6 +378,7 @@ export class Master {
       limit: this.#limitNow(),
       problem: this.#problem,
       watching: this.#watches.watching(),
+      checkIns: checkInStatus(db, this.#now()),
     };
   }
 
@@ -501,7 +533,13 @@ export class Master {
     return tools.filter((t) => startedBy === 'owner' || !t.acts).map((t) => t.name);
   }
 
-  async #answer(turnFacts: TurnFacts, picks: MasterTarget[], caller: Caller): Promise<void> {
+  /** `checkIn`: a check-in's prompt (checkins.ts), sent in place of the owner's, with no board note. */
+  async #answer(
+    turnFacts: TurnFacts,
+    picks: MasterTarget[],
+    caller: Caller,
+    checkIn: string | null = null,
+  ): Promise<void> {
     const running = this.#running;
     if (!running) return;
     const { db } = this.#o;
@@ -577,31 +615,34 @@ export class Master {
     let board: string | null = null;
     let since: string | null = null;
     let memory: string | null = null;
-    try {
-      const found = await knownSessions({ db, hosted: this.#o.hosted });
-      // A conversation's first message: what the master remembers for the projects in view.
-      if (!resume && memoryOn(db)) {
-        const inView = [
-          ...digestable(found, started),
-          ...found.filter((f) => f.hosted && turnFacts.picks.includes(f.hosted.id)),
-        ];
-        memory = memoryIndex(db, {
-          projects: inView.flatMap((f) => (f.projectId ? [f.projectId] : [])),
-          sessions: inView.flatMap((f) => sessionKey(f) ?? []),
-        });
+    // A check-in carries its own facts; the board note waits for the owner's next message.
+    if (checkIn === null) {
+      try {
+        const found = await knownSessions({ db, hosted: this.#o.hosted });
+        // A conversation's first message: what the master remembers for the projects in view.
+        if (!resume && memoryOn(db)) {
+          const inView = [
+            ...digestable(found, started),
+            ...found.filter((f) => f.hosted && turnFacts.picks.includes(f.hosted.id)),
+          ];
+          memory = memoryIndex(db, {
+            projects: inView.flatMap((f) => (f.projectId ? [f.projectId] : [])),
+            sessions: inView.flatMap((f) => sessionKey(f) ?? []),
+          });
+        }
+        const digests = refreshDigests(db, found, started);
+        board = boardNote(digests, resume ? (conversation?.seenAt ?? null) : null);
+        // What the chat saw since the last turn (or since it began): not this message and answer.
+        since = sinceNote(
+          messagesSince(db, running.conversationId, conversation?.seenAt ?? 0).filter(
+            (m) => m.id !== message.id && m.id !== running.ownerId,
+          ),
+        );
+      } catch (error) {
+        console.warn('vitrine: master digests:', error);
       }
-      const digests = refreshDigests(db, found, started);
-      board = boardNote(digests, resume ? (conversation?.seenAt ?? null) : null);
-      // What the chat saw since the last turn (or since it began): not this message and answer.
-      since = sinceNote(
-        messagesSince(db, running.conversationId, conversation?.seenAt ?? 0).filter(
-          (m) => m.id !== message.id && m.id !== running.ownerId,
-        ),
-      );
-    } catch (error) {
-      console.warn('vitrine: master digests:', error);
+      updateConversation(db, running.conversationId, { seenAt: started });
     }
-    updateConversation(db, running.conversationId, { seenAt: started });
 
     const deadline = setTimeout(() => {
       running.why ??= 'deadline';
@@ -621,7 +662,7 @@ export class Master {
         sdk,
         claude: claude.path,
         cwd: folder,
-        prompt: ownerPrompt(turnFacts.text, picks, since, board, memory),
+        prompt: checkIn ?? ownerPrompt(turnFacts.text, picks, since, board, memory),
         resume,
         systemPrompt: systemPrompt(tools, started),
         model: s.model,
@@ -877,6 +918,231 @@ export class Master {
     this.#emitState();
     this.#o.notify();
     return message.id;
+  }
+
+  // ---------------------------------------------------------------- check-ins
+
+  /**
+   * The scheduler's tick (src/server/scheduler.ts, `settled` as it decides it): the check-in slot
+   * due now, if any, decided once (docs/master.md, "Check-ins"). Off: nothing runs and nothing is
+   * written. The turn is started, not awaited, so the scheduler's clock is never held by it.
+   */
+  async checkInTick(now: number, settled: boolean): Promise<boolean> {
+    const { db } = this.#o;
+    if (!checkInsOn(db)) return false;
+    const slot = dueSlot({
+      now,
+      settled,
+      times: checkInTimes(getSettings(db).masterCheckInTimes),
+      decided: decidedSlot(db),
+      gapAt: (at) => gapAround(db, at) !== null,
+    });
+    if (slot === null) return false;
+    await this.#checkIn('schedule', slot, now);
+    return true;
+  }
+
+  /**
+   * Check in now, the owner's one-off, with check-ins on or off: the same path and holds (held:
+   * refused with why), a turn with only the tools that write to no session.
+   */
+  async checkInNow(): Promise<MasterState> {
+    this.#refuseIfOff();
+    const now = this.#now();
+    const done = await this.#checkIn('owner', now, now);
+    if (done.outcome === 'held') throw new MasterError(done.why ?? HOLD_WHY.answering, 409);
+    return this.state();
+  }
+
+  /** What holds a check-in now, or null. */
+  #checkInHold(by: 'schedule' | 'owner', now: number): MasterCheckInHold | null {
+    const { db } = this.#o;
+    const s = this.#settings();
+    if (!this.enabled()) return 'master-off';
+    if (s.acts === 'off') return 'acts-off';
+    if (this.#running) return 'answering';
+    if (spentSince(db, startOfDay(now)).costUsd >= s.cap) return 'budget';
+    if (this.#limitNear(now)) return 'limit';
+    if (by === 'schedule') {
+      const sent = lastCheckIn(db, (c) => c.outcome === 'sent');
+      if (sent && now - sent.at < APART_MS) return 'recent';
+    }
+    return null;
+  }
+
+  /**
+   * The owner's usage limit near, as the improvements' reviewer reads it to stay quiet: a warning
+   * or the limit reached, seen by the helper, the master or the reviewer in the last 2 hours.
+   */
+  #limitNear(now: number): boolean {
+    if (this.#limitNow()) return true;
+    const seen = [this.#o.limitSeen?.() ?? null, this.#warnedAt].filter(
+      (at): at is number => at !== null,
+    );
+    const at = reviewFacts(this.#o.db, now, {
+      limitSeenAt: seen.length > 0 ? Math.max(...seen) : null,
+      spend: false,
+    }).limitSeenAt;
+    return at !== null && now - at < LIMIT_HOLD_MS;
+  }
+
+  /** One check-in: held, nothing new (no model call), or a turn started. */
+  async #checkIn(
+    by: 'schedule' | 'owner',
+    slot: number,
+    now: number,
+  ): Promise<{ outcome: MasterCheckInOutcome; why: string | null }> {
+    const { db } = this.#o;
+    const held = (hold: MasterCheckInHold) => {
+      const why = HOLD_WHY[hold];
+      recordCheckIn(db, {
+        slot,
+        at: now,
+        by,
+        outcome: 'held',
+        hold,
+        why,
+        message: null,
+        hash: null,
+      });
+      this.#emitState();
+      this.#o.notify();
+      return { outcome: 'held' as const, why };
+    };
+    const hold = this.#checkInHold(by, now);
+    if (hold) return held(hold);
+
+    let sessions: HostedSession[] = [];
+    try {
+      sessions = await this.#o.hosted();
+    } catch {
+      sessions = [];
+    }
+    const settings = getSettings(db);
+    const sent = lastCheckIn(db, (c) => c.outcome === 'sent');
+    const facts = checkInFacts({
+      db,
+      sessions,
+      own: {
+        folder: this.folder(),
+        claudeSession: currentConversation(db)?.claudeSessionId ?? null,
+      },
+      requests: this.#o.answers?.requests() ?? [],
+      settings,
+      since: sent?.at ?? now - FIRST_SINCE_MS,
+      now,
+      until: nextSlot(checkInTimes(settings.masterCheckInTimes), now) ?? now + DAY_MS,
+    });
+    const hash = factsHash(facts);
+    // Nothing new: no facts, or nothing happened since and the standing facts are the last one's.
+    if (isEmpty(facts) || (!hasNews(facts) && hash === sent?.hash)) {
+      recordCheckIn(db, {
+        slot,
+        at: now,
+        by,
+        outcome: 'nothing',
+        hold: null,
+        why: null,
+        message: null,
+        hash,
+      });
+      this.#emitState();
+      this.#o.notify();
+      return { outcome: 'nothing', why: null };
+    }
+    // The sessions were read meanwhile: an answer or the switch may have come since.
+    const late = this.#checkInHold('owner', now);
+    if (late) return held(late);
+
+    const s = this.#settings();
+    const prefs = timePrefs(settings);
+    const at = clockText(now, prefs);
+    const conversationId = this.#conversationId();
+    const message = addMessage(db, {
+      conversationId,
+      role: 'master',
+      text: '',
+      state: 'answering',
+      startedBy: 'schedule',
+      checkIn: { at: now, by },
+      model: s.model,
+      now,
+    });
+    const row = recordCheckIn(db, {
+      slot,
+      at: now,
+      by,
+      outcome: 'sent',
+      hold: null,
+      why: null,
+      message: message.id,
+      hash,
+    });
+    updateConversation(db, conversationId, { activeAt: now });
+    this.#running = {
+      message,
+      ownerId: '',
+      conversationId,
+      turn: null,
+      why: null,
+      savedAt: now,
+      hardStop: null,
+    };
+    // Not the owner's turn, whoever pressed: only the tools that write to no session (Master.only).
+    const turn: TurnFacts = { startedBy: 'schedule', text: '', picks: [], done: new Set() };
+    const prompt = checkInPrompt(factsText(facts, now, prefs), at);
+    this.#done = this.#answer(turn, [], { kind: 'local' }, prompt)
+      .then(() => this.#checkInEnd(row, message.id, facts, at))
+      .catch((error: unknown) => {
+        console.error('vitrine: master check-in failed:', error);
+      });
+    this.#emitState();
+    return { outcome: 'sent', why: null };
+  }
+
+  /** After a check-in's turn: its cards and the Inbox's notice, or how it ended instead. */
+  #checkInEnd(row: string, messageId: string, facts: CheckInFacts, at: string): void {
+    const { db } = this.#o;
+    const message = getMessage(db, messageId);
+    if (!message) return;
+    const now = this.#now();
+    if (message.state !== 'done' || !message.text.trim()) {
+      endCheckIn(
+        db,
+        row,
+        message.state === 'stopped' ? 'stopped' : 'failed',
+        message.error ?? null,
+      );
+      this.#emitState();
+      return;
+    }
+    if (this.#settings().acts !== 'off') {
+      for (const { card } of facts.cards) {
+        addCard(db, {
+          messageId,
+          kind: card.kind,
+          state: 'open',
+          payload: card.payload,
+          why: CHECKIN_WHY,
+          now,
+        });
+      }
+    }
+    // One notice: a newer check-in's replaces it (the same key folds), never a second one.
+    raiseQuietly(
+      db,
+      {
+        kind: 'master-checkin',
+        title: `Check-in at ${at}`,
+        body: noticeBody(message.text),
+        about: { type: 'page', id: 'master' },
+        key: 'master-checkin',
+      },
+      { now },
+      () => this.#o.notify(),
+    );
+    this.#emit({ t: 'message', message: getMessage(db, messageId) ?? message });
+    this.#emitState();
   }
 
   /** The send caps now, for one session (rules.ts sendCap). */

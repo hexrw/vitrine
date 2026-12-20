@@ -1,5 +1,6 @@
 // A list setting of the owner's own words (Never accept): each word with a way to remove it, and
-// a field to add one. Stock controls; saved as the list changes.
+// a field to add one. Stock controls; saved as the list changes. A word it cannot take (the list
+// full, or one `check` refuses) is not saved, and the line under the field says why.
 import { X } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -11,18 +12,28 @@ export function WordsEditor({
   label,
   words,
   max,
+  placeholder,
+  check,
   onChange,
 }: {
   id: string;
   label: string;
   words: readonly string[];
   max: number;
+  /** What the field shows while empty; the Never accept words' by default. */
+  placeholder?: string;
+  /** Why a word cannot be added, in plain words, or null when it can. */
+  check?: (word: string) => string | null;
   onChange: (next: string[], word: string, added: boolean) => void;
 }) {
   const [text, setText] = useState('');
+  const [refused, setRefused] = useState<string | null>(null);
   const word = text.trim();
   const add = () => {
-    if (!word || words.includes(word) || words.length >= max) return;
+    if (!word || words.includes(word)) return;
+    const why = words.length >= max ? SETTINGS.wordsFull(max) : (check?.(word) ?? null);
+    setRefused(why);
+    if (why) return;
     onChange([...words, word], word, true);
     setText('');
   };
@@ -69,15 +80,25 @@ export function WordsEditor({
           id={id}
           value={text}
           maxLength={200}
-          placeholder={SETTINGS.wordPlaceholder}
+          placeholder={placeholder ?? SETTINGS.wordPlaceholder}
           aria-label={SETTINGS.wordAddLabel(label)}
-          onChange={(event) => setText(event.target.value)}
+          aria-invalid={refused ? true : undefined}
+          aria-describedby={refused ? `${id}-refused` : undefined}
+          onChange={(event) => {
+            setText(event.target.value);
+            setRefused(null);
+          }}
           className="max-w-md"
         />
         <Button type="submit" variant="outline" disabled={!word || words.includes(word)}>
           {SETTINGS.wordAdd}
         </Button>
       </form>
+      {refused && (
+        <p id={`${id}-refused`} role="alert" className="text-destructive text-xs">
+          {refused}
+        </p>
+      )}
     </div>
   );
 }

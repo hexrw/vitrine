@@ -42,6 +42,8 @@ export const stopMaster = () => masterApi<MasterState>('/stop', post());
 export const newMasterConversation = () => masterApi<MasterState>('/new', post());
 export const masterOff = () => masterApi<MasterState>('/off', post());
 export const masterOn = () => masterApi<MasterState>('/on', post());
+/** Check in now: one check-in by the scheduled path and its holds; held is refused with why. */
+export const masterCheckIn = () => masterApi<MasterState>('/check-in', post());
 export const pressCard = (id: string, body: MasterPress = {}) =>
   masterApi<MasterState>(`/cards/${encodeURIComponent(id)}`, post(body));
 export const undoAct = (id: string) =>

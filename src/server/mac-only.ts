@@ -78,6 +78,8 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['POST', '/api/hosted-sessions/remove-preview'],
   ['POST', '/api/hosted-sessions/remove'],
   ['DELETE', '/api/work-items/:id'],
+  // Check in now spends the owner's usage on a master turn nobody typed (master/routes.ts).
+  ['POST', '/api/master/check-in'],
 ];
 
 /**
@@ -169,6 +171,9 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'improveApply',
   // Prune batches spend the owner's usage on proposals to change those files.
   'improvePrune',
+  // Turns the master on by itself at set times, spending the owner's usage.
+  'masterCheckIns',
+  'masterCheckInTimes',
 ]);
 
 /**

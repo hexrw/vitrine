@@ -355,6 +355,10 @@ export const HELPER_PART = 'The helper';
 export const MASTER = 'Master';
 /** The master's Memory page, as the palette names it; its own words are in glossary-master.ts. */
 export const MASTER_MEMORY = 'Master memory';
+/** The master's one-off check-in, as the Master page's button and the palette name it. */
+export const CHECK_IN_NOW = 'Check in now';
+/** What a failed Check in now says before why. */
+export const CHECK_IN_FAILED = 'No check-in';
 
 /**
  * The page when even the error page could not load (its chunk is away with the server): it loads

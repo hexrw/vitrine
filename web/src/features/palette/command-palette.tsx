@@ -80,6 +80,8 @@ import { CONNECTIONS_PALETTE } from '@/lib/connections';
 import { ago } from '@/lib/format';
 import {
   ASK_HELPER,
+  CHECK_IN_FAILED,
+  CHECK_IN_NOW,
   EVERYTHING,
   GROUP_BY,
   GROUP_LABEL,
@@ -501,6 +503,22 @@ export default function CommandPalette({
             words: 'master memory remember forget preferences decisions rules notes pin export',
             icon: Brain,
             run: then(() => void navigate({ to: '/master/memory' })),
+          },
+          {
+            // The master's one-off check-in (docs/master.md, "Check-ins"); its calls load on use.
+            id: 'master-check-in',
+            label: CHECK_IN_NOW,
+            words: 'master check-in check in now what changed waiting finished stuck summary',
+            icon: Bot,
+            run: then(
+              () =>
+                void import('@/api/master')
+                  .then(({ masterCheckIn }) => masterCheckIn())
+                  .then(
+                    () => void navigate({ to: '/master' }),
+                    (error: unknown) => toastFailure(CHECK_IN_FAILED, error),
+                  ),
+            ),
           },
         ]),
     ...(!helperOn

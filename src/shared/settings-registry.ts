@@ -3,6 +3,7 @@
 // it (src/core/settings.ts), `vitrine settings --json` prints it, and the Settings page draws its
 // rows from it, so a new setting is added here once. The labels and descriptions are the
 // settings' words on every screen (the glossary rule): the page takes them from here.
+import { CHECK_IN_TIME, CHECK_IN_TIMES_MAX } from './check-ins.ts';
 import { INBOX_KINDS, MUTED_BY_DEFAULT } from './inbox-kinds.ts';
 import { SIDEBAR_ITEMS } from './sidebar-items.ts';
 import { TICKET_START_TEMPLATE } from './ticket-start.ts';
@@ -845,6 +846,27 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     description:
       'When you start a new conversation, the one before is read once by the cheapest model, which keeps up to three notes from it (about $0.001).',
     default: true,
+    helper: 'never',
+  },
+  masterCheckIns: {
+    group: 'master',
+    type: 'boolean',
+    label: 'Check-ins',
+    description:
+      'At the times below the master writes one short check-in into its chat: what needs you, what finished, what is stuck. With nothing new it writes nothing and spends nothing; what it spends counts in its daily limit.',
+    default: false,
+    helper: 'never',
+  },
+  masterCheckInTimes: {
+    group: 'master',
+    type: 'list',
+    label: 'Check-in times',
+    description:
+      'Times of day for check-ins, such as 09:00 or 17:30, at most six. Two within 30 minutes of each other make one check-in.',
+    default: ['09:00'],
+    ordered: false,
+    pattern: CHECK_IN_TIME,
+    maxItems: CHECK_IN_TIMES_MAX,
     helper: 'never',
   },
 

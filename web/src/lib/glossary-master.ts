@@ -1,6 +1,7 @@
 // The Master page: its words, loaded with the page. Its name, for the sidebar and the palette, is
 // in glossary.ts (MASTER). The settings' own words come from the settings registry.
 import type { MasterCardKind, MasterCardState, MasterMemoryKind } from '@shared/types';
+import { CHECK_IN_NOW } from './glossary';
 
 export const MASTER_TEXT = {
   title: 'Master',
@@ -283,4 +284,22 @@ export const MASTER_ACTIVITY = {
     undo: 'put back',
   } as Record<string, string>,
   undone: 'put back since',
+} as const;
+
+/** Scheduled check-ins: the page's status line, its button and a check-in's mark in the chat. */
+export const CHECKIN_TEXT = {
+  name: 'Check-ins',
+  now: CHECK_IN_NOW,
+  nowHint:
+    'The master writes one check-in now about what changed since the last one: only reading, never acting on a session. With nothing new it writes and spends nothing.',
+  off: 'Check-ins are off: turn them on in Settings, Master, Check-ins.',
+  next: (at: string) => `Check-ins: next at ${at}`,
+  noTimes: 'Check-ins: no time set (Settings, Master, Check-in times)',
+  sent: (at: string) => `the last, at ${at}, was sent`,
+  nothing: (at: string) => `Nothing new at ${at}`,
+  held: (at: string, why: string | null) => `held at ${at}${why ? `: ${why}` : ''}`,
+  stopped: (at: string) => `stopped at ${at}`,
+  failed: (at: string) => `failed at ${at}`,
+  mark: (at: string) => `Check-in · ${at}`,
+  markAsked: (at: string) => `Check-in you asked for · ${at}`,
 } as const;

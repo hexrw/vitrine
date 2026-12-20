@@ -14,8 +14,13 @@ interface FakeTool {
 
 type Call = (tool: string, args: unknown) => Promise<unknown>;
 
+/** What the fake model writes for a check-in (tests/e2e/master.e2e.ts looks for it). */
+export const CHECK_IN_TEXT = 'Needs you: nothing urgent. Finished: two sessions went idle.';
+
 /** What the fake model does with a message: tools it calls, then its answer. */
 async function answer(prompt: string, call: Call): Promise<string> {
+  // A check-in (src/server/master/checkins.ts): its fixed instruction, then the facts as data.
+  if (prompt.startsWith('[Scheduled check-in')) return CHECK_IN_TEXT;
   const words = (prompt.split('\n').at(-1) ?? '').toLowerCase();
   const picked = /The owner picked with @: .*?\[([^\]]+)\]/.exec(prompt)?.[1] ?? null;
   if (words.includes('markdown')) {

@@ -326,6 +326,8 @@ export function serve({
       }
     },
     folder: masterFolder(),
+    // A check-in holds two hours after the helper met the usage limits, as the reviewer does.
+    limitSeen: () => helper.limitWarnedAt(),
     // Answer cards go through To do's own functions: the held requests, the answers' delivery.
     answers: serverAnswers(db, chat, (ids) => hub.notify(ids)),
     ...masterOptions,
@@ -356,6 +358,8 @@ export function serve({
     db,
     notify: (ids) => hub.notify(ids),
     index: (sid, cwd) => void indexer.request(sid, cwd),
+    // The master's scheduled check-ins ride on this clock (docs/master.md, "Check-ins").
+    checkIns: (now, settled) => master.checkInTick(now, settled),
   });
   // The New routine form's When box: words its reader refused, read by the helper's small model
   // (src/server/routine-when.ts), through the helper's SDK and claude (tests hand a fake).

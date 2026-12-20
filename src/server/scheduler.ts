@@ -121,6 +121,11 @@ export interface SchedulerOptions {
   index?: (sessionId: string, cwd: string | null) => void;
   /** How routines run their commands (tests shorten the deadline's minute). */
   routines?: Pick<RoutineRunnerOptions, 'run' | 'env' | 'minuteMs' | 'graceMs'>;
+  /**
+   * The master's check-ins on the same clock (Master.checkInTick): true when one was decided.
+   * Called on every tick with whether it is settled; it starts a turn and never waits for it.
+   */
+  checkIns?: (now: number, settled: boolean) => Promise<boolean>;
 }
 
 /** How long a session must have been idle before it is put to sleep for its wake-up. */
@@ -211,6 +216,7 @@ export class Scheduler {
   #ticking = false;
   #inflight = new Map<string, Promise<void>>();
   readonly #routines: RoutineRunner;
+  readonly #checkIns: SchedulerOptions['checkIns'];
 
   constructor(options: SchedulerOptions) {
     this.#db = options.db;
@@ -224,6 +230,7 @@ export class Scheduler {
     this.#startedAt = this.#now();
     this.#index = options.index ?? (() => {});
     this.#settleMs = options.settleMs ?? 1000;
+    this.#checkIns = options.checkIns;
     // Routines share the clock, the daemon, the spend and the caps of scheduled work.
     this.#routines = new RoutineRunner({
       db: this.#db,
@@ -325,6 +332,14 @@ export class Scheduler {
       if (fired > 0) this.#notify();
       // Routines: their times and the runs under way (src/server/routine-runner.ts).
       if (await this.#routines.tick(now, settled)) this.#notify();
+      // The master's check-ins (src/server/master/service.ts): a failure never stops the clock.
+      if (this.#checkIns) {
+        try {
+          if (await this.#checkIns(now, settled)) this.#notify();
+        } catch (error) {
+          console.error('vitrine: master check-in:', error);
+        }
+      }
       const open = openWakes(this.#db, null);
       if (open.length === 0 && openRuns(this.#db).length === 0) return report;
       let views: HostedSession[];
