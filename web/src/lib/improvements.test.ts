@@ -543,7 +543,7 @@ describe('the Rules view', () => {
     reviewAt: NOW + 46 * DAY,
     recurrence: { count: 0 },
     notFollowed: 0,
-    cost: { chars: 310, tokens: 100, requestsPerDay: 3100, usdPerWeek: 0.426 },
+    cost: { chars: 310, tokens: 100, requestsPerDay: 2400, usdPerWeek: 0.326 },
     ...extra,
   });
 
@@ -557,7 +557,7 @@ describe('the Rules view', () => {
 
   test('cost in words, and a skill read only when used', () => {
     expect(costWords(rule().cost)).toBe(
-      'about 100 tokens × 3,100 requests a day, about $0.43 a week',
+      'about 100 tokens × 2,400 requests a day, about $0.33 a week',
     );
     expect(costWords({ chars: 31, tokens: 10, requestsPerDay: 50, usdPerWeek: 0.0007 })).toBe(
       'about 10 tokens × 50 requests a day, about $0.001 a week',
@@ -573,7 +573,7 @@ describe('the Rules view', () => {
       'Applied 2 weeks ago',
       'came back 2 times in 14 days',
       'broken 1 time since',
-      'about 100 tokens × 3,100 requests a day, about $0.43 a week',
+      'about 100 tokens × 2,400 requests a day, about $0.33 a week',
       'review due 2027-01-31',
     ]);
     expect(row.due).toBe(false);
@@ -602,12 +602,12 @@ describe('the Rules view', () => {
       share,
       warn,
     });
-    expect(budgetLine(file(17_592, 126, 0.8796, false))).toEqual({
+    expect(budgetLine(file(16_400, 120, 0.82, false))).toEqual({
       key: '~/.claude/CLAUDE.md',
       label: 'The global instructions',
       path: '~/.claude/CLAUDE.md',
-      value: 88,
-      words: '17,592 of 20,000 characters; 126 of 150 lines (88% of its budget)',
+      value: 82,
+      words: '16,400 of 20,000 characters; 120 of 150 lines (82% of its budget)',
       warn: false,
     });
     const over = budgetLine(file(21_000, 140, 1.05, true));
