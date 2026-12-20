@@ -2,7 +2,8 @@
 // the ranges (today, 30 days, custom, by keyboard too), the split by model, the most expensive
 // sessions and one session's part; a flagged session's mark on its card and its notice with the
 // link to its part of the page; nothing scrolls sideways at 390 px. Its Inbox notification is
-// checked by inbox.e2e.ts, which runs earlier and empties the Inbox.
+// checked by inbox.e2e.ts, which runs earlier and empties the Inbox. Forget on another account's
+// plan limits asks first.
 import { expect, type Page, test } from '@playwright/test';
 import { SESSIONS } from './fixture.ts';
 
@@ -170,5 +171,74 @@ test('a flagged session: its mark and its notice linking to its usage, at 390 px
     }
     expect(await wide(page), path).toBeLessThanOrEqual(0);
   }
+  expect(problems).toEqual([]);
+});
+
+test('Forget on another account asks first: Cancel keeps its reading, Forget drops it', async ({
+  page,
+}) => {
+  const problems = guard(page);
+  const now = Date.now();
+  const account = (key: string, label: string, active: boolean, pct: number) => ({
+    key,
+    label,
+    active,
+    readAt: now - 60_000,
+    plan: 'max',
+    source: 'sdk' as const,
+    windows: [
+      {
+        key: 'seven_day',
+        kind: 'weekly' as const,
+        label: 'Weekly, all models',
+        usedPercent: pct,
+        resetsAt: now + 86_400_000,
+      },
+    ],
+  });
+  const active = account('ana@example.com', 'an…@example.com', true, 30);
+  const other = account('ben@example.com', 'be…@example.com', false, 55);
+  const answer = (accounts: (typeof active)[]) => ({
+    limits: { readAt: active.readAt, plan: 'max', windows: active.windows },
+    reason: null,
+    checkedAt: active.readAt,
+    nextReadAt: null,
+    warnAt: 80,
+    now,
+    accounts,
+  });
+  let forgot: string[] = [];
+  await page.route(
+    (url) => url.pathname === '/api/usage/limits',
+    (route) => route.fulfill({ json: answer(forgot.length ? [active] : [active, other]) }),
+  );
+  await page.route(
+    (url) => url.pathname === '/api/usage/limits/forget',
+    (route) => {
+      forgot = [...forgot, JSON.parse(route.request().postData() ?? '{}').account];
+      return route.fulfill({ json: answer([active]) });
+    },
+  );
+
+  await page.goto('/usage');
+  const group = page.locator('[data-limit-account="ben@example.com"]');
+  await expect(group).toBeVisible();
+  const forget = group.getByRole('button', { name: 'Forget the limits of be…@example.com' });
+
+  // Forget asks first, naming the account; Cancel keeps its reading.
+  await forget.click();
+  const dialog = page.getByRole('alertdialog', { name: 'Forget the limits of be…@example.com?' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('the next time be…@example.com is the active account');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(group).toBeVisible();
+  expect(forgot).toEqual([]);
+
+  // Confirmed, the reading goes.
+  await forget.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Forget', exact: true }).click();
+  await expect(group).toBeHidden();
+  expect(forgot).toEqual(['ben@example.com']);
   expect(problems).toEqual([]);
 });

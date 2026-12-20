@@ -2,12 +2,22 @@
 // Claude plan with its bar, its share used and when it resets; how old the read is, and a Refresh
 // the server runs at most once per 5 minutes. Without figures it says why in plain words. With
 // more than one account known: the weekly share across them on top, then a group per account,
-// the active one first and marked, each other one with a Forget.
+// the active one first and marked, each other one with a Forget that asks first.
 import type { PlanLimitSeverity, PlanLimitsResponse } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RotateCw } from 'lucide-react';
 import { useId, useState } from 'react';
 import { forgetPlanLimitsAccount, planLimitsQuery, refreshPlanLimits } from '@/api/queries';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -152,6 +162,8 @@ function AccountGroups({ data }: { data: PlanLimitsResponse }) {
   const client = useQueryClient();
   const [forgetting, setForgetting] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  // The account whose Forget waits on the confirmation.
+  const [asking, setAsking] = useState<{ key: string; name: string } | null>(null);
   const combined = combinedWeekly(data);
   const forget = async (key: string) => {
     setForgetting(key);
@@ -195,7 +207,7 @@ function AccountGroups({ data }: { data: PlanLimitsResponse }) {
                   className="ml-auto"
                   aria-label={words.forgetLabel(name)}
                   disabled={forgetting !== null}
-                  onClick={() => void forget(a.key)}
+                  onClick={() => setAsking({ key: a.key, name })}
                 >
                   {words.forget}
                 </Button>
@@ -210,6 +222,27 @@ function AccountGroups({ data }: { data: PlanLimitsResponse }) {
           </section>
         );
       })}
+      <AlertDialog open={asking !== null} onOpenChange={(open) => !open && setAsking(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{words.forgetTitle(asking?.name ?? '')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {words.forgetQuestion(asking?.name ?? '')}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{words.forgetCancel}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (asking) void forget(asking.key);
+              }}
+            >
+              {words.forget}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
