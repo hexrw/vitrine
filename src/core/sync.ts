@@ -33,6 +33,7 @@ import type {
   WorkItemFacts,
   WorkItemTarget,
 } from './providers/types.ts';
+import { workItemRemoved } from './removed.ts';
 import * as t from './schema.ts';
 import { timed } from './timed.ts';
 import { linkWorkItemPullRequest, upsertWorkItem } from './work.ts';
@@ -462,7 +463,9 @@ export class ProviderSync {
       let linked = 0;
       for (const url of f.closes ?? []) {
         const address = parseWorkItemUrl(url);
-        if (address) linked += this.#link(upsertWorkItem(db, address).id, row.id, 'provider');
+        if (address && !workItemRemoved(db, address.ref)) {
+          linked += this.#link(upsertWorkItem(db, address).id, row.id, 'provider');
+        }
       }
       linked += this.#linkKeys(row.id, f.title, f.sourceBranch);
       return changed || linked > 0;

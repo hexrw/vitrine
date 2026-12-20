@@ -120,6 +120,54 @@ export const ARCHIVED = {
   archive: 'Archive',
   bringBack: 'Bring back',
 };
+/**
+ * Removing for good (docs/sessions.md, "Removing for good"): archived sessions with all Vitrine
+ * holds of them, and a work item. One name for the action wherever it is offered.
+ */
+export const REMOVE_FOR_GOOD = {
+  action: 'Remove for good…',
+  actionMany: (n: number) => `Remove ${n} for good…`,
+  allShown: (n: number) => `Remove all ${n} shown for good…`,
+  note: 'Takes it out of Vitrine; Claude Code’s transcript stays. No undo',
+  title: (n: number) =>
+    n === 1 ? 'Remove this session for good?' : `Remove ${n} sessions for good?`,
+  measuring: 'Working out what would go…',
+  previewFailed: 'What would go could not be worked out',
+  goes: 'Everything Vitrine holds about them goes: their page, records, activity, links and files.',
+  stays:
+    'Claude Code’s transcript files stay on disk, and so do their folders, git and the usage totals.',
+  noUndo: 'This cannot be undone. Resuming one from Claude Code brings it back, read anew.',
+  files: (n: number, size: string) => `${n} ${n === 1 ? 'file' : 'files'} of theirs, ${size}`,
+  rows: (n: number) => `${n} ${n === 1 ? 'row' : 'rows'} in the store`,
+  workItems: (n: number) =>
+    `${n} ${n === 1 ? 'ticket' : 'tickets'} made only from a mention, left with nothing, go too`,
+  refusedHeading: 'Not removed',
+  why: {
+    running: 'it still runs',
+    'hosted-alive': 'Vitrine runs it now',
+    'not-archived': 'it is not archived',
+    unknown: 'no such session',
+  },
+  nothing: 'None of these can be removed.',
+  typeCount: (n: number) => `Type ${n} to confirm`,
+  confirm: (n: number) => (n === 1 ? 'Remove for good' : `Remove ${n} for good`),
+  cancel: 'Cancel',
+  removed: (n: number) => (n === 1 ? 'Removed for good' : `${n} sessions removed for good`),
+  failed: 'Could not remove them',
+  // A work item's page.
+  workItem: 'Remove this work item…',
+  workItemTitle: (key: string) => `Remove ${key} for good?`,
+  workItemBody:
+    'The ticket goes from Vitrine with its links. Its sessions and pull requests stay. A mention in a session does not bring it back; picking it in New session or setting it as a session’s ticket does.',
+  workItemConfirm: 'Remove',
+  workItemRemoved: (key: string) => `${key} removed`,
+  workItemFailed: 'Could not remove the work item',
+  // The Storage page.
+  storage: (n: number) =>
+    `${n} archived ${n === 1 ? 'session' : 'sessions'}: they can be removed for good from the archive.`,
+  storageLink: 'Show the archived sessions',
+};
+
 /** A card's Answer: what the session asks, answered in a box over the card. */
 export const ANSWER_HERE = {
   button: 'Answer',

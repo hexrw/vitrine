@@ -14,6 +14,7 @@ import { useNowPoller } from '@/api/now';
 import { boardQuery, settingsQuery } from '@/api/queries';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { SkipTarget } from '@/components/skip-links';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
@@ -39,7 +40,7 @@ import {
   sortEntries,
   toEntries,
 } from '@/lib/board';
-import { EVERYTHING } from '@/lib/glossary';
+import { EVERYTHING, REMOVE_FOR_GOOD } from '@/lib/glossary';
 import {
   type BoardSearch,
   type BoardSearchInput,
@@ -62,6 +63,10 @@ const BoardColumns = lazy(() =>
 );
 // The keyboard comes just after the first paint: nothing on screen needs it to draw.
 const BoardKeys = lazy(() => import('./board-keys'));
+// Remove for good, from the Archived view: loaded only when asked for.
+const RemoveForGoodDialog = lazy(() =>
+  import('../session/remove-for-good-dialog').then((m) => ({ default: m.RemoveForGoodDialog })),
+);
 const NoSessions = lazy(() => import('./board-empty').then((m) => ({ default: m.NoSessions })));
 const NothingNew = lazy(() => import('./board-empty').then((m) => ({ default: m.NothingNew })));
 const NoMatch = lazy(() => import('./board-empty').then((m) => ({ default: m.NoMatch })));
@@ -127,6 +132,9 @@ export function BoardPage({
     ref: refs.get(p.project),
   }));
   const tally = boardTally(sessions);
+  // The Archived view: every archived session shown under the filter, for Remove for good.
+  const archivedShown = filters.archivedOnly === true ? visible.filter((s) => s.archived) : [];
+  const [forGood, setForGood] = useState<string[] | null>(null);
   const [reveal] = useState<Reveal>(() => new Map());
   const setHidden = useSetHidden();
   const setPinned = useSetPinned();
@@ -307,7 +315,23 @@ export function BoardPage({
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <PageTitle>{EVERYTHING}</PageTitle>
         {data ? <Tally tally={tally} /> : !error && <Skeleton className="h-4 w-64 self-center" />}
+        {archivedShown.length > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto self-center text-muted-foreground"
+            data-remove-for-good-button=""
+            onClick={() => setForGood(archivedShown.map((s) => s.id))}
+          >
+            {REMOVE_FOR_GOOD.allShown(archivedShown.length)}
+          </Button>
+        )}
       </div>
+      {forGood && (
+        <Suspense fallback={null}>
+          <RemoveForGoodDialog ids={forGood} onClose={() => setForGood(null)} />
+        </Suspense>
+      )}
       {data && sessions.length > 0 && (
         <BoardToolbar
           search={search}

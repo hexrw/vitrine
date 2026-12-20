@@ -3,7 +3,8 @@
 // sleeping rows wake none of them, and the one the choice rests on wakes after a moment; Keep
 // awake; Done with its dialog of what the session leaves open (here uncommitted files), Undo,
 // the Archived view and bringing a session back by opening it; and the page at 390 px. On the
-// board, an archived card's mark says why and when on hover and on keyboard focus.
+// board, an archived card's mark says why and when on hover and on keyboard focus. Remove for good
+// takes an archived throwaway session out of the list, also after a reload.
 import { execFile } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -14,6 +15,7 @@ import type {
   HostedSessionResponse,
   HostedSessionsResponse,
   ProjectsResponse,
+  SessionRemovalResponse,
 } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 
@@ -41,6 +43,7 @@ async function api(page: Page) {
     },
     stop: (id: string) => page.request.post(`/api/hosted-sessions/${id}/stop`, { headers }),
     remove: (id: string) => page.request.delete(`/api/hosted-sessions/${id}`, { headers }),
+    post: (path: string, data: unknown) => page.request.post(path, { headers, data }),
     list: async () =>
       (
         (await (
@@ -210,5 +213,50 @@ test('the board’s Archived mark says why and when, on hover and on keyboard fo
     await expect(mark).toHaveAccessibleDescription(/^Archived by you, \S/);
   } finally {
     await archive(false);
+  }
+});
+
+test('Remove for good: an archived throwaway session leaves the list, also after a reload', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const made = await s.start(s.shop, 'Throwaway to remove');
+  try {
+    await s.stop(made.id);
+    const archived = await s.post('/api/hosted-sessions/archive', {
+      ids: [made.id],
+      archived: true,
+    });
+    expect(archived.ok()).toBe(true);
+    // Removable once nothing of it runs: its board session ends when the live mirror sees it stop.
+    const refused = async () =>
+      (
+        (await (
+          await s.post('/api/hosted-sessions/remove-preview', { ids: [made.id] })
+        ).json()) as SessionRemovalResponse
+      ).refused.length;
+    await expect.poll(refused, { timeout: 20_000 }).toBe(0);
+
+    await page.goto('/sessions');
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
+    await nav.getByRole('button', { name: /^Archived, \d+$/ }).click();
+    await expect(rowOf(made.id)).toHaveCount(1);
+    // Its row's menu: Remove for good…, the confirmation with what goes and that it stays on disk.
+    await rowOf(made.id).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Remove for good…' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toContainText('Claude Code’s transcript files stay on disk');
+    await expect(dialog).toContainText('cannot be undone');
+    await dialog.getByRole('button', { name: 'Remove for good' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(rowOf(made.id)).toHaveCount(0);
+    expect((await s.list()).some((x) => x.id === made.id)).toBe(false);
+    // After a reload the Archived view (kept in this browser) still does not list it.
+    await page.reload();
+    await expect(nav.getByRole('button', { name: /^Archived, \d+$/ })).toBeVisible();
+    await expect(rowOf(made.id)).toHaveCount(0);
+  } finally {
+    await s.remove(made.id).catch(() => {});
   }
 });

@@ -41,6 +41,7 @@ import {
   updateRecord,
 } from '../core/records.ts';
 import { allProjectRefs } from '../core/refs.ts';
+import { removeWorkItem } from '../core/removal.ts';
 import { sessionReport } from '../core/reports.ts';
 import { openWakesOf, wakeForecast, wakeView } from '../core/schedule-store.ts';
 import { searchEngine } from '../core/search.ts';
@@ -113,6 +114,7 @@ import type {
   UsageGroupBy,
   UsageRollupResponse,
   ViewedResponse,
+  WorkItemRemovalResponse,
   WorkItemResponse,
   WorkItemsResponse,
 } from '../shared/types.ts';
@@ -949,6 +951,16 @@ export function createApp({
     const found = RECORD_ID.test(id) ? browse.getWorkItem(db, id) : null;
     if (!found) return c.json({ error: 'no such work item' }, 404);
     return c.json({ ...found, now: Date.now() } satisfies WorkItemResponse);
+  });
+
+  // Remove a work item for good from its page (Mac-only): its links go, the sessions and pull
+  // requests stay, and a mention does not make it again (src/core/removal.ts).
+  app.delete('/api/work-items/:id', (c) => {
+    const id = c.req.param('id');
+    const removed = RECORD_ID.test(id) ? removeWorkItem(db, id) : null;
+    if (!removed) return c.json({ error: 'no such work item' }, 404);
+    hub.notify();
+    return c.json({ removed } satisfies WorkItemRemovalResponse);
   });
 
   app.get('/api/pull-requests', (c) =>

@@ -4,7 +4,7 @@
 // hourly purge in serve.ts), never deleting anything itself.
 import { type Dirent, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { and, eq, isNull, lt } from 'drizzle-orm';
+import { and, count, eq, isNull, lt } from 'drizzle-orm';
 import {
   ITEM_KINDS,
   type ItemKind,
@@ -193,6 +193,8 @@ export function storageReport(db: Db, now = Date.now()): StorageResponse {
       videos: expired.length,
       videoBytes: expired.reduce((sum, v) => sum + (bytesById.get(v.id) ?? 0), 0),
     },
+    archivedSessions:
+      db.select({ n: count() }).from(t.sessions).where(eq(t.sessions.archived, 1)).get()?.n ?? 0,
     now,
   };
 }

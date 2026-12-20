@@ -225,6 +225,7 @@ export const MENUS: {
     copyId: 'both',
     copyResume: 'both',
     copyPath: 'both',
+    removeForGood: 'both',
     remove: 'both',
     copyPlain: 'both',
     copyShown: 'both',
@@ -241,6 +242,7 @@ export const MENUS: {
     leaveGroup: 'advanced',
     leaveOut: 'both',
     clear: 'both',
+    removeForGoodAll: 'both',
   },
   // A heading of the list: a project's or a group's. Making and ordering groups is Advanced
   // mode's; a group made before can still be renamed and removed.
@@ -265,6 +267,7 @@ export const MENUS: {
     remind: 'advanced',
     archive: 'both',
     bringBack: 'both',
+    removeForGood: 'both',
   },
   todo: {
     session: 'both',

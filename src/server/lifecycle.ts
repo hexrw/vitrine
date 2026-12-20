@@ -43,6 +43,7 @@ import {
   setKeepAwake,
   unarchive,
 } from '../core/lifecycle.ts';
+import { previewRemoval, removeSessions } from '../core/removal.ts';
 import { runCommand } from '../core/run.ts';
 import * as t from '../core/schema.ts';
 import { readLive } from '../core/sessions.ts';
@@ -67,6 +68,7 @@ import type {
   HostedSession,
   HostedSessionResponse,
   SessionLeftoversResponse,
+  SessionRemovalResponse,
 } from '../shared/types.ts';
 
 export type { LifecycleOptions };
@@ -341,6 +343,22 @@ export function lifecycleRoutes(
     return c.json({ sessions: facts(sessions) } satisfies HostedArchiveResponse);
   });
 
+  // Remove for good (docs/sessions.md, "Removing for good"; Mac-only): what would go, which may
+  // not and why, and the removal itself. Only ended, archived sessions go.
+  app.post(`${PREFIX}/remove-preview`, async (c) => {
+    const chosen = ids((await body(c.req.raw)).ids);
+    if (!chosen) return c.json({ error: 'expected { ids: string[] }' }, 400);
+    return c.json(previewRemoval(db, chosen) satisfies SessionRemovalResponse);
+  });
+
+  app.post(`${PREFIX}/remove`, async (c) => {
+    const chosen = ids((await body(c.req.raw)).ids);
+    if (!chosen) return c.json({ error: 'expected { ids: string[] }' }, 400);
+    const done = await removeForGood(db, chosen, opts);
+    notify(done.sessions);
+    return c.json(done satisfies SessionRemovalResponse);
+  });
+
   app.get(`${PREFIX}/leftovers`, async (c) => {
     const chosen = (c.req.query('ids') ?? '').split(',').filter(Boolean).slice(0, 100);
     return c.json(await sessionLeftovers(db, chosen, opts));
@@ -391,6 +409,28 @@ export function lifecycleRoutes(
     if (session.claudeSessionId) notify([session.claudeSessionId]);
     return c.json({ session: facts(withLifecycle(db, [session]))[0] } as HostedSessionResponse);
   });
+}
+
+/**
+ * Removes ended, archived sessions for good (src/core/removal.ts), then has the session daemon
+ * forget the hosted records that went with them: their screens and what it holds in memory. No
+ * daemon: nothing of them runs, and the screens went with the rest of their files.
+ */
+export async function removeForGood(
+  db: Db,
+  chosen: readonly string[],
+  opts: LifecycleOptions,
+): Promise<SessionRemovalResponse> {
+  const done = removeSessions(db, chosen);
+  for (const id of done.hosted) {
+    try {
+      await call('remove', { id }, opts);
+    } catch (error) {
+      if (error instanceof DaemonUnavailable) break;
+      console.warn(`vitrine: the session daemon kept ${id}: ${(error as Error).message}`);
+    }
+  }
+  return done;
 }
 
 /**

@@ -144,6 +144,8 @@ export interface SessionListActions {
   /** Done on several: the dialog, then archive. */
   doneMany(sessions: readonly HostedSession[]): void;
   bringBackMany(sessions: readonly HostedSession[]): void;
+  /** Remove for good: its confirmation, with what would go, then the removal (archived ones). */
+  removeForGood(sessions: readonly HostedSession[]): void;
   clearChoice(): void;
   /**
    * Opens the new session dialog with what is known: a project, a folder. `from` takes the focus
