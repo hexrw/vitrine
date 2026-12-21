@@ -13,7 +13,7 @@ export interface BoxConfig {
   draft: string | null;
   /** The up arrow steps through earlier prompts. */
   history: boolean;
-  /** The terminal's own input is read while the box has the focus, with Move it here. */
+  /** The terminal's own input is read while the box has the focus, to say it holds unsent text. */
   terminal: boolean;
   /**
    * Which send asks first when it would read a large context again (src/shared/cold-send.ts):

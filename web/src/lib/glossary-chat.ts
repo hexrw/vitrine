@@ -180,11 +180,9 @@ export const BOX = {
   /** A screen of Claude Code's own shows in the terminal (CHAT.screen): the box holds the text. */
   placeholderHeld: 'A screen is open in the terminal: what you write waits here',
   notSent: 'Not sent: your message stays here until the screen in the terminal closes.',
+  /** Claude Code's one input box holds unsent text: a prompt from any page is added to it. */
   draft: (text: string) =>
-    `The terminal’s own input holds unsent text (“${text}”). Sending from here adds yours to it.`,
-  /** Takes that text into this box, out of the terminal's. */
-  moveHere: 'Move it here',
-  moveFailed: 'Could not move it here',
+    `The terminal’s input box already holds unsent text (“${text}”). What you send is added to it, and both are sent together.`,
   /** An interrupt before Claude answered: the message is back, as the terminal puts it back. */
   restored:
     'Interrupted before Claude answered: your message is back here, to change or send again.',

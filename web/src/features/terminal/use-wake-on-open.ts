@@ -2,7 +2,8 @@
 // without a button. A click or Enter on its row, a link to it, or the page loaded on it wakes it at
 // once; j or k only shows its last screen, and wakes it once the choice has rested there
 // (STEP_DWELL_MS), so passing over rows wakes none. A tab nobody can see wakes nothing until it
-// shows. Each open asks once; the daemon's wake queue serves the wakes one at a time.
+// shows. Each open asks once; the daemon's wake queue serves the wakes one at a time. An archived
+// session wakes on none of these: showing it is not asking for it (its bar offers Bring back).
 import type { HostedSession } from '@shared/types';
 import { useEffect, useRef } from 'react';
 import { useTabVisible } from '@/hooks/use-tab-visible';

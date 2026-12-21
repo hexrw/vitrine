@@ -3983,7 +3983,9 @@ export type RemoteRefusalCode =
   | 'failed'
   | 'not-verified'
   | 'changed'
-  | 'certificates';
+  | 'certificates'
+  /** Something besides remote access forwards to this server's port (a TCP forward, another port). */
+  | 'forwarded';
 
 export interface RemoteRefusal {
   code: RemoteRefusalCode;

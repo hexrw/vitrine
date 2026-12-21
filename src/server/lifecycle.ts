@@ -91,8 +91,9 @@ async function hostedViews(db: Db, opts: LifecycleOptions): Promise<HostedSessio
 
 /**
  * A deliberate open of a hosted session (a click or Enter on its row, a link, its page loaded in a
- * visible tab): an archived one is brought back, and one that does not run gets its wake queued.
- * An older daemon without the queue wakes it at once.
+ * visible tab): one that does not run gets its wake queued. The page never asks it for an archived
+ * one (showing it is not asking for it, `wakeDelay`); one asked anyway is brought back. An older
+ * daemon without the queue wakes it at once.
  */
 export async function openSession(
   db: Db,

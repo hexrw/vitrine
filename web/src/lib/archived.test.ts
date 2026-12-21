@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { archivedNote, archivedWhyWords } from './archived';
+import { archivedLine, archivedNote, archivedWhyWords } from './archived';
 
 const NOW = new Date(2026, 11, 10, 15, 0).getTime();
 const AT = new Date(2026, 11, 3, 13, 20).getTime();
@@ -26,6 +26,28 @@ describe('why and when a session was archived', () => {
       'Archived by you',
     );
     expect(archivedNote({ archived: false, archivedAt: null, archivedWhy: null }, 30, NOW)).toBe(
+      null,
+    );
+  });
+});
+
+describe('the session page’s archived line', () => {
+  test('archived: why and when, with Bring back as its one action', () => {
+    const line = archivedLine(
+      { archived: true, archivedAt: AT, archivedWhy: 'owner' },
+      30,
+      NOW,
+      'en-GB',
+    );
+    expect(line).toEqual({ text: 'Archived by you, 3 Dec, 13:20', action: 'Bring back' });
+    expect(archivedLine({ archived: true, archivedAt: null, archivedWhy: null }, 30, NOW)).toEqual({
+      text: 'Archived by you',
+      action: 'Bring back',
+    });
+  });
+
+  test('not archived: no line, so nothing on the page offers to bring it back', () => {
+    expect(archivedLine({ archived: false, archivedAt: AT, archivedWhy: 'owner' }, 30, NOW)).toBe(
       null,
     );
   });

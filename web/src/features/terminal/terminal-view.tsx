@@ -183,6 +183,11 @@ export interface TerminalViewProps {
    * after 6 h idle", "3h ago". How it ended, from the record, when not given.
    */
   asleep?: { words: string; when: string | null } | null;
+  /**
+   * Archived: the bar offers Bring back instead of Wake, since showing an archived session starts
+   * nothing (docs/sessions.md, "A: waking on open"); null when it is not archived.
+   */
+  bringBack?: (() => void) | null;
   className?: string;
   ref?: Ref<TerminalViewHandle>;
 }
@@ -206,6 +211,7 @@ export function TerminalView({
   copyPrefs,
   onCopyKey,
   asleep = null,
+  bringBack = null,
   className,
   ref,
 }: TerminalViewProps) {
@@ -761,7 +767,7 @@ export function TerminalView({
               data-ended-note=""
               className={cn('min-w-0 flex-1 text-sm', elsewhere && 'font-medium')}
             >
-              {waking ?? endedNote(ended, exit, elsewhere, neverRan, asleep, where)}
+              {waking ?? endedNote(ended, exit, elsewhere, neverRan, asleep, where, !!bringBack)}
             </p>
             {(action.error || ended.wakeError) && (
               <p className="basis-full text-destructive text-sm sm:order-last">
@@ -770,7 +776,17 @@ export function TerminalView({
             )}
             {/* Running elsewhere, the next step is closing it there; the daemon refuses a wake.
                 A wake already asked for waits its turn. */}
-            {!elsewhere && !waking && (
+            {!elsewhere && !waking && bringBack && (
+              <Button
+                size="sm"
+                onClick={bringBack}
+                className="pointer-coarse:h-11"
+                data-bring-back=""
+              >
+                {LIFECYCLE.bringBack}
+              </Button>
+            )}
+            {!elsewhere && !waking && !bringBack && (
               <Button
                 size="sm"
                 disabled={action.isPending}
@@ -795,12 +811,15 @@ function endedNote(
   neverRan: boolean,
   asleep: { words: string; when: string | null } | null,
   where: LiveWhere | null,
+  archived = false,
 ): string {
   if (elsewhere) return elsewhereNote(session, where);
   // Never run here: the empty screen above says why; the bar only names the state.
   if (neverRan) return TERMINAL.sleeping;
   // Why it sleeps (a rule, archiving, the owner, a restart, Claude exiting) and since when.
-  if (asleep) return TERMINAL.sleepingSince(asleep.words, asleep.when);
+  if (asleep) {
+    return (archived ? TERMINAL.archivedSince : TERMINAL.sleepingSince)(asleep.words, asleep.when);
+  }
   return TERMINAL.sleepingSince(
     session.state === 'exited' ? exitLabel(session, exit) : TERMINAL.sleeping,
     null,

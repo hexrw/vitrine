@@ -23,12 +23,20 @@ export type Outcome<T> = { ok: true; value: T } | { ok: false; refusal: RemoteRe
  *   other    something else: never taken over;
  *   unknown  an answer this build does not understand: never read as "ours".
  */
-export type Serving =
+export type Serving = (
   | { state: 'none' }
   | { state: 'ours'; name: string }
   | { state: 'public' }
   | { state: 'other' }
-  | { state: 'unknown' };
+  | { state: 'unknown' }
+) & {
+  /**
+   * Set when anything besides ours forwards to this server's port (a TCP forward, another port
+   * proxying here): such a request arrives from loopback with no proxy headers, so the gate would
+   * count it as this Mac's own. On is refused with it; a stored On goes off with it at the start.
+   */
+  forwarded?: RemoteRefusal;
+};
 
 export interface WayIn {
   /** What Settings calls it, in the switch's words: "Tailscale". */

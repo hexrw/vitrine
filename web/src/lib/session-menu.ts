@@ -656,9 +656,8 @@ export function pageMenu(
     isHttpUrl(s.prUrl) ? { id: 'openPr', label: ROW_MENU.openPr, group: 'open' } : null,
     { id: 'changeIcon', label: ROW_MENU.changeIcon, group: 'organise' },
     REMIND_ENTRY,
-    // No Remove for good here: opening an archived session's page brings it back (BringBackOnOpen
-    // in features/session/session-actions.tsx), so the page never shows one archived. The
-    // Sessions page's Archived view and the board's offer it.
+    // No Remove for good here: an archived session's page offers Bring back (its archived line
+    // and this menu); the Sessions page's Archived view and the board's offer Remove for good.
     s.archived
       ? { id: 'bringBack', label: LIFECYCLE.bringBack, group: 'other' }
       : { id: 'archive', label: LIFECYCLE.archive, group: 'other' },

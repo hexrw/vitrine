@@ -101,6 +101,12 @@ describe('wake on open', () => {
     expect(wakeDelay(hosted({ wakeAhead: 1 }), 'click', true)).toBeNull();
     expect(wakeDelay(hosted({ wakeAhead: null }), 'click', true)).toBe(0);
   });
+
+  test('never for an archived one, however it is opened: showing it is not asking for it', () => {
+    for (const how of ['click', 'enter', 'link', 'load', 'step'] as const) {
+      expect(wakeDelay(hosted({ archivedAt: 5 }), how, true)).toBeNull();
+    }
+  });
 });
 
 describe('what archiving leaves open', () => {

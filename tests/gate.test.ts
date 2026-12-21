@@ -685,6 +685,12 @@ describe('the Mac-only list', () => {
     expect(MAC_ONLY_SETTINGS.has('vaultBw')).toBe(true);
     expect(routeAnswer('PATCH', '/api/slot/config')).toBe('mac-only');
     expect(routeAnswer('GET', '/api/slot/config')).toBe('device');
+    // The terminal's unsent text: a device reads it, so its box says that both are sent together.
+    expect(routeAnswer('GET', '/api/hosted-sessions/:id/chat/draft')).toBe('device');
+    expect(macOnlyRoute('GET', '/api/hosted-sessions/h1/chat/draft')).toBe(false);
+    // ...and never takes it out of the Mac's box: taking it is the Mac's own.
+    expect(routeAnswer('POST', '/api/hosted-sessions/:id/chat/draft/take')).toBe('mac-only');
+    expect(macOnlyRoute('POST', '/api/hosted-sessions/h1/chat/draft/take')).toBe(true);
     expect(routeAnswer('GET', '/api/nothing-like-it')).toBeNull();
     for (const [, path] of [...MAC_ONLY, ...DEVICE_MAY]) {
       expect(path === '*' || path.startsWith('/')).toBe(true);
