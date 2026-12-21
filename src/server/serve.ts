@@ -379,7 +379,13 @@ export function serve({
     index: (sid, cwd) => void indexer.request(sid, cwd),
     afterSleep,
     // The master's scheduled check-ins ride on this clock (docs/master.md, "Check-ins").
-    checkIns: (now, settled) => master.checkInTick(now, settled),
+    // So do messages waiting for a session's turn to end (send_when_idle).
+    checkIns: async (now, settled) => {
+      await master.pendingTick(now).catch((error: unknown) => {
+        console.warn('vitrine: master send when idle:', error);
+      });
+      return master.checkInTick(now, settled);
+    },
   });
   // The New routine form's When box: words its reader refused, read by the helper's small model
   // (src/server/routine-when.ts), through the helper's SDK and claude (tests hand a fake).

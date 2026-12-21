@@ -3,12 +3,14 @@ import type { MasterCard, MasterMemory } from '@shared/types';
 import { MEMORY_TEXT } from './glossary-master';
 import { cardPress, cardTitle } from './master';
 import {
+  instructionLine,
   memoryCardWords,
   memoryFilename,
   memoryGroups,
   memoryLine,
   memoryMarkdown,
   memoryMenu,
+  splitInstructions,
 } from './master-memory';
 
 const NOW = new Date(2026, 11, 16, 12, 0).getTime();
@@ -151,5 +153,84 @@ describe('the Memory page', () => {
     expect(memoryCardWords(rule)).toEqual({ line: 'Keep this rule? Ask me first', undo: false });
     expect(cardTitle(rule)).toBe(MEMORY_TEXT.ruleTitle);
     expect(cardPress(rule)).toBe(MEMORY_TEXT.keep);
+  });
+});
+
+describe('the instructions the master follows', () => {
+  const r = (id: string, fields: Partial<MasterMemory> = {}) =>
+    memory({
+      id,
+      text: `Rule ${id}`,
+      kind: 'rule',
+      retired: false,
+      changedBy: 'master',
+      ...fields,
+    });
+
+  test('first on the page, in the order they are loaded: pinned, then the oldest written', () => {
+    const parts = splitInstructions([
+      memory({ id: 'm-a', text: 'A preference' }),
+      r('r-new', { createdAt: NOW - DAY }),
+      r('r-old', { createdAt: NOW - 9 * DAY }),
+      r('r-pin', { createdAt: NOW - 2 * DAY, pinned: true }),
+      r('r-gone', { retired: true }),
+      r('r-shop', { scope: 'project', scopeId: 'p-shop', scopeName: 'Shop' }),
+    ]);
+    expect(parts.instructions.map((m) => m.id)).toEqual(['r-pin', 'r-old', 'r-new']);
+    expect(parts.retired.map((m) => m.id)).toEqual(['r-gone']);
+    // A rule for one project stays with that project, as other memories do.
+    expect(parts.rest.map((m) => m.id)).toEqual(['m-a', 'r-shop']);
+  });
+
+  test('each says when and by whom it was written or changed; its menu has Versions and Retire', () => {
+    expect(instructionLine(r('x'), NOW)).toBe('Written 5 d ago by the master');
+    expect(
+      instructionLine(r('y', { updatedAt: NOW - DAY, changedBy: 'owner', versions: 2 }), NOW),
+    ).toBe('Changed 1 d ago by you · 2 earlier versions');
+    expect(memoryMenu(r('z', { versions: 1 }), true).map((e) => [e.id, e.label])).toEqual([
+      ['edit', MEMORY_TEXT.edit],
+      ['versions', MEMORY_TEXT.versions],
+      ['pin', MEMORY_TEXT.pin],
+      ['retire', MEMORY_TEXT.retire],
+      ['delete', MEMORY_TEXT.delete],
+    ]);
+    expect(memoryMenu(r('z'), true).find((e) => e.id === 'versions')?.disabled).toBe(
+      MEMORY_TEXT.noVersions,
+    );
+    expect(memoryMenu(r('z', { retired: true }), true).find((e) => e.id === 'retire')?.label).toBe(
+      MEMORY_TEXT.bringBack,
+    );
+  });
+
+  test('its lines in the chat: new, changed, retired, each with Undo and a link to the Memory page', () => {
+    const card = (change: 'new' | 'changed' | 'retired', fields: Partial<MasterCard> = {}) =>
+      ({
+        id: 'c',
+        kind: 'remember',
+        state: 'done',
+        decidedBy: 'right-away',
+        target: null,
+        action: { id: 'a-1', undoable: true, undone: false },
+        memory: {
+          id: 'm-7',
+          kind: 'rule',
+          scope: 'install',
+          scopeName: null,
+          text: 'Name the branch',
+          gone: false,
+          change,
+        },
+        ...fields,
+      }) as MasterCard;
+    expect(memoryCardWords(card('new'))).toEqual({
+      line: 'New instruction for myself: Name the branch',
+      undo: false,
+      act: 'a-1',
+      link: '/master/memory#m-7',
+    });
+    expect(memoryCardWords(card('changed')).line).toBe('Changed an instruction: Name the branch');
+    expect(memoryCardWords(card('retired')).line).toBe('Retired an instruction: Name the branch');
+    const undone = card('changed', { action: { id: 'a-1', undoable: false, undone: true } });
+    expect(memoryCardWords(undone).act).toBeNull();
   });
 });

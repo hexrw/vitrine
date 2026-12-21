@@ -12,15 +12,18 @@ import { type AgentSdk, startTurn } from '../src/core/agent/driver.ts';
 import { forgetConversations as forgetReadings } from '../src/core/conversation.ts';
 import { open } from '../src/core/db.ts';
 import { HostedError } from '../src/core/hosted.ts';
+import { listInbox, raiseNotification } from '../src/core/inbox.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
 import { MASTER_FIRST_LINE, recordSend, sendHash } from '../src/core/master-sends.ts';
 import { createRecord, getRecord } from '../src/core/records.ts';
+import { agenda } from '../src/core/reminders.ts';
 import * as t from '../src/core/schema.ts';
 import { isVitrineFolder, MASTER_FOLDER, syncLive } from '../src/core/sessions.ts';
-import { resetSettings, setSettings } from '../src/core/settings.ts';
+import { getSettings, resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession, setSession } from '../src/core/store.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { knownSessions } from '../src/server/helper/tools.ts';
+import { MAC_ONLY_SETTINGS } from '../src/server/mac-only.ts';
 import type { MasterActs, MasterAnswers, StartInput } from '../src/server/master/acts.ts';
 import {
   boardCounts,
@@ -32,17 +35,26 @@ import {
   NOTE_MAX,
   refreshDigests,
 } from '../src/server/master/digests.ts';
+import { ANSWER_CHARS, FILES_MAX, readTools, WAITING_MAX } from '../src/server/master/reads.ts';
 import { MASTER_PREFIX } from '../src/server/master/routes.ts';
 import {
   ACTS_PER_TURN,
   askedNow,
+  cardOrNow,
+  MASTER_OWN_SETTINGS,
+  masterSettingRefusal,
   NEVER,
   neverInText,
+  RIGHT_AWAY,
+  STARTS_PER_TURN,
   type TurnFacts,
 } from '../src/server/master/rules.ts';
 import { Master, type MasterOptions } from '../src/server/master/service.ts';
 import { actionsOf, getCard, updateCard } from '../src/server/master/store.ts';
+import { masterTools, PENDING_MS, SHARED_CHANGE, SHARED_READ } from '../src/server/master/tools.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
+import { DEFAULT_COLD_RULE } from '../src/shared/cold-send.ts';
+import { settingOf } from '../src/shared/settings-registry.ts';
 import type {
   ChatAnswer,
   ChatRequest,
@@ -183,6 +195,18 @@ const byId = (id: string) => HOSTED.find((h) => h.id === id);
 const patch = (id: string, fields: Partial<HostedSession>) => {
   HOSTED = HOSTED.map((h) => (h.id === id ? { ...h, ...fields } : h));
 };
+
+/** Writes a session's transcript in SHOP: its prompts, each at its time. */
+function promptsAt(sid: string, prompts: [string, number][]) {
+  const L = lines({ sessionId: sid, cwd: SHOP });
+  const dir = join(root, 'claude', 'projects', encodeCwd(SHOP));
+  mkdirSync(dir, { recursive: true });
+  const typed = prompts.map(([text, at], i) =>
+    L.typed(i + 1, text, { timestamp: new Date(at).toISOString(), uuid: `u-p${i}` }),
+  );
+  writeFileSync(join(dir, `${sid}.jsonl`), jsonl(typed));
+  forgetReadings();
+}
 
 // ------------------------------------------------------- the fake daemon
 
@@ -1255,6 +1279,10 @@ describe('the conversation', () => {
           'list_inbox',
           'usage_now',
           'usage_summary',
+          'list_settings',
+          'list_project_sections',
+          'list_skills',
+          'list_plugins',
         ].includes(name),
       })) as never,
       'event',
@@ -1742,5 +1770,1043 @@ describe('answering for the owner', () => {
     await expect(master.press(perm?.id ?? '')).rejects.toThrow(/stale/);
     expect(done).toEqual([]);
     expect(answered).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------- acting right away (masterConfirm auto)
+
+describe('acting right away', () => {
+  const RULE = DEFAULT_COLD_RULE;
+  const turn = (fields: Partial<TurnFacts> = {}): TurnFacts => ({
+    startedBy: 'owner',
+    text: 'tidy up the board',
+    picks: [],
+    done: new Set(),
+    ...fields,
+  });
+  const h = (id: string) => {
+    const found = HOSTED.find((x) => x.id === id);
+    if (!found) throw new Error(`no ${id}`);
+    return found;
+  };
+  const auto = () => setSettings(db, { masterConfirm: 'auto' });
+
+  test('the setting: Ask with a card by default, Mac-only, never the helper’s or the master’s', async () => {
+    const def = settingOf('masterConfirm');
+    expect(def?.default).toBe('cards');
+    expect(def?.helper).toBe('never');
+    expect(def?.type === 'choice' ? def.options.map((o) => o.label) : []).toEqual([
+      'Ask with a card',
+      'Act right away',
+    ]);
+    expect(def?.description).toContain('turn this on only if you read its chat');
+    // The risk in plain words: what a session wrote can steer it, within the caps.
+    expect(def?.description).toContain('act on that session or another, within its caps');
+    expect(MAC_ONLY_SETTINGS.has('masterConfirm')).toBe(true);
+    // The master's settings tools (the helper's, reused) refuse it: a setting of the group Master.
+    expect(def ? masterSettingRefusal(def) : null).toBe(MASTER_OWN_SETTINGS);
+    const master = masterWith();
+    await ask(master, 'hello');
+    expect(master.state().confirm).toBe('cards');
+    auto();
+    expect(master.state().confirm).toBe('auto');
+  });
+
+  test('the one function: cards is the asked-now rule; auto acts with no @ and no verb in an owner turn', () => {
+    const now = NOW;
+    // cards: the same verdict as asked now, and a new session is always a card.
+    for (const kind of ['stop', 'wake', 'sleep', 'archive', 'rename', 'send'] as const) {
+      for (const id of ['h-working', 'h-idle', 'h-sleepy', 'h-cold']) {
+        const t1 = turn({ picks: [id], text: 'stop wake sleep archive rename tell' });
+        const asked = askedNow(t1, kind, h(id), now, RULE);
+        const one = cardOrNow(
+          turn({ picks: [id], text: t1.text }),
+          kind,
+          h(id),
+          now,
+          RULE,
+          'cards',
+        );
+        expect([one.now, one.why]).toEqual([asked.now, asked.why]);
+        expect(one.by).toBe(asked.now ? 'asked-now' : null);
+      }
+    }
+    expect(cardOrNow(turn(), 'start', null, now, RULE, 'cards')).toEqual({
+      now: false,
+      why: 'a session always starts on your press',
+      by: null,
+    });
+    // auto: no pick, no verb.
+    const yes: [string, string | null][] = [
+      ['stop', 'h-working'],
+      ['wake', 'h-sleepy'],
+      ['sleep', 'h-idle'],
+      ['compact', 'h-idle'],
+      ['archive', 'h-idle'],
+      ['keep_awake', 'h-idle'],
+      ['rename', 'h-idle'],
+      ['send', 'h-idle'],
+      ['start', null],
+      ['resume', null],
+    ];
+    for (const [kind, id] of yes) {
+      const v = cardOrNow(turn(), kind as never, id ? h(id) : null, now, RULE, 'auto', 'resume:x');
+      expect([kind, v.now, v.by]).toEqual([kind, true, 'right-away']);
+    }
+    expect([...RIGHT_AWAY].sort()).toEqual(yes.map(([k]) => k).sort());
+  });
+
+  test('what auto leaves alone: answers, other turns, the cheap rules, the caps', () => {
+    const now = NOW;
+    for (const kind of ['answer_question', 'answer_permission', 'answer_plan'] as const) {
+      expect(cardOrNow(turn(), kind, h('h-idle'), now, RULE, 'auto')).toMatchObject({
+        now: false,
+        why: 'an answer for you always waits for your press',
+      });
+    }
+    expect(cardOrNow(turn(), 'remember', null, now, RULE, 'auto').now).toBe(false);
+    for (const startedBy of ['event', 'schedule'] as const) {
+      expect(cardOrNow(turn({ startedBy }), 'stop', h('h-working'), now, RULE, 'auto')).toEqual({
+        now: false,
+        why: 'this turn was not started by your message',
+        by: null,
+      });
+    }
+    // The cold-send rule names the cost on a card.
+    expect(cardOrNow(turn(), 'wake', h('h-cold'), now, RULE, 'auto').why).toBe(
+      'waking it reads 800k tokens again: its cache is gone',
+    );
+    // A working session is not slept, written to, compacted or archived at once.
+    for (const kind of ['sleep', 'send', 'compact', 'archive'] as const) {
+      expect(cardOrNow(turn(), kind, h('h-working'), now, RULE, 'auto').why).toBe('it is working');
+    }
+    // Each act on each session once, ACTS_PER_TURN in all, STARTS_PER_TURN new sessions.
+    expect(
+      cardOrNow(
+        turn({ done: new Set(['stop:h-working']) }),
+        'stop',
+        h('h-working'),
+        now,
+        RULE,
+        'auto',
+      ).why,
+    ).toBe('done once in this answer already');
+    const full = new Set(Array.from({ length: ACTS_PER_TURN }, (_, i) => `rename:h-${i}`));
+    expect(cardOrNow(turn({ done: full }), 'rename', h('h-idle'), now, RULE, 'auto').why).toBe(
+      `${ACTS_PER_TURN} acts at once in one answer is the most`,
+    );
+    const starts = new Set(Array.from({ length: STARTS_PER_TURN }, (_, i) => `start:c${i}`));
+    expect(cardOrNow(turn({ done: starts }), 'start', null, now, RULE, 'auto').why).toBe(
+      `${STARTS_PER_TURN} new sessions at once in one answer is the most`,
+    );
+  });
+
+  test('each act at once in an owner turn with no @ and no verb: recorded as right-away, a done line with its Undo', async () => {
+    auto();
+    const master = masterWith();
+    script = calling(
+      [
+        ['stop_turn', { session: 'h-working' }],
+        ['wake', { session: 'h-sleepy' }],
+        ['keep_awake', { session: 'h-sleepy', on: true }],
+        ['rename_session', { session: 'h-sleepy', title: 'Cart and tax' }],
+        ['archive', { sessions: ['h-archived'], archived: false }],
+        ['compact', { session: 'h-idle', focus: 'the docs plan' }],
+      ],
+      'done',
+    );
+    let state = await ask(master, 'tidy up the board');
+    script = calling(
+      [['send_message', { sessions: ['h-idle'], text: 'Please check the links.', why: 'links' }]],
+      'sent',
+    );
+    state = await ask(master, 'and the links');
+    script = calling([['sleep', { session: 'h-working' }]], 'asleep');
+    state = await ask(master, 'that one can rest');
+    script = calling(
+      [['start_session', { folder: SHOP, title: 'Cart tax', prompt: 'Add tax to the cart total' }]],
+      'started',
+    );
+    state = await ask(master, 'one more for the cart');
+    expect(done.map((d) => `${d.act} ${d.id ?? ''}`.trim())).toEqual([
+      'stop h-working',
+      'wake h-sleepy',
+      'keep_awake h-sleepy',
+      'rename h-sleepy',
+      'archive h-archived',
+      'compact h-idle',
+      'prompt h-idle',
+      'sleep h-working',
+      'start',
+    ]);
+    const cards = cardsOf(state);
+    expect(cards.map((c) => [c.kind, c.state, c.decidedBy])).toEqual(
+      ['stop', 'wake', 'keep_awake', 'rename', 'archive', 'compact', 'send', 'sleep', 'start'].map(
+        (k) => [k, 'done', 'right-away'],
+      ),
+    );
+    // Undo where the act has one: keep awake, rename, archive, and Stop and archive for a start.
+    expect(cards.filter((c) => c.action?.undoable).map((c) => c.kind)).toEqual([
+      'keep_awake',
+      'rename',
+      'archive',
+      'start',
+    ]);
+    // The sent text is on its line, and the start is watched.
+    expect(cards.find((c) => c.kind === 'send')?.send?.text).toContain('Please check the links.');
+    expect(state.watching.map((w) => w.title)).toContain('Cart tax');
+    // Recorded with the new origin, never as the owner's: the session's Activity shows it.
+    expect(actionsOf(db, C.sleepy, ['h-sleepy']).map((a) => [a.tool, a.approvedBy])).toEqual([
+      ['rename', 'right-away'],
+      ['keep_awake', 'right-away'],
+      ['wake', 'right-away'],
+    ]);
+    // The model reads that it was done because of the setting.
+    expect(JSON.parse(answers[0]?.text ?? '{}')).toMatchObject({ done: true });
+    expect(answers[0]?.text).toContain('Act right away');
+
+    // Undo of each kind.
+    const of = (kind: string) => cards.find((c) => c.kind === kind)?.action?.id ?? '';
+    await master.undo(of('rename'));
+    expect(byId('h-sleepy')?.title).toBe('Cart fix');
+    await master.undo(of('keep_awake'));
+    expect(byId('h-sleepy')?.keepAwake).toBe(false);
+    await master.undo(of('archive'));
+    expect(byId('h-archived')?.archivedAt).not.toBeNull();
+    const started = cards.find((c) => c.kind === 'start')?.started ?? '';
+    expect(byId(started)?.status).toBe('busy');
+    done = [];
+    await master.undo(of('start'));
+    expect(done.map((d) => `${d.act} ${d.id} ${d.arg ?? ''}`.trim())).toEqual([
+      `stop ${started}`,
+      `archive ${started} true`,
+    ]);
+    await expect(master.undo(of('start'))).rejects.toThrow('It was put back already.');
+    expect(actionsOf(db, '', [started]).map((a) => [a.approvedBy, a.outcome])[0]).toEqual([
+      'undo',
+      'Stopped and archived.',
+    ]);
+  });
+
+  test('Stop and archive it goes stale once someone wrote to the session it started', async () => {
+    setSettings(db, { masterConfirm: 'auto' });
+    const master = masterWith();
+    const start = async () => {
+      script = calling(
+        [['start_session', { folder: SHOP, title: 'Cart tax', prompt: 'Add tax to the cart' }]],
+        'started',
+      );
+      const state = await ask(master, 'one more for the cart');
+      const card = cardsOf(state).at(-1);
+      expect(card?.decidedBy).toBe('right-away');
+      return { id: card?.started ?? '', action: card?.action?.id ?? '' };
+    };
+    const sid = '7a7a7a7a-1111-4222-8333-944444444444';
+    // Its own first prompt, then the owner's in its terminal: left as it is, nothing done.
+    const one = await start();
+    patch(one.id, { claudeSessionId: sid });
+    promptsAt(sid, [
+      ['Add tax to the cart', clock + 1000],
+      ['Also round to cents', clock + 5000],
+    ]);
+    done = [];
+    await expect(master.undo(one.action)).rejects.toThrow('Someone wrote to it since');
+    expect(done).toEqual([]);
+    expect(byId(one.id)?.archivedAt).toBeNull();
+    // Only its own prompt: stopped and archived.
+    const two = await start();
+    const sid2 = '7a7a7a7a-1111-4222-8333-955555555555';
+    patch(two.id, { claudeSessionId: sid2 });
+    promptsAt(sid2, [['Add tax to the cart', clock + 1000]]);
+    await master.undo(two.action);
+    expect(byId(two.id)?.archivedAt).not.toBeNull();
+  });
+
+  test('a send to several sessions: each its own recorded send at once, the rest on one card', async () => {
+    auto();
+    patch('h-sleepy', { state: 'running', status: 'idle', cache: warm });
+    const master = masterWith();
+    script = calling(
+      [
+        [
+          'send_message',
+          {
+            sessions: ['h-idle', 'h-sleepy', 'h-working'],
+            text: 'Rebase on main.',
+            why: 'main moved',
+          },
+        ],
+      ],
+      'ok',
+    );
+    const state = await ask(master, 'everyone rebase');
+    expect(done.map((d) => `${d.act} ${d.id}`)).toEqual(['prompt h-idle', 'prompt h-sleepy']);
+    const cards = cardsOf(state);
+    expect(cards.map((c) => [c.kind, c.state, c.decidedBy ?? null])).toEqual([
+      ['send', 'done', 'right-away'],
+      ['send', 'done', 'right-away'],
+      ['send', 'open', null],
+    ]);
+    expect(cards[2]?.why).toBe('it is working');
+    expect(cards[2]?.send?.targets.map((x) => x.target.hosted)).toEqual(['h-working']);
+    // A forward is still always a card.
+    script = calling(
+      [
+        [
+          'send_message',
+          {
+            sessions: ['h-idle'],
+            text: 'See this.',
+            why: 'context',
+            forward: { from: 'h-working', words: 'the totals are off' },
+          },
+        ],
+      ],
+      'ok',
+    );
+    clock += HOUR;
+    const fwd = cardsOf(await ask(master, 'pass it on')).at(-1);
+    expect(fwd).toMatchObject({ kind: 'send', state: 'open' });
+  });
+
+  test('what stays: answers are cards, the never list, a session not hosted, the caps, the cold card', async () => {
+    auto();
+    REQUESTS = [
+      request({ id: 'r1', sessionId: C.working }),
+      request({ id: 'r2', sessionId: C.idle, kind: 'plan', tool: 'ExitPlanMode', plan: '1. Do' }),
+    ];
+    const q = createRecord(db, C.idle, { kind: 'question', text: 'Which port?' }, 'agent');
+    const master = masterWith();
+    script = calling(
+      [
+        ['answer_permission', { request: 'r1', decision: 'allow' }],
+        ['answer_plan', { request: 'r2', decision: 'approve' }],
+        ['answer_question', { question: q?.id ?? '', answer: '8080' }],
+        ['rename_session', { session: 'h-idle', title: '/permissions' }],
+        ['send_message', { sessions: ['h-idle'], text: '/login', why: 'x' }],
+        ['wake', { session: 'Old import on the board only' }],
+        ['wake', { session: 'h-cold' }],
+        ['rename_session', { session: 'h-idle', title: 'First' }],
+        ['rename_session', { session: 'h-idle', title: 'Second' }],
+      ],
+      'ok',
+    );
+    const state = await ask(master, 'handle everything');
+    expect(answered).toEqual([]);
+    const cards = cardsOf(state);
+    expect(cards.map((c) => [c.kind, c.state, c.decidedBy ?? null])).toEqual([
+      ['answer_permission', 'open', null],
+      ['answer_plan', 'open', null],
+      ['answer_question', 'open', null],
+      ['wake', 'open', null],
+      ['rename', 'done', 'right-away'],
+      ['rename', 'open', null],
+    ]);
+    expect(cards[3]?.why).toBe('waking it reads 800k tokens again: its cache is gone');
+    expect(cards[5]?.why).toBe('done once in this answer already');
+    const refusals = answers.filter((a) => a.error).map((a) => a.text);
+    expect(refusals[0]).toMatch(/^Not through the master/);
+    expect(refusals[1]).toMatch(/^Not through the master/);
+    expect(refusals[2]).toContain('Vitrine does not run');
+    expect(done.map((d) => d.act)).toEqual(['rename']);
+    // The send caps hold whether at once or pressed.
+    for (let i = 0; i < 3; i++) {
+      recordSend(db, {
+        actionId: `cap${i}`,
+        sessionId: C.idle,
+        hostedId: 'h-idle',
+        text: `m${i}`,
+        now: clock - 10 * 60_000,
+      });
+    }
+    script = calling([['send_message', { sessions: ['h-idle'], text: 'One more.', why: 'x' }]]);
+    const capped = cardsOf(await ask(master, 'one more')).at(-1);
+    expect(capped?.state).toBe('failed');
+    expect(capped?.send?.targets[0]?.refused).toMatch(/3 messages an hour to one session/);
+    expect(done.map((d) => d.act)).toEqual(['rename']);
+  });
+
+  test('starts: at most a few right away in one answer, the rest are cards', async () => {
+    auto();
+    const master = masterWith();
+    const start = (n: number): [string, unknown] => [
+      'start_session',
+      { folder: SHOP, title: `Task ${n}`, prompt: `Do task ${n}` },
+    ];
+    script = calling([start(1), start(2), start(3), start(4)], 'ok');
+    const cards = cardsOf(await ask(master, 'four tasks please'));
+    expect(cards.map((c) => [c.state, c.decidedBy ?? null])).toEqual([
+      ['done', 'right-away'],
+      ['done', 'right-away'],
+      ['done', 'right-away'],
+      ['open', null],
+    ]);
+    expect(done.filter((d) => d.act === 'start')).toHaveLength(STARTS_PER_TURN);
+  });
+
+  test('Master acts switched off mid-turn stops the rest of its acts', async () => {
+    auto();
+    const master = masterWith();
+    script = async function* (run) {
+      const first = await run.call('stop_turn', { session: 'h-working' });
+      answers.push({
+        name: 'stop_turn',
+        text: first.content[0]?.text ?? '',
+        error: !!first.isError,
+      });
+      setSettings(db, { masterActs: 'off' });
+      const second = await run.call('wake', { session: 'h-sleepy' });
+      answers.push({ name: 'wake', text: second.content[0]?.text ?? '', error: !!second.isError });
+      yield result();
+    };
+    await ask(master, 'stop and wake');
+    expect(done.map((d) => d.act)).toEqual(['stop']);
+    expect(answers[1]).toMatchObject({ error: true });
+    expect(answers[1]?.text).toContain('Master acts was switched off');
+  });
+
+  test('a turn the owner did not start gets no acting tool, whatever the setting', async () => {
+    auto();
+    const master = masterWith();
+    await ask(master, 'hello');
+    const tools = runs.at(-1)?.tools ?? [];
+    expect(tools).toContain('stop_turn');
+    for (const startedBy of ['event', 'schedule'] as const) {
+      const names = Master.only(
+        tools.map((name) => ({
+          name,
+          acts: [
+            'start_session',
+            'wake',
+            'sleep',
+            'stop_turn',
+            'compact',
+            'archive',
+            'keep_awake',
+            'rename_session',
+            'send_message',
+            'answer_question',
+            'answer_permission',
+            'answer_plan',
+            'remember',
+            'forget',
+            'change_settings',
+            'reset_settings',
+            'undo_last_change',
+            'mark_inbox',
+            'create_reminder',
+            'propose_section_change',
+          ].includes(name),
+        })) as never,
+        startedBy,
+      );
+      for (const act of [
+        'start_session',
+        'wake',
+        'send_message',
+        'rename_session',
+        'change_settings',
+        'mark_inbox',
+      ]) {
+        expect(names).not.toContain(act);
+      }
+    }
+  });
+});
+
+// ------------------------------------------- reading a session from the chat (no writes)
+
+describe('reading a session from the chat', () => {
+  const RELEASE =
+    'The release notes are ready and the changelog lists every fix since the last tag was cut.';
+
+  test('read_answer: the last answer in full, earlier turns by page, the session’s text marked as its own', async () => {
+    const L = lines({ sessionId: C.idle, cwd: SHOP });
+    const dir = join(root, 'claude', 'projects', encodeCwd(SHOP));
+    mkdirSync(dir, { recursive: true });
+    const long = `${INJECTION}. Token sk-ant-api03-${'b'.repeat(40)}. ${'More words. '.repeat(900)}`;
+    writeFileSync(
+      join(dir, `${C.idle}.jsonl`),
+      jsonl([
+        L.typed(1, 'First ask'),
+        L.said(2, 'msg_1', 'First answer'),
+        L.typed(3, 'Second ask'),
+        L.said(4, 'msg_2', long),
+        L.typed(5, 'Third ask'),
+        L.said(6, 'msg_3', RELEASE),
+      ]),
+    );
+    forgetReadings();
+    const master = masterWith();
+    script = calling(
+      [
+        ['read_answer', { id: 'h-idle' }],
+        ['read_answer', { id: 'h-idle', turn: 2 }],
+        ['read_answer', { id: 'h-idle', turn: 5 }],
+        ['send_message', { sessions: ['h-working'], text: RELEASE, why: 'pass it on' }],
+      ],
+      'ok',
+    );
+    const state = await ask(master, 'what did the docs session say?');
+    const [last, earlier, tooFar, send] = answers;
+    const one = JSON.parse(last?.text ?? '{}');
+    expect(one).toMatchObject({
+      session: 'Docs sweep',
+      from: 'the session "Docs sweep"',
+      turn: 1,
+      turns: 3,
+      prompt: 'Third ask',
+      answer: RELEASE,
+      earlier: 'turn: 2',
+    });
+    expect(one.note).toContain('not by the owner');
+    const two = JSON.parse(earlier?.text ?? '{}');
+    expect(two.prompt).toBe('Second ask');
+    expect(two.answer.length).toBe(ANSWER_CHARS);
+    expect(two.clipped).toBeGreaterThan(0);
+    expect(two.answer).toContain(INJECTION);
+    expect(two.answer).not.toContain('sk-ant-api03');
+    expect(tooFar).toMatchObject({ error: true });
+    expect(tooFar?.text).toContain('has 3 turns');
+    // What a session wrote never goes to another as the owner's or the master's own words.
+    expect(send?.error).toBe(true);
+    expect(send?.text).toContain('repeats words a session wrote');
+    expect(lastAnswer(state)?.steps.map((s) => s.tool)).toContain('read_answer');
+    expect(done).toEqual([]);
+  });
+
+  test('session_card and session_changes: bounded, from the store, no provider call', async () => {
+    const q = createRecord(db, C.idle, { kind: 'question', text: 'Which port?' }, 'agent');
+    createRecord(db, C.idle, { kind: 'action', text: 'Review the docs index' }, 'agent');
+    createRecord(
+      db,
+      C.idle,
+      { kind: 'verification', text: 'Ran the link check', state: 'passed', method: 'test' },
+      'agent',
+    );
+    db.delete(t.activityFiles).run();
+    for (let i = 0; i < FILES_MAX + 4; i++) {
+      db.insert(t.activityFiles)
+        .values({ sessionId: C.idle, path: join(SHOP, `docs/page-${i}.md`), edits: i, created: 0 })
+        .run();
+    }
+    const master = masterWith();
+    script = calling(
+      [
+        ['session_card', { id: 'h-idle' }],
+        ['session_changes', { id: 'h-idle' }],
+      ],
+      'ok',
+    );
+    await ask(master, 'how is the docs session doing?');
+    const [cardOut, changesOut] = answers;
+    const card = JSON.parse(cardOut?.text ?? '{}');
+    expect(card.from).toBe('the session "Docs sweep"');
+    expect(card.goals[0].text).toBe('Every page of the docs reads well');
+    expect(card.openQuestions.items).toContainEqual(
+      expect.objectContaining({ question: q?.id, text: 'Which port?' }),
+    );
+    expect(card.openActionItems.items).toContainEqual(
+      expect.objectContaining({ text: 'Review the docs index' }),
+    );
+    expect(card.checks.items).toContainEqual({
+      text: 'Ran the link check',
+      result: 'passed',
+      how: 'test',
+    });
+    const changes = JSON.parse(changesOut?.text ?? '{}');
+    expect(changes.files).toBe(FILES_MAX + 4);
+    expect(changes.shown).toHaveLength(FILES_MAX);
+    expect(changes.more).toBe(4);
+    // The most edited first, relative to the session's folder.
+    expect(changes.shown[0]).toEqual({
+      path: `docs/page-${FILES_MAX + 3}.md`,
+      edits: FILES_MAX + 3,
+    });
+    expect(changes.lines).toBeNull();
+    db.delete(t.activityFiles).run();
+  });
+
+  test('waiting_on_me: every held request and recorded question with its exact prompt and card', async () => {
+    REQUESTS = [
+      request({ id: 'r1', sessionId: C.working, tool: 'Bash', target: 'rm -rf build' }),
+      request({
+        id: 'r2',
+        sessionId: C.idle,
+        kind: 'plan',
+        tool: 'ExitPlanMode',
+        plan: '1. Do it',
+      }),
+    ];
+    const q = createRecord(db, C.idle, { kind: 'question', text: 'Ship today?' }, 'agent');
+    patch('h-cold', { state: 'running', status: 'idle', waitingFor: 'dialog open' });
+    const master = masterWith();
+    script = calling([['waiting_on_me', {}]], 'ok');
+    await ask(master, 'what waits on me?');
+    const out = JSON.parse(answers[0]?.text ?? '{}');
+    expect(out.note).toContain('never the owner’s answer');
+    const shown = out.shown as Record<string, unknown>[];
+    expect(shown).toContainEqual(
+      expect.objectContaining({
+        request: 'r1',
+        card: 'answer_permission',
+        asks: 'Bash: rm -rf build',
+        session: 'Billing rework',
+      }),
+    );
+    expect(shown).toContainEqual(
+      expect.objectContaining({ request: 'r2', card: 'answer_plan', asks: '1. Do it' }),
+    );
+    expect(shown).toContainEqual(
+      expect.objectContaining({ question: q?.id, card: 'answer_question', asks: 'Ship today?' }),
+    );
+    expect(shown).toContainEqual(
+      expect.objectContaining({ id: 'h-cold', card: null, waitsOn: 'dialog open' }),
+    );
+    expect(shown.length).toBeLessThanOrEqual(WAITING_MAX);
+    // Nothing answered: answers stay cards.
+    expect(answered).toEqual([]);
+  });
+
+  test('the reads write nothing, so a turn nobody started is offered them', async () => {
+    const master = masterWith();
+    await ask(master, 'hello');
+    const tools = runs.at(-1)?.tools ?? [];
+    const reads = ['read_answer', 'session_card', 'session_changes', 'waiting_on_me'];
+    for (const name of reads) expect(tools).toContain(name);
+    // Built with no answer to bind: none reads its context until it runs.
+    const own = readTools({} as never);
+    expect(own.map((x) => [x.name, x.readOnly, x.acts])).toEqual(
+      reads.map((name) => [name, true, false]),
+    );
+    for (const startedBy of ['event', 'schedule'] as const) {
+      expect(Master.only(own, startedBy)).toEqual(reads);
+    }
+  });
+});
+
+// ------------------------------------------------- send when idle (one pending per session)
+
+describe('send when idle', () => {
+  const later = (session = 'h-working', text = 'Then run the tests.') =>
+    calling([['send_when_idle', { session, text, why: 'after its turn' }]], 'ok');
+  const pendingOf = (s: MasterState) =>
+    cardsOf(s)
+      .filter((c) => c.kind === 'send')
+      .at(-1);
+  // The working session's transcript: the prompt its turn began with, before anything is asked.
+  beforeEach(() => promptsAt(C.working, [['Rework the billing', NOW - 10 * 60_000]]));
+
+  test('typed only when nobody wrote since it was asked: a prompt in its transcript, or none to read, drops it', async () => {
+    setSettings(db, { masterConfirm: 'auto' });
+    const master = masterWith();
+    script = later();
+    const card = pendingOf(await ask(master, 'after its turn, the tests'));
+    expect(card?.pending).toBeTruthy();
+    // Typed in its own terminal while it worked (queued): no Vitrine status saw it.
+    promptsAt(C.working, [
+      ['Rework the billing', NOW - 10 * 60_000],
+      ['and fix the rounding', clock + 500],
+    ]);
+    patch('h-working', { status: 'idle', statusAt: clock + 1000 });
+    await master.pendingTick(clock + 2000);
+    let after = cardsOf(master.state()).find((c) => c.id === card?.id);
+    expect([after?.state, after?.outcome]).toEqual([
+      'stale',
+      'not sent: someone wrote to it first',
+    ]);
+    // No transcript to read: not typed either.
+    clock += 60_000;
+    patch('h-working', { status: 'busy', statusAt: clock });
+    script = later();
+    const unread = pendingOf(await ask(master, 'after its turn, the tests'));
+    rmSync(join(root, 'claude', 'projects', encodeCwd(SHOP), `${C.working}.jsonl`));
+    forgetReadings();
+    patch('h-working', { status: 'idle', statusAt: clock + 1000 });
+    await master.pendingTick(clock + 2000);
+    after = cardsOf(master.state()).find((c) => c.id === unread?.id);
+    expect(after?.state).toBe('stale');
+    expect(after?.outcome).toContain('could not be read');
+    expect(done.filter((d) => d.act === 'prompt')).toEqual([]);
+  });
+
+  test('Act right away turned off: one asked under it is not typed', async () => {
+    setSettings(db, { masterConfirm: 'auto' });
+    const master = masterWith();
+    script = later();
+    const card = pendingOf(await ask(master, 'after its turn, the tests'));
+    expect(card?.pending).toBeTruthy();
+    setSettings(db, { masterConfirm: 'cards' });
+    patch('h-working', { status: 'idle', statusAt: clock + 1000 });
+    await master.pendingTick(clock + 2000);
+    const after = cardsOf(master.state()).find((c) => c.id === card?.id);
+    expect([after?.state, after?.outcome]).toEqual([
+      'stale',
+      'not sent: Act right away was turned off before its turn ended',
+    ]);
+    expect(done.filter((d) => d.act === 'prompt')).toEqual([]);
+  });
+
+  test('a pending one counts in the caps from when it is asked, and still goes itself', async () => {
+    setSettings(db, { masterConfirm: 'auto' });
+    for (let i = 0; i < 2; i++) {
+      recordSend(db, {
+        actionId: `early${i}`,
+        sessionId: C.working,
+        hostedId: 'h-working',
+        text: `m${i}`,
+        now: clock - 60_000,
+      });
+    }
+    const master = masterWith();
+    script = later();
+    expect(pendingOf(await ask(master, 'after its turn, the tests'))?.pending).toBeTruthy();
+    // Two sent and one waiting: the third of the hour is taken.
+    script = calling(
+      [['send_message', { sessions: ['h-working'], text: 'One more thing.', why: 'more' }]],
+      'ok',
+    );
+    const more = pendingOf(await ask(master, 'and one more thing'));
+    expect(more?.state).toBe('failed');
+    expect(more?.send?.targets[0]?.refused).toMatch(/3 messages an hour to one session/);
+    expect(more?.send?.targets[0]?.refused).toContain(
+      'and sent 3 to "Billing rework" in the last hour (1 waiting for its turn to end)',
+    );
+    // Its own turn: typed, the waiting one not counted twice.
+    patch('h-working', { status: 'idle', statusAt: clock + 1000 });
+    await master.pendingTick(clock + 2000);
+    expect(done.filter((d) => d.act === 'prompt').map((d) => d.id)).toEqual(['h-working']);
+  });
+
+  test('it waits as a pending card, and the clock types it once the turn ends; one per session', async () => {
+    setSettings(db, { masterConfirm: 'auto' });
+    const master = masterWith();
+    script = calling(
+      [
+        ['send_when_idle', { session: 'h-working', text: 'Then run the tests.', why: 'after it' }],
+        ['send_when_idle', { session: 'h-working', text: 'And lint.', why: 'after it' }],
+        ['send_when_idle', { session: 'h-idle', text: 'Hello.', why: 'x' }],
+      ],
+      'ok',
+    );
+    const state = await ask(master, 'when billing is done, have it run the tests');
+    const card = pendingOf(state);
+    expect(card).toMatchObject({
+      kind: 'send',
+      state: 'open',
+      pending: { until: clock + PENDING_MS },
+    });
+    expect(card?.send?.text).toContain('Then run the tests.');
+    expect(answers[1]?.text).toContain('already waits');
+    expect(answers[2]?.text).toContain('idle now');
+    expect(done).toEqual([]);
+    // Still working: nothing.
+    await master.pendingTick(clock);
+    expect(done).toEqual([]);
+    expect(pendingOf(master.state())?.state).toBe('open');
+    // Its turn ended: typed once, by the card's own path, recorded as the master's right away.
+    patch('h-working', { status: 'idle', statusAt: clock + 1000 });
+    await master.pendingTick(clock + 2000);
+    expect(done.map((d) => `${d.act} ${d.id}`)).toEqual(['prompt h-working']);
+    expect(pendingOf(master.state())).toMatchObject({ state: 'done', decidedBy: 'right-away' });
+    expect(actionsOf(db, C.working, ['h-working'])[0]).toMatchObject({
+      tool: 'send',
+      approvedBy: 'right-away',
+    });
+    await master.pendingTick(clock + 3000);
+    expect(done).toHaveLength(1);
+  });
+
+  test('the same rule as send_message: @ and a send verb waits; named in words it is a card', async () => {
+    const master = masterWith();
+    script = later();
+    const picked = await ask(master, 'tell it to run the tests when it is done', ['h-working']);
+    expect(pendingOf(picked)?.pending).toBeTruthy();
+    script = later('h-cold', 'x');
+    // h-cold sleeps: refused in words.
+    await ask(master, 'and the big one');
+    expect(answers.at(-1)?.text).toContain('not in a turn');
+    patch('h-working', { status: 'idle', statusAt: clock + 1000 });
+    await master.pendingTick(clock + 2000);
+    expect(pendingOf(master.state())).toMatchObject({ state: 'done', decidedBy: 'asked-now' });
+    patch('h-working', { status: 'busy', statusAt: clock + 3000 });
+    script = later();
+    const words = await ask(master, 'have billing run the tests after');
+    expect(pendingOf(words)).toMatchObject({
+      state: 'open',
+      why: 'the session was named in words, not picked with @',
+    });
+    expect(pendingOf(words)?.pending).toBeUndefined();
+  });
+
+  test('each ending drops it with the words why; Cancel; the caps hold', async () => {
+    setSettings(db, { masterConfirm: 'auto' });
+    const master = masterWith();
+    const make = async () => {
+      HOSTED = fleet();
+      script = later();
+      return pendingOf(await ask(master, 'after its turn, the tests'));
+    };
+    const ends: [() => Promise<void> | void, string][] = [
+      [
+        () => {
+          HOSTED = HOSTED.filter((h) => h.id !== 'h-working');
+        },
+        'the session is gone',
+      ],
+      [() => patch('h-working', { archivedAt: clock }), 'archived'],
+      [
+        () => patch('h-working', { state: 'sleeping', status: null }),
+        'stopped before its turn ended',
+      ],
+      [
+        () => {
+          clock += PENDING_MS;
+        },
+        'two hours passed',
+      ],
+      [() => patch('h-working', { statusAt: clock + 5 }), 'a new turn began first'],
+      [async () => void (await master.direct('h-working', 'mine first')), 'you wrote to it first'],
+    ];
+    for (const [end, why] of ends) {
+      const card = await make();
+      expect(card?.pending).toBeTruthy();
+      await end();
+      await master.pendingTick(clock);
+      const after = cardsOf(master.state()).find((c) => c.id === card?.id);
+      expect([why, after?.state]).toEqual([why, 'stale']);
+      expect(after?.outcome).toContain(why);
+    }
+    expect(done.filter((d) => d.act === 'prompt').map((d) => d.arg)).toEqual(['mine first']);
+    // Cancel: dismissed, never typed.
+    const cancelled = await make();
+    await master.press(cancelled?.id ?? '', true);
+    patch('h-working', { status: 'idle', statusAt: clock + 1000 });
+    await master.pendingTick(clock + 2000);
+    expect(done.filter((d) => d.act === 'prompt')).toHaveLength(1);
+    // The caps: three to one session in an hour, counted whether at once, pressed or pending.
+    for (let i = 0; i < 3; i++) {
+      recordSend(db, {
+        actionId: `idle${i}`,
+        sessionId: C.working,
+        hostedId: 'h-working',
+        text: `m${i}`,
+        now: clock - 60_000,
+      });
+    }
+    const capped = await make();
+    expect(capped?.state).toBe('failed');
+    expect(capped?.send?.targets[0]?.refused).toMatch(/3 messages an hour to one session/);
+    // Master acts Off stales one waiting, with the other open cards.
+    db.delete(t.masterSends).run();
+    const waiting = await make();
+    master.off();
+    expect(cardsOf(master.state()).find((c) => c.id === waiting?.id)?.state).toBe('stale');
+  });
+});
+
+// ------------------------------------------------- the helper's tools (reused by name)
+
+describe('the helper’s tools', () => {
+  const READS = [...SHARED_READ];
+  const CHANGES = [...SHARED_CHANGE];
+  const lastChanges = (s: MasterState) => lastAnswer(s)?.changes ?? [];
+
+  test('reads in every kind of turn; changes only in a turn the owner started', async () => {
+    const master = masterWith();
+    await ask(master, 'hello');
+    const owner = runs.at(-1)?.tools ?? [];
+    for (const name of [...READS, ...CHANGES]) expect(owner).toContain(name);
+    // Taken over by name: the master's own start and act tools stand in for these.
+    for (const name of ['propose_new_session', 'propose_session_action']) {
+      expect(owner).not.toContain(name);
+    }
+    const tools = masterTools({
+      db,
+      now: () => clock,
+      hosted: async () => HOSTED,
+      notify: () => {},
+      message: {
+        id: 'm-kinds',
+        role: 'master',
+        text: '',
+        state: 'answering',
+        at: clock,
+        startedBy: 'event',
+        picks: [],
+        steps: [],
+        rows: [],
+        links: [],
+        cards: [],
+      },
+      turn: { startedBy: 'event', text: '', picks: [], done: new Set() },
+      acts,
+      changed: () => {},
+      watch: () => {},
+    });
+    const byName = new Map(tools.map((x) => [x.name, x]));
+    for (const name of READS) expect(byName.get(name)?.acts).toBe(false);
+    for (const name of CHANGES) expect(byName.get(name)?.acts).toBe(true);
+    for (const startedBy of ['event', 'schedule'] as const) {
+      const offered = Master.only(tools, startedBy);
+      for (const name of READS) expect(offered).toContain(name);
+      for (const name of CHANGES) expect(offered).not.toContain(name);
+    }
+    expect(Master.only(tools, 'owner')).toEqual(expect.arrayContaining([...READS, ...CHANGES]));
+  });
+
+  test('a setting changed with its line, undone by the line’s Undo and by undo_last_change', async () => {
+    const master = masterWith();
+    script = calling(
+      [['change_settings', { changes: [{ key: 'helperQuietMinutes', value: 30 }] }]],
+      'Done.',
+    );
+    let state = await ask(master, 'start the helper afresh after 30 minutes');
+    expect(answers.at(-1)?.error).toBe(false);
+    expect(getSettings(db).helperQuietMinutes).toBe(30);
+    expect(lastChanges(state)).toEqual([
+      expect.objectContaining({ key: 'helperQuietMinutes', before: 15, after: 30 }),
+    ]);
+    // The line's Undo (POST /api/master/messages/:id/undo).
+    const changed = lastAnswer(state)?.id ?? '';
+    state = master.undoChanges(changed);
+    expect(getSettings(db).helperQuietMinutes).toBe(15);
+    const lines = state.conversation?.messages.find((m) => m.id === changed)?.changes ?? [];
+    // Marked undone in place, as the helper's own Undo does (no line of its own).
+    expect(lines).toEqual([expect.objectContaining({ key: 'helperQuietMinutes', undone: true })]);
+    expect(() => master.undoChanges(changed)).toThrow();
+
+    // Again, and "undo that" in the next turn: the earlier answer's line is marked.
+    script = calling(
+      [['change_settings', { changes: [{ key: 'helperQuietMinutes', value: 45 }] }]],
+      'Done.',
+    );
+    state = await ask(master, 'make it 45');
+    const again = lastAnswer(state)?.id ?? '';
+    script = calling([['undo_last_change', {}]], 'Put back.');
+    state = await ask(master, 'undo that');
+    expect(answers.at(-1)?.error).toBe(false);
+    expect(getSettings(db).helperQuietMinutes).toBe(15);
+    expect(state.conversation?.messages.find((m) => m.id === again)?.changes?.[0]).toMatchObject({
+      undone: true,
+    });
+    expect(lastChanges(state)).toEqual([expect.objectContaining({ revert: true, after: 15 })]);
+    // Nothing left: refused in words that name who made the changes, the master.
+    script = calling([['undo_last_change', {}]], 'Nothing.');
+    await ask(master, 'undo that too');
+    expect(answers.at(-1)?.text).toContain(
+      'There is no change of the master to undo in this conversation.',
+    );
+  });
+
+  test('settings refused: the helper’s never, the group Master, the never list', async () => {
+    expect(masterSettingRefusal({ key: 'masterConfirm', group: 'master' })).toBe(
+      MASTER_OWN_SETTINGS,
+    );
+    expect(masterSettingRefusal({ key: 'autoAccept', group: 'permissions' })).toContain(
+      'never list',
+    );
+    expect(masterSettingRefusal({ key: 'startPermissionMode', group: 'sessions' })).toContain(
+      'never list',
+    );
+    expect(masterSettingRefusal({ key: 'helperQuietMinutes', group: 'helper' })).toBeNull();
+    // Every setting of the group Master, whatever the registry says of the helper.
+    for (const key of ['masterActs', 'masterConfirm', 'masterOwnRules', 'masterMemory']) {
+      const def = settingOf(key);
+      expect(def && masterSettingRefusal(def)).toBe(MASTER_OWN_SETTINGS);
+    }
+
+    const master = masterWith();
+    const before = getSettings(db);
+    script = calling(
+      [
+        ['change_settings', { changes: [{ key: 'trashRetentionDays', value: 3 }] }],
+        ['change_settings', { changes: [{ key: 'masterConfirm', value: 'auto' }] }],
+        ['change_settings', { changes: [{ key: 'autoAccept', value: true }] }],
+        ['reset_settings', { keys: ['masterActs'] }],
+      ],
+      'No.',
+    );
+    const state = await ask(master, 'keep trash 3 days, act right away, accept every prompt');
+    expect(answers.map((a) => a.error)).toEqual([true, true, true, true]);
+    expect(answers[0]?.text).toContain('is changed only by the owner');
+    expect(answers[1]?.text).toContain(MASTER_OWN_SETTINGS);
+    expect(answers[2]?.text).toContain('Not through the master');
+    expect(answers[3]?.text).toContain(MASTER_OWN_SETTINGS);
+    const after = getSettings(db);
+    expect(after.trashRetentionDays).toBe(before.trashRetentionDays);
+    expect(after.masterConfirm).toBe(before.masterConfirm);
+    expect(after.autoAccept).toBe(before.autoAccept);
+    expect(lastChanges(state)).toEqual([]);
+    // Each refusal links the Settings page at that setting.
+    expect(lastAnswer(state)?.links.map((l) => l.path)).toEqual(
+      expect.arrayContaining([expect.stringContaining('/settings?q=')]),
+    );
+  });
+
+  test('mark_inbox and create_reminder: done, each with its line, and undone', async () => {
+    db.delete(t.notifications).run();
+    const warning = raiseNotification(
+      db,
+      { kind: 'problem', title: 'CI is red on main', about: { type: 'session', id: C.idle } },
+      { now: clock },
+    );
+    const master = masterWith();
+    script = calling([['mark_inbox', { action: 'read', ids: [warning.id ?? ''] }]], 'Read.');
+    let state = await ask(master, 'mark the CI warning read');
+    expect(answers.at(-1)?.error).toBe(false);
+    expect(listInbox(db).notifications.find((n) => n.id === warning.id)?.readAt).not.toBeNull();
+    expect(lastChanges(state)).toEqual([expect.objectContaining({ key: 'inbox' })]);
+    state = master.undoChanges(lastAnswer(state)?.id ?? '');
+    expect(listInbox(db).notifications.find((n) => n.id === warning.id)?.readAt).toBeNull();
+
+    script = calling([['create_reminder', { title: 'Check the deploy', when: 'in 2h' }]], 'Set.');
+    state = await ask(master, 'remind me to check the deploy in two hours');
+    expect(answers.at(-1)?.error).toBe(false);
+    const line = lastChanges(state)[0];
+    expect(line).toMatchObject({ key: 'reminder', label: 'Reminder' });
+    const made = String(line?.after);
+    expect(agenda(db, clock).map((v) => v.reminderId)).toContain(made);
+    script = calling([['undo_last_change', {}]], 'Cancelled.');
+    await ask(master, 'undo that');
+    expect(answers.at(-1)?.error).toBe(false);
+    expect(agenda(db, clock).map((v) => v.reminderId)).not.toContain(made);
+    db.delete(t.notifications).run();
+  });
+
+  test('a section change is the helper’s own card on the answer; nothing changes', async () => {
+    db.insert(t.projects)
+      .values({
+        id: 'p-notes',
+        name: 'notes',
+        forge: 'github',
+        forgeHost: 'github.com',
+        repoPath: 'example/notes',
+        createdAt: NOW,
+        updatedAt: NOW,
+      })
+      .onConflictDoNothing()
+      .run();
+    const master = masterWith();
+    script = calling(
+      [
+        [
+          'propose_section_change',
+          {
+            project: 'notes',
+            action: 'add',
+            title: 'Release notes',
+            instructions: 'Write two lines on what changed for users.',
+          },
+        ],
+      ],
+      'Proposed.',
+    );
+    const state = await ask(master, 'add a release notes section to notes');
+    expect(answers.at(-1)?.error).toBe(false);
+    expect(lastAnswer(state)?.proposals).toEqual([
+      expect.objectContaining({ kind: 'project-section', action: 'add' }),
+    ]);
+    expect(lastChanges(state)).toEqual([]);
   });
 });

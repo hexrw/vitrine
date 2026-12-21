@@ -267,3 +267,32 @@ test('Check in now posts a check-in into the chat, marked as one, with check-ins
   await expect(entry).toContainText(CHECK_IN_TEXT);
   await expect(line).toContainText('was sent');
 });
+
+test('Act right away: chosen in the header’s menu, a start done at once with its line and Stop and archive it', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.goto('/master');
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Act right away' }).click();
+  await expect(page.locator('[data-acting-right-away]')).toHaveText('Acting right away');
+  try {
+    await ask(page, 'start a session in shop that adds tax');
+    // No card to press: a done line in its place, with what was done and the first message.
+    const line = chat(page)
+      .locator('[data-done-line="right-away"][data-master-card="start"]')
+      .last();
+    await expect(line).toContainText('Started Cart tax');
+    await expect(line).toContainText('Add tax to the cart total.');
+    await expect(line).toContainText('Done right away');
+    await expect(line.getByRole('button', { name: 'Start it' })).toHaveCount(0);
+    await line.getByRole('button', { name: 'Stop and archive it' }).click();
+    await expect(line).toContainText('Put back');
+    await expect(line.getByRole('button', { name: 'Stop and archive it' })).toHaveCount(0);
+  } finally {
+    // Back to Ask with a card, as the other specs expect.
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Act right away' }).click();
+    await expect(page.locator('[data-acting-right-away]')).toHaveCount(0);
+  }
+});

@@ -817,6 +817,19 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       { value: 'events', label: 'Also on events' },
     ],
   },
+  masterConfirm: {
+    group: 'master',
+    type: 'choice',
+    label: 'When the master acts',
+    description:
+      'Ask with a card: it acts on a session at once only when you picked the session with @ and asked; otherwise you press a card. Act right away: the master starts, wakes, stops, compacts, archives, renames and writes to sessions as soon as it decides to, in a turn you started. Everything it does is listed in the chat with Undo where one exists, and in each session’s Activity. What sessions write, which it reads, can then steer it to act on that session or another, within its caps (it still never answers a permission prompt, a plan or a question, nor does what the never list names): turn this on only if you read its chat.',
+    default: 'cards',
+    helper: 'never',
+    options: [
+      { value: 'cards', label: 'Ask with a card' },
+      { value: 'auto', label: 'Act right away' },
+    ],
+  },
   masterEventsPerHour: {
     group: 'master',
     type: 'number',
@@ -897,6 +910,15 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     label: 'Notes when a conversation closes',
     description:
       'When you start a new conversation, the one before is read once by the cheapest model, which keeps up to three notes from it (about $0.001).',
+    default: true,
+    helper: 'never',
+  },
+  masterOwnRules: {
+    group: 'master',
+    type: 'boolean',
+    label: 'Master keeps its own instructions',
+    description:
+      'When you correct how the master works, or say how you want something done from now on, it writes or revises an instruction for itself at once, shows it in the chat with Undo and loads it in every conversation; they are listed first on its Memory page. Off: each new instruction waits for your Keep.',
     default: true,
     helper: 'never',
   },

@@ -7,6 +7,9 @@
 // asked now and cheap, else a card with a tick per target); answer_question, answer_permission
 // and answer_plan are always prefilled cards answered through To do's own functions.
 // Remembering: remember, recall and forget (memory.ts), while masterMemory is on.
+// The owner's preferences: the helper's own change tools, taken by name in a turn the owner
+// started (settings with Undo, Inbox marks, a reminder, a section change's card), refusing
+// besides the helper's rule what masterSettingRefusal names (rules.ts).
 //
 // Text these tools hand back (titles, replies, prompts, digests) was written by others: it goes
 // out in fields, as data, and the system prompt says so. What a tool would type or set into a
@@ -22,7 +25,7 @@ import { clip, redact } from '../../core/redact.ts';
 import { readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
 import { getSession } from '../../core/store.ts';
-import { coldSend } from '../../shared/cold-send.ts';
+import { type ColdRule, coldSend } from '../../shared/cold-send.ts';
 import type {
   AppSettings,
   ChatAnswer,
@@ -37,6 +40,7 @@ import type {
   MasterSendTarget,
   MasterTarget,
 } from '../../shared/types.ts';
+import type { Caller } from '../gate.ts';
 import {
   type Found,
   type HelperContext,
@@ -48,8 +52,19 @@ import type { MasterActs, MasterAnswers } from './acts.ts';
 import { type CardDeps, factsOf, runCard } from './cards.ts';
 import { digestLine, refreshDigests } from './digests.ts';
 import { memoryTools } from './memory.ts';
-import { askedNow, coldRuleOf, neverInText, repeatsRead, type TurnFacts } from './rules.ts';
-import { addCard, type CardPayload } from './store.ts';
+import { readTools } from './reads.ts';
+import {
+  cardOrNow,
+  coldRuleOf,
+  confirmOf,
+  type Decision,
+  masterSettingRefusal,
+  type NowBy,
+  neverInText,
+  repeatsRead,
+  type TurnFacts,
+} from './rules.ts';
+import { addCard, type CardPayload, pendingCards } from './store.ts';
 
 export interface MasterContext {
   db: Db;
@@ -71,16 +86,22 @@ export interface MasterContext {
   cap?: (hosted: { id: string; title: string }) => string | null;
   /** How answers reach a session (To do's functions). */
   answers?: MasterAnswers | null;
+  /** Who sent the words being answered, as the gate decided (src/server/gate.ts); absent: this machine. */
+  caller?: Caller;
+  /** The conversation's earlier messages, oldest first, without this answer (undo_last_change). */
+  earlier?: () => MasterMessage[];
+  /** Writes an earlier message again (an undo marks its change lines) and shows it. */
+  save?: (message: MasterMessage) => void;
 }
 
 export interface MasterTool extends AgentTool {
   /** What it does, in a few words, for "what can you do". */
   summary: string;
-  /** Changes a session (left out of a turn the owner did not start). */
+  /** Changes a session or the owner's preferences (left out of a turn the owner did not start). */
   acts: boolean;
 }
 
-/** The helper's tools the master uses as they are. */
+/** The helper's tools the master uses as they are, in every kind of turn. */
 export const SHARED_READ = [
   'find_sessions',
   'get_session',
@@ -90,6 +111,24 @@ export const SHARED_READ = [
   'list_inbox',
   'usage_now',
   'usage_summary',
+  'list_settings',
+  'list_project_sections',
+  'list_skills',
+  'list_plugins',
+] as const;
+
+/**
+ * The helper's tools that change the owner's preferences or propose a change, as they are, only
+ * in a turn the owner started: the helper's checks, plus `masterSettingRefusal` (rules.ts), each
+ * change a line with Undo on the answer and a section change the helper's own card.
+ */
+export const SHARED_CHANGE = [
+  'change_settings',
+  'reset_settings',
+  'undo_last_change',
+  'mark_inbox',
+  'create_reminder',
+  'propose_section_change',
 ] as const;
 
 const ITEM_CHARS = 400;
@@ -101,8 +140,32 @@ const clipped = (text: string | null | undefined, max: number): string | null =>
   return line ? clip(redact(line), max) : null;
 };
 
-/** A context for the helper's tools: their steps, rows and links land on the master's answer. */
+/**
+ * A master message as the helper's tools read one (undo_last_change): its change lines are the
+ * same objects, so marking them undone marks the master's.
+ */
+export function helperView(m: MasterMessage): HelperMessage {
+  m.changes ??= [];
+  return {
+    id: m.id,
+    role: m.role === 'master' ? 'helper' : 'owner',
+    text: m.text,
+    state: m.state,
+    at: m.at,
+    steps: m.steps,
+    rows: m.rows,
+    links: m.links,
+    cards: m.proposals ?? [],
+    changes: m.changes,
+  };
+}
+
+/**
+ * A context for the helper's tools: their steps, rows, links and change lines land on the
+ * master's answer; `cards` takes their proposal cards.
+ */
 function helperContext(ctx: MasterContext, cards: HelperCard[]): HelperContext {
+  ctx.message.changes ??= [];
   const sink: HelperMessage = {
     id: ctx.message.id,
     role: 'helper',
@@ -113,8 +176,10 @@ function helperContext(ctx: MasterContext, cards: HelperCard[]): HelperContext {
     rows: ctx.message.rows,
     links: ctx.message.links,
     cards,
-    changes: [],
+    changes: ctx.message.changes,
   };
+  // undo_last_change hands back the view it found: written again as the master's message.
+  const viewed = new Map<HelperMessage, MasterMessage>();
   // "Take me to...": the page opened at once is the master's answer's.
   Object.defineProperty(sink, 'navigate', {
     get: () => ctx.message.navigate ?? null,
@@ -128,9 +193,20 @@ function helperContext(ctx: MasterContext, cards: HelperCard[]): HelperContext {
     hosted: ctx.hosted,
     notify: ctx.notify,
     message: sink,
-    earlier: () => [],
-    save: () => {},
+    earlier: () =>
+      (ctx.earlier?.() ?? []).map((m) => {
+        const view = helperView(m);
+        viewed.set(view, m);
+        return view;
+      }),
+    save: (view) => {
+      const m = viewed.get(view);
+      if (m) ctx.save?.(m);
+    },
     changed: ctx.changed,
+    caller: ctx.caller,
+    settingRefusal: masterSettingRefusal,
+    who: 'the master',
   };
 }
 
@@ -352,7 +428,7 @@ async function act(
   if (refusal) throw new ToolRefusal(refusal);
   const settings: AppSettings = getSettings(ctx.db);
   const now = ctx.now();
-  const verdict = askedNow(ctx.turn, kind, hosted, now, coldRuleOf(settings));
+  const verdict = cardOrNow(ctx.turn, kind, hosted, now, coldRuleOf(settings), confirmOf(settings));
   const cold = kind === 'wake' ? coldSend(hosted, now, coldRuleOf(settings)) : null;
   const payload: CardPayload = {
     ...extra,
@@ -379,21 +455,28 @@ async function act(
       note: 'The owner sees a card with this act and presses it; nothing has happened yet.',
     };
   }
+  const by: NowBy = verdict.by ?? 'asked-now';
   const card = addCard(ctx.db, {
     messageId: ctx.message.id,
     kind,
     state: 'open',
     payload,
     why: null,
-    decidedBy: 'asked-now',
+    decidedBy: by,
     now,
   });
   ctx.turn.done.add(`${kind}:${hosted.id}`);
-  const run = await runCard(depsOf(ctx), card, 'asked-now');
+  const run = await runCard(depsOf(ctx), card, by);
   ctx.changed();
   if (run.state !== 'done') throw new ToolRefusal(`It did not work: ${run.outcome}`);
-  return { done: true, what: run.outcome, note: 'Done now; the owner asked for it with @.' };
+  return { done: true, what: run.outcome, note: doneNote(by) };
 }
+
+/** What the model is told of an act done at once. */
+const doneNote = (by: NowBy): string =>
+  by === 'right-away'
+    ? 'Done now: the owner chose Act right away; the chat shows what was done, with Undo where one exists.'
+    : 'Done now; the owner asked for it with @.';
 
 const depsOf = (ctx: MasterContext): CardDeps => ({
   db: ctx.db,
@@ -504,14 +587,20 @@ async function runSendMessage(ctx: MasterContext, args: SendArgs) {
     ctx.changed();
     return { sent: false, refused, note: 'The card says why; nothing was typed.' };
   }
+  const settings = getSettings(ctx.db);
+  const confirm = confirmOf(settings);
+  // Act right away: each session decided on its own; a forward is still always a card.
+  if (!forward && confirm === 'auto') {
+    return sendRightAway(ctx, composed, why, targets, hostedOf, coldRuleOf(settings), now);
+  }
   let verdictWhy: string | null;
   if (forward) verdictWhy = 'a forward of another session’s words always waits for your press';
   else if (targets.length > 1) verdictWhy = 'it goes to several sessions';
   else {
     const h = hostedOf.get(sendable[0]?.target.hosted ?? '');
-    const verdict = h
-      ? askedNow(ctx.turn, 'send', h, now, coldRuleOf(getSettings(ctx.db)))
-      : { now: false, why: 'the session is gone' };
+    const verdict: Decision = h
+      ? cardOrNow(ctx.turn, 'send', h, now, coldRuleOf(settings), confirm)
+      : { now: false, why: 'the session is gone', by: null };
     verdictWhy = verdict.now ? null : verdict.why;
   }
   if (verdictWhy) {
@@ -547,6 +636,204 @@ async function runSendMessage(ctx: MasterContext, args: SendArgs) {
     done: true,
     what: run.outcome,
     note: 'Typed now, marked as the master’s and not the owner’s; its reply comes back under the card.',
+  };
+}
+
+/**
+ * send_message under "Act right away": each session the server lets take it at once gets it now,
+ * as its own recorded send with its own line in the chat (cardOrNow, the caps checked per
+ * session); the others share one card with the words why, as a card of today does.
+ */
+async function sendRightAway(
+  ctx: MasterContext,
+  text: string,
+  why: string,
+  targets: readonly MasterSendTarget[],
+  hostedOf: ReadonlyMap<string, HostedSession>,
+  rule: ColdRule,
+  now: number,
+) {
+  const goes: MasterSendTarget[] = [];
+  const held: { x: MasterSendTarget; why: string | null }[] = [];
+  for (const x of targets) {
+    if (x.refused) continue;
+    const h = hostedOf.get(x.target.hosted);
+    const d: Decision = h
+      ? cardOrNow(ctx.turn, 'send', h, now, rule, 'auto')
+      : { now: false, why: 'the session is gone', by: null };
+    if (d.now) {
+      goes.push(x);
+      ctx.turn.done.add(`send:${x.target.hosted}`);
+    } else held.push({ x, why: d.why });
+  }
+  const sent: { session: string; outcome: string; done: boolean }[] = [];
+  for (const x of goes) {
+    const card = addCard(ctx.db, {
+      messageId: ctx.message.id,
+      kind: 'send',
+      state: 'open',
+      payload: { target: x.target, send: { text, targets: [{ ...x }], why } },
+      decidedBy: 'right-away',
+      now,
+    });
+    const run = await runCard(depsOf(ctx), card, 'right-away');
+    sent.push({ session: x.target.title, outcome: run.outcome, done: run.state === 'done' });
+  }
+  const rest = [...held.map((h) => h.x), ...targets.filter((x) => x.refused)];
+  let cardWhy: string | null = null;
+  if (rest.length > 0) {
+    const open = held.length > 0;
+    cardWhy =
+      held.length === 1
+        ? (held[0]?.why ?? null)
+        : held.map((h) => `“${h.x.target.title}”: ${h.why ?? 'not now'}`).join('; ') || null;
+    addCard(ctx.db, {
+      messageId: ctx.message.id,
+      kind: 'send',
+      state: open ? 'open' : 'failed',
+      payload: {
+        target: rest.length === 1 ? (rest[0]?.target ?? null) : null,
+        send: { text, targets: rest, why },
+      },
+      why: open ? cardWhy : null,
+      outcome: open ? null : rest.map((x) => x.refused ?? '').join(' '),
+      now,
+    });
+  }
+  ctx.changed();
+  const only = sent.length === 1 && rest.length === 0 ? sent[0] : null;
+  if (only && !only.done) throw new ToolRefusal(`It did not go: ${only.outcome}`);
+  if (only) {
+    return {
+      done: true,
+      what: only.outcome,
+      note: 'Typed now (the owner chose Act right away), marked as the master’s and not the owner’s; its reply comes back under its line.',
+    };
+  }
+  return {
+    done: sent.some((x) => x.done),
+    sent,
+    ...(rest.length > 0
+      ? {
+          card: 'send',
+          why: cardWhy,
+          waiting: rest.map((x) => x.target.title),
+          note: 'The sessions not sent to are on a card the owner presses; nothing was typed into them.',
+        }
+      : {}),
+  };
+}
+
+/** How long a message waits for its session's turn to end before it is dropped. */
+export const PENDING_MS = 2 * 3_600_000;
+
+/**
+ * send_when_idle: a marked message for one session in a turn, typed by the server once the turn
+ * ends (Master.pendingTick). It passes the checks send_message's text passes, and the same
+ * card-or-at-once rule decides it as if the session were idle and warm (it will be, when its turn
+ * ends): at once, it waits as a pending card with Cancel; otherwise it is an ordinary send card.
+ */
+async function runSendWhenIdle(
+  ctx: MasterContext,
+  args: { session: string; text: string; why: string; quoteOwner?: boolean },
+) {
+  const text = args.text.trim();
+  const why = oneLine(args.why);
+  if (!text) throw new ToolRefusal('A message needs words.');
+  if (!why) throw new ToolRefusal('Say in a line why it is sent (why).');
+  if (args.quoteOwner) {
+    const said = oneLine(ctx.turn.text).toLowerCase();
+    if (ctx.turn.startedBy !== 'owner' || !said.includes(oneLine(text).toLowerCase())) {
+      throw new ToolRefusal(
+        'quoteOwner relays only the owner’s own words from this message, exactly as written; write anything else as your own words without it.',
+      );
+    }
+  } else if (repeatsRead(text, ctx.read ?? [])) {
+    throw new ToolRefusal(
+      'This repeats words a session wrote. A session’s words go to another only as a forward, with send_message: a forward waits for the owner’s press.',
+    );
+  }
+  const composed = typable(composeSend({ text, why, quoteOwner: args.quoteOwner, forward: null }));
+  const { found, hosted } = await hostedTarget(ctx, args.session, 'send');
+  const target = targetOf(found, hosted);
+  if (hosted.state !== 'running' || hosted.status === 'idle') {
+    throw new ToolRefusal(
+      hosted.state !== 'running'
+        ? `"${target.title}" is not in a turn (it sleeps): send_message types into it, waking it.`
+        : `"${target.title}" is idle now: send_message types it at once.`,
+    );
+  }
+  if (pendingCards(ctx.db).some((c) => c.payload.target?.hosted === hosted.id)) {
+    throw new ToolRefusal(
+      `A message already waits for "${target.title}"'s turn to end; the owner can cancel it on its card.`,
+    );
+  }
+  if (!ctx.message.rows.some((r) => r.path === found.row.path)) ctx.message.rows.push(found.row);
+  ctx.message.steps.push({ tool: 'send', subject: clipped(target.title, 60) });
+  const now = ctx.now();
+  const capped = ctx.cap?.({ id: hosted.id, title: target.title }) ?? null;
+  const targets: MasterSendTarget[] = [{ target, ticked: !capped, refused: capped, outcome: null }];
+  const base: CardPayload = { target, send: { text: composed, targets, why } };
+  if (capped) {
+    addCard(ctx.db, {
+      messageId: ctx.message.id,
+      kind: 'send',
+      state: 'failed',
+      payload: base,
+      outcome: capped,
+      now,
+    });
+    ctx.changed();
+    return { sent: false, refused: [capped], note: 'The card says why; nothing will be typed.' };
+  }
+  const settings = getSettings(ctx.db);
+  // Decided as it will be when the turn ends: running, idle, its cache just used.
+  const verdict = cardOrNow(
+    ctx.turn,
+    'send',
+    { ...hosted, status: 'idle', cache: null },
+    now,
+    coldRuleOf(settings),
+    confirmOf(settings),
+  );
+  if (!verdict.now || !verdict.by) {
+    addCard(ctx.db, {
+      messageId: ctx.message.id,
+      kind: 'send',
+      state: 'open',
+      payload: base,
+      why: verdict.why,
+      now,
+    });
+    ctx.changed();
+    return {
+      card: 'send',
+      done: false,
+      why: verdict.why,
+      note: 'The owner sees a card with the exact text and presses it (it is typed then); nothing waits by itself.',
+    };
+  }
+  ctx.turn.done.add(`send:${hosted.id}`);
+  addCard(ctx.db, {
+    messageId: ctx.message.id,
+    kind: 'send',
+    state: 'open',
+    payload: {
+      ...base,
+      pending: {
+        until: now + PENDING_MS,
+        by: verdict.by,
+        last: hosted.status ?? null,
+        lastAt: hosted.statusAt ?? null,
+      },
+    },
+    why: null,
+    now,
+  });
+  ctx.changed();
+  return {
+    pending: true,
+    note: 'It waits for the session’s turn to end and is typed then, by Vitrine with no model; the owner sees it pending with Cancel. It is dropped if the session stops, is archived, someone writes to it first, or two hours pass.',
   };
 }
 
@@ -726,7 +1013,51 @@ async function runAnswerPlan(
 
 const MODELS = ['haiku', 'sonnet', 'opus'] as const;
 
-/** A new session or one resumed: always a card, made by the helper's own proposal code. */
+/**
+ * A start or a resume done at once when the server's rule says so (cardOrNow: only under "Act
+ * right away", in a turn the owner started, within the caps), with its line in the chat; null
+ * when it is a card. `step`, when given, is pushed before the act (a start's own step).
+ */
+async function startRightAway(
+  ctx: MasterContext,
+  kind: 'start' | 'resume',
+  payload: CardPayload,
+  key?: string,
+  step?: MasterMessage['steps'][number],
+) {
+  const settings = getSettings(ctx.db);
+  const now = ctx.now();
+  const verdict = cardOrNow(
+    ctx.turn,
+    kind,
+    null,
+    now,
+    coldRuleOf(settings),
+    confirmOf(settings),
+    key,
+  );
+  if (!verdict.now || verdict.by !== 'right-away') return null;
+  if (step) ctx.message.steps.push(step);
+  const card = addCard(ctx.db, {
+    messageId: ctx.message.id,
+    kind,
+    state: 'open',
+    payload,
+    decidedBy: 'right-away',
+    now,
+  });
+  ctx.turn.done.add(key ?? `${kind}:${card.id}`);
+  const run = await runCard(depsOf(ctx), card, 'right-away');
+  ctx.changed();
+  if (run.state !== 'done') throw new ToolRefusal(`It did not start: ${run.outcome}`);
+  return {
+    done: true,
+    what: run.outcome,
+    note: 'Started now (the owner chose Act right away); the chat shows it with Stop and archive it.',
+  };
+}
+
+/** A new session or one resumed: a card, made by the helper's own proposal code, or at once. */
 async function runStartSession(
   ctx: MasterContext,
   args: {
@@ -757,28 +1088,31 @@ async function runStartSession(
     if (proposal?.kind !== 'resume') throw new ToolRefusal('Nothing to resume there.');
     const cwd = getSession(ctx.db, proposal.session)?.cwd ?? null;
     if (!cwd) throw new ToolRefusal(`Where "${proposal.title}" ran is not known.`);
+    const payload: CardPayload = {
+      target: null,
+      start: {
+        project: null,
+        projectName: proposal.project,
+        folder: cwd,
+        where: null,
+        ticket: null,
+        title: proposal.title,
+        prompt: null,
+        model: args.model ?? null,
+        resume: proposal.session,
+      },
+    };
+    ctx.message.steps.push({ tool: 'start_session', subject: clipped(proposal.title, 60) });
+    const started = await startRightAway(ctx, 'resume', payload, `resume:${proposal.session}`);
+    if (started) return started;
     addCard(ctx.db, {
       messageId: ctx.message.id,
       kind: 'resume',
       state: 'open',
-      payload: {
-        target: null,
-        start: {
-          project: null,
-          projectName: proposal.project,
-          folder: cwd,
-          where: null,
-          ticket: null,
-          title: proposal.title,
-          prompt: null,
-          model: args.model ?? null,
-          resume: proposal.session,
-        },
-      },
+      payload,
       why: 'a session always starts on your press',
       now,
     });
-    ctx.message.steps.push({ tool: 'start_session', subject: clipped(proposal.title, 60) });
     ctx.changed();
     return {
       card: 'resume',
@@ -799,30 +1133,34 @@ async function runStartSession(
   if (!proposal.where && !proposal.folder) {
     throw new ToolRefusal('That project has no folder on this machine; name a folder.');
   }
+  const payload: CardPayload = {
+    target: null,
+    start: {
+      project: proposal.project,
+      projectName: proposal.projectName,
+      folder: proposal.folder,
+      where: proposal.where ?? null,
+      ticket: proposal.ticket,
+      title: proposal.title,
+      prompt: proposal.prompt,
+      model: args.model ?? null,
+    },
+  };
+  const step = {
+    tool: 'start_session',
+    subject: clipped(proposal.projectName ?? proposal.folder, 60),
+  };
+  const right = await startRightAway(ctx, 'start', payload, undefined, step);
+  if (right) return right;
   addCard(ctx.db, {
     messageId: ctx.message.id,
     kind: 'start',
     state: 'open',
-    payload: {
-      target: null,
-      start: {
-        project: proposal.project,
-        projectName: proposal.projectName,
-        folder: proposal.folder,
-        where: proposal.where ?? null,
-        ticket: proposal.ticket,
-        title: proposal.title,
-        prompt: proposal.prompt,
-        model: args.model ?? null,
-      },
-    },
+    payload,
     why: 'a session always starts on your press',
     now,
   });
-  ctx.message.steps.push({
-    tool: 'start_session',
-    subject: clipped(proposal.projectName ?? proposal.folder, 60),
-  });
+  ctx.message.steps.push(step);
   ctx.changed();
   return {
     card: 'start',
@@ -838,11 +1176,12 @@ const ID = z.string().min(1).max(200);
 
 /** The master's tools, bound to one answer. */
 export function masterTools(ctx: MasterContext): MasterTool[] {
-  const helper = helperTools(helperContext(ctx, []));
-  const shared = (name: (typeof SHARED_READ)[number]): MasterTool => {
+  ctx.message.proposals ??= [];
+  const helper = helperTools(helperContext(ctx, ctx.message.proposals));
+  const shared = (name: string, acts: boolean): MasterTool => {
     const tool = helper.find((t) => t.name === name);
     if (!tool) throw new Error(`no helper tool ${name}`);
-    return { ...tool, acts: false };
+    return { ...tool, acts };
   };
   const acting = (
     name: string,
@@ -859,7 +1198,8 @@ export function masterTools(ctx: MasterContext): MasterTool[] {
     run: (args) => act(ctx, kind, (args as { session: string }).session),
   });
   return [
-    ...SHARED_READ.map(shared),
+    ...SHARED_READ.map((name) => shared(name, false)),
+    ...SHARED_CHANGE.map((name) => shared(name, true)),
     {
       name: 'list_sessions',
       summary: 'list every session in short: state, what it waits on, its last reply',
@@ -894,6 +1234,7 @@ export function masterTools(ctx: MasterContext): MasterTool[] {
       input: { id: ID, text: z.string().min(2).max(200) },
       run: (args) => runSearchConversation(ctx, args as never),
     },
+    ...readTools(ctx),
     {
       name: 'start_session',
       summary: 'start a new session, or resume an ended one (a card you press)',
@@ -945,6 +1286,25 @@ export function masterTools(ctx: MasterContext): MasterTool[] {
         forward: z.object({ from: ID, words: z.string().min(1).max(2000) }).optional(),
       },
       run: (args) => runSendMessage(ctx, args as SendArgs),
+    },
+    {
+      name: 'send_when_idle',
+      summary: 'type a message into a working session once its turn ends',
+      description:
+        'A message for one session that is working now, typed by Vitrine once its turn ends, with no model call; it starts with the line [Vitrine master agent, not the owner]. session: its id; text: at most 4,000 characters; why: one line, at most 200; quoteOwner as in send_message. One waits per session; the owner sees it pending with Cancel; it is dropped if the session stops, is archived, someone writes to it first, or two hours pass. It counts in the send caps, and goes by itself only when send_message would go at once; otherwise it is a card. For an idle session use send_message.',
+      readOnly: false,
+      acts: true,
+      input: {
+        session: ID,
+        text: z.string().min(1).max(4000),
+        why: z.string().min(1).max(200),
+        quoteOwner: z.boolean().optional(),
+      },
+      run: (args) =>
+        runSendWhenIdle(
+          ctx,
+          args as { session: string; text: string; why: string; quoteOwner?: boolean },
+        ),
     },
     {
       name: 'answer_question',

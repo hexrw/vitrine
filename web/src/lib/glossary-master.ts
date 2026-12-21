@@ -39,6 +39,12 @@ export const MASTER_TEXT = {
   actsOnHint:
     'On: it answers when you write, and posts on events when Settings says Also on events. Off: it answers nothing and open cards go stale.',
   actsOff: 'Master acts is off: it answers nothing until you switch it on.',
+  /** masterConfirm's choice auto, as the header's menu and the palette offer it (the setting's own words). */
+  rightAway: 'Act right away',
+  rightAwayHint:
+    'The master acts on sessions as soon as it decides to, in a turn you started, with no card; everything it does is listed in the chat with Undo where one exists. Off: it asks with a card.',
+  /** The quiet line beside the switch while masterConfirm is auto. */
+  actingRightAway: 'Acting right away',
   watching: (n: number) => `Watching ${n === 1 ? '1 session' : `${n} sessions`} for a reply`,
   cut: 'Cut off when the server restarted. Ask again.',
   stopped: 'Stopped.',
@@ -112,6 +118,31 @@ export const MEMORY_TEXT = {
   keep: 'Keep',
   undo: 'Undo',
   keys: 'Right-click a memory, or Shift+F10 or the menu key on it, for Edit, Pin and Delete',
+  /** The master's own instructions (memories of kind rule kept everywhere), first on the page. */
+  instructions: 'Instructions the master follows',
+  instructionsAbout:
+    'The master loads these first in every conversation, in this order, and keeps them up itself when you correct how it works.',
+  instructionsEmpty:
+    'None yet. When you correct how the master works, or say how you want something done from now on, it writes one here.',
+  retired: 'Retired',
+  add: 'Add an instruction',
+  addTitle: 'Add an instruction',
+  addAbout: 'One sentence the master follows from now on, in every conversation.',
+  written: (when: string, by: string) => `Written ${when} by ${by}`,
+  changed: (when: string, by: string) => `Changed ${when} by ${by}`,
+  byMaster: 'the master',
+  byYou: 'you',
+  versions: 'Versions',
+  versionsTitle: 'Earlier versions',
+  versionsAbout: 'Restore puts that text back; the one it replaces is kept as a version too.',
+  noVersions: 'No earlier versions.',
+  restore: 'Restore',
+  retire: 'Retire',
+  bringBack: 'Bring back',
+  newRule: (text: string) => `New instruction for myself: ${text}`,
+  changedRule: (text: string) => `Changed an instruction: ${text}`,
+  retiredRule: (text: string) => `Retired an instruction: ${text}`,
+  openRule: 'See it on the Memory page',
 } as const;
 
 /** A card's title, by what it does. */
@@ -191,6 +222,35 @@ export const CARD = {
     failed: 'Did not work',
   } as Record<MasterCardState, string>,
   doneNow: 'Done at once: you picked it with @ and asked',
+  /** An act done under "Act right away": its line in the card's place. */
+  doneRightAway: 'Done right away',
+  stopAndArchive: 'Stop and archive it',
+  rightAwayVerb: {
+    start: 'Started',
+    resume: 'Resumed',
+    wake: 'Woke',
+    stop: 'Stopped the turn of',
+    sleep: 'Put to sleep',
+    compact: 'Compacted',
+    archive: 'Archived',
+    keep_awake: 'Kept awake',
+    rename: 'Renamed',
+    send: 'Sent to',
+    answer_question: 'Answered',
+    answer_permission: 'Answered',
+    answer_plan: 'Answered',
+    remember: 'Kept',
+  } as Record<MasterCardKind, string>,
+  rightAwayBringBack: 'Brought back',
+  rightAwayLetSleep: 'Lets sleep when idle',
+  newSession: 'a new session',
+  typed: 'Typed',
+  /** A message waiting for its session's turn to end (send when idle). */
+  sendWhenIdle: (title: string) => `Send to ${title} when its turn ends`,
+  pendingNote: (until: string) =>
+    `Waits for its turn to end, then Vitrine types it; dropped at ${until} if it has not ended.`,
+  cancel: 'Cancel',
+  pending: 'Pending',
   why: (why: string) => `A card because ${why}.`,
   project: 'Project',
   where: 'Where',
@@ -231,10 +291,17 @@ export const MASTER_STEP = {
     `Read ${count ?? 0} session ${count === 1 ? 'digest' : 'digests'}${view && view !== 'all' ? ` (${view})` : ''}`,
   read_conversation: (subject: string | null) =>
     `Read the end of ${subject ? `“${subject}”` : 'a conversation'}`,
+  read_answer: (subject: string | null) =>
+    `Read the answer of ${subject ? `“${subject}”` : 'a session'}`,
+  session_card: (subject: string | null) =>
+    `Read the card of ${subject ? `“${subject}”` : 'a session'}`,
+  session_changes: (subject: string | null, count: number | null) =>
+    `Read what ${subject ? `“${subject}”` : 'a session'} changed: ${count ?? 0} ${count === 1 ? 'file' : 'files'}`,
+  waiting_on_me: (count: number | null) =>
+    `Read what waits on you: ${count ?? 0} ${count === 1 ? 'thing' : 'things'}`,
   search_conversation: (subject: string | null, count: number | null) =>
     `Searched a conversation for “${subject ?? ''}”: ${count ?? 0} found`,
-  start_session: (subject: string | null) =>
-    `Proposed a new session${subject ? ` in ${subject}` : ''}`,
+  start_session: (subject: string | null) => `New session${subject ? ` in ${subject}` : ''}`,
   recall: (subject: string | null, count: number | null) =>
     `Recalled “${subject ?? ''}”: ${count ?? 0} found`,
   forget: (subject: string | null) => `Forgot “${subject ?? ''}”`,
@@ -280,6 +347,7 @@ export const MASTER_ACTIVITY = {
   by: {
     press: 'you pressed its card',
     'asked-now': 'you picked it with @ and asked',
+    'right-away': 'the master, acting right away',
     owner: 'Send as mine',
     undo: 'put back',
   } as Record<string, string>,
