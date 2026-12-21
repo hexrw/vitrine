@@ -76,6 +76,17 @@ esac
 `,
   { mode: 0o755 },
 );
+// Keep this Mac awake's hold, faked: a program that takes caffeinate's arguments (-i -w <pid>),
+// writes them to caffeinate-args and waits while that process lives, as caffeinate does; and a
+// pmset that says mains power. The real caffeinate never starts here (tests/e2e/settings.e2e.ts).
+writeFileSync(
+  join(root, 'fake-caffeinate'),
+  `#!/bin/sh\necho "$@" > '${join(root, 'caffeinate-args')}'\nwhile kill -0 "$3" 2>/dev/null; do sleep 1; done\n`,
+  { mode: 0o755 },
+);
+writeFileSync(join(root, 'fake-pmset'), `#!/bin/sh\necho "Now drawing from 'AC Power'"\n`, {
+  mode: 0o755,
+});
 // VITRINE_ROOT goes too: a run started from a terminal of an installed Vitrine inherits that
 // install's root, and the page served would be the install's build, not this checkout's.
 for (const key of Object.keys(process.env)) {
@@ -94,6 +105,8 @@ Object.assign(process.env, {
   VITRINE_NOTIFY_LOG: join(root, 'notify.log'),
   VITRINE_HERDR_BIN: join(root, 'no-herdr'),
   VITRINE_TAILSCALE_BIN: join(root, 'fake-tailscale'),
+  VITRINE_AWAKE_BIN: join(root, 'fake-caffeinate'),
+  VITRINE_PMSET_BIN: join(root, 'fake-pmset'),
   // Where a session that runs elsewhere runs: the process table a spec writes to ps-table, else
   // none (only "Running elsewhere" is known), never this machine's own.
   VITRINE_PS_BIN: join(root, 'fake-ps'),

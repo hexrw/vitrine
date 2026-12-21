@@ -780,7 +780,7 @@ export const LIFECYCLE = {
     'A restart of the computer or of Vitrine cut off its last turn. Continue asks Claude to go on where it stopped.',
   continue: 'Continue',
   continued: 'Asked to continue',
-  // Keep awake
+  // Keep awake: one session never put to sleep for being idle; not Keep this Mac awake (KEEP_MAC_AWAKE).
   keepAwake: 'Keep awake',
   keepAwakeOn: 'Kept awake: never put to sleep for being idle',
   /** The mark on its row and bar, its tooltip and its name for a screen reader. */

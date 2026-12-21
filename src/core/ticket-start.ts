@@ -39,6 +39,21 @@ export function ticketOf(db: Db, named: unknown): TicketFacts | null {
 }
 
 /**
+ * The prompt a new session for this ticket starts with when nothing is typed, as newSessionPrompt
+ * would make it now, and the ticket's title as its tracker wrote it; only read (nothing removed is
+ * brought back). Null when no prompt would be made (no key, `ticketStartsWork` off).
+ */
+export function ticketPromptOf(
+  db: Db,
+  ticket: unknown,
+): { prompt: string; title: string | null } | null {
+  const facts = ticketOf(db, ticket);
+  if (!facts) return null;
+  const prompt = firstPrompt({ ticket: facts, settings: getSettings(db) });
+  return prompt ? { prompt, title: facts.title ?? null } : null;
+}
+
+/**
  * A new session's first prompt: what was typed, else for a ticket (and no resume, no wait asked)
  * the setting's words when `ticketStartsWork` is on; null for none.
  */

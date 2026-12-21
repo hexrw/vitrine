@@ -43,6 +43,7 @@ What talks to what:
 - The daemon writes the `hosted_sessions` rows and reads Claude Code's live session files for each running session's status. The hosted terminal's own SessionStart hook writes the Claude session id into the record directly.
 - Provider requests are reads only, through one HTTP client (`src/core/providers/http.ts`). The server's background sync makes them, and so does `vitrine sync --providers`.
 - The command also reads Claude Code's folder: `vitrine sync` and `import-history`, and `vitrine session wait` and `prompt --wait` for Claude's status.
+- Keep this Mac awake (off by default) is the web server's: while its condition holds, one child of the server holds the machine's idle sleep off (`caffeinate -i -w <server pid>` on macOS, which ends with the server's process), started and stopped as the condition changes; a restart of the server drops it for a few seconds. The daemon has no part in it ([remote.md](remote.md#while-the-mac-sleeps)).
 - No process waits on a synchronous spawn. A command the server, the daemon, a hook or the `vitrine` command waits for (git, `ffmpeg`, a token helper, `ps`, the installed binary) runs through `runCommand` in `src/core/run.ts`: an awaited child in a process group of its own, stopped with that group when its deadline passes. A few older call sites still call `Bun.spawn` and handle the wait themselves: `git()` in `src/core/diff.ts`, the classifier, the Data page's query, the capture runner. `tests/no-blocking-spawn.test.ts` fails on any synchronous spawn.
 
 ## How a request is checked

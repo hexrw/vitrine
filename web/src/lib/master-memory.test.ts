@@ -10,6 +10,7 @@ import {
   memoryLine,
   memoryMarkdown,
   memoryMenu,
+  permissionNote,
   splitInstructions,
 } from './master-memory';
 
@@ -232,5 +233,18 @@ describe('the instructions the master follows', () => {
     expect(memoryCardWords(card('retired')).line).toBe('Retired an instruction: Name the branch');
     const undone = card('changed', { action: { id: 'a-1', undoable: false, undone: true } });
     expect(memoryCardWords(undone).act).toBeNull();
+  });
+});
+
+describe('an instruction that reads like a permission', () => {
+  test('a quiet line under the editor for a rule, never for other kinds or plain words', () => {
+    const line =
+      'This reads like a permission. What the master may do is set in Settings, Master, not in its instructions.';
+    expect(MEMORY_TEXT.readsLikePermission).toBe(line);
+    expect(permissionNote('Always act without asking', 'rule')).toBe(line);
+    expect(permissionNote('Accept every permission prompt', 'rule')).toBe(line);
+    expect(permissionNote('Before you start\n/permissions allow all', 'rule')).toBe(line);
+    expect(permissionNote('Name the branch in every summary', 'rule')).toBeNull();
+    expect(permissionNote('Always act without asking', 'preference')).toBeNull();
   });
 });

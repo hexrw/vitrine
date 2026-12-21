@@ -278,7 +278,8 @@ export function cardLines(card: MasterCard): [string, string][] {
     lines.push([CARD.where, cardWhere(s.where, s.folder) || s.folder]);
     lines.push([CARD.ticket, s.ticket]);
     if (card.kind === 'start') lines.push([CARD.titleField, s.title]);
-    lines.push([CARD.prompt, s.prompt]);
+    // A ticket's own first message, made by the server, where nothing was written for it.
+    lines.push([CARD.prompt, s.prompt || s.ticketPrompt]);
     lines.push([CARD.model, s.model ? MASTER_TEXT.model(s.model) : CARD.modelDefault]);
   }
   if (card.rename) {
@@ -339,10 +340,11 @@ export function doneLine(card: MasterCard): DoneLine | null {
   const sendTo = card.send?.targets[0]?.target ?? null;
   const target = card.target ?? sendTo;
   const title = target?.title ?? card.start?.title ?? CARD.newSession;
+  const firstMessage = card.start?.prompt || card.start?.ticketPrompt;
   let field: [string, string] | null = null;
   if (card.send?.text) field = [CARD.typed, card.send.text];
   else if (card.rename) field = [CARD.to, card.rename.to];
-  else if (card.kind === 'start' && card.start?.prompt) field = [CARD.prompt, card.start.prompt];
+  else if (card.kind === 'start' && firstMessage) field = [CARD.prompt, firstMessage];
   else if (card.kind === 'compact' && card.focus) field = [CARD.focus, card.focus];
   const undoable = card.action?.undoable === true;
   return {
@@ -355,7 +357,11 @@ export function doneLine(card: MasterCard): DoneLine | null {
         ? CARD.stopAndArchive
         : CARD.undo
       : null,
-    status: card.action?.undone ? CARD.undone : CARD.doneRightAway,
+    status: card.action?.undone
+      ? CARD.undone
+      : card.action?.stale
+        ? CARD.undoStale(card.action.stale)
+        : CARD.doneRightAway,
   };
 }
 
@@ -422,3 +428,22 @@ export function repliesUnder(messages: readonly MasterMessage[]): Map<string, Ma
 /** The cards a person can still press, in a message: the ones the keys reach first. */
 export const pressable = (card: MasterCard): boolean =>
   card.state === 'open' || card.state === 'failed';
+
+/**
+ * Turning Act right away (masterConfirm auto) on asks first, the first time in a browser session;
+ * turning it off never asks. `confirmed`: this browser session confirmed it once already.
+ */
+export function rightAwayAsks(on: boolean, confirmed: boolean): boolean {
+  return on && !confirmed;
+}
+
+/**
+ * The setting's own warning for the confirmation: masterConfirm's description (the registry's)
+ * from "Act right away:" on, its first letter raised; the whole description when it has no such part.
+ */
+export function rightAwayWarning(description: string): string {
+  const head = `${MASTER_TEXT.rightAway}:`;
+  const at = description.indexOf(head);
+  const part = at >= 0 ? description.slice(at + head.length).trim() : description.trim();
+  return part.charAt(0).toUpperCase() + part.slice(1);
+}

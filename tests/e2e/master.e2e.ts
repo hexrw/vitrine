@@ -6,7 +6,7 @@
 // pressed, the replies under it; a permission prompt answered by the master's card; a reload
 // keeping the chat; 390 px.
 
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, HostedSessionsResponse } from '@shared/types';
@@ -273,8 +273,18 @@ test('Act right away: chosen in the header’s menu, a start done at once with i
 }) => {
   test.setTimeout(90_000);
   await page.goto('/master');
-  await page.getByRole('button', { name: 'More', exact: true }).click();
+  const menu = page.getByRole('button', { name: 'More', exact: true });
+  await menu.click();
   await page.getByRole('menuitemcheckbox', { name: 'Act right away' }).click();
+  // The first time in this browser session it asks, with the setting's own warning; Cancel leaves it off.
+  const confirm = page.getByRole('alertdialog', { name: 'Turn on Act right away?' });
+  await expect(confirm).toContainText('turn this on only if you read its chat');
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(page.locator('[data-acting-right-away]')).toHaveCount(0);
+  await menu.click();
+  await page.getByRole('menuitemcheckbox', { name: 'Act right away' }).click();
+  await confirm.getByRole('button', { name: 'Turn on' }).click();
   await expect(page.locator('[data-acting-right-away]')).toHaveText('Acting right away');
   try {
     await ask(page, 'start a session in shop that adds tax');
@@ -290,9 +300,85 @@ test('Act right away: chosen in the header’s menu, a start done at once with i
     await expect(line).toContainText('Put back');
     await expect(line.getByRole('button', { name: 'Stop and archive it' })).toHaveCount(0);
   } finally {
-    // Back to Ask with a card, as the other specs expect.
-    await page.getByRole('button', { name: 'More', exact: true }).click();
+    // Back to Ask with a card, as the other specs expect: turning it off never asks.
+    await menu.click();
+    await page.getByRole('menuitemcheckbox', { name: 'Act right away' }).click();
+    await expect(page.locator('[data-acting-right-away]')).toHaveCount(0);
+    await expect(confirm).toHaveCount(0);
+    // On again in the same browser session: no second question.
+    await menu.click();
+    await page.getByRole('menuitemcheckbox', { name: 'Act right away' }).click();
+    await expect(page.locator('[data-acting-right-away]')).toHaveText('Acting right away');
+    await expect(confirm).toHaveCount(0);
+    await menu.click();
     await page.getByRole('menuitemcheckbox', { name: 'Act right away' }).click();
     await expect(page.locator('[data-acting-right-away]')).toHaveCount(0);
   }
+});
+
+test('Send when idle: typed once the session’s turn ends, dropped when someone wrote to it first', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/master');
+  const headers = await token(page);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as {
+    projects: { name: string; roots: { path: string }[] }[];
+  };
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  // A folder whose fake claude writes each prompt to the session's transcript, as Claude Code does:
+  // what send when idle reads to see whether someone wrote first.
+  const folder = join(dirname(shop), 'idle-sends');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, '.transcript'), '');
+  const made = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: folder, title: 'Idle sends', cols: 100, rows: 30 },
+  });
+  expect(made.status()).toBe(201);
+  const id = ((await made.json()) as HostedSessionResponse).session.id;
+  const now = async () =>
+    (
+      (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse
+    ).sessions.find((s) => s.id === id);
+  await expect.poll(async () => (await now())?.claudeSessionId ?? null).not.toBeNull();
+  // The owner's own prompt, through the chat view's send.
+  const write = async (text: string) => {
+    const res = await page.request.post(`/api/hosted-sessions/${id}/chat/prompt`, {
+      headers,
+      data: { text },
+    });
+    expect(res.status()).toBe(200);
+  };
+  const askWhenIdle = async () => {
+    await box(page).focus();
+    await page.keyboard.type('@Idle');
+    await expect(page.getByRole('option', { name: /Idle sends/ })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('list', { name: 'Picked' })).toContainText('@Idle sends');
+    await page.keyboard.type('send it when its turn ends');
+    await page.keyboard.press('Enter');
+    const card = chat(page).locator('[data-master-card="send"]').last();
+    await expect(card.locator('[data-pending]')).toBeVisible();
+    await expect(card).toContainText('busy 1');
+    return card;
+  };
+
+  // Working: it waits, and is typed by the server once the turn ends, nobody having written.
+  await write('busy 12');
+  await expect.poll(async () => (await now())?.status).toBe('busy');
+  const typed = await askWhenIdle();
+  await expect(typed).toHaveAttribute('data-state', 'done', { timeout: 40_000 });
+  await expect.poll(async () => (await now())?.status, { timeout: 20_000 }).toBe('idle');
+
+  // Working again, and the owner writes to it before the turn ends: dropped, with why.
+  await write('turn 20');
+  await expect.poll(async () => (await now())?.status).toBe('busy');
+  const dropped = await askWhenIdle();
+  await write('Also check the links');
+  await expect(dropped).toHaveAttribute('data-state', 'stale', { timeout: 45_000 });
+  await expect(dropped).toContainText('someone wrote to it first');
 });

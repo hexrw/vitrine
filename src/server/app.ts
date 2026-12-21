@@ -131,7 +131,7 @@ import type { PlanLimitsService } from './limits.ts';
 import type { LoadLog } from './load-log.ts';
 import { reminderRoutes } from './reminder-routes.ts';
 import { sectionRoutes } from './section-routes.ts';
-import { settingsRoutes, writeRefused } from './settings-routes.ts';
+import { type SettingsRouteOptions, settingsRoutes, writeRefused } from './settings-routes.ts';
 import { skillRoutes } from './skill-routes.ts';
 import { suggestionRoutes } from './suggestion-routes.ts';
 import { usageRoutes } from './usage-routes.ts';
@@ -244,6 +244,8 @@ export interface AppOptions {
   loadLog?: LoadLog;
   /** The plan's limits (src/server/limits.ts), for GET /api/usage/limits; none when not given. */
   planLimits?: PlanLimitsService;
+  /** Keep this Mac awake's keeper, for the settings' routes (src/server/awake/keeper.ts). */
+  awake?: SettingsRouteOptions['awake'];
   /** Where icons' drawings come from (src/core/icon-source.ts); one is made when not given. */
   icons?: IconSource;
 }
@@ -481,6 +483,7 @@ export function createApp({
   icons = new IconSource({ allowed: () => getSettings(db).iconFetch !== false }),
   credentials,
   planLimits,
+  awake,
 }: AppOptions) {
   const app = new Hono();
   let githubCredentials: Credentials | undefined = credentials;
@@ -755,7 +758,7 @@ export function createApp({
 
   // ---------------------------------------------------------------- settings
 
-  settingsRoutes(app, db, { notify: () => hub.notify() });
+  settingsRoutes(app, db, { notify: () => hub.notify(), ...(awake ? { awake } : {}) });
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   reminderRoutes(app, db, { notify: () => hub.notify() });
   suggestionRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });

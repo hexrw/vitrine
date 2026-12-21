@@ -15,6 +15,7 @@ import {
   useRemoteSwitch,
   useRevokeDevice,
 } from '@/api/remote';
+import { keepAwakeQuery } from '@/api/settings';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,6 +36,7 @@ import { isPairedDevice, pairedDevice } from '@/features/remote/caller';
 import { whenLabel } from '@/lib/format-when';
 import { REMOTE } from '@/lib/glossary-remote';
 import { codeParts } from '@/lib/inline-code';
+import { KEEP_MAC_AWAKE_ANCHOR, KEEP_MAC_AWAKE_LABEL, remoteMacSleeps } from '@/lib/keep-awake';
 import { countdown, deviceLine, needsWarning, shownCode, switchLine, wayLine } from '@/lib/remote';
 import { matchesText } from '@/lib/settings-page';
 import { Group, Row } from './settings-group';
@@ -57,6 +59,7 @@ function OnTheMac({ anchor, query }: { anchor?: string; query: string }) {
       ) : (
         <>
           <SwitchRow status={status} match={found(REMOTE.switch)} query={query} />
+          <MacSleepsLine on={status.on} />
           {status.on && status.address && (
             <Row title={REMOTE.address} description={status.login ?? ''}>
               <code className="select-all font-mono text-sm" data-remote-address>
@@ -77,6 +80,31 @@ function OnTheMac({ anchor, query }: { anchor?: string; query: string }) {
         </>
       )}
     </Group>
+  );
+}
+
+/**
+ * Remote access on while nothing keeps this Mac awake: one quiet line, linking to Keep this Mac
+ * awake in the Sessions group (docs/remote.md, "While the Mac sleeps").
+ */
+function MacSleepsLine({ on }: { on: boolean }) {
+  const state = useQuery(keepAwakeQuery).data?.keepAwake;
+  if (!remoteMacSleeps(on, state)) return null;
+  return (
+    <p className="px-5 py-3 text-muted-foreground text-sm" data-mac-sleeps>
+      {REMOTE.macWillSleep}{' '}
+      <Button asChild variant="link" size="sm" className="h-auto p-0 text-link text-sm">
+        <a
+          href={`#${KEEP_MAC_AWAKE_ANCHOR}`}
+          onClick={(event) => {
+            event.preventDefault();
+            document.getElementById(KEEP_MAC_AWAKE_ANCHOR)?.scrollIntoView({ block: 'center' });
+          }}
+        >
+          {KEEP_MAC_AWAKE_LABEL}
+        </a>
+      </Button>
+    </p>
   );
 }
 

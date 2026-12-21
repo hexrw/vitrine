@@ -137,6 +137,11 @@ export interface SchedulerOptions {
    * Called on every tick with whether it is settled; it starts a turn and never waits for it.
    */
   checkIns?: (now: number, settled: boolean) => Promise<boolean>;
+  /**
+   * Also on every tick, first, never waited for: Keep this Mac awake evaluates again
+   * (src/server/awake/keeper.ts).
+   */
+  everyTick?: () => void;
 }
 
 /** How long a session must have been idle before it is put to sleep for its wake-up. */
@@ -228,10 +233,12 @@ export class Scheduler {
   #inflight = new Map<string, Promise<void>>();
   readonly #routines: RoutineRunner;
   readonly #afterSleep: SchedulerOptions['afterSleep'];
+  readonly #everyTick: () => void;
   readonly #checkIns: SchedulerOptions['checkIns'];
 
   constructor(options: SchedulerOptions) {
     this.#afterSleep = options.afterSleep;
+    this.#everyTick = options.everyTick ?? (() => {});
     this.#db = options.db;
     this.#notify = options.notify;
     this.#daemon = options.daemon ?? daemonCalls();
@@ -321,6 +328,11 @@ export class Scheduler {
   /** One tick: the clock, the sleeps, the owner's touches, the spend, then what came due. */
   async tick(): Promise<TickReport> {
     const report: TickReport = { gap: false, fired: [], held: [], queued: [], slept: [] };
+    try {
+      this.#everyTick();
+    } catch (error) {
+      console.error(error);
+    }
     if (this.#ticking) return report;
     this.#ticking = true;
     try {

@@ -43,6 +43,7 @@ import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
 import { AfterSleep } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
+import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
 import { ChatLive } from './chat-live.ts';
 import { longRequest } from './chat-routes.ts';
 import {
@@ -92,6 +93,8 @@ export interface WatchOptions {
   maxWaitMs?: number;
   /** The heavy slot: asked on every poll whether what the pages show of it changed. */
   slot?: { changed(): boolean };
+  /** The sessions' mirror changed (a session's state among it): Keep this Mac awake evaluates. */
+  sessionsChanged?: () => void;
 }
 
 /** Starts change detection; returns a function that stops it. */
@@ -105,6 +108,7 @@ export function watchChanges({
   indexer,
   sync: providers,
   slot,
+  sessionsChanged,
 }: WatchOptions): () => void {
   let synced: string | null = null;
   const sync = () => {
@@ -115,7 +119,10 @@ export function watchChanges({
       // Read only once it worked: a read that failed (the store locked by another process past
       // its wait) is made again by the next sweep, where the files no longer change.
       synced = signature;
-      if (changed) hub.notify();
+      if (changed) {
+        hub.notify();
+        sessionsChanged?.();
+      }
       // Where each live session's process runs, read once per process; the pages hear when read.
       void refreshWhere(readLive().values());
     } catch (error) {
@@ -223,6 +230,8 @@ export interface ServeOptions {
   gateSkip?: ReadonlySet<GateStep>;
   /** The way in remote access's switch uses (src/server/remote/); tests hand a fake. */
   way?: WayIn;
+  /** Keep this Mac awake's hold, power source and working sessions (tests hand fakes). */
+  awake?: Pick<MacAwakeOptions, 'hold' | 'power' | 'working'>;
 }
 
 export interface Running {
@@ -245,6 +254,7 @@ export function serve({
   remote: remoteOn,
   gateSkip,
   way,
+  awake: awakeOptions,
 }: ServeOptions = {}): Running {
   const db = open();
   const remote = new RemoteSwitch(remoteOn ?? null, { keepOpen: gateSkip?.has('off') ?? false });
@@ -252,6 +262,16 @@ export function serve({
   for (const name of sweepTemporary(homeDir()))
     console.warn(`vitrine: removed ${name}, left by a stopped backup or restore`);
   const hub = new ChangeHub();
+  // Keep this Mac awake (src/server/awake/, docs/remote.md "While the Mac sleeps"): the machine's
+  // idle sleep held off by one child of this server while the setting's condition holds;
+  // evaluated on the scheduler's tick and at once on a setting's, remote access's or a session's
+  // change. Off by default: then no child starts.
+  const awake = new MacAwake({
+    db,
+    remoteOn: () => remote.on !== null,
+    notify: () => hub.notify(),
+    ...awakeOptions,
+  });
   const indexer = new Indexer({ db, onChange: (ids) => hub.notify(ids) });
   const sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) });
   // What sessions do now, from their hooks; a held request's session status from its live file.
@@ -289,6 +309,7 @@ export function serve({
     gateLog,
     loadLog,
     planLimits,
+    awake: { state: () => awake.state(), changed: () => void awake.evaluate() },
     ...(github?.credentials ? { credentials: github.credentials } : {}),
   });
   // Hosted sessions' terminals: REST and a WebSocket relayed to the session daemon. The pages
@@ -386,6 +407,7 @@ export function serve({
       });
       return master.checkInTick(now, settled);
     },
+    everyTick: () => void awake.evaluate(),
   });
   // The New routine form's When box: words its reader refused, read by the helper's small model
   // (src/server/routine-when.ts), through the helper's SDK and claude (tests hand a fake).
@@ -409,6 +431,7 @@ export function serve({
     port: () => Number(server.port ?? port),
     changed: (on) => {
       if (!on) pairing.forget();
+      void awake.evaluate();
     },
   });
   // Pairing, "who am I" and forgetting itself: a remote caller's, past the bridge (routes.ts).
@@ -525,6 +548,7 @@ export function serve({
     indexer,
     sync: background ? sync : undefined,
     slot,
+    sessionsChanged: () => void awake.evaluate(),
   });
   // What the Inbox hears from the server itself (src/server/inbox-events.ts): a new schema, the
   // daemon started anew, sessions it resumed, plugins behind, caches about to run out.
@@ -660,6 +684,8 @@ export function serve({
     ],
     remote,
     async stop() {
+      // First: the hold's child goes whatever fails below (it would go with this process anyway).
+      awake.stop();
       clearInterval(purging);
       stopLoopWatch();
       setTaskSink(null);

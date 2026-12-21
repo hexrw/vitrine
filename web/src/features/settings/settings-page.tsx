@@ -30,7 +30,7 @@ import { toast } from 'sonner';
 import { startOptionsQuery } from '@/api/hosted';
 import { usePatchSettings } from '@/api/mutations';
 import { projectsQuery, settingsQuery } from '@/api/queries';
-import { useResetSettings } from '@/api/settings';
+import { keepAwakeQuery, useResetSettings } from '@/api/settings';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import {
   AlertDialog,
@@ -50,6 +50,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { InboxKindsEditor } from '@/features/inbox/inbox-kinds-editor';
+import { useRightAwaySwitch } from '@/features/master/right-away-switch';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { macOnlyHere } from '@/features/remote/caller';
 import { useShortcuts } from '@/features/shortcuts/registry';
@@ -60,8 +61,9 @@ import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { HOOKS } from '@/lib/glossary-chat';
 import { COMPOSIO, COMPOSIO_APPS } from '@/lib/glossary-composio';
 import { REMOTE, REMOTE_WORDS } from '@/lib/glossary-remote';
-import { SETTINGS, SETTINGS_PAGE } from '@/lib/glossary-settings';
+import { KEEP_MAC_AWAKE, SETTINGS, SETTINGS_PAGE } from '@/lib/glossary-settings';
 import { SLOT } from '@/lib/glossary-terminal';
+import { KEEP_MAC_AWAKE_ANCHOR, keepAwakeLine } from '@/lib/keep-awake';
 import { type ModeContext, partShows, settingsGroupShows } from '@/lib/modes';
 import type { SettingsSearch } from '@/lib/route-search';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
@@ -319,6 +321,23 @@ function Setting({
   );
 }
 
+/**
+ * Keep this Mac awake's two rows and, under them, what it does now (src/server/awake/, docs/remote.md
+ * "While the Mac sleeps"); Remote access's quiet line links here.
+ */
+function KeepMacAwakeRows({ ctx }: { ctx: Ctx }) {
+  const state = useQuery(keepAwakeQuery).data?.keepAwake;
+  return (
+    <div id={KEEP_MAC_AWAKE_ANCHOR} className="scroll-mt-32 divide-y">
+      <Setting ctx={ctx} setting="keepMacAwake" />
+      <Setting ctx={ctx} setting="keepAwakeOnBattery" />
+      <p className="px-5 py-3 text-muted-foreground text-sm" role="status" data-keep-awake-state>
+        {state ? keepAwakeLine(state) : KEEP_MAC_AWAKE.reading}
+      </p>
+    </div>
+  );
+}
+
 /** Every setting of a group back to its default, after a confirmation that lists them. */
 function GroupReset({
   ctx,
@@ -382,6 +401,8 @@ function GroupReset({
 const startFolder = new RegExp(FOLDER_PATTERN);
 
 const PLACED = new Set<string>([
+  'keepMacAwake',
+  'keepAwakeOnBattery',
   'theme',
   'accent',
   'glass',
@@ -570,15 +591,21 @@ export function SettingsPage({
   const searchId = useId();
 
   // Every change saves at once and says so; one toast at a time (the newest replaces it).
-  const save = (change: Partial<AppSettings>, done: string) =>
+  const store = (change: Partial<AppSettings>, done: string) =>
     patch.mutate(change, {
       onSuccess: () => toast.success(done, { id: 'settings-saved' }),
       onError: (error) =>
         toastFailure(SETTINGS.notSaved, error, {
           id: 'settings-saved',
-          retry: () => save(change, done),
+          retry: () => store(change, done),
         }),
     });
+  // Act right away goes through the Master page's own function: on asks first, once a session.
+  const rightAway = useRightAwaySwitch();
+  const save = (change: Partial<AppSettings>, done: string) =>
+    change.masterConfirm === undefined
+      ? store(change, done)
+      : rightAway.turn(change.masterConfirm === 'auto', () => store(change, done));
   const reset = (keys: string[], done: string) =>
     resetting.mutate(
       { keys },
@@ -657,6 +684,7 @@ export function SettingsPage({
 
   return (
     <PageFrame crumb={SETTINGS_PAGE} underBoard={false}>
+      {rightAway.dialog}
       <PageTitle>{SETTINGS_PAGE}</PageTitle>
       <p className="mt-1 text-muted-foreground">{SETTINGS.lead}</p>
       {/* The index first in the tab order: beside the settings on a wide screen, above them on a narrow one. */}
@@ -1043,6 +1071,7 @@ function Groups({
         <Setting ctx={ctx} setting="sessionEagerResume" />
         <Setting ctx={ctx} setting="sessionRestartWithinHours" />
         <Setting ctx={ctx} setting="sessionContinueAfterRestart" />
+        <KeepMacAwakeRows ctx={ctx} />
         {START_OPTION_SETTINGS.map((key) => {
           const def = defOf(key);
           // Until the daemon has been restarted it starts sessions without them: said on each row.

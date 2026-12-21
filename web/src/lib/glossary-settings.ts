@@ -87,6 +87,29 @@ export const SETTINGS = {
 } as const;
 
 /** The sample a terminal preview shows: a prompt, a command and what it printed. */
+/**
+ * Keep this Mac awake (docs/remote.md, "While the Mac sleeps"): the line under its two rows, what
+ * it does now. The machine's idle sleep, held off by Vitrine; never a session's Keep awake
+ * (LIFECYCLE.keepAwake in glossary-terminal.ts), which only keeps one session from being put to
+ * sleep. The setting's own name and choices come from the registry.
+ */
+export const KEEP_MAC_AWAKE = {
+  off: 'Off: Vitrine does not keep this Mac awake.',
+  holding: (what: string) => `Keeping this Mac awake: ${what}.`,
+  working: (n: number) => (n === 1 ? '1 session working' : `${n} sessions working`),
+  remote: 'remote access is on',
+  always: 'always',
+  notHolding: (why: string) => `Not holding: ${why}.`,
+  idleSessions: 'nothing is working',
+  idleRemote: 'remote access is off',
+  idleBoth: 'nothing is working and remote access is off',
+  battery: 'on battery',
+  unknownPower: 'the power source is not known, so it counts as battery',
+  couldNot: (problem: string) => `Could not hold: ${problem}.`,
+  /** The line while its state is not read yet. */
+  reading: 'Reading what it does now…',
+} as const;
+
 export const TERMINAL_SAMPLE = {
   prompt: '~/shop',
   command: 'bun test cart',
