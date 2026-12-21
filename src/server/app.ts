@@ -3,6 +3,7 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { type Context, Hono } from 'hono';
 import { getActivity, type IndexStatus } from '../core/activity.ts';
+import { carryOnViews } from '../core/after-sleep-store.ts';
 import { backupName, backupStream } from '../core/backup.ts';
 import * as browse from '../core/browse.ts';
 import { sessionCaches } from '../core/cache.ts';
@@ -546,6 +547,7 @@ export function createApp({
         ...wakeView(w),
         forecast: wakeForecast(w, { state: hosted?.state ?? 'sleeping', cache, context }),
       })),
+      carryOns: carryOnViews(db, id, Date.now()),
     } satisfies SessionResponse);
   });
 

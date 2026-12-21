@@ -531,3 +531,28 @@ test('Settings stays in view at the sidebar’s foot at 1440 by 900', async ({ p
   await foot.getByRole('link', { name: 'Settings' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
 });
+
+test('carry on after the Mac slept: three choices in Scheduling, the cache’s one chosen by default', async ({
+  page,
+}) => {
+  await resetAll(page.request);
+  await page.goto('/settings');
+  const main = page.getByRole('main');
+  const chooser = main.getByRole('combobox', { name: 'Carry on after the Mac slept', exact: true });
+  await chooser.scrollIntoViewIfNeeded();
+  await expect(chooser).toHaveText('Only while the cache is still valid');
+  await chooser.click();
+  const options = page.getByRole('option');
+  await expect(options).toHaveText(['Never', 'Only while the cache is still valid', 'Always']);
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
+  );
+  await page.getByRole('option', { name: 'Always', exact: true }).click();
+  await saved;
+  await expect(chooser).toHaveText('Always');
+  const read = async () =>
+    ((await (await page.request.get('/api/settings')).json()) as SettingsResponse).settings;
+  expect((await read()).afterSleep).toBe('always');
+  await resetAll(page.request);
+  expect((await read()).afterSleep).toBe('cache');
+});
