@@ -9,6 +9,7 @@ import type { HostedSession } from '@shared/types';
 import { COMPOSIO_PALETTE } from './composio';
 import { COMPOSIO_CONNECT_PALETTE, composioAppMenu } from './composio-apps';
 import { CONNECTIONS_PALETTE } from './connections';
+import { REMOTE_PALETTE } from './glossary-remote';
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, SCOPES } from './keymap';
 import {
@@ -67,6 +68,7 @@ const PALETTE_IDS = [
   ...Object.values(CONNECTIONS_PALETTE).map((e) => e.id),
   COMPOSIO_PALETTE.id,
   COMPOSIO_CONNECT_PALETTE.id,
+  ...Object.values(REMOTE_PALETTE).map((e) => e.id),
 ];
 
 /** Every row or page menu the lib builds, by the name its builder has. */
@@ -357,7 +359,9 @@ describe('what the simple mode shows', () => {
 
   test('Settings: the mode, Appearance, Sessions, the Inbox and the chat’s hooks', () => {
     const shown = Object.keys(SETTINGS_GROUPS).filter((g) => settingsGroupShows(g, SIMPLE));
-    expect(shown.sort()).toEqual(['appearance', 'chat-hooks', 'inbox', 'mode', 'sessions'].sort());
+    expect(shown.sort()).toEqual(
+      ['appearance', 'chat-hooks', 'inbox', 'mode', 'remote', 'sessions'].sort(),
+    );
     expect(settingsGroupShows('vault', SIMPLE_VAULT)).toBe(true);
     expect(settingsGroupShows('anything-new', SIMPLE)).toBe(false);
     expect(settingsGroupShows('anything-new', ADVANCED)).toBe(true);

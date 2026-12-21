@@ -5,6 +5,8 @@ import { createRoot } from 'react-dom/client';
 import { createQueryClient } from '@/api/queries';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppBoundary } from '@/features/errors/error-host';
+import { askWho, setWho } from '@/features/remote/caller';
+import { asksWho, firstScreen } from '@/lib/remote';
 import { createAppRouter } from '@/router';
 import '@/styles/app.css';
 
@@ -35,11 +37,18 @@ function LateToaster() {
   );
 }
 
-const queryClient = createQueryClient();
-const router = createAppRouter(queryClient);
-const root = document.getElementById('root');
+/** A device not paired yet sees this alone (remote access); its own chunk. */
+const PairingScreen = lazy(() =>
+  import('@/features/remote/pairing-screen').then((m) => ({ default: m.PairingScreen })),
+);
+/** Over HTTPS, when "who am I" got no answer: no app, a line and Try again; the same chunk. */
+const NoAnswerScreen = lazy(() =>
+  import('@/features/remote/pairing-screen').then((m) => ({ default: m.NoAnswerScreen })),
+);
 
-if (root) {
+function drawApp(root: HTMLElement): void {
+  const queryClient = createQueryClient();
+  const router = createAppRouter(queryClient);
   createRoot(root).render(
     <StrictMode>
       {/* Says what failed when the router or a provider breaks; pages have their own. */}
@@ -53,4 +62,30 @@ if (root) {
       </AppBoundary>
     </StrictMode>,
   );
+}
+
+/** The pairing screen, and nothing that loads the app's data: no router, no queries. */
+function drawPairing(root: HTMLElement, answered: boolean): void {
+  createRoot(root).render(
+    <StrictMode>
+      <AppBoundary>
+        <Suspense fallback={null}>{answered ? <PairingScreen /> : <NoAnswerScreen />}</Suspense>
+      </AppBoundary>
+    </StrictMode>,
+  );
+}
+
+const root = document.getElementById('root');
+
+if (root) {
+  // This Mac's own page (http) draws at once; over HTTPS the page first asks who it is.
+  if (!asksWho(window.location.protocol)) drawApp(root);
+  else {
+    void askWho().then((who) => {
+      setWho(who);
+      const screen = firstScreen(window.location.protocol, who);
+      if (screen === 'app') drawApp(root);
+      else drawPairing(root, screen === 'pairing');
+    });
+  }
 }

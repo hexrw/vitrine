@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
-import { createDevice, deviceBook } from '../src/core/devices.ts';
+import { createDevice, deviceActions, deviceBook } from '../src/core/devices.ts';
 import { allowedNames } from '../src/core/host-names.ts';
 import { getHosted } from '../src/core/hosted.ts';
 import * as t from '../src/core/schema.ts';
@@ -622,7 +622,12 @@ describe('the gate in front of the terminal WebSocket', () => {
   function upgrade(
     change: Record<string, string | null> = {},
     query = `token=${token}`,
-  ): Promise<{ status: number; closed: Promise<void>; end: () => void }> {
+  ): Promise<{
+    status: number;
+    closed: Promise<void>;
+    end: () => void;
+    send: (text: string) => void;
+  }> {
     const headers: Record<string, string> = {
       Host: NAME,
       'X-Forwarded-For': '100.64.0.9',
@@ -662,14 +667,24 @@ describe('the gate in front of the terminal WebSocket', () => {
           if (end < 0) return;
           if (!answered) {
             answered = true;
-            resolve({ status: statusOf(all), closed, end: () => socket?.destroy() });
+            resolve({
+              status: statusOf(all),
+              closed,
+              end: () => socket?.destroy(),
+              send: (text) => socket?.write(masked(text)),
+            });
           }
           if (opcodes(all.subarray(end + 4)).includes(8)) onClosed();
         });
         socket.on('close', () => {
           if (!answered) {
             answered = true;
-            resolve({ status: statusOf(Buffer.concat(chunks)), closed, end: () => {} });
+            resolve({
+              status: statusOf(Buffer.concat(chunks)),
+              closed,
+              end: () => {},
+              send: () => {},
+            });
           }
           onClosed();
         });
@@ -696,6 +711,70 @@ describe('the gate in front of the terminal WebSocket', () => {
       refused.end();
       expect(`${check} ${refused.status}`).toBe(`${check} ${status}`);
     }
+  });
+
+  /** A short text frame as a browser sends it: masked. */
+  function masked(text: string): Buffer {
+    const payload = Buffer.from(text);
+    const mask = Buffer.from([0x11, 0x22, 0x33, 0x44]);
+    const body = Buffer.from(payload.map((byte, i) => byte ^ (mask[i % 4] ?? 0)));
+    return Buffer.concat([Buffer.from([0x81, 0x80 | payload.length]), mask, body]);
+  }
+
+  test("a device's size never reaches the Mac's terminal: not on attach, not on resize", async () => {
+    const own = `127.0.0.1:${gated.port}`;
+    const local = new WebSocket(
+      `ws://${own}/api/hosted-sessions/${id}/terminal?token=${token}&cols=100&rows=30`,
+      { headers: { Origin: `http://${own}` } },
+    );
+    const sizes: number[] = [];
+    local.onmessage = (e) => {
+      if (typeof e.data !== 'string') return;
+      const m = JSON.parse(e.data) as { t: string; cols?: number };
+      if (m.t === 'size' && typeof m.cols === 'number') sizes.push(m.cols);
+    };
+    await until(() => sizes.includes(100), 'the Mac viewer at its size');
+    const phone = await upgrade({}, `token=${token}&cols=40&rows=12`);
+    expect(phone.status).toBe(101);
+    await Bun.sleep(300);
+    phone.send(JSON.stringify({ t: 'resize', cols: 41, rows: 12 }));
+    await Bun.sleep(700);
+    expect(sizes.filter((cols) => cols === 40 || cols === 41)).toEqual([]);
+    // The same message from this machine is taken: the path above is live.
+    local.send(JSON.stringify({ t: 'resize', cols: 90, rows: 25 }));
+    await until(() => sizes.includes(90), "the Mac viewer's resize");
+    phone.end();
+    local.close();
+  });
+
+  test("a device's terminal is in its record of writes as it opens", async () => {
+    const open = await upgrade();
+    expect(open.status).toBe(101);
+    const deviceId = deviceBook(db).find(cookie.slice(DEVICE_COOKIE.length + 1))?.id ?? '';
+    const terminal = () => deviceActions(db, deviceId).find((a) => a.method === 'WS');
+    await until(() => terminal() !== undefined, "the device's record");
+    expect(terminal()).toMatchObject({
+      path: `/api/hosted-sessions/${id}/terminal`,
+      sessionId: id,
+      status: 101,
+    });
+    open.end();
+  });
+
+  test("Revoke (endDevice) closes that device's WebSocket and leaves another device's open", async () => {
+    // The device revoked is one of its own: a revoked device stays ended, and later tests use
+    // the shared one.
+    const tablet = `${DEVICE_COOKIE}=${createDevice(db, { name: 'Tablet', login: OWNER }).token}`;
+    const first = await upgrade({ Cookie: tablet });
+    const second = await upgrade();
+    expect([first.status, second.status]).toEqual([101, 101]);
+    const firstId = deviceBook(db).find(tablet.slice(DEVICE_COOKIE.length + 1))?.id ?? '';
+    remote.endDevice(firstId);
+    const outcome = (open: { closed: Promise<void> }) =>
+      Promise.race([open.closed.then(() => 'closed'), Bun.sleep(1500).then(() => 'open')]);
+    expect(await Promise.all([outcome(first), outcome(second)])).toEqual(['closed', 'open']);
+    first.end();
+    second.end();
   });
 
   test('10 off: an open WebSocket of a device closes when remote access goes off', async () => {

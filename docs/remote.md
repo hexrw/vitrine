@@ -1,0 +1,79 @@
+# Remote access
+
+Remote access lets a paired phone, or any paired device, use this Mac's sessions from its browser over the owner's private network. It is off until the owner turns it on in Settings on the Mac, and only the Mac turns it on, pairs a device or revokes one. Every request still meets the gate first ([architecture.md](architecture.md), "How a request is checked"); this page covers what the switch, the way in and pairing add to it.
+
+## The way in
+
+A way in is what carries a device's requests to the server on loopback and says who sent them. The switch knows only its interface (`WayIn` in `src/server/remote/way-in.ts`): `check()` (can it be used, the Mac's remote name, the owner's login), `on(port)`, `off(port)` and `status(port)`. One way is built: Tailscale's own proxy, `tailscale serve` (`src/server/remote/tailscale.ts`), the only file of the code that runs Tailscale's command. Another way, a VPN's address with the owner's own certificate, would be a second implementation; nothing outside `src/server/remote/` would change.
+
+The program is `VITRINE_TAILSCALE_BIN` when set (tests and the e2e server name a fake), else `tailscale` on `PATH`, `/usr/local/bin` or `/opt/homebrew/bin` (the Mac app's two-line script that runs its own binary), else the app's binary, `/Applications/Tailscale.app/Contents/MacOS/Tailscale`. Each command runs through `runCommand` with a deadline (10 s for reads, 30 s for serving):
+
+| Call | Runs | When |
+|---|---|---|
+| `check()` | `tailscale status --json` | Settings' state while off, every On, the server's start |
+| `status()` | `tailscale serve status --json` | before and after On, before Off, the server's start |
+| `on()` | `tailscale serve --bg --https=443 http://127.0.0.1:<port>` | only when port 443 serves nothing |
+| `off()` | `tailscale serve --https=443 off` | only when what 443 serves is this server's, or cannot be read |
+
+It never runs `tailscale funnel` or `tailscale serve reset`, and never takes over a port another service uses.
+
+`check()` reads `BackendState` (`Running`; `NeedsLogin` is "not signed in"), `Self.DNSName` (the remote name, without its trailing dot), `CertDomains` (the name must be there: HTTPS certificates are on) and the login of `User[Self.UserID]` (none for a tagged machine). `status()` reads the serve config: this server's is exactly TCP 443 with HTTPS and one web host `<name>:443` whose only handler, `/`, proxies to `http://127.0.0.1:<port>`; with Funnel on it, it is "open to the internet". An empty config (`{}`, or the words "No serve config") is "nothing served"; anything else on 443 is someone else's; an answer that does not have this shape is "unknown", which never counts as on, and On refuses rather than guess.
+
+The refusals, each with what to do: not installed; not running or not connected; not signed in; no name on the tailnet (MagicDNS off); HTTPS certificates not enabled for the tailnet; no login (a tagged machine); port 443 already serving something else; port 443 open to the internet; what is served cannot be read; the serve command failed (its first line); served, but read back as something else (undone with the off form).
+
+## The switch
+
+`src/server/remote/switch.ts`, with its routes in `src/server/remote/routes.ts`.
+
+- **On:** the first time, the owner confirms that the Mac's name enters public certificate logs (a certificate is asked for the name; only the name becomes public, nothing outside the private network can reach the Mac). Then the way in checks, serves this server and reads it back; only then does the gate learn the remote name and the owner's login (`RemoteSwitch.turnOn`), so its checks 3 to 8 go live. The address is `https://<name>`.
+- **Off:** the gate forgets the name first (check 10: the next remote request is refused, every answer, stream and WebSocket a device holds open ends at once), the pairing code is forgotten, then the way in stops serving.
+- **State:** `remote.json` in the data folder (0600): on or off, the remote name and the owner's login recorded as it was turned on, since when, whether the warning was confirmed, and why it went off by itself. It is no setting: `vitrine settings`, the helper and `PATCH /api/settings` cannot write it.
+- **The server's start:** a stored On is believed only when the way in still serves this server under the same name and the owner's login is the same; until that is read, remote access is off. Otherwise it is off, with the reason shown in Settings, and what is served to this server is stopped.
+
+## Pairing
+
+1. On the Mac: Settings, Remote access, Pair a device. A code of 8 characters from `ACDEFGHJKMNPQRTVWXY34679` (no `0 O 1 I L 2 Z 5 S 8 B U`) shows for 5 minutes.
+2. On the device: open the address. Without a device cookie the page asks `GET /api/remote/whoami` and shows the pairing screen alone, in its own chunk; nothing of the app's data loads before pairing.
+3. The device sends `POST /api/remote/pair {code, name}`. A name left empty is taken from the browser ("iPhone, Safari").
+
+The rules (`src/server/remote/pairing.ts`): one live code, kept in memory only as its SHA-256; a new code replaces the old one; it works once; five wrong tries burn it; it is forgotten when remote access goes off. Every answer does the same work: the typed code is hashed whole and compared in constant time with the live hash (or a stand-in when none is live), and the route answers no sooner than 400 ms after the request, right or wrong. One caller (the address the way in names and the login) may try 10 times in 10 minutes, then gets 429.
+
+A right code creates the device (`createDevice`, `src/core/devices.ts`: the store keeps only the token's SHA-256) and sets its cookie: `__Host-vitrine-device=<32 random bytes>; Path=/; Max-Age=7776000; Secure; HttpOnly; SameSite=Strict`. The Inbox says "A device was paired" (kind `remote-device`).
+
+Settings lists each device with when it was paired and last seen, and what it changed (its writes, `deviceActions`). **Revoke** (after a confirmation) ends that device's open answers, streams and WebSockets at once and leaves every other device's; the Inbox says "A device was revoked". A device unused for 30 days is let in no more. A device may **Forget this device** for itself (`POST /api/remote/forget`), nothing else of this list.
+
+## What a device can and cannot do
+
+A paired device does all session work, as a shell on the Mac with the owner's rights: the Sessions page, chat and terminal, approvals, New session, the Inbox and To do. It sees the app in the simple mode, as a phone. Its terminal never sends its size, neither on attaching nor as a resize, and the bridge drops both for a device, so the phone never shrinks the Mac's view. It never reaches the Mac-only list (`src/server/mac-only.ts`): remote access and its devices, the store and backups, the vault, hooks, Skills, the slot's configuration, logins and the Mac-only settings, which Settings shows read-only on a device, saying "only on the Mac".
+
+An unpaired remote caller reaches the app's shell (the built UI's files), `GET /api/remote/whoami` and `POST /api/remote/pair`, in exactly those spellings; everything else answers 401.
+
+## Routes
+
+| Route | Who | Answers |
+|---|---|---|
+| `GET /api/remote` | this board's page on this Mac | on or off, the address, the way in's state or refusal |
+| `POST /api/remote/on` `{acknowledged?}` | the same | the state after: on, or off with the refusal |
+| `POST /api/remote/off` | the same | the state after |
+| `POST /api/remote/pair-code` | the same | `{code, expiresAt, now}`; 409 while off |
+| `GET /api/remote/devices` | the same | each device, with its latest writes |
+| `POST /api/remote/devices/:id/revoke` | the same | the devices after; 404 for no such live device |
+| `GET /api/remote/whoami` | anyone | who the gate says is asking, the device, the Mac-only settings |
+| `POST /api/remote/pair` `{code, name?}` | an unpaired remote caller | the device and its cookie; 403 wrong code, 409 paired already, 429 too many tries |
+| `POST /api/remote/forget` | a paired device | `{ok: true}`, the cookie removed |
+
+The first six are on the terminal bridge (the terminal token) and the Mac-only list, and answer only this board's own page: `Sec-Fetch-Site: same-origin`, which every browser sends and a command does not, and a local caller. A hosted session's own call is refused as far as the server can tell; a local process that forges headers is already the owner (README, threat model).
+
+## Turning it off by hand
+
+If Vitrine cannot (the server is down, or a stored On was not verified), run on the Mac:
+
+```sh
+tailscale serve --https=443 off
+```
+
+`tailscale serve status` should then answer that nothing is served. Away from the Mac, remove the device from the tailnet in Tailscale's admin console; its cookie stays valid until it is revoked at the Mac.
+
+## Not built yet
+
+A QR code of the address (no QR part exists yet; it waits for the installed app), the cookie's renewal when "last seen" is written, a page of each device's records (they are listed under the device in Settings), and the installed app's own pairing.

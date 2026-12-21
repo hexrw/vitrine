@@ -1,0 +1,353 @@
+// Settings: Remote access (docs/remote.md). On the Mac: the switch with its state, address and the
+// way in's line (or its refusal and what to do), the certificate logs' warning before the first
+// On, Pair a device with its code and countdown, and the paired devices with Revoke and what each
+// changed. On a paired device: This device, and Forget this device. Remote access, pairing and the
+// devices change only on the Mac (the server refuses a device; this page does not offer it).
+import type { RemoteDevice, RemotePairCodeResponse, RemoteStatusResponse } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useId, useState } from 'react';
+import { toast } from 'sonner';
+import {
+  remoteDevicesQuery,
+  remoteQuery,
+  useForgetDevice,
+  usePairCode,
+  useRemoteSwitch,
+  useRevokeDevice,
+} from '@/api/remote';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
+import { toastFailure } from '@/features/errors/toast-failure';
+import { isPairedDevice, pairedDevice } from '@/features/remote/caller';
+import { whenLabel } from '@/lib/format-when';
+import { REMOTE } from '@/lib/glossary-remote';
+import { countdown, deviceLine, needsWarning, shownCode, switchLine, wayLine } from '@/lib/remote';
+import { matchesText } from '@/lib/settings-page';
+import { Group, Row } from './settings-group';
+
+/** `query`: the Settings page's search; the rows it finds are marked. */
+export function RemoteSection({ anchor, query = '' }: { anchor?: string; query?: string }) {
+  if (isPairedDevice()) return <ThisDevice anchor={anchor} />;
+  return <OnTheMac anchor={anchor} query={query} />;
+}
+
+function OnTheMac({ anchor, query }: { anchor?: string; query: string }) {
+  const found = (...words: string[]) => query !== '' && matchesText(words.join(' '), query);
+  const status = useQuery(remoteQuery).data;
+  return (
+    <Group title={REMOTE.title} description={REMOTE.about} anchor={anchor}>
+      {!status ? (
+        <div className="p-5">
+          <Skeleton className="h-5 w-48" />
+        </div>
+      ) : (
+        <>
+          <SwitchRow status={status} match={found(REMOTE.switch)} query={query} />
+          {status.on && status.address && (
+            <Row title={REMOTE.address} description={status.login ?? ''}>
+              <code className="select-all font-mono text-sm" data-remote-address>
+                {status.address}
+              </code>
+            </Row>
+          )}
+          <PairRow on={status.on} match={found(REMOTE.pair, REMOTE.pairHint)} query={query} />
+          <Devices match={found(REMOTE.devices, REMOTE.devicesHint)} query={query} />
+          <Row
+            title={REMOTE.offByHand}
+            description={REMOTE.offByHandHint}
+            match={found(REMOTE.offByHand)}
+            query={query}
+          >
+            <code className="select-all font-mono text-sm">{status.offByHand}</code>
+          </Row>
+        </>
+      )}
+    </Group>
+  );
+}
+
+function SwitchRow({
+  status,
+  match,
+  query,
+}: {
+  status: RemoteStatusResponse;
+  match: boolean;
+  query: string;
+}) {
+  const id = useId();
+  const turn = useRemoteSwitch();
+  const [warn, setWarn] = useState(false);
+  const run = (on: boolean, acknowledged = false) =>
+    turn.mutate(
+      { on, acknowledged },
+      {
+        onSuccess: (next) => {
+          if (next.on === on) {
+            toast.success(on ? REMOTE.turnedOn : REMOTE.turnedOff, { id: 'remote-switch' });
+          } else if (on && next.refusal && next.refusal.code !== 'certificates') {
+            toast.error(REMOTE.couldNotTurnOn, {
+              id: 'remote-switch',
+              description: next.refusal.words,
+            });
+          }
+        },
+        onError: (error) => toastFailure(REMOTE.couldNotTurnOn, error, { id: 'remote-switch' }),
+      },
+    );
+  const way = wayLine(status);
+  const problem = !status.on && status.refusal && status.refusal.code !== 'certificates';
+  return (
+    <>
+      <Row
+        title={REMOTE.switch}
+        htmlFor={id}
+        match={match}
+        query={query}
+        description={
+          <>
+            {turn.isPending
+              ? turn.variables?.on
+                ? REMOTE.turningOn
+                : REMOTE.turningOff
+              : switchLine(status)}
+            {way && (
+              <span
+                className={problem ? 'block font-medium text-waiting-ink' : 'block'}
+                data-remote-way={problem ? status.refusal?.code : 'ready'}
+              >
+                {way}
+              </span>
+            )}
+            {status.offReason && !status.on && (
+              <span className="block" data-remote-off-reason>
+                {REMOTE.wentOff}: {status.offReason}
+              </span>
+            )}
+          </>
+        }
+      >
+        <Switch
+          id={id}
+          checked={status.on}
+          disabled={turn.isPending || (!status.on && !status.ready)}
+          onCheckedChange={(on) => {
+            if (on && needsWarning(status)) setWarn(true);
+            else run(on);
+          }}
+        />
+      </Row>
+      <AlertDialog open={warn} onOpenChange={setWarn}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{REMOTE.certificatesTitle}</AlertDialogTitle>
+            <AlertDialogDescription>{REMOTE.certificatesBody}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{REMOTE.cancel}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => run(true, true)}>
+              {REMOTE.certificatesConfirm}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+/** Ticks once a second while a code is shown. */
+function useNow(running: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [running]);
+  return now;
+}
+
+function PairRow({ on, match, query }: { on: boolean; match: boolean; query: string }) {
+  const pair = usePairCode();
+  const [code, setCode] = useState<RemotePairCodeResponse | null>(null);
+  // The server's clock against this one's: the countdown is the server's 5 minutes.
+  const [skew, setSkew] = useState(0);
+  const now = useNow(code !== null);
+  const left = code ? countdown(code.expiresAt, now + skew) : null;
+  useEffect(() => {
+    if (!on) setCode(null);
+  }, [on]);
+  const issue = () =>
+    pair.mutate(undefined, {
+      onSuccess: (next) => {
+        setSkew(next.now - Date.now());
+        setCode(next);
+      },
+      onError: (error) => toastFailure(REMOTE.pair, error),
+    });
+  return (
+    <Row
+      title={REMOTE.pair}
+      description={on ? REMOTE.pairHint : REMOTE.pairNeedsOn}
+      match={match}
+      query={query}
+    >
+      {code && left ? (
+        <div className="flex items-center gap-3" data-pair-code>
+          <code className="font-mono text-lg tracking-widest">{shownCode(code.code)}</code>
+          <span className="text-muted-foreground text-sm tabular-nums">{REMOTE.left(left)}</span>
+        </div>
+      ) : (
+        <div className="flex items-center gap-3">
+          {code && <span className="text-muted-foreground text-sm">{REMOTE.codeOver}</span>}
+          <Button size="sm" disabled={!on || pair.isPending} onClick={issue}>
+            {code ? REMOTE.newCode : REMOTE.pair}
+          </Button>
+        </div>
+      )}
+    </Row>
+  );
+}
+
+function Devices({ match, query }: { match: boolean; query: string }) {
+  const list = useQuery(remoteDevicesQuery).data;
+  const now = list?.now ?? Date.now();
+  const when = (ms: number) => whenLabel(ms, now);
+  return (
+    <Row title={REMOTE.devices} description={REMOTE.devicesHint} match={match} query={query} wide>
+      {!list ? (
+        <Skeleton className="h-5 w-48" />
+      ) : list.devices.length === 0 ? (
+        <p className="text-muted-foreground text-sm">{REMOTE.noDevices}</p>
+      ) : (
+        <ul className="grid gap-3" data-remote-devices>
+          {list.devices.map((device) => (
+            <DeviceItem key={device.id} device={device} now={now} when={when} />
+          ))}
+        </ul>
+      )}
+    </Row>
+  );
+}
+
+function DeviceItem({
+  device,
+  now,
+  when,
+}: {
+  device: RemoteDevice;
+  now: number;
+  when: (ms: number) => string;
+}) {
+  const revoke = useRevokeDevice();
+  return (
+    <li className="rounded-md border px-3 py-2" data-device={device.id}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-medium text-sm">{device.name}</p>
+          <p className="text-muted-foreground text-sm">{deviceLine(device, now, when)}</p>
+        </div>
+        {device.revokedAt === null && (
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="outline" size="sm" disabled={revoke.isPending}>
+                {REMOTE.revoke}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{REMOTE.revokeTitle(device.name)}</AlertDialogTitle>
+                <AlertDialogDescription>{REMOTE.revokeBody}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{REMOTE.cancel}</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() =>
+                    revoke.mutate(device.id, {
+                      onSuccess: () => toast.success(REMOTE.revokedDone(device.name)),
+                      onError: (error) => toastFailure(REMOTE.revoke, error),
+                    })
+                  }
+                >
+                  {REMOTE.revoke}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
+      </div>
+      <Collapsible>
+        <CollapsibleTrigger asChild>
+          <Button variant="link" size="sm" className="h-auto p-0 text-link text-sm">
+            {REMOTE.records}
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          {device.actions.length === 0 ? (
+            <p className="text-muted-foreground text-sm">{REMOTE.noRecords}</p>
+          ) : (
+            <ul className="mt-1 grid gap-0.5 font-mono text-xs">
+              {device.actions.map((a) => (
+                <li key={`${a.at}-${a.method}-${a.path}`}>
+                  {when(a.at)} {a.method} {a.path} {a.status ?? ''}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CollapsibleContent>
+      </Collapsible>
+    </li>
+  );
+}
+
+function ThisDevice({ anchor }: { anchor?: string }) {
+  const device = pairedDevice();
+  const forget = useForgetDevice();
+  return (
+    <Group title={REMOTE.thisDevice} description={REMOTE.thisDeviceHint} anchor={anchor}>
+      <Row
+        title={device?.name ?? REMOTE.thisDevice}
+        description={device ? REMOTE.pairedOn(whenLabel(device.pairedAt, Date.now())) : ''}
+      >
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button variant="outline" size="sm" disabled={forget.isPending}>
+              {REMOTE.forget}
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{REMOTE.forgetTitle}</AlertDialogTitle>
+              <AlertDialogDescription>{REMOTE.forgetBody}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{REMOTE.cancel}</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() =>
+                  forget.mutate(undefined, {
+                    onSuccess: () => window.location.replace('/'),
+                    onError: (error) => toastFailure(REMOTE.forget, error),
+                  })
+                }
+              >
+                {REMOTE.forget}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </Row>
+    </Group>
+  );
+}

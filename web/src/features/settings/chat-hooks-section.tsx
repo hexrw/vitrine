@@ -9,9 +9,11 @@ import { chatHooksQuery } from '@/api/chat';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useInstallHooks } from '@/features/chat/hooks-note';
+import { isPairedDevice } from '@/features/remote/caller';
 import { useNow } from '@/hooks/use-now';
 import { ago, stamp } from '@/lib/format';
 import { HOOKS } from '@/lib/glossary-chat';
+import { REMOTE } from '@/lib/glossary-remote';
 import { matchesText } from '@/lib/settings-page';
 import { Group, Row } from './settings-group';
 
@@ -78,15 +80,22 @@ export function ChatHooksSection({ anchor, query = '' }: { anchor?: string; quer
             match={found(HOOKS.install)}
             query={query}
           >
-            <Button
-              variant={state.hooks.every((h) => h.state === 'here') ? 'outline' : 'default'}
-              size="sm"
-              disabled={install.pending || state.base === null}
-              onClick={install.run}
-            >
-              <Download aria-hidden="true" />
-              {HOOKS.install}
-            </Button>
+            {isPairedDevice() ? (
+              // Installing hooks is Mac-only (src/server/mac-only.ts): read-only on a device.
+              <span className="text-muted-foreground text-sm" data-only-on-mac>
+                {REMOTE.onlyOnMac}
+              </span>
+            ) : (
+              <Button
+                variant={state.hooks.every((h) => h.state === 'here') ? 'outline' : 'default'}
+                size="sm"
+                disabled={install.pending || state.base === null}
+                onClick={install.run}
+              >
+                <Download aria-hidden="true" />
+                {HOOKS.install}
+              </Button>
+            )}
           </Row>
           <Row title={state.command} description={HOOKS.terminal}>
             <Button variant="outline" size="sm" onClick={copy}>

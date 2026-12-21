@@ -298,6 +298,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'remote-device',
+    label: 'Paired devices',
+    description:
+      'Remote access was turned on, a device was paired with this Mac for it, or a paired device was revoked, from Settings or by itself.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'vault',
     label: 'Vault',
     description:

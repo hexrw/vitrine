@@ -42,6 +42,40 @@ writeFileSync(
     mode: 0o755,
   },
 );
+// Remote access's way in, faked: a tailscale in the state a spec writes to tailscale-state
+// (absent: signed out; running, stopped, no-https, tagged, or taken: port 443 served by something
+// else), keeping what `serve --bg` serves in tailscale-serve.json until the off form removes it.
+// The real one never runs here (tests/e2e/remote.e2e.ts).
+writeFileSync(
+  join(root, 'fake-tailscale'),
+  `#!/bin/sh
+dir='${root}'
+state=$(cat "$dir/tailscale-state" 2>/dev/null || echo signed-out)
+name=mac.example.ts.net
+self='"Self":{"DNSName":"'$name'.","UserID":7'
+user='"User":{"7":{"LoginName":"someone@github"}}'
+case "$1 $2" in
+  "status --json")
+    case "$state" in
+      signed-out) echo '{"BackendState":"NeedsLogin"}'; exit 1 ;;
+      stopped) echo '{"BackendState":"Stopped"}' ;;
+      no-https) echo '{"BackendState":"Running","CertDomains":[],'"$self"'},'"$user"'}' ;;
+      tagged) echo '{"BackendState":"Running","CertDomains":["'$name'"],'"$self"',"Tags":["tag:server"]},'"$user"'}' ;;
+      *) echo '{"BackendState":"Running","CertDomains":["'$name'"],'"$self"'},'"$user"'}' ;;
+    esac ;;
+  "serve status")
+    if [ "$state" = taken ]; then
+      echo '{"TCP":{"443":{"HTTPS":true}},"Web":{"'$name':443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}}}}'
+    elif [ -f "$dir/tailscale-serve.json" ]; then cat "$dir/tailscale-serve.json"
+    else echo '{}'; fi ;;
+  "serve --bg")
+    printf '{"TCP":{"443":{"HTTPS":true}},"Web":{"%s:443":{"Handlers":{"/":{"Proxy":"%s"}}}}}\\n' "$name" "$4" > "$dir/tailscale-serve.json" ;;
+  "serve --https=443") rm -f "$dir/tailscale-serve.json" ;;
+  *) echo 'fake: not run' >&2; exit 2 ;;
+esac
+`,
+  { mode: 0o755 },
+);
 // VITRINE_ROOT goes too: a run started from a terminal of an installed Vitrine inherits that
 // install's root, and the page served would be the install's build, not this checkout's.
 for (const key of Object.keys(process.env)) {
@@ -59,6 +93,7 @@ Object.assign(process.env, {
   VITRINE_SESSION_CLAUDE: fakeClaude,
   VITRINE_NOTIFY_LOG: join(root, 'notify.log'),
   VITRINE_HERDR_BIN: join(root, 'no-herdr'),
+  VITRINE_TAILSCALE_BIN: join(root, 'fake-tailscale'),
   // Where a session that runs elsewhere runs: the process table a spec writes to ps-table, else
   // none (only "Running elsewhere" is known), never this machine's own.
   VITRINE_PS_BIN: join(root, 'fake-ps'),

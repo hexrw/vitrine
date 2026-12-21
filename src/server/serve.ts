@@ -62,6 +62,11 @@ import { PlanLimitsService, readAlone } from './limits.ts';
 import { LoadLog } from './load-log.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
+import { Pairing } from './remote/pairing.ts';
+import { isOpenRemotePath, openRemoteApp, REMOTE_PREFIX } from './remote/routes.ts';
+import { RemoteAccess } from './remote/switch.ts';
+import { tailscale } from './remote/tailscale.ts';
+import type { WayIn } from './remote/way-in.ts';
 import { WhenReader } from './routine-when.ts';
 import { Scheduler } from './scheduler.ts';
 import { ServerSlot } from './slot-routes.ts';
@@ -216,6 +221,8 @@ export interface ServeOptions {
   remote?: RemoteOn;
   /** Test only: the gate's checks switched off, one at a time, to prove each test red. */
   gateSkip?: ReadonlySet<GateStep>;
+  /** The way in remote access's switch uses (src/server/remote/); tests hand a fake. */
+  way?: WayIn;
 }
 
 export interface Running {
@@ -237,6 +244,7 @@ export function serve({
   improve: improveOptions,
   remote: remoteOn,
   gateSkip,
+  way,
 }: ServeOptions = {}): Running {
   const db = open();
   const remote = new RemoteSwitch(remoteOn ?? null, { keepOpen: gateSkip?.has('off') ?? false });
@@ -385,6 +393,20 @@ export function serve({
     },
     logCall: (line) => console.log(`vitrine: ${line}`),
   });
+  // Remote access's switch (src/server/remote/switch.ts): off until the owner turns it on in
+  // Settings; a stored On is checked against the way in before the gate believes it.
+  // Pairing's code lives in memory only, and goes when remote access goes off.
+  const pairing = new Pairing();
+  const remoteAccess = new RemoteAccess({
+    way: way ?? tailscale(),
+    gate: remote,
+    port: () => Number(server.port ?? port),
+    changed: (on) => {
+      if (!on) pairing.forget();
+    },
+  });
+  // Pairing, "who am I" and forgetting itself: a remote caller's, past the bridge (routes.ts).
+  const openRemote = openRemoteApp({ db, gate: remote, pairing, notify: () => hub.notify() });
   const terminals = new TerminalBridge({
     db,
     host,
@@ -401,6 +423,8 @@ export function serve({
     improve,
     chat,
     remote,
+    remoteAccess,
+    pairing,
   });
   // The names Host may give, read once as the server starts: a change to config.json or the
   // environment takes a restart, as the address and port do.
@@ -428,7 +452,11 @@ export function serve({
     let res: Response | undefined;
     try {
       res = await answer;
-      return res ? heldAnswer(remote, device, res) : res;
+      // Forget this device ends the device before it answers; that answer, which removes the
+      // cookie, is the one a device gets afterwards (a revoked device's later ones end at once).
+      const forgot =
+        req.method === 'POST' && new URL(req.url).pathname === `${REMOTE_PREFIX}/forget`;
+      return res && !forgot ? heldAnswer(remote, device, res) : res;
     } finally {
       // Recorded also when the route failed: the attempt, without a status.
       if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) {
@@ -471,6 +499,8 @@ export function serve({
     const path = new URL(req.url).pathname;
     // Each answer is timed, but those that wait by design (the event streams, a sync of every
     // record, a model's read): a slow one is a line in the log (src/server/load-log.ts).
+    if (isOpenRemotePath(path))
+      return loadLog.request(req.method, path, () => openRemote.fetch(req, srv));
     if (terminals.handles(path))
       return loadLog.request(req.method, path, () => terminals.fetch(req, srv));
     if (path === '/api/events' || longRequest(path)) srv.timeout(req, 0);
@@ -611,12 +641,17 @@ export function serve({
     Number(process.env.VITRINE_LIFECYCLE_SWEEP_MS) || 10 * 60_000,
   );
   scheduler.start();
+  remoteAccess.start().catch((error: unknown) => console.error('vitrine: remote access:', error));
   const url = `http://${host}:${server.port}`;
   console.log(`vitrine on ${url}  data: ${homeDir()}`);
   return {
     server,
     url,
-    routes: [...app.routes.map(({ method, path }) => ({ method, path })), ...terminals.routes],
+    routes: [
+      ...app.routes.map(({ method, path }) => ({ method, path })),
+      ...terminals.routes,
+      ...openRemote.routes.map(({ method, path }) => ({ method, path })),
+    ],
     remote,
     async stop() {
       clearInterval(purging);

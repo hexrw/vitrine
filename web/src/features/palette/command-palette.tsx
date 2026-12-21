@@ -38,6 +38,7 @@ import {
   Repeat,
   Search,
   Settings,
+  Smartphone,
   SquareTerminal,
   Sun,
   Tags,
@@ -104,6 +105,7 @@ import {
   REMIND_ME,
   REMINDER_PALETTE_WORDS,
 } from '@/lib/glossary-reminders';
+import { REMOTE_PALETTE } from '@/lib/glossary-remote';
 import { ROUTINES } from '@/lib/glossary-routines';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import {
@@ -462,6 +464,14 @@ export default function CommandPalette({
       label: entry.label,
       words: entry.words,
       icon: entry === CONNECTIONS_PALETTE.add ? Plus : Cable,
+      run: then(() => void navigate({ to: '/settings', search: entry.search })),
+    })),
+    // Settings' Remote access, and Pair a device there (docs/remote.md); a device sees This device.
+    ...Object.values(REMOTE_PALETTE).map((entry) => ({
+      id: entry.id,
+      label: entry.label,
+      words: entry.words,
+      icon: Smartphone,
       run: then(() => void navigate({ to: '/settings', search: entry.search })),
     })),
     {

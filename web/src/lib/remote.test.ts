@@ -1,0 +1,101 @@
+import { describe, expect, test } from 'bun:test';
+import type { RemoteDevice, RemoteStatusResponse } from '@shared/types';
+import { REMOTE } from './glossary-remote';
+import {
+  asksWho,
+  countdown,
+  deviceLine,
+  firstScreen,
+  needsWarning,
+  shownCode,
+  switchLine,
+  typedCode,
+  wayLine,
+} from './remote';
+
+const OFF: RemoteStatusResponse = {
+  on: false,
+  address: null,
+  name: 'mac.example.ts.net',
+  login: 'ana@example.com',
+  since: null,
+  way: 'Fake way',
+  ready: true,
+  refusal: null,
+  offReason: null,
+  warnCertificates: true,
+  offByHand: 'fake-way off',
+};
+
+describe('the state in words', () => {
+  test('off and ready, on, and off with a refusal and what to do', () => {
+    expect(switchLine(OFF)).toBe(REMOTE.switchOff);
+    expect(wayLine(OFF)).toBe('Fake way: running, HTTPS on');
+    const on = { ...OFF, on: true, address: 'https://mac.example.ts.net', since: 1 };
+    expect(switchLine(on)).toBe(REMOTE.switchOn);
+    expect(wayLine(on)).toBe('Fake way serves this Mac');
+    const refused = {
+      ...OFF,
+      ready: false,
+      refusal: { code: 'no-https', words: 'HTTPS is off.', todo: 'Turn it on.' },
+    } satisfies RemoteStatusResponse;
+    expect(wayLine(refused)).toBe('HTTPS is off. Turn it on.');
+  });
+
+  test('the warning: shown before the first On only; its own refusal is not the way in line', () => {
+    expect(needsWarning(OFF)).toBe(true);
+    expect(needsWarning({ ...OFF, warnCertificates: false })).toBe(false);
+    const asked = {
+      ...OFF,
+      refusal: { code: 'certificates', words: 'Confirm.', todo: null },
+    } satisfies RemoteStatusResponse;
+    expect(wayLine(asked)).toBe('Fake way: running, HTTPS on');
+  });
+
+  test('a device: paired and seen, never seen, revoked, expired', () => {
+    const when = (ms: number) => `t${ms}`;
+    const device: RemoteDevice = {
+      id: 'd',
+      name: 'Phone',
+      pairedAt: 1,
+      lastSeenAt: 2,
+      revokedAt: null,
+      expiresAt: 100,
+      actions: [],
+    };
+    expect(deviceLine(device, 50, when)).toBe('paired t1, seen t2');
+    expect(deviceLine({ ...device, lastSeenAt: null }, 50, when)).toBe('paired t1, not seen yet');
+    expect(deviceLine({ ...device, revokedAt: 3 }, 50, when)).toBe('paired t1, revoked t3');
+    expect(deviceLine(device, 100, when)).toBe(`paired t1, ${REMOTE.expired}`);
+  });
+});
+
+describe('the code', () => {
+  test('shown in two groups; typed tidied as it is typed', () => {
+    expect(shownCode('K7MPQ4RW')).toBe('K7MP-Q4RW');
+    expect(typedCode('k7mp')).toBe('K7MP');
+    expect(typedCode('k7mpq')).toBe('K7MP-Q');
+    expect(typedCode(' k7 mp-q4rw extra')).toBe('K7MP-Q4RW');
+  });
+
+  test('the countdown: minutes and seconds left, null once over', () => {
+    expect(countdown(300_000, 0)).toBe('5:00');
+    expect(countdown(291_000, 0)).toBe('4:51');
+    expect(countdown(1_500, 1_000)).toBe('0:01');
+    expect(countdown(1_000, 1_000)).toBeNull();
+  });
+
+  test('only a page over HTTPS asks who it is', () => {
+    expect(asksWho('https:')).toBe(true);
+    expect(asksWho('http:')).toBe(false);
+  });
+
+  test('over HTTPS without an answer from "who am I", the app is not drawn', () => {
+    expect(firstScreen('http:', null)).toBe('app');
+    expect(firstScreen('https:', null)).toBe('no-answer');
+    expect(firstScreen('https:', { caller: 'unpaired' })).toBe('pairing');
+    for (const caller of ['device', 'local', 'outside'] as const) {
+      expect(firstScreen('https:', { caller })).toBe('app');
+    }
+  });
+});

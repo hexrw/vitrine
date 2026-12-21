@@ -25,6 +25,7 @@ import {
   RotateCw,
   ServerCog,
   ShieldCheck,
+  Smartphone,
 } from 'lucide-react';
 
 const ICONS: Record<string, LucideIcon> = {
@@ -52,6 +53,7 @@ const ICONS: Record<string, LucideIcon> = {
   'wake-owner': AlarmClock,
   'reminder-due': BellRing,
   'event-start': CalendarClock,
+  'remote-device': Smartphone,
 };
 
 export const kindIcon = (kind: string): LucideIcon => ICONS[kind] ?? Bell;
