@@ -69,7 +69,12 @@ export type ScheduleWhy =
   | 'edited'
   | 'previous'
   | 'day-runs'
-  | 'routine-runs';
+  | 'routine-runs'
+  // a carry-on after the Mac slept (src/core/after-sleep.ts): waiting while a plan limit is hit;
+  // held when its cache expired or after three carry-ons in a day
+  | 'usage-limit'
+  | 'cache-gone'
+  | 'carry-ons';
 
 /** A wake-up's details, kept as the entry's payload. */
 export interface WakePayload {
@@ -381,6 +386,7 @@ export const WHY_SETTING: Partial<Record<ScheduleWhy, keyof AppSettings>> = {
   off: 'schedulerRuns',
   'day-spend': 'scheduledSpendDayUsd',
   'wake-spend': 'wakeSpendUsd',
+  'cache-gone': 'afterSleep',
   'at-once': 'scheduledAtOnce',
   starts: 'scheduledStartsPer10Min',
 };

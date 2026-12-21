@@ -174,6 +174,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'after-sleep',
+    label: 'Carry on held',
+    description:
+      'A session stopped when this Mac slept mid-response and Vitrine did not carry it on by itself: its cache had expired, it would cost more than a wake-up may spend, or it was carried on three times in a day. One per session, the newest replacing the older.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'wake-limit',
     label: 'Wake-up limit',
     description:

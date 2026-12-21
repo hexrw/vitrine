@@ -1499,6 +1499,11 @@ export interface SessionResponse {
    * Scheduled block; absent from older servers and for a session Vitrine does not run.
    */
   wakeUps?: WakeUpView[];
+  /**
+   * Carrying on after the Mac slept (docs/scheduling.md, "After the Mac slept"): the held ones
+   * and those of the last week, newest first, for the Scheduled block; absent from older servers.
+   */
+  carryOns?: CarryOnView[];
 }
 
 /**
@@ -1851,6 +1856,11 @@ export interface AppSettings {
   scheduledAtOnce?: number;
   scheduledStartsPer10Min?: number;
   /**
+   * A hosted session Claude Code stopped because the Mac slept mid-response: never carried on,
+   * only while its cache is still alive (the default), or always (docs/scheduling.md).
+   */
+  afterSleep?: AfterSleepChoice;
+  /**
    * Routines (docs/scheduling.md, "Routines"): runs a day of all routines (30), the longest
    * session run in minutes of work (60), the spend per run at list price (5), the longest script
    * run in minutes (10).
@@ -1939,6 +1949,9 @@ export interface AppSettings {
 }
 
 export type TimeFormat = 'auto' | '24h' | '12h';
+
+/** Carry on after the Mac slept: off (never), cache (only while the cache is alive), always. */
+export type AfterSleepChoice = 'off' | 'cache' | 'always';
 /** auto, "16 Dec 2026", "Dec 16, 2026", "2026-12-16". */
 export type DateFormat = 'auto' | 'd MMM yyyy' | 'MMM d, yyyy' | 'yyyy-MM-dd';
 export type WeekStart = 'auto' | 'monday' | 'sunday';
@@ -4344,6 +4357,40 @@ export interface WakeForecast {
 export interface WakeUpResponse {
   wakeUp: WakeUpView | null;
   /** The session as it is after it, when it is hosted. */
+  session?: HostedSession | null;
+}
+
+/**
+ * A carry-on after the Mac slept mid-response (docs/scheduling.md, "After the Mac slept"): one per
+ * error entry Claude Code wrote, typed by the clock, or held for the owner's Carry on.
+ */
+export interface CarryOnView {
+  id: string;
+  /** held: waits for the owner's Carry on; done: typed. */
+  state: 'held' | 'done';
+  /** Why it is held: cache-gone, wake-spend, carry-ons, off, day-spend; null once typed. */
+  why: string | null;
+  /** When Claude Code wrote that the Mac slept mid-response (the error entry's time). */
+  stoppedAt: number;
+  /** When it was typed; null while held. */
+  at: number | null;
+  /** Who typed it: the clock, or the owner's Carry on; null while held. */
+  by: 'clock' | 'owner' | null;
+  /** The cache when typed: warm (read at the cached price) or gone; null while held. */
+  cache: 'warm' | 'gone' | null;
+  /** The context carrying on reads; null when unknown. */
+  tokens: number | null;
+  /** What reading it again with the cache gone costs at list price; null when unknown. */
+  coldUsd: number | null;
+}
+
+/**
+ * POST /api/hosted-sessions/after-sleep/:id/carry-on (the owner's Carry on for a held one: the
+ * prompt typed once now, whatever the cache and the caps). A bridge route: it gets its checks.
+ */
+export interface CarryOnResponse {
+  carryOn: CarryOnView | null;
+  /** The session as it is after it. */
   session?: HostedSession | null;
 }
 

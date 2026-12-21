@@ -6,7 +6,16 @@
 // Markdown goes through the sanitising renderer, everything else is text, images come only from
 // the session's own transcript by position.
 import type { ChatCallItem, ChatItem, ChatNoteItem, ChatPromptItem, ToolCall } from '@shared/types';
-import { AlarmClock, Check, Circle, CircleDot, CircleSlash, FileText, X } from 'lucide-react';
+import {
+  AlarmClock,
+  Check,
+  Circle,
+  CircleDot,
+  CircleSlash,
+  FileText,
+  MoonStar,
+  X,
+} from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { attachmentUrl, conversationImageUrl, useConversation } from '@/api/chat';
 import { CodeBlock, CopyButton } from '@/components/code-block';
@@ -18,6 +27,7 @@ import { StepLine } from '@/features/conversation/step-line';
 import Markdown from '@/features/session/insights/markdown';
 import { loadDiffViewer } from '@/lazy';
 import { callLine, took } from '@/lib/activity';
+import { carryOnPrompt } from '@/lib/after-sleep';
 import { attachmentsIn } from '@/lib/attachments';
 import { languageOfCall, prettyJson, readParts } from '@/lib/code';
 import type { SentPrompt } from '@/lib/conversation';
@@ -120,20 +130,28 @@ function Attachments({ files }: { files: ReturnType<typeof attachmentsIn>['files
 }
 
 export function PromptBubble({ item, sessionId }: { item: ChatPromptItem; sessionId: string }) {
-  // A prompt Vitrine typed for the session's own wake-up: said for what it is, without its marker.
+  // A prompt Vitrine typed for the session's own wake-up, or to carry on after the Mac slept:
+  // said for what it is, without its marker, never as the owner's.
   const wakeUp = wakeUpPrompt(item.text);
-  const { text, files } = attachmentsIn(wakeUp ? wakeUp.note : item.text);
+  const carryOn = wakeUp ? null : carryOnPrompt(item.text);
+  const { text, files } = attachmentsIn(wakeUp?.note ?? carryOn?.note ?? item.text);
   return (
     <OwnerBubble
       text={text}
       mono={Boolean(item.command)}
       data-chat-prompt=""
       data-chat-wake-up={wakeUp ? '' : undefined}
+      data-chat-carry-on={carryOn ? '' : undefined}
       above={
         wakeUp ? (
           <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
             <AlarmClock aria-hidden="true" className="size-3.5" />
             {CHAT.wakeUp(wakeUp.asked, wakeUp.due)}
+          </p>
+        ) : carryOn ? (
+          <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
+            <MoonStar aria-hidden="true" className="size-3.5" />
+            {CHAT.carryOn(carryOn.at)}
           </p>
         ) : (
           <p className="sr-only">{CHAT.you}</p>

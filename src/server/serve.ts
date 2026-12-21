@@ -41,6 +41,7 @@ import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
+import { AfterSleep } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { ChatLive } from './chat-live.ts';
 import { longRequest } from './chat-routes.ts';
@@ -354,10 +355,21 @@ export function serve({
   });
   // The scheduler's clock (src/server/scheduler.ts): sessions' wake-ups, delivered through the
   // session daemon's calls; every 15 s (VITRINE_SCHEDULER_TICK_MS for tests) and once at start.
+  // Carrying on a session the Mac's sleep stopped mid-response (src/server/after-sleep.ts), on the
+  // scheduler's tick, sharing its caps and the day's spend of scheduled work.
+  const afterSleep = new AfterSleep({
+    db,
+    notify: (ids) => hub.notify(ids),
+    others: {
+      daySpent: (now) => scheduler.scheduledSpentToday(now),
+      routinesRunning: () => scheduler.routines.running(),
+    },
+  });
   const scheduler = new Scheduler({
     db,
     notify: (ids) => hub.notify(ids),
     index: (sid, cwd) => void indexer.request(sid, cwd),
+    afterSleep,
     // The master's scheduled check-ins ride on this clock (docs/master.md, "Check-ins").
     checkIns: (now, settled) => master.checkInTick(now, settled),
   });
@@ -378,6 +390,7 @@ export function serve({
     host,
     hub,
     scheduler,
+    afterSleep,
     whenReader,
     github: new GitHubAccess(github),
     // The Ticket field's search reads GitHub as the dialog's clones do (tests hand their answers).
@@ -614,6 +627,7 @@ export function serve({
       await master.close();
       clearInterval(lifecycling);
       await scheduler.stop();
+      await afterSleep.settle();
       inbox.stop();
       watchTurns(null);
       planLimits.stop();
