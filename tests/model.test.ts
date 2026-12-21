@@ -1923,12 +1923,12 @@ describe('upgrading to where a removed session’s usage counts', () => {
 });
 
 describe('upgrading to start options kept with a hosted session', () => {
-  // The last step: hosted_sessions gains start_options, the record of how its claude starts
-  // (schema 48, src/shared/start-options.ts).
-  const STEP = MIGRATIONS.length - 1;
+  // Step 48: hosted_sessions gains start_options, the record of how its claude starts
+  // (src/shared/start-options.ts).
+  const STEP = 47;
 
-  test('the step is the last one, schema 48, and only adds a column where missing', () => {
-    expect(SCHEMA_VERSION).toBe(48);
+  test('the step is 48 and only adds a column where missing', () => {
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(48);
     const step = String(MIGRATIONS[STEP]);
     expect(step).toContain('addLaterColumns');
     expect(step).not.toMatch(/DROP|RENAME/);
@@ -1972,6 +1972,67 @@ describe('upgrading to start options kept with a hosted session', () => {
     expect(describeDb(again.sqlite, 'hosted_sessions')).toEqual(
       describeSchema(schema.hostedSessions),
     );
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to saved prompts', () => {
+  // The last step, schema 49: saved_prompts, a table of its own (src/core/saved-prompts.ts).
+  const STEP = MIGRATIONS.length - 1;
+
+  test('the step is the last one, schema 49, and makes only saved_prompts', () => {
+    expect(SCHEMA_VERSION).toBe(49);
+    const step = String(MIGRATIONS[STEP]);
+    expect(step).toContain('CREATE TABLE IF NOT EXISTS saved_prompts');
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(1);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a fresh store has the empty table, its columns defaulted or nullable', () => {
+    const db = open(join(HOME, 'fresh-saved-prompts.db'));
+    expect(describeDb(db.sqlite, 'saved_prompts')).toEqual(describeSchema(schema.savedPrompts));
+    db.sqlite.exec("INSERT INTO saved_prompts (id) VALUES ('sp-bare')");
+    expect(db.sqlite.query("SELECT * FROM saved_prompts WHERE id = 'sp-bare'").get()).toEqual({
+      id: 'sp-bare',
+      name: '',
+      text: '',
+      scope: 'global',
+      created_at: 0,
+      updated_at: 0,
+      uses: 0,
+      used_at: null,
+    });
+    db.sqlite.close();
+  });
+
+  test('a store at 48 gains the empty table, keeps the rest, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-saved-prompts.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE saved_prompts;
+       INSERT INTO settings (key, value, updated_at) VALUES ('theme', '"dark"', 1);
+       INSERT INTO hosted_sessions (id, title, cwd, state, origin, created_at, updated_at)
+       VALUES ('fx-kept', 'Shop', '/Users/me/shop', 'sleeping', 'new', 5, 6);
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(up.sqlite.query('SELECT count(*) AS n FROM saved_prompts').get()).toEqual({ n: 0 });
+    expect(describeDb(up.sqlite, 'saved_prompts')).toEqual(describeSchema(schema.savedPrompts));
+    expect(up.sqlite.query("SELECT value FROM settings WHERE key = 'theme'").get()).toEqual({
+      value: '"dark"',
+    });
+    expect(up.sqlite.query('SELECT id, title, state FROM hosted_sessions').all()).toEqual([
+      { id: 'fx-kept', title: 'Shop', state: 'sleeping' },
+    ]);
+    up.sqlite.exec(`PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('PRAGMA user_version').get()).toEqual({
+      user_version: SCHEMA_VERSION,
+    });
+    expect(describeDb(again.sqlite, 'saved_prompts')).toEqual(describeSchema(schema.savedPrompts));
     again.sqlite.close();
   });
 });

@@ -37,7 +37,9 @@ import {
   shows,
   startIn,
 } from './modes';
+import { preparedMenu } from './prepared-prompts';
 import type { MenuEntry } from './row-menu';
+import { savedMenu } from './saved-prompts';
 import {
   barMenu,
   choiceMenu,
@@ -90,6 +92,8 @@ const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   routineMenu: 'routine',
   entryMenu: 'vaultEntry',
   composioAppMenu: 'composioApp',
+  preparedMenu: 'prepared',
+  savedMenu: 'saved',
   improvementMenu: 'improvement',
   changeMenu: 'change',
   memoryMenu: 'memory',
@@ -194,6 +198,14 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
       composioAppMenu({ id: 'a1', own: true, state }),
     ),
   ),
+  prepared: withSubs([
+    ...preparedMenu({ index: 0, count: 2 }, { sendRefusal: null, saved: true }),
+    ...preparedMenu({ index: 1, count: 2 }, { sendRefusal: 'Not now.', saved: false }),
+  ]),
+  saved: withSubs([
+    ...savedMenu({ scope: 'global' }, { project: 'p1' }),
+    ...savedMenu({ scope: 'p1' }, { project: null }),
+  ]),
 };
 
 describe('the table answers for everything the app offers', () => {
@@ -315,6 +327,8 @@ describe('what the simple mode shows', () => {
     expect(paletteShows('project:p1', SIMPLE)).toBe(false);
     expect(paletteShows('project:p1', ADVANCED)).toBe(true);
     expect(paletteShows('vault-lock', SIMPLE_VAULT)).toBe(true);
+    // The header's session switcher is basic: in the simple mode too.
+    expect(paletteShows('switcher', SIMPLE)).toBe(true);
   });
 
   test('keys: the way to a hidden page does nothing; a shown screen’s keys answer, bar the Activity panel’s', () => {
@@ -325,6 +339,8 @@ describe('what the simple mode shows', () => {
     expect(keyShows('terminals.activity', 'terminals', SIMPLE)).toBe(false);
     expect(keyShows('goVault', 'everywhere', SIMPLE_VAULT)).toBe(true);
     expect(keyShows('goBoard', 'everywhere', ADVANCED)).toBe(true);
+    expect(keyShows('switcher', 'everywhere', SIMPLE)).toBe(true);
+    expect(keyAnswers('switcher', SIMPLE)).toBe(true);
     // Pressed: the way to a hidden page does nothing; a screen's own key answers while it shows.
     expect(keyAnswers('goBoard', SIMPLE)).toBe(false);
     expect(keyAnswers('goInbox', SIMPLE)).toBe(true);

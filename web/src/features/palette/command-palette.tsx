@@ -4,11 +4,13 @@ import { useNavigate } from '@tanstack/react-router';
 import {
   ArrowDownToLine,
   BellPlus,
+  Bookmark,
   Bot,
   Brain,
   Cable,
   CalendarDays,
   ChartColumn,
+  ChevronsUpDown,
   CircleDot,
   CloudDownload,
   Columns3,
@@ -26,6 +28,8 @@ import {
   Lightbulb,
   List,
   ListChecks,
+  ListOrdered,
+  ListPlus,
   Lock,
   type LucideIcon,
   Mail,
@@ -71,6 +75,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useSidebar } from '@/components/ui/sidebar';
+import { useBoxActions } from '@/features/conversation/box-actions';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
@@ -95,6 +100,7 @@ import {
   NEEDS_YOU,
   SESSIONS_PAGE,
   SKILLS_PAGE,
+  SWITCHER,
   TODO_PAGE,
 } from '@/lib/glossary';
 import { PAGE_ACTION } from '@/lib/glossary-menus';
@@ -137,7 +143,11 @@ import { openRemind } from '../reminders/remind-store';
 import { HitSnippet } from '../search/hit-snippet';
 import { setShortcutsOpen } from '../shortcuts/help-store';
 import { Keys, onMac } from '../shortcuts/keys-view';
+import { setSwitcherOpen } from '../switcher/switcher-store';
 import { usePageActions } from './page-actions';
+
+/** The palette's closing, after which it has handed the focus back (as in routes/root.tsx). */
+const PALETTE_CLOSED_MS = 350;
 
 const LIMIT = 40;
 /** Sessions running in Vitrine shown for a query. */
@@ -257,6 +267,13 @@ export default function CommandPalette({
   // What the page offers for what it shows (the open session): its menu's entries, by the same
   // names and keys; a few with nothing typed, every one whose name has the words once typed.
   const page = usePageActions();
+  // The chat's prompt box on screen: Set aside this prompt, Prepared prompts, Saved prompts.
+  const box = useBoxActions();
+  const runBox = (run: () => void) => () => {
+    ranPageAction.current = true;
+    onOpenChange(false);
+    run();
+  };
   const pageWords = query.toLowerCase().split(/\s+/).filter(Boolean);
   const pageShown = !page
     ? []
@@ -718,6 +735,42 @@ export default function CommandPalette({
           },
         ]
       : []),
+    // The chat's prompt box on screen (features/conversation/box-actions.ts): its own functions.
+    ...(box?.setAside
+      ? [
+          {
+            id: 'prompt-set-aside',
+            label: box.setAside.label,
+            words: box.setAside.words,
+            icon: ListPlus,
+            hint: hintOf('terminals.setAside'),
+            run: runBox(box.setAside.run),
+          },
+        ]
+      : []),
+    ...(box?.prepared
+      ? [
+          {
+            id: 'prompt-prepared',
+            label: box.prepared.label,
+            words: box.prepared.words,
+            icon: ListOrdered,
+            run: runBox(box.prepared.run),
+          },
+        ]
+      : []),
+    ...(box?.saved
+      ? [
+          {
+            id: 'prompt-saved',
+            label: box.saved.label,
+            words: box.saved.words,
+            icon: Bookmark,
+            hint: hintOf('terminals.savedPrompts'),
+            run: runBox(box.saved.run),
+          },
+        ]
+      : []),
     {
       id: 'todo',
       label: TODO_PAGE,
@@ -748,6 +801,16 @@ export default function CommandPalette({
       words: 'toggle panel',
       icon: PanelLeft,
       run: then(sidebar.toggleSidebar),
+    },
+    {
+      // The header's session switcher; opened once the palette has handed the focus back, or that
+      // focus would close it at once.
+      id: 'switcher',
+      label: SWITCHER.name,
+      words: 'sessions jump go to open find',
+      icon: ChevronsUpDown,
+      hint: hintOf('switcher'),
+      run: then(() => window.setTimeout(() => setSwitcherOpen(true), PALETTE_CLOSED_MS)),
     },
     {
       id: 'light',

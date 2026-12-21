@@ -1,5 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { type ChatDrafts, DRAFT_DAYS, type DraftFile, keepDraft, parseDrafts } from './chat-draft';
+import {
+  type ChatDrafts,
+  DRAFT_DAYS,
+  type DraftFile,
+  keepDraft,
+  PREPARED_CHARS,
+  PREPARED_MAX,
+  type PreparedPrompt,
+  parseDrafts,
+  parsePrepared,
+} from './chat-draft';
 
 const NOW = Date.UTC(2026, 11, 16, 12);
 const file: DraftFile = {
@@ -79,5 +89,91 @@ describe('a chat box draft kept in this browser', () => {
       master: { text: 'hi', caret: 2, files: [], picks: ['h1', 3, ''], at: NOW },
     });
     expect(parseDrafts(raw, NOW).master?.picks).toEqual(['h1']);
+  });
+});
+
+describe("a session's prepared prompts, kept with its draft", () => {
+  const item = (id: string, text: string, files: DraftFile[] = []): PreparedPrompt => ({
+    id,
+    text,
+    files,
+    at: NOW,
+  });
+
+  test('kept and read back in their order, with their files, by a reload', () => {
+    const prepared = [item('p1', 'First'), item('p2', 'Second', [file])];
+    const all = keepDraft({}, 'h1', { text: '', caret: 0, files: [], prepared }, NOW);
+    const read = parseDrafts(JSON.stringify(all), NOW + 1);
+    expect(read.h1?.prepared).toEqual(prepared);
+  });
+
+  test('prepared prompts alone keep the draft; none and an empty box leave nothing', () => {
+    let all = keepDraft(
+      {},
+      'h1',
+      { text: '', caret: 0, files: [], prepared: [item('p1', 'A')] },
+      NOW,
+    );
+    expect(Object.keys(all)).toEqual(['h1']);
+    expect(all.h1?.text).toBe('');
+    all = keepDraft(all, 'h1', { text: '', caret: 0, files: [], prepared: [] }, NOW + 1);
+    expect(all).toEqual({});
+  });
+
+  test('a draft with no prepared prompts stores no list', () => {
+    const all = keepDraft({}, 'h1', { text: 'x', caret: 1, files: [] }, NOW);
+    expect('prepared' in (all.h1 ?? {})).toBe(false);
+  });
+
+  test('the same lifetime as the draft: untouched for 30 days, gone with it', () => {
+    const raw = JSON.stringify({
+      h1: { text: '', caret: 0, files: [], prepared: [item('p1', 'A')], at: NOW - 31 * 86_400_000 },
+    });
+    expect(parseDrafts(raw, NOW)).toEqual({});
+  });
+
+  test('at most 20, each at most 20,000 characters; malformed or repeated ones left out', () => {
+    const many = Array.from({ length: PREPARED_MAX + 5 }, (_, n) => item(`p${n}`, `t${n}`));
+    expect(parsePrepared(many)).toHaveLength(PREPARED_MAX);
+    expect(
+      parsePrepared([
+        item('ok', 'Fine'),
+        item('long', 'x'.repeat(PREPARED_CHARS + 1)),
+        item('ok', 'The same id again'),
+        { id: '', text: 'no id' },
+        { id: 'blank', text: '   ', files: [] },
+        { id: 'n', text: 5 },
+        null,
+        'text',
+      ]).map((p) => p.id),
+    ).toEqual(['ok']);
+    expect(parsePrepared({ p1: item('p1', 'A') })).toEqual([]);
+    expect(parsePrepared([item('f', '', [file])])).toEqual([item('f', '', [file])]);
+  });
+
+  test("another tab's prepared prompts are kept: only those this tab had and took out are dropped", () => {
+    // Tab B set aside p2 after tab A last read the store; tab A then writes its draft.
+    const stored: ChatDrafts = {
+      h1: { text: '', caret: 0, files: [], prepared: [item('p1', 'A'), item('p2', 'B')], at: NOW },
+    };
+    const fromA = keepDraft(
+      stored,
+      'h1',
+      { text: 'typing', caret: 6, files: [], prepared: [item('p1', 'A')], known: new Set(['p1']) },
+      NOW + 1,
+    );
+    expect(fromA.h1?.prepared?.map((p) => p.id)).toEqual(['p1', 'p2']);
+    // Tab A sent p1 (it had it): gone; p2, never seen by tab A, stays.
+    const sent = keepDraft(
+      stored,
+      'h1',
+      { text: '', caret: 0, files: [], prepared: [], known: new Set(['p1']) },
+      NOW + 2,
+    );
+    expect(sent.h1?.prepared?.map((p) => p.id)).toEqual(['p2']);
+    // Without `known` (the Master page's box), the list is as given.
+    expect(
+      keepDraft(stored, 'h1', { text: 'x', caret: 1, files: [] }, NOW + 3).h1?.prepared,
+    ).toBeUndefined();
   });
 });

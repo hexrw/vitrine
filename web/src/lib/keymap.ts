@@ -21,6 +21,7 @@ export type ShortcutId =
   | 'palette'
   | 'helper'
   | 'sidebar'
+  | 'switcher'
   | 'goBoard'
   | 'goUnread'
   | 'goSettings'
@@ -87,6 +88,8 @@ export type ShortcutId =
   | 'terminals.view'
   | 'terminals.overview'
   | 'terminals.interrupt'
+  | 'terminals.setAside'
+  | 'terminals.savedPrompts'
   | 'terminals.choose'
   | 'terminals.done'
   | 'terminals.rename'
@@ -191,6 +194,7 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'palette', keys: ['Mod+k'], listed: true },
     { id: 'helper', keys: ['Mod+j'], listed: true },
     { id: 'sidebar', keys: ['Mod+b'], listed: true },
+    { id: 'switcher', keys: ['Mod+o'], listed: true },
     { id: 'goBoard', keys: ['g b'] },
     { id: 'goUnread', keys: ['g u'] },
     { id: 'goSettings', keys: ['g s'] },
@@ -264,6 +268,9 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'terminals.overview', keys: ['v'] },
     // Esc in the chat's box while Claude works (the box answers it; in the terminal, Claude Code).
     { id: 'terminals.interrupt', keys: ['Escape'], listed: true },
+    // In the chat's box (it answers them): set the prompt aside, open the saved prompts.
+    { id: 'terminals.setAside', keys: ['Mod+Shift+Enter'], listed: true },
+    { id: 'terminals.savedPrompts', keys: ['Mod+Shift+s'], listed: true },
     { id: 'terminals.choose', keys: ['x'] },
     { id: 'terminals.done', keys: ['e'] },
     { id: 'terminals.rename', keys: ['r'] },

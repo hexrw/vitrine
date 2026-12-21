@@ -12,3 +12,5 @@ export const loadChatView = () => import('@/features/chat/chat-view');
 /** The Sessions page's home pane, shown while no session is open. */
 export const loadHomePane = () => import('@/features/terminal/home-pane');
 export const loadQuestionRich = () => import('@/features/answers/question-rich');
+/** The chat box's saved prompts: the picker and the save dialog, loaded when first opened. */
+export const loadSavedPrompts = () => import('@/features/conversation/saved-prompts');

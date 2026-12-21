@@ -19,6 +19,16 @@ function firstVisit(): number {
 }
 
 /**
+ * The marks as this browser keeps them now, for a list that only reads them (the header's session
+ * switcher): whether a session has news since the owner last looked.
+ */
+export function readSeen(): (session: HostedSession) => boolean {
+  const seen = parseSeen(readStored(KEY));
+  const since = firstVisit();
+  return (session) => unseen(session, seen[session.id], since);
+}
+
+/**
  * Whether a row has news since the owner last looked (`current` is the session on screen), and a
  * way to mark one looked at without opening it (Mark as read in its menu).
  */

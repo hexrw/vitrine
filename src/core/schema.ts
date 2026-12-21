@@ -2038,3 +2038,23 @@ export const removedWorkItems = sqliteTable('removed_work_items', {
   host: text('host'),
   removedAt: integer('removed_at').notNull(),
 });
+
+// Saved prompts (src/core/saved-prompts.ts; docs/chat.md, "Prepared and saved prompts"): the
+// owner's own prompts, put into any session's chat box at the caret, never sent by themselves.
+export const savedPrompts = sqliteTable(
+  'saved_prompts',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull().default(''),
+    /** At most 20,000 characters; no attachments. */
+    text: text('text').notNull().default(''),
+    /** `global` (Everywhere) or a project's id (projects.id; not a foreign key: kept if it goes). */
+    scope: text('scope').notNull().default('global'),
+    createdAt: integer('created_at').notNull().default(0),
+    updatedAt: integer('updated_at').notNull().default(0),
+    /** How many times it was put into a box. */
+    uses: integer('uses').notNull().default(0),
+    usedAt: integer('used_at'),
+  },
+  (table) => [index('saved_prompts_scope').on(table.scope)],
+);

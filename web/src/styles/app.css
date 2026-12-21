@@ -1586,3 +1586,104 @@
   :is([data-slot="sidebar-gap"], [data-slot="sidebar-container"]) {
   transition: none;
 }
+
+/*
+ * The sidebar's variants to choose from (docs/design/sidebar-variants.md), in development only: the
+ * root route puts `data-sidebar-variant` on <html> for `?sidebar=a` or `?sidebar=b`
+ * (lib/sidebar-variant.ts). Without the flag none of this applies. Variant C changes the markup
+ * and is only described.
+ */
+
+/* Variant A, dense rows: one line a row (its icon, title, a state dot, the unread dot, the time). */
+:root[data-sidebar-variant="a"] [data-column-list] {
+  --list-mark: calc(var(--spacing) * 4.5);
+  --list-indent: calc(var(--spacing) * 9);
+  --list-mark-top: calc((var(--spacing) * 7 - var(--list-mark)) / 2);
+}
+:root[data-sidebar-variant="a"] [data-column-list] [data-session-row] {
+  background: none;
+}
+:root[data-sidebar-variant="a"] [data-column-list] [data-session-row][data-active="true"] {
+  background: var(--fill);
+}
+:root[data-sidebar-variant="a"] [data-column-list] [data-session-link] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  min-height: calc(var(--spacing) * 7);
+  padding-right: calc(var(--list-more) + var(--spacing) * 1.5);
+}
+:root[data-sidebar-variant="a"] [data-column-list] [data-row-title] {
+  flex: 1 1 auto;
+  -webkit-line-clamp: 1;
+}
+:root[data-sidebar-variant="a"] [data-column-list] [data-row-room],
+:root[data-sidebar-variant="a"] [data-column-list] [data-row-state],
+:root[data-sidebar-variant="a"] [data-column-list] [data-row-facts],
+:root[data-sidebar-variant="a"] [data-column-list] [data-row-context],
+:root[data-sidebar-variant="a"] [data-column-list] [data-browser-badge] {
+  display: none;
+}
+:root[data-sidebar-variant="a"] [data-column-list] [data-row-line] {
+  flex: none;
+  height: auto;
+}
+/* The state the wash said, as a dot of the state marks' shapes and colours. */
+:root[data-sidebar-variant="a"] [data-column-list] [data-session-row] [data-row-line]::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--mark-quiet);
+}
+:root[data-sidebar-variant="a"] [data-column-list] [data-shade="needs"] [data-row-line]::before {
+  border: 0;
+  background: var(--mark-waiting);
+  outline: 1.5px solid var(--mark-waiting);
+  outline-offset: 1.5px;
+}
+:root[data-sidebar-variant="a"] [data-column-list] [data-shade="working"] [data-row-line]::before {
+  border: 0;
+  background: var(--mark-busy);
+}
+:root[data-sidebar-variant="a"] [data-column-list] [data-shade="idle"] [data-row-line]::before {
+  border: 2.5px solid var(--mark-busy);
+}
+
+/*
+ * Variant B, quiet hierarchy: the page icons a muted strip over a hairline, the group headings small
+ * capitals with room above, a state as a thin edge in its colour instead of a wash, and the open
+ * row an accent bar at its left.
+ */
+:root[data-sidebar-variant="b"] [data-slot="sidebar-header"] {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: calc(var(--spacing) * 1.5);
+}
+:root[data-sidebar-variant="b"] [data-column-icon]:not([data-active="true"]) {
+  opacity: 0.7;
+}
+:root[data-sidebar-variant="b"] [data-column-list] {
+  --list-heading-size: 0.6875rem;
+}
+:root[data-sidebar-variant="b"] [data-column-list] [data-group-row] {
+  margin-top: calc(var(--spacing) * 2.5);
+}
+:root[data-sidebar-variant="b"] [data-column-list] [data-group-heading] {
+  color: var(--muted-foreground);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+:root[data-sidebar-variant="b"] [data-column-list] [data-session-row] {
+  background: none;
+}
+:root[data-sidebar-variant="b"] [data-column-list] [data-session-row][data-shade="needs"] {
+  box-shadow: inset 2px 0 0 var(--mark-waiting);
+}
+:root[data-sidebar-variant="b"] [data-column-list] [data-session-row][data-shade="working"] {
+  box-shadow: inset 2px 0 0 var(--mark-busy);
+}
+:root[data-sidebar-variant="b"] [data-column-list] [data-session-row][data-active="true"] {
+  background: var(--fill);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
