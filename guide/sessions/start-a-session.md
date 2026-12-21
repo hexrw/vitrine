@@ -1,0 +1,43 @@
+---
+title: Start a session
+summary: Start a new Claude Code session in Vitrine, in a project, a worktree or any folder, optionally on a ticket.
+section: Sessions
+order: 210
+keywords: [new session, start session, create session, launch claude, open claude, run claude, ticket, worktree, folder, first prompt, start options, permission mode, effort, trust folder, clone, github]
+---
+
+Vitrine runs each session in its own terminal, which keeps running when you close the browser.
+
+## Start one
+
+1. Press **New session**: on the Sessions page, in the palette (⌘K), from a project's heading, or with **New session here** in a session's menu (same project and folder).
+2. Under **Project**, pick a project, or **Another folder…** for any folder (`~/Work/shop`), or **From GitHub…** to clone a repository first.
+3. On the **New** tab, under **Where**, keep the project's folder, or choose one of its worktrees or make a new one.
+4. Under **What**, all optional:
+   - **Ticket**: type a key or words to find one in the project's ticket sources ([Tickets and connections](../projects/tickets-and-connections.md)).
+   - **Title**: the folder's name, or the ticket's key and title, until you change it.
+   - **First prompt**: what Claude starts on.
+5. Press **Start session**, or Enter.
+
+The session appears in the list and its chat or terminal opens. Which of the two opens first is the setting **Open a session on**.
+
+## On a ticket
+
+With a ticket chosen and no first prompt typed, the session starts working on the ticket at once: it is asked to read the ticket, check it against the code, tell you its plan and begin. That prompt is **Ticket’s first prompt**, and **Start work on the ticket** turns this off (Settings, **Sessions**).
+
+## Start options
+
+**Start options**, closed under the fields, say how Claude Code starts: its permission mode, its effort and other folders it may work in. They come filled with your defaults from Settings, **Sessions** (**New sessions: permissions**, **New sessions: effort**, **New sessions: other folders**); a change here applies to this session only and is kept with it, every time it wakes.
+
+## A folder Claude Code has not seen
+
+Claude Code asks whether to trust a new folder. Tick **Trust this folder** to answer yes for you; otherwise the session waits, its row saying **Asks to trust this folder**, until you answer in its terminal.
+
+## From a terminal
+
+```bash
+vitrine session new ~/Work/shop -t "Coupon fix" -p "Fix the coupon total"
+vitrine session new ~/Work/shop --ticket PRJ-123
+```
+
+Related: [Resume a session](resume-a-session.md), [The Sessions page](the-sessions-page.md).

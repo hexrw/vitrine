@@ -1,0 +1,47 @@
+---
+title: Commands you use
+summary: The vitrine commands a person runs in a terminal on the Mac to check, configure and look things up.
+section: Commands
+order: 1810
+keywords: [commands, command line, cli, terminal, vitrine command, help, vitrine --help, settings command, doctor, backup]
+---
+
+Vitrine's command is `vitrine`. Most commands are for sessions to publish their work; these are the ones a person uses. `vitrine --help` lists every command, and `vitrine <command> --help` its options and examples.
+
+## Look things up
+
+| Command | Does |
+|---|---|
+| `vitrine guide <words>` | Searches this guide; `--read <id>` prints a page, `--list` every page |
+| `vitrine doctor` | Checks the install ([Check Vitrine with vitrine doctor](../troubleshooting/vitrine-doctor.md)) |
+| `vitrine access "<what>"` | Whether Vitrine has a login, a code, a token or a tool ([vitrine access](../vault/vitrine-access.md)) |
+| `vitrine connections` | The GitHub, GitLab, Jira and Composio logins, and where each comes from |
+| `vitrine sql "SELECT …"` | One read-only statement on the store |
+
+## Settings
+
+| Command | Does |
+|---|---|
+| `vitrine settings` | Every setting, its value, and the default when changed |
+| `vitrine settings get <key>` | One setting's value |
+| `vitrine settings set <key> <value>` | Changes one, such as `vitrine settings set terminalFontSize 15` |
+| `vitrine settings reset [key]` | One setting, or every one, back to its default |
+| `vitrine master off`, `vitrine master on`, `vitrine master status` | The master's stop switch |
+| `vitrine slot status`, `vitrine slot count`, `vitrine slot on`, `vitrine slot off` | The heavy slot ([The heavy slot](../slot/the-heavy-slot.md)) |
+
+## Keep it running
+
+| Command | Does |
+|---|---|
+| `vitrine backup [file]`, `vitrine restore <file>` | One archive of everything ([Back up and restore](../data/backup-and-restore.md)) |
+| `vitrine hooks install` | Puts Vitrine's hooks into Claude Code's settings; `vitrine hooks` shows them |
+| `vitrine sync --providers` | Reads pull requests and tickets once, now |
+| `vitrine import-history --days 30` | Adds past sessions from Claude Code's transcripts |
+| `vitrine setup-browser` | Installs the browser screenshots and recordings use |
+| `vitrine uninstall` | Takes Vitrine off this machine |
+
+## Reminders and routines
+
+`vitrine remind --at "tomorrow 9" "Review the release notes"` and `vitrine routine add …` ([Reminders and events](../scheduling/reminders.md), [Routines](../scheduling/routines.md)).
+
+Sessions: [Session commands](session-commands.md).

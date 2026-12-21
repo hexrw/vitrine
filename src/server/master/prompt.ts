@@ -5,6 +5,7 @@
 // tool list.
 import { ACCESS_RULE } from '../../core/access.ts';
 import type { MasterConfirm, MasterMessage, MasterTarget } from '../../shared/types.ts';
+import { guideGuidance } from '../guide-tools.ts';
 import { OPEN_PAGE_RULE, SETTINGS_RULE } from '../helper/prompt.ts';
 import type { MasterTool } from './tools.ts';
 
@@ -65,6 +66,7 @@ export function systemPrompt(tools: readonly MasterTool[], settings: PromptSetti
     '- Settings, Inbox marks, reminders and section changes are only for the owner’s own requests in a turn they started; your own settings (Settings, Master) and what the never list names stay the owner’s alone.',
     OPEN_PAGE_RULE,
     '- Answer briefly in plain text; name sessions by title. The owner sees your tool results as rows and cards: do not repeat ids.',
+    guideGuidance('master'),
     `You can: ${can}. Nothing else: no files, no shell, no web.`,
   ].join('\n');
 }

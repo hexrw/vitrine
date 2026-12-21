@@ -84,4 +84,4 @@ xcrun devicectl device process launch --device <device identifier> <your bundle 
 
 ## Not built
 
-Notifications, Face ID, the share sheet, downloads of files from the page, a QR code of the address and the app's own pairing (the page's pairing screen is used). The server does not yet read ` VitrineApp/` in the user agent.
+Notifications, Face ID, the share sheet, downloads of files from the page, scanning the address's QR code inside the app (Settings' QR code is for the phone's camera, which opens the address in the browser; the app takes the address typed) and the app's own pairing (the page's pairing screen is used). The server does not yet read ` VitrineApp/` in the user agent.

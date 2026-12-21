@@ -22,6 +22,21 @@ interface FakeTool {
 function plan(words: string): { calls: [string, unknown][]; answer: string[]; pauseMs?: number } {
   const w = words.toLowerCase();
   const pauseMs = w.includes('slowly') ? 1500 : 250;
+  if (w.includes('pair')) {
+    // A how-to question: the guide searched, its page read, the answer in the page's steps.
+    return {
+      calls: [
+        ['search_guide', { query: words }],
+        ['read_guide', { id: 'remote/pair-a-device', heading: 'Pair it' }],
+      ],
+      answer: [
+        'From the guide, Pair a phone or another device:\n',
+        '1. On the Mac, open Settings, Remote access.\n',
+        '2. Press Pair a device.\n',
+        '3. On the phone, open the address and type the code.',
+      ],
+    };
+  }
   if (w.includes('dark')) {
     return {
       calls: [['change_settings', { changes: [{ key: 'theme', value: 'dark' }] }]],

@@ -42,6 +42,7 @@ import type {
   MasterTarget,
 } from '../../shared/types.ts';
 import type { Caller } from '../gate.ts';
+import { GUIDE_TOOL_NAMES } from '../guide-tools.ts';
 import {
   type Found,
   type HelperContext,
@@ -118,6 +119,7 @@ export const SHARED_READ = [
   'list_project_sections',
   'list_skills',
   'list_plugins',
+  ...GUIDE_TOOL_NAMES,
 ] as const;
 
 /**

@@ -1,0 +1,47 @@
+---
+title: Turn on remote access
+summary: Let your paired phone or another device reach this Mac's Vitrine over your private Tailscale network.
+section: Remote access
+order: 810
+keywords: [remote access, turn on, enable, from phone, away from desk, outside, tailscale, address, https, remote, use remotely]
+---
+
+Remote access is off until you turn it on, and only on the Mac. It uses Tailscale, so Vitrine is reachable only inside your own private network (your tailnet), never from the open internet.
+
+## Before you start
+
+- Tailscale is installed on the Mac, running, connected and signed in as you (not a tagged machine).
+- In the Tailscale admin console, under DNS, MagicDNS is on and HTTPS Certificates are enabled.
+
+## Turn it on
+
+1. On the Mac, open **Settings** and choose the **Remote access** group.
+2. Turn on the **Remote access** switch.
+3. The first time, **Before remote access goes on** explains that the Mac's remote name goes into public certificate logs (only the name; nothing outside your network can reach the Mac through it). Press **Turn on**. This is asked once.
+4. Wait while it reads "Turning on…".
+
+## What you see afterwards
+
+- "On: paired devices reach this Mac at the address below."
+- **Address**: the address devices open. The Mac's name shows large (`mac.example.ts.net`, what you type into the iPhone app), the full address under it (`https://mac.example.ts.net`), with **Copy** and a QR code to scan with the phone's camera.
+- **Way in**: what serves the Mac, "Tailscale: running, HTTPS on".
+- The Inbox says "Remote access was turned on".
+- While nothing keeps the Mac awake, a line says "This Mac will sleep when idle, and then it cannot be reached:" with a link to **Keep this Mac awake** ([Keep this Mac awake](keep-this-mac-awake.md)).
+
+Next: [Pair a phone or another device](pair-a-device.md).
+
+## If it does not turn on
+
+**Remote access did not turn on** shows why, with what to do. The common ones:
+
+| Vitrine says | What to do |
+|---|---|
+| "Tailscale is not installed on this Mac." | Install Tailscale from tailscale.com, sign in, and try again |
+| "Tailscale is not running or not connected on this Mac." | Open the Tailscale app and connect, then try again |
+| "Tailscale is not signed in on this Mac." | Sign in from the Tailscale app, then try again |
+| "This Mac has no name on your tailnet: MagicDNS is off." | Turn on MagicDNS in the Tailscale admin console (DNS) |
+| "HTTPS certificates are not enabled for your tailnet." | Enable HTTPS Certificates in the Tailscale admin console (DNS) |
+| "Tailscale already serves something else on this Mac's port 443; Vitrine does not take it over." | See what with `tailscale serve status`; remove it yourself if you no longer need it |
+| "This Mac's port 443 is open to the internet through Tailscale Funnel." | Close it with `tailscale serve --https=443 off`; Vitrine never opens it to the internet |
+
+If remote access was on and the Settings group says **Remote access went off by itself**, the line under it says why (for example Tailscale stopped serving the Mac, or you signed in as someone else). Fix that and turn it on again.

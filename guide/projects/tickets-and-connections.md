@@ -1,0 +1,42 @@
+---
+title: Tickets and connections
+summary: Connect GitHub, GitLab and Jira so Vitrine shows pull requests and tickets, and so New session can search a project's tickets.
+section: Projects and tickets
+order: 1020
+keywords: [ticket, jira, github, gitlab, connect, connection, login, token, pull request, issue, ticket sources, api token, enterprise]
+---
+
+Vitrine reads pull requests and tickets from GitHub, GitLab and Jira: titles, states, CI and reviews. It never writes to them.
+
+## Add a connection
+
+1. Open **Settings** and find **Connections** (under pull requests and tickets).
+2. Press **Add a connection**.
+3. Choose the provider and fill in what it asks:
+   - GitHub: a **Token** (with the **Host** for GitHub Enterprise).
+   - GitLab: the **Host** and a **Token** with the read_api scope.
+   - Jira: the **Site address** (`example.atlassian.net`), the **Account email** and an **API token**.
+   Each form links to the provider's page that makes the token and says what it must read.
+4. Press **Save**. Vitrine asks the provider who the login is first, and keeps nothing when it refuses.
+
+Each login shows where it comes from, who it is and which projects use it (**Used by**), with **Test**, **Edit** and **Remove**. A login from the environment, or the machine's own gh or glab login, has **Test** and **Move into Vitrine**.
+
+## Ticket sources of a project
+
+New session's **Ticket** field searches each project's tickets as you type. On the project's page, under **Ticket sources**:
+
+- **GitHub**: the repository's issues and pull requests.
+- **Jira**: a **Site** and a **Project key**, or a **JQL filter**.
+- **Automatic** (the default) picks them from the repository and the connected Jira site.
+
+A line under each says what it searches, or why not. **Connect a Jira site** or **Connect GitHub** opens the connection form right there.
+
+## From a terminal
+
+```bash
+vitrine connections
+pbpaste | vitrine connections add github
+vitrine connections test
+```
+
+Other apps (a mailbox, a calendar, a chat): [Composio's apps](composio-apps.md).
