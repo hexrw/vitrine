@@ -138,7 +138,9 @@ export class RemoteAccess {
       const serving = await this.#way.status(this.#port());
       const ready = serving.state === 'ours' ? await this.#way.check() : null;
       let reason: string | null = null;
-      if (serving.state === 'unknown') {
+      if (serving.forwarded) {
+        reason = [serving.forwarded.words, serving.forwarded.todo].filter(Boolean).join(' ');
+      } else if (serving.state === 'unknown') {
         reason = `Vitrine could not read what ${label} serves on this Mac as the server started.`;
       } else if (serving.state !== 'ours') {
         reason = `${label} no longer served Vitrine on this Mac as the server started.`;

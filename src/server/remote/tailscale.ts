@@ -7,11 +7,15 @@
 //   tailscale serve status --json                            status(), read back after on()
 //   tailscale serve --https=443 off                          off(), only when 443 serves us
 //
-// What `serve status --json` prints has not been read on a real install by this code's authors: it
-// is parsed for the shape Tailscale's ServeConfig has (TCP, Web, AllowFunnel), and any answer that
-// does not have that shape is "unknown", which never counts as on and never lets On take the port.
+// What `serve status --json` prints is parsed for the shape Tailscale's ServeConfig has (TCP, Web,
+// AllowFunnel), and any answer that does not have that shape is "unknown", which never counts as on
+// and never lets On take the port. Read on a real Mac (1.104.1): `{}` when nothing is served, and an
+// HTTPS port as `TCP["9443"].HTTPS` with `Web["<name>:9443"].Handlers["/"].Proxy`. A TCP forward's
+// shape (`TCP["<port>"].TCPForward`) was not read, so any entry that names this server's port on
+// loopback counts as a forward to it, whatever its keys.
 import { existsSync } from 'node:fs';
 import { type Ran, type RunOptions, runCommand } from '../../core/run.ts';
+import type { RemoteRefusal } from '../../shared/types.ts';
 import { type Outcome, type Ready, refusal, type Serving, type WayIn } from './way-in.ts';
 
 export type Runner = (argv: string[], options: RunOptions) => Promise<Ran>;
@@ -114,6 +118,20 @@ const failed = (what: string, ran: Ran) =>
     `Try again; if it keeps failing, run \`${OFF_BY_HAND}\` and look with \`tailscale serve status\`.`,
   );
 
+/**
+ * How to remove a forward whose off command this code cannot vouch for: only `--https=<port> off`
+ * is a form it runs itself (OFF_BY_HAND); a TCP or HTTP port's off form is left to the status.
+ */
+const SEE_IT = 'See it with `tailscale serve status` and remove it';
+
+/** Something else forwards to this server's port: what, and how to remove it. */
+const forwarded = (what: string, port: number, remove: string) =>
+  refusal(
+    'forwarded',
+    `Tailscale also forwards ${what} to this server's port ${port}, so requests through it would count as made on this Mac; remote access stays off.`,
+    `${remove}, then try again.`,
+  );
+
 function firstLine(ran: Ran): string {
   if (ran.failed) return ran.failed;
   if (ran.timedOut) return 'it did not answer in time.';
@@ -180,6 +198,13 @@ export function readServing(text: string, port: number): Serving {
   if (/^no serve config\.?$/i.test(trimmed)) return { state: 'none' };
   const config = parseJson(trimmed);
   if (!config) return { state: 'unknown' };
+  const serving = servingOn443(config, port);
+  if (serving.state === 'unknown') return serving;
+  const forward = forwardTo(config, port);
+  return forward ? { ...serving, forwarded: forward } : serving;
+}
+
+function servingOn443(config: Record<string, unknown>, port: number): Serving {
   const known = new Set(['TCP', 'Web', 'AllowFunnel', 'Services', 'Foreground']);
   if (Object.keys(config).some((key) => !known.has(key))) return { state: 'unknown' };
   for (const key of ['TCP', 'Web', 'AllowFunnel', 'Services', 'Foreground']) {
@@ -208,6 +233,83 @@ export function readServing(text: string, port: number): Serving {
   if (Object.values(funnel).some((open) => open === true)) return { state: 'public' };
   const name = bareName(host.slice(0, -`:${PORT}`.length));
   return name ? { state: 'ours', name } : { state: 'unknown' };
+}
+
+/** A loopback host as a target names it, or none (`4747` alone means this Mac's port 4747). */
+const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?|0\.0\.0\.0)?$/i;
+
+/**
+ * Whether a value in a serve entry names this server's port on this Mac: `127.0.0.1:4747`,
+ * `localhost:4747`, `[::1]:4747`, `http://127.0.0.1:4747/`, `4747`, at any depth.
+ */
+function namesPort(value: unknown, port: number): boolean {
+  if (typeof value === 'number') return value === port;
+  if (typeof value === 'string') {
+    const bare =
+      value
+        .trim()
+        .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+        .split('/')[0] ?? '';
+    if (bare === String(port)) return true;
+    const at = bare.lastIndexOf(':');
+    return at >= 0 && bare.slice(at + 1) === String(port) && LOOPBACK.test(bare.slice(0, at));
+  }
+  if (Array.isArray(value)) return value.some((one) => namesPort(one, port));
+  return isObject(value) && Object.values(value).some((one) => namesPort(one, port));
+}
+
+/**
+ * Anything besides ours on 443 that forwards to this server's port, as a refusal naming it and how
+ * to remove it; null when nothing does. A TCP port's entry and a web host on another port are read
+ * by their keys loosely (any value naming the port); a `tailscale serve` left running in a
+ * terminal, a service, and any other entry naming the port count too. Port 443's own entries are
+ * left to servingOn443, which refuses anything there that is not ours.
+ */
+function forwardTo(config: Record<string, unknown>, port: number): RemoteRefusal | null {
+  const tcp = isObject(config.TCP) ? config.TCP : {};
+  for (const [at, entry] of Object.entries(tcp)) {
+    if (at === String(PORT) || !namesPort(entry, port)) continue;
+    const http = isObject(entry) && entry.HTTP === true;
+    const https = isObject(entry) && entry.HTTPS === true;
+    if (http || https) {
+      return forwarded(
+        `this Mac's port ${at}`,
+        port,
+        https ? `Remove it with \`tailscale serve --https=${at} off\`` : SEE_IT,
+      );
+    }
+    return forwarded(`TCP port ${at}`, port, SEE_IT);
+  }
+  const web = isObject(config.Web) ? config.Web : {};
+  for (const [host, site] of Object.entries(web)) {
+    if (host.endsWith(`:${PORT}`) || !namesPort(site, port)) continue;
+    const at = host.slice(host.lastIndexOf(':') + 1);
+    const entry = tcp[at];
+    const flag = isObject(entry) && entry.HTTP === true ? 'http' : 'https';
+    return forwarded(
+      `${flag}://${host}`,
+      port,
+      flag === 'https' ? `Remove it with \`tailscale serve --https=${at} off\`` : SEE_IT,
+    );
+  }
+  if (namesPort(config.Foreground, port)) {
+    return forwarded(
+      'a `tailscale serve` left running in a terminal',
+      port,
+      'Stop it in that terminal (Ctrl+C)',
+    );
+  }
+  const rest = Object.entries(config).filter(
+    ([key]) => !['TCP', 'Web', 'Foreground'].includes(key),
+  );
+  if (rest.some(([, value]) => namesPort(value, port))) {
+    return forwarded(
+      'an entry Vitrine does not recognise',
+      port,
+      'See it with `tailscale serve status` and remove it',
+    );
+  }
+  return null;
 }
 
 /** Whether a serve config has anything on port 443: a TCP entry or a web host `<name>:443`. */
@@ -262,6 +364,7 @@ export function tailscale({
       const ready = await check();
       if (!ready.ok) return ready;
       const before = await status(port);
+      if (before.forwarded) return { ok: false, refusal: before.forwarded };
       if (before.state === 'other') return { ok: false, refusal: WORDS.portTaken };
       if (before.state === 'public') return { ok: false, refusal: WORDS.public };
       if (before.state === 'unknown') return { ok: false, refusal: WORDS.unreadable };

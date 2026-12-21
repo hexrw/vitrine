@@ -34,6 +34,7 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { isPairedDevice, pairedDevice } from '@/features/remote/caller';
 import { whenLabel } from '@/lib/format-when';
 import { REMOTE } from '@/lib/glossary-remote';
+import { codeParts } from '@/lib/inline-code';
 import { countdown, deviceLine, needsWarning, shownCode, switchLine, wayLine } from '@/lib/remote';
 import { matchesText } from '@/lib/settings-page';
 import { Group, Row } from './settings-group';
@@ -129,12 +130,12 @@ function SwitchRow({
                 className={problem ? 'block font-medium text-waiting-ink' : 'block'}
                 data-remote-way={problem ? status.refusal?.code : 'ready'}
               >
-                {way}
+                <Words text={way} />
               </span>
             )}
             {status.offReason && !status.on && (
               <span className="block" data-remote-off-reason>
-                {REMOTE.wentOff}: {status.offReason}
+                {REMOTE.wentOff}: <Words text={status.offReason} />
               </span>
             )}
           </>
@@ -349,5 +350,20 @@ function ThisDevice({ anchor }: { anchor?: string }) {
         </AlertDialog>
       </Row>
     </Group>
+  );
+}
+
+/** The server's words, a backticked command in them drawn as code (lib/inline-code.ts). */
+function Words({ text }: { text: string }) {
+  return codeParts(text).map((part, i) =>
+    part.code ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text, in order
+      <code key={i} className="font-mono text-[0.95em]" data-remote-code="">
+        {part.text}
+      </code>
+    ) : (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text, in order
+      <span key={i}>{part.text}</span>
+    ),
   );
 }

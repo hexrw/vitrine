@@ -2,9 +2,11 @@
 // server's session daemon and its fake claude: opening a sleeping session wakes it; j and k over
 // sleeping rows wake none of them, and the one the choice rests on wakes after a moment; Keep
 // awake; Done with its dialog of what the session leaves open (here uncommitted files), Undo,
-// the Archived view and bringing a session back by opening it; and the page at 390 px. On the
-// board, an archived card's mark says why and when on hover and on keyboard focus. Remove for good
-// takes an archived throwaway session out of the list, also after a reload.
+// the Archived view, where opening a session shows it still archived and asleep with Bring back
+// in its bar, Bring back, and a prompt bringing one back; and the page at 390 px. On the board, an archived card's mark says why and when on hover
+// and on keyboard focus. An archived session's own page leaves it archived and offers Bring back;
+// Archive there holds. Remove for good takes an archived throwaway session out of the list, also
+// after a reload.
 import { execFile } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -16,6 +18,7 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
   SessionRemovalResponse,
+  SessionResponse,
 } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 
@@ -156,19 +159,39 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
     await expect(rowOf(second)).toHaveCount(0);
     await expect(rowOf(third)).toHaveCount(0);
 
-    // The Archived view lists them, with why and since when; opening one brings it back and
-    // wakes it.
+    // The Archived view lists them, with why and since when; opening one shows it, still archived
+    // and asleep: its bar says why, with Bring back in place of Wake. Bring back brings it back.
     const archivedToggle = nav.getByRole('button', { name: /^Archived, \d+$/ });
     await archivedToggle.click();
     await expect(rowOf(second)).toContainText('Archived by you');
     await rowOf(second).click();
-    await expect.poll(() => stateOf(s.list, second), { timeout: 15_000 }).toBe('running');
+    const note = page.locator('[data-ended-note]');
+    await expect(note).toContainText('Archived by you');
+    // Not "Waking resumes it": no Wake is offered until it is brought back.
+    await expect(note).toContainText('Bring it back to wake it here.');
+    const bringBack = page.locator('[data-bring-back]');
+    await expect(bringBack).toBeVisible();
+    // Opening it used to start its terminal: give anything that would time to run.
+    await page.waitForTimeout(1500);
+    expect(await stateOf(s.list, second)).not.toBe('running');
+    expect((await s.list()).find((x) => x.id === second)?.archivedAt ?? null).not.toBeNull();
+    await bringBack.click();
     await expect
       .poll(async () => (await s.list()).find((x) => x.id === second)?.archivedAt ?? null)
       .toBeNull();
     await expect(rowOf(second)).toHaveCount(0);
     await archivedToggle.click();
     await expect(rowOf(second)).toHaveCount(1);
+
+    // A prompt sent to an archived session brings it back too, as the deliberate act it is.
+    const archivedAt = async (id: string) =>
+      (await s.list()).find((x) => x.id === id)?.archivedAt ?? null;
+    expect(await archivedAt(third)).not.toBeNull();
+    const sent = await s.post(`/api/hosted-sessions/${third}/chat/prompt`, {
+      text: 'one more pass',
+    });
+    expect(sent.ok()).toBe(true);
+    await expect.poll(() => archivedAt(third), { timeout: 15_000 }).toBeNull();
 
     // 390 px: the list alone, its quick filter, Archived beside its filter field, nothing sideways.
     await page.setViewportSize({ width: 390, height: 844 });
@@ -211,6 +234,52 @@ test('the board’s Archived mark says why and when, on hover and on keyboard fo
       await expect(card).toBeFocused({ timeout: 500 });
     }).toPass({ timeout: 5000 });
     await expect(mark).toHaveAccessibleDescription(/^Archived by you, \S/);
+  } finally {
+    await archive(false);
+  }
+});
+
+test('an archived session’s page leaves it archived; Bring back there works, Archive there holds', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const { id } = SESSIONS.shipping;
+  const archive = (archived: boolean) =>
+    page.request.patch(`/api/sessions/${id}`, { data: { archived } });
+  const archivedNow = async () =>
+    ((await (await page.request.get(`/api/sessions/${id}`)).json()) as SessionResponse).session
+      .archived;
+  expect((await archive(true)).ok()).toBe(true);
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Opened by a link, in a visible tab: it stays archived, and its page says so, with Bring back.
+    await page.goto(`/s/${id}`);
+    const line = page.locator('[data-archived-line]');
+    await expect(line).toContainText('Archived by you');
+    await expect(line.getByRole('button', { name: 'Bring back' })).toBeVisible();
+    // The page used to bring it back as soon as it showed: give anything that would time to run.
+    await page.waitForTimeout(1500);
+    expect(await archivedNow()).toBe(true);
+
+    // Bring back on the line works, and the line goes.
+    await line.getByRole('button', { name: 'Bring back' }).click();
+    await expect.poll(archivedNow).toBe(false);
+    await expect(line).toHaveCount(0);
+
+    // Archive from the page's own menu holds while the page stays open.
+    await page.getByRole('button', { name: 'More for this session' }).click();
+    await page.getByRole('menuitem', { name: /^Archive/ }).click();
+    await expect.poll(archivedNow).toBe(true);
+    await expect(line.getByRole('button', { name: 'Bring back' })).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(await archivedNow()).toBe(true);
+
+    // Loaded again, as a check would: still archived.
+    await page.reload();
+    await expect(line).toContainText('Archived by you');
+    expect(await archivedNow()).toBe(true);
+    expect(problems).toEqual([]);
   } finally {
     await archive(false);
   }

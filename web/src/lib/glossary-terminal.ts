@@ -222,6 +222,9 @@ export const TERMINAL = {
   /** The last screen of a sleeping session, with why and since when it sleeps. */
   sleepingSince: (why: string, when: string | null) =>
     `${when ? `${why}, ${when}` : why}: this is its last screen. Waking resumes the Claude session.`,
+  /** The last screen of an archived session: no Wake until it is brought back (Bring back beside). */
+  archivedSince: (why: string, when: string | null) =>
+    `${when ? `${why}, ${when}` : why}: this is its last screen. Bring it back to wake it here.`,
   /** The bar under it: where it runs (whereFull), then what to do. */
   elsewhereNote: (where: string) =>
     `${where}. Close it there before waking it here: ${TWO_PROCESSES}`,

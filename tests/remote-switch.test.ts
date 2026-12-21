@@ -13,7 +13,13 @@ import { listInbox } from '../src/core/inbox.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { DEVICE_COOKIE, RemoteSwitch } from '../src/server/gate.ts';
 import { RemoteAccess, readStored } from '../src/server/remote/switch.ts';
-import type { Outcome, Ready, Serving, WayIn } from '../src/server/remote/way-in.ts';
+import {
+  type Outcome,
+  type Ready,
+  refusal,
+  type Serving,
+  type WayIn,
+} from '../src/server/remote/way-in.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 import type { RemoteStatusResponse } from '../src/shared/types.ts';
 
@@ -178,6 +184,38 @@ describe('the switch', () => {
       expect(later.calls.includes('off')).toBe(offRuns);
       expect((await access.status()).offReason).toBeTruthy();
     }
+  });
+});
+
+describe('a forward to this server', () => {
+  test('a restart while something else forwards to this server: off, with that reason', async () => {
+    const file = freshFile();
+    await new RemoteAccess({
+      way: fakeWay().way,
+      gate: new RemoteSwitch(),
+      port: () => 1,
+      file,
+    }).turnOn(true);
+    const later = fakeWay();
+    later.state.serving = {
+      state: 'ours',
+      name: NAME,
+      forwarded: refusal(
+        'forwarded',
+        "Fake way also forwards TCP port 8443 to this server's port 1.",
+        'Remove it with `fake-way off 8443`, then try again.',
+      ),
+    };
+    const gate = new RemoteSwitch();
+    const access = new RemoteAccess({ way: later.way, gate, port: () => 1, file });
+    await access.start();
+    expect(gate.on).toBeNull();
+    // Ours is stopped, so nothing serves this server unseen; the forward is left to the owner.
+    expect(later.calls).toContain('off');
+    expect((await access.status()).offReason).toBe(
+      "Fake way also forwards TCP port 8443 to this server's port 1. Remove it with `fake-way off 8443`, then try again.",
+    );
+    expect(readStored(file).on).toBe(false);
   });
 });
 

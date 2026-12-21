@@ -1587,6 +1587,7 @@ export function TerminalsPage({
                     copyPrefs={() => ({ mode: asShown ? 'shown' : 'clean', format: copyFormat })}
                     onCopyKey={copyKey}
                     asleep={current.state === 'running' ? null : sleepFacts(current, now, limits)}
+                    bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
                   />
                 </PartBoundary>
               </div>

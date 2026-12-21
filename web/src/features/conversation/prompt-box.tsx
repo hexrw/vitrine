@@ -5,8 +5,8 @@
 // through the daemon, as a prompt; slash commands go as typed. Enter sends, Shift+Enter adds a
 // line, the up arrow steps through earlier prompts; while Claude works a message waits its turn as
 // it would typed in the terminal, and Interrupt (or Esc here) sends Esc. When the terminal's own
-// input holds unsent text, the box says so: what is sent from here would be added to it, unless
-// Move it here takes it into this box. A message an interrupt put back comes here (`restore`).
+// input holds unsent text, the box says so: what is sent from here is added to it and both are
+// sent together. A message an interrupt put back comes here (`restore`).
 // A file after @ and a command or skill after a / at the start are offered as typed (a menu
 // above the box, composer-menu.tsx), by keys and by mouse. A file picked, pasted or dropped is
 // kept by the server and shown above the box until sent, as `@path` after what is written.
@@ -28,14 +28,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { attachFile, attachmentUrl, dropAttachment, readDraft, takeDraft } from '@/api/chat';
+import { attachFile, attachmentUrl, dropAttachment, readDraft } from '@/api/chat';
 import { SkipToBox } from '@/components/skip-links';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useColdConfirm } from '@/features/chat/cold-confirm';
 import { ComposerMenu, type MenuChoice, useMenuChoices } from '@/features/chat/composer-menu';
-import { toastFailure } from '@/features/errors/toast-failure';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { closesMenu, isImageName, sizeWords, tooBig, withAttachments } from '@/lib/attachments';
 import { type ChatDraft, DRAFTS_KEY, keepDraft, parseDrafts } from '@/lib/chat-draft';
@@ -228,7 +227,6 @@ export function PromptBox({
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [restored, setRestored] = useState(false);
-  const [moving, setMoving] = useState(false);
   /** Enter was pressed while held: say that the text stays. */
   const [heldBack, setHeldBack] = useState(false);
   if (heldBack && !held) setHeldBack(false);
@@ -482,18 +480,6 @@ export function PromptBox({
     else if (pending.key === 'Enter') send();
   };
 
-  const moveHere = () => {
-    if (!hostedId) return;
-    setMoving(true);
-    takeDraft(hostedId)
-      .then((r) => {
-        if (r.draft && r.cleared) putBack(r.draft);
-        setDraft(r.cleared ? null : r.draft);
-      })
-      .catch((error: Error) => toastFailure(BOX.moveFailed, error))
-      .finally(() => setMoving(false));
-  };
-
   const earlier = box.history ? history : NONE;
   const step = (by: 1 | -1) => {
     const next = historyStep(at, by, earlier.length);
@@ -669,23 +655,9 @@ export function PromptBox({
           {BOX.waiting}
         </p>
       ) : draft ? (
-        <div
-          role="status"
-          className="flex items-center gap-2 px-1 text-waiting-ink text-xs leading-5"
-        >
-          <span className="min-w-0 flex-1">{BOX.draft(draft)}</span>
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={moving}
-            // Pressed from the box: the focus (and so the draft's notice) stays.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={moveHere}
-            data-draft-move=""
-          >
-            {BOX.moveHere}
-          </Button>
-        </div>
+        <p role="status" data-terminal-draft="" className="px-1 text-waiting-ink text-xs leading-5">
+          {BOX.draft(draft)}
+        </p>
       ) : (
         restored && (
           <p role="status" className="px-1 text-muted-foreground text-xs leading-5">

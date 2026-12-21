@@ -52,6 +52,9 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // The last human check on what agents run: a session's accept switch (the autoAccept settings
   // are in MAC_ONLY_SETTINGS).
   ['PUT', '/api/hosted-sessions/:id/auto-accept'],
+  // The terminal's unsent text is the Mac's own: a device may read it (to say both are sent
+  // together, docs/remote.md "Two devices, one box") but never take it out of the box.
+  ['POST', '/api/hosted-sessions/:id/chat/draft/take'],
   // The heavy slot's configuration, which keeps the machine from overload.
   ['PATCH', '/api/slot/config'],
   // Logins: Composio's key and every provider's token (Settings, Connections).

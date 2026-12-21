@@ -14,7 +14,7 @@ import {
   Shapes,
   SquareTerminal,
 } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { usePatchSession } from '@/api/mutations';
 import { Button } from '@/components/ui/button';
@@ -32,7 +32,6 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { openIconPicker } from '@/features/icons/picker-host';
 import { openRemind } from '@/features/reminders/remind-store';
 import { useMode } from '@/hooks/use-mode';
-import { useTabVisible } from '@/hooks/use-tab-visible';
 import { isHttpUrl } from '@/lib/files';
 import { menuIn } from '@/lib/modes';
 import { displayTitle, resumeCommand } from '@/lib/names';
@@ -174,26 +173,9 @@ export function useHideSession(session: Session) {
   return {
     pending: patch.isPending,
     toggle: () => set(!session.archived, true),
-    /** Opened while archived: back on the board, with Undo. */
+    /** The archived line's Bring back on the session's page: back on the board, with Undo. */
     bringBack: () => set(false, true),
   };
-}
-
-/**
- * Opening an archived session's page, by a link or a search, in a tab the owner can see, brings it
- * back (docs/sessions.md, "Life cycle"): once per visit, with Undo in the toast.
- */
-export function BringBackOnOpen({ session }: { session: Session }) {
-  const hide = useHideSession(session);
-  const visible = useTabVisible();
-  const asked = useRef(false);
-  const archived = session.archived;
-  useEffect(() => {
-    if (!archived || !visible || asked.current) return;
-    asked.current = true;
-    hide.bringBack();
-  }, [archived, visible, hide]);
-  return null;
 }
 
 /**
