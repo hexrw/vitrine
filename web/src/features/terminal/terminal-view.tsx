@@ -45,6 +45,7 @@ import { terminalKey } from '@/lib/terminal-keys';
 import { sameSize, type TerminalSize, terminalUrl } from '@/lib/terminal-protocol';
 import { cn } from '@/lib/utils';
 import { elsewhereNote } from '@/lib/where-running';
+import { isPairedDevice } from '../remote/caller';
 import { onMac } from '../shortcuts/keys-view';
 import { putOnClipboard } from './clipboard';
 import { contrastNow, useTerminalLook } from './terminal-look';
@@ -577,6 +578,7 @@ export function TerminalView({
         probe: () => probeSession(sessionId),
         setTimer: (fn, ms) => window.setTimeout(fn, ms),
         clearTimer: (handle) => window.clearTimeout(handle as number),
+        holdSize: isPairedDevice(),
       },
     );
     connRef.current = conn;

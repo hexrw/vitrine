@@ -24,7 +24,7 @@
 //                WebSocket carries one; through the proxy, a write too, and no cross-site request
 //                but a navigation. 403.
 //   7. device    Through the proxy: a paired, unrevoked device's cookie; only the app's shell
-//                loads without one. 401.
+//                and pairing's two routes load without one. 401.
 //   8. mac-only  A device never reaches the Mac-only list (src/server/mac-only.ts). 403.
 //   9. token     The bridge's routes carry the per-install terminal token. 403, as the bridge
 //                answered it before the gate.
@@ -32,10 +32,11 @@
 //                request at once) and ends every answer and WebSocket a device holds open
 //                (RemoteSwitch, below).
 //
-// Remote access cannot be turned on: no setting, environment variable or route does it. Only a
-// RemoteSwitch made with a remote name and login turns it on, and only tests make one (serve()'s
-// `remote` option), so that checks 3 to 8 and 10 can be proved before pairing exists. Until then
-// every request is local or outside, as before the gate.
+// Remote access is off until the owner turns it on in Settings on this Mac: the switch
+// (src/server/remote/switch.ts) has the way in serve this server, reads it back, and only then
+// hands the remote name and login to RemoteSwitch.turnOn. No setting or environment variable does
+// it; tests may also start a server with it on (serve()'s `remote` option). While it is off every
+// request is local or outside, as before the gate.
 //
 // Each refusal goes to the server's log as one line (GateLog): the check, its status, the value of
 // the header it read, the method and the path without its query; never a body, a cookie or a
@@ -251,7 +252,9 @@ const fromThisServersPages: GateCheck = (a) => {
 // 7. The owner's other machines on the tailnet are signed in as the owner, so the proxy names them
 // as the owner: a device is paired on purpose, and only its cookie lets it past the app's shell.
 // The shell is the built UI's files, which hold no data; everything under /api and /files needs a
-// device (any spelling of either: pathForms). Pairing's own routes (P4) will join the shell.
+// device (any spelling of either: pathForms), but pairing's two routes, in exactly this spelling:
+// the code typed on the pairing screen, and "who am I", which tells the shell to show that screen.
+const PAIRING_ROUTES = new Set(['POST /api/remote/pair', 'GET /api/remote/whoami']);
 const aPairedDevice: GateCheck = (a, { devices }) => {
   if (!viaRemote(a)) return null;
   const token = cookie(a.req.headers.get('cookie'), DEVICE_COOKIE);
@@ -261,7 +264,10 @@ const aPairedDevice: GateCheck = (a, { devices }) => {
     devices?.seen(found.id);
     return null;
   }
-  return theShell(a) ? null : refuse('device', 401, null);
+  if (theShell(a) || (PAIRING_ROUTES.has(`${a.method} ${a.path}`) && !isWebSocket(a.req))) {
+    return null;
+  }
+  return refuse('device', 401, null);
 };
 
 function theShell(a: Asked): boolean {
@@ -425,13 +431,15 @@ interface Held {
 }
 
 /**
- * Remote access, on or off, and what devices hold open. Nothing turns it on: only a switch made
- * with a remote name and login is on, and only tests make one (the header above).
+ * Remote access, on or off, and what devices hold open. Only the switch's On (after the way in
+ * served this server and read it back) and tests turn it on (the header above).
  */
 export class RemoteSwitch {
   #on: RemoteOn | null;
   readonly #keepOpen: boolean;
   readonly #held = new Set<Held>();
+  /** Devices revoked while this server runs: what one of them opens later ends at once. */
+  readonly #ended = new Set<string>();
 
   /** `keepOpen`: test only, check 10 switched off to prove its test red. */
   constructor(on: RemoteOn | null = null, { keepOpen = false }: { keepOpen?: boolean } = {}) {
@@ -444,8 +452,25 @@ export class RemoteSwitch {
     return this.#on;
   }
 
+  /** Remote access on under this name and login; false when the name is not one host name. */
+  turnOn(on: RemoteOn): boolean {
+    const name = parseHost(on.name)?.name;
+    if (!name || !on.login) return false;
+    this.#on = { name, login: on.login };
+    return true;
+  }
+
   /** Holds a device's open answer or WebSocket until it ends; returns what lets it go. */
   hold(device: string, close: () => void): () => void {
+    // Admitted before Off or Revoke but held after it (a route that awaited first): ended now.
+    if (!this.#keepOpen && (this.#on === null || this.#ended.has(device))) {
+      try {
+        close();
+      } catch {
+        // Already closed.
+      }
+      return () => {};
+    }
     const held: Held = { device, close };
     this.#held.add(held);
     return () => this.#held.delete(held);
@@ -459,6 +484,7 @@ export class RemoteSwitch {
 
   /** Ends what one device holds open (Revoke, P4). */
   endDevice(device: string): void {
+    this.#ended.add(device);
     this.#end((held) => held.device === device);
   }
 

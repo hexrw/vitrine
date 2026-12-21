@@ -122,6 +122,9 @@ export const PALETTE = {
   data: 'advanced',
   storage: 'advanced',
   settings: 'both',
+  // Settings' Remote access, and Pair a device there: in both modes, as the group is.
+  'remote-access': 'both',
+  'remote-pair': 'both',
   // Settings' Connections (the providers' section): Advanced mode's.
   connections: 'advanced',
   'connection-add': 'advanced',
@@ -358,7 +361,7 @@ export const KEYS: Readonly<Partial<Record<ShortcutId, Belongs>>> = {
 };
 
 /** The Settings page's own sections, which are not groups of the registry. */
-export type SettingsSection = 'slot' | 'providers' | 'chat-hooks';
+export type SettingsSection = 'slot' | 'providers' | 'chat-hooks' | 'remote';
 
 /**
  * The Settings page's groups. The simple mode keeps what a newcomer needs: the mode itself, how
@@ -371,6 +374,8 @@ export const SETTINGS_GROUPS: Table<SettingGroupId | SettingsSection> = {
   sessions: 'both',
   inbox: 'both',
   'chat-hooks': 'both',
+  // Remote access: how anyone sets a phone up, so in both modes; on a device only This device.
+  remote: 'both',
   vault: 'vault',
   terminal: 'advanced',
   layout: 'advanced',

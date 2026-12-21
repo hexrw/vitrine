@@ -1,8 +1,7 @@
 // Paired devices: what the gate's check 7 (src/server/gate.ts) finds a remote request's device in,
 // and the record of each write a device made. A device holds a random token in a cookie; the store
-// keeps only the token's SHA-256, so a copy of the store lets no one in. Nothing pairs a device yet:
-// pairing, the device list and Revoke come with remote access's switch (P4); until then these
-// functions have no caller but the gate's lookup and their tests.
+// keeps only the token's SHA-256, so a copy of the store lets no one in. Pairing, the device list
+// and Revoke are remote access's routes (src/server/remote/routes.ts).
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { type Db, newId } from './db.ts';

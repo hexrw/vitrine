@@ -71,7 +71,10 @@ type Event =
   | ['exit', ExitInfo];
 
 /** A connection over fake sockets and hand-run timers; every event the page would see, in order. */
-function harness(probe: () => Promise<Probe> = async () => 'ok') {
+function harness(
+  probe: () => Promise<Probe> = async () => 'ok',
+  more: Partial<ConnectionDeps> = {},
+) {
   const events: Event[] = [];
   const sockets: FakeSocket[] = [];
   const timers: { fn: () => void; ms: number; id: number }[] = [];
@@ -110,6 +113,7 @@ function harness(probe: () => Promise<Probe> = async () => 'ok') {
       if (at >= 0) timers.splice(at, 1);
     },
     random: () => 0,
+    ...more,
   };
   const conn = new TerminalConnection(sink, deps);
   const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -158,6 +162,17 @@ describe('TerminalConnection', () => {
       ['exit', { code: 0, signal: null, stopped: false }],
       ['state', 'exited'],
     ]);
+  });
+
+  test("a paired device's view never sends its size: not on attaching, not as a resize", async () => {
+    const h = harness(undefined, { holdSize: true });
+    h.conn.start();
+    await h.settle();
+    expect(h.last().url).toBe('ws://x/t?token=tok&cols=undefined&rows=undefined');
+    h.attach();
+    expect(h.conn.resize({ cols: 40, rows: 12 })).toBe(false);
+    h.conn.input('typed\r');
+    expect(h.last().sent).toHaveLength(1);
   });
 
   test('keys and sizes go out only while attached', async () => {

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from '
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Hono } from 'hono';
 import { open } from '../src/core/db.ts';
 import { deleteHosted, getHosted, promptDraft, updateHosted } from '../src/core/hosted.ts';
 import { locateTranscript } from '../src/core/indexer.ts';
@@ -33,7 +34,13 @@ import { call, DaemonConnection } from '../src/daemon/client.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { FrameReader, jsonFrame, parseMessage } from '../src/daemon/protocol.ts';
 import { CONTINUE_PROMPT } from '../src/daemon/restart.ts';
-import { archiveUntouched, openSession, sleepIdle } from '../src/server/lifecycle.ts';
+import { DEVICE_COOKIE, gate, RemoteSwitch } from '../src/server/gate.ts';
+import {
+  archiveUntouched,
+  lifecycleRoutes,
+  openSession,
+  sleepIdle,
+} from '../src/server/lifecycle.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import { compactBlock, compactCommand, compactFocus } from '../src/shared/compact-now.ts';
 import type {
@@ -692,6 +699,79 @@ describe('an older session daemon', () => {
       // Brought back from the archive all the same; the record's life cycle filled in.
       expect(opened.archivedAt).toBeNull();
       expect(getHosted(db, 'host-older')?.archivedAt).toBeNull();
+    } finally {
+      listener.stop(true);
+    }
+  });
+});
+
+describe('a paired device opening a session', () => {
+  test("its wake carries no size: the Mac's terminal keeps its own; this Mac's does", async () => {
+    hosted('host-phone', join(box.work, 'phone'), null);
+    const socket = join(box.root, 'phone.sock');
+    const sizes: string[] = [];
+    const listener = Bun.listen<{ reader: FrameReader }>({
+      unix: socket,
+      socket: {
+        open: (conn) => {
+          conn.data = { reader: new FrameReader() };
+        },
+        data: (conn, chunk) => {
+          for (const frame of conn.data.reader.push(new Uint8Array(chunk))) {
+            const message = parseMessage(frame.payload);
+            if (message?.t !== 'call') continue;
+            const params = (message.params ?? {}) as { cols?: number; rows?: number };
+            if (message.method === 'queueWake') sizes.push(`${params.cols} ${params.rows}`);
+            const state = message.method === 'get' ? 'sleeping' : 'running';
+            const value = { id: 'host-phone', cwd: join(box.work, 'phone'), state };
+            conn.write(jsonFrame({ t: 'result', id: Number(message.id), ok: true, value }));
+          }
+        },
+      },
+    });
+    const name = 'mac.example.ts.net';
+    const login = 'ana@example.com';
+    const context = {
+      names: new Set(['127.0.0.1', 'localhost']),
+      remote: new RemoteSwitch({ name, login }),
+      devices: { find: () => ({ id: 'phone-1', login }), seen: () => {} },
+    };
+    const app = new Hono();
+    lifecycleRoutes(
+      app,
+      db,
+      { socket },
+      (req) => req.json() as Promise<Record<string, unknown>>,
+      (sessions) => sessions,
+      () => {},
+    );
+    const open = (headers: Record<string, string>) => {
+      const req = new Request(`http://${headers.Host}/api/hosted-sessions/host-phone/open`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Sec-Fetch-Site': 'same-origin',
+          ...headers,
+        },
+        body: JSON.stringify({ cols: 40, rows: 12 }),
+      });
+      expect(gate(req, context, '127.0.0.1')).toBeNull();
+      return app.fetch(req);
+    };
+    try {
+      const phone = await open({
+        Host: name,
+        Origin: `https://${name}`,
+        'X-Forwarded-For': '100.64.0.9',
+        'X-Forwarded-Host': name,
+        'X-Forwarded-Proto': 'https',
+        'Tailscale-User-Login': login,
+        Cookie: `${DEVICE_COOKIE}=paired`,
+      });
+      expect(phone.status).toBe(200);
+      const mac = await open({ Host: '127.0.0.1', Origin: 'http://127.0.0.1' });
+      expect(mac.status).toBe(200);
+      expect(sizes).toEqual(['undefined undefined', '40 12']);
     } finally {
       listener.stop(true);
     }

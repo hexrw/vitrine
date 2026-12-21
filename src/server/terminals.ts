@@ -20,6 +20,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { type Context, Hono } from 'hono';
 import { CloneError } from '../core/clone.ts';
 import type { Db } from '../core/db.ts';
+import { recordDeviceAction } from '../core/devices.ts';
 import { LOOPBACK_NAMES } from '../core/host-names.ts';
 import { findHosted, HostedError, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
@@ -140,6 +141,9 @@ import { lifecycleRoutes } from './lifecycle.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
+import type { Pairing } from './remote/pairing.ts';
+import { isOpenRemotePath, REMOTE_PREFIX, remoteRoutes } from './remote/routes.ts';
+import type { RemoteAccess } from './remote/switch.ts';
 import { ROUTINES_PREFIX, routineRoutes } from './routine-routes.ts';
 import type { WhenReader } from './routine-when.ts';
 import { scheduleRoutes } from './schedule-routes.ts';
@@ -199,6 +203,10 @@ export interface TerminalBridgeOptions {
   chat?: ChatLive;
   /** Remote access (src/server/gate.ts): a device's WebSocket closes when it goes off (check 10). */
   remote?: RemoteSwitch;
+  /** Remote access's switch (src/server/remote/); its Mac-only routes are left out when not given. */
+  remoteAccess?: RemoteAccess;
+  /** The pairing code the Mac shows (src/server/remote/pairing.ts), with remoteAccess. */
+  pairing?: Pairing;
   /** The scheduler (src/server/scheduler.ts); the wake-up routes are left out when not given. */
   scheduler?: Scheduler;
   /** Carrying on after the Mac slept (src/server/after-sleep.ts); its Carry on route is left out when not given. */
@@ -375,6 +383,14 @@ export class TerminalBridge {
     ) {
       return true;
     }
+    // Remote access's switch, pairing codes and devices; pairing itself is not the bridge's.
+    if (
+      this.#options.remoteAccess !== undefined &&
+      (path === REMOTE_PREFIX || path.startsWith(`${REMOTE_PREFIX}/`)) &&
+      !isOpenRemotePath(path)
+    ) {
+      return true;
+    }
     return (
       this.#options.helper !== undefined &&
       (path === HELPER_PREFIX || path.startsWith(`${HELPER_PREFIX}/`))
@@ -432,7 +448,13 @@ export class TerminalBridge {
         asked: false,
       };
       const caller = verdictOf(req, () => server.requestIP(req)?.address ?? null);
-      if (caller.kind === 'device') data.device = caller.device;
+      if (caller.kind === 'device') {
+        data.device = caller.device;
+        // A paired device never sizes the Mac's terminal: it attaches without a size and its
+        // resizes are dropped (#forward), so the phone never shrinks the Mac's view.
+        data.cols = undefined;
+        data.rows = undefined;
+      }
       if (server.upgrade(req, { data })) return undefined;
       return Response.json(
         { error: 'WebSocket upgrade failed' },
@@ -766,6 +788,17 @@ export class TerminalBridge {
     if (this.#options.improve) improveRoutes(app, this.#options.improve);
     // Settings' Jira connections: they take an API token, so they sit behind these checks.
     connectionRoutes(app, this.#options.connections ?? {}, jsonBody, db);
+    // Remote access's switch: owner-only on top of these checks (src/server/remote/routes.ts).
+    const { remoteAccess, pairing, remote } = this.#options;
+    if (remoteAccess && pairing && remote) {
+      remoteRoutes(app, {
+        access: remoteAccess,
+        db,
+        gate: remote,
+        pairing,
+        notify: () => this.#options.hub?.notify(),
+      });
+    }
     // The vault's page routes: owner-only on top of these checks (src/server/vault-routes.ts).
     vaultRoutes(app, db, this.#vault, { imap: this.#options.mailImap, warden: this.#warden });
     // The vault's routes for `vitrine vault`: a command on this machine, never a page.
@@ -954,6 +987,20 @@ export class TerminalBridge {
       ws.data.release = this.#options.remote.hold(device, () =>
         ws.close(1008, 'remote access ended'),
       );
+      // A device's terminal, its most powerful write, is in its record as it opens (serve.ts
+      // records its other writes, which answer there; an upgrade answers nothing).
+      try {
+        recordDeviceAction(this.#options.db, {
+          deviceId: device,
+          at: Date.now(),
+          method: 'WS',
+          path: `${HOSTED_PREFIX}/${ws.data.session}/terminal`,
+          sessionId: ws.data.session,
+          status: 101,
+        });
+      } catch (error) {
+        console.error(error);
+      }
     }
     const { session, cols, rows, wake } = ws.data;
     DaemonConnection.open(
@@ -1019,7 +1066,7 @@ export class TerminalBridge {
     const m = msg as Record<string, unknown>;
     const { cols, rows } = m;
     if (m.t === 'resize' && typeof cols === 'number' && typeof rows === 'number') {
-      conn.send({ t: 'resize', cols, rows });
+      if (ws.data.device === undefined) conn.send({ t: 'resize', cols, rows });
     } else if (m.t === 'snapshot') {
       conn.send({ t: 'snapshot' });
     } else if (m.t === 'detach') {
