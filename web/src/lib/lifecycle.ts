@@ -8,7 +8,7 @@ import { LIFECYCLE, WAKE_UP } from './glossary-terminal';
 import { endedLabel } from './hosted';
 import { pullRequestLabel } from './work-status';
 
-/** Archived: out of the list, the board and the counts until opened again. */
+/** Archived: out of the list, the board and the counts until brought back. */
 export const isArchived = (s: Pick<HostedSession, 'archivedAt'>): boolean => s.archivedAt != null;
 
 /** The owner's limits, from the settings, for the words that name them. */
@@ -98,14 +98,15 @@ export const STEP_DWELL_MS = 1500;
 /**
  * When opening a session this way wakes it, in ms from now (0: at once, STEP_DWELL_MS after a
  * step), or null when it does not: in a tab the owner cannot see, and for a session that runs
- * here, runs elsewhere, or already has a wake asked for.
+ * here, runs elsewhere, already has a wake asked for, or is archived (showing an archived session
+ * is not asking for it: Bring back or a prompt is).
  */
 export function wakeDelay(
-  s: Pick<HostedSession, 'state' | 'liveElsewhere' | 'wakeAhead'>,
+  s: Pick<HostedSession, 'state' | 'liveElsewhere' | 'wakeAhead' | 'archivedAt'>,
   how: OpenHow,
   visible: boolean,
 ): number | null {
-  if (!visible || s.state === 'running' || s.liveElsewhere) return null;
+  if (!visible || s.state === 'running' || s.liveElsewhere || isArchived(s)) return null;
   if (s.wakeAhead !== null && s.wakeAhead !== undefined) return null;
   return how === 'step' ? STEP_DWELL_MS : 0;
 }

@@ -33,3 +33,18 @@ export function archivedNote(
   const why = archivedWhyWords(s, archiveAfterDays);
   return s.archivedAt ? ARCHIVED.when(why, stamp(s.archivedAt, now, locale)) : why;
 }
+
+/**
+ * The session page's quiet line while it is archived: why and when, and its one action, Bring
+ * back; null when it is not archived. Opening the page changes nothing: only Bring back, a prompt
+ * sent or its terminal started brings it back (docs/sessions.md, "D: archive").
+ */
+export function archivedLine(
+  s: Pick<Session, 'archived' | 'archivedAt' | 'archivedWhy'>,
+  archiveAfterDays: number,
+  now: number,
+  locale?: string,
+): { text: string; action: string } | null {
+  const text = archivedNote(s, archiveAfterDays, now, locale);
+  return text === null ? null : { text, action: ARCHIVED.bringBack };
+}

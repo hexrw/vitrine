@@ -17,6 +17,7 @@ import { CacheMark } from '@/components/cache-mark';
 import { HeavyMark } from '@/components/heavy-mark';
 import { StatusDot } from '@/components/status-dot';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PullRequestChips, prNumber, RecordTitle } from '@/components/work-chips';
 import { PullRequestHover } from '@/components/work-hover';
@@ -24,7 +25,7 @@ import { WorkItemBadge } from '@/components/work-line';
 import { SessionWaitingAnswers } from '@/features/answers/waiting-answers';
 import { ChangeIconButton } from '@/features/icons/change-icon-button';
 import { useNow } from '@/hooks/use-now';
-import { archivedNote } from '@/lib/archived';
+import { archivedLine } from '@/lib/archived';
 import { STATUS_LABEL } from '@/lib/board';
 import { ago, stamp } from '@/lib/format';
 import { ARCHIVED, NEEDS_YOU, SUMMARY, SUMMARY_FROM } from '@/lib/glossary';
@@ -38,6 +39,7 @@ import { cn } from '@/lib/utils';
 import { stateLine, verifiedView } from '@/lib/verified';
 import { Tile } from './evidence-strip';
 import { NeedsBadge, NeedsDetail } from './needs-panel';
+import { useHideSession } from './session-actions';
 import { SessionHeading } from './session-heading';
 import { type SessionTodo, SessionTodoRows } from './session-todo';
 
@@ -284,7 +286,9 @@ export function Overview({
   const summary = overviewSummary(session.summary, activity?.facts ?? null);
   const hero = heroProof(items);
   const archiveAfterDays = useQuery(settingsQuery).data?.settings.sessionArchiveAfterDays ?? 30;
-  const archived = archivedNote(session, archiveAfterDays, now);
+  // Archived: a quiet line with Bring back. Opening the page leaves it archived.
+  const archived = archivedLine(session, archiveAfterDays, now);
+  const hide = useHideSession(session);
 
   return (
     <section
@@ -338,7 +342,17 @@ export function Overview({
           </span>
         )}
       </div>
-      {archived && <p className="mt-1.5 text-muted-foreground text-sm">{archived}</p>}
+      {archived && (
+        <p
+          data-archived-line
+          className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-sm"
+        >
+          <span>{archived.text}</span>
+          <Button variant="outline" size="xs" disabled={hide.pending} onClick={hide.bringBack}>
+            {archived.action}
+          </Button>
+        </p>
+      )}
 
       {/* The answer block: what it did, where it stands, what it asks; its proof beside it. */}
       <div

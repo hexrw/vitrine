@@ -272,7 +272,13 @@ describe('the real shapes', () => {
     expect(readServing('{}\n', 4799)).toEqual({ state: 'none' });
     expect(readServing('No serve config\n', 4799)).toEqual({ state: 'none' });
     const other = JSON.stringify(served('9443', 'http://127.0.0.1:4799'), null, 2);
-    expect(readServing(other, 4799)).toEqual({ state: 'none' });
+    // Port 9443 serves another server: nothing to Vitrine. Serving this one, it is a forward here.
+    expect(readServing(other, 4747)).toEqual({ state: 'none' });
+    const here = readServing(other, 4799);
+    expect(here.state).toBe('none');
+    expect(here.forwarded?.code).toBe('forwarded');
+    expect(here.forwarded?.words).toContain(`https://${REAL}:9443`);
+    expect(here.forwarded?.todo).toContain('`tailscale serve --https=9443 off`');
     const mine = JSON.stringify(served('443', 'http://127.0.0.1:4799'), null, 2);
     expect(readServing(mine, 4799)).toEqual({ state: 'ours', name: REAL });
     expect(readServing(mine, 4747)).toEqual({ state: 'other' });
@@ -283,5 +289,87 @@ describe('the real shapes', () => {
     expect(readServing(JSON.stringify(on443), 4799)).toEqual({ state: 'other' });
     const elsewhere = { Foreground: { 'session-1': served('8443', 'http://127.0.0.1:8080') } };
     expect(readServing(JSON.stringify(elsewhere), 4799)).toEqual({ state: 'none' });
+  });
+});
+
+describe('something else forwards to this server’s port', () => {
+  // A TCP forward's key, TCPForward, follows Tailscale's ServeConfig; it was not read on a real Mac.
+  const tcpForward = (port: string, target: unknown, key = 'TCPForward') =>
+    JSON.stringify({ TCP: { [port]: { [key]: target } } });
+
+  test('a TCP forward to it: refused by name, with how to remove it; any key naming it counts', () => {
+    const got = readServing(tcpForward('8443', `127.0.0.1:${PORT}`), PORT);
+    expect(got.state).toBe('none');
+    expect(got.forwarded).toEqual({
+      code: 'forwarded',
+      words: `Tailscale also forwards TCP port 8443 to this server's port ${PORT}, so requests through it would count as made on this Mac; remote access stays off.`,
+      // No off command this code cannot vouch for: `tailscale serve status` shows it.
+      todo: 'See it with `tailscale serve status` and remove it, then try again.',
+    });
+    for (const target of [`localhost:${PORT}`, `[::1]:${PORT}`, String(PORT), PORT]) {
+      expect(readServing(tcpForward('8443', target), PORT).forwarded?.code).toBe('forwarded');
+    }
+    const unknownKey = tcpForward('2200', `tcp://127.0.0.1:${PORT}`, 'ForwardTo');
+    expect(readServing(unknownKey, PORT).forwarded?.words).toContain('TCP port 2200');
+  });
+
+  test('another HTTPS port proxying here, also beside ours on 443: refused, and ours is still ours', () => {
+    const beside = JSON.stringify({
+      TCP: { '443': { HTTPS: true }, '9443': { HTTPS: true } },
+      Web: {
+        [`${NAME}:443`]: { Handlers: { '/': { Proxy: `http://127.0.0.1:${PORT}` } } },
+        [`${NAME}:9443`]: { Handlers: { '/': { Proxy: `http://localhost:${PORT}/` } } },
+      },
+    });
+    const got = readServing(beside, PORT);
+    expect(got).toMatchObject({ state: 'ours', name: NAME });
+    expect(got.forwarded?.words).toContain(`https://${NAME}:9443`);
+    expect(got.forwarded?.todo).toBe(
+      'Remove it with `tailscale serve --https=9443 off`, then try again.',
+    );
+    // Another HTTP port proxying here: no guessed off form either.
+    const http = JSON.stringify({
+      TCP: { '8080': { HTTP: true } },
+      Web: { [`${NAME}:8080`]: { Handlers: { '/': { Proxy: `http://127.0.0.1:${PORT}` } } } },
+    });
+    expect(readServing(http, PORT).forwarded).toMatchObject({
+      words: expect.stringContaining(`http://${NAME}:8080`),
+      todo: 'See it with `tailscale serve status` and remove it, then try again.',
+    });
+    // A serve left running in a terminal on another port, proxying here.
+    const foreground = JSON.stringify({
+      Foreground: {
+        'session-1': {
+          TCP: { '8443': { HTTPS: true } },
+          Web: { [`${NAME}:8443`]: { Handlers: { '/': { Proxy: `http://127.0.0.1:${PORT}` } } } },
+        },
+      },
+    });
+    expect(readServing(foreground, PORT).forwarded?.words).toContain('left running in a terminal');
+  });
+
+  test('an unrelated forward: no refusal', () => {
+    for (const config of [
+      tcpForward('2222', '127.0.0.1:22'),
+      tcpForward('8443', `127.0.0.1:${PORT}0`),
+      tcpForward('8443', `10.0.0.5:${PORT}`),
+      JSON.stringify({
+        TCP: { '8443': { HTTPS: true } },
+        Web: { [`${NAME}:8443`]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:3000' } } } },
+      }),
+    ]) {
+      expect(readServing(config, PORT)).toEqual({ state: 'none' });
+    }
+    expect(readServing(ours(), PORT)).toEqual({ state: 'ours', name: NAME });
+  });
+
+  test('On: refused with the forward’s own code, and nothing is run but the reads', async () => {
+    const { way, calls } = fake({
+      [STATUS]: ran(status()),
+      [SERVE_STATUS]: ran(tcpForward('8443', `127.0.0.1:${PORT}`)),
+    });
+    const got = await way.on(PORT);
+    expect(got.ok ? null : got.refusal.code).toBe('forwarded');
+    expect(calls).toEqual([STATUS, SERVE_STATUS]);
   });
 });

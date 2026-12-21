@@ -27,7 +27,7 @@ import { SessionTerminal } from '../terminal/session-terminal';
 import { useInsights } from './insights/use-insights';
 import { Overview } from './overview';
 import { ScheduledBlock } from './scheduled-block';
-import { BringBackOnOpen, CopyResumeButton, PinButton, SessionMenu } from './session-actions';
+import { CopyResumeButton, PinButton, SessionMenu } from './session-actions';
 import { SessionRows } from './session-rows';
 import { useSessionTodo } from './session-todo';
 import { SessionViews, useHostedRecord, useOpenPane } from './session-views';
@@ -137,7 +137,6 @@ export function SessionPage({ id }: { id: string }) {
       }
     >
       <IconPickerHost />
-      <BringBackOnOpen session={session} />
       <NoticeStrip sessionId={session.id} className="mb-3" />
       <HeavyNotice sessionId={session.id} heavy={session.heavy} className="mb-3" />
       <SessionRows
