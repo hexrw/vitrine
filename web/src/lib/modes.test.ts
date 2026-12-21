@@ -37,6 +37,7 @@ import {
   shows,
   startIn,
 } from './modes';
+import { moreEntries } from './phone';
 import { preparedMenu } from './prepared-prompts';
 import type { MenuEntry } from './row-menu';
 import { savedMenu } from './saved-prompts';
@@ -144,6 +145,25 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
     ...sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, view: 'terminal' })),
     ...sessionMenu(hosted({ state: 'sleeping', status: null }), ctx()),
     ...sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx()),
+    // A carry-on held after the Mac slept: Carry on.
+    ...sessionMenu(
+      hosted({
+        state: 'sleeping',
+        status: null,
+        carryOn: {
+          id: 'c1',
+          state: 'held',
+          why: 'cache-gone',
+          stoppedAt: 1,
+          at: null,
+          by: null,
+          cache: null,
+          tokens: null,
+          coldUsd: null,
+        },
+      }),
+      ctx(),
+    ),
     ...sessionMenu(
       hosted(),
       ctx({
@@ -175,6 +195,7 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
       },
     ),
     ...pageMenu({ archived: true, prUrl: null }, { rename: false, resume: false }),
+    ...pageMenu({ archived: false, prUrl: null }, { rename: false, resume: false, carryOn: true }),
   ]),
   todo: (['open', 'closed'] as const).flatMap((view) =>
     withSubs(
@@ -324,6 +345,8 @@ describe('what the simple mode shows', () => {
     expect(paletteShows('board', SIMPLE)).toBe(false);
     expect(paletteShows('mode', SIMPLE)).toBe(true);
     expect(paletteShows('new-in:p1', SIMPLE)).toBe(true);
+    // Carry on after the Mac slept: how a stopped session continues, in the simple mode too.
+    expect(paletteShows('carry-on:h1', SIMPLE)).toBe(true);
     expect(paletteShows('project:p1', SIMPLE)).toBe(false);
     expect(paletteShows('project:p1', ADVANCED)).toBe(true);
     expect(paletteShows('vault-lock', SIMPLE_VAULT)).toBe(true);
@@ -369,6 +392,8 @@ describe('what the simple mode shows', () => {
       expect(simple).not.toContain(id);
     expect(simple).toContain('rename');
     expect(menuIn(entries, 'session', ADVANCED)).toEqual(entries);
+    expect(MENUS.session.carryOn).toBe('both');
+    expect(MENUS.page.carryOn).toBe('both');
     for (const e of menuIn(entries, 'session', SIMPLE))
       if (e.sub) expect(e.sub.length).toBeGreaterThan(0);
   });
@@ -433,5 +458,30 @@ describe('which mode a screen is in', () => {
     expect(parseOwnMode('advanced')).toBe('advanced');
     expect(parseOwnMode('everything')).toBeNull();
     expect(parseOwnMode(null)).toBeNull();
+  });
+});
+
+describe("a phone's bar and its More sheet", () => {
+  const MODES = [
+    { mode: 'simple', vault: false },
+    { mode: 'simple', vault: true },
+    { mode: 'advanced', vault: false },
+  ] as const;
+  test('More lists only pages the mode shows, by the column’s own answers', () => {
+    for (const ctx of MODES) {
+      for (const entry of moreEntries(ctx, { master: true, helper: true })) {
+        if (entry.kind === 'page') {
+          expect(columnShows(entry.page, ctx)).toBe(true);
+          expect(pageShows(entry.path, ctx)).toBe(true);
+        }
+      }
+    }
+  });
+  test('the bar’s own pages and Settings are shown in every mode', () => {
+    for (const ctx of MODES) {
+      for (const path of ['/sessions', '/todo', '/inbox', '/settings', '/search']) {
+        expect(pageShows(path, ctx)).toBe(true);
+      }
+    }
   });
 });

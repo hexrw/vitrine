@@ -47,6 +47,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { opensMenu } from '@/lib/menu-keys';
 import { grouped, keyHint, keyShortcut, type MenuEntry } from '@/lib/row-menu';
@@ -58,6 +59,7 @@ import {
   openingOf,
   type RowMenuTriggers,
 } from './menu-triggers';
+import { SheetEntries, SheetMenu, useInSheet } from './sheet-menu';
 
 const onMac = () => /Mac|iPhone|iPad/.test(navigator.userAgent);
 
@@ -177,11 +179,21 @@ export function RowMenu<T>({
   children: (target: T) => ReactNode;
   className?: string;
 }) {
+  // On a phone every way of asking opens the same entries as a bottom sheet (docs/web.md, "On a
+  // phone").
+  const phone = usePhoneLayout();
   const state = menu.state;
   if (!state) return null;
   const close = (open: boolean) => {
     if (!open) menu.close();
   };
+  if (phone) {
+    return (
+      <SheetMenu key={state.seq} open onOpenChange={close} label={label(state.target)}>
+        {children(state.target)}
+      </SheetMenu>
+    );
+  }
   if (state.kind === 'context') {
     return (
       <ContextAt
@@ -323,6 +335,9 @@ export function MenuEntries<Id extends string>({
 }) {
   const mac = onMac();
   const kit = useContext(Kit);
+  // In a sheet (a phone's menus): the same entries as the sheet's buttons.
+  const inSheet = useInSheet();
+  if (inSheet) return <SheetEntries entries={entries} run={run} heading={heading} icons={icons} />;
   const groups = grouped(entries);
   return (
     <>

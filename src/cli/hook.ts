@@ -24,8 +24,10 @@
 //                  the owner's, and on one carrying the master's first line with no such row,
 //                  that Vitrine has no record of it (src/core/master-sends.ts)
 //                  and, when the session has open questions or action items, which they are and how
-//                  to close one the owner settled (src/hooks/settle.ts), at most every 10 minutes
-//   stop           once a turn, open items the owner may have settled (src/hooks/settle.ts), and
+//                  to close one the owner settled (src/hooks/settle.ts): only when the open list
+//                  changed, after a compaction or /clear, or 20 of the owner's prompts after
+//   stop           once a turn, the open questions the owner's words recorded this turn may have
+//                  settled, not twice in a row for the same ones (src/hooks/settle.ts), and
 //                  self-compaction's nudge (src/hooks/compact.ts)
 //   post-tool      a reminder, once per target, to record a change made
 //                  outside version control; once, after a pull request is opened,
@@ -103,7 +105,7 @@ import {
   SettingsError,
   uninstallHooks,
 } from '../hooks/settings.ts';
-import { promptSettleNote, stopSettleNote } from '../hooks/settle.ts';
+import { forgetTold, promptSettleNote, stopSettleNote } from '../hooks/settle.ts';
 import {
   claim,
   claimNotice,
@@ -333,7 +335,7 @@ async function correctionNews(
 
 /**
  * The session's open questions and action items and how to close one once the owner settled it
- * (src/hooks/settle.ts): at most once per 10 minutes, again when the list changed. Never on a
+ * (src/hooks/settle.ts): when the list changed, after a compaction, or 20 prompts after. Never on a
  * prompt carrying an answer given in Vitrine or typed by the master, nor in a claude started
  * inside another session. Never fails the prompt.
  */
@@ -356,8 +358,8 @@ async function settleNews(
 
 /**
  * At the end of a turn, once (src/hooks/settle.ts): open questions older than the owner's words
- * recorded this turn, and open items over a day old not named for a day. Not in a subagent, not
- * while a stop hook already made the turn go on, nor in a claude started inside another session.
+ * recorded this turn, not twice in a row for the same ones. Not in a subagent, not while a stop
+ * hook already made the turn go on, nor in a claude started inside another session.
  */
 async function stop(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
@@ -445,6 +447,8 @@ async function sessionStart(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid)) return null;
   if (data.source === 'startup') pruneStates();
+  // The conversation lost what the open-items note said: the next prompt says it again.
+  if (data.source === 'compact' || data.source === 'clear') forgetTold(sid);
   const nested = nestedCheck(sid);
   const db = open();
   // In a terminal the session daemon runs: that record now resumes this Claude session (never

@@ -521,6 +521,19 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       { value: 'terminal', label: 'Terminal' },
     ],
   },
+  chatHookNotes: {
+    group: 'sessions',
+    type: 'choice',
+    label: 'Show the notes Vitrine’s hooks add',
+    description:
+      'Under a prompt in the chat, the notes Vitrine’s hooks added for the session (reminders Claude reads): folded in one line that opens in place, always open, or hidden. Your answers that went with a prompt show either way.',
+    default: 'folded',
+    options: [
+      { value: 'folded', label: 'Folded' },
+      { value: 'open', label: 'Always open' },
+      { value: 'hidden', label: 'Hidden' },
+    ],
+  },
   iconFetch: {
     group: 'sessions',
     type: 'boolean',

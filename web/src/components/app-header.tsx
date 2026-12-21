@@ -1,11 +1,17 @@
+import { Link } from '@tanstack/react-router';
+import { ChevronLeft } from 'lucide-react';
 import type * as React from 'react';
+import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { HiddenPageLine } from '@/features/mode/hidden-page-line';
 import { SessionSwitcher, type SwitcherCurrent } from '@/features/switcher/session-switcher';
 import { useSwitcherOpen } from '@/features/switcher/switcher-store';
+import { usePhoneLayout } from '@/hooks/use-phone';
+import { SESSIONS_PAGE } from '@/lib/glossary';
 import { switcherShown } from '@/lib/header';
+import { shellParts } from '@/lib/phone';
 
 /** The sidebar's toggle, first in the header's row (and in the Sessions page's bar that is its header). */
 export function HeaderToggle({ className }: { className?: string }) {
@@ -29,7 +35,9 @@ export function HeaderToggle({ className }: { className?: string }) {
 export function useSwitcherShown(): boolean {
   const { isMobile, open } = useSidebar();
   const opened = useSwitcherOpen();
-  return switcherShown({ mobile: isMobile, open }) || opened;
+  // A phone has no column: its list is the Sessions page, and the switcher stays in the header.
+  const phone = usePhoneLayout();
+  return switcherShown({ mobile: isMobile || phone, open }) || opened;
 }
 
 /**
@@ -51,15 +59,35 @@ export function AppHeader({
   session?: SwitcherCurrent | null;
 }) {
   const switcher = useSwitcherShown();
+  // On a phone no sidebar, so no toggle (lib/phone.ts shellParts).
+  const toggle = shellParts(usePhoneLayout()).toggle;
   return (
     <>
       <header data-app-header="" className="scroll-edge sticky top-0 z-30 px-2 pt-1 sm:px-3">
         <div className="glass flex h-10 items-center gap-1.5 rounded-full pr-1.5 pl-1.5 pointer-coarse:h-12 pointer-coarse:pr-0.5 pointer-coarse:pl-0.5">
-          <HeaderToggle />
-          <Separator
-            orientation="vertical"
-            className="bg-glass-ink/15 data-[orientation=vertical]:h-5"
-          />
+          {toggle && (
+            <>
+              <HeaderToggle />
+              <Separator
+                orientation="vertical"
+                className="bg-glass-ink/15 data-[orientation=vertical]:h-5"
+              />
+            </>
+          )}
+          {/* A session's page on a phone: Back to Sessions, where the column's list would be. */}
+          {!toggle && session && (
+            <Button
+              asChild
+              variant="ghost"
+              size="icon-sm"
+              data-header-back=""
+              className="shrink-0 rounded-full pointer-coarse:size-11"
+            >
+              <Link to="/sessions/{-$id}" params={{ id: undefined }} aria-label={SESSIONS_PAGE}>
+                <ChevronLeft aria-hidden="true" />
+              </Link>
+            </Button>
+          )}
           {switcher && !session && <SessionSwitcher className="shrink-0" />}
           <div className="min-w-0 flex-1 pl-1">
             {switcher && session ? <SessionSwitcher current={session} /> : children}

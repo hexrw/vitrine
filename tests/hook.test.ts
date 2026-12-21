@@ -16,11 +16,11 @@ import { setSettings } from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
 import { DAY_MS, openOf } from '../src/core/todo.ts';
 import {
-  OLD_OPEN_MS,
-  OPEN_NOTE_EVERY_MS,
+  OPEN_NOTE_EVERY_PROMPTS,
   openNote,
   SETTLE_NOTE_MAX,
   SETTLE_RULE,
+  STOP_HEAD,
   STOP_RULE,
 } from '../src/hooks/settle.ts';
 import { makeCli, stubClaude } from './run-cli.ts';
@@ -152,11 +152,12 @@ describe('action items', () => {
     // The owner's next change is told once more; this third real prompt, after a turn with no
     // tool call, also carries the icon note (the session has no icon).
     updateRecord(store$(), posted.id, { state: 'open' }, 'owner');
-    // The open list changed (a1 is open again): the open items are named again.
+    // The open list changed (a1 is open again): the open items are named again, a2 (named
+    // before) by its short name alone.
     expect((await prompt()).context?.additionalContext).toBe(
       'Vitrine, from the owner: a1 reopened by the owner: "Post the review reply". Do not ask for these again.\n' +
         `${ICON_NOTE}\n` +
-        `Vitrine: open for the owner: a2 "Renew the certificate"; a1 "Post the review reply". ${SETTLE_RULE}`,
+        `Vitrine: open for the owner: a2; a1 "Post the review reply". ${SETTLE_RULE}`,
     );
     expect((await prompt()).out).toBe('');
   });
@@ -218,11 +219,11 @@ describe('open items to settle', () => {
     }
     const seven = openNote(openOf(store$(), sid));
     expect(seven.length).toBeLessThanOrEqual(SETTLE_NOTE_MAX);
-    expect(seven).toContain('; and 2 more: vitrine card. If this message');
+    expect(seven).toContain('; and 2 more: vitrine card. Settled by this message?');
     expect(refs(seven)).toHaveLength(5);
   });
 
-  test('nothing when nothing is open; once per 10 minutes, again when the list changes', async () => {
+  test('said once: again only when the list changes, after a compaction, or 20 prompts later', async () => {
     const sid = 'settle-prompt';
     store.ensureSession(store$(), sid);
     expect(settleLine(said(await prompt(sid)))).toBeNull();
@@ -230,16 +231,31 @@ describe('open items to settle', () => {
     expect(settleLine(said(await prompt(sid)))).toBe(
       `Vitrine: open for the owner: q1 "Keep the old endpoint?". ${SETTLE_RULE}`,
     );
+    // The same list: nothing, however much time passes.
     expect(settleLine(said(await prompt(sid)))).toBeNull();
-    // The list changed: said again at once.
+    expect(settleLine(said(await prompt(sid)))).toBeNull();
+    // The list changed: said again at once, q1 (named before) by its short name alone.
     createRecord(store$(), sid, { kind: 'action', text: 'Post the review reply' }, 'agent');
-    expect(settleLine(said(await prompt(sid)))).toContain('a1 "Post the review reply"');
+    expect(settleLine(said(await prompt(sid)))).toBe(
+      `Vitrine: open for the owner: q1; a1 "Post the review reply". ${SETTLE_RULE}`,
+    );
     expect(settleLine(said(await prompt(sid)))).toBeNull();
-    // Ten minutes later, unchanged: said again.
+    // The 20th of the owner's prompts with the same list: said again, short names only.
     const file = join(cli.home, 'hooks', sid, 'open-note.json');
-    const last = JSON.parse(readFileSync(file, 'utf8')) as { at: number; list: string };
-    writeFileSync(file, JSON.stringify({ ...last, at: last.at - OPEN_NOTE_EVERY_MS - 1 }));
-    expect(settleLine(said(await prompt(sid)))).toContain('q1 "Keep the old endpoint?"');
+    const last = JSON.parse(readFileSync(file, 'utf8')) as { prompts: number };
+    expect(last.prompts).toBe(1);
+    writeFileSync(file, JSON.stringify({ ...last, prompts: OPEN_NOTE_EVERY_PROMPTS - 2 }));
+    expect(settleLine(said(await prompt(sid)))).toBeNull();
+    expect(settleLine(said(await prompt(sid)))).toBe(
+      `Vitrine: open for the owner: q1; a1. ${SETTLE_RULE}`,
+    );
+    expect(settleLine(said(await prompt(sid)))).toBeNull();
+    // A compaction: the conversation lost it, so the next prompt says it again with the texts.
+    await hook('session-start', { ...base(sid, 'SessionStart'), source: 'compact' });
+    expect(settleLine(said(await prompt(sid)))).toBe(
+      `Vitrine: open for the owner: q1 "Keep the old endpoint?"; a1 "Post the review reply". ${SETTLE_RULE}`,
+    );
+    expect(settleLine(said(await prompt(sid)))).toBeNull();
     // A subagent hears none of it.
     const sub = await hook('prompt', {
       ...base(sid, 'UserPromptSubmit'),
@@ -258,50 +274,59 @@ describe('open items to settle', () => {
     expect(settleLine(said(await prompt(sid, carried)))).toBeNull();
   });
 
-  test('the stop check: once a turn, for a question older than the owner’s words recorded this turn', async () => {
+  test('the stop check: once a turn, for a question older than the owner’s words recorded this turn, not twice in a row', async () => {
     const sid = 'settle-stop';
     store.ensureSession(store$(), sid);
     createRecord(store$(), sid, { kind: 'question', text: 'Keep the old endpoint?' }, 'agent');
-    // Nothing recorded this turn and nothing a day old: nothing.
+    const heard = (text: string) =>
+      createRecord(
+        store$(),
+        sid,
+        { kind: 'human', text, category: 'instructed', asked: true },
+        'agent',
+      );
+    // Nothing recorded this turn: nothing.
     await prompt(sid);
     expect((await stop(sid)).out).toBe('');
     await prompt(sid, 'drop it, nobody calls it any more');
-    createRecord(
-      store$(),
-      sid,
-      { kind: 'human', text: 'Said to drop it', category: 'instructed', asked: true },
-      'agent',
-    );
+    heard('Said to drop it');
     const first = await stop(sid);
+    // q1 was named with its text at the prompt: its short name alone.
     expect(first.context).toEqual({
       hookEventName: 'Stop',
-      additionalContext:
-        'Vitrine: you recorded what the owner said this turn, and these are still open: ' +
-        `q1 "Keep the old endpoint?". ${STOP_RULE}`,
+      additionalContext: `${STOP_HEAD}q1. ${STOP_RULE}`,
     });
     // Once a turn, and never while a stop hook already made the turn go on.
     expect((await stop(sid)).out).toBe('');
     await prompt(sid, 'and the other thing too please');
-    createRecord(
-      store$(),
-      sid,
-      { kind: 'human', text: 'Said yes', category: 'approved', asked: true },
-      'agent',
-    );
+    heard('Said yes');
     expect((await stop(sid, { stop_hook_active: true })).out).toBe('');
-    expect(said(await stop(sid))).toContain('q1 "Keep the old endpoint?"');
+    // The same questions as the last stop check named: not again.
+    expect((await stop(sid)).out).toBe('');
+    // Another question, never named: the set changed, so it is said, the new one with its text.
+    await prompt(sid, 'one more thing to settle');
+    createRecord(store$(), sid, { kind: 'question', text: 'Rename the flag?' }, 'agent', {
+      now: Date.now() - 50,
+    });
+    heard('Said to rename it');
+    expect(said(await stop(sid))).toBe(`${STOP_HEAD}q1; q2 "Rename the flag?". ${STOP_RULE}`);
+    // After a compaction the same set may be said again.
+    await hook('session-start', { ...base(sid, 'SessionStart'), source: 'compact' });
+    await prompt(sid, 'go on after the compaction');
+    heard('Said go on');
+    expect(said(await stop(sid))).toContain(STOP_HEAD);
   });
 
-  test('the stop check names open items older than a day not named for a day, once', async () => {
+  test('the stop check is quiet without the owner’s words recorded this turn, however old the items', async () => {
     const sid = 'settle-old';
     store.ensureSession(store$(), sid);
     createRecord(store$(), sid, { kind: 'action', text: 'Renew the certificate' }, 'agent', {
-      now: Date.now() - OLD_OPEN_MS - 60_000,
+      now: Date.now() - 2 * DAY_MS,
     });
-    createRecord(store$(), sid, { kind: 'action', text: 'Fresh one' }, 'agent');
-    expect(said(await stop(sid))).toBe(
-      `Vitrine: open for the owner for over a day: a1 "Renew the certificate". ${STOP_RULE}`,
-    );
+    createRecord(store$(), sid, { kind: 'question', text: 'Keep the old endpoint?' }, 'agent', {
+      now: Date.now() - 2 * DAY_MS,
+    });
+    await prompt(sid);
     expect((await stop(sid)).out).toBe('');
   });
 });

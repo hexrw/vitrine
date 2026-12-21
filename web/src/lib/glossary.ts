@@ -254,6 +254,24 @@ export const SESSIONS_PAGE = 'Sessions';
 export const SESSIONS_ABOUT = 'Claude Code running in Vitrine';
 /** Starting one, from the Sessions page or from a ticket's page. */
 export const NEW_SESSION = 'New session';
+
+/** The phone layout's own words (components/phone-bar.tsx, docs/web.md "On a phone"). */
+/** The palette (⌘K), as its dialog, the shortcuts and a phone's More sheet name it. */
+export const PALETTE_NAME = 'Go to a session, a page or an action, or search everything';
+
+export const PHONE = {
+  /** The bottom bar, for a screen reader. */
+  bar: 'Pages',
+  /** The bar's last entry, which opens the sheet of the rest. */
+  more: 'More',
+  moreTitle: 'More pages and actions',
+  /** Asks again for everything on screen: a phone has no pull to refresh. */
+  refresh: 'Refresh',
+  /** The header's one menu on a phone, holding the views and the session's actions. */
+  sessionMenu: 'Views and actions',
+  /** The views' group in that menu. */
+  views: 'View',
+} as const;
 /**
  * The header's session switcher (features/switcher/): the Sessions list in a popover, shown while
  * the column's list is out of sight. Its button, its key and the palette say its name.

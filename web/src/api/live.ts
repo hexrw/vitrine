@@ -2,10 +2,12 @@
 // is asked again, the large answers at most every 10 s and the rest every 2 s however often a busy
 // session changes (lib/live.ts, refetchIn), nothing while the page is hidden; an unchanged answer
 // comes back as 304 with no body (api/client.ts).
+
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import { isStale, LIVE_KEYS, parseChange, refetchIn } from '@/lib/live';
 import { ApiError } from './client';
+import { holdStream, holdsWhileShown } from './page-shown';
 
 type Connection = 'connecting' | 'live' | 'lost';
 
@@ -84,35 +86,59 @@ function askAgain(queryClient: QueryClient, urgent = false, changed = false) {
   }
 }
 
-/** Opens the event stream for as long as the app is mounted. */
+/**
+ * Opens the event stream for as long as the app is mounted. A remote client's page closes it while
+ * hidden and reopens it when it shows, asking once for what it missed (api/page-shown.ts).
+ */
 export function useLiveUpdates(): void {
   const queryClient = useQueryClient();
   useEffect(() => {
-    const source = new EventSource('/api/events');
+    let source: EventSource | null = null;
     let opened = false;
     // The event names the sessions that changed: theirs and the lists reload, other sessions' stay.
     const onChange = (event: MessageEvent) => {
       const change = parseChange(String(event.data));
       void refreshLive(queryClient, change.sessions, change.only);
     };
-    source.addEventListener('change', onChange);
-    // Hidden, nothing was asked again: what went stale meanwhile is asked as the page shows.
+    const connect = () => {
+      const next = new EventSource('/api/events');
+      next.addEventListener('change', onChange);
+      next.onopen = () => {
+        // After a gap, whatever happened in between is unknown: refresh.
+        if (opened) void refreshLive(queryClient);
+        opened = true;
+        setConnection('live');
+      };
+      // The browser keeps retrying on its own (the server asks for every 3 s).
+      next.onerror = () => setConnection('lost');
+      source = next;
+    };
+    const disconnect = () => {
+      source?.removeEventListener('change', onChange);
+      source?.close();
+      source = null;
+    };
+    connect();
+    // Hidden, nothing was asked again: what went stale meanwhile is asked as the page shows. A
+    // remote client's page asks through its reopened stream's refetch instead, once.
     const onShow = () => {
-      if (!document.hidden) askAgain(queryClient);
+      if (!document.hidden && !holdsWhileShown()) askAgain(queryClient);
     };
     document.addEventListener('visibilitychange', onShow);
-    source.onopen = () => {
-      // After a gap, whatever happened in between is unknown: refresh.
-      if (opened) void refreshLive(queryClient);
-      opened = true;
-      setConnection('live');
-    };
-    // The browser keeps retrying on its own (the server asks for every 3 s).
-    source.onerror = () => setConnection('lost');
+    const release = holdStream({
+      close: disconnect,
+      open: () => {
+        if (source) return;
+        // The refetch below asks for what was missed: the reopened stream's first open does not.
+        opened = false;
+        connect();
+      },
+      refetch: () => void refreshLive(queryClient),
+    });
     return () => {
-      source.removeEventListener('change', onChange);
+      release();
       document.removeEventListener('visibilitychange', onShow);
-      source.close();
+      disconnect();
     };
   }, [queryClient]);
 }

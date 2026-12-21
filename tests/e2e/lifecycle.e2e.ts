@@ -285,6 +285,54 @@ test('an archived session’s page leaves it archived; Bring back there works, A
   }
 });
 
+test('an archived session’s Chat view says it is archived, with Bring back; sending brings it back', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const made = await s.start(s.shop, 'Archived chat');
+  const archivedAt = async () => (await s.list()).find((x) => x.id === made.id)?.archivedAt ?? null;
+  try {
+    // Its Claude session known, so the Chat view has a conversation to read.
+    await expect
+      .poll(async () => (await s.list()).find((x) => x.id === made.id)?.claudeSessionId ?? null, {
+        timeout: 20_000,
+      })
+      .not.toBeNull();
+    const archived = await s.post('/api/hosted-sessions/archive', {
+      ids: [made.id],
+      archived: true,
+    });
+    expect(archived.ok()).toBe(true);
+
+    await page.goto('/sessions');
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    await nav.getByRole('button', { name: /^Archived, \d+$/ }).click();
+    await nav.locator(`[data-session-link][href$="/${made.id}"]`).click();
+    const views = page.getByRole('radiogroup', { name: 'Chat or terminal' });
+    await views.getByRole('radio', { name: 'Chat' }).click();
+    const chat = page.locator('[data-chat-view]');
+    // The header names it Archived, as the Terminal view's bar does, never Sleeping.
+    const header = page.locator('[data-terminal-line]');
+    await expect(header).toContainText('Archived');
+    await expect(header).not.toContainText('Sleeping');
+    // Above the box: why, with the same Bring back; the box says sending brings it back.
+    const line = chat.locator('[data-chat-archived]');
+    await expect(line).toContainText('Archived by you');
+    await expect(line.getByRole('button', { name: 'Bring back' })).toBeVisible();
+    await expect(chat.getByRole('textbox', { name: 'Message Claude' })).toHaveAttribute(
+      'placeholder',
+      'Archived: sending brings it back',
+    );
+    // Showing it in the Chat view changes nothing; Bring back does.
+    await page.waitForTimeout(1000);
+    expect(await archivedAt()).not.toBeNull();
+    await line.getByRole('button', { name: 'Bring back' }).click();
+    await expect.poll(archivedAt).toBeNull();
+  } finally {
+    await s.remove(made.id);
+  }
+});
+
 test('Remove for good: an archived throwaway session leaves the list, also after a reload', async ({
   page,
 }) => {

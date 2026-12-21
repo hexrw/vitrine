@@ -24,6 +24,7 @@ import {
 import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { hostedApi, terminalToken, useHostedAction } from '@/api/hosted';
+import { holdStream } from '@/api/page-shown';
 import { Phrase } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -589,7 +590,11 @@ export function TerminalView({
     );
     connRef.current = conn;
     conn.start();
+    // A remote client's page lets the socket go while hidden and attaches again, with a fresh
+    // snapshot, as it shows (api/page-shown.ts).
+    const release = holdStream({ close: () => conn.pause(), open: () => conn.resume() });
     return () => {
+      release();
       conn.close();
       if (connRef.current === conn) connRef.current = null;
     };

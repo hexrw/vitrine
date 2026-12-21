@@ -963,20 +963,22 @@ export function SessionRows({
         value={shown}
         onValueChange={choose}
         data-overview=""
-        className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_14rem]"
+        // On a phone the index is a row of tabs that scrolls inside itself, and the column never
+        // grows past the screen for a wide entry (docs/web.md, "On a phone").
+        className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_14rem] phone:grid-cols-[minmax(0,1fr)]"
       >
         <TabsList
           variant="line"
           aria-label={INDEX.label}
           data-overview-index=""
-          className="h-fit w-full items-stretch gap-0.5 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1"
+          className="h-fit w-full items-stretch gap-0.5 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1 phone:flex-row! phone:justify-start phone:overflow-x-auto phone:overscroll-x-contain"
         >
           {entries.map((entry) => (
             <TabsTrigger
               key={entry.value}
               value={entry.value}
               data-entry={entry.value}
-              className="min-h-8 justify-between gap-3 pointer-coarse:min-h-11"
+              className="min-h-8 justify-between gap-3 pointer-coarse:min-h-11 phone:w-auto! phone:shrink-0"
             >
               <span className="truncate">{entry.label}</span>
               {entry.count && (

@@ -112,6 +112,8 @@ export function hostedLook(s: HostedSession): HostedLook {
   if (s.wakeAhead !== null && s.wakeAhead !== undefined) {
     return { dot: 'busy', label: LIFECYCLE.wakingAhead(s.wakeAhead), needsYou: false };
   }
+  // Archived: named as the Terminal view's bar and the session's page name it, not as asleep.
+  if (s.archivedAt != null) return { dot: 'ended', label: LIFECYCLE.archived, needsYou: false };
   // However it stopped (a rule, the owner, a restart, Claude exiting), it sleeps until opened;
   // why is said beside it (lib/lifecycle.ts).
   return { dot: 'ended', label: TERMINAL.sleeping, needsYou: false };

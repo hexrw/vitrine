@@ -29,7 +29,12 @@ process.env.HOME = root;
 process.env.VITRINE_PROVIDER_SYNC = 'off';
 process.env.VITRINE_TOKEN_HELPERS = 'off';
 process.env.VITRINE_CLASSIFIER_MODEL = 'off';
-const seeded = await seed(root, { pid: process.pid });
+// The seeded live sessions name this process: alive while the server runs, and not the
+// daemon's ancestor (the server is), so a hosted session's hooks never take it for a claude
+// started inside a seeded session (nestedSession) and stay quiet.
+const holder = Bun.spawn(['sleep', '86400'], { stdout: 'ignore', stderr: 'ignore' });
+process.on('exit', () => holder.kill());
+const seeded = await seed(root, { pid: holder.pid });
 console.log(`vitrine e2e: seeded ${root}${seeded.videoMade ? '' : ' (stored clip, no ffmpeg)'}`);
 
 // Hosted sessions: the daemon and the terminals it starts see this environment.
@@ -212,6 +217,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     if (stopping) return;
     stopping = true;
+    holder.kill();
     daemon.kill('SIGTERM');
     jira.stop();
     // Playwright waits 5 s. The server's stop does not settle while a terminal's WebSocket was

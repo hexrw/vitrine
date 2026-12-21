@@ -11,8 +11,8 @@
 // `now`, so the day and usage views always have something to show.
 //
 // Live sessions name a process that must be running for the server to keep
-// them live: the e2e server passes its own pid; the command line uses pid 1,
-// which always runs.
+// them live: the e2e server passes a process it holds for the run; the command line uses
+// pid 1, which always runs.
 import {
   copyFileSync,
   existsSync,

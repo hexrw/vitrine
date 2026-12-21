@@ -1,7 +1,8 @@
-// The phone sidebar's sheet, loaded once a phone first needs it. The stock sidebar imports
-// `@/components/ui/sheet`; vite.config.ts points that one import here, so the dialog code it
-// brings stays out of the first load on every screen and comes in just after the first paint
-// on a phone. Everything else imports the stock sheet itself.
+// The sheets the shell draws on a phone (the sidebar's, the bottom bar's More), loaded once a
+// phone first needs them. The stock sidebar imports `@/components/ui/sheet`; vite.config.ts
+// points that one import here, and the bar imports this module itself, so the dialog code stays
+// out of the first load on every screen and comes in just after the first paint on a phone.
+// Everything else imports the stock sheet itself.
 import { type ComponentProps, lazy, Suspense, useEffect, useState } from 'react';
 import type * as Stock from './ui/sheet';
 

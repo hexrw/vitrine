@@ -1755,6 +1755,12 @@ export interface AppSettings {
   sessionsDensity?: Density;
   /** The view a session opens on in a browser that has not chosen one. Default 'chat'. */
   sessionDefaultView?: SessionDefaultView;
+  /**
+   * The notes Vitrine's hooks add to a prompt, under it in the chat: folded in one line, always
+   * open, or hidden. The owner's answers that went with it show whatever this says. Default
+   * 'folded'.
+   */
+  chatHookNotes?: ChatHookNotes;
   /** The helper (HelperState): its button, key and endpoints. Default true. */
   helper?: boolean;
   /** The helper's model, a Claude Code alias. Default 'haiku'. */
@@ -2066,6 +2072,7 @@ export type BoardSortSetting = 'active' | 'evidence' | 'started';
 export type SessionsGroupSetting = 'project' | 'state' | 'ticket' | 'none';
 /** The chat view or the terminal of a session (docs/chat.md). */
 export type SessionDefaultView = 'terminal' | 'chat';
+export type ChatHookNotes = 'folded' | 'open' | 'hidden';
 export type SessionsOrderSetting = 'attention' | 'active' | 'cache' | 'name' | 'created' | 'manual';
 export type HelperModel = 'haiku' | 'sonnet' | 'opus';
 /** off: the master answers nothing and acts on nothing; spoken: it runs when the owner writes to it. */
@@ -4494,6 +4501,12 @@ export interface HostedSession {
    * Added by the web server; absent from older ones.
    */
   wakeUps?: WakeUpView[];
+  /**
+   * Its carry-on held after the Mac slept (docs/scheduling.md, "After the Mac slept"), the newest
+   * when there are several: its Carry on is offered in the row's menu and the palette. Added by
+   * the web server; absent from older ones, null when none is held.
+   */
+  carryOn?: CarryOnView | null;
   /**
    * The routine whose run started or prompted it last (docs/scheduling.md, "Routines"). Added by
    * the web server; absent from older ones and for a session no routine ran.
