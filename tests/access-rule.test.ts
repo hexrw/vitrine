@@ -24,7 +24,7 @@ describe('the rule in every prompt Vitrine builds', () => {
   });
 
   test('the master agent’s system prompt', () => {
-    expect(masterPrompt([], NOW)).toContain(ACCESS_RULE);
+    expect(masterPrompt([])).toContain(ACCESS_RULE);
   });
 
   test('the helper’s system prompt', () => {

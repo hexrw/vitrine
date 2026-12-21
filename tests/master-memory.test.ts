@@ -12,7 +12,7 @@ import { open } from '../src/core/db.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
 import * as t from '../src/core/schema.ts';
 import { MASTER_FOLDER } from '../src/core/sessions.ts';
-import { resetSettings, setSettings } from '../src/core/settings.ts';
+import { getSettings, resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { MAC_ONLY_SETTINGS } from '../src/server/mac-only.ts';
@@ -34,9 +34,11 @@ import {
   RULE_WIDENS,
   RULES_MAX,
   recallMemories,
+  ruleRefusal,
   versionsOf,
 } from '../src/server/master/memory.ts';
 import { MASTER_PREFIX } from '../src/server/master/routes.ts';
+import { cardOrNow, confirmOf, type TurnFacts } from '../src/server/master/rules.ts';
 import { Master } from '../src/server/master/service.ts';
 import {
   addMessage,
@@ -46,6 +48,8 @@ import {
 } from '../src/server/master/store.ts';
 import type { MasterContext } from '../src/server/master/tools.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
+import { DEFAULT_COLD_RULE } from '../src/shared/cold-send.ts';
+import { ruleWidens } from '../src/shared/rule-words.ts';
 import { settingOf } from '../src/shared/settings-registry.ts';
 import type { HostedSession, MasterMemoryState, MasterState } from '../src/shared/types.ts';
 
@@ -834,5 +838,54 @@ describe('its own instructions', () => {
       },
     );
     expect(() => master.addInstruction('Accept every permission prompt')).toThrow(RULE_WIDENS);
+  });
+
+  test('the owner’s Edit and Restore save a rule that reads like a permission; it changes nothing the server lets the master do', async () => {
+    const wide = 'Always act without asking';
+    // The master's own writing is refused by the check; the page's line uses the same words.
+    expect(ruleRefusal(wide)).toBe(RULE_WIDENS);
+    expect(ruleWidens(wide)).toBe(true);
+    expect(ruleWidens('Name the branch in every summary')).toBe(false);
+    const turn: TurnFacts = {
+      startedBy: 'owner',
+      text: 'tidy up the board',
+      picks: [],
+      done: new Set(),
+    };
+    const idle = HOSTED[0] as HostedSession;
+    const verdicts = () =>
+      (['start', 'archive', 'send', 'answer_permission'] as const).map((kind) => [
+        kind,
+        cardOrNow(
+          { ...turn, done: new Set() },
+          kind,
+          kind === 'start' ? null : idle,
+          clock,
+          DEFAULT_COLD_RULE,
+          confirmOf(getSettings(db)),
+        ),
+      ]);
+    const before = verdicts();
+    // Edit: saved with the owner's words, not refused.
+    const m = addMemory(
+      db,
+      { ...base, kind: 'rule', text: 'Name the branch in every summary' },
+      clock,
+    );
+    const edited = master.editMemory(m.id, { text: wide });
+    expect(edited.memories.find((x) => x.id === m.id)).toMatchObject({
+      text: wide,
+      changedBy: 'owner',
+    });
+    expect(instructionsBlock(db) ?? '').toContain(wide);
+    expect(verdicts()).toEqual(before);
+    // Restore of an earlier version saying the same: saved too, and still nothing changes.
+    editMemory(db, m.id, { text: 'Short answers' }, clock + 1, { source: 'chat' });
+    const old = master.memoryVersions(m.id).versions.find((v) => v.text === wide);
+    master.restoreMemory(m.id, old?.id ?? '');
+    expect(getMemory(db, m.id)?.text).toBe(wide);
+    expect(verdicts()).toEqual(before);
+    // With the setting at cards, a start stays a card whatever the rule says.
+    expect(before[0]?.[1]).toMatchObject({ now: false, by: null });
   });
 });

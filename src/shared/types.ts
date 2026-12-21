@@ -1665,6 +1665,15 @@ export interface AppSettings {
   /** Rule C: a session cut off in the middle of a turn gets a short continue prompt once resumed. Default false. */
   sessionContinueAfterRestart?: boolean;
   /**
+   * Keep this Mac awake (docs/remote.md, "While the Mac sleeps"): the web server holds the
+   * system's idle sleep off while the condition holds: never (`off`, the default), while a
+   * session works, while remote access is on, either, or always. Mac-only, never the helper's.
+   * Not a session's own Keep awake (`keepAwake` on a hosted session).
+   */
+  keepMacAwake?: KeepMacAwake;
+  /** Keep this Mac awake on battery too; off (the default): only while on mains power. */
+  keepAwakeOnBattery?: boolean;
+  /**
    * A new session made for a ticket with no prompt typed starts on it at once, with
    * `ticketStartPrompt` (src/shared/ticket-start.ts). Default true.
    */
@@ -1967,6 +1976,47 @@ export type TimeFormat = 'auto' | '24h' | '12h';
 
 /** Carry on after the Mac slept: off (never), cache (only while the cache is alive), always. */
 export type AfterSleepChoice = 'off' | 'cache' | 'always';
+/** Keep this Mac awake: never, while a session works, while remote access is on, either, always. */
+export type KeepMacAwake = 'off' | 'sessions' | 'remote' | 'both' | 'always';
+/** Where the machine's power comes from; unknown counts as battery. */
+export type PowerSource = 'mains' | 'battery' | 'unknown';
+/**
+ * Why Keep this Mac awake holds or not: `off` (the setting), `always`, `working` (a session
+ * works), `remote` (remote access is on), `idle` (what the setting waits for is not so),
+ * `battery` (on battery or unknown power, without the battery switch), `unsupported` (this
+ * system has no way), `failed` (the hold's program did not start or stopped by itself: tried
+ * again at most once a minute, given up after three failures in ten minutes).
+ */
+export type KeepAwakeWhy =
+  | 'off'
+  | 'always'
+  | 'working'
+  | 'remote'
+  | 'idle'
+  | 'battery'
+  | 'unsupported'
+  | 'failed';
+/** What Keep this Mac awake does now (GET /api/settings/keep-awake, `vitrine doctor`). */
+export interface KeepAwakeState {
+  choice: KeepMacAwake;
+  onBattery: boolean;
+  /** The hold's program runs now. */
+  holding: boolean;
+  why: KeepAwakeWhy;
+  /** Hosted sessions working now. */
+  working: number;
+  remote: boolean;
+  /** Read only when it matters (a setting not off, the battery switch off); else unknown. */
+  power: PowerSource;
+  /** Why it could not hold (`unsupported`, `failed`); else null. */
+  problem: string | null;
+  /** The hold's program, its process id, since when; null while nothing is held. */
+  pid: number | null;
+  since: number | null;
+}
+export interface KeepAwakeResponse {
+  keepAwake: KeepAwakeState;
+}
 /** auto, "16 Dec 2026", "Dec 16, 2026", "2026-12-16". */
 export type DateFormat = 'auto' | 'd MMM yyyy' | 'MMM d, yyyy' | 'yyyy-MM-dd';
 export type WeekStart = 'auto' | 'monday' | 'sunday';
@@ -6826,6 +6876,12 @@ export interface MasterCard {
     model: string | null;
     /** resume: the Claude session it continues. */
     resume?: string | null;
+    /**
+     * start, for a ticket with no prompt: the first message the server makes from the setting
+     * `ticketStartPrompt` and the ticket (src/core/ticket-start.ts), shown in place of `prompt`;
+     * a press makes it again as it starts. Absent from older servers.
+     */
+    ticketPrompt?: string | null;
   } | null;
   /** rename: the title before and after. */
   rename?: { from: string | null; to: string } | null;
@@ -6845,8 +6901,11 @@ export interface MasterCard {
    * master acted at once under "Act right away" (masterConfirm auto).
    */
   decidedBy?: 'press' | 'asked-now' | 'right-away' | null;
-  /** The act's record, with whether it can still be put back. */
-  action?: { id: string; undoable: boolean; undone: boolean } | null;
+  /**
+   * The act's record, with whether it can still be put back. `stale`: why a start's Undo (Stop and
+   * archive it) no longer applies, once a press found it so (absent from older servers).
+   */
+  action?: { id: string; undoable: boolean; undone: boolean; stale?: string | null } | null;
   /** start and resume: the hosted session it started. */
   started?: string | null;
   /** send: the exact text typed, and each target with its tick and what became of it. */

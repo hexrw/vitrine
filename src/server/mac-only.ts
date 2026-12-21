@@ -144,6 +144,9 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   // Settings: a change to a Mac-only setting is refused by the route (MAC_ONLY_SETTINGS).
   ['all', '/api/settings'],
   ['all', '/api/settings/*'],
+  // What Keep this Mac awake does now: a device may read it, as it explains a Mac that cannot be
+  // reached; only the Mac changes its settings (keepMacAwake, keepAwakeOnBattery, below).
+  ['GET', '/api/settings/keep-awake'],
   // Reads: usage, days, search, storage, icons, Skills, logins' list, the slot's configuration.
   ['all', '/api/usage'],
   ['all', '/api/usage/*'],
@@ -192,6 +195,9 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'startPermissionMode',
   'startEffort',
   'startAddDirs',
+  // Keep this Mac awake: holds this machine's idle sleep off, and on battery costs its charge.
+  'keepMacAwake',
+  'keepAwakeOnBattery',
 ]);
 
 /**

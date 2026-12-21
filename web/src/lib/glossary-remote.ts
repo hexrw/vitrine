@@ -4,6 +4,11 @@
 
 export const REMOTE = {
   title: 'Remote access',
+  /**
+   * Remote access on while nothing keeps this Mac awake: the quiet line, followed by a link named
+   * by the setting's own label (Keep this Mac awake, src/shared/settings-registry.ts).
+   */
+  macWillSleep: 'This Mac will sleep when idle, and then it cannot be reached:',
   about:
     'Use your sessions from your phone, over your private network. Off until you turn it on here; only this Mac can turn it on, pair a device or revoke one.',
   switch: 'Remote access',

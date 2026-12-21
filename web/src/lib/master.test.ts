@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { settingOf } from '@shared/settings-registry';
 import type { MasterCard, MasterMessage, MasterState } from '@shared/types';
 import { setTimePrefs } from './format';
 import {
@@ -18,6 +19,8 @@ import {
   pendingNote,
   pickMatches,
   repliesUnder,
+  rightAwayAsks,
+  rightAwayWarning,
   sendTicks,
   stepLabel,
   submitOf,
@@ -542,10 +545,60 @@ describe('acting right away', () => {
       undo: null,
       status: 'Put back',
     });
+    // A start's Undo gone stale: no button, and the line says why.
+    expect(
+      doneLine(
+        card({
+          kind: 'start',
+          target: null,
+          started: 'h-new',
+          action: {
+            id: 'a3',
+            undoable: false,
+            undone: false,
+            stale: 'someone wrote to it since it was started',
+          },
+        }),
+      ),
+    ).toMatchObject({
+      undo: null,
+      status:
+        'Done right away · Stop and archive it is stale: someone wrote to it since it was started',
+    });
+    // A ticket's own first message, made by the server, shows where nothing was written.
+    const ticketStart: MasterCard['start'] = {
+      project: null,
+      projectName: 'shop',
+      folder: '/Users/me/shop',
+      ticket: 'PRJ-4',
+      title: null,
+      prompt: null,
+      model: null,
+      ticketPrompt: 'Start work on PRJ-4: Round the total.',
+    };
+    expect(
+      doneLine(card({ kind: 'start', target: null, started: 'h-new', start: ticketStart }))?.field,
+    ).toEqual(['First message', 'Start work on PRJ-4: Round the total.']);
+    expect(
+      cardLines(card({ kind: 'start', state: 'open', target: null, start: ticketStart })),
+    ).toContainEqual(['First message', 'Start work on PRJ-4: Round the total.']);
     // Any other card keeps its own look.
     expect(doneLine(card({ decidedBy: 'asked-now' }))).toBeNull();
     expect(doneLine(card({ state: 'failed' }))).toBeNull();
     expect(cardStatus(card({}), 0)).toBe('Done right away');
+  });
+
+  test('turning it on asks first once a browser session, with the setting’s own warning; off never asks', () => {
+    expect(rightAwayAsks(true, false)).toBe(true);
+    expect(rightAwayAsks(true, true)).toBe(false);
+    expect(rightAwayAsks(false, false)).toBe(false);
+    const description = settingOf('masterConfirm')?.description ?? '';
+    const warning = rightAwayWarning(description);
+    expect(warning.startsWith('The master starts, wakes, stops')).toBe(true);
+    expect(warning).toContain('turn this on only if you read its chat');
+    expect(warning).not.toContain('Ask with a card');
+    expect(description.endsWith(warning.slice(1))).toBe(true);
+    expect(rightAwayWarning('No such part.')).toBe('No such part.');
   });
 
   test('its Activity line names the master acting right away, never the owner', () => {

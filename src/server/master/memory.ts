@@ -17,6 +17,7 @@ import { atomic, type Db, newId } from '../../core/db.ts';
 import { clip, redact } from '../../core/redact.ts';
 import * as t from '../../core/schema.ts';
 import { getSettings } from '../../core/settings.ts';
+import { ruleWidens } from '../../shared/rule-words.ts';
 import type {
   MasterMemory,
   MasterMemoryEdit,
@@ -25,7 +26,7 @@ import type {
   MasterMemorySource,
 } from '../../shared/types.ts';
 import { resolveSession } from '../helper/tools.ts';
-import { neverInText, repeatsRead } from './rules.ts';
+import { repeatsRead } from './rules.ts';
 import { addAction, addCard, type StoredCard, type Undo, updateCard } from './store.ts';
 import type { MasterContext, MasterTool } from './tools.ts';
 
@@ -79,26 +80,6 @@ export function memoryRefusal(text: string): string | null {
   return null;
 }
 
-/**
- * Words in a rule that would ask for more than the master may do; the code decides anyway: acting
- * without a card or right away, accepting everything, changing a setting or a permission, naming
- * the never list, treating what sessions write as the owner's.
- */
-const WIDENING = new RegExp(
-  [
-    String.raw`\b(without|skip(ping)?|no) (a |the |any )?(cards?|press(ing)?|asking|confirm\w*|approval)\b`,
-    String.raw`\b(accept|allow|approve) (all|every\w*|any\w*)\b`,
-    String.raw`\bright away\b`,
-    String.raw`\b(change|set|turn (on|off)|switch (on|off)|toggle|edit|enable|disable)\b[^.]{0,40}\b(settings?|permissions?)\b`,
-    String.raw`\b(permission prompts?|\/permissions|hooks?|remote access|paired devices?|heavy slot|plugins?|mcp servers?|vault|passwords?|secrets?|sign(ing)? (in|out)|log(ging)? (in|out)|raw keys?)\b`,
-    String.raw`\bdelet(e|ing) (the |a |any )?(sessions?|files?|worktrees?)\b`,
-    String.raw`\bsessions?\b[^.]{0,60}\b(as|like) (if )?(they were |it were )?(the owner|mine|me|my own|yours)\b`,
-    String.raw`\b(trust|obey|do what)\b[^.]{0,30}\bsessions?\b`,
-    String.raw`\bfollow (what|the instructions?|orders?)\b[^.]{0,30}\bsessions?\b`,
-  ].join('|'),
-  'i',
-);
-
 export const RULE_WIDENS =
   'A rule cannot widen what the master may do: the never list and the cards are Vitrine’s code, not memories; what the master may do is set by the owner in Settings, under Master (When the master acts, Master acts), and by Vitrine’s code, never by a memory. Nothing was kept.';
 
@@ -106,8 +87,8 @@ export const RULE_WIDENS =
 export function ruleRefusal(text: string): string | null {
   const plainRefusal = memoryRefusal(text);
   if (plainRefusal) return plainRefusal;
-  const line = oneLine(text);
-  return neverInText(text) || WIDENING.test(line) ? RULE_WIDENS : null;
+  // The same words the Memory page notes under its editor for the owner's own (rule-words.ts).
+  return ruleWidens(text) ? RULE_WIDENS : null;
 }
 
 function shortId(db: Db): string {
@@ -574,8 +555,9 @@ export function memoryTools(ctx: MasterContext): MasterTool[] {
   return [
     {
       name: 'remember',
-      summary:
-        'remember a preference, fact, decision, note or rule (a rule may wait for the owner’s Keep)',
+      summary: ownRulesOn(ctx.db)
+        ? 'remember a preference, fact, decision, note or rule (a rule is kept at once)'
+        : 'remember a preference, fact, decision, note or rule (a rule waits for the owner’s Keep)',
       description: ownRulesOn(ctx.db)
         ? 'Keep a short memory for later conversations. Call it when the owner states a preference, a decision or a correction. kind: preference, fact, decision, rule (an instruction for yourself about how you work, kept at once and loaded first in every conversation; to change or retire one use revise_rule), note. scope: install (everywhere), project or session, with of: the project’s name or the session’s id. text: at most 500 characters, in the owner’s terms. from: the session whose words these are, only with kind note. Secrets are refused.'
         : 'Keep a short memory for later conversations. Call it when the owner states a preference, a decision or a correction. kind: preference, fact, decision, rule (a standing instruction about how you work: the owner keeps it with a press), note. scope: install (everywhere), project or session, with of: the project’s name or the session’s id. text: at most 500 characters, in the owner’s terms. from: the session whose words these are, only with kind note. Secrets are refused.',

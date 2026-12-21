@@ -45,6 +45,10 @@ export const MASTER_TEXT = {
     'The master acts on sessions as soon as it decides to, in a turn you started, with no card; everything it does is listed in the chat with Undo where one exists. Off: it asks with a card.',
   /** The quiet line beside the switch while masterConfirm is auto. */
   actingRightAway: 'Acting right away',
+  /** The confirmation the first time Act right away is turned on in a browser session. */
+  rightAwayConfirmTitle: 'Turn on Act right away?',
+  rightAwayTurnOn: 'Turn on',
+  rightAwayCancel: 'Cancel',
   watching: (n: number) => `Watching ${n === 1 ? '1 session' : `${n} sessions`} for a reply`,
   cut: 'Cut off when the server restarted. Ask again.',
   stopped: 'Stopped.',
@@ -137,6 +141,9 @@ export const MEMORY_TEXT = {
   versionsAbout: 'Restore puts that text back; the one it replaces is kept as a version too.',
   noVersions: 'No earlier versions.',
   restore: 'Restore',
+  /** Under the editor, and under an earlier version, when an instruction reads like a permission; it is saved anyway. */
+  readsLikePermission:
+    'This reads like a permission. What the master may do is set in Settings, Master, not in its instructions.',
   retire: 'Retire',
   bringBack: 'Bring back',
   newRule: (text: string) => `New instruction for myself: ${text}`,
@@ -225,6 +232,8 @@ export const CARD = {
   /** An act done under "Act right away": its line in the card's place. */
   doneRightAway: 'Done right away',
   stopAndArchive: 'Stop and archive it',
+  /** A start's Undo that no longer applies: done right away, and why it can no longer be put back. */
+  undoStale: (why: string) => `Done right away · Stop and archive it is stale: ${why}`,
   rightAwayVerb: {
     start: 'Started',
     resume: 'Resumed',

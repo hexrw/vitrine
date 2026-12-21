@@ -9,6 +9,7 @@ import { type APIRequestContext, expect, type Page, test } from '@playwright/tes
 import { SETTING_GROUPS } from '../../src/shared/settings-registry.ts';
 import type {
   HostedSessionResponse,
+  KeepAwakeResponse,
   ProjectsResponse,
   SettingsResponse,
 } from '../../src/shared/types.ts';
@@ -606,4 +607,42 @@ test('carry on after the Mac slept: three choices in Scheduling, the cache’s o
   expect((await read()).afterSleep).toBe('always');
   await resetAll(page.request);
   expect((await read()).afterSleep).toBe('cache');
+});
+
+test('keep this Mac awake: its two rows in Sessions and the line under them, with the fake hold', async ({
+  page,
+}) => {
+  await resetAll(page.request);
+  await page.goto('/settings');
+  const main = page.getByRole('main');
+  const chooser = main.getByRole('combobox', { name: 'Keep this Mac awake', exact: true });
+  await chooser.scrollIntoViewIfNeeded();
+  await expect(chooser).toHaveText('Off');
+  await expect(
+    main.getByRole('switch', { name: 'Keep this Mac awake on battery too', exact: true }),
+  ).not.toBeChecked();
+  const line = main.locator('[data-keep-awake-state]');
+  await expect(line).toHaveText('Off: Vitrine does not keep this Mac awake.');
+  await chooser.click();
+  await expect(page.getByRole('option')).toHaveText([
+    'Off',
+    'While a session is working',
+    'While remote access is on',
+    'While a session works or remote access is on',
+    'Always',
+  ]);
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
+  );
+  await page.getByRole('option', { name: 'Always', exact: true }).click();
+  await saved;
+  // The e2e server's fake hold (VITRINE_AWAKE_BIN) on its fake mains power (VITRINE_PMSET_BIN).
+  await expect(line).toHaveText('Keeping this Mac awake: always.');
+  const read = async () =>
+    ((await (await page.request.get('/api/settings/keep-awake')).json()) as KeepAwakeResponse)
+      .keepAwake;
+  expect(await read()).toMatchObject({ choice: 'always', holding: true, why: 'always' });
+  await resetAll(page.request);
+  await expect(line).toHaveText('Off: Vitrine does not keep this Mac awake.');
+  expect(await read()).toMatchObject({ holding: false, why: 'off', pid: null });
 });

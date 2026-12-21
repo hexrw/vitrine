@@ -7,6 +7,7 @@
 // peer, no proxy headers) or carry the board access token, as the terminals' endpoints require.
 import type { Context, Hono } from 'hono';
 import type { Db } from '../core/db.ts';
+import { AWAKE_OFF } from '../core/keep-awake.ts';
 import { secret } from '../core/secrets.ts';
 import {
   getSettings,
@@ -18,7 +19,12 @@ import {
 } from '../core/settings.ts';
 import { followSettings } from '../hooks/follow-settings.ts';
 import { SETTING_GROUPS, SETTINGS } from '../shared/settings-registry.ts';
-import type { SettingsRegistryResponse, SettingsResponse } from '../shared/types.ts';
+import type {
+  KeepAwakeResponse,
+  KeepAwakeState,
+  SettingsRegistryResponse,
+  SettingsResponse,
+} from '../shared/types.ts';
 import { boardTokenHeld, type Caller, callerOf } from './gate.ts';
 import { MAC_ONLY_SETTINGS, macOnlyRoute } from './mac-only.ts';
 import { refused } from './skill-routes.ts';
@@ -28,6 +34,11 @@ export interface SettingsRouteOptions {
   notify: () => void;
   /** The board access token; the secrets' when not given. */
   boardToken?: () => string | undefined;
+  /**
+   * Keep this Mac awake's keeper (src/server/awake/keeper.ts): what it does now, for GET
+   * /api/settings/keep-awake, and told at once when a setting changed.
+   */
+  awake?: { state(): KeepAwakeState; changed(): void };
 }
 
 /**
@@ -74,7 +85,7 @@ class MacOnly extends Error {}
 export function settingsRoutes(
   app: Hono,
   db: Db,
-  { notify, boardToken = () => secret('boardToken') }: SettingsRouteOptions,
+  { notify, boardToken = () => secret('boardToken'), awake }: SettingsRouteOptions,
 ): void {
   for (const path of ['/api/settings', '/api/settings/*']) {
     app.use(path, async (c, next) => {
@@ -91,6 +102,7 @@ export function settingsRoutes(
     try {
       const answer = await run();
       notify();
+      awake?.changed();
       return c.json(answer);
     } catch (error) {
       if (error instanceof SettingsError) return c.json({ error: error.message }, 400);
@@ -100,6 +112,12 @@ export function settingsRoutes(
   };
 
   app.get('/api/settings', (c) => c.json({ settings: getSettings(db) } satisfies SettingsResponse));
+
+  // What Keep this Mac awake does now: a paired device may read it (src/server/mac-only.ts), as it
+  // explains a Mac that cannot be reached; with no keeper (a test's app), off.
+  app.get('/api/settings/keep-awake', (c) =>
+    c.json({ keepAwake: awake?.state() ?? AWAKE_OFF } satisfies KeepAwakeResponse),
+  );
 
   app.get('/api/settings/registry', (c) =>
     c.json({ groups: SETTING_GROUPS, settings: SETTINGS } satisfies SettingsRegistryResponse),

@@ -25,6 +25,7 @@ import { clip, redact } from '../../core/redact.ts';
 import { readLive } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
 import { getSession } from '../../core/store.ts';
+import { ticketPromptOf } from '../../core/ticket-start.ts';
 import { type ColdRule, coldSend } from '../../shared/cold-send.ts';
 import type {
   AppSettings,
@@ -59,8 +60,10 @@ import {
   confirmOf,
   type Decision,
   masterSettingRefusal,
+  NEVER,
   type NowBy,
   neverInText,
+  neverKeyOf,
   repeatsRead,
   type TurnFacts,
 } from './rules.ts';
@@ -1133,6 +1136,11 @@ async function runStartSession(
   if (!proposal.where && !proposal.folder) {
     throw new ToolRefusal('That project has no folder on this machine; name a folder.');
   }
+  // A ticket with no prompt starts on the prompt the server makes from its title: other people's
+  // words, so checked as any text the master types; refused, it is a card, never a start at once.
+  const ticketStart =
+    proposal.ticket && !proposal.prompt?.trim() ? ticketPromptOf(ctx.db, proposal.ticket) : null;
+  const ticketNever = ticketStart ? ticketRefusal(ticketStart) : null;
   const payload: CardPayload = {
     target: null,
     start: {
@@ -1144,20 +1152,21 @@ async function runStartSession(
       title: proposal.title,
       prompt: proposal.prompt,
       model: args.model ?? null,
+      ...(ticketStart ? { ticketPrompt: ticketStart.prompt } : {}),
     },
   };
   const step = {
     tool: 'start_session',
     subject: clipped(proposal.projectName ?? proposal.folder, 60),
   };
-  const right = await startRightAway(ctx, 'start', payload, undefined, step);
+  const right = ticketNever ? null : await startRightAway(ctx, 'start', payload, undefined, step);
   if (right) return right;
   addCard(ctx.db, {
     messageId: ctx.message.id,
     kind: 'start',
     state: 'open',
     payload,
-    why: 'a session always starts on your press',
+    why: ticketNever ?? 'a session always starts on your press',
     now,
   });
   ctx.message.steps.push(step);
@@ -1166,8 +1175,21 @@ async function runStartSession(
     card: 'start',
     done: false,
     ...(answer.starts ? { starts: answer.starts } : {}),
-    note: 'The owner sees a card with the project, place, model and first prompt, and starts it with one press; nothing has started yet.',
+    note: ticketNever
+      ? 'A card, not started: the first message made from the ticket reaches the never list. The owner sees it with the reason and may still start it with one press; nothing has started yet.'
+      : 'The owner sees a card with the project, place, model and first prompt, and starts it with one press; nothing has started yet.',
   };
+}
+
+/**
+ * Why a ticket's own first message may not be typed at once, as a card's reason, or null: the
+ * message made (neverInText's rule), then the title as its tracker wrote it, since the made message
+ * drops a title's line breaks and leading slash and so would pass where the words did not.
+ */
+export function ticketRefusal(made: { prompt: string; title: string | null }): string | null {
+  const key = neverKeyOf(made.prompt) ?? (made.title ? neverKeyOf(made.title) : null);
+  if (!key) return null;
+  return `its ticket’s first message reaches the master’s never list: ${NEVER[key]?.what}. Start it starts the session with this message typed`;
 }
 
 // ---------------------------------------------------------------- the list

@@ -23,6 +23,7 @@
 import type { Db } from '../../core/db.ts';
 import { sendsSince } from '../../core/master-sends.ts';
 import { type ColdRule, coldSend, DEFAULT_COLD_RULE } from '../../shared/cold-send.ts';
+import { neverEntryOf } from '../../shared/rule-words.ts';
 import type {
   AppSettings,
   HostedSession,
@@ -365,15 +366,6 @@ export const NEVER: Record<string, Never> = {
   keys: { what: 'raw keys into a terminal', where: 'the session’s own terminal' },
 };
 
-/** Slash commands of Claude Code that reach the never list, by the entry they reach. */
-const NEVER_COMMANDS: [RegExp, keyof typeof NEVER][] = [
-  [/^\/(permissions|allowed-tools)\b/i, 'permissions'],
-  [/^\/hooks\b/i, 'hooks'],
-  [/^\/(plugins?|mcp|agents|skills)\b/i, 'skills'],
-  [/^\/(config|settings|terminal-setup|privacy-settings)\b/i, 'settings'],
-  [/^\/(login|logout|model)\b/i, 'login'],
-];
-
 /** The words of a refusal: what it is, that it is on the never list, and where the owner does it. */
 export const neverWords = (key: keyof typeof NEVER): string => {
   const entry = NEVER[key] ?? NEVER.settings;
@@ -385,17 +377,12 @@ export const neverWords = (key: keyof typeof NEVER): string => {
  * list at the start of any line, or keys that are not text (control characters, escape sequences).
  */
 export function neverInText(text: string): string | null {
-  // Control characters other than a new line or a tab are keys, not words.
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it looks for
-  if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(text)) return neverWords('keys');
-  for (const line of text.split('\n')) {
-    const start = line.trimStart();
-    for (const [pattern, key] of NEVER_COMMANDS) {
-      if (pattern.test(start)) return neverWords(key);
-    }
-  }
-  return null;
+  const key = neverKeyOf(text);
+  return key ? neverWords(key) : null;
 }
+
+/** The never list's entry that text reaches, by neverInText's rule (src/shared/rule-words.ts), or null. */
+export const neverKeyOf = (text: string): keyof typeof NEVER | null => neverEntryOf(text);
 
 // ------------------------------------------------------------------ settings
 
