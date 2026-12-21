@@ -562,6 +562,10 @@ Some projects name their own GitHub or GitLab issues with a key: `WEB-142` is is
 
 Off until you turn it on in Settings, Remote access, on the Mac. On has Tailscale's own proxy (`tailscale serve`, private to your tailnet, never Funnel) serve Vitrine at `https://<mac>.<tailnet>.ts.net`; the first time, you confirm that the Mac's name enters public certificate logs. Pair a device shows a code for 5 minutes, which you type on the phone's first screen at that address; the phone then works on your sessions in the simple mode, and never reaches the Mac-only settings, the store, the vault, hooks or remote access itself. Settings lists each paired device with Revoke, which ends its connections at once; Off ends every one. To turn it off without Vitrine: `tailscale serve --https=443 off`. Details: [docs/remote.md](docs/remote.md).
 
+## iPhone app
+
+A small native shell in `ios/` for iPhone and iPad: its one screen is the web view showing your Mac's Vitrine at its remote address, with a first screen that asks for the address, links to other sites opened in the system browser, and "Cannot reach your Mac" with a quiet retry. It holds no data of its own; pair it as you would a browser. You build it with Xcode and put it on your phone by cable. Details: [docs/ios.md](docs/ios.md).
+
 ## Data, storage and backups
 
 The board's API also serves a read-only view of the database (`/api/data/*`: tables, rows, one row with its related rows, and SELECT queries run by `vitrine sql` with a 5 s limit), disk use by session, project and kind (`/api/storage`), and a backup download (`/api/backup`); `src/shared/types.ts` documents them. The `videoRetentionDays` setting (off by default) moves videos older than that to the trash in the hourly purge, except those of pinned sessions; the trash's own retention deletes them later.

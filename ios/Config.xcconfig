@@ -1,0 +1,9 @@
+// The iPhone app's settings one person changes. Put yours in Local.xcconfig beside this file
+// (git ignores it), for example:
+//   DEVELOPMENT_TEAM = <your team identifier>
+//   PRODUCT_BUNDLE_IDENTIFIER = com.example.vitrine
+// docs/ios.md says how.
+
+PRODUCT_BUNDLE_IDENTIFIER = app.vitrine.ios
+
+#include? "Local.xcconfig"
