@@ -21,6 +21,8 @@ import {
   cardStatus,
   cardTitle,
   choosesOnHeld,
+  doneLine,
+  pendingNote,
   pressable,
   sendTicks,
 } from '@/lib/master';
@@ -127,15 +129,108 @@ function HeldAnswer({
   );
 }
 
-/** A memory in the chat: "Remembered: … · Undo", or a rule that waits for Keep. */
+/**
+ * An act the master did right away (masterConfirm auto), in its card's place: what was done, on
+ * which session (a link), the exact text typed or set, and Undo where the act has one ("Stop and
+ * archive it" for a session it started). A sent message's replies show under it.
+ */
+export function DoneLineCard({
+  card,
+  go,
+  run,
+  onReply,
+  replies,
+}: {
+  card: MasterCard;
+  go: (path: string) => void;
+  run: (call: () => Promise<MasterState>) => Promise<boolean>;
+  onReply: (hosted: string) => void;
+  replies: MasterMessage[];
+}) {
+  const [busy, setBusy] = useState(false);
+  const line = doneLine(card);
+  if (!line) return null;
+  const path = line.session ? `/sessions/${line.session}` : null;
+  return (
+    <CardFrame
+      className="gap-1 px-3 py-2 text-sm"
+      data-master-card={card.kind}
+      data-card-id={card.id}
+      data-state={card.state}
+      data-done-line="right-away"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 grow basis-48 break-words">
+          {line.verb}{' '}
+          {path ? (
+            <a
+              href={path}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                event.preventDefault();
+                go(path);
+              }}
+              className="font-medium underline-offset-2 hover:underline"
+            >
+              {line.title}
+            </a>
+          ) : (
+            <span className="font-medium">{line.title}</span>
+          )}
+        </p>
+        {line.undo && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void run(() => undoAct(card.action?.id ?? '')).then(() => setBusy(false));
+            }}
+          >
+            {busy && <Spinner className="size-3.5" />}
+            {line.undo}
+          </Button>
+        )}
+        <span className="text-muted-foreground text-xs">{line.status}</span>
+      </div>
+      {line.field && (
+        <p className="line-clamp-4 whitespace-pre-wrap break-words text-xs">
+          <span className="text-muted-foreground">{line.field[0]}: </span>
+          {line.field[1]}
+        </p>
+      )}
+      {replies.length > 0 && (
+        <ul aria-label={CARD.repliesUnder} className="grid gap-2 border-t pt-2">
+          {replies.map((m) =>
+            m.note ? (
+              <li key={m.id} className="grid gap-1.5" data-master-note={m.note.kind}>
+                <NoteBody note={m.note} go={go} onReply={onReply} />
+              </li>
+            ) : null,
+          )}
+        </ul>
+      )}
+    </CardFrame>
+  );
+}
+
+/**
+ * A memory in the chat: "Remembered: … · Undo", a rule that waits for Keep, or one of the master's
+ * own instructions it kept, changed or retired ("New instruction for myself: … · Undo"), linked
+ * to the Memory page.
+ */
 export function RememberCard({
   card,
   now,
   run,
+  go,
 }: {
   card: MasterCard;
   now: number;
   run: (call: () => Promise<MasterState>) => Promise<boolean>;
+  go?: (path: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const words = memoryCardWords(card);
@@ -187,8 +282,35 @@ export function RememberCard({
           {MEMORY_TEXT.undo}
         </Button>
       )}
-      {!words.undo && !open && (
-        <span className="text-muted-foreground text-xs">{cardStatus(card, now)}</span>
+      {words.link && (
+        <a
+          href={words.link}
+          onClick={(event) => {
+            if (!go || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)
+              return;
+            event.preventDefault();
+            go(words.link ?? '');
+          }}
+          className="text-xs underline-offset-2 hover:underline"
+        >
+          {MEMORY_TEXT.openRule}
+        </a>
+      )}
+      {words.act && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7"
+          disabled={busy}
+          onClick={() => void act(() => undoAct(words.act ?? ''))}
+        >
+          {MEMORY_TEXT.undo}
+        </Button>
+      )}
+      {!words.undo && !words.act && !open && (
+        <span className="text-muted-foreground text-xs">
+          {card.action?.undone ? CARD.undone : cardStatus(card, now)}
+        </span>
       )}
     </CardFrame>
   );
@@ -299,6 +421,10 @@ export function Card({
               ))
             ) : choosesOnHeld(card) ? (
               <p className="text-muted-foreground text-xs">{NOTE.chooseOnCard}</p>
+            ) : card.pending ? (
+              <p className="text-muted-foreground text-xs" data-pending="">
+                {pendingNote(card, now)}
+              </p>
             ) : (
               <Button
                 ref={button}
@@ -343,7 +469,7 @@ export function Card({
               disabled={busy}
               onClick={() => void act(() => pressCard(card.id, { dismiss: true }))}
             >
-              {CARD.dismiss}
+              {card.pending ? CARD.cancel : CARD.dismiss}
             </Button>
           </>
         )}

@@ -182,6 +182,9 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'improveApply',
   // Prune batches spend the owner's usage on proposals to change those files.
   'improvePrune',
+  // The master acting on sessions with no card, and keeping its own instructions with no Keep.
+  'masterConfirm',
+  'masterOwnRules',
   // Turns the master on by itself at set times, spending the owner's usage.
   'masterCheckIns',
   'masterCheckInTimes',

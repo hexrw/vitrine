@@ -109,10 +109,11 @@ describe('the registry', () => {
     expect(checkSetting(def('afterSleep'), 'always')).toBe('always');
     expect(refusal('afterSleep', 'sometimes').length).toBeGreaterThan(0);
     expect(refusal('afterSleep', true).length).toBeGreaterThan(0);
-    // The helper may not change it, and the master has no tool that changes a setting.
+    // The helper may not change it, nor the master: its settings tools are the helper's, reused,
+    // and it writes no setting by any path of its own.
     expect(changeableSettings()).not.toContain('afterSleep');
     const master = readFileSync(new URL('../src/server/master/tools.ts', import.meta.url), 'utf8');
-    expect(master).not.toMatch(/setSettings|change_settings/);
+    expect(master).not.toMatch(/setSettings/);
   });
 
   test('a store with nothing in it answers every setting at its default', () => {

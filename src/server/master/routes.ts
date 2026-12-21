@@ -8,6 +8,7 @@ import type {
   MasterEvent,
   MasterMemoryEdit,
   MasterMemoryState,
+  MasterMemoryVersion,
   MasterPress,
   MasterState,
 } from '../../shared/types.ts';
@@ -74,6 +75,10 @@ export function memoryEdit(input: Record<string, unknown>): MasterMemoryEdit | n
     if (typeof input.pinned !== 'boolean') return null;
     edit.pinned = input.pinned;
   }
+  if (input.retired !== undefined) {
+    if (typeof input.retired !== 'boolean') return null;
+    edit.retired = input.retired;
+  }
   return Object.keys(edit).length > 0 ? edit : null;
 }
 
@@ -82,7 +87,9 @@ export function masterRoutes(
   master: Master,
   body: (req: Request) => Promise<Record<string, unknown>>,
 ): void {
-  const answer = async <T extends MasterState | MasterMemoryState>(
+  const answer = async <
+    T extends MasterState | MasterMemoryState | { versions: MasterMemoryVersion[] },
+  >(
     c: Context,
     run: () => T | Promise<T>,
   ) => {
@@ -184,6 +191,11 @@ export function masterRoutes(
     answer(c, () => master.undo(c.req.param('id'))),
   );
 
+  // Undo under an answer's change lines (settings, Inbox marks, a reminder).
+  app.post(`${MASTER_PREFIX}/messages/:id/undo`, (c) =>
+    answer(c, () => master.undoChanges(c.req.param('id'))),
+  );
+
   // The Memory page (MasterMemoryState).
   app.get(`${MASTER_PREFIX}/memory`, (c) => answer(c, () => master.memoryState()));
 
@@ -196,12 +208,31 @@ export function masterRoutes(
     return answer(c, () => master.forgetProject(project));
   });
 
+  app.post(`${MASTER_PREFIX}/memory`, async (c) => {
+    const words = text(await body(c.req.raw).catch(() => ({}) as Record<string, unknown>), 'text');
+    if (!words || words.length > 2 * MEMORY_MAX) return c.json({ error: 'expected { text }' }, 400);
+    return answer(c, () => master.addInstruction(words));
+  });
+
+  app.get(`${MASTER_PREFIX}/memory/:id/versions`, (c) =>
+    answer(c, () => master.memoryVersions(c.req.param('id'))),
+  );
+
+  app.post(`${MASTER_PREFIX}/memory/:id/restore`, async (c) => {
+    const version = text(
+      await body(c.req.raw).catch(() => ({}) as Record<string, unknown>),
+      'version',
+    );
+    if (!version) return c.json({ error: 'expected { version }' }, 400);
+    return answer(c, () => master.restoreMemory(c.req.param('id'), version));
+  });
+
   app.patch(`${MASTER_PREFIX}/memory/:id`, async (c) => {
     const edit = memoryEdit(await body(c.req.raw).catch(() => ({}) as Record<string, unknown>));
     if (!edit) {
       return c.json(
         {
-          error: `expected { text?: string, kind?: ${MEMORY_KINDS.join(' | ')}, pinned?: boolean }`,
+          error: `expected { text?: string, kind?: ${MEMORY_KINDS.join(' | ')}, pinned?: boolean, retired?: boolean }`,
         },
         400,
       );

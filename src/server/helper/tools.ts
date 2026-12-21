@@ -111,6 +111,13 @@ export interface HelperContext {
    * machine. A paired device's words never change a Mac-only setting (src/server/mac-only.ts).
    */
   caller?: Caller;
+  /**
+   * More settings refused, for another agent reusing these tools (the master's own powers and
+   * its never list: master/rules.ts): the refusal's words, or null. Absent: the helper's rules only.
+   */
+  settingRefusal?: (def: SettingDefinition) => string | null;
+  /** Who made the changes these tools undo, in words; absent: the helper. */
+  who?: string;
 }
 
 export interface HelperTool extends AgentTool {
@@ -649,6 +656,17 @@ const settingPath = (def: SettingDefinition) => `/settings?q=${encodeURIComponen
 function settingOrRefuse(ctx: HelperContext, key: string): SettingDefinition {
   const def = settingOf(key);
   if (!def) throw new ToolRefusal(`No setting "${key}". list_settings names them.`);
+  const linkIt = () =>
+    addRows(ctx.message.links, {
+      id: settingPath(def),
+      title: `${pageName('settings')}: ${def.label}`,
+      path: settingPath(def),
+    });
+  const more = ctx.settingRefusal?.(def) ?? null;
+  if (more) {
+    linkIt();
+    throw new ToolRefusal(more);
+  }
   // The Mac-only list, for words a paired device sent: first, whatever else the setting allows.
   if (ctx.caller?.kind === 'device' && (MAC_ONLY_SETTINGS as ReadonlySet<string>).has(def.key)) {
     throw new ToolRefusal(
@@ -657,11 +675,7 @@ function settingOrRefuse(ctx: HelperContext, key: string): SettingDefinition {
   }
   if (!changeable(def)) {
     const group = SETTING_GROUPS.find((g) => g.id === def.group)?.label ?? def.group;
-    addRows(ctx.message.links, {
-      id: settingPath(def),
-      title: `${pageName('settings')}: ${def.label}`,
-      path: settingPath(def),
-    });
+    linkIt();
     throw new ToolRefusal(
       `${def.label} (${def.key}) is changed only by the owner: on the Settings page, under ${group} (linked under this answer), or with vitrine settings set ${def.key}.`,
     );
@@ -837,7 +851,9 @@ async function runUndoLast(ctx: HelperContext) {
     .find((m) => m.role === 'helper' && m.changes.some((c) => !c.undone && !c.revert));
   ctx.message.steps.push({ tool: 'undo_last_change' });
   if (!last)
-    throw new ToolRefusal('There is no change of the helper to undo in this conversation.');
+    throw new ToolRefusal(
+      `There is no change of ${ctx.who ?? 'the helper'} to undo in this conversation.`,
+    );
   const { reverted, kept } = revertChanges(ctx.db, ctx.notify, last);
   if (reverted.length === 0) throw new ToolRefusal(kept.join(' '));
   ctx.save(last);
@@ -866,7 +882,7 @@ async function runListSettings(ctx: HelperContext, args: { group?: string; text?
     now: settingWords(d, values[d.key]),
     default: settingWords(d, d.default),
     takes: takes(d),
-    ...(changeable(d) ? {} : { onlyTheOwner: true }),
+    ...(changeable(d) && !ctx.settingRefusal?.(d) ? {} : { onlyTheOwner: true }),
   }));
 }
 

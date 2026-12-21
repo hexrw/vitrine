@@ -48,6 +48,8 @@ A small Claude conversation of the app's own, on every page: it finds sessions, 
 | `list_project_sections` | A project's sections ([project-sections.md](project-sections.md)): when each is expected, what it asks for, how many sessions filled it, and the owner's instructions as data | read |
 | `propose_section_change` | A card to add, change or remove one of a project's sections, checked by the project page's rules, with the instructions whole: Apply sends it to the project's sections endpoints. Instructions reach every session of the project, so nothing changes until the owner presses it | proposal |
 
+The master has the same tools, reused by name, but the two `propose_*` session tools ([master.md](master.md), "The helper's tools"): its changes only in a turn the owner started, never its own settings.
+
 Settings are read from `src/shared/settings-registry.ts` at run time: a new setting needs no change here, and the descriptions name every key and the values it takes. A setting marked `helper: 'never'` is refused in the tool itself, not only by the prompt: retention periods, eager resume, and the four that decide what the helper costs and whether it runs (its model, daily limit, kept days and on or off), since a planted instruction in a tool's text must not reach them. The refusal says where the owner changes it (the Settings page, under its group, or `vitrine settings set <key>`) and puts the Settings page at that setting under the answer as a link. The helper may change its own quiet time and what happens after it. Outside the registry nothing changes: not the classifier's model, the heavy slot's configuration, Claude Code's own settings (skills and plugins on or off), tokens or anything to delete.
 
 ## What it never does

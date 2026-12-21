@@ -1764,6 +1764,11 @@ export interface AppSettings {
   masterModel?: HelperModel;
   /** Whether the master runs: off, when the owner writes to it, or also on events. Default 'spoken'. */
   masterActs?: MasterActs;
+  /**
+   * How the master's acts on sessions are decided: cards (a card you press, unless you picked the
+   * session with @ and asked) or auto (at once, in a turn you started). Default 'cards'. Mac-only.
+   */
+  masterConfirm?: MasterConfirm;
   /** Entries the master posts on events in an hour, 1 to 60. Default 6. */
   masterEventsPerHour?: number;
   /** Entries the master posts on events in a day, 1 to 500. Default 40. */
@@ -1778,6 +1783,8 @@ export interface AppSettings {
   masterMemory?: boolean;
   /** Up to three notes from a conversation when it closes, on the cheapest model. Default true. */
   masterMemoryNotes?: boolean;
+  /** The master keeps up its own instructions (memories of kind rule) at once, with Undo. Default true. Mac-only. */
+  masterOwnRules?: boolean;
   /** Scheduled check-ins: the master writes one at each of masterCheckInTimes. Default false. */
   masterCheckIns?: boolean;
   /** Local times of day for check-ins, HH:MM, at most 6. Default ['09:00']. */
@@ -2014,6 +2021,9 @@ export type HelperModel = 'haiku' | 'sonnet' | 'opus';
 /** off: the master answers nothing and acts on nothing; spoken: it runs when the owner writes to it. */
 /** off: it answers nothing; spoken: only when the owner writes; events: it also posts on events. */
 export type MasterActs = 'off' | 'spoken' | 'events';
+
+/** masterConfirm: ask with a card, or act right away (docs/master.md, "What it does to a session"). */
+export type MasterConfirm = 'cards' | 'auto';
 /** new: an empty conversation; summary: one that starts with a few lines about the earlier one. */
 export type HelperAfterQuiet = 'new' | 'summary';
 
@@ -6754,6 +6764,8 @@ export interface HelperUndo {
 //   POST   /api/master/cards/:id       MasterPress: the server runs the card's act, no model ->
 //                                      MasterState; 409 with why when done, dismissed or stale
 //   POST   /api/master/actions/:id/undo  puts a reversible act back -> MasterState; 409 with why
+//   POST   /api/master/messages/:id/undo  puts back an answer's change lines (settings, Inbox
+//                                      marks, a reminder) -> MasterState; 409 with why
 //   POST   /api/master/direct          MasterDirect: the owner's own words typed into a session
 //                                      (Send as mine), by the chat's prompt path and refusals
 //   POST   /api/master/off             Master acts off: the answer stops, open cards go stale
@@ -6828,8 +6840,11 @@ export interface MasterCard {
   /** What happened, or why it went stale or failed. */
   outcome?: string | null;
   decidedAt?: number | null;
-  /** press: the owner pressed it; asked-now: the server's rule let it act at once. */
-  decidedBy?: 'press' | 'asked-now' | null;
+  /**
+   * press: the owner pressed it; asked-now: the server's rule let it act at once; right-away: the
+   * master acted at once under "Act right away" (masterConfirm auto).
+   */
+  decidedBy?: 'press' | 'asked-now' | 'right-away' | null;
   /** The act's record, with whether it can still be put back. */
   action?: { id: string; undoable: boolean; undone: boolean } | null;
   /** start and resume: the hosted session it started. */
@@ -6840,6 +6855,11 @@ export interface MasterCard {
   answer?: MasterAnswer | null;
   /** remember: what is kept; id null while a rule waits for Keep; gone once forgotten. */
   memory?: MasterCardMemory | null;
+  /**
+   * send: a message waiting for the session's turn to end ("send when idle"), sent then by the
+   * server with no model call, until `until`; Cancel dismisses it. Absent from older servers.
+   */
+  pending?: { until: number } | null;
 }
 
 /** The memory a remember card shows. */
@@ -6850,6 +6870,8 @@ export interface MasterCardMemory {
   scopeName: string | null;
   text: string;
   gone: boolean;
+  /** A rule the master kept, changed or retired: its line says which. Absent for other memories. */
+  change?: 'new' | 'changed' | 'retired' | null;
 }
 
 /** One target of a send card. */
@@ -6914,6 +6936,13 @@ export interface MasterMessage {
   rows: HelperRow[];
   links: HelperRow[];
   cards: MasterCard[];
+  /**
+   * What it changed through the helper's tools (settings, Inbox marks, a reminder), each line as
+   * the helper's box shows it, with Undo; absent from an older server.
+   */
+  changes?: HelperChange[] | null;
+  /** The helper's proposal cards it made (a project section's change), pressed as in the box; absent from an older server. */
+  proposals?: HelperCard[] | null;
   note?: MasterNote | null;
   /** A check-in the master wrote at a set time (or for Check in now), not an answer to the owner. */
   checkIn?: { at: number; by: 'schedule' | 'owner' } | null;
@@ -6948,6 +6977,8 @@ export interface MasterState {
   watching: { hosted: string; title: string; since: number }[];
   /** Scheduled check-ins: on or off, the next time, the last one's outcome. Absent from older servers. */
   checkIns?: MasterCheckIns | null;
+  /** masterConfirm: auto shows "Acting right away" beside the switch. Absent from older servers. */
+  confirm?: MasterConfirm | null;
 }
 
 /** Why a check-in was held (docs/master.md, "Check-ins"). */
@@ -7025,6 +7056,11 @@ export interface MasterDirect {
 //                                             the text or kind keeps the earlier one as a version)
 //   DELETE /api/master/memory/:id             -> MasterMemoryState
 //   POST   /api/master/memory/forget-project  { project } -> MasterMemoryState
+//   POST   /api/master/memory                 MasterMemoryAdd -> MasterMemoryState ("Add an
+//                                             instruction": the owner's own rule, everywhere)
+//   GET    /api/master/memory/:id/versions    -> { versions: MasterMemoryVersion[] }, newest first
+//   POST   /api/master/memory/:id/restore     { version } -> MasterMemoryState (that version's
+//                                             text and kind come back; the one before is kept)
 // With masterMemory off, edits answer 409 with why; reading and deleting still work.
 
 /** A rule is a standing instruction to the master, kept only when the owner presses Keep. */
@@ -7056,6 +7092,18 @@ export interface MasterMemory {
   pinned: boolean;
   /** Earlier versions kept by Edit. */
   versions: number;
+  /** A rule (one of the master's instructions): retired, kept with its versions and not loaded. */
+  retired?: boolean;
+  /** A rule: who wrote its current text, the master (in its chat) or the owner (the Memory page). */
+  changedBy?: 'master' | 'owner' | null;
+}
+
+/** An earlier version of a memory, for its Restore on the Memory page. */
+export interface MasterMemoryVersion {
+  id: string;
+  kind: MasterMemoryKind;
+  text: string;
+  at: number;
 }
 
 export interface MasterMemoryState {
@@ -7068,6 +7116,13 @@ export interface MasterMemoryEdit {
   text?: string;
   kind?: MasterMemoryKind;
   pinned?: boolean;
+  /** A rule: retire it (true) or bring it back (false). */
+  retired?: boolean;
+}
+
+/** "Add an instruction" on the Memory page: the owner's own rule, kept everywhere. */
+export interface MasterMemoryAdd {
+  text: string;
 }
 
 /** An act of the master's in a session's Activity. */
@@ -7075,7 +7130,7 @@ export interface MasterActionRecord {
   id: string;
   at: number;
   tool: string;
-  /** press, asked-now, owner or undo. */
+  /** press, asked-now, right-away (the master acting right away), owner or undo. */
   approvedBy: string;
   outcome: string;
   /** What it typed or set, clipped. */

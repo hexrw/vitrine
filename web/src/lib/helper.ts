@@ -216,7 +216,7 @@ export function endNote(
 }
 
 /** Whether a message's changes can still be put back from its Undo. */
-export function undoable(message: HelperMessage): boolean {
+export function undoable(message: Pick<HelperMessage, 'changes'>): boolean {
   return message.changes.some((c) => !c.undone && !c.revert);
 }
 

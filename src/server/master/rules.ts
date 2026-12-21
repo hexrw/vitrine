@@ -18,10 +18,17 @@
 //   at once or pressed; the owner's own Send as mine is not counted.
 //
 //   The never list: what no tool of the master's may do or type, refused in the tool itself.
+//
+//   "Act right away" (masterConfirm auto): cardOrNow below is the one function every act asks.
 import type { Db } from '../../core/db.ts';
 import { sendsSince } from '../../core/master-sends.ts';
 import { type ColdRule, coldSend, DEFAULT_COLD_RULE } from '../../shared/cold-send.ts';
-import type { AppSettings, HostedSession, MasterCardKind } from '../../shared/types.ts';
+import type {
+  AppSettings,
+  HostedSession,
+  MasterCardKind,
+  SettingDefinition,
+} from '../../shared/types.ts';
 
 /** Who started the turn. */
 export type StartedBy = 'owner' | 'event' | 'schedule';
@@ -98,49 +105,181 @@ export function askedNow(
   }
   const verb = VERBS[kind];
   if (!verb?.test(turn.text)) return card('your message did not ask for this');
+  const cheap = cheapWhy(kind, target, now, rule);
+  if (cheap) return card(cheap);
+  return capped(turn, `${kind}:${target.id}`) ?? { now: true, why: null };
+}
+
+/** The tokens a read of the context again costs, in words. */
+const tokensWords = (tokens: number | null) =>
+  tokens ? `${Math.round(tokens / 1000)}k tokens` : 'its whole conversation';
+
+/**
+ * The act's cheap rule, in words, or null: a wake or a send that reads a large context again (the
+ * cold-send rule asks), a send to a session asleep or not idle, a sleep of a session not idle.
+ * Stop, archive, keep awake and rename have none here (the last three have Undo).
+ */
+function cheapWhy(
+  kind: MasterCardKind,
+  target: HostedSession,
+  now: number,
+  rule: ColdRule,
+): string | null {
   switch (kind) {
     case 'wake': {
-      if (target.state === 'running') break;
+      if (target.state === 'running') return null;
       const cold = coldSend(target, now, rule);
-      if (cold.confirm) {
-        return card(
-          `waking it reads ${cold.tokens ? `${Math.round(cold.tokens / 1000)}k tokens` : 'its whole conversation'} again: its cache is gone`,
-        );
-      }
-      break;
+      return cold.confirm
+        ? `waking it reads ${tokensWords(cold.tokens)} again: its cache is gone`
+        : null;
     }
     case 'send': {
-      if (target.state !== 'running') return card('it is asleep: the message would wake it');
+      if (target.state !== 'running') return 'it is asleep: the message would wake it';
       if (target.status !== 'idle') {
-        return card(
-          target.status === 'busy' ? 'it is working' : 'it is not idle (it waits on you)',
-        );
+        return target.status === 'busy' ? 'it is working' : 'it is not idle (it waits on you)';
       }
       const cold = coldSend(target, now, rule);
-      if (cold.confirm) {
-        return card(
-          `it reads ${cold.tokens ? `${Math.round(cold.tokens / 1000)}k tokens` : 'its whole conversation'} again: its cache is gone`,
-        );
-      }
-      break;
+      return cold.confirm ? `it reads ${tokensWords(cold.tokens)} again: its cache is gone` : null;
     }
     case 'sleep':
       if (target.state === 'running' && target.status !== 'idle') {
-        return card(
-          target.status === 'busy' ? 'it is working' : 'it is not idle (it waits on you)',
-        );
+        return target.status === 'busy' ? 'it is working' : 'it is not idle (it waits on you)';
       }
-      break;
+      return null;
     default:
-      // stop, archive, keep awake, rename: asked for and named is enough (the last three have Undo).
-      break;
+      return null;
   }
-  const key = `${kind}:${target.id}`;
+}
+
+/** The turn's caps: each act on each session once, ACTS_PER_TURN in all; null while they hold. */
+function capped(turn: TurnFacts, key: string): Verdict | null {
   if (turn.done.has(key)) return card('done once in this answer already');
   if (turn.done.size >= ACTS_PER_TURN) {
     return card(`${ACTS_PER_TURN} acts at once in one answer is the most`);
   }
-  return { now: true, why: null };
+  return null;
+}
+
+// ------------------------------------------------------------ acting right away
+
+/** masterConfirm: ask with a card (the "asked now" rule above), or act right away. */
+export type Confirm = 'cards' | 'auto';
+
+export const confirmOf = (settings: AppSettings): Confirm =>
+  settings.masterConfirm === 'auto' ? 'auto' : 'cards';
+
+/** Who decided an act done at once: the "asked now" rule, or "Act right away". */
+export type NowBy = 'asked-now' | 'right-away';
+
+/**
+ * The acts "Act right away" runs at once in a turn the owner started. Never the answers for the
+ * owner (a question, a permission, a plan) and never a memory: those stay cards.
+ */
+export const RIGHT_AWAY: ReadonlySet<MasterCardKind> = new Set<MasterCardKind>([
+  'start',
+  'resume',
+  'wake',
+  'sleep',
+  'stop',
+  'compact',
+  'archive',
+  'keep_awake',
+  'rename',
+  'send',
+]);
+
+/** The most sessions started or resumed right away in one answer; the rest are cards. */
+export const STARTS_PER_TURN = 3;
+
+export interface Decision extends Verdict {
+  /** Who let it run at once; null for a card. */
+  by: NowBy | null;
+}
+
+/**
+ * The one answer to "does this act need a card now", decided by the server from the setting
+ * (`confirm`), who started the turn and the act; never by the model or anything in a prompt.
+ *
+ *   cards (the default): the "asked now" rule, as it always was; a new session is always a card.
+ *   auto: in a turn the owner started, the acts of RIGHT_AWAY run at once with no @ pick and no
+ *   verb, while every check that is not about being asked stays: the act's cheap rule (the
+ *   cold-send rule names the cost on a card; a send, a sleep, a compact or an archive of a session
+ *   that is working or waits on the owner is a card), each act on each session once,
+ *   ACTS_PER_TURN in all, STARTS_PER_TURN new sessions. Answers for the owner stay cards.
+ *
+ * `target`: the hosted session as the daemon sees it now; null for a new session or one resumed
+ * from the board. `key`: what the turn's caps count it under when there is no target.
+ */
+export function cardOrNow(
+  turn: TurnFacts,
+  kind: MasterCardKind,
+  target: HostedSession | null,
+  now: number,
+  rule: ColdRule,
+  confirm: Confirm,
+  key?: string,
+): Decision {
+  if (confirm === 'auto' && RIGHT_AWAY.has(kind)) {
+    const verdict = rightAway(turn, kind, target, now, rule, key);
+    return { ...verdict, by: verdict.now ? 'right-away' : null };
+  }
+  if (kind === 'start' || kind === 'resume') {
+    return { now: false, why: 'a session always starts on your press', by: null };
+  }
+  if (!target) return { now: false, why: 'the session is gone', by: null };
+  const verdict = askedNow(turn, kind, target, now, rule);
+  return { ...verdict, by: verdict.now ? 'asked-now' : null };
+}
+
+function rightAway(
+  turn: TurnFacts,
+  kind: MasterCardKind,
+  target: HostedSession | null,
+  now: number,
+  rule: ColdRule,
+  key: string | undefined,
+): Verdict {
+  if (turn.startedBy !== 'owner') return card('this turn was not started by your message');
+  if (target) {
+    const cheap = cheapWhy(kind, target, now, rule) ?? rightAwayWhy(kind, target, now, rule);
+    if (cheap) return card(cheap);
+  }
+  if (kind === 'start' || kind === 'resume') {
+    const starts = [...turn.done].filter((k) => /^(start|resume):/.test(k)).length;
+    if (starts >= STARTS_PER_TURN) {
+      return card(`${STARTS_PER_TURN} new sessions at once in one answer is the most`);
+    }
+  }
+  return capped(turn, `${kind}:${target?.id ?? key ?? turn.done.size}`) ?? { now: true, why: null };
+}
+
+/**
+ * What "asked now" never had to check because it never ran these at once unasked: compacting a
+ * session that works or would read a large context again, archiving one that works (archiving
+ * puts it to sleep, ending its turn).
+ */
+function rightAwayWhy(
+  kind: MasterCardKind,
+  target: HostedSession,
+  now: number,
+  rule: ColdRule,
+): string | null {
+  const notIdle = target.state === 'running' && target.status !== 'idle' && target.status !== null;
+  switch (kind) {
+    case 'compact': {
+      if (notIdle) {
+        return target.status === 'busy' ? 'it is working' : 'it is not idle (it waits on you)';
+      }
+      const cold = coldSend(target, now, rule);
+      return cold.confirm
+        ? `compacting reads ${tokensWords(cold.tokens)} again: its cache is gone`
+        : null;
+    }
+    case 'archive':
+      return target.state === 'running' && target.status === 'busy' ? 'it is working' : null;
+    default:
+      return null;
+  }
 }
 
 // ------------------------------------------------------------------ send caps
@@ -151,7 +290,9 @@ const HOUR_MS = 3_600_000;
 
 /**
  * Why a send to `hosted` would pass a cap now, in words that name the cap and where it is
- * changed, or null. `perHour` is masterSendsPerSessionHour; `dayStart` the start of today.
+ * changed, or null. `perHour` is masterSendsPerSessionHour; `dayStart` the start of today;
+ * `waiting`: messages waiting for a turn to end (send_when_idle), in all and to this session,
+ * counted as sent from when they were asked.
  */
 export function sendCap(
   db: Db,
@@ -159,14 +300,15 @@ export function sendCap(
   now: number,
   perHour: number,
   dayStart: number,
+  waiting: { all: number; session: number } = { all: 0, session: 0 },
 ): string | null {
-  const today = sendsSince(db, dayStart);
+  const today = sendsSince(db, dayStart) + waiting.all;
   if (today >= SENDS_PER_DAY) {
-    return `The master may send ${SENDS_PER_DAY} messages a day to sessions (fixed) and sent ${today} today; it sends again tomorrow. Send as mine is not capped.`;
+    return `The master may send ${SENDS_PER_DAY} messages a day to sessions (fixed) and sent ${today} today${waiting.all ? ` (${waiting.all} waiting for a turn to end)` : ''}; it sends again tomorrow. Send as mine is not capped.`;
   }
-  const hour = sendsSince(db, now - HOUR_MS, hosted.id);
+  const hour = sendsSince(db, now - HOUR_MS, hosted.id) + waiting.session;
   if (hour >= perHour) {
-    return `The master may send ${perHour} messages an hour to one session (Master sends per session an hour, in Settings, under Master) and sent ${hour} to "${hosted.title}" in the last hour. Send as mine is not capped.`;
+    return `The master may send ${perHour} messages an hour to one session (Master sends per session an hour, in Settings, under Master) and sent ${hour} to "${hosted.title}" in the last hour${waiting.session ? ` (${waiting.session} waiting for its turn to end)` : ''}. Send as mine is not capped.`;
   }
   return null;
 }
@@ -253,4 +395,34 @@ export function neverInText(text: string): string | null {
     }
   }
   return null;
+}
+
+// ------------------------------------------------------------------ settings
+
+/** The refusal of a setting of the group Master: the master's own powers stay the owner's. */
+export const MASTER_OWN_SETTINGS = 'The master cannot change its own settings: Settings, Master.';
+
+/** Settings groups the never list names, by its entry (remote access has no group yet). */
+const NEVER_GROUPS: Record<string, keyof typeof NEVER> = {
+  permissions: 'permissions',
+  vault: 'vault',
+  remote: 'remote',
+};
+
+/** Settings outside those groups that the never list names. */
+const NEVER_SETTINGS: Record<string, keyof typeof NEVER> = {
+  // Which permission prompts a new session accepts: the permissions entry.
+  startPermissionMode: 'permissions',
+};
+
+/**
+ * The one decision on which settings the master may NOT change beyond the helper's own rule
+ * (`helper: 'never'`, refused in the helper's words by its tools): any setting of the group
+ * Master (its switch, acts, confirm, own rules, budgets, caps, memory switches, check-ins) and any
+ * the never list names. The refusal's words, or null when only the helper's rule applies.
+ */
+export function masterSettingRefusal(def: Pick<SettingDefinition, 'key' | 'group'>): string | null {
+  if (def.group === 'master') return MASTER_OWN_SETTINGS;
+  const never = NEVER_SETTINGS[def.key] ?? NEVER_GROUPS[def.group];
+  return never ? neverWords(never) : null;
 }

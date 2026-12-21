@@ -1,16 +1,21 @@
 // One message of the Master page's chat: the owner's (with whom it went to), a note a watch posted
 // (a session's reply, a question, why it ended; with Open and Reply), or the master's answer: the
-// steps it took, its text, its cards, rows to open and how it ended.
+// steps it took, its text, its cards, what it changed through the helper's tools (with Undo) and
+// the helper's proposal cards, rows to open and how it ended.
 import type { HostedSession, MasterMessage, MasterState } from '@shared/types';
+import { undoChanges } from '@/api/master';
 import { CardFrame } from '@/features/conversation/card-frame';
 import { OwnerBubble } from '@/features/conversation/owner-bubble';
 import { EndNote, ReplyBlock } from '@/features/conversation/reply-block';
 import { StepLine } from '@/features/conversation/step-line';
+import { ChangeList } from '@/features/helper/change-list';
 import { RowLink } from '@/features/helper/helper-rows';
+import { SectionCard } from '@/features/helper/section-card';
 import { MASTER_TEXT } from '@/lib/glossary-master';
-import { endNote, stepLabel } from '@/lib/master';
+import { undoable } from '@/lib/helper';
+import { doneLine, endNote, stepLabel } from '@/lib/master';
 import { checkInMark } from '@/lib/master-checkins';
-import { Card, RememberCard } from './master-cards';
+import { Card, DoneLineCard, RememberCard } from './master-cards';
 import { NoteBody } from './master-note';
 
 export function Message({
@@ -78,6 +83,7 @@ export function Message({
     );
   }
   const end = endNote(message);
+  const changes = message.changes ?? [];
   // A check-in the master wrote at a set time (or for Check in now): marked so, with its time.
   const mark = checkInMark(message);
   return (
@@ -102,7 +108,16 @@ export function Message({
       )}
       {message.cards.map((card) =>
         card.kind === 'remember' ? (
-          <RememberCard key={card.id} card={card} now={now} run={run} />
+          <RememberCard key={card.id} card={card} now={now} run={run} go={go} />
+        ) : doneLine(card) ? (
+          <DoneLineCard
+            key={card.id}
+            card={card}
+            go={go}
+            run={run}
+            onReply={onReply}
+            replies={under.get(card.id) ?? []}
+          />
         ) : (
           <Card
             key={card.id}
@@ -115,6 +130,20 @@ export function Message({
             hosted={card.target ? hostedOf(card.target.hosted) : undefined}
           />
         ),
+      )}
+      {(message.proposals ?? []).map((card, i) =>
+        card.kind === 'project-section' ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: an answer's proposals never move
+          <SectionCard key={i} card={card} go={go} />
+        ) : null,
+      )}
+      {changes.length > 0 && (
+        <div data-master-changes="">
+          <ChangeList
+            changes={changes}
+            undo={undoable({ changes }) ? () => void run(() => undoChanges(message.id)) : null}
+          />
+        </div>
       )}
       {(message.rows.length > 0 || message.links.length > 0) && (
         <ul className="grid gap-px overflow-hidden rounded-xl bg-card shadow-card">

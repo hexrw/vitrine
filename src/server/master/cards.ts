@@ -24,6 +24,7 @@ import type { MasterActs, MasterAnswers } from './acts.ts';
 import {
   addAction,
   type CardPayload,
+  type DecidedBy,
   type StoredCard,
   type TargetFacts,
   type Undo,
@@ -128,7 +129,7 @@ type Finish = (run: CardRun, extra?: Partial<CardPayload>) => CardRun;
 async function runSend(
   deps: CardDeps,
   card: StoredCard,
-  by: 'press' | 'asked-now',
+  by: DecidedBy,
   ticks: readonly string[] | undefined,
   finish: Finish,
 ): Promise<CardRun> {
@@ -212,7 +213,7 @@ async function runSend(
 async function runAnswer(
   deps: CardDeps,
   card: StoredCard,
-  by: 'press' | 'asked-now',
+  by: DecidedBy,
   choice: MasterPress,
   finish: Finish,
 ): Promise<CardRun> {
@@ -306,13 +307,13 @@ async function newWorktree(
 
 /**
  * Runs a card's act. `by` says who decided: the owner's press (the card is checked against the
- * session first) or the asked-now rule (the tool read the session just now). The card's row and
+ * session first), the asked-now rule or "Act right away" (the tool read the session just now). The card's row and
  * its record are written here; a failure leaves the card failed with the words why.
  */
 export async function runCard(
   deps: CardDeps,
   card: StoredCard,
-  by: 'press' | 'asked-now',
+  by: DecidedBy,
   choice: MasterPress = {},
 ): Promise<CardRun> {
   const { db, acts } = deps;
@@ -419,6 +420,11 @@ export async function runCard(
           ...(card.kind === 'start' && s.ticket ? { ticket: s.ticket } : {}),
         });
         text = s.prompt;
+        // Started right away: its Undo stops and archives it, until someone writes to it.
+        if (by === 'right-away') {
+          const own = card.kind === 'start' && (s.prompt || s.ticket) ? 1 : 0;
+          undo = { kind: 'start', hosted: started.id, at: card.createdAt, own };
+        }
         outcome =
           card.kind === 'start'
             ? `Started it in ${cwd}${s.model ? ` on ${s.model}` : ''}.`

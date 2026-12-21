@@ -91,6 +91,18 @@ export function stepLabel(step: HelperStep): string {
     case 'search_conversation':
       line = MASTER_STEP.search_conversation(subject, count);
       break;
+    case 'read_answer':
+      line = MASTER_STEP.read_answer(subject);
+      break;
+    case 'session_card':
+      line = MASTER_STEP.session_card(subject);
+      break;
+    case 'session_changes':
+      line = MASTER_STEP.session_changes(subject, count);
+      break;
+    case 'waiting_on_me':
+      line = MASTER_STEP.waiting_on_me(count);
+      break;
     case 'start_session':
       line = MASTER_STEP.start_session(subject);
       break;
@@ -196,6 +208,9 @@ export function directCold(
 /** A card's title. */
 export function cardTitle(card: MasterCard): string {
   const targets = card.send?.targets ?? [];
+  if (card.kind === 'send' && card.pending && card.state === 'open') {
+    return CARD.sendWhenIdle(card.target?.title ?? targets[0]?.target.title ?? '');
+  }
   if (card.kind === 'send' && targets.length > 1) return CARD.sendSeveral(targets.length);
   if (card.kind === 'send' && !card.target && targets[0])
     return CARD_TITLE.send(targets[0].target.title);
@@ -284,11 +299,64 @@ export function cardLines(card: MasterCard): [string, string][] {
 
 /** What the card's foot says: how it was decided, or why it waits. */
 export function cardStatus(card: MasterCard, now: number): string {
+  if (card.state === 'open' && card.pending) return CARD.pending;
   if (card.state === 'open') return card.why ? CARD.why(card.why) : CARD.state.open;
   if (card.state === 'done' && card.decidedBy === 'asked-now') return CARD.doneNow;
+  if (card.state === 'done' && card.decidedBy === 'right-away') return CARD.doneRightAway;
   const at = card.decidedAt ? ` · ${clockOf(card.decidedAt, now)}` : '';
   const said = card.state === 'stale' || card.state === 'failed' ? card.outcome : null;
   return `${CARD.state[card.state]}${said ? `: ${said}` : ''}${at}`;
+}
+
+/** A message waiting for its session's turn to end: what it waits for and when it is dropped. */
+export function pendingNote(card: MasterCard, now: number): string | null {
+  if (card.state !== 'open' || !card.pending) return null;
+  return CARD.pendingNote(clockOf(card.pending.until, now));
+}
+
+/** A card done under "Act right away", as one line in its place. */
+export interface DoneLine {
+  /** What was done, before the session's title: "Archived", "Sent to". */
+  verb: string;
+  /** The session's title (a link to it); for a new session, its title or "a new session". */
+  title: string;
+  /** The session it links to: the target, or the session started. */
+  session: string | null;
+  /** What was typed or set, with its field: the message, the new title, the first message, the focus. */
+  field: [string, string] | null;
+  /** Undo's words where the act has one: Undo, or "Stop and archive it" for a session started. */
+  undo: string | null;
+  /** "Done right away", or "Put back" once undone. */
+  status: string;
+}
+
+/** The done line of a card the master acted on right away; null for any other card. */
+export function doneLine(card: MasterCard): DoneLine | null {
+  if (card.decidedBy !== 'right-away' || card.state !== 'done') return null;
+  let verb = CARD.rightAwayVerb[card.kind];
+  if (card.kind === 'archive' && card.on === false) verb = CARD.rightAwayBringBack;
+  if (card.kind === 'keep_awake' && card.on === false) verb = CARD.rightAwayLetSleep;
+  const sendTo = card.send?.targets[0]?.target ?? null;
+  const target = card.target ?? sendTo;
+  const title = target?.title ?? card.start?.title ?? CARD.newSession;
+  let field: [string, string] | null = null;
+  if (card.send?.text) field = [CARD.typed, card.send.text];
+  else if (card.rename) field = [CARD.to, card.rename.to];
+  else if (card.kind === 'start' && card.start?.prompt) field = [CARD.prompt, card.start.prompt];
+  else if (card.kind === 'compact' && card.focus) field = [CARD.focus, card.focus];
+  const undoable = card.action?.undoable === true;
+  return {
+    verb,
+    title,
+    session: card.started ?? target?.hosted ?? null,
+    field,
+    undo: undoable
+      ? card.kind === 'start' || card.kind === 'resume'
+        ? CARD.stopAndArchive
+        : CARD.undo
+      : null,
+    status: card.action?.undone ? CARD.undone : CARD.doneRightAway,
+  };
 }
 
 /** An answer to a held request in words, as the card suggests it. */

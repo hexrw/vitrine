@@ -19,11 +19,13 @@ import {
   sendMaster,
   stopMaster,
 } from '@/api/master';
+import { usePatchSettings } from '@/api/mutations';
 import { settingsQuery } from '@/api/queries';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
@@ -136,6 +138,14 @@ export function MasterPage(): ReactNode {
   const under = repliesUnder(messages);
   const hostedOf = (id: string) => hostedList?.find((h) => h.id === id);
   const actsOn = actsSwitchOn(state?.acts ?? settings?.masterActs);
+  // Act right away (masterConfirm): the setting as this page last saw it, else the master's state.
+  const rightAway = (settings?.masterConfirm ?? state?.confirm ?? 'cards') === 'auto';
+  const patchSettings = usePatchSettings();
+  const setRightAway = (on: boolean) =>
+    patchSettings.mutate(
+      { masterConfirm: on ? 'auto' : 'cards' },
+      { onError: (e) => setError(e instanceof Error ? e.message : String(e)) },
+    );
   // Scheduled check-ins: the quiet line (off, or the next time) and the last one's outcome.
   const checkIns = checkInLine(state?.checkIns);
   const checkInNow = () =>
@@ -159,6 +169,15 @@ export function MasterPage(): ReactNode {
         note: MASTER_TEXT.actsOnHint,
         run: () => switchActs(!actsOn),
       },
+      {
+        id: 'master-right-away',
+        label: MASTER_TEXT.rightAway,
+        hint: null,
+        disabled: null,
+        checked: rightAway,
+        note: MASTER_TEXT.rightAwayHint,
+        run: () => setRightAway(!rightAway),
+      },
     ],
   });
 
@@ -172,6 +191,16 @@ export function MasterPage(): ReactNode {
             <Switch checked={actsOn} aria-label={MASTER_TEXT.actsOn} onCheckedChange={switchActs} />
             <span className="max-sm:sr-only">{MASTER_TEXT.actsOn}</span>
           </Label>
+          {rightAway && actsOn && (
+            <span
+              role="status"
+              title={MASTER_TEXT.rightAwayHint}
+              className="text-muted-foreground text-xs"
+              data-acting-right-away=""
+            >
+              {MASTER_TEXT.actingRightAway}
+            </span>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className="size-8" aria-label={MASTER_TEXT.menu}>
@@ -188,6 +217,13 @@ export function MasterPage(): ReactNode {
               <DropdownMenuItem asChild>
                 <Link to="/master/memory">{MEMORY_TEXT.title}</Link>
               </DropdownMenuItem>
+              <DropdownMenuCheckboxItem
+                checked={rightAway}
+                title={MASTER_TEXT.rightAwayHint}
+                onCheckedChange={(on) => setRightAway(on === true)}
+              >
+                {MASTER_TEXT.rightAway}
+              </DropdownMenuCheckboxItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

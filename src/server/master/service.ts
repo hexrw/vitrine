@@ -42,6 +42,7 @@ import type {
   MasterEvent,
   MasterMemoryEdit,
   MasterMemoryState,
+  MasterMemoryVersion,
   MasterMessage,
   MasterNote,
   MasterPress,
@@ -49,7 +50,7 @@ import type {
   MasterTarget,
 } from '../../shared/types.ts';
 import type { Caller } from '../gate.ts';
-import { knownSessions } from '../helper/tools.ts';
+import { knownSessions, revertChanges } from '../helper/tools.ts';
 import { MAC_ONLY_TOOLS } from '../mac-only.ts';
 import { daemonActs, type MasterActs, type MasterAnswers } from './acts.ts';
 import { type CardDeps, runCard } from './cards.ts';
@@ -76,20 +77,29 @@ import {
 import { boardNote, digestable, refreshDigests } from './digests.ts';
 import { EVENT_WHY, EVENTS_EVERY_MS, type EventEntry, MasterEvents } from './events.ts';
 import {
+  addMemory,
   deleteMemory,
   editMemory,
   forgetProjectMemories,
+  getMemory,
   keepRule,
+  keptRules,
   listMemories,
   MEMORY_OFF,
   memoryIndex,
   memoryOn,
   memoryRefusal,
+  RULES_MAX,
+  restoreVersion,
+  ruleRefusal,
   sessionKey,
+  undoRule,
+  versionsOf,
 } from './memory.ts';
 import { closedUnread, closingPass } from './memory-pass.ts';
 import { ownerPrompt, sinceNote, systemPrompt } from './prompt.ts';
-import { type StartedBy, sendCap, type TurnFacts } from './rules.ts';
+import { promptsSince } from './reads.ts';
+import { confirmOf, type StartedBy, sendCap, type TurnFacts } from './rules.ts';
 import {
   addAction,
   addCard,
@@ -103,19 +113,22 @@ import {
   getMessage,
   markCut,
   markUndone,
+  messagesOf,
   messagesSince,
   openWatches,
+  pendingCards,
   reopenDeciding,
   saveMessage,
   spentSince,
   staleOpenCards,
   takeCard,
   toConversation,
+  type Undo,
   updateCard,
   updateConversation,
 } from './store.ts';
 import { OFF_WHY, switchActs } from './switch.ts';
-import { type MasterTool, masterTools } from './tools.ts';
+import { helperView, type MasterTool, masterTools } from './tools.ts';
 import { Watches } from './watches.ts';
 
 export class MasterError extends Error {
@@ -304,6 +317,8 @@ export class Master {
       cap: s.masterDailyBudgetUsd ?? 3,
       keepDays: s.masterKeepDays ?? 30,
       sendsPerHour: s.masterSendsPerSessionHour ?? 3,
+      confirm: confirmOf(s),
+      ownRules: s.masterOwnRules !== false,
     };
   }
 
@@ -379,6 +394,7 @@ export class Master {
       problem: this.#problem,
       watching: this.#watches.watching(),
       checkIns: checkInStatus(db, this.#now()),
+      confirm: s.confirm,
     };
   }
 
@@ -570,6 +586,12 @@ export class Master {
       read: seen,
       cap: this.#cap,
       answers: this.#o.answers ?? null,
+      caller,
+      earlier: () => messagesOf(db, running.conversationId).filter((m) => m.id !== message.id),
+      save: (m: MasterMessage) => {
+        saveMessage(db, m);
+        this.#emit({ t: 'message', message: m });
+      },
     };
     const all = masterTools(ctx);
     const tools: MasterTool[] = all.map((tool) => ({
@@ -664,7 +686,7 @@ export class Master {
         cwd: folder,
         prompt: checkIn ?? ownerPrompt(turnFacts.text, picks, since, board, memory),
         resume,
-        systemPrompt: systemPrompt(tools, started),
+        systemPrompt: systemPrompt(tools, started, { confirm: s.confirm, ownRules: s.ownRules }),
         model: s.model,
         effort: 'medium',
         server: 'vitrine',
@@ -920,6 +942,68 @@ export class Master {
     return message.id;
   }
 
+  // ------------------------------------------------------------ send when idle
+
+  /**
+   * The scheduler's clock, every tick: each message waiting for its session's turn to end
+   * (send_when_idle) is typed once the session is idle, with no model call, by the card's own
+   * path (caps and record included); dropped, with the words why on its card, when the session
+   * is gone, archived or stopped running, when a new turn began between two ticks (someone wrote
+   * to it first), or after two hours. Master acts Off stales it with the other open cards.
+   */
+  async pendingTick(now: number): Promise<void> {
+    const { db } = this.#o;
+    const pending = pendingCards(db);
+    const s = this.#settings();
+    if (pending.length === 0 || s.acts === 'off') return;
+    let sessions: HostedSession[];
+    try {
+      sessions = await this.#o.hosted();
+    } catch {
+      return;
+    }
+    for (const card of pending) {
+      const p = card.payload.pending;
+      const id = card.payload.target?.hosted ?? '';
+      if (!p) continue;
+      const h = sessions.find((x) => x.id === id) ?? null;
+      const drop = (why: string) =>
+        updateCard(db, card.id, { state: 'stale', outcome: why, decidedAt: now });
+      if (!h) drop('not sent: the session is gone');
+      else if (h.archivedAt != null) drop('not sent: the session was archived');
+      else if (h.state !== 'running') drop('not sent: the session stopped before its turn ended');
+      else if (now >= p.until) drop('not sent: two hours passed and its turn had not ended');
+      // Asked under Act right away, it goes by itself only while that is still the owner's choice.
+      else if (p.by === 'right-away' && s.confirm !== 'auto') {
+        drop('not sent: Act right away was turned off before its turn ended');
+      } else if (h.status === 'idle') {
+        // Anyone's prompt in its transcript since it was asked (typed in its terminal, queued
+        // while it worked, sent from Vitrine) means someone wrote first; unread, it is not typed.
+        const wrote = h.claudeSessionId
+          ? promptsSince(h.claudeSessionId, h.cwd, card.createdAt)
+          : null;
+        if (wrote === null) {
+          drop('not sent: its conversation could not be read to see whether someone wrote first');
+        } else if (wrote > 0) drop('not sent: someone wrote to it first');
+        else {
+          const taken = takeCard(db, card.id);
+          if (taken) await runCard(this.#deps(), taken, p.by);
+        }
+      } else if (p.last === 'busy' && h.status === 'busy' && (h.statusAt ?? null) !== p.lastAt) {
+        drop('not sent: a new turn began first (someone wrote to it)');
+      } else {
+        updateCard(db, card.id, {
+          payload: {
+            ...card.payload,
+            pending: { ...p, last: h.status ?? null, lastAt: h.statusAt ?? null },
+          },
+        });
+        continue;
+      }
+      this.#emitState();
+    }
+  }
+
   // ---------------------------------------------------------------- check-ins
 
   /**
@@ -1148,7 +1232,20 @@ export class Master {
   /** The send caps now, for one session (rules.ts sendCap). */
   #cap = (hosted: { id: string; title: string }): string | null => {
     const now = this.#now();
-    return sendCap(this.#o.db, hosted, now, this.#settings().sendsPerHour, startOfDay(now));
+    // A message waiting for its session's turn to end counts from when it was asked.
+    const pending = pendingCards(this.#o.db);
+    const waiting = {
+      all: pending.length,
+      session: pending.filter((c) => c.payload.target?.hosted === hosted.id).length,
+    };
+    return sendCap(
+      this.#o.db,
+      hosted,
+      now,
+      this.#settings().sendsPerHour,
+      startOfDay(now),
+      waiting,
+    );
   };
 
   #deps(): CardDeps {
@@ -1243,6 +1340,55 @@ export class Master {
     const plan = action.undoPlan;
     if (!plan) throw new MasterError('There is nothing to put back for this act.', 409);
     if (action.undoneAt !== null) throw new MasterError('It was put back already.', 409);
+    if (plan.kind === 'rule') {
+      // One of its own instructions: the version before comes back (memory.ts).
+      const why = undoRule(db, plan, this.#now());
+      if (why) throw new MasterError(why, 409);
+    } else await this.#undoAct(plan);
+    const at = this.#now();
+    markUndone(db, action.id, at);
+    addAction(db, {
+      cardId: action.cardId,
+      tool: action.tool,
+      hostedId: action.hostedId,
+      sessionId: action.sessionId,
+      title: action.title,
+      text:
+        plan.kind === 'rename'
+          ? plan.title
+          : plan.kind === 'rule'
+            ? (plan.before?.text ?? null)
+            : null,
+      approvedBy: 'undo',
+      outcome: plan.kind === 'start' ? 'Stopped and archived.' : 'Put back.',
+      now: at,
+    });
+    this.#emitState();
+    return this.state();
+  }
+
+  /**
+   * Undo under an answer's change lines (the helper's tools: settings, Inbox marks, a reminder):
+   * put back by the helper's own function where nothing changed them since.
+   */
+  undoChanges(messageId: string): MasterState {
+    this.#refuseIfOff();
+    const { db } = this.#o;
+    // The answer being written holds its lines in memory until it ends: undo them there.
+    const running = this.#running?.message.id === messageId ? this.#running.message : null;
+    const message = running ?? getMessage(db, messageId);
+    if (message?.role !== 'master') throw new MasterError('No such answer.', 404);
+    const { reverted, kept } = revertChanges(db, () => this.#o.notify(), helperView(message));
+    if (reverted.length === 0) {
+      throw new MasterError(kept.join(' ') || 'There is nothing to put back here.', 409);
+    }
+    saveMessage(db, message);
+    this.#emitState();
+    return this.state();
+  }
+
+  /** Puts back an act on a session, checked against the session now. */
+  async #undoAct(plan: Exclude<Undo, { kind: 'rule' }>): Promise<void> {
     const now = (await this.#o.hosted()).find((h) => h.id === plan.hosted) ?? null;
     if (!now) throw new MasterError('The session is gone; nothing to put back.', 409);
     const changed = 'It was changed since; left as it is.';
@@ -1259,22 +1405,20 @@ export class Master {
         if ((now.title ?? '') !== plan.set) throw new MasterError(changed, 409);
         await this.#acts.rename(plan.hosted, plan.title);
         break;
+      case 'start':
+        // Stop and archive it: a session the master started right away.
+        if (now.archivedAt != null) throw new MasterError(changed, 409);
+        // A conversation's file appears with its first prompt: none yet, nobody wrote.
+        if (
+          now.claudeSessionId &&
+          (promptsSince(now.claudeSessionId, now.cwd, plan.at) ?? 0) > plan.own
+        ) {
+          throw new MasterError('Someone wrote to it since it was started; left as it is.', 409);
+        }
+        if (now.state === 'running' && now.status === 'busy') await this.#acts.stop(plan.hosted);
+        await this.#acts.archive(plan.hosted, true);
+        break;
     }
-    const at = this.#now();
-    markUndone(db, action.id, at);
-    addAction(db, {
-      cardId: action.cardId,
-      tool: action.tool,
-      hostedId: action.hostedId,
-      sessionId: action.sessionId,
-      title: action.title,
-      text: plan.kind === 'rename' ? plan.title : null,
-      approvedBy: 'undo',
-      outcome: 'Put back.',
-      now: at,
-    });
-    this.#emitState();
-    return this.state();
   }
 
   /** The Memory page: every memory, and whether masterMemory is on. */
@@ -1288,7 +1432,48 @@ export class Master {
     if (!memoryOn(db)) throw new MasterError(MEMORY_OFF, 409);
     const refusal = edit.text === undefined ? null : memoryRefusal(edit.text);
     if (refusal) throw new MasterError(refusal, 400);
-    if (!editMemory(db, id, edit, this.#now())) throw new MasterError('No such memory.', 404);
+    // A rule's new text is the owner's: the Memory page says "changed by you".
+    if (!editMemory(db, id, edit, this.#now(), { source: 'page' })) {
+      throw new MasterError('No such memory.', 404);
+    }
+    this.#emitState();
+    return this.memoryState();
+  }
+
+  /** "Add an instruction" on the Memory page: the owner's own rule, everywhere. */
+  addInstruction(text: string): MasterMemoryState {
+    const { db } = this.#o;
+    if (!memoryOn(db)) throw new MasterError(MEMORY_OFF, 409);
+    const refusal = ruleRefusal(text);
+    if (refusal) throw new MasterError(refusal, 400);
+    if (keptRules(db) >= RULES_MAX) {
+      throw new MasterError(
+        `${RULES_MAX} instructions are kept, the most; retire or delete one first.`,
+        409,
+      );
+    }
+    addMemory(
+      db,
+      { kind: 'rule', scope: 'install', scopeId: null, scopeName: null, text, source: 'page' },
+      this.#now(),
+    );
+    this.#emitState();
+    return this.memoryState();
+  }
+
+  /** A memory's earlier versions, newest first, for Restore. */
+  memoryVersions(id: string): { versions: MasterMemoryVersion[] } {
+    if (!getMemory(this.#o.db, id)) throw new MasterError('No such memory.', 404);
+    return { versions: versionsOf(this.#o.db, id) };
+  }
+
+  /** Restore on the Memory page: an earlier version comes back, the one before is kept too. */
+  restoreMemory(id: string, version: string): MasterMemoryState {
+    const { db } = this.#o;
+    if (!memoryOn(db)) throw new MasterError(MEMORY_OFF, 409);
+    if (!restoreVersion(db, id, version, this.#now())) {
+      throw new MasterError('No such version of this memory.', 404);
+    }
     this.#emitState();
     return this.memoryState();
   }
@@ -1336,6 +1521,15 @@ export class Master {
       throw new MasterError(error instanceof Error ? error.message : String(error), 503);
     }
     const now = this.#now();
+    // The owner wrote to it first: a message waiting for its turn to end is dropped.
+    for (const card of pendingCards(db)) {
+      if (card.payload.target?.hosted !== target.hosted) continue;
+      updateCard(db, card.id, {
+        state: 'stale',
+        outcome: 'not sent: you wrote to it first',
+        decidedAt: now,
+      });
+    }
     const conversationId = this.#conversationId();
     const message = addMessage(db, {
       conversationId,
