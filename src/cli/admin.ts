@@ -27,6 +27,7 @@ import {
   issueKeyLines,
   setIssueKeyPrefix,
 } from '../core/issue-keys.ts';
+import { awakeDoctorLine } from '../core/keep-awake.ts';
 import {
   claudeDir,
   dbPath,
@@ -56,7 +57,7 @@ import { installedHooks, preToolSees } from '../hooks/settings.ts';
 import { refusalSummary } from '../server/gate.ts';
 import { planLimitsLines } from '../server/limits.ts';
 import { loadSummary } from '../server/load-log.ts';
-import type { GateResponse } from '../shared/types.ts';
+import type { GateResponse, KeepAwakeResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { isFile, missingLine, warn } from './common.ts';
 import { mailboxCounts, mailboxesDoctorLine } from './mail.ts';
@@ -335,6 +336,20 @@ async function gateLines(): Promise<{ gate: string; load: string }> {
   }
 }
 
+/** What Keep this Mac awake does now, from the server (docs/remote.md, "While the Mac sleeps"). */
+async function awakeLine(): Promise<string> {
+  try {
+    const res = await fetch(`${localUrl()}/api/settings/keep-awake`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    if (res.status === 404) return 'the server does not keep this Mac awake (an older build)';
+    if (!res.ok) return `cannot read it (${res.status})`;
+    return awakeDoctorLine(((await res.json()) as KeepAwakeResponse).keepAwake);
+  } catch (error) {
+    return `cannot read it: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
 function hooksLine(ask: boolean, vault: boolean, mail: boolean, composio = false): string {
   const file = join(claudeDir(), 'settings.json');
   try {
@@ -438,6 +453,7 @@ async function doctor(input: Input): Promise<void> {
     const said = await gateLines();
     line('gate', said.gate);
     line('load', said.load);
+    line('mac awake', await awakeLine());
   }
   hostNameLines().forEach((text, i) => {
     line(i === 0 ? 'host names' : '', text);

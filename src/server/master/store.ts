@@ -552,8 +552,9 @@ export function toCard(
     action: action
       ? {
           id: action.id,
-          undoable: action.undo !== null && action.undoneAt === null,
+          undoable: action.undo !== null && action.undoneAt === null && !staleOf(action),
           undone: action.undoneAt !== null,
+          ...(staleOf(action) ? { stale: staleOf(action) } : {}),
         }
       : null,
     started: p.started ?? null,
@@ -582,9 +583,18 @@ export type Undo =
   | { kind: 'rename'; hosted: string; title: string | null; set: string }
   /**
    * A session the master started right away: Stop and archive it, unless someone wrote to it
-   * after `at` (more prompts in its transcript than the `own` first prompt the start typed).
+   * after `at` (more prompts in its transcript than the `own` first prompt the start typed), or it
+   * was started again since `startedAt` (its process's start then; absent from older plans), or it
+   * is gone or archived (cards.ts startUndoStale). `stale`: why it went stale, once seen.
    */
-  | { kind: 'start'; hosted: string; at: number; own: number }
+  | {
+      kind: 'start';
+      hosted: string;
+      at: number;
+      own: number;
+      startedAt?: number | null;
+      stale?: string | null;
+    }
   /** One of the master's own rules it kept, changed or retired: the version before comes back. */
   | {
       kind: 'rule';
@@ -633,6 +643,21 @@ export function addAction(
 export function getAction(db: Db, id: string): (ActionRow & { undoPlan: Undo | null }) | null {
   const row = db.select().from(t.masterActions).where(eq(t.masterActions.id, id)).get();
   return row ? { ...row, undoPlan: json<Undo | null>(row.undo, null) } : null;
+}
+
+/** Why a start's Undo went stale (Stop and archive it), or null. */
+function staleOf(action: ActionRow): string | null {
+  const plan = json<Undo | null>(action.undo, null);
+  return plan?.kind === 'start' ? (plan.stale ?? null) : null;
+}
+
+/** Keeps why a start's Undo went stale, so it does nothing from then on and says why. */
+export function markUndoStale(db: Db, id: string, plan: Undo, why: string): void {
+  if (plan.kind !== 'start') return;
+  db.update(t.masterActions)
+    .set({ undo: JSON.stringify({ ...plan, stale: why }) })
+    .where(eq(t.masterActions.id, id))
+    .run();
 }
 
 export function markUndone(db: Db, id: string, now: number): void {

@@ -38,6 +38,7 @@ import {
 } from '../src/server/mac-only.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 import { SETTINGS } from '../src/shared/settings-registry.ts';
+import type { KeepAwakeResponse } from '../src/shared/types.ts';
 import { makeCli } from './run-cli.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-gate-'));
@@ -685,6 +686,8 @@ describe('the Mac-only list', () => {
     expect(MAC_ONLY_SETTINGS.has('vaultBw')).toBe(true);
     expect(routeAnswer('PATCH', '/api/slot/config')).toBe('mac-only');
     expect(routeAnswer('GET', '/api/slot/config')).toBe('device');
+    // Keep this Mac awake: a device reads what it does; its settings are Mac-only.
+    expect(routeAnswer('GET', '/api/settings/keep-awake')).toBe('device');
     // The terminal's unsent text: a device reads it, so its box says that both are sent together.
     expect(routeAnswer('GET', '/api/hosted-sessions/:id/chat/draft')).toBe('device');
     expect(macOnlyRoute('GET', '/api/hosted-sessions/h1/chat/draft')).toBe(false);
@@ -925,6 +928,34 @@ describe('the server with remote access on (test only)', () => {
     db.sqlite.close();
     expect(rows).toContainEqual({ method: 'PATCH', path: '/api/settings', status: 403 });
     expect(rows).toContainEqual({ method: 'PATCH', path: '/api/settings', status: 200 });
+  });
+
+  test('Keep this Mac awake: a device reads what it does, never changes its settings', async () => {
+    const read = await device('GET', '/api/settings/keep-awake');
+    expect(read.status).toBe(200);
+    expect(((await read.json()) as KeepAwakeResponse).keepAwake).toMatchObject({
+      choice: 'off',
+      holding: false,
+      why: 'off',
+    });
+    for (const body of [{ keepMacAwake: 'always' }, { keepAwakeOnBattery: true }]) {
+      const res = await fetch(`${base}/api/settings`, {
+        method: 'PATCH',
+        headers: {
+          Host: TAILNET,
+          'X-Forwarded-For': '100.64.0.9',
+          'X-Forwarded-Host': TAILNET,
+          'X-Forwarded-Proto': 'https',
+          'Tailscale-User-Login': OWNER,
+          Cookie: `${DEVICE_COOKIE}=${token}`,
+          Origin: `https://${TAILNET}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: string }).error).toContain(Object.keys(body)[0] ?? '');
+    }
   });
 
   test("10 off: a device's event stream ends, and the remote name is refused at once", async () => {

@@ -582,6 +582,34 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       'A session resumed after a forced restart that was cut off while working gets a short prompt to continue, without waiting for Continue.',
     default: false,
   },
+  // Keep this Mac awake (docs/remote.md, "While the Mac sleeps"): the machine's idle sleep, held
+  // off by the web server (src/server/awake/). Not a session's Keep awake. Mac-only, never the
+  // helper's or the master's.
+  keepMacAwake: {
+    group: 'sessions',
+    type: 'choice',
+    label: 'Keep this Mac awake',
+    description:
+      'Stops this Mac from going to sleep when it is idle, so sessions keep working and a paired phone can reach it. The display may still turn off. A closed lid, Sleep in the Apple menu, a low battery or heat still put it to sleep. A restart of Vitrine lets go for a few seconds.',
+    default: 'off',
+    options: [
+      { value: 'off', label: 'Off' },
+      { value: 'sessions', label: 'While a session is working' },
+      { value: 'remote', label: 'While remote access is on' },
+      { value: 'both', label: 'While a session works or remote access is on' },
+      { value: 'always', label: 'Always' },
+    ],
+    helper: 'never',
+  },
+  keepAwakeOnBattery: {
+    group: 'sessions',
+    type: 'boolean',
+    label: 'Keep this Mac awake on battery too',
+    description:
+      'Off: this Mac is kept awake only while it is plugged in. On: on battery too, which costs charge; a low battery still puts it to sleep.',
+    default: false,
+    helper: 'never',
+  },
   ticketStartsWork: {
     group: 'sessions',
     type: 'boolean',

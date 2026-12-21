@@ -68,6 +68,7 @@ import {
   memoryLine,
   memoryMarkdown,
   memoryMenu,
+  permissionNote,
   splitInstructions,
 } from '@/lib/master-memory';
 
@@ -414,6 +415,11 @@ function VersionsDialog({
               <div className="min-w-0 grow">
                 <p className="whitespace-pre-wrap break-words text-sm">{v.text}</p>
                 <p className="mt-0.5 text-muted-foreground text-xs">{ago(v.at, now)}</p>
+                {permissionNote(v.text, v.kind) && (
+                  <p className="mt-0.5 text-muted-foreground text-xs" data-permission-note="">
+                    {permissionNote(v.text, v.kind)}
+                  </p>
+                )}
               </div>
               <Button size="sm" variant="outline" onClick={() => void onRestore(v.id)}>
                 {MEMORY_TEXT.restore}
@@ -444,6 +450,7 @@ function EditDialog({
   const [kind, setKind] = useState<MasterMemoryKind>(memory.kind);
   const [saving, setSaving] = useState(false);
   const words = text.trim();
+  const note = permissionNote(words, kind);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
@@ -470,6 +477,11 @@ function EditDialog({
               aria-invalid={words.length > MAX}
             />
             <p className="text-muted-foreground text-xs">{MEMORY_TEXT.count(words.length, MAX)}</p>
+            {note && (
+              <p className="text-muted-foreground text-xs" data-permission-note="">
+                {note}
+              </p>
+            )}
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="memory-kind">{MEMORY_TEXT.kindLabel}</Label>

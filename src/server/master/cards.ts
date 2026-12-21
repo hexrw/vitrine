@@ -61,6 +61,12 @@ export function factsOf(h: HostedSession): TargetFacts {
 
 const quote = (text: string | null) => `“${text ?? ''}”`;
 
+const GONE = 'the session is gone';
+
+/** An archive card's rule: why archiving (on) or bringing back (off) is done already, or null. */
+const archivedAlready = (facts: TargetFacts, on: boolean): string | null =>
+  facts.archived === on ? (on ? 'it is archived already' : 'it is back already') : null;
+
 /** Why a card no longer means what it said, or null: the target now against when it was made. */
 export function staleWhy(card: StoredCard, now: HostedSession | null): string | null {
   const p = card.payload;
@@ -69,7 +75,7 @@ export function staleWhy(card: StoredCard, now: HostedSession | null): string | 
     const id = p.start?.resume;
     return id && readLive().has(id) ? 'that session runs now' : null;
   }
-  if (!now) return 'the session is gone';
+  if (!now) return GONE;
   const seen = p.seen ?? null;
   const facts = factsOf(now);
   switch (card.kind) {
@@ -84,11 +90,7 @@ export function staleWhy(card: StoredCard, now: HostedSession | null): string | 
       if (facts.status === 'busy' && seen?.status !== 'busy') return 'it started working since';
       return null;
     case 'archive':
-      return facts.archived === (p.on ?? true)
-        ? p.on === false
-          ? 'it is back already'
-          : 'it is archived already'
-        : null;
+      return archivedAlready(facts, p.on ?? true);
     case 'keep_awake':
       return facts.keepAwake === (p.on ?? true)
         ? `Keep awake is ${p.on === false ? 'off' : 'on'} already`
@@ -104,6 +106,32 @@ export function staleWhy(card: StoredCard, now: HostedSession | null): string | 
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Why a start's Undo (Stop and archive it) no longer means what it said, or null. The card rules'
+ * own words where they apply (an archive card's: the session gone, archived already), and two of
+ * its own: someone wrote to it after the start (`prompts`: its transcript's prompts since then,
+ * more than the start's own), or its process was started again since (woken or resumed; the
+ * daemon's own resume after a restart does not count). A rename or Keep awake does not make it
+ * stale, as the facts a rename or keep_awake card compares are left out: the owner may still want
+ * the start put back after either.
+ */
+export function startUndoStale(
+  plan: Extract<Undo, { kind: 'start' }>,
+  now: HostedSession | null,
+  prompts: number | null,
+): string | null {
+  if (!now) return GONE;
+  const archived = archivedAlready(factsOf(now), true);
+  if (archived) return archived;
+  if ((prompts ?? 0) > plan.own) return 'someone wrote to it since it was started';
+  const resumed =
+    typeof plan.startedAt === 'number' &&
+    now.startedAt != null &&
+    now.startedAt > plan.startedAt &&
+    now.restartResumedAt == null;
+  return resumed ? 'it was woken or resumed since it was started' : null;
+}
 
 /** An answer to a held request in a few words, for the card's record and the Activity. */
 export function answerWords(answer: ChatAnswer): string {
@@ -423,7 +451,13 @@ export async function runCard(
         // Started right away: its Undo stops and archives it, until someone writes to it.
         if (by === 'right-away') {
           const own = card.kind === 'start' && (s.prompt || s.ticket) ? 1 : 0;
-          undo = { kind: 'start', hosted: started.id, at: card.createdAt, own };
+          undo = {
+            kind: 'start',
+            hosted: started.id,
+            at: card.createdAt,
+            own,
+            startedAt: started.startedAt ?? null,
+          };
         }
         outcome =
           card.kind === 'start'

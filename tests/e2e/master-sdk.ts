@@ -59,6 +59,16 @@ async function answer(prompt: string, call: Call): Promise<string> {
     const pinned = /^- \[[^\]]+\] [a-z]+ · [^\n]*?· pinned: (.+)$/m.exec(prompt)?.[1];
     return pinned ? `As you asked: ${pinned}` : 'Nothing is pinned.';
   }
+  // Send when idle (tests/e2e/master.e2e.ts): the picked session, working, gets "busy 1" once its
+  // turn ends, unless someone writes to it first.
+  if (words.includes('when its turn ends') && picked) {
+    await call('send_when_idle', {
+      session: picked,
+      text: 'busy 1',
+      why: 'You asked for it after this turn.',
+    });
+    return 'It waits for the turn to end.';
+  }
   if (words.includes('tell both')) {
     await call('send_message', {
       sessions: ['Master notes', 'Docs pass'],

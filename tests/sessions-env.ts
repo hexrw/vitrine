@@ -28,6 +28,8 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  *   /compact F  compacts as Claude Code 2.1 does: busy, then a compact_boundary, the summary and
  *               the command line (focus F in <command-args>) in its transcript, the SessionStart
  *               hook with source compact, "Compacted", idle
+ *   turn N      busy for N s; a line typed meanwhile is taken at its end as Claude Code queues one
+ *               (in the transcript first in a folder holding .transcript), then "done", "reply: <line>"
  *   work N      busy for N s (up to 25), reading keys as Claude Code's turn does: Esc ends it with
  *               "Interrupted · What should Claude do instead?", else "done"
  *   /status, /model  a slash command's screen as Claude Code 2.1.346 draws one in place of its
@@ -50,7 +52,8 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  * an input box and status line under each reply, as Claude Code does; in one holding .deaf it
  * ignores every line; in one holding .prompt-hook a prompt ("other" above) runs Vitrine's prompt
  * hook and goes to the transcript with what the hook added and its reply
- * (tests/fake-claude-prompt.ts). Times are in ms. `claude plugin ...` goes to tests/fake-claude-plugin.ts.
+ * (tests/fake-claude-prompt.ts); in one holding .transcript each line typed goes first to the
+ * transcript as a typed prompt, as Claude Code writes one. Times are in ms. `claude plugin ...` goes to tests/fake-claude-plugin.ts.
  */
 export const FAKE_QUOTE =
   'Lighthouses have guided sailors along dangerous coastlines for centuries, warning them away ' +
@@ -188,6 +191,16 @@ compact() {
   printf '{"type":"user","isSidechain":false,"message":{"role":"user","content":"<command-name>/compact</command-name>\\\\n<command-message>compact</command-message>\\\\n<command-args>%s</command-args>"},"timestamp":"%s","sessionId":"%s"}\n' \
     "$1" "$at" "$sid" >> "$tdir/$sid.jsonl"
 }
+# A prompt as Claude Code writes it to the transcript (the fields of tests/transcript-lines.ts'
+# typed that the readers use), for a folder holding .transcript: what the master's send when idle
+# reads (src/server/master/reads.ts promptsSince). Quotes and backslashes are left out of the text.
+prompt_line() {
+  tdir="$CLAUDE_CONFIG_DIR/projects/$(printf '%s' "$PWD" | sed 's/[^A-Za-z0-9-]/-/g')"
+  mkdir -p "$tdir"
+  text=$(printf '%s' "$1" | tr -d '"\\\\')
+  printf '{"type":"user","parentUuid":null,"isSidechain":false,"userType":"external","promptSource":"typed","cwd":"%s","sessionId":"%s","uuid":"u-%s-%s","timestamp":"%s","message":{"role":"user","content":"%s"}}\n' \
+    "$PWD" "$sid" "$$" "$(ms)" "$(iso)" "$text" >> "$tdir/$sid.jsonl"
+}
 # The keys as they arrive: raw mode (no echo, no signals, no flow control), one line per read.
 keys() {
   saved=$(stty -g)
@@ -218,6 +231,8 @@ while ask_line; IFS= read -r line; do
   # The box's lower part goes before the answer is written where it was.
   [ -f "$PWD/.input-box" ] && printf '\\033[J'
   [ -f "$PWD/.deaf" ] && continue
+  # In a folder holding .transcript each line typed is a prompt in the transcript first, as typed.
+  [ -f "$PWD/.transcript" ] && prompt_line "$line"
   # A message from Vitrine's master agent: its first line arrives on the same line as what follows
   # (this fake asks for no bracketed paste, so the daemon types the lines as one), and what follows
   # is what it does.
@@ -226,6 +241,15 @@ while ask_line; IFS= read -r line; do
     /exit) echo bye; exit 0 ;;
     /clear) sid="fake-clear-$$"; hook clear; status idle; echo cleared ;;
     busy*) status busy; sleep "\${line#busy }"; echo done; status idle ;;
+    # A turn of N s that takes a line typed meanwhile as Claude Code queues one: in a folder holding
+    # .transcript it is in the transcript before the turn ends; then it is answered.
+    turn*) status busy; sleep "\${line#turn }"
+      saved=$(stty -g); stty -icanon min 0 time 1
+      queued=$(dd bs=512 count=1 2>/dev/null | tr -d '\\r\\n'); stty "$saved"
+      [ -n "$queued" ] && [ -f "$PWD/.transcript" ] && prompt_line "$queued"
+      echo done
+      [ -n "$queued" ] && echo "reply: $queued"
+      status idle ;;
     slow*) sleep 1; status busy; sleep "\${line#slow }"; echo done; status idle ;;
     ask*) status waiting '"permission to run Bash"'; echo "question?" ;;
     flood*) status busy; head -c "\${line#flood }" /dev/zero | tr '\\0' x; echo; status idle ;;

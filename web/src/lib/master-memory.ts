@@ -1,6 +1,7 @@
 // The Memory page's logic as plain data (docs/master.md, "Memory"): memories grouped by scope,
 // each memory's line, the Markdown export, and the remember card's words in the chat.
-import type { MasterCard, MasterMemory, MasterMemoryScope } from '@shared/types';
+import { ruleWidens } from '@shared/rule-words';
+import type { MasterCard, MasterMemory, MasterMemoryKind, MasterMemoryScope } from '@shared/types';
 import { ago } from './format';
 import { MEMORY_TEXT } from './glossary-master';
 import type { MenuEntry } from './row-menu';
@@ -194,4 +195,14 @@ export function instructionLine(m: MasterMemory, now: number): string {
     m.updatedAt > m.createdAt ? MEMORY_TEXT.changed(when, by) : MEMORY_TEXT.written(when, by),
     ...(m.versions > 0 ? [MEMORY_TEXT.earlier(m.versions)] : []),
   ].join(' · ');
+}
+
+/**
+ * The quiet line under the Memory page's editor (and under an earlier version, before Restore)
+ * when an instruction's words read like a permission, by the check the master's own instructions
+ * meet (src/shared/rule-words.ts, memory.ts ruleRefusal). The owner's are saved anyway: no
+ * instruction changes what the server lets the master do. Null for none, and for anything but a rule.
+ */
+export function permissionNote(text: string, kind: MasterMemoryKind): string | null {
+  return kind === 'rule' && ruleWidens(text) ? MEMORY_TEXT.readsLikePermission : null;
 }

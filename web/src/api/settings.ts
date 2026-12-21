@@ -1,9 +1,23 @@
 // Settings back to their defaults: loaded with the Settings page only.
 import { SETTINGS } from '@shared/settings-registry';
-import type { AppSettings, SettingsReset, SettingsResponse } from '@shared/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type {
+  AppSettings,
+  KeepAwakeResponse,
+  SettingsReset,
+  SettingsResponse,
+} from '@shared/types';
+import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
 import { settingsQuery } from './queries';
+
+/**
+ * What Keep this Mac awake does now (GET /api/settings/keep-awake): under the settings' key, so a
+ * change event asks it again.
+ */
+export const keepAwakeQuery = queryOptions({
+  queryKey: ['settings', 'keep-awake'],
+  queryFn: ({ signal }) => api<KeepAwakeResponse>('/api/settings/keep-awake', { signal }),
+});
 
 /** The named settings (or every one) at their defaults, as the server will answer. */
 function withDefaults(settings: AppSettings, keys: readonly string[] | undefined): AppSettings {

@@ -46,6 +46,7 @@ import { MASTER_DRAFT, masterBox } from '@/lib/prompt-box';
 import { cn } from '@/lib/utils';
 import { Message } from './master-message';
 import { pickable, useMasterState } from './master-state';
+import { useRightAwaySwitch } from './right-away-switch';
 
 const MASTER_BOX = masterBox();
 
@@ -141,10 +142,15 @@ export function MasterPage(): ReactNode {
   // Act right away (masterConfirm): the setting as this page last saw it, else the master's state.
   const rightAway = (settings?.masterConfirm ?? state?.confirm ?? 'cards') === 'auto';
   const patchSettings = usePatchSettings();
+  // The menu's switch and the palette's entry, through the one function Settings uses too: on asks
+  // first, once in this browser session.
+  const rightAwaySwitch = useRightAwaySwitch();
   const setRightAway = (on: boolean) =>
-    patchSettings.mutate(
-      { masterConfirm: on ? 'auto' : 'cards' },
-      { onError: (e) => setError(e instanceof Error ? e.message : String(e)) },
+    rightAwaySwitch.turn(on, () =>
+      patchSettings.mutate(
+        { masterConfirm: on ? 'auto' : 'cards' },
+        { onError: (e) => setError(e instanceof Error ? e.message : String(e)) },
+      ),
     );
   // Scheduled check-ins: the quiet line (off, or the next time) and the last one's outcome.
   const checkIns = checkInLine(state?.checkIns);
@@ -226,6 +232,7 @@ export function MasterPage(): ReactNode {
               </DropdownMenuCheckboxItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          {rightAwaySwitch.dialog}
         </div>
       }
     >

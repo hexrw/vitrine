@@ -53,7 +53,7 @@ import type { Caller } from '../gate.ts';
 import { knownSessions, revertChanges } from '../helper/tools.ts';
 import { MAC_ONLY_TOOLS } from '../mac-only.ts';
 import { daemonActs, type MasterActs, type MasterAnswers } from './acts.ts';
-import { type CardDeps, runCard } from './cards.ts';
+import { type CardDeps, runCard, startUndoStale } from './cards.ts';
 import {
   checkInStatus,
   checkInsOn,
@@ -97,7 +97,7 @@ import {
   versionsOf,
 } from './memory.ts';
 import { closedUnread, closingPass } from './memory-pass.ts';
-import { ownerPrompt, sinceNote, systemPrompt } from './prompt.ts';
+import { nowLine, ownerPrompt, sinceNote, systemPrompt } from './prompt.ts';
 import { promptsSince } from './reads.ts';
 import { confirmOf, type StartedBy, sendCap, type TurnFacts } from './rules.ts';
 import {
@@ -113,6 +113,7 @@ import {
   getMessage,
   markCut,
   markUndone,
+  markUndoStale,
   messagesOf,
   messagesSince,
   openWatches,
@@ -684,9 +685,10 @@ export class Master {
         sdk,
         claude: claude.path,
         cwd: folder,
-        prompt: checkIn ?? ownerPrompt(turnFacts.text, picks, since, board, memory),
+        prompt: checkIn ?? ownerPrompt(turnFacts.text, picks, since, board, memory, started),
         resume,
-        systemPrompt: systemPrompt(tools, started, { confirm: s.confirm, ownRules: s.ownRules }),
+        // The same for every turn of the conversation while the settings stay (prompt.ts).
+        systemPrompt: systemPrompt(tools, { confirm: s.confirm, ownRules: s.ownRules }),
         model: s.model,
         effort: 'medium',
         server: 'vitrine',
@@ -989,7 +991,15 @@ export class Master {
           const taken = takeCard(db, card.id);
           if (taken) await runCard(this.#deps(), taken, p.by);
         }
-      } else if (p.last === 'busy' && h.status === 'busy' && (h.statusAt ?? null) !== p.lastAt) {
+      } else if (
+        // A new turn is one whose start is after it was asked: the board reads a status's time
+        // from Claude's live file a moment after the daemon reads the status, so a card asked in
+        // that moment saw the turn it waits for with the time of the idle before it.
+        p.last === 'busy' &&
+        h.status === 'busy' &&
+        (h.statusAt ?? null) !== p.lastAt &&
+        (h.statusAt ?? 0) > card.createdAt
+      ) {
         drop('not sent: a new turn began first (someone wrote to it)');
       } else {
         updateCard(db, card.id, {
@@ -1174,7 +1184,7 @@ export class Master {
     };
     // Not the owner's turn, whoever pressed: only the tools that write to no session (Master.only).
     const turn: TurnFacts = { startedBy: 'schedule', text: '', picks: [], done: new Set() };
-    const prompt = checkInPrompt(factsText(facts, now, prefs), at);
+    const prompt = checkInPrompt(factsText(facts, now, prefs), at, nowLine(now));
     this.#done = this.#answer(turn, [], { kind: 'local' }, prompt)
       .then(() => this.#checkInEnd(row, message.id, facts, at))
       .catch((error: unknown) => {
@@ -1340,6 +1350,17 @@ export class Master {
     const plan = action.undoPlan;
     if (!plan) throw new MasterError('There is nothing to put back for this act.', 409);
     if (action.undoneAt !== null) throw new MasterError('It was put back already.', 409);
+    if (plan.kind === 'start') {
+      // Stop and archive it goes stale as a card does: once, kept, and said every time after.
+      const why = plan.stale ?? (await this.#startStale(plan));
+      if (why) {
+        if (!plan.stale) {
+          markUndoStale(db, action.id, plan, why);
+          this.#emitState();
+        }
+        throw new MasterError(`Stop and archive it is stale: ${why}. Nothing was done.`, 409);
+      }
+    }
     if (plan.kind === 'rule') {
       // One of its own instructions: the version before comes back (memory.ts).
       const why = undoRule(db, plan, this.#now());
@@ -1387,6 +1408,15 @@ export class Master {
     return this.state();
   }
 
+  /** Why a start's Undo no longer applies to the session now (cards.ts startUndoStale), or null. */
+  async #startStale(plan: Extract<Undo, { kind: 'start' }>): Promise<string | null> {
+    const now = (await this.#o.hosted()).find((h) => h.id === plan.hosted) ?? null;
+    // A conversation's file appears with its first prompt: none yet, nobody wrote.
+    const prompts =
+      now?.claudeSessionId != null ? promptsSince(now.claudeSessionId, now.cwd, plan.at) : null;
+    return startUndoStale(plan, now, prompts);
+  }
+
   /** Puts back an act on a session, checked against the session now. */
   async #undoAct(plan: Exclude<Undo, { kind: 'rule' }>): Promise<void> {
     const now = (await this.#o.hosted()).find((h) => h.id === plan.hosted) ?? null;
@@ -1406,15 +1436,7 @@ export class Master {
         await this.#acts.rename(plan.hosted, plan.title);
         break;
       case 'start':
-        // Stop and archive it: a session the master started right away.
-        if (now.archivedAt != null) throw new MasterError(changed, 409);
-        // A conversation's file appears with its first prompt: none yet, nobody wrote.
-        if (
-          now.claudeSessionId &&
-          (promptsSince(now.claudeSessionId, now.cwd, plan.at) ?? 0) > plan.own
-        ) {
-          throw new MasterError('Someone wrote to it since it was started; left as it is.', 409);
-        }
+        // Stop and archive it: a session the master started right away, found not stale (undo).
         if (now.state === 'running' && now.status === 'busy') await this.#acts.stop(plan.hosted);
         await this.#acts.archive(plan.hosted, true);
         break;
