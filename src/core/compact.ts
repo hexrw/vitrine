@@ -264,7 +264,8 @@ export interface ContextNow {
 const FIRST_READ = 256 << 10;
 const LAST_READ = 4 << 20;
 
-function tail(path: string, bytes: number): { text: Buffer; whole: boolean } | null {
+/** The last `bytes` of a file (all of it when shorter), and whether that is the whole file. */
+export function tail(path: string, bytes: number): { text: Buffer; whole: boolean } | null {
   let fd: number | null = null;
   try {
     fd = openSync(path, 'r');

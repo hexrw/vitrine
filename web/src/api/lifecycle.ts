@@ -3,6 +3,7 @@
 // archiving and bringing back, and what archiving leaves open. Loaded with the Sessions page and
 // the Done dialog only, never with the board's first load.
 import type {
+  CarryOnResponse,
   HostedArchiveResponse,
   HostedCompactRequest,
   HostedSession,
@@ -146,6 +147,22 @@ export const leftoversQuery = (ids: readonly string[]) =>
  * A session's wake-up: Cancel takes it back, Wake now types its note at once (POST
  * .../wake-ups/:id/cancel and .../now; docs/scheduling.md). The list hears of it at once.
  */
+/** The owner's Carry on for a carry-on held after the Mac slept (docs/scheduling.md). */
+export function useCarryOn() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      hostedApi<CarryOnResponse>(`/after-sleep/${encodeURIComponent(id)}/carry-on`, post()),
+    onSuccess: (r) => {
+      if (r.session) patchList(client, r.session);
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: HOSTED_KEY });
+      void client.invalidateQueries({ queryKey: ['session'] });
+    },
+  });
+}
+
 export function useWakeUpAction() {
   const client = useQueryClient();
   return useMutation({

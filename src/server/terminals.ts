@@ -96,6 +96,8 @@ import type {
   SessionGroupsResponse,
 } from '../shared/types.ts';
 import { ACCESS_PREFIX, accessRoutes } from './access-routes.ts';
+import type { AfterSleep } from './after-sleep.ts';
+import { afterSleepRoutes } from './after-sleep-routes.ts';
 import { answerRoutes } from './answer-routes.ts';
 import type { ChatLive } from './chat-live.ts';
 import { chatBridgeRoutes } from './chat-routes.ts';
@@ -178,6 +180,8 @@ export interface TerminalBridgeOptions {
   remote?: RemoteSwitch;
   /** The scheduler (src/server/scheduler.ts); the wake-up routes are left out when not given. */
   scheduler?: Scheduler;
+  /** Carrying on after the Mac slept (src/server/after-sleep.ts); its Carry on route is left out when not given. */
+  afterSleep?: Pick<AfterSleep, 'carryOn'>;
   /** The When box's small-model reader (src/server/routine-when.ts); unavailable when not given. */
   whenReader?: WhenReader;
   /** The Ticket field's search (src/core/ticket-search.ts); one is made when not given. */
@@ -743,6 +747,8 @@ export class TerminalBridge {
     );
     // A session's wake-ups: the owner's Wake now and Cancel (src/server/schedule-routes.ts).
     if (this.#options.scheduler) scheduleRoutes(app, db, this.#options.scheduler, facts);
+    // A held carry-on after the Mac slept: the owner's Carry on (src/server/after-sleep-routes.ts).
+    if (this.#options.afterSleep) afterSleepRoutes(app, this.#options.afterSleep, facts);
     // Routines: the page's list, one with its runs, making, Run now, pause and the rest
     // (src/server/routine-routes.ts); behind these checks, as the routes that start sessions.
     if (this.#options.scheduler) {

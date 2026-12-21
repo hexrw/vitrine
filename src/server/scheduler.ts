@@ -71,6 +71,7 @@ import { call, DaemonUnavailable } from '../daemon/client.ts';
 import type { CreateParams, ReadResult } from '../daemon/protocol.ts';
 import { coldSend } from '../shared/cold-send.ts';
 import type { HostedSession } from '../shared/types.ts';
+import type { AfterSleep } from './after-sleep.ts';
 import { RoutineRunner, type RoutineRunnerOptions } from './routine-runner.ts';
 
 /** What the scheduler asks of the session daemon: calls every daemon has. */
@@ -121,6 +122,8 @@ export interface SchedulerOptions {
   index?: (sessionId: string, cwd: string | null) => void;
   /** How routines run their commands (tests shorten the deadline's minute). */
   routines?: Pick<RoutineRunnerOptions, 'run' | 'env' | 'minuteMs' | 'graceMs'>;
+  /** Carrying on a session the Mac's sleep stopped mid-response (src/server/after-sleep.ts). */
+  afterSleep?: Pick<AfterSleep, 'tick'>;
   /**
    * The master's check-ins on the same clock (Master.checkInTick): true when one was decided.
    * Called on every tick with whether it is settled; it starts a turn and never waits for it.
@@ -216,9 +219,11 @@ export class Scheduler {
   #ticking = false;
   #inflight = new Map<string, Promise<void>>();
   readonly #routines: RoutineRunner;
+  readonly #afterSleep: SchedulerOptions['afterSleep'];
   readonly #checkIns: SchedulerOptions['checkIns'];
 
   constructor(options: SchedulerOptions) {
+    this.#afterSleep = options.afterSleep;
     this.#db = options.db;
     this.#notify = options.notify;
     this.#daemon = options.daemon ?? daemonCalls();
@@ -332,6 +337,12 @@ export class Scheduler {
       if (fired > 0) this.#notify();
       // Routines: their times and the runs under way (src/server/routine-runner.ts).
       if (await this.#routines.tick(now, settled)) this.#notify();
+      // Sessions the Mac's sleep stopped mid-response, by the same rule (src/server/after-sleep.ts).
+      const carried = await this.#afterSleep?.tick(now, settled).catch((error: unknown) => {
+        console.error(error);
+        return false;
+      });
+      if (carried) this.#notify();
       // The master's check-ins (src/server/master/service.ts): a failure never stops the clock.
       if (this.#checkIns) {
         try {

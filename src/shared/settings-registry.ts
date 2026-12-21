@@ -1249,6 +1249,20 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     unit: 'wake-ups',
     helper: 'never',
   },
+  afterSleep: {
+    group: 'scheduling',
+    type: 'choice',
+    label: 'Carry on after the Mac slept',
+    description:
+      'When this Mac sleeps while a session Vitrine runs is in the middle of a response, Claude Code stops it and the session waits for you. Vitrine can type one prompt so it carries on once the Mac is back. While the cache is still valid, carrying on reads the conversation at the cached price; past it, the whole context is read again at full price. Never: it waits for you. Only while the cache is still valid: carried on then, otherwise held with a Carry on button on the session’s page. Always: carried on either way, unless reading it again would cost more than a wake-up may spend.',
+    default: 'cache',
+    options: [
+      { value: 'off', label: 'Never' },
+      { value: 'cache', label: 'Only while the cache is still valid' },
+      { value: 'always', label: 'Always' },
+    ],
+    helper: 'never',
+  },
   routineRunsPerDay: {
     group: 'scheduling',
     type: 'number',

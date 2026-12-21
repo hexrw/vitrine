@@ -987,3 +987,35 @@ export const WAKE_UP = {
   leftover: (n: number) =>
     n === 1 ? '1 wake-up, cancelled when archived' : `${n} wake-ups, cancelled when archived`,
 } as const;
+
+/**
+ * Carrying on after the Mac slept (docs/scheduling.md, "After the Mac slept"): the Scheduled
+ * block's rows, a held one's words and its button.
+ */
+export const AFTER_SLEEP = {
+  /** A typed one: "Carried on after the Mac slept, 09:11, cache warm". */
+  carried: (at: string, how: string) => `Carried on after the Mac slept, ${at}, ${how}`,
+  warm: 'cache warm',
+  gone: 'cache expired',
+  byYou: 'by you',
+  /** A held one. */
+  stopped: (at: string) => `Stopped when the Mac slept at ${at}.`,
+  reads: (tokens: string, cost: string | null) =>
+    `about ${tokens} tokens again${cost ? `, about ${cost} at list price` : ''}`,
+  readsAll: 'its whole context again at full price',
+  why: {
+    'cache-gone': (reads: string) => `Its cache has expired: carrying on reads ${reads}.`,
+    'wake-spend': (reads: string) =>
+      `Carrying on reads ${reads}, more than a wake-up may spend (Settings, Scheduling).`,
+    'carry-ons': () =>
+      'Vitrine carried it on 3 times in the last 24 hours, the most it does by itself.',
+    off: () => 'Scheduling is turned off (Settings, Scheduling).',
+    'day-spend': () => 'Scheduled work reached its spend for today (Settings, Scheduling).',
+    failed: () => 'The session daemon could not type the prompt.',
+  } as Record<string, (reads: string) => string>,
+  /** The held one's button, and what pressing it says. */
+  carryOn: 'Carry on',
+  carryOnNote: 'Types one prompt so it carries on from where it stopped, whatever the cache',
+  carriedOn: 'Carried on',
+  failed: 'Could not carry it on',
+} as const;

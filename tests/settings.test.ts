@@ -1,7 +1,7 @@
 // The settings registry and its checks, the settings API (read, change, reset, the registry, who
 // may write) and `vitrine settings ...` as a child process, each on a temporary store.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
@@ -17,6 +17,7 @@ import {
   setSettings,
 } from '../src/core/settings.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
+import { changeableSettings } from '../src/server/helper/tools.ts';
 import { SETTING_GROUPS, SETTINGS, settingOf } from '../src/shared/settings-registry.ts';
 import type {
   AppSettings,
@@ -89,6 +90,29 @@ describe('the registry', () => {
     });
     expect(SETTING_GROUPS.at(-1)?.id).toBe('improvements');
     expect(DEFAULT_SETTINGS.improvements).toBe(true);
+  });
+
+  test('afterSleep: three choices in Scheduling, only while the cache is valid by default, the owner’s only', () => {
+    expect(def('afterSleep')).toMatchObject({
+      group: 'scheduling',
+      type: 'choice',
+      default: 'cache',
+      helper: 'never',
+      options: [
+        { value: 'off', label: 'Never' },
+        { value: 'cache', label: 'Only while the cache is still valid' },
+        { value: 'always', label: 'Always' },
+      ],
+    });
+    expect(DEFAULT_SETTINGS.afterSleep).toBe('cache');
+    expect(getSettings(db).afterSleep).toBe('cache');
+    expect(checkSetting(def('afterSleep'), 'always')).toBe('always');
+    expect(refusal('afterSleep', 'sometimes').length).toBeGreaterThan(0);
+    expect(refusal('afterSleep', true).length).toBeGreaterThan(0);
+    // The helper may not change it, and the master has no tool that changes a setting.
+    expect(changeableSettings()).not.toContain('afterSleep');
+    const master = readFileSync(new URL('../src/server/master/tools.ts', import.meta.url), 'utf8');
+    expect(master).not.toMatch(/setSettings|change_settings/);
   });
 
   test('a store with nothing in it answers every setting at its default', () => {
