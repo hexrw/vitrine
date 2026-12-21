@@ -266,6 +266,16 @@ const WRITES = [
   'archive',
   'keep_awake',
   'rename_session',
+  'send_when_idle',
+  'change_settings',
+  'reset_settings',
+  'undo_last_change',
+  'mark_inbox',
+  'create_reminder',
+  'propose_section_change',
+  'remember',
+  'revise_rule',
+  'forget',
 ];
 
 beforeEach(() => {
@@ -617,6 +627,17 @@ describe('the settings', () => {
     expect(() => parseSettingsPatch({ masterCheckInTimes: seven })).toThrow(SettingsError);
     setSettings(db, { masterCheckInTimes: ['17:30', '08:15'] });
     expect(checkInStatus(db, on(9)).times).toEqual(['08:15', '17:30']);
+  });
+
+  test('Act right away changes nothing for a check-in: still no tool that writes', async () => {
+    setSettings(db, { masterConfirm: 'auto', masterCheckIns: false });
+    HOSTED = [finished('h-docs', 'Docs sweep', on(8, 50))];
+    const master = masterWith();
+    clock = on(14, 5);
+    await master.checkInNow();
+    await master.settled();
+    expect(runs).toHaveLength(1);
+    for (const name of WRITES) expect(runs[0]?.tools ?? []).not.toContain(name);
   });
 
   test('neither the helper nor the master changes them', () => {

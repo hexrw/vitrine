@@ -3,8 +3,7 @@
 // (a sheet across the bottom on a phone). What it found are rows to open; what it changed has
 // Undo; sessions it proposes are cards whose buttons open New session, or wake or stop one. The
 // conversation belongs to the server, so every tab shows the same one and a reload keeps it.
-import { SETTINGS as REGISTRY_WORDS } from '@shared/settings-registry';
-import type { HelperCard, HelperChange, HelperMessage, HelperState } from '@shared/types';
+import type { HelperCard, HelperMessage, HelperState } from '@shared/types';
 import { useRouter } from '@tanstack/react-router';
 import { ArrowUp, History, Square, X } from 'lucide-react';
 import {
@@ -44,7 +43,6 @@ import { useNow } from '@/hooks/use-now';
 import { loadNewSessionDialog } from '@/lazy';
 import { HELPER } from '@/lib/glossary';
 import { HELPER_TEXT } from '@/lib/glossary-helper';
-import { SETTINGS as SETTINGS_WORDS } from '@/lib/glossary-settings';
 import {
   applyEvent,
   backToInput,
@@ -60,8 +58,8 @@ import {
   undoable,
 } from '@/lib/helper';
 import type { NewSessionSeed } from '@/lib/new-session';
-import { valueText } from '@/lib/settings-page';
 import { cn } from '@/lib/utils';
+import { ChangeList } from './change-list';
 import { RowLink } from './helper-rows';
 import { helperOnMac, helperOpener } from './helper-store';
 import { SectionCard } from './section-card';
@@ -72,7 +70,6 @@ const NewSessionDialog = lazy(() =>
 
 /** Nothing open on another page: no session, no list filter. */
 const NO_CONTEXT = { current: null, filterKeys: [] };
-const VALUE_WORDS = { on: SETTINGS_WORDS.on, off: SETTINGS_WORDS.off, none: '—' };
 /** How long to wait before following the stream again after it broke. */
 const RETRY_MS = 2000;
 
@@ -607,7 +604,7 @@ function Message({
         ),
       )}
       {message.changes.length > 0 && (
-        <Changes changes={message.changes} undo={undoable(message) ? onUndo : null} />
+        <ChangeList changes={message.changes} undo={undoable(message) ? onUndo : null} />
       )}
       {note && (
         <p
@@ -620,37 +617,6 @@ function Message({
         </p>
       )}
     </li>
-  );
-}
-
-function Changes({ changes, undo }: { changes: HelperChange[]; undo: (() => void) | null }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-card px-3 py-2 text-xs shadow-card">
-      <ul className="min-w-0 flex-1">
-        {changes.map((c) => {
-          const def = REGISTRY_WORDS.find((d) => d.key === c.key);
-          const before = def ? valueText(def, c.before, VALUE_WORDS) : c.beforeText;
-          const after = def ? valueText(def, c.after, VALUE_WORDS) : c.afterText;
-          return (
-            <li
-              key={`${c.key}-${c.revert ? 'r' : 'c'}`}
-              className={cn(c.undone && 'text-muted-foreground line-through')}
-            >
-              {HELPER_TEXT.changed(def?.label ?? c.label, before, after)}
-            </li>
-          );
-        })}
-      </ul>
-      {undo ? (
-        <Button variant="outline" size="sm" className="h-7" onClick={undo}>
-          {HELPER_TEXT.undo}
-        </Button>
-      ) : (
-        changes.some((c) => c.undone) && (
-          <span className="text-muted-foreground">{HELPER_TEXT.undone}</span>
-        )
-      )}
-    </div>
   );
 }
 

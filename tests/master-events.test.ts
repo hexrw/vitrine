@@ -448,7 +448,8 @@ describe('the stop switch', () => {
 // ------------------------------------------------------------ unasked runs
 
 describe('an unasked run', () => {
-  test('gets no tool that writes to a session: the list, not the prompt', () => {
+  test('gets no tool that writes to a session or changes a setting, with Act right away on too: the list, not the prompt', () => {
+    setSettings(db, { masterConfirm: 'auto' });
     const message: MasterMessage = {
       id: 'm1',
       role: 'master',
@@ -486,6 +487,16 @@ describe('an unasked run', () => {
       'archive',
       'keep_awake',
       'rename_session',
+      'send_when_idle',
+      'change_settings',
+      'reset_settings',
+      'undo_last_change',
+      'mark_inbox',
+      'create_reminder',
+      'propose_section_change',
+      'remember',
+      'revise_rule',
+      'forget',
     ];
     const all = tools.map((x) => x.name);
     for (const name of writes) expect(all).toContain(name);

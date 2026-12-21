@@ -1,13 +1,29 @@
-// The master's Memory page (docs/master.md, "Memory"): what it remembers, grouped by scope, each
-// memory with its kind, source and last use; Edit (the earlier text is kept), Pin and Delete in
-// each memory's menu, "Forget everything about this project" on a project's group, Export as
-// Markdown in the header. With masterMemory off it says so: Delete and Export still work.
-import type { MasterMemory, MasterMemoryKind, MasterMemoryState } from '@shared/types';
+// The master's Memory page (docs/master.md, "Memory"): first the instructions the master follows
+// (its rules kept everywhere), in the order it loads them, each with when and by whom it was
+// written or changed, its versions with Restore, Retire, and "Add an instruction"; then what it
+// remembers, grouped by scope, each memory with its kind, source and last use; Edit (the earlier
+// text is kept), Pin and Delete in each memory's menu, "Forget everything about this project" on
+// a project's group, Export as Markdown in the header. With masterMemory off it says so: Delete
+// and Export still work.
+import type {
+  MasterMemory,
+  MasterMemoryKind,
+  MasterMemoryState,
+  MasterMemoryVersion,
+} from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Download, Pin } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
-import { editMemory, forgetMemory, forgetProjectMemory, masterMemory } from '@/api/master';
+import { type ReactNode, useEffect, useState } from 'react';
+import {
+  addInstruction,
+  editMemory,
+  forgetMemory,
+  forgetProjectMemory,
+  masterMemory,
+  memoryVersions,
+  restoreMemory,
+} from '@/api/master';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
 import {
@@ -39,10 +55,12 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { ago } from '@/lib/format';
 import { MASTER } from '@/lib/glossary';
 import { MEMORY_TEXT } from '@/lib/glossary-master';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import {
+  instructionLine,
   type MemoryAction,
   type MemoryGroup,
   memoryFilename,
@@ -50,6 +68,7 @@ import {
   memoryLine,
   memoryMarkdown,
   memoryMenu,
+  splitInstructions,
 } from '@/lib/master-memory';
 
 const QUERY_KEY = ['master', 'memory'] as const;
@@ -75,10 +94,13 @@ export function MemoryPage(): ReactNode {
   const [editing, setEditing] = useState<MasterMemory | null>(null);
   const [deleting, setDeleting] = useState<MasterMemory | null>(null);
   const [forgetting, setForgetting] = useState<MemoryGroup | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [versionsOf, setVersionsOf] = useState<MasterMemory | null>(null);
   const menu = useRowMenu<MasterMemory>((a, b) => a.id === b.id);
   const now = Date.now();
   const enabled = data?.enabled !== false;
   const memories = data?.memories ?? [];
+  const { instructions, retired, rest } = splitInstructions(memories);
 
   const change = async (call: () => Promise<MasterMemoryState>): Promise<boolean> => {
     try {
@@ -93,8 +115,44 @@ export function MemoryPage(): ReactNode {
   const run = (m: MasterMemory, id: MemoryAction) => {
     if (id === 'edit') setEditing(m);
     else if (id === 'pin') void change(() => editMemory(m.id, { pinned: !m.pinned }));
+    else if (id === 'versions') setVersionsOf(m);
+    else if (id === 'retire') void change(() => editMemory(m.id, { retired: !m.retired }));
     else setDeleting(m);
   };
+  // A line in the chat links to a rule here (#m-…): bring it into view once the list is loaded.
+  const loaded = data !== undefined;
+  useEffect(() => {
+    if (!loaded || !window.location.hash) return;
+    document.getElementById(`memory-${window.location.hash.slice(1)}`)?.scrollIntoView();
+  }, [loaded]);
+  const item = (m: MasterMemory, line: string) => (
+    <li
+      key={m.id}
+      id={`memory-${m.id}`}
+      data-memory={m.id}
+      className="flex items-start gap-2 rounded-xl bg-card px-3 py-2 shadow-card"
+      {...menu.triggers(m)}
+    >
+      <div className="min-w-0 grow">
+        <p className="whitespace-pre-wrap break-words text-sm">
+          {m.pinned && (
+            <Badge variant="secondary" className="me-1.5 align-middle">
+              <Pin aria-hidden="true" />
+              {MEMORY_TEXT.pinned}
+            </Badge>
+          )}
+          {m.text}
+        </p>
+        <p className="mt-0.5 text-muted-foreground text-xs">{line}</p>
+      </div>
+      <MoreButton
+        name={m.text}
+        expanded={menu.isOpenFor(m)}
+        onOpen={(button) => menu.openAt(m, button, 'button')}
+        className="pointer-coarse:size-11"
+      />
+    </li>
+  );
 
   return (
     <PageFrame
@@ -135,10 +193,45 @@ export function MemoryPage(): ReactNode {
             {error ?? (loadError instanceof Error ? loadError.message : String(loadError))}
           </p>
         )}
+        {data && (
+          <section aria-labelledby="memory-instructions" className="grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="memory-instructions" className="font-medium text-sm">
+                {MEMORY_TEXT.instructions}
+              </h2>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!enabled}
+                onClick={() => setAdding(true)}
+              >
+                {MEMORY_TEXT.add}
+              </Button>
+            </div>
+            <p className="text-muted-foreground text-xs">
+              {instructions.length > 0
+                ? MEMORY_TEXT.instructionsAbout
+                : MEMORY_TEXT.instructionsEmpty}
+            </p>
+            {instructions.length > 0 && (
+              <ol className="grid gap-2" aria-label={MEMORY_TEXT.instructions}>
+                {instructions.map((m) => item(m, instructionLine(m, now)))}
+              </ol>
+            )}
+            {retired.length > 0 && (
+              <>
+                <h3 className="text-muted-foreground text-xs">{MEMORY_TEXT.retired}</h3>
+                <ul className="grid gap-2 opacity-80" aria-label={MEMORY_TEXT.retired}>
+                  {retired.map((m) => item(m, instructionLine(m, now)))}
+                </ul>
+              </>
+            )}
+          </section>
+        )}
         {data && memories.length === 0 && (
           <p className="text-muted-foreground text-sm">{MEMORY_TEXT.empty}</p>
         )}
-        {memoryGroups(memories).map((group) => (
+        {memoryGroups(rest).map((group) => (
           <section key={group.key} aria-labelledby={`memory-${group.key}`} className="grid gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id={`memory-${group.key}`} className="font-medium text-sm">
@@ -150,35 +243,7 @@ export function MemoryPage(): ReactNode {
                 </Button>
               )}
             </div>
-            <ul className="grid gap-2">
-              {group.memories.map((m) => (
-                <li
-                  key={m.id}
-                  data-memory={m.id}
-                  className="flex items-start gap-2 rounded-xl bg-card px-3 py-2 shadow-card"
-                  {...menu.triggers(m)}
-                >
-                  <div className="min-w-0 grow">
-                    <p className="whitespace-pre-wrap break-words text-sm">
-                      {m.pinned && (
-                        <Badge variant="secondary" className="me-1.5 align-middle">
-                          <Pin aria-hidden="true" />
-                          {MEMORY_TEXT.pinned}
-                        </Badge>
-                      )}
-                      {m.text}
-                    </p>
-                    <p className="mt-0.5 text-muted-foreground text-xs">{memoryLine(m, now)}</p>
-                  </div>
-                  <MoreButton
-                    name={m.text}
-                    expanded={menu.isOpenFor(m)}
-                    onOpen={(button) => menu.openAt(m, button, 'button')}
-                    className="pointer-coarse:size-11"
-                  />
-                </li>
-              ))}
-            </ul>
+            <ul className="grid gap-2">{group.memories.map((m) => item(m, memoryLine(m, now)))}</ul>
           </section>
         ))}
       </div>
@@ -187,6 +252,24 @@ export function MemoryPage(): ReactNode {
           <MenuEntries<MemoryAction> entries={memoryMenu(m, enabled)} run={(id) => run(m, id)} />
         )}
       </RowMenu>
+      {adding && (
+        <AddDialog
+          onClose={() => setAdding(false)}
+          onSave={async (text) => {
+            if (await change(() => addInstruction(text))) setAdding(false);
+          }}
+        />
+      )}
+      {versionsOf && (
+        <VersionsDialog
+          memory={versionsOf}
+          now={now}
+          onClose={() => setVersionsOf(null)}
+          onRestore={async (version) => {
+            if (await change(() => restoreMemory(versionsOf.id, version))) setVersionsOf(null);
+          }}
+        />
+      )}
       {editing && (
         <EditDialog
           memory={editing}
@@ -243,6 +326,108 @@ export function MemoryPage(): ReactNode {
         </AlertDialogContent>
       </AlertDialog>
     </PageFrame>
+  );
+}
+
+/** "Add an instruction": the owner's own, kept everywhere and loaded in every conversation. */
+function AddDialog({
+  onClose,
+  onSave,
+}: {
+  onClose: () => void;
+  onSave: (text: string) => Promise<void>;
+}) {
+  const [text, setText] = useState('');
+  const [saving, setSaving] = useState(false);
+  const words = text.trim();
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!words || words.length > MAX) return;
+            setSaving(true);
+            void onSave(words).finally(() => setSaving(false));
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{MEMORY_TEXT.addTitle}</DialogTitle>
+            <DialogDescription>{MEMORY_TEXT.addAbout}</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-1.5">
+            <Label htmlFor="instruction-text">{MEMORY_TEXT.text}</Label>
+            <Textarea
+              id="instruction-text"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              rows={3}
+              aria-invalid={words.length > MAX}
+            />
+            <p className="text-muted-foreground text-xs">{MEMORY_TEXT.count(words.length, MAX)}</p>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={onClose}>
+              {MEMORY_TEXT.cancel}
+            </Button>
+            <Button type="submit" disabled={saving || !words || words.length > MAX}>
+              {MEMORY_TEXT.save}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** An instruction's earlier versions, newest first, each with Restore. */
+function VersionsDialog({
+  memory,
+  now,
+  onClose,
+  onRestore,
+}: {
+  memory: MasterMemory;
+  now: number;
+  onClose: () => void;
+  onRestore: (version: string) => Promise<void>;
+}) {
+  const { data } = useQuery({
+    queryKey: ['master', 'memory', memory.id, 'versions'],
+    queryFn: () => memoryVersions(memory.id),
+  });
+  const versions: MasterMemoryVersion[] = data?.versions ?? [];
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{MEMORY_TEXT.versionsTitle}</DialogTitle>
+          <DialogDescription>{MEMORY_TEXT.versionsAbout}</DialogDescription>
+        </DialogHeader>
+        {data && versions.length === 0 && (
+          <p className="text-muted-foreground text-sm">{MEMORY_TEXT.noVersions}</p>
+        )}
+        <ol className="grid max-h-80 gap-2 overflow-y-auto">
+          {versions.map((v) => (
+            <li key={v.id} className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2">
+              <div className="min-w-0 grow">
+                <p className="whitespace-pre-wrap break-words text-sm">{v.text}</p>
+                <p className="mt-0.5 text-muted-foreground text-xs">{ago(v.at, now)}</p>
+              </div>
+              <Button size="sm" variant="outline" onClick={() => void onRestore(v.id)}>
+                {MEMORY_TEXT.restore}
+              </Button>
+            </li>
+          ))}
+        </ol>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onClose}>
+            {MEMORY_TEXT.cancel}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

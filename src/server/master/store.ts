@@ -5,6 +5,8 @@ import { and, desc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm';
 import { atomic, type Db, newId } from '../../core/db.ts';
 import * as t from '../../core/schema.ts';
 import type {
+  HelperCard,
+  HelperChange,
   HelperMessageState,
   HelperRow,
   HelperStep,
@@ -98,6 +100,9 @@ interface Parts {
   note: MasterNote | null;
   checkIn?: MasterMessage['checkIn'];
   navigate: string | null;
+  /** The helper's change lines (settings, Inbox marks, a reminder) and proposal cards. */
+  changes?: HelperChange[];
+  proposals?: HelperCard[];
 }
 
 function partsOf(text: string | null): Parts {
@@ -106,6 +111,8 @@ function partsOf(text: string | null): Parts {
     steps: Array.isArray(v.steps) ? v.steps : [],
     rows: Array.isArray(v.rows) ? v.rows : [],
     links: Array.isArray(v.links) ? v.links : [],
+    changes: Array.isArray(v.changes) ? v.changes : [],
+    proposals: Array.isArray(v.proposals) ? v.proposals : [],
     picks: Array.isArray(v.picks) ? v.picks : [],
     direct: v.direct ?? null,
     note: v.note ?? null,
@@ -221,6 +228,8 @@ export function saveMessage(db: Db, message: MasterMessage, endedAt: number | nu
     note: message.note ?? null,
     checkIn: message.checkIn ?? null,
     navigate: message.navigate ?? null,
+    changes: message.changes ?? [],
+    proposals: message.proposals ?? [],
   };
   db.update(t.masterMessages)
     .set({
@@ -316,6 +325,17 @@ export interface CardPayload {
   answer?: MasterCard['answer'];
   /** remember: the memory kept, or the rule a press keeps. */
   memory?: CardMemory | null;
+  /**
+   * send: waits for the session's turn to end (send_when_idle). `by`: who let it go at once when
+   * asked; `last`/`lastAt`: the session's status and its time at the last tick, so a new turn
+   * begun between two ticks (someone wrote to it first) is seen.
+   */
+  pending?: {
+    until: number;
+    by: 'asked-now' | 'right-away';
+    last: string | null;
+    lastAt: number | null;
+  } | null;
 }
 
 /** What decides whether a card still means what it said. */
@@ -327,6 +347,11 @@ export interface TargetFacts {
   title: string | null;
 }
 
+/** Who decided a card: the owner's press, the "asked now" rule, or "Act right away". */
+export type DecidedBy = 'press' | 'asked-now' | 'right-away';
+
+const DECIDED: readonly string[] = ['press', 'asked-now', 'right-away'];
+
 export interface StoredCard {
   id: string;
   messageId: string;
@@ -336,7 +361,7 @@ export interface StoredCard {
   outcome: string | null;
   createdAt: number;
   decidedAt: number | null;
-  decidedBy: 'press' | 'asked-now' | null;
+  decidedBy: DecidedBy | null;
   payload: CardPayload;
 }
 
@@ -350,7 +375,8 @@ function toStored(row: CardRow): StoredCard {
     outcome: row.outcome,
     createdAt: row.createdAt,
     decidedAt: row.decidedAt,
-    decidedBy: row.decidedBy === 'press' || row.decidedBy === 'asked-now' ? row.decidedBy : null,
+    decidedBy:
+      row.decidedBy && DECIDED.includes(row.decidedBy) ? (row.decidedBy as DecidedBy) : null,
     payload: json<CardPayload>(row.payload, { target: null }),
   };
 }
@@ -364,7 +390,7 @@ export function addCard(
     payload: CardPayload;
     why?: string | null;
     outcome?: string | null;
-    decidedBy?: 'press' | 'asked-now' | null;
+    decidedBy?: DecidedBy | null;
     now: number;
   },
 ): StoredCard {
@@ -397,7 +423,7 @@ export function updateCard(
     state?: MasterCardState;
     outcome?: string | null;
     decidedAt?: number | null;
-    decidedBy?: 'press' | 'asked-now' | null;
+    decidedBy?: DecidedBy | null;
     payload?: CardPayload;
   },
 ): void {
@@ -515,6 +541,7 @@ export function toCard(
             scopeName: m.scopeName,
             text: m.text,
             gone: m.id !== null && !kept.has(m.id),
+            ...(m.change ? { change: m.change } : {}),
           },
         }
       : {}),
@@ -530,7 +557,20 @@ export function toCard(
         }
       : null,
     started: p.started ?? null,
+    ...(p.pending ? { pending: { until: p.pending.until } } : {}),
   };
+}
+
+/** Send cards waiting for their session's turn to end, oldest first. */
+export function pendingCards(db: Db): StoredCard[] {
+  return db
+    .select()
+    .from(t.masterCards)
+    .where(and(eq(t.masterCards.kind, 'send'), eq(t.masterCards.state, 'open')))
+    .orderBy(t.masterCards.createdAt, t.masterCards.id)
+    .all()
+    .map(toStored)
+    .filter((c) => c.payload.pending);
 }
 
 // ------------------------------------------------------------------- actions
@@ -539,7 +579,19 @@ export function toCard(
 export type Undo =
   | { kind: 'archive'; hosted: string; archived: boolean }
   | { kind: 'keep_awake'; hosted: string; on: boolean }
-  | { kind: 'rename'; hosted: string; title: string | null; set: string };
+  | { kind: 'rename'; hosted: string; title: string | null; set: string }
+  /**
+   * A session the master started right away: Stop and archive it, unless someone wrote to it
+   * after `at` (more prompts in its transcript than the `own` first prompt the start typed).
+   */
+  | { kind: 'start'; hosted: string; at: number; own: number }
+  /** One of the master's own rules it kept, changed or retired: the version before comes back. */
+  | {
+      kind: 'rule';
+      memory: string;
+      before: { text: string; kind: string; state: string; source: string } | null;
+      after: { text: string; state: string };
+    };
 
 export function addAction(
   db: Db,
@@ -553,7 +605,7 @@ export function addAction(
     title: string | null;
     text?: string | null;
     why?: string | null;
-    approvedBy: 'press' | 'asked-now' | 'owner' | 'undo';
+    approvedBy: DecidedBy | 'owner' | 'undo';
     outcome: string;
     undo?: Undo | null;
     now: number;

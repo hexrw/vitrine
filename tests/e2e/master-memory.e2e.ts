@@ -39,6 +39,18 @@ test('the memory: Remembered with Undo, a rule kept by Keep, the Memory page by 
   test.setTimeout(120_000);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
+  // A rule waits for Keep with masterOwnRules off (on, the master keeps its own at once: below).
+  expect(
+    (await page.request.patch('/api/settings', { data: { masterOwnRules: false } })).ok(),
+  ).toBe(true);
+  try {
+    await keepAndPage(page, problems);
+  } finally {
+    await page.request.patch('/api/settings', { data: { masterOwnRules: true } });
+  }
+});
+
+async function keepAndPage(page: Page, problems: string[]) {
   await page.goto('/master');
   await expect(page.getByRole('heading', { level: 1, name: 'Master' })).toBeVisible();
   await newConversation(page);
@@ -70,8 +82,11 @@ test('the memory: Remembered with Undo, a rule kept by Keep, the Memory page by 
   await page.waitForTimeout(400);
   const everywhere = page.getByRole('region', { name: 'Everywhere' });
   await expect(everywhere.getByText('answers should be short and plain')).toBeVisible();
-  await expect(everywhere.getByText('Rule · From the chat · Never used')).toBeVisible();
   await expect(everywhere.getByText('answers should be short', { exact: true })).toHaveCount(0);
+  // The rule kept by Keep is one of the instructions the master follows, listed first.
+  const own = page.getByRole('region', { name: 'Instructions the master follows' });
+  await expect(own.getByText('ask me before compacting a session')).toBeVisible();
+  await expect(own.getByText(/Written .* by the master/)).toBeVisible();
 
   // Edit by the mouse: the earlier text is kept as a version.
   await page.getByRole('button', { name: 'answers should be short and plain: more' }).click();
@@ -117,4 +132,33 @@ test('the memory: Remembered with Undo, a rule kept by Keep, the Memory page by 
   const wide = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(wide).toBeLessThanOrEqual(390);
   expect(problems).toEqual([]);
+}
+
+test('its own instructions: kept at once in the chat with Undo, shown first on the Memory page', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto('/master');
+  await newConversation(page);
+  await ask(page, 'as a rule name the branch in every summary');
+  const line = card(page, 'New instruction for myself: name the branch in every summary');
+  await expect(line).toBeVisible();
+  await expect(line.getByRole('button', { name: 'Undo' })).toBeVisible();
+  // Its link opens the Memory page at it, among the instructions the master follows.
+  await line.getByRole('link', { name: 'See it on the Memory page' }).click();
+  await expect(page).toHaveURL(/\/master\/memory#m-/);
+  const own = page.getByRole('region', { name: 'Instructions the master follows' });
+  const item = own
+    .locator('li[data-memory]')
+    .filter({ hasText: 'name the branch in every summary' });
+  await expect(item).toBeVisible();
+  await expect(item).toContainText(/Written .* by the master/);
+  // Back in the chat, Undo forgets it; the Memory page no longer lists it.
+  await page.goto('/master');
+  await card(page, 'New instruction for myself: name the branch in every summary')
+    .getByRole('button', { name: 'Undo' })
+    .click();
+  await expect(card(page, 'Forgotten: name the branch in every summary')).toBeVisible();
+  await page.goto('/master/memory');
+  await expect(page.getByText('name the branch in every summary')).toHaveCount(0);
 });

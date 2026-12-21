@@ -12,8 +12,10 @@ import {
   cardTitle,
   choosesOnHeld,
   directCold,
+  doneLine,
   mentionAt,
   noteTitle,
+  pendingNote,
   pickMatches,
   repliesUnder,
   sendTicks,
@@ -114,6 +116,8 @@ describe('the chat', () => {
     expect(stepLabel({ tool: 'find_sessions', count: 4, subject: null })).toBe(
       'Looked through 4 sessions',
     );
+    // A card or started right away: the step claims neither, its card or line says which.
+    expect(stepLabel({ tool: 'start_session', subject: 'shop' })).toBe('New session in shop');
   });
 });
 
@@ -455,5 +459,138 @@ describe('acting on events', () => {
     expect(actsSwitchOn('spoken')).toBe(true);
     expect(actsSwitchOn('events')).toBe(true);
     expect(actsSwitchOn(undefined)).toBe(true);
+  });
+});
+
+describe('acting right away', () => {
+  const card = (fields: Partial<MasterCard>): MasterCard => ({
+    id: 'k',
+    kind: 'archive',
+    state: 'done',
+    decidedBy: 'right-away',
+    target: { hosted: 'h1', title: 'Billing', project: 'shop' },
+    action: { id: 'a1', undoable: true, undone: false },
+    ...fields,
+  });
+
+  test('a done line: what was done, on which session, the text, and the Undo it has', () => {
+    expect(doneLine(card({}))).toEqual({
+      verb: 'Archived',
+      title: 'Billing',
+      session: 'h1',
+      field: null,
+      undo: 'Undo',
+      status: 'Done right away',
+    });
+    expect(doneLine(card({ on: false }))?.verb).toBe('Brought back');
+    expect(doneLine(card({ kind: 'keep_awake', on: false }))?.verb).toBe('Lets sleep when idle');
+    expect(
+      doneLine(card({ kind: 'rename', rename: { from: 'Billing', to: 'Billing v2' } }))?.field,
+    ).toEqual(['New title', 'Billing v2']);
+    // A session started: its line links to the new session, and its Undo stops and archives it.
+    const start = doneLine(
+      card({
+        kind: 'start',
+        target: null,
+        started: 'h-new',
+        start: {
+          project: null,
+          projectName: 'shop',
+          folder: '/Users/me/shop',
+          ticket: null,
+          title: 'Cart tax',
+          prompt: 'Add tax to the cart total',
+          model: null,
+        },
+      }),
+    );
+    expect(start).toMatchObject({
+      verb: 'Started',
+      title: 'Cart tax',
+      session: 'h-new',
+      field: ['First message', 'Add tax to the cart total'],
+      undo: 'Stop and archive it',
+    });
+    // A message sent: "Sent to" and the session's link, the exact text, no Undo.
+    const sent = doneLine(
+      card({
+        kind: 'send',
+        target: null,
+        action: { id: 'a2', undoable: false, undone: false },
+        send: {
+          text: 'Please rebase.',
+          targets: [
+            {
+              target: { hosted: 'h2', title: 'Docs', project: null },
+              ticked: true,
+              refused: null,
+              outcome: 'Sent.',
+            },
+          ],
+        },
+      }),
+    );
+    expect(sent).toMatchObject({
+      verb: 'Sent to',
+      title: 'Docs',
+      session: 'h2',
+      field: ['Typed', 'Please rebase.'],
+      undo: null,
+    });
+    // Undone: no Undo left, and it says so.
+    expect(doneLine(card({ action: { id: 'a1', undoable: false, undone: true } }))).toMatchObject({
+      undo: null,
+      status: 'Put back',
+    });
+    // Any other card keeps its own look.
+    expect(doneLine(card({ decidedBy: 'asked-now' }))).toBeNull();
+    expect(doneLine(card({ state: 'failed' }))).toBeNull();
+    expect(cardStatus(card({}), 0)).toBe('Done right away');
+  });
+
+  test('its Activity line names the master acting right away, never the owner', () => {
+    const [line] = masterEntries([
+      {
+        id: 'x',
+        at: 0,
+        tool: 'archive',
+        approvedBy: 'right-away',
+        outcome: 'Archived it.',
+        text: null,
+        undone: false,
+      },
+    ]);
+    expect(line?.detail).toBe('the master, acting right away');
+  });
+});
+
+describe('the reads’ steps', () => {
+  test('each read says what it read, about which session', () => {
+    expect(stepLabel({ tool: 'read_answer', subject: 'Docs' })).toBe('Read the answer of “Docs”');
+    expect(stepLabel({ tool: 'session_card', subject: 'Docs' })).toBe('Read the card of “Docs”');
+    expect(stepLabel({ tool: 'session_changes', subject: 'Docs', count: 3 })).toBe(
+      'Read what “Docs” changed: 3 files',
+    );
+    expect(stepLabel({ tool: 'waiting_on_me', count: 1 })).toBe('Read what waits on you: 1 thing');
+  });
+});
+
+describe('send when idle', () => {
+  test('a pending message: its title, what it waits for, Pending; a sent one is an ordinary card', () => {
+    const until = new Date(2026, 11, 16, 14, 30).getTime();
+    const pending: MasterCard = {
+      id: 'k',
+      kind: 'send',
+      state: 'open',
+      target: { hosted: 'h1', title: 'Billing', project: null },
+      pending: { until },
+      send: { text: 'Rebase on main.', targets: [] },
+    };
+    expect(cardTitle(pending)).toBe('Send to Billing when its turn ends');
+    expect(pendingNote(pending, until - 3_600_000)).toContain('Waits for its turn to end');
+    expect(cardStatus(pending, until - 3_600_000)).toBe('Pending');
+    const sent = { ...pending, state: 'done' as const };
+    expect(cardTitle(sent)).toBe('Send to Billing');
+    expect(pendingNote(sent, until)).toBeNull();
   });
 });
