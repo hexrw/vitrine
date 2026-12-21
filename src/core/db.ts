@@ -735,6 +735,15 @@ export const MIGRATIONS: readonly Migration[] = [
   // added when missing (also in LATER_COLUMNS, for older stores); a daemon from before it neither
   // reads nor writes it, so rows it makes stay null.
   (db) => addLaterColumns(db.sqlite),
+  // Saved prompts (src/core/saved-prompts.ts; docs/chat.md, "Prepared and saved prompts"): the
+  // owner's own prompts to put into any session's chat box, offered Everywhere (`global`) or in
+  // one project's sessions (its id). A table of its own, every column defaulted or nullable;
+  // nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS saved_prompts (
+     id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '',
+     scope TEXT NOT NULL DEFAULT 'global', created_at INTEGER NOT NULL DEFAULT 0,
+     updated_at INTEGER NOT NULL DEFAULT 0, uses INTEGER NOT NULL DEFAULT 0, used_at INTEGER);
+   CREATE INDEX IF NOT EXISTS saved_prompts_scope ON saved_prompts (scope);`,
 ];
 
 /** removed_sessions' columns of step 47, each added when missing. */

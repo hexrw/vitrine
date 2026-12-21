@@ -13,6 +13,8 @@ import type { SettingGroupId, SidebarItem } from '@shared/types';
 import type { ComposioAppAction } from './composio-apps';
 import type { InboxAction } from './inbox-menu';
 import type { ShortcutId, ShortcutScope } from './keymap';
+import type { PreparedAction } from './prepared-prompts';
+import type { SavedAction } from './saved-prompts';
 import type { BarAction, ChoiceAction, HeadingAction, PageAction } from './session-menu';
 import type { TodoAction } from './todo-menu';
 
@@ -153,10 +155,16 @@ export const PALETTE = {
   'vault-import': 'vault',
   'vault-export': 'vault',
   'vault-recovery-key': 'vault',
+  // The chat's prompt box on screen: prepared and saved prompts, basic chat.
+  'prompt-set-aside': 'both',
+  'prompt-prepared': 'both',
+  'prompt-saved': 'both',
   todo: 'both',
   skills: 'advanced',
   trash: 'advanced',
   sidebar: 'both',
+  // The header's session switcher (docs/web.md, "The header").
+  switcher: 'both',
   light: 'both',
   dark: 'both',
   system: 'both',
@@ -182,6 +190,8 @@ export const MENUS: {
   todo: Table<TodoAction>;
   inbox: Table<InboxAction>;
   composioApp: Table<ComposioAppAction>;
+  prepared: Table<PreparedAction>;
+  saved: Table<SavedAction>;
 } = {
   // The Sessions list's rows and the open session's bar.
   session: {
@@ -287,6 +297,16 @@ export const MENUS: {
   inbox: { open: 'both', go: 'both', read: 'both', dismiss: 'both', copy: 'both', mute: 'both' },
   // A Composio app's row, in Settings' Composio group, which is Advanced mode's.
   composioApp: { reconnect: 'advanced', scope: 'advanced', mode: 'advanced', remove: 'advanced' },
+  // A prepared prompt's menu and a saved prompt's, at the chat's box: basic chat.
+  prepared: {
+    sendNow: 'both',
+    edit: 'both',
+    save: 'both',
+    moveUp: 'both',
+    moveDown: 'both',
+    delete: 'both',
+  },
+  saved: { edit: 'both', moveProject: 'both', moveEverywhere: 'both', delete: 'both' },
 };
 
 export type MenuName = keyof typeof MENUS;
@@ -335,6 +355,7 @@ export const KEYS: Readonly<Partial<Record<ShortcutId, Belongs>>> = {
   palette: 'both',
   helper: 'both',
   sidebar: 'both',
+  switcher: 'both',
   search: 'both',
   goSettings: 'both',
   goTerminals: 'both',

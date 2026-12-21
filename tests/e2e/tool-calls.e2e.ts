@@ -24,6 +24,15 @@ import type {
 } from '../../src/shared/types.ts';
 import { CART_AGENT, SESSIONS } from './fixture.ts';
 
+/** The bar's "more" menu's Activity: where the panel is on a phone, its button folded away. */
+async function openActivityFromMenu(page: Page) {
+  await page
+    .locator('[data-terminal-bar]')
+    .getByRole('button', { name: /: more$/ })
+    .click();
+  await page.getByRole('menuitemcheckbox', { name: /^Activity/ }).click();
+}
+
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>
   page
@@ -244,7 +253,8 @@ test('the Activity panel follows a session as it works: calls, a browser, a capt
     // A phone: the panel is a sheet from the bottom; long commands never widen anything.
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole('complementary', { name: 'Activity' })).toHaveCount(0);
-    await page.locator('[data-activity-toggle]').click();
+    // On a phone the bar's Activity button folds into its menu (docs/web.md, "The header").
+    await openActivityFromMenu(page);
     const sheet = page.getByRole('dialog', { name: 'Activity' });
     await expect(sheet.locator('[data-call="t1"]')).toBeVisible();
     await expect(sheet.locator('[data-state-group="goal"]')).toBeVisible();
@@ -376,7 +386,7 @@ test('self-compaction: its settings; Claude compacts its session, the panel and 
     // A phone: the panel is a sheet, the entry fits the screen, and its link opens the handoff
     // on the session's page.
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator('[data-activity-toggle]').click();
+    await openActivityFromMenu(page);
     const sheet = page.getByRole('dialog', { name: 'Activity' });
     const small = sheet.locator('[data-compact-entry="compaction"]');
     await small.scrollIntoViewIfNeeded();

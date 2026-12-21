@@ -9,11 +9,14 @@ export function readStored(key: string): string | null {
   }
 }
 
-export function writeStored(key: string, value: string): void {
+/** Writes a stored value; false when the browser would not keep it (a full disk, a private window). */
+export function writeStored(key: string, value: string): boolean {
   try {
     localStorage.setItem(key, value);
+    return true;
   } catch {
     // The choice still holds for this page.
+    return false;
   }
 }
 

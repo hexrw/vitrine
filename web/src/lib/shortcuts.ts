@@ -46,6 +46,8 @@ const LABEL: Record<ShortcutId, string> = {
   palette: 'Go to a session, a page or an action, or search everything',
   helper: 'Ask the helper: find a session, open a page, change a setting',
   sidebar: 'Show or hide the sidebar',
+  switcher:
+    'Switch session: the Sessions list in a popover from the header, to find a session and open it',
   goBoard: 'Go to Everything, the full history of what sessions produced',
   goUnread: 'Go to the unread sessions',
   goSettings: 'Go to the settings',
@@ -119,6 +121,9 @@ const LABEL: Record<ShortcutId, string> = {
     'Open the session page: its Overview, what the session did, its proof and its story',
   'terminals.interrupt':
     'Interrupt Claude: Esc in the chat’s box while Claude works, as in the terminal',
+  'terminals.setAside':
+    'Set aside this prompt: keep what the chat’s box holds in its prepared prompts, to send later',
+  'terminals.savedPrompts': 'Saved prompts: put one into the chat’s box, at the caret',
   'terminals.choose':
     'Choose the open session too, or leave it out (Cmd or Ctrl and Shift click choose rows)',
   'terminals.done':

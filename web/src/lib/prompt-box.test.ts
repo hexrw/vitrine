@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { MASTER_DRAFT, masterBox, sessionBox } from './prompt-box';
 
 describe('one prompt box, configured per page', () => {
-  test("a session's chat: files after @, commands after /, attachments, history, its own draft, the terminal's input and the costly-send confirm on its send", () => {
+  test("a session's chat: files after @, commands after /, attachments, history, its own draft, the terminal's input, the costly-send confirm on its send, prepared and saved prompts", () => {
     expect(sessionBox('h1')).toEqual({
       at: 'files',
       slash: true,
@@ -11,6 +11,8 @@ describe('one prompt box, configured per page', () => {
       history: true,
       terminal: true,
       cold: 'send',
+      prepare: true,
+      saved: true,
     });
   });
 
@@ -18,7 +20,7 @@ describe('one prompt box, configured per page', () => {
     expect(sessionBox(null).draft).toBeNull();
   });
 
-  test('the Master page: sessions after @, no / menu, no attachments, no history; its draft kept; the confirm guards Send as mine', () => {
+  test('the Master page: sessions after @, no / menu, no attachments, no history; its draft kept; the confirm guards Send as mine; no prepared or saved prompts yet', () => {
     expect(masterBox()).toEqual({
       at: 'sessions',
       slash: false,
@@ -27,6 +29,8 @@ describe('one prompt box, configured per page', () => {
       history: false,
       terminal: false,
       cold: 'extra',
+      prepare: false,
+      saved: false,
     });
   });
 

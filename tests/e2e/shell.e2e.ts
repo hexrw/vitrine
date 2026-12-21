@@ -3,6 +3,8 @@
 // page; every icon goes to its page by a click and by its key; ⌘B and L fold the column to its
 // strip of icons and back; at 390 by 844 it is a drawer; at 1440 there is one column, not two.
 // The list is Compact unless List density in Settings says Comfortable, which applies at once.
+// With the column folded (or a drawer) the header's session switcher reaches the same list; with a
+// session open, its bar is the page's one header row (docs/web.md, "The header").
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 
@@ -355,6 +357,87 @@ test('rows keep one moderate corner at any height, stand apart, and say a ticket
     expect(a.gap).toBeGreaterThanOrEqual(3);
   } finally {
     await key.remove();
+    await long.remove();
+  }
+});
+
+test('the header’s session switcher: the column folded, ⌘O opens it, typing filters, Enter opens; at 390 the bar is one row', async ({
+  page,
+}) => {
+  const alpha = await hosted(page, 'Switcher alpha');
+  const bravo = await hosted(page, 'Switcher bravo');
+  const long = await hosted(
+    page,
+    'Switcher charlie, a title long enough that a phone has to cut it short',
+  );
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/todo');
+    await expect(page.locator('#main')).toBeVisible();
+    await expect(list(page)).toBeVisible();
+    // Beside the open column the list is there: no switcher.
+    await expect(page.locator('[data-session-switcher]')).toHaveCount(0);
+    await blur(page);
+    await page.keyboard.press(`${mod}+b`);
+    await expect(list(page)).toBeHidden();
+    const switcher = page.locator('header [data-session-switcher]');
+    await expect(switcher).toBeVisible();
+    await expect(switcher).toHaveAccessibleName('Switch session');
+
+    // Its key opens it with the focus in its field; the rows are the column's sessions.
+    await blur(page);
+    await page.keyboard.press(`${mod}+o`);
+    const popup = page.locator('[data-switcher-list]');
+    await expect(popup).toBeVisible();
+    await expect(popup.getByPlaceholder('Find a session')).toBeFocused();
+    await expect(popup.locator('[data-switcher-row]', { hasText: 'Switcher alpha' })).toBeVisible();
+    await expect(popup.locator('[data-switcher-new]')).toBeVisible();
+    await expect(popup.locator('[data-switcher-all]')).toBeVisible();
+    await page.keyboard.type('switcher bravo');
+    await expect(popup.locator('[data-switcher-row]')).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => path(page)).toBe(`/sessions/${bravo.id}`);
+    await expect(popup).toHaveCount(0);
+    await expect(page.locator('[data-terminal-title]')).toHaveText('Switcher bravo');
+
+    // With a session open its bar is the header, and its title is the switcher's button; the
+    // list marks the open session.
+    await expect(page.locator('header[data-app-header]')).toHaveCount(0);
+    const title = page.locator('[data-terminal-bar] [data-session-switcher]');
+    await expect(title).toHaveAccessibleName('Switch session: Switcher bravo');
+    await title.click();
+    await expect(popup.locator('[data-switcher-row][aria-current="page"]')).toContainText(
+      'Switcher bravo',
+    );
+    await page.keyboard.press('Escape');
+    await expect(popup).toHaveCount(0);
+    await blur(page);
+    await page.keyboard.press(`${mod}+b`);
+    await expect(list(page)).toBeVisible();
+    await expect(page.locator('[data-session-switcher]')).toHaveCount(0);
+
+    // At 390 by 844: one row, the title cut with an ellipsis rather than stacked letter by letter.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/sessions/${long.id}`);
+    const bar = page.locator('[data-terminal-bar]');
+    await expect(bar.locator('[data-terminal-title]')).toContainText('Switcher charlie');
+    const shape = await bar.evaluate((el) => {
+      const name = el.querySelector<HTMLElement>('[data-terminal-title]');
+      return {
+        height: el.getBoundingClientRect().height,
+        titleHeight: name?.getBoundingClientRect().height ?? 0,
+        cut: name ? name.scrollWidth > name.clientWidth : false,
+        sideways: el.scrollWidth > el.clientWidth,
+      };
+    });
+    // 40 px, 48 on a coarse pointer; the title one line.
+    expect(shape.height).toBeLessThanOrEqual(49);
+    expect(shape.titleHeight).toBeLessThan(24);
+    expect(shape.cut).toBe(true);
+    expect(shape.sideways).toBe(false);
+  } finally {
+    await alpha.remove();
+    await bravo.remove();
     await long.remove();
   }
 });

@@ -111,9 +111,20 @@ function xtermPatched(): Plugin {
   };
 }
 
+/** `__VITRINE_DEV__`: true under the dev server, false in a build (web/src/build.ts DEV). */
+function devFlag(): Plugin {
+  return {
+    name: 'vitrine-dev-flag',
+    config: (_, { command }) => ({
+      define: { __VITRINE_DEV__: JSON.stringify(command === 'serve') },
+    }),
+  };
+}
+
 export default defineConfig({
   define: { __VITRINE_BUILD__: JSON.stringify(BUILD) },
   plugins: [
+    devFlag(),
     xtermPatched(),
     lazySidebarSheet(),
     lazyTooltip(),

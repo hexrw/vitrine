@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { useLiveUpdates } from '@/api/live';
 import { boardQuery, settingsQuery } from '@/api/queries';
+import { DEV } from '@/build';
 import { AppSidebar } from '@/components/app-sidebar';
 import { useFaviconBadge } from '@/components/brand';
 import { PageFrame } from '@/components/page-frame';
@@ -27,6 +28,7 @@ import { RemindHost } from '@/features/reminders/remind-host';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { ShortcutsHost } from '@/features/shortcuts/shortcuts-host';
+import { useSwitcherKey } from '@/features/switcher/switcher-store';
 import { NotifyHost } from '@/features/terminal/notify-host';
 import { useAppearance } from '@/hooks/use-appearance';
 import { useWindowTitle } from '@/hooks/use-document-title';
@@ -38,6 +40,7 @@ import { sidebarOpenFromCookie } from '@/lib/app';
 import { boardTally } from '@/lib/board';
 import { COLUMN_FRAME, COLUMN_WIDTH_KEY, columnWidth } from '@/lib/column';
 import { setTimePrefs } from '@/lib/format';
+import { parseSidebarVariant } from '@/lib/sidebar-variant';
 
 // The Sessions list in the column on the other pages: the Sessions page's chunk, after the first
 // paint (features/terminal/sessions-host.tsx).
@@ -77,6 +80,9 @@ function useFocusOnNavigate() {
       const main = document.getElementById('main');
       const active = document.activeElement;
       if (main && active && active !== document.body && main.contains(active)) return;
+      // The page's header holds its own actions (a session's views, Pin, its menu): a control
+      // there that has the focus keeps it, as one in the page does.
+      if (active?.closest('header[data-app-header]')) return;
       // A row of the Sessions list in the column keeps it (j, k, the arrows and Enter open
       // sessions from the list, as they did when the list was in the page).
       if (active?.closest('[data-column-list]')) return;
@@ -106,6 +112,19 @@ function useFocusOnNavigate() {
 }
 
 /**
+ * In development, `?sidebar=a` or `b` shows a variant of the sidebar to choose from
+ * (docs/design/sidebar-variants.md): read once, put on <html> as `data-sidebar-variant`, whose
+ * blocks in app.css restyle the column. No setting and nothing stored; a build never reads it.
+ */
+function useSidebarVariant(): void {
+  useEffect(() => {
+    if (!DEV) return;
+    const variant = parseSidebarVariant(window.location.search);
+    if (variant) document.documentElement.dataset.sidebarVariant = variant;
+  }, []);
+}
+
+/**
  * The app: the sidebar beside the page, live updates, the theme and the appearance, the window's
  * title and icon, the palette and the shortcuts overlay.
  */
@@ -127,6 +146,9 @@ export function RootLayout(): ReactNode {
   useFocusOnNavigate();
   // The key listener, which is no component, reads the mode from here (lib/modes.ts KEYS).
   publishMode(useMode().ctx);
+  // ⌘O opens the header's session switcher (features/switcher/).
+  useSwitcherKey();
+  useSidebarVariant();
   useShortcuts('everywhere', {
     help: () => setShortcutsOpen(true),
     // Plain Everything, as the sidebar's link goes: no filters, the default view.

@@ -220,6 +220,95 @@ export const BOX = {
   interruptFailed: 'Could not interrupt',
 } as const;
 
+/**
+ * A session's prepared prompts: written in the box and set aside to send later, one at a time
+ * (lib/prepared-prompts.ts). "Prepared" is the concept's one word; Set aside is the action.
+ */
+export const PREPARED = {
+  setAside: 'Set aside',
+  /** The palette's entry and the key's name. */
+  setAsideThis: 'Set aside this prompt',
+  setAsideHint: 'Keep it in this session’s prepared prompts, to send later; the box empties',
+  list: 'Prepared prompts',
+  count: (n: number) => plural(n, 'prepared prompt', 'prepared prompts'),
+  show: 'Show them',
+  hide: 'Hide them',
+  files: (n: number) => plural(n, 'file', 'files'),
+  sendNow: 'Send now',
+  edit: 'Edit',
+  editNote: 'Back into the box; what the box holds is set aside in its place',
+  save: 'Save…',
+  moveUp: 'Move up',
+  moveDown: 'Move down',
+  first: 'Already first',
+  last: 'Already last',
+  delete: 'Delete',
+  menuFor: (line: string) => `Prepared prompt: ${line}`,
+  deleted: 'Prepared prompt deleted',
+  undo: 'Undo',
+  /** Undo could not put it back: the list is full meanwhile. */
+  undoFull: 'Not put back: the list is full.',
+  refused: {
+    empty: 'Nothing to set aside: write a prompt first.',
+    adding: 'A file is still being attached: wait for it.',
+    full: 'At most 20 prepared prompts a session: send or delete one first.',
+    long: 'A prepared prompt holds at most 20,000 characters.',
+    store:
+      'Not set aside: this browser’s storage is full or closed to the page. The prompt stays in the box.',
+  },
+  /** Send now while the session cannot take a prompt: the box's own words, else these. */
+  cannotSend: 'The session cannot take a prompt now.',
+  /** Send now failed: the prompt is back in the list. */
+  notSent: 'Not sent: it is back in the prepared prompts.',
+  /** Kept in this browser, with the draft. */
+  kept: 'Kept in this browser with the session’s draft; nothing is sent by itself.',
+} as const;
+
+/** Saved prompts: the owner's own texts, kept by the server, put into any session's box. */
+export const SAVED = {
+  picker: 'Saved prompts',
+  pickerHint: 'Put a saved prompt into the box, at the caret',
+  search: 'Search saved prompts',
+  none: 'No saved prompt yet: Save one from the box’s menu or a prepared prompt’s.',
+  noMatch: 'No saved prompt holds that.',
+  loading: 'Reading…',
+  failed: 'Could not read the saved prompts',
+  thisProject: 'This project',
+  everywhere: 'Everywhere',
+  projectGroup: (name: string) => `This project: ${name}`,
+  save: 'Save…',
+  saveThis: 'Save this prompt',
+  saveTitle: 'Save prompt',
+  editTitle: 'Edit saved prompt',
+  saveHint:
+    'A saved prompt can be put into the box of any session of this project, or of every one.',
+  name: 'Name',
+  text: 'Text',
+  where: 'Where',
+  noProject: 'This session belongs to no project: it is saved for everywhere.',
+  noFiles: (n: number) =>
+    `${plural(n, 'attached file', 'attached files')} ${n === 1 ? 'is' : 'are'} not saved: a saved prompt holds text only.`,
+  tooLong: 'A saved prompt holds at most 20,000 characters.',
+  nameNeeded: 'Give it a name.',
+  textNeeded: 'Write the prompt’s text.',
+  saveButton: 'Save',
+  cancel: 'Cancel',
+  saved: (name: string) => `Saved “${name}”`,
+  changed: (name: string) => `Changed “${name}”`,
+  saveFailed: 'Could not save the prompt',
+  edit: 'Edit…',
+  moveProject: 'Move to this project',
+  moveEverywhere: 'Move to Everywhere',
+  inProject: 'Already in this project',
+  inEverywhere: 'Already everywhere',
+  delete: 'Delete',
+  deleted: (name: string) => `Deleted “${name}”`,
+  undo: 'Undo',
+  changeFailed: 'Could not change the saved prompt',
+  used: (n: number) => (n === 0 ? 'Not used yet' : `Used ${plural(n, 'time', 'times')}`),
+  menuFor: (name: string) => `Saved prompt: ${name}`,
+} as const;
+
 /** Where an "always" choice is saved (a permission update's destination). */
 const SAVED_IN: Record<string, string> = {
   session: 'for this session only',

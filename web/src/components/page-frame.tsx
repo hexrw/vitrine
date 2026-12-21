@@ -10,6 +10,7 @@ import {
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
 import { lastBoardSearch } from '@/features/board/last-search';
+import type { SwitcherCurrent } from '@/features/switcher/session-switcher';
 import { useMode } from '@/hooks/use-mode';
 import { EVERYTHING, SESSIONS_PAGE } from '@/lib/glossary';
 import { pageShows } from '@/lib/modes';
@@ -26,6 +27,7 @@ export function PageFrame({
   underBoard = true,
   parents,
   actions,
+  session = null,
   children,
 }: {
   /** The last breadcrumb: this page. Null on Everything, which is the root. */
@@ -35,6 +37,8 @@ export function PageFrame({
   /** The pages above this one, as links, when it sits under another page than Everything. */
   parents?: readonly React.ReactElement[];
   actions?: React.ReactNode;
+  /** The session the page shows: with the session switcher shown, its button is the title. */
+  session?: SwitcherCurrent | null;
   children: React.ReactNode;
 }) {
   const trail = parents ?? [];
@@ -42,7 +46,7 @@ export function PageFrame({
   const home = pageShows('/everything', useMode().ctx);
   return (
     <>
-      <AppHeader actions={actions}>
+      <AppHeader actions={actions} session={session}>
         <Breadcrumb>
           <BreadcrumbList className="flex-nowrap">
             {trail.map((link, i) => (

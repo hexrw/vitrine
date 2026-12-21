@@ -254,6 +254,19 @@ export const SESSIONS_PAGE = 'Sessions';
 export const SESSIONS_ABOUT = 'Claude Code running in Vitrine';
 /** Starting one, from the Sessions page or from a ticket's page. */
 export const NEW_SESSION = 'New session';
+/**
+ * The header's session switcher (features/switcher/): the Sessions list in a popover, shown while
+ * the column's list is out of sight. Its button, its key and the palette say its name.
+ */
+export const SWITCHER = {
+  name: 'Switch session',
+  find: 'Find a session',
+  none: 'No session matches.',
+  loading: 'Loading the sessions…',
+  current: 'open now',
+  unseen: 'new since you looked',
+  all: 'All sessions',
+} as const;
 
 /**
  * What a session needs the owner to do outside the conversation (post a comment, send a
