@@ -1,5 +1,7 @@
 // Every keyboard shortcut in the app, by screen, in words: what the ? overlay lists and the
 // palette finds. The keys themselves are in keymap.ts.
+
+import { PALETTE_NAME } from './glossary';
 import { KEYMAP, type KeyBinding, SCOPES, type ShortcutId, type ShortcutScope } from './keymap';
 
 export { bindingsFor, type ShortcutId, type ShortcutScope, shortcutFor } from './keymap';
@@ -43,7 +45,7 @@ const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
 
 const LABEL: Record<ShortcutId, string> = {
   help: 'Show these shortcuts',
-  palette: 'Go to a session, a page or an action, or search everything',
+  palette: PALETTE_NAME,
   helper: 'Ask the helper: find a session, open a page, change a setting',
   sidebar: 'Show or hide the sidebar',
   switcher:

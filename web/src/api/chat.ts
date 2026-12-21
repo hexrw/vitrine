@@ -4,6 +4,7 @@
 // come on demand. What the session does now comes from its event stream, open while the view
 // shows. Prompts, Esc, the input box's draft and the answers to held requests go through the
 // terminal bridge with the terminal token (hostedApi).
+
 import type {
   AutoAcceptVia,
   ChatAnswer,
@@ -33,6 +34,7 @@ import { useEffect, useState } from 'react';
 import { addOlder, type HeldConversation, mergeConversation } from '@/lib/conversation';
 import { api, jsonBody } from './client';
 import { hostedApi } from './hosted';
+import { holdStream } from './page-shown';
 
 const BUSY_MS = 1500;
 const QUIET_MS = 10_000;
@@ -134,7 +136,7 @@ export function useChatLive(id: string | null, on = true): ChatLiveState | null 
   const [state, setState] = useState<ChatLiveState | null>(null);
   useEffect(() => {
     if (!id || !on) return;
-    const source = new EventSource(`/api/sessions/${enc(id)}/chat/events`);
+    let source: EventSource | null = null;
     const onLive = (event: MessageEvent) => {
       try {
         setState(JSON.parse(String(event.data)) as ChatLiveState);
@@ -142,10 +144,22 @@ export function useChatLive(id: string | null, on = true): ChatLiveState | null 
         // a broken event: the next one says it all again
       }
     };
-    source.addEventListener('live', onLive);
+    const connect = () => {
+      if (source) return;
+      source = new EventSource(`/api/sessions/${enc(id)}/chat/events`);
+      source.addEventListener('live', onLive);
+    };
+    const disconnect = () => {
+      source?.removeEventListener('live', onLive);
+      source?.close();
+      source = null;
+    };
+    connect();
+    // A remote client's page lets it go while hidden and opens it again as it shows (page-shown.ts).
+    const release = holdStream({ close: disconnect, open: connect });
     return () => {
-      source.removeEventListener('live', onLive);
-      source.close();
+      release();
+      disconnect();
     };
   }, [id, on]);
   return state?.sessionId === id ? state : null;

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { RemoteDevice, RemoteStatusResponse } from '@shared/types';
 import { REMOTE } from './glossary-remote';
 import {
+  addressParts,
   asksWho,
   countdown,
   deviceLine,
@@ -97,5 +98,22 @@ describe('the code', () => {
     for (const caller of ['device', 'local', 'outside'] as const) {
       expect(firstScreen('https:', { caller })).toBe('app');
     }
+  });
+});
+
+describe('addressParts', () => {
+  test('the host to type without https://, the full address to copy and scan', () => {
+    expect(addressParts('https://mac.example.ts.net')).toEqual({
+      host: 'mac.example.ts.net',
+      full: 'https://mac.example.ts.net',
+    });
+  });
+
+  test('a trailing slash and spaces are dropped from the host', () => {
+    expect(addressParts(' https://mac.example.ts.net/ ').host).toBe('mac.example.ts.net');
+  });
+
+  test('an address without a scheme is its own host', () => {
+    expect(addressParts('mac.example.ts.net').host).toBe('mac.example.ts.net');
   });
 });

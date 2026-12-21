@@ -1,0 +1,35 @@
+// Whether this page has the phone layout (lib/phone.ts isPhoneLayout), read from the browser: a
+// paired device, or a touch screen narrower than 640 px. Read again as the window's width crosses
+// 640 px or the pointer changes. The shell marks <html> with `data-phone` while it holds, so CSS
+// hangs on it too (the `phone:` variant in app.css).
+import { useSyncExternalStore } from 'react';
+import { isPairedDevice } from '@/features/remote/caller';
+import { isPhoneLayout, PHONE_WIDTH } from '@/lib/phone';
+
+const COARSE = '(pointer: coarse)';
+const NARROW = `(max-width: ${PHONE_WIDTH - 0.02}px)`;
+
+const matches = (query: string): boolean => window.matchMedia?.(query).matches ?? false;
+
+/** The phone layout now, for code outside components. */
+export function phoneNow(): boolean {
+  return isPhoneLayout({
+    paired: isPairedDevice(),
+    coarse: matches(COARSE),
+    width: window.innerWidth,
+  });
+}
+
+function subscribe(listener: () => void): () => void {
+  const queries = [COARSE, NARROW]
+    .map((q) => window.matchMedia?.(q))
+    .filter((q): q is MediaQueryList => Boolean(q));
+  for (const q of queries) q.addEventListener('change', listener);
+  return () => {
+    for (const q of queries) q.removeEventListener('change', listener);
+  };
+}
+
+export function usePhoneLayout(): boolean {
+  return useSyncExternalStore(subscribe, phoneNow);
+}

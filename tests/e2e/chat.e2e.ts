@@ -2157,12 +2157,41 @@ test('what the next prompt carries: the answers waiting for it above the box, wi
     // they were read just now.
     await answer(slash, 'Yes, once, lengthwise');
     await expect(next).toContainText('Your next prompt carries 1 answer', { timeout: 20_000 });
+    // A question the owner adds now: the prompt hook also tells the session of the owner's change
+    // and of what is open, two notes for the session beside the answer for the person.
+    await ask('Rest the dough overnight?');
     await box.fill('Start the dough');
     await box.press('Enter');
-    await expect(sentWith.last()).toContainText('Sent with this prompt: your answer to q3', {
+    const last = sentWith.last();
+    await expect(last).toContainText('Sent with this prompt: your answer to q3', {
       timeout: 20_000,
     });
     await expect(next).toHaveCount(0);
+    // The answer, for the person, stays in sight; the session's notes fold into one closed line.
+    await expect(last.locator('[data-hook-note-for="person"]')).toContainText(
+      'Sent with this prompt: your answer to q3',
+    );
+    const folded = last.locator('[data-hook-notes]');
+    await expect(folded).toHaveCount(1);
+    const toggle = folded.getByRole('button', {
+      name: /^Vitrine added \d+ notes for the session$/,
+    });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(folded.locator('[data-hook-note]')).toHaveCount(0);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const notes = folded.locator('[data-hook-note]');
+    await expect(notes.filter({ hasText: 'Vitrine: open for the owner: q4' })).toHaveCount(1);
+    await expect(
+      notes.filter({ hasText: 'by the owner: "Rest the dough overnight?"' }),
+    ).toHaveCount(1);
+    // Opened in place: the answer's line is still there, its text still behind its own Show.
+    await expect(last.locator('[data-hook-note-for="person"]')).toContainText(
+      'Sent with this prompt: your answer to q3',
+    );
+    await expect(last.locator('[data-hook-note-for="person"]')).not.toContainText(
+      'open for the owner',
+    );
   } finally {
     rmSync(flag, { force: true });
     await hosted.remove();

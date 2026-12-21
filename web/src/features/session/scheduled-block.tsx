@@ -7,7 +7,7 @@
 import type { CarryOnView, WakeUpView } from '@shared/types';
 import { AlarmClock, MoonStar } from 'lucide-react';
 import { toast } from 'sonner';
-import { useCarryOn, useWakeUpAction } from '@/api/lifecycle';
+import { useWakeUpAction } from '@/api/lifecycle';
 import { Button } from '@/components/ui/button';
 import { useNow } from '@/hooks/use-now';
 import { carryOnLine } from '@/lib/after-sleep';
@@ -15,6 +15,7 @@ import { ago, clockTime } from '@/lib/format';
 import { AFTER_SLEEP, WAKE_UP } from '@/lib/glossary-terminal';
 import { cn } from '@/lib/utils';
 import { costSentence, inWords, stateWords, whenWords } from '@/lib/wake-ups';
+import { useCarryOnAction } from './use-carry-on';
 
 export function ScheduledBlock({
   wakeUps,
@@ -25,15 +26,11 @@ export function ScheduledBlock({
 }) {
   const now = useNow();
   const act = useWakeUpAction();
-  const carry = useCarryOn();
+  const carry = useCarryOnAction();
   const wakes = wakeUps ?? [];
   const carried = carryOns ?? [];
   if (wakes.length === 0 && carried.length === 0) return null;
-  const carryOn = (c: CarryOnView) =>
-    carry.mutate(c.id, {
-      onSuccess: () => toast.success(AFTER_SLEEP.carriedOn),
-      onError: (error) => toast.error(`${AFTER_SLEEP.failed}: ${error.message}`),
-    });
+  const carryOn = (c: CarryOnView) => carry.run(c.id);
   const run = (w: WakeUpView, action: 'now' | 'cancel') =>
     act.mutate(
       { id: w.id, action },
@@ -109,7 +106,7 @@ export function ScheduledBlock({
                   size="sm"
                   variant="outline"
                   title={AFTER_SLEEP.carryOnNote}
-                  disabled={carry.isPending}
+                  disabled={carry.pending}
                   onClick={() => carryOn(c)}
                 >
                   {AFTER_SLEEP.carryOn}

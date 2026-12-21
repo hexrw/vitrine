@@ -182,12 +182,13 @@ test('a phone at 390 px is simple whatever the setting; a narrow desktop window 
     await expect(line).toContainText('This page is part of Advanced mode.');
     await expect(line).toContainText('A phone always shows the simple view.');
     await expect(line.getByRole('button')).toHaveCount(0);
-    // The drawer lists the simple pages only, and no switch.
-    await tab.getByRole('button', { name: 'Toggle Sidebar' }).first().click();
-    const drawer = tab.locator('[data-sidebar="sidebar"][data-mobile="true"]');
-    await expect(drawer.locator('[data-column-icon="sessions"]')).toBeVisible();
-    await expect(drawer.locator('[data-column-icon="board"]')).toHaveCount(0);
-    await expect(drawer.locator('[data-mode-switch]')).toHaveCount(0);
+    // The bar and its More sheet (the phone's column) list the simple pages only, and no switch.
+    await expect(tab.locator('[data-bar-entry="sessions"]')).toBeVisible();
+    await tab.locator('[data-bar-entry="more"]').click();
+    const more = tab.locator('[data-phone-more]');
+    await expect(more.locator('[data-more-entry="usage"]')).toBeVisible();
+    await expect(more.locator('[data-more-entry="board"]')).toHaveCount(0);
+    await expect(tab.locator('[data-mode-switch]')).toHaveCount(0);
   } finally {
     await phone.close();
   }

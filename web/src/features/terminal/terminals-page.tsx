@@ -76,6 +76,7 @@ import { claimList, useColumnSlot } from '@/components/column-slot';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { IconMark } from '@/components/icon-mark';
+import { SheetEntries, SheetMenu } from '@/components/sheet-menu';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -109,11 +110,12 @@ import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle, usePageWaiting } from '@/hooks/use-document-title';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { useStored } from '@/hooks/use-stored';
 import { loadChatView, loadHomePane } from '@/lazy';
 import { canChange } from '@/lib/answers';
 import { listView } from '@/lib/column';
-import { REMOVE_FOR_GOOD, SESSIONS_PAGE } from '@/lib/glossary';
+import { PHONE, REMOVE_FOR_GOOD, SESSIONS_PAGE } from '@/lib/glossary';
 import { PANEL } from '@/lib/glossary-activity';
 import { BOX, CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
@@ -155,6 +157,7 @@ import { takeFocus } from '@/lib/return-focus';
 import { focusAfter } from '@/lib/row-menu';
 import { groupChoices, innerKey, keysAround, moveGroup, newGroupName } from '@/lib/session-groups';
 import { LIST_VIEW_KEY, listShown } from '@/lib/session-switcher';
+import { type SessionView, viewEntries } from '@/lib/session-views';
 import { slotRole } from '@/lib/slot';
 import {
   DEFAULT_VIEW,
@@ -404,7 +407,10 @@ export function TerminalsPage({
   const settings = useQuery(settingsQuery).data?.settings;
   // Chat | Terminal: two views of the open session (features/chat/pane-switch.tsx).
   const chatInput = useRef<HTMLTextAreaElement>(null);
-  const [storedPane, setStoredPane] = usePaneView(settings?.sessionDefaultView);
+  // On a phone a session opens on its chat unless this browser chose the terminal (docs/web.md,
+  // "On a phone"): the default view set at the desk is the desk's.
+  const phone = usePhoneLayout();
+  const [storedPane, setStoredPane] = usePaneView(phone ? 'chat' : settings?.sessionDefaultView);
   // A screen of Claude Code's own the chat cannot draw (/model, /login...): the terminal shows for
   // it, not stored, and the chat again once Claude no longer waits on it (docs/chat.md).
   const [screenFor, setScreenFor] = useState<{
@@ -1238,6 +1244,31 @@ export function TerminalsPage({
 
   // A session open: its bar is the page's header.
   const barOpen = Boolean(id && current && look);
+  // The bar's menu entries, in the dropdown at a desk and in the sheet on a phone.
+  const barMenuBody = (of: HostedSession) => (
+    <BarMenuEntries
+      session={of}
+      ctx={{
+        daemon,
+        open: true,
+        chosen: chosen.includes(of.id),
+        unseen: false,
+        activityOpen: panelOpen,
+        full,
+        list: listState,
+        view: paneView,
+        groups: groupsOf(of),
+      }}
+      actions={actions}
+      startRename={(s) => {
+        keepFocus.of = true;
+        setBarMenu(null);
+        setBarRenaming(s.id);
+      }}
+      selection={selected}
+      asShown={asShown}
+    />
+  );
   const box = (
     <section
       ref={boxRef}
@@ -1247,6 +1278,8 @@ export function TerminalsPage({
         // a part of the window). Clipped, not hidden: a control taking the focus never scrolls it.
         '@container/pane flex min-h-0 min-w-0 flex-1 flex-col overflow-clip rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
         !id && !home && 'max-md:hidden',
+        // On a phone the Sessions page is the list, full width: no home pane over it.
+        !id && 'phone:hidden',
         home && 'max-md:order-first max-md:max-h-[60%] max-md:flex-none',
         full &&
           'fixed inset-0 z-50 rounded-none border-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
@@ -1271,67 +1304,71 @@ export function TerminalsPage({
               variant="ghost"
               size="icon-sm"
               className={cn('md:hidden pointer-coarse:size-11', full && 'hidden')}
+              data-phone-keep=""
               aria-label={TERMINAL.back}
               onClick={() => go(null, false)}
             >
               <ChevronLeft aria-hidden="true" />
             </Button>
             <StateMark state={stateOf(current)} label={look.label} className="ml-1" />
-            {barRenaming === current.id ? (
-              <RenameField
-                className="min-w-24 flex-1 @max-xl/pane:min-w-[45%]"
-                title={current.title ?? ''}
-                placeholder={automaticTitle(current)}
-                onDone={(next, how) => {
-                  setBarRenaming(null);
-                  if (next !== null) actions.rename(current, next.trim() || null);
-                  // Saved or put back from the keyboard: the keys go back to the terminal.
-                  if (how !== 'blur') terminal.current?.focus();
-                }}
-              />
-            ) : (
-              <BarTitle
-                switcher={switcherInBar}
-                current={{
-                  title: hostedTitle(current),
-                  icon: current.icon,
-                  seed: current.claudeSessionId ?? current.id,
-                }}
-                mark={
-                  <IconMark
-                    icon={current.icon}
-                    label={rowTitle(current).name}
-                    seed={current.claudeSessionId ?? current.id}
-                  />
-                }
-              >
-                <span data-terminal-title="" className="block truncate font-medium">
-                  {hostedTitle(current)}
-                </span>
-                {/* While the terminal has the focus, its line names the key that leaves it, in
+            {/* On a phone the bar keeps Back, this and its one menu (app.css). */}
+            <div data-phone-keep="" className="contents">
+              {barRenaming === current.id ? (
+                <RenameField
+                  className="min-w-24 flex-1 @max-xl/pane:min-w-[45%]"
+                  title={current.title ?? ''}
+                  placeholder={automaticTitle(current)}
+                  onDone={(next, how) => {
+                    setBarRenaming(null);
+                    if (next !== null) actions.rename(current, next.trim() || null);
+                    // Saved or put back from the keyboard: the keys go back to the terminal.
+                    if (how !== 'blur') terminal.current?.focus();
+                  }}
+                />
+              ) : (
+                <BarTitle
+                  switcher={switcherInBar}
+                  current={{
+                    title: hostedTitle(current),
+                    icon: current.icon,
+                    seed: current.claudeSessionId ?? current.id,
+                  }}
+                  mark={
+                    <IconMark
+                      icon={current.icon}
+                      label={rowTitle(current).name}
+                      seed={current.claudeSessionId ?? current.id}
+                    />
+                  }
+                >
+                  <span data-terminal-title="" className="block truncate font-medium">
+                    {hostedTitle(current)}
+                  </span>
+                  {/* While the terminal has the focus, its line names the key that leaves it, in
                     place of the details: the same box, so nothing in the bar moves as the focus
                     comes and goes (a click that blurs the terminal lands where it was aimed). */}
-                <span
-                  data-terminal-line=""
-                  className={cn(
-                    'block h-4 truncate text-xs leading-4 [&_kbd]:h-4 [&_kbd]:bg-fill',
-                    look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
-                  )}
-                >
-                  {`${look.label} · `}
-                  {focused && !screenless ? (
-                    <>
-                      <span className="pointer-coarse:hidden">
-                        <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
-                      </span>
-                      <span className="pointer-fine:hidden">{barDetails}</span>
-                    </>
-                  ) : (
-                    barDetails
-                  )}
-                </span>
-              </BarTitle>
-            )}
+                  <span
+                    data-terminal-line=""
+                    className={cn(
+                      'block h-4 truncate text-xs leading-4 [&_kbd]:h-4 [&_kbd]:bg-fill',
+                      look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
+                    )}
+                  >
+                    {`${look.label} · `}
+                    {focused && !screenless ? (
+                      <>
+                        <span className="pointer-coarse:hidden">
+                          <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
+                        </span>
+                        <span className="pointer-fine:hidden">{barDetails}</span>
+                      </>
+                    ) : (
+                      barDetails
+                    )}
+                  </span>
+                </BarTitle>
+              )}
+            </div>
             {/* The marks that may go: one line, those that do not fit wrap out of sight. */}
             <div
               data-bar-facts=""
@@ -1493,60 +1530,76 @@ export function TerminalsPage({
                 {full ? TERMINAL.leaveFullWindow : TERMINAL.fullWindow} (F)
               </TooltipContent>
             </Tooltip>
-            <DropdownMenu
-              open={barMenu === current.id}
-              onOpenChange={(open) => {
-                setBarMenu(open ? current.id : null);
-                if (open) setSelected(terminal.current?.hasSelection() ?? false);
-              }}
-            >
-              <DropdownMenuTrigger asChild>
+            {phone ? (
+              // On a phone the bar's one menu is a sheet holding the views and the session's
+              // actions (docs/web.md, "On a phone").
+              <>
                 <Button
                   variant="ghost"
                   size="icon-sm"
+                  data-phone-keep=""
+                  data-session-menu=""
+                  aria-haspopup="dialog"
+                  aria-expanded={barMenu === current.id}
                   className="pointer-coarse:size-11"
-                  aria-label={`${hostedTitle(current)}: more`}
+                  aria-label={`${hostedTitle(current)}: ${PHONE.sessionMenu}`}
+                  onClick={() => {
+                    setSelected(terminal.current?.hasSelection() ?? false);
+                    setBarMenu(current.id);
+                  }}
                 >
                   <Ellipsis aria-hidden="true" />
                 </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                className="min-w-56 max-w-[min(22rem,calc(100vw-1rem))]"
-                onCloseAutoFocus={(event) => {
-                  // Rename's field, or a dialog an entry opened, keeps the focus.
-                  const active = document.activeElement;
-                  const away =
-                    active && active !== document.body && !active.closest('[role="menu"]');
-                  if (!keepFocus.current && !away) return;
-                  keepFocus.current = false;
-                  event.preventDefault();
+                <SheetMenu
+                  open={barMenu === current.id}
+                  onOpenChange={(open) => setBarMenu(open ? current.id : null)}
+                  label={hostedTitle(current)}
+                >
+                  <SheetEntries<SessionView>
+                    heading={PHONE.views}
+                    entries={viewEntries(paneView, Boolean(current.claudeSessionId))}
+                    run={(view) =>
+                      view === 'overview' ? openOverview(current) : setPaneView(view)
+                    }
+                  />
+                  {barMenuBody(current)}
+                </SheetMenu>
+              </>
+            ) : (
+              <DropdownMenu
+                open={barMenu === current.id}
+                onOpenChange={(open) => {
+                  setBarMenu(open ? current.id : null);
+                  if (open) setSelected(terminal.current?.hasSelection() ?? false);
                 }}
               >
-                <BarMenuEntries
-                  session={current}
-                  ctx={{
-                    daemon,
-                    open: true,
-                    chosen: chosen.includes(current.id),
-                    unseen: false,
-                    activityOpen: panelOpen,
-                    full,
-                    list: listState,
-                    view: paneView,
-                    groups: groupsOf(current),
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="pointer-coarse:size-11"
+                    aria-label={`${hostedTitle(current)}: more`}
+                  >
+                    <Ellipsis aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  className="min-w-56 max-w-[min(22rem,calc(100vw-1rem))]"
+                  onCloseAutoFocus={(event) => {
+                    // Rename's field, or a dialog an entry opened, keeps the focus.
+                    const active = document.activeElement;
+                    const away =
+                      active && active !== document.body && !active.closest('[role="menu"]');
+                    if (!keepFocus.current && !away) return;
+                    keepFocus.current = false;
+                    event.preventDefault();
                   }}
-                  actions={actions}
-                  startRename={(s) => {
-                    keepFocus.current = true;
-                    setBarMenu(null);
-                    setBarRenaming(s.id);
-                  }}
-                  selection={selected}
-                  asShown={asShown}
-                />
-              </DropdownMenuContent>
-            </DropdownMenu>
+                >
+                  {barMenuBody(current)}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
           <NoticeStrip sessionId={current.claudeSessionId} className="mx-2 mt-2" />
           <HeavyNotice
@@ -1621,6 +1674,7 @@ export function TerminalsPage({
                       inputRef={chatInput}
                       onTerminal={showForScreen}
                       find={findAsk}
+                      bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
                     />
                   </Suspense>
                 </PartBoundary>
@@ -1803,7 +1857,8 @@ export function TerminalsPage({
     );
   }
   return (
-    <div className="flex h-dvh min-h-0 flex-col">
+    // On a phone the bar at the bottom takes its part of the height (--phone-bar, app.css).
+    <div className="flex h-dvh min-h-0 flex-col phone:h-[calc(100dvh-var(--phone-bar))]">
       <PageTitle
         title={current ? `${hostedTitle(current)} – ${SESSIONS_PAGE}` : SESSIONS_PAGE}
         waiting={list.data ? needs : null}

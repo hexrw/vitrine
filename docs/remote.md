@@ -27,7 +27,7 @@ A request `tailscale serve` forwards to this server's port by any other entry (a
 
 `src/server/remote/switch.ts`, with its routes in `src/server/remote/routes.ts`.
 
-- **On:** the first time, the owner confirms that the Mac's name enters public certificate logs (a certificate is asked for the name; only the name becomes public, nothing outside the private network can reach the Mac). Then the way in checks, serves this server and reads it back; only then does the gate learn the remote name and the owner's login (`RemoteSwitch.turnOn`), so its checks 3 to 8 go live. The address is `https://<name>`.
+- **On:** the first time, the owner confirms that the Mac's name enters public certificate logs (a certificate is asked for the name; only the name becomes public, nothing outside the private network can reach the Mac). Then the way in checks, serves this server and reads it back; only then does the gate learn the remote name and the owner's login (`RemoteSwitch.turnOn`), so its checks 3 to 8 go live. The address is `https://<name>`. While on, Settings shows it as its own block to take to a phone: the host name large and selectable (the phone's app adds `https://` itself), the full address under it, Copy, and a QR code of the full address (error level M, dark on light in any theme; `web/src/features/settings/remote-address.tsx`, its own chunk with the generator `uqr`, `web/src/lib/qr-address.ts`).
 - **Off:** the gate forgets the name first (check 10: the next remote request is refused, every answer, stream and WebSocket a device holds open ends at once), the pairing code is forgotten, then the way in stops serving.
 - **State:** `remote.json` in the data folder (0600): on or off, the remote name and the owner's login recorded as it was turned on, since when, whether the warning was confirmed, and why it went off by itself. It is no setting: `vitrine settings`, the helper and `PATCH /api/settings` cannot write it.
 - **The server's start:** a stored On is believed only when the way in still serves this server under the same name and the owner's login is the same; until that is read, remote access is off. Otherwise it is off, with the reason shown in Settings, and what is served to this server is stopped.
@@ -95,4 +95,4 @@ tailscale serve --https=443 off
 
 ## Not built yet
 
-A QR code of the address (no QR part exists yet; it waits for the installed app), the cookie's renewal when "last seen" is written, a page of each device's records (they are listed under the device in Settings), and the installed app's own pairing.
+The cookie's renewal when "last seen" is written, a page of each device's records (they are listed under the device in Settings), and the installed app's own pairing.

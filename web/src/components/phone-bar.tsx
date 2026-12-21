@@ -1,0 +1,278 @@
+// The bar at the bottom of a phone (docs/web.md, "On a phone"): Sessions, To do with its count, the
+// Inbox with its unread count, and More, a sheet with New session, Search, the other pages the mode
+// shows, the helper, Settings and Refresh. It stands above the home indicator's safe area, marks the
+// current place, and hides while the on-screen keyboard is up or a chat's message box has the focus
+// (lib/phone.ts). The counts are the column's own badges, loaded after the first paint.
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation, useRouter } from '@tanstack/react-router';
+import {
+  Bot,
+  Command,
+  Ellipsis,
+  Inbox,
+  ListChecks,
+  type LucideIcon,
+  MessageCircleQuestion,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  SquareTerminal,
+} from 'lucide-react';
+import {
+  lazy,
+  type MouseEvent,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from 'react';
+import { usePatchSettings } from '@/api/mutations';
+import { settingsQuery } from '@/api/queries';
+import { ICON, NAME, THEMES } from '@/components/app-sidebar';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/lazy-sheet';
+import { Button } from '@/components/ui/button';
+import { setHelperOpen } from '@/features/helper/helper-store';
+import { setPaletteOpen } from '@/features/palette/palette-store';
+import { useMode } from '@/hooks/use-mode';
+import { nextTheme } from '@/lib/column';
+import {
+  ASK_HELPER,
+  COLUMN,
+  INBOX_PAGE,
+  MASTER,
+  NEW_SESSION,
+  PALETTE_NAME,
+  PHONE,
+  SESSIONS_PAGE,
+  TODO_PAGE,
+} from '@/lib/glossary';
+import {
+  BAR_ENTRIES,
+  type BarPlace,
+  barHidden,
+  barPlace,
+  keyboardUp,
+  type MoreAction,
+  type MoreEntry,
+  moreEntries,
+} from '@/lib/phone';
+import { cn } from '@/lib/utils';
+
+// The column's own counts (their chunks load after the first paint): one count, one rule.
+const TodoBadge = lazy(() => import('@/features/todo/todo-badge'));
+const InboxBadge = lazy(() => import('@/features/inbox/inbox-badge'));
+
+const BAR: Record<BarPlace, { label: string; icon: LucideIcon }> = {
+  sessions: { label: SESSIONS_PAGE, icon: SquareTerminal },
+  todo: { label: TODO_PAGE, icon: ListChecks },
+  inbox: { label: INBOX_PAGE, icon: Inbox },
+  more: { label: PHONE.more, icon: Ellipsis },
+};
+
+const ACTION: Record<Exclude<MoreAction, 'theme'>, { label: string; icon: LucideIcon }> = {
+  newSession: { label: NEW_SESSION, icon: Plus },
+  search: { label: COLUMN.search, icon: Search },
+  palette: { label: PALETTE_NAME, icon: Command },
+  master: { label: MASTER, icon: Bot },
+  helper: { label: ASK_HELPER, icon: MessageCircleQuestion },
+  settings: { label: COLUMN.settings, icon: Settings },
+  refresh: { label: PHONE.refresh, icon: RefreshCw },
+};
+
+const COUNT =
+  'pointer-events-none absolute -top-1.5 right-auto left-3 h-4 min-w-4 rounded-full bg-primary px-1 font-semibold text-[0.625rem] text-primary-foreground leading-4';
+
+/** Whether the on-screen keyboard is up, as the visual viewport says. */
+function useKeyboardUp(): boolean {
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const check = () =>
+      setUp(keyboardUp(document.documentElement.clientHeight, view.height * view.scale));
+    check();
+    view.addEventListener('resize', check);
+    return () => view.removeEventListener('resize', check);
+  }, []);
+  return up;
+}
+
+/** Whether a chat's message box has the focus. */
+function useBoxFocused(): boolean {
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      const active = document.activeElement;
+      setFocused(active instanceof HTMLElement && active.closest('[data-chat-input]') !== null);
+    };
+    // A focus leaving lands on the body first: look once it has settled.
+    const later = () => window.setTimeout(check, 0);
+    document.addEventListener('focusin', check);
+    document.addEventListener('focusout', later);
+    return () => {
+      document.removeEventListener('focusin', check);
+      document.removeEventListener('focusout', later);
+    };
+  }, []);
+  return focused;
+}
+
+export function PhoneBar(): ReactNode {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const pathname = useLocation({ select: (l) => l.pathname });
+  const settings = useQuery(settingsQuery).data?.settings;
+  const modes = useMode();
+  const patchSettings = usePatchSettings();
+  const theme = settings?.theme ?? 'system';
+  const [more, setMore] = useState(false);
+  const hidden = barHidden({ keyboard: useKeyboardUp(), boxFocused: useBoxFocused() });
+  const place = barPlace(pathname);
+
+  // The page keeps clear of the bar while it shows (--phone-bar in app.css).
+  useLayoutEffect(() => {
+    const html = document.documentElement;
+    html.dataset.phoneBar = hidden ? 'hidden' : 'shown';
+    return () => {
+      delete html.dataset.phoneBar;
+    };
+  }, [hidden]);
+
+  const go = (path: string) => router.history.push(path);
+  const follow = (path: string) => (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    go(path);
+  };
+  const choose = (entry: MoreEntry) => {
+    setMore(false);
+    if (entry.kind === 'page') return go(entry.path);
+    switch (entry.id) {
+      case 'newSession':
+        return go('/sessions?new=true');
+      case 'search':
+        return go('/search');
+      case 'palette':
+        return setPaletteOpen(true);
+      case 'master':
+        return go('/master');
+      case 'settings':
+        return go('/settings');
+      case 'helper':
+        return setHelperOpen(true);
+      case 'theme':
+        return patchSettings.mutate({ theme: nextTheme(theme) });
+      case 'refresh':
+        return void queryClient.invalidateQueries();
+    }
+  };
+  const entries = moreEntries(modes.ctx, {
+    master: settings?.master !== false,
+    helper: settings?.helper !== false,
+  });
+
+  return (
+    <>
+      <nav
+        aria-label={PHONE.bar}
+        data-phone-bar=""
+        className={cn(
+          'glass fixed inset-x-0 bottom-0 z-40 rounded-none border-t pb-[env(safe-area-inset-bottom)]',
+          hidden && 'hidden',
+        )}
+      >
+        <ul className="grid h-[3.5rem] grid-cols-4">
+          {BAR_ENTRIES.map((entry) => {
+            const { label, icon: Icon } = BAR[entry.place];
+            const current = place === entry.place;
+            const body = (
+              <>
+                <span className="relative">
+                  <Icon aria-hidden="true" className="size-5" />
+                  <Suspense fallback={null}>
+                    {entry.count === 'open' && <TodoBadge className={COUNT} />}
+                    {entry.count === 'unread' && <InboxBadge className={COUNT} />}
+                  </Suspense>
+                </span>
+                <span className="max-w-full truncate">{label}</span>
+              </>
+            );
+            const look = cn(
+              'flex h-full min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-none px-1 font-medium text-[0.6875rem] text-glass-ink-soft hover:bg-transparent',
+              current && 'text-primary',
+            );
+            return (
+              <li key={entry.place} className="min-w-0">
+                {entry.path ? (
+                  <Button asChild variant="ghost" className={look}>
+                    <a
+                      href={entry.path}
+                      data-bar-entry={entry.place}
+                      aria-current={current ? 'page' : undefined}
+                      onClick={follow(entry.path)}
+                    >
+                      {body}
+                    </a>
+                  </Button>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    data-bar-entry={entry.place}
+                    aria-haspopup="dialog"
+                    aria-expanded={more}
+                    aria-current={current ? 'page' : undefined}
+                    className={look}
+                    onClick={() => setMore(true)}
+                  >
+                    {body}
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      <Sheet open={more} onOpenChange={setMore}>
+        <SheetContent
+          side="bottom"
+          data-phone-more=""
+          aria-describedby={undefined}
+          className="max-h-[85dvh] gap-0 overflow-y-auto rounded-t-2xl pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        >
+          <SheetHeader className="pb-1">
+            <SheetTitle>{PHONE.moreTitle}</SheetTitle>
+          </SheetHeader>
+          <ul className="grid px-2 pb-2">
+            {entries.map((entry) => {
+              const key = entry.kind === 'page' ? entry.page : entry.id;
+              const { label, icon: Icon } =
+                entry.kind === 'page'
+                  ? { label: NAME[entry.page], icon: ICON[entry.page] }
+                  : entry.id === 'theme'
+                    ? {
+                        label: COLUMN.theme(THEMES[theme].label, THEMES[nextTheme(theme)].label),
+                        icon: THEMES[theme].icon,
+                      }
+                    : ACTION[entry.id];
+              return (
+                <li key={key}>
+                  <Button
+                    variant="ghost"
+                    data-more-entry={key}
+                    className="h-auto min-h-12 w-full justify-start gap-3 whitespace-normal py-2 text-left text-base"
+                    onClick={() => choose(entry)}
+                  >
+                    <Icon aria-hidden="true" className="size-5" />
+                    {label}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}

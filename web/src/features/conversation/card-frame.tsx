@@ -26,6 +26,7 @@ export function CardFrame({
   return (
     <Tag
       className={cn('grid min-w-0 gap-2 rounded-xl px-3.5 py-3', TONE[tone], className)}
+      data-card=""
       {...rest}
     >
       {title && (

@@ -33,6 +33,7 @@ import {
   Maximize2,
   MessageSquare,
   MessageSquareReply,
+  MoonStar,
   PanelLeftClose,
   Pencil,
   Play,
@@ -77,6 +78,7 @@ import {
 import { openIconPicker } from '../icons/picker-host';
 import { useOfferActions } from '../palette/page-actions';
 import { openRemind } from '../reminders/remind-store';
+import { useCarryOnAction } from '../session/use-carry-on';
 import { onMac } from '../shortcuts/keys-view';
 import { copyText } from './clipboard';
 import type { SessionListActions } from './session-list';
@@ -102,6 +104,7 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   compact: FoldVertical,
   wakeUpNow: AlarmClockCheck,
   cancelWakeUp: AlarmClockOff,
+  carryOn: MoonStar,
   autoAccept: ShieldCheck,
   rename: Pencil,
   changeIcon: Shapes,
@@ -161,6 +164,7 @@ export function useSessionRunner(
   via: AutoAcceptVia,
 ) {
   const navigate = useNavigate();
+  const carryOn = useCarryOnAction();
   return (s: HostedSession, id: SessionAction | BarAction, arg?: string): void => {
     switch (id) {
       case 'open':
@@ -225,6 +229,9 @@ export function useSessionRunner(
         return;
       case 'cancelWakeUp':
         actions.wakeUp(s, 'cancel');
+        return;
+      case 'carryOn':
+        if (s.carryOn?.state === 'held') carryOn.run(s.carryOn.id);
         return;
       case 'keepAwake':
         actions.keepAwake(s, s.keepAwake !== true);

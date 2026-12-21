@@ -15,8 +15,10 @@ import {
 } from './composio-apps';
 import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
 import { EVERYTHING, IMPROVE_ACTIONS, SWITCHER } from './glossary';
+import { CHAT } from './glossary-chat';
 import { DECIDE, IMPROVE } from './glossary-improvements';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
+import { AFTER_SLEEP } from './glossary-terminal';
 import { CONNECTIONS } from './glossary-tickets';
 import { MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
 import {
@@ -43,6 +45,7 @@ import {
   type SessionMenuContext,
   sessionMenu,
 } from './session-menu';
+import { viewEntries } from './session-views';
 import { matchesText } from './settings-page';
 import { findShortcuts, SHORTCUT_GROUPS } from './shortcuts';
 import { todoMenu, todoPaletteEntries, todoViewOf } from './todo-menu';
@@ -694,5 +697,63 @@ describe('the header’s session switcher', () => {
       .flat()
       .filter((b) => b.id !== 'switcher' && b.keys.some((k) => k.toLowerCase() === 'mod+o'));
     expect(others).toEqual([]);
+  });
+});
+
+describe("a phone's header menu: the views", () => {
+  test('named as the switch names them, the one in view checked, in the open group', () => {
+    const entries = viewEntries('chat', true);
+    expect(entries.map((e) => e.label)).toEqual([CHAT.overview, CHAT.chat, CHAT.terminal]);
+    expect(entries.filter((e) => e.checked).map((e) => e.id)).toEqual(['chat']);
+    for (const e of entries) expect(e.group).toBe('open');
+  });
+  test('no Overview while the session’s Claude session is not known, unless it is in view', () => {
+    expect(viewEntries('terminal', false).map((e) => e.id)).toEqual(['chat', 'terminal']);
+    expect(viewEntries('overview', false).map((e) => e.id)).toEqual([
+      'overview',
+      'chat',
+      'terminal',
+    ]);
+  });
+});
+
+describe('Carry on after the Mac slept, where a person looks', () => {
+  const carryOn = {
+    id: 'c1',
+    state: 'held' as const,
+    why: 'cache-gone',
+    stoppedAt: 1,
+    at: null,
+    by: null,
+    cache: null,
+    tokens: null,
+    coldUsd: null,
+  };
+
+  test('the row’s menu, the session page’s and the palette call it by the button’s name', () => {
+    const row = sessionMenu(hosted({ state: 'sleeping', status: null, carryOn }), {
+      daemon: true,
+      open: false,
+      chosen: false,
+      unseen: false,
+    }).find((e) => e.id === 'carryOn');
+    const page = pageMenu(
+      { archived: false, prUrl: null },
+      { rename: false, resume: false, carryOn: true },
+    ).find((e) => e.id === 'carryOn');
+    expect(row?.label).toBe(AFTER_SLEEP.carryOn);
+    expect(page?.label).toBe(AFTER_SLEEP.carryOn);
+    expect(AFTER_SLEEP.palette('Notes').startsWith(AFTER_SLEEP.paletteName)).toBe(true);
+    expect(matchesText(AFTER_SLEEP.palette('Notes'), 'carry on')).toBe(true);
+  });
+
+  test('none offered without a held one', () => {
+    const ctx = { daemon: true, open: false, chosen: false, unseen: false };
+    expect(sessionMenu(hosted(), ctx).some((e) => e.id === 'carryOn')).toBe(false);
+    expect(
+      pageMenu({ archived: false, prUrl: null }, { rename: false, resume: false }).some(
+        (e) => e.id === 'carryOn',
+      ),
+    ).toBe(false);
   });
 });

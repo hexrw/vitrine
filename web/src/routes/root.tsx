@@ -6,6 +6,7 @@ import {
   type ReactNode,
   Suspense,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -15,6 +16,7 @@ import { DEV } from '@/build';
 import { AppSidebar } from '@/components/app-sidebar';
 import { useFaviconBadge } from '@/components/brand';
 import { PageFrame } from '@/components/page-frame';
+import { PhoneBar } from '@/components/phone-bar';
 import { SkipLinks } from '@/components/skip-links';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -33,6 +35,7 @@ import { NotifyHost } from '@/features/terminal/notify-host';
 import { useAppearance } from '@/hooks/use-appearance';
 import { useWindowTitle } from '@/hooks/use-document-title';
 import { useMode } from '@/hooks/use-mode';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { useRootScale } from '@/hooks/use-root-scale';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { useTheme } from '@/hooks/use-theme';
@@ -40,6 +43,7 @@ import { sidebarOpenFromCookie } from '@/lib/app';
 import { boardTally } from '@/lib/board';
 import { COLUMN_FRAME, COLUMN_WIDTH_KEY, columnWidth } from '@/lib/column';
 import { setTimePrefs } from '@/lib/format';
+import { shellParts } from '@/lib/phone';
 import { parseSidebarVariant } from '@/lib/sidebar-variant';
 
 // The Sessions list in the column on the other pages: the Sessions page's chunk, after the first
@@ -205,6 +209,12 @@ export function RootLayout(): ReactNode {
 function Shell({ hosts, children }: { hosts?: ReactNode; children: ReactNode }): ReactNode {
   // The list's width; the column adds its frame around it.
   const [width, setWidth, frame] = useColumnWidth();
+  // On a phone (lib/phone.ts) no column: the bar at the bottom instead (docs/web.md, "On a phone").
+  const phone = usePhoneLayout();
+  const parts = shellParts(phone);
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute('data-phone', phone);
+  }, [phone]);
   return (
     <SidebarProvider
       // Open on every wide screen unless folded (the column holds the Sessions list), a window
@@ -213,11 +223,12 @@ function Shell({ hosts, children }: { hosts?: ReactNode; children: ReactNode }):
       style={{ '--sidebar-width': `${width + frame}px` } as CSSProperties}
     >
       <SkipLinks />
-      <AppSidebar width={width} frame={frame} onWidth={setWidth} />
+      {parts.sidebar && <AppSidebar width={width} frame={frame} onWidth={setWidth} />}
       {/* The stock provider sets tooltips to open at once; the page keeps the app's gentler delay. */}
       <TooltipProvider delayDuration={500} skipDelayDuration={200}>
-        <SidebarInset className="min-w-0 bg-transparent">{children}</SidebarInset>
+        <SidebarInset className={parts.inset}>{children}</SidebarInset>
       </TooltipProvider>
+      {parts.bar && <PhoneBar />}
       {hosts}
     </SidebarProvider>
   );

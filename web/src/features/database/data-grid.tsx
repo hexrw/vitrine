@@ -263,7 +263,7 @@ export function DataGrid({
                   what="the row as JSON"
                   label="Copy the row as JSON"
                   tabIndex={-1}
-                  className="size-6 opacity-0 group-hover/row:opacity-100"
+                  className="size-6 opacity-0 group-hover/row:opacity-100 pointer-coarse:opacity-100"
                 />
               </TableCell>
             </TableRow>

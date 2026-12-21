@@ -339,3 +339,45 @@ describe('TerminalConnection', () => {
     expect(conn.state).toBe('connecting');
   });
 });
+
+describe('TerminalConnection, paused while the page is hidden', () => {
+  test('pause detaches and lets the socket go without trying again', async () => {
+    const h = harness();
+    h.conn.start();
+    await h.settle();
+    h.attach();
+    const first = h.last();
+    h.conn.pause();
+    expect(first.sent.some((d) => typeof d === 'string' && d.includes('detach'))).toBe(true);
+    expect(first.closedWith).toBe(1000);
+    expect(h.timers).toHaveLength(0);
+    expect(h.sockets).toHaveLength(1);
+  });
+  test('resume attaches anew at once and asks for a fresh snapshot', async () => {
+    const h = harness();
+    h.conn.start();
+    await h.settle();
+    h.attach();
+    h.conn.pause();
+    h.conn.resume();
+    await h.settle();
+    expect(h.sockets).toHaveLength(2);
+    h.attach();
+    expect(h.last().sent.some((d) => typeof d === 'string' && d.includes('snapshot'))).toBe(true);
+    expect(h.links().at(-1)).toBe('live');
+  });
+  test('resume without a pause, or after close, does nothing', async () => {
+    const h = harness();
+    h.conn.start();
+    await h.settle();
+    h.attach();
+    h.conn.resume();
+    await h.settle();
+    expect(h.sockets).toHaveLength(1);
+    h.conn.close();
+    h.conn.pause();
+    h.conn.resume();
+    await h.settle();
+    expect(h.sockets).toHaveLength(1);
+  });
+});

@@ -2724,7 +2724,7 @@ describe('send when idle', () => {
         },
         'two hours passed',
       ],
-      [() => patch('h-working', { statusAt: clock + 5 }), 'a new turn began first'],
+      [() => patch('h-working', { statusAt: clock + 5 }), 'someone wrote to it first'],
       [async () => void (await master.direct('h-working', 'mine first')), 'you wrote to it first'],
     ];
     for (const [end, why] of ends) {

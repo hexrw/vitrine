@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PARSER_VERSION } from '../src/core/activity.ts';
+import { createCarryOn } from '../src/core/after-sleep-store.ts';
 import { type Db, newId, open } from '../src/core/db.ts';
 import { parsePullRequestUrl } from '../src/core/forge.ts';
 import { createHosted, toHosted } from '../src/core/hosted.ts';
@@ -319,6 +320,42 @@ describe('the context', () => {
     );
     const [after] = withBoardFacts(db, [record(SHOP, {}, 'claude-big')]);
     expect(after?.context?.tokens).toBe(38_000);
+  });
+});
+
+describe('a carry-on held after the Mac slept', () => {
+  test('rides on its row, the newest when several; none for one without', () => {
+    const held = record(SHOP);
+    const other = record(SHOP);
+    const stop = (stopKey: string, stopAt: number) =>
+      createCarryOn(
+        db,
+        {
+          hostedId: held.id,
+          sessionId: null,
+          state: 'held',
+          why: 'cache-gone',
+          payload: {
+            stopKey,
+            stopAt,
+            apiError: 'computer_slept',
+            tokens: 412_000,
+            coldUsd: 3.3,
+            model: null,
+          },
+        },
+        stopAt,
+      );
+    stop('stop-1', 1_000);
+    const newest = stop('stop-2', 2_000);
+    const [row, none] = withBoardFacts(db, [held, other]);
+    expect(row?.carryOn).toMatchObject({
+      id: newest?.id,
+      state: 'held',
+      why: 'cache-gone',
+      stoppedAt: 2_000,
+    });
+    expect(none?.carryOn).toBeNull();
   });
 });
 

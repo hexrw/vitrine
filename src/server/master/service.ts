@@ -1000,7 +1000,7 @@ export class Master {
         (h.statusAt ?? null) !== p.lastAt &&
         (h.statusAt ?? 0) > card.createdAt
       ) {
-        drop('not sent: a new turn began first (someone wrote to it)');
+        drop('not sent: someone wrote to it first');
       } else {
         updateCard(db, card.id, {
           payload: {

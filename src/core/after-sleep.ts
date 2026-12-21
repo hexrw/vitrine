@@ -277,12 +277,17 @@ export function tokensShort(n: number): string {
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
-/** Why a carry-on is held, in the server's words (the Inbox notice); the page has its own. */
+/**
+ * Why a carry-on is held, in the server's words (the Inbox notice); the page has its own. `time`
+ * writes the stop's time: the server passes the install's Clock setting (`timeFormat`), as a
+ * reminder's notice does; 24 hour when none is given.
+ */
 export function heldWords(
   why: string | null,
   f: { stoppedAt: number; tokens: number | null; coldUsd: number | null },
+  time: (ms: number) => string = clock,
 ): string {
-  const stopped = `Stopped when the Mac slept at ${clock(f.stoppedAt)}.`;
+  const stopped = `Stopped when the Mac slept at ${time(f.stoppedAt)}.`;
   const reads =
     f.tokens !== null
       ? `about ${tokensShort(f.tokens)} tokens again${f.coldUsd !== null ? `, about ${usd(f.coldUsd)} at list price` : ''}`
