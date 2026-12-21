@@ -15,11 +15,13 @@ import {
   liveRecordOf,
   renameHosted,
   statusOf,
+  TERMINAL_ENV,
   toHosted,
   updateHosted,
 } from '../core/hosted.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
 import { readLive } from '../core/sessions.ts';
+import { getSettings } from '../core/settings.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
 import { whereLine, whereNow, whereOf, wherePhrase } from '../core/where-running.ts';
 import { archiveSessions, withLifecycle } from '../daemon/archive.ts';
@@ -27,10 +29,21 @@ import { call, DaemonConnection, DaemonError, DaemonUnavailable, hello } from '.
 import { SessionDaemon } from '../daemon/daemon.ts';
 import { herdrPanes, importHerdr } from '../daemon/herdr.ts';
 import { socketPath } from '../daemon/paths.ts';
-import { modelRefusal, PROTOCOL } from '../daemon/protocol.ts';
+import { modelRefusal, PROTOCOL, startOptionsRefusal } from '../daemon/protocol.ts';
 import { writeIntent } from '../daemon/restart.ts';
 import { watchTrust } from '../daemon/trust.ts';
-import type { HostedSession, SessionStatus } from '../shared/types.ts';
+import {
+  ADD_DIRS_OPTION,
+  CLAUDE_DEFAULT,
+  checkStartOptions,
+  EFFORT_OPTION,
+  isDefaultStart,
+  OWNER_ONLY,
+  PERMISSION_OPTION,
+  StartOptionsError,
+  startDefaults,
+} from '../shared/start-options.ts';
+import type { HostedSession, HostedStartOptions, SessionStatus } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 
 const ID_ARG = {
@@ -261,6 +274,13 @@ async function newCommand(input: Input): Promise<void> {
     const refused = modelRefusal(model, await hello());
     if (refused) die(refused, 1);
   }
+  const defaults = startDefaults(getSettings(open()));
+  const startOptions = startOptionsOf(input, defaults);
+  if (!isDefaultStart(startOptions ?? defaults)) {
+    // A daemon that would start claude without them is not asked: refused in words instead.
+    const refused = startOptionsRefusal(startOptions ?? defaults, await hello());
+    if (refused) die(refused, 1);
+  }
   // A ticket named and no --prompt: its first prompt, made as the create route makes it.
   const typed = input.str('prompt') ?? null;
   const resume = input.str('resume') ?? null;
@@ -277,6 +297,7 @@ async function newCommand(input: Input): Promise<void> {
       prompt,
       resume,
       ...(model ? { model } : {}),
+      ...(startOptions ? { startOptions } : {}),
       ...size,
       sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
     }),
@@ -285,6 +306,36 @@ async function newCommand(input: Input): Promise<void> {
   if (prompt && prompt !== typed) console.log(`starts on the ticket: ${prompt}`);
   console.log(`attach: vitrine session attach ${short(session.id)}`);
   await trustCheck(session.id, input.flag('trust'));
+}
+
+/**
+ * The start options `vitrine session new`'s flags ask for: the defaults with each flag given in
+ * place of its option (`default` for Claude Code's own; --add-dir in place of the default
+ * folders), checked; undefined when no flag is given (the daemon fills in the defaults). Inside
+ * a Claude Code session, hosted or not, the flags are refused: the options are the owner's to
+ * choose.
+ */
+export function startOptionsOf(
+  input: Pick<Input, 'str' | 'strs'>,
+  defaults: HostedStartOptions,
+  env: Record<string, string | undefined> = process.env,
+): HostedStartOptions | undefined {
+  const mode = input.str(PERMISSION_OPTION.flag)?.trim();
+  const effort = input.str(EFFORT_OPTION.flag)?.trim();
+  const dirs = input.strs(ADD_DIRS_OPTION.flag);
+  if (mode === undefined && effort === undefined && dirs.length === 0) return undefined;
+  // Inside any Claude Code session (one Vitrine runs, or one in a terminal), an agent asks.
+  if (env[TERMINAL_ENV] || env.CLAUDE_CODE_SESSION_ID) die(OWNER_ONLY, 1);
+  const record: Record<string, unknown> = { ...defaults };
+  if (mode !== undefined) record.permissionMode = mode || CLAUDE_DEFAULT;
+  if (effort !== undefined) record.effort = effort || CLAUDE_DEFAULT;
+  if (dirs.length > 0) record.addDirs = dirs.map((d) => resolve(d));
+  try {
+    return checkStartOptions(record);
+  } catch (error) {
+    if (error instanceof StartOptionsError) die(`start options: ${error.message}`, 1);
+    throw error;
+  }
 }
 
 /**
@@ -803,6 +854,13 @@ export const SESSION: CommandSpec[] = [
         'full name), as claude --model does: Claude Code writes nothing to its settings, so ' +
         'other sessions keep the default. Typing /model in a session instead saves the choice ' +
         'as the default for every new session. A later wake starts with the default again.',
+      '--permission-mode, --effort and --add-dir choose how claude starts for this session ' +
+        '(claude --permission-mode, --effort, --add-dir), in place of the defaults in Settings, ' +
+        'Sessions (the settings startPermissionMode, startEffort, startAddDirs); default is Claude ' +
+        "Code's own. The session keeps them for every later start, a resume included. Only the " +
+        'owner chooses them: run from inside a Claude Code session, these flags are refused. A ' +
+        'session daemon started before start options existed applies none: the start is refused ' +
+        'until it has been restarted.',
       '--ticket names the ticket the session is for. With no --prompt (and no --resume, no ' +
         '--no-start) and the setting ticketStartsWork on, the session starts on it at once with ' +
         'the setting ticketStartPrompt, its key, title and link filled in from what Vitrine knows ' +
@@ -832,6 +890,25 @@ export const SESSION: CommandSpec[] = [
         help: "the model for this session only (claude --model); Claude Code's default stays",
       },
       {
+        name: PERMISSION_OPTION.flag,
+        type: 'string',
+        metavar: 'MODE',
+        help: `what claude may do without asking: ${[CLAUDE_DEFAULT, ...PERMISSION_OPTION.choices.map((c) => c.value)].join(', ')} (default: the setting startPermissionMode)`,
+      },
+      {
+        name: EFFORT_OPTION.flag,
+        type: 'string',
+        metavar: 'LEVEL',
+        help: `how much claude thinks: ${[CLAUDE_DEFAULT, ...EFFORT_OPTION.choices.map((c) => c.value)].join(', ')} (default: the setting startEffort)`,
+      },
+      {
+        name: ADD_DIRS_OPTION.flag,
+        type: 'string',
+        metavar: 'FOLDER',
+        multiple: true,
+        help: `another folder claude may work in, at most ${ADD_DIRS_OPTION.max} (default: the setting startAddDirs)`,
+      },
+      {
         name: 'trust',
         type: 'boolean',
         help: "answer Claude Code's folder trust dialog with Yes when it shows (nothing else)",
@@ -842,6 +919,7 @@ export const SESSION: CommandSpec[] = [
       'vitrine session new ~/Work/new-repo --trust -p "Set the project up"',
       'vitrine session new ~/Work/shop/.claude/worktrees/prj-123 --ticket PRJ-123',
       'vitrine session new ~/Work/shop -m sonnet -p "Try the checkout on the cheaper model"',
+      'vitrine session new ~/Work/sandbox --permission-mode plan --effort high',
       'vitrine session new ~/Work/shop --resume 2bbb1491-7803-4411-9eb1-f6966f81b562',
     ],
     run: newCommand,

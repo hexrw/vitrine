@@ -46,6 +46,7 @@ import { oneTabStop } from '@/components/one-tab-stop';
 import { RoutineMark } from '@/components/routine-mark';
 import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-menu';
 import { useSkipTarget } from '@/components/skip-links';
+import { StartBadge } from '@/components/start-badge';
 import { Button } from '@/components/ui/button';
 import { AnswersMark } from '@/features/answers/waiting-answers';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
@@ -991,6 +992,7 @@ function Row({
                 data-row-facts=""
                 className="flex max-h-4 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden"
               >
+                <StartBadge options={session.startOptions} />
                 <AnswersMark count={session.answersWaiting} />
                 <WakeUpMark session={session} now={now} />
                 <RoutineMark routine={session.routine} />

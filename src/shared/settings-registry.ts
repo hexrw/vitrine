@@ -6,6 +6,14 @@
 import { CHECK_IN_TIME, CHECK_IN_TIMES_MAX } from './check-ins.ts';
 import { INBOX_KINDS, MUTED_BY_DEFAULT } from './inbox-kinds.ts';
 import { SIDEBAR_ITEMS } from './sidebar-items.ts';
+import {
+  ADD_DIRS_OPTION,
+  type ChoiceStartOption,
+  CLAUDE_DEFAULT,
+  EFFORT_OPTION,
+  FOLDER_PATTERN,
+  PERMISSION_OPTION,
+} from './start-options.ts';
 import { TICKET_START_TEMPLATE } from './ticket-start.ts';
 import type { AppSettings, SettingDefinition, SettingGroup, SettingOption } from './types.ts';
 
@@ -150,6 +158,28 @@ const days = (
   max: 3650,
   step: 1,
   unit: 'days',
+  helper: 'never',
+});
+
+/**
+ * A start option's default for every new session (src/shared/start-options.ts): Claude Code's own
+ * default first. The owner's alone: never the helper's, Mac-only (src/server/mac-only.ts), refused
+ * to `vitrine settings` inside a session.
+ */
+const startChoice = (
+  option: ChoiceStartOption,
+  label: string,
+  description: string,
+): Definition => ({
+  group: 'sessions',
+  type: 'choice',
+  label,
+  description,
+  default: CLAUDE_DEFAULT,
+  options: [
+    { value: CLAUDE_DEFAULT, label: option.defaultLabel },
+    ...option.choices.map((c) => ({ value: c.value, label: c.warn ? c.description : c.label })),
+  ],
   helper: 'never',
 });
 
@@ -570,6 +600,28 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     pattern: '^[^\\u0000-\\u001f\\u007f]+$',
     maxLength: 1000,
     hint: 'one line, at most 1000 characters; {key}, {title} and {url} are filled in',
+  },
+  startPermissionMode: startChoice(
+    PERMISSION_OPTION,
+    'New sessions: permissions',
+    'What Claude may do without asking in every new session Vitrine starts (claude --permission-mode), unless you choose otherwise for one in New session. A session keeps what it started with.',
+  ),
+  startEffort: startChoice(
+    EFFORT_OPTION,
+    'New sessions: effort',
+    'How much Claude thinks before it answers in every new session Vitrine starts (claude --effort), unless you choose otherwise for one in New session.',
+  ),
+  startAddDirs: {
+    group: 'sessions',
+    type: 'list',
+    label: 'New sessions: other folders',
+    description: `Folders besides its own that Claude may also read and edit in every new session (claude --add-dir): absolute paths, each must exist when a session starts, at most ${ADD_DIRS_OPTION.max}.`,
+    default: [],
+    ordered: true,
+    pattern: FOLDER_PATTERN,
+    itemWords: 'absolute folder paths',
+    maxItems: ADD_DIRS_OPTION.max,
+    helper: 'never',
   },
   coldSendWarn: {
     group: 'sessions',

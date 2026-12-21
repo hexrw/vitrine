@@ -15,7 +15,8 @@
 // snapshot; a client that fell behind asks for one) and {t:'detach'} are accepted. The daemon
 // sends {t:'size'} whenever the terminal's size changes, {t:'state'} when the session starts,
 // exits or is removed, and {t:'error'} before closing a connection it refuses.
-import type { HostedSession } from '../shared/types.ts';
+import { isDefaultStart, RESTART_FIRST, startDefaults } from '../shared/start-options.ts';
+import type { AppSettings, HostedSession, HostedStartOptions } from '../shared/types.ts';
 
 /** Bumped when the protocol changes incompatibly; install.sh restarts the daemon only then. */
 export const PROTOCOL = 1;
@@ -110,6 +111,14 @@ export interface CreateParams {
    * without the 'model' feature (Hello.features) ignores it: ask hello first (modelRefusal).
    */
   model?: string | null;
+  /**
+   * How claude starts for this session (src/shared/start-options.ts), the whole record, kept with
+   * it and applied at each start of its terminal. Absent: the defaults (the settings
+   * startPermissionMode, startEffort, startAddDirs) as they are now; null or {}: none. The daemon
+   * checks it itself and refuses anything else. A daemon without the 'start-options' feature
+   * ignores it: ask hello first (startOptionsRefusal).
+   */
+  startOptions?: HostedStartOptions | null;
   cols?: number;
   rows?: number;
   /** The caller's SSH agent, used when the daemon has none that works. */
@@ -171,6 +180,39 @@ export function modelRefusal(model: string, hello: Pick<Hello, 'features'> | nul
   return null;
 }
 
+/**
+ * Hello.features of a daemon that keeps a create's start options with the session and applies
+ * them at each start; it also fills in the defaults for a create without them.
+ */
+export const START_OPTIONS_FEATURE = 'start-options';
+
+/**
+ * Why a create whose start options are `options` (the request's, else the defaults) cannot go to
+ * this daemon, or null when it can: a daemon without the feature would start claude without
+ * them, and a session must not start looser than asked, or be shown with options it lacks.
+ * Unknown (no hello): null, as modelRefusal.
+ */
+export function startOptionsRefusal(
+  options: HostedStartOptions | null | undefined,
+  hello: Pick<Hello, 'features'> | null,
+): string | null {
+  if (isDefaultStart(options) || !hello) return null;
+  return hello.features?.includes(START_OPTIONS_FEATURE) ? null : RESTART_FIRST;
+}
+
+/**
+ * startOptionsRefusal for a create that names no start options, so that the defaults in
+ * `settings` apply (a routine, a wake-up "fresh"): the daemon is asked only when they are other
+ * than Claude Code's own.
+ */
+export async function defaultsRefusal(
+  settings: Partial<AppSettings>,
+  hello: () => Promise<Pick<Hello, 'features'> | null>,
+): Promise<string | null> {
+  const defaults = startDefaults(settings);
+  return isDefaultStart(defaults) ? null : startOptionsRefusal(defaults, await hello());
+}
+
 export interface Hello {
   protocol: number;
   pid: number;
@@ -182,7 +224,8 @@ export interface Hello {
   sessions: number;
   /**
    * What this daemon does beyond protocol 1: wake-queue (queueWake, wakeAhead), restart-resume
-   * (rule C, lifecycle.json), draft (ReadResult.draft). Absent from older daemons.
+   * (rule C, lifecycle.json), draft (ReadResult.draft), model (CreateParams.model),
+   * start-options (CreateParams.startOptions). Absent from older daemons.
    */
   features?: string[];
 }

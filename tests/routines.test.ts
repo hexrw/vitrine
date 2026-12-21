@@ -48,6 +48,7 @@ import { ensureSession } from '../src/core/store.ts';
 import type { CreateParams } from '../src/daemon/protocol.ts';
 import { routineRoutes } from '../src/server/routine-routes.ts';
 import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
+import { RESTART_FIRST } from '../src/shared/start-options.ts';
 import type { HostedSession } from '../src/shared/types.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-routines-'));
@@ -106,6 +107,11 @@ class FakeDaemon implements SchedulerDaemon {
   async send(id: string, data: string): Promise<unknown> {
     this.sent.push({ id, data });
     return {};
+  }
+  /** What hello says it does beyond protocol 1; null: no hello (unknown). */
+  features: string[] | null = null;
+  async hello() {
+    return this.features === null ? null : { features: this.features };
   }
   async create(params: CreateParams): Promise<HostedSession> {
     if (this.failing) throw new Error('claude could not start');
@@ -446,6 +452,24 @@ describe('a session routine', () => {
       why: 'its session ended (crashed, code 1)',
     });
     expect(getRoutine(db, r.id)?.failures).toBe(1);
+  });
+
+  test('a start option as the default, through a daemon without them: not started, failed in the restart words', async () => {
+    setSettings(db, { startEffort: 'high' });
+    daemon.features = ['wake-queue'];
+    try {
+      const r = createRoutine(db, daily(), T0);
+      const s = scheduler();
+      clock.now = NINE + 5000;
+      await tick(s);
+      expect(daemon.created).toEqual([]);
+      expect(runsOf(db, r.id)[0]?.outcome).toBe('failed');
+      expect(runsOf(db, r.id)[0]?.why).toStartWith(
+        `could not start: ${RESTART_FIRST.slice(0, 120)}`,
+      );
+    } finally {
+      setSettings(db, { startEffort: 'default' });
+    }
   });
 
   test('three failures in a row pause it, and the Inbox says why', async () => {
