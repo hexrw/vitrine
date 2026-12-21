@@ -88,6 +88,55 @@ describe('vitrine session', () => {
     expect(bad.err).toContain('not a model name');
   });
 
+  test('new --permission-mode, --effort and --add-dir start claude with them, kept with the session', async () => {
+    const other = folder('other-docs');
+    const s = await started(
+      'optioned',
+      '--permission-mode',
+      'plan',
+      '--effort',
+      'high',
+      '--add-dir',
+      other,
+      '-p',
+      'look around',
+    );
+    const args = readFileSync(join(box.work, 'optioned', 'claude.args'), 'utf8').split('\n');
+    expect(args).toEqual([
+      '--permission-mode',
+      'plan',
+      '--effort',
+      'high',
+      `--add-dir=${other}`,
+      'look around',
+      '',
+    ]);
+    expect(s.startOptions).toEqual({ permissionMode: 'plan', effort: 'high', addDirs: [other] });
+    // A mode claude does not take, and a folder that is not there, are refused.
+    const bad = await run('session', 'new', folder('badmode'), '--permission-mode', 'yolo');
+    expect(bad.code).toBe(1);
+    expect(bad.err).toContain('start options: Permissions: not one of');
+    const gone = await run('session', 'new', folder('nodir'), '--add-dir', join(box.work, 'gone'));
+    expect(gone.code).toBe(1);
+    expect(gone.err).toContain('no such folder');
+  });
+
+  test('from inside a hosted session the start option flags are refused: the owner chooses', async () => {
+    for (const flag of [
+      ['--permission-mode', 'bypassPermissions'],
+      ['--effort', 'max'],
+      ['--add-dir', box.work],
+    ]) {
+      const r = await vitrine(box, ['session', 'new', folder('inside'), ...flag], {
+        env: { VITRINE_TERMINAL: 'fx-hosted-1' },
+      });
+      expect(r.code).toBe(1);
+      expect(r.err).toContain(
+        'Start options are the owner’s to choose: ask them, or let the session start with the defaults',
+      );
+    }
+  });
+
   test('new --ticket starts on the ticket; a --prompt comes first; --no-start waits', async () => {
     const argsIn = (name: string) =>
       readFileSync(join(box.work, name, 'claude.args'), 'utf8').split('\n');

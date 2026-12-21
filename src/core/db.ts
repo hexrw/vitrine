@@ -730,6 +730,11 @@ export const MIGRATIONS: readonly Migration[] = [
   // project, main work item and start, on its record. Columns added once, so a second run changes
   // nothing; nothing the daemon reads changes.
   (db) => addRemovedColumns(db.sqlite),
+  // The start options a hosted session was made with (src/shared/start-options.ts): a small JSON
+  // record, null when it has none, applied again at each start of its terminal. A nullable column
+  // added when missing (also in LATER_COLUMNS, for older stores); a daemon from before it neither
+  // reads nor writes it, so rows it makes stay null.
+  (db) => addLaterColumns(db.sqlite),
 ];
 
 /** removed_sessions' columns of step 47, each added when missing. */
@@ -791,6 +796,7 @@ const LATER_COLUMNS: readonly (readonly [table: string, column: string, type: st
   ['sessions', 'icon', 'TEXT'],
   ['projects', 'icon', 'TEXT'],
   ['sessions', 'given_title', 'TEXT'],
+  ['hosted_sessions', 'start_options', 'TEXT'],
 ];
 const LATER_COLUMNS_STEP = 6;
 

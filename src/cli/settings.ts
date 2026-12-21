@@ -14,6 +14,7 @@ import {
 } from '../core/settings.ts';
 import { followSettings } from '../hooks/follow-settings.ts';
 import { SETTING_GROUPS, SETTINGS } from '../shared/settings-registry.ts';
+import { START_OPTION_SETTINGS } from '../shared/start-options.ts';
 import type { AppSettings, SettingDefinition, SettingsPatch } from '../shared/types.ts';
 import { CliError, type CommandSpec, type Input } from './args.ts';
 
@@ -89,7 +90,15 @@ const OWNERS_GROUPS: Partial<Record<SettingDefinition['group'], string>> = {
   vault: 'Vault',
   composio: 'Composio',
 };
+/** Single settings only the owner changes, wherever their group: how new sessions start. */
+const OWNERS_KEYS: ReadonlySet<string> = new Set(START_OPTION_SETTINGS);
 function ownersOnly(def: SettingDefinition): void {
+  if (OWNERS_KEYS.has(def.key) && insideSession()) {
+    throw new CliError(
+      `${def.key} is one of the start options of new sessions, which only the owner changes: in Settings, or with vitrine settings outside a Claude Code session`,
+      2,
+    );
+  }
   const group = OWNERS_GROUPS[def.group];
   if (group && insideSession()) {
     throw new CliError(
@@ -123,7 +132,9 @@ function reset(input: Input): void {
       key !== undefined
         ? [definitionOf(key).key]
         : insideSession()
-          ? SETTINGS.filter((d) => !OWNERS_GROUPS[d.group]).map((d) => d.key)
+          ? SETTINGS.filter((d) => !OWNERS_GROUPS[d.group] && !OWNERS_KEYS.has(d.key)).map(
+              (d) => d.key,
+            )
           : null;
     const before = getSettings(db);
     const all = resetSettings(db, keys);

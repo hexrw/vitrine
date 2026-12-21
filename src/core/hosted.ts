@@ -5,6 +5,7 @@
 // the store alone, so they need no daemon.
 import { readFileSync } from 'node:fs';
 import { asc, eq } from 'drizzle-orm';
+import { isDefaultStart, readStartOptions } from '../shared/start-options.ts';
 import type {
   ArchivedWhy,
   HostedDialog,
@@ -12,6 +13,7 @@ import type {
   HostedOrigin,
   HostedSession,
   HostedSleptWhy,
+  HostedStartOptions,
   HostedState,
   SessionStatus,
 } from '../shared/types.ts';
@@ -83,10 +85,19 @@ export function toHosted(
     dialog: live.dialog ?? null,
     dialogText: live.dialogText ?? null,
     ...lifecycleOf(row),
+    startOptions: hostedStartOptions(row),
     ...(live.wakeAhead !== undefined ? { wakeAhead: live.wakeAhead } : {}),
     ...(live.wakeError !== undefined ? { wakeError: live.wakeError } : {}),
     ...(live.inputAt !== undefined ? { inputAt: live.inputAt } : {}),
   };
+}
+
+/** The start options it was made with, as a viewer sees them: null when none. */
+export function hostedStartOptions(
+  row: Pick<HostedRow, 'startOptions'>,
+): HostedStartOptions | null {
+  const options = readStartOptions(row.startOptions);
+  return isDefaultStart(options) ? null : options;
 }
 
 /**
@@ -171,6 +182,8 @@ export interface NewHosted {
   originRef?: string | null;
   cols?: number | null;
   rows?: number | null;
+  /** Its start options' record (startOptionsRecord); null or absent when none. */
+  startOptions?: string | null;
 }
 
 /** Adds a record at the end of the order. */
@@ -212,6 +225,7 @@ export function createHosted(db: Db, input: NewHosted, now = Date.now()): Hosted
       archivedWhy: null,
       restartResumedAt: null,
       cutBusy: null,
+      startOptions: input.startOptions ?? null,
     };
     db.insert(t.hostedSessions).values(row).run();
     return row;

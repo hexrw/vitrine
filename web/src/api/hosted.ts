@@ -21,6 +21,7 @@ import type {
   HostedTokenResponse,
   HostedWorktreeCreate,
   HostedWorktreeResponse,
+  StartOptionsResponse,
   TicketSourceName,
 } from '@shared/types';
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -87,6 +88,22 @@ export const repliesQuery = (id: string) =>
     queryFn: ({ signal }) =>
       hostedApi<HostedRepliesResponse>(`/${encodeURIComponent(id)}/replies`, { signal }),
   });
+
+/**
+ * Whether the running session daemon applies start options, and the defaults a new session gets
+ * (src/shared/start-options.ts). An older server's 404 reads as none to offer (null).
+ */
+export const startOptionsQuery = queryOptions({
+  queryKey: ['start-options'],
+  queryFn: ({ signal }) =>
+    hostedApi<StartOptionsResponse>('/start-options', { signal }).catch(
+      (error: unknown): StartOptionsResponse | null => {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      },
+    ),
+  staleTime: 30_000,
+});
 
 /**
  * Whether herdr is on this machine, so its import is offered at all (Settings, the palette, an

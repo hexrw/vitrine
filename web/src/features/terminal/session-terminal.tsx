@@ -11,6 +11,7 @@ import { lazy, Suspense, useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { boardQuery } from '@/api/queries';
 import { Phrase } from '@/components/empty-state';
+import { StartOptionsLine } from '@/components/start-badge';
 import { StatusDot } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -83,6 +84,7 @@ export function SessionTerminal({
               {TERMINAL.liveElsewhere(whereFull(liveWhere))}
             </p>
           )}
+          <StartOptionsLine options={record?.startOptions} />
           {!list.data.daemon && (
             <p className="text-sm text-waiting-ink">
               {TERMINAL.daemonTitle}: <Phrase>{TERMINAL.daemonCommand}</Phrase>

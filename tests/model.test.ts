@@ -1874,12 +1874,11 @@ describe('upgrading to removed for good', () => {
 });
 
 describe('upgrading to where a removed session’s usage counts', () => {
-  // The last step: removed_sessions gains the project and main work item its kept usage counts
-  // under (schema 47).
-  const STEP = MIGRATIONS.length - 1;
+  // Step 47: removed_sessions gains the project and main work item its kept usage counts under.
+  const STEP = 46;
 
-  test('the step is the last one, schema 47, and only adds removed_sessions’ columns', () => {
-    expect(SCHEMA_VERSION).toBe(47);
+  test('step 47 only adds removed_sessions’ columns', () => {
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(47);
     const step = String(MIGRATIONS[STEP]);
     expect(step).toContain('addRemovedColumns');
     expect(step).not.toMatch(/DROP|hosted_sessions/);
@@ -1918,6 +1917,60 @@ describe('upgrading to where a removed session’s usage counts', () => {
     });
     expect(describeDb(again.sqlite, 'removed_sessions')).toEqual(
       describeSchema(schema.removedSessions),
+    );
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to start options kept with a hosted session', () => {
+  // The last step: hosted_sessions gains start_options, the record of how its claude starts
+  // (schema 48, src/shared/start-options.ts).
+  const STEP = MIGRATIONS.length - 1;
+
+  test('the step is the last one, schema 48, and only adds a column where missing', () => {
+    expect(SCHEMA_VERSION).toBe(48);
+    const step = String(MIGRATIONS[STEP]);
+    expect(step).toContain('addLaterColumns');
+    expect(step).not.toMatch(/DROP|RENAME/);
+  });
+
+  test('a fresh store has the column, null by default', () => {
+    const db = open(join(HOME, 'fresh-start-options.db'));
+    expect(describeDb(db.sqlite, 'hosted_sessions')).toEqual(describeSchema(schema.hostedSessions));
+    db.sqlite.exec(
+      `INSERT INTO hosted_sessions (id, cwd, state, origin, created_at, updated_at)
+       VALUES ('fx-new', '/Users/me/shop', 'exited', 'new', 1, 1)`,
+    );
+    expect(
+      db.sqlite.query("SELECT start_options FROM hosted_sessions WHERE id = 'fx-new'").get(),
+    ).toEqual({ start_options: null });
+    db.sqlite.close();
+  });
+
+  test('a store at 47 gains the column and keeps its records; a second run changes nothing', () => {
+    const path = join(HOME, 'before-start-options.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `ALTER TABLE hosted_sessions DROP COLUMN start_options;
+       INSERT INTO hosted_sessions (id, title, cwd, state, origin, created_at, updated_at)
+       VALUES ('fx-kept', 'Shop', '/Users/me/shop', 'sleeping', 'new', 5, 6);
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(describeDb(up.sqlite, 'hosted_sessions')).toEqual(describeSchema(schema.hostedSessions));
+    expect(
+      up.sqlite.query('SELECT id, title, state, start_options FROM hosted_sessions').all(),
+    ).toEqual([{ id: 'fx-kept', title: 'Shop', state: 'sleeping', start_options: null }]);
+    up.sqlite.exec(`PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('PRAGMA user_version').get()).toEqual({
+      user_version: SCHEMA_VERSION,
+    });
+    expect(describeDb(again.sqlite, 'hosted_sessions')).toEqual(
+      describeSchema(schema.hostedSessions),
     );
     again.sqlite.close();
   });

@@ -25,6 +25,7 @@ import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
 import type { CreateParams } from '../src/daemon/protocol.ts';
 import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
+import { RESTART_FIRST } from '../src/shared/start-options.ts';
 import type { HostedSession } from '../src/shared/types.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-scheduler-'));
@@ -90,6 +91,11 @@ class FakeDaemon implements SchedulerDaemon {
     this.sent.push({ id, data });
     if (data === '\r') this.drafts.delete(id);
     return { sent: data.length };
+  }
+  /** What hello says it does beyond protocol 1; null: no hello (unknown). */
+  features: string[] | null = null;
+  async hello() {
+    return this.features === null ? null : { features: this.features };
   }
   async create(params: CreateParams): Promise<HostedSession> {
     this.created.push(params);
@@ -559,6 +565,27 @@ describe('sleeping for a wake-up, the owner’s touch, fresh, notify', () => {
     expect(db.sqlite.query('SELECT outcome FROM schedule_runs').get()).toEqual({
       outcome: 'fresh',
     });
+  });
+
+  test('fresh with a start option as the default, through a daemon without them: held in the restart words, nothing started', async () => {
+    setSettings(db, { startPermissionMode: 'plan' });
+    daemon.features = ['wake-queue', 'model'];
+    const row = hosted('sleeping');
+    wake(row, T0 + 1000, { as: 'fresh', sleeps: true });
+    clock.now = T0 + 15_000;
+    await tick(scheduler());
+    expect(daemon.created).toEqual([]);
+    expect(db.sqlite.query('SELECT outcome, why FROM schedule_runs').get()).toEqual({
+      outcome: 'failed',
+      why: RESTART_FIRST,
+    });
+    // A daemon that applies them is asked.
+    daemon.features = ['start-options'];
+    const again = hosted('sleeping');
+    wake(again, clock.now + 1000, { as: 'fresh', sleeps: true });
+    clock.now += 15_000;
+    await tick(scheduler());
+    expect(daemon.created).toHaveLength(1);
   });
 
   test('notify: a session Vitrine does not run gets its note to the owner’s Inbox; the action is stored with the entry', async () => {

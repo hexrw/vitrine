@@ -6,6 +6,7 @@
 // its settings drawn by their type, so a new group shows without a change here.
 import { NEVER_ACCEPT } from '@shared/never-accept';
 import { SETTINGS as REGISTRY, SETTING_GROUPS } from '@shared/settings-registry';
+import { FOLDER_PATTERN, START_OPTION_SETTINGS } from '@shared/start-options';
 import type {
   AppSettings,
   ChoiceSettingDefinition,
@@ -26,6 +27,7 @@ import {
   useState,
 } from 'react';
 import { toast } from 'sonner';
+import { startOptionsQuery } from '@/api/hosted';
 import { usePatchSettings } from '@/api/mutations';
 import { projectsQuery, settingsQuery } from '@/api/queries';
 import { useResetSettings } from '@/api/settings';
@@ -73,6 +75,7 @@ import {
   valueText,
 } from '@/lib/settings-page';
 import { sidebarOrder } from '@/lib/sidebar';
+import { startNote } from '@/lib/start-options';
 import { OWN_MODE_WORDS, OwnModeRow } from '../mode/own-mode-row';
 import { CHAT_HOOKS_WORDS, ChatHooksSection } from './chat-hooks-section';
 import { ComposioEntry } from './composio-entry';
@@ -364,6 +367,9 @@ function GroupReset({
  * The settings this page places by hand, with their own decorations or controls. Any other
  * setting of a group (one added to the registry later) follows them, drawn by its type.
  */
+/** A folder the start options' default folders take (src/shared/start-options.ts). */
+const startFolder = new RegExp(FOLDER_PATTERN);
+
 const PLACED = new Set<string>([
   'theme',
   'accent',
@@ -415,6 +421,7 @@ const PLACED = new Set<string>([
   'compactContinue',
   'compactHandoffDir',
   'masterCheckInTimes',
+  ...START_OPTION_SETTINGS,
 ]);
 
 /**
@@ -775,6 +782,8 @@ function Groups({
   projects: ProjectsResponse['projects'] | undefined;
 }) {
   const { settings, query } = ctx;
+  // Whether the running daemon applies the start options' defaults; null from an older server.
+  const startInfo = useQuery(startOptionsQuery).data;
   const sidebarLabel = (item: SidebarItem) => choiceLabel(defOf('sidebarOrder'), item) ?? item;
   const order = sidebarOrder(settings.sidebarOrder);
   const hidden = settings.sidebarHidden ?? [];
@@ -1021,6 +1030,40 @@ function Groups({
         <Setting ctx={ctx} setting="sessionEagerResume" />
         <Setting ctx={ctx} setting="sessionRestartWithinHours" />
         <Setting ctx={ctx} setting="sessionContinueAfterRestart" />
+        {START_OPTION_SETTINGS.map((key) => {
+          const def = defOf(key);
+          // Until the daemon has been restarted it starts sessions without them: said on each row.
+          const note = startNote(startInfo);
+          const description = note ? (
+            <>
+              {def.description} <span className="text-waiting-ink">{note}</span>
+            </>
+          ) : undefined;
+          if (def.type !== 'list') {
+            return <Setting key={key} ctx={ctx} setting={key} description={description} />;
+          }
+          const folders = settingValue(ctx.settings, def);
+          return (
+            <Setting key={key} ctx={ctx} setting={key} description={description}>
+              {(id) => (
+                <WordsEditor
+                  id={id}
+                  label={def.label}
+                  words={Array.isArray(folders) ? folders : []}
+                  max={def.maxItems}
+                  placeholder={SETTINGS.folderPlaceholder}
+                  check={(word) => (startFolder.test(word) ? null : SETTINGS.folderRefused(word))}
+                  onChange={(next, word, added) =>
+                    ctx.save(
+                      { [key]: next } as Partial<AppSettings>,
+                      added ? SETTINGS.wordAdded(word) : SETTINGS.wordRemoved(word),
+                    )
+                  }
+                />
+              )}
+            </Setting>
+          );
+        })}
       </RegistryGroup>
     ),
     inbox: (

@@ -70,9 +70,21 @@ import {
 } from '../daemon/client.ts';
 import { herdrInstalled, herdrPanes, importHerdr, importRowView } from '../daemon/herdr.ts';
 import { sameToken, socketPath, terminalToken } from '../daemon/paths.ts';
-import { MODEL_NAME, modelRefusal } from '../daemon/protocol.ts';
+import {
+  MODEL_NAME,
+  modelRefusal,
+  START_OPTIONS_FEATURE,
+  startOptionsRefusal,
+} from '../daemon/protocol.ts';
 import { renameSession } from '../daemon/rename.ts';
 import { watchTrust } from '../daemon/trust.ts';
+import {
+  checkStartOptions,
+  isDefaultStart,
+  remoteStartRefusal,
+  StartOptionsError,
+  startDefaults,
+} from '../shared/start-options.ts';
 import type {
   HerdrImportResponse,
   HerdrStatusResponse,
@@ -86,6 +98,7 @@ import type {
   HostedSession,
   HostedSessionResponse,
   HostedSessionsResponse,
+  HostedStartOptions,
   HostedStartResponse,
   HostedTicketSearchResponse,
   HostedTicketsResponse,
@@ -94,6 +107,7 @@ import type {
   SessionGroupRemoved,
   SessionGroupResponse,
   SessionGroupsResponse,
+  StartOptionsResponse,
 } from '../shared/types.ts';
 import { ACCESS_PREFIX, accessRoutes } from './access-routes.ts';
 import type { AfterSleep } from './after-sleep.ts';
@@ -109,7 +123,14 @@ import {
   connectionRoutes,
 } from './connection-routes.ts';
 import { internalError } from './errors.ts';
-import { boardTokenHeld, isLoopback, type RemoteSwitch, sameOrigin, verdictOf } from './gate.ts';
+import {
+  boardTokenHeld,
+  callerOf,
+  isLoopback,
+  type RemoteSwitch,
+  sameOrigin,
+  verdictOf,
+} from './gate.ts';
 import { releaseHeadBody } from './head.ts';
 import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
 import type { Helper } from './helper/service.ts';
@@ -537,6 +558,27 @@ export class TerminalBridge {
         const refused = modelRefusal(model, await hello(socket));
         if (refused) return c.json({ error: refused }, MODEL_NAME.test(model) ? 409 : 400);
       }
+      // The start options asked for (the whole record; absent: the defaults), checked for their
+      // form here and by the daemon again (folders that exist too).
+      let asked: HostedStartOptions | undefined;
+      try {
+        asked = body.startOptions === undefined ? undefined : checkStartOptions(body.startOptions);
+      } catch (error) {
+        if (!(error instanceof StartOptionsError)) throw error;
+        return c.json({ error: `start options: ${error.message}` }, 400);
+      }
+      const defaults = startDefaults(getSettings(db));
+      // Away from the Mac (a paired device, the board token): the defaults, or a mode that asks more.
+      if (asked !== undefined && callerOf(c).kind !== 'local') {
+        const refused = remoteStartRefusal(asked, defaults);
+        if (refused) return c.json({ error: refused }, 403);
+      }
+      // A daemon that would start claude without them is not asked: refused in words instead.
+      const effective = asked ?? defaults;
+      if (!isDefaultStart(effective)) {
+        const refused = startOptionsRefusal(effective, await hello(socket));
+        if (refused) return c.json({ error: refused }, 409);
+      }
       // A ticket named and no prompt: the ticket's first prompt is made here (ticket-start.ts),
       // passed as `prompt`, which every daemon's `create` takes.
       const resume = text('resume');
@@ -554,6 +596,7 @@ export class TerminalBridge {
           prompt,
           resume,
           ...(model ? { model } : {}),
+          ...(asked !== undefined ? { startOptions: asked } : {}),
           cols: size('cols'),
           rows: size('rows'),
         },
@@ -568,6 +611,16 @@ export class TerminalBridge {
         );
       }
       return c.json({ session: facts(session) } satisfies HostedSessionResponse, 201);
+    });
+
+    // Whether the running daemon applies start options (null: none answers), and the defaults a
+    // new session gets: for the New session dialog's Start options and the Settings rows.
+    app.get(`${HOSTED_PREFIX}/start-options`, async (c) => {
+      const said = await hello(socket);
+      return c.json({
+        applies: said ? (said.features ?? []).includes(START_OPTIONS_FEATURE) : null,
+        defaults: startDefaults(getSettings(db)),
+      } satisfies StartOptionsResponse);
     });
 
     // herdr's Claude panes, as `vitrine session import-herdr` plans them (read-only on herdr).

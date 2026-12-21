@@ -67,8 +67,13 @@ import { ensureSession, getSession } from '../core/store.ts';
 import { timed } from '../core/timed.ts';
 import { freshSpend } from '../core/usage-tail.ts';
 import { withLifecycle } from '../daemon/archive.ts';
-import { call, DaemonUnavailable } from '../daemon/client.ts';
-import type { CreateParams, ReadResult } from '../daemon/protocol.ts';
+import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
+import {
+  type CreateParams,
+  defaultsRefusal,
+  type Hello,
+  type ReadResult,
+} from '../daemon/protocol.ts';
 import { coldSend } from '../shared/cold-send.ts';
 import type { HostedSession } from '../shared/types.ts';
 import type { AfterSleep } from './after-sleep.ts';
@@ -83,6 +88,8 @@ export interface SchedulerDaemon {
   create(params: CreateParams): Promise<HostedSession>;
   /** Raw keys into a running session: Enter, when a note stayed unsent in its box. */
   send(id: string, data: string): Promise<unknown>;
+  /** What the daemon does beyond protocol 1; null or absent: unknown. */
+  hello?(): Promise<Pick<Hello, 'features'> | null>;
 }
 
 export function daemonCalls(socket?: string): SchedulerDaemon {
@@ -95,6 +102,7 @@ export function daemonCalls(socket?: string): SchedulerDaemon {
     read: (id) => call('read', { id, lines: 1 }, opts),
     create: (params) => call('create', params, { ...opts, timeoutMs: 120_000 }),
     send: (id, data) => call('send', { id, data }, opts),
+    hello: () => hello(socket),
   };
 }
 
@@ -797,6 +805,11 @@ export class Scheduler {
     );
     try {
       if (fresh) {
+        // It starts with the defaults: never through a daemon that would start claude without them.
+        const refused = await defaultsRefusal(getSettings(this.#db), async () =>
+          this.#daemon.hello ? this.#daemon.hello() : null,
+        );
+        if (refused) throw new Error(refused);
         const lines = [
           `${marker} ${entry.note ?? ''}`,
           `You start fresh in place of session "${row.title ?? row.cwd}"${sid ? ` (${sid})` : ''}, which asked for this wake-up and stays as it was.`,
