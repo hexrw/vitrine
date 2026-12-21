@@ -1,0 +1,15 @@
+---
+title: Search
+summary: Find any session by its words, title, ticket or folder, and jump to it.
+section: Search, days and data
+order: 1610
+keywords: [search, find, find session, look up, where was, which session, search everything]
+---
+
+**Search everything** in the sidebar, or the palette, searches every session Vitrine knows: what was said and asked, titles, notes, folders, branches and tickets. Results link to the session and the place in it.
+
+- To find a session to resume, New session's **Resume** tab searches by title, ticket, folder or id ([Resume a session](../sessions/resume-a-session.md)).
+- To find words in one session's conversation, open its chat and use **Find in the conversation** (S).
+- On the Sessions page, **Filter sessions** (/) narrows the list.
+
+The helper finds sessions too: "the session about the coupon total", "what did I work on yesterday?".

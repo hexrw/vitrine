@@ -118,6 +118,21 @@ const slug = (heading: string) =>
     .replace(/\s/g, '-');
 
 describe('the pages', () => {
+  test('no section folder has a name .gitignore would leave out of the repository', () => {
+    // A folder such as guide/data is ignored by the root's `data/` rule: its pages exist where
+    // they were written and are missing from every checkout and install.
+    const ignored = readFileSync(join(ROOT, '.gitignore'), 'utf8')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#') && !line.startsWith('!'))
+      .map((line) => line.replace(/^\//, '').replace(/\/$/, ''))
+      .filter((line) => /^[\w.-]+$/.test(line));
+    const folders = readdirSync(GUIDE, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+    expect(folders.filter((name) => ignored.includes(name))).toEqual([]);
+  });
+
   test('every page has valid front matter, a sub-folder of its section and a unique title', () => {
     expect(index.problems).toEqual([]);
     expect(index.pages.length).toBeGreaterThan(5);
