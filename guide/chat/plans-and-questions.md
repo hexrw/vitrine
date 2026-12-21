@@ -1,0 +1,29 @@
+---
+title: Plans and questions
+summary: Answer the questions a session asks and approve or send back its plan, from the chat.
+section: The chat view
+order: 340
+keywords: [question, answer, choose, options, plan, approve plan, plan mode, keep planning, ask user, multiple choice]
+---
+
+## A question
+
+When Claude asks you something with choices, the chat shows it as a card.
+
+1. Choose an answer, or several where it says **Choose any**.
+2. Or choose **Other** and type **Your own answer**.
+3. Press **Send answers**.
+
+## A plan to approve
+
+In plan mode, Claude shows its plan as a card: "Claude has a plan for you to approve".
+
+- **Approve**, choosing under **Then** how it carries on (for example accepting edits, or asking before each).
+- Or **Keep planning…**: write **What to change**, and Claude plans again.
+
+## Good to know
+
+- The terminal shows the same question or plan; the first answer counts.
+- Questions and plans are never accepted by themselves, whatever the settings.
+- Questions a session asks through Vitrine's own question tool also show in To do, where you can answer them later ([To do and questions](../todo/to-do-and-questions.md)).
+- When Claude Code shows a screen of its own the chat cannot draw, the chat says "Claude Code asks you something in the terminal": press **Open the terminal**, answer there, then **Back to the chat**.

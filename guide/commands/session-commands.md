@@ -1,0 +1,28 @@
+---
+title: Session commands
+summary: Start, open, prompt, read, stop and archive the sessions Vitrine runs, from a terminal.
+section: Commands
+order: 1820
+keywords: [vitrine session, session commands, attach, prompt from terminal, script sessions, session new, session list, keys, wait, read screen]
+---
+
+`vitrine session <command>` drives the sessions Vitrine runs, from any terminal on the Mac. A session id is its id or the start of it, or its Claude session id.
+
+| Command | Does |
+|---|---|
+| `vitrine session list` | The sessions Vitrine runs (`--archived`, `--all`, `--json`) |
+| `vitrine session new <folder>` | Starts one: `-t` title, `-p` first prompt, `-m` model, `--ticket PRJ-123`, `--trust` answers the folder trust dialog, `--permission-mode`, `--effort`, `--add-dir` |
+| `vitrine session attach <id>` | Shows it in this terminal; Ctrl+\ detaches |
+| `vitrine session prompt <id> "<text>"` | Types a prompt and submits it (`--wait` until the turn ends) |
+| `vitrine session keys <id> esc` | Presses keys: enter, esc, tab, up, ctrl-c, y… |
+| `vitrine session wait <id> --until idle` | Waits until it is idle, waits on you, or exited |
+| `vitrine session read <id>` | Prints its screen as text (`--conversation` without the input box) |
+| `vitrine session stop <id>` | Ends it; `vitrine session wake` resumes it later |
+| `vitrine session wake <id>` | Resumes a sleeping or exited session |
+| `vitrine session rename <id> "<title>"` | Changes its title |
+| `vitrine session archive <id>`, `unarchive <id>` | Archives it or brings it back |
+| `vitrine session rm <id>` | Ends it and forgets its record and screen |
+
+Inside a session Vitrine runs, `$VITRINE_TERMINAL` is that session's own id.
+
+Moving from herdr: `vitrine session import-herdr --dry-run` lists herdr's Claude panes; without `--dry-run` it adds each as a sleeping session.

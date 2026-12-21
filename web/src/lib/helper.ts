@@ -129,6 +129,12 @@ export function stepLabel(step: HelperStep): string {
     case 'create_reminder':
       line = HELPER_STEP.create_reminder(subject);
       break;
+    case 'search_guide':
+      line = HELPER_STEP.search_guide(count, subject);
+      break;
+    case 'read_guide':
+      line = HELPER_STEP.read_guide(subject);
+      break;
     case 'list_skills':
       line = HELPER_STEP.list_skills(count);
       break;

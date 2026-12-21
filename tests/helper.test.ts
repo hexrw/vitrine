@@ -16,6 +16,7 @@ import { agentEnv, turnEvent } from '../src/core/agent/driver.ts';
 import { listProjects } from '../src/core/browse.ts';
 import { dayOf } from '../src/core/calendar.ts';
 import { open } from '../src/core/db.ts';
+import { guideIndex, sectionsOf } from '../src/core/guide.ts';
 import { listInbox, raiseNotification, sendNotification } from '../src/core/inbox.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
 import { addSection, listSections, removeSection } from '../src/core/project-sections.ts';
@@ -27,6 +28,7 @@ import { HELPER_FOLDER, importHistory, syncLive } from '../src/core/sessions.ts'
 import { getSettings, resetSettings } from '../src/core/settings.ts';
 import { ensureSession, getSession, listSessions, setSession } from '../src/core/store.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
+import { GUIDE_RULE, GUIDE_TOOL_NAMES } from '../src/server/guide-tools.ts';
 import { HELPER_PREFIX } from '../src/server/helper/routes.ts';
 import { Helper, type HelperOptions } from '../src/server/helper/service.ts';
 import { type HelperContext, helperTools, parseWhen } from '../src/server/helper/tools.ts';
@@ -202,6 +204,8 @@ describe('the tools', () => {
       'usage_now',
       'mark_inbox',
       'create_reminder',
+      'search_guide',
+      'read_guide',
     ]);
     const shape = (name: string) => z.object(tools.find((x) => x.name === name)?.input ?? {});
     expect(shape('find_sessions').safeParse({ state: 'asleep' }).success).toBe(false);
@@ -964,7 +968,7 @@ describe('the conversation', () => {
       permissionMode: 'dontAsk',
       maxTurns: 8,
     });
-    expect((run?.options.allowedTools as string[] | undefined)?.length).toBe(20);
+    expect((run?.options.allowedTools as string[] | undefined)?.length).toBe(22);
     expect((run?.options.env as Record<string, string> | undefined)?.VITRINE_HELPER).toBe('1');
     expect(run?.closed).toBe(true);
     expect(state.today.costUsd).toBeCloseTo(0.0003, 6);
@@ -1609,5 +1613,30 @@ describe('the driver', () => {
     expect(turnEvent({ type: 'system', subtype: 'status' }, 'vitrine')).toEqual([]);
     expect(compareVersions('2.1.341', '2.1.326')).toBeGreaterThan(0);
     expect(compareVersions('2.0.99', '2.1.0')).toBeLessThan(0);
+  });
+});
+
+// ------------------------------------------------------------------ the user guide
+
+describe('the user guide', () => {
+  test('search_guide and read_guide in its turn; the map and the rule in its prompt', async () => {
+    const helper = helperWith();
+    script = say('Settings, Remote access.');
+    await ask(helper, 'how do I pair my phone');
+    const run = runs.at(-1);
+    const servers = run?.options.mcpServers as Record<
+      string,
+      { instance: { tools: { name: string }[] } }
+    >;
+    const names = servers.vitrine?.instance.tools.map((x) => x.name) ?? [];
+    for (const name of GUIDE_TOOL_NAMES) expect(names).toContain(name);
+    const found = JSON.parse(
+      (await run?.call('search_guide', { query: 'connect my phone' }))?.content[0]?.text ?? '{}',
+    ) as { pages: { id: string }[] };
+    expect(found.pages[0]?.id).toBe('remote/pair-a-device');
+    const prompt = String(run?.options.systemPrompt ?? '');
+    expect(prompt).toContain(GUIDE_RULE);
+    expect(prompt).toContain('outside what you do');
+    for (const { section } of sectionsOf(guideIndex())) expect(prompt).toContain(`- ${section}`);
   });
 });

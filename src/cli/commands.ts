@@ -8,6 +8,7 @@ import { BATCH } from './batch.ts';
 import { CAPTURE } from './capture.ts';
 import { COMPACT } from './compact.ts';
 import { CONNECTIONS_COMMANDS } from './connections.ts';
+import { GUIDE } from './guide.ts';
 import { HOOK } from './hook.ts';
 import { ICON } from './icon.ts';
 import { asksMailHelp, MAIL, mailHelp } from './mail.ts';
@@ -32,7 +33,7 @@ const ORDER = [
   'add', 'shot', 'record', 'batch', 'diagram', 'link', 'note', 'summary', 'set',
   'goal', 'criterion', 'decision', 'verify', 'untracked', 'question', 'action', 'action list',
   'action sweep', 'answer', 'notify', 'human', 'mark', 'type', 'icon', 'verified', 'section', 'card',
-  'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys',
+  'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys', 'guide',
   'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
   'uninstall',
   'settings', 'settings get', 'settings set', 'settings reset',
@@ -52,6 +53,7 @@ const ORDER = [
 export const COMMANDS: CommandSpec[] = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
   ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...VAULT, ...MAIL, ...UNINSTALL,
+  ...GUIDE,
   ...accessCommands(() => COMMANDS),
 ].sort(
   (a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name),

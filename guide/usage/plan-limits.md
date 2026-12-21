@@ -1,0 +1,25 @@
+---
+title: Plan limits and several accounts
+summary: How much of your Claude plan's 5-hour window and weekly limits is used, when they reset, and figures for more than one account.
+section: Usage and limits
+order: 1120
+keywords: [plan limits, limits, usage limit, 5 hour window, weekly limit, rate limit, quota, reset, max plan, accounts, several accounts, switch account]
+---
+
+The **Usage** page shows **Plan limits**: how much of your plan's **5-hour window**, its **Weekly, all models** limit and each model's weekly limit is used, and when each resets.
+
+## Where the figures come from
+
+Claude Code reports them whenever Vitrine runs the helper, the master or the reviewer anyway (**Read plan limits**, on by default). **Refresh plan limits by themselves** (off) also reads them every 10 minutes while a page is open. **Refresh** reads them now.
+
+If it says "Claude Code reports no limits for this plan.", your login has none to report (an API key, for example).
+
+## A warning
+
+When a window reaches **Warn about a plan limit at** (90%), the Inbox raises one notification until it resets.
+
+## Several accounts
+
+Each account's last reading is kept when you switch Claude accounts, the one in use marked **active**. **Forget** drops an account's reading. **Accounts file** (Settings, **Usage**; off) can read every account's figures from an account switcher's cache file; those show "from the accounts file".
+
+The helper and the master say "Close to your Claude usage limit." when you near one. Settings: [Settings: Usage](../settings/usage.md).
