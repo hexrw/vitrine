@@ -1,0 +1,109 @@
+// Remote access's words: Settings' Remote access group on the Mac, This device on a paired one,
+// and the pairing screen a device sees before it is paired (docs/remote.md). The way in's own
+// refusals and what to do about each come from the server (RemoteRefusal).
+
+export const REMOTE = {
+  title: 'Remote access',
+  about:
+    'Use your sessions from your phone, over your private network. Off until you turn it on here; only this Mac can turn it on, pair a device or revoke one.',
+  switch: 'Remote access',
+  switchOn: 'On: paired devices reach this Mac at the address below.',
+  switchOff: 'Off: nothing outside this Mac can reach Vitrine.',
+  turningOn: 'Turning on…',
+  turningOff: 'Turning off…',
+  turnedOn: 'Remote access is on',
+  turnedOff: 'Remote access is off',
+  couldNotTurnOn: 'Remote access did not turn on',
+  address: 'Address',
+  way: 'Way in',
+  wayReady: (way: string) => `${way}: running, HTTPS on`,
+  wayOn: (way: string) => `${way} serves this Mac`,
+  offByHand: 'Turn it off without Vitrine',
+  offByHandHint: 'Run this in a terminal on this Mac if Vitrine cannot.',
+  wentOff: 'Remote access went off by itself',
+  certificatesTitle: 'Before remote access goes on',
+  certificatesBody:
+    "Turning remote access on puts this Mac's remote name in public certificate logs, where anyone can read it. Only the name: nothing outside your private network can reach the Mac through it. This is asked once.",
+  certificatesConfirm: 'Turn on',
+  cancel: 'Cancel',
+  pair: 'Pair a device',
+  pairHint:
+    'Shows a code to type on the device, on the first screen it sees at the address. The code works once, for 5 minutes.',
+  pairNeedsOn: 'Turn remote access on first.',
+  code: 'Code',
+  left: (time: string) => `${time} left`,
+  codeOver: 'The code ran out. Pair a device again for a new one.',
+  newCode: 'New code',
+  devices: 'Paired devices',
+  devicesHint:
+    'Each paired device, when it was paired and last seen. A device unused for 30 days is let in no more.',
+  noDevices: 'No device is paired.',
+  pairedOn: (when: string) => `paired ${when}`,
+  seen: (when: string) => `seen ${when}`,
+  neverSeen: 'not seen yet',
+  revoked: (when: string) => `revoked ${when}`,
+  expired: 'unused for 30 days: no longer let in',
+  revoke: 'Revoke',
+  revokeTitle: (name: string) => `Revoke ${name}?`,
+  revokeBody:
+    'It can no longer reach this Mac, and its open pages lose their connection at once. To use it again, pair it again here.',
+  revokedDone: (name: string) => `${name} was revoked`,
+  records: 'What it changed',
+  noRecords: 'Nothing changed from it yet.',
+  onlyOnMac: 'only on the Mac',
+  thisDevice: 'This device',
+  thisDeviceHint:
+    'This device is paired with the Mac. Remote access and the paired devices change only on the Mac.',
+  forget: 'Forget this device',
+  forgetTitle: 'Forget this device?',
+  forgetBody:
+    'This device stops reaching the Mac at once. To use it again, pair it again with a code from the Mac.',
+  forgotten: 'This device was forgotten',
+  // The pairing screen (no data of the app's loads before it).
+  pairTitle: 'Pair this device with your Mac',
+  pairHow: 'On the Mac: Settings, Remote access, Pair a device. Type the code it shows.',
+  codeLabel: 'Code',
+  nameLabel: 'Name',
+  namePlaceholder: 'iPhone',
+  pairButton: 'Pair',
+  pairing: 'Pairing…',
+  pairNote: 'A code works once, for 5 minutes.',
+  pairFailed: 'Could not pair this device.',
+  pairOffline:
+    'The Mac did not answer. Check that it is awake and on your network, then try again.',
+  // Over HTTPS, when "who am I" got no answer: the app is not drawn.
+  noAnswerTitle: 'Vitrine did not answer',
+  tryAgain: 'Try again',
+} as const;
+
+/** Every word the Settings group shows, for the Settings page's search. */
+/** The palette's entries: Settings at Remote access, and Pair a device there. */
+export const REMOTE_PALETTE = {
+  open: {
+    id: 'remote-access',
+    label: REMOTE.title,
+    words: 'phone iphone pair paired devices revoke address turn on off settings',
+    search: { q: REMOTE.title },
+  },
+  pair: {
+    id: 'remote-pair',
+    label: REMOTE.pair,
+    words: 'phone iphone code remote access settings',
+    search: { q: REMOTE.title },
+  },
+} as const;
+
+export const REMOTE_WORDS = [
+  REMOTE.title,
+  REMOTE.about,
+  REMOTE.address,
+  REMOTE.pair,
+  REMOTE.pairHint,
+  REMOTE.devices,
+  REMOTE.devicesHint,
+  REMOTE.revoke,
+  REMOTE.offByHand,
+  REMOTE.thisDevice,
+  REMOTE.forget,
+  'phone network pairing paired devices iPhone remote',
+].join(' ');

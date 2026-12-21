@@ -1,0 +1,77 @@
+// Settings, Remote access, on this Mac (docs/remote.md), with the e2e server's fake way in: a
+// tailscale that says it is not signed in unless a spec writes another state (tests/e2e/server.ts). Remote access is off, its switch
+// cannot go on, the refusal says what is wrong and what to do, nothing can be paired yet, and the
+// way to turn it off by hand is shown. The pairing screen needs a request through the way in over
+// HTTPS, which this server cannot make; tests/remote-pairing.test.ts covers its routes.
+import { rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import type { ProjectsResponse } from '../../src/shared/types.ts';
+
+test('Remote access in Settings: off, the way in refusal and what to do, nothing to pair', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`/settings?q=${encodeURIComponent('Remote access')}`);
+  const toggle = page.getByRole('switch', { name: 'Remote access' });
+  await expect(toggle).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toBeDisabled();
+  await expect(page.getByText('Off: nothing outside this Mac can reach Vitrine.')).toBeVisible();
+  const refusal = page.locator('[data-remote-way="signed-out"]');
+  await expect(refusal).toContainText('Tailscale is not signed in on this Mac.');
+  await expect(refusal).toContainText('Sign in from the Tailscale app, then try again.');
+  await expect(page.getByRole('button', { name: 'Pair a device' })).toBeDisabled();
+  await expect(page.getByText('Turn remote access on first.')).toBeVisible();
+  await expect(page.getByText('No device is paired.')).toBeVisible();
+  await expect(page.getByText('tailscale serve --https=443 off')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('On with the way in ready: the warning once, the address, a code and its countdown; Off', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  // The e2e server's folder, from the seeded project's (as elsewhere.e2e.ts finds it).
+  const projects = ((await (await page.request.get('/api/projects')).json()) as ProjectsResponse)
+    .projects;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const state = join(dirname(dirname(shop)), 'tailscale-state');
+  writeFileSync(state, 'running');
+  try {
+    // The server reuses the way in's last check for 5 s: the page is loaded until it reads anew.
+    await expect(async () => {
+      await page.goto(`/settings?q=${encodeURIComponent('Remote access')}`);
+      await expect(page.locator('[data-remote-way="ready"]')).toHaveText(
+        'Tailscale: running, HTTPS on',
+        { timeout: 1000 },
+      );
+    }).toPass({ timeout: 15_000 });
+    const toggle = page.getByRole('switch', { name: 'Remote access' });
+    await toggle.click();
+    const warning = page.getByRole('alertdialog');
+    await expect(warning).toContainText('public certificate logs');
+    await warning.getByRole('button', { name: 'Turn on' }).click();
+    await expect(toggle).toBeChecked();
+    await expect(page.locator('[data-remote-address]')).toHaveText('https://mac.example.ts.net');
+    await page.getByRole('button', { name: 'Pair a device' }).click();
+    const code = page.locator('[data-pair-code]');
+    await expect(code.locator('code')).toHaveText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    await expect(code).toContainText(/[0-4]:[0-5][0-9] left/);
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect(page.locator('[data-pair-code]')).toHaveCount(0);
+    // Asked once: On again goes on without the warning.
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    expect(errors).toEqual([]);
+  } finally {
+    rmSync(state, { force: true });
+  }
+});

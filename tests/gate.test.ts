@@ -72,6 +72,8 @@ const ENV = {
   VITRINE_GITLAB_TOKEN: '',
   VITRINE_JIRA_TOKEN: '',
   VITRINE_BOARD_TOKEN: BOARD,
+  // Remote access's way in: a program that is not there, so no real one ever runs here.
+  VITRINE_TAILSCALE_BIN: join(HOME, 'no-such-program'),
 };
 const before = Object.fromEntries(Object.keys(ENV).map((key) => [key, process.env[key]]));
 Object.assign(process.env, ENV);
@@ -92,6 +94,8 @@ const GATE_TEXTS = [
 
 /** A page whose own name was re-pointed at 127.0.0.1 (DNS rebinding) sends its own name. */
 const REBOUND = 'rebound.example';
+/** What an unpaired remote caller reaches besides the shell (the gate's check 7). */
+const PAIRING_OPEN = ['POST /api/remote/pair', 'GET /api/remote/whoami'];
 
 describe('the allowlist', () => {
   const names = allowedNames({
@@ -458,7 +462,38 @@ describe('the ten checks, one request each', () => {
       '403 login',
     );
     expect(by(remote('/api/sessions', { 'Tailscale-User-Login': null }))).toBe('403 login');
+    // Exactly the login recorded at On: not another case, not with a space inside.
+    expect(by(remote('/api/sessions', { 'Tailscale-User-Login': OWNER.toUpperCase() }))).toBe(
+      '403 login',
+    );
+    expect(by(remote('/api/sessions', { 'Tailscale-User-Login': 'owner @example.com' }))).toBe(
+      '403 login',
+    );
     expect(by(remote('/api/sessions'))).toBe('device');
+    // A GitHub sign-in's login is no e-mail address (`<name>@github`): taken as it is.
+    const github = new RemoteSwitch({ name: TAILNET, login: 'someone@github' });
+    expect(github.on?.login).toBe('someone@github');
+    const headers = {
+      Host: TAILNET,
+      'X-Forwarded-For': '100.64.0.9',
+      'X-Forwarded-Host': TAILNET,
+      'X-Forwarded-Proto': 'https',
+      'Tailscale-User-Login': 'someone@github',
+    };
+    const asked = new Request(`http://${TAILNET}/`, { headers });
+    expect(by(decide(asked, { ...context, remote: github }, '127.0.0.1'))).toBe('unpaired');
+  });
+
+  test('10 off: what a device holds after Off, or after its own Revoke, ends at once', () => {
+    const remote = new RemoteSwitch({ name: TAILNET, login: OWNER }, { keepOpen: SKIP.has('off') });
+    const ended: string[] = [];
+    remote.endDevice('phone-1');
+    remote.hold('phone-1', () => ended.push('revoked'));
+    remote.hold('phone-2', () => ended.push('another'));
+    expect(ended).toEqual(['revoked']);
+    remote.off();
+    remote.hold('phone-2', () => ended.push('after off'));
+    expect(ended).toEqual(['revoked', 'another', 'after off']);
   });
 
   test("6 origin: another site's page; through the proxy, a write without one or a cross-site read", () => {
@@ -515,7 +550,9 @@ describe('the ten checks, one request each', () => {
       ['PATCH', '/api/slot/config'],
       ['POST', '/api/vault/unlock'],
       ['PUT', '/api/connections/composio'],
-      ['POST', '/api/remote/pair'],
+      ['POST', '/api/remote/on'],
+      ['POST', '/api/remote/pair-code'],
+      ['POST', '/api/remote/devices/x/revoke'],
       ['POST', '/api/hosted-sessions/remove-preview'],
       ['POST', '/api/hosted-sessions/remove'],
       ['DELETE', '/api/work-items/0190a0b0-0000-7000-8000-000000000001'],
@@ -757,10 +794,9 @@ describe('the server with remote access on (test only)', () => {
       .filter((r) => routeAnswer(r.method, r.path) === null)
       .map((r) => `${r.method} ${r.path}`);
     expect(gaps).toEqual([]);
-    // Each Mac-only rule names a route that exists, but remote access's own (none yet).
+    // Each Mac-only rule names a route that exists.
     const stale = MAC_ONLY.filter(
       ([, rule]) =>
-        !rule.startsWith('/api/remote') &&
         !running.routes.some(
           (r) => r.path === rule || (rule.endsWith('/*') && r.path.startsWith(rule.slice(0, -1))),
         ),
@@ -768,11 +804,13 @@ describe('the server with remote access on (test only)', () => {
     expect(stale).toEqual([]);
   });
 
-  test('every route meets the gate: without a paired device, only the shell answers', async () => {
+  test('every route meets the gate: without a paired device, only the shell and pairing answer', async () => {
     const open: string[] = [];
     for (const { method, path } of inventory()) {
       const res = await device(method, path, { Cookie: null });
-      const shell = !path.startsWith('/api') && !path.startsWith('/files');
+      // Pairing's two routes answer an unpaired caller themselves (tests/remote-pairing.test.ts).
+      const pairing = PAIRING_OPEN.includes(`${method} ${path}`);
+      const shell = pairing || (!path.startsWith('/api') && !path.startsWith('/files'));
       const text = await peek(res);
       if (shell ? res.status === 401 : res.status !== 401 || !text.endsWith('Unauthorized.\n')) {
         open.push(`${method} ${path} ${res.status}`);
@@ -785,7 +823,8 @@ describe('the server with remote access on (test only)', () => {
     const secrets = { hook: hookSecret(), board: BOARD, terminal };
     const wrong: string[] = [];
     const leaked: string[] = [];
-    for (const { method, path } of inventory()) {
+    // Forgetting itself would revoke the device the later tests use (tests/remote-pairing.test.ts).
+    for (const { method, path } of inventory().filter((r) => r.path !== '/api/remote/forget')) {
       const res = await device(method, path);
       const text = await peek(res);
       const refused = res.status === 403 && text.endsWith('Forbidden.\n');

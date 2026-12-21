@@ -1,0 +1,79 @@
+// Remote access's logic for the pages (docs/remote.md): what the switch's state says, the pairing
+// code as shown and its countdown, a typed code tidied, and whether the page asks who it is.
+import type { RemoteDevice, RemoteStatusResponse } from '@shared/types';
+import { REMOTE } from './glossary-remote';
+
+/** A code as the Mac shows it: two groups of four, "K7MP-Q4RW". */
+export const shownCode = (code: string): string =>
+  code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
+
+/** A code as typed: upper case, only letters and digits, at most 8, a dash after the fourth. */
+export function typedCode(input: string): string {
+  const bare = input
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 8);
+  return bare.length > 4 ? `${bare.slice(0, 4)}-${bare.slice(4)}` : bare;
+}
+
+/** What is left of a code's 5 minutes, "4:51"; null once it is over. */
+export function countdown(expiresAt: number, now: number): string | null {
+  const left = Math.ceil((expiresAt - now) / 1000);
+  if (left <= 0) return null;
+  const minutes = Math.floor(left / 60);
+  const seconds = left % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+/** The switch's line under its name: on, off, or why it cannot go on. */
+export function switchLine(status: RemoteStatusResponse): string {
+  if (status.on) return REMOTE.switchOn;
+  return REMOTE.switchOff;
+}
+
+/** The way in's line: ready, serving, or its refusal with what to do. */
+export function wayLine(status: RemoteStatusResponse): string {
+  if (status.on) return REMOTE.wayOn(status.way);
+  if (status.refusal && status.refusal.code !== 'certificates') {
+    return [status.refusal.words, status.refusal.todo].filter(Boolean).join(' ');
+  }
+  return status.ready ? REMOTE.wayReady(status.way) : '';
+}
+
+/** Whether On must show the certificate logs' warning first. */
+export const needsWarning = (status: RemoteStatusResponse): boolean =>
+  !status.on && status.warnCertificates;
+
+/** A device's state in a few words: revoked, expired, or when it was seen. */
+export function deviceLine(
+  device: RemoteDevice,
+  now: number,
+  when: (ms: number) => string,
+): string {
+  const paired = REMOTE.pairedOn(when(device.pairedAt));
+  if (device.revokedAt !== null) return `${paired}, ${REMOTE.revoked(when(device.revokedAt))}`;
+  if (now >= device.expiresAt) return `${paired}, ${REMOTE.expired}`;
+  const seen = device.lastSeenAt === null ? REMOTE.neverSeen : REMOTE.seen(when(device.lastSeenAt));
+  return `${paired}, ${seen}`;
+}
+
+/**
+ * Whether the page asks the server who it is before it draws (GET /api/remote/whoami): only over
+ * HTTPS, the way a paired device comes in; this Mac's own page over http draws at once.
+ */
+export const asksWho = (protocol: string): boolean => protocol === 'https:';
+
+/**
+ * What the page draws first, once it knows who it is (main.tsx): this Mac's page over http draws
+ * the app at once; over HTTPS an unpaired caller sees the pairing screen alone, and a page whose
+ * "who am I" got no answer sees that the Mac did not answer, never the app, which it may not be
+ * let into.
+ */
+export function firstScreen(
+  protocol: string,
+  who: { caller: string } | null,
+): 'app' | 'pairing' | 'no-answer' {
+  if (!asksWho(protocol)) return 'app';
+  if (who === null) return 'no-answer';
+  return who.caller === 'unpaired' ? 'pairing' : 'app';
+}

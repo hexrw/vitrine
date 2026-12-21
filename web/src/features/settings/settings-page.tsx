@@ -51,6 +51,7 @@ import { Switch } from '@/components/ui/switch';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { InboxKindsEditor } from '@/features/inbox/inbox-kinds-editor';
 import { useOfferActions } from '@/features/palette/page-actions';
+import { macOnlyHere } from '@/features/remote/caller';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useMode } from '@/hooks/use-mode';
@@ -58,6 +59,7 @@ import { COMPOSIO_PALETTE } from '@/lib/composio';
 import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { HOOKS } from '@/lib/glossary-chat';
 import { COMPOSIO, COMPOSIO_APPS } from '@/lib/glossary-composio';
+import { REMOTE, REMOTE_WORDS } from '@/lib/glossary-remote';
 import { SETTINGS, SETTINGS_PAGE } from '@/lib/glossary-settings';
 import { SLOT } from '@/lib/glossary-terminal';
 import { type ModeContext, partShows, settingsGroupShows } from '@/lib/modes';
@@ -85,6 +87,7 @@ import { HERDR_WORDS, HerdrImportRow, useHerdrInstalled } from './herdr-row';
 import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifications-section';
 import { AppearancePreview, TerminalPreview } from './previews';
 import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-section';
+import { RemoteSection } from './remote-section';
 import { Group, Row, type RowReset } from './settings-group';
 import { SidebarEditor } from './sidebar-editor';
 import { SLOT_WORDS, SlotSection } from './slot-section';
@@ -240,8 +243,16 @@ function Setting({
       }
     : null;
 
-  let control: ReactNode = children?.(id) ?? null;
-  if (!children) {
+  // On a paired device a Mac-only setting shows its value, read-only (remote access).
+  const macOnly = macOnlyHere(setting);
+  let control: ReactNode = macOnly ? null : (children?.(id) ?? null);
+  if (macOnly) {
+    control = (
+      <span className="text-muted-foreground" data-only-on-mac>
+        {valueText(def, value, WORDS)} · {REMOTE.onlyOnMac}
+      </span>
+    );
+  } else if (!children) {
     if (def.type === 'choice') {
       control = (
         <ChoiceControl id={id} def={def} value={String(value)} onChange={change} decor={decor} />
@@ -298,8 +309,8 @@ function Setting({
     <Row
       title={title ?? def.label}
       description={description ?? def.description}
-      htmlFor={labelled ? id : undefined}
-      reset={reset}
+      htmlFor={labelled && !macOnly ? id : undefined}
+      reset={macOnly ? null : reset}
       match={ctx.query !== '' && matches(def, ctx.query)}
       query={ctx.query}
     >
@@ -437,6 +448,7 @@ const LAID_OUT = [
   'board',
   'sessions',
   'inbox',
+  'remote',
   'compaction',
   'usage',
   'slot',
@@ -451,6 +463,7 @@ const OWN: Record<string, { label: string; words: string }> = {
   slot: { label: SLOT.settingsTitle, words: SLOT_WORDS },
   providers: { label: PROVIDERS_TITLE, words: PROVIDERS_WORDS },
   'chat-hooks': { label: HOOKS.title, words: CHAT_HOOKS_WORDS },
+  remote: { label: REMOTE.title, words: REMOTE_WORDS },
 };
 const GROUPS = pageGroups(
   SETTING_GROUPS,
@@ -1118,6 +1131,11 @@ function Groups({
         <Setting ctx={ctx} setting="usageSessionKeepDays" />
         <Setting ctx={ctx} setting="usageDayKeepDays" />
       </RegistryGroup>
+    ),
+    remote: (
+      <div hidden={!groupShown('remote', query, ctx.modes)}>
+        <RemoteSection anchor={anchorOf('remote')} query={query} />
+      </div>
     ),
     slot: (
       <div hidden={!groupShown('slot', query, ctx.modes)}>

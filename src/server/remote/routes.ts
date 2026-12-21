@@ -1,0 +1,264 @@
+// Remote access's routes (docs/remote.md, "Routes"). The switch's are on the terminals bridge, so
+// each meets its checks (Origin, the terminal token) and the gate's check 8 (Mac-only); on top,
+// each answers only this board's own page on this machine: Sec-Fetch-Site same-origin, which every
+// browser sends and a command does not, and the gate's "local". A hosted session's own call, a
+// command run by an agent, is refused as far as the server can tell; a local process forging
+// headers is the owner already (README, threat model).
+import { type Context, Hono } from 'hono';
+import type { Db } from '../../core/db.ts';
+import {
+  createDevice,
+  DEVICE_IDLE_DAYS,
+  deviceActions,
+  listDevices,
+  recordDeviceAction,
+  revokeDevice,
+} from '../../core/devices.ts';
+import { raiseQuietly } from '../../core/inbox.ts';
+import type {
+  RemoteDevicesResponse,
+  RemoteOnRequest,
+  RemotePairCodeResponse,
+  RemotePairResponse,
+  RemoteWhoamiResponse,
+} from '../../shared/types.ts';
+import { callerOf, DEVICE_COOKIE, type RemoteSwitch } from '../gate.ts';
+import { MAC_ONLY_SETTINGS } from '../mac-only.ts';
+import { ANSWER_MS, clearedCookie, deviceCookie, deviceName, type Pairing } from './pairing.ts';
+import type { RemoteAccess } from './switch.ts';
+
+export const REMOTE_PREFIX = '/api/remote';
+/** The routes a remote caller reaches without the bridge: pairing, "who am I", forgetting itself. */
+export const OPEN_REMOTE_PATHS = [
+  `${REMOTE_PREFIX}/pair`,
+  `${REMOTE_PREFIX}/whoami`,
+  `${REMOTE_PREFIX}/forget`,
+] as const;
+export const isOpenRemotePath = (path: string): boolean =>
+  (OPEN_REMOTE_PATHS as readonly string[]).includes(path);
+
+const NO_STORE = { 'Cache-Control': 'no-store' };
+export const PAGE_ONLY = "Remote access is changed only from Vitrine's own page on this Mac.";
+
+/** This board's page, on this machine, not through the way in. */
+export function fromOwnPage(c: Context): boolean {
+  if (c.req.header('sec-fetch-site') !== 'same-origin') return false;
+  return callerOf(c).kind === 'local';
+}
+
+/** A small JSON body, or {} when absent or not an object; null when over 4 KiB. */
+export async function smallBody(c: Context): Promise<Record<string, unknown> | null> {
+  const text = await c.req.text().catch(() => '');
+  if (text.length > 4096) return null;
+  try {
+    const value: unknown = JSON.parse(text || '{}');
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+const DAY = 86_400_000;
+
+export interface RemoteRoutesOptions {
+  access: RemoteAccess;
+  db: Db;
+  /** The gate's switch: whether remote access is on, and what a revoked device holds open. */
+  gate: RemoteSwitch;
+  pairing: Pairing;
+  /** The pages hear of a new device or Inbox line. */
+  notify?: () => void;
+}
+
+/** The devices, with their latest writes, for Settings. */
+export function devicesResponse(db: Db, now = Date.now()): RemoteDevicesResponse {
+  return {
+    devices: listDevices(db).map((d) => ({
+      ...d,
+      expiresAt: (d.lastSeenAt ?? d.pairedAt) + DEVICE_IDLE_DAYS * DAY,
+      actions: deviceActions(db, d.id, 20).map(({ deviceId: _, ...action }) => action),
+    })),
+    now,
+  };
+}
+
+/** The Inbox's line for a device paired or revoked (kind remote-device). */
+function tell(db: Db, title: string, body: string, notify?: () => void): void {
+  raiseQuietly(db, { kind: 'remote-device', title, body }, {}, notify ? () => notify() : undefined);
+}
+
+/** The switch's, the pairing code's and the devices' routes, on the bridge's app (terminals.ts). */
+export function remoteRoutes(
+  app: Hono,
+  { access, db, gate, pairing, notify }: RemoteRoutesOptions,
+): void {
+  const refused = (c: Context) => c.json({ error: PAGE_ONLY }, 403, NO_STORE);
+
+  app.post(`${REMOTE_PREFIX}/pair-code`, (c) => {
+    if (!fromOwnPage(c)) return refused(c);
+    if (!gate.on) return c.json({ error: 'Turn remote access on first.' }, 409, NO_STORE);
+    const { code, expiresAt } = pairing.issue();
+    return c.json(
+      { code, expiresAt, now: Date.now() } satisfies RemotePairCodeResponse,
+      200,
+      NO_STORE,
+    );
+  });
+
+  app.get(`${REMOTE_PREFIX}/devices`, (c) => {
+    if (!fromOwnPage(c)) return refused(c);
+    return c.json(devicesResponse(db), 200, NO_STORE);
+  });
+
+  app.post(`${REMOTE_PREFIX}/devices/:id/revoke`, (c) => {
+    if (!fromOwnPage(c)) return refused(c);
+    const id = c.req.param('id');
+    const device = listDevices(db).find((d) => d.id === id);
+    if (!device || !revokeDevice(db, id)) {
+      return c.json({ error: 'No such paired device.' }, 404, NO_STORE);
+    }
+    // Its open answers, streams and WebSockets end now; its cookie lets it in no more.
+    gate.endDevice(id);
+    tell(db, 'A device was revoked', `${device.name}, from Settings on this Mac`, notify);
+    return c.json(devicesResponse(db), 200, NO_STORE);
+  });
+
+  app.get(REMOTE_PREFIX, async (c) => {
+    if (!fromOwnPage(c)) return refused(c);
+    return c.json(await access.status(), 200, NO_STORE);
+  });
+
+  app.post(`${REMOTE_PREFIX}/on`, async (c) => {
+    if (!fromOwnPage(c)) return refused(c);
+    const body = await smallBody(c);
+    if (body === null) return c.json({ error: 'The request is too large.' }, 413, NO_STORE);
+    const ask = body as RemoteOnRequest;
+    const was = gate.on !== null;
+    const status = await access.turnOn(ask.acknowledged === true);
+    // In the Inbox: a process on this Mac can send what the page sends (README, threat model).
+    if (!was && status.on) {
+      tell(db, 'Remote access was turned on', `${status.address}, from this Mac`, notify);
+    }
+    return c.json(status, 200, NO_STORE);
+  });
+
+  app.post(`${REMOTE_PREFIX}/off`, async (c) => {
+    if (!fromOwnPage(c)) return refused(c);
+    return c.json(await access.turnOff(), 200, NO_STORE);
+  });
+}
+
+export const WRONG_CODE =
+  'That code does not work: it is wrong, used, or over 5 minutes old. Ask the Mac for a new one: Settings, Remote access, Pair a device.';
+export const TOO_MANY = 'Too many tries from this device. Wait a few minutes, then try again.';
+const NOT_REMOTE = 'Pairing is for a device that reaches this Mac through remote access.';
+
+export interface OpenRemoteOptions {
+  db: Db;
+  gate: RemoteSwitch;
+  pairing: Pairing;
+  notify?: () => void;
+  /** The least time a pairing answer takes (ANSWER_MS); tests make it short. */
+  answerMs?: number;
+}
+
+/**
+ * The routes a remote caller reaches past the bridge (OPEN_REMOTE_PATHS): pairing and "who am I"
+ * for an unpaired one (the gate lets it reach these two only), forgetting itself for a device.
+ */
+export function openRemoteApp({
+  db,
+  gate,
+  pairing,
+  notify,
+  answerMs = ANSWER_MS,
+}: OpenRemoteOptions): Hono {
+  const app = new Hono();
+
+  app.get(`${REMOTE_PREFIX}/whoami`, (c) => {
+    const caller = callerOf(c);
+    const id = caller.kind === 'device' ? caller.device : null;
+    const device = id === null ? undefined : listDevices(db).find((d) => d.id === id);
+    const body: RemoteWhoamiResponse = {
+      caller: caller.kind,
+      device: device ? { id: device.id, name: device.name, pairedAt: device.pairedAt } : null,
+      // An unpaired caller learns that it is unpaired, and nothing more.
+      macOnlySettings: caller.kind === 'device' ? [...MAC_ONLY_SETTINGS] : [],
+    };
+    return c.json(body, 200, NO_STORE);
+  });
+
+  app.post(`${REMOTE_PREFIX}/pair`, async (c) => {
+    const started = Date.now();
+    const caller = callerOf(c);
+    const on = gate.on;
+    if (caller.kind === 'device') {
+      return c.json({ error: 'This device is paired already.' }, 409, NO_STORE);
+    }
+    if (caller.kind !== 'unpaired' || on === null) {
+      return c.json({ error: NOT_REMOTE }, 403, NO_STORE);
+    }
+    // One caller: the address the way in names it by, and the login (both checked by the gate).
+    // Only the last address counts: a proxy that adds to the header puts its own there, so what
+    // a caller sends before it cannot make each try look like another caller's.
+    const forwarded = (c.req.header('x-forwarded-for') ?? '').split(',').at(-1)?.trim() ?? '';
+    const who = `${forwarded}|${on.login}`;
+    const body = await smallBody(c);
+    let answer: Response;
+    if (!pairing.allowed(who)) {
+      answer = c.json({ error: TOO_MANY }, 429, { ...NO_STORE, 'Retry-After': '600' });
+    } else {
+      const code = typeof body?.code === 'string' ? body.code : '';
+      const typed = typeof body?.name === 'string' ? body.name.trim() : '';
+      if (pairing.redeem(code) === 'ok') {
+        const name = typed || deviceName(c.req.header('user-agent'));
+        const { device, token } = createDevice(db, { name, login: on.login });
+        // The device's first write: its record starts with the pairing (the gate's own record of
+        // a device's writes, serve.ts, starts only once it carries the cookie).
+        recordDeviceAction(db, {
+          deviceId: device.id,
+          at: Date.now(),
+          method: 'POST',
+          path: `${REMOTE_PREFIX}/pair`,
+          sessionId: null,
+          status: 200,
+        });
+        tell(db, 'A device was paired', device.name, notify);
+        const paired: RemotePairResponse = {
+          device: { id: device.id, name: device.name, pairedAt: device.pairedAt },
+        };
+        answer = c.json(paired, 200, {
+          ...NO_STORE,
+          'Set-Cookie': deviceCookie(DEVICE_COOKIE, token),
+        });
+      } else {
+        answer = c.json({ error: WRONG_CODE }, 403, NO_STORE);
+      }
+    }
+    // Right or wrong, limited or not: the answer comes no sooner than answerMs after the request.
+    const wait = started + answerMs - Date.now();
+    if (wait > 0) await Bun.sleep(wait);
+    return answer;
+  });
+
+  app.post(`${REMOTE_PREFIX}/forget`, (c) => {
+    const caller = callerOf(c);
+    if (caller.kind !== 'device') {
+      return c.json({ error: 'Only a paired device forgets itself.' }, 403, NO_STORE);
+    }
+    const device = listDevices(db).find((d) => d.id === caller.device);
+    revokeDevice(db, caller.device);
+    gate.endDevice(caller.device);
+    tell(
+      db,
+      'A device was revoked',
+      `${device?.name ?? 'A device'}, from the device itself`,
+      notify,
+    );
+    return c.json({ ok: true }, 200, { ...NO_STORE, 'Set-Cookie': clearedCookie(DEVICE_COOKIE) });
+  });
+
+  return app;
+}

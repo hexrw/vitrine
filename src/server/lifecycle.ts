@@ -70,6 +70,7 @@ import type {
   SessionLeftoversResponse,
   SessionRemovalResponse,
 } from '../shared/types.ts';
+import { callerOf } from './gate.ts';
 
 export type { LifecycleOptions };
 
@@ -366,7 +367,11 @@ export function lifecycleRoutes(
 
   app.post(`${PREFIX}/:id/open`, async (c) => {
     const b = await body(c.req.raw).catch(() => ({}) as Record<string, unknown>);
-    const size = (key: string) => (typeof b[key] === 'number' ? (b[key] as number) : undefined);
+    // A paired device never sizes the Mac's terminal (as on its WebSocket, terminals.ts): its
+    // wake starts the session at the size the daemon keeps.
+    const device = callerOf(c).kind === 'device';
+    const size = (key: string) =>
+      !device && typeof b[key] === 'number' ? (b[key] as number) : undefined;
     const session = await openSession(
       db,
       c.req.param('id'),

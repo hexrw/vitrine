@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { type Device, isPhone } from '@/lib/device';
 import { type ModeContext, OWN_MODE_KEY, type OwnMode, parseOwnMode } from '@/lib/modes';
+import { isPairedDevice } from '../remote/caller';
 
 // This browser's own mode (lib/modes.ts), kept in it and shared by every switch; and the mode the
 // root last worked out, for the key listener, which is no component (features/shortcuts/registry.ts).
@@ -73,11 +74,14 @@ function subscribePhone(listener: () => void) {
   return () => query.removeEventListener('change', onChange);
 }
 
-/** Whether this device is a phone, for code outside components (the start page's redirect). */
-export const onPhone = (): boolean => phone;
+/**
+ * Whether this device is a phone, for code outside components (the start page's redirect). A
+ * paired device through remote access counts as one: the simple mode at phone width.
+ */
+export const onPhone = (): boolean => phone || isPairedDevice();
 
 export function useOnPhone(): boolean {
-  return useSyncExternalStore(subscribePhone, () => phone);
+  return useSyncExternalStore(subscribePhone, onPhone);
 }
 
 // Advanced until the root has worked it out: no key is refused before the first paint.

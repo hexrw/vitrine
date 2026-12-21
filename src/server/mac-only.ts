@@ -21,10 +21,14 @@ export type RouteRule = readonly [Methods, string];
 
 /** Routes no remote device may use: the gate answers 403 to a paired device (check 8). */
 export const MAC_ONLY: readonly RouteRule[] = [
-  // Remote access itself: turning it on or off, pairing and revoking. No route exists yet; the
-  // pairing step (P4) carves pairing, "who am I" and "forget this device" out of it, nothing else.
+  // Remote access itself: turning it on or off, the pairing code, the devices and Revoke
+  // (src/server/remote/). Pairing, "who am I" and "forget this device" are a device's (DEVICE_MAY).
   ['all', '/api/remote'],
-  ['all', '/api/remote/*'],
+  ['all', '/api/remote/on'],
+  ['all', '/api/remote/off'],
+  ['all', '/api/remote/pair-code'],
+  ['all', '/api/remote/devices'],
+  ['all', '/api/remote/devices/*'],
   // The whole store in one request: the SQL page and its data routes, and the backup.
   ['all', '/api/data/*'],
   ['all', '/api/backup'],
@@ -91,6 +95,10 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   // The app's empty shell: the built UI, its fallback route (Hono registers `*` as `/*`).
   ['GET', SHELL],
   ['GET', '/files/*'],
+  // Pairing with a code shown on the Mac, "who am I", and a paired device forgetting itself.
+  ['POST', '/api/remote/pair'],
+  ['GET', '/api/remote/whoami'],
+  ['POST', '/api/remote/forget'],
   // Sessions: the board, a session's pages, its chat, terminal, answers, life cycle, New session.
   ['all', '/api/sessions'],
   ['all', '/api/sessions/*'],

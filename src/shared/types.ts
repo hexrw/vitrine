@@ -3949,6 +3949,130 @@ export interface GateResponse {
   load?: ServerLoad | null;
 }
 
+// ---------------------------------------------------------------- remote access
+//
+// docs/remote.md. Every route but pairing's, "who am I" and "forget this device" is Mac-only
+// (src/server/mac-only.ts) and answers only this board's own page on this machine.
+//
+//   GET  /api/remote                       -> RemoteStatusResponse: on or off, the address, why not
+//   POST /api/remote/on    RemoteOnRequest -> RemoteStatusResponse (on, or off with its refusal)
+//   POST /api/remote/off                   -> RemoteStatusResponse
+//   POST /api/remote/pair-code             -> RemotePairCodeResponse; 409 while remote access is off
+//   GET  /api/remote/devices               -> RemoteDevicesResponse
+//   POST /api/remote/devices/:id/revoke    -> RemoteDevicesResponse; 404 for no such live device
+//
+// From a remote caller through the way in (the gate lets an unpaired one reach these two only):
+//   GET  /api/remote/whoami                -> RemoteWhoamiResponse (from this machine too)
+//   POST /api/remote/pair  RemotePairRequest -> RemotePairResponse and the device's cookie;
+//                                             403 for a wrong, used, burned or expired code, 429
+//                                             for too many tries from one caller
+// From a paired device only:
+//   POST /api/remote/forget                -> { ok: true }: the device revokes itself
+
+/** Why remote access cannot be turned on, or went off by itself. */
+export type RemoteRefusalCode =
+  | 'not-installed'
+  | 'not-running'
+  | 'signed-out'
+  | 'no-name'
+  | 'no-https'
+  | 'no-login'
+  | 'port-taken'
+  | 'public'
+  | 'unreadable'
+  | 'failed'
+  | 'not-verified'
+  | 'changed'
+  | 'certificates';
+
+export interface RemoteRefusal {
+  code: RemoteRefusalCode;
+  /** What is wrong, one sentence. */
+  words: string;
+  /** What to do about it, one sentence; null when nothing can be done here. */
+  todo: string | null;
+}
+
+export interface RemoteStatusResponse {
+  on: boolean;
+  /** The address a paired device opens while on (`https://<name>`); null while off. */
+  address: string | null;
+  /** The Mac's remote name: the one served while on, else the one the way in reports. */
+  name: string | null;
+  /** The owner's login on the way in: recorded as it was turned on, else as reported. */
+  login: string | null;
+  /** When it was turned on (ms since 1970); null while off. */
+  since: number | null;
+  /** What the way in is called ("Tailscale"). */
+  way: string;
+  /** While off: whether it could be turned on now. */
+  ready: boolean;
+  /** While off: why it cannot be turned on, or why the last On failed; null when nothing is wrong. */
+  refusal: RemoteRefusal | null;
+  /** Why it went off by itself (the server's start found it no longer served); null otherwise. */
+  offReason: string | null;
+  /** The next On must first confirm that the Mac's name enters public certificate logs. */
+  warnCertificates: boolean;
+  /** How to stop the way in by hand: one command line. */
+  offByHand: string;
+}
+
+export interface RemoteOnRequest {
+  /** The owner confirmed the certificate logs' warning (needed the first time only). */
+  acknowledged?: boolean;
+}
+
+export interface RemotePairCodeResponse {
+  /** Eight characters without look-alikes; shown as two groups of four. */
+  code: string;
+  expiresAt: number;
+  now: number;
+}
+
+export interface RemoteDeviceAction {
+  at: number;
+  method: string;
+  path: string;
+  sessionId: string | null;
+  status: number | null;
+}
+
+export interface RemoteDevice {
+  id: string;
+  name: string;
+  pairedAt: number;
+  lastSeenAt: number | null;
+  revokedAt: number | null;
+  /** When it stops being let in unless seen again (unused for 30 days). */
+  expiresAt: number;
+  /** Its latest writes, newest first. */
+  actions: RemoteDeviceAction[];
+}
+
+export interface RemoteDevicesResponse {
+  devices: RemoteDevice[];
+  now: number;
+}
+
+export interface RemotePairRequest {
+  code: string;
+  /** What Settings calls the device; from its browser when empty. */
+  name?: string;
+}
+
+export interface RemotePairResponse {
+  device: { id: string; name: string; pairedAt: number };
+}
+
+export interface RemoteWhoamiResponse {
+  /** Who the gate says is asking (src/server/gate.ts, Caller). */
+  caller: 'local' | 'device' | 'unpaired' | 'outside';
+  /** The paired device asking; null for any other caller. */
+  device: { id: string; name: string; pairedAt: number } | null;
+  /** The settings a device may never change: shown read-only on one, "only on the Mac". */
+  macOnlySettings: string[];
+}
+
 /** What kept the server busy in the last hour, as its log says it (src/server/load-log.ts). */
 export interface ServerLoad {
   /** Requests answered in over 1 s. */

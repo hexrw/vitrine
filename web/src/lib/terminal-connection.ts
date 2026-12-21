@@ -73,6 +73,11 @@ export interface ConnectionDeps {
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
   random?: () => number;
+  /**
+   * A paired device's view (remote access): its size is never sent, neither on attaching nor as
+   * a resize, so a phone never shrinks the Mac's terminal. The server drops one too.
+   */
+  holdSize?: boolean;
 }
 
 const OPEN = 1;
@@ -142,6 +147,7 @@ export class TerminalConnection {
 
   /** Asks for this size; returns whether it went out. */
   resize(size: TerminalSize): boolean {
+    if (this.#deps.holdSize) return false;
     return this.#sendRaw(encodeMessage({ t: 'resize', cols: size.cols, rows: size.rows }));
   }
 
@@ -209,7 +215,8 @@ export class TerminalConnection {
     }
     if (generation !== this.#generation || this.#stopped) return;
     this.#freshToken = false;
-    const socket = this.#deps.socket(this.#deps.url(token, this.#deps.size()));
+    const size = this.#deps.holdSize ? null : this.#deps.size();
+    const socket = this.#deps.socket(this.#deps.url(token, size));
     this.#socket = socket;
     socket.binaryType = 'arraybuffer';
     let opened = false;

@@ -558,6 +558,10 @@ New session's Ticket field searches each project's ticket sources as you type, b
 
 Some projects name their own GitHub or GitLab issues with a key: `WEB-142` is issue #142 of the project's repository. Vitrine infers that prefix once per project, when at least two of its keys appear in a session together with the repository's issue of the same number (and no Jira or Linear URL ever claimed the prefix); from then on those keys are the repository's issues and sync like any other. `vitrine issue-keys` lists each project's prefix and who set it (`vitrine doctor` too); `vitrine issue-keys <project> <PREFIX>` sets it, `none` turns it off and `auto` lets Vitrine infer it again. Inference never changes what was set by hand.
 
+## Remote access
+
+Off until you turn it on in Settings, Remote access, on the Mac. On has Tailscale's own proxy (`tailscale serve`, private to your tailnet, never Funnel) serve Vitrine at `https://<mac>.<tailnet>.ts.net`; the first time, you confirm that the Mac's name enters public certificate logs. Pair a device shows a code for 5 minutes, which you type on the phone's first screen at that address; the phone then works on your sessions in the simple mode, and never reaches the Mac-only settings, the store, the vault, hooks or remote access itself. Settings lists each paired device with Revoke, which ends its connections at once; Off ends every one. To turn it off without Vitrine: `tailscale serve --https=443 off`. Details: [docs/remote.md](docs/remote.md).
+
 ## Data, storage and backups
 
 The board's API also serves a read-only view of the database (`/api/data/*`: tables, rows, one row with its related rows, and SELECT queries run by `vitrine sql` with a 5 s limit), disk use by session, project and kind (`/api/storage`), and a backup download (`/api/backup`); `src/shared/types.ts` documents them. The `videoRetentionDays` setting (off by default) moves videos older than that to the trash in the hourly purge, except those of pinned sessions; the trash's own retention deletes them later.
@@ -620,6 +624,7 @@ Everything's order and the Sessions list's grouping and order are the defaults f
 | `VITRINE_SESSION_LAUNCH` | none | `shell`: every hosted terminal starts the login shell on itself, which then runs `claude`, instead of `claude` with the environment read beforehand |
 | `VITRINE_SESSIONS_SOCKET` | `<data>/terminals/daemon.sock` | The session daemon's socket |
 | `VITRINE_HERDR_BIN` | `herdr` on `PATH` | The herdr `import-herdr` reads |
+| `VITRINE_TAILSCALE_BIN` | `tailscale` on `PATH`, else the Mac app's binary | The program remote access's way in runs ([docs/remote.md](docs/remote.md)) |
 | `VITRINE_GITHUB_TOKEN`, `VITRINE_GITLAB_TOKEN`, `VITRINE_GITLAB_URL`, `VITRINE_JIRA_URL`, `VITRINE_JIRA_EMAIL`, `VITRINE_JIRA_TOKEN`, `VITRINE_BOARD_TOKEN` | `data/secrets.env` | Secrets; the environment wins over the file, and both over a login added in Settings, Connections (`data/connections.json`). For servers and scripts; a person adds logins in the app |
 | `VITRINE_JIRA_<LABEL>_URL`, `_EMAIL`, `_TOKEN`; `VITRINE_GITLAB_<LABEL>_URL`, `_TOKEN` | `data/secrets.env` | More Jira sites and GitLab hosts, one labelled group each (see [Pull requests and tickets](#pull-requests-and-tickets)) |
 
