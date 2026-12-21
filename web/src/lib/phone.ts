@@ -1,0 +1,160 @@
+// The phone layout (docs/web.md, "On a phone"): what counts as a phone for the layout, the bottom
+// bar's entries and its More sheet, when the bar hides, and the shell's parts on a phone and at a
+// desk. Pure, so the rules are tested without a browser; hooks/use-phone.ts reads the browser.
+//
+// Which mode a device gets is lib/device.ts's question (a phone is always simple, decided by the
+// device). This is the layout's: one hand on a small touch screen, or a paired device.
+
+import { SIDEBAR_ITEMS } from '@shared/sidebar-items';
+import type { SidebarItem } from '@shared/types';
+import { columnShows, type ModeContext } from './modes';
+
+/** The window's width, in px, below which a touch screen gets the phone layout (Tailwind's sm). */
+export const PHONE_WIDTH = 640;
+
+export interface PhoneSignals {
+  /** This page is a paired device's, through remote access (features/remote/caller.ts). */
+  paired: boolean;
+  /** The primary pointer is coarse, a finger: `(pointer: coarse)`. */
+  coarse: boolean;
+  /** The window's width in px. */
+  width: number;
+}
+
+/**
+ * Whether the page takes the phone layout: a paired device always (it reaches the Mac from a
+ * phone, and the simple mode is all it has), or a touch screen narrower than 640 px. A narrow
+ * desktop window (a fine pointer) keeps the desk's layout, and so does a tablet or a phone turned
+ * on its side, which have the room for it.
+ */
+export function isPhoneLayout(s: PhoneSignals): boolean {
+  return s.paired || (s.coarse && s.width < PHONE_WIDTH);
+}
+
+/** Where the bar's entries lead; More opens a sheet in place. */
+export type BarPlace = 'sessions' | 'todo' | 'inbox' | 'more';
+
+export interface BarEntry {
+  place: BarPlace;
+  /** The page it opens; null for More, which opens its sheet. */
+  path: string | null;
+  /**
+   * The count it carries: To do's open items and questions, the Inbox's unread notifications,
+   * counted as the column counts them (features/todo/todo-badge.tsx, features/inbox/inbox-badge.tsx).
+   */
+  count: 'open' | 'unread' | null;
+}
+
+/** The bar's four entries, in order, with the count each carries. */
+export const BAR_ENTRIES: readonly BarEntry[] = [
+  { place: 'sessions', path: '/sessions', count: null },
+  { place: 'todo', path: '/todo', count: 'open' },
+  { place: 'inbox', path: '/inbox', count: 'unread' },
+  { place: 'more', path: null, count: null },
+];
+
+/** The entry the page in view belongs to: a session's pages are under Sessions, the rest More. */
+export function barPlace(pathname: string): BarPlace {
+  if (pathname === '/' || /^\/(sessions|terminals|s)(\/|$)/.test(pathname)) return 'sessions';
+  if (/^\/todo(\/|$)/.test(pathname)) return 'todo';
+  if (/^\/inbox(\/|$)/.test(pathname)) return 'inbox';
+  return 'more';
+}
+
+/** The pages the bar itself holds; More lists the others. */
+export const BAR_PAGES: readonly SidebarItem[] = ['sessions', 'todo', 'inbox'];
+
+/** Each page More may list, and its address. Settings has its own entry, last before Refresh. */
+const PAGE_PATH: Partial<Record<SidebarItem, string>> = {
+  board: '/everything',
+  calendar: '/calendar',
+  routines: '/routines',
+  improvements: '/improvements',
+  vault: '/vault',
+  skills: '/skills',
+  days: '/days',
+  projects: '/projects',
+  usage: '/usage',
+  data: '/data',
+  storage: '/storage',
+  trash: '/trash',
+};
+
+export type MoreAction =
+  | 'newSession'
+  | 'search'
+  | 'palette'
+  | 'master'
+  | 'helper'
+  | 'settings'
+  | 'theme'
+  | 'refresh';
+
+export type MoreEntry =
+  | { kind: 'action'; id: MoreAction }
+  | { kind: 'page'; page: SidebarItem; path: string };
+
+/**
+ * What the bar's More sheet lists: New session and Search first, then the pages the mode shows
+ * that the bar does not hold (in the column's order), the Master agent and the helper by the
+ * column's rule, Settings, and Refresh (no stock part gives pull to refresh).
+ */
+export function moreEntries(
+  ctx: ModeContext,
+  on: { master: boolean; helper: boolean },
+): MoreEntry[] {
+  const out: MoreEntry[] = [{ kind: 'action', id: 'newSession' }];
+  if (columnShows('search', ctx)) out.push({ kind: 'action', id: 'search' });
+  // The palette (⌘K at a desk): a phone has no key for it, so More opens it.
+  out.push({ kind: 'action', id: 'palette' });
+  for (const page of SIDEBAR_ITEMS) {
+    const path = PAGE_PATH[page];
+    if (!path || BAR_PAGES.includes(page) || !columnShows(page, ctx)) continue;
+    out.push({ kind: 'page', page, path });
+  }
+  if (on.master && columnShows('master', ctx)) out.push({ kind: 'action', id: 'master' });
+  if (on.helper && columnShows('helper', ctx)) out.push({ kind: 'action', id: 'helper' });
+  out.push({ kind: 'action', id: 'settings' });
+  // The column's theme button, as its foot offers it.
+  if (columnShows('theme', ctx)) out.push({ kind: 'action', id: 'theme' });
+  out.push({ kind: 'action', id: 'refresh' });
+  return out;
+}
+
+/**
+ * How much shorter than the layout the visible part of the page must be before the on-screen
+ * keyboard counts as up (px): more than a browser's toolbars take, less than any keyboard.
+ */
+export const KEYBOARD_MIN = 150;
+
+/** Whether the on-screen keyboard is up: the visual viewport is that much shorter than the layout. */
+export function keyboardUp(layoutHeight: number, visualHeight: number): boolean {
+  return layoutHeight - visualHeight > KEYBOARD_MIN;
+}
+
+/** Whether the bar hides: while the keyboard is up, and while a chat's message box has the focus. */
+export function barHidden(s: { keyboard: boolean; boxFocused: boolean }): boolean {
+  return s.keyboard || s.boxFocused;
+}
+
+export interface ShellParts {
+  /** The column (components/app-sidebar.tsx) and its drawer. */
+  sidebar: boolean;
+  /** The sidebar's toggle in the header. */
+  toggle: boolean;
+  /** The bottom bar (components/phone-bar.tsx). */
+  bar: boolean;
+  /** The page's box beside the column (the stock SidebarInset's class). */
+  inset: string;
+}
+
+const INSET = 'min-w-0 bg-transparent';
+
+/**
+ * The shell's parts: at a desk the column, its toggle and the page beside it, as before; on a
+ * phone no column and no toggle, the bar at the bottom, and the page kept clear of it.
+ */
+export function shellParts(phone: boolean): ShellParts {
+  if (!phone) return { sidebar: true, toggle: true, bar: false, inset: INSET };
+  return { sidebar: false, toggle: false, bar: true, inset: `${INSET} pb-(--phone-bar)` };
+}

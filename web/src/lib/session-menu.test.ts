@@ -165,6 +165,38 @@ describe('a row’s menu, by state', () => {
     expect(ids(sessionMenu(hosted(), ctx()))).not.toContain('cancelWakeUp');
   });
 
+  test('a held carry-on: Carry on, after the wake-ups, refused where the route refuses', () => {
+    const carryOn = {
+      id: 'c-0123456789abcdef',
+      state: 'held' as const,
+      why: 'cache-gone',
+      stoppedAt: 1_000,
+      at: null,
+      by: null,
+      cache: null,
+      tokens: 412_000,
+      coldUsd: 3.3,
+    };
+    const held = { state: 'sleeping' as const, status: null, carryOn };
+    const menu = sessionMenu(hosted(held), ctx());
+    expect(entry(menu, 'carryOn')).toMatchObject({
+      label: 'Carry on',
+      note: 'Types one prompt so it carries on from where it stopped, whatever the cache',
+      group: 'state',
+      disabled: null,
+    });
+    expect(ids(menu).indexOf('carryOn')).toBeLessThan(ids(menu).indexOf('keepAwake'));
+    const refused = (over: Partial<HostedSession>, daemon = true) =>
+      entry(sessionMenu(hosted({ ...held, ...over }), ctx({ daemon })), 'carryOn')?.disabled;
+    expect(refused({ liveElsewhere: true })).toBe('Running elsewhere: close it there first');
+    expect(refused({ state: 'running', status: 'busy' })).toBe('it is working');
+    expect(refused({}, false)).toBe('The session daemon is not running');
+    // One typed already, or none: no entry.
+    const done = hosted({ carryOn: { ...carryOn, state: 'done' } });
+    expect(ids(sessionMenu(done, ctx()))).not.toContain('carryOn');
+    expect(ids(sessionMenu(hosted(), ctx()))).not.toContain('carryOn');
+  });
+
   test('archived: Remove terminal, then Delete its records for good… last, behind a separator', () => {
     const menu = sessionMenu(hosted({ state: 'sleeping', status: null, archivedAt: 5 }), ctx());
     expect(ids(menu).slice(-2)).toEqual(['remove', 'removeForGood']);
@@ -651,6 +683,21 @@ describe('the session page’s menu (/s/$id)', () => {
     expect(row).toBeDefined();
     expect(menu.find((e) => e.id === 'remind')).toEqual(row);
     expect(menu[menu.findIndex((e) => e.id === 'changeIcon') + 1]?.id).toBe('remind');
+  });
+
+  test('Carry on while a carry-on is held, before Archive, under the row’s name', () => {
+    const menu = pageMenu(page, { rename: false, resume: false, carryOn: true });
+    expect(menu.map((e) => e.id)).toEqual([
+      'copyLink',
+      'changeIcon',
+      'remind',
+      'carryOn',
+      'archive',
+    ]);
+    expect(menu.find((e) => e.id === 'carryOn')).toMatchObject({
+      label: 'Carry on',
+      note: 'Types one prompt so it carries on from where it stopped, whatever the cache',
+    });
   });
 
   test('Rename with its key where the page renames in place, the resume command where asked', () => {

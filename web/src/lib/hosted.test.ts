@@ -162,6 +162,12 @@ describe('hostedLook', () => {
       needsYou: false,
     });
     expect(hostedLook(hosted({ state: 'exited', wakeAhead: 0 })).label).toBe('Waking');
+    // Archived: named so, as the Terminal view's bar and the session's page name it.
+    expect(hostedLook(hosted({ state: 'sleeping', archivedAt: 5 }))).toEqual({
+      dot: 'ended',
+      label: 'Archived',
+      needsYou: false,
+    });
     expect(endedLabel({ exitReason: 'crashed', exitCode: 3 })).toBe('Crashed, code 3');
     expect(endedLabel({ exitReason: 'crashed', exitCode: null })).toBe('Ended by a signal');
     expect(endedLabel({ exitReason: 'exited', exitCode: 0 })).toBe('Exited');

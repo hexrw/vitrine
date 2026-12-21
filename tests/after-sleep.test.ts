@@ -18,7 +18,9 @@ import {
   sleepStop,
   stoppedBySleep,
 } from '../src/core/after-sleep.ts';
+import { CARRY_ON_KIND, runWord } from '../src/core/after-sleep-store.ts';
 import { DAY, type Gap, MINUTE, wakeLimits } from '../src/core/schedule.ts';
+import { clockText } from '../src/shared/time-format.ts';
 
 const HOUR = 60 * MINUTE;
 const T = new Date(2026, 2, 2, 4, 23, 9).getTime();
@@ -286,5 +288,28 @@ describe('the prompt and a held one’s words', () => {
     expect(heldWords('carry-ons', { stoppedAt: T, tokens: null, coldUsd: null })).toBe(
       'Stopped when the Mac slept at 04:23. Vitrine carried it on 3 times in the last 24 hours, the most it does by itself.',
     );
+  });
+
+  test('the stop’s time by the install’s Clock setting, as the server passes it', () => {
+    expect(
+      heldWords('off', { stoppedAt: T, tokens: null, coldUsd: null }, (ms) =>
+        clockText(ms, { timeFormat: '12h' }),
+      ),
+    ).toBe(
+      'Stopped when the Mac slept at 4:23 AM. Scheduling is turned off (Settings, Scheduling).',
+    );
+    expect(
+      heldWords('off', { stoppedAt: T, tokens: null, coldUsd: null }, (ms) =>
+        clockText(ms, { timeFormat: '24h' }),
+      ),
+    ).toBe('Stopped when the Mac slept at 04:23. Scheduling is turned off (Settings, Scheduling).');
+  });
+});
+
+describe('what a run is called', () => {
+  test('a carry-on for one after the Mac slept, a wake-up for any other entry', () => {
+    expect(runWord(CARRY_ON_KIND)).toBe('carry-on');
+    expect(runWord('wake')).toBe('wake-up');
+    expect(runWord(undefined)).toBe('wake-up');
   });
 });

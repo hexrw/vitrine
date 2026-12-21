@@ -4,7 +4,8 @@
 // runs somewhere else, and where. Read only: nothing here makes a project or writes a row, so a list can be
 // answered as often as it is asked for.
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import type { HostedSession, ProjectRef, PullRequestRef } from '../shared/types.ts';
+import type { CarryOnView, HostedSession, ProjectRef, PullRequestRef } from '../shared/types.ts';
+import { carryOnView, heldCarryOns } from './after-sleep-store.ts';
 import { waitingCounts } from './answers.ts';
 import { hostedAutoAccept } from './auto-accept.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
@@ -202,6 +203,10 @@ export function withBoardFacts(
     if (w.targetId) wakes.set(w.targetId, [...(wakes.get(w.targetId) ?? []), w]);
   }
 
+  // The carry-on held for each after the Mac slept, the newest (docs/scheduling.md).
+  const held = new Map<string, CarryOnView>();
+  for (const c of heldCarryOns(db)) if (c.targetId) held.set(c.targetId, carryOnView(c, null));
+
   // The routine whose run started or prompted each, for its mark (docs/scheduling.md).
   const routines = routineMarks(
     db,
@@ -275,6 +280,7 @@ export function withBoardFacts(
         forecast: wakeForecast(w, { state: s.state, cache, context }),
       })),
       routine: routines.get(s.id) ?? null,
+      carryOn: held.get(s.id) ?? null,
     };
   });
 }

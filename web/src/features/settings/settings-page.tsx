@@ -428,6 +428,7 @@ const PLACED = new Set<string>([
   'sessionsOrder',
   'sessionsDensity',
   'sessionDefaultView',
+  'chatHookNotes',
   'ticketStartsWork',
   'ticketStartPrompt',
   'autoAccept',
@@ -1047,6 +1048,7 @@ function Groups({
         <Setting ctx={ctx} setting="sessionsOrder" />
         <Setting ctx={ctx} setting="sessionsDensity" />
         <Setting ctx={ctx} setting="sessionDefaultView" />
+        <Setting ctx={ctx} setting="chatHookNotes" />
         <Setting ctx={ctx} setting="ticketStartsWork" />
         <Setting
           ctx={ctx}

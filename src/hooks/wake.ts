@@ -10,6 +10,7 @@
 // It never fails a prompt: hook.ts catches and logs.
 
 import { desc, eq } from 'drizzle-orm';
+import { runWord } from '../core/after-sleep-store.ts';
 import { DEFAULT_LIFETIME } from '../core/cache.ts';
 import type { Db } from '../core/db.ts';
 import { getHosted, TERMINAL_ENV } from '../core/hosted.ts';
@@ -122,17 +123,28 @@ function queuedNotes(db: Db, sid: string, now: number): string | null {
   return out.length > 0 ? out.join('\n') : null;
 }
 
-/** Once at 80% of a woken session's spend cap and once at the cap. */
+/**
+ * Once at 80% of a woken session's spend cap and once at the cap. The run is named by its entry's
+ * kind (runWord): a carry-on's after the Mac slept, else a wake-up's; the cap is the same.
+ */
 function spendNotes(db: Db, sid: string): string | null {
   const limits = wakeLimits(getSettings(db));
   for (const run of openRuns(db)) {
     if (run.sessionId !== sid) continue;
-    if (run.limitedAt !== null && claim(sid, `wake-limit-${run.id}`)) {
-      return `Vitrine: since its wake-up this session reached the $${limits.spendUsd} at list price a wake-up may spend. Write down where you are (a note, or vitrine compact --save-only with a handoff) and end your turn now; the owner was told, and the session is put to sleep once the turn ends.`;
+    const limited = run.limitedAt !== null && claim(sid, `wake-limit-${run.id}`);
+    const warned =
+      !limited &&
+      run.warnedAt !== null &&
+      run.limitedAt === null &&
+      claim(sid, `wake-warn-${run.id}`);
+    if (!limited && !warned) continue;
+    const word = runWord(getSchedule(db, run.scheduleId)?.kind);
+    // What the run was asked to do: a wake-up's note, a carry-on's prompt.
+    const asked = word === 'carry-on' ? 'what it was carrying on' : 'what the note asked';
+    if (limited) {
+      return `Vitrine: since its ${word} this session reached the $${limits.spendUsd} at list price a ${word} may spend. Write down where you are (a note, or vitrine compact --save-only with a handoff) and end your turn now; the owner was told, and the session is put to sleep once the turn ends.`;
     }
-    if (run.warnedAt !== null && run.limitedAt === null && claim(sid, `wake-warn-${run.id}`)) {
-      return `Vitrine: since its wake-up this session has spent 80% of the $${limits.spendUsd} at list price a wake-up may. Finish what the note asked and end your turn.`;
-    }
+    return `Vitrine: since its ${word} this session has spent 80% of the $${limits.spendUsd} at list price a ${word} may. Finish ${asked} and end your turn.`;
   }
   return null;
 }

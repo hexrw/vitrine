@@ -3,6 +3,16 @@
 import type { RemoteDevice, RemoteStatusResponse } from '@shared/types';
 import { REMOTE } from './glossary-remote';
 
+/**
+ * The Mac's address as Settings shows it to take to a phone: the host name to type (the app adds
+ * `https://` itself), and the full address for the Copy button and the QR code.
+ */
+export function addressParts(address: string): { host: string; full: string } {
+  const full = address.trim();
+  const host = full.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  return { host, full };
+}
+
 /** A code as the Mac shows it: two groups of four, "K7MP-Q4RW". */
 export const shownCode = (code: string): string =>
   code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;

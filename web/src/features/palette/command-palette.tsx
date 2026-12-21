@@ -36,6 +36,7 @@ import {
   MessageCircle,
   Monitor,
   Moon,
+  MoonStar,
   MousePointerClick,
   PanelLeft,
   Plus,
@@ -98,6 +99,7 @@ import {
   MASTER,
   MASTER_MEMORY,
   NEEDS_YOU,
+  PALETTE_NAME,
   SESSIONS_PAGE,
   SKILLS_PAGE,
   SWITCHER,
@@ -113,7 +115,7 @@ import {
 } from '@/lib/glossary-reminders';
 import { REMOTE_PALETTE } from '@/lib/glossary-remote';
 import { ROUTINES } from '@/lib/glossary-routines';
-import { TERMINAL } from '@/lib/glossary-terminal';
+import { AFTER_SLEEP, TERMINAL } from '@/lib/glossary-terminal';
 import {
   ADD_MAILBOX,
   EXPORT_VAULT,
@@ -141,6 +143,7 @@ import { lastBoardSearch } from '../board/last-search';
 import { setHelperOpen } from '../helper/helper-store';
 import { openRemind } from '../reminders/remind-store';
 import { HitSnippet } from '../search/hit-snippet';
+import { useCarryOnAction } from '../session/use-carry-on';
 import { setShortcutsOpen } from '../shortcuts/help-store';
 import { Keys, onMac } from '../shortcuts/keys-view';
 import { setSwitcherOpen } from '../switcher/switcher-store';
@@ -293,6 +296,7 @@ export default function CommandPalette({
     onOpenChange(false);
     run();
   };
+  const carryOn = useCarryOnAction();
   // What had the focus before the palette opened: the New session dialog gives it back there.
   const before = useRef<Element | null>(null);
   const toNewSession = (search: { new: true; project?: string; from?: 'github' }) =>
@@ -870,6 +874,20 @@ export default function CommandPalette({
         icon: Plus,
         run: toNewSession({ new: true, project: p.id }),
       })),
+    // Carry on after the Mac slept: each session with a held carry-on (docs/scheduling.md).
+    ...hostedList.flatMap((h) => {
+      const held = h.carryOn?.state === 'held' ? h.carryOn.id : null;
+      if (!held) return [];
+      return [
+        {
+          id: `carry-on:${h.id}`,
+          label: AFTER_SLEEP.palette(hostedTitle(h)),
+          words: `${AFTER_SLEEP.paletteWords} ${h.cwd}`,
+          icon: MoonStar,
+          run: then(() => carryOn.run(held)),
+        },
+      ];
+    }),
   ].filter((a) => paletteShows(a.id, modes.ctx));
   // Sessions running in Vitrine, by title, folder or ticket, once something is typed.
   const typedWords = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -959,7 +977,7 @@ export default function CommandPalette({
         className="top-[18%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
       >
         <DialogHeader className="sr-only">
-          <DialogTitle>Go to a session, a page or an action, or search everything</DialogTitle>
+          <DialogTitle>{PALETTE_NAME}</DialogTitle>
           <DialogDescription>
             Type to narrow the list and search everything Vitrine keeps; arrows move, Enter opens.
           </DialogDescription>

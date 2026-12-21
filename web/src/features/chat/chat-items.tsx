@@ -6,6 +6,7 @@
 // Markdown goes through the sanitising renderer, everything else is text, images come only from
 // the session's own transcript by position.
 import type { ChatCallItem, ChatItem, ChatNoteItem, ChatPromptItem, ToolCall } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
 import {
   AlarmClock,
   Check,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { attachmentUrl, conversationImageUrl, useConversation } from '@/api/chat';
+import { settingsQuery } from '@/api/queries';
 import { CodeBlock, CopyButton } from '@/components/code-block';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -35,6 +37,7 @@ import { isHttpUrl } from '@/lib/files';
 import { formatClock } from '@/lib/format';
 import { CALL_STATE } from '@/lib/glossary-activity';
 import { BOX, CHAT, MODE_WORDS, NEXT } from '@/lib/glossary-chat';
+import { hookNotesView } from '@/lib/hook-notes';
 import { contextParts } from '@/lib/next-prompt';
 import { cn } from '@/lib/utils';
 import { wakeUpPrompt } from '@/lib/wake-ups';
@@ -229,18 +232,37 @@ export function SentBubble({
 // -------------------------------------------------------------------- notes
 
 /**
- * Under a prompt: what a hook added to it (Vitrine's answers that waited for it, other notes), in
- * one line, with what Claude read behind Show.
+ * Under a prompt: what hooks added to it (lib/hook-notes.ts). The owner's answers that waited for
+ * it, for the person, in one line with what Claude read behind Show, as always; the notes for the
+ * session in one quiet line of their own that opens in place, folded, open or hidden as the
+ * setting chatHookNotes says.
  */
 function ContextLine({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  const { answers, other } = contextParts(text);
-  const words =
-    answers.length > 0 ? `${NEXT.sentWith(answers)}${other ? NEXT.andMore : ''}` : NEXT.added;
+  const show = useQuery(settingsQuery).data?.settings.chatHookNotes;
+  const view = hookNotesView(text, show);
+  if (view.person === null && view.session.length === 0) return null;
   return (
     <div data-chat-context="" className="grid justify-items-end gap-1 pl-[12%] text-xs">
+      {view.person !== null && <PersonNotes text={view.person} />}
+      {view.session.length > 0 && (
+        <SessionNotes
+          notes={view.session.map((n) => n.text)}
+          vitrineOnly={view.vitrineOnly}
+          startOpen={view.open}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The owner's answers that went with the prompt, named, with what Claude read behind Show. */
+function PersonNotes({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const { answers } = contextParts(text);
+  return (
+    <div data-hook-note-for="person" className="grid justify-items-end gap-1">
       <p className="flex flex-wrap items-center justify-end gap-x-2 text-muted-foreground">
-        <span>{words}</span>
+        <span>{answers.length > 0 ? NEXT.sentWith(answers) : NEXT.added}</span>
         <Button
           size="xs"
           variant="link"
@@ -251,12 +273,51 @@ function ContextLine({ text }: { text: string }) {
           {open ? NEXT.hideText : NEXT.showText}
         </Button>
       </p>
-      {open && (
-        <p className="max-w-full whitespace-pre-wrap rounded-lg bg-fill px-3 py-2 text-foreground [overflow-wrap:anywhere]">
-          {text}
-        </p>
-      )}
+      {open && <NoteText text={text} />}
     </div>
+  );
+}
+
+/** The notes for the session: one quiet line, "Vitrine added 2 notes for the session", that opens. */
+function SessionNotes({
+  notes,
+  vitrineOnly,
+  startOpen,
+}: {
+  notes: string[];
+  vitrineOnly: boolean;
+  startOpen: boolean;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <div data-hook-notes="" className="grid justify-items-end gap-1">
+      <Button
+        size="xs"
+        variant="link"
+        className="h-5 px-0 text-muted-foreground"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {NEXT.sessionNotes(notes.length, vitrineOnly)}
+      </Button>
+      {open &&
+        notes.map((note, i) => (
+          // The notes never change order once written: their place is their key.
+          // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list
+          <NoteText key={i} text={note} hookNote />
+        ))}
+    </div>
+  );
+}
+
+function NoteText({ text, hookNote = false }: { text: string; hookNote?: boolean }) {
+  return (
+    <p
+      data-hook-note={hookNote ? '' : undefined}
+      className="max-w-full whitespace-pre-wrap rounded-lg bg-fill px-3 py-2 text-foreground [overflow-wrap:anywhere]"
+    >
+      {text}
+    </p>
   );
 }
 

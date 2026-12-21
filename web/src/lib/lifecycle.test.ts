@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { HostedSession, SessionLeftovers } from '@shared/types';
 import {
+  archivedChat,
   archivedWords,
   chooseRows,
   chosenShown,
@@ -211,5 +212,35 @@ describe('the kept awake mark', () => {
     expect(keepAwakeMark({ keepAwake: false, archivedAt: null })).toBeNull();
     expect(keepAwakeMark({ keepAwake: undefined, archivedAt: null })).toBeNull();
     expect(keepAwakeMark({ keepAwake: true, archivedAt: 5 })).toBeNull();
+  });
+});
+
+describe("an archived session's Chat view", () => {
+  test('says why with Bring back, and that sending brings it back', () => {
+    expect(archivedChat(hosted({ archivedAt: 5, archivedWhy: 'owner' }))).toEqual({
+      why: 'Archived by you',
+      action: 'Bring back',
+      placeholder: 'Archived: sending brings it back',
+    });
+  });
+
+  test("the owner's limit names an untouched one", () => {
+    const untouched = hosted({ state: 'exited', archivedAt: 5, archivedWhy: 'untouched' });
+    expect(archivedChat(untouched, { ...DEFAULT_LIMITS, archiveAfterDays: 14 })?.why).toBe(
+      'Archived after 14 days untouched',
+    );
+  });
+
+  test('running in another terminal: the send is refused there, so the box says nothing new', () => {
+    expect(
+      archivedChat(hosted({ archivedAt: 5, archivedWhy: 'owner', liveElsewhere: true }))
+        ?.placeholder,
+    ).toBeNull();
+  });
+
+  test('nothing for one not archived, one running, or no session', () => {
+    expect(archivedChat(hosted())).toBeNull();
+    expect(archivedChat(hosted({ state: 'running', archivedAt: 5 }))).toBeNull();
+    expect(archivedChat(null)).toBeNull();
   });
 });

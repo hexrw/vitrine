@@ -14,6 +14,7 @@ import { askConversation } from '@/api/chat';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { useHideSession } from '@/features/session/session-actions';
 import { loadChatView } from '@/lazy';
 import { CHAT } from '@/lib/glossary-chat';
 import { hostedFor } from '@/lib/hosted';
@@ -55,6 +56,8 @@ export function ConversationSection({ session }: { session: Session }) {
   const ChatView = chat?.default ?? null;
   const record = list.data ? hostedFor(list.data.sessions, session.id) : null;
   const status = session.status === 'ended' ? null : session.status;
+  // Archived: the Chat's Bring back is the session page's own (its archived line's).
+  const hide = useHideSession(session);
   return (
     <section
       aria-labelledby="session-conversation"
@@ -104,6 +107,7 @@ export function ConversationSection({ session }: { session: Session }) {
               cwd={session.cwd}
               labelled={false}
               find={find}
+              bringBack={session.archived ? hide.bringBack : null}
             />
           ) : (
             <p className="m-auto flex items-center gap-2 text-muted-foreground text-sm">

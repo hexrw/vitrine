@@ -103,7 +103,7 @@ const InboxBadge = lazy(() => import('@/features/inbox/inbox-badge'));
 // The plan's limit nearest to it on the Usage entry, when one is near: its own chunk too.
 const LimitsBadge = lazy(() => import('@/features/usage/limits-badge'));
 
-const THEMES: Record<Theme, { label: string; icon: LucideIcon }> = {
+export const THEMES: Record<Theme, { label: string; icon: LucideIcon }> = {
   light: { label: 'Light', icon: Sun },
   system: { label: 'Same as the system', icon: Monitor },
   dark: { label: 'Dark', icon: Moon },
@@ -111,7 +111,8 @@ const THEMES: Record<Theme, { label: string; icon: LucideIcon }> = {
 
 type Page = ColumnIcon | 'master';
 
-const ICON: Record<Page, LucideIcon> = {
+/** Each page's icon, for the column and the phone's More sheet. */
+export const ICON: Record<Page, LucideIcon> = {
   board: LayoutGrid,
   unread: LayoutGrid,
   inbox: Inbox,
@@ -133,7 +134,8 @@ const ICON: Record<Page, LucideIcon> = {
   master: Bot,
 };
 
-const NAME: Record<Page, string> = {
+/** Each page's name, for the column and the phone's More sheet. */
+export const NAME: Record<Page, string> = {
   board: EVERYTHING,
   unread: EVERYTHING,
   inbox: INBOX_PAGE,

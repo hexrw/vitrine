@@ -1,4 +1,4 @@
-import type { Session } from '@shared/types';
+import type { CarryOnView, HostedSession, Session } from '@shared/types';
 import {
   Archive,
   ArchiveRestore,
@@ -9,6 +9,7 @@ import {
   GitPullRequest,
   Link as LinkIcon,
   type LucideIcon,
+  MoonStar,
   Pencil,
   Pin,
   Shapes,
@@ -17,6 +18,8 @@ import {
 import { Fragment, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { usePatchSession } from '@/api/mutations';
+import { MenuEntries } from '@/components/row-menu';
+import { SheetEntries, SheetMenu } from '@/components/sheet-menu';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -32,12 +35,17 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { openIconPicker } from '@/features/icons/picker-host';
 import { openRemind } from '@/features/reminders/remind-store';
 import { useMode } from '@/hooks/use-mode';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { isHttpUrl } from '@/lib/files';
+import { PHONE } from '@/lib/glossary';
 import { menuIn } from '@/lib/modes';
 import { displayTitle, resumeCommand } from '@/lib/names';
 import { keyHint, keyShortcut } from '@/lib/row-menu';
 import { type PageAction, pageMenu } from '@/lib/session-menu';
+import { type SessionView, viewEntries } from '@/lib/session-views';
 import { onMac } from '../shortcuts/keys-view';
+import { useOpenPane } from './session-views';
+import { useCarryOnAction } from './use-carry-on';
 
 type CopyState = 'idle' | 'copied' | 'failed';
 
@@ -48,6 +56,7 @@ const PAGE_ICONS: Record<PageAction, LucideIcon> = {
   openPr: GitPullRequest,
   changeIcon: Shapes,
   remind: BellPlus,
+  carryOn: MoonStar,
   archive: Archive,
   bringBack: ArchiveRestore,
 };
@@ -185,17 +194,28 @@ export function useHideSession(session: Session) {
  */
 export function SessionMenu({
   session,
+  hosted = null,
   resume = false,
   onRename,
+  carryOn = null,
 }: {
   session: Session;
+  /** The hosted session that runs it: on a phone the menu offers its Chat and Terminal views. */
+  hosted?: HostedSession | null;
   /** Offers the resume command too, where no button beside the menu does. */
   resume?: boolean;
   /** Offers Rename, where the page can rename the title in place (its R key). */
   onRename?: () => void;
+  /** Its carry-on held after the Mac slept: Carry on, as its Scheduled block's button. */
+  carryOn?: CarryOnView | null;
 }) {
   const modes = useMode();
   const hide = useHideSession(session);
+  // On a phone the header's one menu: a sheet with the views, Pin and the same entries.
+  const phone = usePhoneLayout();
+  const panes = useOpenPane(hosted);
+  const patch = usePatchSession(session.id);
+  const carry = useCarryOnAction();
   // Rename closes the menu itself, in the same render that draws the field (an entry's select
   // renders at once): the menu's focus trap is gone before the field takes the focus.
   const [open, setOpen] = useState(false);
@@ -223,14 +243,77 @@ export function SessionMenu({
       case 'remind':
         openRemind({ sessionId: session.id, sessionTitle: displayTitle(session).name });
         return;
+      case 'carryOn':
+        if (carryOn) carry.run(carryOn.id);
+        return;
       case 'archive':
       case 'bringBack':
         hide.toggle();
         return;
       case 'openPr':
+        // At a desk the entry is a link; in a phone's sheet it opens the same address.
+        if (phone && isHttpUrl(session.prUrl)) {
+          window.open(session.prUrl, '_blank', 'noopener,noreferrer');
+        }
         return;
     }
   };
+  const entries = menuIn(
+    pageMenu(session, {
+      rename: onRename !== undefined,
+      resume,
+      carryOn: carryOn?.state === 'held',
+    }),
+    'page',
+    modes.ctx,
+  );
+  if (phone) {
+    const pinned = session.pinned === true;
+    return (
+      <>
+        <Button
+          variant="outline"
+          size="icon-sm"
+          data-session-menu=""
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={`${displayTitle(session).name}: ${PHONE.sessionMenu}`}
+          className="pointer-coarse:size-11"
+          onClick={() => setOpen(true)}
+        >
+          <Ellipsis aria-hidden="true" />
+        </Button>
+        <SheetMenu open={open} onOpenChange={setOpen} label={displayTitle(session).name}>
+          {hosted && (
+            <SheetEntries<SessionView>
+              heading={PHONE.views}
+              entries={viewEntries('overview', true)}
+              run={(view) => {
+                if (view !== 'overview') panes.open(view);
+              }}
+            />
+          )}
+          <SheetEntries<'pin'>
+            entries={[{ id: 'pin', label: pinned ? 'Unpin' : 'Pin', group: 'state' }]}
+            icons={{ pin: Pin }}
+            run={() =>
+              patch.mutate(
+                { pinned: !pinned },
+                {
+                  onError: (error) =>
+                    toastFailure(
+                      pinned ? 'Could not unpin the session' : 'Could not pin the session',
+                      error,
+                    ),
+                },
+              )
+            }
+          />
+          <MenuEntries<PageAction> entries={entries} run={run} icons={PAGE_ICONS} />
+        </SheetMenu>
+      </>
+    );
+  }
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <Tooltip>
@@ -254,11 +337,7 @@ export function SessionMenu({
           }
         }}
       >
-        {menuIn(
-          pageMenu(session, { rename: onRename !== undefined, resume }),
-          'page',
-          modes.ctx,
-        ).map((entry) => {
+        {entries.map((entry) => {
           const Icon = PAGE_ICONS[entry.id];
           if (entry.id === 'openPr' && isHttpUrl(session.prUrl)) {
             return (

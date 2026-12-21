@@ -501,8 +501,10 @@ export const NEXT = {
     refs.length === 1
       ? `Sent with this prompt: your answer to ${refs[0]}`
       : `Sent with this prompt: your answers to ${refs.join(', ')}`,
-  andMore: ' and notes from hooks',
   added: 'Added to this prompt by a hook',
+  /** Under a prompt: the notes hooks added for the session, folded in one line (lib/hook-notes.ts). */
+  sessionNotes: (n: number, vitrineOnly: boolean) =>
+    `${vitrineOnly ? 'Vitrine' : 'Hooks'} added ${plural(n, 'note', 'notes')} for the session`,
   showText: 'Show what Claude read',
   hideText: 'Hide what Claude read',
 } as const;

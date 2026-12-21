@@ -5,7 +5,7 @@
 // devices change only on the Mac (the server refuses a device; this page does not offer it).
 import type { RemoteDevice, RemotePairCodeResponse, RemoteStatusResponse } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useId, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import {
   remoteDevicesQuery,
@@ -33,6 +33,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { isPairedDevice, pairedDevice } from '@/features/remote/caller';
+import { loadRemoteAddress } from '@/lazy';
 import { whenLabel } from '@/lib/format-when';
 import { REMOTE } from '@/lib/glossary-remote';
 import { codeParts } from '@/lib/inline-code';
@@ -40,6 +41,8 @@ import { KEEP_MAC_AWAKE_ANCHOR, KEEP_MAC_AWAKE_LABEL, remoteMacSleeps } from '@/
 import { countdown, deviceLine, needsWarning, shownCode, switchLine, wayLine } from '@/lib/remote';
 import { matchesText } from '@/lib/settings-page';
 import { Group, Row } from './settings-group';
+
+const RemoteAddress = lazy(loadRemoteAddress);
 
 /** `query`: the Settings page's search; the rows it finds are marked. */
 export function RemoteSection({ anchor, query = '' }: { anchor?: string; query?: string }) {
@@ -61,11 +64,17 @@ function OnTheMac({ anchor, query }: { anchor?: string; query: string }) {
           <SwitchRow status={status} match={found(REMOTE.switch)} query={query} />
           <MacSleepsLine on={status.on} />
           {status.on && status.address && (
-            <Row title={REMOTE.address} description={status.login ?? ''}>
-              <code className="select-all font-mono text-sm" data-remote-address>
-                {status.address}
-              </code>
-            </Row>
+            <Suspense
+              fallback={
+                <Row title={REMOTE.address} description={status.login ?? ''}>
+                  <code className="select-all font-mono text-sm" data-remote-address>
+                    {status.address}
+                  </code>
+                </Row>
+              }
+            >
+              <RemoteAddress address={status.address} login={status.login ?? ''} />
+            </Suspense>
           )}
           <PairRow on={status.on} match={found(REMOTE.pair, REMOTE.pairHint)} query={query} />
           <Devices match={found(REMOTE.devices, REMOTE.devicesHint)} query={query} />

@@ -276,7 +276,7 @@ function PinButton({
             'press absolute z-10 grid size-7 place-items-center rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
             entry.pinned
               ? 'opacity-100'
-              : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100',
+              : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100',
             className,
           )}
         >

@@ -64,6 +64,26 @@ export function sleepWhy(
   return { words: LIFECYCLE.sleptRestart, at: s.exitedAt };
 }
 
+/**
+ * What an archived session's Chat view says (docs/sessions.md, "D: archive"), in the words and with
+ * the action the Terminal view and the session's page use: why it was archived beside Bring back,
+ * and the box's placeholder (its header names it Archived through hostedLook). Sending brings it back: the send route
+ * (`promptSession`, src/server/chat-routes.ts) unarchives it and the prompt wakes it. One that runs
+ * in another terminal is refused there, so its box keeps what it says of a sleeping one (null).
+ * Null when it is not archived, or runs.
+ */
+export function archivedChat(
+  s: Pick<HostedSession, 'state' | 'archivedAt' | 'archivedWhy' | 'liveElsewhere'> | null,
+  limits: LifecycleLimits = DEFAULT_LIMITS,
+): { why: string; action: string; placeholder: string | null } | null {
+  if (!s || !isArchived(s) || s.state === 'running') return null;
+  return {
+    why: archivedWords(s, limits) ?? LIFECYCLE.archived,
+    action: LIFECYCLE.bringBack,
+    placeholder: s.liveElsewhere ? null : LIFECYCLE.archivedSend,
+  };
+}
+
 /** A wake waiting its turn or starting: "Waking", "Waking, 2 ahead"; null when none is asked. */
 export function wakeWords(s: Pick<HostedSession, 'state' | 'wakeAhead'>): string | null {
   if (s.state === 'running' || s.wakeAhead === null || s.wakeAhead === undefined) return null;

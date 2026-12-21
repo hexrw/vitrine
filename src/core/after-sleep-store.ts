@@ -12,6 +12,14 @@ import { getSchedule, type RunRow, type ScheduleRow } from './schedule-store.ts'
 import * as t from './schema.ts';
 
 export const CARRY_ON_KIND = 'after-sleep';
+
+/**
+ * What an open run is called in the server's words (the hooks' spend notes, the `wake-limit`
+ * notice): the glossary's one word for its entry's kind (AFTER_SLEEP and WAKE_UP in the web's
+ * glossary-terminal.ts), a carry-on for one after the Mac slept, else a wake-up.
+ */
+export const runWord = (kind: string | null | undefined): 'carry-on' | 'wake-up' =>
+  kind === CARRY_ON_KIND ? 'carry-on' : 'wake-up';
 /** Typed ones the session page shows: of the last week, at most this many. */
 const SHOWN_DAYS = 7;
 const SHOWN_DONE = 5;

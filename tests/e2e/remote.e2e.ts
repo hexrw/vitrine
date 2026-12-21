@@ -57,6 +57,14 @@ test('On with the way in ready: the warning once, the address, a code and its co
     await warning.getByRole('button', { name: 'Turn on' }).click();
     await expect(toggle).toBeChecked();
     await expect(page.locator('[data-remote-address]')).toHaveText('https://mac.example.ts.net');
+    // The address to take to a phone: the host to type, Copy and its QR code.
+    await expect(page.locator('[data-remote-host]')).toHaveText('mac.example.ts.net');
+    await expect(
+      page.getByRole('img', { name: 'QR code of https://mac.example.ts.net' }),
+    ).toBeVisible();
+    await expect(
+      page.locator('[data-remote-address-block]').getByRole('button', { name: 'Copy' }),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Pair a device' }).click();
     const code = page.locator('[data-pair-code]');
     await expect(code.locator('code')).toHaveText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);

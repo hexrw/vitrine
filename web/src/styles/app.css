@@ -3,6 +3,8 @@
 
 /* Dark is a class on <html>: the owner's theme setting (light, dark or the system's) decides it. */
 @custom-variant dark (&:is(.dark *));
+/* The phone layout (lib/phone.ts, docs/web.md "On a phone"): <html data-phone> while it holds. */
+@custom-variant phone (&:where([data-phone] *));
 
 /*
  * Vitrine: stock shadcn/ui components under an iOS "liquid glass" theme.
@@ -1292,7 +1294,7 @@
 .code-block:hover .code-copy {
   opacity: 1;
 }
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   .code-copy {
     opacity: 1;
   }
@@ -1686,4 +1688,55 @@
 :root[data-sidebar-variant="b"] [data-column-list] [data-session-row][data-active="true"] {
   background: var(--fill);
   box-shadow: inset 3px 0 0 var(--primary);
+}
+
+/* The phone layout (docs/web.md, "On a phone"). The bottom bar's height with the home indicator's
+   safe area, which the page keeps clear of while the bar shows; nothing while it hides (the
+   keyboard up, the message box focused) or at a desk. */
+:root {
+  --phone-bar: 0px;
+}
+html[data-phone][data-phone-bar="shown"] {
+  --phone-bar: calc(3.5rem + env(safe-area-inset-bottom));
+}
+
+/* A session's bar on a phone holds Back, the title (one line) and its one menu; the rest is in that
+   menu or gives way (features/terminal/terminals-page.tsx marks what stays). */
+html[data-phone] [data-terminal-bar] > :not([data-phone-keep]),
+html[data-phone] [data-terminal-bar] [data-terminal-line] {
+  display: none;
+}
+/* Fields at 16 px on a phone: Safari zooms into a smaller one when it takes the focus. */
+html[data-phone] :is(input, textarea, select, [contenteditable="true"]) {
+  font-size: 16px;
+}
+/* The permission, question and plan cards span the width, their buttons at least 44 px tall. */
+html[data-phone] :is([data-card], [data-answer-box], [data-question-card]) {
+  justify-self: stretch;
+  width: 100%;
+}
+html[data-phone]
+  :is([data-card], [data-answer-box], [data-question-card])
+  button:not([role="radio"], [role="checkbox"], [role="switch"]) {
+  min-height: 44px;
+}
+/* With the bar hidden (the keyboard up, the message box focused) the page keeps clear of the home
+   indicator itself, so the box stays above it. */
+html[data-phone][data-phone-bar="hidden"] #main {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+/* To do and the Inbox on a phone: each item the full width, its buttons (the main action first) at
+   least 44 px tall, a long session title wrapped rather than cut. Answering works in place, as at
+   the desk. */
+html[data-phone] :is([data-todo], [data-notification]) {
+  width: 100%;
+}
+html[data-phone]
+  :is([data-todo], [data-notification])
+  button:not([role="radio"], [role="checkbox"], [role="switch"]) {
+  min-height: 44px;
+}
+html[data-phone] :is([data-todo], [data-notification]) .truncate {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

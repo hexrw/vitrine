@@ -761,6 +761,8 @@ export const LIFECYCLE = {
   running: 'Running',
   sleeping: 'Sleeping',
   archived: 'Archived',
+  /** The chat box of an archived session: sending brings it back, then wakes it. */
+  archivedSend: 'Archived: sending brings it back',
   removed: 'Removed',
   /** Why it sleeps or ended, said after the state. */
   sleptIdle: (hours: number) => `Slept after ${hours} h idle`,
@@ -1028,6 +1030,10 @@ export const AFTER_SLEEP = {
   /** The held one's button, and what pressing it says. */
   carryOn: 'Carry on',
   carryOnNote: 'Types one prompt so it carries on from where it stopped, whatever the cache',
+  /** The palette's entry for each session that has a held one. */
+  paletteName: 'Carry on after the Mac slept',
+  palette: (title: string) => `Carry on after the Mac slept: ${title}`,
+  paletteWords: 'continue resume held stopped mid-response sleep slept wake mac',
   carriedOn: 'Carried on',
   failed: 'Could not carry it on',
 } as const;

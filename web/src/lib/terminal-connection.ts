@@ -91,6 +91,10 @@ export class TerminalConnection {
   #state: LinkState | null = null;
   #lastSize: TerminalSize | null = null;
   #stopped = false;
+  /** Let go while the page is hidden (pause), until it shows again (resume). */
+  #paused = false;
+  /** Asks for a fresh snapshot once attached again after a pause. */
+  #snapshotOnAttach = false;
   #freshToken = false;
   /** Bumped per socket, so a late event of an old socket changes nothing. */
   #generation = 0;
@@ -122,6 +126,27 @@ export class TerminalConnection {
     this.#attempt = 0;
     this.#link(this.#state === 'live' ? 'reconnecting' : (this.#state ?? 'connecting'), null);
     void this.#connect();
+  }
+
+  /**
+   * The page is hidden on a remote client (api/page-shown.ts): detaches and lets go of the socket
+   * without trying again, until `resume()`. The screen keeps what it had.
+   */
+  pause(): void {
+    if (this.#stopped || this.#paused) return;
+    this.#paused = true;
+    this.#clearTimer();
+    const socket = this.#socket;
+    if (socket && socket.readyState === OPEN) socket.send(encodeMessage({ t: 'detach' }));
+    this.#closeSocket();
+  }
+
+  /** The page shows again: attaches anew at once and asks for a fresh snapshot of the screen. */
+  resume(): void {
+    if (this.#stopped || !this.#paused) return;
+    this.#paused = false;
+    this.#snapshotOnAttach = true;
+    this.retry();
   }
 
   /** Detaches and stops for good. */
@@ -189,7 +214,7 @@ export class TerminalConnection {
   }
 
   #schedule(slow: boolean): void {
-    if (this.#stopped) return;
+    if (this.#stopped || this.#paused) return;
     this.#clearTimer();
     const ms = reconnectDelay(this.#attempt++, slow, this.#deps.random);
     this.#timer = this.#deps.setTimer(() => {
@@ -199,7 +224,7 @@ export class TerminalConnection {
   }
 
   async #connect(): Promise<void> {
-    if (this.#stopped) return;
+    if (this.#stopped || this.#paused) return;
     const generation = ++this.#generation;
     let token: string;
     try {
@@ -239,6 +264,10 @@ export class TerminalConnection {
           this.#attempt = 0;
           this.#sink.attached(m.session);
           this.#link('live', null);
+          if (this.#snapshotOnAttach) {
+            this.#snapshotOnAttach = false;
+            this.requestSnapshot();
+          }
         } else if (m.t === 'size') {
           this.#lastSize = { cols: m.cols, rows: m.rows };
           this.#sink.size(this.#lastSize);

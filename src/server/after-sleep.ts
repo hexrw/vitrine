@@ -40,6 +40,7 @@ import { getHosted, type HostedRow, listHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { raiseNotification } from '../core/inbox.ts';
 import { locateTranscript } from '../core/indexer.ts';
+import { timePrefs } from '../core/reminders.ts';
 import { DAY, type Gap, MINUTE, wakeLimits } from '../core/schedule.ts';
 import {
   cancelEntry,
@@ -55,6 +56,7 @@ import { getSettings } from '../core/settings.ts';
 import { getSession } from '../core/store.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { DaemonUnavailable } from '../daemon/client.ts';
+import { clockText } from '../shared/time-format.ts';
 import type { CarryOnView, HostedSession } from '../shared/types.ts';
 import { levelOf, loadKept } from './limits.ts';
 import { daemonCalls, type SchedulerDaemon, sessionSpendUsd, testClock } from './scheduler.ts';
@@ -369,10 +371,17 @@ export class AfterSleep {
     const p = carryOnPayload(entry);
     const sid = entry.sessionId;
     try {
+      // The stop's time by the install's Clock setting, as a reminder's notice writes its time.
+      const prefs = timePrefs(getSettings(this.#db));
+      const words = heldWords(
+        why,
+        { stoppedAt: p.stopAt, tokens: p.tokens, coldUsd: p.coldUsd },
+        (ms) => clockText(ms, prefs),
+      );
       raiseNotification(this.#db, {
         kind: 'after-sleep',
         title: `Not carried on after the Mac slept: ${row.title ?? 'a session'}`,
-        body: `${heldWords(why, { stoppedAt: p.stopAt, tokens: p.tokens, coldUsd: p.coldUsd })}\n\nCarry on from the session’s page (Scheduled).`,
+        body: `${words}\n\nCarry on from the session’s page (Scheduled).`,
         key: `after-sleep:${row.id}`,
         about: sid && getSession(this.#db, sid) ? { type: 'session', id: sid } : null,
       });

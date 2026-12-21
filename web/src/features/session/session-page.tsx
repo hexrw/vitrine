@@ -15,6 +15,7 @@ import { useOfferActions } from '@/features/palette/page-actions';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useHeaderShows } from '@/hooks/use-header';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
 import { TERMINAL } from '@/lib/glossary-terminal';
@@ -65,6 +66,7 @@ export function SessionPage({ id }: { id: string }) {
   const [renaming, setRenaming] = useState(false);
   // Copy resume's button folds into the page's menu on a narrow window (lib/header.ts).
   const resumeShows = useHeaderShows('copyResume');
+  const phone = usePhoneLayout();
   useOfferActions(
     data
       ? {
@@ -149,10 +151,17 @@ export function SessionPage({ id }: { id: string }) {
       }}
       actions={
         <>
-          <SessionViews hosted={hosted} wordsClass={foldClass('viewWords')} />
-          <PinButton session={session} />
+          {/* On a phone the views and Pin are in the one menu (docs/web.md, "On a phone"). */}
+          {!phone && <SessionViews hosted={hosted} wordsClass={foldClass('viewWords')} />}
+          {!phone && <PinButton session={session} />}
           {resumeShows && <CopyResumeButton session={session} />}
-          <SessionMenu session={session} resume={!resumeShows} onRename={() => setRenaming(true)} />
+          <SessionMenu
+            session={session}
+            hosted={hosted}
+            resume={!resumeShows}
+            onRename={() => setRenaming(true)}
+            carryOn={data.carryOns?.find((c) => c.state === 'held') ?? null}
+          />
         </>
       }
     >

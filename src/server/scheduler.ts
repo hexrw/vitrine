@@ -18,6 +18,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { runWord } from '../core/after-sleep-store.ts';
 import { DEFAULT_LIFETIME, transcriptCache } from '../core/cache.ts';
 import { readContext } from '../core/compact.ts';
 import { getRequest } from '../core/compact-store.ts';
@@ -543,10 +544,13 @@ export class Scheduler {
         const title = run.hostedId
           ? (getHosted(this.#db, run.hostedId)?.title ?? 'A session')
           : 'A session';
+        // A carry-on's run after the Mac slept is named so; the cap is the wake-ups' own.
+        const word = runWord(entry?.kind);
+        const Word = `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
         this.#raise({
           kind: 'wake-limit',
-          title: `Wake-up limit reached: ${title}`,
-          body: `Since its wake-up at ${clock(run.startedAt ?? now)} it spent $${spent.toFixed(2)} at list price, the most a wake-up may (Settings, Scheduling: Spend per wake-up). It was asked to stop and is put to sleep once its turn ends.${entry?.note ? `\n\nIts note: ${entry.note}` : ''}`,
+          title: `${Word} limit reached: ${title}`,
+          body: `Since its ${word} at ${clock(run.startedAt ?? now)} it spent $${spent.toFixed(2)} at list price, the most a ${word} may (Settings, Scheduling: Spend per wake-up). It was asked to stop and is put to sleep once its turn ends.${entry?.note ? `\n\nIts note: ${entry.note}` : ''}`,
           sessionId: run.sessionId,
           key: `wake-limit:${run.id}`,
         });

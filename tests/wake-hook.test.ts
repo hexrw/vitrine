@@ -4,6 +4,7 @@
 // the next prompt; a woken session's spend, once at 80% and once at the cap.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { rmSync } from 'node:fs';
+import { createCarryOn } from '../src/core/after-sleep-store.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { createHosted } from '../src/core/hosted.ts';
 import { MINUTE, wakeMarker } from '../src/core/schedule.ts';
@@ -161,5 +162,47 @@ describe('a woken session’s spend', () => {
       'reached the $5 at list price a wake-up may spend. Write down where you are',
     );
     expect(await hook('prompt', { prompt: 'go on' })).not.toContain('Write down where you are');
+  });
+
+  test('a carry-on’s run after the Mac slept is called a carry-on, never a wake-up', async () => {
+    const stopAt = Date.now() - HOUR;
+    const c = createCarryOn(
+      db,
+      {
+        hostedId,
+        sessionId: SID,
+        state: 'active',
+        why: null,
+        payload: {
+          stopKey: 'stop-carry',
+          stopAt,
+          apiError: 'computer_slept',
+          tokens: null,
+          coldUsd: null,
+          model: null,
+        },
+      },
+      stopAt,
+    );
+    if (!c) throw new Error('no carry-on');
+    const run = addRun(db, {
+      scheduleId: c.id,
+      dueAt: stopAt,
+      outcome: 'fired',
+      hostedId,
+      sessionId: SID,
+      startedAt: stopAt,
+      spendBase: 1,
+      warnedAt: Date.now(),
+    });
+    const warned = await hook('prompt', { prompt: 'carry on' });
+    expect(warned).toContain(
+      'since its carry-on this session has spent 80% of the $5 at list price a carry-on may. Finish what it was carrying on',
+    );
+    expect(warned).not.toContain('wake-up');
+    db.sqlite.query('UPDATE schedule_runs SET limited_at = ? WHERE id = ?').run(Date.now(), run.id);
+    expect(await hook('prompt', { prompt: 'go on' })).toContain(
+      'since its carry-on this session reached the $5 at list price a carry-on may spend.',
+    );
   });
 });

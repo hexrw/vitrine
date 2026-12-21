@@ -174,6 +174,8 @@ export const PALETTE = {
   // A project's page, and a new session in a project's folder.
   'project:': 'advanced',
   'new-in:': 'both',
+  // Carry on after the Mac slept, one entry per session with a held carry-on.
+  'carry-on:': 'both',
 } as const satisfies Table<string>;
 
 export type PaletteId = keyof typeof PALETTE;
@@ -219,6 +221,8 @@ export const MENUS: {
     compact: 'advanced',
     wakeUpNow: 'both',
     cancelWakeUp: 'both',
+    // Carry on after the Mac slept: how a stopped session continues, in both modes.
+    carryOn: 'both',
     remind: 'advanced',
     keepAwake: 'both',
     autoAccept: 'advanced',
@@ -279,6 +283,7 @@ export const MENUS: {
     openPr: 'both',
     changeIcon: 'both',
     remind: 'advanced',
+    carryOn: 'both',
     archive: 'both',
     bringBack: 'both',
   },

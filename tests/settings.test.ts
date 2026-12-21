@@ -127,6 +127,7 @@ describe('the registry', () => {
       uiDensity: 'comfortable',
       textSize: 'default',
       chatWidth: 'wide',
+      chatHookNotes: 'folded',
       reduceMotion: 'system',
       terminalFontSize: 13,
       terminalLineHeight: 1.15,
@@ -147,6 +148,10 @@ describe('each type is checked, and a refusal names what it takes', () => {
     expect(refusal('accent', 'purple')).toBe('accent: one of blue, teal, pink, graphite');
     expect(refusal('textSize', 3)).toContain('one of small, default, large, larger, largest');
     expect(refusal('chatWidth', 'huge')).toBe('chatWidth: one of narrow, wide, wider, full');
+    // The notes Vitrine's hooks add, under a prompt in the chat: the helper may change it too.
+    expect(checkSetting(def('chatHookNotes'), 'hidden')).toBe('hidden');
+    expect(refusal('chatHookNotes', 'loud')).toBe('chatHookNotes: one of folded, open, hidden');
+    expect(changeableSettings()).toContain('chatHookNotes');
     expect(checkSetting(def('sessionsDensity'), 'comfortable')).toBe('comfortable');
     expect(refusal('sessionsDensity', 'tiny')).toBe('sessionsDensity: one of compact, comfortable');
   });

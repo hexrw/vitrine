@@ -25,6 +25,7 @@ import {
   useTerminalScreen,
 } from '@/api/chat';
 import { ApiError } from '@/api/client';
+import { settingsQuery } from '@/api/queries';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -54,6 +55,7 @@ import {
 } from '@/lib/conversation';
 import { BOX, CARD, CHAT } from '@/lib/glossary-chat';
 import { hooksNote, lastTextAt, SILENT_AFTER_MS } from '@/lib/hooks-note';
+import { archivedChat, DEFAULT_LIMITS } from '@/lib/lifecycle';
 import { sessionBox } from '@/lib/prompt-box';
 import { commandOf, FROM_HERE_MS, screenNotice } from '@/lib/screen-notice';
 import { cn } from '@/lib/utils';
@@ -92,6 +94,11 @@ export interface ChatViewProps {
   onTerminal?: (screen?: { name: string | null; at: number; auto: boolean }) => void;
   /** A new number each time Find in the conversation is asked for from outside (a menu, a key). */
   find?: number;
+  /**
+   * Archived: Bring back beside why, the same function the Terminal view's bar or the session's
+   * page calls; null when it is not archived or the page offers none.
+   */
+  bringBack?: (() => void) | null;
   className?: string;
 }
 
@@ -127,6 +134,7 @@ export default function ChatView({
   labelled = true,
   onTerminal,
   find = 0,
+  bringBack = null,
   className,
 }: ChatViewProps) {
   const client = useQueryClient();
@@ -374,6 +382,14 @@ export default function ChatView({
   // ------------------------------------------------------- the prompt box
 
   const state = boxState(hosted, daemon);
+  // Archived: said above the box with Bring back, and the box says sending brings it back.
+  const archiveAfterDays =
+    useQuery({
+      ...settingsQuery,
+      select: (r) => r.settings.sessionArchiveAfterDays ?? DEFAULT_LIMITS.archiveAfterDays,
+      enabled: hosted?.archivedAt != null,
+    }).data ?? DEFAULT_LIMITS.archiveAfterDays;
+  const archived = archivedChat(hosted, { ...DEFAULT_LIMITS, archiveAfterDays });
   const canType = Boolean(sessionId) && canSend(state);
   const history = promptHistory(items, sent);
   /**
@@ -699,6 +715,19 @@ export default function ChatView({
           )}
           {sessionId && <ChatQuestions sessionId={sessionId} />}
           {sessionId && <NextPrompt sessionId={sessionId} />}
+          {archived && (
+            <p
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-2 text-muted-foreground text-sm"
+              data-chat-archived=""
+            >
+              <span>{archived.why}</span>
+              {bringBack && (
+                <Button variant="outline" size="xs" onClick={bringBack} data-chat-bring-back="">
+                  {archived.action}
+                </Button>
+              )}
+            </p>
+          )}
           <PromptBox
             // Its draft is the hosted session's (read as it is drawn).
             key={hosted?.id ?? ''}
@@ -706,6 +735,7 @@ export default function ChatView({
             held={notice !== null}
             onCloseScreen={notice?.escCloses ? closeScreen : null}
             state={state}
+            words={archived?.placeholder ? { placeholder: archived.placeholder } : undefined}
             hostedId={hosted?.id ?? null}
             history={history}
             onSend={(text) => {

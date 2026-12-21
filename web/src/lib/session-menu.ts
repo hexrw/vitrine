@@ -10,7 +10,16 @@ import { REMOVE_FOR_GOOD } from './glossary';
 import { PANEL } from './glossary-activity';
 import { BOX, CHAT } from './glossary-chat';
 import { ROW_MENU } from './glossary-menus';
-import { AUTO, COMPACT_NOW, COPY, GROUPS, LIFECYCLE, TERMINAL, WAKE_UP } from './glossary-terminal';
+import {
+  AFTER_SLEEP,
+  AUTO,
+  COMPACT_NOW,
+  COPY,
+  GROUPS,
+  LIFECYCLE,
+  TERMINAL,
+  WAKE_UP,
+} from './glossary-terminal';
 import { hostedLook } from './hosted';
 import { isArchived } from './lifecycle';
 import type { MenuEntry } from './row-menu';
@@ -39,6 +48,7 @@ export type SessionAction =
   | 'compact'
   | 'wakeUpNow'
   | 'cancelWakeUp'
+  | 'carryOn'
   | 'remind'
   | 'keepAwake'
   | 'autoAccept'
@@ -198,6 +208,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
       : null,
     archived || noScreen ? null : compactEntry(s),
     ...wakeUpEntries(s, ctx),
+    carryOnEntry(s, ctx),
     archived
       ? null
       : {
@@ -435,6 +446,36 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
   ];
 }
 
+/**
+ * Its carry-on held after the Mac slept (docs/scheduling.md, "After the Mac slept"): Carry on types
+ * the prompt once, whatever the cache and the caps, as the session page's button does; disabled
+ * when the press would be refused. None when it has none held.
+ */
+function carryOnEntry(s: HostedSession, ctx: SessionMenuContext): MenuEntry<SessionAction> | null {
+  if (s.carryOn?.state !== 'held') return null;
+  return { id: 'carryOn', label: AFTER_SLEEP.carryOn, group: 'state', ...carryOnState(s, ctx) };
+}
+
+/** Carry on's note, and why the press would be refused now (the route's own refusals). */
+function carryOnState(
+  s: Pick<HostedSession, 'state' | 'status' | 'liveElsewhere'>,
+  ctx: Pick<SessionMenuContext, 'daemon'>,
+): { note: string; disabled: string | null } {
+  const running = s.state === 'running';
+  return {
+    note: AFTER_SLEEP.carryOnNote,
+    disabled: !ctx.daemon
+      ? ROW_MENU.noDaemon
+      : s.liveElsewhere
+        ? TERMINAL.elsewhereRow
+        : running && s.status === 'busy'
+          ? (WAKE_UP.why.working ?? null)
+          : running && s.status === 'waiting'
+            ? (WAKE_UP.why['waits-on-you'] ?? null)
+            : null,
+  };
+}
+
 /** Compact: offered for a session that ran here, disabled with the reason when not now. */
 function compactEntry(s: HostedSession): MenuEntry<SessionAction> {
   const blocked = compactBlock(s, false);
@@ -634,18 +675,20 @@ export type PageAction =
   | 'openPr'
   | 'changeIcon'
   | 'remind'
+  | 'carryOn'
   | 'archive'
   | 'bringBack';
 
 /**
  * The session page's menu (/s/$id, its "more" button), in the order it shows: Rename where the
  * page renames the title in place (its R), the resume command where no button beside the menu
- * copies it, its link, its pull request, Change icon…, the row's Remind me…, then Archive or
- * Bring back. features/session/session-actions.tsx runs them.
+ * copies it, its link, its pull request, Change icon…, the row's Remind me…, Carry on while a
+ * carry-on is held after the Mac slept (its Scheduled block's button), then Archive or Bring back.
+ * features/session/session-actions.tsx runs them.
  */
 export function pageMenu(
   s: Pick<Session, 'archived' | 'prUrl'>,
-  offer: { rename: boolean; resume: boolean },
+  offer: { rename: boolean; resume: boolean; carryOn?: boolean },
 ): MenuEntry<PageAction>[] {
   const entries: (MenuEntry<PageAction> | null)[] = [
     offer.rename
@@ -656,6 +699,9 @@ export function pageMenu(
     isHttpUrl(s.prUrl) ? { id: 'openPr', label: ROW_MENU.openPr, group: 'open' } : null,
     { id: 'changeIcon', label: ROW_MENU.changeIcon, group: 'organise' },
     REMIND_ENTRY,
+    offer.carryOn
+      ? { id: 'carryOn', label: AFTER_SLEEP.carryOn, group: 'state', note: AFTER_SLEEP.carryOnNote }
+      : null,
     // No Remove for good here: an archived session's page offers Bring back (its archived line
     // and this menu); the Sessions page's Archived view and the board's offer Remove for good.
     s.archived
