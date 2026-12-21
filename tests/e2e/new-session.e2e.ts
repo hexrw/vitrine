@@ -20,9 +20,11 @@ import { expect, type Page, test } from '@playwright/test';
 import { ticketStartPrompt } from '../../src/shared/ticket-start.ts';
 import type {
   HostedSession,
+  HostedSessionCreate,
   HostedSessionResponse,
   HostedSessionsResponse,
   ProjectsResponse,
+  StartOptionsResponse,
   WorkItemResponse,
   WorkItemsResponse,
 } from '../../src/shared/types.ts';
@@ -791,4 +793,109 @@ test('the ticket field: GitHub and Jira searched as typed, chosen by mouse and b
   );
   expect(await page.content()).not.toContain('ATATT3xFfGF0e2eFakeJiraToken');
   expect(problems).toEqual([]);
+});
+
+test('start options: the part opens on the defaults, and a choice goes with the create to the daemon', async ({
+  page,
+}) => {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const projects = ((await (await page.request.get('/api/projects')).json()) as ProjectsResponse)
+    .projects;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  // Outside every project (an earlier case makes the work folder one): Other folder, as typed.
+  const folder = join(dirname(dirname(shop)), 'start-options-sandbox');
+  mkdirSync(folder, { recursive: true });
+  const made: HostedSession[] = [];
+  try {
+    // The daemon the e2e server runs is this build's: it applies start options.
+    const info = (await (
+      await page.request.get('/api/hosted-sessions/start-options', { headers })
+    ).json()) as StartOptionsResponse;
+    expect(info).toEqual({ applies: true, defaults: {} });
+
+    await page.goto(`/sessions?new=1&folder=${encodeURIComponent(folder)}`);
+    const dialog = page.getByRole('dialog', { name: 'New session' });
+    // Another folder: typed, as the field fills only when the projects were there at its opening.
+    await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('Another folder');
+    await dialog.getByRole('textbox', { name: 'Folder' }).fill(folder);
+    await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
+    const summary = dialog.getByTestId('start-options-summary');
+    // Closed, one line of what applies: the defaults, Claude Code's own; no restart line.
+    await expect(summary).toHaveText('Permissions: Claude Code’s default · Effort: default');
+    await expect(dialog.getByTestId('start-options-note')).toHaveCount(0);
+    await expect(dialog.getByRole('combobox', { name: 'Permissions' })).toHaveCount(0);
+    await dialog.getByTestId('start-options').click();
+    const permissions = dialog.getByRole('combobox', { name: 'Permissions' });
+    await expect(permissions).toContainText('Claude Code’s own default');
+    await expect(dialog.getByRole('combobox', { name: 'Effort' })).toContainText(
+      'Claude Code’s own default',
+    );
+    // A folder added with Enter stays in the part (the dialog neither starts nor closes), and
+    // goes again with its remove button.
+    const folders = dialog.getByRole('textbox', { name: 'Add to Other folders' });
+    await folders.fill(folder);
+    await folders.press('Enter');
+    await expect(summary).toHaveText(
+      'Permissions: Claude Code’s default · Effort: default · Other folders: 1',
+    );
+    await dialog.getByRole('button', { name: `Remove “${folder}”` }).click();
+    await expect(summary).toHaveText('Permissions: Claude Code’s default · Effort: default');
+    await permissions.click();
+    await page.getByRole('option', { name: 'Plan only' }).click();
+    await expect(summary).toHaveText('Permissions: Plan only · Effort: default');
+
+    const sent = page.waitForRequest(
+      (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/hosted-sessions',
+    );
+    await dialog.getByRole('button', { name: 'Start session' }).click();
+    expect(((await sent).postDataJSON() as HostedSessionCreate).startOptions).toEqual({
+      permissionMode: 'plan',
+    });
+    await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
+    // What the daemon's claude (the fake) was started with: the mode, before nothing else.
+    const args = join(folder, 'claude.args');
+    await expect
+      .poll(() => (existsSync(args) ? readFileSync(args, 'utf8').split('\n') : []), {
+        timeout: 15_000,
+      })
+      .toEqual(['--permission-mode', 'plan', '']);
+    // Kept with the session: its record says so.
+    const sessions = (
+      (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse
+    ).sessions.filter((s) => s.cwd === folder);
+    made.push(...sessions);
+    expect(sessions.map((s) => s.startOptions)).toEqual([{ permissionMode: 'plan' }]);
+    // Its own page says so: the line of its options; Plan only carries no badge.
+    let sid: string | null = null;
+    await expect
+      .poll(
+        async () => {
+          const all = (
+            (await (
+              await page.request.get('/api/hosted-sessions', { headers })
+            ).json()) as HostedSessionsResponse
+          ).sessions;
+          sid = all.find((s) => s.id === sessions[0]?.id)?.claudeSessionId ?? null;
+          return sid;
+        },
+        { timeout: 15_000 },
+      )
+      .not.toBeNull();
+    await page.goto(`/s/${sid}`);
+    await expect(page.getByTestId('session-start-options')).toHaveText(
+      'Start options: Permissions: Plan only · Effort: default',
+    );
+    await expect(page.getByRole('main').locator('[data-start-badge]')).toHaveCount(0);
+  } finally {
+    for (const s of made) {
+      await page.request.delete(`/api/hosted-sessions/${s.id}`, { headers });
+    }
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

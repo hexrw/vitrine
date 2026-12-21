@@ -435,6 +435,15 @@ export const TERMINAL = {
   trustAbout: 'What trusting the folder answers',
   trustHint:
     'If Claude Code asks “Is this a project you created or one you trust?”, chooses “Yes, I trust this folder”. Nothing else is answered.',
+  // Start options: how claude starts for this session (src/shared/start-options.ts has each
+  // option's own words)
+  startOptions: 'Start options',
+  startOptionsAbout: 'Change how Claude Code starts for this session',
+  startOptionsFolder: '/Users/me/other-folder',
+  startOptionsFolderRefused: (folder: string) => `Not an absolute folder path: ${folder}`,
+  startOptionsKept:
+    'The session keeps these for every later start; Settings, Sessions holds the defaults.',
+  startBadgeAbout: 'Started with this permission mode: Claude does not stop to ask you',
   start: 'Start session',
   starting2: 'Starting',
   // from GitHub: a repository cloned first

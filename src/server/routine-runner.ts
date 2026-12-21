@@ -64,6 +64,7 @@ import { getSettings } from '../core/settings.ts';
 import { getSession } from '../core/store.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { DaemonUnavailable } from '../daemon/client.ts';
+import { defaultsRefusal } from '../daemon/protocol.ts';
 import { clockText } from '../shared/time-format.ts';
 import type { AppSettings, HostedSession } from '../shared/types.ts';
 import type { SchedulerDaemon } from './scheduler.ts';
@@ -397,6 +398,11 @@ export class RoutineRunner {
           return;
         }
       }
+      // It starts with the defaults: never through a daemon that would start claude without them.
+      const refused = await defaultsRefusal(getSettings(this.#db), async () =>
+        this.#daemon.hello ? this.#daemon.hello() : null,
+      );
+      if (refused) throw new Error(refused);
       const made = await this.#daemon.create({
         cwd: r.cwd,
         title: runTitle(r, run.dueAt, prefs),

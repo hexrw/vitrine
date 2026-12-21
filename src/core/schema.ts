@@ -673,6 +673,11 @@ export const hostedSessions = sqliteTable(
     restartResumedAt: integer('restart_resumed_at'),
     /** 1: that restart cut it off in the middle of a turn. */
     cutBusy: integer('cut_busy'),
+    /**
+     * The start options it was made with (HostedStartOptions as JSON, src/shared/start-options.ts),
+     * applied at each start of its terminal; null when none.
+     */
+    startOptions: text('start_options'),
   },
   (table) => [index('hosted_sessions_claude').on(table.claudeSessionId)],
 );

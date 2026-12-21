@@ -174,6 +174,10 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   // Turns the master on by itself at set times, spending the owner's usage.
   'masterCheckIns',
   'masterCheckInTimes',
+  // How every new session starts, its permission mode included (src/shared/start-options.ts).
+  'startPermissionMode',
+  'startEffort',
+  'startAddDirs',
 ]);
 
 /**

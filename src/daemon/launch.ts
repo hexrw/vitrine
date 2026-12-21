@@ -35,6 +35,8 @@ import { basename, join, resolve } from 'node:path';
 import { TERMINAL_ENV } from '../core/hosted.ts';
 import { claudeDir } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
+import { checkStartOptions, startArgs } from '../shared/start-options.ts';
+import type { HostedStartOptions } from '../shared/types.ts';
 import type { ShellEnv } from './shell-env.ts';
 
 const POSIX_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'yash']);
@@ -63,11 +65,23 @@ export interface ClaudeStart {
   prompt?: string | null;
   /** The model for this process only (`--model`); Claude Code's settings keep their default. */
   model?: string | null;
+  /**
+   * The session's start options (src/shared/start-options.ts), checked by the daemon before the
+   * start (folders that exist included); checked again here for their form, so nothing reaches
+   * the command line unchecked.
+   */
+  startOptions?: HostedStartOptions | null;
 }
 
-const claudeArgs = (start: ClaudeStart): string[] => [
+/**
+ * claude's arguments, in a fixed order: --resume, --model, the start options in their registry's
+ * order (--permission-mode, --effort, --add-dir=<folder> each), then the first prompt. With no
+ * start option the line is the one it always was.
+ */
+export const claudeArgs = (start: ClaudeStart): string[] => [
   ...(start.resume ? ['--resume', start.resume] : []),
   ...(start.model ? ['--model', start.model] : []),
+  ...startArgs(checkStartOptions(start.startOptions)),
   ...(start.prompt ? [start.prompt] : []),
 ];
 

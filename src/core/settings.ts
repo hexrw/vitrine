@@ -43,7 +43,7 @@ export function takes(def: SettingDefinition): string {
       if (def.options) {
         return `a list of ${values(def).join(', ')}, each at most once${never}`;
       }
-      return `a list of at most ${def.maxItems} ids`;
+      return `a list of at most ${def.maxItems} ${def.itemWords ?? 'ids'}`;
     }
   }
 }

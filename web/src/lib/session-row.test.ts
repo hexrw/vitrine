@@ -106,6 +106,7 @@ describe('rowLine: the state in words first, so no state rests on the shade alon
 describe('line 2 facts', () => {
   test('in the order they show; cut from the end; the cache, context and time never', () => {
     expect([...LINE_FACTS]).toEqual([
+      'start',
       'answers',
       'wake',
       'routine',
@@ -126,6 +127,7 @@ describe('line 2 facts', () => {
       'routine',
       'wake',
       'answers',
+      'start',
     ]);
     expect([...LINE_KEPT]).toEqual(['cache', 'context', 'time']);
   });

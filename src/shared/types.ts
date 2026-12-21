@@ -1674,6 +1674,14 @@ export interface AppSettings {
   /** Rule D: a session nobody touched for this many days is archived (0 never). Default 30. */
   sessionArchiveAfterDays?: number;
   /**
+   * Start options every new session gets unless the owner chose others for it
+   * (src/shared/start-options.ts): `claude --permission-mode`, `--effort` and `--add-dir`.
+   * 'default' is Claude Code's own default (no flag), the default of both choices; no folders.
+   */
+  startPermissionMode?: 'default' | StartPermissionMode;
+  startEffort?: 'default' | StartEffort;
+  startAddDirs?: string[];
+  /**
    * Days an open action item or open question is kept after its last change, 1 to 3650; then it
    * expires (state 'expired', out of the To do list) and goes for good after the trash's
    * retention. Default 30. Always sent; optional only so older fixtures compile.
@@ -2114,6 +2122,8 @@ export interface ListSettingDefinition extends SettingBase {
   options?: SettingOption[];
   /** For free ids: a regular expression each item matches. */
   pattern?: string;
+  /** What each free item is, in words, for a refusal ("ids" when absent). */
+  itemWords?: string;
   /** Items it may never hold (never hidden, for instance). */
   never?: string[];
   maxItems: number;
@@ -4303,6 +4313,36 @@ export interface HostedSession {
    * the web server; absent from older ones and for a session no routine ran.
    */
   routine?: HostedRoutineMark | null;
+  /**
+   * The start options it was made with (src/shared/start-options.ts), applied at each start of
+   * its terminal: only those other than Claude Code's own default; null or absent when none (and
+   * from daemons without the 'start-options' feature, which apply none).
+   */
+  startOptions?: HostedStartOptions | null;
+}
+
+/** `claude --permission-mode`'s modes (src/shared/start-options.ts). */
+export type StartPermissionMode =
+  | 'manual'
+  | 'acceptEdits'
+  | 'plan'
+  | 'auto'
+  | 'dontAsk'
+  | 'bypassPermissions';
+
+/** `claude --effort`'s levels. */
+export type StartEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+/**
+ * How Claude Code is started for one hosted session, beyond its folder, prompt and model: each
+ * field absent or null is Claude Code's own default (no flag). Checked by the daemon before any
+ * reaches the command line.
+ */
+export interface HostedStartOptions {
+  permissionMode?: StartPermissionMode | null;
+  effort?: StartEffort | null;
+  /** Absolute folders Claude may also work in (`--add-dir`), at most 8. */
+  addDirs?: string[] | null;
 }
 
 /**
@@ -4641,6 +4681,23 @@ export interface HostedSessionCreate {
   ticket?: string | { key: string; title?: string | null; url?: string | null } | null;
   /** false: no first prompt is made for the ticket, the session opens and waits. Default true. */
   startWork?: boolean;
+  /**
+   * The start options for this session (src/shared/start-options.ts), the whole record: absent,
+   * the defaults (the settings startPermissionMode, startEffort, startAddDirs). Refused (409) when
+   * any is other than Claude Code's own default and the session daemon runs a build without the
+   * 'start-options' feature; from a paired device, a looser permission mode than the default's is
+   * refused (403). An older server ignores it.
+   */
+  startOptions?: HostedStartOptions | null;
+}
+
+/**
+ * GET /api/hosted-sessions/start-options: whether the running session daemon applies start
+ * options (null: no daemon answers), and the defaults a new session gets.
+ */
+export interface StartOptionsResponse {
+  applies: boolean | null;
+  defaults: HostedStartOptions;
 }
 
 /** What importing a herdr pane does: adds a sleeping session, or why it does not. */

@@ -532,6 +532,57 @@ test('Settings stays in view at the sidebar’s foot at 1440 by 900', async ({ p
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
 });
 
+test('new sessions’ start options: their rows, the folders checked here, the defaults the dialog reads', async ({
+  page,
+}) => {
+  try {
+    await page.goto('/settings');
+    const main = page.getByRole('main');
+    for (const label of [
+      'New sessions: permissions',
+      'New sessions: effort',
+      'New sessions: other folders',
+    ]) {
+      await expect(main.getByText(label, { exact: true }).first()).toBeVisible();
+    }
+    // The e2e server's daemon is this build's: no line asks for a restart.
+    await expect(
+      main.getByText(/These apply once the session daemon has been restarted/),
+    ).toHaveCount(0);
+    // A folder that is not absolute is refused here, in words; an absolute one is saved.
+    const field = main.getByRole('textbox', { name: 'Add to New sessions: other folders' });
+    await field.fill('relative/docs');
+    await field.press('Enter');
+    await expect(main.getByRole('alert').filter({ hasText: 'relative/docs' })).toBeVisible();
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH' && r.ok(),
+    );
+    await field.fill('/Users/me/shared-docs');
+    await field.press('Enter');
+    await saved;
+    const settings = ((await (await page.request.get('/api/settings')).json()) as SettingsResponse)
+      .settings;
+    expect(settings.startAddDirs).toEqual(['/Users/me/shared-docs']);
+    expect(settings.startPermissionMode).toBe('default');
+    // A mode set here is what the New session dialog is prefilled with.
+    await patch(page.request, { startPermissionMode: 'plan' });
+    const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+      token: string;
+    };
+    const info = await (
+      await page.request.get('/api/hosted-sessions/start-options', {
+        headers: { 'X-Vitrine-Token': token },
+      })
+    ).json();
+    expect(info).toEqual({
+      applies: true,
+      defaults: { permissionMode: 'plan', addDirs: ['/Users/me/shared-docs'] },
+    });
+  } finally {
+    await resetAll(page.request);
+  }
+});
+
 test('carry on after the Mac slept: three choices in Scheduling, the cache’s one chosen by default', async ({
   page,
 }) => {

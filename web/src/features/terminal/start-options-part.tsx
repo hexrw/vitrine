@@ -1,0 +1,137 @@
+// The New session dialog's Start options: closed by default, one line of what will apply
+// (prefilled with the defaults in Settings, Sessions), changeable for this one session. The
+// options and their words come from src/shared/start-options.ts; what it sends is the whole
+// record (web/src/lib/start-options.ts), checked again by the server and the daemon.
+import { CLAUDE_DEFAULT, FOLDER_PATTERN, START_OPTIONS } from '@shared/start-options';
+import type { HostedStartOptions } from '@shared/types';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronRight } from 'lucide-react';
+import { useId, useState } from 'react';
+import { startOptionsQuery } from '@/api/hosted';
+import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { WordsEditor } from '@/features/settings/words-editor';
+import { TERMINAL } from '@/lib/glossary-terminal';
+import { choiceValue, startPart, startRequest, withStartOption } from '@/lib/start-options';
+
+const FOLDER = new RegExp(FOLDER_PATTERN);
+
+/** The part's state: what is chosen for this session, and the record a create sends. */
+export function useStartOptions() {
+  const info = useQuery(startOptionsQuery).data;
+  const [chosen, setChosen] = useState<HostedStartOptions | null>(null);
+  return {
+    info,
+    chosen,
+    setChosen,
+    /** For the create's body: `startOptions` when the server said what the defaults are. */
+    request: (): { startOptions?: HostedStartOptions } => {
+      const record = startRequest(chosen, info);
+      return record === undefined ? {} : { startOptions: record };
+    },
+  };
+}
+
+export function StartOptionsPart({ state }: { state: ReturnType<typeof useStartOptions> }) {
+  const [open, setOpen] = useState(false);
+  const base = useId();
+  const { info, chosen, setChosen } = state;
+  // An older server says nothing of start options: the part is not offered.
+  if (info === null) return null;
+  const part = startPart(chosen, info);
+  const change = (next: HostedStartOptions) => setChosen(next);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="grid min-w-0 gap-2">
+      <CollapsibleTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label={TERMINAL.startOptions}
+          title={TERMINAL.startOptionsAbout}
+          className="h-auto min-w-0 justify-start gap-1.5 px-1 py-1 text-left font-normal"
+          data-testid="start-options"
+        >
+          <ChevronRight
+            aria-hidden="true"
+            className={`size-3.5 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`}
+          />
+          <span className="shrink-0 font-medium">{TERMINAL.startOptions}</span>
+          <span
+            className="min-w-0 truncate text-muted-foreground"
+            data-testid="start-options-summary"
+          >
+            {part.summary}
+          </span>
+        </Button>
+      </CollapsibleTrigger>
+      {part.note && (
+        <p className="text-muted-foreground text-xs" data-testid="start-options-note">
+          {part.note}
+        </p>
+      )}
+      <CollapsibleContent className="grid min-w-0 gap-3 ps-6">
+        {START_OPTIONS.map((option) => {
+          const id = `${base}-${option.key}`;
+          if (option.kind === 'folders') {
+            const folders = part.value.addDirs ?? [];
+            return (
+              <div key={option.key} className="grid min-w-0 gap-1.5">
+                <Label htmlFor={id}>{option.label}</Label>
+                <WordsEditor
+                  id={id}
+                  label={option.label}
+                  words={folders}
+                  max={option.max}
+                  placeholder={TERMINAL.startOptionsFolder}
+                  check={(word) =>
+                    FOLDER.test(word) ? null : TERMINAL.startOptionsFolderRefused(word)
+                  }
+                  onChange={(next) => change(withStartOption(part.value, option, next))}
+                />
+                <p className="text-muted-foreground text-xs">{option.description}</p>
+              </div>
+            );
+          }
+          const value = choiceValue(part.value, option);
+          const picked = option.choices.find((c) => c.value === value);
+          return (
+            <div key={option.key} className="grid min-w-0 gap-1.5">
+              <Label htmlFor={id}>{option.label}</Label>
+              <Select
+                value={value}
+                onValueChange={(next) => change(withStartOption(part.value, option, next))}
+              >
+                <SelectTrigger id={id} aria-label={option.label} className="w-full min-w-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={CLAUDE_DEFAULT}>{option.defaultLabel}</SelectItem>
+                  {option.choices.map((c) => (
+                    <SelectItem key={c.value} value={c.value}>
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p
+                className={`text-xs ${picked?.warn ? 'text-destructive' : 'text-muted-foreground'}`}
+              >
+                {picked ? picked.description : option.defaultDescription}
+              </p>
+            </div>
+          );
+        })}
+        <p className="text-muted-foreground text-xs">{TERMINAL.startOptionsKept}</p>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}

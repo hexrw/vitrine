@@ -174,6 +174,7 @@ import {
   TEXT_FIELD,
 } from './dialog-parts';
 import { type Cloned, GitHubSource, useGitHubSource } from './github-source';
+import { StartOptionsPart, useStartOptions } from './start-options-part';
 import { type Ticket, TicketField } from './ticket-field';
 
 /** How long typing rests before the server checks a folder or a base. */
@@ -785,6 +786,7 @@ function NewTab({
 
   const createWorktree = useCreateWorktree();
   const create = useCreateHosted();
+  const startOptions = useStartOptions();
   const busy = createWorktree.isPending || create.isPending;
   const error = createWorktree.error ?? create.error;
   const ready =
@@ -846,6 +848,7 @@ function NewTab({
         // A ticket's prompt is made by the server; a typed one goes as typed.
         ...promptRequest(following, ticket),
         trust,
+        ...startOptions.request(),
         ...(size ? { cols: size.cols, rows: size.rows } : {}),
       },
       { onSuccess: onStarted },
@@ -1079,6 +1082,7 @@ function NewTab({
                   )}
                 </Field>
                 <Trust id={ids.trust} checked={trust} onChange={setTrust} />
+                <StartOptionsPart state={startOptions} />
               </>
             )}
           </div>
@@ -1459,6 +1463,7 @@ function ResumeTab({
   const [lastAnswer, setLastAnswer] = useState<HostedResumableSearchResponse | null>(null);
   const create = useCreateHosted();
   const createWorktree = useCreateWorktree();
+  const startOptions = useStartOptions();
 
   const mode = modeOn('resume', choice.mode);
   const scope = resumeScope(
@@ -1540,6 +1545,7 @@ function ResumeTab({
         resume: chosenSession.id,
         title: title.trim() || null,
         trust,
+        ...startOptions.request(),
         ...(size ? { cols: size.cols, rows: size.rows } : {}),
       },
       {
@@ -1846,6 +1852,7 @@ function ResumeTab({
             />
           </Field>
           <Trust id={ids.trust} checked={trust} onChange={setTrust} />
+          <StartOptionsPart state={startOptions} />
         </>
       )}
       {(createWorktree.error ?? create.error) && (

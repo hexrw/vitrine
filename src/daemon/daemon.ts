@@ -57,7 +57,13 @@ import { localUrl } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
 import { pidAlive, readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
-import type { HostedSession, SessionStatus } from '../shared/types.ts';
+import {
+  checkStartOptions,
+  StartOptionsError,
+  startDefaults,
+  startOptionsRecord,
+} from '../shared/start-options.ts';
+import type { HostedSession, HostedStartOptions, SessionStatus } from '../shared/types.ts';
 import {
   type ClaudeStart,
   claudeCommand,
@@ -96,6 +102,7 @@ import {
   parseMessage,
   type ReadResult,
   type ServerMessage,
+  START_OPTIONS_FEATURE,
 } from './protocol.ts';
 import {
   CONTINUE_PROMPT,
@@ -111,7 +118,13 @@ import { clampCols, clampRows, HostedTerminal, type Viewer } from './terminal.ts
 import { WakeQueue } from './wake-queue.ts';
 
 /** What this daemon does beyond protocol 1 (Hello.features). */
-export const FEATURES = ['wake-queue', 'restart-resume', 'draft', MODEL_FEATURE];
+export const FEATURES = [
+  'wake-queue',
+  'restart-resume',
+  'draft',
+  MODEL_FEATURE,
+  START_OPTIONS_FEATURE,
+];
 
 export interface DaemonOptions {
   /** The store; opened from VITRINE_HOME when not given. */
@@ -648,6 +661,8 @@ export class SessionDaemon {
           prompt: str('prompt') ?? null,
           resume: str('resume') ?? null,
           model: str('model') ?? null,
+          // Checked in create, whatever its form: absent stays absent (the defaults).
+          ...('startOptions' in p ? { startOptions: p.startOptions as HostedStartOptions } : {}),
           cols: num('cols'),
           rows: num('rows'),
           sshAuthSock: str('sshAuthSock') ?? null,
@@ -719,6 +734,14 @@ export class SessionDaemon {
     if (model !== null && !MODEL_NAME.test(model)) {
       throw new HostedError(`not a model name: ${model}`);
     }
+    // The caller's options, checked here (the socket's caller is trusted no further), or the
+    // defaults as the settings say now; kept with the session, so a later change of the defaults
+    // leaves it as it was.
+    const startOptions = startOptionsOrRefuse(() =>
+      params.startOptions === undefined
+        ? startDefaults(getSettings(this.db))
+        : checkStartOptions(params.startOptions, isDir),
+    );
     if (resume !== null) {
       if (!/^[\w.-]+$/.test(resume)) throw new HostedError(`not a Claude session id: ${resume}`);
       const hosted = listHosted(this.db).find((r) => r.claudeSessionId === resume);
@@ -735,6 +758,7 @@ export class SessionDaemon {
       origin: resume ? 'resume' : 'new',
       cols: params.cols ? clampCols(params.cols) : DEFAULT_COLS,
       rows: params.rows ? clampRows(params.rows) : DEFAULT_ROWS,
+      startOptions: startOptionsRecord(startOptions),
     });
     try {
       return await this.wake(row.id, {
@@ -810,10 +834,13 @@ export class SessionDaemon {
     // Found before the wait below (asking launchd and reading the login shell's environment run
     // child processes), so nothing else runs between the checks after it and the start.
     const agent = await stableAgent(agentLink(), opts.sshAuthSock);
+    // The options kept with it, checked again at each start: a folder gone since refuses it.
+    const startOptions = storedStartOptions(row);
     const plan = await this.#plan(row, agent, {
       resume: row.claudeSessionId,
       prompt: opts.prompt,
       model: opts.model,
+      startOptions,
     });
     await rt.term.ended();
     // The screen it had is parsed: what the new process writes begins below it.
@@ -1292,5 +1319,31 @@ function isDir(path: string): boolean {
     return statSync(path).isDirectory();
   } catch {
     return false;
+  }
+}
+
+/** Start options checked by `check`; what it refuses is refused to the caller in its words. */
+function startOptionsOrRefuse(check: () => HostedStartOptions): HostedStartOptions {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof StartOptionsError) {
+      throw new HostedError(`start options: ${error.message}`);
+    }
+    throw error;
+  }
+}
+
+/**
+ * The start options kept with a record, checked as a create's are (folders that exist included):
+ * none when it has none; a record that no longer passes refuses the start (409).
+ */
+function storedStartOptions(row: HostedRow): HostedStartOptions {
+  if (!row.startOptions) return {};
+  try {
+    return checkStartOptions(JSON.parse(row.startOptions), isDir);
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    throw new HostedError(`its start options cannot be applied: ${why}`, 409);
   }
 }

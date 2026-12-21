@@ -9,14 +9,16 @@ import { deliverNow } from '../../core/answers.ts';
 import type { Db } from '../../core/db.ts';
 import { setKeepAwake } from '../../core/lifecycle.ts';
 import { readLive } from '../../core/sessions.ts';
+import { getSettings } from '../../core/settings.ts';
 import { createWorktree } from '../../core/start.ts';
 import { newSessionPrompt } from '../../core/ticket-start.ts';
 import { archiveSessions, putToSleep } from '../../daemon/archive.ts';
 import { call, hello, promptSender } from '../../daemon/client.ts';
 import { socketPath } from '../../daemon/paths.ts';
-import { modelRefusal } from '../../daemon/protocol.ts';
+import { modelRefusal, startOptionsRefusal } from '../../daemon/protocol.ts';
 import { renameSession } from '../../daemon/rename.ts';
 import { watchTrust } from '../../daemon/trust.ts';
+import { isDefaultStart, startDefaults } from '../../shared/start-options.ts';
 import type {
   ChatAnswer,
   ChatAnswerResponse,
@@ -105,6 +107,13 @@ export function daemonActs(
       if (input.model) {
         // An older daemon ignores the model and would start the default one: asked first.
         const refused = modelRefusal(input.model, await hello(socket));
+        if (refused) throw new Error(refused);
+      }
+      // The defaults only (the master has no say in start options), and never through a daemon
+      // that would start claude without them.
+      const defaults = startDefaults(getSettings(db));
+      if (!isDefaultStart(defaults)) {
+        const refused = startOptionsRefusal(defaults, await hello(socket));
         if (refused) throw new Error(refused);
       }
       const session = await call(

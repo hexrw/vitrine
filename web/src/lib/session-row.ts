@@ -85,6 +85,7 @@ export function rowLine(
  * cut: they end every row on one edge, so they read as columns.
  */
 export const LINE_FACTS = [
+  'start',
   'answers',
   'wake',
   'routine',

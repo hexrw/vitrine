@@ -69,13 +69,9 @@ export function WordsEditor({
           ))}
         </ul>
       )}
-      <form
-        className="flex gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          add();
-        }}
-      >
+      {/* No form of its own: it also sits inside another (the New session dialog's), where Enter
+          must add the word, never submit that form. */}
+      <div className="flex gap-2">
         <Input
           id={id}
           value={text}
@@ -88,12 +84,22 @@ export function WordsEditor({
             setText(event.target.value);
             setRefused(null);
           }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            add();
+          }}
           className="max-w-md"
         />
-        <Button type="submit" variant="outline" disabled={!word || words.includes(word)}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!word || words.includes(word)}
+          onClick={add}
+        >
           {SETTINGS.wordAdd}
         </Button>
-      </form>
+      </div>
       {refused && (
         <p id={`${id}-refused`} role="alert" className="text-destructive text-xs">
           {refused}
