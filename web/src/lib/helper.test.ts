@@ -206,6 +206,12 @@ describe('what the panel shows', () => {
     );
     expect(stepLabel({ tool: 'change_settings', count: 2 })).toBe('Changed 2 settings');
     expect(stepLabel({ tool: 'list_inbox', count: 3 })).toBe('Read the Inbox: 3 notifications');
+    expect(stepLabel({ tool: 'search_guide', count: 2, subject: 'pair a device' })).toBe(
+      'Searched the guide for “pair a device”: 2 pages',
+    );
+    expect(stepLabel({ tool: 'read_guide', subject: 'Pair a phone or another device' })).toBe(
+      'Read the guide: “Pair a phone or another device”',
+    );
     expect(stepLabel({ tool: 'mark_inbox', count: 1, subject: 'dismiss' })).toBe(
       'Dismissed 1 notification',
     );

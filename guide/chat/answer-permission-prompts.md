@@ -1,0 +1,29 @@
+---
+title: Answer permission prompts
+summary: Allow or deny what a session asks permission for, from its chat, To do or the terminal.
+section: The chat view
+order: 330
+keywords: [permission, allow, deny, approve command, permission prompt, wants to run, wants to edit, waiting for permission, blocked, stuck]
+---
+
+When Claude Code asks permission (to run a command, edit a file, fetch a page), the session waits on you. Its row shows that it needs you, and To do lists it.
+
+## Answer from the chat
+
+The chat shows a card, such as "Claude wants to run a command", with what it wants to do.
+
+- **Allow once**: this time only.
+- The other choices Claude Code offers, such as always allowing it, saved for this session, this project or all your projects as the card says.
+- **Deny**, or **Deny…** to tell Claude why (**Why you deny it**; Claude reads it).
+
+The terminal shows the same question at the same time; the first answer counts. The card then reads "Answered here", "Answered in the terminal" or "Allowed once".
+
+If the card says "Vitrine restarted while this waited: answer it in the terminal.", press **Open the terminal** and answer there.
+
+## From To do
+
+To do lists every permission prompt a session waits on, with a link to its session ([To do and questions](../todo/to-do-and-questions.md)).
+
+## Not every time
+
+To let Vitrine allow some prompts for you after a short wait: [Accept prompts by itself](accept-prompts-by-itself.md).

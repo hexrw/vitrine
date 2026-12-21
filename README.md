@@ -21,6 +21,7 @@ A local board of Claude Code sessions and what each one produced: videos, screen
 | Helper | `src/server/helper/`, `src/core/agent/` | A small Claude conversation in the web server that finds sessions, opens pages, changes settings and proposes sessions. See [The helper](#the-helper) |
 | Master agent | `src/server/master/`, `src/core/agent/` | One chat in the web server that knows every session and manages them: starts, wakes, stops, puts to sleep, compacts, archives, keeps awake and renames, as cards you press or at once when you pick the session with @. See [The master agent](#the-master-agent) |
 | Ansible | `ansible/`, run by `./deploy` | Installs on this or other machines, with secrets from an encrypted vault |
+| User guide | `guide/` | The person's documentation, one task per page with front matter; searched and read by the helper and the master, and by `vitrine guide`. See [The user guide](#the-user-guide) |
 
 ## Install on a machine
 
@@ -206,6 +207,10 @@ The session comes from `--session`, `$VITRINE_SESSION` or `$CLAUDE_CODE_SESSION_
 The web app starts in the simple view: Sessions, To do, the Inbox, Search, Usage, the helper and the Settings you need first. **Advanced mode** shows every page (Everything, Day by day, Projects, Skills, Routines, Improvements and the rest): turn it on in Settings' Mode group for the install, or for one browser with the switch at the foot of the left column or the palette (⌘K). An install that already held sessions when it updated keeps every page. A phone always shows the simple view. Hidden pages keep recording; opened by their address, they work and offer the switch.
 
 A session's title is Claude Code's until you rename it: the pencil beside the title on its page, `r`, the page's menu or the palette (⌘K), and on the Sessions page its row's or bar's menu or `r`. The name shows on the board, its page, the Sessions list, To do, the Inbox and in search, for any session, whether Vitrine runs it or not; a title Claude Code gives the session later does not replace it, and an empty name brings back the automatic one.
+
+## The user guide
+
+`guide/` holds the documentation for the people who use Vitrine: one task per page (pair a phone, start a session, answer a permission prompt, one page per Settings group), in the words the pages show, grouped by area; documentation pages will be built from it later. The helper and the master search and read it (`search_guide`, `read_guide`), and both are told what it covers, so "how do I pair my phone" gets the page's steps instead of a guess. `vitrine guide pair a device` runs the same search in a terminal, `vitrine guide --read remote/pair-a-device` prints a page and `vitrine guide --list` every page. It ships in the checkout, so every install has it. How it is written and kept true: [guide/README.md](guide/README.md) and [docs/guide.md](docs/guide.md).
 
 ## Skills
 
@@ -537,7 +542,7 @@ The environment and `data/secrets.env` are read first, so a server or a script c
 
 Logins added in the app are kept in `data/connections.json`: JSON with a list per provider (`jira`: url, email, token, account, connectedAt; `github`: host, token, account, connectedAt; `gitlab`: url, token, account, connectedAt; and `composio`, one login: region, key, the Composio user Vitrine acts as and the last test, docs/composio.md), mode 0600, written whole and renamed over the old file. It is never in the database, an answer or a log line, and backups do not carry it (as they do not carry `secrets.env`).
 
-Under a Composio key that tests, Settings, Composio lists the apps connected through it and connects new ones: Connect an app searches Composio's catalogue and opens its sign-in page in a new tab; each app is read only and for all projects until its Mode or Scope says otherwise, and Remove revokes its access at the app, deletes it at Composio and forgets it here. Jira, GitHub and GitLab stay Vitrine's own connections. Sessions cannot use the apps yet (docs/composio.md, "Apps").
+Under a Composio key that tests, Settings, Composio lists the apps connected through it and connects new ones: Connect an app searches Composio's catalogue and opens its sign-in page in a new tab; each app is read only and for all projects until its Mode or Scope says otherwise, and Remove revokes its access at the app, deletes it at Composio and forgets it here. Jira, GitHub and GitLab stay Vitrine's own connections. Hosted sessions in an app's scope use its tools through `vitrine mcp`, within its mode (docs/composio.md, "Tools in Claude Code").
 
 ```bash
 vitrine connections                                   # every login: where from, account, projects; never a token

@@ -35,8 +35,8 @@ export interface OptionSpec {
 export interface ArgumentSpec {
   name: string;
   help: string;
-  /** '?' optional, '+' one or more; exactly one when left out. */
-  count?: '?' | '+';
+  /** '?' optional, '+' one or more, '*' any number; exactly one when left out. */
+  count?: '?' | '+' | '*';
   type?: 'string' | 'int';
 }
 
@@ -195,8 +195,8 @@ export function parse(spec: CommandSpec, argv: string[]): Input | 'help' {
   const rest = [...parsed.positionals];
   for (const a of spec.args ?? []) {
     const take = (text: string) => (a.type === 'int' ? convert(spec, a.name, 'int', text) : text);
-    if (a.count === '+') {
-      if (rest.length === 0) fail(`missing ${a.name}`);
+    if (a.count === '+' || a.count === '*') {
+      if (a.count === '+' && rest.length === 0) fail(`missing ${a.name}`);
       values[a.name] = rest.splice(0).map(take);
     } else if (rest.length > 0) {
       values[a.name] = take(rest.shift()!);
@@ -259,6 +259,7 @@ export function usage(spec: CommandSpec): string {
   for (const a of spec.args ?? []) {
     if (a.count === '?') tokens.push(`[${a.name}]`);
     else if (a.count === '+') tokens.push(`${a.name} [${a.name} ...]`);
+    else if (a.count === '*') tokens.push(`[${a.name} ...]`);
     else tokens.push(a.name);
   }
   return flow(`usage: vitrine ${spec.name}`, tokens);

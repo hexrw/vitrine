@@ -142,3 +142,20 @@ test('the helper: ask, open what it found, change and undo, a proposal, a reload
   // Nothing in it is wider than the sheet.
   expect(await panel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
+
+test('a how-to question is answered from the guide, its searches and reads shown as steps', async ({
+  page,
+}) => {
+  await page.goto('/everything');
+  await page.getByRole('button', { name: 'Ask the helper' }).click();
+  await expect(input(page)).toBeVisible();
+  await ask(page, 'how do I pair a device');
+  await expect(
+    panel(page).getByText(/^Searched the guide for “how do I pair a device”: \d+ pages?/),
+  ).toBeVisible();
+  await expect(
+    panel(page).getByText('Read the guide: “Pair a phone or another device”'),
+  ).toBeVisible();
+  const answer = panel(page).getByText(/^From the guide, Pair a phone or another device:/);
+  await expect(answer).toContainText('2. Press Pair a device.');
+});

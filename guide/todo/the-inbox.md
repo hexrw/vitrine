@@ -1,0 +1,43 @@
+---
+title: The Inbox and notifications
+summary: What happened and is worth knowing, in one list you read and dismiss, and the notifications on your Mac.
+section: To do and the Inbox
+order: 520
+keywords: [inbox, notifications, alerts, warnings, messages, unread, dismiss, mute, toast, system notification, bell, what happened]
+---
+
+The **Inbox** (G N, its unread count in the sidebar) holds what happened and is worth knowing: an answer that could not be sent, a session resumed after a restart, sessions archived by themselves, a device paired, a plugin update, a session using far more than usual, a cache about to run out while answers wait, what sessions and scripts send. Nothing in it waits on you: that is To do.
+
+## Read and tidy
+
+- Newest first, by day. Open a row to read it; it links to what it is about.
+- **Dismiss** one, or **Dismiss read** for every read one.
+- **Mute** a kind so it no longer comes in; **Muted kinds** in Settings, **Inbox** brings it back.
+- Filters: **Unread**, **Kind**, **Severity**.
+
+| Key | Does |
+|---|---|
+| j, k | Next, previous |
+| Enter | Open |
+| o | Go to what it is about |
+| r | Read or unread |
+| e | Dismiss |
+| c | Dismiss read |
+| m | Mute this kind |
+| u | Only unread |
+
+A repeated event folds into one row whose count grows. Notifications go after **Keep notifications for** (`inboxKeepDays`, 30 days).
+
+## On sessions
+
+A session's row shows a bell with its unread count; its page and terminal show a strip of its unread warnings. A new warning shows once as a toast (**Show new warnings**).
+
+## System notifications
+
+When a running session starts waiting on you, or finishes a turn after working 45 seconds or more, your Mac shows a notification; clicking it opens the session. At most one per session per 30 seconds, none while you are typing in it. **System notifications** in Settings, **Sessions** turns them off.
+
+## From a session or a script
+
+```bash
+vitrine notify "Deployed the shop to staging" --kind done
+```

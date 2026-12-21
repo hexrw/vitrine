@@ -11,6 +11,7 @@ import { eq } from 'drizzle-orm';
 import { type AgentSdk, startTurn } from '../src/core/agent/driver.ts';
 import { forgetConversations as forgetReadings } from '../src/core/conversation.ts';
 import { open } from '../src/core/db.ts';
+import { guideIndex, sectionsOf } from '../src/core/guide.ts';
 import { HostedError } from '../src/core/hosted.ts';
 import { listInbox, raiseNotification } from '../src/core/inbox.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
@@ -22,6 +23,7 @@ import { isVitrineFolder, MASTER_FOLDER, syncLive } from '../src/core/sessions.t
 import { getSettings, resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession, setSession } from '../src/core/store.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
+import { GUIDE_RULE, GUIDE_TOOL_NAMES } from '../src/server/guide-tools.ts';
 import { knownSessions } from '../src/server/helper/tools.ts';
 import { MAC_ONLY_SETTINGS } from '../src/server/mac-only.ts';
 import type { MasterActs, MasterAnswers, StartInput } from '../src/server/master/acts.ts';
@@ -2967,6 +2969,28 @@ describe('the helper’s tools', () => {
       expect.objectContaining({ kind: 'project-section', action: 'add' }),
     ]);
     expect(lastChanges(state)).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------------------ the user guide
+
+describe('the user guide', () => {
+  test('search_guide and read_guide in every kind of turn; the map and the rule in its prompt', async () => {
+    // SHARED_READ goes to every kind of turn ("the helper's tools" above checks each of them).
+    for (const name of GUIDE_TOOL_NAMES) expect(SHARED_READ).toContain(name);
+    const master = masterWith();
+    script = say('Settings, Remote access.');
+    await ask(master, 'how do I pair my phone');
+    const run = runs.at(-1);
+    for (const name of GUIDE_TOOL_NAMES) expect(run?.tools).toContain(name);
+    const page = JSON.parse(
+      (await run?.call('read_guide', { id: 'remote/pair-a-device' }))?.content[0]?.text ?? '{}',
+    ) as { text: string };
+    expect(page.text).toContain('Press **Pair a device**');
+    const prompt = String(run?.options.systemPrompt ?? '');
+    expect(prompt).toContain(GUIDE_RULE);
+    expect(prompt).toContain('a question for a session');
+    for (const { section } of sectionsOf(guideIndex())) expect(prompt).toContain(`- ${section}`);
   });
 });
 

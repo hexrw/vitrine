@@ -150,6 +150,9 @@ export const HELPER_STEP = {
     `Proposed a change to ${subject ? `“${subject}”` : 'a section'}`,
   usage_now: (count: number | null) =>
     `Looked at what ${plural(count ?? 0, 'working session', 'working sessions')} use`,
+  search_guide: (count: number | null, subject: string | null) =>
+    `Searched the guide${subject ? ` for “${subject}”` : ''}: ${plural(count ?? 0, 'page', 'pages')}`,
+  read_guide: (subject: string | null) => `Read the guide: ${subject ? `“${subject}”` : 'a page'}`,
   other: (tool: string) => `Used ${tool}`,
   failed: (line: string) => `${line} (refused)`,
 } as const;

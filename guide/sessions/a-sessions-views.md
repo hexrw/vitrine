@@ -1,0 +1,27 @@
+---
+title: A session's three views
+summary: The Overview, Chat and Terminal views of one session, and how to switch between them.
+section: Sessions
+order: 240
+keywords: [views, overview, chat, terminal, session page, switch view, what did it do, story, activity panel]
+---
+
+A session has three views in one switch at the top of its pane: **Overview**, **Chat** and **Terminal**.
+
+| View | Shows | Key |
+|---|---|---|
+| **Overview** | The session's own page: its summary and verdict, its ticket and pull request, what it cost, what it asks of you, then its story with an index: the videos, screenshots, files and records it published | V |
+| **Chat** | The conversation, with a box to write in ([Send a message](../chat/send-a-message.md)) | T switches |
+| **Terminal** | Claude Code itself, as in a terminal window ([The terminal view](../terminal/the-terminal-view.md)) | T switches |
+
+Chat and Terminal are two views of the same running Claude Code: switching never stops it. Which one a session opens on is the setting **Open a session on**; afterwards your browser remembers the last one. The menus have **Show the chat** and **Show the terminal**.
+
+A session Vitrine does not run has only its Overview, with **Resume in Vitrine** to run it here.
+
+## The Activity panel
+
+**Activity** (a, or the bar's button) opens a panel beside the terminal or the chat: every tool call the session makes, newest first, with its state and time; the pages it opened in a browser; and at the top what Claude Code keeps for it (what it waits on, its plan, its task list, its permission mode and model, how full its context is).
+
+## Copying a reply
+
+**Copy reply** in the bar (or ⌘⇧L) copies Claude's last reply as Markdown. **Copy from a reply** (⌘⇧X) lists each quote, code block, table and list of it to copy on its own.

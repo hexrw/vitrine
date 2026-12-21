@@ -85,11 +85,14 @@ The helper ([helper.md](helper.md)) is the quick box on every page; the master c
 | Tool | Offered | What the master's answer shows |
 |---|---|---|
 | `find_sessions`, `get_session`, `list_projects`, `list_todo`, `list_inbox`, `usage_now`, `usage_summary`, `list_settings`, `list_project_sections`, `list_skills`, `list_plugins` | every turn (an event's and a check-in's too) | the helper's steps and rows |
+| `search_guide`, `read_guide` | every turn (an event's and a check-in's too), as `GUIDE_TOOL_NAMES` in `SHARED_READ` | the steps "Searched the guide…" and "Read the guide…"; the user guide and the tools: [guide.md](guide.md) |
 | `open_page` | every turn | a link, or the page opened at once on the tab that asked ("take me to"), through the stream's `navigate` event, as the helper does |
 | `change_settings`, `reset_settings` | only a turn the owner started | a change line with Undo |
 | `undo_last_change` | only a turn the owner started | puts back the latest change line of the conversation's earlier answers; the revert as a line |
 | `mark_inbox`, `create_reminder` | only a turn the owner started | a change line with Undo (the marks put back; the reminder cancelled) |
 | `propose_section_change` | only a turn the owner started | the helper's own section card, applied by the owner's press |
+
+The prompt carries the same guidance as the helper's, in one line (`guideGuidance('master')`, [guide.md](guide.md)): the guide's map, the rule to search it first for how-to questions and answer with the page's steps, and how to tell a question about Vitrine from one about anything else, which it treats as a question for a session. Its older line on questions about how Vitrine works (answer from the tools and their descriptions) stays; the guide is one of those tools.
 
 Not taken over: `propose_new_session` and `propose_session_action` (the master's `start_session` and its acts use them inside, for their cards). The change tools carry `acts`, so `Master.only` leaves them out of a turn nobody started, and the stop switch's Off refuses them as it refuses every tool. Change lines are kept on the message (`MasterMessage.changes`, the helper's `HelperChange`; proposal cards in `proposals`), shown by the helper's own component (`ChangeList`); their Undo is `POST /api/master/messages/:id/undo`, which puts them back with the helper's `revertChanges` where nothing changed them since.
 

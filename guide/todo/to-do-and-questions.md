@@ -1,0 +1,38 @@
+---
+title: To do and questions
+summary: Everything sessions wait on you for, in one list: questions to answer, action items to do, dialogs and reminders.
+section: To do and the Inbox
+order: 510
+keywords: [to do, todo, questions, answer question, action items, tasks for me, waiting on me, what needs me, needs you, drafts, reminder due, open items]
+---
+
+The **To do** page (G I, the count beside it in the sidebar) lists what sessions wait on you for, newest change first, grouped by project or ticket.
+
+## What it lists
+
+- **Questions** a session asked you, with its suggested answers.
+- **Action items**: things to do outside the conversation, such as **Post a comment**, **Send a message**, **Review or approve**, **Provide something** or something **By hand**. Each shows the exact text to use with a copy button, where it goes as a link, its session and its age.
+- **Claude Code asks**: dialogs and permission prompts a session waits on.
+- Reminders that came due ([Reminders](../scheduling/reminders.md)).
+- Sessions reported done that you have not checked: **Waiting for your check**.
+
+## Answer a question
+
+1. Write in **Your answer**, or pick one of **Its suggested answers**. Enter sends; Shift+Enter starts a new line.
+2. Send it:
+   - **Answer** while the session's cache is still warm: it goes at once.
+   - Once the cache has expired: **Send with the next prompt** (it waits for the next time you prompt the session, at no extra cost) or **Send now and wake** (it shows what that will read again).
+
+An answer kept for the next prompt shows on To do, the session's page, its row and its terminal bar, with **Send now**, **Edit** and **Withdraw**.
+
+## Close an action item
+
+**Mark done** or **Drop**. Several chosen rows close together. The closed view lists them with **Reopen**.
+
+Open items expire after **Expire open items after** (`todoExpiryDays`, 30 days) unchanged.
+
+## Check finished work
+
+A session's page opens with its **Verified** block: what was checked and how. Press **Looks right**, or **Not right** with a note; the session hears it at its next prompt.
+
+Related: [The Inbox](the-inbox.md) for what happened and needs nothing from you.

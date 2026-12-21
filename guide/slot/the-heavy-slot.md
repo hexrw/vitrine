@@ -1,0 +1,38 @@
+---
+title: The heavy slot
+summary: Let only a few heavy commands (dev servers, test runs, builds, installs) run at once across all your sessions, so the Mac does not run out of memory.
+section: The heavy slot
+order: 1510
+keywords: [heavy slot, heavy commands, slot, too many builds, slow mac, memory, dev server, tests, builds, queue, coordinate heavy commands, vitrine slot]
+---
+
+Several sessions each starting a dev server, a test run or a build can exhaust the Mac's memory. The heavy slot lets only a few heavy commands run at a time across every session; the others wait their turn.
+
+## Turn it on
+
+1. Open **Settings** and find **Heavy commands**.
+2. Turn on **Coordinate heavy commands**.
+3. Run `vitrine hooks install` in a terminal (it says when this is needed).
+
+Or in a terminal: `vitrine slot on`, then `vitrine hooks install`.
+
+## How it works
+
+Before each shell command a session runs, Vitrine checks it against the **Patterns** (dev servers, test runs, builds, installs, deploys; edit them in Settings, or **Back to the defaults**). A light command goes through untouched. A heavy one gets a slot while one is free; once every slot is held, it is refused with what to do, and the session waits with `vitrine slot acquire`. A hold ends when the session releases it, after 3 hours, when its session ends, or when nothing heavy ran for a while.
+
+## How many at once
+
+**Heavy commands at once**: automatic by default (one per 16 GB of memory and per 4 performance cores, whichever is fewer: one on a 16 GB laptop), or a number from 1 to 8. More lets heavy commands run side by side; on a small machine that is how memory runs out.
+
+## Where you see it
+
+The Sessions page shows the slot in its bar and on the rows of the sessions that hold one or wait, with a panel that lists each slot, **Release** or **Keep** a hold, and changes the count.
+
+```bash
+vitrine slot status        # who holds each slot, who waits
+vitrine slot count 2       # or auto
+vitrine slot keep 120      # keep a dev server up to look at
+vitrine slot release
+```
+
+The helper does not change it.

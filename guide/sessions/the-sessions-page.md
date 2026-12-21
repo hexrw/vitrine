@@ -1,0 +1,43 @@
+---
+title: The Sessions page
+summary: The list of the sessions Vitrine runs, how to group, order and filter it, and what each row shows.
+section: Sessions
+order: 230
+keywords: [sessions page, session list, list, rows, group, order, filter, needs you, cache ring, context, menu, right click, keys, terminals page]
+---
+
+The Sessions page lists the sessions Vitrine runs on the left and shows the open one beside it. It is the page Vitrine opens on (the setting **Opens on**).
+
+## The list
+
+- Grouped by project by default. **Group and order** over the list groups by **Project**, by state, by ticket or not at all, and orders by **Needs you first**, **Latest activity**, **Cache: soonest to expire**, **Name**, **Created** or **By hand** (drag the rows).
+- **Filter sessions** narrows by title, folder, ticket or project; **Filters** picks projects and states; **Clear filters** resets them.
+- **Archived** beside the filter lists the archived ones ([Archive and bring back](archive-and-bring-back.md)).
+- Within a project you can make your own groups: **Move to group** in a row's menu, then **New group…**.
+
+## A row
+
+- The title, its ticket first, and a shade for its state: **Working**, **Idle**, needs you, or quiet when it does not run (**Sleeping**).
+- A ring for its prompt cache: blue while alive, orange in its last ten minutes, red in its last three, dashed grey once expired. While it is alive the next prompt is cheap; after, the whole conversation is read again at full price. Hover it for the time left.
+- How full its context is, and a dot for what happened since you last looked.
+- **Running elsewhere: close it there first** when its Claude Code runs in another terminal.
+
+## Actions
+
+Every action is in the row's menu: right-click, the menu key or Shift+F10, a long press, or the row's "more" button. **Wake** or **Stop**, **Compact**, **Keep awake**, **Rename**, **New session here**, **Mark as read**, **Done** or **Bring back**, **Copy** and **Remove**. With several rows chosen (Cmd or Ctrl click, Shift click, or x), the menu acts on all of them. The palette (⌘K) has the same for the open session.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| j, k | Next, previous session |
+| w | The next session that needs you |
+| / | Filter |
+| o | Fold or unfold a group |
+| x | Choose a row |
+| e | **Done** |
+| r | **Rename** |
+
+The sidebar and the window's title count what needs you.
+
+Related: [A session's three views](a-sessions-views.md), [Start a session](start-a-session.md).

@@ -88,6 +88,7 @@ import type {
   StartWhere,
 } from '../../shared/types.ts';
 import type { Caller } from '../gate.ts';
+import { guideTools } from '../guide-tools.ts';
 import { MAC_ONLY_SETTINGS } from '../mac-only.ts';
 
 /** What a tool may reach, and the helper message it adds to. */
@@ -1909,5 +1910,7 @@ export function helperTools(ctx: HelperContext): HelperTool[] {
       },
       run: (args) => runCreateReminder(ctx, args as never),
     },
+    // The user guide's search_guide and read_guide (src/server/guide-tools.ts), for the master too.
+    ...guideTools({ record: (step) => ctx.message.steps.push(step) }),
   ];
 }

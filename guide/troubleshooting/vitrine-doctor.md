@@ -1,0 +1,35 @@
+---
+title: Check Vitrine with vitrine doctor
+summary: Run vitrine doctor to see whether Vitrine's parts work, and what its lines mean.
+section: Troubleshooting
+order: 1910
+keywords: [doctor, vitrine doctor, check install, diagnose, broken, not working, health check, something wrong, debug]
+---
+
+`vitrine doctor` checks every part of Vitrine and says what is wrong, with the fix where it knows one. Run it in a terminal on the Mac:
+
+```bash
+vitrine doctor
+```
+
+## What it checks
+
+- The folders and the store, the server, the built web app.
+- Bun, Node, ffmpeg and Playwright (for recordings and screenshots).
+- The session service (the daemon that runs the sessions' terminals): whether it runs, and whether it runs the installed version.
+- Vitrine's hooks in Claude Code's settings, naming any that are missing (`vitrine hooks install` puts them back).
+- The project sections' files, the logins for GitHub, GitLab and Jira, Composio, the heavy slot, the mailboxes.
+- How many requests the server refused from a foreign address since it started.
+
+A line with `NOT` in it is something to fix.
+
+## Common findings
+
+| It says | What to do |
+|---|---|
+| The server is not running | Start Vitrine again: run `./install.sh` in its folder, which restarts it |
+| A hook is missing | `vitrine hooks install` |
+| The daemon runs older code than the installed binary | Nothing is broken: it picks up the new code when it next restarts. `./install.sh --restart-sessions` restarts it now, which puts every running session to sleep |
+| ffmpeg or Playwright is missing | Recordings and screenshots need them; `vitrine setup-browser` sets up the browser |
+
+More: [A session will not start](a-session-will-not-start.md), [A phone cannot connect](a-phone-cannot-connect.md).
