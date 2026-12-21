@@ -15,19 +15,29 @@
 // While the terminal shows a screen of Claude Code's own (`held`, said above the box by the
 // chat), nothing is sent: what is written stays here, and Enter says so.
 //
+// Prepared prompts (docs/chat.md, "Prepared and saved prompts"): Set aside (⌘⇧Enter) moves what is
+// written, with its files, into this session's prepared prompts, kept with the draft; each is sent
+// only when asked (Send now, through the send below), put back with Edit, moved or deleted (Undo).
+// Saved prompts: the picker (⌘⇧S) puts one's text in at the caret; Save keeps one on the server.
+// The picker and the save dialog load on demand (saved-prompts.tsx).
+//
 // On the Master page (docs/master.md) @ picks a session as a chip (session-picker.tsx), nothing is
 // attached, the draft keeps the chips, and ⌥Enter runs the page's extra action (Send as mine),
 // which the costly-send confirm guards there instead of the send.
-import { ArrowUp, FileText, Paperclip, Square, X } from 'lucide-react';
+import type { ProjectRef } from '@shared/types';
+import { ArrowUp, Bookmark, FileText, ListPlus, Paperclip, Square, X } from 'lucide-react';
 import {
   type KeyboardEvent,
+  lazy,
   type RefObject,
+  Suspense,
   useEffect,
   useId,
   useLayoutEffect,
   useRef,
   useState,
 } from 'react';
+import { toast } from 'sonner';
 import { attachFile, attachmentUrl, dropAttachment, readDraft } from '@/api/chat';
 import { SkipToBox } from '@/components/skip-links';
 import { Button } from '@/components/ui/button';
@@ -36,15 +46,42 @@ import { Textarea } from '@/components/ui/textarea';
 import { useColdConfirm } from '@/features/chat/cold-confirm';
 import { ComposerMenu, type MenuChoice, useMenuChoices } from '@/features/chat/composer-menu';
 import { readStored, writeStored } from '@/hooks/use-stored';
+import { loadSavedPrompts } from '@/lazy';
 import { closesMenu, isImageName, sizeWords, tooBig, withAttachments } from '@/lib/attachments';
-import { type ChatDraft, DRAFTS_KEY, keepDraft, parseDrafts } from '@/lib/chat-draft';
+import {
+  type ChatDraft,
+  DRAFTS_KEY,
+  type DraftFile,
+  keepDraft,
+  type PreparedPrompt,
+  parseDrafts,
+} from '@/lib/chat-draft';
 import { defaultActive, insertToken, menuFor, menuPick, tokenAt } from '@/lib/composer';
 import { type BoxState, canSend, historyStep } from '@/lib/conversation';
-import { BOX } from '@/lib/glossary-chat';
+import { BOX, PREPARED, SAVED } from '@/lib/glossary-chat';
+import {
+  type BoxContent,
+  firstLine,
+  move,
+  type PreparedAction,
+  putBack as putBackPrepared,
+  remove,
+  setAside,
+  swapIntoBox,
+  takeOut,
+} from '@/lib/prepared-prompts';
 import { type BoxConfig, mentionAt, pickMatches, withoutMention } from '@/lib/prompt-box';
+import { keyHint } from '@/lib/row-menu';
+import { insertAtCaret } from '@/lib/saved-prompts';
 import { cn } from '@/lib/utils';
+import { useOfferBoxActions } from './box-actions';
 import { JumpToEnd } from './follow-end';
+import { PreparedList } from './prepared-list';
 import { PickButton, PickedChips, SessionMenu, type SessionPick } from './session-picker';
+
+// The saved prompts' picker and save dialog: their own chunk, loaded when first opened.
+const SavedPicker = lazy(() => loadSavedPrompts().then((m) => ({ default: m.SavedPicker })));
+const SaveDialog = lazy(() => loadSavedPrompts().then((m) => ({ default: m.SaveDialog })));
 
 const DRAFT_MS = 4000;
 const A = BOX.attach;
@@ -62,41 +99,62 @@ interface Attached {
   name?: string;
 }
 let attachCounter = 0;
+let preparedCounter = 0;
+/** A prepared prompt's id: unique in this browser (no secure context needed, as randomUUID is). */
+const newPreparedId = () => `p${Date.now().toString(36)}${(++preparedCounter).toString(36)}`;
 
 /** What a send returns: nothing empties the box at once; a promise empties it once it says true. */
 // biome-ignore lint/suspicious/noConfusingVoidType: a page's send that returns nothing is a send done
 export type Sent = void | Promise<boolean>;
 
 const NONE: readonly string[] = [];
+const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 /** A conversation's draft as it was left (the Master page reads its chips from it too). */
 export const loadDraft = (key: string): ChatDraft | null =>
   parseDrafts(readStored(DRAFTS_KEY), Date.now())[key] ?? null;
 
+/**
+ * Writes a conversation's draft; says whether this browser kept it, and the prepared prompts as
+ * written (with `known`, those another tab set aside on the same session added: keepDraft).
+ */
 function saveDraft(
   key: string,
   text: string,
   caret: number,
   files: readonly Attached[],
   picks: readonly string[],
-) {
-  const kept = files.flatMap((f) =>
+  prepared: readonly PreparedPrompt[],
+  known?: ReadonlySet<string>,
+): { kept: boolean; prepared: PreparedPrompt[] } {
+  const kept = keptFiles(files);
+  const all = parseDrafts(readStored(DRAFTS_KEY), Date.now());
+  const was = all[key];
+  if (!was && text === '' && kept.length === 0 && picks.length === 0 && prepared.length === 0)
+    return { kept: true, prepared: [...prepared] };
+  const next = keepDraft(
+    all,
+    key,
+    { text, caret, files: kept, picks, prepared, known },
+    Date.now(),
+  );
+  return {
+    kept: writeStored(DRAFTS_KEY, JSON.stringify(next)),
+    prepared: next[key]?.prepared ?? [],
+  };
+}
+
+/** The files the server keeps, as a draft holds them. */
+const keptFiles = (files: readonly Attached[]): DraftFile[] =>
+  files.flatMap((f) =>
     f.state === 'ready' && f.path && f.name
       ? [{ path: f.path, name: f.name, original: f.original, bytes: f.bytes }]
       : [],
   );
-  const all = parseDrafts(readStored(DRAFTS_KEY), Date.now());
-  const was = all[key];
-  if (!was && text === '' && kept.length === 0 && picks.length === 0) return;
-  writeStored(
-    DRAFTS_KEY,
-    JSON.stringify(keepDraft(all, key, { text, caret, files: kept, picks }, Date.now())),
-  );
-}
 
 /** The files of a draft read back: kept by the server, an image's picture asked of it. */
-const draftFiles = (hostedId: string, draft: ChatDraft | null): Attached[] =>
-  (draft?.files ?? []).map((f) => ({
+const draftFiles = (hostedId: string, files: readonly DraftFile[]): Attached[] =>
+  files.map((f) => ({
     key: ++attachCounter,
     original: f.original,
     bytes: f.bytes,
@@ -171,6 +229,7 @@ export function PromptBox({
   hostedId,
   history = NONE,
   onSend,
+  onSendPrepared,
   onInterrupt,
   inputRef,
   restore = null,
@@ -185,6 +244,7 @@ export function PromptBox({
   refuse,
   onText,
   fill = null,
+  project = null,
 }: {
   /** What this page's box offers (lib/prompt-box.ts). */
   box: BoxConfig;
@@ -200,6 +260,11 @@ export function PromptBox({
   history?: readonly string[];
   /** Sends what is written; the box empties at once, or for a promise once it says true. */
   onSend: (text: string) => Sent;
+  /**
+   * Sends a prepared prompt (default: `onSend`); false when the server refused it, which puts it
+   * back into the list. A send whose answer was lost may have gone, so it stays out.
+   */
+  onSendPrepared?: (text: string) => Promise<boolean>;
   onInterrupt: () => void;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   /** Text to put back in the box, before what is typed (a new key each time). */
@@ -218,6 +283,8 @@ export function PromptBox({
   onText?: (text: string) => void;
   /** Text to put in the box in place of what is there (a new key each time). */
   fill?: { text: string; key: number } | null;
+  /** The session's project: its saved prompts come first in the picker, Save offers it. */
+  project?: Pick<ProjectRef, 'id' | 'name'> | null;
 }) {
   // This conversation's draft, as it was left.
   const [initial] = useState(() => (box.draft ? loadDraft(box.draft) : null));
@@ -234,7 +301,7 @@ export function PromptBox({
 
   // Files attached, kept by the server as they are added; sent as @path with the message.
   const [files, setFiles] = useState<Attached[]>(() =>
-    hostedId ? draftFiles(hostedId, initial) : [],
+    hostedId ? draftFiles(hostedId, initial?.files ?? []) : [],
   );
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -374,11 +441,43 @@ export function PromptBox({
     placeCaret.current = next.caret;
   };
 
+  // This session's prepared prompts, kept with its draft (lib/chat-draft.ts).
+  const [prepared, setPrepared] = useState<PreparedPrompt[]>(() =>
+    box.prepare ? (initial?.prepared ?? []) : [],
+  );
+  const preparedNow = useRef(prepared);
+  preparedNow.current = prepared;
+  // Every prepared prompt this page has had: one in the store it never had came from another tab.
+  const known = useRef(new Set<string>());
+  for (const p of prepared) known.current.add(p.id);
+  const [preparedOpen, setPreparedOpen] = useState(false);
+  const preparedList = useRef<HTMLUListElement | null>(null);
+  const [focusPrepared, setFocusPrepared] = useState(0);
+  useEffect(() => {
+    if (focusPrepared === 0) return;
+    preparedList.current?.querySelector<HTMLElement>('[data-prepared-action="sendNow"]')?.focus();
+  }, [focusPrepared]);
+  // The saved prompts' picker and save dialog (loaded when first opened), and where the caret was.
+  const [picking, setPicking] = useState(false);
+  const pickAt = useRef<{ from: number; to: number } | null>(null);
+  const [saving, setSaving] = useState<{ text: string; files: number } | null>(null);
+
   // Kept as it changes (the caret too), so it is there when the box is drawn again.
   const picks = sessions?.picks ?? NONE;
   useEffect(() => {
-    if (box.draft) saveDraft(box.draft, text, caret, files, picks);
-  }, [box.draft, text, caret, files, picks]);
+    if (!box.draft) return;
+    const out = saveDraft(
+      box.draft,
+      text,
+      caret,
+      files,
+      picks,
+      prepared,
+      box.prepare ? known.current : undefined,
+    );
+    // Prepared prompts another tab set aside on this session: kept by the write, shown here too.
+    if (box.prepare && out.prepared.length !== prepared.length) setPrepared(out.prepared);
+  }, [box.draft, box.prepare, text, caret, files, picks, prepared]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: told each time the text changes
   useEffect(() => onText?.(text), [text]);
@@ -425,6 +524,39 @@ export function PromptBox({
     };
   }, [box.terminal, focused, hostedId, running]);
 
+  // The palette's entries for this box (box-actions.ts), run through the same functions as its
+  // buttons and keys; offered while the box is drawn.
+  const boxActions = useRef({ setAside: () => {}, showPrepared: () => {}, openPicker: () => {} });
+  const drawn = state !== 'not-hosted' && state !== 'no-daemon';
+  useOfferBoxActions(
+    drawn && (box.prepare || box.saved)
+      ? {
+          setAside: box.prepare
+            ? {
+                label: PREPARED.setAsideThis,
+                words: 'prepared prompt later next queue chat box',
+                run: () => boxActions.current.setAside(),
+              }
+            : null,
+          prepared:
+            box.prepare && prepared.length > 0
+              ? {
+                  label: PREPARED.list,
+                  words: `${PREPARED.count(prepared.length)} queue next chat box`,
+                  run: () => boxActions.current.showPrepared(),
+                }
+              : null,
+          saved: box.saved
+            ? {
+                label: SAVED.picker,
+                words: 'saved prompt template snippet bookmark chat box',
+                run: () => boxActions.current.openPicker(),
+              }
+            : null,
+        }
+      : null,
+  );
+
   if (state === 'not-hosted' || state === 'no-daemon') {
     return (
       <p role="status" className="px-1 text-muted-foreground text-xs leading-5">
@@ -469,6 +601,155 @@ export function PromptBox({
     sent(extra.onSend(text));
   };
 
+  // ---------------------------------------------------------- prepared prompts
+  // What the box holds, as a prepared prompt would keep it: its text and the files kept.
+  const content = (): BoxContent => ({ text, files: keptFiles(files) });
+  /** The box emptied for a prepared prompt: its files go with that prompt, so none is dropped. */
+  const fillBox = (next: { text: string; files: readonly DraftFile[] } | null) => {
+    for (const f of files) revoke(f.preview);
+    setFiles(next && hostedId ? draftFiles(hostedId, next.files) : []);
+    setText(next?.text ?? '');
+    setAt(null);
+    setRestored(false);
+    typed.current = '';
+    placeCaret.current = next ? next.text.length : 0;
+    own.current?.focus();
+  };
+  const setAsideNow = () => {
+    if (!box.prepare) return;
+    // Kept with the draft before the box empties: a list this browser cannot keep is refused.
+    const out = setAside(prepared, content(), newPreparedId(), Date.now(), adding, (next) =>
+      box.draft ? saveDraft(box.draft, '', 0, [], picks, next, known.current).kept : true,
+    );
+    if (out.refused) {
+      toast(PREPARED.refused[out.refused]);
+      own.current?.focus();
+      return;
+    }
+    setPrepared(out.list);
+    fillBox(null);
+  };
+  // Why Send now is refused: exactly when the box's own send would be, in its words.
+  const sendRefusal = held
+    ? BOX.notSent
+    : state === 'waiting'
+      ? BOX.waiting
+      : !canSend(state)
+        ? PREPARED.cannotSend
+        : null;
+  const editPrepared = (item: PreparedPrompt): boolean => {
+    const out = swapIntoBox(prepared, item.id, content(), newPreparedId(), Date.now(), adding);
+    if (out.refused) {
+      toast(PREPARED.refused[out.refused]);
+      return false;
+    }
+    if (!out.box) return false;
+    setPrepared(out.list);
+    fillBox(out.box);
+    return true;
+  };
+  const sendPrepared = (item: PreparedPrompt) => {
+    const why = sendRefusal ?? (refuse ? refuse(item.text) : null);
+    if (why !== null) {
+      if (held) setHeldBack(true);
+      else if (why) toast(why);
+      return;
+    }
+    // A costly send asks first, in place: the prompt goes into the box (what the box held set
+    // aside in its place), where Send anyway sends it as any prompt written there.
+    if (box.cold === 'send') {
+      const swap = swapIntoBox(prepared, item.id, content(), 'probe', Date.now(), adding);
+      if (swap.refused) {
+        toast(PREPARED.refused[swap.refused]);
+        return;
+      }
+      if (cold.stop(item.text)) {
+        editPrepared(item);
+        return;
+      }
+    }
+    const value = box.terminal
+      ? closesMenu(
+          withAttachments(
+            item.text,
+            item.files.map((f) => f.path),
+          ),
+        )
+      : item.text;
+    const result = (onSendPrepared ?? onSend)(value);
+    if (!(result instanceof Promise)) {
+      setPrepared((now) => takeOut(now, item.id));
+      return;
+    }
+    // Out of the list while it goes (so it cannot go twice); back in its place if it fails.
+    const out = remove(preparedNow.current, item.id);
+    const removed = out.removed;
+    setPrepared(out.list);
+    void result.then((ok) => {
+      if (ok || !removed) return;
+      setPrepared((now) => putBackPrepared(now, removed).list);
+      toast(PREPARED.notSent);
+    });
+  };
+  const deletePrepared = (item: PreparedPrompt) => {
+    const out = remove(prepared, item.id);
+    const removed = out.removed;
+    if (!removed) return;
+    setPrepared(out.list);
+    let undone = false;
+    // Its files are dropped from the server once Undo can no longer bring it back.
+    const drop = () => {
+      if (undone || !hostedId) return;
+      for (const f of item.files) void dropAttachment(hostedId, f.name).catch(() => {});
+    };
+    toast(PREPARED.deleted, {
+      description: firstLine(item),
+      action: {
+        label: PREPARED.undo,
+        onClick: () => {
+          undone = true;
+          const back = putBackPrepared(preparedNow.current, removed);
+          if (back.back) setPrepared(back.list);
+          else toast(PREPARED.undoFull);
+        },
+      },
+      onAutoClose: drop,
+      onDismiss: drop,
+    });
+  };
+  const preparedAction = (action: PreparedAction, item: PreparedPrompt) => {
+    if (action === 'sendNow') sendPrepared(item);
+    else if (action === 'edit') editPrepared(item);
+    else if (action === 'save') setSaving({ text: item.text, files: item.files.length });
+    else if (action === 'moveUp' || action === 'moveDown')
+      setPrepared((now) => move(now, item.id, action === 'moveUp' ? -1 : 1));
+    else if (action === 'delete') deletePrepared(item);
+  };
+  const showPrepared = () => {
+    setPreparedOpen(true);
+    setFocusPrepared((n) => n + 1);
+  };
+
+  // ------------------------------------------------------------- saved prompts
+  const openPicker = () => {
+    if (!box.saved) return;
+    const el = own.current;
+    pickAt.current = el
+      ? { from: el.selectionStart, to: el.selectionEnd }
+      : { from: caret, to: caret };
+    setPicking(true);
+  };
+  /** A saved prompt's text put in at the caret: ordinary box text, never sent by itself. */
+  const insertSaved = (insert: string) => {
+    const where = pickAt.current ?? { from: text.length, to: text.length };
+    const next = insertAtCaret(text, insert, where.from, where.to);
+    setText(next.text);
+    setAt(null);
+    placeCaret.current = next.caret;
+    own.current?.focus();
+  };
+  boxActions.current = { setAside: setAsideNow, showPrepared, openPicker };
+
   actPending.current = () => {
     if (!pending) return;
     if (pending.for !== now) return setPending(null);
@@ -491,6 +772,18 @@ export function PromptBox({
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
     const el = event.currentTarget;
+    // ⌘⇧Enter (Ctrl+Shift+Enter off a Mac) sets the prompt aside; ⌘⇧S opens the saved prompts.
+    const mod = (event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey;
+    if (mod && box.prepare && event.key === 'Enter') {
+      event.preventDefault();
+      setAsideNow();
+      return;
+    }
+    if (mod && box.saved && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      openPicker();
+      return;
+    }
     // The sessions' list first: the arrows choose, Enter or Tab picks, Esc closes it.
     if (listed && matches.length > 0) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -665,6 +958,17 @@ export function PromptBox({
           </p>
         )
       )}
+      {box.prepare && (
+        <PreparedList
+          list={prepared}
+          open={preparedOpen}
+          onOpen={setPreparedOpen}
+          sendRefusal={sendRefusal}
+          saved={box.saved}
+          onAction={preparedAction}
+          listRef={preparedList}
+        />
+      )}
       {files.length > 0 && (
         <ul aria-label={A.list} className="flex flex-wrap gap-1.5">
           {files.map((file) => (
@@ -766,6 +1070,36 @@ export function PromptBox({
             </Button>
           </>
         )}
+        {box.saved && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-10 shrink-0 rounded-xl text-muted-foreground"
+            aria-label={SAVED.picker}
+            aria-keyshortcuts="Meta+Shift+S Control+Shift+S"
+            aria-haspopup="dialog"
+            title={`${SAVED.picker}: ${SAVED.pickerHint} (${keyHint({ shortcut: 'terminals.savedPrompts' }, mac)})`}
+            data-saved-prompts=""
+            onClick={openPicker}
+          >
+            <Bookmark aria-hidden="true" />
+          </Button>
+        )}
+        {box.prepare && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-10 shrink-0 rounded-xl text-muted-foreground"
+            aria-label={PREPARED.setAside}
+            aria-keyshortcuts="Meta+Shift+Enter Control+Shift+Enter"
+            title={`${PREPARED.setAside}: ${PREPARED.setAsideHint} (${keyHint({ shortcut: 'terminals.setAside' }, mac)})`}
+            data-set-aside=""
+            disabled={!text.trim() && ready.length === 0}
+            onClick={setAsideNow}
+          >
+            <ListPlus aria-hidden="true" />
+          </Button>
+        )}
         {/* Send anyway while the cold confirm asks: the same button, the same size. */}
         <Button
           ref={box.cold === 'send' ? cold.sendRef : undefined}
@@ -800,6 +1134,33 @@ export function PromptBox({
         keysLine
       )}
       {cold.strip}
+      {picking && (
+        <Suspense fallback={null}>
+          <SavedPicker
+            project={project}
+            onPick={(saved) => insertSaved(saved.text)}
+            onSaveBox={() => setSaving({ text, files: keptFiles(files).length })}
+            canSaveBox={text.trim() !== ''}
+            onClose={() => {
+              setPicking(false);
+              own.current?.focus();
+            }}
+          />
+        </Suspense>
+      )}
+      {saving && (
+        <Suspense fallback={null}>
+          <SaveDialog
+            text={saving.text}
+            files={saving.files}
+            project={project}
+            onClose={() => {
+              setSaving(null);
+              own.current?.focus();
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

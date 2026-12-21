@@ -24,6 +24,7 @@ import {
   useConversation,
   useTerminalScreen,
 } from '@/api/chat';
+import { ApiError } from '@/api/client';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -375,24 +376,31 @@ export default function ChatView({
   const state = boxState(hosted, daemon);
   const canType = Boolean(sessionId) && canSend(state);
   const history = promptHistory(items, sent);
-  const send = (text: string, again?: SentPrompt) => {
-    if (!hosted) return;
+  /**
+   * Sends a prompt (a failed one shows with Send again). Says false only when the server answered
+   * with a refusal: an answer lost on the way (the page left, the network dropped) may have gone.
+   */
+  const send = (text: string, again?: SentPrompt): Promise<boolean> => {
+    if (!hosted) return Promise.resolve(false);
     const command = commandOf(text);
     if (command) setSentCommand({ command, at: Date.now() });
     const id = again?.id ?? ++sentCounter;
     const entry: SentPrompt = { id, text, at: Date.now(), queued: busy, state: 'sending' };
     setSent((list) => [...list.filter((s) => s.id !== id), entry]);
     atEnd.current = true;
-    sendPrompt(hosted.id, text).then(
+    return sendPrompt(hosted.id, text).then(
       () => {
         setSent((list) => list.map((s) => (s.id === id ? { ...s, state: 'sent' } : s)));
         sentLog.current = [...sentLog.current.slice(-(LOG_MAX - 1)), { ...entry, state: 'sent' }];
         if (sessionId) void rereadConversation(client, sessionId);
+        return true;
       },
-      (error: Error) =>
+      (error: Error) => {
         setSent((list) =>
           list.map((s) => (s.id === id ? { ...s, state: 'failed', error: error.message } : s)),
-        ),
+        );
+        return !(error instanceof ApiError && error.status > 0);
+      },
     );
   };
 
@@ -700,7 +708,10 @@ export default function ChatView({
             state={state}
             hostedId={hosted?.id ?? null}
             history={history}
-            onSend={(text) => send(text)}
+            onSend={(text) => {
+              void send(text);
+            }}
+            onSendPrepared={(text) => send(text)}
             onInterrupt={interrupt}
             inputRef={inputRef}
             restore={restore}
@@ -708,6 +719,8 @@ export default function ChatView({
             // no text.
             jump={showJump ? jump : null}
             cwd={cwd}
+            // Its saved prompts come first in the picker; Save offers "This project".
+            project={hosted?.project ?? null}
           />
         </ConversationColumn>
       </div>

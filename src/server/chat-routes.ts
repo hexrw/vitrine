@@ -75,6 +75,7 @@ import type {
 } from '../shared/types.ts';
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
 import { callerOf } from './gate.ts';
+import { savedPromptRoutes } from './saved-prompt-routes.ts';
 import { refused } from './skill-routes.ts';
 
 export const HOOKS_PREFIX = '/api/hooks/';
@@ -604,4 +605,7 @@ export function chatBridgeRoutes(
       throw error;
     }
   });
+
+  // Saved prompts: the owner's own texts for the box (saved-prompt-routes.ts).
+  savedPromptRoutes(app, db, body);
 }

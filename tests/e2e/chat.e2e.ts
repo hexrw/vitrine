@@ -2169,3 +2169,118 @@ test('what the next prompt carries: the answers waiting for it above the box, wi
   }
   expect(problems).toEqual([]);
 });
+
+test('prepared and saved prompts: two set aside, the second sent, the first kept through a reload; one saved for the project and picked in another session of it', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  // Both sessions run in the seeded project's folder (shop), so they share its saved prompts.
+  const oat = await hostedWith(page, 'Oat', (base) => commands(base, 'oat', 1));
+  const barley = await hostedWith(page, 'Barley', (base) => commands(base, 'barley', 1));
+  const prompts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/chat/prompt')) {
+      prompts.push(String((r.postDataJSON() as { text?: string }).text ?? ''));
+    }
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${oat.session.id}`);
+    const chat = await showChat(page);
+    const box = chat.locator('[data-chat-input]');
+    const list = chat.getByRole('list', { name: 'Prepared prompts' });
+    const row = (text: string) => list.locator('[data-prepared]', { hasText: text });
+
+    // Set aside by the button, then by the key: the box empties each time, nothing is sent.
+    await box.fill('Check the oven timer');
+    await chat.getByRole('button', { name: 'Set aside', exact: true }).click();
+    await expect(box).toHaveValue('');
+    await box.fill('List the flour orders');
+    await box.press('ControlOrMeta+Shift+Enter');
+    await expect(box).toHaveValue('');
+    await expect(list.locator('[data-prepared]')).toHaveCount(2);
+    await expect(list.locator('[data-prepared-line]')).toHaveText([
+      'Check the oven timer',
+      'List the flour orders',
+    ]);
+    expect(prompts).toEqual([]);
+
+    // Send the second now: exactly its text goes, it leaves the list, the first stays.
+    await row('List the flour orders').locator('[data-prepared-action="sendNow"]').click();
+    await expect.poll(() => prompts.map((p) => p.trim())).toEqual(['List the flour orders']);
+    await expect(list.locator('[data-prepared]')).toHaveCount(1);
+    await expect(row('Check the oven timer')).toHaveCount(1);
+
+    // Kept with the session's draft: a reload keeps it.
+    await page.reload();
+    await expect(row('Check the oven timer')).toHaveCount(1);
+
+    // A Send now that fails puts it back in the list, in its place, and says so.
+    await box.fill('Weigh the rye');
+    await chat.getByRole('button', { name: 'Set aside', exact: true }).click();
+    await expect(row('Weigh the rye')).toHaveCount(1);
+    await page.route(
+      '**/chat/prompt',
+      (route) =>
+        route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"down"}' }),
+      { times: 1 },
+    );
+    await row('Weigh the rye').locator('[data-prepared-action="sendNow"]').click();
+    await expect(page.getByText('Not sent: it is back in the prepared prompts.')).toBeVisible();
+    await expect(list.locator('[data-prepared-line]')).toHaveText([
+      'Check the oven timer',
+      'Weigh the rye',
+    ]);
+    await row('Weigh the rye').locator('[data-prepared-action="delete"]').click();
+    await expect(list.locator('[data-prepared]')).toHaveCount(1);
+
+    // Save it for this project, from its menu.
+    await row('Check the oven timer')
+      .getByRole('button', { name: 'Prepared prompt: Check the oven timer: more' })
+      .click();
+    await page.getByRole('menuitem', { name: /^Save…/ }).click();
+    const save = page.getByRole('dialog', { name: 'Save prompt' });
+    await expect(save.getByLabel('Name')).toHaveValue('Check the oven timer');
+    await save.getByLabel('Name').fill('Oven check');
+    await expect(save.getByRole('radio', { name: 'This project' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await save.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(save).toHaveCount(0);
+
+    // Another session of the project: the picker offers it under This project; chosen, its text
+    // goes into the box, and nothing is sent.
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    await nav.locator('[data-session-link]', { hasText: 'Barley' }).click();
+    await expect(page).toHaveURL(new RegExp(`/sessions/${barley.session.id}`));
+    await expect(box).toHaveValue('');
+    await expect(list).toHaveCount(0);
+    await chat.getByRole('button', { name: 'Saved prompts' }).click();
+    const picker = page.getByRole('dialog', { name: 'Saved prompts' });
+    await expect(picker.getByRole('group', { name: 'This project: shop' })).toBeVisible();
+    await picker.locator('[data-saved-prompt="Oven check"]').click();
+    await expect(picker).toHaveCount(0);
+    await expect(box).toHaveValue('Check the oven timer');
+    expect(prompts.map((p) => p.trim())).toEqual(['List the flour orders', 'Weigh the rye']);
+  } finally {
+    await page.request
+      .get('/api/hosted-sessions/token')
+      .then(async (r) => {
+        const { token } = (await r.json()) as { token: string };
+        const headers = { 'X-Vitrine-Token': token };
+        const listed = (await (
+          await page.request.get('/api/hosted-sessions/chat/saved-prompts', { headers })
+        ).json()) as { prompts: { id: string }[] };
+        for (const p of listed.prompts) {
+          await page.request.delete(`/api/hosted-sessions/chat/saved-prompts/${p.id}`, { headers });
+        }
+      })
+      .catch(() => {});
+    await oat.remove();
+    await barley.remove();
+  }
+  expect(problems).toEqual([]);
+});

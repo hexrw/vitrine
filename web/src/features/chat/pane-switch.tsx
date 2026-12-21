@@ -55,6 +55,7 @@ export function PaneSwitch({
   onView,
   onOverview = null,
   keyView = null,
+  wordsClass = '@max-6xl/pane:sr-only',
 }: {
   view: SessionView;
   onView: (view: PaneView) => void;
@@ -62,6 +63,8 @@ export function PaneSwitch({
   onOverview?: (() => void) | null;
   /** On the Overview: the view T opens (as this browser left it), so it names its key. */
   keyView?: PaneView | null;
+  /** When the words give way to the icons: by the pane's width in a pane, the window's in the header. */
+  wordsClass?: string;
 }) {
   const keyOf = (pane: PaneView) => (view === 'overview' && keyView !== pane ? undefined : 't');
   return (
@@ -88,7 +91,7 @@ export function PaneSwitch({
           className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
         >
           <LayoutGrid aria-hidden="true" />
-          <span className="@max-6xl/pane:sr-only">{CHAT.overview}</span>
+          <span className={wordsClass}>{CHAT.overview}</span>
         </ToggleGroupItem>
       )}
       <ToggleGroupItem
@@ -99,7 +102,7 @@ export function PaneSwitch({
         className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
       >
         <MessageSquare aria-hidden="true" />
-        <span className="@max-6xl/pane:sr-only">{CHAT.chat}</span>
+        <span className={wordsClass}>{CHAT.chat}</span>
       </ToggleGroupItem>
       <ToggleGroupItem
         value="terminal"
@@ -109,7 +112,7 @@ export function PaneSwitch({
         className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
       >
         <SquareTerminal aria-hidden="true" />
-        <span className="@max-6xl/pane:sr-only">{CHAT.terminal}</span>
+        <span className={wordsClass}>{CHAT.terminal}</span>
       </ToggleGroupItem>
     </ToggleGroup>
   );

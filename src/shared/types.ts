@@ -9519,3 +9519,49 @@ export interface ComposioAgentRefusal {
   error: string;
   code: string;
 }
+
+// ------------------------------------------------------------ saved prompts
+// The owner's own prompts, kept to put into any session's chat box (docs/chat.md, "Prepared and
+// saved prompts"; src/core/saved-prompts.ts). On the terminal bridge, with its checks and the
+// terminal token; a paired device may use every one of them (src/server/mac-only.ts):
+//   GET    /api/hosted-sessions/chat/saved-prompts?project=<id>  → SavedPromptsResponse
+//          (Everywhere's and that project's; without `project`, every one)
+//   POST   /api/hosted-sessions/chat/saved-prompts               {name, text, scope} → SavedPromptResponse (201)
+//   PATCH  /api/hosted-sessions/chat/saved-prompts/:id           {name?, text?, scope?} → SavedPromptResponse
+//   DELETE /api/hosted-sessions/chat/saved-prompts/:id           → { ok: true }
+//   POST   /api/hosted-sessions/chat/saved-prompts/:id/used      → SavedPromptResponse (counted once per use)
+
+/** A saved prompt: its name and text (no attachments), where it is offered, how often used. */
+export interface SavedPrompt {
+  id: string;
+  name: string;
+  text: string;
+  /** `global` (Everywhere: every session) or a project's id (that project's sessions). */
+  scope: string;
+  /** The project's name when `scope` is a project; null for Everywhere or a project gone. */
+  projectName?: string | null;
+  createdAt: number;
+  updatedAt: number;
+  /** How many times it was put into a box. */
+  uses: number;
+  /** When it was last put into a box (ms); null before the first time. */
+  usedAt?: number | null;
+}
+
+export interface SavedPromptsResponse {
+  prompts: SavedPrompt[];
+}
+
+export interface SavedPromptResponse {
+  prompt: SavedPrompt;
+}
+
+/** A saved prompt made (POST): every field. */
+export interface SavedPromptInput {
+  name: string;
+  text: string;
+  scope: string;
+}
+
+/** A saved prompt changed (PATCH): any of its fields. */
+export type SavedPromptPatch = Partial<SavedPromptInput>;

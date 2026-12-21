@@ -837,7 +837,9 @@ test('the bar holds still as the terminal takes and loses the focus: one click o
       bar.evaluate((el) =>
         [
           ...el.children,
-          ...el.querySelectorAll('[data-terminal-title] ~ p, [data-terminal-title]'),
+          ...el.querySelectorAll(
+            '[data-terminal-title] ~ [data-terminal-line], [data-terminal-title]',
+          ),
           ...el.querySelectorAll('[data-pane-switch] > *'),
         ].map((part) => {
           const r = part.getBoundingClientRect();

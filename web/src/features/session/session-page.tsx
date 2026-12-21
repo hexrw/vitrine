@@ -6,6 +6,7 @@ import { activityQuery } from '@/api/page-queries';
 import { boardQuery, sessionQuery } from '@/api/queries';
 import { PageFrame } from '@/components/page-frame';
 import { StartOptionsLine } from '@/components/start-badge';
+import { StatusDot } from '@/components/status-dot';
 import { ConversationSection } from '@/features/chat/conversation-section';
 import { PageError } from '@/features/errors/error-page';
 import { GoneWays } from '@/features/errors/gone-ways';
@@ -13,9 +14,11 @@ import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useHeaderShows } from '@/hooks/use-header';
 import { CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
 import { TERMINAL } from '@/lib/glossary-terminal';
+import { foldClass } from '@/lib/header';
 import { displayTitle, titleText } from '@/lib/names';
 import { keyHint } from '@/lib/row-menu';
 import { todoPaletteEntries } from '@/lib/todo-menu';
@@ -60,6 +63,8 @@ export function SessionPage({ id }: { id: string }) {
 
   // Its title, renamed in place: the button beside it, R, the page's menu and the palette.
   const [renaming, setRenaming] = useState(false);
+  // Copy resume's button folds into the page's menu on a narrow window (lib/header.ts).
+  const resumeShows = useHeaderShows('copyResume');
   useOfferActions(
     data
       ? {
@@ -125,14 +130,29 @@ export function SessionPage({ id }: { id: string }) {
 
   const { session, items, work } = data;
   const title = displayTitle(session);
+  const named = title.ticket ?? title.name;
   return (
     <PageFrame
-      crumb={title.ticket ?? title.name}
+      // One row (docs/web.md, "The header"): the title with its state mark; the views, Pin, Copy
+      // resume (in the menu on a narrow window) and the menu at the right.
+      crumb={
+        <>
+          <StatusDot status={session.status} className="mr-1.5 align-middle" />
+          {named}
+        </>
+      }
+      session={{
+        title: named,
+        icon: session.icon,
+        seed: session.id,
+        mark: <StatusDot status={session.status} />,
+      }}
       actions={
         <>
+          <SessionViews hosted={hosted} wordsClass={foldClass('viewWords')} />
           <PinButton session={session} />
-          <CopyResumeButton session={session} />
-          <SessionMenu session={session} onRename={() => setRenaming(true)} />
+          {resumeShows && <CopyResumeButton session={session} />}
+          <SessionMenu session={session} resume={!resumeShows} onRename={() => setRenaming(true)} />
         </>
       }
     >
@@ -162,7 +182,6 @@ export function SessionPage({ id }: { id: string }) {
               activity={activity.data}
               renaming={renaming}
               onRenaming={setRenaming}
-              views={<SessionViews hosted={hosted} />}
               todo={todo}
             />
             {/* How Vitrine started it (its start options), under its folder. */}

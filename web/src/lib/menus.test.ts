@@ -14,7 +14,7 @@ import {
   composioAppMenu,
 } from './composio-apps';
 import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
-import { EVERYTHING, IMPROVE_ACTIONS } from './glossary';
+import { EVERYTHING, IMPROVE_ACTIONS, SWITCHER } from './glossary';
 import { DECIDE, IMPROVE } from './glossary-improvements';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
 import { CONNECTIONS } from './glossary-tickets';
@@ -68,6 +68,8 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'terminals.leave': 'a click outside the terminal',
   'terminals.paste': 'the browser’s Paste',
   'terminals.copy': 'the browser’s Copy',
+  'terminals.setAside': 'the Set aside button beside the chat’s Send',
+  'terminals.savedPrompts': 'the Saved prompts button beside the chat’s box',
   'board.next': 'moves the focus: the cards themselves',
   'board.prev': 'moves the focus: the cards themselves',
   'board.down': 'moves the focus: the cards themselves',
@@ -675,5 +677,22 @@ describe('an action item or question: To do and its session’s page offer the s
     expect(
       todoPaletteEntries([it], 'a1').find((p) => p.entry.id === 'close')?.entry.disabled,
     ).toBeTruthy();
+  });
+});
+
+describe('the header’s session switcher', () => {
+  test('its button, its key and the palette call it Switch session; ⌘O opens it from anywhere', () => {
+    expect(label('switcher').startsWith(SWITCHER.name)).toBe(true);
+    expect(findShortcuts(SWITCHER.name).map((f) => f.shortcut.id)).toContain('switcher');
+    expect(bindingKeys('switcher')).toEqual(['Mod+o']);
+    // Its own listener answers it (the app-wide one leaves ⌘ and Ctrl to the browser).
+    expect(KEYMAP.everywhere.find((b) => b.id === 'switcher')?.listed).toBe(true);
+  });
+
+  test('no other key of any screen is ⌘O', () => {
+    const others = Object.values(KEYMAP)
+      .flat()
+      .filter((b) => b.id !== 'switcher' && b.keys.some((k) => k.toLowerCase() === 'mod+o'));
+    expect(others).toEqual([]);
   });
 });

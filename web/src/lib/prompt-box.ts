@@ -20,6 +20,13 @@ export interface BoxConfig {
    * the box's own send (it types into the session), the extra action (Send as mine), or none.
    */
   cold: 'send' | 'extra' | null;
+  /**
+   * Prepared prompts (lib/prepared-prompts.ts): Set aside beside Send, and the list at the box,
+   * kept with the draft. Off on the Master page for now.
+   */
+  prepare: boolean;
+  /** Saved prompts: the picker beside the box and Save in the menus. Off on the Master page. */
+  saved: boolean;
 }
 
 /** The key of the Master page's draft: its one conversation, kept as a session's is. */
@@ -34,6 +41,8 @@ export function sessionBox(hostedId: string | null): BoxConfig {
     history: true,
     terminal: true,
     cold: 'send',
+    prepare: true,
+    saved: true,
   };
 }
 
@@ -46,6 +55,8 @@ export function masterBox(): BoxConfig {
     history: false,
     terminal: false,
     cold: 'extra',
+    prepare: false,
+    saved: false,
   };
 }
 

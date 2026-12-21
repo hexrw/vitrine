@@ -4,6 +4,8 @@
 // reload) and writes it on every change; an empty box (sent or cleared) leaves nothing. Only the
 // chat's own box: the terminal's input is never read or written for it. The Master page's box
 // keeps its draft here too (lib/prompt-box.ts, MASTER_DRAFT), with the sessions picked with @.
+// A session's prepared prompts (docs/chat.md, "Prepared and saved prompts"; lib/prepared-prompts.ts)
+// are kept with its draft, so they share its lifetime and limits.
 // Plain data.
 
 /** Where this browser keeps them (localStorage). */
@@ -21,6 +23,21 @@ export interface DraftFile {
   bytes: number;
 }
 
+/** At most this many prepared prompts a session. */
+export const PREPARED_MAX = 20;
+/** A prepared prompt's text is at most this long (the prompt route's own limit). */
+export const PREPARED_CHARS = 20_000;
+
+/** A prompt written and set aside in the box, to send later (lib/prepared-prompts.ts). */
+export interface PreparedPrompt {
+  id: string;
+  text: string;
+  /** Files attached when it was set aside, still kept by the server. */
+  files: DraftFile[];
+  /** When it was set aside (ms). */
+  at: number;
+}
+
 export interface ChatDraft {
   text: string;
   /** Where the caret was, within the text. */
@@ -28,6 +45,8 @@ export interface ChatDraft {
   files: DraftFile[];
   /** The sessions picked with @ on the Master page (hosted ids); absent elsewhere. */
   picks?: string[];
+  /** The prepared prompts, in their order; absent when there are none. */
+  prepared?: PreparedPrompt[];
   /** When it last changed (ms). */
   at: number;
 }
@@ -46,6 +65,30 @@ const isFile = (value: unknown): value is DraftFile => {
     typeof v.bytes === 'number'
   );
 };
+
+/** A stored list of prepared prompts read back: malformed ones left out, the limits kept. */
+export function parsePrepared(value: unknown): PreparedPrompt[] {
+  if (!Array.isArray(value)) return [];
+  const out: PreparedPrompt[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const v = item as Record<string, unknown>;
+    if (typeof v.id !== 'string' || v.id === '' || seen.has(v.id)) continue;
+    if (typeof v.text !== 'string' || v.text.length > PREPARED_CHARS) continue;
+    const files = Array.isArray(v.files) ? v.files.filter(isFile) : [];
+    if (v.text.trim() === '' && files.length === 0) continue;
+    seen.add(v.id);
+    out.push({
+      id: v.id,
+      text: v.text,
+      files: files.map(({ path, name, original, bytes }) => ({ path, name, original, bytes })),
+      at: typeof v.at === 'number' ? v.at : 0,
+    });
+    if (out.length === PREPARED_MAX) break;
+  }
+  return out;
+}
 
 const clamp = (caret: number, text: string) =>
   Number.isInteger(caret) ? Math.max(0, Math.min(caret, text.length)) : text.length;
@@ -69,14 +112,16 @@ export function parseDrafts(raw: string | null, now: number): ChatDrafts {
     const picks = Array.isArray(v.picks)
       ? v.picks.filter((p): p is string => typeof p === 'string' && p !== '')
       : [];
+    const prepared = parsePrepared(v.prepared);
     const at = typeof v.at === 'number' ? v.at : 0;
-    if (text === '' && files.length === 0 && picks.length === 0) continue;
+    if (text === '' && files.length === 0 && picks.length === 0 && prepared.length === 0) continue;
     if (at < now - DRAFT_DAYS * DAY_MS) continue;
     out[id] = {
       text,
       caret: clamp(typeof v.caret === 'number' ? v.caret : text.length, text),
       files,
       ...(picks.length > 0 ? { picks } : {}),
+      ...(prepared.length > 0 ? { prepared } : {}),
       at,
     };
   }
@@ -84,19 +129,33 @@ export function parseDrafts(raw: string | null, now: number): ChatDrafts {
 }
 
 /**
- * The drafts with one session's changed: an empty one (no text, no file, no pick) removed, and
- * only the `max` most recently changed kept.
+ * The drafts with one session's changed: an empty one (no text, no file, no pick, no prepared
+ * prompt) removed, and only the `max` most recently changed kept. With `known` (the ids of the
+ * prepared prompts the writing page has had), a stored prepared prompt it never had was set aside
+ * in another tab on the same session and is kept after the page's own: two tabs never drop each
+ * other's.
  */
 export function keepDraft(
   all: ChatDrafts,
   id: string,
-  draft: { text: string; caret: number; files: readonly DraftFile[]; picks?: readonly string[] },
+  draft: {
+    text: string;
+    caret: number;
+    files: readonly DraftFile[];
+    picks?: readonly string[];
+    prepared?: readonly PreparedPrompt[];
+    known?: ReadonlySet<string>;
+  },
   now: number,
   max = 50,
 ): ChatDrafts {
-  const { [id]: _was, ...rest } = all;
+  const { [id]: was, ...rest } = all;
   const picks = draft.picks ?? [];
-  if (draft.text === '' && draft.files.length === 0 && picks.length === 0) return rest;
+  const known = draft.known;
+  const others = known ? (was?.prepared ?? []).filter((p) => !known.has(p.id)) : [];
+  const prepared = parsePrepared([...(draft.prepared ?? []), ...others]);
+  if (draft.text === '' && draft.files.length === 0 && picks.length === 0 && prepared.length === 0)
+    return rest;
   const next: ChatDrafts = {
     ...rest,
     [id]: {
@@ -109,6 +168,7 @@ export function keepDraft(
         bytes,
       })),
       ...(picks.length > 0 ? { picks: [...picks] } : {}),
+      ...(prepared.length > 0 ? { prepared } : {}),
       at: now,
     },
   };
