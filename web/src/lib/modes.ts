@@ -207,6 +207,8 @@ export const MENUS: {
     // The Activity panel.
     activity: 'advanced',
     full: 'both',
+    // Fit to this phone: only ever on a paired device, which is always in the simple mode.
+    fitPhone: 'both',
     list: 'both',
     sessionPage: 'both',
     // The project's page.

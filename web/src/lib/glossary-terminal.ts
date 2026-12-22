@@ -1037,3 +1037,48 @@ export const AFTER_SLEEP = {
   carriedOn: 'Carried on',
   failed: 'Could not carry it on',
 } as const;
+
+/**
+ * The terminal on a phone (docs/web.md, "On a phone"): the key row over the on-screen keyboard
+ * (features/terminal/key-row.tsx, lib/phone-keys.ts), its "more" sheet, and Fit to this phone. A
+ * key's `label` is what its button shows; `name` is what a screen reader says.
+ */
+export const KEY_ROW = {
+  /** The row, for a screen reader. */
+  row: 'Terminal keys',
+  esc: { label: 'Esc', name: 'Escape' },
+  tab: { label: 'Tab', name: 'Tab' },
+  /** Sticky: the next key typed goes with Ctrl. */
+  ctrl: { label: 'Ctrl', name: 'Ctrl, for the next key' },
+  up: { label: '↑', name: 'Up arrow' },
+  down: { label: '↓', name: 'Down arrow' },
+  left: { label: '←', name: 'Left arrow' },
+  right: { label: '→', name: 'Right arrow' },
+  enter: { label: 'Enter', name: 'Enter' },
+  /** Opens the sheet of the other keys. */
+  more: { label: '⋯', name: 'More keys' },
+  moreTitle: 'More keys',
+  ctrlC: { label: 'Ctrl+C', name: 'Ctrl+C: interrupt' },
+  ctrlD: { label: 'Ctrl+D', name: 'Ctrl+D: end' },
+  ctrlL: { label: 'Ctrl+L', name: 'Ctrl+L: clear the screen' },
+  ctrlR: { label: 'Ctrl+R', name: 'Ctrl+R: search the history' },
+  shiftTab: { label: 'Shift+Tab', name: 'Shift+Tab: switch the mode' },
+  pageUp: { label: 'Page Up', name: 'Page Up' },
+  pageDown: { label: 'Page Down', name: 'Page Down' },
+  home: { label: 'Home', name: 'Home' },
+  end: { label: 'End', name: 'End' },
+  paste: { label: 'Paste', name: 'Paste from the clipboard' },
+  /** The browser gave nothing to paste, or refused. */
+  pasteRefused: 'Nothing to paste: the browser gave no text from the clipboard',
+} as const;
+
+/**
+ * Fit to this phone: the session's terminal drawn at the phone's columns and rows until the phone
+ * gives it back, its connection ends or the Mac's own viewer takes it (docs/remote.md).
+ */
+export const PHONE_FIT = {
+  fit: 'Fit to this phone',
+  back: 'Back to the Mac’s size',
+  /** The quiet line while it holds. */
+  fitted: 'Fitted to this phone: the Mac shows it narrow',
+} as const;

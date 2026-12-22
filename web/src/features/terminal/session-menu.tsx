@@ -43,6 +43,7 @@ import {
   Send,
   Shapes,
   ShieldCheck,
+  Smartphone,
   Square,
   SquareArrowOutUpRight,
   SquareCheck,
@@ -81,6 +82,7 @@ import { openRemind } from '../reminders/remind-store';
 import { useCarryOnAction } from '../session/use-carry-on';
 import { onMac } from '../shortcuts/keys-view';
 import { copyText } from './clipboard';
+import { toggleFit } from './phone-fit-store';
 import type { SessionListActions } from './session-list';
 
 export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
@@ -91,6 +93,7 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   openElsewhere: SquareArrowOutUpRight,
   openTab: SquareArrowOutUpRight,
   full: Maximize2,
+  fitPhone: Smartphone,
   list: PanelLeftClose,
   find: Search,
   sessionPage: LayoutGrid,
@@ -184,6 +187,9 @@ export function useSessionRunner(
         return;
       case 'full':
         actions.show(s, 'full');
+        return;
+      case 'fitPhone':
+        toggleFit(s.id);
         return;
       case 'list':
         actions.show(s, 'list');

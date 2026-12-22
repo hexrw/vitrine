@@ -401,14 +401,21 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
       'aria-checked',
       'true',
     );
-    // By keys alone: Enter opens the menu, the arrows reach the entry, Enter runs it.
+    // By keys alone: Enter opens the menu, the arrows reach the entry, Enter runs it. The menu
+    // moves the focus a moment after each arrow (a timer of its own), later still while the page
+    // is busy, so each arrow waits for the focus to move before the next is pressed.
     await barMore.focus();
     await page.keyboard.press('Enter');
     const showChat = page.getByRole('menuitem', { name: /Show the chat/ });
     await expect(showChat).toBeVisible();
+    const inMenu = page.locator('[role="menuitem"]:focus');
+    await expect(inMenu).toHaveCount(1);
     for (let i = 0; i < 6 && !(await showChat.evaluate((e) => e === document.activeElement)); i++) {
+      const was = (await inMenu.textContent()) ?? '';
       await page.keyboard.press('ArrowDown');
+      await expect(inMenu).not.toHaveText(was);
     }
+    await expect(showChat).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(views.getByRole('radio', { name: 'Chat' })).toHaveAttribute(
       'aria-checked',

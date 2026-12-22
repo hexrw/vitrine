@@ -29,10 +29,84 @@ function letterOf(press: TerminalKeyPress): string | null {
   return place?.[1] ? place[1].toLowerCase() : null;
 }
 
+/** Shift, Option (Alt) and Ctrl, held with a key. */
+export interface KeyMods {
+  shiftKey?: boolean;
+  altKey?: boolean;
+  ctrlKey?: boolean;
+}
+
+/** The modifiers as a terminal counts them in a sequence: 1 plus Shift 1, Alt 2, Ctrl 4. */
+function modsValue(mods: KeyMods): number {
+  return 1 + (mods.shiftKey ? 1 : 0) + (mods.altKey ? 2 : 0) + (mods.ctrlKey ? 4 : 0);
+}
+
 /** CSI <code> ; <modifiers> u, the modifiers counted as the kitty keyboard protocol counts them. */
-function csiU(codepoint: number, press: TerminalKeyPress): string {
-  const mods = 1 + (press.shiftKey ? 1 : 0) + (press.altKey ? 2 : 0) + (press.ctrlKey ? 4 : 0);
-  return `\x1b[${codepoint};${mods}u`;
+function csiU(codepoint: number, mods: KeyMods): string {
+  return `\x1b[${codepoint};${modsValue(mods)}u`;
+}
+
+/** Ctrl with a Latin letter: 0x01 for a to 0x1a for z, as every terminal sends it. */
+export function ctrlByte(letter: string): string {
+  return String.fromCharCode(letter.toLowerCase().charCodeAt(0) - 96);
+}
+
+/** Ctrl+- and Ctrl+Shift+- (Ctrl+_): undo in Claude Code. */
+export const CTRL_UNDO = '\x1f';
+
+/** The keys with names that the desk's keyboard and the phone's key row both send. */
+export type NamedKey =
+  | 'Escape'
+  | 'Tab'
+  | 'Enter'
+  | 'ArrowUp'
+  | 'ArrowDown'
+  | 'ArrowLeft'
+  | 'ArrowRight'
+  | 'Home'
+  | 'End'
+  | 'PageUp'
+  | 'PageDown';
+
+/** The final letter of the cursor keys' sequences. */
+const CURSOR: Partial<Record<NamedKey, string>> = {
+  ArrowUp: 'A',
+  ArrowDown: 'B',
+  ArrowRight: 'C',
+  ArrowLeft: 'D',
+  Home: 'H',
+  End: 'F',
+};
+
+/**
+ * The one table of what a named key sends: the bytes xterm.js sends for it at a desk (Esc, Tab,
+ * Shift+Tab, the arrows, Home, End, Page Up and Down, alone or with modifiers), and Enter with
+ * Shift or Ctrl as CSI u, which `terminalKey` sends in xterm's place. The phone's key row
+ * (lib/phone-keys.ts) sends exactly these. `appCursor`: the program turned on application cursor
+ * keys (DECCKM), where a plain arrow, Home or End goes as SS3 (ESC O A), as xterm.js sends it then.
+ */
+export function keyBytes(key: NamedKey, mods: KeyMods = {}, appCursor = false): string {
+  const { shiftKey: shift, altKey: alt, ctrlKey: ctrl } = mods;
+  const value = modsValue(mods);
+  switch (key) {
+    case 'Escape':
+      return alt ? '\x1b\x1b' : '\x1b';
+    case 'Tab':
+      return shift ? '\x1b[Z' : '\t';
+    case 'Enter':
+      // Shift+Enter starts a new line, Ctrl+Enter sends what is queued now: not a plain Enter.
+      if ((shift || ctrl) && !alt) return csiU(13, mods);
+      return alt ? '\x1b\r' : '\r';
+    case 'PageUp':
+      return value > 1 ? `\x1b[5;${value}~` : '\x1b[5~';
+    case 'PageDown':
+      return value > 1 ? `\x1b[6;${value}~` : '\x1b[6~';
+    default: {
+      const final = CURSOR[key] ?? '';
+      if (value > 1) return `\x1b[1;${value}${final}`;
+      return appCursor ? `\x1bO${final}` : `\x1b[${final}`;
+    }
+  }
 }
 
 /**
@@ -43,19 +117,21 @@ export function terminalKey(press: TerminalKeyPress, mac: boolean): TerminalKeyA
   const { ctrlKey: ctrl, shiftKey: shift, altKey: alt, metaKey: meta } = press;
   if (press.isComposing) return null;
   // Shift+Enter starts a new line, Ctrl+Enter sends what is queued now: not a plain Enter.
-  if (press.key === 'Enter' && (shift || ctrl) && !alt && !meta) return { send: csiU(13, press) };
+  if (press.key === 'Enter' && (shift || ctrl) && !alt && !meta) {
+    return { send: keyBytes('Enter', press) };
+  }
   if (ctrl && !alt && !meta) {
     // Ctrl+- and Ctrl+Shift+- are Ctrl+_ (undo), as a terminal sends them.
-    if (press.key === '-' || press.key === '_') return { send: '\x1f' };
+    if (press.key === '-' || press.key === '_') return { send: CTRL_UNDO };
     const letter = letterOf(press);
     if (letter && shift) return { send: csiU(letter.charCodeAt(0), press) };
     if (letter === 'z') return { hold: 'suspend' };
   }
   // ⌘← and ⌘→ go to the line's start and end, ⌘⌫ deletes back to its start (Ctrl+A, E, U).
   if (mac && meta && !ctrl && !alt && !shift) {
-    if (press.key === 'ArrowLeft') return { send: '\x01' };
-    if (press.key === 'ArrowRight') return { send: '\x05' };
-    if (press.key === 'Backspace') return { send: '\x15' };
+    if (press.key === 'ArrowLeft') return { send: ctrlByte('a') };
+    if (press.key === 'ArrowRight') return { send: ctrlByte('e') };
+    if (press.key === 'Backspace') return { send: ctrlByte('u') };
   }
   return null;
 }
