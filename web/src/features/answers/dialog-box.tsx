@@ -51,7 +51,7 @@ export function DialogAnswerBox({
           {q.header && <p className="text-muted-foreground text-xs">{q.header}</p>}
           <p className="font-medium">{q.question}</p>
           {'refused' in plan && q.options.length > 0 && (
-            <ul className="grid gap-0.5 text-sm">
+            <ul className="grid list-disc gap-0.5 pl-5 text-sm marker:text-muted-foreground">
               {q.options.map((o) => (
                 <li key={o.label}>
                   {o.label}

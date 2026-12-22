@@ -80,10 +80,13 @@ export function PlanLimits({ className }: { className?: string }) {
     <section
       aria-labelledby={id}
       data-plan-limits={data ? (data.reason ?? 'known') : 'loading'}
-      className={cn('grid gap-3 rounded-xl border px-4 py-3', className)}
+      className={cn(
+        'grid gap-3 rounded-2xl border border-black/[0.06] bg-card px-4 py-3.5 sm:px-5 dark:border-white/[0.08]',
+        className,
+      )}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 id={id} className="font-semibold text-base">
+        <h2 id={id} className="font-semibold text-[0.9375rem]">
           {words.title}
         </h2>
         {data?.limits && !several && (

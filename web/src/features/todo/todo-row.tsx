@@ -192,7 +192,11 @@ export function TodoRow({
       <li
         data-todo={r.id}
         aria-labelledby={titleId}
-        className="group/row grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-3.5 sm:px-5"
+        className={cn(
+          'group/row grid grid-cols-[auto_minmax(0,1fr)] px-4 py-3.5 sm:px-5',
+          // The column gap only beside a checkbox: without one the row starts on the card's edge.
+          view === 'open' && onTodo && 'gap-x-3',
+        )}
         {...menu.triggers(item)}
       >
         {view === 'open' && onTodo ? (
