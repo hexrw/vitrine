@@ -7,6 +7,7 @@ import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ZodType } from 'zod';
 import type { AgentSdk } from '../src/core/agent/driver.ts';
 import { open } from '../src/core/db.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
@@ -274,7 +275,7 @@ describe('remember, recall and forget', () => {
     const tools = memoryTools(ctxOf());
     const shape = (name: string) => {
       const input = tools.find((x) => x.name === name)?.input ?? {};
-      return input as Record<string, { safeParse: (v: unknown) => { success: boolean } }>;
+      return input as Record<string, ZodType>;
     };
     expect(shape('remember').text?.safeParse('x'.repeat(500)).success).toBe(true);
     expect(shape('remember').text?.safeParse('x'.repeat(501)).success).toBe(false);

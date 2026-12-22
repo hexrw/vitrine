@@ -231,7 +231,8 @@ describe('the hook note asks once, when the session knows what it is about', () 
     expect(await said('post-tool', bash('h-sub', 'vitrine goal "x y z"', agent))).not.toContain(
       'icon',
     );
-    for (const env of [{ VITRINE_HELPER: '1' }, { VITRINE_CLASSIFIER: '1' }]) {
+    const envs: Record<string, string>[] = [{ VITRINE_HELPER: '1' }, { VITRINE_CLASSIFIER: '1' }];
+    for (const env of envs) {
       const sid = `h-${Object.keys(env)[0]}`;
       await said('prompt', prompt(sid, 'Make the cart total round to cents'), env);
       expect(await said('prompt', prompt(sid, 'Now also handle the coupon codes'), env)).toBe('');

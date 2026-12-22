@@ -25,7 +25,7 @@ process.env.CLAUDE_CONFIG_DIR = join(HOME, 'claude');
 let db: Db;
 let cdn: FakeCdn;
 let app: ReturnType<typeof createApp>;
-const notified: (string[] | undefined)[] = [];
+const notified: (string[] | null)[] = [];
 const PROJECT = newId();
 
 beforeAll(() => {

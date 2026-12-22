@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
 import {
   AWAKE_OFF,
+  type AwakeDecision,
   awakeDoctorLine,
   decideAwake,
   keepAwakeChoice,
@@ -113,7 +114,7 @@ describe('the rule', () => {
     onBattery: boolean,
     working: boolean,
     remote: boolean,
-  ) => {
+  ): AwakeDecision => {
     if (choice === 'off') return { hold: false, why: 'off' };
     const why =
       choice === 'always'

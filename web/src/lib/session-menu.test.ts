@@ -681,7 +681,8 @@ describe('the session page’s menu (/s/$id)', () => {
     const row = sessionMenu(hosted(), ctx()).find((e) => e.id === 'remind');
     const menu = pageMenu(page, { rename: true, resume: false });
     expect(row).toBeDefined();
-    expect(menu.find((e) => e.id === 'remind')).toEqual(row);
+    // One entry in both menus: compared as values, whichever menu's actions it is typed with.
+    expect<unknown>(menu.find((e) => e.id === 'remind')).toEqual(row);
     expect(menu[menu.findIndex((e) => e.id === 'changeIcon') + 1]?.id).toBe('remind');
   });
 

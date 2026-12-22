@@ -26,6 +26,7 @@ import {
   ASK_LINE_VAULT_OFF,
   ASK_SHOWN,
   type AskSearch,
+  type AskVerdict,
   askNamer,
   askNotSearched,
   askObject,
@@ -340,7 +341,7 @@ describe('the pieces', () => {
     const found = { hits: [hit('Billing')], vault: searched, server: null };
     const none = { again: false, looked: false };
     const login: ReadonlySet<MissingKind> = new Set(['login']);
-    const back = { pass: false, hits: [hit('Billing')], more: 0 };
+    const back: AskVerdict = { pass: false, hits: [hit('Billing')], more: 0 };
     const askVerdict = (s: AskSearch, past: typeof none, kinds: ReadonlySet<MissingKind>) =>
       verdictOf(s, past, kinds, ASK);
     expect(askVerdict(found, none, login)).toEqual(back);
@@ -401,7 +402,7 @@ describe('the pieces', () => {
     const skill: AccessHit = { ...hit('deploy-staging'), kind: 'skill' };
     const verdict = (hits: AccessHit[], kinds: ReadonlySet<MissingKind>) =>
       verdictOf({ hits, vault: searched, server: null }, none, kinds, text);
-    const back = (h: AccessHit) => ({ pass: false, hits: [h], more: 0 });
+    const back = (h: AccessHit): AskVerdict => ({ pass: false, hits: [h], more: 0 });
     // Partial matches only: recorded at once, named for the owner and the session.
     const related = relatedLine([partial]);
     expect(related).toBe('Vitrine found 1 thing that might be related: GitHub github.com.');

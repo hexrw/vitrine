@@ -372,7 +372,9 @@ describe('removing a session for good', () => {
 
   test('the Usage routes answer for its id: the day it spent on reads; its spend says removed', async () => {
     const app = new Hono();
-    usageRoutes(app, db, { indexer: { request: () => {} } });
+    usageRoutes(app, db, {
+      indexer: { request: () => ({ state: 'ready', bytesRead: 0, bytesTotal: 0 }) },
+    });
     expect((await app.request('/api/usage/history?from=2026-01-10&to=2026-01-10')).status).toBe(
       200,
     );
@@ -429,7 +431,9 @@ describe('the Usage page after a removal', () => {
   // A new app per read: the routes keep what is usual for a while, which would hide a change.
   const routes = () => {
     const app = new Hono();
-    usageRoutes(app, db, { indexer: { request: () => {} } });
+    usageRoutes(app, db, {
+      indexer: { request: () => ({ state: 'ready', bytesRead: 0, bytesTotal: 0 }) },
+    });
     return app;
   };
   const app = routes();

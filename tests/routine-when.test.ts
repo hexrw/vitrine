@@ -36,7 +36,7 @@ import {
 import { localZone } from '../src/shared/repeat.ts';
 import { readRoutineWhen, readTypedWhen } from '../src/shared/routine-when.ts';
 import { spokenWhen } from '../src/shared/spoken-when.ts';
-import type { RoutineWhen } from '../src/shared/types.ts';
+import type { RoutineWhen, RoutineWhenRead } from '../src/shared/types.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-routine-when-')));
 process.env.VITRINE_HOME = join(root, 'data');
@@ -55,8 +55,8 @@ const TZ = localZone();
 /** Friday 18 December 2026, 08:00 on this machine's clock. */
 const NOW = new Date(2026, 11, 18, 8, 0).getTime();
 const DAY = 86_400_000;
-const NOT = { notUnderstood: true };
-const UNAVAILABLE = { unavailable: true };
+const NOT: RoutineWhenRead = { notUnderstood: true };
+const UNAVAILABLE: RoutineWhenRead = { unavailable: true };
 
 /** What the shared reader makes of a line, which must be a schedule. */
 function schedule(line: string, now = NOW): RoutineWhen {
@@ -401,6 +401,7 @@ describe('one call', () => {
       args: ['printf "%s|" "$-" "$0" "$@"; echo oops >&2', 'claude', '--print'],
       cwd: tmpdir(),
       env: { PATH: process.env.PATH },
+      signal: new AbortController().signal,
     });
     let out = '';
     child?.stdout.on('data', (chunk: Buffer) => {

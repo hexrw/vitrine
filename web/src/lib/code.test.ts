@@ -121,7 +121,7 @@ describe('which language a block is', () => {
     for (const tag of ['bash', 'console', 'ts', 'tsx', 'json', 'jsonc', 'yaml', 'docker', 'make']) {
       named.add(languageOfTag(tag) ?? '');
     }
-    for (const id of named) expect(LANGUAGES).toContain(id);
+    for (const id of named) expect<readonly string[]>(LANGUAGES).toContain(id);
   });
 });
 

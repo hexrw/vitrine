@@ -219,7 +219,7 @@ describe('a mailbox entry on the page', () => {
     expect(mailDetailText('list; session found by its process')).toBe(
       `${VAULT.mailReads.list}; session found by its process`,
     );
-    expect(mailDetailText('test')).toBe(VAULT.mailReads.test);
+    expect(mailDetailText('test')).toBe(VAULT.mailReads.test ?? '');
     const use: VaultUse = {
       id: 'u1',
       at: 0,
@@ -231,7 +231,7 @@ describe('a mailbox entry on the page', () => {
     };
     const line = recordLine(use, { when: () => 'now' });
     expect(line.act).toBe('Read mail');
-    expect(line.detail).toBe(VAULT.mailReads.test);
+    expect(line.detail).toBe(VAULT.mailReads.test ?? '');
   });
 });
 

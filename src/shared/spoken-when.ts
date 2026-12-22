@@ -227,7 +227,8 @@ export function spokenWhen(text: string): string | null {
       i++;
       continue;
     }
-    const clock = time ? null : timeAt(tokens, i);
+    // Typed: `time` and `day` narrow on what these give, a loop TypeScript cannot infer.
+    const clock: Clock | null = time ? null : timeAt(tokens, i);
     if (clock) {
       time = clock;
       i = clock.next;
@@ -241,7 +242,7 @@ export function spokenWhen(text: string): string | null {
       i = repeat.next;
       continue;
     }
-    const one = day ? null : dayAt(tokens, i);
+    const one: ReturnType<typeof dayAt> = day ? null : dayAt(tokens, i);
     if (!one) return null;
     day = one;
     i = one.next;

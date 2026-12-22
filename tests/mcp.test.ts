@@ -170,7 +170,7 @@ describe('ask_owner', () => {
     expect(textOf(answer)).toContain('the owner answered: Today');
     const progress = s.out.filter((m) => m.method === 'notifications/progress');
     expect(progress.length).toBeGreaterThan(0);
-    expect(progress[0].params).toMatchObject({ progressToken: 'p1', total: 5 });
+    expect(progress[0]?.params).toMatchObject({ progressToken: 'p1', total: 5 });
     expect(questionsOf('mcp-c')[0]?.delivery).toMatchObject({ state: 'delivered', wait: 'taken' });
     expect(takeForPrompt(db, 'mcp-c', 'hello')).toBeNull();
     await s.close();

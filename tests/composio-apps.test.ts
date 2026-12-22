@@ -385,7 +385,9 @@ describe('scope and mode', () => {
       projectIds: ['p1', 'p2'],
       projectNames: ['shop', 'notes'],
     });
-    expect((await call('PUT', `/apps/${firstApp.id}/scope`, { scope: 'projects' })).status).toBe(422);
+    expect((await call('PUT', `/apps/${firstApp.id}/scope`, { scope: 'projects' })).status).toBe(
+      422,
+    );
     const unknown = await call('PUT', `/apps/${firstApp.id}/scope`, {
       scope: 'projects',
       projectIds: ['p9'],
@@ -393,7 +395,10 @@ describe('scope and mode', () => {
     expect(unknown.status).toBe(422);
     expect(String(unknown.json.error)).toContain('p9');
     expect((await call('PUT', `/apps/${firstApp.id}/scope`, { scope: 'some' })).status).toBe(422);
-    const all = await call('PUT', `/apps/${firstApp.id}/scope`, { scope: 'all', projectIds: ['p1'] });
+    const all = await call('PUT', `/apps/${firstApp.id}/scope`, {
+      scope: 'all',
+      projectIds: ['p1'],
+    });
     expect(appOf(all)).toMatchObject({ scope: 'all', projectIds: [], projectNames: [] });
     expect(composio.requests.length).toBe(before);
   });
@@ -403,7 +408,9 @@ describe('scope and mode', () => {
     expect(firstApp.mode).toBe('read');
     expect(appOf(await call('PUT', `/apps/${firstApp.id}/mode`, { mode: 'all' })).mode).toBe('all');
     expect((await call('PUT', `/apps/${firstApp.id}/mode`, { mode: 'write' })).status).toBe(422);
-    expect(appOf(await call('PUT', `/apps/${firstApp.id}/mode`, { mode: 'read' })).mode).toBe('read');
+    expect(appOf(await call('PUT', `/apps/${firstApp.id}/mode`, { mode: 'read' })).mode).toBe(
+      'read',
+    );
     expect((await call('PUT', '/apps/nope/mode', { mode: 'all' })).status).toBe(404);
   });
 });

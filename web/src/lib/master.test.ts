@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { settingOf } from '@shared/settings-registry';
-import type { MasterCard, MasterMessage, MasterState } from '@shared/types';
+import type { MasterAnswer, MasterCard, MasterMessage, MasterState } from '@shared/types';
 import { setTimePrefs } from './format';
 import {
   actsSwitchOn,
@@ -307,20 +307,21 @@ describe('stage B: sends and answers', () => {
   });
 
   test('answer cards: what it asks, the answer, the reason; the press says the decision', () => {
+    const asked: MasterAnswer = {
+      sessionId: 's',
+      question: null,
+      request: 'r1',
+      asks: 'Bash: npm test',
+      answer: { kind: 'allow' },
+      text: null,
+      reason: 'it only runs the tests',
+    };
     const permission: MasterCard = {
       id: 'p1',
       kind: 'answer_permission',
       state: 'open',
       target: target('h1', 'Billing'),
-      answer: {
-        sessionId: 's',
-        question: null,
-        request: 'r1',
-        asks: 'Bash: npm test',
-        answer: { kind: 'allow' },
-        text: null,
-        reason: 'it only runs the tests',
-      },
+      answer: asked,
     };
     expect(cardTitle(permission)).toBe('Answer Billing’s permission prompt');
     expect(cardPress(permission)).toBe('Allow once');
@@ -333,7 +334,7 @@ describe('stage B: sends and answers', () => {
     const plan: MasterCard = {
       ...permission,
       kind: 'answer_plan',
-      answer: { ...(permission.answer as never), answer: { kind: 'approve', mode: 'acceptEdits' } },
+      answer: { ...asked, answer: { kind: 'approve', mode: 'acceptEdits' } },
     };
     expect(cardTitle(plan)).toBe('Answer Billing’s plan');
     expect(cardPress(plan)).toBe('Approve');
@@ -341,7 +342,7 @@ describe('stage B: sends and answers', () => {
       ...permission,
       kind: 'answer_question',
       answer: {
-        ...(permission.answer as never),
+        ...asked,
         answer: null,
         text: 'main',
         asks: 'Which branch?',

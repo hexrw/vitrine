@@ -274,6 +274,11 @@ export function createSuggestion(db: Db, s: NewSuggestion, now: number): Suggest
     draft: null,
     batchId: null,
     mergedInto: null,
+    decidedAt: null,
+    decidedBy: null,
+    approvedText: null,
+    rejectedReason: null,
+    rejectedQuick: null,
   };
   db.insert(t.suggestions).values(row).run();
   return row;

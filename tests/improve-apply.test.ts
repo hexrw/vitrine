@@ -68,7 +68,7 @@ import {
 } from '../src/server/improve/routes.ts';
 import { Reviewer } from '../src/server/improve/service.ts';
 import { IMPROVE_SERVER } from '../src/server/improve/tools.ts';
-import type { SuggestionDraft } from '../src/shared/types.ts';
+import type { ImproveApplyResponse, SuggestionDraft } from '../src/shared/types.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-apply-')));
 const DATA = join(root, 'data');
@@ -623,7 +623,8 @@ describe('the routes', () => {
         body: JSON.stringify({ ids: ['sg-00000001'] }),
       });
     // A command (no Sec-Fetch-Site), and a page whose caller the gate did not find local.
-    for (const headers of [{}, { 'Sec-Fetch-Site': 'same-origin' }]) {
+    const callers: Record<string, string>[] = [{}, { 'Sec-Fetch-Site': 'same-origin' }];
+    for (const headers of callers) {
       for (const path of ['/apply', '/apply/ia-00000001/undo', '/apply/batch/ab-00000001/undo']) {
         const res = await post(path, headers);
         expect(res.status).toBe(403);
@@ -641,7 +642,7 @@ describe('the routes', () => {
       { requestIP: () => ({ address: '127.0.0.1' }) },
     );
     expect(local.status).toBe(200);
-    expect((await local.json()).results[0].outcome).toBe('applied');
+    expect(((await local.json()) as ImproveApplyResponse).results[0]?.outcome).toBe('applied');
     // With improveApply off the owner's page is refused as well, and nothing is written.
     setSettings(db, { improveApply: false });
     const before = readFileSync(GLOBAL, 'utf8');
