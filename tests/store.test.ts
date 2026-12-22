@@ -434,7 +434,11 @@ describe.skipIf(!HAVE_FFMPEG)('media', () => {
       [2560, 1600],
     ] as const) {
       const src = join(HOME, 'in', `odd-${w}x${h}.png`);
-      await ffmpeg('-f', 'lavfi', '-i', `color=c=green:s=${w}x${h}`, '-frames:v', '1', src);
+      // RGB from the source on: where the lavfi input hands out yuv420p (Ubuntu 24.04's ffmpeg
+      // 6.1 on arm64), the color source rounds an odd size down to an even one.
+      const color = `color=c=green:s=${w}x${h},format=rgb24`;
+      await ffmpeg('-f', 'lavfi', '-i', color, '-frames:v', '1', src);
+      expect(await imageSize(src)).toEqual({ width: w, height: h });
       const thumb = await imageThumbnail(src, join(HOME, 'in', `odd-${w}x${h}-thumb.jpg`));
       expect(await imageSize(thumb!)).toEqual(thumbnailSize(w, h));
     }
