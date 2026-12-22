@@ -248,6 +248,16 @@ describe('the prompt box', () => {
     ).toEqual([1]);
   });
 
+  test('a multi-line prompt comes back between Claude Code’s paste markers: matched, one bubble', () => {
+    const words = 'Sort the notes into groups\n\n1. Shared\n2. Per project';
+    const sent: SentPrompt[] = [{ id: 1, text: words, at: T, queued: false, state: 'sent' }];
+    const marked = `\n\n<pasted_content id="a1b2">\n${words}\n</pasted_content id="a1b2">`;
+    expect(waitingPrompts(sent, [prompt('p', 1, marked, T + 1000)])).toEqual([]);
+    // Other words between the markers are another prompt: the page's still waits.
+    const other = `<pasted_content id="c3d4">\nSomething else\n</pasted_content id="c3d4">`;
+    expect(waitingPrompts(sent, [prompt('p', 1, other, T + 1000)]).map((s) => s.id)).toEqual([1]);
+  });
+
   test('history: sent first, then the transcript’s, newest first, no doubles; the arrows step', () => {
     const items = [prompt('a', 1, 'first'), prompt('b', 2, 'second'), text('t', 3, 'x')];
     const history = promptHistory(items, [

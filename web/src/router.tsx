@@ -547,6 +547,9 @@ export function createAppRouter(queryClient: QueryClient) {
     defaultPendingComponent: PendingPage,
     defaultErrorComponent: RouteError,
     scrollRestoration: true,
+    // On a phone the page scrolls in its region, not the document (components/page-frame.tsx): a
+    // new page starts it at the top as the document is.
+    scrollToTopSelectors: ['[data-scroll-restoration-id="page"]'],
     // A cross-fade between pages where the browser has view transitions; CSS turns it off for reduced motion.
     defaultViewTransition: true,
   });

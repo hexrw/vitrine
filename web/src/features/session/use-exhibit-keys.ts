@@ -1,4 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
+import { scrollPageBy } from '@/hooks/page-scroll';
 import { revealDelta } from '@/lib/spatial';
 import { lastBoardSearch } from '../board/last-search';
 import { useShortcuts } from '../shortcuts/registry';
@@ -42,7 +43,7 @@ function focusExhibit(figure: HTMLElement) {
   target.focus({ preventScroll: true });
   figure.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const delta = revealDelta(figure.getBoundingClientRect(), view());
-  if (delta !== 0) window.scrollBy(0, delta);
+  if (delta !== 0) scrollPageBy(delta);
 }
 
 function stepExhibit(by: 1 | -1) {
@@ -92,7 +93,7 @@ function focusTrigger(trigger: HTMLElement) {
     },
     view(),
   );
-  if (delta !== 0) window.scrollBy(0, delta);
+  if (delta !== 0) scrollPageBy(delta);
 }
 
 function stepRow(by: 1 | -1) {

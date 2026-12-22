@@ -173,7 +173,14 @@ export function ErrorPage({
   useWhenServerBack(view.kind === 'offline', ways.onTryAgain ?? (() => window.location.reload()));
   const Landmark = standalone ? 'main' : 'div';
   return (
-    <Landmark id="main" tabIndex={-1} className="min-w-0 bg-background outline-none">
+    <Landmark
+      id="main"
+      tabIndex={-1}
+      // In the app's frame on a phone, the page's one scrolling region (app.css, "Scrolling on a
+      // phone"): the details, open, run past the screen.
+      data-page-scroll={standalone ? undefined : 'page'}
+      className="min-w-0 bg-background outline-none"
+    >
       <StatusCard
         title={view.title}
         hint={view.hint}

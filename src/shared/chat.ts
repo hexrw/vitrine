@@ -1,4 +1,4 @@
-// The chat view's one rule shared by the server's tests and the page (docs/chat.md): which of the
+// The chat view's rules shared by the server and the page (docs/chat.md). First, which of the
 // messages Claude Code drew (MessageDisplay, src/server/chat-live.ts) the transcript does not
 // hold yet. The hook's message id is not the transcript's, so a drawn message is matched by its
 // text: it has landed once a text block of the transcript written since it began holds it (white
@@ -45,4 +45,25 @@ export function unlanded(
     const since = message.at - SINCE_MS;
     return !texts.some((t) => (t.at === null || t.at >= since) && t.text.includes(wanted));
   });
+}
+
+// Claude Code keeps a pasted text in its transcript between paste markers,
+// `<pasted_content id="X">` and `</pasted_content id="X">`. The session daemon types every
+// multi-line prompt as a paste (src/daemon/daemon.ts, prompt), so a prompt sent from the page
+// comes back marked. Read as the owner wrote it: the page's own bubble for it is matched by its
+// words, and the markers are not the owner's. Only a pair as Claude Code writes it is a marker:
+// each on a line of its own, the closing one carrying the opening one's id. Text that merely looks
+// like one inside a sentence (a tag without an id, ids that differ, a tag within a line) is the
+// owner's and stays.
+const PASTED =
+  /(^|\n)[ \t]*<pasted_content id="([^"\n]*)">[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*<\/pasted_content id="\2">[ \t]*(?=\r?\n|$)/g;
+
+/** A prompt's text without Claude Code's paste markers; any other text unchanged. */
+export function withoutPasteMarks(text: string): string {
+  if (!text.includes('<pasted_content')) return text;
+  const out = text.replace(
+    PASTED,
+    (_, before: string, _id: string, inner: string) => before + inner,
+  );
+  return out === text ? text : out.trim();
 }

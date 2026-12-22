@@ -213,7 +213,12 @@ function Shell({ hosts, children }: { hosts?: ReactNode; children: ReactNode }):
   const phone = usePhoneLayout();
   const parts = shellParts(phone);
   useLayoutEffect(() => {
-    document.documentElement.toggleAttribute('data-phone', phone);
+    const root = document.documentElement;
+    root.toggleAttribute('data-phone', phone);
+    // The phone's frame (app.css, "Scrolling on a phone"): the document never scrolls, each page
+    // scrolls in its one region. Off with the frame gone (the root's error page scrolls as before).
+    root.toggleAttribute('data-phone-frame', phone);
+    return () => root.removeAttribute('data-phone-frame');
   }, [phone]);
   return (
     <SidebarProvider

@@ -1908,3 +1908,41 @@ html[data-phone] [data-key-row] [data-key="more"] {
     -0.5rem 0 0 var(--card),
     0.375rem 0 0 var(--card);
 }
+
+/* Scrolling on a phone (docs/web.md, "On a phone"): the document never scrolls. html, body and the
+   frame are exactly the visible height and clip; each page scrolls in its one region
+   ([data-page-scroll]): a page in the page frame (components/page-frame.tsx) scrolls with its
+   header held at the region's top, so its sticky parts stick as they did on the document; the
+   Sessions page scrolls its list under the filter; a session's chat its messages; the terminal
+   nothing. The bar stays outside every region (the inset's padding, --phone-bar, counted once), so a
+   region ends where the bar starts and holds no band for it. No rubber band drags the whole page; a
+   region's own stops at its ends. Only while the frame shows (root.tsx sets data-phone-frame): the
+   root's error page scrolls the document as before, and at a desk nothing here applies. */
+html[data-phone-frame],
+html[data-phone-frame] body {
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html[data-phone-frame] [data-slot="sidebar-wrapper"] {
+  height: 100dvh;
+  min-height: 0;
+}
+/* Clipped, not hidden: a control taking the focus never scrolls the inset itself. */
+html[data-phone-frame] [data-slot="sidebar-inset"] {
+  min-height: 0;
+  overflow: clip;
+}
+html[data-phone-frame] [data-page-scroll] {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+/* The page ends with its last item and the same gap as above it: the bar's room is outside. */
+html[data-phone-frame] [data-page-scroll="page"] > #main > :first-child {
+  padding-bottom: 1.25rem;
+}

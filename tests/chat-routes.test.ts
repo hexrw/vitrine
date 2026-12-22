@@ -544,6 +544,15 @@ describe('the reads', () => {
       body: JSON.stringify({ text: 'hi' }),
     });
     expect(unknown.status).toBe(404);
+    // A one-time id that is not text of at most 128 characters is refused before anything.
+    for (const sendId of [42, '', 'x'.repeat(129)]) {
+      const wrong = await fetch(`${base}/api/hosted-sessions/h1/chat/prompt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Vitrine-Token': terminalToken() },
+        body: JSON.stringify({ text: 'hi', sendId }),
+      });
+      expect(wrong.status).toBe(400);
+    }
   });
 });
 

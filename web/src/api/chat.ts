@@ -15,6 +15,7 @@ import type {
   ChatHooksInstallResponse,
   ChatHooksResponse,
   ChatLiveState,
+  ChatPromptRequest,
   ChatPromptResponse,
   ChatRequest,
   ChatScreenResponse,
@@ -178,10 +179,11 @@ export function useChatRequests(enabled = true) {
 
 // ------------------------------------------------------------------ writes
 
-export const sendPrompt = (hostedId: string, text: string) =>
+/** A prompt, with the press's one-time id: the server types it once per id. */
+export const sendPrompt = (hostedId: string, text: string, sendId?: string) =>
   hostedApi<ChatPromptResponse>(`/${enc(hostedId)}/chat/prompt`, {
     method: 'POST',
-    body: jsonBody({ text }),
+    body: jsonBody({ text, sendId } satisfies ChatPromptRequest),
   });
 
 export const interruptSession = (hostedId: string) =>
