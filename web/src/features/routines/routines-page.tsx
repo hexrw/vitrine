@@ -225,8 +225,8 @@ export function RoutinesPage() {
                 data-needs-owner={row.needsOwner ? '' : undefined}
                 aria-labelledby={`routine-${r.id}-name`}
                 className={cn(
-                  'group/row grid gap-1.5 rounded-lg border bg-card px-3 py-3 sm:px-4',
-                  row.needsOwner && 'border-waiting-ink/40 bg-tint/30',
+                  'group/row grid gap-1.5 rounded-2xl border border-black/[0.06] bg-card px-4 py-3.5 sm:px-5 dark:border-white/[0.08]',
+                  row.needsOwner && 'border-waiting/60 dark:border-waiting/60',
                 )}
                 {...menu.triggers(r)}
               >
@@ -243,11 +243,7 @@ export function RoutinesPage() {
                   </div>
                   <Badge
                     variant={
-                      row.needsOwner
-                        ? 'destructive'
-                        : r.state === 'active'
-                          ? 'secondary'
-                          : 'outline'
+                      row.needsOwner ? 'waiting' : r.state === 'active' ? 'secondary' : 'outline'
                     }
                     data-routine-state={r.state}
                   >

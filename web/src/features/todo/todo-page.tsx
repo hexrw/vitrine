@@ -247,7 +247,9 @@ function ImprovementsWaiting({
             className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3.5 sm:px-5"
           >
             <Lightbulb aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1">{IMPROVE_TODO.line(e.waiting, e.global)}</span>
+            <span className="min-w-0 flex-[1_1_16rem]">
+              {IMPROVE_TODO.line(e.waiting, e.global)}
+            </span>
             <span className="text-muted-foreground text-xs">
               {IMPROVE_TODO.started} {ago(e.at, now)}
             </span>
