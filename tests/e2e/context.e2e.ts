@@ -312,6 +312,39 @@ test('the bar says the exact context; a costly send asks first, in place, by cli
     await expect(box).toHaveValue('Is the rounding done?');
     await expect(box).toBeFocused();
 
+    // A phone, 390 and 430 wide: asking takes nothing from the box, which keeps its width and its
+    // height (three buttons beside it narrowed it, and one line wrapped to two). Measured before
+    // anything is sent: a turn under way puts Interrupt beside the box, and its going when the turn
+    // ends widens the box whether or not the send asks.
+    const working = chat.locator('[data-chat-interrupt]');
+    const jumpBack = chat
+      .getByRole('button', { name: 'Jump to the end' })
+      .filter({ visible: true });
+    for (const width of [390, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      await box.fill('Is the rounding done in the cart, once?');
+      // A new width can leave the conversation short of its end for a moment, and the way back
+      // to it beside the box: measured at the end, where the box has its own width.
+      if ((await jumpBack.count()) > 0) await jumpBack.first().click();
+      await expect(jumpBack).toHaveCount(0);
+      await expect(working).toHaveCount(0);
+      const rest = await box.boundingBox();
+      await box.press('Enter');
+      await expect(ask).toBeVisible();
+      await expect(chat.getByRole('button', { name: 'Send anyway' })).toBeVisible();
+      await expect(ask.getByRole('button', { name: 'Back' })).toBeInViewport();
+      if ((await jumpBack.count()) > 0) await jumpBack.first().click();
+      await expect(jumpBack).toHaveCount(0);
+      await expect(ask).toBeVisible();
+      await expect(working).toHaveCount(0);
+      const asking = await box.boundingBox();
+      expect([asking?.width, asking?.height]).toEqual([rest?.width, rest?.height]);
+      await box.press('Escape');
+      await expect(ask).toHaveCount(0);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await box.fill('Is the rounding done?');
+
     // Send anyway sends it.
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
     await chat.getByRole('button', { name: 'Send anyway' }).click();
@@ -327,34 +360,6 @@ test('the bar says the exact context; a costly send asks first, in place, by cli
     await box.press('Enter');
     await expect(box).toHaveValue('');
     await expect(chat.locator('[data-chat-sent]', { hasText: 'And the tax lines?' })).toBeVisible();
-
-    // A phone, 390 and 430 wide: asking takes nothing from the box, which keeps its width and its
-    // height (three buttons beside it narrowed it, and one line wrapped to two).
-    const jumpBack = chat
-      .getByRole('button', { name: 'Jump to the end' })
-      .filter({ visible: true });
-    for (const width of [390, 430]) {
-      await page.setViewportSize({ width, height: 844 });
-      await box.fill('Is the rounding done in the cart, once?');
-      // A new width can leave the conversation short of its end for a moment, and the way back
-      // to it beside the box: measured at the end, where the box has its own width.
-      if ((await jumpBack.count()) > 0) await jumpBack.first().click();
-      await expect(jumpBack).toHaveCount(0);
-      const rest = await box.boundingBox();
-      await box.press('Enter');
-      await expect(ask).toBeVisible();
-      await expect(chat.getByRole('button', { name: 'Send anyway' })).toBeVisible();
-      await expect(ask.getByRole('button', { name: 'Back' })).toBeInViewport();
-      if ((await jumpBack.count()) > 0) await jumpBack.first().click();
-      await expect(jumpBack).toHaveCount(0);
-      await expect(ask).toBeVisible();
-      const asking = await box.boundingBox();
-      expect([asking?.width, asking?.height]).toEqual([rest?.width, rest?.height]);
-      await box.press('Escape');
-      await expect(ask).toHaveCount(0);
-    }
-    await box.fill('');
-    await page.setViewportSize({ width: 1280, height: 720 });
 
     // The terminal's notice goes once a message is sent there.
     await page.goto(`/sessions/${s.other.id}`);
