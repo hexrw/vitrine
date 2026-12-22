@@ -76,6 +76,8 @@ function harness(
   more: Partial<ConnectionDeps> = {},
 ) {
   const events: Event[] = [];
+  /** What the page heard of Fit to this phone, apart from the events. */
+  const fits: boolean[] = [];
   const sockets: FakeSocket[] = [];
   const timers: { fn: () => void; ms: number; id: number }[] = [];
   const tokens: boolean[] = [];
@@ -89,6 +91,7 @@ function harness(
     snapshot: (b, size) => events.push(['snapshot', decode(b), size]),
     state: (s) => events.push(['state', s.state]),
     exit: (info) => events.push(['exit', info]),
+    fitted: (f) => fits.push(f),
   };
   const deps: ConnectionDeps = {
     token: async (fresh) => {
@@ -138,7 +141,7 @@ function harness(
     s.json({ t: 'size', ...size });
     s.binary(3, 'SCREEN');
   };
-  return { conn, events, sockets, timers, tokens, settle, fire, last, links, attach };
+  return { conn, events, fits, sockets, timers, tokens, settle, fire, last, links, attach };
 }
 
 describe('TerminalConnection', () => {
@@ -173,6 +176,39 @@ describe('TerminalConnection', () => {
     expect(h.conn.resize({ cols: 40, rows: 12 })).toBe(false);
     h.conn.input('typed\r');
     expect(h.last().sent).toHaveLength(1);
+  });
+
+  test('Fit to this phone: a paired device asks in so many words, hears the answer, and loses it with the socket', async () => {
+    const h = harness(undefined, { holdSize: true });
+    h.conn.start();
+    await h.settle();
+    // Not attached: nothing goes out.
+    expect(h.conn.fit({ cols: 40, rows: 20 })).toBe(false);
+    h.attach();
+    expect(h.conn.fit({ cols: 40, rows: 20 })).toBe(true);
+    expect(h.conn.fit(null)).toBe(true);
+    const asked = h
+      .last()
+      .sent.filter((d): d is string => typeof d === 'string')
+      .map((d) => JSON.parse(d));
+    expect(asked).toEqual([
+      { t: 'resize', cols: 40, rows: 20, fit: true },
+      { t: 'resize', cols: 0, rows: 0, fit: false },
+    ]);
+    h.last().json({ t: 'fit', fitted: true });
+    h.last().json({ t: 'fit', fitted: false });
+    h.last().json({ t: 'fit', fitted: true });
+    // The socket going: the server gave the size back as it ended.
+    h.last().drop(1006);
+    expect(h.fits).toEqual([true, false, true, false]);
+  });
+
+  test('a viewer on the Mac never sends a fit', async () => {
+    const h = harness();
+    h.conn.start();
+    await h.settle();
+    h.attach();
+    expect(h.conn.fit({ cols: 40, rows: 20 })).toBe(false);
   });
 
   test('keys and sizes go out only while attached', async () => {

@@ -67,6 +67,8 @@ export function parseServerMessage(text: string): HostedTerminalServerMessage | 
       };
     case 'removed':
       return { t: 'removed' };
+    case 'fit':
+      return typeof value.fitted === 'boolean' ? { t: 'fit', fitted: value.fitted } : null;
     case 'error':
       return { t: 'error', message: textOrNull(value.message) ?? 'the terminal refused' };
     default:

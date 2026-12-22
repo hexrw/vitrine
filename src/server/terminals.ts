@@ -141,6 +141,7 @@ import { lifecycleRoutes } from './lifecycle.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
+import { type FitOwner, fitSizeAllowed, PhoneFits } from './phone-fit.ts';
 import type { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, REMOTE_PREFIX, remoteRoutes } from './remote/routes.ts';
 import type { RemoteAccess } from './remote/switch.ts';
@@ -174,6 +175,10 @@ export interface BridgeSocket {
   device?: string;
   /** Lets go of the remote switch's hold on it (check 10, src/server/gate.ts). */
   release?: () => void;
+  /** The terminal's size as the daemon last told this socket. */
+  drawn?: { cols: number; rows: number };
+  /** A paired device's side of Fit to this phone (phone-fit.ts), made when it first asks. */
+  fit?: FitOwner;
 }
 
 export interface TerminalBridgeOptions {
@@ -316,6 +321,8 @@ export class TerminalBridge {
   readonly #options: TerminalBridgeOptions;
   readonly #app = new Hono();
   readonly #sockets = new Set<Bun.ServerWebSocket<BridgeSocket>>();
+  /** Fit to this phone: a paired device's explicit resize, until given back (phone-fit.ts). */
+  readonly #fits = new PhoneFits(() => this.#options.socket ?? socketPath());
   readonly #startup: StartupWatch;
   readonly #github: GitHubAccess;
   readonly #vault: Vault;
@@ -470,6 +477,7 @@ export class TerminalBridge {
     this.#startup.stop();
     this.#github.clones.cancelAll();
     this.#vault.lock('stop');
+    this.#fits.close();
     for (const ws of this.#sockets) ws.close(1001, 'server stopping');
     this.#sockets.clear();
   }
@@ -1006,6 +1014,7 @@ export class TerminalBridge {
     DaemonConnection.open(
       {
         message: (m) => {
+          if (m.t === 'size') ws.data.drawn = { cols: m.cols, rows: m.rows };
           if (ws.readyState !== 1) return;
           ws.send(JSON.stringify(m));
         },
@@ -1066,7 +1075,21 @@ export class TerminalBridge {
     const m = msg as Record<string, unknown>;
     const { cols, rows } = m;
     if (m.t === 'resize' && typeof cols === 'number' && typeof rows === 'number') {
-      if (ws.data.device === undefined) conn.send({ t: 'resize', cols, rows });
+      if (ws.data.device === undefined) {
+        // This machine's viewer: its size. `fit` is a paired device's word; a give-back has none.
+        if (m.fit !== false) conn.send({ t: 'resize', cols, rows });
+      } else if (m.fit === true) {
+        // Fit to this phone: the one resize a device's is taken for, asked in so many words, and
+        // only at a size a phone or a tablet has (phone-fit.ts).
+        const owner = this.#fitOwner(ws);
+        const allowed = fitSizeAllowed(cols, rows);
+        if (allowed) this.#fits.ask(owner, { cols, rows }, ws.data.drawn ?? null);
+        else owner.tell(false);
+        this.#recordFit(ws, 'fit', allowed ? 202 : 400);
+      } else if (m.fit === false) {
+        this.#recordFit(ws, 'end', this.#fits.back(this.#fitOwner(ws)) ? 200 : 409);
+      }
+      // Any other resize of a device's is dropped: the phone never shrinks the Mac's view.
     } else if (m.t === 'snapshot') {
       conn.send({ t: 'snapshot' });
     } else if (m.t === 'detach') {
@@ -1101,8 +1124,44 @@ export class TerminalBridge {
     conn.send({ t: 'snapshot' });
   }
 
+  /**
+   * A fit and its end are a device's writes, in its record as its others are (serve.ts): `fit`
+   * as asked (202 taken, 400 a size no phone has), `end` as it gives the size back (200, or 409
+   * when it held no fit), by Back or by its connection ending.
+   */
+  #recordFit(ws: Bun.ServerWebSocket<BridgeSocket>, what: 'fit' | 'end', status: number): void {
+    const { device, session } = ws.data;
+    if (device === undefined) return;
+    try {
+      recordDeviceAction(this.#options.db, {
+        deviceId: device,
+        at: Date.now(),
+        method: 'WS',
+        path: `${HOSTED_PREFIX}/${session}/terminal/${what === 'fit' ? 'fit' : 'fit/end'}`,
+        sessionId: session,
+        status,
+      });
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  /** The device's side of its fit, told through its socket. */
+  #fitOwner(ws: Bun.ServerWebSocket<BridgeSocket>): FitOwner {
+    ws.data.fit ??= {
+      session: ws.data.session,
+      tell: (fitted) => {
+        if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'fit', fitted }));
+      },
+    };
+    return ws.data.fit;
+  }
+
   #close(ws: Bun.ServerWebSocket<BridgeSocket>): void {
     this.#sockets.delete(ws);
+    // The phone's connection ended (hidden, closed, revoked, remote access off): its fit, if it
+    // held one, gives the size from before back.
+    if (ws.data.fit && this.#fits.ended(ws.data.fit)) this.#recordFit(ws, 'end', 200);
     ws.data.release?.();
     ws.data.conn?.close();
     ws.data.conn = null;

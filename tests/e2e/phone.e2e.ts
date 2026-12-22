@@ -1,8 +1,10 @@
 // The phone layout (docs/web.md, "On a phone") at 390x844 with touch and a phone's agent string,
 // on the chromium project: the bottom bar and its counts, Sessions as home with its filter, a row
 // opening the chat, the header's one menu holding the views, a row's menu as a sheet, no sideways
-// scroll on the pages the simple mode has, 16 px fields, and a page on the Mac keeping its streams
-// through a hide and show (the paired device's reconnect is lib/reconnect.test.ts's).
+// scroll on the pages the simple mode has, 16 px fields, a page on the Mac keeping its streams
+// through a hide and show (the paired device's reconnect is lib/reconnect.test.ts's), and the
+// terminal's key row (its bytes reach the fake claude; Fit to this phone is a paired device's, held
+// by tests/terminal-bridge.test.ts).
 import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
@@ -271,4 +273,107 @@ test('the reconnect after a hide and show: a page on the Mac keeps its streams a
   // A page on the Mac (not a paired device) neither closed nor opened a stream.
   expect(after.length).toBe(before.length);
   expect(after.filter((state) => state === 2)).toHaveLength(before.filter((s) => s === 2).length);
+});
+
+/** The terminal's text as drawn, a line per row (xterm draws spaces as no-break spaces). */
+const screen = (page: Page) =>
+  page.evaluate(() => {
+    const rows = document.querySelector<HTMLElement>('.xterm-rows');
+    // biome-ignore lint/performance/useDomNodeTextContent: the rows' line breaks come from layout
+    return rows?.innerText.replace(/\u00a0/g, ' ') ?? '';
+  });
+
+const shows = async (page: Page, text: string | RegExp, timeout = 15_000) =>
+  expect.poll(() => screen(page), { timeout }).toMatch(text);
+
+test('the terminal’s key row: above the bar, each key the desk’s bytes, a sticky Ctrl, the sheet of more keys', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { start, remove } = await api(page);
+  const made = await start('Keys on a phone');
+  try {
+    await page.goto(`/sessions/${made.id}?pane=terminal`);
+    await shows(page, /fake claude \S+ ready/);
+    const row = page.locator('[data-key-row]');
+    await expect(row).toBeVisible();
+    await expect(row.locator('[data-key]')).toHaveCount(9);
+    // Each key at least 44 px; the row above the bar; it scrolls inside itself, the page not at all.
+    const sizes = await row
+      .locator('[data-key]')
+      .evaluateAll((els) =>
+        els.map((el) => el.getBoundingClientRect()).map((r) => [r.width, r.height]),
+      );
+    for (const [width, height] of sizes) {
+      expect(width).toBeGreaterThanOrEqual(44);
+      expect(height).toBeGreaterThanOrEqual(44);
+    }
+    const rowBox = await row.boundingBox();
+    const barBox = await bar(page).boundingBox();
+    if (!rowBox || !barBox) throw new Error('no row or no bar');
+    expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(barBox.y + 1);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+    // A tap on the terminal gives it the keys.
+    const textarea = page.locator('.xterm-helper-textarea');
+    await page.locator('.terminal-screen').tap();
+    await expect(textarea).toBeFocused();
+    await page.keyboard.type('keys');
+    await page.keyboard.press('Enter');
+    await shows(page, 'keys: on');
+
+    // The fake's `keys` mode prints each read in hex as "keys <n>: ..". Every key is followed by
+    // "a" (61): what arrived up to that "a" is what the key sent (as tests/e2e/terminal.e2e.ts).
+    let seen = 0;
+    const sent = async (act: () => Promise<void>): Promise<string> => {
+      await act();
+      await page.waitForTimeout(100);
+      await textarea.focus();
+      await page.keyboard.press('a');
+      let reads: [number, string][] = [];
+      await expect
+        .poll(async () => {
+          reads = [...(await screen(page)).matchAll(/keys (\d+): ([0-9a-f ]*)/g)]
+            .map((m): [number, string] => [Number(m[1]), (m[2] ?? '').trim()])
+            .filter(([n]) => n > seen);
+          return reads.map(([, hex]) => hex).join(' ');
+        })
+        .toMatch(/(^| )61$/);
+      seen = Math.max(...reads.map(([n]) => n));
+      return reads
+        .map(([, hex]) => hex)
+        .join(' ')
+        .replace(/ ?61$/, '');
+    };
+
+    expect(await sent(() => row.locator('[data-key="esc"]').tap())).toBe('1b');
+    expect(await sent(() => row.locator('[data-key="up"]').tap())).toBe('1b 5b 41');
+    // Ctrl is sticky: tapped, the next key typed goes with it (c: 0x03), then it lets go.
+    const ctrl = row.locator('[data-key="ctrl"]');
+    await ctrl.tap();
+    await expect(ctrl).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      await sent(async () => {
+        await textarea.focus();
+        await page.keyboard.type('c');
+      }),
+    ).toBe('03');
+    await expect(ctrl).toHaveAttribute('aria-pressed', 'false');
+
+    // "more" opens the sheet of the other keys; this page is not a paired device's, so Fit to
+    // this phone is not among them.
+    await row.locator('[data-key="more"]').tap();
+    const sheet = page.locator('[data-sheet-menu]');
+    await expect(sheet).toBeVisible();
+    for (const id of ['ctrlC', 'ctrlD', 'ctrlL', 'ctrlR', 'shiftTab', 'home', 'end', 'paste']) {
+      await expect(sheet.locator(`[data-sheet-entry="${id}"]`)).toBeVisible();
+    }
+    await expect(sheet.locator('[data-sheet-entry="fitPhone"]')).toHaveCount(0);
+    expect(await sent(() => sheet.locator('[data-sheet-entry="pageUp"]').tap())).toBe(
+      '1b 5b 35 7e',
+    );
+    await expect(sheet).toHaveCount(0);
+  } finally {
+    await remove(made.id);
+  }
 });

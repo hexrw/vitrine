@@ -17,6 +17,7 @@ import {
   COPY,
   GROUPS,
   LIFECYCLE,
+  PHONE_FIT,
   TERMINAL,
   WAKE_UP,
 } from './glossary-terminal';
@@ -69,7 +70,8 @@ export type SessionAction =
   | 'copyResume'
   | 'copyPath'
   | 'removeForGood'
-  | 'remove';
+  | 'remove'
+  | 'fitPhone';
 
 export interface SessionMenuContext {
   /** Without the daemon nothing can be woken or stopped. */
@@ -100,6 +102,11 @@ export interface SessionMenuContext {
   groups?: GroupChoices;
   /** The page's clock, for the wake-up's time in its entry. */
   now?: number;
+  /**
+   * Fit to this phone (lib/phone-fit.ts): given on a paired device for the open session, whether
+   * its terminal is fitted now; the entry shows while the terminal is in view and running.
+   */
+  phoneFit?: { fitted: boolean } | null;
 }
 
 /** Brought over and never run here: no screen, no reply to copy, nothing to type into. */
@@ -138,6 +145,15 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           group: 'open',
           shortcut: 'terminals.full',
         },
+    // On a paired device, the terminal at the phone's size or back at the Mac's (docs/remote.md).
+    ctx.open && ctx.phoneFit && running && ctx.view === 'terminal'
+      ? {
+          id: 'fitPhone',
+          label: ctx.phoneFit.fitted ? PHONE_FIT.back : PHONE_FIT.fit,
+          name: PHONE_FIT.fit,
+          group: 'open',
+        }
+      : null,
     ctx.list
       ? {
           id: 'list',

@@ -171,6 +171,8 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
       }),
     ),
     ...barMenu(hosted(), { ...ctx({ open: true }), selection: true, asShown: false }),
+    // Fit to this phone: the open session's terminal on a paired device.
+    ...sessionMenu(hosted(), ctx({ open: true, view: 'terminal', phoneFit: { fitted: false } })),
   ]),
   choice: withSubs([
     ...choiceMenu([hosted(), hosted({ id: 'h2', archivedAt: 1 })], { daemon: true }),
@@ -394,6 +396,8 @@ describe('what the simple mode shows', () => {
     expect(menuIn(entries, 'session', ADVANCED)).toEqual(entries);
     expect(MENUS.session.carryOn).toBe('both');
     expect(MENUS.page.carryOn).toBe('both');
+    // Fit to this phone is a paired device's, and a device is always in the simple mode.
+    expect(MENUS.session.fitPhone).toBe('both');
     for (const e of menuIn(entries, 'session', SIMPLE))
       if (e.sub) expect(e.sub.length).toBeGreaterThan(0);
   });

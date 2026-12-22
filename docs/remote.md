@@ -46,7 +46,19 @@ Settings lists each device with when it was paired and last seen, and what it ch
 
 ## What a device can and cannot do
 
-A paired device does all session work, as a shell on the Mac with the owner's rights: the Sessions page, chat and terminal, approvals, New session, the Inbox and To do. It sees the app in the simple mode, as a phone. Its terminal never sends its size, neither on attaching nor as a resize, and the bridge drops both for a device, so the phone never shrinks the Mac's view. It never reaches the Mac-only list (`src/server/mac-only.ts`): remote access and its devices, the store and backups, the vault, hooks, Skills, the slot's configuration, logins and the Mac-only settings, which Settings shows read-only on a device, saying "only on the Mac".
+A paired device does all session work, as a shell on the Mac with the owner's rights: the Sessions page, chat and terminal, approvals, New session, the Inbox and To do. It sees the app in the simple mode, as a phone. Its terminal never sends its size, neither on attaching nor as a resize, and the bridge drops both for a device, so the phone never shrinks the Mac's view, with one exception the phone asks for in so many words: Fit to this phone (below). It never reaches the Mac-only list (`src/server/mac-only.ts`): remote access and its devices, the store and backups, the vault, hooks, Skills, the slot's configuration, logins and the Mac-only settings, which Settings shows read-only on a device, saying "only on the Mac".
+
+### The one time a device sizes the terminal
+
+Fit to this phone (docs/web.md, "On a phone") is a paired device's resize with `fit: true` on its terminal WebSocket (`HostedTerminalClientMessage`); a device's plain resize stays dropped. No new route, so nothing new for the gate: it is the WebSocket a device may already open, and it acts only on the session that socket is attached to. The bridge (`src/server/phone-fit.ts`, `PhoneFits`) remembers the terminal's size as the daemon last told that socket, then opens a daemon connection of its own that attaches with the phone's columns and rows and draws nothing. The daemon's rule ("one size, that of the viewer that most recently attached, resized or typed", `src/daemon/terminal.ts`) makes that size the terminal's, and makes it just another viewer's size that the Mac's own viewer overrides: no daemon change. The device is told `{ t: 'fit', fitted }` as it starts and ends. Only a size a phone or a tablet has is taken (20 to 250 columns, 5 to 120 rows: `FIT_MIN` and `FIT_MAX`, inside the terminal's own limits); any other is refused with `fitted: false` and the terminal keeps its size. A fit and its end are in the device's record of writes, as its others are: `WS <session>/terminal/fit` as asked (202, or 400 for a size refused) and `WS <session>/terminal/fit/end` as it gives the size back by Back or by its connection ending (200, or 409 for a Back that held no fit).
+
+It ends in one of these ways:
+
+- **Back to the Mac's size**: a resize with `fit: false` from the device that holds the fit. The fit's connection resizes to the size from before, then detaches. Another device on the same session, which holds nothing, gives nothing back.
+- **The device's connection to the terminal ends**: the page hidden or closed (the page lets the socket go when hidden), the device revoked or remote access turned off (both close its socket), a drop, or the server stopping. The same give-back.
+- **A viewer on the Mac attaches, resizes or types**: the daemon draws the terminal at that viewer's own size, the fit's connection hears a size it did not ask for and detaches, with nothing to give back. The Mac always wins.
+
+One fit per session: a second device's fit takes it over and keeps the first size from before. The fit's connection attaches without waking: a sleeping session is not started by it (the page offers Fit only while it runs).
 
 ### Two devices, one box
 
