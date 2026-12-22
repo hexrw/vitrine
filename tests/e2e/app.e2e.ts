@@ -178,6 +178,11 @@ test('the board shows each session in its group, with the unread ones marked', a
   await expect(card(working, SESSIONS.cart.name)).toContainText(/7 new/);
   await expect(card(waiting, SESSIONS.checkout.name)).toContainText(/1 new/);
   await expect(page.getByRole('button', { name: 'Unread 2' })).toBeVisible();
+  // The fade is stretched for this one change of page, so the press below comes during it on a
+  // slow machine too; the style goes once the press is made.
+  const longFade = await page.addStyleTag({
+    content: '::view-transition-old(root), ::view-transition-new(root) { animation-duration: 3s; }',
+  });
   await card(working, SESSIONS.cart.name).click();
   // A mouse click right after arriving reaches the page under the cross-fade. The mouse is moved
   // by hand: a locator's click would wait until nothing covers the link, hiding the swallowed click.
@@ -192,6 +197,7 @@ test('the board shows each session in its group, with the unread ones marked', a
   if (!box) throw new Error('the Everything link has no box');
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   expect(Date.now() - arrived).toBeLessThan(150);
+  await longFade.evaluate((style) => style.parentNode?.removeChild(style));
   await expect(page).toHaveURL('/everything');
   await expect(page.getByRole('button', { name: 'Unread 1' })).toBeVisible();
   await expect(card(await group(page, 'Working'), SESSIONS.cart.name)).not.toContainText(/\d+ new/);

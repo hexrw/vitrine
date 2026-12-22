@@ -64,7 +64,9 @@ const db = open();
 const FOLDER = join(root, 'data', MASTER_FOLDER);
 const SHOP = join(root, 'work', 'shop');
 mkdirSync(SHOP, { recursive: true });
-afterAll(() => {
+afterAll(async () => {
+  // Before the store: its events timer would read a closed store every 10 s in later files.
+  await master.close();
   db.sqlite.close();
   rmSync(root, { recursive: true, force: true });
 });

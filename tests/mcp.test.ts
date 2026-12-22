@@ -193,7 +193,9 @@ describe('ask_owner', () => {
   test('a cancelled call answers nothing and lets go of its questions', async () => {
     const s = server('mcp-e', { waitSeconds: 20 });
     const id = s.nextId();
-    void s.ask({ questions: [{ question: 'Cancel me?', default: 'go on' }] });
+    // A cancelled call is never answered, so the request gives up with "no answer" after its
+    // wait, long after this test; caught here, not left to fail whatever test runs then.
+    void s.ask({ questions: [{ question: 'Cancel me?', default: 'go on' }] }).catch(() => {});
     const q = await whenAsked('mcp-e', 'Cancel me?');
     s.send({ method: 'notifications/cancelled', params: { requestId: id } });
     await Bun.sleep(200);
