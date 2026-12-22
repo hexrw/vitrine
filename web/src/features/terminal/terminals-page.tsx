@@ -1265,7 +1265,7 @@ export function TerminalsPage({
       }}
       actions={actions}
       startRename={(s) => {
-        keepFocus.of = true;
+        keepFocus.current = true;
         setBarMenu(null);
         setBarRenaming(s.id);
       }}
