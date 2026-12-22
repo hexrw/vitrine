@@ -34,7 +34,7 @@ export function SessionPart({
       <div className="flex min-w-0 items-start gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-muted-foreground text-xs">{USAGE.sessionPart}</p>
-          <h2 id="usage-session" className="truncate font-semibold text-[0.9375rem]">
+          <h2 id="usage-session" className="truncate type-section">
             {data?.removed ? (
               USAGE.removedSession(sessionId.slice(0, 8))
             ) : data ? (

@@ -133,7 +133,7 @@ export function StatusCard({
         )}
         <section
           aria-labelledby={id}
-          className="min-w-0 rounded-2xl border border-black/[0.06] bg-card px-5 py-8 text-center sm:px-10 sm:py-10 dark:border-white/[0.08]"
+          className="card min-w-0 px-5 py-8 text-center sm:px-10 sm:py-10"
         >
           <div role={alert ? 'alert' : undefined}>
             <h1

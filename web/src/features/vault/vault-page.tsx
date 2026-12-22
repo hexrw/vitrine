@@ -472,7 +472,7 @@ function VaultOpen({
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="icon" variant="ghost" aria-label={ROW_MENU.menuFor(VAULT_PAGE)}>
+              <Button size="icon" variant="outline" aria-label={ROW_MENU.menuFor(VAULT_PAGE)}>
                 <MoreHorizontal aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
@@ -606,7 +606,7 @@ function VaultOpen({
                   <div className="min-w-0 flex-1">
                     <Button
                       variant="link"
-                      className="h-auto p-0 font-medium text-[0.9375rem] text-foreground"
+                      className="h-auto p-0 font-semibold text-[0.9375rem] text-foreground"
                       onClick={() => act(e, 'open')}
                     >
                       {row.name}

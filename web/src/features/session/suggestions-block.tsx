@@ -132,7 +132,7 @@ export function SuggestionsBlock({
         data-row={id}
         data-suggestions-block=""
         aria-label={IMPROVE.block}
-        className="mt-3 scroll-mt-20 rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]"
+        className="card mt-3 scroll-mt-20"
       >
         <SuggestionMenu menu={menu} isOpen={(e) => shown.has(e.id)} onSessionPage run={run} />
         <h2>
@@ -144,9 +144,7 @@ export function SuggestionsBlock({
               aria-hidden="true"
               className="size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-ui)] ease-spring group-aria-expanded/row:rotate-90"
             />
-            <span className="shrink-0 font-semibold text-[0.9375rem] tracking-[-0.01em]">
-              {IMPROVE.block}
-            </span>
+            <span className="shrink-0 type-section">{IMPROVE.block}</span>
             <span className="shrink-0 text-muted-foreground text-sm tabular-nums">
               {block.entries.length}
             </span>

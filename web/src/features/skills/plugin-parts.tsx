@@ -83,7 +83,7 @@ export function RunsCode({
           <TerminalSquare aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         )}
         <div className="grid min-w-0 gap-0.5">
-          <Heading className="font-semibold text-[0.9375rem]">{PLUGINS.runs}</Heading>
+          <Heading className="type-section">{PLUGINS.runs}</Heading>
           <p className="text-sm">
             {contents === null
               ? PLUGINS.unknownContents
@@ -181,7 +181,7 @@ export function Brings({
                 </span>
               )}
               {s.kind === 'command' && (
-                <span className="text-[0.6875rem] text-muted-foreground">{SKILLS.command}</span>
+                <span className="text-xs text-muted-foreground">{SKILLS.command}</span>
               )}
             </span>
             {!compact && s.description && (

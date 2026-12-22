@@ -225,14 +225,14 @@ export function RoutinesPage() {
                 data-needs-owner={row.needsOwner ? '' : undefined}
                 aria-labelledby={`routine-${r.id}-name`}
                 className={cn(
-                  'group/row grid gap-1.5 rounded-2xl border border-black/[0.06] bg-card px-4 py-3.5 sm:px-5 dark:border-white/[0.08]',
+                  'card group/row grid gap-1.5 card-pad-compact',
                   row.needsOwner && 'border-waiting/60 dark:border-waiting/60',
                 )}
                 {...menu.triggers(r)}
               >
                 <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
                   <div className="min-w-0 flex-1">
-                    <h2 id={`routine-${r.id}-name`} className="font-medium text-[0.9375rem]">
+                    <h2 id={`routine-${r.id}-name`} className="type-card-title">
                       {row.name}
                     </h2>
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-sm">

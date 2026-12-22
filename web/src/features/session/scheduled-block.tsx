@@ -40,14 +40,8 @@ export function ScheduledBlock({
       },
     );
   return (
-    <section
-      aria-labelledby="session-scheduled"
-      className="mt-6 rounded-2xl border border-black/[0.06] bg-card px-5 py-4 dark:border-white/[0.08]"
-    >
-      <h2
-        id="session-scheduled"
-        className="flex items-center gap-2 font-semibold text-[0.9375rem] tracking-[-0.01em]"
-      >
+    <section aria-labelledby="session-scheduled" className="card mt-6 card-pad-compact">
+      <h2 id="session-scheduled" className="flex items-center gap-2 type-section">
         <AlarmClock aria-hidden="true" className="size-5 text-muted-foreground" />
         {WAKE_UP.scheduled}
       </h2>

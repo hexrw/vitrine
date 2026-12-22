@@ -350,7 +350,7 @@ export function VideoPlayer({
         aria-label={title}
         onKeyDown={onKeyDown}
         className={cn(
-          'stage relative w-fit max-w-full overflow-hidden rounded-xl bg-stage text-stage-foreground shadow-card outline-none ring-1 ring-black/[0.06] focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:ring-white/[0.08]',
+          'stage relative w-fit max-w-full overflow-hidden rounded-xl bg-stage text-stage-foreground shadow-card outline-none ring-1 ring-card-edge focus-visible:ring-[3px] focus-visible:ring-ring/50',
           fullscreen && 'flex size-full max-w-none flex-col rounded-none',
         )}
       >

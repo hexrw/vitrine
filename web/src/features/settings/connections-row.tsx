@@ -213,7 +213,7 @@ export function ConnectionsRow({
   const list = (data?.connections ?? []).filter(isLoginConnection);
   return (
     <div data-match={match || undefined} className={rowClass(match)} id="connections">
-      <p className="font-medium text-[0.9375rem]">
+      <p className="type-card-title">
         <Marked text={CONNECTIONS.title} query={query} />
       </p>
       <p className="mt-0.5 text-muted-foreground text-sm">

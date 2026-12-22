@@ -52,7 +52,7 @@ function Card({ item }: { item: Item }) {
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        'relative grid gap-1.5 rounded-xl bg-card p-1.5 ring-1 ring-black/[0.06] dark:ring-white/[0.08]',
+        'relative grid gap-1.5 rounded-xl bg-card p-1.5 ring-1 ring-card-edge',
         isDragging && 'z-10 shadow-lift ring-2 ring-ring',
       )}
     >

@@ -62,8 +62,7 @@ export function useSessionTodo(sessionId: string): SessionTodo {
   };
 }
 
-const LIST =
-  'divide-y overflow-hidden rounded-xl border border-black/[0.06] bg-card text-foreground dark:border-white/[0.08]';
+const LIST = 'card divide-y overflow-hidden text-foreground';
 
 /**
  * The session's open questions and action items as To do's rows (`place` 'session'): each

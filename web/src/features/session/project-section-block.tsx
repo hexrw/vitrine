@@ -19,7 +19,7 @@ import { TONE_CLASS } from './record-list';
 
 const Markdown = lazy(loadMarkdown);
 
-const CHIP = 'inline-flex h-5 shrink-0 items-center rounded-full px-2 font-medium text-[0.6875rem]';
+const CHIP = 'inline-flex h-5 shrink-0 items-center rounded-full px-2 font-medium text-xs';
 
 /** Its items: pictures and documents in a strip, links and files under it as chips. */
 function SectionItems({ items, label }: { items: readonly Item[]; label: string }) {
@@ -80,7 +80,7 @@ export function ProjectSectionBlock({
         data-row={id}
         data-project-section={section.title}
         aria-label={`${section.title}, ${SECTIONS.one.toLowerCase()}`}
-        className="mt-3 scroll-mt-20 rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]"
+        className="card mt-3 scroll-mt-20"
       >
         <h2>
           <CollapsibleTrigger
@@ -91,7 +91,7 @@ export function ProjectSectionBlock({
               aria-hidden="true"
               className="size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-ui)] ease-spring group-aria-expanded/row:rotate-90"
             />
-            <span className="min-w-0 max-w-[60%] shrink-0 truncate font-semibold text-[0.9375rem] tracking-[-0.01em]">
+            <span className="min-w-0 max-w-[60%] shrink-0 truncate type-section">
               {section.title}
             </span>
             {mine.length > 0 && (

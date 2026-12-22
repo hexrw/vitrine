@@ -115,7 +115,7 @@ function Face({ entry, tall }: { entry: BoardEntry; tall: boolean }) {
         <p className="truncate text-[0.8125rem] text-muted-foreground">{branch}</p>
       )}
       {done.length > 0 && (
-        <p className="flex items-center gap-3 text-[0.6875rem] text-muted-foreground">
+        <p className="flex items-center gap-3 text-xs text-muted-foreground">
           {done.map((part) => (
             <span key={part}>{part}</span>
           ))}
@@ -137,7 +137,7 @@ function Ask({ entry, tall }: { entry: BoardEntry; tall: boolean }) {
         tall ? 'py-2.5' : 'justify-center py-2',
       )}
     >
-      {tall && heading && <p className="text-[0.6875rem] leading-4">{heading}</p>}
+      {tall && heading && <p className="text-xs leading-4">{heading}</p>}
       <p
         className={cn(
           'break-words font-medium text-[0.8125rem] leading-[1.15rem]',
@@ -536,7 +536,7 @@ function Title({ entry }: { entry: BoardEntry }) {
         />
       )}
       <span className="min-w-0 truncate">
-        <SessionTitle title={entryTitle(entry)} ticketClassName="font-bold" />
+        <SessionTitle title={entryTitle(entry)} ticketClassName="font-semibold" />
         {entry.kind === 'ticket' && (
           <span className="ml-1.5 font-normal text-muted-foreground text-xs">
             {sessionsLabel(entry.sessions.length)}
@@ -549,7 +549,7 @@ function Title({ entry }: { entry: BoardEntry }) {
 }
 
 const FRAME =
-  'group relative overflow-hidden rounded-2xl border border-black/[0.06] bg-card text-card-foreground transition-shadow hover:shadow-lift dark:border-white/[0.08]';
+  'card group relative overflow-hidden text-card-foreground transition-shadow hover:shadow-lift';
 const LINK =
   'block rounded-2xl text-card-foreground no-underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset';
 

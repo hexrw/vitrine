@@ -50,7 +50,7 @@ function Names({ names }: { names: readonly string[] }) {
 function Guidance({ providers }: { providers: readonly ProviderName[] }) {
   return (
     <div className="grid gap-1.5 px-5 py-4 text-muted-foreground text-sm">
-      <p className="font-medium text-[0.9375rem] text-foreground">Connect a host</p>
+      <p className="type-card-title text-foreground">Connect a host</p>
       <p>
         Set its secrets in <Phrase>data/secrets.env</Phrase> or the server&apos;s environment, then
         restart the server. Until then its records stay as they are.
@@ -94,7 +94,7 @@ function HostRow({ host, now, query }: { host: ProviderHost; now: number; query:
     <div data-match={match || undefined} className={matchClass(match)}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <p className="min-w-0">
-          <span className="font-medium text-[0.9375rem]">
+          <span className="type-card-title">
             <Marked text={label} query={query} />
           </span>{' '}
           <span className="break-all text-muted-foreground">
@@ -150,7 +150,7 @@ function GitHubCliRow({ query }: { query: string }) {
     <div data-match={match || undefined} className={matchClass(match)}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <p className="min-w-0">
-          <span className="font-medium text-[0.9375rem]">
+          <span className="type-card-title">
             <Marked text={TERMINAL.ghTitle} query={query} />
           </span>{' '}
           <span className="text-muted-foreground">
@@ -294,7 +294,7 @@ export function ProvidersSection({
             )}
           >
             <div className="min-w-0 flex-[1_1_18rem]">
-              <p className="font-medium text-[0.9375rem]">
+              <p className="type-card-title">
                 <Marked text={SYNC} query={query} />
               </p>
               <p className="mt-0.5 text-muted-foreground text-sm" aria-live="polite">

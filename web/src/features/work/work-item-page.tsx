@@ -35,8 +35,7 @@ import { NewSessionButton } from '../terminal/new-session-button';
 import { TicketSession } from '../ticket/ticket-page';
 import { WorkItemMenu } from './remove-work-item';
 
-const LIST =
-  'divide-y overflow-hidden rounded-2xl bg-card border border-black/[0.06] dark:border-white/[0.08]';
+const LIST = 'card divide-y overflow-hidden';
 
 export function PullRequestLine({ pr }: { pr: PullRequest }) {
   return (
@@ -189,7 +188,7 @@ export function WorkItemPage({ id }: { id: string }) {
 
       <div className="mt-6 grid items-start gap-6 xl:grid-cols-2">
         <section aria-labelledby="work-sessions" className="min-w-0">
-          <h2 id="work-sessions" className="mb-3 font-semibold text-[0.9375rem] tracking-[-0.01em]">
+          <h2 id="work-sessions" className="mb-3 type-section">
             Sessions <span className="font-normal text-muted-foreground">{sessions.length}</span>
           </h2>
           {sessions.length > 0 ? (
@@ -207,10 +206,7 @@ export function WorkItemPage({ id }: { id: string }) {
           )}
           {mentions.length > 0 && (
             <>
-              <h3
-                id="work-mentions"
-                className="mt-6 mb-3 font-semibold text-[0.9375rem] tracking-[-0.01em]"
-              >
+              <h3 id="work-mentions" className="mt-6 mb-3 type-section">
                 {MENTIONS}{' '}
                 <span className="font-normal text-muted-foreground">{mentions.length}</span>
               </h3>
@@ -228,7 +224,7 @@ export function WorkItemPage({ id }: { id: string }) {
           )}
         </section>
         <section aria-labelledby="work-prs" className="min-w-0">
-          <h2 id="work-prs" className="mb-3 font-semibold text-[0.9375rem] tracking-[-0.01em]">
+          <h2 id="work-prs" className="mb-3 type-section">
             Pull requests{' '}
             <span className="font-normal text-muted-foreground">{data.pullRequests.length}</span>
           </h2>
@@ -248,7 +244,7 @@ export function WorkItemPage({ id }: { id: string }) {
 
       {withEvidence.length > 0 && (
         <section aria-labelledby="work-evidence" className="mt-8">
-          <h2 id="work-evidence" className="font-semibold text-[0.9375rem] tracking-[-0.01em]">
+          <h2 id="work-evidence" className="type-section">
             Evidence <span className="font-normal text-muted-foreground">{totalCount(counts)}</span>
           </h2>
           {withEvidence.map((session, i) => (

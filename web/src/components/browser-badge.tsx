@@ -17,7 +17,7 @@ export function BrowserBadge({
       variant="secondary"
       data-browser-badge=""
       title={USING_BROWSER}
-      className={cn('shrink-0 gap-1 px-1.5 py-0 font-medium text-[0.6875rem] leading-4', className)}
+      className={cn('shrink-0 gap-1 px-1.5 py-0 font-medium text-xs leading-4', className)}
     >
       <Globe aria-hidden="true" className="size-3" />
       <span className={cn(compact && 'sr-only')}>{USING_BROWSER}</span>

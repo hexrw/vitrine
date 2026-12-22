@@ -72,7 +72,7 @@ export function PlacardWords({
       <div
         className={cn(
           'flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground [&_a]:no-underline [&_a:hover]:underline',
-          compact ? 'mt-0.5 text-[0.6875rem]' : 'mt-1 text-xs',
+          compact ? 'mt-0.5 text-xs' : 'mt-1 text-xs',
         )}
       >
         {fine}

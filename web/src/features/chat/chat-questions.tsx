@@ -30,9 +30,7 @@ export function ChatQuestions({ sessionId }: { sessionId: string }) {
       {open.map(({ record: r, session }) =>
         r.kind === 'question' ? (
           <article key={r.id} aria-label={r.text} className="grid min-w-0 gap-1.5">
-            <h3 className="font-medium text-[0.9375rem] leading-6 [overflow-wrap:anywhere]">
-              {r.text}
-            </h3>
+            <h3 className="type-card-title leading-6 [overflow-wrap:anywhere]">{r.text}</h3>
             <QuestionAnswerBox question={r} target={session} />
           </article>
         ) : null,

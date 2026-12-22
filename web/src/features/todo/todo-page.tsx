@@ -80,10 +80,10 @@ function checkCounts(s: SessionCard): string {
 function WaitingForCheck({ sessions, now }: { sessions: readonly SessionCard[]; now: number }) {
   return (
     <section aria-label={WAITING_FOR_CHECK} className="grid gap-2">
-      <h2 className="px-1 font-semibold text-muted-foreground text-sm">
+      <h2 className="px-1 text-muted-foreground type-section">
         {WAITING_FOR_CHECK} <span className="font-normal tabular-nums">{sessions.length}</span>
       </h2>
-      <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+      <ul className="card divide-y overflow-hidden">
         {sessions.map((s) => {
           const title = displayTitle(s);
           return (
@@ -100,7 +100,7 @@ function WaitingForCheck({ sessions, now }: { sessions: readonly SessionCard[]; 
                   </Badge>
                   <span>{checkCounts(s)}</span>
                 </p>
-                <h3 className="break-words font-medium text-[0.9375rem] leading-6">
+                <h3 className="break-words type-card-title leading-6">
                   <Link
                     to="/s/$id"
                     params={{ id: s.id }}
@@ -138,10 +138,8 @@ function AnswersOnTheirWay({ items }: { items: readonly TodoItem[] }) {
   const total = groups.reduce((n, g) => n + g.items.length, 0);
   return (
     <section aria-label={ANSWER.waitingShort(total)} className="grid gap-2">
-      <h2 className="px-1 font-semibold text-muted-foreground text-sm">
-        {ANSWER.waitingShort(total)}
-      </h2>
-      <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+      <h2 className="px-1 text-muted-foreground type-section">{ANSWER.waitingShort(total)}</h2>
+      <ul className="card divide-y overflow-hidden">
         {groups.map((group) => {
           const first = group.items[0];
           if (!first) return null;
@@ -169,9 +167,9 @@ function AnswersLeftBehind({ items }: { items: readonly TodoItem[] }) {
   const total = groups.reduce((n, g) => n + g.items.length, 0);
   return (
     <section aria-label={ANSWER.left(total)} data-answers-left="" className="grid gap-2">
-      <h2 className="px-1 font-semibold text-muted-foreground text-sm">{ANSWER.left(total)}</h2>
+      <h2 className="px-1 text-muted-foreground type-section">{ANSWER.left(total)}</h2>
       <p className="px-1 text-muted-foreground text-xs">{ANSWER.leftNote}</p>
-      <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+      <ul className="card divide-y overflow-hidden">
         {groups.map((group) => {
           const first = group.items[0];
           if (!first) return null;
@@ -201,10 +199,10 @@ function AnswersLeftBehind({ items }: { items: readonly TodoItem[] }) {
 function NativeDialogs({ dialogs }: { dialogs: readonly TodoDialog[] }) {
   return (
     <section aria-label={ANSWER.dialogs} className="grid gap-2">
-      <h2 className="px-1 font-semibold text-muted-foreground text-sm">
+      <h2 className="px-1 text-muted-foreground type-section">
         {ANSWER.dialogs} <span className="font-normal tabular-nums">{dialogs.length}</span>
       </h2>
-      <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+      <ul className="card divide-y overflow-hidden">
         {dialogs.map((d) => (
           <li
             key={d.session.id}
@@ -236,10 +234,10 @@ function ImprovementsWaiting({
 }) {
   return (
     <section aria-label={IMPROVE_TODO.section} className="grid gap-2">
-      <h2 className="px-1 font-semibold text-muted-foreground text-sm">
+      <h2 className="px-1 text-muted-foreground type-section">
         {IMPROVE_TODO.section} <span className="font-normal tabular-nums">{entries.length}</span>
       </h2>
-      <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+      <ul className="card divide-y overflow-hidden">
         {entries.map((e) => (
           <li
             key={e.runId}
@@ -417,7 +415,7 @@ export function TodoPage() {
       actions={
         // On a phone the two show their icons only, so the header fits 390 px beside Close older.
         <div className="flex items-center gap-1.5">
-          <Button size="sm" variant="ghost" asChild>
+          <Button size="sm" variant="outline" asChild>
             <Link to="/calendar">
               <CalendarDays aria-hidden="true" className="sm:hidden" />
               <span className="max-sm:sr-only">{REMINDERS.openCalendar}</span>
@@ -609,12 +607,12 @@ export function TodoPage() {
           {groups.map((group) => (
             <section key={group.key} aria-label={group.label ?? TODO_PAGE} className="grid gap-2">
               {group.label && (
-                <h2 className="px-1 font-semibold text-muted-foreground text-sm">
+                <h2 className="px-1 text-muted-foreground type-section">
                   {group.label}{' '}
                   <span className="font-normal tabular-nums">{group.items.length}</span>
                 </h2>
               )}
-              <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+              <ul className="card divide-y overflow-hidden">
                 {group.items.map((item) => (
                   <TodoRow
                     key={item.record.id}

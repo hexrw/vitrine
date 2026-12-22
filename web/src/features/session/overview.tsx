@@ -291,10 +291,7 @@ export function Overview({
   const hide = useHideSession(session);
 
   return (
-    <section
-      aria-labelledby="overview-title"
-      className="rounded-2xl border border-black/[0.06] bg-card p-5 sm:px-6 dark:border-white/[0.08]"
-    >
+    <section aria-labelledby="overview-title" className="card card-pad">
       <div className="flex items-center gap-3">
         <ChangeIconButton
           target={{
@@ -425,7 +422,7 @@ function WaitingBlock({
       aria-labelledby="waiting-title"
       className="mt-4 grid gap-2.5 rounded-xl bg-waiting-wash px-4 py-3 text-sm text-waiting-ink"
     >
-      <h2 id="waiting-title" className="font-semibold">
+      <h2 id="waiting-title" className="type-section">
         {NEEDS_YOU}
         {counts.length > 0 && <span className="font-normal"> · {counts.join(', ')}</span>}
       </h2>

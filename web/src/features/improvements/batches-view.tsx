@@ -141,7 +141,7 @@ function ChangeDiff({ entry }: { entry: SuggestionEntry }) {
   return (
     <pre
       data-change-diff=""
-      className="overflow-x-auto rounded-lg border border-black/[0.06] bg-fill py-1.5 font-mono text-xs leading-5 dark:border-white/[0.08]"
+      className="overflow-x-auto rounded-lg border border-card-edge bg-fill py-1.5 font-mono text-xs leading-5"
     >
       {lines.map((l, i) => (
         <div
@@ -1077,7 +1077,7 @@ export function BatchesView({
             {b.changes.length === 0 ? (
               <p className="px-1 text-muted-foreground text-sm">{DECIDE.noChanges}</p>
             ) : (
-              <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+              <ul className="card divide-y overflow-hidden">
                 {b.changes.map((c) => (
                   <ChangeCard
                     key={c.suggestion.id}

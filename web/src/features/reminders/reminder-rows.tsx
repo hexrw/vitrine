@@ -273,7 +273,7 @@ export function ReminderList({
         </h2>
         {link}
       </div>
-      <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+      <ul className="card divide-y overflow-hidden">
         {items.map((e) => (
           <ReminderRow key={e.id} entry={e} now={now} />
         ))}

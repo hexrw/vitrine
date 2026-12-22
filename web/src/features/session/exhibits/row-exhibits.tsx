@@ -99,7 +99,7 @@ export function LinkExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
 export function NoteExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
   return (
     <ExhibitFigure item={item} hidden={hidden}>
-      <div className="max-w-[76ch] whitespace-pre-wrap break-words rounded-xl bg-card px-4 py-3 text-[0.9375rem] leading-6 shadow-card ring-1 ring-black/[0.06] dark:ring-white/[0.08]">
+      <div className="max-w-[76ch] whitespace-pre-wrap break-words rounded-xl bg-card px-4 py-3 text-[0.9375rem] leading-6 shadow-card ring-1 ring-card-edge">
         {item.body ?? ''}
       </div>
       <Placard item={item} fine={<span>Note</span>} />

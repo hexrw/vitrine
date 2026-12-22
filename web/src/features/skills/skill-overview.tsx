@@ -145,7 +145,7 @@ export function SkillOverview({
 
         <section aria-labelledby="skills-listing" className="grid grid-cols-[minmax(0,1fr)] gap-3">
           <div>
-            <h2 id="skills-listing" className="font-semibold text-[0.9375rem]">
+            <h2 id="skills-listing" className="type-section">
               {SKILLS.everySession}
             </h2>
             <p className="mt-0.5 text-sm">
@@ -178,7 +178,7 @@ export function SkillOverview({
 
         <section aria-labelledby="skills-hints" className="grid grid-cols-[minmax(0,1fr)] gap-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h2 id="skills-hints" className="font-semibold text-[0.9375rem]">
+            <h2 id="skills-hints" className="type-section">
               {SKILLS.hintsTitle}
             </h2>
             <HintsButton count={hints.skills} on={hintsOn} onHints={onHints} />

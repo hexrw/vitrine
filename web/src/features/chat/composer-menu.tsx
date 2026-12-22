@@ -158,14 +158,14 @@ export function ComposerMenu({
         {choice.screen && (
           <span
             data-opens-screen=""
-            className="inline-flex shrink-0 items-center gap-1 self-center rounded-md bg-fill px-1.5 text-[0.6875rem] text-muted-foreground leading-4"
+            className="inline-flex shrink-0 items-center gap-1 self-center rounded-md bg-fill px-1.5 text-xs text-muted-foreground leading-4"
           >
             <SquareTerminal aria-hidden="true" className="size-3" />
             {BOX.menu.screen}
           </span>
         )}
         {choice.hint && (
-          <span className="min-w-0 max-w-[35%] shrink truncate font-mono text-[0.6875rem] text-muted-foreground">
+          <span className="min-w-0 max-w-[35%] shrink truncate font-mono text-xs text-muted-foreground">
             {choice.hint}
           </span>
         )}
@@ -201,7 +201,7 @@ export function ComposerMenu({
                     id={`${id}-${group.kind}`}
                     role="presentation"
                     data-menu-group={group.kind}
-                    className="px-2 pt-2 pb-1 font-medium text-[0.6875rem] text-muted-foreground"
+                    className="px-2 pt-2 pb-1 font-medium text-xs text-muted-foreground"
                   >
                     {BOX.menu.groups[group.kind]}
                   </div>
@@ -212,7 +212,7 @@ export function ComposerMenu({
               ))}
         </div>
       )}
-      <p className="border-t px-3 py-1 text-[0.6875rem] text-muted-foreground max-sm:hidden">
+      <p className="border-t px-3 py-1 text-xs text-muted-foreground max-sm:hidden">
         {BOX.menu.hint}
       </p>
     </div>

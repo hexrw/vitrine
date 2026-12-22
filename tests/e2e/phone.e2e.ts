@@ -298,16 +298,33 @@ test('the terminal’s key row: above the bar, each key the desk’s bytes, a st
     const row = page.locator('[data-key-row]');
     await expect(row).toBeVisible();
     await expect(row.locator('[data-key]')).toHaveCount(9);
-    // Each key at least 44 px; the row above the bar; it scrolls inside itself, the page not at all.
+    // Each key 44 px tall and at least 40 px wide (so Esc to the arrows fit at 390 px); the row
+    // above the bar; it scrolls inside itself, the page not at all.
     const sizes = await row
       .locator('[data-key]')
       .evaluateAll((els) =>
         els.map((el) => el.getBoundingClientRect()).map((r) => [r.width, r.height]),
       );
     for (const [width, height] of sizes) {
-      expect(width).toBeGreaterThanOrEqual(44);
+      expect(width).toBeGreaterThanOrEqual(40);
       expect(height).toBeGreaterThanOrEqual(44);
     }
+    // Esc to the four arrows fit without a swipe, and More keys stays at the row's right edge,
+    // scrolled or not.
+    const fits = await row.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const at = (key: string) => el.querySelector(`[data-key="${key}"]`)?.getBoundingClientRect();
+      const more = at('more');
+      const arrow = at('right');
+      el.scrollLeft = el.scrollWidth;
+      const scrolled = at('more');
+      el.scrollLeft = 0;
+      return [
+        Boolean(more && arrow && arrow.right <= more.left && more.right <= box.right),
+        Boolean(scrolled && scrolled.right <= box.right && scrolled.left >= box.left),
+      ];
+    });
+    expect(fits).toEqual([true, true]);
     const rowBox = await row.boundingBox();
     const barBox = await bar(page).boundingBox();
     if (!rowBox || !barBox) throw new Error('no row or no bar');

@@ -614,20 +614,17 @@ export function InboxPage() {
         </EmptyState>
       ) : (
         <div
-          className="mt-4 grid max-w-4xl gap-6"
+          className="mt-4 grid gap-6"
           data-page-list='[data-inbox-row][aria-expanded="true"]'
           {...INBOX_KEYS}
         >
           <SkipTarget />
           {days.map((day) => (
             <section key={day.day} aria-labelledby={`inbox-day-${day.day}`} className="grid gap-2">
-              <h2
-                id={`inbox-day-${day.day}`}
-                className="px-1 font-semibold text-muted-foreground text-sm"
-              >
+              <h2 id={`inbox-day-${day.day}`} className="px-1 text-muted-foreground type-section">
                 {day.title}
               </h2>
-              <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+              <ul className="card divide-y overflow-hidden">
                 {day.items.map((n) => (
                   <Row
                     key={n.id}

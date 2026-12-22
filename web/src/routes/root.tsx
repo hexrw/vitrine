@@ -255,7 +255,7 @@ export function PendingPage(): ReactNode {
 export function PageSkeleton(): ReactNode {
   return (
     <div role="status" aria-label="Loading">
-      <div className="rounded-2xl bg-card p-5 border border-black/[0.06] dark:border-white/[0.08] sm:p-6">
+      <div className="card card-pad">
         <Skeleton className="h-7 w-[min(36rem,80%)]" />
         <Skeleton className="mt-3 h-4 w-[min(28rem,60%)]" />
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">

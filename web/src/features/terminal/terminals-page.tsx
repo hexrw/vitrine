@@ -1069,7 +1069,7 @@ export function TerminalsPage({
       className={cn(
         'flex h-full min-h-0 w-full flex-col',
         // In the page (a phone with no session open): the card it was beside the pane.
-        listInPage && 'rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
+        listInPage && 'card',
       )}
     >
       {list.data && !refused && (
@@ -1280,7 +1280,7 @@ export function TerminalsPage({
       className={cn(
         // A container: the bar fits what it shows to the pane's width (the list beside it takes
         // a part of the window). Clipped, not hidden: a control taking the focus never scrolls it.
-        '@container/pane flex min-h-0 min-w-0 flex-1 flex-col overflow-clip rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
+        'card @container/pane flex min-h-0 min-w-0 flex-1 flex-col overflow-clip',
         !id && !home && 'max-md:hidden',
         // On a phone the Sessions page is the list, full width: no home pane over it.
         !id && 'phone:hidden',
