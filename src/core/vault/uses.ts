@@ -40,17 +40,19 @@ export function listUses(
     .orderBy(desc(t.vaultUses.at), desc(t.vaultUses.id))
     .limit(limit)
     .all()
-    .map((row): VaultUse => ({
-      id: row.id,
-      at: row.at,
-      who: row.who as VaultWho,
-      sessionId: row.sessionId,
-      hostedId: row.hostedId,
-      act: row.act as VaultAct,
-      outcome: row.outcome === 'refused' ? 'refused' : 'ok',
-      vaultId: row.vaultId,
-      entryId: row.entryId,
-      entryName: row.entryName,
-      detail: row.detail,
-    }));
+    .map(
+      (row): VaultUse => ({
+        id: row.id,
+        at: row.at,
+        who: row.who as VaultWho,
+        sessionId: row.sessionId,
+        hostedId: row.hostedId,
+        act: row.act as VaultAct,
+        outcome: row.outcome === 'refused' ? 'refused' : 'ok',
+        vaultId: row.vaultId,
+        entryId: row.entryId,
+        entryName: row.entryName,
+        detail: row.detail,
+      }),
+    );
 }
