@@ -22,6 +22,27 @@ async function token(page: Page): Promise<Record<string, string>> {
   return { 'X-Vitrine-Token': token };
 }
 
+const hostedIds = async (page: Page) =>
+  (
+    (await (
+      await page.request.get('/api/hosted-sessions', { headers: await token(page) })
+    ).json()) as HostedSessionsResponse
+  ).sessions.map((s) => s.id);
+
+// Every session a test makes, by hand or by the master's own start, archived ones too, goes once
+// it ends: the specs after this one (keyboard-reach, terminal) count the sessions they start.
+let before = new Set<string>();
+test.beforeEach(async ({ page }) => {
+  before = new Set(await hostedIds(page));
+});
+test.afterEach(async ({ page }) => {
+  const headers = await token(page);
+  for (const id of await hostedIds(page)) {
+    if (!before.has(id)) await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
+  }
+  await expect.poll(async () => (await hostedIds(page)).sort()).toEqual([...before].sort());
+});
+
 async function ask(page: Page, words: string) {
   await box(page).fill(words);
   // Send waits for words and for the last answer to end.
@@ -54,7 +75,6 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
     data: { cwd: shop, title: 'Docs pass', cols: 100, rows: 30 },
   });
   expect(madeDocs.status()).toBe(201);
-  const docs = ((await madeDocs.json()) as HostedSessionResponse).session;
 
   // The sidebar's entry opens the page; G then M does too.
   await page.getByRole('link', { name: 'Master', exact: true }).click();
@@ -248,8 +268,6 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   const wide = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(wide).toBeLessThanOrEqual(390);
 
-  await page.request.delete(`/api/hosted-sessions/${notes.id}`, { headers });
-  await page.request.delete(`/api/hosted-sessions/${docs.id}`, { headers });
   expect(problems).toEqual([]);
 });
 
