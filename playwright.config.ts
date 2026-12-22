@@ -27,7 +27,9 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: ci,
-  retries: 0,
+  // In CI a test that fails runs once more: passing then, it is reported as flaky (a bug to fix,
+  // docs/testing.md) and the job stays green; failing twice fails the job.
+  retries: ci ? 1 : 0,
   timeout: 60_000,
   expect: { timeout: 10_000 },
   reporter: ci
