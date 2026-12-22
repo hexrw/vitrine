@@ -192,11 +192,26 @@ test('the board shows each session in its group, with the unread ones marked', a
     .filter({ has: page.getByRole('heading', { level: 1, name: having(SESSIONS.cart.name) }) })
     .getByRole('link', { name: 'Everything', exact: true });
   await back.waitFor();
-  const arrived = Date.now();
+  // Under the fade the browser hit-tests <html>, so the page itself says whether the press came
+  // during it: no clock on this side, whose round trips a slow machine stretches.
+  await page.evaluate(() => {
+    const w = window as unknown as { pressedUnderFade?: boolean };
+    addEventListener(
+      'pointerdown',
+      (e) => {
+        w.pressedUnderFade = e.target === document.documentElement;
+      },
+      { capture: true, once: true },
+    );
+  });
   const box = await back.boundingBox();
   if (!box) throw new Error('the Everything link has no box');
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  expect(Date.now() - arrived).toBeLessThan(150);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { pressedUnderFade?: boolean }).pressedUnderFade,
+    ),
+  ).toBe(true);
   await longFade.evaluate((style) => style.parentNode?.removeChild(style));
   await expect(page).toHaveURL('/everything');
   await expect(page.getByRole('button', { name: 'Unread 1' })).toBeVisible();
@@ -585,6 +600,28 @@ test('keyboard: the shortcuts overlay and a few shortcuts', async ({ page }) => 
 test('the shortcuts dialog shows as soon as its code is here, the first time too', async ({
   page,
 }) => {
+  // A Suspense boundary holds its content back on a timer: React reveals it from a setTimeout
+  // until 300 ms after its fallback showed. So a timer callback that puts the dialog in the page
+  // is that hold, however fast the machine draws it. Timers are wrapped before the app's code
+  // loads, so the setTimeout React keeps is the wrapper.
+  await page.addInitScript(() => {
+    const w = window as unknown as { shownByTimer?: number };
+    const dialog = () => document.querySelector('[role="dialog"]') !== null;
+    const set = window.setTimeout.bind(window);
+    const wrapped = (handler: TimerHandler, ms?: number, ...args: unknown[]) => {
+      if (typeof handler !== 'function') return set(handler, ms, ...args);
+      return set(
+        (...given: unknown[]) => {
+          const before = dialog();
+          handler(...given);
+          if (!before && dialog() && w.shownByTimer === undefined) w.shownByTimer = ms ?? 0;
+        },
+        ms,
+        ...args,
+      );
+    };
+    window.setTimeout = wrapped as typeof window.setTimeout;
+  });
   await board(page);
   // Each keydown's time, and when the dialog is first in the page, read in the page itself.
   await page.evaluate(() => {
@@ -605,11 +642,12 @@ test('the shortcuts dialog shows as soon as its code is here, the first time too
   // ? does nothing until the shortcut engine has loaded after the first paint: the press that
   // opens the dialog is its first open.
   await keysReady(page);
-  const waited = await page.evaluate(() => {
-    const w = window as unknown as { keyAt: number; shownAt: number };
-    return w.shownAt - w.keyAt;
+  const { waited, byTimer } = await page.evaluate(() => {
+    const w = window as unknown as { keyAt: number; shownAt: number; shownByTimer?: number };
+    return { waited: w.shownAt - w.keyAt, byTimer: w.shownByTimer ?? null };
   });
   test.info().annotations.push({ type: 'first open', description: `${Math.round(waited)} ms` });
-  // Its chunks arrive in a few milliseconds; a Suspense boundary would hold it back for 300 ms.
-  expect(waited).toBeLessThan(250);
+  // Its chunks arrive in a few milliseconds and it is drawn at once: nothing holds it back. (A
+  // time limit cannot tell: drawing it takes 100-150 ms on a slow machine, opened a second time.)
+  expect(byTimer, 'the dialog came from a timer, as a Suspense hold would put it').toBeNull();
 });

@@ -10,8 +10,8 @@
 // has ended and continues, and its compaction shows among the calls, by Claude, with a link to
 // the handoff on the session's page, in the Context group, and at 390 px.
 //
-// Runs after terminal.e2e.ts and todo.e2e.ts: the hosted session it starts leaves an ended
-// session on the board.
+// Runs after todo.e2e.ts and before terminal.e2e.ts, whose group (launchOptions) runs last
+// (docs/testing.md): the hosted session it starts leaves an ended session on the board.
 import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

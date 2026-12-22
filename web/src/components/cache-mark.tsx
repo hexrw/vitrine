@@ -115,9 +115,10 @@ export function CacheMark({
     );
   }
   // As tall as a line of the text around it, so a wrapped line it starts keeps its height; the
-  // bar's pill stays as tight as its focus ring.
+  // bar's pill stays as tight as its focus ring. The meta size alone: `text-xs` would bring its
+  // own 16 px line height into the line around it.
   const look = cn(
-    'inline-flex min-h-lh shrink-0 items-center gap-1 rounded-full font-medium text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+    'inline-flex min-h-lh shrink-0 items-center gap-1 rounded-full font-medium text-(length:--text-xs) tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
     focusable && 'leading-none',
     INK[state],
     className,

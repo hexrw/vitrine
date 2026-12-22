@@ -115,6 +115,8 @@ test('a hold taken and released by another process shows within 2 s, with who ho
 
   // What the page asks while the hold comes to show: the slot alone. A change of the slot that
   // had the page ask every answer again queued the slot's own behind the board's on a busy server.
+  // The slot may be asked twice: the command queues, then takes, and on a slow machine the
+  // server's change poll can fall between the two writes.
   const asked: string[] = [];
   page.on('request', (r) => {
     const path = new URL(r.url()).pathname;
@@ -128,7 +130,7 @@ test('a hold taken and released by another process shows within 2 s, with who ho
       name: new RegExp(`^Heavy slots: 1 of 2 held: ${SESSIONS.invoices.name} for `),
     }),
   ).toBeVisible({ timeout: 2000 });
-  expect(asked).toEqual(['/api/hosted-sessions/slot']);
+  expect(new Set(asked)).toEqual(new Set(['/api/hosted-sessions/slot']));
 
   await slot(['release', '--session', SESSIONS.invoices.id]);
   await expect(page.getByRole('button', { name: /^Heavy slots: 2 slots free/ })).toBeVisible({
