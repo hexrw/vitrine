@@ -51,7 +51,9 @@ export function PageFrame({
   // The simple mode has no Everything: the pages under it sit under Sessions (lib/modes.ts).
   const home = pageShows('/everything', useMode().ctx);
   return (
-    <>
+    // On a phone the page's one scrolling region, the header held at its top (app.css, "Scrolling
+    // on a phone"); at a desk no box at all, and the document scrolls.
+    <div data-page-scroll="page" data-scroll-restoration-id="page" className="contents">
       <AppHeader actions={actions} session={session}>
         <Breadcrumb>
           <BreadcrumbList className="flex-nowrap">
@@ -117,7 +119,7 @@ export function PageFrame({
           {children}
         </div>
       </div>
-    </>
+    </div>
   );
 }
 

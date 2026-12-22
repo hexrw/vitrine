@@ -30,6 +30,14 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate {
         view.backgroundColor = .systemGroupedBackground
         view.scrollView.backgroundColor = .systemGroupedBackground
         view.underPageBackgroundColor = .systemGroupedBackground
+        // On a phone the page scrolls inside itself and the document never does (the web app's
+        // app.css, "Scrolling on a phone"), so the document's scroll view neither bounces nor drags
+        // the whole page. The boxes inside the page keep their own scrolling. The web view sits
+        // inside the safe areas (RootView), so the automatic content inset adds nothing for them
+        // and stays as it is, as does WebKit's own room for the keyboard.
+        view.scrollView.bounces = false
+        view.scrollView.alwaysBounceVertical = false
+        view.scrollView.alwaysBounceHorizontal = false
         #if DEBUG
         view.isInspectable = true
         #endif

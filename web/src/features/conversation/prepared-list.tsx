@@ -2,7 +2,8 @@
 // compact list, folded into a count past three, each row its first line with Send now, Edit, Move
 // up and down and Delete as small buttons and all of them (Save too) in its menu: the "more"
 // button, a right-click, the menu key or a long press. The box runs every action (prompt-box.tsx);
-// nothing here sends by itself. Logic in lib/prepared-prompts.ts.
+// nothing here sends by itself. Logic in lib/prepared-prompts.ts. On a phone the list is always
+// folded and its count sits in the box's strip above the row (prompt-box.tsx), which unfolds it.
 import { ArrowUp, ChevronDown, ChevronUp, Pencil, Trash2 } from 'lucide-react';
 import type { RefObject } from 'react';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
@@ -34,6 +35,7 @@ export function PreparedList({
   saved,
   onAction,
   listRef,
+  phone,
 }: {
   list: readonly PreparedPrompt[];
   /** Unfolded, when there are more than three. */
@@ -45,10 +47,12 @@ export function PreparedList({
   saved: boolean;
   onAction: (action: PreparedAction, item: PreparedPrompt) => void;
   listRef?: RefObject<HTMLUListElement | null>;
+  /** On a phone: always folded, its count drawn by the box (the strip above the row). */
+  phone?: boolean;
 }) {
   const menu = useRowMenu<PreparedPrompt>((a, b) => a.id === b.id);
   if (list.length === 0) return null;
-  const folded = folds(list.length);
+  const folded = phone || folds(list.length);
   const shown = !folded || open;
   const small = (
     action: Exclude<PreparedAction, 'save'>,
@@ -77,7 +81,7 @@ export function PreparedList({
   };
   return (
     <Collapsible open={shown} onOpenChange={onOpen} data-prepared-list="">
-      {folded && (
+      {folded && !phone && (
         <CollapsibleTrigger asChild>
           <Button
             variant="ghost"

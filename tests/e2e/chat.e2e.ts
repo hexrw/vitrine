@@ -2320,3 +2320,89 @@ test('prepared and saved prompts: two set aside, the second sent, the first kept
   }
   expect(problems).toEqual([]);
 });
+
+test.describe('on a phone', () => {
+  test.use({
+    viewport: { width: 393, height: 852 },
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+  });
+
+  test('one press, one prompt: Enter and a tap on Send in one gesture, and a double tap, each reach the session once', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const problems: string[] = [];
+    page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+    const hosted = await hostedWith(page, 'Rye', (base) =>
+      line({
+        ...base,
+        type: 'user',
+        uuid: 'u-1',
+        timestamp: iso(0),
+        promptSource: 'typed',
+        origin: { kind: 'human' },
+        message: { role: 'user', content: 'What is rye?' },
+      }),
+    );
+    /**
+     * How many lines of the fake's terminal are exactly this reply: after its prompt mark ("> ")
+     * when the prompt came while the fake still worked (its echo then stood on a line of its own).
+     */
+    const replies = async (text: string) =>
+      (await screen(page))
+        .split('\n')
+        .filter((l) => l.trim().replace(/^> /, '') === `reply: ${text}`).length;
+    try {
+      await page.goto(`/sessions/${hosted.session.id}?pane=terminal`);
+      await shows(page, /fake claude \S+ ready/);
+      await page.goto(`/sessions/${hosted.session.id}?pane=chat`);
+      const chat = page.locator('[data-chat-view]');
+      const box = chat.getByRole('textbox', { name: 'Message Claude' });
+      await expect(chat.getByText('What is rye?')).toBeVisible();
+
+      // Both in one task, before the page draws again: the second meets the box still full and
+      // Send still enabled, as a tap's click can after the keyboard's Enter on a phone.
+      await box.fill('rye one');
+      await box.evaluate((el) => {
+        el.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+        );
+        el.closest('[data-chat-view]')
+          ?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')
+          ?.click();
+      });
+      await expect(box).toHaveValue('');
+      await expect(chat.locator('[data-chat-sent]', { hasText: 'rye one' })).toHaveCount(1);
+      // The daemon types a prompt, waits a moment, then presses Enter: another prompt sent within
+      // that moment runs into it on the same line (two presses, two prompts). So the first one is
+      // answered, typed with its Enter, before the next press.
+      await expect(chat.locator('[data-chat-sent="sending"]')).toHaveCount(0);
+
+      // A double tap on Send: two clicks in one task.
+      await box.fill('rye two');
+      await box.evaluate((el) => {
+        const send = el
+          .closest('[data-chat-view]')
+          ?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
+        send?.click();
+        send?.click();
+      });
+      await expect(box).toHaveValue('');
+      await expect(chat.locator('[data-chat-sent]', { hasText: 'rye two' })).toHaveCount(1);
+
+      // What the fake session received: each prompt once. Typed twice, a reply line would show
+      // twice, or once for the two run together, and no line would be this reply alone.
+      await page.goto(`/sessions/${hosted.session.id}?pane=terminal`);
+      await expect.poll(() => replies('rye two'), { timeout: 20_000 }).toBe(1);
+      await page.waitForTimeout(2000);
+      expect(await replies('rye one')).toBe(1);
+      expect(await replies('rye two')).toBe(1);
+    } finally {
+      await hosted.remove();
+    }
+    expect(problems).toEqual([]);
+  });
+});

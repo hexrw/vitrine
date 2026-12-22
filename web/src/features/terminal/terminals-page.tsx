@@ -1123,8 +1123,12 @@ export function TerminalsPage({
           </p>
         </div>
       )}
-      {/* Rows truncate to the list's width: it never scrolls sideways, at any width. */}
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pb-1.5">
+      {/* Rows truncate to the list's width: it never scrolls sideways, at any width. On a phone
+          the page's one scrolling region, under the filter (app.css, "Scrolling on a phone"). */}
+      <div
+        data-page-scroll="list"
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pb-1.5"
+      >
         {list.isPending ? (
           <div role="status" aria-label="Loading" className="grid gap-1 p-1">
             {[0, 1, 2, 3, 4, 5].map((i) => (

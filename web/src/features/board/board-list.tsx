@@ -5,6 +5,7 @@ import { KindCounts } from '@/components/kind-counts';
 import { SessionTitle } from '@/components/session-title';
 import { StatusDot } from '@/components/status-dot';
 import { Badge } from '@/components/ui/badge';
+import { pageVirtualizer } from '@/hooks/page-scroll';
 import { useScrollMargin } from '@/hooks/use-scroll-margin';
 import { type BoardEntry, STATUS_LABEL } from '@/lib/board';
 import { ago } from '@/lib/format';
@@ -33,6 +34,7 @@ export function BoardList({
   const bodyRef = useRef<HTMLTableSectionElement>(null);
   const scrollMargin = useScrollMargin(bodyRef);
   const virtualizer = useWindowVirtualizer({
+    ...pageVirtualizer(),
     count: entries.length,
     estimateSize: () => ROW_HEIGHT,
     getItemKey: (index) => entries[index]?.key ?? index,

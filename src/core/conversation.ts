@@ -24,6 +24,7 @@ import {
   realpathSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { withoutPasteMarks } from '../shared/chat.ts';
 import type {
   AskedQuestion,
   ChatCallItem,
@@ -570,7 +571,8 @@ class Builder {
     parsed.records.forEach((r, sub) => {
       switch (r.kind) {
         case 'prompt': {
-          const text = clip(r.text, PROMPT_CHARS);
+          // A multi-line prompt was typed as a paste: shown as written, without the markers.
+          const text = clip(withoutPasteMarks(r.text), PROMPT_CHARS);
           this.put({
             kind: 'prompt',
             id: `${uuid}:${sub}`,

@@ -21,6 +21,8 @@ The chat shows the session's conversation and a box that types into the session,
 
 What you write and do not send stays in the box, in this browser, when you switch view or session.
 
+On a phone the row under the conversation holds three things: **More for this message** (the +), the box and **Send**. The + opens **Attach a file**, **Saved prompts**, **Set aside this prompt** and, when there are some, **Prepared prompts**. While Claude works and the box is empty, the button at the right is **Interrupt**; once you write, it is **Send** again and **Interrupt** sits at the end of the line above the box.
+
 ## Attach a file
 
 Press **Attach a file**, or paste or drop it on the box: images, PDFs and text files up to 10 MB each. They go with the next message.

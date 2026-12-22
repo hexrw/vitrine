@@ -2,7 +2,7 @@
 // merged by cursor, older pages added, results put on their calls), the window of rows drawn,
 // the prompts sent and not yet seen in the transcript, the prompt box's history and state.
 // Plain data only: the components are in features/chat/.
-import { unlanded } from '@shared/chat';
+import { unlanded, withoutPasteMarks } from '@shared/chat';
 import type {
   ChatCallItem,
   ChatItem,
@@ -184,11 +184,17 @@ export interface SentPrompt {
   queued: boolean;
   state: 'sending' | 'sent' | 'failed';
   error?: string;
+  /** The press's one-time id (src/lib/send-once.ts), kept for Send again. */
+  sendId?: string;
 }
 
 const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-/** The prompts sent from here that the transcript does not show yet (or that failed). */
+/**
+ * The prompts sent from here that the transcript does not show yet (or that failed). Matched by
+ * their words, white space and Claude Code's paste markers aside: a multi-line prompt is typed as
+ * a paste and comes back between them.
+ */
 export function waitingPrompts(
   sent: readonly SentPrompt[],
   items: readonly ChatItem[],
@@ -197,9 +203,12 @@ export function waitingPrompts(
   const used = new Set<string>();
   return sent.filter((s) => {
     if (s.state === 'failed') return true;
-    const text = flat(s.text);
+    const text = flat(withoutPasteMarks(s.text));
     const seen = prompts.find(
-      (p) => !used.has(p.id) && (p.at === null || p.at >= s.at - 5000) && flat(p.text) === text,
+      (p) =>
+        !used.has(p.id) &&
+        (p.at === null || p.at >= s.at - 5000) &&
+        flat(withoutPasteMarks(p.text)) === text,
     );
     if (!seen) return true;
     used.add(seen.id);

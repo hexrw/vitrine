@@ -24,11 +24,31 @@
 // On the Master page (docs/master.md) @ picks a session as a chip (session-picker.tsx), nothing is
 // attached, the draft keeps the chips, and ⌥Enter runs the page's extra action (Send as mine),
 // which the costly-send confirm guards there instead of the send.
+//
+// On a phone (docs/web.md, "On a phone"; lib/phone-box.ts) the row holds three things, each 44 px
+// high: "+" opening a bottom sheet of what sits beside the desk's box (the same functions, under the
+// same names), the text box taking the rest of the width, and Send, or Interrupt while Claude works
+// and nothing is written. One state line above it (`phoneLine`, else the page's word while it
+// works) carries Interrupt once something is written; attached files and the prepared prompts'
+// count share one strip that scrolls sideways. At a desk the row is as it was.
 import type { ProjectRef } from '@shared/types';
-import { ArrowUp, Bookmark, FileText, ListPlus, Paperclip, Square, X } from 'lucide-react';
+import {
+  ArrowUp,
+  AtSign,
+  Bookmark,
+  FileText,
+  ListOrdered,
+  ListPlus,
+  type LucideIcon,
+  Paperclip,
+  Plus,
+  Square,
+  X,
+} from 'lucide-react';
 import {
   type KeyboardEvent,
   lazy,
+  type MouseEvent,
   type RefObject,
   Suspense,
   useEffect,
@@ -39,12 +59,14 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 import { attachFile, attachmentUrl, dropAttachment, readDraft } from '@/api/chat';
+import { SheetEntries, SheetMenu } from '@/components/sheet-menu';
 import { SkipToBox } from '@/components/skip-links';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useColdConfirm } from '@/features/chat/cold-confirm';
 import { ComposerMenu, type MenuChoice, useMenuChoices } from '@/features/chat/composer-menu';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { loadSavedPrompts } from '@/lazy';
 import { closesMenu, isImageName, sizeWords, tooBig, withAttachments } from '@/lib/attachments';
@@ -58,7 +80,15 @@ import {
 } from '@/lib/chat-draft';
 import { defaultActive, insertToken, menuFor, menuPick, tokenAt } from '@/lib/composer';
 import { type BoxState, canSend, historyStep } from '@/lib/conversation';
-import { BOX, PREPARED, SAVED } from '@/lib/glossary-chat';
+import { BOX, CHAT, PREPARED, SAVED } from '@/lib/glossary-chat';
+import {
+  type PlusId,
+  phonePlaceholder,
+  plusEntries,
+  rightControl,
+  stopOnLine,
+  waitsNote,
+} from '@/lib/phone-box';
 import {
   type BoxContent,
   firstLine,
@@ -73,6 +103,7 @@ import {
 import { type BoxConfig, mentionAt, pickMatches, withoutMention } from '@/lib/prompt-box';
 import { keyHint } from '@/lib/row-menu';
 import { insertAtCaret } from '@/lib/saved-prompts';
+import { InFlight } from '@/lib/send-once';
 import { cn } from '@/lib/utils';
 import { useOfferBoxActions } from './box-actions';
 import { JumpToEnd } from './follow-end';
@@ -85,6 +116,15 @@ const SaveDialog = lazy(() => loadSavedPrompts().then((m) => ({ default: m.SaveD
 
 const DRAFT_MS = 4000;
 const A = BOX.attach;
+
+/** The "+" sheet's entries' icons on a phone: the desk's buttons' own. */
+const PLUS_ICONS: Record<PlusId, LucideIcon> = {
+  pick: AtSign,
+  attach: Paperclip,
+  saved: Bookmark,
+  setAside: ListPlus,
+  prepared: ListOrdered,
+};
 
 interface Attached {
   key: number;
@@ -108,6 +148,8 @@ const newPreparedId = () => `p${Date.now().toString(36)}${(++preparedCounter).to
 export type Sent = void | Promise<boolean>;
 
 const NONE: readonly string[] = [];
+/** The key of the box's own send in its InFlight. */
+const OWN_SEND = 'own';
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 /** A conversation's draft as it was left (the Master page reads its chips from it too). */
@@ -169,7 +211,15 @@ const revoke = (preview: string | null) => {
 };
 
 /** A file above the box: its picture or mark, its name and size, Remove. */
-function AttachedChip({ file, onRemove }: { file: Attached; onRemove: () => void }) {
+function AttachedChip({
+  file,
+  onRemove,
+  className,
+}: {
+  file: Attached;
+  onRemove: () => void;
+  className?: string;
+}) {
   const failed = file.state === 'failed';
   return (
     <li
@@ -177,6 +227,7 @@ function AttachedChip({ file, onRemove }: { file: Attached; onRemove: () => void
       className={cn(
         'flex min-w-0 max-w-full items-center gap-2 rounded-lg border bg-card py-1 pr-1 pl-1.5 text-xs',
         failed && 'border-destructive/40',
+        className,
       )}
     >
       {file.preview ? (
@@ -212,6 +263,10 @@ export interface BoxWords {
   keys: string;
   stop: string;
   stopHint: string;
+  /** On a phone: the placeholder, one line (at most 28 characters). */
+  phonePlaceholder: string;
+  /** On a phone: the state line's word while the page works and gives no line of its own. */
+  working: string;
 }
 
 /** An action beside Send (Send as mine): a button under the box, and ⌥Enter. */
@@ -245,6 +300,7 @@ export function PromptBox({
   onText,
   fill = null,
   project = null,
+  phoneLine = null,
 }: {
   /** What this page's box offers (lib/prompt-box.ts). */
   box: BoxConfig;
@@ -285,12 +341,16 @@ export function PromptBox({
   fill?: { text: string; key: number } | null;
   /** The session's project: its saved prompts come first in the picker, Save offers it. */
   project?: Pick<ProjectRef, 'id' | 'name'> | null;
+  /** On a phone: the one state line above the row (what Claude does, its subagents); null: none. */
+  phoneLine?: string | null;
 }) {
   // This conversation's draft, as it was left.
   const [initial] = useState(() => (box.draft ? loadDraft(box.draft) : null));
   const [text, setText] = useState(initial?.text ?? '');
   const [at, setAt] = useState<number | null>(null);
   const typed = useRef('');
+  // The box's own send in flight until its answer: a second press meanwhile starts nothing.
+  const flight = useRef(new InFlight<boolean>());
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [restored, setRestored] = useState(false);
@@ -298,6 +358,9 @@ export function PromptBox({
   const [heldBack, setHeldBack] = useState(false);
   if (heldBack && !held) setHeldBack(false);
   const hint = useId();
+  // The phone's row (lib/phone-box.ts) and its "+" sheet.
+  const phone = usePhoneLayout();
+  const [plusOpen, setPlusOpen] = useState(false);
 
   // Files attached, kept by the server as they are added; sent as @path with the message.
   const [files, setFiles] = useState<Attached[]>(() =>
@@ -579,7 +642,12 @@ export function PromptBox({
     if (result instanceof Promise) void result.then((ok) => ok && empty());
     else empty();
   };
+  const holding = (result: Sent): Sent => {
+    if (result instanceof Promise) flight.current.hold(OWN_SEND, result);
+    return result;
+  };
   const send = () => {
+    if (flight.current.going(OWN_SEND)) return;
     if (held && (text.trim() || ready.length > 0)) setHeldBack(true);
     // The cold confirm arms last: only a send the box would make asks first.
     if ((!text.trim() && ready.length === 0) || adding || !sendable) return;
@@ -593,12 +661,12 @@ export function PromptBox({
           ),
         )
       : text;
-    sent(onSend(value));
+    sent(holding(onSend(value)));
   };
   const sendExtra = () => {
-    if (!extra || extra.disabled || !text.trim()) return;
+    if (!extra || extra.disabled || !text.trim() || flight.current.going(OWN_SEND)) return;
     if (box.cold === 'extra' && cold.stop(text)) return;
-    sent(extra.onSend(text));
+    sent(holding(extra.onSend(text)));
   };
 
   // ---------------------------------------------------------- prepared prompts
@@ -749,6 +817,22 @@ export function PromptBox({
     own.current?.focus();
   };
   boxActions.current = { setAside: setAsideNow, showPrepared, openPicker };
+  const openFiles = () => picker.current?.click();
+  // The "+" sheet on a phone runs the desk buttons' own functions. The file picker opens from the
+  // tap itself (a browser opens it only then); the others once the sheet has let the focus go, so
+  // what they focus (the box, a dialog, the prepared prompts) keeps it.
+  const runPlus = (id: PlusId) => {
+    if (id === 'attach') {
+      openFiles();
+      return;
+    }
+    window.setTimeout(() => {
+      if (id === 'pick') pressAt();
+      else if (id === 'saved') openPicker();
+      else if (id === 'setAside') setAsideNow();
+      else showPrepared();
+    }, 0);
+  };
 
   actPending.current = () => {
     if (!pending) return;
@@ -878,15 +962,17 @@ export function PromptBox({
     }
   };
 
-  const placeholder = words?.placeholder
-    ? words.placeholder
-    : held
-      ? BOX.placeholderHeld
-      : state === 'busy'
-        ? BOX.placeholderBusy
-        : state === 'asleep'
-          ? BOX.placeholderAsleep
-          : BOX.placeholder;
+  const placeholder = phone
+    ? phonePlaceholder({ held, state, page: words?.phonePlaceholder ?? words?.placeholder })
+    : words?.placeholder
+      ? words.placeholder
+      : held
+        ? BOX.placeholderHeld
+        : state === 'busy'
+          ? BOX.placeholderBusy
+          : state === 'asleep'
+            ? BOX.placeholderAsleep
+            : BOX.placeholder;
   // Waiting on a dialog: said here, unless the chat says what the terminal shows above the box.
   const blocked = state === 'waiting' && !held;
   const hasFiles = (types: readonly string[]) => types.includes('Files');
@@ -894,6 +980,208 @@ export function PromptBox({
     <p id={hint} className="px-1 text-xs text-muted-foreground max-sm:sr-only">
       {words?.keys ?? BOX.keys}
     </p>
+  );
+  const input = (
+    <Textarea
+      ref={(el) => {
+        own.current = el;
+        if (inputRef) inputRef.current = el;
+      }}
+      rows={1}
+      value={text}
+      data-chat-input=""
+      aria-label={words?.label ?? BOX.label}
+      aria-describedby={hint}
+      aria-keyshortcuts={extra ? 'Alt+Enter' : undefined}
+      // A text box still (its role and name are what people and specs find it by), with the
+      // menu's list named and its option followed as the arrows choose.
+      aria-autocomplete="list"
+      aria-controls={offered || listed ? menuId : undefined}
+      aria-activedescendant={
+        offered ? `${menuId}-${active}` : listed && current ? `${menuId}-${current.id}` : undefined
+      }
+      placeholder={placeholder}
+      onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+      // A pasted image or file is attached; pasted text goes in as text.
+      onPaste={(event) => {
+        const pasted = [...event.clipboardData.files];
+        if (pasted.length === 0 || !hostedId || !box.attach) return;
+        event.preventDefault();
+        attach(pasted);
+      }}
+      onChange={(event) => {
+        setCaret(event.target.selectionStart);
+        setText(event.target.value);
+        setPicked(null);
+        setOnMatch(0);
+        if (at !== null) setAt(null);
+        if (!event.target.value.trim()) setRestored(false);
+      }}
+      onKeyDown={onKey}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        setFocused(false);
+        // Where the caret was left, kept with the draft (a caret moved without keys or a
+        // click raises no select event).
+        setCaret(event.currentTarget.selectionStart);
+      }}
+      className={
+        phone
+          ? 'max-h-[164px] min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-card px-4 py-[9px] leading-6'
+          : 'max-h-48 min-h-10 resize-none rounded-xl bg-card py-2.5 text-[0.9375rem] md:text-[0.9375rem]'
+      }
+    />
+  );
+  const fileInput = (
+    <input
+      ref={picker}
+      type="file"
+      multiple
+      hidden
+      tabIndex={-1}
+      aria-hidden="true"
+      onChange={(event) => {
+        attach([...(event.target.files ?? [])]);
+        event.target.value = '';
+      }}
+    />
+  );
+
+  // ------------------------------------------------------------------ a phone
+  // A press on the row's buttons leaves the focus in the text box: the keyboard stays up, and the
+  // bar, which shows again once the box loses the focus, does not move the row under the finger
+  // between the press and its click.
+  const keepFocus = (event: MouseEvent<HTMLButtonElement>) => event.preventDefault();
+  const empty = !text.trim() && ready.length === 0;
+  const row = { busy: state === 'busy', empty };
+  const stopWord = words?.stop ?? BOX.interrupt;
+  const stopHint = words?.stopHint ?? BOX.interruptHint;
+  const plus = phone
+    ? plusEntries(box, {
+        empty,
+        prepared: box.prepare ? prepared.length : 0,
+        pick: sessions ? sessions.words.pick : null,
+      })
+    : [];
+  const lineText = phoneLine ?? (row.busy ? (words?.working ?? CHAT.working) : null);
+  const lineStop = stopOnLine(row);
+  const note = waitsNote({ ...row, queues: box.terminal });
+  // Attached files and the prepared prompts' count: one strip that scrolls sideways, when either.
+  const phoneStrip = (files.length > 0 || (box.prepare && prepared.length > 0)) && (
+    <div
+      data-phone-strip=""
+      className="-mx-1 flex min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain px-1 [scrollbar-width:none]"
+    >
+      {box.prepare && prepared.length > 0 && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-9 shrink-0 gap-1.5 rounded-full px-3 text-muted-foreground text-xs"
+          aria-expanded={preparedOpen}
+          data-prepared-count={prepared.length}
+          onClick={() => (preparedOpen ? setPreparedOpen(false) : showPrepared())}
+        >
+          <ListOrdered aria-hidden="true" />
+          {PREPARED.count(prepared.length)}
+        </Button>
+      )}
+      {files.length > 0 && (
+        <ul aria-label={A.list} className="flex shrink-0 gap-1.5">
+          {files.map((file) => (
+            <AttachedChip
+              key={file.key}
+              file={file}
+              onRemove={() => removeFile(file)}
+              className="max-w-60 shrink-0"
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+  // The one state line (Interrupt at its end once something is written), then the quiet note.
+  const phoneLines = (
+    <>
+      {(lineText || lineStop) && (
+        <div
+          data-phone-state=""
+          className="flex min-h-6 min-w-0 items-center gap-2 px-1 text-muted-foreground text-xs"
+        >
+          {row.busy && <Spinner className="size-3 shrink-0 text-mark-busy" aria-hidden="true" />}
+          <span role="status" className="min-w-0 flex-1 truncate" title={lineText ?? undefined}>
+            {lineText}
+          </span>
+          {lineStop && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-my-2.5 h-11 shrink-0 px-2.5 font-medium text-foreground text-xs"
+              title={stopHint}
+              data-chat-interrupt=""
+              data-phone-line-stop=""
+              onMouseDown={keepFocus}
+              onClick={onInterrupt}
+            >
+              {stopWord}
+            </Button>
+          )}
+        </div>
+      )}
+      {note && (
+        <p data-phone-note="" className="truncate px-1 text-muted-foreground text-xs leading-5">
+          {note}
+        </p>
+      )}
+    </>
+  );
+  // The row: "+", the text box, and Send or Interrupt; 44 px each.
+  const phoneRow = (
+    <div data-phone-row="" className="flex items-end gap-2">
+      {plus.length > 0 && (
+        <Button
+          variant="secondary"
+          size="icon"
+          className="size-11 shrink-0 rounded-full"
+          aria-label={BOX.phone.plus}
+          title={BOX.phone.plus}
+          aria-haspopup="dialog"
+          aria-expanded={plusOpen}
+          data-phone-plus=""
+          onMouseDown={keepFocus}
+          onClick={() => setPlusOpen(true)}
+        >
+          <Plus aria-hidden="true" className="size-5" />
+        </Button>
+      )}
+      {input}
+      {rightControl(row) === 'stop' ? (
+        <Button
+          size="icon"
+          className="size-11 shrink-0 rounded-full bg-foreground text-background hover:bg-foreground/90"
+          aria-label={stopWord}
+          title={stopHint}
+          data-chat-interrupt=""
+          onMouseDown={keepFocus}
+          onClick={onInterrupt}
+        >
+          <Square aria-hidden="true" className="size-3.5 fill-current" />
+        </Button>
+      ) : (
+        <Button
+          ref={box.cold === 'send' ? cold.sendRef : undefined}
+          size="icon"
+          className="size-11 shrink-0 rounded-full"
+          aria-label={(box.cold === 'send' && cold.send?.label) || BOX.send}
+          title={(box.cold === 'send' && cold.send?.title) || BOX.send}
+          disabled={empty || adding || !sendable}
+          data-phone-send=""
+          onMouseDown={keepFocus}
+          onClick={send}
+        >
+          <ArrowUp aria-hidden="true" className="size-5" />
+        </Button>
+      )}
+    </div>
   );
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: files dropped on the box are attached (Attach a file does it by keys)
@@ -967,152 +1255,104 @@ export function PromptBox({
           saved={box.saved}
           onAction={preparedAction}
           listRef={preparedList}
+          phone={phone || undefined}
         />
       )}
-      {files.length > 0 && (
-        <ul aria-label={A.list} className="flex flex-wrap gap-1.5">
-          {files.map((file) => (
-            <AttachedChip key={file.key} file={file} onRemove={() => removeFile(file)} />
-          ))}
-        </ul>
-      )}
+      {phone
+        ? phoneStrip
+        : files.length > 0 && (
+            <ul aria-label={A.list} className="flex flex-wrap gap-1.5">
+              {files.map((file) => (
+                <AttachedChip key={file.key} file={file} onRemove={() => removeFile(file)} />
+              ))}
+            </ul>
+          )}
       {sessions && <PickedChips sessions={sessions} />}
-      <div className="flex items-end gap-2">
-        {jump && (
-          <JumpToEnd onJump={jump} className="size-10 shrink-0 rounded-xl shadow-none sm:hidden" />
-        )}
-        {sessions && <PickButton label={sessions.words.pick} onPress={pressAt} />}
-        <Textarea
-          ref={(el) => {
-            own.current = el;
-            if (inputRef) inputRef.current = el;
-          }}
-          rows={1}
-          value={text}
-          data-chat-input=""
-          aria-label={words?.label ?? BOX.label}
-          aria-describedby={hint}
-          aria-keyshortcuts={extra ? 'Alt+Enter' : undefined}
-          // A text box still (its role and name are what people and specs find it by), with the
-          // menu's list named and its option followed as the arrows choose.
-          aria-autocomplete="list"
-          aria-controls={offered || listed ? menuId : undefined}
-          aria-activedescendant={
-            offered
-              ? `${menuId}-${active}`
-              : listed && current
-                ? `${menuId}-${current.id}`
-                : undefined
-          }
-          placeholder={placeholder}
-          onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-          // A pasted image or file is attached; pasted text goes in as text.
-          onPaste={(event) => {
-            const pasted = [...event.clipboardData.files];
-            if (pasted.length === 0 || !hostedId || !box.attach) return;
-            event.preventDefault();
-            attach(pasted);
-          }}
-          onChange={(event) => {
-            setCaret(event.target.selectionStart);
-            setText(event.target.value);
-            setPicked(null);
-            setOnMatch(0);
-            if (at !== null) setAt(null);
-            if (!event.target.value.trim()) setRestored(false);
-          }}
-          onKeyDown={onKey}
-          onFocus={() => setFocused(true)}
-          onBlur={(event) => {
-            setFocused(false);
-            // Where the caret was left, kept with the draft (a caret moved without keys or a
-            // click raises no select event).
-            setCaret(event.currentTarget.selectionStart);
-          }}
-          className="max-h-48 min-h-10 resize-none rounded-xl bg-card py-2.5 text-[0.9375rem] md:text-[0.9375rem]"
-        />
-        {state === 'busy' && (
-          <Button
-            variant="outline"
-            className="h-10 shrink-0 gap-1.5 rounded-xl"
-            title={words?.stopHint ?? BOX.interruptHint}
-            data-chat-interrupt=""
-            onClick={onInterrupt}
-          >
-            <Square aria-hidden="true" className="size-3 fill-current" />
-            <span className="max-sm:sr-only">{words?.stop ?? BOX.interrupt}</span>
-          </Button>
-        )}
-        {box.attach && (
-          <>
-            <input
-              ref={picker}
-              type="file"
-              multiple
-              hidden
-              tabIndex={-1}
-              aria-hidden="true"
-              onChange={(event) => {
-                attach([...(event.target.files ?? [])]);
-                event.target.value = '';
-              }}
+      {phone && phoneLines}
+      {phone ? (
+        phoneRow
+      ) : (
+        <div className="flex items-end gap-2">
+          {jump && (
+            <JumpToEnd
+              onJump={jump}
+              className="size-10 shrink-0 rounded-xl shadow-none sm:hidden"
             />
+          )}
+          {sessions && <PickButton label={sessions.words.pick} onPress={pressAt} />}
+          {input}
+          {state === 'busy' && (
+            <Button
+              variant="outline"
+              className="h-10 shrink-0 gap-1.5 rounded-xl"
+              title={words?.stopHint ?? BOX.interruptHint}
+              data-chat-interrupt=""
+              onClick={onInterrupt}
+            >
+              <Square aria-hidden="true" className="size-3 fill-current" />
+              <span className="max-sm:sr-only">{words?.stop ?? BOX.interrupt}</span>
+            </Button>
+          )}
+          {box.attach && (
+            <>
+              {fileInput}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-10 shrink-0 rounded-xl text-muted-foreground"
+                aria-label={A.action}
+                title={`${A.action}: ${A.hint}`}
+                data-attach=""
+                onClick={openFiles}
+              >
+                <Paperclip aria-hidden="true" />
+              </Button>
+            </>
+          )}
+          {box.saved && (
             <Button
               variant="ghost"
               size="icon"
               className="size-10 shrink-0 rounded-xl text-muted-foreground"
-              aria-label={A.action}
-              title={`${A.action}: ${A.hint}`}
-              data-attach=""
-              onClick={() => picker.current?.click()}
+              aria-label={SAVED.picker}
+              aria-keyshortcuts="Meta+Shift+S Control+Shift+S"
+              aria-haspopup="dialog"
+              title={`${SAVED.picker}: ${SAVED.pickerHint} (${keyHint({ shortcut: 'terminals.savedPrompts' }, mac)})`}
+              data-saved-prompts=""
+              onClick={openPicker}
             >
-              <Paperclip aria-hidden="true" />
+              <Bookmark aria-hidden="true" />
             </Button>
-          </>
-        )}
-        {box.saved && (
+          )}
+          {box.prepare && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-10 shrink-0 rounded-xl text-muted-foreground"
+              aria-label={PREPARED.setAside}
+              aria-keyshortcuts="Meta+Shift+Enter Control+Shift+Enter"
+              title={`${PREPARED.setAside}: ${PREPARED.setAsideHint} (${keyHint({ shortcut: 'terminals.setAside' }, mac)})`}
+              data-set-aside=""
+              disabled={!text.trim() && ready.length === 0}
+              onClick={setAsideNow}
+            >
+              <ListPlus aria-hidden="true" />
+            </Button>
+          )}
+          {/* Send anyway while the cold confirm asks: the same button, the same size. */}
           <Button
-            variant="ghost"
+            ref={box.cold === 'send' ? cold.sendRef : undefined}
             size="icon"
-            className="size-10 shrink-0 rounded-xl text-muted-foreground"
-            aria-label={SAVED.picker}
-            aria-keyshortcuts="Meta+Shift+S Control+Shift+S"
-            aria-haspopup="dialog"
-            title={`${SAVED.picker}: ${SAVED.pickerHint} (${keyHint({ shortcut: 'terminals.savedPrompts' }, mac)})`}
-            data-saved-prompts=""
-            onClick={openPicker}
+            className="size-10 shrink-0 rounded-xl"
+            aria-label={(box.cold === 'send' && cold.send?.label) || BOX.send}
+            title={(box.cold === 'send' && cold.send?.title) || BOX.send}
+            disabled={(!text.trim() && ready.length === 0) || adding || !sendable}
+            onClick={send}
           >
-            <Bookmark aria-hidden="true" />
+            <ArrowUp aria-hidden="true" />
           </Button>
-        )}
-        {box.prepare && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-10 shrink-0 rounded-xl text-muted-foreground"
-            aria-label={PREPARED.setAside}
-            aria-keyshortcuts="Meta+Shift+Enter Control+Shift+Enter"
-            title={`${PREPARED.setAside}: ${PREPARED.setAsideHint} (${keyHint({ shortcut: 'terminals.setAside' }, mac)})`}
-            data-set-aside=""
-            disabled={!text.trim() && ready.length === 0}
-            onClick={setAsideNow}
-          >
-            <ListPlus aria-hidden="true" />
-          </Button>
-        )}
-        {/* Send anyway while the cold confirm asks: the same button, the same size. */}
-        <Button
-          ref={box.cold === 'send' ? cold.sendRef : undefined}
-          size="icon"
-          className="size-10 shrink-0 rounded-xl"
-          aria-label={(box.cold === 'send' && cold.send?.label) || BOX.send}
-          title={(box.cold === 'send' && cold.send?.title) || BOX.send}
-          disabled={(!text.trim() && ready.length === 0) || adding || !sendable}
-          onClick={send}
-        >
-          <ArrowUp aria-hidden="true" />
-        </Button>
-      </div>
+        </div>
+      )}
       {extra ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           {keysLine}
@@ -1134,6 +1374,12 @@ export function PromptBox({
         keysLine
       )}
       {cold.strip}
+      {phone && box.attach && fileInput}
+      {phone && plus.length > 0 && (
+        <SheetMenu open={plusOpen} onOpenChange={setPlusOpen} label={BOX.phone.plus}>
+          <SheetEntries<PlusId> entries={plus} run={runPlus} icons={PLUS_ICONS} />
+        </SheetMenu>
+      )}
       {picking && (
         <Suspense fallback={null}>
           <SavedPicker

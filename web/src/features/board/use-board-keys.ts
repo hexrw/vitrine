@@ -1,6 +1,7 @@
 import type { SessionStatus } from '@shared/types';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
+import { scrollPageBy, scrollPageTo } from '@/hooks/page-scroll';
 import {
   type BoardEntry,
   type Grouping,
@@ -125,7 +126,7 @@ function readLanes(defs: readonly LaneDef[]): Lane[] {
 function focusEl(el: HTMLElement, layout: BoardLayout) {
   el.focus({ preventScroll: true });
   const delta = revealDelta(frameOf(el).getBoundingClientRect(), viewBounds(layout));
-  if (delta !== 0) window.scrollBy(0, delta);
+  if (delta !== 0) scrollPageBy(delta);
 }
 
 const sessionsOf = (entry: BoardEntry) =>
@@ -475,7 +476,7 @@ export function useBoardKeys({
         void navigate({ to: '/everything', search: {} });
         return;
       }
-      window.scrollTo(0, 0);
+      scrollPageTo(0);
       if (board) {
         const map = grid();
         const first = firstStop(map);

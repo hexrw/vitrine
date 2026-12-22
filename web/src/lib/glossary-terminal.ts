@@ -763,6 +763,8 @@ export const LIFECYCLE = {
   archived: 'Archived',
   /** The chat box of an archived session: sending brings it back, then wakes it. */
   archivedSend: 'Archived: sending brings it back',
+  /** The same on a phone, where a placeholder holds one line (at most 28 characters). */
+  archivedSendShort: 'Archived: sending revives it',
   removed: 'Removed',
   /** Why it sleeps or ended, said after the state. */
   sleptIdle: (hours: number) => `Slept after ${hours} h idle`,

@@ -122,7 +122,10 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
     await page.keyboard.press('ArrowUp');
     await expect(first).toBeFocused();
     await page.keyboard.press('ArrowRight');
-    const more = page.getByRole('button', { name: `${name}: more` });
+    // The row's own: the open session's bar has a "more" of the same name.
+    const more = first
+      .locator('xpath=ancestor::li[1]')
+      .getByRole('button', { name: `${name}: more` });
     await expect(more).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('menu')).toHaveAccessibleName(`Actions for ${name}`);
