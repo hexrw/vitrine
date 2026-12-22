@@ -196,7 +196,7 @@ const nameIndex = (names: readonly string[], word: string): number =>
 /** What the typed words give: their weekdays, months, numbers, hours and minutes. */
 function typedFacts(typed: string, now: number, tz: string) {
   const text = typed.toLowerCase();
-  const words = text.match(/[a-z]+|\d+/g) ?? [];
+  const words: string[] = text.match(/[a-z]+|\d+/g) ?? [];
   const has = (w: string) => words.includes(w);
   const numbers = new Set<number>();
   words.forEach((w, i) => {

@@ -508,11 +508,12 @@ describe('vitrine access', () => {
   });
 
   test('a page or a proxy is refused', async () => {
-    for (const extra of [
+    const extras: Record<string, string>[] = [
       { Origin: base },
       { 'Sec-Fetch-Site': 'same-origin' },
       { 'X-Forwarded-For': '10.0.0.9' },
-    ]) {
+    ];
+    for (const extra of extras) {
       const res = await fetch(`${base}/api/access?q=jira`, {
         headers: { 'x-vitrine-token': TOKEN, ...extra },
       });

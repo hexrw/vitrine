@@ -43,7 +43,7 @@ const withGroups = (list: List, groups: SessionGroup[]): List => ({ ...list, gro
 export function useGroupWrites() {
   const client = useQueryClient();
   const settle = () => client.invalidateQueries({ queryKey: HOSTED_KEY });
-  const undoOnError = { onError: (_e: unknown, _v: unknown, undo?: () => void) => undo?.() };
+  const undoOnError = { onError: (_e: Error, _v: unknown, undo?: () => void) => undo?.() };
 
   const create = useMutation({
     mutationFn: (body: SessionGroupCreate) =>

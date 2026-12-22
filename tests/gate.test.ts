@@ -877,14 +877,15 @@ describe('the server with remote access on (test only)', () => {
 
   test('no refused answer carries a secret, whichever check refused', async () => {
     const secrets = [hookSecret(), BOARD, terminal];
-    for (const change of [
+    const changes: Record<string, string | null>[] = [
       { Cookie: null },
       { 'Tailscale-User-Login': 'someone@example.com' },
       { 'X-Forwarded-Proto': 'http' },
       { 'Tailscale-Funnel-Request': '?1' },
       { Origin: 'https://evil.example' },
       { 'X-Vitrine-Token': null },
-    ]) {
+    ];
+    for (const change of changes) {
       for (const path of ['/api/hosted-sessions/token', '/api/chat/hooks', '/api/settings']) {
         const res = await device('GET', path, change);
         // Let in (the token's own route needs no token): what a device may read, checked above.

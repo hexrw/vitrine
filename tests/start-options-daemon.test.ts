@@ -11,7 +11,7 @@ import { getHosted, listHosted } from '../src/core/hosted.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { call, DaemonError } from '../src/daemon/client.ts';
 import { type CreateParams, START_OPTIONS_FEATURE } from '../src/daemon/protocol.ts';
-import type { HostedSession } from '../src/shared/types.ts';
+import type { HostedSession, HostedStartOptions } from '../src/shared/types.ts';
 import { type Daemon, sandbox, startDaemon, until } from './sessions-env.ts';
 
 // Real processes and terminals: slower machines (CI) need more than the default 5 s.
@@ -90,7 +90,11 @@ describe('a create', () => {
   test('options asked for are kept with the session and given again at every start', async () => {
     const cwd = folder('optioned');
     const other = folder('optioned-docs');
-    const startOptions = { permissionMode: 'plan', effort: 'high', addDirs: [other] } as const;
+    const startOptions: HostedStartOptions = {
+      permissionMode: 'plan',
+      effort: 'high',
+      addDirs: [other],
+    };
     const session = await call('create', { cwd, title: 'optioned', prompt: 'go', startOptions });
     const options = ['--permission-mode', 'plan', '--effort', 'high', `--add-dir=${other}`];
     expect(await started(cwd)).toEqual([...options, 'go']);

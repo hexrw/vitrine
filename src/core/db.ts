@@ -1,8 +1,9 @@
 // The one place that knows the store is SQLite: opening it, migrations,
 // transactions. Everything else goes through Drizzle and stays portable.
-import { Database } from 'bun:sqlite';
+import { type Changes, Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
+import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { thumbnailSize } from './media.ts';
 import { dbPath, filesDir } from './paths.ts';
 import { forgetThrowawayProjects } from './projects.ts';
@@ -872,7 +873,16 @@ function addDecision(db: Db): void {
 /** The user_version a database has once every migration has run. */
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
-const connect = (sqlite: Database) => Object.assign(drizzle(sqlite, { schema }), { sqlite });
+/**
+ * Drizzle's database over the store. Its bun:sqlite driver answers a query's `run()` with the
+ * statement's bun:sqlite `Changes` (the prepared query returns `stmt.run(...)`), while its
+ * BunSQLiteDatabase types that answer `void`: named here as it is, so a write can tell how many
+ * rows it changed. Through `unknown`, since TypeScript holds `void` and `Changes` apart.
+ */
+type Drizzle = BaseSQLiteDatabase<'sync', Changes, typeof schema>;
+
+const connect = (sqlite: Database) =>
+  Object.assign(drizzle(sqlite, { schema }) as unknown as Drizzle, { sqlite });
 
 export type Db = ReturnType<typeof connect>;
 

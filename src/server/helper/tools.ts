@@ -245,7 +245,7 @@ function hostedTitle(h: HostedSession): string {
   const title = sessionTitle({
     id: h.id,
     givenTitle: titleGiven(h, h.boardTitle, h.claudeTitle),
-    name: h.claudeTitle,
+    name: h.claudeTitle ?? null,
     cwd: h.cwd,
   });
   return clip(title, 120) ?? title;

@@ -355,7 +355,7 @@ describe('the routes', () => {
     const long = await call('POST', path(), {
       body: { title: 'Long', instructions: 'x'.repeat(6_001) },
     });
-    expect(long).toEqual({
+    expect<{ status: number; body: unknown }>(long).toEqual({
       status: 400,
       body: { error: 'instructions take at most 6,000 characters (these have 6,001)' },
     });
