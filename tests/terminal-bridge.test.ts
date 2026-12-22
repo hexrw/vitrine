@@ -590,9 +590,9 @@ describe('the gate in front of the terminal WebSocket', () => {
     if (id) await api(`/${id}`, { method: 'DELETE' });
   });
 
-  /** The opcodes of the whole WebSocket frames in what the server sent after its 101. */
-  function opcodes(bytes: Buffer): number[] {
-    const found: number[] = [];
+  /** The whole WebSocket frames in what the server sent after its 101 (unmasked). */
+  function frames(bytes: Buffer): { op: number; payload: Buffer }[] {
+    const found: { op: number; payload: Buffer }[] = [];
     let i = 0;
     while (i + 2 <= bytes.length) {
       const op = bytes.readUInt8(i) & 0x0f;
@@ -608,11 +608,14 @@ describe('the gate in front of the terminal WebSocket', () => {
         at += 8;
       }
       if (at + length > bytes.length) break;
-      found.push(op);
+      found.push({ op, payload: bytes.subarray(at, at + length) });
       i = at + length;
     }
     return found;
   }
+
+  /** The opcodes of the whole WebSocket frames in what the server sent after its 101. */
+  const opcodes = (bytes: Buffer): number[] => frames(bytes).map((f) => f.op);
 
   /**
    * An upgrade as the proxy brings a paired device's, on its own connection, with headers
@@ -622,11 +625,14 @@ describe('the gate in front of the terminal WebSocket', () => {
   function upgrade(
     change: Record<string, string | null> = {},
     query = `token=${token}`,
+    session = id,
   ): Promise<{
     status: number;
     closed: Promise<void>;
     end: () => void;
     send: (text: string) => void;
+    /** The JSON messages the server sent so far. */
+    texts: () => { t: string; [key: string]: unknown }[];
   }> {
     const headers: Record<string, string> = {
       Host: NAME,
@@ -646,7 +652,7 @@ describe('the gate in front of the terminal WebSocket', () => {
       else headers[key] = value;
     }
     const head = [
-      `GET /api/hosted-sessions/${id}/terminal?${query} HTTP/1.1`,
+      `GET /api/hosted-sessions/${session}/terminal?${query} HTTP/1.1`,
       ...Object.entries(headers).map(([key, value]) => `${key}: ${value}`),
       '',
       '',
@@ -657,6 +663,14 @@ describe('the gate in front of the terminal WebSocket', () => {
       let socket: ReturnType<typeof connect> | null = null;
       const statusOf = (all: Buffer) =>
         Number(/^HTTP\/1\.1 (\d{3})/.exec(all.toString('latin1'))?.[1] ?? 0);
+      const texts = () => {
+        const all = Buffer.concat(chunks);
+        const end = all.indexOf('\r\n\r\n');
+        if (end < 0) return [];
+        return frames(all.subarray(end + 4))
+          .filter((f) => f.op === 1)
+          .map((f) => JSON.parse(f.payload.toString('utf8')) as { t: string });
+      };
       const closed = new Promise<void>((onClosed) => {
         socket = connect(Number(gated.port), '127.0.0.1', () => socket?.write(head));
         socket.on('error', () => {});
@@ -672,6 +686,7 @@ describe('the gate in front of the terminal WebSocket', () => {
               closed,
               end: () => socket?.destroy(),
               send: (text) => socket?.write(masked(text)),
+              texts,
             });
           }
           if (opcodes(all.subarray(end + 4)).includes(8)) onClosed();
@@ -684,6 +699,7 @@ describe('the gate in front of the terminal WebSocket', () => {
               closed,
               end: () => {},
               send: () => {},
+              texts,
             });
           }
           onClosed();
@@ -775,6 +791,197 @@ describe('the gate in front of the terminal WebSocket', () => {
     expect(await Promise.all([outcome(first), outcome(second)])).toEqual(['closed', 'open']);
     first.end();
     second.end();
+  });
+
+  /**
+   * Fit to this phone (docs/remote.md, src/server/phone-fit.ts): a viewer on this machine at its
+   * size, and every size the terminal was said to have since, as "COLSxROWS".
+   */
+  async function macViewer(session: string, cols: number, rows: number) {
+    const own = `127.0.0.1:${gated.port}`;
+    const ws = new WebSocket(
+      `ws://${own}/api/hosted-sessions/${session}/terminal?token=${token}&cols=${cols}&rows=${rows}`,
+      { headers: { Origin: `http://${own}` } },
+    );
+    const sizes: string[] = [];
+    ws.onmessage = (e) => {
+      if (typeof e.data !== 'string') return;
+      const m = JSON.parse(e.data) as { t: string; cols?: number; rows?: number };
+      if (m.t === 'size') sizes.push(`${m.cols}x${m.rows}`);
+    };
+    await until(() => sizes.includes(`${cols}x${rows}`), 'the Mac viewer at its size');
+    return { ws, last: () => sizes.at(-1) };
+  }
+
+  /** A paired device's terminal, attached (told the size), and what it was told of its fit. */
+  async function phoneViewer(change: Record<string, string | null> = {}, session = id) {
+    const phone = await upgrade(change, `token=${token}`, session);
+    expect(phone.status).toBe(101);
+    await until(() => phone.texts().some((m) => m.t === 'size'), 'the phone attached');
+    const fitted = () =>
+      phone
+        .texts()
+        .filter((m) => m.t === 'fit')
+        .map((m) => m.fitted);
+    return { ...phone, fitted };
+  }
+
+  const fit = (cols: number, rows: number) =>
+    JSON.stringify({ t: 'resize', cols, rows, fit: true });
+  const back = JSON.stringify({ t: 'resize', cols: 0, rows: 0, fit: false });
+
+  test("Fit to this phone: a device's plain resize stays dropped; the explicit fit sizes the terminal and Back gives the size before back", async () => {
+    const mac = await macViewer(id, 100, 30);
+    const phone = await phoneViewer();
+    phone.send(JSON.stringify({ t: 'resize', cols: 41, rows: 12 }));
+    await Bun.sleep(500);
+    expect(mac.last()).toBe('100x30');
+    phone.send(fit(42, 14));
+    await until(() => mac.last() === '42x14', 'the terminal at the phone’s size');
+    await until(() => phone.fitted().at(-1) === true, 'the phone told it is fitted');
+    phone.send(back);
+    await until(() => mac.last() === '100x30', 'the size from before');
+    await until(() => phone.fitted().at(-1) === false, 'the phone told it is not');
+    phone.end();
+    mac.ws.close();
+  });
+
+  test('Fit to this phone: the device’s connection ending gives the size from before back', async () => {
+    const mac = await macViewer(id, 100, 30);
+    const phone = await phoneViewer();
+    phone.send(fit(42, 14));
+    await until(() => mac.last() === '42x14', 'the terminal at the phone’s size');
+    phone.end();
+    await until(() => mac.last() === '100x30', 'the size from before, the phone gone');
+    mac.ws.close();
+  });
+
+  test('Fit to this phone: a viewer on the Mac that resizes or types takes the size; the fit ends with nothing to give back', async () => {
+    const mac = await macViewer(id, 100, 30);
+    const phone = await phoneViewer();
+    phone.send(fit(42, 14));
+    await until(() => mac.last() === '42x14', 'the terminal at the phone’s size');
+    mac.ws.send(JSON.stringify({ t: 'resize', cols: 90, rows: 25 }));
+    await until(() => mac.last() === '90x25', 'the Mac viewer’s size');
+    await until(() => phone.fitted().at(-1) === false, 'the phone told its fit ended');
+    // Back and the phone leaving change nothing now: the Mac's size holds.
+    phone.send(back);
+    await Bun.sleep(500);
+    expect(mac.last()).toBe('90x25');
+    // Typing on the Mac takes it back the same way.
+    phone.send(fit(42, 14));
+    await until(() => mac.last() === '42x14', 'fitted again');
+    mac.ws.send(new Uint8Array([2, 0x20]));
+    await until(() => mac.last() === '90x25', 'the Mac viewer typed');
+    await until(() => phone.fitted().at(-1) === false, 'the phone told again');
+    phone.end();
+    await Bun.sleep(500);
+    expect(mac.last()).toBe('90x25');
+    mac.ws.close();
+  });
+
+  test('Fit to this phone: another device can neither give back nor fit a terminal it is not attached to', async () => {
+    const mac = await macViewer(id, 100, 30);
+    const phone = await phoneViewer();
+    phone.send(fit(42, 14));
+    await until(() => mac.last() === '42x14', 'the terminal at the phone’s size');
+    const other = `${DEVICE_COOKIE}=${createDevice(db, { name: 'Tablet 2', login: OWNER }).token}`;
+    // On the same session, not holding the fit: its Back gives nothing back.
+    const tablet = await phoneViewer({ Cookie: other });
+    tablet.send(back);
+    await until(() => tablet.fitted().at(-1) === false, 'the tablet answered');
+    await Bun.sleep(300);
+    expect(mac.last()).toBe('42x14');
+    tablet.end();
+    // On another session: what it asks reaches only the terminal its socket is attached to.
+    const cwd = join(box.work, 'gated-2');
+    mkdirSync(cwd, { recursive: true });
+    const made = await api('', { method: 'POST', body: JSON.stringify({ cwd, title: 'Gated 2' }) });
+    expect(made.status).toBe(201);
+    const id2 = ((await made.json()) as HostedSessionResponse).session.id;
+    try {
+      const elsewhere = await phoneViewer({ Cookie: other }, id2);
+      elsewhere.send(back);
+      elsewhere.send(fit(30, 10));
+      await until(() => elsewhere.fitted().at(-1) === true, 'its own session fitted');
+      expect(mac.last()).toBe('42x14');
+      elsewhere.end();
+    } finally {
+      await api(`/${id2}`, { method: 'DELETE' });
+    }
+    phone.end();
+    await until(() => mac.last() === '100x30', 'the size from before');
+    mac.ws.close();
+  });
+
+  test('Fit to this phone: a size no phone or tablet has is refused, and the terminal keeps its own', async () => {
+    const mac = await macViewer(id, 100, 30);
+    const phone = await phoneViewer();
+    const asked = [
+      [1, 1],
+      [500, 300],
+      [19, 14],
+      [42, 4],
+      [251, 40],
+      [80, 121],
+    ];
+    for (const [cols, rows] of asked) phone.send(fit(cols ?? 0, rows ?? 0));
+    await until(() => phone.fitted().length >= asked.length, 'each ask answered');
+    expect(phone.fitted()).toEqual(asked.map(() => false));
+    await Bun.sleep(300);
+    expect(mac.last()).toBe('100x30');
+    // A phone's own size still fits.
+    phone.send(fit(42, 14));
+    await until(() => mac.last() === '42x14', 'the terminal at the phone’s size');
+    phone.end();
+    await until(() => mac.last() === '100x30', 'the size from before');
+    mac.ws.close();
+  });
+
+  test('Fit to this phone: a fit and its end are in the device’s record of writes', async () => {
+    const mac = await macViewer(id, 100, 30);
+    const phone = await phoneViewer();
+    const deviceId = deviceBook(db).find(cookie.slice(DEVICE_COOKIE.length + 1))?.id ?? '';
+    const path = `/api/hosted-sessions/${id}/terminal/fit`;
+    const records = (p: string) =>
+      deviceActions(db, deviceId)
+        .filter((a) => a.path === p)
+        .map((a) => `${a.method} ${a.sessionId} ${a.status}`);
+    const before = { fit: records(path).length, end: records(`${path}/end`).length };
+    // Asked, then given back with Back.
+    phone.send(fit(42, 14));
+    await until(() => mac.last() === '42x14', 'the terminal at the phone’s size');
+    phone.send(back);
+    await until(() => mac.last() === '100x30', 'the size from before');
+    // Asked again, then given back as its connection ends.
+    phone.send(fit(42, 14));
+    await until(() => mac.last() === '42x14', 'fitted again');
+    phone.end();
+    await until(() => mac.last() === '100x30', 'the size from before, the phone gone');
+    await until(() => records(`${path}/end`).length === before.end + 2, 'both ends recorded');
+    expect(records(path).slice(0, 2)).toEqual([`WS ${id} 202`, `WS ${id} 202`]);
+    expect(records(`${path}/end`).slice(0, 2)).toEqual([`WS ${id} 200`, `WS ${id} 200`]);
+    mac.ws.close();
+  });
+
+  test('Fit to this phone: a second device’s fit takes over, and the size before stays the Mac’s', async () => {
+    const mac = await macViewer(id, 100, 30);
+    const phone = await phoneViewer();
+    phone.send(fit(42, 14));
+    await until(() => mac.last() === '42x14', 'the first phone’s size');
+    const other = `${DEVICE_COOKIE}=${createDevice(db, { name: 'Tablet 3', login: OWNER }).token}`;
+    const tablet = await phoneViewer({ Cookie: other });
+    tablet.send(fit(60, 20));
+    await until(() => mac.last() === '60x20', 'the later device’s size');
+    await until(() => phone.fitted().at(-1) === false, 'the first phone told its fit ended');
+    // The first phone holds nothing now: its leaving gives nothing back.
+    phone.end();
+    await Bun.sleep(300);
+    expect(mac.last()).toBe('60x20');
+    tablet.send(back);
+    await until(() => mac.last() === '100x30', 'the Mac’s size, not the first phone’s');
+    tablet.end();
+    mac.ws.close();
   });
 
   test('10 off: an open WebSocket of a device closes when remote access goes off', async () => {

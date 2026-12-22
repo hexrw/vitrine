@@ -45,6 +45,11 @@ export interface TerminalSink {
   snapshot(bytes: Uint8Array, size: TerminalSize | null): void;
   state(session: HostedSession): void;
   exit(info: ExitInfo): void;
+  /**
+   * Fit to this phone (lib/phone-fit.ts): whether the terminal is at this device's size, as the
+   * server said it; false as the socket goes (the server gave the size back as it ended).
+   */
+  fitted?(fitted: boolean): void;
 }
 
 /** The part of a WebSocket the connection uses. */
@@ -176,6 +181,22 @@ export class TerminalConnection {
     return this.#sendRaw(encodeMessage({ t: 'resize', cols: size.cols, rows: size.rows }));
   }
 
+  /**
+   * Fit to this phone (docs/remote.md): a paired device asks for the terminal at `size`, or with
+   * null gives the size back. The one resize a device sends, and only when asked; returns whether
+   * it went out. The server answers with `fit`.
+   */
+  fit(size: TerminalSize | null): boolean {
+    if (!this.#deps.holdSize) return false;
+    return this.#sendRaw(
+      encodeMessage(
+        size
+          ? { t: 'resize', cols: size.cols, rows: size.rows, fit: true }
+          : { t: 'resize', cols: 0, rows: 0, fit: false },
+      ),
+    );
+  }
+
   requestSnapshot(): void {
     this.#sendRaw(encodeMessage({ t: 'snapshot' }));
   }
@@ -202,6 +223,8 @@ export class TerminalConnection {
     this.#socket = null;
     this.#generation++;
     if (!socket) return;
+    // The server gives a fitted size back as the socket ends.
+    this.#sink.fitted?.(false);
     socket.onopen = null;
     socket.onmessage = null;
     socket.onclose = null;
@@ -271,7 +294,8 @@ export class TerminalConnection {
         } else if (m.t === 'size') {
           this.#lastSize = { cols: m.cols, rows: m.rows };
           this.#sink.size(this.#lastSize);
-        } else if (m.t === 'state') this.#sink.state(m.session);
+        } else if (m.t === 'fit') this.#sink.fitted?.(m.fitted);
+        else if (m.t === 'state') this.#sink.state(m.session);
         else if (m.t === 'exit') {
           this.#sink.exit({ code: m.code, signal: m.signal, stopped: m.stopped === true });
         } else if (m.t === 'removed') removed = true;
@@ -282,6 +306,7 @@ export class TerminalConnection {
     socket.onclose = (event) => {
       if (!current()) return;
       this.#socket = null;
+      this.#sink.fitted?.(false);
       if (removed) {
         this.#link('removed', null);
         return;

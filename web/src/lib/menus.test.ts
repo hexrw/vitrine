@@ -18,7 +18,7 @@ import { EVERYTHING, IMPROVE_ACTIONS, SWITCHER } from './glossary';
 import { CHAT } from './glossary-chat';
 import { DECIDE, IMPROVE } from './glossary-improvements';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
-import { AFTER_SLEEP } from './glossary-terminal';
+import { AFTER_SLEEP, PHONE_FIT } from './glossary-terminal';
 import { CONNECTIONS } from './glossary-tickets';
 import { MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
 import {
@@ -714,6 +714,39 @@ describe("a phone's header menu: the views", () => {
       'chat',
       'terminal',
     ]);
+  });
+});
+
+describe('Fit to this phone, where a person looks', () => {
+  const fitIn = (over: Partial<SessionMenuContext>, s = hosted()) =>
+    sessionMenu(s, ctx({ open: true, view: 'terminal', ...over })).find((e) => e.id === 'fitPhone');
+  test('in the open session’s menu on a paired device, with its terminal in view and running', () => {
+    expect(fitIn({ phoneFit: { fitted: false } })).toMatchObject({
+      label: PHONE_FIT.fit,
+      name: PHONE_FIT.fit,
+      group: 'open',
+    });
+    // Fitted, the same entry gives the size back, under the same name.
+    expect(fitIn({ phoneFit: { fitted: true } })).toMatchObject({
+      label: PHONE_FIT.back,
+      name: PHONE_FIT.fit,
+    });
+  });
+  test('nowhere else: not a paired device, a row not open, the chat in view, a sleeping session', () => {
+    expect(fitIn({ phoneFit: null })).toBeUndefined();
+    expect(fitIn({ phoneFit: { fitted: false }, open: false })).toBeUndefined();
+    expect(fitIn({ phoneFit: { fitted: false }, view: 'chat' })).toBeUndefined();
+    expect(
+      fitIn({ phoneFit: { fitted: false } }, hosted({ state: 'sleeping', status: null })),
+    ).toBeUndefined();
+  });
+  test('the bar’s sheet and the palette list it, from the same menu', () => {
+    const bar = barMenu(hosted(), {
+      ...ctx({ open: true, view: 'terminal', phoneFit: { fitted: false } }),
+      selection: false,
+      asShown: false,
+    });
+    expect(bar.some((e) => e.id === 'fitPhone')).toBe(true);
   });
 });
 

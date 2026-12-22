@@ -1754,3 +1754,18 @@ html[data-phone] :is([data-todo], [data-notification]) .truncate {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* The terminal on a phone (docs/web.md, "On a phone"; features/terminal/key-row.tsx): the key row
+   scrolls sideways inside itself when a narrow phone cannot fit it, and nothing else does; a long
+   press on a key repeats it (an arrow) instead of selecting its text or opening the browser's
+   callout; a double tap on a key is two keys, not a zoom. */
+html[data-phone] [data-key-row] {
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+html[data-phone] [data-key-row] [data-key] {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}

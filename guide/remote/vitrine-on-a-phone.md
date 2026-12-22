@@ -1,9 +1,9 @@
 ---
 title: Vitrine on a phone
-summary: How Vitrine looks and works on a paired phone: the bar at the bottom, Sessions as home, and menus as sheets.
+summary: How Vitrine looks and works on a paired phone: the bar at the bottom, Sessions as home, menus as sheets, and the terminal's keys.
 section: Remote access
 order: 825
-keywords: [phone, on my phone, use vitrine on my phone, mobile, phone layout, bottom bar, mobile view, iphone, android, more, menu, sheet, refresh, pull to refresh, small screen]
+keywords: [phone, on my phone, use vitrine on my phone, mobile, phone layout, bottom bar, mobile view, iphone, android, more, menu, sheet, refresh, pull to refresh, small screen, terminal keys, esc, tab, ctrl, arrows, key row, fit to this phone, terminal too small, resize terminal on phone]
 since: 2026-12
 ---
 
@@ -23,6 +23,17 @@ Vitrine opens on **Sessions**: the list at full width, with **All**, **Running**
 
 A session fills the screen. Its header keeps the way back, its title and one menu, **Views and actions**: the views (**Overview**, **Chat**, **Terminal**) above the session's own actions. The message box stays at the bottom, above the keyboard. Permission prompts, questions and plans span the width, with large buttons.
 
+## The terminal
+
+The **Terminal** view puts a row of keys under the terminal, above the keyboard: **Esc**, **Tab**, **Ctrl**, the four arrows, **Enter** and **More keys** (⋯). Each sends what the same key sends at the Mac. Tap the terminal to bring the keyboard up.
+
+- **Ctrl** stays on for one key: tap it, then type a letter, and the letter goes with Ctrl (Ctrl, then c, interrupts). Tap it again to let it go without a key.
+- Hold an arrow to repeat it.
+- **More keys** opens a sheet with **Ctrl+C**, **Ctrl+D**, **Ctrl+L**, **Ctrl+R**, **Shift+Tab**, **Page Up**, **Page Down**, **Home**, **End** and **Paste**, which pastes what the phone copied.
+- If the phone cannot fit the whole row, slide it sideways.
+
+The terminal shows at the Mac's size, so you may need to scroll it or pinch to zoom. To read it at the phone's size, choose **Fit to this phone** in the session's menu or in **More keys**. The Mac then shows the terminal narrow, and a line under the terminal says so. It goes back to the Mac's size when you choose **Back to the Mac’s size**, when you leave the terminal or put the phone away, or as soon as someone types or resizes the terminal at the Mac.
+
 ## Menus and buttons
 
 - Every row's menu opens as a sheet from the bottom, with the same entries as at the desk. A long press on a row opens it too.
@@ -35,6 +46,6 @@ When you come back to Vitrine after the phone's screen was off or you used anoth
 
 ## Not there yet
 
-The terminal has no row of extra keys (Esc, Tab, Ctrl, the arrows), there is no swiping on To do, and the layout is made for a phone held upright.
+There is no swiping on To do, and the layout is made for a phone held upright.
 
 Related: [What a paired device can and cannot do](what-a-paired-device-can-do.md), [The iPhone app](../iphone/the-iphone-app.md).

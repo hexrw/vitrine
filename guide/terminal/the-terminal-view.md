@@ -38,6 +38,6 @@ Font, size, cursor, scrollback and colours are in Settings, **Terminal**; change
 
 ## A phone
 
-A phone never changes the Mac's terminal size; it shows the same screen.
+A phone shows the same screen, at the Mac's size, with a row of keys a phone's keyboard lacks (**Esc**, **Tab**, **Ctrl**, the arrows, **Enter**, **More keys**). It never changes the Mac's terminal size unless you choose **Fit to this phone**, which lasts until you choose **Back to the Mac’s size**, leave the terminal, or someone types or resizes it at the Mac ([Vitrine on a phone](../remote/vitrine-on-a-phone.md)).
 
 From a terminal on the Mac: `vitrine session attach <id>` shows a session here; Ctrl+\ detaches.

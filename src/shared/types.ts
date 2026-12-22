@@ -5278,10 +5278,22 @@ export type HostedTerminalServerMessage =
   /** `stopped`: someone asked it to stop (code and signal are then how it took it). */
   | { t: 'exit'; code: number | null; signal: string | null; stopped?: boolean }
   | { t: 'removed' }
-  | { t: 'error'; message: string };
+  | { t: 'error'; message: string }
+  /**
+   * Fit to this phone (docs/remote.md): whether the terminal is at this paired device's size now,
+   * sent to that device only. False once it gave the size back (Back to the Mac's size) or a
+   * viewer on the Mac took the size again. An older server never sends it.
+   */
+  | { t: 'fit'; fitted: boolean };
 
 export type HostedTerminalClientMessage =
-  | { t: 'resize'; cols: number; rows: number }
+  /**
+   * This viewer's size. A paired device's is dropped, unless `fit` says otherwise (docs/remote.md):
+   * `fit: true` asks for the terminal at this size, the server keeping the size before; `fit:
+   * false` gives that size back (cols and rows are then not read). Only a paired device's `fit`
+   * counts; an older server drops a device's resize whatever it says.
+   */
+  | { t: 'resize'; cols: number; rows: number; fit?: boolean }
   /** Ask for a fresh snapshot. */
   | { t: 'snapshot' }
   | { t: 'detach' };

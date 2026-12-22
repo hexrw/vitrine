@@ -193,6 +193,7 @@ import { HerdrDialog } from './herdr-dialog';
 import { KeepAwakeMark } from './keep-awake-mark';
 import { ListControls } from './list-controls';
 import { NewSessionDialog } from './new-session-dialog';
+import { usePhoneFit } from './phone-fit-store';
 import { RenameField } from './rename-field';
 import { type GroupActions, rowLink, SessionList, type SessionListActions } from './session-list';
 import { BarMenuEntries, OfferSessionActions } from './session-menu';
@@ -426,6 +427,8 @@ export function TerminalsPage({
   const forScreen = screenFor !== null && screenFor.id === id;
   const paneView: PaneView = forScreen ? 'terminal' : storedPane;
   const chat = paneView === 'chat';
+  // Fit to this phone, offered by the terminal on a paired device (phone-fit-store.ts).
+  const phoneFit = usePhoneFit(current?.id);
   const screenGone =
     screenFor !== null &&
     (screenFor.id !== id || current?.state !== 'running' || current.status !== 'waiting');
@@ -1258,6 +1261,7 @@ export function TerminalsPage({
         list: listState,
         view: paneView,
         groups: groupsOf(of),
+        phoneFit,
       }}
       actions={actions}
       startRename={(s) => {
@@ -1762,6 +1766,7 @@ export function TerminalsPage({
           list: listState,
           view: paneView,
           groups: current ? groupsOf(current) : undefined,
+          phoneFit,
         }}
         actions={actions}
         startRename={(s) => setBarRenaming(s.id)}

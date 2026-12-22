@@ -30,11 +30,13 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { ErrorDetails } from '@/features/errors/error-details';
 import { errorView } from '@/features/errors/view';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { cleanSelection, type ScreenRow, shownText } from '@/lib/clean-copy';
 import { ERRORS } from '@/lib/glossary-errors';
-import { COPY, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
+import { COPY, KEY_ROW, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { endedLabel } from '@/lib/hosted';
+import { ctrlAfter, type RowEntry, rowKeyBytes, withCtrl } from '@/lib/phone-keys';
 import type { CopyFormat } from '@/lib/reply-pieces';
 import {
   type ExitInfo,
@@ -49,6 +51,8 @@ import { elsewhereNote } from '@/lib/where-running';
 import { isPairedDevice } from '../remote/caller';
 import { onMac } from '../shortcuts/keys-view';
 import { putOnClipboard } from './clipboard';
+import { KeyRow } from './key-row';
+import { fitHeard, offerFit, toggleFit, usePhoneFit } from './phone-fit-store';
 import { contrastNow, useTerminalLook } from './terminal-look';
 
 const PALETTE: [keyof ITheme, string][] = [
@@ -258,6 +262,27 @@ export function TerminalView({
     hint?: boolean;
   } | null>(null);
   const action = useHostedAction();
+  // On a phone (docs/web.md, "On a phone"): the key row under the terminal with its sticky Ctrl,
+  // a tap that brings the keyboard up, the last lines kept in view, and Fit to this phone on a
+  // paired device (phone-fit-store.ts).
+  const phone = usePhoneLayout();
+  const phoneRef = useRef(phone);
+  useEffect(() => {
+    phoneRef.current = phone;
+  });
+  const [ctrl, setCtrlShown] = useState(false);
+  const ctrlRef = useRef(false);
+  const setCtrl = (on: boolean) => {
+    ctrlRef.current = on;
+    setCtrlShown(on);
+  };
+  const fit = usePhoneFit(sessionId);
+  /** The box scrolled to its end: on a phone it stays there as the box gets shorter. */
+  const stickRef = useRef(true);
+  const keepBottom = () => {
+    const screen = screenRef.current;
+    if (screen && phoneRef.current && stickRef.current) screen.scrollTop = screen.scrollHeight;
+  };
 
   useEffect(() => {
     if (!notice) return;
@@ -494,12 +519,35 @@ export function TerminalView({
     textarea?.addEventListener('focus', onFocus);
     textarea?.addEventListener('blur', onBlur);
 
-    const data = term.onData((d) => connRef.current?.input(d));
+    const data = term.onData((d) => {
+      // The key row's sticky Ctrl: the next key typed goes with it (lib/phone-keys.ts). A mouse
+      // report (a tap while the program takes the mouse) passes and leaves it on.
+      if (ctrlRef.current && !d.startsWith('\x1b[<') && !d.startsWith('\x1b[M')) {
+        setCtrl(false);
+        const got = withCtrl(d);
+        if ('send' in got) connRef.current?.input(got.send);
+        else say(TERMINAL.suspendHeld, true);
+        return;
+      }
+      connRef.current?.input(d);
+    });
     const binary = term.onBinary((d) => connRef.current?.binary(d));
+
+    // A phone: a tap on the terminal takes the focus, which brings the keyboard up; the box keeps
+    // its end in view as the keyboard makes it shorter, unless it was scrolled up.
+    const onTap = () => {
+      if (phoneRef.current) term.focus();
+    };
+    const onScroll = () => {
+      stickRef.current = screen.scrollHeight - screen.scrollTop - screen.clientHeight < 24;
+    };
+    screen.addEventListener('click', onTap);
+    screen.addEventListener('scroll', onScroll, { passive: true });
 
     // The box changed: claimed only while this viewer is the one typing.
     let timer = 0;
     const observer = new ResizeObserver(() => {
+      keepBottom();
       window.clearTimeout(timer);
       timer = window.setTimeout(() => checkSize(focusedRef.current), 120);
     });
@@ -527,6 +575,8 @@ export function TerminalView({
       screen.removeEventListener('keydown', keepKeys);
       screen.removeEventListener('mousedown', onMouseDown, true);
       screen.removeEventListener('copy', onCopy, true);
+      screen.removeEventListener('click', onTap);
+      screen.removeEventListener('scroll', onScroll);
       termRef.current = null;
       fitRef.current = null;
       term.dispose();
@@ -543,6 +593,8 @@ export function TerminalView({
     setPainted(false);
     setSession(null);
     setExit(null);
+    setCtrl(false);
+    stickRef.current = true;
     setLink({ state: 'connecting', detail: null });
     const conn = new TerminalConnection(
       {
@@ -568,7 +620,10 @@ export function TerminalView({
           if (size && (term.cols !== size.cols || term.rows !== size.rows)) {
             term.resize(size.cols, size.rows);
           }
-          term.write(bytes, () => setPainted(true));
+          term.write(bytes, () => {
+            setPainted(true);
+            keepBottom();
+          });
         },
         state: (s) => {
           setSession(s);
@@ -576,6 +631,7 @@ export function TerminalView({
           callbacks.current.onSession?.(s);
         },
         exit: (info) => setExit(info),
+        fitted: (fitted) => fitHeard(sessionId, { t: 'server', fitted }),
       },
       {
         token: (fresh) => terminalToken(fresh),
@@ -589,16 +645,51 @@ export function TerminalView({
       },
     );
     connRef.current = conn;
+    // Fit to this phone, on a paired device: the phone's columns and rows as this box holds them.
+    const unoffer = isPairedDevice()
+      ? offerFit(sessionId, (want) => {
+          if (!want) return conn.fit(null);
+          const size = fitSize();
+          return size !== null && conn.fit(size);
+        })
+      : null;
     conn.start();
     // A remote client's page lets the socket go while hidden and attaches again, with a fresh
     // snapshot, as it shows (api/page-shown.ts).
     const release = holdStream({ close: () => conn.pause(), open: () => conn.resume() });
     return () => {
+      unoffer?.();
       release();
       conn.close();
       if (connRef.current === conn) connRef.current = null;
     };
   }, [sessionId]);
+
+  /** A key of the phone's key row or its sheet: the bytes the desk's key sends. */
+  const sendKey = (entry: RowEntry) => {
+    const term = termRef.current;
+    if (!term) return;
+    const got = rowKeyBytes(entry, ctrlRef.current, term.modes.applicationCursorKeysMode);
+    setCtrl(ctrlAfter(ctrlRef.current, 'sent'));
+    if (!got) return;
+    if ('send' in got) term.input(got.send);
+    else say(TERMINAL.suspendHeld, true);
+  };
+
+  /** Paste from the key row's sheet: read in the tap, pasted as the desk's paste is. */
+  const pasteKey = () => {
+    setCtrl(false);
+    const term = termRef.current;
+    const read = navigator.clipboard?.readText?.();
+    if (!term || !read) {
+      say(KEY_ROW.pasteRefused, true);
+      return;
+    }
+    read.then(
+      (text) => (text ? term.paste(text) : say(KEY_ROW.pasteRefused, true)),
+      () => say(KEY_ROW.pasteRefused, true),
+    );
+  };
 
   const run = (what: 'wake' | 'stop') => {
     action.reset();
@@ -742,7 +833,8 @@ export function TerminalView({
           </p>
         )}
 
-        {link.state === 'live' && !fits && shown && (
+        {/* A paired device never sizes the terminal this way: Fit to this phone is its way. */}
+        {link.state === 'live' && !fits && shown && !isPairedDevice() && (
           <button
             type="button"
             onClick={() => {
@@ -755,6 +847,17 @@ export function TerminalView({
           </button>
         )}
       </div>
+
+      {phone && session?.state === 'running' && (
+        <KeyRow
+          ctrl={ctrl}
+          onKey={sendKey}
+          onCtrl={() => setCtrl(ctrlAfter(ctrlRef.current, 'tap'))}
+          onPaste={pasteKey}
+          fit={fit}
+          onFit={() => toggleFit(sessionId)}
+        />
+      )}
 
       {ended &&
         !(neverRan && elsewhere) &&
