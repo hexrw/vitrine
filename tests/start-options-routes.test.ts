@@ -18,7 +18,7 @@ import {
 } from '../src/daemon/protocol.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
 import { RESTART_FIRST } from '../src/shared/start-options.ts';
-import type { StartOptionsResponse } from '../src/shared/types.ts';
+import type { HostedStartOptions, StartOptionsResponse } from '../src/shared/types.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'vitrine-start-options-'));
 process.env.VITRINE_HOME = join(root, 'data');
@@ -134,7 +134,7 @@ afterAll(() => {
 
 describe('the create route', () => {
   test('options asked for go to the daemon as asked, checked for their form', async () => {
-    const asked = { permissionMode: 'plan', effort: 'high', addDirs: [work] };
+    const asked: HostedStartOptions = { permissionMode: 'plan', effort: 'high', addDirs: [work] };
     expect((await create({ startOptions: asked })).status).toBe(201);
     expect(created.at(-1)?.startOptions).toEqual(asked);
     // Claude Code's own default is left out of the record.

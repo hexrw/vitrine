@@ -202,7 +202,7 @@ export function TodoRow({
         {view === 'open' && onTodo ? (
           <Checkbox
             checked={selected}
-            onCheckedChange={(on) => onSelect(on === true)}
+            onCheckedChange={(on) => onSelect?.(on === true)}
             aria-label={`Select “${r.text}”`}
             className="mt-1"
           />

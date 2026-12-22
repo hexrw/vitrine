@@ -55,7 +55,7 @@ describe('the registry', () => {
         expect(choice.description.length).toBeGreaterThan(10);
       }
     }
-    expect(PERMISSION_MODES.map((m) => m.value).sort()).toEqual(
+    expect(PERMISSION_MODES.map((m): string => m.value).sort()).toEqual(
       ['acceptEdits', 'auto', 'bypassPermissions', 'dontAsk', 'manual', 'plan'].sort(),
     );
     expect(EFFORTS.map((e) => e.value)).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
@@ -181,11 +181,11 @@ describe('claude’s arguments', () => {
   });
 
   test('all together, in the registry’s order, whatever order they were given in', () => {
-    const startOptions = {
+    const startOptions: HostedStartOptions = {
       addDirs: [dirA, dirB],
       effort: 'low',
       permissionMode: 'acceptEdits',
-    } as const;
+    };
     const options = [
       '--permission-mode',
       'acceptEdits',
@@ -378,11 +378,12 @@ describe('vitrine session new’s flags', () => {
   });
 
   test('inside a hosted session each flag is refused: the owner chooses', () => {
-    for (const values of [
+    const flags: Record<string, string | string[]>[] = [
       { 'permission-mode': 'bypassPermissions' },
       { effort: 'max' },
       { 'add-dir': [dirA] },
-    ]) {
+    ];
+    for (const values of flags) {
       try {
         startOptionsOf(input(values), {}, { [TERMINAL_ENV]: 'fx-hosted' });
         throw new Error('not refused');

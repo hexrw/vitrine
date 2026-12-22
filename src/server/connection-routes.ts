@@ -27,6 +27,7 @@ import {
 import {
   basicAuth,
   type CheckOptions,
+  type ConnectionKind,
   checkJiraLogin,
   checkTokenLogin,
   composioLogin,
@@ -90,7 +91,7 @@ export function sharedCredentials(): Credentials {
 }
 const FORGES: readonly string[] = ['github', 'gitlab'];
 const isForge = (p: string): p is ForgeKind => FORGES.includes(p);
-const isProvider = (p: string): p is ConnectionProvider => p === 'jira' || isForge(p);
+const isProvider = (p: string): p is ConnectionKind => p === 'jira' || isForge(p);
 const NAME: Record<ConnectionProvider, string> = {
   github: 'GitHub',
   gitlab: 'GitLab',

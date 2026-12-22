@@ -54,7 +54,7 @@ describe('the bar', () => {
 });
 
 describe("More's sheet", () => {
-  const ids = (ctx: ModeContext, on = { master: true, helper: true }) =>
+  const ids = (ctx: ModeContext, on = { master: true, helper: true }): string[] =>
     moreEntries(ctx, on).map((e) => (e.kind === 'action' ? e.id : e.page));
   test('the simple mode: New session, Search, the palette, its pages, the helper, Settings, the theme and Refresh', () => {
     expect(ids(SIMPLE)).toEqual([

@@ -502,13 +502,14 @@ function typable(text: string): string {
   return text;
 }
 
-interface SendArgs {
+// A type literal, not an interface: the tool's parsed input (a string-keyed record) casts to it.
+type SendArgs = {
   sessions: string[];
   text: string;
   why: string;
   quoteOwner?: boolean;
   forward?: { from: string; words: string };
-}
+};
 
 /**
  * send_message: the marked text, to each session named. A session Vitrine does not run, or one a

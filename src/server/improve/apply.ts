@@ -99,7 +99,8 @@ export type Where =
       /** The file as the new session finds it from its folder. */
       file: string;
     }
-  | { how: 'copy' | 'refused'; label: string; why: string };
+  | { how: 'copy'; label: string; why: string }
+  | { how: 'refused'; label: string; why: string };
 
 export const COPY_SETTING =
   'A setting is changed by you in Settings; it is not applied here: copy the text.';

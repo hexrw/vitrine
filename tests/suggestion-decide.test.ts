@@ -423,11 +423,12 @@ describe('the routes', () => {
     const a = app();
     const { run, ids } = batch([{}, {}]);
     const [first, second] = ids as [string, string];
-    for (const headers of [
+    const callers: Record<string, string>[] = [
       { 'content-type': 'application/json' },
       { 'sec-fetch-site': 'cross-site', 'content-type': 'application/json' },
       { 'sec-fetch-site': 'same-site', 'content-type': 'application/json' },
-    ]) {
+    ];
+    for (const headers of callers) {
       const refused = await decide(a, first, { decision: 'approve' }, headers);
       expect(refused.status).toBe(403);
       expect(((await refused.json()) as { error: string }).error).toBe(DECIDE_OWNER_ONLY);

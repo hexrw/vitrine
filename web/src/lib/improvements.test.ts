@@ -455,7 +455,7 @@ describe('applying', () => {
         change('a', 'approved', FILE, { ...applied, undoneAt: 9, undoneHow: 'restored' }),
         true,
       ),
-    ).toEqual({ kind: 'undone', at: 9, how: DECIDE.undoneHow.restored });
+    ).toEqual({ kind: 'undone', at: 9, how: DECIDE.undoneHow.restored ?? '' });
     expect(applyState(change('a', 'proposed', FILE), true)).toBeNull();
   });
 

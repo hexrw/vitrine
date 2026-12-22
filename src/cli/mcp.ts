@@ -357,7 +357,9 @@ const SESSION_ID = /^[\w.-]+$/;
 
 /** Serves MCP over the given lines until the input ends; calls still waiting stop then. */
 export async function serveMcp(io: McpIo): Promise<void> {
-  let db: Db | null = null;
+  // Opened on first need by the closures below. Widened from its `null` start, which TypeScript
+  // would still assume at the end: it does not follow assignments made inside closures.
+  let db = null as Db | null;
   const calls = new Map<string | number, AbortController>();
   const pending = new Set<Promise<void>>();
   const send = (message: Json) => io.write(JSON.stringify({ jsonrpc: '2.0', ...message }));

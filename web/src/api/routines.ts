@@ -76,7 +76,13 @@ export type RoutineCall = 'run' | 'pause' | 'resume' | 'accept' | 'dismiss' | 'd
 export function useRoutineCall() {
   const refresh = useRefresh();
   return useMutation({
-    mutationFn: ({ id, call }: { id: string; call: RoutineCall }) =>
+    mutationFn: ({
+      id,
+      call,
+    }: {
+      id: string;
+      call: RoutineCall;
+    }): Promise<{ ok: true } | RoutineSaved | RoutineRunStarted> =>
       call === 'delete'
         ? bridgeApi<{ ok: true }>(path(id), { method: 'DELETE' })
         : bridgeApi<RoutineSaved | RoutineRunStarted>(path(id, call), {

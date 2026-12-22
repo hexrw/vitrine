@@ -238,7 +238,8 @@ export interface TerminalBridgeOptions {
 /** What the bridge needs of the server's ChangeHub. */
 export interface ChangeStream {
   readonly clients: number;
-  notify(sessions?: readonly string[]): void;
+  /** With `only`, just these kinds of answers (the heavy slot's `slot`). */
+  notify(sessions?: readonly string[], only?: readonly string[]): void;
 }
 
 /**

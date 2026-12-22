@@ -147,7 +147,6 @@ const CHOICE_ICONS: Partial<Record<ChoiceAction, LucideIcon>> = {
 const HEADING_ICONS: Partial<Record<HeadingAction, LucideIcon>> = {
   fold: ChevronsDownUp,
   newHere: Plus,
-  remind: BellPlus,
   newGroup: FolderPlus,
   openProject: FolderKanban,
   changeIcon: Shapes,

@@ -13,6 +13,7 @@ import type {
   VaultCodeResponse,
   VaultEntrySummary,
   VaultInfo,
+  VaultStore,
 } from '../../shared/types.ts';
 import { type AgentCaller, callerProject, callerVaults } from './agent.ts';
 import { entryCode, entryValue, listEntries } from './contents.ts';
@@ -83,7 +84,8 @@ export async function resolveAny(
   const farNamed = far.entries.filter((e) => e.name.toLowerCase() === lower);
   const all = [...named, ...farNamed];
   const name = (e: VaultEntrySummary) => scopes.get(e.vaultId)?.name ?? '';
-  const store = (e: VaultEntrySummary) => (e.store === 'vaultwarden' ? 'vaultwarden' : 'vitrine');
+  const store = (e: VaultEntrySummary): VaultStore =>
+    e.store === 'vaultwarden' ? 'vaultwarden' : 'vitrine';
   if (all.length === 0) {
     const unread = far.notes.length > 0 ? ` (${far.notes.join(' ')})` : '';
     throw new VaultError(

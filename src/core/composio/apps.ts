@@ -639,9 +639,10 @@ export async function removeApp(
   const name = row.name ?? toolkitNames.get(row.toolkit) ?? row.toolkit;
   row = update(ctx.db, row, { state: 'removing', problem: null }, nowOf(ctx));
   let revoked = row.revokedAt !== null;
-  if (row.accountId) {
+  const accountId = row.accountId;
+  if (accountId) {
     if (!revoked && row.connectedAt !== null) {
-      const answer = await ctx.client.request('POST', APP_PATHS.revoke(row.accountId));
+      const answer = await ctx.client.request('POST', APP_PATHS.revoke(accountId));
       if (!answer.ok && answer.status !== 404) {
         update(ctx.db, row, { problem: APP_WORDS.revoke(name, answer.problem) }, nowOf(ctx));
         return failed(502, APP_WORDS.revoke(name, answer.problem));
@@ -651,7 +652,7 @@ export async function removeApp(
         row = update(ctx.db, row, { revokedAt: nowOf(ctx) }, nowOf(ctx));
       }
     }
-    const answer = await ctx.client.request('DELETE', APP_PATHS.account(row.accountId));
+    const answer = await ctx.client.request('DELETE', APP_PATHS.account(accountId));
     if (!answer.ok && answer.status !== 404) {
       update(ctx.db, row, { problem: APP_WORDS.remove(name, answer.problem) }, nowOf(ctx));
       return failed(502, APP_WORDS.remove(name, answer.problem));

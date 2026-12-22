@@ -154,7 +154,7 @@ panel() {
     [ "$key" = 1b ] && break
   done
   stty "$saved"
-  printf '\033[5A\033[J'
+  printf '\\033[5A\\033[J'
   echo "$3"
   status idle
 }

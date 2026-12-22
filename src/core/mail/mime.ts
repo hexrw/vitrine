@@ -94,7 +94,8 @@ export function decodeCharset(bytes: Uint8Array, charset: string | null): string
   const label = (charset ?? 'utf-8').trim().toLowerCase().replace(/^"|"$/g, '') || 'utf-8';
   if (label === 'utf-8' || label === 'utf8') return Buffer.from(bytes).toString('utf8');
   try {
-    return new TextDecoder(label).decode(bytes);
+    // Any label a message names: the constructor throws on one it lacks, which the catch handles.
+    return new TextDecoder(label as Bun.Encoding).decode(bytes);
   } catch {
     // A label this runtime's TextDecoder lacks: Latin-1 for its family, UTF-8 for the rest.
     return LATIN1.has(label) || label.startsWith('iso-8859') || label.startsWith('windows-125')

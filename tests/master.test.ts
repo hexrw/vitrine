@@ -71,6 +71,7 @@ import type {
   ChatRequest,
   HostedSession,
   MasterCard,
+  MasterCardKind,
   MasterState,
 } from '../src/shared/types.ts';
 import { jsonl, lines } from './transcript-lines.ts';
@@ -1848,7 +1849,7 @@ describe('acting right away', () => {
       by: null,
     });
     // auto: no pick, no verb.
-    const yes: [string, string | null][] = [
+    const yes: [MasterCardKind, string | null][] = [
       ['stop', 'h-working'],
       ['wake', 'h-sleepy'],
       ['sleep', 'h-idle'],
@@ -1951,7 +1952,7 @@ describe('acting right away', () => {
       'start',
     ]);
     const cards = cardsOf(state);
-    expect(cards.map((c) => [c.kind, c.state, c.decidedBy])).toEqual(
+    expect(cards.map((c): (string | null | undefined)[] => [c.kind, c.state, c.decidedBy])).toEqual(
       ['stop', 'wake', 'keep_awake', 'rename', 'archive', 'compact', 'send', 'sleep', 'start'].map(
         (k) => [k, 'done', 'right-away'],
       ),

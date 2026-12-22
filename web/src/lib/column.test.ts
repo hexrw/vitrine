@@ -111,17 +111,17 @@ describe('the icon row', () => {
   });
 
   test('Search never folds: it keeps the place before More, the pages before it fold from the end', () => {
-    expect(topRow(['a', 'b', 'c', 'search'], 118, 28, 2)).toEqual({
-      shown: ['a', 'b', 'c', 'search'],
+    expect(topRow(['inbox', 'todo', 'calendar', 'search'], 118, 28, 2)).toEqual({
+      shown: ['inbox', 'todo', 'calendar', 'search'],
       more: [],
     });
-    expect(topRow(['a', 'b', 'c', 'd', 'search'], 118, 28, 2)).toEqual({
-      shown: ['a', 'b', 'search'],
-      more: ['c', 'd'],
+    expect(topRow(['inbox', 'todo', 'calendar', 'routines', 'search'], 118, 28, 2)).toEqual({
+      shown: ['inbox', 'todo', 'search'],
+      more: ['calendar', 'routines'],
     });
     // Without Search it is the plain row.
-    expect(topRow(['a', 'b', 'c', 'd'], 88, 28, 2)).toEqual(
-      iconRow(['a', 'b', 'c', 'd'], 88, 28, 2),
+    expect(topRow(['inbox', 'todo', 'calendar', 'routines'], 88, 28, 2)).toEqual(
+      iconRow(['inbox', 'todo', 'calendar', 'routines'], 88, 28, 2),
     );
   });
 

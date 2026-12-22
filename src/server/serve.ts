@@ -71,7 +71,7 @@ import type { WayIn } from './remote/way-in.ts';
 import { WhenReader } from './routine-when.ts';
 import { Scheduler } from './scheduler.ts';
 import { ServerSlot } from './slot-routes.ts';
-import { TerminalBridge } from './terminals.ts';
+import { type BridgeSocket, TerminalBridge } from './terminals.ts';
 
 export interface WatchOptions {
   db: Db;
@@ -386,7 +386,8 @@ export function serve({
   // session daemon's calls; every 15 s (VITRINE_SCHEDULER_TICK_MS for tests) and once at start.
   // Carrying on a session the Mac's sleep stopped mid-response (src/server/after-sleep.ts), on the
   // scheduler's tick, sharing its caps and the day's spend of scheduled work.
-  const afterSleep = new AfterSleep({
+  // afterSleep and scheduler name each other, so each is typed rather than inferred.
+  const afterSleep: AfterSleep = new AfterSleep({
     db,
     notify: (ids) => hub.notify(ids),
     others: {
@@ -394,7 +395,7 @@ export function serve({
       routinesRunning: () => scheduler.routines.running(),
     },
   });
-  const scheduler = new Scheduler({
+  const scheduler: Scheduler = new Scheduler({
     db,
     notify: (ids) => hub.notify(ids),
     index: (sid, cwd) => void indexer.request(sid, cwd),
@@ -425,7 +426,8 @@ export function serve({
   // Settings; a stored On is checked against the way in before the gate believes it.
   // Pairing's code lives in memory only, and goes when remote access goes off.
   const pairing = new Pairing();
-  const remoteAccess = new RemoteAccess({
+  // remoteAccess reads the server's port and the server's bridge holds remoteAccess: typed.
+  const remoteAccess: RemoteAccess = new RemoteAccess({
     way: way ?? tailscale(),
     gate: remote,
     port: () => Number(server.port ?? port),
@@ -436,7 +438,7 @@ export function serve({
   });
   // Pairing, "who am I" and forgetting itself: a remote caller's, past the bridge (routes.ts).
   const openRemote = openRemoteApp({ db, gate: remote, pairing, notify: () => hub.notify() });
-  const terminals = new TerminalBridge({
+  const terminals: TerminalBridge = new TerminalBridge({
     db,
     host,
     hub,
@@ -505,7 +507,7 @@ export function serve({
       }
     }
   };
-  const server = Bun.serve({
+  const server: Bun.Server<BridgeSocket> = Bun.serve({
     hostname: host,
     port,
     websocket: terminals.websocket,
