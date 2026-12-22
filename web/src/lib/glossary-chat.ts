@@ -78,6 +78,9 @@ export const CHAT = {
     background: (n: number, what: string) => `${n} in the background: ${what}`,
     subagents: (n: number, what: string) =>
       `${n === 1 ? 'A subagent works' : `${n} subagents work`}: ${what}`,
+    /** On a phone, after the state on its one line: the count and the first one's task. */
+    subagentsShort: (n: number, first: string) =>
+      `${plural(n, 'subagent', 'subagents')}${first ? `: ${first}` : ''}`,
     goal: (condition: string) => `Goal: ${condition}`,
   },
   /** Find in the conversation: the whole transcript, read back from its end. */
@@ -218,6 +221,13 @@ export const BOX = {
     hint: '↑ ↓ choose · Enter or Tab puts it in · Esc closes',
   },
   interruptFailed: 'Could not interrupt',
+  /** The row on a phone (lib/phone-box.ts): "+" opens a sheet of what sits beside the desk's box. */
+  phone: {
+    plus: 'More for this message',
+    /** One line each (at most 28 characters); the desk's long sentences stay for the desk. */
+    placeholderBusy: 'Write the next message…',
+    placeholderHeld: 'Waits here: screen open',
+  },
 } as const;
 
 /**

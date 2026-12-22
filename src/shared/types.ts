@@ -7368,7 +7368,7 @@ export interface InboxChangeResponse {
 //   GET /api/sessions/:id/conversation/image?at=POS&n=N[&call=ID]   an image a line holds
 //   GET /api/sessions/:id/chat/events                 server-sent `live` events (ChatLive)
 // Writes, on the terminal bridge (the terminal token, src/server/terminals.ts):
-//   POST /api/hosted-sessions/:id/chat/prompt {text}  typed into the session as a prompt
+//   POST /api/hosted-sessions/:id/chat/prompt {text, sendId?}  typed into the session as a prompt (ChatPromptRequest)
 //   POST /api/hosted-sessions/:id/chat/stop           Esc
 //   POST /api/hosted-sessions/:id/chat/attachments    a file's bytes (X-Vitrine-Name: its name) -> 201 ChatAttachment; 413 too big, 415 not kept
 //   DELETE /api/hosted-sessions/:id/chat/attachments/:name   taken out of the box before sending
@@ -7722,6 +7722,17 @@ export interface ChatAnswerResponse {
 
 export interface ChatPromptResponse {
   session: HostedSession;
+}
+
+/** The body of POST .../chat/prompt. */
+export interface ChatPromptRequest {
+  text: string;
+  /**
+   * A one-time id the page makes for each press of Send. A second request with an id the server
+   * took for the same session in the last 10 minutes types nothing and is answered as the first
+   * was. Absent (an older page): typed every time.
+   */
+  sendId?: string | null;
 }
 
 export interface ChatDraftResponse {

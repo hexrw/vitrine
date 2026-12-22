@@ -38,6 +38,7 @@ import { PromptBox } from '@/features/conversation/prompt-box';
 import { ReplyBlock } from '@/features/conversation/reply-block';
 import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { cardState } from '@/lib/chat-cards';
 import { chatStrips } from '@/lib/chat-strips';
 import {
@@ -54,10 +55,13 @@ import {
   windowStart,
 } from '@/lib/conversation';
 import { BOX, CARD, CHAT } from '@/lib/glossary-chat';
+import { LIFECYCLE } from '@/lib/glossary-terminal';
 import { hooksNote, lastTextAt, SILENT_AFTER_MS } from '@/lib/hooks-note';
 import { archivedChat, DEFAULT_LIMITS } from '@/lib/lifecycle';
+import { phoneStateLine } from '@/lib/phone-box';
 import { sessionBox } from '@/lib/prompt-box';
 import { commandOf, FROM_HERE_MS, screenNotice } from '@/lib/screen-notice';
+import { InFlight, newSendId, promptSendKey } from '@/lib/send-once';
 import { cn } from '@/lib/utils';
 import { ChatFind } from './chat-find';
 import { ItemRow, SentBubble } from './chat-items';
@@ -142,6 +146,7 @@ export default function ChatView({
   const conversation = useConversation(sessionId, { busy, enabled: active });
   const live = useChatLive(sessionId, active);
   const [sent, setSent] = useState<SentPrompt[]>([]);
+  const flights = useRef(new InFlight<boolean>());
   /** The prompts sent from here lately, for what an interrupt puts back (the prompt box's part). */
   const sentLog = useRef<SentPrompt[]>([]);
   const [now, setNow] = useState(() => Date.now());
@@ -207,6 +212,10 @@ export default function ChatView({
   // What runs for the session now (the Activity panel's State, the same query): above the box.
   const calls = useSessionCalls(active ? sessionId : null);
   const strips = chatStrips(calls.data?.state ?? null);
+  // On a phone the subagents' line joins the state line above the box's row (lib/phone-box.ts),
+  // and the Working line at the conversation's end gives way to it.
+  const phone = usePhoneLayout();
+  const shownStrips = phone ? strips.filter((s) => s.kind !== 'subagents') : strips;
 
   // What Claude asks the owner: the held request, one lost to a restart while Claude still waits
   // (answer it in the terminal), or how the last one ended.
@@ -395,16 +404,26 @@ export default function ChatView({
   /**
    * Sends a prompt (a failed one shows with Send again). Says false only when the server answered
    * with a refusal: an answer lost on the way (the page left, the network dropped) may have gone.
+   * The same words sent again while they are in flight start nothing: the first send's answer.
+   * Each press has a one-time id; Send again keeps the failed one's, so a prompt that went with
+   * its answer lost is not typed twice.
    */
   const send = (text: string, again?: SentPrompt): Promise<boolean> => {
     if (!hosted) return Promise.resolve(false);
+    const hostedId = hosted.id;
+    return flights.current.run(promptSendKey(hostedId, text), () =>
+      sendOnce(hostedId, text, again),
+    );
+  };
+  const sendOnce = (hostedId: string, text: string, again?: SentPrompt): Promise<boolean> => {
     const command = commandOf(text);
     if (command) setSentCommand({ command, at: Date.now() });
     const id = again?.id ?? ++sentCounter;
-    const entry: SentPrompt = { id, text, at: Date.now(), queued: busy, state: 'sending' };
+    const sendId = again?.sendId ?? newSendId();
+    const entry: SentPrompt = { id, text, at: Date.now(), queued: busy, state: 'sending', sendId };
     setSent((list) => [...list.filter((s) => s.id !== id), entry]);
     atEnd.current = true;
-    return sendPrompt(hosted.id, text).then(
+    return sendPrompt(hostedId, text, sendId).then(
       () => {
         setSent((list) => list.map((s) => (s.id === id ? { ...s, state: 'sent' } : s)));
         sentLog.current = [...sentLog.current.slice(-(LOG_MAX - 1)), { ...entry, state: 'sent' }];
@@ -627,7 +646,7 @@ export default function ChatView({
               </li>
             ))}
           </ol>
-          {working && (
+          {working && !phone && (
             <p
               role="status"
               data-chat-working=""
@@ -643,11 +662,15 @@ export default function ChatView({
         </ConversationColumn>
       </div>
       {showJump && <JumpToEnd onJump={jump} className="absolute right-4 bottom-28 max-sm:hidden" />}
-      <div className="border-t bg-card px-3 pt-2.5 pb-3 sm:px-4">
+      <div className={cn('border-t bg-card px-3 pt-2.5 pb-3 sm:px-4', phone && 'relative')}>
+        {/* On a phone the way back to the end floats above the box, out of its row. */}
+        {phone && showJump && (
+          <JumpToEnd onJump={jump} className="absolute right-3 -top-14 size-11" />
+        )}
         <ConversationColumn className="grid gap-2.5">
-          {strips.length > 0 && (
+          {shownStrips.length > 0 && (
             <ul aria-label={CHAT.strips.label} className="grid gap-0.5" data-chat-strips="">
-              {strips.map((strip) => {
+              {shownStrips.map((strip) => {
                 const what = strip.labels.join(', ');
                 const words =
                   strip.kind === 'background'
@@ -735,7 +758,14 @@ export default function ChatView({
             held={notice !== null}
             onCloseScreen={notice?.escCloses ? closeScreen : null}
             state={state}
-            words={archived?.placeholder ? { placeholder: archived.placeholder } : undefined}
+            words={
+              archived?.placeholder
+                ? {
+                    placeholder: archived.placeholder,
+                    phonePlaceholder: LIFECYCLE.archivedSendShort,
+                  }
+                : undefined
+            }
             hostedId={hosted?.id ?? null}
             history={history}
             onSend={(text) => {
@@ -747,7 +777,16 @@ export default function ChatView({
             restore={restore}
             // On a phone the column takes the width: the way to the end sits beside the box, over
             // no text.
-            jump={showJump ? jump : null}
+            jump={showJump && !phone ? jump : null}
+            phoneLine={
+              phone
+                ? phoneStateLine({
+                    working: state === 'busy',
+                    doing,
+                    subagents: strips.find((s) => s.kind === 'subagents') ?? null,
+                  })
+                : null
+            }
             cwd={cwd}
             // Its saved prompts come first in the picker; Save offers "This project".
             project={hosted?.project ?? null}

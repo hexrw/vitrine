@@ -54,6 +54,7 @@ import { useRightAwaySwitch } from '@/features/master/right-away-switch';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { macOnlyHere } from '@/features/remote/caller';
 import { useShortcuts } from '@/features/shortcuts/registry';
+import { onPageScroll, pageAtEnd } from '@/hooks/page-scroll';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useMode } from '@/hooks/use-mode';
 import { COMPOSIO_PALETTE } from '@/lib/composio';
@@ -790,20 +791,17 @@ function useCurrentGroup(drawn: boolean, query: string): [string | null, (id: st
         if (!section || section.offsetParent === null) return [];
         return [{ id, top: section.getBoundingClientRect().top }];
       });
-      const root = document.documentElement;
-      const atEnd =
-        window.scrollY > 0 && window.innerHeight + window.scrollY >= root.scrollHeight - 4;
-      setCurrent(currentGroup(tops, LINE, atEnd, chosen.current));
+      setCurrent(currentGroup(tops, LINE, pageAtEnd(), chosen.current));
     };
     const later = () => {
       if (!frame) frame = requestAnimationFrame(measure);
     };
     measure();
-    window.addEventListener('scroll', later, { passive: true });
+    const unscroll = onPageScroll(later);
     window.addEventListener('resize', later);
     return () => {
       cancelAnimationFrame(frame);
-      window.removeEventListener('scroll', later);
+      unscroll();
       window.removeEventListener('resize', later);
     };
   }, [drawn, query]);

@@ -76,6 +76,7 @@ import type {
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
 import { callerOf } from './gate.ts';
 import { savedPromptRoutes } from './saved-prompt-routes.ts';
+import { SEND_ID_MAX, SendOnce } from './send-once.ts';
 import { refused } from './skill-routes.ts';
 
 export const HOOKS_PREFIX = '/api/hooks/';
@@ -431,17 +432,28 @@ export function chatBridgeRoutes(
   body: (req: Request) => Promise<Record<string, unknown>>,
 ): void {
   const opts = { socket };
+  const once = new SendOnce<HostedSession>();
 
   // A prompt, typed into the session and submitted (the daemon's prompt call): a sleeping session
-  // wakes first, one that works queues it as typing would. Slash commands go as typed.
+  // wakes first, one that works queues it as typing would. Slash commands go as typed. A press's
+  // one-time id is typed once: the same id again gets the first answer (src/server/send-once.ts).
   app.post('/api/hosted-sessions/:id/chat/prompt', async (c) => {
     const input = await body(c.req.raw);
     const text = typeof input.text === 'string' ? input.text : '';
     if (!text.trim() || text.length > PROMPT_MAX) {
       return c.json({ error: `expected { text } (at most ${PROMPT_MAX} characters)` }, 400);
     }
-    const session = await promptSession(db, c.req.param('id'), text, opts);
-    notify(session.claudeSessionId ? [session.claudeSessionId] : []);
+    const given = input.sendId ?? null;
+    const sendId = typeof given === 'string' && given.length <= SEND_ID_MAX ? given : null;
+    if (given !== null && !sendId) {
+      return c.json({ error: `expected sendId as text of at most ${SEND_ID_MAX} characters` }, 400);
+    }
+    const row = findHosted(db, c.req.param('id'));
+    const session = await once.run(row.id, sendId, async () => {
+      const typed = await promptSession(db, row.id, text, opts);
+      notify(typed.claudeSessionId ? [typed.claudeSessionId] : []);
+      return typed;
+    });
     return c.json({ session } satisfies ChatPromptResponse);
   });
 

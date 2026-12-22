@@ -263,7 +263,8 @@ export function SkillsPage({ id: param }: { id: string | null }) {
   );
 
   return (
-    <div className="flex h-dvh min-h-0 flex-col">
+    // On a phone the bar at the bottom takes its part of the height (--phone-bar, app.css).
+    <div className="flex h-dvh min-h-0 flex-col phone:h-[calc(100dvh-var(--phone-bar))]">
       <AppHeader>
         <SkillsTabs current="skills" updates={updateCount(plugins.data?.plugins ?? [])} />
       </AppHeader>

@@ -1,5 +1,6 @@
 import { type RefObject, useLayoutEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { pageContent, pageOffsetOf } from './page-scroll';
 
 /**
  * A size read in an observer or a resize event lands in the same frame: drawn before the
@@ -8,8 +9,9 @@ import { flushSync } from 'react-dom';
 const now = (update: () => void) => () => flushSync(update);
 
 /**
- * How far below the top of the document an element starts, kept current as the
- * page above it changes. Window virtualizers need it as their scroll margin.
+ * How far below the top of the page an element starts (the document, or on a phone the page's
+ * region: hooks/page-scroll.ts), kept current as the page above it changes. Window virtualizers
+ * need it as their scroll margin.
  */
 export function useScrollMargin(ref: RefObject<HTMLElement | null>): number {
   const [margin, setMargin] = useState(0);
@@ -17,13 +19,13 @@ export function useScrollMargin(ref: RefObject<HTMLElement | null>): number {
     const el = ref.current;
     if (!el) return;
     const update = () => {
-      const top = Math.round(el.getBoundingClientRect().top + window.scrollY);
+      const top = Math.round(pageOffsetOf(el));
       setMargin((old) => (old === top ? old : top));
     };
     update();
     const later = now(update);
     const observer = new ResizeObserver(later);
-    observer.observe(document.body);
+    observer.observe(pageContent());
     window.addEventListener('resize', later);
     return () => {
       observer.disconnect();

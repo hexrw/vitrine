@@ -274,6 +274,30 @@ describe('items', () => {
     ]);
   });
 
+  test('a prompt typed as a paste reads as written, without Claude Code’s paste markers', () => {
+    const asked = 'Sort the notes into groups\n\n1. Shared\n2. Per project';
+    write([
+      L.typed(1, `\n\n<pasted_content id="a1b2">\n${asked}\n</pasted_content id="a1b2">`),
+      L.typed(2, 'Plain <pasted_content> talk, no closing marker'),
+    ]);
+    const [pasted, plain] = read().items;
+    expect(pasted).toMatchObject({ kind: 'prompt', text: asked });
+    expect(plain).toMatchObject({
+      kind: 'prompt',
+      text: 'Plain <pasted_content> talk, no closing marker',
+    });
+  });
+
+  test('text that only looks like a paste marker, typed inside a message, stays as typed', () => {
+    const typed = [
+      'Why do `<pasted_content>` and `</pasted_content>` show up here?',
+      'Inline <pasted_content id="x1">kept</pasted_content id="x1"> as typed',
+      '<pasted_content id="a1">\nIds that differ\n</pasted_content id="b2">',
+    ];
+    write(typed.map((text, i) => L.typed(i + 1, text)));
+    expect(read().items.map((item) => (item.kind === 'prompt' ? item.text : null))).toEqual(typed);
+  });
+
   test('a prompt with a pasted image, and the image read from the line it is in', () => {
     write([
       L.typed(1, [

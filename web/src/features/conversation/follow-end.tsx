@@ -14,6 +14,7 @@ import {
   useState,
 } from 'react';
 import { Button } from '@/components/ui/button';
+import { pageRegion } from '@/hooks/page-scroll';
 import { CHAT } from '@/lib/glossary-chat';
 import { cn } from '@/lib/utils';
 
@@ -28,11 +29,14 @@ export interface Reading {
 /** Closer to the end than this is at the end. */
 const AT_END_PX = 48;
 
+// The page: the document, or on a phone the page's region (hooks/page-scroll.ts), which is a box.
 const areaOf = (box: HTMLElement | null, page: boolean): HTMLElement | null =>
-  page ? (document.scrollingElement as HTMLElement | null) : box;
+  page ? (pageRegion() ?? (document.scrollingElement as HTMLElement | null)) : box;
 
 const viewOf = (area: HTMLElement, page: boolean): { top: number; bottom: number } =>
-  page ? { top: 0, bottom: window.innerHeight } : area.getBoundingClientRect();
+  page && area === document.scrollingElement
+    ? { top: 0, bottom: window.innerHeight }
+    : area.getBoundingClientRect();
 
 /**
  * The row being read: the first that starts inside the view, or the one cut by its top when that
@@ -135,7 +139,9 @@ export function useFollowEnd({
     const content = list.current?.parentElement;
     const resized = new ResizeObserver(() => holdRef.current());
     if (content) resized.observe(content);
-    const target: HTMLElement | Window | null = page ? window : (box?.current ?? null);
+    const target: HTMLElement | Window | null = page
+      ? (pageRegion() ?? window)
+      : (box?.current ?? null);
     const scrolled = () => scrollRef.current();
     target?.addEventListener('scroll', scrolled, { passive: true });
     return () => {

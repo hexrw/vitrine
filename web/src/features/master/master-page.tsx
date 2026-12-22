@@ -348,6 +348,8 @@ export function MasterPage(): ReactNode {
               keys: answering ? MASTER_TEXT.keysAnswering : MASTER_TEXT.keys,
               stop: MASTER_TEXT.stop,
               stopHint: MASTER_TEXT.keysAnswering,
+              phonePlaceholder: MASTER_TEXT.placeholderShort,
+              working: MASTER_TEXT.thinking,
             }}
             sessions={{
               choices: sessions,

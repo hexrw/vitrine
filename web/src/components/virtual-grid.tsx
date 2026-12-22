@@ -1,6 +1,7 @@
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import type * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { pageVirtualizer } from '@/hooks/page-scroll';
 import { useScrollMargin } from '@/hooks/use-scroll-margin';
 import { cn } from '@/lib/utils';
 
@@ -55,6 +56,7 @@ export function VirtualGrid<T>({
     return () => observer.disconnect();
   }, []);
   const virtualizer = useWindowVirtualizer({
+    ...pageVirtualizer(),
     count: Math.ceil(items.length / per),
     estimateSize: rowHeight,
     // A new function each render makes the virtualizer read the rows' heights again: a row

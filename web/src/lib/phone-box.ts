@@ -1,0 +1,123 @@
+// The prompt row on a phone (docs/web.md, "On a phone"; features/conversation/prompt-box.tsx):
+// three controls in one row, each 44 px high: "+" opening a bottom sheet of what sits beside the
+// desk's box, the text box taking the rest of the width, and one button at the right, Send or
+// Interrupt. One state line above the row; placeholders short enough for one line. At a desk none
+// of this applies. Plain data.
+import type { ChatStrip } from './chat-strips';
+import type { BoxState } from './conversation';
+import { BOX, CHAT, PREPARED, SAVED } from './glossary-chat';
+import type { BoxConfig } from './prompt-box';
+import type { MenuEntry } from './row-menu';
+
+/** A placeholder on a phone holds at most this many characters, so it stays on one line. */
+export const PHONE_PLACEHOLDER_MAX = 28;
+
+export interface RowState {
+  /** Claude works (the box's state is 'busy'). */
+  busy: boolean;
+  /** Nothing written and no file attached: what Send would send is nothing. */
+  empty: boolean;
+}
+
+/** The one button at the right of the row: Interrupt while Claude works and the box is empty, else Send. */
+export function rightControl(s: RowState): 'send' | 'stop' {
+  return s.busy && s.empty ? 'stop' : 'send';
+}
+
+/** Interrupt moves to the state line while Claude works and something is written (Send has the row). */
+export function stopOnLine(s: RowState): boolean {
+  return s.busy && !s.empty;
+}
+
+/**
+ * The quiet note above the row: the desk's longer placeholder while Claude works ("a message now
+ * waits its turn"), shown only while something is written; only where a message does wait (a
+ * session's terminal, `queues`).
+ */
+export function waitsNote(s: RowState & { queues: boolean }): string | null {
+  return s.queues && s.busy && !s.empty ? BOX.placeholderBusy : null;
+}
+
+/** The placeholder on a phone: the page's own short one, else one line for the box's state. */
+export function phonePlaceholder(s: {
+  held: boolean;
+  state: BoxState;
+  page?: string | null;
+}): string {
+  if (s.page) return s.page;
+  if (s.held) return BOX.phone.placeholderHeld;
+  if (s.state === 'busy') return BOX.phone.placeholderBusy;
+  if (s.state === 'asleep') return BOX.placeholderAsleep;
+  return BOX.placeholder;
+}
+
+/**
+ * The one line above the row in a session's chat: what Claude does now ("Working", or "Working ·
+ * <what>"), then how many subagents work and the first one's task; the page cuts it with an
+ * ellipsis. Null when there is neither.
+ */
+export function phoneStateLine(s: {
+  working: boolean;
+  doing: string | null;
+  subagents: ChatStrip | null;
+}): string | null {
+  const parts: string[] = [];
+  if (s.working) parts.push(s.doing ? CHAT.workingOn(s.doing) : CHAT.working);
+  if (s.subagents && s.subagents.count > 0) {
+    parts.push(CHAT.strips.subagentsShort(s.subagents.count, s.subagents.labels[0] ?? ''));
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+export type PlusId = 'pick' | 'attach' | 'saved' | 'setAside' | 'prepared';
+
+/**
+ * The "+" sheet's entries: what the desk shows beside the box, under the same names, for what this
+ * page's box offers. Set aside with nothing written shows, disabled, saying why; the others carry
+ * the desk's tooltip as their second line. Prepared prompts only while there are some.
+ */
+export function plusEntries(
+  box: Pick<BoxConfig, 'attach' | 'saved' | 'prepare'>,
+  s: {
+    empty: boolean;
+    /** How many prepared prompts the session has. */
+    prepared: number;
+    /** The Master page's "Pick a session" (its @ button at the desk); null where @ picks a file. */
+    pick: string | null;
+  },
+): MenuEntry<PlusId>[] {
+  const out: MenuEntry<PlusId>[] = [];
+  if (s.pick) out.push({ id: 'pick', label: s.pick, group: 'open' });
+  if (box.attach) {
+    out.push({ id: 'attach', label: BOX.attach.action, group: 'open', note: BOX.attach.hint });
+  }
+  if (box.saved) {
+    out.push({
+      id: 'saved',
+      label: SAVED.picker,
+      group: 'open',
+      shortcut: 'terminals.savedPrompts',
+      note: SAVED.pickerHint,
+    });
+  }
+  if (box.prepare) {
+    out.push({
+      id: 'setAside',
+      label: PREPARED.setAsideThis,
+      name: PREPARED.setAside,
+      group: 'organise',
+      shortcut: 'terminals.setAside',
+      disabled: s.empty ? PREPARED.refused.empty : null,
+      note: PREPARED.setAsideHint,
+    });
+    if (s.prepared > 0) {
+      out.push({
+        id: 'prepared',
+        label: PREPARED.list,
+        group: 'organise',
+        note: PREPARED.count(s.prepared),
+      });
+    }
+  }
+  return out;
+}

@@ -4,9 +4,15 @@
 // scroll on the pages the simple mode has, 16 px fields, a page on the Mac keeping its streams
 // through a hide and show (the paired device's reconnect is lib/reconnect.test.ts's), and the
 // terminal's key row (its bytes reach the fake claude; Fit to this phone is a paired device's, held
-// by tests/terminal-bridge.test.ts).
+// by tests/terminal-bridge.test.ts). Last, the chat's prompt row at 393x852 (web/src/lib/phone-box.ts):
+// three controls, a one-line box that grows to six lines, the + sheet, Interrupt at the right or on
+// the state line as Claude works; and the desk's row unchanged at 1440x900.
 import { expect, type Page, test } from '@playwright/test';
-import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+import type {
+  HostedSessionResponse,
+  HostedSessionsResponse,
+  ProjectsResponse,
+} from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 
 const IPHONE =
@@ -41,9 +47,16 @@ async function api(page: Page) {
   };
 }
 
-/** How far the page reaches past the window's width (0: no sideways scroll). */
+/**
+ * How far the page reaches past the window's width (0: no sideways scroll): the document, and the
+ * page's scrolling region, which holds the page on a phone and hides a sideways overflow.
+ */
 const sideways = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  page.evaluate(() => {
+    const boxes = Array.from(document.querySelectorAll('[data-page-scroll]'));
+    const widths = boxes.map((el) => el.scrollWidth - el.clientWidth);
+    return Math.max(document.documentElement.scrollWidth - window.innerWidth, ...widths);
+  });
 
 const bar = (page: Page) => page.locator('nav[data-phone-bar]');
 
@@ -224,6 +237,176 @@ test('no page the simple mode has scrolls sideways at 390 px', async ({ page }) 
   }
 });
 
+// Scrolling on a phone (docs/web.md, "On a phone", Scrolling): the document never scrolls; each
+// page scrolls in its one region ([data-page-scroll]), which ends where the bar starts.
+
+/**
+ * The document against the window: how far it and the body reach past the window's height, where
+ * the window is scrolled, and how far anything in the frame reaches under the bar (or past the
+ * window's bottom while the bar hides). None of these may be over 0.
+ */
+const frameFit = (page: Page) =>
+  page.evaluate(() => {
+    const doc = document.scrollingElement ?? document.documentElement;
+    const shown = document.documentElement.getAttribute('data-phone-bar') === 'shown';
+    const nav = document.querySelector('nav[data-phone-bar]');
+    const floor = shown && nav ? nav.getBoundingClientRect().top : window.innerHeight;
+    const inset = document.querySelector('[data-slot="sidebar-inset"]');
+    const bottoms = Array.from(inset?.children ?? []).map((c) => c.getBoundingClientRect().bottom);
+    return {
+      doc: doc.scrollHeight - window.innerHeight,
+      body: document.body.scrollHeight - window.innerHeight,
+      y: window.scrollY,
+      under: Math.max(0, ...bottoms) - floor,
+    };
+  });
+
+/** A point on the header: where a swipe on the terminal's page goes, so no key reaches it. */
+const HEADER = { x: 195, y: 30 };
+
+/** The middle of the page's scrolling region, or of the window when it has none (the chat). */
+async function middleOf(page: Page): Promise<{ x: number; y: number }> {
+  const region = page.locator('[data-page-scroll]');
+  const box = (await region.count()) > 0 ? await region.first().boundingBox() : null;
+  if (box && box.height > 0) return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const size = page.viewportSize() ?? { width: 390, height: 844 };
+  return { x: size.width / 2, y: size.height / 2 };
+}
+
+/** A wheel turn, then a thumb's swipe up, at a point: whatever scrolls under it scrolls. */
+async function scrollAt(page: Page, at: { x: number; y: number }) {
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.wheel(0, 600);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.synthesizeScrollGesture', {
+    x: Math.round(at.x),
+    y: Math.round(at.y),
+    yDistance: -300,
+    gestureSourceType: 'touch',
+    speed: 1200,
+  });
+  await cdp.detach();
+  await page.waitForTimeout(250);
+}
+
+test('scrolling: no page a phone shows scrolls the document; one region at most, ending at the bar', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const made = await s.start('Scroll check');
+  try {
+    for (const path of [
+      '/sessions',
+      `/sessions/${made.id}?pane=chat`,
+      `/sessions/${made.id}?pane=terminal`,
+      `/s/${SESSIONS.cart.id}`,
+      '/todo',
+      '/inbox',
+      '/settings',
+      '/everything',
+      '/search',
+      '/usage',
+      '/skills',
+    ]) {
+      await page.goto(path);
+      await expect(page.locator('#main')).toBeVisible();
+      await page.waitForTimeout(300);
+      expect(await page.locator('[data-page-scroll]').count(), path).toBeLessThanOrEqual(1);
+      const fit = await frameFit(page);
+      expect(fit.doc, path).toBeLessThanOrEqual(0);
+      expect(fit.body, path).toBeLessThanOrEqual(0);
+      expect(fit.under, path).toBeLessThanOrEqual(1);
+      await scrollAt(page, path.endsWith('pane=terminal') ? HEADER : await middleOf(page));
+      expect((await frameFit(page)).y, path).toBe(0);
+    }
+  } finally {
+    await s.remove(made.id);
+  }
+});
+
+test('scrolling: a long page scrolls in its region; the header and the bar stay put; it ends at the bar', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.goto('/settings');
+  await expect(page.locator('#main')).toBeVisible();
+  const region = page.locator('[data-page-scroll="page"]');
+  const fit = () =>
+    region.evaluate((el) => ({ over: el.scrollHeight - el.clientHeight, top: el.scrollTop }));
+  expect((await fit()).over).toBeGreaterThan(0);
+  const held = [page.locator('header[data-app-header]').first(), bar(page)];
+  const tops = () => Promise.all(held.map(async (l) => (await l.boundingBox())?.y ?? -1));
+  const was = await tops();
+  await scrollAt(page, await middleOf(page));
+  expect((await fit()).top).toBeGreaterThan(0);
+  expect(await tops()).toEqual(was);
+  expect((await frameFit(page)).y).toBe(0);
+  // At the end: the last item and the usual gap, then the bar; nothing behind it, no band for it.
+  const end = await region.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+    const nav = document.querySelector('nav[data-phone-bar]');
+    return {
+      left: el.scrollHeight - el.clientHeight - el.scrollTop,
+      gap: (nav?.getBoundingClientRect().top ?? 0) - el.getBoundingClientRect().bottom,
+    };
+  });
+  expect(end.left).toBeLessThanOrEqual(1);
+  expect(Math.abs(end.gap)).toBeLessThanOrEqual(1);
+});
+
+test('scrolling: on Sessions the list scrolls; the header, the filter and the bar stay put', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const made: HostedSessionResponse['session'][] = [];
+  try {
+    for (const title of ['Scroll one', 'Scroll two', 'Scroll three', 'Scroll four']) {
+      made.push(await s.start(title));
+    }
+    await page.setViewportSize({ width: 390, height: 340 });
+    await page.goto('/sessions');
+    const list = page.locator('[data-page-scroll="list"]');
+    await expect(list).toBeVisible();
+    for (const one of made) {
+      await expect(list.locator(`[data-session-link][href$="/${one.id}"]`)).toBeAttached();
+    }
+    const fit = () =>
+      list.evaluate((el) => ({ over: el.scrollHeight - el.clientHeight, top: el.scrollTop }));
+    expect((await fit()).over).toBeGreaterThan(0);
+    const held = [
+      page.locator('header[data-app-header]').first(),
+      page.locator('[data-quick="all"]'),
+      bar(page),
+    ];
+    const tops = () => Promise.all(held.map(async (l) => (await l.boundingBox())?.y ?? -1));
+    const was = await tops();
+    await scrollAt(page, await middleOf(page));
+    expect((await fit()).top).toBeGreaterThan(0);
+    expect(await tops()).toEqual(was);
+    expect((await frameFit(page)).y).toBe(0);
+  } finally {
+    for (const one of made) await s.remove(one.id);
+  }
+});
+
+test('scrolling: a page that breaks shows the error page, which scrolls to its last detail', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 600 });
+  // The session's answer shaped so its page throws as it draws (as tests/e2e/errors.e2e.ts does).
+  await page.route(`**/api/sessions/${SESSIONS.search.id}`, (route) =>
+    route.fulfill({ json: { session: null, items: [], work: null } }),
+  );
+  await page.goto(`/s/${SESSIONS.search.id}`);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'This page could not be shown' }),
+  ).toBeVisible();
+  const last = page.locator('#main details dd').last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  expect((await frameFit(page)).y).toBe(0);
+});
+
 test('fields are 16 px on a phone', async ({ page }) => {
   await page.goto('/search');
   const field = page.locator('#main input').first();
@@ -393,4 +576,173 @@ test('the terminal’s key row: above the bar, each key the desk’s bytes, a st
   } finally {
     await remove(made.id);
   }
+});
+
+test.describe('at a desk', () => {
+  test.use({ viewport: { width: 1280, height: 600 }, hasTouch: false, isMobile: false });
+
+  test('scrolling: the document scrolls as on main; no phone frame, no region', async ({
+    page,
+  }) => {
+    await page.goto('/settings');
+    await expect(page.locator('#main')).toBeVisible();
+    const state = () =>
+      page.evaluate(() => ({
+        frame: document.documentElement.hasAttribute('data-phone-frame'),
+        over: document.documentElement.scrollHeight - window.innerHeight,
+        overflow: getComputedStyle(document.documentElement).overflowY,
+      }));
+    expect(await state()).toMatchObject({ frame: false, overflow: 'visible' });
+    expect((await state()).over).toBeGreaterThan(0);
+    await page.mouse.move(640, 300);
+    await page.mouse.wheel(0, 400);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  });
+});
+
+/** A hosted session as the server has it: its status ('busy' while the fake claude works). */
+async function hostedOf(page: Page, id: string) {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const res = await page.request.get('/api/hosted-sessions', {
+    headers: { 'X-Vitrine-Token': token },
+  });
+  const { sessions } = (await res.json()) as HostedSessionsResponse;
+  return sessions.find((s) => s.id === id);
+}
+const statusOf = async (page: Page, id: string) => (await hostedOf(page, id))?.status ?? null;
+/** Waits until the fake claude has started (its transcript's id is known), so a prompt reaches it. */
+const started = (page: Page, id: string) =>
+  expect
+    .poll(async () => (await hostedOf(page, id))?.claudeSessionId ?? null, { timeout: 15_000 })
+    .not.toBeNull();
+
+/** The text box's size and whether its text scrolls inside it. */
+const boxSize = (page: Page) =>
+  page.locator('[data-phone-row] [data-chat-input]').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { width: r.width, height: r.height, scroll: el.scrollHeight, client: el.clientHeight };
+  });
+
+test.describe('the chat’s prompt row on a phone', () => {
+  test.use({ viewport: { width: 393, height: 852 } });
+
+  test('three controls; one line when empty, six lines then scrolling; the + sheet; Interrupt as Claude works', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const s = await api(page);
+    const made = await s.start('Phone box');
+    try {
+      await page.goto(`/sessions/${made.id}?pane=chat`);
+      await started(page, made.id);
+      const row = page.locator('[data-phone-row]');
+      await expect(row).toBeVisible({ timeout: 15_000 });
+      // Exactly three controls: +, the text box, Send.
+      await expect(row.locator(':scope > *')).toHaveCount(3);
+      await expect(row.locator('[data-phone-plus]')).toBeVisible();
+      await expect(row.getByRole('button', { name: 'Send' })).toBeVisible();
+      const input = row.locator('[data-chat-input]');
+
+      // Empty: the full width less two buttons, one line high, the placeholder on that one line.
+      const empty = await boxSize(page);
+      expect(empty.width).toBeGreaterThanOrEqual(240);
+      expect(empty.height).toBeLessThanOrEqual(48);
+      expect(empty.scroll).toBe(empty.client);
+
+      // Six lines grow it, with nothing to scroll; a seventh scrolls inside it, no taller.
+      await input.fill('one\ntwo\nthree\nfour\nfive\nsix');
+      const six = await boxSize(page);
+      expect(six.height).toBeGreaterThan(empty.height * 3);
+      expect(six.scroll).toBeLessThanOrEqual(six.client);
+      await input.fill('one\ntwo\nthree\nfour\nfive\nsix\nseven');
+      const seven = await boxSize(page);
+      expect(seven.scroll).toBeGreaterThan(seven.client);
+      expect(Math.abs(seven.height - six.height)).toBeLessThanOrEqual(1);
+      await input.fill('');
+
+      // + opens the sheet: the desk's buttons as entries; Set aside disabled with nothing written.
+      await row.locator('[data-phone-plus]').tap();
+      const sheet = page.locator('[data-sheet-menu]');
+      await expect(sheet).toBeVisible();
+      await expect(sheet.locator('[data-sheet-entry]')).toHaveCount(3);
+      await expect(sheet.locator('[data-sheet-entry="attach"]')).toContainText('Attach a file');
+      await expect(sheet.locator('[data-sheet-entry="saved"]')).toContainText('Saved prompts');
+      await expect(sheet.locator('[data-sheet-entry="setAside"]')).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+      await page.keyboard.press('Escape');
+      await expect(sheet).toHaveCount(0);
+
+      // While the fake claude works and the box is empty, the right button is Interrupt.
+      await input.fill('work 20');
+      await row.getByRole('button', { name: 'Send' }).tap();
+      await expect(input).toHaveValue('');
+      await expect.poll(() => statusOf(page, made.id), { timeout: 15_000 }).toBe('busy');
+      await expect(row.getByRole('button', { name: 'Interrupt' })).toBeVisible();
+      await expect(row.locator(':scope > *')).toHaveCount(3);
+      const state = page.locator('[data-phone-state]');
+      await expect(state).toContainText('Working');
+      await expect(state.locator('[data-phone-line-stop]')).toHaveCount(0);
+
+      // With text it is Send, Interrupt moves to the state line, and the note says it waits.
+      await input.fill('and then rye');
+      await expect(row.getByRole('button', { name: 'Send' })).toBeEnabled();
+      await expect(row.getByRole('button', { name: 'Interrupt' })).toHaveCount(0);
+      const lineStop = state.locator('[data-phone-line-stop]');
+      await expect(lineStop).toHaveText('Interrupt');
+      const hit = await lineStop.boundingBox();
+      expect(hit?.height ?? 0).toBeGreaterThanOrEqual(44);
+      await expect(page.locator('[data-phone-note]')).toHaveText(
+        'Claude works: a message now waits its turn',
+      );
+      await lineStop.tap();
+      await expect.poll(() => statusOf(page, made.id), { timeout: 15_000 }).not.toBe('busy');
+      await expect(page.locator('[data-phone-state]')).toHaveCount(0);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    } finally {
+      await s.remove(made.id);
+    }
+  });
+});
+
+test.describe('the chat’s prompt row at a desk', () => {
+  test.use({
+    viewport: { width: 1440, height: 900 },
+    hasTouch: false,
+    isMobile: false,
+    userAgent: undefined,
+  });
+
+  test('the five buttons as before while Claude works; no + and no phone row', async ({ page }) => {
+    test.setTimeout(90_000);
+    const s = await api(page);
+    const made = await s.start('Desk box');
+    try {
+      await page.goto(`/sessions/${made.id}?pane=chat`);
+      await started(page, made.id);
+      const input = page.locator('[data-chat-input]');
+      await expect(input).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('html')).not.toHaveAttribute('data-phone', '');
+      await expect(page.locator('[data-phone-row], [data-phone-plus]')).toHaveCount(0);
+      const row = input.locator('xpath=..');
+      // Attach, Saved prompts, Set aside and Send beside the box.
+      await expect(row.locator(':scope > button')).toHaveCount(4);
+      await input.fill('work 20');
+      await input.press('Enter');
+      await expect.poll(() => statusOf(page, made.id), { timeout: 15_000 }).toBe('busy');
+      // Interrupt joins them: five.
+      await expect(row.locator(':scope > button')).toHaveCount(5);
+      await expect(row.getByRole('button', { name: 'Interrupt' })).toBeVisible();
+      await expect(row.locator('[data-attach]')).toBeVisible();
+      await expect(row.locator('[data-saved-prompts]')).toBeVisible();
+      await expect(row.locator('[data-set-aside]')).toBeVisible();
+      await row.getByRole('button', { name: 'Interrupt' }).click();
+      await expect.poll(() => statusOf(page, made.id), { timeout: 15_000 }).not.toBe('busy');
+    } finally {
+      await s.remove(made.id);
+    }
+  });
 });

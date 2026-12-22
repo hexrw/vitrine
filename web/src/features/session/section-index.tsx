@@ -12,6 +12,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { onPageScroll, pageAtEnd } from '@/hooks/page-scroll';
 import { currentSection } from '@/lib/anchors';
 import { cn } from '@/lib/utils';
 
@@ -62,18 +63,16 @@ function useCurrent(anchors: readonly string[]): number {
         const el = document.getElementById(anchor);
         return el && !el.hidden ? el.getBoundingClientRect().top : Number.POSITIVE_INFINITY;
       });
-      const root = document.documentElement;
-      const atEnd = window.innerHeight + window.scrollY >= root.scrollHeight - 4;
-      setCurrent(currentSection(tops, LINE, atEnd && window.scrollY > 0));
+      setCurrent(currentSection(tops, LINE, pageAtEnd()));
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(measure);
     };
     measure();
-    window.addEventListener('scroll', schedule, { passive: true });
+    const unscroll = onPageScroll(schedule);
     window.addEventListener('resize', schedule);
     return () => {
-      window.removeEventListener('scroll', schedule);
+      unscroll();
       window.removeEventListener('resize', schedule);
       if (frame) cancelAnimationFrame(frame);
     };
