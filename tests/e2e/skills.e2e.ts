@@ -169,8 +169,11 @@ test('skills: turned off and on, moved and back, copied, deleted and restored fr
   await expect(page.getByRole('button', { name: `Turn ${notes.name} off` })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(row(page, notes.name)).toContainText('Off');
-  // Found by the filter for skills turned off.
-  await page.getByRole('button', { name: /^Filters/ }).click();
+  // Found by the filter for skills turned off: the list's own Filters, not the session list's
+  // beside it, which shows once any session runs.
+  await list(page)
+    .getByRole('button', { name: /^Filters/ })
+    .click();
   await page.getByRole('menuitemcheckbox', { name: /Turned off only/ }).click();
   await page.keyboard.press('Escape');
   await expect(row(page, notes.name)).toBeVisible();

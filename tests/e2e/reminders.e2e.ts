@@ -32,6 +32,8 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
   const { shop, skew } = await folders(page);
   writeFileSync(skew, '0');
+  // The session Remind me is linked to goes at the end: later specs count the sessions they start.
+  let remindedOf: { id: string; headers: Record<string, string> } | null = null;
   try {
     // Quick entry by keys: the palette's Remind me…, one line, Enter.
     await page.goto('/todo');
@@ -92,6 +94,7 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     });
     expect(started.status()).toBe(201);
     const session = ((await started.json()) as HostedSessionResponse).session;
+    remindedOf = { id: session.id, headers: { 'X-Vitrine-Token': token } };
     await page.goto('/sessions');
     await page.getByText('Fix the cart').first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Remind me…' }).click();
@@ -113,6 +116,10 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     ).toBeVisible();
   } finally {
     writeFileSync(skew, '0');
+    if (remindedOf) {
+      const { id, headers } = remindedOf;
+      await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
+    }
   }
   expect(problems).toEqual([]);
 });
