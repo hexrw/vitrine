@@ -148,7 +148,7 @@ function SectionHeading({
         collapsible && 'hover:bg-accent',
         stuck && 'glass',
       )
-    : 'flex h-11 w-full min-w-0 items-center gap-2 rounded-2xl border border-black/[0.06] bg-card px-3.5 text-left font-semibold text-sm transition-shadow hover:shadow-lift dark:border-white/[0.08]';
+    : 'card flex h-11 w-full min-w-0 items-center gap-2 px-3.5 text-left font-semibold text-sm transition-shadow hover:shadow-lift';
   return (
     <>
       <div ref={sentinel} aria-hidden="true" className="h-0" />

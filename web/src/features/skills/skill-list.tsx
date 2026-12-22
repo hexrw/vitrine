@@ -435,7 +435,7 @@ function Row({
             {skill.name}
           </span>
           {off && (
-            <span className="shrink-0 self-center rounded-md bg-fill px-1.5 font-medium text-[0.6875rem] text-muted-foreground leading-4">
+            <span className="shrink-0 self-center rounded-md bg-fill px-1.5 font-medium text-xs text-muted-foreground leading-4">
               {SKILLS.offMark}
             </span>
           )}
@@ -446,14 +446,12 @@ function Row({
             </span>
           )}
           {skill.format === 'command' && (
-            <span className="shrink-0 text-[0.6875rem] text-muted-foreground">
-              {SKILLS.command}
-            </span>
+            <span className="shrink-0 text-xs text-muted-foreground">{SKILLS.command}</span>
           )}
           {hints > 0 && (
             <span
               title={SKILLS.hintCount(hints)}
-              className="inline-flex shrink-0 items-center gap-0.5 self-center text-[0.6875rem] text-muted-foreground tabular-nums"
+              className="inline-flex shrink-0 items-center gap-0.5 self-center text-xs text-muted-foreground tabular-nums"
             >
               <Lightbulb aria-hidden="true" className="size-3" />
               <span aria-hidden="true">{hints}</span>

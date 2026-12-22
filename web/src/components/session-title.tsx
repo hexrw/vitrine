@@ -12,7 +12,7 @@ export function SessionTitle({
   return (
     <>
       {title.ticket && (
-        <span className={cn('mr-1.5 font-bold', ticketClassName)}>{title.ticket}</span>
+        <span className={cn('mr-1.5 font-semibold', ticketClassName)}>{title.ticket}</span>
       )}
       {title.name}
     </>

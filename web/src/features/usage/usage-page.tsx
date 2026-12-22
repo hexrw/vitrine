@@ -51,8 +51,8 @@ import { TimeSection } from './time-section';
 
 const SpendChart = lazy(loadSpendChart);
 
-const CARD = 'rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]';
-const H2 = 'font-semibold text-[0.9375rem] tracking-[-0.01em]';
+const CARD = 'card';
+const H2 = 'type-section';
 
 const longDay = (day: string) =>
   formatDate(new Date(`${day}T12:00:00`).getTime(), { weekday: true, year: 'never' });
@@ -208,7 +208,7 @@ function Split({
     split === 'project' ? data.byProject : split === 'model' ? data.byModel : data.byKind;
   const ranked = [...groups].sort((a, b) => measure(b.total, cost) - measure(a.total, cost));
   return (
-    <section aria-labelledby="usage-split" className={cn(CARD, 'p-4 sm:p-5')}>
+    <section aria-labelledby="usage-split" className={cn(CARD, 'card-pad-compact')}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 id="usage-split" className={H2}>
           {USAGE.splitTitle}
@@ -238,7 +238,7 @@ function Split({
 
 function TopSessions({ rows, cost }: { rows: readonly TopSession[]; cost: boolean }) {
   return (
-    <section aria-labelledby="usage-top-sessions" className={cn(CARD, 'p-4 sm:p-5')}>
+    <section aria-labelledby="usage-top-sessions" className={cn(CARD, 'card-pad-compact')}>
       <h2 id="usage-top-sessions" className={cn(H2, 'mb-3')}>
         {cost ? USAGE.topSessions : USAGE.topSessionsTokens}
       </h2>
@@ -287,7 +287,7 @@ function TopSessions({ rows, cost }: { rows: readonly TopSession[]; cost: boolea
 
 function TopAgents({ rows, cost }: { rows: readonly TopAgent[]; cost: boolean }) {
   return (
-    <section aria-labelledby="usage-top-agents" className={cn(CARD, 'p-4 sm:p-5')}>
+    <section aria-labelledby="usage-top-agents" className={cn(CARD, 'card-pad-compact')}>
       <h2 id="usage-top-agents" className={cn(H2, 'mb-3')}>
         {cost ? USAGE.topAgents : USAGE.topAgentsTokens}
       </h2>
@@ -426,7 +426,7 @@ export function UsagePage() {
     <PageFrame crumb={USAGE.title} underBoard={false}>
       <PageTitle>{USAGE.title}</PageTitle>
       <p className="mt-1 max-w-3xl text-muted-foreground">{USAGE.intro}</p>
-      <PlanLimits className="mt-4 max-w-3xl" />
+      <PlanLimits className="mt-4" />
       <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3">
         <Chips
           label={USAGE.range}
@@ -473,10 +473,7 @@ export function UsagePage() {
         <>
           <Headline data={data} cost={cost} days={range.days} />
 
-          <section
-            aria-labelledby="usage-chart"
-            className={cn(CARD, 'mt-6 px-4 pt-4 pb-3 sm:px-5')}
-          >
+          <section aria-labelledby="usage-chart" className={cn(CARD, 'mt-6 card-pad-compact')}>
             <h2 id="usage-chart" className={cn(H2, 'mb-3')}>
               {USAGE.chartLabel(
                 `${cost ? USAGE.cost : USAGE.tokensTotal} ${weekly ? USAGE.perWeek.toLowerCase() : USAGE.perDay.toLowerCase()}`,
@@ -499,7 +496,7 @@ export function UsagePage() {
 
           <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
             {cost && (
-              <section aria-labelledby="usage-drivers" className={cn(CARD, 'p-4 sm:p-5')}>
+              <section aria-labelledby="usage-drivers" className={cn(CARD, 'card-pad-compact')}>
                 <h2 id="usage-drivers" className={cn(H2, 'mb-4')}>
                   {USAGE.driversTitle}
                 </h2>

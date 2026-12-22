@@ -58,7 +58,7 @@ export function ContextMeter({
       title={label}
       data-context-meter={figure.step}
       className={cn(
-        'inline-flex shrink-0 items-center gap-1 font-medium text-[0.6875rem] tabular-nums leading-none',
+        'inline-flex shrink-0 items-center gap-1 font-medium text-xs tabular-nums leading-none',
         CONTEXT_INK[figure.step],
         className,
       )}

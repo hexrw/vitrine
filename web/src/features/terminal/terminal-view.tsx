@@ -967,7 +967,7 @@ function StateCard({
       className="glass grid max-w-md justify-items-start gap-2 rounded-2xl p-5 text-sm"
     >
       <Icon aria-hidden="true" className="size-5 text-muted-foreground" />
-      <p className="font-semibold text-[0.9375rem]">{title}</p>
+      <p className="type-section">{title}</p>
       <div className="text-muted-foreground">{children}</div>
       {action && <div className="pt-1">{action}</div>}
     </div>

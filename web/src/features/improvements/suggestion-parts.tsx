@@ -46,7 +46,7 @@ export function StateChip({ state, className }: { state: SuggestionState; classN
     <span
       data-suggestion-state={state}
       className={cn(
-        'inline-flex h-5 shrink-0 items-center rounded-full px-2 font-medium text-[0.6875rem]',
+        'inline-flex h-5 shrink-0 items-center rounded-full px-2 font-medium text-xs',
         TONE[state] ?? 'bg-fill text-muted-foreground',
         className,
       )}

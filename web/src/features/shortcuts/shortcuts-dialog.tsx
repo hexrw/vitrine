@@ -69,7 +69,7 @@ export default function ShortcutsDialog({
             >
               <h3
                 id={`keys-${group.scope}`}
-                className="mb-1.5 flex items-center gap-2 font-semibold text-[0.9375rem] tracking-[-0.01em]"
+                className="mb-1.5 flex items-center gap-2 type-section"
               >
                 {group.title}
                 {here(group.scope) && (

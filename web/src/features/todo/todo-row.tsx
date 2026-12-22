@@ -234,7 +234,7 @@ export function TodoRow({
                 )}
                 {ended && <span>{SESSION_ENDED}</span>}
               </p>
-              <h3 id={titleId} className="break-words font-medium text-[0.9375rem] leading-6">
+              <h3 id={titleId} className="break-words type-card-title leading-6">
                 {r.text}
               </h3>
             </div>

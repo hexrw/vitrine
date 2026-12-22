@@ -41,7 +41,7 @@ import { ConnectionForm } from '@/features/settings/connection-form';
 import { afterConnect, sourceLine } from '@/lib/connections';
 import { CONNECTIONS, TICKET_SOURCES } from '@/lib/glossary-tickets';
 
-const HEADING = 'mb-1 font-semibold text-[0.9375rem] tracking-[-0.01em]';
+const HEADING = 'mb-1 type-section';
 export const TICKET_SOURCES_ANCHOR = 'ticket-sources';
 
 type Choice = 'auto' | 'on' | 'off';
@@ -180,7 +180,7 @@ function Form({ project, data }: { project: string; data: ProjectTicketSourcesRe
 
   return (
     <form
-      className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]"
+      className="card divide-y overflow-hidden"
       onSubmit={(event) => {
         event.preventDefault();
         if (changed && !save.isPending) save.mutate();

@@ -14,7 +14,7 @@ import {
 // compact mark and a ticket's state. work-chips.tsx has the rest.
 
 const CHIP =
-  'inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-full px-2 font-medium text-[0.6875rem] leading-none';
+  'inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-full px-2 font-medium text-xs leading-none';
 
 export const TONE_CLASS: Record<Tone, string> = {
   neutral: 'bg-fill text-muted-foreground',

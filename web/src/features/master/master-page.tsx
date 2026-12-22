@@ -209,7 +209,12 @@ export function MasterPage(): ReactNode {
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="size-8" aria-label={MASTER_TEXT.menu}>
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-8"
+                aria-label={MASTER_TEXT.menu}
+              >
                 <MoreHorizontal aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>

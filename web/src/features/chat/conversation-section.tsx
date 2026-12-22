@@ -59,17 +59,11 @@ export function ConversationSection({ session }: { session: Session }) {
   // Archived: the Chat's Bring back is the session page's own (its archived line's).
   const hide = useHideSession(session);
   return (
-    <section
-      aria-labelledby="session-conversation"
-      className="mt-6 overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]"
-    >
+    <section aria-labelledby="session-conversation" className="card mt-6 overflow-hidden">
       <div className="flex items-center gap-4 px-5 py-4">
         <MessageSquare aria-hidden="true" className="size-5 text-muted-foreground" />
         <div className="grid min-w-0 flex-1 gap-0.5">
-          <h2
-            id="session-conversation"
-            className="font-semibold text-[0.9375rem] tracking-[-0.01em]"
-          >
+          <h2 id="session-conversation" className="type-section">
             {CHAT.conversation}
           </h2>
           <p className="text-muted-foreground text-sm">{CHAT.conversationNote}</p>

@@ -216,8 +216,7 @@ export function AnswersMark({
       <span className="sr-only">{words}</span>
     </>
   );
-  const look =
-    'inline-flex shrink-0 items-center gap-px text-[0.6875rem] text-waiting-ink tabular-nums';
+  const look = 'inline-flex shrink-0 items-center gap-px text-xs text-waiting-ink tabular-nums';
   if (!sessionId) {
     return (
       <span data-answers-mark="" title={words} className={cn(look, className)}>

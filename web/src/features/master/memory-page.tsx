@@ -157,6 +157,7 @@ export function MemoryPage(): ReactNode {
 
   return (
     <PageFrame
+      width="reading"
       crumb={MEMORY_TEXT.title}
       underBoard={false}
       parents={[
@@ -176,7 +177,7 @@ export function MemoryPage(): ReactNode {
         </Button>
       }
     >
-      <div className="mx-auto flex max-w-3xl flex-col gap-5">
+      <div className="flex flex-col gap-5">
         <header>
           <PageTitle>{MEMORY_TEXT.title}</PageTitle>
           <p className="mt-1 text-muted-foreground text-sm">{MEMORY_TEXT.about}</p>

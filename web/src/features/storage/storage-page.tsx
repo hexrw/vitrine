@@ -36,8 +36,8 @@ import { groupOf, isItemKind, KIND_LABEL } from '@/lib/kinds';
 import { RESTORE_COMMAND, share, topGroups } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 
-const CARD = 'rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]';
-const HEADING = 'font-semibold text-[0.9375rem] tracking-[-0.01em]';
+const CARD = 'card';
+const HEADING = 'type-section';
 const plural = (n: number, one: string, many: string) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
@@ -166,7 +166,7 @@ function Largest({ items, now }: { items: readonly StorageItem[]; now: number })
                     </Link>
                   )}
                   {item.trashed && (
-                    <span className="shrink-0 rounded-full bg-fill px-2 text-[0.6875rem] text-muted-foreground leading-5">
+                    <span className="shrink-0 rounded-full bg-fill px-2 text-xs text-muted-foreground leading-5">
                       In the trash
                     </span>
                   )}
@@ -209,7 +209,7 @@ function Retention({ settings }: { settings: AppSettings }) {
     <div className={cn(CARD, 'divide-y')}>
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4">
         <div className="min-w-0 flex-[1_1_18rem]">
-          <Label htmlFor={trashId} className="font-medium text-[0.9375rem]">
+          <Label htmlFor={trashId} className="font-semibold text-[0.9375rem]">
             Keep trashed items for
           </Label>
           <p className="mt-0.5 text-muted-foreground text-sm">
@@ -226,7 +226,7 @@ function Retention({ settings }: { settings: AppSettings }) {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4">
         <div className="min-w-0 flex-[1_1_18rem]">
-          <Label htmlFor={`${videoId}-on`} className="font-medium text-[0.9375rem]">
+          <Label htmlFor={`${videoId}-on`} className="font-semibold text-[0.9375rem]">
             Move old videos to the trash
           </Label>
           <p className="mt-0.5 text-muted-foreground text-sm">
@@ -391,19 +391,19 @@ function StorageBody({
       </dl>
 
       <div className="mt-6 grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
-        <section aria-labelledby="storage-kind" className={cn(CARD, 'min-w-0 px-5 py-4')}>
+        <section aria-labelledby="storage-kind" className={cn(CARD, 'min-w-0 card-pad-compact')}>
           <h2 id="storage-kind" className={cn(HEADING, 'mb-3')}>
             By kind
           </h2>
           <BarList groups={data.byKind.filter((g) => g.bytes > 0)} by="kind" whole={stored} />
         </section>
-        <section aria-labelledby="storage-project" className={cn(CARD, 'min-w-0 px-5 py-4')}>
+        <section aria-labelledby="storage-project" className={cn(CARD, 'min-w-0 card-pad-compact')}>
           <h2 id="storage-project" className={cn(HEADING, 'mb-3')}>
             By project
           </h2>
           <BarList groups={topGroups(data.byProject, 6)} by="project" whole={stored} />
         </section>
-        <section aria-labelledby="storage-session" className={cn(CARD, 'min-w-0 px-5 py-4')}>
+        <section aria-labelledby="storage-session" className={cn(CARD, 'min-w-0 card-pad-compact')}>
           <h2 id="storage-session" className={cn(HEADING, 'mb-3')}>
             By session
           </h2>
@@ -430,7 +430,7 @@ function StorageBody({
           <h2 id="storage-cleanup" className={cn(HEADING, 'mb-3')}>
             Cleanup
           </h2>
-          <div className={cn(CARD, 'grid grid-cols-1 gap-3 px-5 py-4 text-sm')}>
+          <div className={cn(CARD, 'grid grid-cols-1 gap-3 card-pad-compact text-sm')}>
             <p>
               Emptying the trash now frees{' '}
               <strong className="font-semibold">{bytes(data.cleanup.trashBytes)}</strong> (
@@ -472,7 +472,7 @@ function StorageBody({
           <h2 id="storage-backup" className={cn(HEADING, 'mb-3')}>
             Backup
           </h2>
-          <div className={cn(CARD, 'grid grid-cols-1 gap-3 px-5 py-4 text-sm')}>
+          <div className={cn(CARD, 'grid grid-cols-1 gap-3 card-pad-compact text-sm')}>
             <p>
               One archive of the database and every stored file, about {bytes(total)}. It is safe to
               download while the server runs.

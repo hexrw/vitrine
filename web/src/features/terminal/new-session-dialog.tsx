@@ -1829,7 +1829,7 @@ function ResumeTab({
                 <span className="grid min-w-0 text-center leading-tight">
                   <span className="truncate">{option.place}</span>
                   {option.branch && (
-                    <span className="truncate text-[0.6875rem] opacity-70">
+                    <span className="truncate text-xs opacity-70">
                       {TERMINAL.onBranch(option.branch)}
                     </span>
                   )}
@@ -1906,7 +1906,7 @@ function Part({
           {label}
         </Label>
       ) : (
-        <h3 id={id} className="font-semibold text-[0.9375rem] leading-none">
+        <h3 id={id} className="type-section leading-none">
           {label}
         </h3>
       )}
@@ -2210,7 +2210,7 @@ function WorktreeCombo({
         )}
       </span>
       {runningIn(tree) ? (
-        <span className="shrink-0 rounded-full bg-tint px-1.5 font-medium text-[0.6875rem] text-tint-ink">
+        <span className="shrink-0 rounded-full bg-tint px-1.5 font-medium text-xs text-tint-ink">
           {TERMINAL.inUse}
         </span>
       ) : listed && tree.usedAt ? (

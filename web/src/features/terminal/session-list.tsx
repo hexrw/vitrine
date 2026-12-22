@@ -561,7 +561,7 @@ function GroupHeading({
         )}
         {drop === 'over' && <span className="sr-only">, {GROUPS.dropOut}</span>}
         {group.needs > 0 && (
-          <span className="ml-auto inline-flex h-5 shrink-0 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-[0.6875rem] text-waiting-ink tabular-nums">
+          <span className="ml-auto inline-flex h-5 shrink-0 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-xs text-waiting-ink tabular-nums">
             <span className="sr-only">, </span>
             {TERMINAL.needCount(group.needs)}
           </span>
@@ -667,14 +667,14 @@ function GroupSection({
             {folder.collapsed && (folder.needs > 0 || folder.working > 0) && (
               <span className="ml-auto flex shrink-0 items-center gap-1.5">
                 {folder.working > 0 && (
-                  <span className="inline-flex items-center gap-1 text-[0.6875rem] tabular-nums">
+                  <span className="inline-flex items-center gap-1 text-xs tabular-nums">
                     <span aria-hidden="true" className="size-1.5 rounded-full bg-mark-busy" />
                     <span className="sr-only">, </span>
                     {GROUPS.working(folder.working)}
                   </span>
                 )}
                 {folder.needs > 0 && (
-                  <span className="inline-flex h-5 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-[0.6875rem] text-waiting-ink tabular-nums">
+                  <span className="inline-flex h-5 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-xs text-waiting-ink tabular-nums">
                     <span className="sr-only">, </span>
                     {TERMINAL.needCount(folder.needs)}
                   </span>

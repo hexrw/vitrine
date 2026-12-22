@@ -35,7 +35,7 @@ export function warmThumbnails(items: readonly Item[], count = 8): void {
 }
 
 const FRAME =
-  'press relative grid aspect-[16/10] w-full justify-items-center overflow-hidden rounded-xl bg-muted p-0 text-left no-underline shadow-card outline-none ring-1 ring-black/[0.06] hover:shadow-lift focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:ring-white/[0.08]';
+  'press relative grid aspect-[16/10] w-full justify-items-center overflow-hidden rounded-xl bg-muted p-0 text-left no-underline shadow-card outline-none ring-1 ring-card-edge hover:shadow-lift focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
 function TextPreview({ item }: { item: Item }) {
   const key = item.objectKey;

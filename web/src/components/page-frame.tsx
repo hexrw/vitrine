@@ -19,8 +19,11 @@ import { AppHeader } from './app-header';
 
 /**
  * Every page's frame: the glass bar with the breadcrumb and the page's
- * actions, then the page in one column that uses the width beside the sidebar.
- * Every page has the same gutters, top offset and heading size.
+ * actions, then the page in one column beside the sidebar. Every page has the
+ * same gutters, top offset and heading size, and one of two widths (`width`):
+ * a list page's (--page-list, 72rem) or a reading page's (--page-reading,
+ * 48rem). The column starts on the header's edge, as the Sessions page's and
+ * the Skills page's panes do, and keeps to that edge on a wide window.
  */
 export function PageFrame({
   crumb,
@@ -28,6 +31,7 @@ export function PageFrame({
   parents,
   actions,
   session = null,
+  width = 'list',
   children,
 }: {
   /** The last breadcrumb: this page. Null on Everything, which is the root. */
@@ -39,6 +43,8 @@ export function PageFrame({
   actions?: React.ReactNode;
   /** The session the page shows: with the session switcher shown, its button is the title. */
   session?: SwitcherCurrent | null;
+  /** A list page's width (most pages) or a reading page's, narrower. */
+  width?: 'list' | 'reading';
   children: React.ReactNode;
 }) {
   const trail = parents ?? [];
@@ -101,7 +107,13 @@ export function PageFrame({
         </Breadcrumb>
       </AppHeader>
       <div id="main" tabIndex={-1} className="min-w-0 outline-none">
-        <div className="mx-auto w-full max-w-[120rem] px-4 pt-5 pb-12 sm:px-6 sm:pt-6">
+        <div
+          data-page-width={width}
+          className={cn(
+            'page-column pt-5 pb-12 sm:pt-6',
+            width === 'reading' ? 'max-w-(--page-reading)' : 'max-w-(--page-list)',
+          )}
+        >
           {children}
         </div>
       </div>

@@ -59,14 +59,11 @@ function Lanes({ day }: { day: Day }) {
   return (
     <figure
       aria-label={`The day's sessions on one clock, from ${time(layout.start)} to ${time(layout.end)}`}
-      className="mt-3 hidden rounded-2xl border border-black/[0.06] bg-card px-4 pt-3 pb-2 md:block dark:border-white/[0.08]"
+      className="card mt-3 hidden px-4 pt-3 pb-2 md:block"
     >
       <div className="grid grid-cols-[minmax(9rem,14rem)_minmax(0,1fr)] gap-x-4">
         <div />
-        <div
-          className="relative h-5 text-muted-foreground text-[0.6875rem] tabular-nums"
-          aria-hidden="true"
-        >
+        <div className="relative h-5 text-muted-foreground text-xs tabular-nums" aria-hidden="true">
           {layout.ticks
             .filter((t) => t.label)
             .map((t) => (
@@ -181,7 +178,7 @@ function ItemStrip({ sessionId, items }: { sessionId: string; items: Milestone[]
               hash={m.ref ? `item-${m.ref}` : undefined}
               title={m.text ?? undefined}
               aria-label={`${KIND_LABEL[m.itemKind ?? 'file']}: ${m.text?.trim() || 'untitled'}`}
-              className="press grid h-14 w-22 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground no-underline ring-1 ring-black/[0.06] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:ring-white/[0.08]"
+              className="press grid h-14 w-22 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground no-underline ring-1 ring-card-edge outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               {thumb ? (
                 <img
@@ -335,7 +332,7 @@ function SessionDay({ session, milestones }: { session: DaySession; milestones: 
     session.items > 0 ? count(session.items, 'item', 'items') : null,
   ].filter((f) => f !== null);
   return (
-    <li className="min-w-0 rounded-2xl border border-black/[0.06] bg-card px-4 py-3 dark:border-white/[0.08]">
+    <li className="card min-w-0 card-pad-compact">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <Link
           to="/s/$id"

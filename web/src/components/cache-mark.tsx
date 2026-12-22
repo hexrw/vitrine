@@ -117,7 +117,7 @@ export function CacheMark({
   // As tall as a line of the text around it, so a wrapped line it starts keeps its height; the
   // bar's pill stays as tight as its focus ring.
   const look = cn(
-    'inline-flex min-h-lh shrink-0 items-center gap-1 rounded-full font-medium text-[0.6875rem] tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+    'inline-flex min-h-lh shrink-0 items-center gap-1 rounded-full font-medium text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
     focusable && 'leading-none',
     INK[state],
     className,

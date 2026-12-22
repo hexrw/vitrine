@@ -236,9 +236,7 @@ function RowHeader({
             aria-hidden="true"
             className="size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-ui)] ease-spring group-aria-expanded/row:rotate-90"
           />
-          <span className="min-w-0 truncate font-semibold text-[0.9375rem] tracking-[-0.01em]">
-            {row.label}
-          </span>
+          <span className="min-w-0 truncate type-section">{row.label}</span>
           {count !== null && (
             <span className="shrink-0 text-muted-foreground text-sm tabular-nums">
               {count}
@@ -777,13 +775,12 @@ export function SessionRows({
     );
   };
 
-  const list =
-    'divide-y overflow-hidden rounded-2xl bg-card border border-black/[0.06] dark:border-white/[0.08]';
+  const list = 'card divide-y overflow-hidden';
 
   const evidenceBlock = (
     <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <h2 className="font-semibold text-[0.9375rem] tracking-[-0.01em]">
+        <h2 className="type-section">
           {EVIDENCE}{' '}
           <span className="font-normal text-muted-foreground tabular-nums">{items.length}</span>
         </h2>

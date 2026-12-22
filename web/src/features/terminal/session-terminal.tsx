@@ -59,14 +59,11 @@ export function SessionTerminal({
   // Vitrine has a record but does not run it: its Claude session runs in another process.
   const away = record && record.state !== 'running' && record.liveElsewhere;
   return (
-    <section
-      aria-labelledby="session-terminal"
-      className="mt-6 overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]"
-    >
+    <section aria-labelledby="session-terminal" className="card mt-6 overflow-hidden">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
         <SquareTerminal aria-hidden="true" className="size-5 text-muted-foreground" />
         <div className="grid min-w-0 flex-1 gap-0.5">
-          <h2 id="session-terminal" className="font-semibold text-[0.9375rem] tracking-[-0.01em]">
+          <h2 id="session-terminal" className="type-section">
             {TERMINAL.one}
           </h2>
           {record && look ? (

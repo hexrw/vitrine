@@ -79,7 +79,7 @@ function KeyButton({
       data-key={entry.id}
       aria-label={entry.name}
       aria-pressed={pressed}
-      className="min-h-11 min-w-11 shrink-0 px-3 font-mono text-sm"
+      className="min-h-11 min-w-10 shrink-0 px-1 font-mono text-[0.8125rem]"
       // The focus stays in the terminal, so the keyboard stays up.
       onMouseDown={(event) => event.preventDefault()}
       onPointerDown={(event) => {
@@ -150,7 +150,7 @@ export function KeyRow({
         role="toolbar"
         aria-label={KEY_ROW.row}
         data-key-row=""
-        className="flex gap-1.5 overflow-x-auto px-2 py-1.5"
+        className="flex gap-1 overflow-x-auto px-1.5 py-1.5"
       >
         {ROW_KEYS.map((entry) => {
           const does = entry.does;

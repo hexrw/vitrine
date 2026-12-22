@@ -110,7 +110,7 @@ export function TicketSession({
   const headingId = `session-${card.id}`;
   return (
     <section aria-labelledby={headingId} className="mt-8">
-      <Card className="gap-0 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] py-5 sm:py-6">
+      <Card className="gap-0 py-5 sm:py-6">
         <CardHeader className="gap-1.5 px-5 sm:px-6">
           <CardTitle>
             <h2
