@@ -86,7 +86,12 @@ const FOLDER = join(root, 'data', MASTER_FOLDER);
 const SHOP = join(root, 'work', 'shop');
 mkdirSync(SHOP, { recursive: true });
 
-afterAll(() => {
+/** Every master a test made. Each is closed before the store, so no watch of one ticks later,
+ * in another file of `bun test tests`, on a closed store. */
+const made: Master[] = [];
+
+afterAll(async () => {
+  for (const master of made) await master.close();
   db.sqlite.close();
   rmSync(root, { recursive: true, force: true });
 });
@@ -450,7 +455,7 @@ function request(fields: Partial<ChatRequest> & { id: string; sessionId: string 
 }
 
 function masterWith(options: Partial<MasterOptions> = {}): Master {
-  return new Master({
+  const master = new Master({
     db,
     notify: () => {},
     hosted: async () => HOSTED,
@@ -465,6 +470,8 @@ function masterWith(options: Partial<MasterOptions> = {}): Master {
     answers: answersFake,
     ...options,
   });
+  made.push(master);
+  return master;
 }
 
 async function ask(master: Master, words: string, picks: string[] = []): Promise<MasterState> {
