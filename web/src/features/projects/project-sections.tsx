@@ -72,9 +72,8 @@ import { cn } from '@/lib/utils';
 
 const Markdown = lazy(loadMarkdown);
 
-const HEADING = 'font-semibold text-[0.9375rem] tracking-[-0.01em]';
-const LIST =
-  'divide-y overflow-hidden rounded-2xl bg-card border border-black/[0.06] dark:border-white/[0.08]';
+const HEADING = 'type-section';
+const LIST = 'card divide-y overflow-hidden';
 /** The part's anchor on the project page: /p/<id>#sections, and #section-<id> for one. */
 export const SECTIONS_ANCHOR = 'sections';
 export const sectionAnchor = (id: string) => `section-${id}`;

@@ -207,7 +207,7 @@ export function TimeSection({ from, to, days }: { from: string; to: string; days
   return (
     <section aria-labelledby="usage-time" className="mt-10">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="usage-time" className="font-semibold text-[0.9375rem] tracking-[-0.01em]">
+        <h2 id="usage-time" className="type-section">
           {USAGE.timeTitle}
         </h2>
         {fits && (
@@ -249,7 +249,7 @@ export function TimeSection({ from, to, days }: { from: string; to: string; days
           {rows.length === 0 ? (
             <p className="mt-3 text-muted-foreground text-sm">{USAGE.nothing}</p>
           ) : (
-            <div className="mt-4 overflow-x-auto rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+            <div className="card mt-4 overflow-x-auto">
               <table className="w-full min-w-[52rem] text-sm">
                 <caption className="sr-only">
                   {USAGE.timeCaption(BY_LABEL[by].toLowerCase())}
@@ -284,7 +284,7 @@ export function TimeSection({ from, to, days }: { from: string; to: string; days
                 {total && (
                   <tfoot>
                     <tr className="border-t-2 font-semibold">
-                      <th scope="row" className="px-4 py-2.5 text-left">
+                      <th scope="row" className="px-4 py-2.5 text-left font-semibold">
                         {USAGE.timeAll}
                       </th>
                       <Cells row={total} />

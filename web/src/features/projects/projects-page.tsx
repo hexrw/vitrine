@@ -49,7 +49,7 @@ export function ProjectsPage() {
           <p>A project appears once a session runs in a folder.</p>
         </EmptyState>
       ) : (
-        <div className="mt-6 overflow-x-auto rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+        <div className="card mt-6 overflow-x-auto">
           <table className="w-full min-w-[40rem] text-sm">
             <caption className="sr-only">Projects</caption>
             <thead>

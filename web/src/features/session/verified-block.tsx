@@ -45,7 +45,7 @@ const LABEL_TONE: Record<CheckLabel, Tone> = {
   'not-checked': 'ask',
 };
 
-const CHIP = 'inline-flex h-5 shrink-0 items-center rounded-full px-2 font-medium text-[0.6875rem]';
+const CHIP = 'inline-flex h-5 shrink-0 items-center rounded-full px-2 font-medium text-xs';
 
 function LabelChip({ label }: { label: CheckLabel }) {
   return (
@@ -337,12 +337,7 @@ export function VerifiedBlock({
   const owner = stands ? (stands.category === 'checked' ? 'checked' : 'wrong') : null;
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} asChild>
-      <section
-        id={id}
-        data-row={id}
-        aria-label={VERIFIED}
-        className="mt-5 scroll-mt-20 rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]"
-      >
+      <section id={id} data-row={id} aria-label={VERIFIED} className="card mt-5 scroll-mt-20">
         <h2>
           <CollapsibleTrigger
             data-row-trigger=""
@@ -352,9 +347,7 @@ export function VerifiedBlock({
               aria-hidden="true"
               className="size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--duration-ui)] ease-spring group-aria-expanded/row:rotate-90"
             />
-            <span className="shrink-0 font-semibold text-[0.9375rem] tracking-[-0.01em]">
-              {VERIFIED}
-            </span>
+            <span className="shrink-0 type-section">{VERIFIED}</span>
             <span
               data-verified-line=""
               className={cn(

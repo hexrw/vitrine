@@ -295,7 +295,7 @@ export function PluginList({
                   </span>
                 </span>
                 {group.updates > 0 && (
-                  <span className="shrink-0 rounded-md bg-tint px-1.5 font-medium text-[0.6875rem] text-tint-ink leading-4">
+                  <span className="shrink-0 rounded-md bg-tint px-1.5 font-medium text-xs text-tint-ink leading-4">
                     {PLUGINS.updates(group.updates)}
                   </span>
                 )}
@@ -362,17 +362,17 @@ function Row({ plugin, active }: { plugin: PluginSummary; active: boolean }) {
             {pluginLabel(plugin)}
           </span>
           {plugin.state === 'on' && (
-            <span className="shrink-0 self-center rounded-md bg-fill px-1.5 font-medium text-[0.6875rem] text-foreground leading-4">
+            <span className="shrink-0 self-center rounded-md bg-fill px-1.5 font-medium text-xs text-foreground leading-4">
               {PLUGINS.onMark}
             </span>
           )}
           {off && (
-            <span className="shrink-0 self-center rounded-md bg-fill px-1.5 font-medium text-[0.6875rem] text-muted-foreground leading-4">
+            <span className="shrink-0 self-center rounded-md bg-fill px-1.5 font-medium text-xs text-muted-foreground leading-4">
               {PLUGINS.offMark}
             </span>
           )}
           {plugin.update && (
-            <span className="shrink-0 self-center rounded-md bg-tint px-1.5 font-medium text-[0.6875rem] text-tint-ink leading-4">
+            <span className="shrink-0 self-center rounded-md bg-tint px-1.5 font-medium text-xs text-tint-ink leading-4">
               {PLUGINS.updateMark}
             </span>
           )}

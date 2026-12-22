@@ -17,7 +17,7 @@ export function HiddenPageLine(): ReactNode {
   return (
     <p
       data-hidden-page=""
-      className="mx-auto flex w-full max-w-[120rem] flex-wrap items-center gap-x-2 px-4 pt-2 text-muted-foreground text-sm sm:px-6"
+      className="page-column flex max-w-(--page-list) flex-wrap items-center gap-x-2 pt-2 text-muted-foreground text-sm"
     >
       <span>{MODE.partOf}</span>
       {phone ? (

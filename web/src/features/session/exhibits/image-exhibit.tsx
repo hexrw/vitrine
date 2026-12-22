@@ -32,7 +32,7 @@ export function ImageExhibit({ item, hidden }: { item: Item; hidden: boolean }) 
         data-shot={item.id}
         aria-label={`Enlarge: ${name}`}
         onClick={() => openShot(item.id)}
-        className="press relative grid aspect-[16/10] w-full cursor-zoom-in justify-items-center overflow-hidden rounded-xl bg-muted p-0 shadow-card outline-none ring-1 ring-black/[0.06] hover:shadow-lift focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:ring-white/[0.08]"
+        className="press relative grid aspect-[16/10] w-full cursor-zoom-in justify-items-center overflow-hidden rounded-xl bg-muted p-0 shadow-card outline-none ring-1 ring-card-edge hover:shadow-lift focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         {sources ? (
           <img

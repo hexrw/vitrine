@@ -36,7 +36,7 @@ export function StateMarks({
             key={mark.kind}
             data-state-mark={mark.kind}
             title={mark.label}
-            className="inline-flex items-center gap-px text-[0.6875rem] text-muted-foreground tabular-nums"
+            className="inline-flex items-center gap-px text-xs text-muted-foreground tabular-nums"
           >
             <Icon aria-hidden="true" className="size-3.5" />
             {mark.count !== null && <span aria-hidden="true">{mark.count}</span>}

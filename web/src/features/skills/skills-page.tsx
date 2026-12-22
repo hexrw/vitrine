@@ -142,10 +142,7 @@ export function SkillsPage({ id: param }: { id: string | null }) {
   const nav = (
     <nav
       aria-label={SKILLS.list}
-      className={cn(
-        'flex h-full min-h-0 w-full flex-col rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
-        paneOpen && 'max-md:hidden',
-      )}
+      className={cn('card flex h-full min-h-0 w-full flex-col', paneOpen && 'max-md:hidden')}
     >
       <h1 tabIndex={-1} className="sr-only">
         {SKILLS.page}
@@ -214,7 +211,7 @@ export function SkillsPage({ id: param }: { id: string | null }) {
         trashOpen ? SKILLS.trashTitle : current ? SKILLS.pane(current.name) : SKILLS.overview
       }
       className={cn(
-        'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]',
+        'card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
         !paneOpen && 'max-md:hidden',
       )}
     >

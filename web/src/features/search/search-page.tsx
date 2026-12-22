@@ -270,7 +270,7 @@ export function SearchPage() {
           result.error ? (
             <p className="text-muted-foreground">Search failed: {result.error.message}</p>
           ) : (
-            <div role="status" aria-label="Searching" className="grid max-w-4xl gap-2">
+            <div role="status" aria-label="Searching" className="grid gap-2">
               {[0, 1, 2, 3].map((i) => (
                 <Skeleton key={i} className="h-14 rounded-xl" />
               ))}
@@ -285,7 +285,7 @@ export function SearchPage() {
             </p>
           </EmptyState>
         ) : (
-          <div className={cn('grid max-w-4xl gap-6', result.isFetching && 'opacity-70')}>
+          <div className={cn('grid gap-6', result.isFetching && 'opacity-70')}>
             <p className="text-muted-foreground text-sm">
               {hits.length === LIMIT ? `The best ${LIMIT}` : hits.length}{' '}
               {hits.length === 1 ? 'result' : 'results'}
@@ -293,14 +293,11 @@ export function SearchPage() {
             </p>
             {groups.map((group) => (
               <section key={group.kind} aria-labelledby={`${id}-${group.kind}`}>
-                <h2
-                  id={`${id}-${group.kind}`}
-                  className="mb-2 font-semibold text-[0.9375rem] tracking-[-0.01em]"
-                >
+                <h2 id={`${id}-${group.kind}`} className="mb-2 type-section">
                   {group.title}{' '}
                   <span className="font-normal text-muted-foreground">{group.hits.length}</span>
                 </h2>
-                <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+                <ul className="card divide-y overflow-hidden">
                   {group.hits.map((hit) => (
                     <HitRow
                       key={`${hit.kind}:${hit.sessionId}:${hit.itemId}:${hit.recordId}:${hit.workItemId}:${hit.snippet.slice(0, 48)}`}

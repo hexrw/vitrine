@@ -261,7 +261,7 @@ function SheetBody({
         </dl>
         {data.related.length > 0 && (
           <section aria-labelledby="row-related" className="grid gap-1">
-            <h3 id="row-related" className="font-semibold text-[0.9375rem]">
+            <h3 id="row-related" className="type-section">
               Related rows
             </h3>
             <Accordion type="multiple" className="rounded-xl border border-border px-3">

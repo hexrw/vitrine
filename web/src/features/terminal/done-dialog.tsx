@@ -87,7 +87,7 @@ export function DoneDialog({ sessions, onOpenChange, onArchive }: DoneDialogProp
                     ))}
                   </ul>
                   {l.uncommitted.length > 0 && (
-                    <pre className="max-h-24 overflow-auto rounded-lg bg-card/70 px-2 py-1 font-mono text-[0.6875rem] text-muted-foreground leading-4">
+                    <pre className="max-h-24 overflow-auto rounded-lg bg-card/70 px-2 py-1 font-mono text-xs text-muted-foreground leading-4">
                       {l.uncommitted.join('\n')}
                     </pre>
                   )}

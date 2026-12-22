@@ -183,7 +183,7 @@ export function TrashPage() {
           <p>Anything you remove from a session waits here, so it can be put back.</p>
         </EmptyState>
       ) : (
-        <ul className="mt-6 divide-y overflow-hidden rounded-2xl bg-card border border-black/[0.06] dark:border-white/[0.08]">
+        <ul className="card mt-6 divide-y overflow-hidden">
           {items.map((item) => (
             <li
               key={item.id}

@@ -47,7 +47,7 @@ const TOUCH_ITEM = 'pointer-coarse:min-h-11';
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
-      <h3 id={id} className="font-semibold text-[0.9375rem]">
+      <h3 id={id} className="type-section">
         {title}
       </h3>
       {children}

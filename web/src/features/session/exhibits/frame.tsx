@@ -43,7 +43,7 @@ export function Glass({ className, children }: { className?: string; children: R
   return (
     <div
       className={cn(
-        'overflow-hidden rounded-xl bg-card shadow-card ring-1 ring-black/[0.06] dark:ring-white/[0.08]',
+        'overflow-hidden rounded-xl bg-card shadow-card ring-1 ring-card-edge',
         className,
       )}
     >
@@ -65,7 +65,7 @@ export function ExhibitRow({
   extra?: React.ReactNode;
 }) {
   return (
-    <figcaption className="flex items-start gap-3 rounded-xl bg-card px-4 py-3 shadow-card ring-1 ring-black/[0.06] dark:ring-white/[0.08]">
+    <figcaption className="flex items-start gap-3 rounded-xl bg-card px-4 py-3 shadow-card ring-1 ring-card-edge">
       <KindIcon
         group={groupOf(item.kind)}
         className="mt-0.5 size-4 shrink-0 text-muted-foreground"

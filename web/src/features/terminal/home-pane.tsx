@@ -214,12 +214,12 @@ function NeedsYou({ cards, now }: { cards: readonly NeedsCard[]; now: number }) 
       data-home-needs=""
       className="grid gap-2 max-sm:order-first"
     >
-      <h2 id={headingId} className="flex items-center gap-2 px-1 font-semibold text-sm">
+      <h2 id={headingId} className="flex items-center gap-2 px-1 type-section">
         <span aria-hidden="true" className="size-2 rounded-full bg-waiting" />
         {HOME.needsYou}
         <span className="font-normal text-muted-foreground tabular-nums">{cards.length}</span>
       </h2>
-      <ul className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
+      <ul className="card divide-y overflow-hidden">
         {cards.map((card) =>
           card.kind === 'item' ? (
             <TodoRow
@@ -267,10 +267,7 @@ function Wall({
   const headingId = useId();
   return (
     <section aria-labelledby={headingId} className="grid gap-3">
-      <h2
-        id={headingId}
-        className="flex flex-wrap items-baseline gap-x-2 px-1 font-semibold text-sm"
-      >
+      <h2 id={headingId} className="flex flex-wrap items-baseline gap-x-2 px-1 type-section">
         {HOME.newSince}
         {count > 0 && (
           <span className="font-normal text-muted-foreground">{HOME.wallCount(count, from)}</span>

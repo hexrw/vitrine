@@ -72,14 +72,14 @@ export function Row({
     >
       <div className="min-w-0 flex-[1_1_18rem]">
         {htmlFor ? (
-          <Label htmlFor={htmlFor} className="font-medium text-[0.9375rem]">
+          <Label htmlFor={htmlFor} className="font-semibold text-[0.9375rem]">
             {/* One piece of text: the label lays its children out with gaps. */}
             <span>
               <Marked text={title} query={query} />
             </span>
           </Label>
         ) : (
-          <p className="font-medium text-[0.9375rem]">
+          <p className="type-card-title">
             <Marked text={title} query={query} />
           </p>
         )}
@@ -143,7 +143,7 @@ export function Group({
           <h2
             id={id}
             tabIndex={-1}
-            className="w-fit font-semibold text-[0.9375rem] tracking-[-0.01em] outline-none focus-visible:rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="w-fit type-section outline-none focus-visible:rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {title}
           </h2>
@@ -151,9 +151,7 @@ export function Group({
         </div>
         {aside}
       </div>
-      <div className="min-w-0 divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]">
-        {children}
-      </div>
+      <div className="card min-w-0 divide-y overflow-hidden">{children}</div>
     </section>
   );
 }

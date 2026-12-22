@@ -29,16 +29,11 @@ export function ErrorBox({
   const Icon = view.kind === 'offline' || view.kind === 'stale' ? ICON[view.kind] : CircleAlert;
   const reload = view.kind === 'stale' || !onTryAgain;
   return (
-    <div
-      className={cn(
-        'rounded-xl border border-black/[0.06] bg-card p-4 text-sm dark:border-white/[0.08]',
-        className,
-      )}
-    >
+    <div className={cn('card card-pad-compact text-sm', className)}>
       <div role="alert" className="flex items-start gap-3">
         <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
-          <p className="font-medium text-[0.9375rem] text-foreground">{view.title}</p>
+          <p className="type-card-title text-foreground">{view.title}</p>
           <p className="mt-0.5 text-muted-foreground">{view.hint}</p>
         </div>
       </div>

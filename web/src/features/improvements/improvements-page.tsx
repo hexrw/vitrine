@@ -460,10 +460,7 @@ export function ImprovementsPage() {
             {...ROW_KEYS}
           >
             <SkipTarget />
-            <ul
-              aria-label={IMPROVE.page}
-              className="divide-y overflow-hidden rounded-2xl border border-black/[0.06] bg-card dark:border-white/[0.08]"
-            >
+            <ul aria-label={IMPROVE.page} className="card divide-y overflow-hidden">
               {shown.map((e) => (
                 <Row
                   key={e.id}

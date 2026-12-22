@@ -33,9 +33,8 @@ import { ProjectSectionsPart } from './project-sections';
 import { projectPlace } from './projects-page';
 import { TicketSourcesSection } from './ticket-sources';
 
-const LIST =
-  'divide-y overflow-hidden rounded-2xl bg-card border border-black/[0.06] dark:border-white/[0.08]';
-const HEADING = 'mb-3 font-semibold text-[0.9375rem] tracking-[-0.01em]';
+const LIST = 'card divide-y overflow-hidden';
+const HEADING = 'mb-3 type-section';
 const SESSIONS_SHOWN = 10;
 const ROWS_SHOWN = 8;
 
@@ -69,7 +68,7 @@ function NewestEvidence({ project }: { project: ProjectResponse }) {
               params={{ id: session.id }}
               className="press grid gap-1.5 rounded-xl text-foreground no-underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
-              <span className="block aspect-[16/10] overflow-hidden rounded-xl bg-muted ring-1 ring-black/[0.06] dark:ring-white/[0.08]">
+              <span className="block aspect-[16/10] overflow-hidden rounded-xl bg-muted ring-1 ring-card-edge">
                 <img
                   src={fileUrl(key)}
                   alt=""

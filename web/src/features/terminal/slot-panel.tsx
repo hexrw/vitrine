@@ -211,7 +211,7 @@ export function SlotPanel({ view, now }: { view: SlotResponse; now: number }) {
   return (
     <div className="grid text-sm" data-slot-panel="">
       <div className="px-4 pt-3.5 pb-3">
-        <h2 className="font-semibold text-[0.9375rem]">
+        <h2 className="type-section">
           {many ? SLOT.nameMany : SLOT.name}
           {many && (
             <span className="ml-2 font-normal text-muted-foreground">
