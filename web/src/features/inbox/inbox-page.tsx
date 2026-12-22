@@ -184,7 +184,7 @@ function Row({
       className={cn('group/row relative', unread && 'bg-tint/30')}
       {...menu.triggers(n)}
     >
-      <div className="flex items-start gap-3 px-3 py-3 sm:px-4">
+      <div className="flex flex-wrap items-start gap-3 px-3 py-3 sm:px-4">
         <span
           aria-hidden="true"
           className={cn('mt-[0.9rem] size-2 shrink-0 rounded-full', unread && 'bg-primary')}
@@ -199,7 +199,7 @@ function Row({
           <Icon className="size-4" />
         </span>
         {/* One column that may shrink below its words' widest line, so a long title wraps. */}
-        <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-0.5">
+        <div className="grid min-w-0 flex-[1_1_14rem] grid-cols-[minmax(0,1fr)] gap-0.5">
           <button
             type="button"
             data-inbox-row={n.id}
@@ -297,7 +297,7 @@ function Row({
             )}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <time
             dateTime={new Date(n.latestAt).toISOString()}
             title={stamp(n.latestAt, now)}

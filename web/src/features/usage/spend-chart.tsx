@@ -43,7 +43,8 @@ export default function SpendChart({
 }): ReactNode {
   const config = {
     own: { label: names.own, theme: { light: '#0071e3', dark: '#0a84ff' } },
-    subagents: { label: names.subagents, theme: { light: '#c2690a', dark: '#e76624' } },
+    // Not orange: orange means waiting on you, everywhere in the app.
+    subagents: { label: names.subagents, theme: { light: '#0f766e', dark: '#2dd4bf' } },
   } satisfies ChartConfig;
   return (
     // The chart takes the keys (the arrows move along the days): its focus shows, as everywhere.

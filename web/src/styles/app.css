@@ -51,6 +51,9 @@
   --accent: rgb(118 118 128 / 0.12);
   --accent-foreground: #1d1d1f;
   --destructive: #d70015;
+  /* A failure or a refusal as a pill: the red as a pale wash, its words in a red that holds 4.5:1. */
+  --destructive-wash: #fde4e6;
+  --destructive-ink: #a50011;
   --border: #e3e3e8;
   --input: #d1d1d6;
   --ring: #0071e3;
@@ -171,6 +174,8 @@
   --accent: rgb(118 118 128 / 0.24);
   --accent-foreground: #f5f5f7;
   --destructive: #ff6961;
+  --destructive-wash: #3a1d1d;
+  --destructive-ink: #ff9b95;
   --border: #2c2c2e;
   --input: #3a3a3c;
   --ring: #0a84ff;
@@ -842,6 +847,15 @@
 [data-slot="alert-dialog-overlay"],
 [data-slot="sheet-overlay"] {
   background-color: var(--scrim);
+}
+
+/*
+ * A destructive badge (a refusal, a failure) is a pale pair like every other state pill, not a solid
+ * red fill louder than the data beside it. Outside any layer, so it wins over the stock utilities.
+ */
+[data-slot="badge"][data-variant="destructive"] {
+  background-color: var(--destructive-wash);
+  color: var(--destructive-ink);
 }
 
 /* Toasts are glass too; sonner draws them, the Toaster passes the popover colours. */
