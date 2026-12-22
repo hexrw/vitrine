@@ -142,8 +142,16 @@ describe('search', () => {
 
   test('fast enough to type against: every offered set’s size of names in a few ms', () => {
     const names = Array.from({ length: 60_000 }, (_, i) => `shape-${i % 977}-thing-${i}`);
-    const started = performance.now();
-    rankNames([{ prefix: 'big', names }], 'shape thing', 48);
-    expect(performance.now() - started).toBeLessThan(150);
+    const sets = [{ prefix: 'big', names }];
+    // Warmed once, then the best of three: a machine busy with other work stretches a single
+    // run, not the work itself. rankNames keeps nothing between calls, so each run does it all.
+    rankNames(sets, 'shape thing', 48);
+    let best = Number.POSITIVE_INFINITY;
+    for (let run = 0; run < 3; run++) {
+      const started = performance.now();
+      rankNames(sets, 'shape thing', 48);
+      best = Math.min(best, performance.now() - started);
+    }
+    expect(best).toBeLessThan(150);
   });
 });
