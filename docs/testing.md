@@ -2,7 +2,7 @@
 
 ## The CI jobs
 
-`.github/workflows/ci.yml` runs three jobs on every pull request and every push to `main`, on Ubuntu. Each job first reads `devDependencies.bun` from `package.json` and sets up that Bun with `oven-sh/setup-bun`, so plain `bun` in CI is the pinned one. In the `server` and `web` jobs each check runs even when an earlier one failed, so one run reports every failure; the `e2e` job stops at its first failing step.
+`.github/workflows/ci.yml` runs three jobs on every pull request and every push to `main`, on the self-hosted pool's label `build-pool` (Ubuntu 24.04, Linux arm64). Each job first reads `devDependencies.bun` from `package.json` and sets up that Bun with `oven-sh/setup-bun`, so plain `bun` in CI is the pinned one. In the `server` and `web` jobs each check runs even when an earlier one failed, so one run reports every failure; the `e2e` job stops at its first failing step.
 
 | Job | Runs |
 |---|---|
@@ -12,9 +12,9 @@
 
 In CI a failed e2e test runs once more (`retries` in `playwright.config.ts`; none locally). One that passes on its second try is reported as flaky, counted and named at the end of the list reporter's output, and does not fail the job; one that fails twice does. A flaky test in a CI report is a bug to fix like a failure: find its cause and add it, with the fix, to "Known causes of flaky tests" below.
 
-ffmpeg is installed in `server` and `e2e` only (`web` needs none), from apt through a cache of the packages keyed on the runner's system release (`awalsh128/cache-apt-pkgs-action`), so the mirror is asked only when that cache misses. The install has 6 minutes; a try that stalls is cut off and made once more straight from apt, with apt's own retries and a 30 s network timeout. Bump the `-1` in the cache's version to refill it.
+On the pool, the job's image brings ffmpeg and Chromium's system libraries, and Playwright's Chromium shell comes from a cache kept between jobs. On GitHub's machines (`runner.environment == 'github-hosted'`), `playwright install` adds `--with-deps`, and ffmpeg is installed in `server` and `e2e` only (`web` needs none), from apt through a cache of the packages keyed on the runner's system release (`awalsh128/cache-apt-pkgs-action`), so the mirror is asked only when that cache misses. The install has 6 minutes; a try that stalls is cut off and made once more straight from apt, with apt's own retries and a 30 s network timeout. Bump the `-1` in the cache's version to refill it.
 
-CI is the only place the full typecheck and the full suites run. It starts by hand for now (`gh workflow run CI --ref <branch>`), not on pushes or pull requests, until a self-hosted pool runs its jobs; `smoke.yml` is that pool's first check, also started by hand. Locally, run the files that cover the change. One check in `tests/bun-pin.test.ts` runs only in CI: the Bun running the tests and `scripts/pinned-bun --version` both report the pin.
+CI is the only place the full typecheck and the full suites run. Every job has `runs-on: ${{ vars.CI_RUNNER || 'build-pool' }}`: the repository variable `CI_RUNNER=ubuntu-latest` moves them to GitHub's machines, which bill by the minute, without a commit, and deleting it moves them back. `gh workflow run CI --ref <branch>` also starts a run by hand. `smoke.yml` is the pool's first check, started by hand only. Linux arm64 does not run the macOS paths: `install.sh`, launchd, osascript, macOS `lsof` and `ps`, the Keychain, the macOS binary and the macOS side of tests that branch on `process.platform`. Those stay a check by hand on a Mac before a release. Locally, run the files that cover the change. One check in `tests/bun-pin.test.ts` runs only in CI: the Bun running the tests and `scripts/pinned-bun --version` both report the pin.
 
 ## Running one file
 

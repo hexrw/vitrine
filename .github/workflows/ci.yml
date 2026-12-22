@@ -1,8 +1,12 @@
 name: CI
 
-# Started by hand for now (`gh workflow run CI --ref <branch>`): pushes and pull requests
-# start it again once the self-hosted pool runs these jobs.
+# The jobs run on the self-hosted pool's label `build-pool` (Linux arm64). The repository variable
+# CI_RUNNER=ubuntu-latest moves them to GitHub's machines; there the apt ffmpeg steps and
+# Playwright's --with-deps install what the pool's image already has.
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -11,8 +15,8 @@ concurrency:
 
 jobs:
   server:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ vars.CI_RUNNER || 'build-pool' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -31,12 +35,15 @@ jobs:
       # ffmpeg and ffprobe: tests/capture-video.test.ts converts and reads recordings; the store
       # and command tests make posters and read lengths. The apt packages are cached by the system's release, so the
       # mirror (which has stalled runs at tens of kB/s) is asked only when the cache misses; a
-      # stalled try is cut off and made once more straight from apt.
+      # stalled try is cut off and made once more straight from apt. On GitHub's machines only:
+      # the pool's image has ffmpeg.
       - name: The system's release, for the ffmpeg cache
+        if: ${{ runner.environment == 'github-hosted' }}
         id: system
         run: echo "release=$(. /etc/os-release && echo "$ID-$VERSION_ID")" >> "$GITHUB_OUTPUT"
 
       - name: Install ffmpeg
+        if: ${{ runner.environment == 'github-hosted' }}
         id: ffmpeg
         continue-on-error: true
         timeout-minutes: 6
@@ -46,7 +53,7 @@ jobs:
           version: ${{ steps.system.outputs.release }}-1
 
       - name: Install ffmpeg, second try
-        if: ${{ steps.ffmpeg.outcome == 'failure' }}
+        if: ${{ runner.environment == 'github-hosted' && steps.ffmpeg.outcome == 'failure' }}
         timeout-minutes: 6
         run: |
           apt() { sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 "$@"; }
@@ -59,9 +66,10 @@ jobs:
         id: install
         run: bun install --frozen-lockfile
 
-      # tests/capture-video.test.ts records videos with the real capture runner.
+      # tests/capture-video.test.ts records videos with the real capture runner. --with-deps on
+      # GitHub's machines only: the pool's image has Chromium's libraries.
       - name: Install Chromium
-        run: bunx playwright install --with-deps --only-shell chromium ffmpeg
+        run: bunx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} --only-shell chromium ffmpeg
 
       # Each check runs even when an earlier one failed, so one run reports every failure.
       - name: Lint
@@ -81,7 +89,7 @@ jobs:
         run: scripts/build-bin "$RUNNER_TEMP/vitrine"
 
   web:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'build-pool' }}
     timeout-minutes: 20
     defaults:
       run:
@@ -132,8 +140,9 @@ jobs:
           [ "$bytes" -gt 0 ] && [ "$bytes" -le 200000 ]
 
   e2e:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ vars.CI_RUNNER || 'build-pool' }}
+    # Two shared arm64 cores on the pool: the job takes about 25 min alone, more beside another.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -149,12 +158,15 @@ jobs:
       # ffmpeg and ffprobe: the seeded store's recording, its poster and its length (seed.ts;
       # without ffmpeg it falls back to a stored clip without the band or a poster). The apt packages are cached by the system's release, so the
       # mirror (which has stalled runs at tens of kB/s) is asked only when the cache misses; a
-      # stalled try is cut off and made once more straight from apt.
+      # stalled try is cut off and made once more straight from apt. On GitHub's machines only:
+      # the pool's image has ffmpeg.
       - name: The system's release, for the ffmpeg cache
+        if: ${{ runner.environment == 'github-hosted' }}
         id: system
         run: echo "release=$(. /etc/os-release && echo "$ID-$VERSION_ID")" >> "$GITHUB_OUTPUT"
 
       - name: Install ffmpeg
+        if: ${{ runner.environment == 'github-hosted' }}
         id: ffmpeg
         continue-on-error: true
         timeout-minutes: 6
@@ -164,7 +176,7 @@ jobs:
           version: ${{ steps.system.outputs.release }}-1
 
       - name: Install ffmpeg, second try
-        if: ${{ steps.ffmpeg.outcome == 'failure' }}
+        if: ${{ runner.environment == 'github-hosted' && steps.ffmpeg.outcome == 'failure' }}
         timeout-minutes: 6
         run: |
           apt() { sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 "$@"; }
@@ -188,8 +200,9 @@ jobs:
         working-directory: web
         run: bun run build
 
+      # --with-deps on GitHub's machines only: the pool's image has Chromium's libraries.
       - name: Install Chromium
-        run: bunx playwright install --with-deps --only-shell chromium
+        run: bunx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} --only-shell chromium
 
       - name: End-to-end test
         run: bunx playwright test --project=chromium --workers=1
