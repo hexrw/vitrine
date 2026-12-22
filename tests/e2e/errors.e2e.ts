@@ -202,6 +202,12 @@ test('the server away: a calm note that clears by itself, then Reload for a newe
   await expect(note).toHaveAttribute('data-away', 'away', { timeout: 10_000 });
   away = false;
   await expect(note).toHaveAttribute('data-away', 'updated', { timeout: 10_000 });
+  // The server is back for good: the handler goes, and the page gets the real stream, which stays
+  // open. Each short stream above ended in a reconnect that asked for / again; one answered after
+  // Close would bring the note back, and one still in the handler as the test ends reads an
+  // answer the closing page dropped ("Response has been disposed"). Playwright passes a check
+  // under way to the server, so its handler's late answer throws: those errors are ignored.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
   await expect(note).toContainText('Vitrine was updated');
   await expect(note.getByRole('button', { name: 'Reload' })).toBeVisible();
   await note.getByRole('button', { name: 'Close the note' }).click();

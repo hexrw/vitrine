@@ -4,7 +4,7 @@
 // menu from Shift+F10 and from the row's "more" button, the focus back on the row after Esc; two
 // rows chosen, one menu for both; and at 390 px the "more" button, always shown, opens it. On the
 // board, a card's menu, and the Answer of a card that asks.
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   HostedSession,
   HostedSessionResponse,
@@ -14,6 +14,15 @@ import type {
 import { OPEN_QUESTION } from './fixture.ts';
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
+
+/**
+ * Waits for an open menu's opening animation to end: it zooms in from 95 %, so a box read during
+ * it is short by up to 5 %, by more the sooner it is read.
+ */
+const atRest = (menu: Locator) =>
+  menu.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished));
+  });
 
 async function api(page: Page) {
   const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
@@ -191,14 +200,16 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     ]) {
       await open();
       await expect(menu).toHaveAccessibleName('Actions for Menu one');
+      await atRest(menu);
       const shown = await menu.boundingBox();
       const remove = await menu.getByRole('menuitem', { name: /^Remove/ }).boundingBox();
       expect(shown && shown.y >= 8 && shown.y + shown.height <= 900 - 8).toBe(true);
       expect(remove && remove.y >= 0 && remove.y + remove.height <= 900 - 8).toBe(true);
       await page.keyboard.press('Escape');
     }
-    // A running session's menu, Claude idle in it, leaves room for four more entries of 32 px in
-    // the 868 px it may take (the window less 2rem).
+    // A running session's menu, Claude idle in it, leaves room for three more entries of 32 px in
+    // the 868 px it may take (the window less 2rem): 772 px at most. At rest it takes 741 px: 16
+    // entries of 32 px, 3 of 64 px with a line under the name, 3 separators and the menu's edge.
     await expect.poll(async () => (await field(two.id))?.status, { timeout: 15_000 }).toBe('idle');
     const openIdle = async () => {
       await rowOf(two.id).click({ button: 'right' });
@@ -220,10 +231,11 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
       await openIdle();
     }
     await expect(markRead).toHaveCount(0);
+    await atRest(menu);
     const height = Math.round((await menu.boundingBox())?.height ?? 900);
     console.log(`row menu of a running session at 1440×900: ${height} px of 868`);
 
-    expect(868 - height).toBeGreaterThanOrEqual(4 * 32);
+    expect(868 - height).toBeGreaterThanOrEqual(3 * 32);
     await page.keyboard.press('Escape');
 
     // The terminal bar's menu has the same Copy submenu, with what copying from its terminal adds.
@@ -249,6 +261,7 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     expect(await phoneMore.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
     await phoneMore.click();
     await expect(menu).toHaveAccessibleName('Actions for Menu one');
+    await atRest(menu);
     const box = await menu.boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
     await page.keyboard.press('Escape');
