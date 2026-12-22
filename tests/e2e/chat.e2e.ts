@@ -347,11 +347,14 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     await shows(page, 'reply: hello chat');
     expect((await screen(page)).split('reply: hello chat').length - 1).toBe(1);
 
-    // While Claude works, a message waits its turn (as typed in the terminal), then runs.
+    // While Claude works, a message waits its turn (as typed in the terminal), then runs. The page
+    // says so from its own copy of Claude's status, which comes with the server's change event a
+    // moment after the server has it: the second send waits for the page to show Claude working.
     await views.getByRole('radio', { name: 'Chat' }).click();
     await box.fill('busy 3');
     await box.press('Enter');
-    await expect.poll(async () => (await hosted())?.status).toBe('busy');
+    const interrupt = chat.getByRole('button', { name: 'Interrupt' });
+    await expect(interrupt).toBeVisible();
     await box.fill('and rye');
     await box.press('Enter');
     await expect(chat.locator('[data-chat-sent]', { hasText: 'and rye' })).toContainText(
@@ -368,7 +371,6 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     await views.getByRole('radio', { name: 'Chat' }).click();
     await box.fill('work 20');
     await box.press('Enter');
-    const interrupt = chat.getByRole('button', { name: 'Interrupt' });
     await expect(interrupt).toBeVisible({ timeout: 15_000 });
     await interrupt.click();
     await views.getByRole('radio', { name: 'Terminal' }).click();
