@@ -42,6 +42,22 @@ describe('linkFor', () => {
     );
   });
 
+  test('a crafted link never leads elsewhere: a host in the name, a longer host, an encoded one', () => {
+    const named = 'http://localhost:4747@evil.example/s/abc';
+    expect(linkFor(named, phone)).toEqual({ href: named, own: false });
+    const longer = 'http://localhost.evil.example:4747/s/abc';
+    expect(linkFor(longer, phone)).toEqual({ href: longer, own: false });
+    for (const url of [
+      'http://evil.example@localhost:4747/s/abc',
+      'http://%6cocalhost:4747/s/abc',
+      'http://localhost:4747\\\\evil.example/../../s/abc',
+    ]) {
+      const href = linkFor(url, phone)?.href ?? '';
+      expect(new URL(href).origin).toBe('https://mac.example.ts.net');
+    }
+    expect(linkFor('http://%6cocalhost:4748/', phone)).toEqual({ href: null, own: false });
+  });
+
   test('another port of the Mac opens only there', () => {
     for (const url of [
       'http://localhost:3000/cart',
