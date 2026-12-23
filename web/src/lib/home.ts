@@ -1,10 +1,20 @@
 // The Sessions page's home pane (features/terminal/home-pane.tsx), as plain logic: its one
 // sentence, what needs the owner in To do's order, the since-mark kept in this browser and the
 // wall of pictures and videos made after it (docs/web.md, "The home pane").
-import type { Day, MilestoneThumb, TodoDialog, TodoItem, TodoResponse } from '@shared/types';
+import type {
+  Day,
+  HostedSession,
+  MilestoneThumb,
+  TodoDialog,
+  TodoItem,
+  TodoResponse,
+} from '@shared/types';
 import { isoDay } from './days';
 import { HOME } from './glossary-home';
+import { ACTION_KIND } from './glossary-todo';
+import { isArchived } from './lifecycle';
 import { filterTodo } from './todo';
+import { stateWords, wakeUpsOf } from './wake-ups';
 
 const DAY = 86_400_000;
 
@@ -59,6 +69,113 @@ export function needsCards(todo: Pick<TodoResponse, 'items' | 'dialogs'> | undef
     ...filterTodo(todo.items, 'all').map(
       (item): NeedsCard => ({ kind: 'item', key: item.record.id, item }),
     ),
+  ];
+}
+
+/** One line of what waits on the owner: what for, in a few words, since when, and where to answer. */
+export interface HomeLine {
+  key: string;
+  /** What kind of wait it is ("Question", "Send a message", "Stopped with an error"). */
+  what: string;
+  /** Its own words: the question, the command, the exit; null when nothing says. */
+  text: string | null;
+  /** Since when (ms); null when nothing says. */
+  at: number | null;
+  /** The card its action opens under it; null when the action opens the session itself. */
+  card: NeedsCard | null;
+  /** The session Vitrine runs, for a line that has no card. */
+  hosted: HostedSession | null;
+}
+
+/** A session that stopped with an error keeps its line for a day: after that it is history. */
+const STOPPED_FOR = DAY;
+
+function dialogLine(card: Extract<NeedsCard, { kind: 'dialog' }>): HomeLine {
+  const { kind, asking, tool, action, waitingFor, since } = card.dialog;
+  const base = { key: card.key, at: since ?? null, card, hosted: null };
+  if (kind === 'question') {
+    const text = asking?.questions[0]?.question ?? waitingFor;
+    return { ...base, what: HOME.waits.question, text: text ?? null };
+  }
+  if (kind === 'permission') {
+    const asked = [tool, action].filter(Boolean).join(', ');
+    // Claude's own words when no call is known: "permission to run Bash".
+    const said = waitingFor?.replace(/^permission to /i, '') ?? null;
+    return { ...base, what: HOME.waits.permission, text: asked || said };
+  }
+  return { ...base, what: HOME.waits.other, text: waitingFor ?? null };
+}
+
+function itemLine(card: Extract<NeedsCard, { kind: 'item' }>): HomeLine {
+  const r = card.item.record;
+  return {
+    key: card.key,
+    what: r.kind === 'question' ? HOME.waits.question : ACTION_KIND[r.actionKind],
+    text: r.text,
+    at: r.updatedAt,
+    card,
+    hosted: null,
+  };
+}
+
+/**
+ * What waits on the owner, one line each, the most stuck first: the dialogs and the open items
+ * (`needsCards`, To do's order), then the sessions Vitrine runs that wait before Claude has a
+ * status (the folder's trust, a login shell's question), those that stopped with an error in the
+ * last day (newest first), and the wake-ups that are due or held (soonest first). An archived
+ * session has no line of its own.
+ */
+export function homeLines(
+  cards: readonly NeedsCard[],
+  hosted: readonly HostedSession[],
+  now: number,
+): HomeLine[] {
+  const live = hosted.filter((s) => !isArchived(s));
+  const asked = new Set(
+    cards.flatMap((c) => (c.kind === 'dialog' ? [c.dialog.session.hostedId] : [])),
+  );
+  const own = (s: HostedSession, kind: string, line: Pick<HomeLine, 'what' | 'text' | 'at'>) => ({
+    ...line,
+    key: `${kind}-${s.id}`,
+    card: null,
+    hosted: s,
+  });
+  const screens = live
+    .filter((s) => s.state === 'running' && s.dialog && !asked.has(s.id))
+    .map((s) =>
+      own(s, 'screen', { what: HOME.waits.other, text: s.dialogText ?? null, at: s.startedAt }),
+    );
+  const stopped = live
+    .filter(
+      (s) =>
+        s.state === 'exited' && s.exitReason === 'crashed' && now - (s.exitedAt ?? 0) < STOPPED_FOR,
+    )
+    .sort((a, b) => (b.exitedAt ?? 0) - (a.exitedAt ?? 0))
+    .map((s) =>
+      own(s, 'stopped', {
+        what: HOME.waits.stopped,
+        text: HOME.exit(s.exitCode),
+        at: s.exitedAt,
+      }),
+    );
+  const wakes = live
+    .flatMap((s) => {
+      const due = wakeUpsOf(s).find((w) => w.state === 'held' || w.at <= now);
+      return due ? [{ s, due }] : [];
+    })
+    .sort((a, b) => a.due.at - b.due.at)
+    .map(({ s, due }) =>
+      own(s, 'wake', {
+        what: HOME.waits.wakeUp,
+        text: [stateWords(due, now), due.note].filter(Boolean).join(' '),
+        at: Math.min(due.at, now),
+      }),
+    );
+  return [
+    ...cards.map((c) => (c.kind === 'dialog' ? dialogLine(c) : itemLine(c))),
+    ...screens,
+    ...stopped,
+    ...wakes,
   ];
 }
 

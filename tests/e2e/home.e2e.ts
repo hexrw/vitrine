@@ -1,6 +1,6 @@
 // The Sessions page's home pane against the seeded store (seed.ts, fixture.ts): with nothing open
-// it shows the sentence with the store's counts, Needs you with To do's rows (a question answered
-// here is gone from To do), the wall of what is new with the newest video large, each tile a link
+// it shows Needs you first, one line each, whose action opens To do's row under it (a question
+// answered here is gone from To do), the sentence with the store's counts, the wall of what is new with the newest video large, each tile a link
 // to its session's Overview at the item, Mark all seen (kept over a reload), one column at 390, and
 // a session opened from the column in its place. It asks its own question, so the seeded ones stay as later specs expect.
 import { expect, type Page, test } from '@playwright/test';
@@ -64,15 +64,19 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     await expect.poll(agrees).toBe(true);
     await expect(sentence).toContainText(/new pictures and videos in the last day\./);
 
-    // Needs you: the question asked above, with To do's own controls; answered here, it is gone
-    // from the pane and from To do.
+    // Needs you: the question asked above on one line, its session and its words; Answer opens To
+    // do's own controls under it; answered here, it is gone from the pane and from To do.
     const card = home.locator('li[data-todo]').filter({ hasText: QUESTION });
     await expect(card).toBeVisible();
     await expect(
       card.getByRole('link', { name: new RegExp(literal(SESSIONS.checkout.name)) }).first(),
     ).toBeVisible();
-    // At 390 Needs you, with an item in it, is the pane's first block, above the header; wide,
-    // it stays below the sentence.
+    const line = await card.boundingBox();
+    expect(line && line.height < 60).toBe(true);
+    const answer = card.getByRole('button', { name: `Answer: ${QUESTION}` });
+    await expect(answer).toHaveAttribute('aria-expanded', 'false');
+    await expect(card.getByRole('button', { name: 'Mark answered' })).toBeHidden();
+    // Needs you is the pane's first block, above the header, at 390 and wide.
     const needs = home.locator('[data-home-needs]');
     const header = home.locator('header').first();
     await page.setViewportSize({ width: 390, height: 844 });
@@ -84,7 +88,10 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     await expect(card).toBeVisible();
     const wideNeeds = await needs.boundingBox();
     const wideSentence = await sentence.boundingBox();
-    expect(wideNeeds && wideSentence && wideNeeds.y > wideSentence.y).toBe(true);
+    expect(wideNeeds && wideSentence && wideNeeds.y + wideNeeds.height <= wideSentence.y).toBe(
+      true,
+    );
+    await answer.click();
     await card.getByRole('button', { name: 'Mark answered' }).click();
     await expect(card).toHaveCount(0);
     await expect.poll(agrees).toBe(true);

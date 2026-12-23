@@ -1,13 +1,16 @@
-// The Sessions page with no session open: one sentence, what needs the owner (To do's own rows and
-// answer controls, so answering here is answering there) and the wall of pictures and videos made
-// since the owner last looked, across sessions (docs/web.md, "The home pane"). Loaded on demand.
+// The Sessions page with no session open: what waits on the owner, one line each, opening under it
+// into To do's own row and answer controls (so answering here is answering there), then one sentence
+// and the wall of pictures and videos made since the owner last looked, across sessions
+// (docs/web.md, "The home pane"). Loaded on demand.
 import type { SessionCard } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CheckCheck, LayoutGrid, ListChecks, Play } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
+import { hostedSessionsQuery } from '@/api/hosted';
 import { boardQuery, daysQuery, sessionQuery, todoQuery } from '@/api/queries';
+import { EmptyLine } from '@/components/empty-state';
 import { IconMark } from '@/components/icon-mark';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { Button } from '@/components/ui/button';
@@ -16,18 +19,19 @@ import { WaitingDialogBox } from '@/features/answers/waiting-dialog';
 import { CheckMark } from '@/features/board/entry-card';
 import { useOfferActions } from '@/features/palette/page-actions';
 import { ItemActions } from '@/features/session/item-actions';
-import { Source, TodoRow } from '@/features/todo/todo-row';
+import { Source, sessionLabel, TodoRow } from '@/features/todo/todo-row';
 import { focusNextTodo, useTodoChange, useTodoRun } from '@/features/todo/todo-run';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { boardTally } from '@/lib/board';
 import { fileUrl } from '@/lib/files';
-import { stamp } from '@/lib/format';
+import { ago, stamp } from '@/lib/format';
 import { HOME } from '@/lib/glossary-home';
 import {
+  type HomeLine,
+  homeLines,
   homeSentence,
-  type NeedsCard,
   needsCards,
   newItems,
   nextSeen,
@@ -39,20 +43,20 @@ import {
   wallLayout,
   wallRange,
 } from '@/lib/home';
+import { hostedTitle } from '@/lib/hosted';
 import { pageShows } from '@/lib/modes';
 import { displayTitle } from '@/lib/names';
 import { cn } from '@/lib/utils';
 
 /**
- * The cards and the wall's tiles are one Tab stop: the arrows, Home and End move through them in
- * order (Needs you first, then the wall), Tab walks the controls of the one it is on, then leaves.
- * A card's first stop is its session's link and a tile's its picture, a link to its session at
- * it, so Enter opens.
+ * What waits is one Tab stop and the wall another, the sentence's buttons between them: the arrows,
+ * Home and End move through the lines or the tiles, Tab walks the controls of the one it is on,
+ * then leaves. A line's first stop is its session's link and a tile's its picture, a link to its
+ * session at it, so Enter opens.
  */
-const HOME_KEYS = oneTabStop({
-  items: '[data-todo], [data-home-dialog], [data-home-tile]',
-  keepTab: '[data-todo], [data-home-dialog], [data-home-tile]',
-});
+const LINES = '[data-todo], [data-home-line]';
+const LINE_KEYS = oneTabStop({ items: LINES, keepTab: LINES });
+const TILE_KEYS = oneTabStop({ items: '[data-home-tile]', keepTab: '[data-home-tile]' });
 
 // Leaving the pane moves the mark: the write waits a moment, so a pane that comes straight back
 // (React's development check mounts it twice) cancels it. A reload runs no cleanup and keeps it.
@@ -97,9 +101,12 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
   const since = sinceOf(seen, now);
   const range = wallRange(since, now);
   const days = useQuery(daysQuery(range.from, range.to));
+  // The page's own list, read where it is: the pane asks for nothing more.
+  const hosted = useQuery({ ...hostedSessionsQuery, refetchOnMount: false });
   const [shown, setShown] = useState(WALL_CAP);
 
   const cards = needsCards(todo.data);
+  const lines = homeLines(cards, hosted.data?.sessions ?? [], now);
   const items = newItems(days.data?.days ?? [], since);
   const wall = wallLayout(items, shown);
   const all = board.data?.sessions ?? [];
@@ -130,16 +137,18 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
     <div data-home="" className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-5 sm:px-6">
         {intro}
+        {/* First on every width; on a phone above the intro too. */}
+        <NeedsYou lines={lines} loading={todo.data === undefined} sessions={sessions} now={now} />
         <header className="grid gap-3">
           {/* The page's own heading is the Sessions page's (sr-only); this is its visible title. */}
-          <p aria-hidden="true" className="font-semibold text-2xl leading-8">
+          <p aria-hidden="true" className="px-1 type-section">
             {HOME.title}
           </p>
           {loaded ? (
             <p
               data-home-sentence=""
               aria-live="polite"
-              className="max-w-[70ch] text-muted-foreground"
+              className="max-w-[70ch] px-1 text-muted-foreground"
             >
               {sentence}
             </p>
@@ -173,20 +182,13 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
             )}
           </div>
         </header>
-
-        {/* On a phone this box lets its blocks join the pane's own grid, so Needs you, with
-            anything in it, comes first, above the intro and the header; the keys still run in
-            the DOM's order. */}
-        <div className="grid gap-8 max-sm:contents" {...HOME_KEYS}>
-          {cards.length > 0 && <NeedsYou cards={cards} now={now} />}
-          <Wall
-            tiles={wall.tiles}
-            count={items.length}
-            from={wall.sessions}
-            sessions={sessions}
-            loading={days.data === undefined}
-          />
-        </div>
+        <Wall
+          tiles={wall.tiles}
+          count={items.length}
+          from={wall.sessions}
+          sessions={sessions}
+          loading={days.data === undefined}
+        />
         {wall.more > 0 && (
           <Button
             variant="outline"
@@ -201,10 +203,27 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
   );
 }
 
-/** One card per question, dialog, held permission or action item, with To do's controls. */
-function NeedsYou({ cards, now }: { cards: readonly NeedsCard[]; now: number }) {
+/** What waits on the owner, one line each; a line's card opens under it with To do's controls. */
+function NeedsYou({
+  lines,
+  loading,
+  sessions,
+  now,
+}: {
+  lines: readonly HomeLine[];
+  loading: boolean;
+  sessions: ReadonlyMap<string, SessionCard>;
+  now: number;
+}) {
   const headingId = useId();
-  const ids = cards.flatMap((c) => (c.kind === 'item' ? [c.item.record.id] : []));
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (key: string) =>
+    setOpened((was) => {
+      const next = new Set(was);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const ids = lines.flatMap((l) => (l.card?.kind === 'item' ? [l.key] : []));
   // An item closed here leaves the list: the next one takes the focus, as on To do.
   const change = useTodoChange((gone) => focusNextTodo(ids, gone));
   const run = useTodoRun(change);
@@ -213,40 +232,149 @@ function NeedsYou({ cards, now }: { cards: readonly NeedsCard[]; now: number }) 
       aria-labelledby={headingId}
       data-home-needs=""
       className="grid gap-2 max-sm:order-first"
+      {...LINE_KEYS}
     >
       <h2 id={headingId} className="flex items-center gap-2 px-1 type-section">
-        <span aria-hidden="true" className="size-2 rounded-full bg-waiting" />
+        {lines.length > 0 && <span aria-hidden="true" className="size-2 rounded-full bg-waiting" />}
         {HOME.needsYou}
-        <span className="font-normal text-muted-foreground tabular-nums">{cards.length}</span>
       </h2>
-      <ul className="card divide-y overflow-hidden">
-        {cards.map((card) =>
-          card.kind === 'item' ? (
-            <TodoRow
-              key={card.key}
-              item={card.item}
-              view="open"
-              now={now}
-              run={run}
-              busy={change.busy === card.item.record.id}
-              place="home"
-            />
-          ) : (
-            <li
-              key={card.key}
-              data-home-dialog={card.dialog.session.id}
-              className="grid gap-2 px-4 py-3.5 sm:px-5"
-            >
-              <p className="flex min-w-0 text-sm">
-                <Source session={card.dialog.session} />
-              </p>
-              <WaitingDialogBox dialog={card.dialog} className="max-w-3xl" />
-              <p className="text-muted-foreground text-sm">{HOME.dialogWaits}</p>
-            </li>
-          ),
-        )}
-      </ul>
+      {loading ? (
+        <Skeleton className="h-15 rounded-(--card-radius)" />
+      ) : lines.length === 0 ? (
+        <EmptyLine>{HOME.nothingWaits}</EmptyLine>
+      ) : (
+        <ul className="card divide-y overflow-hidden">
+          {lines.map((line) => {
+            const open = opened.has(line.key);
+            const row = (
+              <Line
+                key="line"
+                line={line}
+                open={open}
+                onToggle={() => toggle(line.key)}
+                sessions={sessions}
+                now={now}
+              />
+            );
+            return line.card?.kind === 'item' ? (
+              <TodoRow
+                key={line.key}
+                item={line.card.item}
+                view="open"
+                now={now}
+                run={run}
+                busy={change.busy === line.key}
+                place="home"
+                line={row}
+                open={open}
+              />
+            ) : (
+              <li key={line.key} data-home-line={line.key} className="px-4 py-2 sm:px-5">
+                <div className="flex min-w-0 items-center gap-1">
+                  {row}
+                  {/* As wide as an item's "more" button, so the actions stand in one column. */}
+                  <span
+                    aria-hidden="true"
+                    className="@xl/pane:block hidden size-8 shrink-0 pointer-coarse:size-11"
+                  />
+                </div>
+                {open && line.card?.kind === 'dialog' && (
+                  <div className="grid gap-2 pt-2 pb-1.5">
+                    <WaitingDialogBox dialog={line.card.dialog} className="max-w-3xl" />
+                    <p className="text-muted-foreground text-sm">{HOME.dialogWaits}</p>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </section>
+  );
+}
+
+/** One line: the session's icon and title, what it waits for, since when, and its one action. */
+function Line({
+  line,
+  open,
+  onToggle,
+  sessions,
+  now,
+}: {
+  line: HomeLine;
+  open: boolean;
+  onToggle: () => void;
+  sessions: ReadonlyMap<string, SessionCard>;
+  now: number;
+}) {
+  const { card, hosted } = line;
+  const from = card?.kind === 'dialog' ? card.dialog.session : card?.item.session;
+  const name = from ? sessionLabel(from).name : hosted ? hostedTitle(hosted) : '';
+  const action =
+    card?.kind === 'item' && card.item.record.kind === 'action' ? HOME.open : HOME.answer;
+  const word = open ? HOME.close : action;
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      <IconMark
+        icon={(from ? sessions.get(from.id)?.icon : hosted?.icon) ?? null}
+        label={name}
+        seed={from?.id ?? hosted?.claudeSessionId ?? hosted?.id ?? line.key}
+        size="sm"
+        className="shrink-0"
+      />
+      {/* Three columns that line up from row to row; in a narrow pane what it waits for goes
+          under the title. */}
+      <div className="grid min-w-0 flex-1 @xl/pane:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_5rem] grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 text-sm">
+        {from ? (
+          <Source session={from} />
+        ) : (
+          hosted && (
+            <Link
+              to="/sessions/{-$id}"
+              params={{ id: hosted.id }}
+              className="min-w-0 truncate text-foreground no-underline hover:underline"
+            >
+              {name}
+            </Link>
+          )
+        )}
+        <p
+          className="@xl/pane:col-span-1 @xl/pane:col-start-2 col-span-2 row-start-2 @xl/pane:row-start-1 min-w-0 truncate text-muted-foreground"
+          title={line.text ?? undefined}
+        >
+          <span className="text-waiting-ink">{line.what}</span>
+          {line.text && !open && `: ${line.text}`}
+        </p>
+        <span className="@xl/pane:col-start-3 col-start-2 row-start-1 text-right text-muted-foreground text-xs">
+          {line.at !== null && ago(line.at, now)}
+        </span>
+      </div>
+      {card ? (
+        <Button
+          size="sm"
+          variant="outline"
+          className="min-w-18"
+          aria-expanded={open}
+          aria-label={HOME.actionOn(word, line.text ?? line.what)}
+          onClick={onToggle}
+        >
+          {word}
+        </Button>
+      ) : (
+        hosted && (
+          <Button asChild size="sm" variant="outline" className="min-w-18">
+            <Link
+              to="/sessions/{-$id}"
+              params={{ id: hosted.id }}
+              aria-label={HOME.actionOn(HOME.open, name)}
+              className="text-foreground no-underline"
+            >
+              {HOME.open}
+            </Link>
+          </Button>
+        )
+      )}
+    </div>
   );
 }
 
@@ -266,7 +394,7 @@ function Wall({
 }) {
   const headingId = useId();
   return (
-    <section aria-labelledby={headingId} className="grid gap-3">
+    <section aria-labelledby={headingId} className="grid gap-3" {...TILE_KEYS}>
       <h2 id={headingId} className="flex flex-wrap items-baseline gap-x-2 px-1 type-section">
         {HOME.newSince}
         {count > 0 && (

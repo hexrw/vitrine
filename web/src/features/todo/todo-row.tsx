@@ -17,7 +17,7 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react';
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { DraftBlock } from '@/components/draft-block';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
 import { Badge } from '@/components/ui/badge';
@@ -133,6 +133,8 @@ export function TodoRow({
   place = 'todo',
   selected = false,
   onSelect,
+  line,
+  open = true,
 }: {
   item: TodoItem;
   view: TodoView;
@@ -144,6 +146,9 @@ export function TodoRow({
   place?: 'todo' | 'session' | 'home';
   selected?: boolean;
   onSelect?: (on: boolean) => void;
+  /** The home pane's: its one line, which names its session; the rest shows under it while `open`. */
+  line?: ReactNode;
+  open?: boolean;
 }) {
   const modes = useMode();
   const [history, setHistory] = useState(false);
@@ -187,18 +192,34 @@ export function TodoRow({
       {DROP}
     </Button>
   );
+  const more = (
+    <MoreButton
+      name={r.text}
+      expanded={menu.isOpenFor(item)}
+      onOpen={(button) => menu.openAt(item, button, 'button')}
+      className="pointer-coarse:size-11"
+    />
+  );
   return (
     <>
       <li
         data-todo={r.id}
-        aria-labelledby={titleId}
+        aria-labelledby={open ? titleId : undefined}
+        aria-label={open ? undefined : r.text}
         className={cn(
-          'group/row grid grid-cols-[auto_minmax(0,1fr)] px-4 py-3.5 sm:px-5',
+          'group/row grid grid-cols-[auto_minmax(0,1fr)] px-4 sm:px-5',
+          line ? 'py-2' : 'py-3.5',
           // The column gap only beside a checkbox: without one the row starts on the card's edge.
           view === 'open' && onTodo && 'gap-x-3',
         )}
         {...menu.triggers(item)}
       >
+        {line && (
+          <div className="col-span-2 flex min-w-0 items-center gap-1">
+            {line}
+            {more}
+          </div>
+        )}
         {view === 'open' && onTodo ? (
           <Checkbox
             checked={selected}
@@ -210,9 +231,12 @@ export function TodoRow({
           <span className="w-0" />
         )}
         {/* One column that may shrink below its words' widest line, so large text wraps. */}
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+        <div
+          hidden={!open}
+          className={cn('grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2', line && 'pt-2 pb-1.5')}
+        >
           {/* On the home pane its session comes first: the card's first stop, Enter opens it. */}
-          {onHome && (
+          {onHome && !line && (
             <p className="flex min-w-0 text-sm">
               <Source session={item.session} />
             </p>
@@ -257,12 +281,7 @@ export function TodoRow({
                   {REOPEN}
                 </Button>
               )}
-              <MoreButton
-                name={r.text}
-                expanded={menu.isOpenFor(item)}
-                onOpen={(button) => menu.openAt(item, button, 'button')}
-                className="pointer-coarse:size-11"
-              />
+              {!line && more}
             </div>
           </div>
           {r.kind === 'action' && r.where && (
