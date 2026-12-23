@@ -13,6 +13,7 @@ import type {
   HostedRepliesResponse,
   HostedResumableResponse,
   HostedResumableSearchResponse,
+  HostedRewindResponse,
   HostedSession,
   HostedSessionCreate,
   HostedSessionResponse,
@@ -288,6 +289,25 @@ export function useBranchHosted() {
       hostedApi<HostedBranchResponse>(`/${encodeURIComponent(ref)}/branch`, post(input)),
     onSuccess: (made) => patchList(client, made.session),
     onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+/** The session goes on from just before a prompt, in a copy (Rewind to here). */
+export function useRewindHosted() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, at }: { id: string; at: string }) =>
+      hostedApi<HostedRewindResponse>(`/${encodeURIComponent(id)}/rewind`, post({ at })),
+    onSuccess: (done) => patchList(client, done.session),
+    onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+/** Opens Claude Code's own menu that restores files, in the session's terminal. */
+export function useRestoreFiles() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      hostedApi<HostedSessionResponse>(`/${encodeURIComponent(id)}/restore-files`, post({})),
   });
 }
 

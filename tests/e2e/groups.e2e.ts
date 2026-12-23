@@ -387,6 +387,82 @@ test('Branch: from the row’s menu the copy opens under its session; from a mes
   }
 });
 
+test('Rewind to here: the prompt comes back to the box, and the conversation before is kept', async ({
+  page,
+}) => {
+  const HEAD = 'Thread epsilon the checkout';
+  const thread = await startThread(page, 'e2e7b4ef', HEAD, ['The second way']);
+  const second = thread.branches[0];
+  if (!second) throw new Error('no branch made');
+  const ask = page.locator('[data-rewind-dialog="rewind"]');
+  const message = (text: string) => page.locator('[data-chat-view] article', { hasText: text });
+  try {
+    await page.goto(`/sessions/${second.hosted}?pane=chat`);
+    const asked = message('Try another way');
+    await expect(asked).toBeVisible({ timeout: 30_000 });
+    await expect(message('Trying.')).toBeVisible();
+
+    await test.step('it asks once more, with Cancel in focus, and Cancel changes nothing', async () => {
+      await asked.hover();
+      await asked.getByRole('button', { name: 'Try another way: more' }).click();
+      await page.getByRole('menuitem', { name: 'Rewind to here' }).click();
+      await expect(ask).toContainText('just before “Try another way”');
+      await expect(ask).toContainText('files are not changed');
+      await expect(ask.getByRole('button', { name: 'Cancel' })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(ask).toHaveCount(0);
+      await expect(message('Trying.')).toBeVisible();
+    });
+
+    await test.step('the session goes on from before it, the prompt in the box', async () => {
+      await asked.hover();
+      await asked.getByRole('button', { name: 'Try another way: more' }).click();
+      await page.getByRole('menuitem', { name: 'Rewind to here' }).click();
+      await ask.getByRole('button', { name: 'Rewind', exact: true }).click();
+      await expect(ask).toHaveCount(0, { timeout: 30_000 });
+      await expect(page).toHaveURL(new RegExp(`/sessions/${second.hosted}`));
+      await expect(message('Trying.')).toHaveCount(0, { timeout: 30_000 });
+      await expect(message('Laid out.')).toBeVisible();
+      const box = page.locator('[data-chat-view]').getByRole('textbox', { name: 'Message Claude' });
+      await expect(box).toHaveValue('Try another way');
+    });
+
+    await test.step('the conversation before folds under the thread and says where it went on', async () => {
+      const under = list(page).getByRole('list', {
+        name: `1 branch, 1 before rewind of ${HEAD}`,
+        exact: true,
+      });
+      const kept = under.locator('[data-before-rewind]');
+      await expect(kept).toContainText('before rewind');
+      await kept.getByRole('link').click();
+      await expect(page).toHaveURL(new RegExp(`/s/${second.claude}`));
+      await expect(page.locator('[data-rewound-to]')).toContainText('continued in');
+    });
+  } finally {
+    await thread.cleanup();
+  }
+});
+
+test('Restore files: says what it does, types /rewind and shows the terminal', async ({ page }) => {
+  const thread = await startThread(page, 'e2e7b4f0', 'Thread zeta the checkout', []);
+  try {
+    await page.goto(`/sessions/${thread.head.hosted}?pane=chat`);
+    const asked = page.locator('[data-chat-view] article', { hasText: 'Lay out the cart' });
+    await expect(asked).toBeVisible({ timeout: 30_000 });
+    await asked.hover();
+    await asked.getByRole('button', { name: 'Lay out the cart: more' }).click();
+    await page.getByRole('menuitem', { name: 'Restore files…' }).click();
+    const ask = page.locator('[data-rewind-dialog="restore"]');
+    await expect(ask).toContainText('Vitrine does not change files itself');
+    await ask.getByRole('button', { name: 'Open the menu' }).click();
+    await expect(ask).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.locator('[data-terminal]')).toBeVisible();
+    await expect(page.locator('[data-chat-view]')).toBeHidden();
+  } finally {
+    await thread.cleanup();
+  }
+});
+
 /** The shop project's key on the list. */
 async function shopKey(page: Page): Promise<string> {
   const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;

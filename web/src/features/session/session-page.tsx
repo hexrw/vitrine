@@ -197,6 +197,8 @@ export function SessionPage({ id }: { id: string }) {
               todo={todo}
               branchOf={data.branchOf}
               branches={data.branches}
+              rewoundFrom={data.rewoundFrom}
+              rewoundTo={data.rewoundTo}
             />
             {/* How Vitrine started it (its start options), under its folder. */}
             {hosted && <KindLine session={hosted} className="mt-3 px-1" />}

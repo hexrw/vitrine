@@ -6,10 +6,12 @@
 // Long conversations stay smooth: a window of rows is drawn (anchored on a row's key, so pages read
 // from further back slip in above without moving it), and more come in as the top is reached.
 // The view follows the end while it is there.
-import type { ChatRequest, HostedSession, SdkQueued } from '@shared/types';
+import type { ChatRequest, HostedRewindResponse, HostedSession, SdkQueued } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { Bot, Hourglass, SquareTerminal, Target } from 'lucide-react';
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { useSessionCalls } from '@/api/calls';
 import {
   chatHooksQuery,
@@ -36,7 +38,7 @@ import { CardFrame } from '@/features/conversation/card-frame';
 import { ConversationColumn } from '@/features/conversation/column';
 import { EmptyState } from '@/features/conversation/empty-state';
 import { JumpToEnd, useFollowEnd } from '@/features/conversation/follow-end';
-import { PromptBox } from '@/features/conversation/prompt-box';
+import { PromptBox, putInDraft } from '@/features/conversation/prompt-box';
 import { ReplyBlock } from '@/features/conversation/reply-block';
 import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
@@ -61,7 +63,7 @@ import {
   windowStart,
 } from '@/lib/conversation';
 import { BOX, CARD, CARD_SHEET, CHAT } from '@/lib/glossary-chat';
-import { LIFECYCLE, RUNS_IN } from '@/lib/glossary-terminal';
+import { LIFECYCLE, REWIND, RUNS_IN } from '@/lib/glossary-terminal';
 import { hooksNote, lastTextAt, SILENT_AFTER_MS } from '@/lib/hooks-note';
 import { archivedChat, DEFAULT_LIMITS } from '@/lib/lifecycle';
 import { phoneStateLine } from '@/lib/phone-box';
@@ -240,6 +242,7 @@ export default function ChatView({
   // and the Working line at the conversation's end gives way to it.
   const phone = usePhoneLayout();
   const messageMenu = useMessageMenu();
+  const navigate = useNavigate();
   const shownStrips = phone ? strips.filter((s) => s.kind !== 'subagents') : strips;
 
   // What Claude asks the owner: the held request, one lost to a restart while Claude still waits
@@ -527,6 +530,36 @@ export default function ChatView({
         taking.current = false;
       });
   };
+  // Rewind to here: the prompt comes back to the box. On a session's own page that conversation is
+  // the one before now, so the session opens on the Sessions page, the prompt in its box's draft.
+  const rewound = (done: HostedRewindResponse) => {
+    const note = done.images > 0 ? REWIND.backImages : REWIND.back;
+    if (labelled) setRestore({ text: done.prompt, key: Date.now(), note });
+    else {
+      putInDraft(done.session.id, done.prompt);
+      void navigate({
+        to: '/sessions/{-$id}',
+        params: { id: done.session.id },
+        search: { pane: 'chat' },
+      });
+    }
+    toast.success(REWIND.done, {
+      action: {
+        label: REWIND.openBefore,
+        onClick: () => void navigate({ to: '/s/$id', params: { id: done.parentId } }),
+      },
+    });
+  };
+  const showRestore = () => {
+    if (onTerminal) onTerminal();
+    else if (hosted) {
+      void navigate({
+        to: '/sessions/{-$id}',
+        params: { id: hosted.id },
+        search: { pane: 'terminal' },
+      });
+    }
+  };
   /** A message that waits its turn, taken back into the box; too late, its row says so. */
   const withdraw = ({ uuid, text }: SdkQueued) => {
     if (!hosted) return;
@@ -789,7 +822,14 @@ export default function ChatView({
             ))}
           </ol>
           {sessionId && (
-            <MessageMenu menu={messageMenu} sessionId={sessionId} hosted={hosted} daemon={daemon} />
+            <MessageMenu
+              menu={messageMenu}
+              sessionId={sessionId}
+              hosted={hosted}
+              daemon={daemon}
+              onRewound={rewound}
+              onRestore={showRestore}
+            />
           )}
           {working && !phone && (
             <p

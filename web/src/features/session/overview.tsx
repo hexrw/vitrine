@@ -3,6 +3,7 @@ import type {
   Item,
   LinkedPullRequest,
   LinkedWorkItem,
+  RewoundSession,
   Session,
   SessionCard,
   SessionWork,
@@ -254,11 +255,16 @@ export function Overview({
   todo = null,
   branchOf = null,
   branches = [],
+  rewoundFrom = [],
+  rewoundTo = null,
 }: {
   session: Session;
   /** Its thread: what it was branched from, and its branches (SessionResponse). */
   branchOf?: ThreadSession | null;
   branches?: readonly ThreadSession[];
+  /** What a rewind left of it, and the session that went on in its place. */
+  rewoundFrom?: readonly RewoundSession[];
+  rewoundTo?: RewoundSession | null;
   /**
    * What it asks of the owner as To do has it (useSessionTodo): its rows answered and acted on
    * here. Null shows the request alone.
@@ -348,7 +354,12 @@ export function Overview({
           </span>
         )}
       </div>
-      <ThreadLine branchOf={branchOf} branches={branches} />
+      <ThreadLine
+        branchOf={branchOf}
+        branches={branches}
+        rewoundFrom={rewoundFrom}
+        rewoundTo={rewoundTo}
+      />
       {archived && (
         <p
           data-archived-line

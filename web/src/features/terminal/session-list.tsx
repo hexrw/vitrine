@@ -37,11 +37,21 @@ import type {
   AutoAcceptVia,
   HostedBacking,
   HostedSession,
+  RewoundSession,
   SessionGroup,
   ThreadSession,
 } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { Check, ChevronRight, Folder, FolderOpen, GripVertical, Plus, Split } from 'lucide-react';
+import {
+  Check,
+  ChevronRight,
+  Folder,
+  FolderOpen,
+  GripVertical,
+  Plus,
+  Split,
+  Undo2,
+} from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Doing } from '@/api/now';
@@ -61,6 +71,7 @@ import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import type { PaneView } from '@/features/chat/pane-switch';
 import { openIconPicker } from '@/features/icons/picker-host';
 import { SessionInboxMark } from '@/features/inbox/inbox-mark';
+import { useNow } from '@/hooks/use-now';
 import { stamp } from '@/lib/format';
 import { GROUPS, LIFECYCLE, TERMINAL, THREADS } from '@/lib/glossary-terminal';
 import { automaticTitle, hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
@@ -812,7 +823,7 @@ function Rows({
             dragOff,
             <>
               {r.strayOf && <BranchLine of={r.strayOf} />}
-              {r.branches.length > 0 && (
+              {(r.branches.length > 0 || r.before.length > 0) && (
                 <ThreadBranches
                   row={r}
                   holdsSelected={r.branches.some((s) => s.id === selected)}
@@ -820,6 +831,9 @@ function Rows({
                   onToggle={() => onToggleThread(r.session.id, r.folded)}
                 >
                   {r.branches.map((s) => row(s, THREADS.dragOff))}
+                  {r.before.map((was) => (
+                    <BeforeLine key={was.id} was={was} />
+                  ))}
                 </ThreadBranches>
               )}
             </>,
@@ -845,6 +859,26 @@ function BranchLine({ of }: { of: ThreadSession }) {
   );
 }
 
+/** The conversation as it was before a rewind: no session runs it, so it opens on its own page. */
+function BeforeLine({ was }: { was: RewoundSession }) {
+  const now = useNow();
+  return (
+    <li data-before-rewind={was.id} className="min-w-0">
+      <Link
+        to="/s/$id"
+        params={{ id: was.id }}
+        className="flex h-6 min-w-0 items-center gap-1.5 rounded-lg px-2 text-(length:--list-line-size) text-muted-foreground outline-none hover:bg-fill/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+      >
+        <Undo2 aria-hidden="true" className="size-3 shrink-0" />
+        <span className="truncate">{was.title ?? THREADS.unknown}</span>
+        <span className="shrink-0">
+          {THREADS.before} · {stamp(was.at, now)}
+        </span>
+      </Link>
+    </li>
+  );
+}
+
 /**
  * The branches of a session under its row: the line that counts and folds them (one of the list's
  * stops: the arrows reach it, Enter or Space turns it), then their rows, set in by a faint rule.
@@ -864,10 +898,16 @@ function ThreadBranches({
   onToggle: () => void;
   children: ReactNode;
 }) {
-  const { session, branches, folded } = row;
+  const { session, branches, before, folded } = row;
   const title = hostedTitle(session);
   const { needs, working } = threadCounts(branches);
-  const name = `${THREADS.count(branches.length)} ${THREADS.of(title)}`;
+  const count = [
+    branches.length > 0 ? THREADS.count(branches.length) : null,
+    before.length > 0 ? THREADS.beforeCount(before.length) : null,
+  ]
+    .filter((part) => part !== null)
+    .join(', ');
+  const name = `${count} ${THREADS.of(title)}`;
   return (
     <>
       <button
@@ -885,7 +925,7 @@ function ThreadBranches({
           )}
         />
         <span className="shrink-0 tabular-nums">
-          {THREADS.count(branches.length)}
+          {count}
           <span className="sr-only"> {THREADS.of(title)}</span>
         </span>
         {folded && (unseen || holdsSelected) && (

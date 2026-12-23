@@ -26,10 +26,12 @@ export function ThreadMark({
   sessions: readonly HostedSession[];
 }) {
   const { from, branches } = threadLinks(session, sessions, hostedTitle);
-  if (!from && branches.length === 0) return null;
+  const before = session.rewoundFrom ?? [];
+  if (!from && branches.length === 0 && before.length === 0) return null;
   const words = [
     from ? `${THREADS.from} ${from.title ?? THREADS.unknown}` : null,
     branches.length > 0 ? THREADS.count(branches.length) : null,
+    before.length > 0 ? THREADS.beforeCount(before.length) : null,
   ].filter((w) => w !== null);
   return (
     <DropdownMenu>
@@ -58,6 +60,14 @@ export function ThreadMark({
             <DropdownMenuLabel>{THREADS.branches}</DropdownMenuLabel>
             {branches.map((link) => (
               <ThreadItem key={link.id} link={link} />
+            ))}
+          </DropdownMenuGroup>
+        )}
+        {before.length > 0 && (
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{THREADS.rewoundFrom}</DropdownMenuLabel>
+            {before.map((was) => (
+              <ThreadItem key={was.id} link={{ id: was.id, title: was.title, hosted: null }} />
             ))}
           </DropdownMenuGroup>
         )}

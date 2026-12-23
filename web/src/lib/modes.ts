@@ -325,7 +325,13 @@ export const MENUS: {
   // A Composio app's row, in Settings' Composio group, which is Advanced mode's.
   composioApp: { reconnect: 'advanced', scope: 'advanced', mode: 'advanced', remove: 'advanced' },
   // A message of the chat.
-  message: { branchHere: 'both', copyText: 'both' },
+  message: {
+    branchHere: 'both',
+    rewindHere: 'both',
+    // Claude Code's own menu, in the terminal: Advanced mode's.
+    restoreFiles: 'advanced',
+    copyText: 'both',
+  },
   // A prepared prompt's menu and a saved prompt's, at the chat's box: basic chat.
   prepared: {
     sendNow: 'both',

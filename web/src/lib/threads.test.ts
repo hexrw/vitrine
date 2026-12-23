@@ -210,6 +210,28 @@ describe('the keys and moves of the list', () => {
   });
 });
 
+describe('after a rewind', () => {
+  const was = { id: 'c-was', title: 'cart', at: 40 };
+  const rewound = hosted('rewound', { rewoundFrom: [was] });
+
+  test('the conversation as it was folds under the session, with or without branches', () => {
+    const [row] = threadRows([rewound, notes], view());
+    expect(row).toMatchObject({ branches: [], before: [was], folded: true });
+    const open = threadRows([rewound], view({ open: 'rewound' }))[0];
+    expect(open?.folded).toBe(false);
+    const other = branch('other', 'rewound', 50);
+    expect(threadRows([rewound, other], view())[0]).toMatchObject({
+      session: { id: 'rewound' },
+      branches: [{ id: 'other' }],
+      before: [was],
+    });
+    expect(threadRows([notes], view())[0]).toMatchObject({ before: [], folded: false });
+    // A branch that was rewound: under the thread's first session too, one level deep.
+    const back = branch('back', 'cart', 50, 'cart', { rewoundFrom: [was] });
+    expect(threadRows([cart, back], view())[0]).toMatchObject({ before: [was] });
+  });
+});
+
 describe("the open session's bar", () => {
   const all = [cart, layout, notes, cache, deep];
   const links = (s: HostedSession) => threadLinks(s, all, (x) => x.id.toUpperCase());

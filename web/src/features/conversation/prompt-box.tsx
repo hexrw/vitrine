@@ -204,6 +204,26 @@ function saveDraft(
   };
 }
 
+/** Puts a text before a conversation's draft, for the box that is drawn next. */
+export function putInDraft(key: string, text: string): void {
+  const all = parseDrafts(readStored(DRAFTS_KEY), Date.now());
+  const was = all[key];
+  const whole = was?.text.trim() ? `${text}\n${was.text}` : text;
+  const next = keepDraft(
+    all,
+    key,
+    {
+      text: whole,
+      caret: whole.length,
+      files: was?.files ?? [],
+      picks: was?.picks,
+      prepared: was?.prepared,
+    },
+    Date.now(),
+  );
+  writeStored(DRAFTS_KEY, JSON.stringify(next));
+}
+
 /** The files the server keeps, as a draft holds them. */
 const keptFiles = (files: readonly Attached[]): DraftFile[] =>
   files.flatMap((f) =>
