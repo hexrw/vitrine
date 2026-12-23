@@ -98,7 +98,7 @@ const REQUEST_ID = /^[\w.:-]{1,200}$/;
 const EVENT = /^[A-Za-z]{1,40}$/;
 /** A hook's body at most (a PermissionRequest for a Write carries the file's text). */
 export const HOOK_BODY_MAX = 4 << 20;
-const PROMPT_MAX = 100_000;
+export const PROMPT_MAX = 100_000;
 const HEARTBEAT_MS = 25_000;
 
 /**
@@ -446,7 +446,7 @@ export async function promptSession(
 }
 
 /** Running in another terminal (not this daemon's): a prompt here would start a second one. */
-function notElsewhere(row: HostedRow): void {
+export function notElsewhere(row: HostedRow): void {
   if (row.state !== 'running' && row.claudeSessionId && readLive().has(row.claudeSessionId)) {
     throw new HostedError('This session runs in another terminal.', 409);
   }

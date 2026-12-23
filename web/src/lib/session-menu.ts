@@ -24,6 +24,7 @@ import {
 import { hostedLook } from './hosted';
 import { isArchived } from './lifecycle';
 import type { MenuEntry } from './row-menu';
+import { type ChosenControls, sdkControls } from './sdk-controls';
 import type { GroupChoices } from './session-groups';
 import { noTerminal, paneOf } from './session-kind';
 import { nextWakeUp, whenWords } from './wake-ups';
@@ -54,6 +55,8 @@ export type SessionAction =
   | 'remind'
   | 'keepAwake'
   | 'autoAccept'
+  | 'setMode'
+  | 'setModel'
   | 'rename'
   | 'changeIcon'
   | 'newHere'
@@ -108,6 +111,10 @@ export interface SessionMenuContext {
    * its terminal is fitted now; the entry shows while the terminal is in view and running.
    */
   phoneFit?: { fitted: boolean } | null;
+  /** This page is a paired device's: what is chosen only at the Mac says so. */
+  away?: boolean;
+  /** The mode and model chosen here that the session has not said yet (lib/sdk-controls.ts). */
+  chosenControls?: ChosenControls;
 }
 
 /** Brought over and never run here: no screen, no reply to copy, nothing to type into. */
@@ -235,6 +242,12 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           checked: s.keepAwake === true,
         },
     archived ? null : autoAcceptEntry(s),
+    // Through the Agent SDK: its permission mode and its model, as its header's menus.
+    ...(archived
+      ? []
+      : sdkControls(s, { daemon: ctx.daemon, away: ctx.away, chosen: ctx.chosenControls }).map(
+          (c) => c.entry,
+        )),
     // organise
     { id: 'rename', label: TERMINAL.rename, group: 'organise', shortcut: 'terminals.rename' },
     // Its icon belongs to its Claude session, which a record not started yet does not have.

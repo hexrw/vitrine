@@ -199,6 +199,7 @@ import { ListControls } from './list-controls';
 import { NewSessionDialog } from './new-session-dialog';
 import { usePhoneFit } from './phone-fit-store';
 import { RenameField } from './rename-field';
+import { SdkControls } from './sdk-controls';
 import { type GroupActions, rowLink, SessionList, type SessionListActions } from './session-list';
 import { BarMenuEntries, OfferSessionActions } from './session-menu';
 import { SlotIndicator } from './slot-indicator';
@@ -1512,6 +1513,7 @@ export function TerminalsPage({
                 <TooltipContent>{CHAT.find.action} (S)</TooltipContent>
               </Tooltip>
             )}
+            <SdkControls session={current} daemon={daemon} />
             {partShows('slot', modes.ctx) && (
               <span className="flex shrink-0 max-sm:hidden">
                 <SlotIndicator view={slot.data} now={now} />

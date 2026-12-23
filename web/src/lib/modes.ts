@@ -229,6 +229,9 @@ export const MENUS: {
     remind: 'advanced',
     keepAwake: 'both',
     autoAccept: 'advanced',
+    // What an Agent SDK session runs with, which its header shows in both modes.
+    setMode: 'both',
+    setModel: 'both',
     rename: 'both',
     changeIcon: 'both',
     newHere: 'both',

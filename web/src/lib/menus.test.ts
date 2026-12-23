@@ -301,6 +301,8 @@ describe('submenus', () => {
       'copy',
       'moveToGroup',
       'openElsewhere',
+      'setMode',
+      'setModel',
     ]);
     for (const parent of entries) {
       for (const sub of parent.sub ?? []) {

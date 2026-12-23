@@ -579,6 +579,25 @@ export const RUNS_IN = {
   interruptHint: 'Esc in the box does the same',
 } as const;
 
+/**
+ * The permission mode and the model of a session through the Agent SDK, in its header, its menus
+ * and the palette (lib/sdk-controls.ts). The modes' own words are the start options'.
+ */
+export const SDK_CONTROLS = {
+  mode: 'Permission mode',
+  model: 'Model',
+  /** The header's button, for a screen reader: what it is, then what is in effect. */
+  inEffect: (name: string, value: string) => `${name}: ${value}`,
+  asleep: 'It sleeps: wake it, or send a message, to change this',
+  /** On a paired device: a mode that asks less. */
+  atTheMac: 'Chosen only at the Mac',
+  /** The mode in effect, when a running session cannot be put in it. */
+  fromTheStart: 'In effect since it started; not one a running session is put in',
+  /** Claude Code names the model with its next turn. */
+  modelNext: 'The new model answers from your next message',
+  failed: 'Not changed',
+} as const;
+
 export const COPY = {
   lastReply: 'Copy last reply',
   lastReplyShort: 'Copy reply',

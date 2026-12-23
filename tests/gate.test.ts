@@ -697,6 +697,12 @@ describe('the Mac-only list', () => {
     // Taking a queued message back, as sending one: a device's too.
     expect(routeAnswer('DELETE', '/api/hosted-sessions/:id/chat/queued/:uuid')).toBe('device');
     expect(macOnlyRoute('DELETE', '/api/hosted-sessions/h1/chat/queued/u-1')).toBe(false);
+    // An Agent SDK session's mode and model, and a prompt with images: a device's too. The route
+    // itself refuses it a mode that asks less (tests/sdk-control-routes.test.ts).
+    for (const what of ['control', 'send']) {
+      expect(routeAnswer('POST', `/api/hosted-sessions/:id/sdk/${what}`)).toBe('device');
+      expect(macOnlyRoute('POST', `/api/hosted-sessions/h1/sdk/${what}`)).toBe(false);
+    }
     // Saved prompts are the owner's own texts: a device lists, uses, saves, changes and deletes them.
     const saved = '/api/hosted-sessions/chat/saved-prompts';
     expect(routeAnswer('GET', saved)).toBe('device');

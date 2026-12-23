@@ -298,6 +298,14 @@ export class SdkDaemonFake {
       }
       case 'sdkSend':
         return why ? { ok: false, why } : { ok: true, uuid: String(params.uuid ?? 'uuid-made') };
+      // The mode and model in effect from now on, as the daemon's state tells them.
+      case 'sdkControl': {
+        if (why) return { ok: false, why };
+        const [value] = params.args as (string | null)[];
+        if (params.method === 'setPermissionMode') s.state = { ...s.state, mode: value ?? null };
+        if (params.method === 'setModel') s.state = { ...s.state, model: value ?? null };
+        return { ok: true };
+      }
       case 'sdkWithdraw':
         return why ? { ok: false, why } : { ok: true };
       default:
