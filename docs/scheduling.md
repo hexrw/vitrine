@@ -204,7 +204,7 @@ One page, `/calendar` (the view and the day in the address: `?view=week&date=202
 - **A phone.** The month shows dots for a day's entries and a tap on such a day opens it; the week shows three days from the day shown.
 - **Dates in forms.** Every date field is the stock shadcn Calendar in a popover (by mouse and by keys, weeks from `weekStart`, the date written by `dateFormat`); it loads with its date library the first time one opens. A time field is typed and takes what the quick entry's clock takes (`14:00`, `9`, `2pm`).
 
-### Settings (Scheduling)
+### Settings (Scheduling; the clock and the date format are in Appearance)
 
 | Key | Default | Meaning |
 |---|---|---|

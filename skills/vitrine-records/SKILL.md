@@ -9,6 +9,8 @@ Next to the evidence on its Vitrine page, each session keeps a card: a few struc
 
 Claude Code already keeps the task list, the session's status, what it waits for, its messages, commits, pull requests and test runs, and Vitrine reads them from the transcript. Never copy those into records.
 
+The `vitrine-practices` skill has five working habits built on these records (check the ticket first, a done-when per criterion, see it fail first, what to do with something else you find, a page at two widths): load it when you start real work and before you say it is done.
+
 ## What to record, and when
 
 | Record | When | Command |

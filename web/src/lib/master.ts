@@ -3,6 +3,7 @@
 // what a card says and its button, and the cold-send question before Send as mine. Its acts as
 // lines of a session's Activity are in master-activity.ts, which loads with that panel.
 import { type ColdRule, coldSend } from '@shared/cold-send';
+import { BACKINGS } from '@shared/start-options';
 import type {
   ChatAnswer,
   HelperStep,
@@ -281,6 +282,8 @@ export function cardLines(card: MasterCard): [string, string][] {
     // A ticket's own first message, made by the server, where nothing was written for it.
     lines.push([CARD.prompt, s.prompt || s.ticketPrompt]);
     lines.push([CARD.model, s.model ? MASTER_TEXT.model(s.model) : CARD.modelDefault]);
+    // Only when it was asked for by name: else the setting decides as it starts.
+    lines.push([CARD.runsIn, BACKINGS.find((b) => b.value === s.backing)?.label]);
   }
   if (card.rename) {
     lines.push([CARD.from, card.rename.from]);

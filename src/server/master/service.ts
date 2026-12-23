@@ -205,11 +205,6 @@ export interface MasterOptions {
 }
 
 const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
-const pad = (n: number) => String(n).padStart(2, '0');
-const clock = (ms: number) => {
-  const d = new Date(ms);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
 
 const LIMIT_WAIT_MS = 5 * 60_000;
 /** Why a card a check-in carries waits for a press. */
@@ -351,6 +346,11 @@ export class Master {
     this.#problem = found.ok ? null : found.why;
   }
 
+  /** A clock time in a message, by the Clock setting. */
+  #clockText(at: number): string {
+    return clockText(at, timePrefs(getSettings(this.#o.db)));
+  }
+
   #limitNow(): MasterState['limit'] {
     const limit = this.#limit;
     if (!limit) return null;
@@ -464,7 +464,7 @@ export class Master {
     if (limit?.status === 'reached') {
       throw new MasterError(
         limit.resetsAt
-          ? `Your Claude usage limit is reached; it resets at ${clock(limit.resetsAt)}.`
+          ? `Your Claude usage limit is reached; it resets at ${this.#clockText(limit.resetsAt)}.`
           : 'Your Claude usage limit is reached; try again in a few minutes.',
         429,
       );
@@ -1280,7 +1280,7 @@ export class Master {
     const card = getCard(db, id);
     if (!card) throw new MasterError('No such card.', 404);
     const refusal = (): string => {
-      const at = card.decidedAt ? ` at ${clock(card.decidedAt)}` : '';
+      const at = card.decidedAt ? ` at ${this.#clockText(card.decidedAt)}` : '';
       switch (card.state as string) {
         case 'done':
           return `Already done${at}: ${card.outcome ?? ''}`.trim();

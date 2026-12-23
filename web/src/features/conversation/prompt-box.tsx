@@ -31,7 +31,7 @@
 // and nothing is written. One state line above it (`phoneLine`, else the page's word while it
 // works) carries Interrupt once something is written; attached files and the prepared prompts'
 // count share one strip that scrolls sideways. At a desk the row is as it was.
-import { PROMPT_IMAGE_TYPES } from '@shared/sdk-control';
+import { imagesRefusal } from '@shared/sdk-control';
 import type { ProjectRef } from '@shared/types';
 import {
   ArrowUp,
@@ -77,7 +77,9 @@ import {
   closesMenu,
   goesAsImage,
   isImageName,
+  PICKED_IMAGES,
   sizeWords,
+  turned,
   withAttachments,
 } from '@/lib/attachments';
 import {
@@ -418,12 +420,32 @@ export function PromptBox({
       if (goesAsImage(file.type)) images?.push(file.size);
       setFiles((now) => [...now, entry]);
       attachFile(hostedId, file).then(
-        (kept) =>
+        (kept) => {
+          const photo = turned(file, kept);
+          // A photo the server turned into a JPEG has its size, and its picture, only now.
+          const tooMuch = photo && images ? imagesRefusal([...images, kept.bytes]) : null;
+          if (tooMuch) {
+            void dropAttachment(hostedId, kept.name).catch(() => {});
+            setFiles((now) =>
+              now.map((f) => (f.key === key ? { ...f, state: 'failed', error: tooMuch } : f)),
+            );
+            return;
+          }
+          if (photo) {
+            images?.push(kept.bytes);
+            revoke(preview);
+          }
+          const jpeg = photo
+            ? { bytes: kept.bytes, preview: attachmentUrl(hostedId, kept.name) }
+            : {};
           setFiles((now) =>
             now.map((f) =>
-              f.key === key ? { ...f, state: 'ready', path: kept.path, name: kept.name } : f,
+              f.key === key
+                ? { ...f, ...jpeg, state: 'ready', path: kept.path, name: kept.name }
+                : f,
             ),
-          ),
+          );
+        },
         (error: Error) =>
           setFiles((now) =>
             now.map((f) => (f.key === key ? { ...f, state: 'failed', error: error.message } : f)),
@@ -1032,7 +1054,7 @@ export function PromptBox({
   const blocked = state === 'waiting' && !held;
   const hasFiles = (types: readonly string[]) => types.includes('Files');
   const keysLine = (
-    <p id={hint} className="px-1 text-xs text-muted-foreground max-sm:sr-only">
+    <p id={hint} className="px-1 text-xs text-muted-foreground max-sm:sr-only phone:sr-only">
       {words?.keys ?? BOX.keys}
     </p>
   );
@@ -1091,7 +1113,7 @@ export function PromptBox({
     { key: 'files', ref: picker },
     // On a phone, images alone: its photos and camera, from the "+" sheet.
     ...(phone && box.images
-      ? [{ key: 'images', ref: imagePicker, accept: PROMPT_IMAGE_TYPES.join(',') }]
+      ? [{ key: 'images', ref: imagePicker, accept: PICKED_IMAGES.join(',') }]
       : []),
   ].map(({ key, ...picks }) => (
     <input

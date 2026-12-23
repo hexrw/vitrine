@@ -6,7 +6,7 @@ order: 510
 keywords: [to do, todo, questions, answer question, action items, tasks for me, waiting on me, what needs me, needs you, drafts, reminder due, open items]
 ---
 
-The **To do** page (G I, the count beside it in the sidebar) lists what sessions wait on you for, newest change first, grouped by project or ticket.
+The **To do** page (G I, the count beside it in the sidebar: questions, action items and sessions waiting for your check) lists what sessions wait on you for, newest change first, grouped by project or ticket.
 
 ## What it lists
 

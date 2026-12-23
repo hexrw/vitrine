@@ -19,6 +19,7 @@ import type {
   WorkItemSessionCard,
   WorkItemSummary,
 } from '../shared/types.ts';
+import { checksSince, isGated } from './checks.ts';
 import type { Db } from './db.ts';
 import { listRecords } from './records.ts';
 import {
@@ -32,7 +33,7 @@ import {
   toWorkItemRef,
 } from './refs.ts';
 import * as t from './schema.ts';
-import { listSessions, sessionItems } from './store.ts';
+import { getSession, listSessions, sessionItems } from './store.ts';
 
 const add = <K, V>(map: Map<K, Set<V>>, key: K, value: V) => {
   const set = map.get(key) ?? new Set<V>();
@@ -372,5 +373,6 @@ export function sessionWork(db: Db, sessionId: string): SessionWork {
     pullRequests,
     records: listRecords(db, sessionId),
     pullRequestCounts: pullRequestCounts(pullRequests.map((p) => p.link)),
+    checksLinked: isGated(getSession(db, sessionId)?.startedAt, checksSince(db)),
   };
 }

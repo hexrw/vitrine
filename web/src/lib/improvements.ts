@@ -24,6 +24,7 @@ import {
   type SuggestionTarget,
   type SuggestionVerdict,
 } from '@shared/types';
+import { formatDate } from './format';
 import { countsLine, DECIDE, IMPROVE, RULES } from './glossary-improvements';
 import type { MenuEntry } from './row-menu';
 
@@ -669,7 +670,6 @@ export function cardLines(
 const DAY_MS = 86_400_000;
 const num = (n: number): string => Math.round(n).toLocaleString('en-US');
 const usd = (n: number): string => (n < 0.01 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`);
-const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
 /** "came back 3 times in 14 days" (days since the apply), or "has not come back". */
 export function recurrenceWords(r: ImproveRecurrence, appliedAt: number, now: number): string {
@@ -701,8 +701,8 @@ export function ruleRow(e: ImproveRuleEntry, now: number, appliedWhen: string): 
   const review = e.pruning
     ? RULES.pruning
     : e.reviewAt <= now
-      ? RULES.reviewWasDue(isoDay(e.reviewAt))
-      : RULES.reviewDue(isoDay(e.reviewAt));
+      ? RULES.reviewWasDue(formatDate(e.reviewAt, { now }))
+      : RULES.reviewDue(formatDate(e.reviewAt, { now }));
   return {
     id: e.applyId,
     text: e.text,
@@ -745,6 +745,9 @@ export function budgetLine(f: ImproveFileBudget): BudgetLine {
 /** The prune's state in words: on or off, when the next is due, how many rules wait for it. */
 export function pruneLines(p: ImproveRulesResponse['prune'], now: number): string[] {
   if (!p.on) return [RULES.pruneOff, RULES.dueRules(p.due)];
-  const next = p.nextAt == null || p.nextAt <= now ? RULES.dueNow : RULES.nextDue(isoDay(p.nextAt));
+  const next =
+    p.nextAt == null || p.nextAt <= now
+      ? RULES.dueNow
+      : RULES.nextDue(formatDate(p.nextAt, { now }));
   return [RULES.pruneOn, `${next}. ${RULES.dueRules(p.due)}`];
 }

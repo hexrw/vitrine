@@ -22,7 +22,7 @@ import { sessionCaches } from '../core/cache.ts';
 import type { Db } from '../core/db.ts';
 import { givenTitles } from '../core/given-titles.ts';
 import { Baselines, checkHeavy, DEFAULT_FLOOR_USD } from '../core/heavy.ts';
-import { dayKey, type RaiseResult, raiseNotification } from '../core/inbox.ts';
+import { dayKey, type RaiseResult, raiseNotification, raiseTogether } from '../core/inbox.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
 import { timed } from '../core/timed.ts';
@@ -118,9 +118,15 @@ export function noteDaemon(db: Db, startedAt: number | null, now = Date.now()): 
 
 /**
  * Sessions the daemon resumed by itself after a forced restart (`restart_resumed_at`) in the last
- * day, each once; a warning when the restart cut off a turn.
+ * day, each once; a warning when the restart cut off a turn. Several at once are one notice, which
+ * those the same daemon resumes later join.
  */
 export function noteResumed(db: Db, now = Date.now()): string[] {
+  const restart = seen(db, SEEN.daemon) ?? dayKey(now);
+  return raiseTogether(db, `daemon-${restart}`, now, () => resumedNotices(db, now));
+}
+
+function resumedNotices(db: Db, now: number): string[] {
   const rows = db
     .select({
       id: t.hostedSessions.id,
@@ -172,7 +178,7 @@ export function noteResumed(db: Db, now = Date.now()): string[] {
       },
       { now, once: true },
     );
-    if (raised(result) && result?.outcome === 'added') out.push(sid ?? r.id);
+    if (raised(result)) out.push(sid ?? r.id);
   }
   return out;
 }
@@ -289,15 +295,24 @@ export function noteLifecycle(
   return n;
 }
 
-/** Installed plugins behind their marketplace: one notification per plugin and version offered. */
+type PluginFacts = Pick<
+  PluginSummary,
+  'id' | 'name' | 'displayName' | 'version' | 'update' | 'installs'
+>;
+
+/**
+ * Installed plugins behind their marketplace, each plugin and version offered once; several new
+ * ones at once are one notification.
+ */
 export function notePluginUpdates(
   db: Db,
-  plugins: readonly Pick<
-    PluginSummary,
-    'id' | 'name' | 'displayName' | 'version' | 'update' | 'installs'
-  >[],
+  plugins: readonly PluginFacts[],
   now = Date.now(),
 ): number {
+  return raiseTogether(db, `day-${dayKey(now)}`, now, () => pluginNotices(db, plugins, now));
+}
+
+function pluginNotices(db: Db, plugins: readonly PluginFacts[], now: number): number {
   let n = 0;
   for (const p of plugins) {
     if (!p.update) continue;
@@ -316,7 +331,7 @@ export function notePluginUpdates(
       },
       { now, once: true },
     );
-    if (result?.outcome === 'added') n++;
+    if (raised(result)) n++;
   }
   return n;
 }

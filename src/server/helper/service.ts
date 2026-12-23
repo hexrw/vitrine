@@ -25,9 +25,11 @@ import type { Db } from '../../core/db.ts';
 import { dayKey, raiseQuietly } from '../../core/inbox.ts';
 import { encodeCwd } from '../../core/indexer.ts';
 import { claudeDir, homeDir } from '../../core/paths.ts';
+import { timePrefs } from '../../core/reminders.ts';
 import { secret, secretsFile } from '../../core/secrets.ts';
 import { HELPER_FOLDER } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
+import { clockText } from '../../shared/time-format.ts';
 import type {
   HelperEvent,
   HelperMessage,
@@ -130,12 +132,6 @@ const startOfDay = (ms: number) => {
   const d = new Date(ms);
   d.setHours(0, 0, 0, 0);
   return d.getTime();
-};
-
-const pad = (n: number) => String(n).padStart(2, '0');
-const clock = (ms: number) => {
-  const d = new Date(ms);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
 /** How long a usage limit with no reset time keeps the helper waiting. */
@@ -325,7 +321,7 @@ export class Helper {
     if (limit?.status === 'reached') {
       throw new HelperError(
         limit.resetsAt
-          ? `Your Claude usage limit is reached; it resets at ${clock(limit.resetsAt)}.`
+          ? `Your Claude usage limit is reached; it resets at ${clockText(limit.resetsAt, timePrefs(getSettings(this.#o.db)))}.`
           : 'Your Claude usage limit is reached; try again in a few minutes.',
         429,
       );

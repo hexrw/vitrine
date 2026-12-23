@@ -5,6 +5,7 @@ import { type Context, Hono } from 'hono';
 import { getActivity, type IndexStatus } from '../core/activity.ts';
 import { carryOnViews } from '../core/after-sleep-store.ts';
 import { backupName, backupStream } from '../core/backup.ts';
+import { briefCard } from '../core/board-brief.ts';
 import * as browse from '../core/browse.ts';
 import { sessionCaches } from '../core/cache.ts';
 import { dayOf, daysBetween } from '../core/calendar.ts';
@@ -512,15 +513,17 @@ export function createApp({
     await versioned(c);
   });
 
-  app.get('/api/sessions', (c) =>
-    c.json({
+  // `?brief=1`: the cards cut to what a phone shows first (src/core/board-brief.ts).
+  app.get('/api/sessions', (c) => {
+    const cards = store.listSessions(db);
+    return c.json({
       host: HOST,
       now: Date.now(),
-      sessions: store.listSessions(db),
+      sessions: c.req.query('brief') === '1' ? cards.map(briefCard) : cards,
       projects: allProjectRefs(db),
       inbox: inboxSummary(db),
-    } satisfies BoardResponse),
-  );
+    } satisfies BoardResponse);
+  });
 
   app.get('/api/events', (c) => events(c, hub, heartbeatMs));
 

@@ -95,6 +95,12 @@ describe('gaps by type', () => {
       pass,
     ]);
     expect(gaps(blocked)).toEqual([]);
+    // The passing check says itself how it was seen failing (--red).
+    const red = session('bugfix', [
+      { kind: 'goal', text: 'g' },
+      { ...pass, red: 'expected 35.70, got 42.00' },
+    ]);
+    expect(gaps(red)).toEqual([]);
   });
 
   test('a check that failed after the last pass is a gap', () => {

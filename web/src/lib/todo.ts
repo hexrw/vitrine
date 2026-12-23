@@ -132,9 +132,19 @@ export function purgeText(purgeAt: number | null, now: number): string | null {
     : `Deleted for good in ${days} ${days === 1 ? 'day' : 'days'}`;
 }
 
-/** Open items across the board's sessions: questions and action items. */
+/** Sessions reported done that wait for the owner's look, newest first: To do's list and its count. */
+export function sessionsToCheck(sessions: readonly SessionCard[]): SessionCard[] {
+  return sessions
+    .filter((s) => s.checks?.waiting && !s.archived)
+    .sort((a, b) => (b.checks?.at ?? 0) - (a.checks?.at ?? 0));
+}
+
+/** What waits in To do across the board's sessions: questions, action items, sessions to check. */
 export function openTodoCount(sessions: readonly SessionCard[]): number {
-  return sessions.reduce((n, s) => n + (s.openQuestions ?? 0) + (s.openActions ?? 0), 0);
+  return sessions.reduce(
+    (n, s) => n + (s.openQuestions ?? 0) + (s.openActions ?? 0),
+    sessionsToCheck(sessions).length,
+  );
 }
 
 export const AUTHOR: Record<RecordAuthor, string> = AUTHOR_LABEL;

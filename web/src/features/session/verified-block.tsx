@@ -20,9 +20,8 @@ import {
   CHECK_YOURSELF,
   COPY_CHECK_YOURSELF,
   DID_NOT_PASS,
+  DOES_NOT_APPLY,
   EXPECTED,
-  FAILED_FIRST,
-  LEFT_OUT,
   LOOKS_RIGHT,
   NOT_CHECKED,
   NOT_RIGHT,
@@ -32,6 +31,7 @@ import {
   SEND,
   STEPS,
   VERIFIED,
+  WATCHED_FAILING,
   YOU_SAID,
 } from '@/lib/glossary-checks';
 import { cn } from '@/lib/utils';
@@ -117,7 +117,7 @@ function CheckItem({ row, items }: { row: CheckRow; items: ReadonlyMap<number, I
         )}
         <p className="min-w-0 flex-1 break-words font-medium leading-5">{c.text}</p>
       </div>
-      {(c.command || c.at || row.failedFirst) && (
+      {(c.command || c.at || (row.failedFirst && !row.red)) && (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
           {c.command && (
             <code className="min-w-0 break-all rounded-md bg-fill px-1.5 py-0.5 font-mono text-foreground">
@@ -134,8 +134,14 @@ function CheckItem({ row, items }: { row: CheckRow; items: ReadonlyMap<number, I
             </span>
           )}
           {c.at && <Place at={c.at} />}
-          {row.failedFirst && <span>{FAILED_FIRST}</span>}
+          {row.failedFirst && !row.red && <span>{WATCHED_FAILING}</span>}
         </div>
+      )}
+      {row.red && (
+        <p className="break-words leading-5">
+          <span className="text-muted-foreground">{WATCHED_FAILING}: </span>
+          {row.red}
+        </p>
       )}
       {c.notes && <p className="break-words text-muted-foreground leading-5">{c.notes}</p>}
       {steps.length > 0 && (
@@ -164,7 +170,7 @@ function CheckItem({ row, items }: { row: CheckRow; items: ReadonlyMap<number, I
       {c.checkYourself && <CheckYourself text={c.checkYourself} />}
       {c.na && (
         <p className="text-muted-foreground text-xs">
-          {LEFT_OUT}: {c.na}
+          {DOES_NOT_APPLY}: {c.na}
         </p>
       )}
     </li>

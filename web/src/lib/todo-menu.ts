@@ -105,6 +105,30 @@ export function todoMenu(item: TodoMenuItem, ctx: TodoMenuContext): MenuEntry<To
   return entries.filter((e): e is MenuEntry<TodoAction> => e !== null);
 }
 
+/** An open item's one main action, which a swipe on its row does on a phone (lib/swipe.ts). */
+export interface TodoMain {
+  id: 'close' | 'drop';
+  /** The menu's name for it. */
+  label: string;
+  /**
+   * Reopen takes it back whole. Not so while a call of the session waits for the question's answer:
+   * the session hears at once that it is closed.
+   */
+  undone: boolean;
+}
+
+/**
+ * The row's first button: Mark done, Mark answered for a question, or Drop once its session has
+ * ended. Null for a closed item.
+ */
+export function todoMain(item: TodoMenuItem, now: number): TodoMain | null {
+  const r = item.record;
+  if (r.state !== 'open') return null;
+  const waited = r.kind === 'question' && (r.waitingUntil ?? 0) > now;
+  if (sessionEnded(item.session)) return { id: 'drop', label: DROP, undone: !waited };
+  return { id: 'close', label: r.kind === 'question' ? MARK_ANSWERED : MARK_DONE, undone: !waited };
+}
+
 /** One of a session page's palette entries for its open items: the menu's entry and its item. */
 export interface TodoPaletteEntry<T extends TodoMenuItem = TodoMenuItem> {
   item: T;

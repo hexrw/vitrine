@@ -26,7 +26,7 @@ The **Inbox** (G N, its unread count in the sidebar) holds what happened and is 
 | m | Mute this kind |
 | u | Only unread |
 
-A repeated event folds into one row whose count grows. Notifications go after **Keep notifications for** (`inboxKeepDays`, 30 days).
+A repeated event folds into one row whose count grows. What Vitrine finds to tell as it starts is one row per kind, with a count and the names in it. Notifications go after **Keep notifications for** (`inboxKeepDays`, 30 days).
 
 ## On sessions
 
