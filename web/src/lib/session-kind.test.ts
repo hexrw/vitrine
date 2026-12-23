@@ -31,6 +31,7 @@ describe('what a session’s page offers by its kind', () => {
       wakeOnOpen: true,
       sendNow: false,
       ownCommands: false,
+      images: false,
     };
     expect(kindOffer({ backing: 'terminal' })).toEqual(all);
     // No record yet, or one from a server that says nothing of it: as every session was.
@@ -45,6 +46,7 @@ describe('what a session’s page offers by its kind', () => {
       wakeOnOpen: false,
       sendNow: true,
       ownCommands: true,
+      images: true,
     });
   });
 

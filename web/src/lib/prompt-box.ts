@@ -11,6 +11,8 @@ export interface BoxConfig {
   slash: boolean;
   /** Files can be attached: picked, pasted or dropped. */
   attach: boolean;
+  /** With `attach`: images go to Claude as images (the Agent SDK), within the limits of one message. */
+  images: boolean;
   /** Where what is written stays until sent (lib/chat-draft.ts); null keeps nothing. */
   draft: string | null;
   /** The up arrow steps through earlier prompts. */
@@ -42,12 +44,17 @@ export const MASTER_DRAFT = 'master';
 /** A session's chat; `kind`: what it runs in offers (lib/session-kind.ts), a terminal's by default. */
 export function sessionBox(
   hostedId: string | null,
-  kind: Pick<KindOffer, 'screen' | 'sendNow'> = { screen: true, sendNow: false },
+  kind: Pick<KindOffer, 'screen' | 'sendNow' | 'images'> = {
+    screen: true,
+    sendNow: false,
+    images: false,
+  },
 ): BoxConfig {
   return {
     at: 'files',
     slash: true,
     attach: true,
+    images: kind.images,
     draft: hostedId,
     history: true,
     terminal: kind.screen,
@@ -63,6 +70,7 @@ export function masterBox(): BoxConfig {
     at: 'sessions',
     slash: false,
     attach: false,
+    images: false,
     draft: MASTER_DRAFT,
     history: false,
     terminal: false,

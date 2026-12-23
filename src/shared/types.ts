@@ -8016,7 +8016,7 @@ export interface ChatAnswerResponse {
 
 export interface ChatPromptResponse {
   session: HostedSession;
-  /** With `now`: the message's id, in the transcript too. */
+  /** With `now`, and from POST .../sdk/send: the message's id, in the transcript too. */
   uuid?: string;
 }
 

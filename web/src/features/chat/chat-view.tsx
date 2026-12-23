@@ -27,6 +27,7 @@ import {
 } from '@/api/chat';
 import { ApiError } from '@/api/client';
 import { settingsQuery } from '@/api/queries';
+import { sendWithImages } from '@/api/sdk';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -40,6 +41,7 @@ import { ReplyBlock } from '@/features/conversation/reply-block';
 import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { usePhoneLayout } from '@/hooks/use-phone';
+import { withImages } from '@/lib/attachments';
 import { cardState } from '@/lib/chat-cards';
 import { withLines } from '@/lib/chat-lines';
 import { outsideQueue, queueView, type Withdrawal, withoutWithdrawn } from '@/lib/chat-queue';
@@ -449,6 +451,8 @@ export default function ChatView({
     asNow: boolean,
     again?: SentPrompt,
   ): Promise<boolean> => {
+    // Through the Agent SDK the images attached go as images, the rest of the message as text.
+    const said = kind.images ? withImages(text, hostedId) : { text, images: [] };
     const command = commandOf(text);
     if (command) setSentCommand({ command, at: Date.now() });
     const id = again?.id ?? ++sentCounter;
@@ -461,12 +465,19 @@ export default function ChatView({
       state: 'sending',
       sendId,
       ...(asNow ? { now: true } : {}),
+      ...(said.images.length > 0 ? { says: said.text } : {}),
     };
     setSent((list) => [...list.filter((s) => s.id !== id), entry]);
     atEnd.current = true;
-    return sendPrompt(hostedId, text, sendId, asNow).then(
-      () => {
-        setSent((list) => list.map((s) => (s.id === id ? { ...s, state: 'sent' } : s)));
+    const going =
+      said.images.length > 0
+        ? sendWithImages(hostedId, said.text, said.images, sendId, asNow)
+        : sendPrompt(hostedId, text, sendId, asNow);
+    return going.then(
+      ({ uuid }) => {
+        setSent((list) =>
+          list.map((s) => (s.id === id ? { ...s, state: 'sent', ...(uuid ? { uuid } : {}) } : s)),
+        );
         sentLog.current = [...sentLog.current.slice(-(LOG_MAX - 1)), { ...entry, state: 'sent' }];
         if (sessionId) void rereadConversation(client, sessionId);
         return true;

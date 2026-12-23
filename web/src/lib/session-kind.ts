@@ -26,6 +26,8 @@ export interface KindOffer {
   sendNow: boolean;
   /** The / menu lists the commands the session itself says it has, not Claude Code's known ones. */
   ownCommands: boolean;
+  /** An image in the prompt box goes to Claude as an image; false: by its path, as every file. */
+  images: boolean;
 }
 
 const IN_A_TERMINAL: KindOffer = {
@@ -35,6 +37,7 @@ const IN_A_TERMINAL: KindOffer = {
   wakeOnOpen: true,
   sendNow: false,
   ownCommands: false,
+  images: false,
 };
 const THROUGH_THE_SDK: KindOffer = {
   terminal: false,
@@ -43,6 +46,7 @@ const THROUGH_THE_SDK: KindOffer = {
   wakeOnOpen: false,
   sendNow: true,
   ownCommands: true,
+  images: true,
 };
 
 /** A record as far as its kind goes; absent (no record, an older server's): a terminal. */

@@ -248,6 +248,17 @@ describe('the prompt box', () => {
     ).toEqual([1]);
   });
 
+  test('with images sent as images: matched by the words that went with them, or by its id', () => {
+    const base = { at: T, queued: false, state: 'sent' as const, text: 'Look @/x/shot.png' };
+    const sent: SentPrompt[] = [{ ...base, id: 1, says: 'Look' }];
+    expect(waitingPrompts(sent, [prompt('p', 1, 'Look', T + 1000)])).toEqual([]);
+    expect(waitingPrompts(sent, [prompt('p', 1, base.text, T + 1000)])).toHaveLength(1);
+    // Whatever Claude Code made of the words, the id the server gave is the transcript's.
+    const named: SentPrompt[] = [{ ...base, id: 1, says: '', uuid: 'u-1' }];
+    expect(waitingPrompts(named, [prompt('u-1:0', 1, '[Image #1]', T + 1000)])).toEqual([]);
+    expect(waitingPrompts(named, [prompt('u-10:0', 1, '[Image #1]', T + 1000)])).toHaveLength(1);
+  });
+
   test('a multi-line prompt comes back between Claude Code’s paste markers: matched, one bubble', () => {
     const words = 'Sort the notes into groups\n\n1. Shared\n2. Per project';
     const sent: SentPrompt[] = [{ id: 1, text: words, at: T, queued: false, state: 'sent' }];

@@ -204,6 +204,12 @@ export const BOX = {
   attach: {
     action: 'Attach a file',
     hint: 'Images, PDFs and text files up to 10 MB; or paste or drop one here',
+    /** The same where images go to Claude as images (a session through the Agent SDK). */
+    hintImages: 'Images up to 3.75 MB, PDFs and text files up to 10 MB; or paste or drop one here',
+    /** Its own entry of the "+" sheet on a phone, there. */
+    addImage: 'Attach an image',
+    imageHint: 'PNG, JPEG, GIF or WebP, up to 3.75 MB each and 10 to a message',
+    fileHint: 'PDFs and text files up to 10 MB: Claude reads them by their path',
     remove: (name: string) => `Remove ${name}`,
     adding: 'Attaching…',
     failed: 'Not attached',

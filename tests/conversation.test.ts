@@ -333,6 +333,14 @@ describe('items', () => {
     expect(() => conversationImage(SID, 0, 0, null, () => outside)).toThrow(ConversationImageError);
   });
 
+  test('a prompt of images alone shows with no words; what Claude Code adds by itself does not', () => {
+    const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } };
+    write([L.typed(1, [image, image]), { ...L.typed(2, [image]), isMeta: true }]);
+    const { items } = read();
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: 'prompt', text: '', images: 2 });
+  });
+
   test('no transcript', () => {
     expect(read()).toMatchObject({ missing: true, items: [] });
   });

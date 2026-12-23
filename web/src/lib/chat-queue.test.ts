@@ -77,6 +77,12 @@ describe('a prompt sent from here shows once', () => {
     expect(outsideQueue([sent(1, first.text, 'failed')], view)).toHaveLength(1);
   });
 
+  test('one with images waits by the words that went with them', () => {
+    const list = [{ ...sent(1, `${first.text} @/x/shot.png`), says: first.text }];
+    expect(outsideQueue(list, queueView({ queued: [first] }))).toEqual([]);
+    expect(withoutWithdrawn(list, first.text)).toEqual([]);
+  });
+
   test('taken back: the newest with its words goes', () => {
     const list = [sent(1, first.text), sent(2, second.text), sent(3, first.text)];
     expect(withoutWithdrawn(list, first.text).map((s) => s.id)).toEqual([1, 2]);
