@@ -133,6 +133,17 @@ export const backingRequest = (row: BackingRow | null): { backing?: HostedBackin
 export const kindRefusal = (error: { status?: number; message: string } | null): string | null =>
   error?.status === 409 && error.message.includes('Agent SDK') ? error.message : null;
 
+/**
+ * The folder to ask about before a start (its answer's `sdk.folderWhy`): the one Claude starts in,
+ * or for a worktree still to be made its repository's, whose trust covers it. Null while the row
+ * stands at a terminal, which asks for the folder's trust itself.
+ */
+export const folderToAsk = (
+  row: BackingRow | null,
+  cwd: string | null,
+  worktreeOf: string | null = null,
+): string | null => (row?.value === 'chat' ? (worktreeOf ?? cwd) : null);
+
 /** The record with one option set; Claude Code's own default (or no folder) leaves it out. */
 export function withStartOption(
   record: HostedStartOptions,

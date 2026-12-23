@@ -48,6 +48,14 @@ export interface StartKindInput {
 }
 
 /**
+ * Why no session through the Agent SDK can start in the folder, or null: for a start, and for New
+ * session to say before one. A folder that is not there is the daemon's to refuse, in its own words.
+ */
+export function folderRefusal(cwd: string, trusted = folderTrusted): string | null {
+  return isAbsolute(cwd) && existsSync(cwd) && !trusted(cwd) ? SDK_NOT_TRUSTED : null;
+}
+
+/**
  * The kind to start, or why the Agent SDK, asked for by name, cannot be it. The setting alone
  * refuses nothing: where the SDK cannot run it, the session starts in a terminal, which asks for
  * the folder's trust and takes every permission mode.
@@ -62,8 +70,7 @@ export async function startKind(
   const said = settings.sdkSessions === true ? await input.hello() : null;
   let why = sdkRefusal(settings, said, own);
   if (!why && input.options.permissionMode === 'bypassPermissions') why = SDK_NO_BYPASS;
-  // A folder that is not there is the daemon's to refuse, in its own words.
-  if (!why && isAbsolute(cwd) && existsSync(cwd) && !trusted(cwd)) why = SDK_NOT_TRUSTED;
+  if (!why) why = folderRefusal(cwd, trusted);
   if (!why) return { backing: 'chat', refused: null };
   return asked === 'chat' ? { backing: 'terminal', refused: why } : terminal;
 }

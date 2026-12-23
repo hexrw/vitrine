@@ -1,14 +1,18 @@
 // Live updates: the server's event stream marks cached data stale; nothing polls. What is on screen
-// is asked again, the large answers at most every 10 s and the rest every 2 s however often a busy
-// session changes (lib/live.ts, refetchIn), nothing while the page is hidden; an unchanged answer
-// comes back as 304 with no body (api/client.ts).
+// is asked again: after a change that names sessions the large answers at most every 10 s and the
+// rest at once (lib/live.ts, refetchIn), after changes that name none the sessions' statuses at most
+// every 2 s and everything else at most every 10 s (lib/change-rounds.ts), nothing while the page is
+// hidden; an unchanged answer comes back as 304 with no body (api/client.ts).
 
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
-import { isStale, LIVE_KEYS, parseChange, refetchIn } from '@/lib/live';
-import { ApiError } from './client';
-import { eventStream } from './event-stream';
-import { holdStream, holdsWhileShown } from './page-shown';
+import { notificationsShown } from '@/features/terminal/notify-store';
+import { ChangeRounds, ROUND_MS, STATUS_ROUND_MS } from '@/lib/change-rounds';
+import { isStale, isStatus, LIVE_KEYS, parseChange, refetchIn } from '@/lib/live';
+import { stayHidden } from '@/lib/reconnect';
+import { ApiError, ownWrites } from './client';
+import { after, eventStream } from './event-stream';
+import { holdStream } from './page-shown';
 
 type Connection = 'connecting' | 'live' | 'lost';
 
@@ -36,40 +40,66 @@ export function useConnection(): Connection {
 /** The same, read once: false while the server cannot be reached. */
 export const serverAnswers = (): boolean => connection !== 'lost';
 
+type Keys = readonly unknown[];
+
 /**
- * Marks what the change made stale, and has what is on screen asked again when its interval
- * allows. An answer of 4xx (no such session) stays as it is: the next visit to the page asks again.
+ * Marks what a change made stale. An answer of 4xx (no such session) stays as it is: the next
+ * visit to the page asks again.
  */
-function refreshLive(
-  queryClient: QueryClient,
-  sessions: readonly string[] | null = null,
-  only: readonly string[] | null = null,
-) {
+function markStale(queryClient: QueryClient, concerns: (key: Keys) => boolean) {
   void queryClient.invalidateQueries({
     predicate: ({ queryKey, state }) =>
       !(state.error instanceof ApiError && state.error.status >= 400 && state.error.status < 500) &&
-      isStale(queryKey, sessions, only),
+      concerns(queryKey),
     refetchType: 'none',
   });
-  askAgain(queryClient, sessions === null, true);
+}
+
+/**
+ * What a change that names sessions, or the kinds that alone changed, made stale: marked, and asked
+ * again when its interval allows. What other changes left to a round of their own keeps waiting.
+ */
+function refreshNamed(
+  queryClient: QueryClient,
+  sessions: readonly string[] | null,
+  only: readonly string[] | null,
+) {
+  const concerns = (key: Keys) => isStale(key, sessions, only);
+  markStale(queryClient, concerns);
+  askAgain(queryClient, { urgent: sessions === null, concerns });
+}
+
+const anything = (key: Keys) => isStale(key, null);
+/** The two rounds' shares of it: the sessions' statuses, and everything else. */
+const statuses = (key: Keys) => anything(key) && isStatus(key);
+const others = (key: Keys) => anything(key) && !isStatus(key);
+
+/**
+ * A round's share of what is live, asked again now. Marked here too, whatever marked it before: an
+ * answer that was under way when the change came has cleared its mark, and may not hold the change.
+ */
+function refreshRound(queryClient: QueryClient, concerns: (key: Keys) => boolean) {
+  markStale(queryClient, concerns);
+  askAgain(queryClient, { urgent: true, concerns });
 }
 
 const waiting = new Map<string, ReturnType<typeof setTimeout>>();
-const isLive = (key: readonly unknown[]) =>
+const isLive = (key: Keys) =>
   typeof key[0] === 'string' && (LIVE_KEYS as readonly string[]).includes(key[0]);
 
 /**
- * Asks again every stale answer on screen, each once its interval allows (at once when `urgent`:
- * the change named no session); none while hidden.
+ * Asks again every stale live answer on screen, each once its interval allows (at once when
+ * `urgent`); none while hidden. `concerns`: only those a change event just marked stale, so an
+ * answer kept always stale (staleTime 0, the held requests) is not asked again on a change that
+ * does not concern it, such as the heavy slot's.
  */
-/**
- * Asks again the active live answers that are stale. `changed`: only those a change event just
- * marked stale, so an answer kept always stale (staleTime 0, the held requests) is not asked
- * again on a change that does not concern it, such as the heavy slot's.
- */
-function askAgain(queryClient: QueryClient, urgent = false, changed = false) {
+function askAgain(
+  queryClient: QueryClient,
+  { urgent = false, concerns }: { urgent?: boolean; concerns?: (key: Keys) => boolean } = {},
+) {
   for (const query of queryClient.getQueryCache().findAll({ type: 'active', stale: true })) {
-    if (!isLive(query.queryKey) || (changed && !query.state.isInvalidated)) continue;
+    if (!isLive(query.queryKey)) continue;
+    if (concerns && !(query.state.isInvalidated && concerns(query.queryKey))) continue;
     const wait = refetchIn(query.queryKey, query.state.dataUpdatedAt, Date.now(), {
       hidden: document.hidden,
       urgent,
@@ -88,42 +118,63 @@ function askAgain(queryClient: QueryClient, urgent = false, changed = false) {
 }
 
 /**
- * Opens the event stream for as long as the app is mounted. A remote client's page closes it while
- * hidden and reopens it when it shows, asking once for what it missed (api/page-shown.ts).
+ * Opens the event stream for as long as the app is mounted. A page hidden for a while (a remote
+ * client's: at once) closes it and reopens it when it shows, asking once for what it missed
+ * (api/page-shown.ts).
  */
 export function useLiveUpdates(): void {
   const queryClient = useQueryClient();
   useEffect(() => {
+    const round = (every: number, concerns: (key: Keys) => boolean) =>
+      new ChangeRounds({
+        ask: () => refreshRound(queryClient, concerns),
+        every,
+        now: () => Date.now(),
+        after,
+      });
+    const rounds = [round(STATUS_ROUND_MS, statuses), round(ROUND_MS, others)];
+    const askAll = () => {
+      for (const each of rounds) each.askNow();
+    };
+    /** The connection failed since the stream was last open. */
+    let gap = false;
     const stream = eventStream('/api/events', 'change', {
       // The event names the sessions that changed: theirs and the lists reload, other sessions' stay.
       onEvent: (event) => {
-        const change = parseChange(String(event.data));
-        void refreshLive(queryClient, change.sessions, change.only);
+        const { sessions, only } = parseChange(String(event.data));
+        if (sessions || only) return refreshNamed(queryClient, sessions, only);
+        // Marked at once, so a page opened before the round asks for its own.
+        markStale(queryClient, anything);
+        const own = ownWrites.recent();
+        for (const each of rounds) each.changed(own);
       },
       onOpen: (again) => {
-        // After a gap, whatever happened in between is unknown: refresh.
-        if (again) void refreshLive(queryClient);
+        // After a gap, whatever happened in between is unknown: refresh. A page shown again while
+        // the server is away asked in vain, so a failed first try counts as a gap too.
+        if (again || gap) askAll();
+        gap = false;
         setConnection('live');
       },
-      onLost: () => setConnection('lost'),
+      onLost: () => {
+        gap = true;
+        setConnection('lost');
+      },
     });
     stream.open();
-    // Hidden, nothing was asked again: what went stale meanwhile is asked as the page shows. A
-    // remote client's page asks through its reopened stream's refetch instead, once.
-    const onShow = () => {
-      if (!document.hidden && !holdsWhileShown()) askAgain(queryClient);
-    };
-    document.addEventListener('visibilitychange', onShow);
     const release = holdStream({
       close: () => stream.close(),
       // The refetch below asks for what was missed: the reopened stream's first open does not.
       open: () => stream.open(),
-      refetch: () => void refreshLive(queryClient),
+      refetch: askAll,
+      // Hidden, nothing was asked again: what went stale meanwhile is asked as the page shows.
+      look: () => askAgain(queryClient),
       hurry: () => stream.hurry(),
+      // The browser's notifications (features/terminal/notifier.tsx) are raised from its changes.
+      hiddenFor: () => stayHidden({ notifies: notificationsShown() }),
     });
     return () => {
       release();
-      document.removeEventListener('visibilitychange', onShow);
+      for (const each of rounds) each.stop();
       stream.close();
     };
   }, [queryClient]);

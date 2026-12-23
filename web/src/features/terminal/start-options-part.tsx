@@ -10,7 +10,7 @@ import type { HostedBacking, HostedStartOptions } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 import { useId, useState } from 'react';
-import { startOptionsQuery } from '@/api/hosted';
+import { folderStartQuery, startOptionsQuery } from '@/api/hosted';
 import { settingsQuery } from '@/api/queries';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -23,11 +23,13 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { WordsEditor } from '@/features/settings/words-editor';
+import { useSettled } from '@/hooks/use-settled';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import {
   backingRequest,
   backingRow,
   choiceValue,
+  folderToAsk,
   modelRequest,
   optionRefusal,
   startPart,
@@ -76,12 +78,31 @@ export function useStartOptions() {
   };
 }
 
+/**
+ * Why the Agent SDK, while the row stands at it, cannot start in the folder chosen: the refusal
+ * Start would get, said before it is pressed. Null while it can, or the answer is not here.
+ */
+export function useFolderWhy(
+  state: ReturnType<typeof useStartOptions>,
+  cwd: string | null,
+  worktreeOf: string | null = null,
+): string | null {
+  const folder = folderToAsk(state.runsIn, cwd, worktreeOf);
+  // A typed folder is asked about once typing rests.
+  const settled = useSettled(folder, 300);
+  const asked = useQuery({ ...folderStartQuery(settled ?? ''), enabled: settled !== null }).data;
+  return folder !== null && folder === settled ? (asked?.sdk?.folderWhy ?? null) : null;
+}
+
 export function StartOptionsPart({
   state,
   refusal = null,
 }: {
   state: ReturnType<typeof useStartOptions>;
-  /** Why the server refused what the Runs in row chose, in its words (kindRefusal). */
+  /**
+   * Why the server refused what the Runs in row chose, in its words (kindRefusal), or would
+   * (useFolderWhy).
+   */
   refusal?: string | null;
 }) {
   const [open, setOpen] = useState(false);

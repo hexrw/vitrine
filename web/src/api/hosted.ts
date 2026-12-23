@@ -105,6 +105,16 @@ export const startOptionsQuery = queryOptions({
   staleTime: 30_000,
 });
 
+/** The same for one folder: `sdk.folderWhy` says why the Agent SDK cannot start in it. */
+export const folderStartQuery = (cwd: string) =>
+  queryOptions({
+    queryKey: [...startOptionsQuery.queryKey, cwd],
+    queryFn: ({ signal }) =>
+      hostedApi<StartOptionsResponse>(`/start-options?cwd=${encodeURIComponent(cwd)}`, { signal }),
+    staleTime: 0,
+    retry: false,
+  });
+
 /**
  * Whether herdr is on this machine, so its import is offered at all (Settings, the palette, an
  * empty Sessions list). Nothing is run to find out; an older server's 404 reads as no herdr.

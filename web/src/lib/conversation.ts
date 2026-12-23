@@ -12,6 +12,7 @@ import type {
   ChatResultItem,
   ConversationResponse,
 } from '@shared/types';
+import { asksTrust } from './hosted';
 
 export interface HeldConversation {
   sessionId: string;
@@ -282,10 +283,12 @@ export type BoxState =
   | 'busy'
   /** Claude waits on a dialog: answer it first. */
   | 'waiting'
+  /** Claude Code asks whether to trust the folder: only the terminal answers it. */
+  | 'trust'
   | 'ready';
 
 export function boxState(
-  hosted: { state: string; status: string | null } | null,
+  hosted: { state: string; status: string | null; dialog?: string | null } | null,
   daemon: boolean,
 ): BoxState {
   if (!hosted) return 'not-hosted';
@@ -293,6 +296,7 @@ export function boxState(
   if (hosted.state !== 'running') return 'asleep';
   if (hosted.status === 'busy') return 'busy';
   if (hosted.status === 'waiting') return 'waiting';
+  if (asksTrust(hosted)) return 'trust';
   return 'ready';
 }
 

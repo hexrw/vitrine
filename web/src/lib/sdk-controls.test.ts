@@ -12,7 +12,7 @@ import {
   stillChosen,
 } from './sdk-controls';
 
-type Session = Pick<HostedSession, 'backing' | 'state' | 'sdk'>;
+type Session = Pick<HostedSession, 'backing' | 'state' | 'sdk' | 'startOptions'>;
 const sdk = (over: Partial<NonNullable<HostedSession['sdk']>> = {}): Session => ({
   backing: 'chat',
   state: 'running',
@@ -46,10 +46,32 @@ describe('the mode and the model in effect', () => {
     expect(view(sdk({ mode: 'plan' })).mode.value).toBe('Plan only');
   });
 
-  test('not said yet: no value, nothing ticked, still to be chosen', () => {
+  test('not said yet: the mode it was started with; no model known, still to be chosen', () => {
     const { mode, model } = view(sdk({ mode: null, model: null }));
-    expect([mode.value, model.value, picked(mode), picked(model)]).toEqual([null, null, [], []]);
+    expect([mode.value, model.value, picked(mode), picked(model)]).toEqual([
+      'Ask first',
+      null,
+      ['manual'],
+      [],
+    ]);
     expect(mode.entry.disabled).toBeNull();
+    const plan = { ...sdk({ mode: null }), startOptions: { permissionMode: 'plan' as const } };
+    expect(view(plan).mode.value).toBe('Plan only');
+  });
+
+  test('after a switch from a terminal: the mode it starts in and its last reply’s model, until it says them', () => {
+    // The daemon's record names neither before the first turn, or holds no state yet.
+    for (const s of [sdk({ mode: null, model: null }), { ...sdk(), sdk: null }]) {
+      const { mode, model } = view(s, { lastModel: 'claude-haiku-5-5' });
+      expect([mode.value, model.value]).toEqual(['Ask first', 'Haiku 5.5']);
+      expect([picked(mode), picked(model)]).toEqual([['manual'], ['haiku']]);
+    }
+    const said = view(sdk({ mode: 'plan' }), { lastModel: 'claude-haiku-5-5' });
+    expect([said.mode.value, said.model.value]).toEqual(['Plan only', 'Opus 5.5']);
+    const chosen: ChosenControls = { model: { value: 'sonnet', was: null } };
+    expect(view(sdk({ model: null }), { chosen, lastModel: 'claude-haiku-5-5' }).model.value).toBe(
+      'Sonnet',
+    );
   });
 });
 
@@ -71,7 +93,9 @@ describe('the header’s one button', () => {
       values: [{ what: 'mode', value: 'Ask first' }],
       name: 'Permission mode: Ask first, Model',
     });
-    expect(button(sdk({ mode: null, model: null })).values).toEqual([]);
+    expect(button(sdk({ mode: null, model: null })).values).toEqual([
+      { what: 'mode', value: 'Ask first' },
+    ]);
   });
 });
 

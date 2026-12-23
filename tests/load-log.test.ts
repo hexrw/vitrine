@@ -1,10 +1,19 @@
 // What keeps the server busy, in its log (src/server/load-log.ts): a slow request's line with its
 // method, path and time, fast ones left out, the caps per path, for the loop's lag and per task,
-// with the lines held back named on the next; the last hour's counts and the doctor's line; and
-// the periodic tasks' timing (src/core/timed.ts) with and without a sink.
+// with the lines held back named on the next; the last hour's counts and the doctor's line; what
+// each route and task took in all, for the doctor and as a line every ten minutes, routes named by
+// their pattern (src/server/route-names.ts); and the periodic tasks' timing (src/core/timed.ts)
+// with and without a sink.
 import { afterEach, describe, expect, test } from 'bun:test';
 import { setTaskSink, timed } from '../src/core/timed.ts';
-import { LoadLog, loadSummary } from '../src/server/load-log.ts';
+import {
+  BUSY_EVERY_MS,
+  BUSY_FLOOR_MS,
+  busiestLines,
+  LoadLog,
+  loadSummary,
+} from '../src/server/load-log.ts';
+import { RouteNames } from '../src/server/route-names.ts';
 
 const T0 = Date.UTC(2026, 11, 1, 9, 0);
 
@@ -138,5 +147,114 @@ describe('the last hour', () => {
     expect(loadSummary({ since: T0, refused: 0, names: [], others: 0, now: clock.now })).toBe(
       'the server does not count them (an older build)',
     );
+  });
+});
+
+const ROUTES = [
+  '/*',
+  '/api/*',
+  '/api/sessions',
+  '/api/sessions/titles',
+  '/api/sessions/:id',
+  '/api/sessions/:id/records/:key',
+  '/api/projects/:id',
+  '/files/*',
+].map((path) => ({ path }));
+
+describe('a route by its pattern', () => {
+  const names = new RouteNames(ROUTES);
+
+  test('a fixed route is itself, one with parts to fill in is its pattern', () => {
+    expect(names.nameOf('GET', '/api/sessions')).toBe('GET /api/sessions');
+    expect(names.nameOf('GET', '/api/sessions/titles')).toBe('GET /api/sessions/titles');
+    expect(names.nameOf('PATCH', '/api/sessions/4f1c')).toBe('PATCH /api/sessions/:id');
+    expect(names.nameOf('PUT', '/api/sessions/4f1c/records/a%2Fb')).toBe(
+      'PUT /api/sessions/:id/records/:key',
+    );
+  });
+
+  test('a path no route has is named by the longest star above it, never by itself', () => {
+    expect(names.nameOf('GET', '/files/shop/cart plan.pdf')).toBe('GET /files/*');
+    expect(names.nameOf('GET', '/api/sessions/4f1c/secret-title')).toBe('GET /api/*');
+    expect(names.nameOf('GET', '/api/sessions/')).toBe('GET /api/*');
+    expect(names.nameOf('GET', '/session/4f1c')).toBe('GET /*');
+    expect(names.nameOf('BREW', '/api/sessions')).toBe('other /api/sessions');
+    expect(new RouteNames([]).nameOf('GET', '/api/sessions/4f1c')).toBe('GET other');
+  });
+});
+
+describe('what each route and task took in all', () => {
+  test('time and runs add up by pattern and by task, the ten largest first', () => {
+    const { clock, log } = logged();
+    log.nameRoutes(ROUTES);
+    for (const id of ['one', 'two', 'three']) {
+      log.request('GET', `/api/sessions/${id}`, () => {
+        clock.now += 40;
+      });
+    }
+    log.task('indexer step', 100);
+    log.task('indexer step', 60);
+    log.requestDone('GET', '/api/sessions', 0.5);
+    expect(log.summary().busiest).toEqual([
+      { name: 'indexer step', ms: 160, runs: 2 },
+      { name: 'GET /api/sessions/:id', ms: 120, runs: 3 },
+      { name: 'GET /api/sessions', ms: 0.5, runs: 1 },
+    ]);
+    for (let i = 0; i < 12; i++) log.task(`task ${i}`, 200 + i);
+    const busiest = log.summary().busiest ?? [];
+    expect(busiest).toHaveLength(10);
+    expect(busiest[0]).toEqual({ name: 'task 11', ms: 211, runs: 1 });
+  });
+
+  test('a line for the time since the last one, and none when little happened', () => {
+    const { clock, lines, log } = logged();
+    log.nameRoutes(ROUTES);
+    for (let i = 0; i < 50; i++) log.task('indexer step', 100);
+    for (let i = 0; i < 20; i++) log.requestDone('GET', '/api/sessions/4f1c', 100.2);
+    clock.now += BUSY_EVERY_MS;
+    log.tellBusiest();
+    expect(lines).toEqual([
+      'vitrine: busiest in 10 min, 7004 ms in all: indexer step 5000 ms (50), ' +
+        'GET /api/sessions/:id 2004 ms (20)',
+    ]);
+    // Quiet since: the totals from before do not count again.
+    log.task('indexer step', 100);
+    clock.now += BUSY_EVERY_MS;
+    log.tellBusiest();
+    expect(lines).toHaveLength(1);
+    for (let i = 0; i <= BUSY_FLOOR_MS / 100; i++) log.task('sessions sweep', 100);
+    clock.now += BUSY_EVERY_MS;
+    log.tellBusiest();
+    expect(lines[1]).toBe(
+      'vitrine: busiest in 10 min, 6100 ms in all: sessions sweep 6100 ms (61)',
+    );
+    // The doctor's table counts from the start.
+    expect(log.summary().busiest?.map((b) => [b.name, b.runs])).toEqual([
+      ['sessions sweep', 61],
+      ['indexer step', 51],
+      ['GET /api/sessions/:id', 20],
+    ]);
+  });
+
+  test("the doctor's table has a line each, and none from an older server", () => {
+    const gate = { since: T0, refused: 0, names: [], others: 0, now: T0 };
+    const load = { slowRequests: 0, loopLags: 0, slowTasks: 0, since: T0 };
+    expect(busiestLines(gate)).toEqual([]);
+    expect(busiestLines({ ...gate, load })).toEqual([]);
+    expect(
+      busiestLines({
+        ...gate,
+        load: {
+          ...load,
+          busiest: [
+            { name: 'GET /api/sessions', ms: 12_300, runs: 300 },
+            { name: 'indexer step', ms: 45, runs: 1 },
+          ],
+        },
+      }),
+    ).toEqual([
+      'GET /api/sessions     12 s in 300 runs, 41.0 ms each',
+      'indexer step         45 ms in 1 run, 45.0 ms each',
+    ]);
   });
 });

@@ -43,6 +43,7 @@ import { writeIntent } from '../daemon/restart.ts';
 import { daemonSdk } from '../daemon/sdk-load.ts';
 import { watchTrust } from '../daemon/trust.ts';
 import { startKind, switchRefusal } from '../server/start-kind.ts';
+import { sleepReason } from '../shared/sleep-reason.ts';
 import {
   ADD_DIRS_OPTION,
   CLAUDE_DEFAULT,
@@ -172,22 +173,22 @@ async function stopDaemon(): Promise<void> {
 
 // -------------------------------------------------------------------- list
 
-/** How a session that does not run got there: stopped, or exited with its code. */
+/** A session that does not run sleeps, as the pages say it, with why (`sleepReason`). */
 function endedLine(s: HostedSession): string {
-  // Sleeping is how the daemon leaves what ran when it stops (its stop is recorded as one asked
-  // for); nobody stopped the session itself. A rule or archiving says why.
-  if (s.state === 'sleeping') {
-    if (s.sleptWhy === 'idle') return 'sleeping (idle)';
-    if (s.sleptWhy === 'archived') return 'sleeping (archived)';
-    if (s.sleptWhy === 'asked') return 'sleeping (asked for it)';
-    return s.state;
-  }
-  if (s.exitReason === 'stopped') return `${s.state} (stopped)`;
-  if (s.exitReason === 'untrusted') return `${s.state} (folder not trusted)`;
-  if (s.exitReason === 'crashed') {
-    return `${s.state} (${s.exitCode !== null ? `code ${s.exitCode}` : 'ended by a signal'})`;
-  }
-  return s.state;
+  const why = {
+    idle: 'idle',
+    archived: 'archived',
+    'wake-up': 'until its wake-up',
+    asked: 'asked for it',
+    stopped: 'stopped by you',
+    untrusted: 'folder not trusted',
+    crashed: s.exitCode !== null ? `crashed, code ${s.exitCode}` : 'ended by a signal',
+    exited: 'Claude Code exited',
+    // The session daemon stopped, or it never ran here: nobody stopped the session itself.
+    restart: null,
+    never: null,
+  }[sleepReason(s) ?? 'never'];
+  return why ? `sleeping (${why})` : 'sleeping';
 }
 
 function statusLine(s: HostedSession): string {

@@ -12,7 +12,7 @@ import { forgetCutoff, pruneHistory } from '../src/core/history.ts';
 import { encodeCwd, indexSession } from '../src/core/indexer.ts';
 import * as t from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
-import { readSessionSpend, usageHistory } from '../src/core/spend.ts';
+import { dayCosts, readSessionSpend, usageHistory } from '../src/core/spend.ts';
 import * as store from '../src/core/store.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import type { SessionSpendResponse, UsageHistoryResponse } from '../src/shared/types.ts';
@@ -394,7 +394,15 @@ describe('what the API answers', () => {
 });
 
 describe('retention', () => {
+  /** The reviewer's cost per day (src/core/review-schedule.ts) against the page's days. */
+  const costsMatch = (from: string, to: string, now: number) => {
+    const { days } = usageHistory(db, from, to, now);
+    expect(days.length).toBeGreaterThan(0);
+    expect(dayCosts(db, from, to, now)).toEqual(new Map(days.map((d) => [d.day, d.total.cost])));
+  };
+
   test('per-session rows go after usageSessionKeepDays; the day totals stay', () => {
+    costsMatch(DAY0, nextDay(nextDay(DAY0)), T0 + 3 * 86_400_000);
     const totals = daily();
     setSettings(db, { usageSessionKeepDays: 30 });
     forgetCutoff();
@@ -408,5 +416,6 @@ describe('retention', () => {
     expect(u.total.replies).toBe(10);
     expect(u.sessions).toBeNull();
     expect(u.topSessions).toEqual([]);
+    costsMatch(DAY0, nextDay(nextDay(DAY0)), later);
   });
 });

@@ -28,7 +28,7 @@ import { isArchived } from './lifecycle';
 import type { MenuEntry } from './row-menu';
 import { type ChosenControls, sdkControls } from './sdk-controls';
 import type { GroupChoices } from './session-groups';
-import { noTerminal, paneOf } from './session-kind';
+import { noTerminal, paneOf, removeWords } from './session-kind';
 import { nextWakeUp, whenWords } from './wake-ups';
 
 export type SessionAction =
@@ -121,6 +121,8 @@ export interface SessionMenuContext {
   sdkOn?: boolean;
   /** The mode and model chosen here that the session has not said yet (lib/sdk-controls.ts). */
   chosenControls?: ChosenControls;
+  /** The model of its newest reply, until it says one itself. */
+  lastModel?: string | null;
 }
 
 /** Brought over and never run here: no screen, no reply to copy, nothing to type into. */
@@ -140,6 +142,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
   const archived = isArchived(s);
   const noScreen = screenless(s);
   const look = hostedLook(s);
+  const removal = removeWords(s);
   const entries: (MenuEntry<SessionAction> | null)[] = [
     // open and view
     ctx.open && running
@@ -252,9 +255,12 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
     // Through the Agent SDK: its permission mode and its model, as its header's menus.
     ...(archived
       ? []
-      : sdkControls(s, { daemon: ctx.daemon, away: ctx.away, chosen: ctx.chosenControls }).map(
-          (c) => c.entry,
-        )),
+      : sdkControls(s, {
+          daemon: ctx.daemon,
+          away: ctx.away,
+          chosen: ctx.chosenControls,
+          lastModel: ctx.lastModel,
+        }).map((c) => c.entry)),
     // The same Claude session back in a terminal; the way out of one is in Open elsewhere.
     archived || !noTerminal(s) || ctx.away ? null : switchEntry(s, ctx),
     // organise
@@ -321,9 +327,10 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
         { id: 'copyPath', label: ROW_MENU.copyIn.path, name: ROW_MENU.copyPath, group: 'copy' },
       ],
     },
-    // destructive, last: Remove terminal takes the terminal; then, behind a separator of its own,
+    // destructive, last: Remove terminal takes the terminal (removeWords: what it does for one
+    // without); then, behind a separator of its own,
     // an archived one can go for good, with all Vitrine holds of it
-    { id: 'remove', label: TERMINAL.removeEntry, group: 'danger', note: TERMINAL.removeNote },
+    { id: 'remove', label: removal.entry, group: 'danger', note: removal.note },
     archived && !ctx.away
       ? {
           id: 'removeForGood',

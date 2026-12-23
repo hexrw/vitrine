@@ -13,7 +13,7 @@ import {
   statSync,
 } from 'node:fs';
 import { basename, extname, join } from 'node:path';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { SessionStatus } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import { claudeDir, HOST } from './paths.ts';
@@ -23,6 +23,25 @@ import { deriveProject, deriveTicket, earliest, nowMs, transcriptStart } from '.
 import { syncSession } from './work.ts';
 
 type SessionRow = typeof t.sessions.$inferSelect;
+
+/** The columns the live files are compared with and write (mirrored). */
+const MIRROR = {
+  id: t.sessions.id,
+  name: t.sessions.name,
+  cwd: t.sessions.cwd,
+  project: t.sessions.project,
+  ticket: t.sessions.ticket,
+  status: t.sessions.status,
+  waitingFor: t.sessions.waitingFor,
+  pid: t.sessions.pid,
+  host: t.sessions.host,
+  startedAt: t.sessions.startedAt,
+  updatedAt: t.sessions.updatedAt,
+  endedAt: t.sessions.endedAt,
+  statusAt: t.sessions.statusAt,
+  processStartedAt: t.sessions.processStartedAt,
+};
+type MirrorRow = Pick<SessionRow, keyof typeof MIRROR>;
 
 /**
  * The folders Vitrine's own `claude` runs work in: the task-type classifier's
@@ -232,9 +251,9 @@ function liveStatus(status: string | null): SessionStatus {
 }
 
 /** Only the fields whose value differs from the row. */
-function changes(row: SessionRow, next: Partial<SessionRow>): Partial<SessionRow> {
-  const diff: Partial<SessionRow> = {};
-  for (const [key, value] of Object.entries(next) as [keyof SessionRow, unknown][]) {
+function changes(row: MirrorRow, next: Partial<MirrorRow>): Partial<MirrorRow> {
+  const diff: Partial<MirrorRow> = {};
+  for (const [key, value] of Object.entries(next) as [keyof MirrorRow, unknown][]) {
     if (row[key] !== value) Object.assign(diff, { [key]: value });
   }
   return diff;
@@ -287,12 +306,70 @@ function forgetOwnFolders(db: Db, known: Map<string, SessionRow>): boolean {
   return removed;
 }
 
+/** What a live session's file makes of its row. */
+function mirrored(row: MirrorRow, rec: LiveRecord): Partial<MirrorRow> {
+  const name = rec.name ?? row.name;
+  // A session that moved folders gets the new folder's project; otherwise
+  // the project (and its name, which may differ from the folder's) stays.
+  const moved = rec.cwd !== row.cwd;
+  const next: Partial<MirrorRow> = {
+    name,
+    cwd: rec.cwd,
+    project: moved || row.project === null ? deriveProject(rec.cwd) : row.project,
+    status: liveStatus(rec.status),
+    waitingFor: rec.waitingFor,
+    pid: rec.pid,
+    host: HOST,
+    // The earliest start ever seen: a resumed session keeps the day it began.
+    startedAt: earliest(row.startedAt, rec.startedAt),
+    updatedAt: Math.max(row.updatedAt ?? 0, rec.updatedAt ?? rec.startedAt ?? 0),
+    endedAt: null,
+    statusAt: rec.statusAt ?? row.statusAt,
+    processStartedAt: rec.startedAt ?? row.processStartedAt,
+  };
+  if (!row.ticket) next.ticket = deriveTicket(name, rec.cwd) ?? row.ticket;
+  return next;
+}
+
+/** Whether a stored session no live file names is to be ended: one of this machine, not ended yet. */
+const hasEnded = (row: MirrorRow): boolean =>
+  row.status !== 'ended' && (row.host === null || row.host === HOST);
+
+/** Whether syncLive has anything to write, read without the write lock; it may say so for nothing. */
+function mirrorDiffers(db: Db, live: ReadonlyMap<string, LiveRecord>): boolean {
+  const rows = db
+    .select(MIRROR)
+    .from(t.sessions)
+    .where(
+      or(
+        isNull(t.sessions.status),
+        ne(t.sessions.status, 'ended'),
+        inArray(t.sessions.id, [...live.keys()]),
+      ),
+    )
+    .all();
+  let found = 0;
+  for (const row of rows) {
+    const rec = live.get(row.id);
+    if (rec) found++;
+    if (rec ? Object.keys(changes(row, mirrored(row, rec))).length > 0 : hasEnded(row)) return true;
+  }
+  if (found < live.size) return true;
+  // What forgetOwnFolders removes.
+  const folders = db.selectDistinct({ path: t.sessions.cwd }).from(t.sessions).all();
+  const roots = db.select({ path: t.projectRoots.path }).from(t.projectRoots).all();
+  return [...folders, ...roots].some(({ path }) => isVitrineFolder(path));
+}
+
 /**
  * Brings the store in line with the live session files. Writes only what
  * differs and returns whether anything changed.
  */
 export function syncLive(db: Db): boolean {
   const live = readLive();
+  // The server asks after every write of another process, and nearly always nothing differs:
+  // found out without the write lock, which would hold up the other writers, or wait for one.
+  if (!mirrorDiffers(db, live)) return false;
   const ts = nowMs();
   let changed = false;
   atomic(db, () => {
@@ -307,8 +384,6 @@ export function syncLive(db: Db): boolean {
     );
     changed = forgetOwnFolders(db, known);
     for (const [id, rec] of live) {
-      const status = liveStatus(rec.status);
-      const project = deriveProject(rec.cwd);
       const row = known.get(id);
       if (!row) {
         // Removed for good: back only once its transcript is written again (resumed).
@@ -318,9 +393,9 @@ export function syncLive(db: Db): boolean {
             id,
             name: rec.name,
             cwd: rec.cwd,
-            project,
+            project: deriveProject(rec.cwd),
             ticket: deriveTicket(rec.name, rec.cwd),
-            status,
+            status: liveStatus(rec.status),
             waitingFor: rec.waitingFor,
             pid: rec.pid,
             host: HOST,
@@ -335,27 +410,7 @@ export function syncLive(db: Db): boolean {
         changed = true;
         continue;
       }
-      const name = rec.name ?? row.name;
-      // A session that moved folders gets the new folder's project; otherwise
-      // the project (and its name, which may differ from the folder's) stays.
-      const moved = rec.cwd !== row.cwd;
-      const next: Partial<SessionRow> = {
-        name,
-        cwd: rec.cwd,
-        project: moved || row.project === null ? project : row.project,
-        status,
-        waitingFor: rec.waitingFor,
-        pid: rec.pid,
-        host: HOST,
-        // The earliest start ever seen: a resumed session keeps the day it began.
-        startedAt: earliest(row.startedAt, rec.startedAt),
-        updatedAt: Math.max(row.updatedAt ?? 0, rec.updatedAt ?? rec.startedAt ?? 0),
-        endedAt: null,
-        statusAt: rec.statusAt ?? row.statusAt,
-        processStartedAt: rec.startedAt ?? row.processStartedAt,
-      };
-      if (!row.ticket) next.ticket = deriveTicket(name, rec.cwd) ?? row.ticket;
-      const diff = changes(row, next);
+      const diff = changes(row, mirrored(row, rec));
       if (Object.keys(diff).length === 0) continue;
       db.update(t.sessions).set(diff).where(eq(t.sessions.id, id)).run();
       if (diff.cwd !== undefined || diff.ticket !== undefined || diff.project !== undefined) {
@@ -364,8 +419,7 @@ export function syncLive(db: Db): boolean {
       changed = true;
     }
     for (const [id, row] of known) {
-      if (live.has(id) || row.status === 'ended') continue;
-      if (row.host !== null && row.host !== HOST) continue;
+      if (live.has(id) || !hasEnded(row)) continue;
       db.update(t.sessions)
         .set({
           status: 'ended',

@@ -58,7 +58,7 @@ describe('why it sleeps or was archived', () => {
       at: 9,
     });
     expect(sleepWhy(hosted({ state: 'exited', exitReason: 'stopped' }))).toEqual({
-      words: 'Stopped',
+      words: 'Sleeping, stopped by you',
       at: 50,
     });
     expect(sleepWhy(hosted())).toEqual({ words: 'Slept when Vitrine restarted', at: 50 });

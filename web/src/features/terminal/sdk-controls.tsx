@@ -16,18 +16,18 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { isPairedDevice } from '@/features/remote/caller';
-import { SDK_CONTROLS } from '@/lib/glossary-terminal';
 import { controlsButton, sdkControls } from '@/lib/sdk-controls';
 import { cn } from '@/lib/utils';
-import { controlsHeard, useChosenControls, useSdkControl } from './use-sdk-control';
+import { controlsHeard, useChosenControls, useLastModel, useSdkControl } from './use-sdk-control';
 
 export function SdkControls({ session, daemon }: { session: HostedSession; daemon: boolean }) {
   const chosen = useChosenControls(session.id);
+  const lastModel = useLastModel(session);
   const change = useSdkControl();
   // What it says now ends a choice made here, so a later change by itself is never hidden.
   useEffect(() => controlsHeard(session), [session]);
   if (session.state !== 'running') return null;
-  const controls = sdkControls(session, { daemon, away: isPairedDevice(), chosen });
+  const controls = sdkControls(session, { daemon, away: isPairedDevice(), chosen, lastModel });
   if (controls.length === 0) return null;
   const { values, name } = controlsButton(controls);
   // The same reason for both: the session's, not a choice's.
@@ -44,7 +44,6 @@ export function SdkControls({ session, daemon }: { session: HostedSession; daemo
           disabled={Boolean(disabled)}
           className="@max-2xl/pane:hidden shrink-0 gap-1 px-1.5 font-normal text-muted-foreground text-xs max-sm:hidden pointer-coarse:h-11"
         >
-          {values.length === 0 && <span>{SDK_CONTROLS.both}</span>}
           {values.map(({ what, value }, i) => (
             <span
               key={what}

@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -74,6 +75,34 @@ describe('syncLive', () => {
     const before = writes();
     expect(syncLive(db)).toBe(false);
     expect(writes()).toBe(before);
+  });
+
+  test('a run with nothing to write does not wait for the write lock another process holds', () => {
+    const other = new Database(dbPath());
+    other.exec('BEGIN IMMEDIATE');
+    try {
+      expect(syncLive(db)).toBe(false);
+    } finally {
+      other.exec('ROLLBACK');
+      other.close();
+    }
+  });
+
+  test("another process's write to a live session's row is put right by the next run", () => {
+    const other = new Database(dbPath());
+    try {
+      other.query("UPDATE sessions SET status = 'ended', ended_at = 5 WHERE id = ?").run(A);
+      expect(syncLive(db)).toBe(true);
+      expect(store.getSession(db, A)).toMatchObject({ status: 'busy', endedAt: null });
+      expect(syncLive(db)).toBe(false);
+      // A session no live file names, stored as running: ended.
+      other.query("INSERT INTO sessions (id, status) VALUES ('stray', 'busy')").run();
+      expect(syncLive(db)).toBe(true);
+      expect(store.getSession(db, 'stray')?.status).toBe('ended');
+      other.query("DELETE FROM sessions WHERE id = 'stray'").run();
+    } finally {
+      other.close();
+    }
   });
 
   test('keeps the newest record when several files name one session', () => {

@@ -234,7 +234,7 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   // stays asleep until asked for.
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(
-    page.getByText(/^Stopped, (just now|\S+ ago): this is its last screen/),
+    page.getByText(/^Sleeping, stopped by you, (just now|\S+ ago): this is its last screen/),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Wake', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
