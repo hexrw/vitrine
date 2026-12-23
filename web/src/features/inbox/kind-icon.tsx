@@ -22,6 +22,7 @@ import {
   Moon,
   MoonStar,
   Puzzle,
+  RadioTower,
   RotateCw,
   ServerCog,
   ShieldCheck,
@@ -53,6 +54,7 @@ const ICONS: Record<string, LucideIcon> = {
   'wake-owner': AlarmClock,
   'reminder-due': BellRing,
   'event-start': CalendarClock,
+  'remote-access': RadioTower,
   'remote-device': Smartphone,
 };
 

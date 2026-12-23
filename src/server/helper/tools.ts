@@ -21,6 +21,7 @@ import {
 } from '../../core/heavy.ts';
 import { findHosted, HostedError } from '../../core/hosted.ts';
 import {
+  anyOwnerOnly,
   dismiss,
   type InboxMarks,
   listInbox,
@@ -1324,6 +1325,11 @@ async function runMarkInbox(
       throw new ToolRefusal('Name the notifications by their ids (list_inbox gives them).');
     }
     if (ids.length === 0) throw new ToolRefusal('None of those ids is in the Inbox now.');
+    if (anyOwnerOnly(ctx.db, ids)) {
+      throw new ToolRefusal(
+        'Remote access’s own notices are cleared only by the owner, in the Inbox.',
+      );
+    }
   }
   const before = marksOf(ctx.db, ids);
   const done =

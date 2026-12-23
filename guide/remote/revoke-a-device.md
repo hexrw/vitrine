@@ -17,7 +17,7 @@ Revoke a device you lost, sold or no longer use. Its open pages lose their conne
 
 The device's row then reads "revoked" with the time, and the Inbox says "A device was revoked". To use it again, pair it again: [Pair a phone or another device](pair-a-device.md).
 
-Under each device, **What it changed** lists what was done from it.
+Under each device, "Last opened" names the session it opened last and when, **What it opened** lists the last 20, and **What it changed** lists what was done from it.
 
 ## On the device itself
 
@@ -25,7 +25,9 @@ A paired device can drop its own pairing: open **Settings** on the device, find 
 
 ## Devices nobody uses
 
-A device unused for 30 days is let in no more; its row says "unused for 30 days: no longer let in". Pair it again to use it.
+A device unused for 30 days is let in no more; its row says "unused for 30 days: no longer let in". So is any device 90 days after it was paired: "paired over 90 days ago: no longer let in, pair it again". Pair it again to use it.
+
+Turning remote access off revokes nothing: a paired device works again once it is back on. Revoke a lost one even while remote access is off.
 
 ## Every device at once
 

@@ -12,20 +12,25 @@ import { listInbox } from '../src/core/inbox.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { DEVICE_COOKIE } from '../src/server/gate.ts';
 import {
+  AT_ONCE,
+  AT_ONCE_IN_ALL,
   CODE_ALPHABET,
   CODE_MS,
   deviceCookie,
   deviceName,
+  FREE_TRIES,
   makeCode,
   Pairing,
-  RATE_TRIES,
-  RATE_WINDOW_MS,
+  TRIES_KEPT_MS,
+  WAIT_FIRST_MS,
+  WAIT_MOST_MS,
   WRONG_TRIES,
 } from '../src/server/remote/pairing.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 import type {
   RemoteDevicesResponse,
   RemotePairCodeResponse,
+  RemoteStatusResponse,
   RemoteWhoamiResponse,
 } from '../src/shared/types.ts';
 
@@ -75,8 +80,8 @@ describe('the code', () => {
     const pairing = new Pairing();
     const { code } = pairing.issue('K7MPQ4RW');
     expect(code).toBe('K7MPQ4RW');
-    expect(pairing.redeem('k7mp-q4rw')).toBe('ok');
-    expect(pairing.redeem('K7MPQ4RW')).toBe('wrong');
+    expect(pairing.redeem('k7mp-q4rw', 'a')).toBe('ok');
+    expect(pairing.redeem('K7MPQ4RW', 'a')).toBe('wrong');
   });
 
   test('it works for 5 minutes only', () => {
@@ -84,39 +89,94 @@ describe('the code', () => {
     const pairing = new Pairing({ now: c.now });
     pairing.issue('K7MPQ4RW');
     c.pass(CODE_MS);
-    expect(pairing.redeem('K7MPQ4RW')).toBe('wrong');
+    expect(pairing.redeem('K7MPQ4RW', 'a')).toBe('wrong');
   });
 
-  test('five wrong tries burn it; a new code replaces the old one', () => {
+  test("one caller's wrong tries never spend the code for another; a new code replaces it", () => {
     const pairing = new Pairing();
     pairing.issue('K7MPQ4RW');
-    for (let i = 0; i < WRONG_TRIES - 1; i++) expect(pairing.redeem('K7MPQ4RX')).toBe('wrong');
-    expect(pairing.redeem('K7MPQ4RW')).toBe('ok');
-    pairing.issue('AAAAAAAA');
-    for (let i = 0; i < WRONG_TRIES; i++) expect(pairing.redeem('AAAAAAAC')).toBe('wrong');
-    expect(pairing.redeem('AAAAAAAA')).toBe('wrong');
+    // Many callers, each short of the end: the code still works.
+    for (let caller = 0; caller < 20; caller++) {
+      for (let i = 0; i < WRONG_TRIES - 1; i++) {
+        expect(pairing.redeem('K7MPQ4RX', `other-${caller}`)).toBe('wrong');
+      }
+    }
+    expect(pairing.state).toMatchObject({
+      live: true,
+      ended: false,
+      wrongTries: 20 * (WRONG_TRIES - 1),
+    });
+    expect(pairing.redeem('K7MPQ4RW', 'phone')).toBe('ok');
+    expect(pairing.state?.live).toBe(false);
     pairing.issue('CCCCCCCC');
     pairing.issue('DDDDDDDD');
-    expect(pairing.redeem('CCCCCCCC')).toBe('wrong');
+    expect(pairing.state?.wrongTries).toBe(0);
+    expect(pairing.redeem('CCCCCCCC', 'phone')).toBe('wrong');
+    expect(pairing.redeem('DDDDDDDD', 'phone')).toBe('ok');
+    pairing.forget();
+    expect(pairing.state).toBeNull();
   });
 
-  test('a code sharing all but its last character is one wrong try, like any other', () => {
+  test('one caller alone, far past a person’s mistakes, ends the code', () => {
     const pairing = new Pairing();
     pairing.issue('K7MPQ4RW');
     // Seven right characters do not end the comparison early or count differently.
-    for (let i = 0; i < WRONG_TRIES - 1; i++) pairing.redeem('K7MPQ4RX');
-    pairing.redeem('');
+    for (let i = 0; i < WRONG_TRIES - 1; i++) pairing.redeem('K7MPQ4RX', 'a');
+    expect(pairing.live).toBe(true);
+    pairing.redeem('', 'a');
     expect(pairing.live).toBe(false);
+    expect(pairing.state).toMatchObject({ live: false, ended: true, wrongTries: WRONG_TRIES });
+    expect(pairing.redeem('K7MPQ4RW', 'phone')).toBe('wrong');
   });
 
-  test(`at most ${RATE_TRIES} tries per caller in ${RATE_WINDOW_MS / 60_000} minutes`, () => {
+  test('a caller waits longer after each try past the free ones; another does not wait', () => {
     const c = clock();
     const pairing = new Pairing({ now: c.now });
-    for (let i = 0; i < RATE_TRIES; i++) expect(pairing.allowed('a')).toBe(true);
-    expect(pairing.allowed('a')).toBe(false);
-    expect(pairing.allowed('b')).toBe(true);
-    c.pass(RATE_WINDOW_MS);
-    expect(pairing.allowed('a')).toBe(true);
+    for (let i = 0; i < FREE_TRIES; i++) expect(pairing.waitFor('a')).toBe(0);
+    expect(pairing.waitFor('a')).toBe(WAIT_FIRST_MS);
+    expect(pairing.waitFor('b')).toBe(0);
+    c.pass(WAIT_FIRST_MS - 1);
+    // Asking too soon costs nothing more.
+    expect(pairing.waitFor('a')).toBe(1);
+    c.pass(1);
+    expect(pairing.waitFor('a')).toBe(0);
+    expect(pairing.waitFor('a')).toBe(2 * WAIT_FIRST_MS);
+    for (let i = 0; i < 10; i++) {
+      c.pass(WAIT_MOST_MS);
+      expect(pairing.waitFor('a')).toBe(0);
+    }
+    expect(pairing.waitFor('a')).toBe(WAIT_MOST_MS);
+    c.pass(TRIES_KEPT_MS);
+    for (let i = 0; i < FREE_TRIES; i++) expect(pairing.waitFor('a')).toBe(0);
+  });
+
+  test('with the waits, one caller ends a code no sooner than 4 of its 5 minutes', () => {
+    const c = clock();
+    const pairing = new Pairing({ now: c.now });
+    pairing.issue('K7MPQ4RW');
+    const from = c.now();
+    while (pairing.live) {
+      const wait = pairing.waitFor('a');
+      if (wait > 0) c.pass(wait);
+      else pairing.redeem('AAAAAAAA', 'a');
+    }
+    expect(pairing.state?.ended).toBe(true);
+    expect(c.now() - from).toBeGreaterThan(4 * 60_000);
+  });
+
+  test('only so many of one caller are answered at once, and only so many in all', () => {
+    const pairing = new Pairing();
+    const leave = Array.from({ length: AT_ONCE }, () => pairing.enter('a'));
+    expect(leave.every((l) => l !== null)).toBe(true);
+    expect(pairing.enter('a')).toBeNull();
+    leave[0]?.();
+    leave[0] = pairing.enter('a');
+    expect(leave[0]).not.toBeNull();
+    let others = 0;
+    while (pairing.enter(`other-${others}`)) others++;
+    expect(others).toBe(AT_ONCE_IN_ALL - AT_ONCE);
+    leave[0]?.();
+    expect(pairing.enter('phone')).not.toBeNull();
   });
 
   test("the cookie: HttpOnly, Secure, SameSite=Strict, the __Host- prefix's rules", () => {
@@ -291,7 +351,7 @@ describe('pairing through the server, with remote access on (test only)', () => 
     const actions = deviceActions(db, who.device?.id ?? '').map((a) => `${a.method} ${a.path}`);
     db.sqlite.close();
     expect(actions).toEqual(['POST /api/remote/pair']);
-    expect(titles).toContain('remote-device A device was paired');
+    expect(titles).toContain('remote-access A device was paired: iPhone, Safari');
   });
 
   test('a device never calls the switch, the code, the list or Revoke; it forgets itself only', async () => {
@@ -371,9 +431,33 @@ describe('pairing through the server, with remote access on (test only)', () => 
     expect(titles).toContain('remote-device A device was revoked');
   });
 
+  test('wrong tries from one address leave the code to another; Settings says how many', async () => {
+    const { code, expiresAt } = await newCode();
+    const from = (address: string, typed: string) =>
+      remote('POST', '/api/remote/pair', null, { code: typed }, { 'X-Forwarded-For': address });
+    const tries = await Promise.all(
+      Array.from({ length: FREE_TRIES + 1 }, () => from('100.64.0.66', 'AAAAAAAA')),
+    );
+    const refused = tries.filter((res) => res.status === 429);
+    expect(refused).toHaveLength(1);
+    expect(Number(refused[0]?.headers.get('retry-after'))).toBeGreaterThan(0);
+    const state = (await (await page('GET', '/api/remote')).json()) as RemoteStatusResponse;
+    expect(state.code).toEqual({ expiresAt, live: true, wrongTries: FREE_TRIES, ended: false });
+    expect(JSON.stringify(state)).not.toContain(code);
+    expect((await from('100.64.0.67', code)).status).toBe(200);
+  });
+
+  test('a body over 4 KiB is not read: no code in it counts', async () => {
+    const { code } = await newCode();
+    const padded = { code, name: 'x'.repeat(5000) };
+    const from = { 'X-Forwarded-For': '100.64.0.55' };
+    expect((await remote('POST', '/api/remote/pair', null, padded, from)).status).toBe(403);
+    expect((await remote('POST', '/api/remote/pair', null, { code }, from)).status).toBe(200);
+  });
+
   test('the tries are counted by the address the way in gave, whatever came before it', async () => {
     const statuses = await Promise.all(
-      Array.from({ length: RATE_TRIES + 1 }, (_, i) =>
+      Array.from({ length: FREE_TRIES + 1 }, (_, i) =>
         remote(
           'POST',
           '/api/remote/pair',

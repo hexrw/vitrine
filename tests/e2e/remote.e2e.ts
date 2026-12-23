@@ -6,7 +6,11 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { ProjectsResponse } from '../../src/shared/types.ts';
+import type {
+  ProjectsResponse,
+  RemoteDevicesResponse,
+  RemoteStatusResponse,
+} from '../../src/shared/types.ts';
 
 test('Remote access in Settings: off, the way in refusal and what to do, nothing to pair', async ({
   page,
@@ -69,6 +73,16 @@ test('On with the way in ready: the warning once, the address, a code and its co
     const code = page.locator('[data-pair-code]');
     await expect(code.locator('code')).toHaveText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
     await expect(code).toContainText(/[0-4]:[0-5][0-9] left/);
+    // Wrong codes typed on another device: the line under the code says how many (the answer is
+    // the server's, with two counted; tests/remote-pairing.test.ts types real ones).
+    await page.route('**/api/remote', async (route) => {
+      const answer = await route.fetch();
+      const status = (await answer.json()) as RemoteStatusResponse;
+      if (status.code) status.code.wrongTries = 2;
+      await route.fulfill({ response: answer, json: status });
+    });
+    await expect(page.locator('[data-pair-tries]')).toHaveText('2 wrong tries');
+    await page.unroute('**/api/remote');
     await toggle.click();
     await expect(toggle).not.toBeChecked();
     await expect(page.locator('[data-pair-code]')).toHaveCount(0);
@@ -78,8 +92,61 @@ test('On with the way in ready: the warning once, the address, a code and its co
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
     await toggle.click();
     await expect(toggle).not.toBeChecked();
+    // Each On is a warning in the Inbox that only the owner clears, here; it cannot be muted.
+    await page.goto('/inbox');
+    const notices = page
+      .getByRole('main')
+      .locator('li[data-notification]')
+      .filter({ hasText: 'Remote access was turned on' });
+    await expect(notices).toHaveCount(2);
+    const refused = await page.request.post('/api/inbox/dismiss', {
+      data: { ids: [await notices.first().getAttribute('data-notification')] },
+    });
+    expect(refused.status()).toBe(403);
+    const dismiss = page.getByRole('button', { name: 'Dismiss: Remote access was turned on' });
+    await dismiss.first().click();
+    await expect(notices).toHaveCount(1);
+    await dismiss.first().click();
+    await expect(notices).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     rmSync(state, { force: true });
   }
+});
+
+test('A paired device in Settings: the session it opened last, and what it opened', async ({
+  page,
+}) => {
+  // This server cannot be reached as a device (HTTPS through the way in), so the list is given
+  // here; tests/devices.test.ts and tests/terminal-bridge.test.ts cover how it is kept.
+  const now = Date.now();
+  await page.route('**/api/remote/devices', (route) =>
+    route.fulfill({
+      json: {
+        now,
+        devices: [
+          {
+            id: 'd1',
+            name: 'My phone',
+            pairedAt: now - 86_400_000,
+            lastSeenAt: now,
+            revokedAt: null,
+            expiresAt: now + 86_400_000,
+            actions: [],
+            opened: [
+              { at: now - 60_000, view: 'terminal', sessionId: 's1', title: 'Cart total' },
+              { at: now - 120_000, view: 'chat', sessionId: 's2', title: 'Search notes' },
+            ],
+          },
+        ],
+      } satisfies RemoteDevicesResponse,
+    }),
+  );
+  await page.goto(`/settings?q=${encodeURIComponent('Remote access')}`);
+  const device = page.locator('[data-device="d1"]');
+  await expect(device.locator('[data-device-opened]')).toContainText('Last opened: Cart total');
+  await device.getByRole('button', { name: 'What it opened' }).click();
+  await expect(
+    device.getByRole('listitem').filter({ hasText: 'Search notes (chat)' }),
+  ).toBeVisible();
 });

@@ -55,6 +55,8 @@ process.env.CLAUDE_CONFIG_DIR = join(HOME, 'no-claude');
 
 let db: Db;
 let app: ReturnType<typeof createApp>;
+/** The Claude Code session the next request is traced to; null for a person's browser. */
+let session: string | null = null;
 const hub = new ChangeHub(1);
 const told: (string[] | null)[] = [];
 /** The test's clock. */
@@ -67,7 +69,12 @@ beforeAll(() => {
   db.insert(t.projects).values({ id: PROJECT, name: 'shop', createdAt: 1, updatedAt: 1 }).run();
   store.setSession(db, 'cart', { name: 'Fix the cart total', ticket: 'SHOP-7' });
   db.update(t.sessions).set({ projectId: PROJECT }).run();
-  app = createApp({ db, hub, webRoot: join(HOME, 'web') });
+  app = createApp({
+    db,
+    hub,
+    webRoot: join(HOME, 'web'),
+    findSession: async () => (session ? { sessionId: session, cwd: null, pid: 2 } : null),
+  });
   hub.subscribe((_at, sessions) => {
     told.push(sessions);
   });
@@ -692,6 +699,39 @@ describe('the API', () => {
         .status,
     ).toBe(403);
     expect((await send<InboxResponse>('GET', '/api/inbox')).body.notifications).toEqual([]);
+  });
+
+  test('remote access’s own notices: cleared only by the owner on the page, never muted', async () => {
+    clear();
+    db.delete(t.notifications).run();
+    const raised = raiseNotification(db, { kind: 'remote-access', title: 'It was turned on' });
+    const id = raised.id ?? '';
+    const note = raiseNotification(db, { kind: 'note', title: 'a' }).id ?? '';
+    expect(raised.outcome).toBe('added');
+    expect(getNotification(db, id)?.severity).toBe('warning');
+    const page = { 'Sec-Fetch-Site': 'same-origin' };
+    const dismissing = (body: object, headers: Record<string, string> = {}) =>
+      send<{ error?: string; changed?: number }>('POST', '/api/inbox/dismiss', body, headers);
+    // A command's request, as a session makes it: refused, by name or among others.
+    expect((await dismissing({ ids: [id] })).status).toBe(403);
+    expect((await dismissing({ ids: [note, id] })).status).toBe(403);
+    expect((await send('POST', '/api/inbox/read', { ids: [id], read: true })).status).toBe(403);
+    const marks = [{ id, readAt: 1, dismissedAt: 1 }];
+    expect((await send('POST', '/api/inbox/restore', { marks })).status).toBe(403);
+    // Vitrine's own agents mark through the core: it leaves the notice alone.
+    expect(dismiss(db, [id]).changed).toBe(0);
+    expect(markRead(db, [id], true).changed).toBe(0);
+    // Every read one: a command's leaves it, the page's takes it.
+    markRead(db, [note], true);
+    markRead(db, [id], true, Date.now(), true);
+    expect((await dismissing({ read: true })).body.changed).toBe(1);
+    expect(listInbox(db).notifications.map((n) => n.id)).toEqual([id]);
+    // A command below a Claude Code session that writes the page's header is still a session's.
+    session = 'c0ffee00-0000-4000-8000-000000000001';
+    expect((await dismissing({ ids: [id] }, page)).status).toBe(403);
+    session = null;
+    expect((await dismissing({ read: true }, page)).body.changed).toBe(1);
+    expect(listInbox(db).notifications).toEqual([]);
   });
 
   test('Undo after Dismiss puts a notification back as it was, read or not', async () => {

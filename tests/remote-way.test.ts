@@ -175,6 +175,26 @@ describe('on()', () => {
     expect(got.ok ? null : got.refusal.code).toBe('failed');
     expect(got.ok ? '' : got.refusal.words).toContain('serve: permission denied');
   });
+
+  test('the serve command runs out of time after it served: undone, and not on', async () => {
+    let served = false;
+    const { way, calls } = fake({
+      [STATUS]: ran(status()),
+      [SERVE_STATUS]: () => ran(served ? ours() : '{}'),
+      [SERVE_ON]: () => {
+        served = true;
+        return ran('', null, { timedOut: true });
+      },
+      [SERVE_OFF]: () => {
+        served = false;
+        return ran('');
+      },
+    });
+    const got = await way.on(PORT);
+    expect(got.ok ? null : got.refusal.code).toBe('failed');
+    expect(calls.at(-1)).toBe(SERVE_OFF);
+    expect(served).toBe(false);
+  });
 });
 
 describe('off() and status()', () => {

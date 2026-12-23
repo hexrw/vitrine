@@ -16,6 +16,11 @@ export interface InboxKindInfo {
   on: boolean;
   /** Who raises it: Vitrine itself, or a session (`vitrine notify`) and the API. */
   from: 'vitrine' | 'session';
+  /**
+   * Only the owner clears it, on the Inbox page on this Mac: no session, command, agent of
+   * Vitrine's or paired device dismisses it, and it cannot be muted.
+   */
+  ownerOnly?: true;
 }
 
 /** Every kind, in the order Settings lists them: what sessions send, then Vitrine's own. */
@@ -298,10 +303,19 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'remote-access',
+    label: 'Remote access',
+    description:
+      'Remote access was turned on, or a device was paired with this Mac, and from where; or it went off by itself.',
+    severity: 'warning',
+    on: true,
+    from: 'vitrine',
+    ownerOnly: true,
+  },
+  {
     kind: 'remote-device',
     label: 'Paired devices',
-    description:
-      'Remote access was turned on, a device was paired with this Mac for it, or a paired device was revoked, from Settings or by itself.',
+    description: 'A paired device was revoked, from Settings or by itself.',
     severity: 'notice',
     on: true,
     from: 'vitrine',
@@ -337,6 +351,11 @@ export function togetherTitle(kind: string, n: number): string {
   }
 }
 
+/** The kinds only the owner clears, on the page; they cannot be muted. */
+export const OWNER_KINDS: readonly string[] = INBOX_KINDS.filter((k) => k.ownerOnly).map(
+  (k) => k.kind,
+);
+
 /** The kinds a session (or the API) may send. */
 export const SENT_KINDS: readonly string[] = INBOX_KINDS.filter((k) => k.from === 'session').map(
   (k) => k.kind,
@@ -362,6 +381,8 @@ export const INBOX_PAGES: Record<InboxPage, { label: string; path: string }> = {
   storage: { label: 'Storage and backup', path: '/storage' },
   trash: { label: 'Trash', path: '/trash' },
   settings: { label: 'Settings', path: '/settings' },
+  /** Remote access's group in Settings, found by its search. */
+  'remote-access': { label: 'Remote access', path: '/settings?q=Remote%20access' },
   /** The import's row in Settings (Sessions), found by its search. */
   'herdr-import': { label: 'Import from herdr', path: '/settings?q=herdr' },
   agenda: { label: 'Agenda', path: '/agenda' },

@@ -5,25 +5,39 @@
 //
 //   8 characters from CODE_ALPHABET (no 0/O, 1/I/L, 2/Z, 5/S, 8/B, U)   makeCode
 //   kept in memory only, as its SHA-256; one live code, a new one replaces it   Pairing
-//   5 minutes, usable once, 5 wrong tries burn it                         Pairing.redeem
+//   5 minutes, usable once                                                Pairing.redeem
 //   every answer does the same work: the given code is hashed whole and    Pairing.redeem
 //   compared in constant time with the live hash (or a stand-in when none),
 //   so neither a prefix nor the code's state changes the time taken
-//   RATE_TRIES tries per caller in RATE_WINDOW_MS, right or wrong          Pairing.allowed
+//   each caller's tries are its own: after FREE_TRIES it waits between      Pairing.waitFor
+//   tries, longer each time, whether a code is live or not; no try of one
+//   caller costs another anything
+//   WRONG_TRIES wrong ones from one caller at one code end the code        Pairing.redeem
 //   each answer of the route takes at least ANSWER_MS                      routes.ts
 //
 // Turning remote access off forgets the code.
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { DEVICE_DAYS } from '../../core/devices.ts';
+import type { RemoteCodeState } from '../../shared/types.ts';
 
 export const CODE_ALPHABET = 'ACDEFGHJKMNPQRTVWXY34679';
 export const CODE_LENGTH = 8;
 export const CODE_MS = 5 * 60_000;
-export const WRONG_TRIES = 5;
-export const RATE_TRIES = 10;
-export const RATE_WINDOW_MS = 10 * 60_000;
+/** One caller's tries that need no wait: a person's mistakes. */
+export const FREE_TRIES = 5;
+/** The wait after the last free try; it doubles with each further one, up to WAIT_MOST_MS. */
+export const WAIT_FIRST_MS = 5_000;
+export const WAIT_MOST_MS = 60_000;
+/** How long a caller's try counts towards its wait. */
+export const TRIES_KEPT_MS = 10 * 60_000;
+/** Wrong tries of one caller at one code that end it: with the waits, over 4 minutes of them. */
+export const WRONG_TRIES = 12;
 /** The least time an answer to POST /api/remote/pair takes, right or wrong. */
 export const ANSWER_MS = 400;
-/** Callers whose tries are remembered for the rate limit; the oldest go past it. */
+/** Pairing requests answered at once: of one caller, and in all. */
+export const AT_ONCE = 8;
+export const AT_ONCE_IN_ALL = 200;
+/** Callers whose tries are remembered; the oldest go past it. */
 const CALLERS_KEPT = 1000;
 
 /** A new code: CODE_LENGTH characters of CODE_ALPHABET, each drawn uniformly. */
@@ -45,17 +59,33 @@ const hash = (text: string): Buffer => createHash('sha256').update(text, 'utf8')
 interface Live {
   hash: Buffer;
   expiresAt: number;
-  wrong: number;
+  /** Wrong tries at this code, by caller. */
+  wrong: Map<string, number>;
 }
 
 export type Redeemed = 'ok' | 'wrong';
 
+/** Sets a caller's entry as the newest and lets the oldest go past CALLERS_KEPT. */
+function keep<T>(map: Map<string, T>, caller: string, value: T): void {
+  map.delete(caller);
+  map.set(caller, value);
+  for (const oldest of map.keys()) {
+    if (map.size <= CALLERS_KEPT) break;
+    map.delete(oldest);
+  }
+}
+
 export class Pairing {
   readonly #now: () => number;
   #live: Live | null = null;
+  /** The last code issued, live or not, as Settings tells it; gone when remote access goes off. */
+  #last: Omit<RemoteCodeState, 'live'> | null = null;
   /** What a code is compared with while none is live: a hash no typed code has. */
   readonly #standIn = hash(randomBytes(32).toString('hex'));
   readonly #tries = new Map<string, number[]>();
+  /** Requests being answered now, by caller. */
+  readonly #inside = new Map<string, number>();
+  #insideAll = 0;
 
   constructor({ now = Date.now }: { now?: () => number } = {}) {
     this.#now = now;
@@ -64,13 +94,15 @@ export class Pairing {
   /** A new code for CODE_MS; the one before it no longer works. */
   issue(code: string = makeCode()): { code: string; expiresAt: number } {
     const expiresAt = this.#now() + CODE_MS;
-    this.#live = { hash: hash(code), expiresAt, wrong: 0 };
+    this.#live = { hash: hash(code), expiresAt, wrong: new Map() };
+    this.#last = { expiresAt, wrongTries: 0, ended: false };
     return { code, expiresAt };
   }
 
   /** No code works any more (remote access went off). */
   forget(): void {
     this.#live = null;
+    this.#last = null;
   }
 
   /** Whether a code is live now. */
@@ -78,11 +110,16 @@ export class Pairing {
     return this.#live !== null && this.#now() < this.#live.expiresAt;
   }
 
+  /** The last code's state for Settings, without the code: its wrong tries, and whether they ended it. */
+  get state(): RemoteCodeState | null {
+    return this.#last && { ...this.#last, live: this.live };
+  }
+
   /**
    * A typed code: 'ok' once for the live code, which is then used up; 'wrong' for anything else,
-   * a wrong try counted against the live code. The same work whatever the answer.
+   * a wrong try counted for that caller alone. The same work whatever the answer.
    */
-  redeem(given: string): Redeemed {
+  redeem(given: string, caller: string): Redeemed {
     const typed = hash(normalCode(given));
     const live = this.#live;
     const current = live !== null && this.#now() < live.expiresAt;
@@ -92,29 +129,45 @@ export class Pairing {
       return 'ok';
     }
     if (live && current) {
-      live.wrong++;
-      if (live.wrong >= WRONG_TRIES) this.#live = null;
+      const wrong = (live.wrong.get(caller) ?? 0) + 1;
+      keep(live.wrong, caller, wrong);
+      if (this.#last) this.#last.wrongTries++;
+      if (wrong >= WRONG_TRIES) {
+        this.#live = null;
+        if (this.#last) this.#last.ended = true;
+      }
     } else this.#live = null;
     return 'wrong';
   }
 
-  /** Counts a try of one caller; false when it made RATE_TRIES in the last RATE_WINDOW_MS. */
-  allowed(caller: string): boolean {
+  /** Lets a caller's request in to be answered; what it gets back lets it out. Null: too many now. */
+  enter(caller: string): (() => void) | null {
+    const inside = this.#inside.get(caller) ?? 0;
+    if (inside >= AT_ONCE || this.#insideAll >= AT_ONCE_IN_ALL) return null;
+    this.#inside.set(caller, inside + 1);
+    this.#insideAll++;
+    return () => {
+      this.#insideAll--;
+      const left = (this.#inside.get(caller) ?? 1) - 1;
+      if (left > 0) this.#inside.set(caller, left);
+      else this.#inside.delete(caller);
+    };
+  }
+
+  /**
+   * How long one caller must wait before its next try (ms); 0 when it may try now, and the try is
+   * counted. Its tries of the last TRIES_KEPT_MS count, right or wrong, at any code or none, so
+   * the wait never says whether a code is live. A try refused here is not counted.
+   */
+  waitFor(caller: string): number {
     const now = this.#now();
-    const recent = (this.#tries.get(caller) ?? []).filter((at) => now - at < RATE_WINDOW_MS);
-    this.#tries.delete(caller);
-    if (recent.length >= RATE_TRIES) {
-      this.#tries.set(caller, recent);
-      return false;
-    }
-    recent.push(now);
-    this.#tries.set(caller, recent);
-    while (this.#tries.size > CALLERS_KEPT) {
-      const oldest = this.#tries.keys().next().value;
-      if (oldest === undefined) break;
-      this.#tries.delete(oldest);
-    }
-    return true;
+    const recent = (this.#tries.get(caller) ?? []).filter((at) => now - at < TRIES_KEPT_MS);
+    const over = recent.length - FREE_TRIES;
+    const wait = over < 0 ? 0 : Math.min(WAIT_MOST_MS, WAIT_FIRST_MS * 2 ** over);
+    const left = (recent.at(-1) ?? now - wait) + wait - now;
+    if (left > 0) return left;
+    keep(this.#tries, caller, [...recent, now]);
+    return 0;
   }
 }
 
@@ -147,7 +200,7 @@ export function deviceName(userAgent: string | null | undefined): string {
 }
 
 /** The device's cookie as pairing sets it: 90 days, HttpOnly, Secure, SameSite=Strict, `__Host-`. */
-export const COOKIE_DAYS = 90;
+export const COOKIE_DAYS = DEVICE_DAYS;
 export function deviceCookie(name: string, token: string): string {
   return `${name}=${token}; Path=/; Max-Age=${COOKIE_DAYS * 86_400}; Secure; HttpOnly; SameSite=Strict`;
 }

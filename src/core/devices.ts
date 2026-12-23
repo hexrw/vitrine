@@ -1,14 +1,20 @@
 // Paired devices: what the gate's check 7 (src/server/gate.ts) finds a remote request's device in,
-// and the record of each write a device made. A device holds a random token in a cookie; the store
+// and the record of each write a device made and each session it opened. A device holds a random token in a cookie; the store
 // keeps only the token's SHA-256, so a copy of the store lets no one in. Pairing, the device list
 // and Revoke are remote access's routes (src/server/remote/routes.ts).
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { and, desc, eq, isNull } from 'drizzle-orm';
-import { type Db, newId } from './db.ts';
+import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import { sessionTitle } from '../shared/session-title.ts';
+import type { RemoteDeviceOpening } from '../shared/types.ts';
+import { atomic, type Db, newId } from './db.ts';
+import { givenTitleOf } from './given-titles.ts';
+import { listHosted } from './hosted.ts';
 import * as t from './schema.ts';
 
 /** A device unused this long is no longer let in; it pairs again at the Mac. */
 export const DEVICE_IDLE_DAYS = 30;
+/** A device is let in this long after it was paired, however much it is used: its cookie's life. */
+export const DEVICE_DAYS = 90;
 /** "Last seen" is written at most this often for one device. */
 export const SEEN_EVERY_MS = 60_000;
 const DAY = 86_400_000;
@@ -55,8 +61,8 @@ export function createDevice(
 }
 
 /**
- * The device a token belongs to, when it is paired, not revoked and was used in the last
- * DEVICE_IDLE_DAYS; null otherwise. Every live device's hash is compared, in constant time and to
+ * The device a token belongs to, when it was paired in the last DEVICE_DAYS, is not revoked and
+ * was used in the last DEVICE_IDLE_DAYS; null otherwise. Every live device's hash is compared, in constant time and to
  * the end, so the time taken says nothing about which hash, or how much of one, matched.
  */
 export function findDevice(db: Db, token: string, now = Date.now()): Device | null {
@@ -69,9 +75,12 @@ export function findDevice(db: Db, token: string, now = Date.now()): Device | nu
     if (same && found === null) found = row;
   }
   if (!found) return null;
-  const used = found.lastSeenAt ?? found.pairedAt;
-  return now - used > DEVICE_IDLE_DAYS * DAY ? null : toDevice(found);
+  return now > deviceExpiresAt(found) ? null : toDevice(found);
 }
+
+/** When a device is let in no more unless it is seen again: unused too long, or paired too long ago. */
+export const deviceExpiresAt = (d: Pick<Device, 'pairedAt' | 'lastSeenAt'>): number =>
+  Math.min((d.lastSeenAt ?? d.pairedAt) + DEVICE_IDLE_DAYS * DAY, d.pairedAt + DEVICE_DAYS * DAY);
 
 /** Notes a device was seen now: written at most once a minute. */
 export function touchDevice(db: Db, id: string, now = Date.now()): void {
@@ -123,16 +132,95 @@ export function recordDeviceAction(db: Db, action: DeviceAction): void {
     .run();
 }
 
-/** A device's writes, newest first. */
+/** A device's writes, newest first; a terminal it opened is one of them, a chat it read is not. */
 export function deviceActions(db: Db, deviceId: string, limit = 100): DeviceAction[] {
   return db
     .select()
     .from(t.deviceActions)
-    .where(eq(t.deviceActions.deviceId, deviceId))
+    .where(and(eq(t.deviceActions.deviceId, deviceId), ne(t.deviceActions.method, 'GET')))
     .orderBy(desc(t.deviceActions.at))
     .limit(limit)
     .all()
     .map(({ id: _id, ...action }) => action);
+}
+
+/** The sessions a device opened, newest first, that are kept for each device. */
+export const OPENINGS_KEPT = 20;
+/** A chat's stream opened again this soon is the same visit: the page reconnected. */
+export const SAME_VISIT_MS = 60_000;
+
+/** A session's views a device opens, each as its record holds it: the terminal's WebSocket, the chat's stream. */
+const OPENED = {
+  terminal: {
+    method: 'WS',
+    status: 101,
+    path: (id: string) => `/api/hosted-sessions/${id}/terminal`,
+  },
+  chat: { method: 'GET', status: 200, path: (id: string) => `/api/sessions/${id}/chat/events` },
+} as const;
+
+const isOpening = or(
+  and(eq(t.deviceActions.method, 'WS'), eq(t.deviceActions.status, OPENED.terminal.status)),
+  eq(t.deviceActions.method, 'GET'),
+);
+
+const openings = (db: Db, deviceId: string) =>
+  db
+    .select()
+    .from(t.deviceActions)
+    .where(and(eq(t.deviceActions.deviceId, deviceId), isOpening))
+    .orderBy(desc(t.deviceActions.at))
+    .all();
+
+/** Records that a device opened a session's terminal or chat; its last OPENINGS_KEPT are kept. */
+export function recordDeviceOpening(
+  db: Db,
+  {
+    deviceId,
+    sessionId,
+    view,
+    at = Date.now(),
+  }: { deviceId: string; sessionId: string; view: keyof typeof OPENED; at?: number },
+): void {
+  const { method, status, path } = OPENED[view];
+  atomic(db, () => {
+    const before = openings(db, deviceId);
+    const again = before.find((o) => o.method === method && o.sessionId === sessionId);
+    if (view === 'chat' && again && at - again.at < SAME_VISIT_MS) return;
+    recordDeviceAction(db, { deviceId, at, method, path: path(sessionId), sessionId, status });
+    const past = before.slice(OPENINGS_KEPT - 1).map((o) => o.id);
+    if (past.length > 0) {
+      db.delete(t.deviceActions).where(inArray(t.deviceActions.id, past)).run();
+    }
+  });
+}
+
+/** The sessions a device opened last, newest first, by their titles as the pages show them. */
+export function deviceOpenings(db: Db, deviceId: string): RemoteDeviceOpening[] {
+  const opened = openings(db, deviceId).slice(0, OPENINGS_KEPT);
+  if (opened.length === 0) return [];
+  const hosted = listHosted(db);
+  return opened.map((o) => {
+    const id = o.sessionId ?? '';
+    const record = hosted.find((h) => h.id === id || h.claudeSessionId === id);
+    const claude = record?.claudeSessionId ?? id;
+    const row = db
+      .select({ name: t.sessions.name, cwd: t.sessions.cwd })
+      .from(t.sessions)
+      .where(eq(t.sessions.id, claude))
+      .get();
+    return {
+      at: o.at,
+      view: o.method === OPENED.chat.method ? 'chat' : 'terminal',
+      sessionId: id,
+      title: sessionTitle({
+        id,
+        givenTitle: givenTitleOf(db, claude) ?? record?.title ?? null,
+        name: row?.name ?? null,
+        cwd: row?.cwd ?? record?.cwd ?? null,
+      }),
+    };
+  });
 }
 
 /** The gate's view of the store (src/server/gate.ts, DeviceBook). */

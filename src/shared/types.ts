@@ -4061,8 +4061,8 @@ export interface GateResponse {
 // From a remote caller through the way in (the gate lets an unpaired one reach these two only):
 //   GET  /api/remote/whoami                -> RemoteWhoamiResponse (from this machine too)
 //   POST /api/remote/pair  RemotePairRequest -> RemotePairResponse and the device's cookie;
-//                                             403 for a wrong, used, burned or expired code, 429
-//                                             for too many tries from one caller
+//                                             403 for a wrong, used, ended or expired code, 429
+//                                             while one caller must wait before its next try
 // From a paired device only:
 //   POST /api/remote/forget                -> { ok: true }: the device revokes itself
 
@@ -4110,10 +4110,28 @@ export interface RemoteStatusResponse {
   refusal: RemoteRefusal | null;
   /** Why it went off by itself (the server's start found it no longer served); null otherwise. */
   offReason: string | null;
+  /**
+   * Off for now: the server started while it was on, and waits for the way in to answer to put it
+   * on again; absent from an older server.
+   */
+  waiting?: boolean;
   /** The next On must first confirm that the Mac's name enters public certificate logs. */
   warnCertificates: boolean;
   /** How to stop the way in by hand: one command line. */
   offByHand: string;
+  /** The last pairing code issued while on; null when none, absent from an older server. */
+  code?: RemoteCodeState | null;
+}
+
+/** A pairing code as Settings tells it after it was issued, never the code itself. */
+export interface RemoteCodeState {
+  expiresAt: number;
+  /** It still pairs a device: not used, not over, not ended. */
+  live: boolean;
+  /** Wrong codes typed while it was live, by any device. */
+  wrongTries: number;
+  /** One device typed so many wrong ones that the code ended before its time. */
+  ended: boolean;
 }
 
 export interface RemoteOnRequest {
@@ -4142,10 +4160,21 @@ export interface RemoteDevice {
   pairedAt: number;
   lastSeenAt: number | null;
   revokedAt: number | null;
-  /** When it stops being let in unless seen again (unused for 30 days). */
+  /** When it stops being let in: unused for 30 days, or 90 days after it was paired. */
   expiresAt: number;
   /** Its latest writes, newest first. */
   actions: RemoteDeviceAction[];
+  /** The sessions it opened last, newest first (at most 20); absent from an older server. */
+  opened?: RemoteDeviceOpening[];
+}
+
+/** A paired device opened a session's terminal or its chat. */
+export interface RemoteDeviceOpening {
+  at: number;
+  view: 'terminal' | 'chat';
+  /** The id it was opened by: the terminal's record's, or the Claude session's for a chat. */
+  sessionId: string;
+  title: string;
 }
 
 export interface RemoteDevicesResponse {
@@ -7486,6 +7515,7 @@ export type InboxPage =
   | 'trash'
   | 'settings'
   | 'herdr-import'
+  | 'remote-access'
   | 'agenda'
   | 'improvements'
   | 'master';

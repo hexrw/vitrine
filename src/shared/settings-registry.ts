@@ -4,7 +4,7 @@
 // rows from it, so a new setting is added here once. The labels and descriptions are the
 // settings' words on every screen (the glossary rule): the page takes them from here.
 import { CHECK_IN_TIME, CHECK_IN_TIMES_MAX } from './check-ins.ts';
-import { INBOX_KINDS, MUTED_BY_DEFAULT } from './inbox-kinds.ts';
+import { INBOX_KINDS, MUTED_BY_DEFAULT, OWNER_KINDS } from './inbox-kinds.ts';
 import { SIDEBAR_ITEMS } from './sidebar-items.ts';
 import {
   ADD_DIRS_OPTION,
@@ -1040,8 +1040,11 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       'Each kind is on while it comes into the Inbox; one turned off is muted and not kept at all.',
     default: [...MUTED_BY_DEFAULT],
     ordered: false,
-    options: INBOX_KINDS.map((k) => ({ value: k.kind, label: k.label })),
-    maxItems: INBOX_KINDS.length,
+    options: INBOX_KINDS.filter((k) => !k.ownerOnly).map((k) => ({
+      value: k.kind,
+      label: k.label,
+    })),
+    maxItems: INBOX_KINDS.length - OWNER_KINDS.length,
     // What the owner hears about: a planted instruction must not reach it.
     helper: 'never',
   },

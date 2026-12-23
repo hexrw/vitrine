@@ -25,7 +25,7 @@ Remote access is off until you turn it on, and only on the Mac. It uses Tailscal
 - "On: paired devices reach this Mac at the address below."
 - **Address**: the address devices open. The Mac's name shows large (`mac.example.ts.net`, what you type into the iPhone app), the full address under it (`https://mac.example.ts.net`), with **Copy** and a QR code to scan with the phone's camera.
 - **Way in**: what serves the Mac, "Tailscale: running, HTTPS on".
-- The Inbox says "Remote access was turned on".
+- The Inbox says "Remote access was turned on", with where that was asked from. Only you can clear it, in the Inbox on this Mac. If you see it and did not turn it on, turn it off here; a Claude Code session is refused when it tries.
 - While nothing keeps the Mac awake, a line says "This Mac will sleep when idle, and then it cannot be reached:" with a link to **Keep this Mac awake** ([Keep this Mac awake](keep-this-mac-awake.md)).
 
 Next: [Pair a phone or another device](pair-a-device.md).
@@ -44,4 +44,6 @@ Next: [Pair a phone or another device](pair-a-device.md).
 | "Tailscale already serves something else on this Mac's port 443; Vitrine does not take it over." | See what with `tailscale serve status`; remove it yourself if you no longer need it |
 | "This Mac's port 443 is open to the internet through Tailscale Funnel." | Close it with `tailscale serve --https=443 off`; Vitrine never opens it to the internet |
 
-If remote access was on and the Settings group says **Remote access went off by itself**, the line under it says why (for example Tailscale stopped serving the Mac, or you signed in as someone else). Fix that and turn it on again.
+If remote access was on and the Settings group says **Remote access went off by itself**, the line under it says why (for example Tailscale stopped serving the Mac, you signed in as someone else, or something else forwards to Vitrine's port), and the Inbox says it too. Fix that and turn it on again.
+
+While it is on, Vitrine checks every 3 minutes that Tailscale forwards nothing else to it. It cannot see a forward you make another way, such as an SSH tunnel to its port: whoever reaches the other end of one counts as you at this Mac.
