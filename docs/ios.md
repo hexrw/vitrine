@@ -9,7 +9,7 @@ What it adds over Safari: its own icon and name, a first screen that asks for th
 | Path | Holds |
 |---|---|
 | `ios/VitrineKit/` | A Swift package, Foundation only: every rule as pure code, tested on the Mac with `swift test`. The address rules (`ServerAddress.swift`), the navigation rule (`NavigationRule.swift`), what opens at start, the retry timing, why a load failed, the user agent (`Screens.swift`), every word the native screens show (`Words.swift`) |
-| `ios/App/` | The app: the SwiftUI app and its two native screens (`Screens.swift`), what is shown and the retry (`AppModel.swift`), the web view and its delegates (`WebController.swift`), `Info.plist`, the asset catalog (icon, accent colour, launch colour), `Settings.bundle` |
+| `ios/App/` | The app: the SwiftUI app and its two native screens (`Screens.swift`), the scanner of the address's QR code (`AddressScanner.swift`), what is shown and the retry (`AppModel.swift`), the web view and its delegates (`WebController.swift`), `Info.plist`, the asset catalog (icon, accent colour, launch colour), `Settings.bundle` |
 | `ios/project.yml` | XcodeGen's description of the project: one app target `Vitrine` for iPhone and iPad, iOS 17.0 and later, Swift 6, depending on the local package |
 | `ios/Config.xcconfig` | The placeholder bundle identifier `app.vitrine.ios`; includes `ios/Local.xcconfig` when it exists |
 
@@ -18,6 +18,8 @@ Not tracked: `ios/Vitrine.xcodeproj` (generated), `ios/Local.xcconfig` (yours), 
 ## What it does
 
 **First start.** One field, "Your Mac's address", with Connect. The address the Mac shows in Settings, Remote access (`https://mac.example.ts.net`) is what goes in. The rules: trimmed; `https://` added when no scheme is typed; only `https`; no user or password; the path, query and fragment dropped (the origin is kept); a host required; a port from 1 to 65535 allowed (443 dropped); the host in plain ASCII letters, digits, hyphens and dots. An internationalised host (`mäc…` or `xn--…`) or any other odd one is refused in plain words rather than guessed at. The accepted origin is kept in `UserDefaults` (`serverAddress`).
+
+**Scan the code.** A button under the field reads the QR code Settings shows (VisionKit's `DataScannerViewController`, iOS 16 and an A12 chip or later; hidden where it is not supported or there is no camera), and the address goes on as a typed one does: the same check, then the page's own pairing. `ServerAddress.scanned` also refuses a path, a query or a fragment and a one-word text, so another site's code says so in words and scanning goes on; with the camera refused the screen offers Open Settings, and typing still works.
 
 **The web view.** The default persistent website data store, so the pairing cookie survives restarts; JavaScript on; back and forward swipes; inline media; ` VitrineApp/<version>` after WebKit's own application name in the user agent. It stays inside the safe areas, on the system's grouped background (`#f2f2f7` light, black dark, as the page's theme colour). Its scroll view does not bounce: the page never scrolls the document on a phone, only its own region (docs/web.md, "On a phone"), so a drag never pulls the whole page; the boxes inside the page scroll and stop at their ends as in Safari, and the keyboard makes room as before. JavaScript alerts, confirms and prompts show as native alerts. File inputs work as in Safari (camera, photo library, files); the three usage strings are in `Info.plist`. When the web content process dies, or the app comes back to the front with nothing on the page, it loads the address again.
 
@@ -84,4 +86,4 @@ xcrun devicectl device process launch --device <device identifier> <your bundle 
 
 ## Not built
 
-Notifications, Face ID, the share sheet, downloads of files from the page, scanning the address's QR code inside the app (Settings' QR code is for the phone's camera, which opens the address in the browser; the app takes the address typed) and the app's own pairing (the page's pairing screen is used). The server does not yet read ` VitrineApp/` in the user agent.
+Notifications, Face ID, the share sheet, downloads of files from the page and the app's own pairing (the page's pairing screen is used). The server does not yet read ` VitrineApp/` in the user agent.

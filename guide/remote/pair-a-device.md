@@ -18,7 +18,7 @@ Pairing lets one device reach this Mac's Vitrine at its remote address. You open
 
 1. On the Mac, open **Settings** (at the foot of the sidebar) and choose the **Remote access** group. The palette (⌘K) has **Pair a device** too.
 2. Press **Pair a device**. A code of 8 letters and digits shows in its place, with the time it has left ("4:59 left"). It works once, for 5 minutes.
-3. On the device, open the address shown above it under **Address**, such as `https://mac.example.ts.net`: scan its QR code with the phone's camera, which opens it in the browser, or type it into a browser. **Copy** copies the address, to send it to the device another way. With the iPhone app, type the Mac's name shown large there (`mac.example.ts.net`) on the app's first screen, **Your Mac's address**, and press **Connect** ([The iPhone app](../iphone/the-iphone-app.md)).
+3. On the device, open the address shown above it under **Address**, such as `https://mac.example.ts.net`: scan its QR code with the phone's camera, which opens it in the browser, or type it into a browser. **Copy** copies the address, to send it to the device another way. With the iPhone app, press **Scan the code** on its first screen, or type the Mac's name shown large there (`mac.example.ts.net`) under **Your Mac's address** and press **Connect** ([The iPhone app](../iphone/the-iphone-app.md)).
 4. The device shows **Pair this device with your Mac**. Type the code from the Mac into **Code**. Upper or lower case, spaces and dashes do not matter.
 5. Optionally type a **Name** for the device, such as "iPhone". Left empty, the browser's own name is used ("iPhone, Safari").
 6. Press **Pair**.

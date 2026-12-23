@@ -87,6 +87,22 @@ public enum ServerAddress {
         return .success(origin)
     }
 
+    /// Reads what a scanned QR code holds: nil when it is not a Mac's address. Settings' code holds the
+    /// address alone (`https://mac.example.ts.net`), so on top of the rules for a typed one:
+    /// a path, query or fragment, which a typed address only loses, means another site's code;
+    /// and without `https://` the name needs a dot, or any one-word text would read as an address.
+    public static func scanned(_ code: String) -> ServerOrigin? {
+        guard case .success(let origin) = parse(code) else { return nil }
+        let text = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scheme = text.range(of: "://")
+        var rest = Substring(text)
+        if let scheme { rest = text[scheme.upperBound...] }
+        if rest.last == "/" { rest.removeLast() }
+        if rest.contains(where: { "/?#".contains($0) }) { return nil }
+        if scheme == nil && !origin.host.contains(".") { return nil }
+        return origin
+    }
+
     private static func isScheme(_ text: Substring) -> Bool {
         guard let first = text.first, first.isASCII, first.isLetter else { return false }
         return text.allSatisfy { $0.isASCIILetterOrDigit || "+-.".contains($0) }

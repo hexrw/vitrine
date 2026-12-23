@@ -11,10 +11,12 @@ The iPhone app is a window onto your Mac's Vitrine: everything in it is the Mac'
 ## First start
 
 1. Open the app. It asks for **Your Mac's address**, the address shown on the Mac in **Settings**, **Remote access**, under **Address**.
-2. Type the Mac's name shown large there, such as `mac.example.ts.net` (`https://` is added for you), and press **Connect**. The app does not scan the QR code beside it: that code is for the phone's camera, which opens the address in the browser instead.
+2. Press **Scan the code** and point the camera at the QR code beside the address. Or type the Mac's name shown large there, such as `mac.example.ts.net` (`https://` is added for you), and press **Connect**.
 3. The first time, the Mac's page asks to pair this phone: follow [Pair a phone or another device](../remote/pair-a-device.md) from step 4. The pairing is kept when the app closes.
 
 The app then shows Vitrine in its phone layout, with a bar at the bottom ([Vitrine on a phone](../remote/vitrine-on-a-phone.md)).
+
+The app asks to use the camera at the first scan; if you refused, press **Open Settings** to allow it, or type the address. A code that is not a Vitrine address says so, and the camera keeps looking.
 
 If the address is refused, the app says why: for example "Only an https address works. Type the address the Mac shows." or "The address has no Mac name in it."
 

@@ -7,6 +7,14 @@ public enum Words {
     public static let addressPlaceholder = "mac.example.ts.net"
     public static let connect = "Connect"
 
+    public static let scan = "Scan the code"
+    public static let scanHelp = "Point the camera at the code on the Mac, in Settings, Remote access."
+    public static let scanOther =
+        "This code is not a Vitrine address. Scan the one on the Mac, in Settings, Remote access."
+    public static let cameraRefused =
+        "Vitrine may not use the camera. Allow it in the Settings app, or type the address above."
+    public static let openSettings = "Open Settings"
+
     public static let unreachableTitle = "Cannot reach your Mac"
     public static let checkThat = "Check that:"
     public static let unreachableChecks = [

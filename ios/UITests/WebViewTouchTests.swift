@@ -53,6 +53,21 @@ final class WebViewTouchTests: XCTestCase {
         assertInFront(app, after: "a tap on the page after Connect")
     }
 
+    /// The simulator has no camera: the address screen offers the field alone.
+    @MainActor
+    func testNoScanWithoutACamera() throws {
+        #if targetEnvironment(simulator)
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-serverAddress", "\"\"", "-askForAddressAtStart", "NO"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Connect"].waitForExistence(timeout: 20), "The address screen did not show")
+        XCTAssertFalse(app.buttons["Scan the code"].exists, "Scan the code shows without a camera")
+        #else
+        throw XCTSkip("Only the simulator has no camera")
+        #endif
+    }
+
     @MainActor
     private func waitForPage(_ app: XCUIApplication) -> XCUIElement {
         let web = app.webViews.firstMatch
