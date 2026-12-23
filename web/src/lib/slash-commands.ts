@@ -19,6 +19,12 @@ export interface SlashCommand {
   screen?: boolean;
 }
 
+/**
+ * What a session through the Agent SDK offers while it has not said its own commands (it sleeps, or
+ * no turn ran yet): the ones every such session takes.
+ */
+export const SDK_COMMANDS: readonly string[] = ['compact', 'clear', 'context'];
+
 export const BUILT_IN_COMMANDS: readonly SlashCommand[] = [
   {
     name: 'compact',

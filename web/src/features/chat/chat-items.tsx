@@ -362,7 +362,12 @@ export function SystemLine({ line, now }: { line: ChatLiveLine; now: number }) {
   return (
     <p
       data-chat-line={line.about}
-      className={cn('px-6 text-center text-xs leading-5', LINE_TONES[line.level])}
+      className={cn(
+        'px-6 text-center text-xs leading-5',
+        // A command's answer keeps its own lines (a report's rows).
+        line.about === 'command' && 'whitespace-pre-wrap break-words',
+        LINE_TONES[line.level],
+      )}
     >
       {line.text}
       {line.resetsAt != null && `, ${CHAT.note.resets(whenWords(line.resetsAt, now))}`}

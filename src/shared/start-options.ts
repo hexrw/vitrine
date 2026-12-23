@@ -188,6 +188,10 @@ export const BACKINGS: readonly { value: HostedBacking; label: string }[] = [
 export const SDK_OFF =
   'Sessions through the Agent SDK are off: the setting sdkSessions (Settings, Sessions) turns them on.';
 
+/** Why a session does not start or go on through the Agent SDK in this mode. */
+export const SDK_NO_BYPASS =
+  'Bypass permissions is not available for a session through the Agent SDK: choose another permission mode, or start it in a terminal.';
+
 /**
  * Why a session through the Agent SDK cannot be the first in a folder: the SDK never asks whether
  * to trust it and runs the folder's own hooks and MCP servers at once (src/core/folder-trust.ts).
@@ -353,6 +357,9 @@ export function startBadge(options: HostedStartOptions | null | undefined): stri
 /** Modes that ask the owner more than Claude Code's own default: a paired device may pick them. */
 const STRICT_MODES: readonly StartPermissionMode[] = ['plan', 'manual'];
 
+/** Whether a mode asks the owner at least as much as Claude Code's own default does. */
+export const asksMore = (mode: StartPermissionMode): boolean => STRICT_MODES.includes(mode);
+
 /**
  * Why a caller who is not the owner at the Mac (a paired phone, the board token from outside)
  * may not start a session with `requested`, or null when it may: a permission mode only when it
@@ -364,7 +371,7 @@ export function remoteStartRefusal(
   defaults: HostedStartOptions,
 ): string | null {
   const mode = requested.permissionMode ?? null;
-  if (mode !== (defaults.permissionMode ?? null) && !(mode && STRICT_MODES.includes(mode))) {
+  if (mode !== (defaults.permissionMode ?? null) && !(mode && asksMore(mode))) {
     const label = mode
       ? (PERMISSION_MODES.find((m) => m.value === mode)?.label ?? mode)
       : PERMISSION_OPTION.defaultLabel;

@@ -52,6 +52,8 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // The last human check on what agents run: a session's accept switch (the autoAccept settings
   // are in MAC_ONLY_SETTINGS).
   ['PUT', '/api/hosted-sessions/:id/auto-accept'],
+  // Moving a session between a terminal and the Agent SDK ends its process and starts another.
+  ['POST', '/api/hosted-sessions/:id/backing'],
   // The terminal's unsent text is the Mac's own: a device may read it (to say both are sent
   // together, docs/remote.md "Two devices, one box") but never take it out of the box.
   ['POST', '/api/hosted-sessions/:id/chat/draft/take'],
@@ -103,6 +105,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['GET', '/api/remote/whoami'],
   ['POST', '/api/remote/forget'],
   // Sessions: the board, a session's pages, its chat, terminal, answers, life cycle, New session.
+  // Changing a running session's permission mode (POST .../:id/sdk/control) is a device's only
+  // toward asking more; the route refuses the rest (remoteModeRefusal, src/shared/sdk-control.ts).
   ['all', '/api/sessions'],
   ['all', '/api/sessions/*'],
   ['all', '/api/events'],

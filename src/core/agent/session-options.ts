@@ -3,12 +3,11 @@
 // session is the owner's own Claude Code: it loads CLAUDE.md, the settings, skills, plugins and
 // MCP servers as `claude` in a terminal does, so nothing here narrows what it loads.
 import type { Options, PermissionMode, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { checkStartOptions, StartOptionsError } from '../../shared/start-options.ts';
+import { checkStartOptions, SDK_NO_BYPASS, StartOptionsError } from '../../shared/start-options.ts';
 import type { HostedStartOptions, StartPermissionMode } from '../../shared/types.ts';
 
-/** Why a session does not start through the Agent SDK in this mode. */
-export const SDK_NO_BYPASS =
-  'Bypass permissions is not available for a session through the Agent SDK: choose another permission mode, or start it in a terminal.';
+// Its words are shared with the page (New session); the daemon and the server read them from here.
+export { SDK_NO_BYPASS };
 
 export interface SessionStart {
   /** The hosted record: its folder, and the Claude session to go on with when there is one. */

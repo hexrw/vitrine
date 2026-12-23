@@ -187,6 +187,11 @@ export class HostedTerminal {
     return this.#proc?.pid ?? null;
   }
 
+  /** Its program was told to end and has not yet. */
+  get stopping(): boolean {
+    return this.#proc !== null && this.#stopAsked;
+  }
+
   get viewers(): number {
     return this.#viewers.size;
   }

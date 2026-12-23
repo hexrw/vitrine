@@ -1,28 +1,34 @@
 // Sessions through the Agent SDK on the terminal bridge's routes, with the fake daemon: what a new
 // session runs in (the setting, the daemon, the permission mode, the folder's trust), what needs a
 // terminal refused in words without asking the daemon for a screen, Send now, a queued message
-// taken back, cards answered by the route, the list; then the command's flags and the reader of
+// taken back, Continue and Compact, cards answered by the route, the list; then the command's flags and the reader of
 // Claude Code's record of trusted folders. Nothing runs claude.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CliError } from '../src/cli/args.ts';
-import { askedKindOf } from '../src/cli/session.ts';
+import { askedKindOf, runsInside } from '../src/cli/session.ts';
 import { SDK_NO_BYPASS } from '../src/core/agent/session-options.ts';
 import { open } from '../src/core/db.ts';
 import { folderTrusted } from '../src/core/folder-trust.ts';
 import { createHosted, deleteHosted, type HostedRow, updateHosted } from '../src/core/hosted.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
-import { SDK_FEATURE, SDK_NO_TERMINAL, SDK_NOT_YET } from '../src/daemon/protocol.ts';
+import {
+  SDK_FEATURE,
+  SDK_NO_TERMINAL,
+  SDK_NOT_YET,
+  SDK_SWITCH_FEATURE,
+} from '../src/daemon/protocol.ts';
+import { CONTINUE_PROMPT } from '../src/daemon/restart.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { NOW_NEEDS_SDK, QUEUE_NEEDS_SDK } from '../src/server/chat-routes.ts';
 import { SdkSessions } from '../src/server/sdk-sessions.ts';
-import { startKind } from '../src/server/start-kind.ts';
+import { startKind, switchRefusal } from '../src/server/start-kind.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
 import { RESTART_FIRST, SDK_NOT_TRUSTED, SDK_OFF } from '../src/shared/start-options.ts';
 import type { HostedSession } from '../src/shared/types.ts';
-import { heldRequest, SdkDaemonFake } from './sdk-daemon-fake.ts';
+import { FAKE_WAITS, heldRequest, SdkDaemonFake } from './sdk-daemon-fake.ts';
 
 // Its real path, as Claude Code records a folder (macOS links its temporary folder).
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-sdk-routes-')));
@@ -117,7 +123,7 @@ const created = () => daemon.calls('create').at(-1)?.params;
 
 beforeEach(() => {
   resetSettings(db, null);
-  daemon.features = ['wake-queue', 'model', 'start-options', SDK_FEATURE];
+  daemon.features = ['wake-queue', 'model', 'start-options', SDK_FEATURE, SDK_SWITCH_FEATURE];
   daemon.unknown.clear();
   daemon.refuses.clear();
   daemon.answers.length = 0;
@@ -248,6 +254,48 @@ describe('what needs a terminal', () => {
   });
 });
 
+describe('its life cycle, with no screen asked for', () => {
+  test('cut off by a forced restart: marked, and Continue goes in as a message', async () => {
+    const at = Date.now();
+    const cut = { startedAt: at, restartResumedAt: at, cutBusy: 1, promptedAt: at - 1000 };
+    const marked = updateHosted(db, row.id, cut) ?? row;
+    daemon.add(marked);
+    const { body } = await ask('GET', '');
+    const listed = (body.sessions as HostedSession[]).find((s) => s.id === row.id);
+    expect(listed).toMatchObject({ backing: 'chat', cutBusy: true, status: 'idle' });
+    expect((await ask('POST', `/${row.id}/continue`)).status).toBe(200);
+    expect(daemon.prompts(row.id)).toEqual([CONTINUE_PROMPT]);
+    // A request still held is answered on its card, never by a prompt.
+    daemon.hold(row.id, heldRequest({ requestId: 'req-1' }));
+    const refused = await ask('POST', `/${row.id}/continue`);
+    expect([refused.status, refused.body.error]).toEqual([409, FAKE_WAITS]);
+    expect(daemon.screenCalls()).toEqual([]);
+  });
+
+  test('Compact from its menu: /compact with its focus while idle, refused in words otherwise', async () => {
+    const compact = async () => {
+      const { status, body } = await ask('POST', `/${row.id}/compact`, { focus: 'the cart' });
+      return { status, error: body.error };
+    };
+    daemon.say(row.id, { turn: true });
+    expect(await compact()).toMatchObject({
+      status: 409,
+      error: 'it is working: compact it once it is idle',
+    });
+    daemon.hold(row.id, heldRequest({ requestId: 'req-1' }));
+    expect(await compact()).toMatchObject({
+      status: 409,
+      error: 'it waits on you: answer it first',
+    });
+    daemon.settle(row.id, 'req-1', 'answered');
+    daemon.say(row.id, { turn: false });
+    expect(daemon.calls('prompt')).toEqual([]);
+    expect((await compact()).status).toBe(200);
+    expect(daemon.prompts(row.id)).toEqual(['/compact the cart']);
+    expect(daemon.screenCalls()).toEqual([]);
+  });
+});
+
 describe('Send now and queued messages', () => {
   test('now: true interrupts the turn, once per press; a terminal refuses it', async () => {
     const body = { text: 'Stop and read this', now: true, sendId: 'press-1' };
@@ -341,6 +389,76 @@ describe('vitrine session new --sdk and --terminal', () => {
     expect(() => askedKindOf(input('sdk'), { VITRINE_TERMINAL: 'h1' })).toThrow(CliError);
     expect(() => askedKindOf(input('terminal'), { CLAUDE_CODE_SESSION_ID: SID })).toThrow(CliError);
     expect(askedKindOf(input(), { VITRINE_TERMINAL: 'h1' })).toBeNull();
+  });
+});
+
+describe('switching a session between the kinds', () => {
+  const move = (id: string, to: unknown) => ask('POST', `/${id}/backing`, { to });
+  const asked = () => daemon.calls('switchBacking').map((call) => call.params);
+
+  test('passed to the daemon, and answered with the session as it is then', async () => {
+    setSettings(db, { sdkSessions: true });
+    const there = await move(terminal.id, 'chat');
+    expect(there).toMatchObject({ status: 200, body: { session: { backing: 'chat' } } });
+    const back = await move(row.id, 'terminal');
+    expect(back).toMatchObject({ status: 200, body: { session: { backing: 'terminal' } } });
+    expect(asked()).toEqual([
+      { id: terminal.id, to: 'chat' },
+      { id: row.id, to: 'terminal' },
+    ]);
+  });
+
+  test('refused before the daemon is asked: the setting, an older daemon, the trust, the kind', async () => {
+    const refused = async (id: string, to: unknown, status: number, error: string) =>
+      expect(await move(id, to)).toMatchObject({ status, body: { error } });
+    await refused(terminal.id, 'chat', 409, SDK_OFF);
+    setSettings(db, { sdkSessions: true });
+    await refused(row.id, 'screen', 400, 'to: terminal or chat');
+    updateHosted(db, terminal.id, { cwd: strange });
+    await refused(terminal.id, 'chat', 409, SDK_NOT_TRUSTED);
+    daemon.features = ['wake-queue', 'model', 'start-options', SDK_FEATURE];
+    await refused(row.id, 'terminal', 409, RESTART_FIRST);
+    expect(asked()).toEqual([]);
+    expect((await move('nobody-here', 'chat')).status).toBe(404);
+  });
+
+  test('back to a terminal goes with the setting off: the way out once it is', async () => {
+    setSettings(db, { sdkSessions: false });
+    expect(await move(row.id, 'terminal')).toMatchObject({
+      status: 200,
+      body: { session: { backing: 'terminal' } },
+    });
+    const input = {
+      cwd: trusted,
+      settings: {},
+      hello: async () => ({ features: [SDK_SWITCH_FEATURE] }),
+    };
+    expect(await switchRefusal({ ...input, to: 'terminal' })).toBeNull();
+    expect(await switchRefusal({ ...input, to: 'chat' })).toBe(SDK_OFF);
+  });
+
+  test('a terminal needs no trust; the daemon’s own refusals pass through', async () => {
+    setSettings(db, { sdkSessions: true });
+    updateHosted(db, row.id, { cwd: strange });
+    expect((await move(row.id, 'terminal')).status).toBe(200);
+    daemon.refuses.set('switchBacking', 'Claude works in this session.');
+    expect(await move(terminal.id, 'chat')).toMatchObject({
+      status: 409,
+      body: { error: 'Claude works in this session.' },
+    });
+    daemon.unknown.add('switchBacking');
+    expect(await move(terminal.id, 'chat')).toMatchObject({
+      status: 409,
+      body: { error: RESTART_FIRST },
+    });
+  });
+
+  test('the command knows the session it runs in, by either id', () => {
+    const own = { id: 'h1', claudeSessionId: SID };
+    expect(runsInside(own, { VITRINE_TERMINAL: 'h1' })).toBe(true);
+    expect(runsInside(own, { CLAUDE_CODE_SESSION_ID: SID })).toBe(true);
+    expect(runsInside(own, { VITRINE_TERMINAL: 'h2', CLAUDE_CODE_SESSION_ID: 'c-2' })).toBe(false);
+    expect(runsInside({ id: 'h1', claudeSessionId: null }, {})).toBe(false);
   });
 });
 

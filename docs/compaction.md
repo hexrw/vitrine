@@ -89,6 +89,10 @@ The here-document is matched as part of the one command (Claude Code's separator
 
 When a prompt cannot be avoided (a person removed the rule, an `ask` or `deny` rule matches, an over-long handoff in Manual mode), the session waits at that one prompt for the Bash call; the turn has not ended, so the end-of-turn nudge does not fire, and each reminder and nudge is claimed once per step, so none repeats behind it.
 
+## In a session without a terminal
+
+A session through the Agent SDK has `$VITRINE_TERMINAL` too, so `vitrine compact` finds it as any hosted session. The detached run asks the daemon whether it is idle (`statusNow` in `src/cli/hosted-status.ts`: no turn, no message waiting, no held request) instead of reading Claude's live file, and `/compact <focus>` goes in as a message through `prompt`. That it finished is read from the transcript's `compact_boundary`, as in a terminal; a `/compact` whose turn ended with none is given up on as not taken up. The reminders and the menu's Compact are the same.
+
 ## From a session's menu
 
 The owner compacts a session Vitrine runs from its row's menu, the terminal bar's or the palette: Compact asks for an optional one-line focus, then `POST /api/hosted-sessions/:id/compact` types `/compact <focus>` (or `/compact` alone) through the daemon's `prompt` call at once, as the command's run does once the turn has ended. So it is offered only while Claude is idle: while it works or waits on a question the line would be taken as typed input, and while it does not run it would wake it. The menu says why it is disabled, and the endpoint answers 409 with the same reason; both read `compactBlock` in `src/shared/compact-now.ts`. A compaction already scheduled by `vitrine compact` refuses it too. No request is recorded: the transcript's compaction shows as typed with `/compact`. Tests: `tests/lifecycle.test.ts`, `web/src/lib/session-menu.test.ts`, `tests/e2e/menus.e2e.ts`.

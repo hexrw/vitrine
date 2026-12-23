@@ -3,12 +3,21 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from '
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { open } from '../src/core/db.ts';
-import { getHosted, listHosted, liveRecordOf, statusOf, updateHosted } from '../src/core/hosted.ts';
+import {
+  createHosted,
+  getHosted,
+  type HostedRow,
+  listHosted,
+  liveRecordOf,
+  statusOf,
+  updateHosted,
+} from '../src/core/hosted.ts';
 import { readLive } from '../src/core/sessions.ts';
-import { PROTOCOL } from '../src/daemon/protocol.ts';
+import { PROTOCOL, SDK_NO_TERMINAL } from '../src/daemon/protocol.ts';
 import { ticketStartPrompt } from '../src/shared/ticket-start.ts';
-import type { HostedSession } from '../src/shared/types.ts';
+import type { HostedSession, SdkState } from '../src/shared/types.ts';
 import { child } from './run-cli.ts';
+import { heldRequest, SdkDaemonFake } from './sdk-daemon-fake.ts';
 import { type Daemon, MAIN, sandbox, startDaemon, until, vitrine } from './sessions-env.ts';
 
 // Real processes and terminals: slower machines (CI) need more than the default 5 s.
@@ -695,5 +704,98 @@ describe('vitrine session', () => {
     expect((await vitrine(box, ['doctor'], { env: { VITRINE_PORT: '9' } })).out).toMatch(
       /sessions\s+daemon NOT running/,
     );
+  });
+});
+
+describe('vitrine session on one through the Agent SDK, on its fake daemon', () => {
+  let sdk: SdkDaemonFake;
+  beforeAll(() => {
+    sdk = new SdkDaemonFake(join(box.root, 'sdk.sock'));
+  });
+  afterAll(() => sdk.stop());
+
+  const session = (...args: string[]) =>
+    vitrine(box, ['session', ...args], { env: { VITRINE_SESSIONS_SOCKET: sdk.socket } });
+
+  function sdkSession(title: string, state: Partial<SdkState> = {}): HostedRow {
+    const made = createHosted(db, {
+      cwd: folder(title),
+      title,
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: crypto.randomUUID(),
+    });
+    const row = updateHosted(db, made.id, { backing: 'chat', pid: process.pid }) as HostedRow;
+    sdk.add(row, state);
+    sdk.asked.length = 0;
+    return row;
+  }
+
+  test('prompt is taken as the daemon takes it; wait follows the daemon’s word, with no live file', async () => {
+    const row = sdkSession('basket');
+    expect((await session('prompt', row.id, 'Add the total')).code).toBe(0);
+    expect(sdk.prompts(row.id)).toEqual(['Add the total']);
+    const late = await session('wait', row.id, '--until', 'idle', '--timeout', '1');
+    expect(late.code).toBe(1);
+    expect(late.err).toContain('timed out (busy)');
+    const ended = session('wait', row.id, '--until', 'idle', '--timeout', '20');
+    await Bun.sleep(300);
+    sdk.say(row.id, { turn: false });
+    expect((await ended).out.trim()).toBe('idle');
+    // Idle already is no news for --next.
+    expect((await session('wait', row.id, '--next', '--timeout', '1')).code).toBe(1);
+    expect(sdk.screenCalls()).toEqual([]);
+  });
+
+  test('a held request: prompt refused in words, wait says waiting', async () => {
+    const row = sdkSession('stock', { turn: true });
+    sdk.hold(row.id, heldRequest({ requestId: 'req-1' }));
+    const refused = await session('prompt', row.id, 'Go on');
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain('Claude is waiting on a question');
+    expect((await session('wait', row.id, '--timeout', '20')).out.trim()).toBe('waiting');
+    expect(sdk.screenCalls()).toEqual([]);
+  });
+
+  test('read prints the last reply, from the transcript once the daemon has none', async () => {
+    const row = sdkSession('orders');
+    expect((await session('read', row.id)).out.trim()).toBe('Its last reply.');
+    const dir = join(box.claudeDir, 'projects', 'orders');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, `${row.claudeSessionId}.jsonl`),
+      `${JSON.stringify({
+        type: 'assistant',
+        uuid: 'a-1',
+        isSidechain: false,
+        timestamp: new Date().toISOString(),
+        message: {
+          id: 'msg-1',
+          role: 'assistant',
+          model: 'claude-haiku-5-5',
+          content: [{ type: 'text', text: 'The orders add up.' }],
+        },
+      })}\n`,
+    );
+    const { said } = sdk;
+    sdk.said = '';
+    try {
+      expect((await session('read', row.id)).out.trim()).toBe('The orders add up.');
+    } finally {
+      sdk.said = said;
+    }
+  });
+
+  test('keys are refused in words, but for a lone Esc, which stops the turn; stop and wake', async () => {
+    const row = sdkSession('returns', { turn: true });
+    const keys = await session('keys', row.id, 'down', 'enter');
+    expect(keys.code).toBe(1);
+    expect(keys.err).toContain(SDK_NO_TERMINAL);
+    expect(sdk.asked).toEqual([]);
+    expect((await session('keys', row.id, 'esc')).code).toBe(0);
+    expect(sdk.sessions.get(row.id)?.state.turn).toBe(false);
+    expect((await session('stop', row.id)).out).toContain('stopped');
+    expect((await session('wake', row.id)).out).toContain(`resuming ${row.claudeSessionId}`);
+    expect(sdk.screenCalls()).toEqual([]);
   });
 });
