@@ -13,6 +13,23 @@ function media(images: number, videos: number): string {
 export const HOME = {
   title: SESSIONS_PAGE,
   needsYou: NEEDS_YOU,
+  /** What each line waits for, before its own words (the question, the command, the note). */
+  waits: {
+    permission: 'Permission',
+    question: 'Question',
+    other: 'Waits for you',
+    stopped: 'Stopped with an error',
+    wakeUp: 'Wake-up',
+  },
+  /** How a session stopped with an error, after those words. */
+  exit: (code: number | null) => (code === null ? 'by a signal' : `code ${code}`),
+  /** A line's one action: its card opens under it, or its session. */
+  answer: 'Answer',
+  open: 'Open',
+  close: 'Close',
+  /** The action, named for a screen reader: "Answer: Keep the old endpoint?". */
+  actionOn: (action: string, what: string) => `${action}: ${what}`,
+  nothingWaits: 'Nothing waits on you.',
   /** The sentence's parts, each left out when its count is zero. */
   needs: (n: number) => `${n} ${n === 1 ? 'needs' : 'need'} you.`,
   working: (n: number) => `${n} working.`,

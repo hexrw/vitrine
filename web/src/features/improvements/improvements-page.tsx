@@ -8,7 +8,7 @@ import { Lightbulb, Search, Settings, TriangleAlert } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
 import { suggestionsQuery } from '@/api/suggestions';
-import { EmptyState } from '@/components/empty-state';
+import { EmptyLine, EmptyState } from '@/components/empty-state';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-menu';
@@ -448,11 +448,11 @@ export function ImprovementsPage() {
           )}
         </search>
         {shown.length === 0 ? (
-          <p className="mt-4 text-muted-foreground text-sm">
+          <EmptyLine className="mt-4">
             {isFiltered(filters)
               ? IMPROVE.noMatch
               : IMPROVE.noneIn(tabs.find((t) => t.tab === tab)?.label ?? '')}
-          </p>
+          </EmptyLine>
         ) : (
           <div
             className="relative mt-3"

@@ -14,7 +14,7 @@ import { Library, SearchX } from 'lucide-react';
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { pluginsQuery, skillSearchQuery, skillsQuery } from '@/api/skills';
 import { AppHeader } from '@/components/app-header';
-import { EmptyState } from '@/components/empty-state';
+import { EmptyLine, EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useShortcuts } from '@/features/shortcuts/registry';
@@ -178,19 +178,24 @@ export function SkillsPage({ id: param }: { id: string | null }) {
             {list.error.message}
           </p>
         ) : skills.length === 0 ? (
-          <p className="px-3 py-3 text-muted-foreground text-sm">{SKILLS.noneBody}</p>
+          <EmptyLine bare>{SKILLS.noneBody}</EmptyLine>
         ) : filtered.length === 0 ? (
-          <div role="status" className="grid justify-items-start gap-2 px-3 py-3 text-sm">
-            <p className="text-muted-foreground">{SKILLS.noMatch}</p>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="pointer-coarse:h-11"
-              onClick={() => setFilters(NO_SKILL_FILTERS)}
-            >
-              {SKILLS.clearFilters}
-            </Button>
-          </div>
+          <EmptyLine
+            bare
+            role="status"
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                className="pointer-coarse:h-11"
+                onClick={() => setFilters(NO_SKILL_FILTERS)}
+              >
+                {SKILLS.clearFilters}
+              </Button>
+            }
+          >
+            {SKILLS.noMatch}
+          </EmptyLine>
         ) : (
           <SkillList
             groups={groups}

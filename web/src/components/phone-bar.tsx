@@ -200,7 +200,7 @@ export function PhoneBar(): ReactNode {
               </>
             );
             const look = cn(
-              'flex h-full min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-none px-1 font-medium text-[0.6875rem] text-glass-ink-soft hover:bg-transparent',
+              'focus-visible:ring-inset flex h-full min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-none px-1 font-medium text-[0.6875rem] text-glass-ink-soft hover:bg-transparent',
               current && 'text-primary',
             );
             return (

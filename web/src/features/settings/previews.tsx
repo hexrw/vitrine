@@ -38,7 +38,7 @@ export function AppearancePreview() {
         <div className="grid gap-2 px-1 pb-1">
           <p className="text-glass-ink-soft text-xs">{SETTINGS.previewText}</p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span className="inline-flex h-8 items-center rounded-full bg-primary px-3.5 font-medium text-primary-foreground text-sm">
+            <span className="inline-flex h-8 items-center rounded-full bg-primary px-3.5 font-semibold text-primary-foreground text-sm">
               {SETTINGS.previewButton}
             </span>
             <span className="text-link text-sm underline underline-offset-2">

@@ -62,10 +62,8 @@ export const INBOX = {
   failed: 'Could not change it',
   // empty and loading
   loading: 'Loading the Inbox',
-  emptyTitle: 'Nothing new',
-  emptyBody:
-    'When an answer could not be sent, a session was resumed after a restart, a plugin has an update or a session sends a note, it shows here. Read it, dismiss it, and it is gone.',
-  emptyFiltered: 'Nothing matches these filters',
+  empty: 'Nothing new.',
+  emptyFiltered: 'Nothing matches these filters.',
   showAll: 'Show everything',
   // the notice strip on a session's page and terminal bar
   strip: 'Warnings about this session',

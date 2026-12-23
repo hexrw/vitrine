@@ -5,15 +5,17 @@ import { FileText, FolderKanban, MessageSquare, NotebookPen, Search, Ticket } fr
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { searchQuery, workItemsQuery } from '@/api/page-queries';
 import { boardQuery } from '@/api/queries';
-import { EmptyState } from '@/components/empty-state';
+import { EmptyLine } from '@/components/empty-state';
 import { IconMark } from '@/components/icon-mark';
 import { PageFrame, PageTitle } from '@/components/page-frame';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PullRequestMark, SyncWarning, WorkItemChips } from '@/components/work-chips';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
+import { EMPTY } from '@/lib/glossary';
 import { groupHits, hitTarget, KIND_TITLE } from '@/lib/hits';
 import { cardMark, hitMark } from '@/lib/icons';
 import { cn } from '@/lib/utils';
@@ -249,7 +251,7 @@ export function SearchPage() {
           label="Show"
           value={kind ?? 'all'}
           options={[
-            { value: 'all', label: 'Everything' },
+            { value: 'all', label: EMPTY.searchAll },
             ...(kind && !kinds.includes(kind) ? [kind, ...kinds] : kinds).map((k) => ({
               value: k,
               label: KIND_TITLE[k],
@@ -277,13 +279,18 @@ export function SearchPage() {
             </div>
           )
         ) : hits.length === 0 ? (
-          <EmptyState icon={Search} title={`Nothing matches “${q}”`} className="mt-0">
-            <p>
-              {kind
-                ? `Nothing among ${KIND_TITLE[kind].toLowerCase()}; try everything.`
-                : 'Try fewer words, or another spelling.'}
-            </p>
-          </EmptyState>
+          <EmptyLine
+            icon={Search}
+            action={
+              kind ? (
+                <Button variant="outline" size="sm" onClick={() => setKind('all')}>
+                  {EMPTY.searchAll}
+                </Button>
+              ) : undefined
+            }
+          >
+            {kind ? EMPTY.searchKind(q, KIND_TITLE[kind]) : EMPTY.search(q)}
+          </EmptyLine>
         ) : (
           <div className={cn('grid gap-6', result.isFetching && 'opacity-70')}>
             <p className="text-muted-foreground text-sm">

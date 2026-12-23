@@ -15,6 +15,7 @@ import {
   projectSectionsQuery,
   removeSection,
 } from '@/api/sections';
+import { EmptyLine } from '@/components/empty-state';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -162,9 +163,7 @@ export function ProjectSectionsPart({ project, name }: { project: string; name: 
       ) : !data ? (
         <Skeleton className="h-16 rounded-2xl" />
       ) : sections.length === 0 ? (
-        <p className="rounded-2xl border border-dashed px-4 py-3 text-muted-foreground">
-          {SECTIONS.empty}
-        </p>
+        <EmptyLine>{SECTIONS.empty}</EmptyLine>
       ) : (
         <ul className={LIST} aria-label={SECTIONS.heading}>
           {sections.map((section, i) => (

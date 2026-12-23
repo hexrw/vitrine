@@ -3,6 +3,7 @@
 // it does on its row (the exhibits' context of session-rows.tsx).
 import type { Item } from '@shared/types';
 import type { ReactNode } from 'react';
+import { EmptyLine } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { useNow } from '@/hooks/use-now';
 import { stamp } from '@/lib/format';
@@ -152,7 +153,7 @@ export function StoryView({
   control?: (step: StoryStep) => ReactNode;
 }) {
   const now = useNow();
-  if (steps.length === 0) return <p className="text-muted-foreground text-sm">{STORY.empty}</p>;
+  if (steps.length === 0) return <EmptyLine>{STORY.empty}</EmptyLine>;
   return (
     <ol aria-label={STORY.title} data-story="" className="grid">
       {steps.map((step) => (

@@ -65,6 +65,11 @@ export const OPEN_CHECKS = 'Look at the checks';
 export const QUESTION = 'Question';
 /** The To do list's two views: what is open, and what was closed or expired. */
 export const TODO_VIEW = { open: 'Open', closed: 'Closed' } as const;
+/** The one line of each view with nothing in it. */
+export const TODO_EMPTY = {
+  open: 'Nothing waits on you.',
+  closed: 'Nothing closed recently.',
+} as const;
 /** How an item was closed. */
 export const TODO_STATE: Record<string, string> = {
   done: 'Done',
