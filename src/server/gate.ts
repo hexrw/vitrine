@@ -228,7 +228,9 @@ const theOwnersLogin: GateCheck = (a) =>
 // 6. Another site open in the same browser: it sends its own Origin on writes and on reads it
 // wants to see, and every browser sends one on a WebSocket. A browser sends no Origin on a
 // same-origin GET, an event stream included, so a read without one goes on. Through the proxy a
-// write must carry one (https), and Sec-Fetch-Site must not say another site but on a navigation.
+// write must carry one (https), and Sec-Fetch-Site must not say another site but on a navigation
+// to a page of the app: another host of the owner's network may count as the same site, so its
+// links carry the device's cookie, and none may open a route of the API or a stored file.
 const fromThisServersPages: GateCheck = (a) => {
   const h = a.req.headers;
   const origin = h.get('origin');
@@ -244,7 +246,7 @@ const fromThisServersPages: GateCheck = (a) => {
   }
   if (!viaRemote(a)) return null;
   const site = h.get('sec-fetch-site');
-  const navigation = READS.has(a.method) && h.get('sec-fetch-mode') === 'navigate';
+  const navigation = h.get('sec-fetch-mode') === 'navigate' && theShell(a);
   if (site === null || site === 'same-origin' || site === 'none' || navigation) return null;
   return refuse('origin', 403, 'sec-fetch-site');
 };

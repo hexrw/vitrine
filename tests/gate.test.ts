@@ -513,6 +513,16 @@ describe('the ten checks, one request each', () => {
     expect(
       by(remote('/sessions', { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate' })),
     ).toBe('device');
+    for (const site of ['same-site', 'cross-site']) {
+      const link = { 'Sec-Fetch-Site': site, 'Sec-Fetch-Mode': 'navigate' };
+      expect(by(remote('/sessions', link))).toBe('device');
+      for (const path of ['/api/sessions', '/API/sessions', '/files/a/b.png']) {
+        expect(`${site} ${path} ${by(remote(path, link))}`).toBe(`${site} ${path} 403 origin`);
+      }
+    }
+    // Typed into the address bar, or the page's own link: goes on.
+    const typed = { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'navigate' };
+    expect(by(remote('/files/a/b.png', typed))).toBe('device');
     // From this machine a write needs no Origin (the hooks, the vault command), as before.
     expect(by(local('/api/sessions', {}, 'POST'))).toBe('local');
     expect(by(remote('/api/sessions', {}, 'POST'))).toBe('device');
