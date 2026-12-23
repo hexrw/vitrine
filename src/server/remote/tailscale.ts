@@ -372,6 +372,10 @@ export function tailscale({
         const target = `http://127.0.0.1:${port}`;
         const ran = await exec(['serve', '--bg', `--https=${PORT}`, target], SERVE_MS);
         if (ran?.code !== 0) {
+          // It may have served this Mac before it failed or ran out of time; nothing was served
+          // before, so what is there now is this command's, and is undone.
+          const left = await status(port);
+          if (left.state === 'ours' || left.state === 'public') await exec(offCommand, SERVE_MS);
           return { ok: false, refusal: failed('serve this Mac', ran ?? notRun) };
         }
       }
