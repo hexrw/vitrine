@@ -1904,7 +1904,7 @@ html[data-phone][data-phone-bar="shown"] {
   --phone-bar: calc(3.5rem + env(safe-area-inset-bottom));
 }
 
-/* A session's bar on a phone holds Back, the title (one line) and its one menu; the rest is in that
+/* A session's bar on a phone holds Back, the title and its one menu; the rest is in that
    menu or gives way (features/terminal/terminals-page.tsx marks what stays). */
 html[data-phone] [data-terminal-bar] > :not([data-phone-keep]),
 html[data-phone] [data-terminal-bar] [data-terminal-line] {
@@ -2008,4 +2008,88 @@ html[data-phone-frame] [data-page-scroll] {
 /* The page ends with its last item and the same gap as above it: the bar's room is outside. */
 html[data-phone-frame] [data-page-scroll="page"] > #main > :first-child {
   padding-bottom: 1.25rem;
+}
+
+/* The phone layout, second part (docs/web.md, "On a phone"). */
+
+/* A row swiped to the left on To do and the Inbox (components/row-swipe.tsx): the row follows the
+   finger, its action's strip at its right edge, clipped by the card until the row makes room. The
+   page's scroll stays the browser's (pan-y); past the threshold the strip takes the accent. */
+html[data-phone] [data-swipe] {
+  position: relative;
+  touch-action: pan-y pinch-zoom;
+}
+html[data-phone] :is([data-swipe="open"], [data-swipe="back"], [data-swipe="gone"]) {
+  transition: transform 200ms ease-out;
+}
+html[data-phone] [data-swipe-strip] {
+  position: absolute;
+  inset-block: 0;
+  left: 100%;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding-inline: 1rem;
+  color: var(--tint-ink);
+  background: var(--tint);
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+html[data-phone] [data-swipe-strip] > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+html[data-phone] :is([data-swipe="past"], [data-swipe="gone"]) > [data-swipe-strip] {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+
+/* On its side (lib/phone.ts isPhoneLandscape; phone-bar.tsx marks it): the page keeps clear of the
+   notch at either end. While a session is open the bar is hidden, the session's header is one low
+   row, and the terminal or the chat takes the whole height, its pane without a frame; the home
+   indicator's room goes while the keyboard covers it. The message box grows to three lines, so the
+   row stays in view above the keyboard. */
+html[data-phone][data-phone-landscape] :is([data-slot="sidebar-inset"], [data-phone-bar]) {
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
+}
+html[data-phone][data-phone-landscape="session"] #main {
+  padding: 0;
+}
+html[data-phone][data-phone-landscape="session"]:not([data-phone-keyboard]) #main {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+html[data-phone][data-phone-landscape="session"] #main > section {
+  border-width: 0;
+  border-radius: 0;
+}
+html[data-phone][data-phone-landscape="session"] [data-terminal-bar] {
+  height: 2.5rem;
+}
+html[data-phone][data-phone-landscape="session"] [data-terminal-bar] button {
+  max-height: 2.5rem;
+}
+html[data-phone][data-phone-landscape="session"] [data-key-row] {
+  padding-block: 0.125rem;
+}
+html[data-phone][data-phone-landscape="session"] [data-chat-input] {
+  max-height: 92px;
+}
+
+/* A long session title wraps in the header rather than being cut: two lines, then an ellipsis, as
+   the Sessions list's rows have it at every width. The rows are 48 px tall already, so nothing
+   moves; on its side the header is one low row and the title one line. */
+html[data-phone] :is([data-terminal-title], [data-switcher-title]) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+  text-align: start;
+}
+html[data-phone][data-phone-landscape] :is([data-terminal-title], [data-switcher-title]) {
+  -webkit-line-clamp: 1;
 }

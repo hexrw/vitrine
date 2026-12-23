@@ -36,6 +36,7 @@ import { Button } from '@/components/ui/button';
 import { setHelperOpen } from '@/features/helper/helper-store';
 import { setPaletteOpen } from '@/features/palette/palette-store';
 import { useMode } from '@/hooks/use-mode';
+import { usePhoneLandscape } from '@/hooks/use-phone';
 import { nextTheme } from '@/lib/column';
 import {
   ASK_HELPER,
@@ -57,6 +58,7 @@ import {
   type MoreAction,
   type MoreEntry,
   moreEntries,
+  sessionOpen,
 } from '@/lib/phone';
 import { cn } from '@/lib/utils';
 
@@ -128,7 +130,14 @@ export function PhoneBar(): ReactNode {
   const patchSettings = usePatchSettings();
   const theme = settings?.theme ?? 'system';
   const [more, setMore] = useState(false);
-  const hidden = barHidden({ keyboard: useKeyboardUp(), boxFocused: useBoxFocused() });
+  const keyboard = useKeyboardUp();
+  const landscape = usePhoneLandscape();
+  const open = sessionOpen(pathname);
+  const hidden = barHidden({
+    keyboard,
+    boxFocused: useBoxFocused(),
+    landscapeSession: landscape && open,
+  });
   const place = barPlace(pathname);
 
   // The page keeps clear of the bar while it shows (--phone-bar in app.css).
@@ -139,6 +148,16 @@ export function PhoneBar(): ReactNode {
       delete html.dataset.phoneBar;
     };
   }, [hidden]);
+  // A phone on its side, and whether a session has the screen then ("On its side" in app.css).
+  useLayoutEffect(() => {
+    const html = document.documentElement;
+    if (landscape) html.dataset.phoneLandscape = open ? 'session' : 'page';
+    html.toggleAttribute('data-phone-keyboard', keyboard);
+    return () => {
+      delete html.dataset.phoneLandscape;
+      html.removeAttribute('data-phone-keyboard');
+    };
+  }, [landscape, open, keyboard]);
 
   const go = (path: string) => router.history.push(path);
   const follow = (path: string) => (event: MouseEvent<HTMLAnchorElement>) => {

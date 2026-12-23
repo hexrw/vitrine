@@ -3,7 +3,7 @@ title: Send a message
 summary: Write to a session from its chat, attach files, interrupt it, and what happens when its cache has expired.
 section: The chat view
 order: 310
-keywords: [send, message, prompt, write, chat box, type, attach, attachment, image, file, paste, interrupt, esc, stop turn, queue, cache expired, costly send, slash command, @ file, hook notes, notes under prompt, notes for the session]
+keywords: [send, message, prompt, write, chat box, type, attach, attachment, image, photo, heic, file, paste, interrupt, esc, stop turn, queue, cache expired, costly send, slash command, @ file, hook notes, notes under prompt, notes for the session]
 ---
 
 The chat shows the session's conversation and a box that types into the session, as if you typed in its terminal.
@@ -25,7 +25,7 @@ On a phone the row under the conversation holds three things: **More for this me
 
 ## Attach a file
 
-Press **Attach a file**, or paste or drop it on the box: images, PDFs and text files up to 10 MB each. They go with the next message.
+Press **Attach a file**, or paste or drop it on the box: images, PDFs and text files up to 10 MB each. They go with the next message. An iPhone's photo (HEIC) is turned into a JPEG for Claude when Vitrine runs on a Mac.
 
 ## The terminal's own box
 

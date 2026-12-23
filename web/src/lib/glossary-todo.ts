@@ -22,6 +22,8 @@ export const MARK_DONE = 'Mark done';
 export const MARK_ANSWERED = 'Mark answered';
 export const DROP = 'Drop';
 export const REOPEN = 'Reopen';
+/** On a phone, in the toast after an item is closed: opens it again. */
+export const UNDO = 'Undo';
 export const HISTORY = 'History';
 /** An open item chosen for closing several at once, or left out again. */
 export const SELECT = 'Select';

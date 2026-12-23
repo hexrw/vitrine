@@ -7,8 +7,11 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { useCloseTodo, useReopen } from '@/api/todo';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { phoneNow } from '@/hooks/use-phone';
 import { ROW_MENU } from '@/lib/glossary-menus';
+import { UNDO } from '@/lib/glossary-todo';
 import { focusAfter } from '@/lib/row-menu';
+import { UNDO_TOAST_MS } from '@/lib/swipe';
 import { type TodoAction, type TodoMenuItem, whereLink } from '@/lib/todo-menu';
 import { copyText } from '../terminal/clipboard';
 
@@ -47,6 +50,17 @@ export function useTodoChange(onGone: (ids: readonly string[]) => void): TodoCha
   const closeTodo = useCloseTodo();
   const reopen = useReopen();
   const [busy, setBusy] = useState<string | null>(null);
+  // On a phone one item closed can be taken back from its toast: a swipe is easily one too many.
+  const undoOf = (ids: readonly string[], what: string) => {
+    const [id] = ids;
+    if (!id || ids.length > 1 || !phoneNow()) return undefined;
+    const undo = () =>
+      reopen.mutate(id, {
+        onSuccess: () => toast.success(`Reopened: ${what}`),
+        onError: (error) => toastFailure('Could not reopen it', error),
+      });
+    return { duration: UNDO_TOAST_MS, action: { label: UNDO, onClick: undo } };
+  };
   return {
     close: (ids, state, what) => {
       setBusy(ids.length === 1 ? (ids[0] ?? null) : null);
@@ -54,7 +68,7 @@ export function useTodoChange(onGone: (ids: readonly string[]) => void): TodoCha
         { ids, state },
         {
           onSuccess: () => {
-            toast.success(`${state === 'done' ? 'Done' : 'Dropped'}: ${what}`);
+            toast.success(`${state === 'done' ? 'Done' : 'Dropped'}: ${what}`, undoOf(ids, what));
             onGone(ids);
           },
           onError: (error) => toastFailure('Could not change it', error),

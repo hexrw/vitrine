@@ -9,7 +9,7 @@ import type {
   PointerEvent as ReactPointerEvent,
   TouchEvent as ReactTouchEvent,
 } from 'react';
-import { opensMenu } from '@/lib/menu-keys';
+import { LONG_PRESS_MS, LONG_PRESS_SLOP, opensMenu } from '@/lib/menu-keys';
 
 /** Where the menu opens: a box (a row, a button) or a point (the pointer, a finger). */
 export interface Anchor {
@@ -88,10 +88,6 @@ export function openingOf(el: HTMLElement | null, place: MenuPlace): MenuOpening
     from,
   };
 }
-
-/** How long a finger rests before the menu opens, and how far it may wander meanwhile. */
-const LONG_PRESS_MS = 500;
-const LONG_PRESS_SLOP = 10;
 
 // One finger at a time: the press under way, whether the click its lift makes is to be swallowed,
 // and until when a contextmenu that is not a mouse's right button is the echo of a long press or

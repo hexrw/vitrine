@@ -4,14 +4,16 @@
 // scroll on the pages the simple mode has, 16 px fields, a page on the Mac keeping its streams
 // through a hide and show (the paired device's reconnect is lib/reconnect.test.ts's), and the
 // terminal's key row (its bytes reach the fake claude; Fit to this phone is a paired device's, held
-// by tests/terminal-bridge.test.ts). Last, the chat's prompt row at 393x852 (web/src/lib/phone-box.ts):
+// by tests/terminal-bridge.test.ts). A row's swipe on To do and in the Inbox, with its Undo. Last, the chat's prompt row at 393x852 (web/src/lib/phone-box.ts):
 // three controls, a one-line box that grows to six lines, the + sheet, Interrupt at the right or on
 // the state line as Claude works; and the desk's row unchanged at 1440x900.
-import { expect, type Page, test } from '@playwright/test';
+// A phone on its side (844x390) gives a session the whole screen.
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   HostedSessionResponse,
   HostedSessionsResponse,
   ProjectsResponse,
+  RecordResponse,
 } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 
@@ -407,6 +409,133 @@ test('scrolling: a page that breaks shows the error page, which scrolls to its l
   expect((await frameFit(page)).y).toBe(0);
 });
 
+/** One finger from the row's right part, `dx` sideways and `dy` down, in steps, then lifted. */
+async function drag(page: Page, row: Locator, dx: number, dy = 0) {
+  await row.scrollIntoViewIfNeeded();
+  const box = await row.boundingBox();
+  if (!box) throw new Error('the row is not on screen');
+  const from = { x: box.x + box.width - 40, y: box.y + box.height / 2 };
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove', x: number, y: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y }] });
+  await touch('touchStart', from.x, from.y);
+  for (let i = 1; i <= 10; i++) {
+    await touch('touchMove', from.x + (dx * i) / 10, from.y + (dy * i) / 10);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+test('a swipe to the left: the main action on To do, Dismiss in the Inbox, each with Undo; a short one and a scroll do nothing', async ({
+  page,
+}) => {
+  const text = 'Order the paper bags';
+  const made = await page.request.post(`/api/sessions/${SESSIONS.checkout.id}/records`, {
+    data: { kind: 'action', actionKind: 'manual', text },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const { id } = ((await made.json()) as RecordResponse).record;
+  const title = 'The bags have come';
+  const sent = await page.request.post('/api/inbox', { data: { title } });
+  expect(sent.ok(), await sent.text()).toBe(true);
+  try {
+    await page.goto('/todo');
+    const item = page.locator(`li[data-todo="${id}"]`);
+    await expect(item).toHaveAttribute('data-swipe', 'rest');
+    await drag(page, item, -70);
+    await expect(item).toHaveAttribute('data-swipe', 'rest');
+    await drag(page, item, 0, -120);
+    await expect(item).toHaveAttribute('data-swipe', 'rest');
+    await expect(item).toBeVisible();
+    await drag(page, item, -240);
+    await expect(item).toHaveCount(0);
+    const done = page.locator('[data-sonner-toast]', { hasText: text });
+    await done.getByRole('button', { name: 'Undo' }).tap();
+    await expect(item).toBeVisible();
+
+    await page.goto('/inbox');
+    const note = page.locator('li[data-notification]').filter({ hasText: title });
+    await drag(page, note, -240);
+    await expect(note).toHaveCount(0);
+    const gone = page.locator('[data-sonner-toast]', { hasText: 'Dismissed' });
+    await gone.getByRole('button', { name: 'Undo' }).tap();
+    await expect(note).toBeVisible();
+    // The row's menu is still its long press's and its "more" button's.
+    await note.getByRole('button', { name: `${title}: more` }).tap();
+    await expect(page.locator('[data-sheet-menu]')).toBeVisible();
+    await page.locator('[data-sheet-entry="dismiss"]').tap();
+    await expect(note).toHaveCount(0);
+  } finally {
+    await page.request.post('/api/todo/close', { data: { ids: [id], state: 'dropped' } });
+  }
+});
+
+test('Sessions asks for the brief board first, the whole one after; another page for the whole one', async ({
+  page,
+}) => {
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/sessions') asked.push(url.search);
+  });
+  await page.goto('/sessions');
+  await expect(bar(page)).toBeVisible();
+  // The bar's count is the brief board's.
+  await expect(bar(page).locator('[data-bar-entry="todo"]')).toContainText(/\d+/);
+  expect(asked[0]).toBe('?brief=1');
+  await expect.poll(() => asked.includes('')).toBe(true);
+  asked.length = 0;
+  await page.goto('/todo');
+  await expect(bar(page)).toBeVisible();
+  expect(asked[0]).toBe('');
+});
+
+test('a long title takes two lines, then an ellipsis: in the list, the session’s bar and its page’s header', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const long =
+    'Round the totals once per region and say in the export which rate each of the lines was rounded with, for every shop';
+  const made = await s.start(long);
+  /** How many lines a title takes, and whether more of it is cut. */
+  const lines = (title: Locator) =>
+    title.evaluate((el) => {
+      const tall = Number.parseFloat(getComputedStyle(el).lineHeight);
+      return {
+        shown: Math.round(el.clientHeight / tall),
+        cut: el.scrollHeight > el.clientHeight + 1,
+      };
+    });
+  try {
+    await page.goto('/sessions');
+    const row = page.locator('li', {
+      has: page.locator(`[data-session-link][href$="/${made.id}"]`),
+    });
+    expect((await lines(row.locator('[data-row-title]'))).shown).toBe(2);
+
+    await page.goto(`/sessions/${made.id}`);
+    const title = page.locator('[data-terminal-bar] [data-terminal-title]');
+    await expect(title).toBeVisible();
+    expect(await lines(title)).toEqual({ shown: 2, cut: true });
+    // Two lines fit the bar, which is as tall as before.
+    const head = await page.locator('[data-terminal-bar]').boundingBox();
+    const box = await title.boundingBox();
+    expect(Math.round(head?.height ?? 0)).toBe(48);
+    expect(box?.y ?? 0).toBeGreaterThanOrEqual(head?.y ?? 0);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(
+      (head?.y ?? 0) + (head?.height ?? 0),
+    );
+
+    await page.goto(`/s/${SESSIONS.checkout.id}`);
+    const own = page.locator('[data-app-header] [data-switcher-title]');
+    await expect(own).toBeVisible();
+    expect(await own.evaluate((el) => getComputedStyle(el).webkitLineClamp)).toBe('2');
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  } finally {
+    await s.remove(made.id);
+  }
+});
+
 test('fields are 16 px on a phone', async ({ page }) => {
   await page.goto('/search');
   const field = page.locator('#main input').first();
@@ -702,6 +831,92 @@ test.describe('the chat’s prompt row on a phone', () => {
       await expect.poll(() => statusOf(page, made.id), { timeout: 15_000 }).not.toBe('busy');
       await expect(page.locator('[data-phone-state]')).toHaveCount(0);
       expect(await sideways(page)).toBeLessThanOrEqual(0);
+    } finally {
+      await s.remove(made.id);
+    }
+  });
+});
+
+test('an iPhone’s HEIC photo attached in the chat is kept as a JPEG, with its picture', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const s = await api(page);
+  const made = await s.start('A photo');
+  try {
+    await page.goto(`/sessions/${made.id}?pane=chat`);
+    await started(page, made.id);
+    await expect(page.locator('[data-phone-row]')).toBeVisible({ timeout: 15_000 });
+    await page
+      .locator('input[type="file"]')
+      .first()
+      .setInputFiles({
+        name: 'IMG_0001.HEIC',
+        mimeType: 'image/heic',
+        buffer: Buffer.from('\0\0\0\x14ftypheic\0\0\0\0heicinvented', 'latin1'),
+      });
+    const chip = page.locator('[data-attached="ready"]', { hasText: 'IMG_0001.HEIC' });
+    await expect(chip).toBeVisible();
+    await expect(chip.locator('img')).toHaveAttribute('src', /\/api\/chat\/attachments\/.+\.jpg$/);
+    await chip.getByRole('button', { name: 'Remove IMG_0001.HEIC' }).tap();
+    await expect(chip).toHaveCount(0);
+  } finally {
+    await s.remove(made.id);
+  }
+});
+
+test.describe('a phone on its side', () => {
+  test.use({ viewport: { width: 844, height: 390 } });
+
+  test('a session fills the screen: no bar, one low header row, the key row on one line; the chat’s row in view; upright as before', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const s = await api(page);
+    const made = await s.start('On its side');
+    const html = page.locator('html');
+    try {
+      await page.goto(`/sessions/${made.id}?pane=terminal`);
+      await shows(page, /fake claude \S+ ready/);
+      await expect(html).toHaveAttribute('data-phone', '');
+      await expect(html).toHaveAttribute('data-phone-landscape', 'session');
+      await expect(bar(page)).toBeHidden();
+      const head = page.locator('[data-terminal-bar]');
+      expect((await head.boundingBox())?.height ?? 99).toBeLessThanOrEqual(41);
+      const keys = page.locator('[data-key-row]');
+      const tops = await keys
+        .locator('[data-key]')
+        .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+      expect(new Set(tops).size).toBe(1);
+      const row = await keys.boundingBox();
+      expect((row?.y ?? 0) + (row?.height ?? 0)).toBeLessThanOrEqual(390);
+      // The terminal takes the rest.
+      const screen = await page.locator('.terminal-screen').first().boundingBox();
+      expect(screen?.height ?? 0).toBeGreaterThan(270);
+
+      await page.goto(`/sessions/${made.id}?pane=chat`);
+      const input = page.locator('[data-phone-row] [data-chat-input]');
+      await expect(input).toBeVisible({ timeout: 15_000 });
+      await input.fill('one\ntwo\nthree\nfour\nfive');
+      const box = await input.boundingBox();
+      expect(box?.height ?? 999).toBeLessThanOrEqual(93);
+      expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(390);
+      await input.fill('');
+
+      // Back is in the header; the list has the bar again.
+      await head.getByRole('button', { name: 'Sessions', exact: true }).tap();
+      await expect(html).toHaveAttribute('data-phone-landscape', 'page');
+      await expect(
+        page.getByRole('navigation', { name: 'Sessions running in Vitrine' }),
+      ).toBeVisible();
+      await expect(bar(page)).toBeVisible();
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`/sessions/${made.id}?pane=terminal`);
+      await expect(head).toBeVisible();
+      await expect(html).not.toHaveAttribute('data-phone-landscape');
+      await expect(bar(page)).toBeVisible();
+      expect((await head.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(48);
     } finally {
       await s.remove(made.id);
     }
