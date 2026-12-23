@@ -6,6 +6,7 @@ import type { ChatItem, HostedSession } from '@shared/types';
 import { coldWords } from './context';
 import { ROW_MENU } from './glossary-menus';
 import { BRANCH } from './glossary-terminal';
+import { plainText } from './reply-pieces';
 import type { MenuEntry } from './row-menu';
 
 /** A message a copy ends at: its line in the transcript, and its first words. */
@@ -18,9 +19,17 @@ const WORDS = 80;
 /** A line Claude Code wrote without an id is known by its place in the file: no copy ends there. */
 const NO_ID = /^p\d+$/;
 
-/** The first words of a message, on one line. */
+/** As much of a message as its first words can come from, however long it is. */
+const HEAD = 2000;
+/** What a line starts with that is no word: a list's mark and number, a task's box, a rule. */
+const LINE_MARKS =
+  /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|(?:[-*_][ \t]*){3,}$)/gm;
+const LINK = /!?\[([^\]]*)\]\([^)\s]*(?:\s+"[^"]*")?\)/g;
+
+/** The first words of a message, on one line, without its Markdown marks. */
 export function firstWords(text: string, chars = WORDS): string {
-  const line = text.replace(/\s+/g, ' ').trim();
+  const head = text.slice(0, HEAD).replace(LINK, '$1').replace(LINE_MARKS, '');
+  const line = plainText(head).replace(/\s+/g, ' ').trim();
   return line.length > chars ? `${line.slice(0, chars - 1).trimEnd()}…` : line;
 }
 

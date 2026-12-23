@@ -47,6 +47,17 @@ describe('where a copy can end', () => {
     expect(firstWords('a'.repeat(200))).toHaveLength(80);
     expect(firstWords(' short ')).toBe('short');
   });
+
+  test('its first words carry no Markdown marks', () => {
+    expect(
+      firstWords('- The **total** is `rounded`\n- [x] and [tested](https://example.com)'),
+    ).toBe('The total is rounded and tested');
+    expect(firstWords('## What changed\n\n1. The cart')).toBe('What changed The cart');
+    expect(firstWords('> quoted\n\n---\n\nand said')).toBe('quoted and said');
+    expect(firstWords('```ts\nconst a = 1;\n```')).toBe('const a = 1;');
+    // What only looks like a mark stays.
+    expect(firstWords('3 - 2 = 1, a_b and 2 * 3')).toBe('3 - 2 = 1, a_b and 2 * 3');
+  });
 });
 
 describe('a message’s menu', () => {
