@@ -207,9 +207,10 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
       expect(remove && remove.y >= 0 && remove.y + remove.height <= 900 - 8).toBe(true);
       await page.keyboard.press('Escape');
     }
-    // A running session's menu, Claude idle in it, leaves room for three more entries of 32 px in
-    // the 868 px it may take (the window less 2rem): 772 px at most. At rest it takes 741 px: 16
-    // entries of 32 px, 3 of 64 px with a line under the name, 3 separators and the menu's edge.
+    // A running session's menu, Claude idle in it, leaves room for two more entries of 32 px (as
+    // Interrupt and Mark as read, while it works unread) in the 868 px it may take (the window less
+    // 2rem): 804 px at most. At rest it takes 773 px: 17 entries of 32 px, 3 of 64 px with a line
+    // under the name, 3 separators and the menu's edge.
     await expect.poll(async () => (await field(two.id))?.status, { timeout: 15_000 }).toBe('idle');
     const openIdle = async () => {
       await rowOf(two.id).click({ button: 'right' });
@@ -235,7 +236,7 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     const height = Math.round((await menu.boundingBox())?.height ?? 900);
     console.log(`row menu of a running session at 1440×900: ${height} px of 868`);
 
-    expect(868 - height).toBeGreaterThanOrEqual(3 * 32);
+    expect(868 - height).toBeGreaterThanOrEqual(2 * 32);
     await page.keyboard.press('Escape');
 
     // The terminal bar's menu has the same Copy submenu, with what copying from its terminal adds.

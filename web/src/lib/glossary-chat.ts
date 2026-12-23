@@ -51,6 +51,10 @@ export const CHAT = {
   wakeUp: (asked: string, due: string) => `Its own wake-up, asked for at ${asked}, due ${due}`,
   /** A prompt Vitrine typed after the Mac slept mid-response (docs/scheduling.md), not the owner's. */
   carryOn: (at: string) => `Vitrine, after the Mac slept mid-response at ${at}`,
+  /** A prompt a session sent by command (docs/sessions.md), not the owner's; its title follows. */
+  sentBy: 'Sent by the session',
+  sentBySelf: 'Sent by this session itself',
+  sentByAnother: 'Sent by another session',
   claude: 'Claude',
   images: (n: number) => plural(n, 'image', 'images'),
   image: (n: number) => `Image ${n}`,

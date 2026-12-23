@@ -452,6 +452,7 @@ vitrine session wait 3f2a --until idle --next   # the next idle, not the current
 vitrine session read 3f2a --lines 40      # --conversation: without the input box and status lines
 vitrine session stop 3f2a                 # wake resumes it; rm forgets it
 vitrine session switch 3f2a --to sdk      # goes on without a terminal; --to terminal brings it back
+vitrine session branch 3f2a               # a copy of the conversation as a session of its own; --at ends it earlier
 vitrine session archive 3f2a 9c1d         # out of the list and the board, asleep; unarchive brings back
 vitrine session archive --why "Shipped"   # run by a session on itself: archived once its turn has ended
 vitrine session sleep                     # the same, asleep; --cancel takes either back
@@ -460,6 +461,8 @@ vitrine session list --sdk                # only those without a terminal; --ter
 vitrine session daemon --stop             # stop the daemon on purpose: nothing resumes by itself
 vitrine session import-herdr --dry-run    # see below
 ```
+
+When a session runs `prompt` or `keys` on another one, that one's chat and Activity say which session sent it, and the Inbox has one notice for the pair, unless it started that session itself.
 
 A session id is the record's id or a prefix of it, or its Claude session id or a prefix of that; inside a hosted terminal `$VITRINE_TERMINAL` is the session's own id. `wait` and `prompt --wait` follow Claude Code's own status from its live session file, never the screen: `busy`, `waiting` (on you), `idle`, and `exited`.
 

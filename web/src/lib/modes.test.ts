@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { SETTING_GROUPS } from '@shared/settings-registry';
 import { SIDEBAR_ITEMS } from '@shared/sidebar-items';
 import type { HostedSession } from '@shared/types';
+import { messageMenu } from './branch';
 import { COMPOSIO_PALETTE } from './composio';
 import { COMPOSIO_CONNECT_PALETTE, composioAppMenu } from './composio-apps';
 import { CONNECTIONS_PALETTE } from './connections';
@@ -95,6 +96,7 @@ const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   entryMenu: 'vaultEntry',
   composioAppMenu: 'composioApp',
   preparedMenu: 'prepared',
+  messageMenu: 'message',
   savedMenu: 'saved',
   improvementMenu: 'improvement',
   changeMenu: 'change',
@@ -225,6 +227,20 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
   composioApp: withSubs(
     (['active', 'expired', 'removing'] as const).flatMap((state) =>
       composioAppMenu({ id: 'a1', own: true, state }),
+    ),
+  ),
+  message: withSubs(
+    messageMenu(
+      {
+        kind: 'text',
+        id: '0c9d1f7e-1111-4000-8000-000000000001:0',
+        pos: 0,
+        sub: 0,
+        at: 1,
+        text: 'Rounded.',
+        messageId: 'm1',
+      },
+      { daemon: true },
     ),
   ),
   prepared: withSubs([

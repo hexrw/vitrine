@@ -13,6 +13,9 @@ import {
   statusOf,
   updateHosted,
 } from '../src/core/hosted.ts';
+import { listInbox } from '../src/core/inbox.ts';
+import { recordLink } from '../src/core/session-links.ts';
+import { sendsOf } from '../src/core/session-sends.ts';
 import { readLive } from '../src/core/sessions.ts';
 import { PROTOCOL, SDK_NO_TERMINAL } from '../src/daemon/protocol.ts';
 import { ticketStartPrompt } from '../src/shared/ticket-start.ts';
@@ -194,6 +197,57 @@ describe('vitrine session', () => {
     const bad = await run('session', 'keys', s.id, 'nosuchkey');
     expect(bad.code).toBe(2);
     expect(bad.err).toContain("unknown key 'nosuchkey'");
+  });
+
+  test('sent from inside another session: recorded with the sender, the owner told once; from a shell, not', async () => {
+    const from = await started('sender');
+    const to = await started('target');
+    const env = {
+      VITRINE_TERMINAL: from.id,
+      CLAUDE_CODE_SESSION_ID: from.claudeSessionId ?? '',
+    };
+    const as = (...args: string[]) => vitrine(box, args, { env });
+    const told = () =>
+      listInbox(db).notifications.filter((n) => n.kind === 'session-sent' && n.count > 0);
+    const sid = to.claudeSessionId ?? '';
+    expect((await run('session', 'prompt', to.id, 'quote')).code).toBe(0);
+    expect(sendsOf(db, sid)).toEqual([]);
+    expect(told()).toEqual([]);
+    expect((await as('session', 'prompt', to.id, 'quote')).code).toBe(0);
+    expect((await as('session', 'keys', to.id, 'x', 'backspace')).code).toBe(0);
+    expect(sendsOf(db, sid).map((s) => [s.via, s.keys, s.from.title])).toEqual([
+      ['keys', ['', 'Backspace'], 'sender'],
+      ['prompt', null, 'sender'],
+    ]);
+    expect(told().map((n) => [n.count, n.fromSession?.id])).toEqual([[2, from.claudeSessionId]]);
+    // A key the command does not know sends nothing, and says nothing.
+    expect((await as('session', 'keys', to.id, 'nosuchkey')).code).toBe(2);
+    expect(sendsOf(db, sid)).toHaveLength(2);
+  });
+
+  test('a session types into one it started: recorded, the owner not told', async () => {
+    const from = await started('parent');
+    const env = {
+      VITRINE_TERMINAL: from.id,
+      CLAUDE_CODE_SESSION_ID: from.claudeSessionId ?? '',
+    };
+    const made = await vitrine(box, ['session', 'new', folder('child'), '-t', 'child'], { env });
+    expect(made.code).toBe(0);
+    const id = /started (\S+)/.exec(made.out)?.[1] ?? '';
+    const child = await until(
+      async () =>
+        (await listJson()).sessions.find(
+          (s) => s.id === id && s.status === 'idle' && s.claudeSessionId,
+        ),
+      'the child to be ready',
+    );
+    expect((await vitrine(box, ['session', 'prompt', id, 'quote'], { env })).code).toBe(0);
+    expect(sendsOf(db, child.claudeSessionId ?? '').map((s) => [s.via, s.from.title])).toEqual([
+      ['prompt', 'parent'],
+      ['start', 'parent'],
+    ]);
+    const told = listInbox(db).notifications.filter((n) => n.kind === 'session-sent');
+    expect(told.filter((n) => n.fromSession?.id === from.claudeSessionId)).toEqual([]);
   });
 
   test('wait follows Claude: waiting on the owner, a timeout, and exited', async () => {
@@ -654,6 +708,39 @@ describe('vitrine session', () => {
     } finally {
       rmSync(liveFile, { force: true });
     }
+  });
+
+  test('session list says what a branch was copied from, --json with its id', async () => {
+    const parentId = 'bbbbbbbb-7777-4000-8000-000000000001';
+    const row = createHosted(db, {
+      cwd: folder('branched'),
+      title: 'The other layout',
+      claudeSessionId: 'bbbbbbbb-7777-4000-8000-000000000002',
+      state: 'sleeping',
+      origin: 'new',
+    });
+    recordLink(db, { sessionId: row.claudeSessionId ?? '', parentId, learned: 'transcript' });
+    expect((await run('session', 'list')).out).toContain('The other layout (branch of bbbbbbbb)');
+    const listed = (await listJson()).sessions;
+    expect(listed.find((s) => s.id === row.id)).toMatchObject({ parentId, threadRoot: parentId });
+    expect(listed.some((s) => s.id !== row.id && s.parentId)).toBe(false);
+  });
+
+  test('session branch is the owner’s, says why it cannot, and is in the help', async () => {
+    const row = createHosted(db, {
+      cwd: folder('to-branch'),
+      state: 'sleeping',
+      origin: 'new',
+    });
+    const refused = await run('session', 'branch', row.id);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain('Nothing to branch yet');
+    const inside = await vitrine(box, ['session', 'branch', row.id], {
+      env: { CLAUDE_CODE_SESSION_ID: 'x' },
+    });
+    expect(inside.code).toBe(2);
+    expect(inside.err).toContain('only the owner branches a session');
+    expect((await run('--help')).out).toContain('session branch');
   });
 
   test('archive puts a running session to sleep and out of the list; unarchive brings it back', async () => {

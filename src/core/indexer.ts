@@ -44,6 +44,7 @@ import { Extractor, loadState } from './extract.ts';
 import { forgetKeptUsage } from './history.ts';
 import { claudeDir, HOST } from './paths.ts';
 import * as t from './schema.ts';
+import { learnLineage, lineageRead } from './session-links.ts';
 import { timed } from './timed.ts';
 import { parseLine, triage } from './transcript.ts';
 
@@ -563,6 +564,11 @@ export class Indexer {
   readonly #todo = new Map<string, LiveTodo>();
   /** The live transcripts as the last live look saw them. */
   #looks = new Map<string, FileLook>();
+  /**
+   * Sessions whose transcript's head was read for what they were branched from: null once it can
+   * say no more (the store keeps that), else the file's size then, read again once it grew.
+   */
+  readonly #headsRead = new Map<string, number | null>();
   #backlog: string[] | null = null;
   #clients = 0;
   #running = false;
@@ -819,6 +825,7 @@ export class Indexer {
     try {
       if (!this.#discovered.has(sessionId))
         this.#discover(sessionId, cwd, live ? this.#todo.get(sessionId) : undefined);
+      if (this.#readHead(sessionId)) this.#untold.add(sessionId);
       const only = live ? this.#todo.get(sessionId)?.changed : undefined;
       const result = indexStep(this.#db, sessionId, cwd, this.#limits, only);
       if (result.again) this.#todo.delete(sessionId);
@@ -832,6 +839,31 @@ export class Indexer {
       this.#log(`vitrine: reading the transcript of ${sessionId} failed: ${String(error)}`);
       return true;
     }
+  }
+
+  /**
+   * Reads what the session was branched from, once per session and only the head of its
+   * transcript (src/core/lineage.ts): when it is first seen, and for one known before threads
+   * were kept as the backfill comes to it. True when a link was recorded.
+   */
+  #readHead(sessionId: string): boolean {
+    const before = this.#headsRead.get(sessionId);
+    if (before === null) return false;
+    if (before === undefined && lineageRead(this.#db, sessionId)) {
+      this.#headsRead.set(sessionId, null);
+      return false;
+    }
+    // The path only: the rest of a cursor's row (its state) can be large.
+    const path = this.#db
+      .select({ path: t.transcripts.path })
+      .from(t.transcripts)
+      .where(and(eq(t.transcripts.sessionId, sessionId), isNull(t.transcripts.agentId)))
+      .get()?.path;
+    const size = path ? statOf(path)?.size : undefined;
+    if (!path || size === undefined || size === before) return false;
+    const { settled, changed } = learnLineage(this.#db, sessionId, path);
+    this.#headsRead.set(sessionId, settled ? null : size);
+    return changed;
   }
 
   async #run(): Promise<void> {

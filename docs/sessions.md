@@ -8,7 +8,7 @@ A hosted session is a Claude Code session that Vitrine runs itself, in a termina
 | Daemon | `src/daemon/daemon.ts` | The processes and screens; the socket; status from Claude Code's live session files; notifications (`notify.ts`); saved screens in `<data>/terminals/screens/<id>.screen` |
 | Terminal | `src/daemon/terminal.ts` | A PTY from `Bun.spawn`'s `terminal` option, a headless xterm.js with its scrollback, the viewers, the size policy and the flood limits |
 | Launch | `src/daemon/launch.ts`, `shell-env.ts` | `claude` started straight, with the environment the owner's login shell builds (read without a terminal), so it has the terminal's own pid and the same PATH as a terminal window; the login shell on the terminal as before when that cannot be had; `$VITRINE_TERMINAL` and a stable `SSH_AUTH_SOCK` link. See "How a terminal starts" |
-| Commands | `src/cli/session.ts` | `vitrine session list`, `new`, `attach`, `prompt`, `keys`, `wait`, `read`, `stop`, `wake`, `archive`, `unarchive`, `rename`, `rm`, `import-herdr`, `daemon` |
+| Commands | `src/cli/session.ts`, `sent-by.ts` | `vitrine session list`, `new`, `attach`, `prompt`, `keys`, `wait`, `read`, `stop`, `wake`, `archive`, `unarchive`, `rename`, `rm`, `import-herdr`, `daemon` |
 | Life cycle | `src/core/lifecycle.ts`, `src/server/lifecycle.ts`, `src/daemon/archive.ts`, `wake-queue.ts`, `restart.ts` | Sleep when long idle, archive, wake on open, the resume after a forced restart. See "Life cycle" |
 | Bridge | `src/server/terminals.ts` | REST under `/api/hosted-sessions` and one WebSocket per open terminal, relayed to the socket |
 | Board facts | `src/core/hosted-rows.ts` | What the server adds to each record as it answers: project, Claude's title, tickets, pull request, `activeAt`, `liveElsewhere` and `liveWhere` (where it runs, from `src/core/where-running.ts`), how full the context is (`context`, from `sessionContext` in `src/core/compact.ts`). Read-only |
@@ -139,6 +139,36 @@ It stays gone: its id is kept in `removed_sessions` (the id and when, and the pr
 
 The daemon part (the wake queue and `queueWake`, `draft` in `read`, `inputAt`, `lifecycle.json` and rule C, the life-cycle fields in its answers) runs once a daemon of this build starts; `PROTOCOL` is unchanged, so `install.sh --restart-sessions` does that, and rule C applies from the restart after (the first new daemon writes the record the next one reads). Before it, the server fills the life-cycle fields in from the store (`withLifecycle`), opening wakes at once with `wake`, archive, Keep awake and the archive rules work, and rule B sleeps nothing.
 
+## Threads
+
+A branch is a session made by copying another's conversation (Claude Code says fork: `--fork-session`, `/branch`, `/fork`, the Agent SDK's `forkSession`); the original does not change. A session and its branches are a thread. The word is never the git branch's: a page that shows both calls that one the git branch.
+
+- **Kept in** `session_links` (`src/core/session-links.ts`), by Claude session ids: the branch, its parent, the thread's root (rewritten when an older link is learned later), the last message copied, the kind, how it was learned, who made it, when. The parent is no foreign key: one Vitrine does not have (made elsewhere, removed for good) stays named by its id and shows as "a session Vitrine does not have". Kind `clear` (a session that went on after `/clear`) copies nothing and makes no thread. Nothing records it, `rewind` or `base-run` yet.
+- **Learned** from the SessionStart hook when its `source` is `fork`: the hook does not name the parent, which is the session the terminal's record ran until then, else what the transcript's head says. Otherwise from the head of the transcript (`src/core/lineage.ts`): the Agent SDK puts `forkedFrom` on every copied line, the command line `requestSessionId`, the session that made the reply, on each copied reply. The last such mark before the session's own first reply names the parent. At most 3 MB are read.
+- **Read by the indexer** once per session, when it first reads it or as the backfill comes to it, and noted in `lineage_reads`; a head that ends before the session's own first reply is read again once the file grew. Both marks are internal to Claude Code: a head without them means "no branch known", never an error.
+- **The first that knows wins**; a later one only adds a missing message id. A transcript read again may correct what a transcript said.
+- **Sent** with each record of `GET /api/hosted-sessions` that is a branch (`parentId`, `branchOf`, `threadRoot`, `branchedAt`, added in `hosted-rows.ts`), with `GET /api/sessions/:id` (`branchOf`, `branches`), and by `vitrine session list`, which says "branch of" and the parent's short id. The page shows them under its facts (`thread-line.tsx`), the open session's bar in a menu (`thread-mark.tsx`).
+
+### Branch
+
+`POST /api/hosted-sessions/:id/branch` and `vitrine session branch` make a branch, both through `branchSession` (`src/server/branch.ts`). `:id` is a hosted session's or a Claude session's id; one Vitrine does not run can be branched too, as the kind `startBacking` says.
+
+1. **Refused first, in words, before anything is copied:** no conversation yet, a transcript that is gone, no daemon, a folder that is gone, and what a new session of its kind is refused for (`startKind`: `sdkSessions` off, an older daemon, a folder not trusted).
+2. **Where it ends.** `at` is the transcript's id of a prompt or of a reply's words, included in the copy; any other line, and an id the transcript does not have, is refused (`messageAt`). Without it the whole conversation is copied, unless the original works, waits on the owner or was stopped in the middle of a tool call: then the copy ends at its last finished reply (`finishedReply` in `src/core/branch.ts`: a stop reason that ends the turn, else the words a `turn_duration` line or the next prompt follows), and the answer says so (`cut`). With no finished reply yet it is refused.
+3. **The copy** is the Agent SDK's `forkSession`, loaded on the first branch (`loadFork`). It reads the original's file and writes a new one beside it, titled as the branch; it starts no Claude Code and calls no model.
+4. **The link** is recorded (`learned: vitrine`, `made_by: owner`).
+5. **The copy starts** through the daemon's `create` with `resume`, in the original's folder, as its kind, with its start options and its model: the one an Agent SDK session says it runs, else its newest reply's, with `[1m]` when the context is larger than that model's window. The daemon needs no change for it. If `create` fails, the copy stays without a link, and the error names the command that starts it; once it runs, the head of its transcript names its original.
+
+A paired device may branch, as it may start a session; the copy gets the default start options when the original's are looser than a device may ask for. The command is the owner's: refused inside a Claude Code session.
+
+On the pages: **Branch** in `lib/session-menu.ts` and **Branch from here** in each chat message's menu (`messageMenu` in `web/src/lib/branch.ts`) open one dialog (`features/branch/`, asked for through `branch-store.ts`, mounted by the root). It says where the copy ends (`branchEnd`) and what its first turn reads again (`branchCost`: the rule and words of a costly send, going by the cache's clock alone, since a copy reads a living cache whether the original sleeps or not; from an earlier message always, as that may have no cache of its own). The Sessions page unfolds the thread (`onBranched`).
+
+A branch copies no files and no file checkpoints, and `forkSession` copies every path of a conversation that was rewound.
+
+Tests of Branch: `tests/branch.test.ts` (the route and the reply it is cut at, on made-up transcripts), `web/src/lib/branch.test.ts`, `tests/e2e/groups.e2e.ts` and, on a phone, `tests/e2e/phone.e2e.ts`.
+
+Tests of threads: `tests/session-links.test.ts`, the hook in `tests/hook.test.ts`, the command in `tests/session-cli.test.ts`, the migration in `tests/model.test.ts`, the page in `tests/e2e/overview.e2e.ts`.
+
 ## The socket protocol
 
 `src/daemon/protocol.ts` has the frame format, the calls and the messages; the README's "The daemon's protocol" summarises them. A connection either makes calls (`hello`, `list`, `get`, `create`, `wake`, `queueWake`, `stop`, `remove`, `rename`, `reorder`, `send`, `prompt`, `read`, and those of [sessions through the Agent SDK](#the-contract)) or attaches to one session and streams it; `sdkHold` alone is made on the attached connection. `hello` answers `features` (`wake-queue`, `restart-resume`, `draft`, `model`, `start-options`, `sdk`, `sdk-switch`, `sdk-hold`) from daemons that have them.
@@ -157,6 +187,29 @@ The daemon keeps running the build it started with until it is restarted, and a 
 - `vitrine session daemon --check` prints the running daemon's protocol, the Bun it was built with (absent from daemons built before it said), pid and session counts; `vitrine doctor` says when the daemon is older than the installed binary or was built with another Bun.
 
 Tests: `tests/session-daemon.test.ts` (the daemon as a process), `tests/session-launch.test.ts` (how a terminal starts, with the fake login shell), `tests/session-cli.test.ts` (each command), `tests/terminal.test.ts` (one terminal in-process), `tests/hosted.test.ts` (records, the hook report, the launch environment and plan).
+
+## Sent by command
+
+A session has a shell and the `vitrine` command, so it can type into another session. All sessions run as the same user, so nothing here is a security boundary: what one session sends to another is recorded and shown, never refused.
+
+| Part | Code |
+|---|---|
+| Who runs the command, the record, the match with the chat's prompt, the notice | `src/core/session-sends.ts`, table `session_sends` (a migration of its own) |
+| The commands' part: record, send, tell | `src/cli/sent-by.ts` |
+| Key names, for the notice and the page | `src/shared/session-sends.ts` |
+| The chat's line and the Activity's | `web/src/lib/session-sends.ts` |
+
+- **Which commands.** What types: `vitrine session prompt`, `vitrine session keys`, `vitrine session new` (its first prompt, its own or the ticket's; without one, that a session started it) and `vitrine answer` when it sends the answer now. `session stop`, `wake` and `switch` type nothing and are not recorded; an answer kept for the next prompt is not typed either.
+- **Who sent it** (`senderOf`), from the command's environment, as `vitrine wake` reads it: `CLAUDE_CODE_SESSION_ID` (else `VITRINE_SESSION`) and `VITRINE_TERMINAL`. Neither: the owner at a shell. The target's own: the session itself. Anything else: another session, hosted or not; a `claude` started inside a session is itself, by its own id. A command the owner runs from inside a session (`!` in Claude Code) counts as that session's.
+- **The record.** The command writes the row into the store itself, before it asks the daemon to type, so the chat has the sender with its first read of the prompt; the daemon and its protocol know nothing of it. A send the daemon refuses is forgotten; one it did not answer in time is kept, since it may have been typed. Kept are the target, the command, the sender with its title then, a hash of the prompt's first 1,000 characters and the names of keys. The prompt's words and typed characters are not: a character is kept as "a character key". Removing the target for good removes its rows; removing the sender leaves them with its title.
+- **The chat.** `GET /api/sessions/:id/conversation` gives such a prompt `sentBy`: the nearest prompt with the same words from the send to 60 seconds after it, never one before it. A send is one prompt at most, and the match is stored with it, so the same words typed later by the owner stay the owner's. A prompt that comes into the transcript later than that (queued behind a long turn) has no line in the chat; the Activity has it. The line above the prompt is "Sent by the session" with the title, a link to its page. A prompt with a sender is never drawn as the session's own wake-up, whatever marker its words carry.
+- **The Activity.** `sends` of `GET /api/sessions/:id/calls`: one line per command ("“Fix the cart” pressed Enter, Escape"), with a link to the sender. The owner's own commands are recorded and shown nowhere.
+- **The owner is told** by one Inbox notice of the kind `session-sent` per sender and target, which counts the sends and links to both. None for the owner's own commands, for what the page sends, or for a session that sends to itself. A session's own children are not raised either: a session that started another one (`vitrine session new`) types into it, first prompt and later ones, without a notice; the record, the chat's line and the Activity's stay.
+- **Marked in their own way, not here:** the master's messages ([master.md](master.md), `master_sends`), wake-ups, carrying on after the Mac slept and routines ([scheduling.md](scheduling.md)). None of them goes through these commands, and the master and the helper have no shell.
+
+What it does not prevent, and does not see: the caller is what its environment says. A session talked into typing into another one shows; a process that wants to hide does not have to. It can clear or change those variables, speak to the daemon's socket or the terminal bridge itself, or type through `vitrine session attach`, which is not recorded.
+
+Tests: `tests/session-sends.test.ts`, the sender's case in `tests/session-cli.test.ts`, `web/src/lib/session-sends.test.ts`, and a case each in `tests/e2e/chat.e2e.ts`, `tool-calls.e2e.ts` and `inbox.e2e.ts`.
 
 ## The browser bridge
 
@@ -403,6 +456,14 @@ A row is two lines, three when its title needs a second one (`session-list.tsx`,
 
 Tests: `web/src/lib/session-groups.test.ts`, the menus in `web/src/lib/session-menu.test.ts` and `menus.test.ts`, the routes in `tests/terminal-bridge.test.ts`, the migration in `tests/model.test.ts`, and `tests/e2e/groups.e2e.ts`.
 
+**Threads.** A session's branches fold under its row (`web/src/lib/threads.ts`; what a branch is and how it is known: "Threads" below). Within one place (a heading's rows, a group's) the branches come under the thread's first session, or under the nearest session they go back to that is there, in the order they were made, a branch's own branches on the same level. The rows are the same as any other; a line under the first session's row (`data-thread-fold`) holds the chevron and the count, and folded also how many work or need the owner. It is one of the list's stops: ↑ ↓ reach it, Enter or Space turns it, and it is 44 px tall for a finger.
+
+- Folded unless the open session is in the thread, a branch is newer than the owner's last look (`newBranch`), or a filter narrows the list, which shows what it matched also in a thread folded by hand. Without a filter a thread folded or opened by hand stays so: `b:<id>` and `b+:<id>` of its first session among the view's folded keys, per browser. `w` opens a thread around the session it goes to; `j`, `k` and a Shift click pass over folded branches.
+- By Needs you first, Latest activity and Cache a thread comes where its first member would; by Name, Created and By hand where its first session does. A branch does not drag to a new place; a session dragged or moved into a group takes the branches under it.
+- A branch whose thread is not in its place (another group, another state's heading, a parent archived or gone) keeps its own row, with "branch of <title>" on a line under it.
+
+Tests: `web/src/lib/threads.test.ts`, `tests/e2e/groups.e2e.ts`, `tests/e2e/phone.e2e.ts`.
+
 **Context.** Each row and the session's bar (in both views) show how full the session's context is (`context-meter.tsx`, `web/src/lib/context.ts`): the tokens, short ("571k"), and a small meter filled by its share of the window the compaction reminders count in; the bar adds the window and the share where its pane is at least 48rem wide, and how fresh the figure is where it is at least 64rem ("571k of 1M · 57% as of 2m ago"). The exact figure ("Context 571,204 of 1,000,000 tokens, 57%") is its tooltip and its accessible name. Grey below half the window, full ink from half, the warning colour from the first reminder (the setting `compactRemindAt`), red from 85% (or ten points past the reminder when that is set higher). Nothing shows when nothing is known. The figure is `HostedSession.context`, which the server adds to each record (`sessionContext` in `src/core/compact.ts`): the newest reply's tokens or a newer compaction's result, read from the transcript's end as the reminders read it (`readContext`), in the window `sessionWindow` gives, the transcript's last write as its time; a transcript is read again only when its size or time changed. The State section counts the same reply's usage in the same window (`contextPercent` rounds both), so the rows, the bar, the State section and the reminders agree. Past the owner's threshold with the cache gone, sending asks first: [chat.md](chat.md#asking-before-a-costly-send). Tokens rather than a share: sessions have different windows, and what a cold prompt costs follows the tokens.
 
 Each row, the terminal's bar, the board's cards and the session page show the session's prompt cache (`components/cache-mark.tsx`, its logic in `web/src/lib/cache.ts`; how it is derived: `docs/data-and-sync.md`): a ring that drains with the time left, blue while alive, the warning colour with the minutes left in its last ten minutes, red in its last three, a dashed grey ring once expired, nothing when nothing is known. Its words show on hover, to screen readers, in a tooltip that focus opens in the bar, and in full on the session page. It follows the page's clock (`useNow`), so it moves on without asking the server. The order "Cache: soonest to expire" puts live caches first by time left, then expired ones most recent first, then the rest, within each group; the Filters menu's Cache: Alive keeps the live ones.
@@ -412,6 +473,7 @@ Each row, the terminal's bar, the board's cards and the session page show the se
 | `terminals-page.tsx` | The page, the resizable split, the list folded away (Hide the list), the phone layout |
 | `session-list.tsx`, `list-controls.tsx`, `web/src/lib/session-row.ts` | Rows (two lines, the shade, line 2's words and facts), filters, grouping, order, drag order, the owner's groups and their headings |
 | `web/src/lib/session-groups.ts`, `web/src/api/session-groups.ts`, `src/core/session-groups.ts` | Groups inside a project: shaping the list, moving rows, the menus' choices; their writes; the store |
+| `web/src/lib/threads.ts`, `thread-mark.tsx`, `features/session/thread-line.tsx` | Threads: a session's branches under its row, in its bar and on its page |
 | `context-meter.tsx`, `web/src/lib/context.ts`, `web/src/lib/glossary-context.ts` | How full the context is: the figure, its colour step and words; `tests/e2e/context.e2e.ts` |
 | `state-mark.tsx` | The state's dot in the terminal's bar |
 | `web/src/components/cache-mark.tsx`, `web/src/lib/cache.ts` | The cache mark (also on the board's cards and the session page), its state, words and order |

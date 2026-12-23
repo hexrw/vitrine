@@ -285,6 +285,15 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     from: 'vitrine',
   },
   {
+    kind: 'session-sent',
+    label: 'Session to session',
+    description:
+      'A session sent a prompt or keys to another session, one it did not start, with a command; one per pair of sessions, counting them.',
+    severity: 'notice',
+    on: true,
+    from: 'vitrine',
+  },
+  {
     kind: 'improve-applied',
     label: 'Improvements applied',
     description:

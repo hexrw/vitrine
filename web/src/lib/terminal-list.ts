@@ -373,15 +373,19 @@ export function groupSessions(
 
 /**
  * The ids the keys move through, top to bottom: every session under an open heading, its rows in
- * no group first, then those of its open groups.
+ * no group first, then those of its open groups. `within`: the ids of one place's rows as they
+ * show there (threadIds, lib/threads.ts); by default all of them, in their order.
  */
-export const visibleIds = (groups: readonly TerminalGroup[]): string[] =>
+export const visibleIds = (
+  groups: readonly TerminalGroup[],
+  within: (run: readonly HostedSession[]) => string[] = (run) => run.map((s) => s.id),
+): string[] =>
   groups.flatMap((g) => {
     if (g.collapsed) return [];
-    if (!g.folders) return g.sessions.map((s) => s.id);
+    if (!g.folders) return within(g.sessions);
     return [
-      ...(g.loose ?? []).map((s) => s.id),
-      ...g.folders.flatMap((f) => (f.collapsed ? [] : f.sessions.map((s) => s.id))),
+      ...within(g.loose ?? []),
+      ...g.folders.flatMap((f) => (f.collapsed ? [] : within(f.sessions))),
     ];
   });
 

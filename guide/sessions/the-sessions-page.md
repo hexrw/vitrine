@@ -3,7 +3,7 @@ title: The Sessions page
 summary: The list of the sessions Vitrine runs, how to group, order and filter it, and what each row shows.
 section: Sessions
 order: 230
-keywords: [sessions page, session list, list, rows, group, order, filter, needs you, cache ring, context, menu, right click, keys, terminals page]
+keywords: [sessions page, session list, list, rows, group, order, filter, needs you, cache ring, context, menu, right click, keys, terminals page, thread, branch, branches, fork, forked session, sent by, another session, who typed]
 ---
 
 The Sessions page lists the sessions Vitrine runs on the left and shows the open one beside it. It is the page Vitrine opens on (the setting **Opens on**).
@@ -27,9 +27,22 @@ The Sessions page lists the sessions Vitrine runs on the left and shows the open
 - How full its context is, and a dot for what happened since you last looked.
 - **Running elsewhere: close it there first** when its Claude Code runs in another terminal.
 
+## Threads: a session and its branches
+
+A branch is a copy of a session's conversation that goes on as a session of its own; the original stays as it was. **Branch** in a session's menu makes one ([Branch a session](branch-a-session.md)); so does Claude Code with `/branch`, or when started with `--fork-session`. A session and its branches together are a thread.
+
+- The branches fold under their session, behind a line that counts them ("2 branches"). Press the line, or Enter or Space on it, to open or fold them. Folded, it also says how many work or need you.
+- A thread is folded unless you have one of its sessions open, or a branch was made since you last looked. What you fold or open by hand stays so in this browser. A filter shows every branch it matched.
+- A branch you put in another group stays there, with "branch of" and its session's title under it. Moving a session into a group takes the branches under it along.
+- On a branch's page and in its bar, **Branched from** leads to the session it came from; that session lists its **Branches**. A session made on another computer, or removed, shows as "a session Vitrine does not have".
+
 ## Actions
 
 Every action is in the row's menu: right-click, the menu key or Shift+F10, a long press, or the row's "more" button. **Wake** or **Stop**, **Compact**, **Keep awake**, **Rename**, **New session here**, **Mark as read**, **Done** or **Bring back**, **Copy** and **Remove**. With several rows chosen (Cmd or Ctrl click, Shift click, or x), the menu acts on all of them. The palette (⌘K) has the same for the open session.
+
+## When one session types into another
+
+When a session sends a prompt or keys to another one with a command, the chat says **Sent by the session** and its title above that prompt, the other session's Activity lists it, and the **Inbox** gets one notice for the two of them with a count (none when it started that session itself). Vitrine shows this and stops nothing: a program that wants to hide who it is still can.
 
 ## Keys
 

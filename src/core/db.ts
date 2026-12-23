@@ -745,6 +745,28 @@ export const MIGRATIONS: readonly Migration[] = [
      scope TEXT NOT NULL DEFAULT 'global', created_at INTEGER NOT NULL DEFAULT 0,
      updated_at INTEGER NOT NULL DEFAULT 0, uses INTEGER NOT NULL DEFAULT 0, used_at INTEGER);
    CREATE INDEX IF NOT EXISTS saved_prompts_scope ON saved_prompts (scope);`,
+  // Threads (src/core/session-links.ts; docs/sessions.md, "Threads"): which session a branch was
+  // copied from, and which transcripts' heads were read for it, so each is read once. Tables of
+  // their own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS session_links (
+     session_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL, root_id TEXT NOT NULL, at_uuid TEXT,
+     kind TEXT NOT NULL DEFAULT 'branch', learned TEXT NOT NULL DEFAULT 'transcript',
+     made_by TEXT, made_by_ref TEXT, created_at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS session_links_parent ON session_links (parent_id);
+   CREATE INDEX IF NOT EXISTS session_links_root ON session_links (root_id);
+   CREATE TABLE IF NOT EXISTS lineage_reads (
+     session_id TEXT PRIMARY KEY, read_at INTEGER NOT NULL DEFAULT 0);`,
+  // What was sent to a hosted session by command, and who sent it (src/core/session-sends.ts;
+  // docs/sessions.md, "Sent by command"): the target, the command, the caller its environment
+  // named, a prompt's hash and the transcript's item it was found as, the names of keys. A table of
+  // its own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS session_sends (
+     id TEXT PRIMARY KEY, hosted_id TEXT NOT NULL DEFAULT '', session_id TEXT,
+     via TEXT NOT NULL DEFAULT 'prompt', sender TEXT NOT NULL DEFAULT 'session',
+     from_session_id TEXT, from_hosted_id TEXT, from_title TEXT, text_hash TEXT, keys TEXT,
+     item_id TEXT, created_at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS session_sends_hosted ON session_sends (hosted_id, created_at);
+   CREATE INDEX IF NOT EXISTS session_sends_session ON session_sends (session_id, created_at);`,
 ];
 
 /** removed_sessions' columns of step 47, each added when missing. */

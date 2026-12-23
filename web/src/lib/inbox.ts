@@ -132,3 +132,12 @@ export function namedLines(
     rest: (n.body ?? '').split('\n').slice(n.members.length).join('\n').trim() || null,
   };
 }
+
+/** The session that sent a notice about something else, with its page; null for every other. */
+export function senderOfNotice(
+  n: Pick<InboxNotification, 'from' | 'fromSession' | 'about'>,
+): { label: string; path: string } | null {
+  if (n.from !== 'session' || !n.fromSession) return null;
+  if (n.about?.type === 'session' && n.about.id === n.fromSession.id) return null;
+  return { label: n.fromSession.label, path: `/s/${encodeURIComponent(n.fromSession.id)}` };
+}

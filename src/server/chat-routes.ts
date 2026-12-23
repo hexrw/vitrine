@@ -56,6 +56,7 @@ import { locateTranscript } from '../core/indexer.ts';
 import { unarchive } from '../core/lifecycle.ts';
 import { claudeDir, listenHost, listenPort } from '../core/paths.ts';
 import { readScreenDialog } from '../core/screen-dialog.ts';
+import { withSenders } from '../core/session-sends.ts';
 import { isVitrineFolder, readLive } from '../core/sessions.ts';
 import * as store from '../core/store.ts';
 import { call } from '../daemon/client.ts';
@@ -80,6 +81,7 @@ import type {
   ChatRequest,
   ChatScreenResponse,
   ChatWithdrawResponse,
+  ConversationResponse,
   HostedAutoAccept,
   HostedSession,
   ScreenDialog,
@@ -276,14 +278,18 @@ export function chatRoutes(
     if (!SESSION_ID.test(id)) return c.json({ error: 'no such session' }, 404);
     const locate = locator(db, id);
     const before = c.req.query('before');
-    if (before !== undefined) return c.json(olderConversation(id, Number(before), { locate }));
+    // A prompt another session sent by command says so (src/core/session-sends.ts).
+    const signed = (answer: ConversationResponse): ConversationResponse => ({
+      ...answer,
+      items: withSenders(db, id, answer.items),
+    });
+    if (before !== undefined) {
+      return c.json(signed(olderConversation(id, Number(before), { locate })));
+    }
     const after = Number(c.req.query('after') ?? 0);
-    return c.json(
-      conversation(id, Number.isFinite(after) ? after : 0, {
-        locate,
-        call: c.req.query('call') ?? null,
-      }),
-    );
+    const call = c.req.query('call') ?? null;
+    const answer = conversation(id, Number.isFinite(after) ? after : 0, { locate, call });
+    return c.json(call === null ? signed(answer) : answer);
   });
 
   // Where words are in the conversation, read back from the end (or from `before`).

@@ -7,6 +7,7 @@ import {
   inboxCounts,
   namedLines,
   parseInboxSearch,
+  senderOfNotice,
   stepTo,
   stripNotices,
   toastKey,
@@ -180,5 +181,27 @@ describe('a notice several folded into', () => {
   test('any other notice, and one from an older server, keeps its text as it is', () => {
     expect(namedLines(note('one', 0, { body: 'A\nB' }))).toBeNull();
     expect(namedLines(note('none', 0, { body: 'A', members: [] }))).toBeNull();
+  });
+});
+
+describe('the session that sent a notice', () => {
+  const cart = { id: 's-cart', label: 'Fix the cart' };
+  const about = (id: string): InboxNotification['about'] => ({
+    type: 'session',
+    id,
+    label: id,
+    path: `/s/${id}`,
+  });
+
+  test('about another session: its name and its page', () => {
+    const n = note('sent', 0, { from: 'session', fromSession: cart, about: about('s-docs') });
+    expect(senderOfNotice(n)).toEqual({ label: 'Fix the cart', path: '/s/s-cart' });
+  });
+
+  test('about itself, from Vitrine or from a session that is gone: none', () => {
+    const own = { from: 'session', fromSession: cart, about: about('s-cart') } as const;
+    expect(senderOfNotice(note('own', 0, own))).toBeNull();
+    expect(senderOfNotice(note('app', 0, { from: 'vitrine', fromSession: null }))).toBeNull();
+    expect(senderOfNotice(note('gone', 0, { from: 'session', fromSession: null }))).toBeNull();
   });
 });

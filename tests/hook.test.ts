@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join, resolve } from 'node:path';
 import { ICON_NOTE, TODO_NOTE_MAX } from '../src/cli/hook.ts';
 import { type Db, open } from '../src/core/db.ts';
+import { createHosted, getHosted, TERMINAL_ENV, updateHosted } from '../src/core/hosted.ts';
 import {
   MASTER_CLAIMED_NOTE,
   MASTER_FIRST_LINE,
@@ -12,6 +13,7 @@ import {
   recordSend,
 } from '../src/core/master-sends.ts';
 import { closeRecord, createRecord, updateRecord } from '../src/core/records.ts';
+import { parentOf } from '../src/core/session-links.ts';
 import { setSettings } from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
 import { DAY_MS, openOf } from '../src/core/todo.ts';
@@ -90,6 +92,27 @@ describe('session-start', () => {
       (await hook('session-start', { ...base('brand-new', 'SessionStart'), source: 'startup' }))
         .out,
     ).toBe('');
+  });
+
+  test('a fork in a hosted terminal is recorded as a branch of what ran there before', async () => {
+    const [before, after] = ['cart-prices', 'cart-prices-fork'];
+    // The hook's own parent stands for the terminal's process.
+    const row = createHosted(store$(), {
+      cwd: REPO,
+      claudeSessionId: before,
+      state: 'running',
+      origin: 'new',
+    });
+    updateHosted(store$(), row.id, { pid: process.pid });
+    const env = { [TERMINAL_ENV]: row.id };
+    const start = (sid: string, source: string) =>
+      hook('session-start', { ...base(sid, 'SessionStart'), source }, env);
+    expect((await start(before, 'resume')).code).toBe(0);
+    expect(parentOf(store$(), before)).toBeNull();
+    expect((await start(after, 'fork')).code).toBe(0);
+    expect(getHosted(store$(), row.id)?.claudeSessionId).toBe(after);
+    expect(parentOf(store$(), after)).toMatchObject({ parentId: before, learned: 'hook' });
+    updateHosted(store$(), row.id, { state: 'exited', pid: null });
   });
 
   test("injects a typed session's short card, at start and after compaction", async () => {
