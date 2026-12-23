@@ -16,6 +16,8 @@ export const CHAT = {
   overviewKey: 'V',
   /** The bar's switch between the three, by its accessible name ("chat or terminal" stays in it). */
   allViews: 'Overview, chat or terminal',
+  /** The same switch for a session that has no terminal (it runs through the Agent SDK). */
+  viewsNoTerminal: 'Overview or chat',
   /** The same switch in a session's menus (its row's and its bar's). */
   showChat: 'Show the chat',
   showTerminal: 'Show the terminal',
@@ -115,6 +117,8 @@ export const CHAT = {
     mode: (mode: string) => `Mode: ${mode}`,
     model: (model: string) => `Model: ${model}`,
     interrupt: 'Interrupted',
+    /** After a limit's line of a session through the Agent SDK. */
+    resets: (when: string) => `resets ${when}`,
   },
   /** A tool call, opened. */
   call: {
@@ -165,6 +169,10 @@ export const BOX = {
   placeholderBusy: 'Claude works: a message now waits its turn',
   placeholderAsleep: 'Sleeping: sending wakes it',
   send: 'Send',
+  /** While Claude works, for a session through the Agent SDK: beside Send, which waits its turn. */
+  sendNow: 'Send now',
+  sendNowHint: 'Interrupts what Claude does: it reads this at once',
+  sendNowEmpty: 'Nothing to send: write a message first.',
   /** Esc, as in the terminal: stops what Claude is doing. "Stop" is the session's own. */
   interrupt: 'Interrupt',
   interruptHint: 'Esc, as in the terminal',
@@ -189,6 +197,8 @@ export const BOX = {
   /** An interrupt before Claude answered: the message is back, as the terminal puts it back. */
   restored:
     'Interrupted before Claude answered: your message is back here, to change or send again.',
+  /** A waiting message taken back with Withdraw (QUEUE): it is here again. */
+  withdrawn: 'Taken back before Claude read it: your message is here, to change or send again.',
   sendFailed: 'Could not send',
   /** Files attached in the box, sent as @path. */
   attach: {
@@ -228,6 +238,14 @@ export const BOX = {
     placeholderBusy: 'Write the next message…',
     placeholderHeld: 'Waits here: screen open',
   },
+} as const;
+
+/** Messages sent through the Agent SDK that Claude has not read yet, above the box. */
+export const QUEUE = {
+  list: 'Messages waiting their turn',
+  count: (n: number) => (n === 1 ? '1 message waits its turn' : `${n} messages wait their turn`),
+  withdraw: 'Withdraw',
+  withdrawHint: 'Take it back before Claude reads it; it goes into the box',
 } as const;
 
 /**
@@ -386,6 +404,14 @@ export const CARD = {
   until: (time: string) => `Answer by ${time}, or in the terminal`,
   failed: 'Could not answer',
   gone: 'Already answered in the terminal.',
+  /** The same for a request of the Agent SDK, which only pages answer. */
+  goneSdk: 'Claude no longer waits on this.',
+  /** More than one request waits: which this is, of how many. */
+  nth: (n: number) => `1 of ${n}: the next one shows once this one is answered.`,
+  /** What the Agent SDK says of a request, under its heading. */
+  because: (reason: string) => `Why it asks: ${reason}`,
+  blockedPath: (path: string) => `For the path ${path}`,
+  askRule: (rule: string) => `Your own rule asks first: ${rule}`,
   /** A request that went without an answer here. */
   ended: {
     auto: 'Accepted by itself',
@@ -393,6 +419,12 @@ export const CARD = {
     elsewhere: 'Answered in the terminal',
     expired: 'No answer in time: the terminal still asks',
     lost: 'Vitrine restarted: answer in the terminal',
+  },
+  /** The same for a request of the Agent SDK, when the server gives no words of its own. */
+  endedSdk: {
+    elsewhere: 'Answered on another page',
+    expired: 'The turn was interrupted',
+    lost: 'Cut off by a restart',
   },
   answer: {
     allow: 'Allowed once',

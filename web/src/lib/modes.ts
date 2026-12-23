@@ -156,6 +156,7 @@ export const PALETTE = {
   'vault-export': 'vault',
   'vault-recovery-key': 'vault',
   // The chat's prompt box on screen: prepared and saved prompts, basic chat.
+  'prompt-send-now': 'both',
   'prompt-set-aside': 'both',
   'prompt-prepared': 'both',
   'prompt-saved': 'both',

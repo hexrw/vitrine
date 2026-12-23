@@ -49,6 +49,8 @@ const BUILT_IN = new Set(BUILT_IN_COMMANDS.map((c) => c.name));
 export function useMenuChoices(
   token: ComposerToken | null,
   cwd: string | null,
+  /** False without a terminal: a command that opens a screen of its own there is not offered. */
+  screens = true,
 ): { for: string; choices: MenuChoice[] | null } {
   const query = token?.query ?? '';
   const files = token?.kind === 'file' ? fileQuery(cwd, query) : null;
@@ -76,7 +78,7 @@ export function useMenuChoices(
       skills.data?.skills ?? [],
       skills.data?.sources ?? [],
       cwd,
-      BUILT_IN_COMMANDS,
+      screens ? BUILT_IN_COMMANDS : BUILT_IN_COMMANDS.filter((c) => c.screen !== true),
     );
     return menuCommands(list, query, BUILT_IN).map(
       (command): MenuChoice => ({

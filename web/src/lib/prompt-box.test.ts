@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { MASTER_DRAFT, masterBox, sessionBox } from './prompt-box';
+import type { BoxState } from './conversation';
+import { boxOffer, MASTER_DRAFT, masterBox, sessionBox } from './prompt-box';
+import { kindOffer } from './session-kind';
 
 describe('one prompt box, configured per page', () => {
   test("a session's chat: files after @, commands after /, attachments, history, its own draft, the terminal's input, the costly-send confirm on its send, prepared and saved prompts", () => {
@@ -10,9 +12,20 @@ describe('one prompt box, configured per page', () => {
       draft: 'h1',
       history: true,
       terminal: true,
+      now: false,
       cold: 'send',
       prepare: true,
       saved: true,
+    });
+  });
+
+  test('through the Agent SDK: the same box, no terminal’s input read, and Send now', () => {
+    const terminal = sessionBox('h1', kindOffer({ backing: 'terminal' }));
+    expect(terminal).toEqual(sessionBox('h1'));
+    expect(sessionBox('h1', kindOffer({ backing: 'chat' }))).toEqual({
+      ...terminal,
+      terminal: false,
+      now: true,
     });
   });
 
@@ -28,6 +41,7 @@ describe('one prompt box, configured per page', () => {
       draft: MASTER_DRAFT,
       history: false,
       terminal: false,
+      now: false,
       cold: 'extra',
       prepare: false,
       saved: false,
@@ -37,5 +51,43 @@ describe('one prompt box, configured per page', () => {
   test("the master's draft never takes a session's place", () => {
     expect(MASTER_DRAFT).not.toMatch(/^[0-9a-f-]{8,}$/);
     expect(sessionBox(MASTER_DRAFT).draft).toBe(MASTER_DRAFT);
+  });
+});
+
+describe('what the box does, by kind and state', () => {
+  const terminal = sessionBox('h1');
+  const sdk = sessionBox('h1', kindOffer({ backing: 'chat' }));
+  const at = (state: BoxState, empty = false, held = false) => ({ state, empty, held });
+
+  test('through the Agent SDK: Send, waiting its turn beside Send now, waking, or kept', () => {
+    const table: [BoxState, ReturnType<typeof boxOffer>][] = [
+      ['ready', { send: 'sends', now: null, interrupt: false }],
+      ['busy', { send: 'waits', now: 'ready', interrupt: true }],
+      // A card waits on the owner: the text stays, whichever send is pressed.
+      ['waiting', { send: null, now: null, interrupt: false }],
+      ['asleep', { send: 'wakes', now: null, interrupt: false }],
+      ['no-daemon', { send: null, now: null, interrupt: false }],
+      ['not-hosted', { send: null, now: null, interrupt: false }],
+    ];
+    for (const [state, offer] of table) expect(boxOffer(sdk, at(state))).toEqual(offer);
+  });
+
+  test('Send now shows while a turn runs, disabled with nothing written', () => {
+    expect(boxOffer(sdk, at('busy', true)).now).toBe('empty');
+    expect(boxOffer(sdk, at('ready', true)).now).toBeNull();
+  });
+
+  test('in a terminal and on the Master page: never Send now, the rest the same', () => {
+    for (const state of ['ready', 'busy', 'waiting', 'asleep'] as const) {
+      for (const box of [terminal, masterBox()]) {
+        expect(boxOffer(box, at(state))).toEqual({ ...boxOffer(sdk, at(state)), now: null });
+      }
+    }
+    // A screen of Claude Code's own is open there: nothing goes, Interrupt stays.
+    expect(boxOffer(terminal, at('busy', false, true))).toEqual({
+      send: null,
+      now: null,
+      interrupt: true,
+    });
   });
 });

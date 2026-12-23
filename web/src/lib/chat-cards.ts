@@ -47,9 +47,62 @@ export function suggestionWords(s: ChatSuggestion): { label: string; where: stri
   return { label: CARD.always.other(s.type), where };
 }
 
-/** What became of a request, in a few words. */
+/** It comes from the Agent SDK: only pages answer it, no time runs out, no terminal shows it. */
+const fromSdk = (r: Pick<ChatRequest, 'source'>): boolean => r.source === 'sdk';
+
+/** The card's heading: the server's whole question when it gives one, else made from the tool. */
+export function cardHeading(r: ChatRequest): string {
+  if (r.title) return r.title;
+  if (r.kind === 'question') return CARD.questions(r.questions?.length ?? 0);
+  return r.kind === 'plan' ? CARD.plan : CARD.asks(r.tool);
+}
+
+/** What the Agent SDK says of a request, a line each under its heading; none for a hook's. */
+export function cardNotes(r: ChatRequest): string[] {
+  const out: string[] = [];
+  const said = new Set([r.title, r.detail, r.target].map((t) => t?.trim()));
+  const description = r.description?.trim();
+  // The server's own heading ("Read file: notes.txt") may hold it already.
+  if (description && !said.has(description) && !r.title?.includes(description)) {
+    out.push(description);
+  }
+  if (r.decisionReason) out.push(CARD.because(r.decisionReason));
+  if (r.blockedPath && !said.has(r.blockedPath.trim())) out.push(CARD.blockedPath(r.blockedPath));
+  const rule = r.matchedAskRule;
+  if (rule) {
+    out.push(
+      CARD.askRule(rule.ruleContent ? `${rule.toolName}(${rule.ruleContent})` : rule.toolName),
+    );
+  }
+  return out;
+}
+
+/**
+ * The card's last line: for a hook's request, that the terminal shows the same question; for the
+ * Agent SDK's, which of how many this is (`pending`, the live state's count), else nothing.
+ */
+export function cardFoot(r: ChatRequest, pending: number | undefined): string | null {
+  if (!fromSdk(r)) return CARD.terminalToo;
+  return pending !== undefined && pending > 1 ? CARD.nth(pending) : null;
+}
+
+/** Told on an answer that came too late: how the request ended, where the server knows. */
+export function goneWords(r: ChatRequest, ended: ChatRequestEnd | null): string {
+  if (!fromSdk(r)) return CARD.gone;
+  return ended ? endWords(ended) : CARD.goneSdk;
+}
+
+/** Whether a request ended with an answer (a check), not by itself. A hook's always shows one. */
+export const endedAnswered = (ended: ChatRequestEnd): boolean =>
+  ended.source !== 'sdk' || ended.how === 'answered' || ended.how === 'auto';
+
+/** What became of a request, in a few words: the server's own where it gives them. */
 export function endWords(ended: ChatRequestEnd): string {
   const answer = ended.answer;
+  if (ended.how !== 'answered' && ended.how !== 'auto') {
+    if (ended.why) return ended.why;
+    if (ended.source === 'sdk') return CARD.endedSdk[ended.how];
+  }
   if (ended.how === 'auto') {
     const rule = ended.rule ? CARD.auto.rule[ended.rule] : null;
     return rule ? `${CARD.ended.auto}: ${rule}` : CARD.ended.auto;
@@ -81,7 +134,8 @@ export type CardState =
 /**
  * The card a page shows: the request held now; else, when the one it showed before is gone with
  * no end the server knows of and Claude still waits, that one as lost (answer in the terminal);
- * else how the last request ended, for a while.
+ * else how the last request ended, for a while. One of the Agent SDK's is never lost: the daemon
+ * holds it through a restart of the server, and no terminal could answer it.
  */
 export function cardState(
   shown: ChatRequest | null,
@@ -89,13 +143,18 @@ export function cardState(
   waiting: boolean,
 ): CardState {
   if (live?.request) return { kind: 'request', request: live.request };
-  if (shown && waiting && live?.ended?.id !== shown.id) return { kind: 'lost', request: shown };
+  if (shown && !fromSdk(shown) && waiting && live?.ended?.id !== shown.id) {
+    return { kind: 'lost', request: shown };
+  }
   if (live?.ended) return { kind: 'ended', ended: live.ended };
   return null;
 }
 
-/** Whole seconds left before a request is accepted by itself; null when it will not be. */
+/**
+ * Whole seconds left before a request is accepted by itself; null when it will not be, as one kept
+ * for a person never is.
+ */
 export function autoSecondsLeft(request: ChatRequest, now: number): number | null {
-  if (!request.auto) return null;
+  if (!request.auto || request.autoNever) return null;
   return Math.max(0, Math.ceil((request.auto.at - now) / 1000));
 }

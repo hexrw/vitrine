@@ -19,6 +19,7 @@ import type {
   ChatPromptResponse,
   ChatRequest,
   ChatScreenResponse,
+  ChatWithdrawResponse,
   ConversationFindResponse,
   ConversationResponse,
   HostedAutoAccept,
@@ -179,11 +180,20 @@ export function useChatRequests(enabled = true) {
 
 // ------------------------------------------------------------------ writes
 
-/** A prompt, with the press's one-time id: the server types it once per id. */
-export const sendPrompt = (hostedId: string, text: string, sendId?: string) =>
+/**
+ * A prompt, with the press's one-time id: the server types it once per id. `now`: it interrupts
+ * the turn that runs (Send now, a session through the Agent SDK).
+ */
+export const sendPrompt = (hostedId: string, text: string, sendId?: string, now = false) =>
   hostedApi<ChatPromptResponse>(`/${enc(hostedId)}/chat/prompt`, {
     method: 'POST',
-    body: jsonBody({ text, sendId } satisfies ChatPromptRequest),
+    body: jsonBody({ text, sendId, ...(now ? { now } : {}) } satisfies ChatPromptRequest),
+  });
+
+/** A message that waits its turn, taken back (the Agent SDK); refused once Claude read it. */
+export const withdrawQueued = (hostedId: string, uuid: string) =>
+  hostedApi<ChatWithdrawResponse>(`/${enc(hostedId)}/chat/queued/${enc(uuid)}`, {
+    method: 'DELETE',
   });
 
 export const interruptSession = (hostedId: string) =>

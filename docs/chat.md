@@ -175,6 +175,19 @@ Its subscriber (`src/server/sdk-sessions.ts`, [sessions.md](sessions.md#the-serv
 - **Accepting by itself** counts from when the request reached the daemon, so it goes on over a restart of the server. A request the owner kept for a person (Don't accept), or whose answer failed, is remembered in `sdk-kept.json` in the data folder and never accepted by itself. It never accepts what matches the owner's own ask rule or needs a deliberate answer.
 - **After a restart of the server** the cards come back from the daemon with their age.
 
+**On the page** the same card shows them, worded by `lib/chat-cards.ts`: the heading is the server's (`title`), then what the SDK says of the request (its description, why it asks, the path, the owner's own ask rule), each once; Always only where there is a suggestion; Deny first when the SDK asks for that (`defaultToNo`); "1 of N" from `sdk.pending` in place of the line about the terminal. An end shows the server's `why`, else words that name no terminal and no time limit, and such a request is never "lost". The state's `lines` (an error, a retry, a limit, "The turn was interrupted") show as quiet lines among the rows, by time (`lib/chat-lines.ts`); one the transcript notes itself, an interrupt or a compaction, is not said twice.
+
+**The box** (`boxOffer` in `lib/prompt-box.ts`):
+
+| State | Send | Beside it |
+|---|---|---|
+| Idle | Sends | |
+| A turn runs | Waits its turn | Send now (⌥Enter; in the "+" sheet on a phone; in the palette), Interrupt |
+| A card waits | Off: "Claude waits on a dialog: answer it first."; the text stays | |
+| Asleep | Wakes the session and sends | |
+
+What waits shows above the box (`lib/chat-queue.ts`): a row each with Withdraw when the state lists them, else "2 messages wait their turn". A prompt in a row is not also a bubble in the conversation. Withdraw puts the text back into the box; refused, the row shows the server's words until the state no longer lists it. Slash commands that open a screen in a terminal are not in the / menu.
+
 **Queued messages and Send now.** A prompt sent while a turn runs goes through the daemon's `prompt` as always, which queues it. `now: true` in the body of `POST .../chat/prompt` interrupts the turn with it instead (`sdkSend`, answered with the message's `uuid`); a session in a terminal refuses it (409). The live state's `sdk.queuedCount` says how many wait, and `sdk.queued` which (`uuid`, `text`) when the daemon lists them. `DELETE /api/hosted-sessions/:id/chat/queued/:uuid` takes one back; Claude Code reads a queued message almost at once, so the daemon mostly refuses, and its words are the 409's.
 
 ## Accepting prompts by itself
@@ -336,6 +349,7 @@ Once, after a release, `/status` sent from the chat left the page "Idle" with no
 | `src/core/screen-dialog.ts`, `web/src/lib/screen-notice.ts`, `features/chat/screen-notice.tsx` | A screen of Claude Code's own read from the terminal; what the chat says about it; the notice. Tests: `tests/screen-dialog.test.ts` on the real screens in `tests/claude-screens/` (capture a new release's with `vitrine session read <id>` while the screen shows, and replace the folder and the account's details), `web/src/lib/screen-notice.test.ts`, the screen step of `tests/e2e/chat.e2e.ts` (the fake `claude` draws `/status` and `/model` panels) |
 | `src/core/auto-accept.ts`, `src/shared/never-accept.ts` | Accepting prompts by itself: the verdict, the never list, the switch, the record and its Inbox notification |
 | `web/src/features/chat/` | The view, its rows, the prompt box, the cards, the switch, the session page's section |
+| `web/src/lib/session-kind.ts`, `chat-queue.ts`, `chat-lines.ts`, `features/chat/sdk-panel.tsx`, `queued-messages.tsx` | A session through the Agent SDK: what its page offers, the messages that wait, its lines, the panel in place of the terminal |
 | `web/src/lib/session-menu.ts` | The chat's entries among a session's menu entries (`showChat`/`showTerminal` with `terminals.view` T, `interrupt` with `terminals.interrupt` Esc, `autoAccept`), drawn by every session menu and the palette; `features/terminal/session-menu.tsx` runs each one's function (`view`, `interrupt`, `autoAccept` of the Sessions page's actions) |
 | `web/src/lib/conversation.ts`, `chat-cards.ts`, `glossary-chat.ts`, `web/src/api/chat.ts` | The page's logic, words and calls |
 | `web/src/lib/prepared-prompts.ts`, `features/conversation/prepared-list.tsx`, `box-actions.ts` | Prepared prompts: the list's operations and menu, the list at the box, the box's palette entries |

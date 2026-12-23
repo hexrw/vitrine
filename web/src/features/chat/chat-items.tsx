@@ -5,7 +5,14 @@
 // compaction, /clear, a mode or model change and a stop. Text from the transcript is untrusted:
 // Markdown goes through the sanitising renderer, everything else is text, images come only from
 // the session's own transcript by position.
-import type { ChatCallItem, ChatItem, ChatNoteItem, ChatPromptItem, ToolCall } from '@shared/types';
+import type {
+  ChatCallItem,
+  ChatItem,
+  ChatLiveLine,
+  ChatNoteItem,
+  ChatPromptItem,
+  ToolCall,
+} from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlarmClock,
@@ -40,7 +47,7 @@ import { BOX, CHAT, MODE_WORDS, NEXT } from '@/lib/glossary-chat';
 import { hookNotesView } from '@/lib/hook-notes';
 import { contextParts } from '@/lib/next-prompt';
 import { cn } from '@/lib/utils';
-import { wakeUpPrompt } from '@/lib/wake-ups';
+import { wakeUpPrompt, whenWords } from '@/lib/wake-ups';
 
 const DiffViewer = lazy(loadDiffViewer);
 
@@ -340,6 +347,26 @@ export function NoteLine({ item }: { item: ChatNoteItem }) {
     >
       {words}
       {item.at !== null && <span className="tabular-nums"> · {clock(item.at)}</span>}
+    </p>
+  );
+}
+
+const LINE_TONES: Record<ChatLiveLine['level'], string> = {
+  error: 'text-destructive',
+  warning: 'text-waiting-ink',
+  info: 'text-muted-foreground',
+};
+
+/** An error, a retry, a limit or an interrupted turn of a session through the Agent SDK. */
+export function SystemLine({ line, now }: { line: ChatLiveLine; now: number }) {
+  return (
+    <p
+      data-chat-line={line.about}
+      className={cn('px-6 text-center text-xs leading-5', LINE_TONES[line.level])}
+    >
+      {line.text}
+      {line.resetsAt != null && `, ${CHAT.note.resets(whenWords(line.resetsAt, now))}`}
+      <span className="text-muted-foreground tabular-nums"> · {clock(line.at)}</span>
     </p>
   );
 }

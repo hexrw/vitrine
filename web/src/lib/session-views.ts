@@ -11,13 +11,24 @@ export type SessionView = SessionDefaultView | 'overview';
 /**
  * The same views as menu entries, for the header's one menu on a phone (docs/web.md, "On a
  * phone"): Overview (when the session's Claude session is known), Chat and Terminal, the one in
- * view checked.
+ * view checked. `noTerminal`: why it has no Terminal, which then shows disabled
+ * (lib/session-kind.ts).
  */
-export function viewEntries(view: SessionView, overview: boolean): MenuEntry<SessionView>[] {
+export function viewEntries(
+  view: SessionView,
+  overview: boolean,
+  noTerminal: string | null = null,
+): MenuEntry<SessionView>[] {
   const all: MenuEntry<SessionView>[] = [
     { id: 'overview', label: CHAT.overview, group: 'open', checked: view === 'overview' },
     { id: 'chat', label: CHAT.chat, group: 'open', checked: view === 'chat' },
-    { id: 'terminal', label: CHAT.terminal, group: 'open', checked: view === 'terminal' },
+    {
+      id: 'terminal',
+      label: CHAT.terminal,
+      group: 'open',
+      checked: view === 'terminal',
+      ...(noTerminal ? { disabled: noTerminal } : {}),
+    },
   ];
   return overview || view === 'overview' ? all : all.slice(1);
 }

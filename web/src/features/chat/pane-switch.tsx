@@ -61,6 +61,7 @@ export function PaneSwitch({
   onView,
   onOverview = null,
   keyView = null,
+  terminal = true,
   wordsClass = '@max-6xl/pane:sr-only',
 }: {
   view: SessionView;
@@ -69,17 +70,28 @@ export function PaneSwitch({
   onOverview?: (() => void) | null;
   /** On the Overview: the view T opens (as this browser left it), so it names its key. */
   keyView?: PaneView | null;
+  /** False: the session has no terminal (lib/session-kind.ts), so the switch offers none. */
+  terminal?: boolean;
   /** When the words give way to the icons: by the pane's width in a pane, the window's in the header. */
   wordsClass?: string;
 }) {
-  const keyOf = (pane: PaneView) => (view === 'overview' && keyView !== pane ? undefined : 't');
+  const keyOf = (pane: PaneView) =>
+    view === 'overview' ? (keyView === pane ? 't' : undefined) : terminal ? 't' : undefined;
+  // The chat alone: nothing to switch to.
+  if (!terminal && !onOverview && view !== 'overview') return null;
   return (
     <ToggleGroup
       type="single"
       size="sm"
       variant="default"
       spacing={0.5}
-      aria-label={onOverview || view === 'overview' ? CHAT.allViews : CHAT.views}
+      aria-label={
+        !terminal
+          ? CHAT.viewsNoTerminal
+          : onOverview || view === 'overview'
+            ? CHAT.allViews
+            : CHAT.views
+      }
       value={view}
       onValueChange={(value) => {
         if (isView(value)) onView(value);
@@ -110,16 +122,18 @@ export function PaneSwitch({
         <MessageSquare aria-hidden="true" />
         <span className={wordsClass}>{CHAT.chat}</span>
       </ToggleGroupItem>
-      <ToggleGroupItem
-        value="terminal"
-        onKeyDown={moveFocusNow}
-        aria-keyshortcuts={keyOf('terminal')}
-        title={keyOf('terminal') ? `${CHAT.terminal} (${CHAT.switchKey})` : CHAT.terminal}
-        className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
-      >
-        <SquareTerminal aria-hidden="true" />
-        <span className={wordsClass}>{CHAT.terminal}</span>
-      </ToggleGroupItem>
+      {terminal && (
+        <ToggleGroupItem
+          value="terminal"
+          onKeyDown={moveFocusNow}
+          aria-keyshortcuts={keyOf('terminal')}
+          title={keyOf('terminal') ? `${CHAT.terminal} (${CHAT.switchKey})` : CHAT.terminal}
+          className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
+        >
+          <SquareTerminal aria-hidden="true" />
+          <span className={wordsClass}>{CHAT.terminal}</span>
+        </ToggleGroupItem>
+      )}
     </ToggleGroup>
   );
 }

@@ -150,6 +150,7 @@ import {
   searchSize,
   stillChosen,
 } from '@/lib/resume-list';
+import { kindRefusal } from '@/lib/start-options';
 import {
   promptFollows,
   promptIsTickets,
@@ -789,6 +790,8 @@ function NewTab({
   const startOptions = useStartOptions();
   const busy = createWorktree.isPending || create.isPending;
   const error = createWorktree.error ?? create.error;
+  // Refused for what it runs in: said under that row, while the row shows.
+  const refusal = startOptions.runsIn && !createWorktree.error ? kindRefusal(create.error) : null;
   const ready =
     !!cwd && !busy && !baseChecking && !baseProblem && (mode === 'other' || (!!project && !!where));
   // A session runs or sleeps in the worktree chosen: opening it is what Enter does; another one
@@ -1082,14 +1085,14 @@ function NewTab({
                   )}
                 </Field>
                 <Trust id={ids.trust} checked={trust} onChange={setTrust} />
-                <StartOptionsPart state={startOptions} />
+                <StartOptionsPart state={startOptions} refusal={refusal} />
               </>
             )}
           </div>
         </Part>
       )}
 
-      {error && (
+      {error && !refusal && (
         <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-destructive text-sm">
           {error.message}
         </p>
@@ -1464,6 +1467,8 @@ function ResumeTab({
   const create = useCreateHosted();
   const createWorktree = useCreateWorktree();
   const startOptions = useStartOptions();
+  // Refused for what it runs in: said under that row, while the row shows.
+  const refusal = startOptions.runsIn && !createWorktree.error ? kindRefusal(create.error) : null;
 
   const mode = modeOn('resume', choice.mode);
   const scope = resumeScope(
@@ -1852,10 +1857,10 @@ function ResumeTab({
             />
           </Field>
           <Trust id={ids.trust} checked={trust} onChange={setTrust} />
-          <StartOptionsPart state={startOptions} />
+          <StartOptionsPart state={startOptions} refusal={refusal} />
         </>
       )}
-      {(createWorktree.error ?? create.error) && (
+      {(createWorktree.error ?? create.error) && !refusal && (
         <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-destructive text-sm">
           {(createWorktree.error ?? create.error)?.message}
         </p>

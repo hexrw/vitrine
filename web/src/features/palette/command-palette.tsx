@@ -10,6 +10,7 @@ import {
   Cable,
   CalendarDays,
   ChartColumn,
+  ChevronsUp,
   ChevronsUpDown,
   CircleDot,
   CloudDownload,
@@ -740,6 +741,17 @@ export default function CommandPalette({
         ]
       : []),
     // The chat's prompt box on screen (features/conversation/box-actions.ts): its own functions.
+    ...(box?.sendNow
+      ? [
+          {
+            id: 'prompt-send-now',
+            label: box.sendNow.label,
+            words: box.sendNow.words,
+            icon: ChevronsUp,
+            run: runBox(box.sendNow.run),
+          },
+        ]
+      : []),
     ...(box?.setAside
       ? [
           {

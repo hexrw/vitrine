@@ -1,0 +1,88 @@
+// What a session's page offers by what the session runs in (HostedBacking; docs/web.md, "A
+// session's page by kind"): one in a terminal has both views and everything that reads its
+// terminal; one through the Agent SDK has its chat, and nothing that needs a terminal. The one
+// place the page asks: it reads the answer, never the record's `backing`. Plain data.
+import { BACKINGS } from '@shared/start-options';
+import type { HostedBacking, HostedSession, SessionDefaultView } from '@shared/types';
+import { RUNS_IN } from './glossary-terminal';
+import { resumeCommand } from './names';
+
+export interface KindOffer {
+  /**
+   * The Terminal view: mounted with its socket, offered by the switch, T and the menus. False:
+   * neither ever is, so nothing the page does can ask the daemon for a screen.
+   */
+  terminal: boolean;
+  /**
+   * Claude Code's own screen and input box are read: the notice of a screen the chat cannot draw,
+   * the note that the input box holds unsent text, a prompt an interrupt puts back there.
+   */
+  screen: boolean;
+  /** Replies come through the chat view's hooks, so the chat says when those do not work. */
+  hooks: boolean;
+  /** Opening it while it sleeps wakes it; false: only a message or Wake does. */
+  wakeOnOpen: boolean;
+  /** The prompt box offers Send now, which interrupts the turn that runs. */
+  sendNow: boolean;
+}
+
+const IN_A_TERMINAL: KindOffer = {
+  terminal: true,
+  screen: true,
+  hooks: true,
+  wakeOnOpen: true,
+  sendNow: false,
+};
+const THROUGH_THE_SDK: KindOffer = {
+  terminal: false,
+  screen: false,
+  hooks: false,
+  wakeOnOpen: false,
+  sendNow: true,
+};
+
+/** A record as far as its kind goes; absent (no record, an older server's): a terminal. */
+type OfKind = { backing?: HostedBacking } | null | undefined;
+
+/** It runs through the Agent SDK, with no terminal. */
+export const throughSdk = (s: OfKind): boolean => s?.backing === 'chat';
+
+export const kindOffer = (s: OfKind): KindOffer =>
+  throughSdk(s) ? THROUGH_THE_SDK : IN_A_TERMINAL;
+
+/** Why an action on its terminal cannot run, as its entry says it; null for one in a terminal. */
+export const noTerminal = (s: OfKind): string | null => (throughSdk(s) ? RUNS_IN.noTerminal : null);
+
+/** The view the pane shows, of the one asked for: the chat where there is no terminal. */
+export const paneOf = (s: OfKind, asked: SessionDefaultView): SessionDefaultView =>
+  kindOffer(s).terminal ? asked : 'chat';
+
+/** Its mark on a row and a card, by name; null for a session in a terminal, which has none. */
+export const kindMark = (s: OfKind): string | null => (throughSdk(s) ? RUNS_IN.sdk : null);
+
+/** The fact under a session's folder ("Runs in: The Agent SDK"); null for one in a terminal. */
+export function runsInLine(s: OfKind): string | null {
+  if (!throughSdk(s)) return null;
+  const label = BACKINGS.find((b) => b.value === 'chat')?.label ?? '';
+  return `${RUNS_IN.label}: ${label}`;
+}
+
+/**
+ * The command that goes on with it in a terminal outside Vitrine: only while it sleeps here (two
+ * processes would write one conversation), its Claude session is known and it runs nowhere else.
+ */
+export function continueCommand(
+  s: Pick<HostedSession, 'backing' | 'state' | 'claudeSessionId' | 'cwd' | 'liveElsewhere'>,
+): string | null {
+  if (!throughSdk(s) || s.state === 'running' || s.liveElsewhere === true) return null;
+  return s.claudeSessionId ? resumeCommand({ id: s.claudeSessionId, cwd: s.cwd }) : null;
+}
+
+/**
+ * The Claude sessions that run through the Agent SDK, for the board's cards, which are Claude
+ * sessions. A list, so the same one read again draws no card again.
+ */
+export const sdkSessionIds = (
+  sessions: readonly Pick<HostedSession, 'backing' | 'claudeSessionId'>[],
+): string[] =>
+  sessions.flatMap((s) => (throughSdk(s) && s.claudeSessionId ? [s.claudeSessionId] : []));

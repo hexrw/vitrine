@@ -161,6 +161,8 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
         ...sessionMenu(hosted(), ctx()),
         ...sessionMenu(hosted(), ctx({ open: true, list: 'shown' })),
         ...sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, view: 'terminal' })),
+        // Through the Agent SDK: its terminal's entries disabled with why (lib/session-kind.ts).
+        ...sessionMenu(hosted({ backing: 'chat' }), ctx({ open: true, view: 'chat' })),
         ...sessionMenu(hosted({ state: 'sleeping', status: null }), ctx()),
         ...sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx()),
         ...sessionMenu(
