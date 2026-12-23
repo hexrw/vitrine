@@ -433,6 +433,8 @@ test.describe('on a phone', () => {
   }) => {
     await onOwnSession(page, 'sdk-elicit-phone', async () => {
       await page.setViewportSize({ width: 393, height: 852 });
+      // The phone's page draws the box again: what is typed before that goes with the old one.
+      await expect(page.locator('[data-session-menu]')).toBeVisible();
       const chat = page.locator('[data-chat-view]');
       const line = chat.locator('[data-card-line]');
       const sheet = page.locator('[data-card-sheet="open"]');
