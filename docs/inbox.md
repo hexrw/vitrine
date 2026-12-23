@@ -39,6 +39,8 @@ Stored in `notifications` (migration 19):
 
 **Folding.** A raise with a key that is stored already updates that row: the count grows, `latest_at` moves on, the title, body, severity and what it is about become the new raise's, and it is unread and not dismissed again. So a repeated event is one row however often it happens. `once: true` instead leaves a row with the key as it is (an event that stays true, such as a plugin behind its marketplace, is raised once per version, not every hour). A session's keys are stored as `s:<session>:<key>` and those sent from outside as `o:<key>`, so a sender folds only into its own notifications and never into Vitrine's.
 
+**Many at once.** What a restart finds to tell is at most one notification per kind: for the first minute after the server starts (`foldTogether`), the second one Vitrine raises of a kind turns the first into one with a count, a title for all of them (`togetherTitle`), the loudest one's severity and their titles as its body (eight, the rest counted); it points at their page. Sessions resumed by one daemon and plugin updates found by one check fold the same way whenever they are found (`raiseTogether`). Each one folded away is kept under its own key, dismissed, so what is raised once stays told. A paired device and the vault's notices always stand alone, as does what sessions and the API send.
+
 **Expiry.** The hourly sweep (`sweepInbox`, at start and every hour) removes notifications last raised longer ago than `inboxKeepDays` (default 30), dismissed or not, and the rate limit's old raises.
 
 **Muted kinds** (`inboxMuted`) are not stored at all: a raise returns `muted`. The setting lists the muted kinds, so a kind a later build adds comes in until the owner mutes it; its default is the kinds marked off.
@@ -107,7 +109,7 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `archived` | Archived | info | yes | `noteLifecycle`: one per sweep that archived sessions, untouched or with their folder gone |
 | `helper-limit` | Helper limit | notice | yes | The helper (`#noteCap`): the day's `helperDailyBudgetUsd` used up, once a day |
 | `master-checkin` | Check-in | info | yes | The master (`#checkInEnd` in `src/server/master/service.ts`): a check-in was posted in its chat; one key (`master-checkin`), so a newer one replaces it ([master.md](master.md), "Check-ins") |
-| `plugin-update` | Plugin update | info | yes | `notePluginUpdates`: an installed plugin behind its marketplace, once per plugin and version; at start and hourly |
+| `plugin-update` | Plugin update | info | yes | `notePluginUpdates`: an installed plugin behind its marketplace, once per plugin and version, several new ones as one; at start and hourly |
 | `cache` | Cache expiring | notice | no | `CacheWatch`: a session waiting on the owner with under ten minutes of prompt cache, each expiry once, folded by day per session; only while a page is open, every minute |
 | `store` | Store updated | info | yes | `noteSchema`: the store's schema moved on since this server last ran (`inboxSchemaSeen` in `settings`) |
 | `daemon` | Daemon restarted | notice | yes | `noteDaemon`: the daemon's start time differs from the one this server last saw (`inboxDaemonSeen`) |
