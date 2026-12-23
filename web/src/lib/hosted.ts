@@ -92,12 +92,22 @@ export interface HostedLook {
   needsYou: boolean;
 }
 
+/**
+ * Claude Code asks whether to trust the folder before it starts (docs/sessions.md, "The folder
+ * trust dialog"): answered in the terminal, and nothing is read or written before it is.
+ */
+export const asksTrust = (s: {
+  state: string;
+  status: string | null;
+  dialog?: string | null;
+}): boolean => s.state === 'running' && !s.status && s.dialog === 'trust';
+
 /** How a record's state reads: Claude's own status while it runs, sleeping (or waking) after. */
 export function hostedLook(s: HostedSession): HostedLook {
   if (s.state === 'running') {
     if (s.status === 'waiting') return { dot: 'waiting', label: NEEDS_YOU, needsYou: true };
     // Before Claude has a status: its folder trust dialog, or the login shell, waits on the owner.
-    if (!s.status && s.dialog === 'trust') {
+    if (asksTrust(s)) {
       return { dot: 'waiting', label: TERMINAL.asksTrust, needsYou: true };
     }
     if (!s.status && s.dialog === 'shell') {

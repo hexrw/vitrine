@@ -342,6 +342,8 @@ How the chat learns of a screen, and how late it can be:
 
 Once, after a release, `/status` sent from the chat left the page "Idle" with no notice for 12 s or more, and six repeats right after worked (0.8 to 3.3 s). The status could be that late through the folder's read being held back, a missed watch event or a failed read (now at most 1 s, 2 s and the next sweep); which of them it was, and why the screen read did not show the notice within a second meanwhile, is not known.
 
+**The folder trust dialog** comes before Claude has a status, so nothing above reads it: the record's `dialog` says it (`asksTrust` in `web/src/lib/hosted.ts`; [sessions.md](sessions.md#the-folder-trust-dialog)). While it shows, the chat has one block in place of the empty conversation (`features/chat/trust-note.tsx`): what Claude Code asks, and Show the terminal. The box is off with the same reason (`boxState`'s `trust`). Vitrine never answers it from the chat.
+
 ## What this route cannot do
 
 - Token by token text: lines come as Claude Code draws them, often a paragraph at a time. Thinking is not shown while it runs.

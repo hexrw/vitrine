@@ -46,6 +46,7 @@ export function phonePlaceholder(s: {
 }): string {
   if (s.page) return s.page;
   if (s.held) return BOX.phone.placeholderHeld;
+  if (s.state === 'trust') return BOX.placeholderTrust;
   if (s.state === 'busy') return BOX.phone.placeholderBusy;
   if (s.state === 'asleep') return BOX.placeholderAsleep;
   return BOX.placeholder;

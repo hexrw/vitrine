@@ -1214,6 +1214,55 @@ test('reading: a call shows it opens, JSON laid out, a diff with Copy in the cod
   expect(problems).toEqual([]);
 });
 
+test('a folder Claude Code asks to trust: the chat says so with the way to the terminal, its box off until it is answered there', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const parcels = join(dirname(shop), 'parcels');
+  mkdirSync(parcels, { recursive: true });
+  writeFileSync(join(parcels, '.untrusted'), '');
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: parcels, title: 'Parcel labels', cols: 100, rows: 30 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+  try {
+    await page.goto(`/sessions/${session.id}?pane=chat`);
+    const chat = page.locator('[data-chat-view]');
+    const note = chat.getByRole('region', {
+      name: 'Claude Code asks whether to trust this folder',
+    });
+    await expect(note).toContainText('You answer it in the terminal', { timeout: 15_000 });
+    await expect(chat).not.toContainText('No transcript yet');
+    const box = chat.getByRole('textbox', { name: 'Message Claude' });
+    await expect(box).toBeDisabled();
+    await expect(chat).toContainText('answer it in the terminal first');
+
+    // The button is the switch's Terminal; the answer is given there, by the owner.
+    await note.getByRole('button', { name: 'Show the terminal' }).click();
+    await shows(page, /Trust this folder\?/);
+    await page.locator('.xterm').click();
+    await page.keyboard.press('ArrowDown');
+    await shows(page, /❯ Yes, I trust this folder/);
+    await page.keyboard.press('Enter');
+    await shows(page, /fake claude \S+ ready/);
+    await showChat(page);
+    await expect(chat.locator('[data-chat-trust]')).toHaveCount(0);
+    await expect(box).toBeEnabled();
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+    rmSync(parcels, { recursive: true, force: true });
+  }
+});
+
 test('find in the conversation: past the rows drawn, by the bar and by keys, shown there or around it', async ({
   page,
 }) => {

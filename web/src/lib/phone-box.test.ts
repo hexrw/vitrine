@@ -45,6 +45,7 @@ describe('phonePlaceholder', () => {
     expect(phonePlaceholder({ held: false, state: 'ready' })).toBe(BOX.placeholder);
     expect(phonePlaceholder({ held: false, state: 'busy' })).toBe(BOX.phone.placeholderBusy);
     expect(phonePlaceholder({ held: false, state: 'asleep' })).toBe(BOX.placeholderAsleep);
+    expect(phonePlaceholder({ held: false, state: 'trust' })).toBe(BOX.placeholderTrust);
     expect(phonePlaceholder({ held: true, state: 'busy' })).toBe(BOX.phone.placeholderHeld);
     expect(phonePlaceholder({ held: false, state: 'busy', page: 'Ask the master…' })).toBe(
       'Ask the master…',

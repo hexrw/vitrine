@@ -30,6 +30,11 @@ export const CHAT = {
   reading: 'Reading the conversation…',
   missing: 'No transcript yet: the conversation shows once Claude Code writes one.',
   empty: 'Nothing said yet.',
+  /** Claude Code's folder trust dialog, in place of the empty conversation (TERMINAL.asksTrust). */
+  trust: {
+    title: 'Claude Code asks whether to trust this folder',
+    why: 'You answer it in the terminal. The conversation starts here after that.',
+  },
   /** A session Vitrine runs, nothing said yet: where to write. */
   emptyHere: 'Nothing said yet. Write to Claude in the box below; the conversation shows here.',
   earlier: 'Earlier messages',
@@ -188,6 +193,9 @@ export const BOX = {
     'Vitrine does not run this session, so it cannot type into it. Write in its own terminal; questions and permissions can be answered here.',
   noDaemon: 'The session daemon is not running: nothing can be sent.',
   waiting: 'Claude waits on a dialog: answer it first.',
+  /** Claude Code's folder trust dialog (CHAT.trust): the box is off until it is answered. */
+  placeholderTrust: 'Waits for your answer in the terminal',
+  trust: 'Claude Code asks whether to trust this folder: answer it in the terminal first.',
   /** A screen of Claude Code's own shows in the terminal (CHAT.screen): the box holds the text. */
   placeholderHeld: 'A screen is open in the terminal: what you write waits here',
   notSent: 'Not sent: your message stays here until the screen in the terminal closes.',

@@ -778,9 +778,11 @@ export function PromptBox({
     ? BOX.notSent
     : state === 'waiting'
       ? BOX.waiting
-      : !canSend(state)
-        ? PREPARED.cannotSend
-        : null;
+      : state === 'trust'
+        ? BOX.trust
+        : !canSend(state)
+          ? PREPARED.cannotSend
+          : null;
   const editPrepared = (item: PreparedPrompt): boolean => {
     const out = swapIntoBox(prepared, item.id, content(), newPreparedId(), Date.now(), adding);
     if (out.refused) {
@@ -1049,9 +1051,17 @@ export function PromptBox({
           ? BOX.placeholderBusy
           : state === 'asleep'
             ? BOX.placeholderAsleep
-            : BOX.placeholder;
+            : state === 'trust'
+              ? BOX.placeholderTrust
+              : BOX.placeholder;
   // Waiting on a dialog: said here, unless the chat says what the terminal shows above the box.
-  const blocked = state === 'waiting' && !held;
+  const blocked = held
+    ? null
+    : state === 'waiting'
+      ? BOX.waiting
+      : state === 'trust'
+        ? BOX.trust
+        : null;
   const hasFiles = (types: readonly string[]) => types.includes('Files');
   const keysLine = (
     <p id={hint} className="px-1 text-xs text-muted-foreground max-sm:sr-only phone:sr-only">
@@ -1066,6 +1076,7 @@ export function PromptBox({
       }}
       rows={1}
       value={text}
+      disabled={state === 'trust'}
       data-chat-input=""
       aria-label={words?.label ?? BOX.label}
       aria-describedby={hint}
@@ -1317,7 +1328,7 @@ export function PromptBox({
         </p>
       ) : blocked ? (
         <p role="status" className="px-1 text-waiting-ink text-xs leading-5">
-          {BOX.waiting}
+          {blocked}
         </p>
       ) : draft ? (
         <p role="status" data-terminal-draft="" className="px-1 text-waiting-ink text-xs leading-5">
