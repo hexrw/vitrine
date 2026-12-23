@@ -262,6 +262,9 @@ describe('on a phone, a row says what can be done with its session', () => {
 
   test('asleep, archived and running elsewhere: what can be done, first', () => {
     expect(line({})).toBe('Sleeping: a message wakes it · shop-coupon');
+    expect(line({ state: 'exited', exitReason: 'stopped', exitedAt: NOW })).toBe(
+      'Sleeping: a message wakes it · Stopped by you · just now · shop-coupon',
+    );
     expect(line({ archivedAt: NOW - HOUR })).toBe('Archived: a message brings it back');
     expect(line({ liveElsewhere: true })).toBe('Running elsewhere · read and answer here');
     // At a desk the row keeps its words: the tooltip and the bar say the rest.

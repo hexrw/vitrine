@@ -74,8 +74,11 @@ export function rowLine(
   // A wake waiting its turn says so instead.
   const can = phone && !wakeWords(s) ? sessionCan({ hosted: s }) : null;
   if (can?.short) {
-    // Why it sleeps follows; where it runs and that it is archived are said already.
-    const why = can.place === 'sleeping' ? detail.text : null;
+    // Why it sleeps follows; that it does, where it runs and that it is archived are said already.
+    const why =
+      can.place === 'sleeping'
+        ? detail.text.replace(/^Sleeping, ./, (words) => words.slice(-1).toUpperCase())
+        : null;
     return { text: join([can.short, why]), tone: detail.tone };
   }
   if (state === 'needs' || state === 'elsewhere') return detail;
