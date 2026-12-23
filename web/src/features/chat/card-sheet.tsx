@@ -307,6 +307,9 @@ export function CardSheet({
             data-told={state.told > toldBefore.current ? '' : undefined}
             title={CARD_SHEET.open}
             className="h-11 w-full justify-start gap-2 rounded-xl bg-waiting-wash px-3.5 text-sm text-waiting-ink hover:bg-waiting-wash hover:text-waiting-ink"
+            // The message box keeps the focus until the click: losing it brings the bar back, which
+            // moves the line from under the finger, and the tap would open nothing.
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => setState((s) => sheetAfter(s, { t: 'open' }))}
           >
             <MessageCircleQuestion aria-hidden="true" className="size-4" />
