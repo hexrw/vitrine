@@ -1365,7 +1365,9 @@ export function TerminalsPage({
           {/* The bar is the page's header while a session is open (docs/web.md, "The header"): one
               row, never wrapped, a toolbar and one Tab stop. Its labels, the context's figures and the copy buttons show as the
               pane's width allows (container queries, never the focus or a hover), the marks that
-              may go wrap out of sight, and the title is cut with an ellipsis. On a narrow window
+              may go wrap out of sight. The title takes the room its text needs first: the context's
+              share, the slot's words and those marks give way before it is cut with an ellipsis
+              (`shrink-[9999]`, then 100, then the title's 1). On a narrow window
               the buttons whose actions its "more" menu offers fold into it (lib/header.ts). */}
           <div
             data-terminal-bar=""
@@ -1428,7 +1430,8 @@ export function TerminalsPage({
                   <span
                     data-terminal-line=""
                     className={cn(
-                      'block h-4 truncate text-xs leading-4 [&_kbd]:h-4 [&_kbd]:bg-fill',
+                      // Its length asks for no room: the title's alone does (BarTitle).
+                      'block h-4 truncate text-xs leading-4 contain-inline-size [&_kbd]:h-4 [&_kbd]:bg-fill',
                       look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
                     )}
                   >
@@ -1452,7 +1455,7 @@ export function TerminalsPage({
             {/* The marks that may go: one line, those that do not fit wrap out of sight. */}
             <div
               data-bar-facts=""
-              className="flex max-h-6 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden empty:hidden"
+              className="flex max-h-6 min-w-0 flex-[0_100_auto] flex-wrap items-center gap-x-2 overflow-hidden empty:hidden"
             >
               {doing?.browser && <BrowserBadge compact={!wide} />}
               <StateMarks
@@ -1472,7 +1475,7 @@ export function TerminalsPage({
               wide
               now={now}
               className="px-1 max-sm:hidden"
-              parts={{ window: '@max-3xl/pane:hidden', ago: '@max-5xl/pane:hidden' }}
+              parts={{ window: '@max-3xl/pane:hidden', ago: '@max-6xl/pane:hidden' }}
             />
             {restart?.interrupted && (
               // Cut off in the middle of a turn by a forced restart: one click asks it to go on.
@@ -1487,7 +1490,7 @@ export function TerminalsPage({
                     onClick={() => actions.continueSession(current)}
                   >
                     <Play aria-hidden="true" />
-                    <span className="@max-4xl/pane:sr-only">{LIFECYCLE.continue}</span>
+                    <span className="@max-6xl/pane:sr-only">{LIFECYCLE.continue}</span>
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent className="max-w-72">{LIFECYCLE.interruptedNote}</TooltipContent>
@@ -1498,11 +1501,12 @@ export function TerminalsPage({
                 variant="ghost"
                 size="sm"
                 className="pointer-coarse:h-11 pointer-coarse:min-w-11 max-sm:hidden"
+                title={TERMINAL.stop}
                 disabled={!daemon || action.isPending}
                 onClick={() => actions.stop(current)}
               >
                 <Square aria-hidden="true" />
-                <span className="@max-4xl/pane:sr-only">{TERMINAL.stop}</span>
+                <span className="@max-6xl/pane:sr-only">{TERMINAL.stop}</span>
               </Button>
             )}
             {!screenless && (
@@ -1566,8 +1570,8 @@ export function TerminalsPage({
             )}
             <SdkControls session={current} daemon={daemon} />
             {partShows('slot', modes.ctx) && (
-              <span className="flex shrink-0 max-sm:hidden">
-                <SlotIndicator view={slot.data} now={now} />
+              <span className="contents max-sm:hidden">
+                <SlotIndicator view={slot.data} now={now} className="shrink-[9999] md:min-w-17" />
               </span>
             )}
             {!kind.terminal && (
@@ -2071,7 +2075,7 @@ function BarTitle({
     return (
       <>
         {mark}
-        <div className="grid min-w-0 flex-1 leading-tight">{children}</div>
+        <div className="grid min-w-0 flex-auto leading-tight">{children}</div>
       </>
     );
   }
@@ -2079,7 +2083,7 @@ function BarTitle({
     <SessionSwitcher
       current={current}
       // Under 640 px its padding gives the title the room it had before it was a button.
-      className="h-auto min-w-0 flex-1 rounded-lg py-0.5 font-normal text-foreground hover:text-foreground max-sm:has-[>svg]:px-1"
+      className="h-auto min-w-0 flex-auto rounded-lg py-0.5 font-normal text-foreground hover:text-foreground max-sm:has-[>svg]:px-1"
     >
       {/* The pointer passes through to the button: the line under the title changes as the
           terminal's focus comes and goes, and a press that blurs the terminal must still click

@@ -441,8 +441,9 @@ export const CARD = {
     done: 'Done',
     decline: 'Decline',
     declineHint: 'Tells the server no',
-    cancel: 'Cancel',
-    cancelHint: 'Closes it without a yes or a no',
+    /** It answers the question; putting the card away is Later (on a phone, the sheet's). */
+    cancel: 'Cancel the request',
+    cancelHint: 'The tool is told you gave no answer',
     left: (seconds: number) =>
       seconds > 0
         ? `${seconds} s left to answer, then it is declined by itself.`

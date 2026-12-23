@@ -117,3 +117,18 @@ export function appPath(path: string | null | undefined): string | null {
   if (!path?.startsWith('/') || path.startsWith('//') || path.includes('\\')) return null;
   return path;
 }
+
+/**
+ * The text of a notice that several folded into, as lines with each one's own page: those it
+ * names, then what its body says after them ("and 3 more"). Null for every other notice, whose
+ * body is shown as it is.
+ */
+export function namedLines(
+  n: Pick<InboxNotification, 'body' | 'members'>,
+): { named: { title: string; path: string | null }[]; rest: string | null } | null {
+  if (!n.members?.length) return null;
+  return {
+    named: n.members.map((m) => ({ title: m.title, path: appPath(m.path) })),
+    rest: (n.body ?? '').split('\n').slice(n.members.length).join('\n').trim() || null,
+  };
+}

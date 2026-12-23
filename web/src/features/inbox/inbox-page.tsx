@@ -17,7 +17,7 @@ import {
   SquareArrowOutUpRight,
   X,
 } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { useDismiss, useMarkRead, useRestoreInbox } from '@/api/inbox';
 import { usePatchSettings } from '@/api/mutations';
@@ -60,6 +60,7 @@ import {
   groupByDay,
   type InboxSearch,
   inboxCounts,
+  namedLines,
   stepTo,
 } from '@/lib/inbox';
 import { canMute, type InboxAction, inboxMenu } from '@/lib/inbox-menu';
@@ -87,6 +88,8 @@ const focusedRow = (): string | null =>
 interface RowActions {
   toggle: (n: InboxNotification) => void;
   go: (n: InboxNotification) => void;
+  /** Opens one of the pages a folded notice names. */
+  goTo: (n: InboxNotification, path: string) => void;
   /** Marks it read (true) or unread again (false). */
   read: (n: InboxNotification, read: boolean) => void;
   dismiss: (n: InboxNotification) => void;
@@ -159,6 +162,33 @@ function InboxRowMenu({
   );
 }
 
+/** A link to a page of the app from a row: a plain click also marks the row read (`go`). */
+function PageLink({
+  path,
+  go,
+  className,
+  children,
+}: {
+  path: string;
+  go: () => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      href={path}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+        event.preventDefault();
+        go();
+      }}
+      className={cn('text-link no-underline hover:underline', className)}
+    >
+      {children}
+    </a>
+  );
+}
+
 function Row({
   n,
   open,
@@ -178,6 +208,7 @@ function Row({
   const warning = n.severity === 'warning';
   const Icon = kindIcon(n.kind);
   const path = appPath(n.about?.path);
+  const lines = namedLines(n);
   const kind = kindLabel(n.kind);
   // On a phone a swipe to the left dismisses it; the toast's Undo brings it back.
   const swipe = useRowSwipe(
@@ -231,19 +262,9 @@ function Row({
               <span className="inline-flex min-w-0 max-w-full items-center gap-1">
                 <span>{INBOX.about}</span>
                 {path ? (
-                  <a
-                    href={path}
-                    onClick={(event) => {
-                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) {
-                        return;
-                      }
-                      event.preventDefault();
-                      actions.go(n);
-                    }}
-                    className="min-w-0 truncate text-link no-underline hover:underline"
-                  >
+                  <PageLink path={path} go={() => actions.go(n)} className="min-w-0 truncate">
                     {n.about.label}
-                  </a>
+                  </PageLink>
                 ) : (
                   <span className="min-w-0 truncate">
                     {n.about.label} ({INBOX.gone})
@@ -261,10 +282,31 @@ function Row({
           <div id={bodyId} hidden={!open} className="mt-2 grid gap-3">
             {open && (
               <>
-                {n.body && (
-                  <p className="max-w-[70ch] whitespace-pre-wrap break-words text-sm leading-6">
-                    {n.body}
-                  </p>
+                {lines ? (
+                  // Several folded into one, each perhaps about another page: each name opens its own.
+                  <div className="max-w-[70ch] text-sm leading-6">
+                    <ul data-inbox-members="">
+                      {lines.named.map(({ title, path: to }, i) => (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: two may share a title; the order is the server's
+                        <li key={i} className="break-words">
+                          {to ? (
+                            <PageLink path={to} go={() => actions.goTo(n, to)}>
+                              {title}
+                            </PageLink>
+                          ) : (
+                            title
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    {lines.rest && <p>{lines.rest}</p>}
+                  </div>
+                ) : (
+                  n.body && (
+                    <p className="max-w-[70ch] whitespace-pre-wrap break-words text-sm leading-6">
+                      {n.body}
+                    </p>
+                  )
                 )}
                 <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-muted-foreground text-xs">
                   <span>
@@ -405,6 +447,10 @@ export function InboxPage() {
     );
   const read = (n: InboxNotification, makeRead: boolean) =>
     markRead.mutate({ ids: [n.id], read: makeRead }, { onError: failed });
+  const goTo = (n: InboxNotification, path: string) => {
+    if (n.readAt === null) read(n, true);
+    void router.history.push(path);
+  };
   const actions: RowActions = {
     toggle: (n) => {
       const opening = !open.has(n.id);
@@ -418,10 +464,9 @@ export function InboxPage() {
     },
     go: (n) => {
       const path = appPath(n.about?.path);
-      if (!path) return;
-      if (n.readAt === null) read(n, true);
-      void router.history.push(path);
+      if (path) goTo(n, path);
     },
+    goTo,
     read,
     dismiss: (n) => {
       const after = focusAfter(ids, [n.id]);

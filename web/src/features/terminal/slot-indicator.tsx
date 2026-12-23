@@ -23,7 +23,15 @@ const ICON: Record<SlotTone, string> = {
   kept: 'text-primary',
 };
 
-export function SlotIndicator({ view, now }: { view: SlotResponse | undefined; now: number }) {
+export function SlotIndicator({
+  view,
+  now,
+  className,
+}: {
+  view: SlotResponse | undefined;
+  now: number;
+  className?: string;
+}) {
   const look = slotLook(view, now);
   if (look.tone === 'off' || !view) return null;
   return (
@@ -38,7 +46,10 @@ export function SlotIndicator({ view, now }: { view: SlotResponse | undefined; n
               aria-label={look.long}
               // Preloads the panel while the pointer is on its way.
               onPointerEnter={() => void loadSlotPanel()}
-              className="max-w-[18rem] gap-1.5 pointer-coarse:h-11 pointer-coarse:min-w-11"
+              className={cn(
+                'max-w-[18rem] gap-1.5 pointer-coarse:h-11 pointer-coarse:min-w-11',
+                className,
+              )}
             >
               <Weight aria-hidden="true" className={ICON[look.tone]} />
               <span className="truncate max-md:hidden">{look.short}</span>

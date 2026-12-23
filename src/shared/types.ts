@@ -7562,6 +7562,13 @@ export interface InboxAbout {
   path: string | null;
 }
 
+/** One of the notices a folded one names in its body, with where its own subject opens. */
+export interface InboxMember {
+  title: string;
+  /** Inside the app; null when it is about nothing, or that is gone. */
+  path: string | null;
+}
+
 export interface InboxNotification {
   id: string;
   /** One of INBOX_KINDS; a kind this build does not know shows as a note. */
@@ -7583,6 +7590,11 @@ export interface InboxNotification {
   /** The latest raise. */
   latestAt: number;
   readAt: number | null;
+  /**
+   * Of several notices folded into one: those its body names, one per line and in its order (the
+   * body's last line may count the rest). Absent on every other, and from an older server.
+   */
+  members?: InboxMember[];
 }
 
 export interface InboxResponse {
