@@ -114,7 +114,9 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     await expect(chat.locator('[data-chat-rows]')).toContainText('answer: allow');
 
     // A turn that runs: Send waits its turn, Send now goes with `now`.
+    // The answered turn ends first: while the page still holds it as waiting, Enter keeps the text.
     await box.fill('work');
+    await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
     await expect(chat.locator('[data-send-now]')).toHaveCount(0);
     await box.press('Enter');
     const now = chat.locator('[data-send-now]');
@@ -146,7 +148,7 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     // Its mark in the list, and Show the terminal disabled with why in its menu.
     const row = page.locator(`[data-session-row="${id}"]`);
     await expect(row.locator('[data-kind-mark]')).toHaveAttribute('aria-label', KIND);
-    await page.getByRole('button', { name: `${NAME}: more` }).click();
+    await row.locator('[data-row-more]').click();
     await expect(page.getByRole('menuitem', { name: /Show the terminal/ })).toHaveAttribute(
       'aria-disabled',
       'true',
