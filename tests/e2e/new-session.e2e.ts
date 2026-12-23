@@ -482,6 +482,9 @@ test('resuming: the project chosen above lists its sessions, a ticket found in a
   transcript(claude, reported, catalog, 'Spring banner', 'Make the spring banner', {
     said: `The banner now shows a lighthouse over the bay. ${'Its colours follow the season. '.repeat(8)}`,
   });
+  // One whose title takes two lines on a phone.
+  const long = 'Compare the spring catalog with last year and list the changes';
+  transcript(claude, '5a0f3c1e-77aa-4d2b-9c11-0000000000a4', catalog, long, 'Compare them');
   let resumed: string | null = null;
 
   try {
@@ -508,6 +511,19 @@ test('resuming: the project chosen above lists its sessions, a ticket found in a
     const top = async (l: typeof projectBox) => (await l.boundingBox())?.y ?? Number.NaN;
     expect(await top(projectBox)).toBeLessThan(await top(dialog.getByRole('tablist')));
     expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    // A long title there takes two lines and is not cut.
+    await projectBox.click();
+    await page.getByRole('option', { name: 'All projects' }).click();
+    await search.fill('spring catalog with last year');
+    const title = dialog.locator('[data-resume-title]').filter({ hasText: long });
+    await expect(title).toBeVisible();
+    const lines = await title.evaluate((el) => ({
+      cut: el.scrollHeight - el.clientHeight,
+      count: Math.round(el.clientHeight / Number.parseFloat(getComputedStyle(el).lineHeight)),
+    }));
+    expect(lines.cut).toBeLessThanOrEqual(1);
+    expect(lines.count).toBe(2);
+    await search.fill('');
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(opener).toBeFocused();

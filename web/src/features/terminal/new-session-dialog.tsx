@@ -1595,17 +1595,24 @@ function ResumeTab({
         />
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="flex min-w-0 items-baseline gap-3">
-            {/* On a phone the title takes two lines, its ticket's key first. */}
-            <span className="min-w-0 flex-1 break-words max-sm:line-clamp-2 sm:truncate">
+            {/* On a phone the title takes two whole lines, its ticket's key first; the time is
+                under it. */}
+            <span
+              data-resume-title=""
+              className="min-w-0 flex-1 break-words max-sm:line-clamp-2 sm:truncate"
+            >
               {s.ticket && <span className="mr-1.5 font-semibold tabular-nums">{s.ticket}</span>}
               {resumableTitle(s)}
             </span>
-            <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-              {ago(s.lastAt || now, now)}
-            </span>
+            {!narrow && (
+              <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+                {ago(s.lastAt || now, now)}
+              </span>
+            )}
           </span>
           {/* What tells two sessions of one ticket apart: where it worked, how long it ran. */}
           <span className="flex min-w-0 flex-wrap gap-x-3 text-muted-foreground text-xs">
+            {narrow && <span className="tabular-nums">{ago(s.lastAt || now, now)}</span>}
             {inOtherProject(s) && s.project && (
               <span className="truncate font-medium">{s.project}</span>
             )}
@@ -1751,7 +1758,9 @@ function ResumeTab({
           </CommandList>
         </Command>
         {chosenSession && chosenOut && (
-          <p className="truncate text-xs">{TERMINAL.resumeChosen(named(chosenSession))}</p>
+          <p className="break-words text-xs max-sm:line-clamp-2 sm:truncate">
+            {TERMINAL.resumeChosen(named(chosenSession))}
+          </p>
         )}
         {view.held.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-2 text-muted-foreground text-xs">
