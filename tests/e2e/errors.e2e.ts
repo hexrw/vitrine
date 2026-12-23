@@ -270,6 +270,8 @@ test('hidden for long, a page lets go of the live updates; shown again, it takes
     expect(
       (await page.request.put(`/api/sessions/${search.id}/title`, { data: { title } })).ok(),
     ).toBe(true);
+  // Tall enough that the board opens its Idle section, where the card is.
+  await page.setViewportSize({ width: 1440, height: 900 });
   // The page's own clock, so half a minute hidden passes at once.
   await page.clock.install();
   try {
