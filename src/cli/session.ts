@@ -1166,7 +1166,7 @@ export const SESSION: CommandSpec[] = [
       'The conversation goes on: its Claude Code ends and resumes as the other kind, or, when it ' +
         'sleeps, wakes as that kind. Refused while Claude works or waits for an answer, with ' +
         'text in the input box, or with something running in the background; a session cannot ' +
-        'switch itself. It needs the setting sdkSessions.',
+        'switch itself. --to sdk needs the setting sdkSessions; --to terminal never does.',
       'Permissions granted for the session only are asked for again.',
     ],
     args: [ID_ARG],

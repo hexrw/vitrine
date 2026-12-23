@@ -24,7 +24,7 @@ import { CONTINUE_PROMPT } from '../src/daemon/restart.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { NOW_NEEDS_SDK, QUEUE_NEEDS_SDK } from '../src/server/chat-routes.ts';
 import { SdkSessions } from '../src/server/sdk-sessions.ts';
-import { startKind } from '../src/server/start-kind.ts';
+import { startKind, switchRefusal } from '../src/server/start-kind.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
 import { RESTART_FIRST, SDK_NOT_TRUSTED, SDK_OFF } from '../src/shared/start-options.ts';
 import type { HostedSession } from '../src/shared/types.ts';
@@ -411,7 +411,7 @@ describe('switching a session between the kinds', () => {
   test('refused before the daemon is asked: the setting, an older daemon, the trust, the kind', async () => {
     const refused = async (id: string, to: unknown, status: number, error: string) =>
       expect(await move(id, to)).toMatchObject({ status, body: { error } });
-    await refused(row.id, 'terminal', 409, SDK_OFF);
+    await refused(terminal.id, 'chat', 409, SDK_OFF);
     setSettings(db, { sdkSessions: true });
     await refused(row.id, 'screen', 400, 'to: terminal or chat');
     updateHosted(db, terminal.id, { cwd: strange });
@@ -420,6 +420,21 @@ describe('switching a session between the kinds', () => {
     await refused(row.id, 'terminal', 409, RESTART_FIRST);
     expect(asked()).toEqual([]);
     expect((await move('nobody-here', 'chat')).status).toBe(404);
+  });
+
+  test('back to a terminal goes with the setting off: the way out once it is', async () => {
+    setSettings(db, { sdkSessions: false });
+    expect(await move(row.id, 'terminal')).toMatchObject({
+      status: 200,
+      body: { session: { backing: 'terminal' } },
+    });
+    const input = {
+      cwd: trusted,
+      settings: {},
+      hello: async () => ({ features: [SDK_SWITCH_FEATURE] }),
+    };
+    expect(await switchRefusal({ ...input, to: 'terminal' })).toBeNull();
+    expect(await switchRefusal({ ...input, to: 'chat' })).toBe(SDK_OFF);
   });
 
   test('a terminal needs no trust; the daemon’s own refusals pass through', async () => {
