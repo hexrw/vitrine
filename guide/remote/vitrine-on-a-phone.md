@@ -3,7 +3,7 @@ title: Vitrine on a phone
 summary: How Vitrine looks and works on a paired phone: the bar at the bottom, Sessions as home, menus as sheets, and the terminal's keys.
 section: Remote access
 order: 825
-keywords: [phone, on my phone, use vitrine on my phone, mobile, phone layout, bottom bar, mobile view, iphone, android, more, menu, sheet, refresh, pull to refresh, small screen, terminal keys, esc, tab, ctrl, arrows, key row, fit to this phone, terminal too small, resize terminal on phone]
+keywords: [phone, on my phone, use vitrine on my phone, mobile, phone layout, bottom bar, mobile view, iphone, android, more, menu, sheet, refresh, pull to refresh, swipe, undo, small screen, terminal keys, esc, tab, ctrl, arrows, key row, fit to this phone, terminal too small, resize terminal on phone]
 since: 2026-12
 ---
 
@@ -39,6 +39,7 @@ The terminal shows at the Mac's size, so you may need to scroll it or pinch to z
 - Every row's menu opens as a sheet from the bottom, with the same entries as at the desk. A long press on a row opens it too.
 - Nothing needs hovering: a row's "more" button, a code block's Copy and the like always show.
 - To do and the Inbox show each item the full width; answer in place as at the desk.
+- Swipe a row to the left to settle it: on To do **Mark done**, **Mark answered** or, once its session has ended, **Drop**; in the Inbox **Dismiss**. The strip beside the row says which, and turns to the accent colour when letting go will do it. **Undo** shows for 5 seconds after. While a session waits for a question's answer at that moment, the swipe shows the button and you tap it.
 
 ## Back after the screen was off
 
@@ -46,6 +47,6 @@ When you come back to Vitrine after the phone's screen was off or you used anoth
 
 ## Not there yet
 
-There is no swiping on To do, and the layout is made for a phone held upright.
+The layout is made for a phone held upright.
 
 Related: [What a paired device can and cannot do](what-a-paired-device-can-do.md), [The iPhone app](../iphone/the-iphone-app.md).

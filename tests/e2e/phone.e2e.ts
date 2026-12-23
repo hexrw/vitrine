@@ -4,14 +4,15 @@
 // scroll on the pages the simple mode has, 16 px fields, a page on the Mac keeping its streams
 // through a hide and show (the paired device's reconnect is lib/reconnect.test.ts's), and the
 // terminal's key row (its bytes reach the fake claude; Fit to this phone is a paired device's, held
-// by tests/terminal-bridge.test.ts). Last, the chat's prompt row at 393x852 (web/src/lib/phone-box.ts):
+// by tests/terminal-bridge.test.ts). A row's swipe on To do and in the Inbox, with its Undo. Last, the chat's prompt row at 393x852 (web/src/lib/phone-box.ts):
 // three controls, a one-line box that grows to six lines, the + sheet, Interrupt at the right or on
 // the state line as Claude works; and the desk's row unchanged at 1440x900.
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   HostedSessionResponse,
   HostedSessionsResponse,
   ProjectsResponse,
+  RecordResponse,
 } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 
@@ -405,6 +406,67 @@ test('scrolling: a page that breaks shows the error page, which scrolls to its l
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
   expect((await frameFit(page)).y).toBe(0);
+});
+
+/** One finger from the row's right part, `dx` sideways and `dy` down, in steps, then lifted. */
+async function drag(page: Page, row: Locator, dx: number, dy = 0) {
+  await row.scrollIntoViewIfNeeded();
+  const box = await row.boundingBox();
+  if (!box) throw new Error('the row is not on screen');
+  const from = { x: box.x + box.width - 40, y: box.y + box.height / 2 };
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove', x: number, y: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y }] });
+  await touch('touchStart', from.x, from.y);
+  for (let i = 1; i <= 10; i++) {
+    await touch('touchMove', from.x + (dx * i) / 10, from.y + (dy * i) / 10);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+test('a swipe to the left: the main action on To do, Dismiss in the Inbox, each with Undo; a short one and a scroll do nothing', async ({
+  page,
+}) => {
+  const text = 'Order the paper bags';
+  const made = await page.request.post(`/api/sessions/${SESSIONS.checkout.id}/records`, {
+    data: { kind: 'action', actionKind: 'manual', text },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const { id } = ((await made.json()) as RecordResponse).record;
+  const title = 'The bags have come';
+  const sent = await page.request.post('/api/inbox', { data: { title } });
+  expect(sent.ok(), await sent.text()).toBe(true);
+  try {
+    await page.goto('/todo');
+    const item = page.locator(`li[data-todo="${id}"]`);
+    await expect(item).toHaveAttribute('data-swipe', 'rest');
+    await drag(page, item, -70);
+    await expect(item).toHaveAttribute('data-swipe', 'rest');
+    await drag(page, item, 0, -120);
+    await expect(item).toHaveAttribute('data-swipe', 'rest');
+    await expect(item).toBeVisible();
+    await drag(page, item, -240);
+    await expect(item).toHaveCount(0);
+    const done = page.locator('[data-sonner-toast]', { hasText: text });
+    await done.getByRole('button', { name: 'Undo' }).tap();
+    await expect(item).toBeVisible();
+
+    await page.goto('/inbox');
+    const note = page.locator('li[data-notification]').filter({ hasText: title });
+    await drag(page, note, -240);
+    await expect(note).toHaveCount(0);
+    const gone = page.locator('[data-sonner-toast]', { hasText: 'Dismissed' });
+    await gone.getByRole('button', { name: 'Undo' }).tap();
+    await expect(note).toBeVisible();
+    // The row's menu is still its long press's and its "more" button's.
+    await note.getByRole('button', { name: `${title}: more` }).tap();
+    await expect(page.locator('[data-sheet-menu]')).toBeVisible();
+    await page.locator('[data-sheet-entry="dismiss"]').tap();
+    await expect(note).toHaveCount(0);
+  } finally {
+    await page.request.post('/api/todo/close', { data: { ids: [id], state: 'dropped' } });
+  }
 });
 
 test('fields are 16 px on a phone', async ({ page }) => {

@@ -2009,3 +2009,39 @@ html[data-phone-frame] [data-page-scroll] {
 html[data-phone-frame] [data-page-scroll="page"] > #main > :first-child {
   padding-bottom: 1.25rem;
 }
+
+/* The phone layout, second part (docs/web.md, "On a phone"). */
+
+/* A row swiped to the left on To do and the Inbox (components/row-swipe.tsx): the row follows the
+   finger, its action's strip at its right edge, clipped by the card until the row makes room. The
+   page's scroll stays the browser's (pan-y); past the threshold the strip takes the accent. */
+html[data-phone] [data-swipe] {
+  position: relative;
+  touch-action: pan-y pinch-zoom;
+}
+html[data-phone] :is([data-swipe="open"], [data-swipe="back"], [data-swipe="gone"]) {
+  transition: transform 200ms ease-out;
+}
+html[data-phone] [data-swipe-strip] {
+  position: absolute;
+  inset-block: 0;
+  left: 100%;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding-inline: 1rem;
+  color: var(--tint-ink);
+  background: var(--tint);
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+html[data-phone] [data-swipe-strip] > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+html[data-phone] :is([data-swipe="past"], [data-swipe="gone"]) > [data-swipe-strip] {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}

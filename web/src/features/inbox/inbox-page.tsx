@@ -32,6 +32,7 @@ import {
   type RowMenuControl,
   useRowMenu,
 } from '@/components/row-menu';
+import { useRowSwipe } from '@/components/row-swipe';
 import { SkipTarget } from '@/components/skip-links';
 import { Button } from '@/components/ui/button';
 import {
@@ -49,6 +50,7 @@ import { copyText } from '@/features/terminal/clipboard';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
+import { phoneNow } from '@/hooks/use-phone';
 import { clockTime, stamp } from '@/lib/format';
 import { INBOX, INBOX_PAGE, kindLabel } from '@/lib/glossary-inbox';
 import { ROW_MENU } from '@/lib/glossary-menus';
@@ -63,6 +65,7 @@ import {
 import { type InboxAction, inboxMenu } from '@/lib/inbox-menu';
 import { menuIn, pageShows } from '@/lib/modes';
 import { focusAfter } from '@/lib/row-menu';
+import { UNDO_TOAST_MS } from '@/lib/swipe';
 import { cn } from '@/lib/utils';
 import { kindIcon } from './kind-icon';
 
@@ -176,14 +179,20 @@ function Row({
   const Icon = kindIcon(n.kind);
   const path = appPath(n.about?.path);
   const kind = kindLabel(n.kind);
+  // On a phone a swipe to the left dismisses it; the toast's Undo brings it back.
+  const swipe = useRowSwipe(
+    { label: INBOX.dismiss, icon: X, acts: true, run: () => actions.dismiss(n) },
+    menu.triggers(n),
+  );
   return (
     <li
       data-notification={n.id}
       data-unread={unread ? '' : undefined}
       aria-labelledby={titleId}
       className={cn('group/row relative', unread && 'bg-tint/30')}
-      {...menu.triggers(n)}
+      {...swipe.row}
     >
+      {swipe.strip}
       <div className="flex flex-wrap items-start gap-3 px-3 py-3 sm:px-4">
         <span
           aria-hidden="true"
@@ -421,6 +430,7 @@ export function InboxPage() {
           toast.success(INBOX.dismissed, {
             description: n.title,
             id: 'inbox',
+            ...(phoneNow() ? { duration: UNDO_TOAST_MS } : {}),
             action: { label: INBOX.undo, onClick: () => undo([n]) },
           }),
       });
