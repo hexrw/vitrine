@@ -80,6 +80,31 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
     await page.keyboard.press('Tab');
     await expect(keys).toBeFocused();
 
+    // The bar over it is a toolbar and one Tab stop. As a stop per button (the views' switch was
+    // one) it took nine here and ten over a chat, so the box is at least six presses nearer.
+    const bar = page.getByRole('toolbar', { name: 'Session bar' });
+    const buttons = await bar.evaluate((el) => {
+      const shown = [...el.querySelectorAll('button:not([disabled]), [tabindex="0"]')].filter(
+        (b) => b.getClientRects().length > 0,
+      );
+      const views = shown.filter((b) => b.getAttribute('role') === 'radio').length;
+      return shown.length - Math.max(0, views - 1);
+    });
+    expect(buttons - 1).toBeGreaterThanOrEqual(6);
+    const inBar = bar.locator(':focus');
+    expect(await tabsTo(page, bar)).not.toBeNull();
+    await page.keyboard.press('End');
+    await expect(bar.getByRole('button', { name: 'Reach one: more' })).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(bar.getByRole('button', { name: 'Full window' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(inBar).toHaveCount(0);
+    // Back in the bar: where it was left; Home goes to its first button.
+    expect(await tabsTo(page, bar)).not.toBeNull();
+    await expect(bar.getByRole('button', { name: 'Full window' })).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(bar.getByRole('button').first()).toBeFocused();
+
     await page.goto('/everything?group=sessions');
     const card = page.locator('main a[data-entry]').first();
     await expect(card).toBeVisible();
@@ -93,7 +118,7 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
     // stops more than the old sidebar's one) on every page; Skip to content, the first stop, still
     // goes past it in one press.
     expect(counts.row ?? 99).toBeLessThanOrEqual(14);
-    expect(counts.terminal ?? 99).toBeLessThanOrEqual(25);
+    expect(counts.terminal ?? 99).toBeLessThanOrEqual(19);
     expect(counts.card ?? 99).toBeLessThanOrEqual(24);
 
     // Skip to the list, second on the page, lands on the open session's row.

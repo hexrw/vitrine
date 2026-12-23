@@ -79,6 +79,7 @@ import { EmptyState, Phrase } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { IconMark } from '@/components/icon-mark';
 import { KindMark } from '@/components/kind-mark';
+import { oneTabStop } from '@/components/one-tab-stop';
 import { SheetEntries, SheetMenu } from '@/components/sheet-menu';
 import {
   AlertDialog,
@@ -220,6 +221,13 @@ const HomePane = lazy(loadHomePane);
 
 /** Where the list and the terminal sit side by side (Tailwind's md). */
 const WIDE = '(min-width: 48rem)';
+
+/** The bar is one Tab stop: ← → Home End move between its buttons, Tab leaves it. */
+const BAR_KEYS = oneTabStop({
+  items: 'button:not([disabled]), a[href], [tabindex="0"]',
+  axis: 'horizontal',
+  remember: true,
+});
 
 /** Whether the page is wide enough for the list and the terminal side by side, as it changes. */
 function useWide(): boolean {
@@ -1341,12 +1349,15 @@ export function TerminalsPage({
       {id && current && look ? (
         <>
           {/* The bar is the page's header while a session is open (docs/web.md, "The header"): one
-              row, never wrapped. Its labels, the context's figures and the copy buttons show as the
+              row, never wrapped, a toolbar and one Tab stop. Its labels, the context's figures and the copy buttons show as the
               pane's width allows (container queries, never the focus or a hover), the marks that
               may go wrap out of sight, and the title is cut with an ellipsis. On a narrow window
               the buttons whose actions its "more" menu offers fold into it (lib/header.ts). */}
           <div
             data-terminal-bar=""
+            role="toolbar"
+            aria-label={TERMINAL.bar}
+            {...BAR_KEYS}
             className="flex h-10 shrink-0 flex-nowrap items-center gap-x-2 border-b px-2 pointer-coarse:h-12 @xl/pane:px-3"
           >
             {!full && (
@@ -1569,6 +1580,7 @@ export function TerminalsPage({
               onView={setPaneView}
               onOverview={current.claudeSessionId ? () => openOverview(current) : null}
               terminal={kind.terminal}
+              inToolbar
             />
             {activityShown && (
               <Tooltip>

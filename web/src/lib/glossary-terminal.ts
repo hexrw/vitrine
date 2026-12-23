@@ -203,6 +203,8 @@ export const TERMINAL = {
   rename: 'Rename',
   remove: 'Remove',
   retry: 'Try again',
+  /** The open session's bar, a toolbar, to a screen reader. */
+  bar: 'Session bar',
   fullWindow: 'Full window',
   leaveFullWindow: 'Leave full window',
   /** The list of sessions beside the pane, folded away for the pane's room and back. */
