@@ -10,6 +10,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { ToolRefusal } from '../../core/agent/driver.ts';
 import { conversation, olderConversation } from '../../core/conversation.ts';
+import { hasTerminal } from '../../core/hosted.ts';
 import { locateTranscript } from '../../core/indexer.ts';
 import { listRecords } from '../../core/records.ts';
 import { clip, redact } from '../../core/redact.ts';
@@ -266,6 +267,10 @@ function asksOf(r: ChatRequest): string {
   );
 }
 
+/** One word for a session through the Agent SDK, where sessions are listed; none in a terminal. */
+const kindOf = (f: Found | null): { runs?: 'sdk' } =>
+  f?.hosted && !hasTerminal(f.hosted) ? { runs: 'sdk' } : {};
+
 async function runWaitingOnMe(ctx: MasterContext) {
   const found = await knownSessions(ctx);
   const bySession = new Map<string, Found>();
@@ -281,6 +286,7 @@ async function runWaitingOnMe(ctx: MasterContext) {
     entries.push({
       session: f?.row.title ?? r.sessionId,
       id: f?.hosted?.id ?? f?.board ?? r.sessionId,
+      ...kindOf(f),
       waitsOn: r.kind,
       request: r.id,
       card: REQUEST_CARD[r.kind],
@@ -293,6 +299,7 @@ async function runWaitingOnMe(ctx: MasterContext) {
     entries.push({
       session: i.session.name ?? i.session.id,
       id: i.session.hostedId ?? i.session.id,
+      ...kindOf(bySession.get(i.session.id) ?? null),
       waitsOn: 'question',
       question: i.record.id,
       card: 'answer_question',
@@ -308,6 +315,7 @@ async function runWaitingOnMe(ctx: MasterContext) {
     entries.push({
       session: f.row.title,
       id: h.id,
+      ...kindOf(f),
       waitsOn: line(h.waitingFor, 120),
       card: null,
       asks: null,
@@ -362,7 +370,7 @@ export function readTools(ctx: MasterContext): MasterTool[] {
     {
       name: 'waiting_on_me',
       summary: 'list everything sessions wait on you for, with each exact prompt',
-      description: `Everything that waits on the owner across sessions, oldest first (at most ${WAITING_MAX}, the rest counted): permission prompts, plans and question dialogs Vitrine holds (request: the id answer_permission, answer_plan or answer_question takes), recorded questions (question: the id answer_question takes), and dialogs only the session's own screen answers (card null). Each with its exact prompt as the session wrote it (at most ${ASKS_CHARS.toLocaleString('en-US')} characters). Answers stay cards the owner presses.`,
+      description: `Everything that waits on the owner across sessions, oldest first (at most ${WAITING_MAX}, the rest counted): permission prompts, plans and question dialogs Vitrine holds (request: the id answer_permission, answer_plan or answer_question takes), recorded questions (question: the id answer_question takes), and dialogs only the session's own screen answers (card null). runs: sdk marks a session without a terminal. Each with its exact prompt as the session wrote it (at most ${ASKS_CHARS.toLocaleString('en-US')} characters). Answers stay cards the owner presses.`,
       readOnly: true,
       acts: false,
       input: {},

@@ -3,7 +3,7 @@
 // (pressed, twice, stale, after a restart), Send as mine, the watch, the limits, the stop switch,
 // the endpoints and the driver's per-turn tool list. The Agent SDK is a fake shaped like the real
 // one: it calls the tools through the in-process server it is handed. No model, no network.
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +12,13 @@ import { type AgentSdk, startTurn } from '../src/core/agent/driver.ts';
 import { forgetConversations as forgetReadings } from '../src/core/conversation.ts';
 import { open } from '../src/core/db.ts';
 import { guideIndex, sectionsOf } from '../src/core/guide.ts';
-import { HostedError } from '../src/core/hosted.ts';
+import {
+  createHosted,
+  deleteHosted,
+  HostedError,
+  type HostedRow,
+  updateHosted,
+} from '../src/core/hosted.ts';
 import { listInbox, raiseNotification } from '../src/core/inbox.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
 import { MASTER_FIRST_LINE, recordSend, sendHash } from '../src/core/master-sends.ts';
@@ -23,10 +29,17 @@ import { isVitrineFolder, MASTER_FOLDER, syncLive } from '../src/core/sessions.t
 import { getSettings, resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession, setSession } from '../src/core/store.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
+import { ChatLive } from '../src/server/chat-live.ts';
 import { GUIDE_RULE, GUIDE_TOOL_NAMES } from '../src/server/guide-tools.ts';
 import { knownSessions } from '../src/server/helper/tools.ts';
 import { MAC_ONLY_SETTINGS } from '../src/server/mac-only.ts';
-import type { MasterActs, MasterAnswers, StartInput } from '../src/server/master/acts.ts';
+import {
+  daemonActs,
+  type MasterActs,
+  type MasterAnswers,
+  type StartInput,
+  serverAnswers,
+} from '../src/server/master/acts.ts';
 import { checkInPrompt } from '../src/server/master/checkins.ts';
 import {
   boardCounts,
@@ -62,6 +75,7 @@ import {
   SHARED_READ,
   ticketRefusal,
 } from '../src/server/master/tools.ts';
+import { SdkSessions } from '../src/server/sdk-sessions.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
 import { DEFAULT_COLD_RULE } from '../src/shared/cold-send.ts';
 import { settingOf } from '../src/shared/settings-registry.ts';
@@ -74,6 +88,7 @@ import type {
   MasterCardKind,
   MasterState,
 } from '../src/shared/types.ts';
+import { FAKE_WAITS, heldRequest, SdkDaemonFake } from './sdk-daemon-fake.ts';
 import { jsonl, lines } from './transcript-lines.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-master-')));
@@ -2521,6 +2536,29 @@ describe('reading a session from the chat', () => {
     expect(answered).toEqual([]);
   });
 
+  test('a session through the Agent SDK: one word where sessions are listed', async () => {
+    patch('h-working', { backing: 'chat', waitingFor: 'permission prompt', status: 'waiting' });
+    REQUESTS = [request({ id: 'r1', sessionId: C.working, tool: 'Bash', target: 'ls' })];
+    const master = masterWith();
+    script = calling(
+      [
+        ['waiting_on_me', {}],
+        ['list_sessions', {}],
+      ],
+      'ok',
+    );
+    await ask(master, 'what waits on me?');
+    const shown = JSON.parse(answers[0]?.text ?? '{}').shown as Record<string, unknown>[];
+    // Its held request has its card; the session is not listed again for it.
+    expect(shown.filter((e) => e.id === 'h-working')).toEqual([
+      expect.objectContaining({ request: 'r1', card: 'answer_permission', runs: 'sdk' }),
+    ]);
+    const listed = (JSON.parse(answers[1]?.text ?? '{}').shown as string[]) ?? [];
+    expect(listed.filter((l) => l.includes(' · sdk')).map((l) => l.split(']')[0])).toEqual([
+      '[h-working',
+    ]);
+  });
+
   test('the reads write nothing, so a turn nobody started is offered them', async () => {
     const master = masterWith();
     await ask(master, 'hello');
@@ -3113,5 +3151,95 @@ describe('the fixed prompt', () => {
     expect(ownerPrompt('hello', [], null, null, null, clock)).toBe(
       `${nowLine(clock)}\nThe owner writes: hello`,
     );
+  });
+});
+
+describe('the real acts on a session through the Agent SDK, on its fake daemon', () => {
+  const SID = '0193b000-0000-7000-8000-00000000d0aa';
+  let sdk: SdkDaemonFake;
+  let row: HostedRow;
+  let made = 0;
+  beforeEach(() => {
+    sdk = new SdkDaemonFake(join(root, `sdk-${++made}.sock`));
+    const { id } = createHosted(db, {
+      cwd: SHOP,
+      title: 'Stock',
+      state: 'sleeping',
+      origin: 'new',
+      claudeSessionId: SID,
+    });
+    row = updateHosted(db, id, { backing: 'chat' }) as HostedRow;
+    sdk.add(row);
+  });
+  afterEach(() => {
+    sdk.stop();
+    deleteHosted(db, row.id);
+    expect(sdk.screenCalls()).toEqual([]);
+  });
+  /** It runs: the daemon's side, and the record as the daemon writes it. */
+  const running = () => {
+    row = updateHosted(db, row.id, { state: 'running', pid: process.pid }) as HostedRow;
+    sdk.add(row);
+  };
+
+  test('wake, send, stop, compact and sleep, by the daemon’s calls, refused in words', async () => {
+    const real = daemonActs(db, () => {}, sdk.socket);
+    await real.wake(row.id);
+    expect(sdk.calls('queueWake')).toHaveLength(1);
+    running();
+    await real.prompt(row.id, 'Count the stock');
+    await expect(real.compact(row.id, 'the stock')).rejects.toThrow('it is working');
+    await real.stop(row.id);
+    expect(sdk.calls('send').map((a) => a.params)).toEqual([{ id: row.id, data: '\x1b' }]);
+    await real.compact(row.id, 'the stock');
+    sdk.hold(row.id, heldRequest({ requestId: 'req-1' }));
+    await expect(real.prompt(row.id, 'Go on')).rejects.toThrow(FAKE_WAITS);
+    await expect(real.compact(row.id, 'x')).rejects.toThrow('it waits on you');
+    sdk.settle(row.id, 'req-1', 'answered');
+    await real.sleep(row.id);
+    expect(sdk.calls('stop')).toHaveLength(1);
+    expect(sdk.prompts(row.id)).toEqual(['Count the stock', '/compact the stock', 'Go on']);
+  });
+
+  test('a start takes the kind the setting names, and no trust dialog is looked for', async () => {
+    writeFileSync(
+      join(root, 'claude', '.claude.json'),
+      JSON.stringify({ projects: { [SHOP]: { hasTrustDialogAccepted: true } } }),
+    );
+    const real = daemonActs(db, () => {}, sdk.socket);
+    const input: StartInput = {
+      cwd: SHOP,
+      title: 'Counter',
+      prompt: 'Count',
+      model: 'haiku',
+      resume: null,
+      trust: false,
+    };
+    await real.start(input);
+    setSettings(db, { sdkSessions: true, startBacking: 'chat' });
+    await real.start({ ...input, trust: true });
+    const asked = sdk.calls('create').map((a) => a.params);
+    expect(asked[0]).not.toHaveProperty('backing');
+    expect(asked[1]).toMatchObject({ backing: 'chat', prompt: 'Count', model: 'haiku' });
+    await Bun.sleep(300);
+  });
+
+  test('an answer to a held request goes where the page’s goes', async () => {
+    running();
+    const chat = new ChatLive();
+    const keptFile = join(root, 'sdk-kept.json');
+    const follows = new SdkSessions({ db, chat, socket: sdk.socket, keptFile, followMs: 20 });
+    follows.start();
+    try {
+      const real = serverAnswers(db, chat, () => {}, sdk.socket);
+      sdk.hold(row.id, heldRequest({ requestId: 'req-2' }));
+      for (let i = 0; i < 300 && real.requests().length === 0; i++) await Bun.sleep(10);
+      expect(real.requests()).toMatchObject([{ id: 'req-2', sessionId: SID, kind: 'permission' }]);
+      expect(await real.answer('req-2', { kind: 'allow' })).toMatchObject({ outcome: 'answered' });
+      expect(sdk.answers).toMatchObject([{ requestId: 'req-2' }]);
+    } finally {
+      follows.close();
+      chat.close();
+    }
   });
 });

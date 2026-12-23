@@ -5,6 +5,7 @@ import {
   BACKINGS,
   CLAUDE_DEFAULT,
   RESTART_FIRST,
+  SDK_NO_BYPASS,
   START_OPTIONS,
   type StartOption,
   startBadge,
@@ -16,23 +17,45 @@ import type {
   HostedStartOptions,
   StartOptionsResponse,
 } from '@shared/types';
+import { RUNS_IN } from './glossary-terminal';
 
 /**
  * What the part shows: the record chosen for this session, else the defaults (prefilled), and
- * its one line; `note` says why none would apply now (an older running daemon), else null.
+ * its one line, which names the kind first when that is the Agent SDK (`row`, backingRow); `note`
+ * says why none would apply now (an older running daemon), else null.
  */
 export function startPart(
   chosen: HostedStartOptions | null,
   info: StartOptionsResponse | null | undefined,
+  row: BackingRow | null = null,
 ): { value: HostedStartOptions; summary: string; note: string | null; changed: boolean } {
   const value = chosen ?? info?.defaults ?? {};
   return {
     value,
-    summary: startSummary(value),
+    summary: [sdkChoice(row), startSummary(value)].filter(Boolean).join(' · '),
     note: startNote(info),
     changed: chosen !== null && !sameStart(chosen, info?.defaults ?? {}),
   };
 }
+
+/** "Runs in: The Agent SDK" while the row stands at it; null at a terminal, or without the row. */
+function sdkChoice(row: BackingRow | null): string | null {
+  if (row?.value !== 'chat') return null;
+  return `${RUNS_IN.label}: ${row.choices.find((c) => c.value === 'chat')?.label ?? ''}`;
+}
+
+/**
+ * Why one value of an option cannot be chosen for the kind the row stands at, in words, or null
+ * when it can: only Bypass permissions, for the Agent SDK. Every other option is the same for both.
+ */
+export const optionRefusal = (
+  option: StartOption,
+  value: string,
+  row: BackingRow | null,
+): string | null =>
+  row?.value === 'chat' && option.key === 'permissionMode' && value === 'bypassPermissions'
+    ? SDK_NO_BYPASS
+    : null;
 
 /** Why start options do not apply now (the daemon has not been restarted since), else null. */
 export const startNote = (info: StartOptionsResponse | null | undefined): string | null =>

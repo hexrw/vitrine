@@ -544,6 +544,65 @@ describe('a session through the Agent SDK', () => {
     expect(getHosted(db, steady.id)?.pid).toBe(steady.pid);
   }, 60_000);
 
+  test('moves to the Agent SDK and back to a terminal, the same Claude session going on', async () => {
+    expect((await call('hello', {})).features).toContain('sdk-switch');
+    const cwd = folder('sdk-switch');
+    writeFileSync(join(cwd, '.box'), '');
+    const session = await call('create', { cwd, title: 'Switch', model: 'sonnet' });
+    const { id } = session;
+    const sid = await reportedId(session);
+    const idle = () =>
+      until(async () => {
+        const [{ status }, { draft }] = [await call('get', { id }), await call('read', { id })];
+        return status === 'idle' && draft === '';
+      }, 'an empty input box');
+    await idle();
+    const screen = await watch(id, { cols: 100, rows: 30 });
+    await until(() => screen.screens.length > 0, 'the screen');
+
+    expect(await call('switchBacking', { id, to: 'chat' })).toEqual({ ok: true });
+    // The terminal's viewers hear its end, then the kind it goes on as.
+    await until(() => {
+      const last = screen.messages.findLast((m) => m.t === 'state')?.session as
+        | { backing: string; state: string }
+        | undefined;
+      return last?.backing === 'chat' && last.state === 'running';
+    }, 'the new kind');
+    expect(screen.messages.find((m) => m.t === 'exit')).toMatchObject({ stopped: true });
+    screen.conn.close();
+    const there = await call('get', { id });
+    expect(there).toMatchObject({ backing: 'chat', state: 'running', claudeSessionId: sid });
+    expect(there.pid !== session.pid && there.pid !== null && isAlive(there.pid)).toBe(true);
+    expect(session.pid !== null && isAlive(session.pid)).toBe(false);
+    expect(JSON.parse(read(join(cwd, 'sdk.options.json')))).toMatchObject({
+      resume: sid,
+      model: 'sonnet',
+    });
+
+    const v = await watch(id, { view: 'sdk', since: 0 });
+    await until(() => v.messages.some((m) => m.t === 'sdk-state'), 'the state');
+    await call('prompt', { id, text: 'hello' });
+    await turnEnds(v);
+    expect((await call('read', { id })).text).toBe('reply: hello');
+
+    expect(await call('switchBacking', { id, to: 'terminal' })).toEqual({ ok: true });
+    await until(() => v.messages.some((m) => m.t === 'exit'), 'its end');
+    v.conn.close();
+    const back = await call('get', { id });
+    expect(back).toMatchObject({ backing: 'terminal', state: 'running', claudeSessionId: sid });
+    await until(
+      () => read(join(cwd, 'claude.args')).trim() === `--resume\n${sid}\n--model\nsonnet`,
+      'claude to resume it',
+    );
+    await idle();
+    expect(there.pid !== null && isAlive(there.pid)).toBe(false);
+
+    // One that has ended is woken first.
+    await call('stop', { id });
+    expect(await call('switchBacking', { id, to: 'chat' })).toMatchObject({ ok: false });
+    await call('remove', { id });
+  }, 60_000);
+
   test('no process of one outlives the daemon', async () => {
     writeFileSync(join(folder('sdk-stubborn'), '.sdk-stubborn'), '');
     const sessions = [

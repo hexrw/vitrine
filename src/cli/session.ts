@@ -41,7 +41,7 @@ import {
 import { writeIntent } from '../daemon/restart.ts';
 import { daemonSdk } from '../daemon/sdk-load.ts';
 import { watchTrust } from '../daemon/trust.ts';
-import { startKind } from '../server/start-kind.ts';
+import { startKind, switchRefusal } from '../server/start-kind.ts';
 import {
   ADD_DIRS_OPTION,
   CLAUDE_DEFAULT,
@@ -60,6 +60,7 @@ import type {
   SessionStatus,
 } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
+import { lastSaid, sdkSeen } from './hosted-status.ts';
 
 const ID_ARG = {
   name: 'id',
@@ -636,6 +637,8 @@ async function takenUp(
   for (;;) {
     const row = getHosted(db, id);
     if (row?.state !== 'running') return true;
+    // Without a terminal the daemon's answer says it: the message is Claude's, or in its queue.
+    if (!hasTerminal(row)) return true;
     const live = liveRecordOf(row, readLive());
     const status = statusOf(live);
     if (status === 'busy' || status === 'waiting') return true;
@@ -715,7 +718,7 @@ async function waitFor(
   const end = started + timeout;
   let left = false;
   for (;;) {
-    const seen = observe(db, id);
+    const seen = (await sdkSeen(db, id)) ?? observe(db, id);
     if (seen.state === 'gone' || seen.state === 'exited') return seen.state;
     if (!until.has(seen.state)) left = true;
     else {
@@ -739,7 +742,9 @@ async function finishWait(
   next: boolean,
 ): Promise<void> {
   const state = await waitFor(db, id, until, timeout, next);
-  if (state === 'timeout') die(`timed out (${stateNow(db, id)})`, 1);
+  if (state === 'timeout') {
+    die(`timed out (${(await sdkSeen(db, id))?.state ?? stateNow(db, id)})`, 1);
+  }
   if (state === 'gone') die('the session was removed', 1);
   if (state === 'exited' && !until.has('exited')) die('the session exited', 1);
   console.log(state);
@@ -760,7 +765,8 @@ async function readCommand(input: Input): Promise<void> {
   // Without a terminal it is Claude's last reply, with no box or status lines to leave out.
   const text =
     input.flag('conversation') && hasTerminal(row) ? conversationText(result.text) : result.text;
-  if (text) console.log(text);
+  const said = text || lastSaid(open(), row);
+  if (said) console.log(said);
 }
 
 async function stopCommand(input: Input): Promise<void> {
@@ -785,6 +791,35 @@ async function wakeCommand(input: Input): Promise<void> {
   console.log(
     `${short(session.id)} running (pid ${session.pid})` +
       (session.claudeSessionId ? `, resuming ${session.claudeSessionId}` : ''),
+  );
+}
+
+/** Why a session may not switch itself: the switch ends the process that runs the command. */
+const NOT_ITSELF =
+  'A session cannot switch itself: that would stop the Claude Code that runs this command. Ask the owner to do it.';
+
+/** Whether the command runs inside this very session. */
+export function runsInside(
+  row: Pick<HostedRow, 'id' | 'claudeSessionId'>,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (env[TERMINAL_ENV] === row.id) return true;
+  return row.claudeSessionId !== null && env.CLAUDE_CODE_SESSION_ID === row.claudeSessionId;
+}
+
+async function switchCommand(input: Input): Promise<void> {
+  const row = resolveRow(open(), input.str('id'));
+  const to: HostedBacking = input.str('to') === 'sdk' ? 'chat' : 'terminal';
+  if (runsInside(row)) die(NOT_ITSELF, 1);
+  const settings = getSettings(open());
+  const refused = await switchRefusal({ to, cwd: row.cwd, settings, hello: () => hello() });
+  if (refused) die(refused, 1);
+  const done = await daemon(() => call('switchBacking', { id: row.id, to }));
+  if (!done.ok) die(done.why, 1);
+  const { state } = await daemon(() => call('get', { id: row.id }));
+  console.log(
+    `${short(row.id)} ${state === 'running' ? 'runs' : 'sleeps; it wakes'} ` +
+      (to === 'chat' ? 'through the Agent SDK, without a terminal' : 'in a terminal'),
   );
 }
 
@@ -1122,6 +1157,31 @@ export const SESSION: CommandSpec[] = [
     ],
     args: [ID_ARG],
     run: stopCommand,
+  },
+  {
+    name: 'session switch',
+    group: 'sessions',
+    summary: 'Move a session between a terminal and the Agent SDK',
+    details: [
+      'The conversation goes on: its Claude Code ends and resumes as the other kind, or, when it ' +
+        'sleeps, wakes as that kind. Refused while Claude works or waits for an answer, with ' +
+        'text in the input box, or with something running in the background; a session cannot ' +
+        'switch itself. --to sdk needs the setting sdkSessions; --to terminal never does.',
+      'Permissions granted for the session only are asked for again.',
+    ],
+    args: [ID_ARG],
+    options: [
+      {
+        name: 'to',
+        type: 'string',
+        metavar: 'KIND',
+        choices: ['terminal', 'sdk'],
+        required: true,
+        help: 'terminal, or sdk (the Agent SDK, no terminal: used in the chat)',
+      },
+    ],
+    examples: ['vitrine session switch 3f2a --to sdk'],
+    run: switchCommand,
   },
   {
     name: 'session wake',

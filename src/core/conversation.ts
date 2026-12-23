@@ -568,6 +568,20 @@ class Builder {
     if (parsed.sidechain && !this.agent) return;
     const base = (sub: number) => ({ pos: offset, sub, at: parsed.at });
     const uuid = str(rec.uuid) ?? `p${offset}`;
+    // A prompt of images alone (sent to a session through the Agent SDK) has no words to be told by.
+    const images = rec.type === 'user' && rec.isMeta !== true ? promptImages(rec) : 0;
+    if (images > 0 && parsed.records.length === 0) {
+      this.put({
+        kind: 'prompt',
+        id: `${uuid}:0`,
+        ...base(0),
+        text: '',
+        command: null,
+        queued: false,
+        images,
+      });
+      return;
+    }
     parsed.records.forEach((r, sub) => {
       switch (r.kind) {
         case 'prompt': {

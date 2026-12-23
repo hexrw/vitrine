@@ -36,6 +36,7 @@ import {
 import { basename, dirname, isAbsolute } from 'node:path';
 import { loadSdk } from '../core/agent/driver.ts';
 import { sessionCaches } from '../core/cache.ts';
+import { sessionNow } from '../core/calls.ts';
 import { type Db, open } from '../core/db.ts';
 import {
   createHosted,
@@ -57,6 +58,8 @@ import {
   toHosted,
   updateHosted,
 } from '../core/hosted.ts';
+import { locateTranscript } from '../core/indexer.ts';
+import { backgroundCommand, parseProcesses } from '../core/lifecycle.ts';
 import { localUrl } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
 import { pidAlive, readLive } from '../core/sessions.ts';
@@ -114,6 +117,7 @@ import {
   type ReadResult,
   SDK_FEATURE,
   SDK_NO_TERMINAL,
+  SDK_SWITCH_FEATURE,
   type ServerMessage,
   START_OPTIONS_FEATURE,
 } from './protocol.ts';
@@ -129,6 +133,7 @@ import {
 import type { RuntimeHost } from './sdk.ts';
 import { isSdkCall, SDK_IN_TERMINAL, type SdkListener, SdkSessions } from './sdk-sessions.ts';
 import { ShellEnvCache } from './shell-env.ts';
+import { KindSwitch, type SwitchFacts } from './switch.ts';
 import { clampCols, clampRows, HostedTerminal, type Viewer } from './terminal.ts';
 import { WakeQueue } from './wake-queue.ts';
 
@@ -140,6 +145,7 @@ export const FEATURES = [
   MODEL_FEATURE,
   START_OPTIONS_FEATURE,
   SDK_FEATURE,
+  SDK_SWITCH_FEATURE,
 ];
 
 export interface DaemonOptions {
@@ -175,6 +181,8 @@ const DEFAULT_ROWS = 40;
 const SHELL_WAIT_MS = 3000;
 /** ...and its screen has rested this long: what shows there waits. */
 const SHELL_REST_MS = 1000;
+/** After a prompt's Enter, Claude's own file may still say idle for this long. */
+const PROMPTED_MS = 2000;
 /** Between a prompt's Enter and the next prompt's text: read together, they are one paste. */
 const ENTER_REST_MS = 150;
 
@@ -305,6 +313,14 @@ interface Runtime {
   shell: ShellStart | null;
 }
 
+interface WakeOptions {
+  cols?: number;
+  rows?: number;
+  sshAuthSock?: string | null;
+  prompt?: string | null;
+  model?: string | null;
+}
+
 interface ShellStart {
   pid: number;
   /** The shell has been seen replaced (by claude): its screen is Claude's from then on. */
@@ -345,6 +361,10 @@ export class SessionDaemon {
   readonly #wakeErrors = new Map<string, string>();
   /** The sessions through the Agent SDK. */
   readonly #sdk: SdkSessions;
+  /** The model named for each session's running process; none: Claude Code's own default. */
+  readonly #models = new Map<string, string>();
+  /** Moves a session from one kind to the other; what starts or stops one waits for it. */
+  readonly #switch: KindSwitch;
   /** The prompt being typed into each terminal, and the rest after it: the next waits for both. */
   readonly #typing = new Map<string, Promise<void>>();
 
@@ -381,6 +401,36 @@ export class SessionDaemon {
       },
       notify: (notice) => this.#notifier.notify(notice),
       notifyAfterMs: options.notifyAfterMs ?? NOTIFY_AFTER_MS,
+      log: this.#log,
+    });
+    this.#switch = new KindSwitch({
+      db: this.db,
+      stopping: () => this.#stopping,
+      facts: (row) => this.#switchFacts(row),
+      startOptions: (row) => {
+        if (!isDir(row.cwd)) throw new HostedError(`the folder ${row.cwd} is gone`, 409);
+        return storedStartOptions(row);
+      },
+      refuseDuplicate: (claudeSessionId, own) => this.#refuseDuplicate(claudeSessionId, own),
+      background: (row) => this.#backgroundOf(row),
+      end: async (row) => {
+        if (row.backing !== 'chat') {
+          await this.#runtimes.get(row.id)?.term.stop(3000);
+          return null;
+        }
+        await this.#sdk.stop(row.id);
+        return this.#sdk.left(row.id);
+      },
+      moved: (row) => {
+        // What a wake failed with was the other kind's.
+        this.#wakeErrors.delete(row.id);
+        if (!this.#stopping) this.#announce(row);
+      },
+      // A wake starts with the default model again; the other kind goes on with the one it had.
+      start: (id) =>
+        this.#enqueue(id, { model: this.#models.get(id) ?? null }).catch((error: unknown) =>
+          this.#wakeFailed(id, error),
+        ),
       log: this.#log,
     });
   }
@@ -696,6 +746,10 @@ export class SessionDaemon {
     if ((row.state === 'sleeping' && wake) || (row.state === 'exited' && wake === 'any')) {
       await this.wake(row.id, { cols, rows });
       row = getHosted(this.db, row.id) ?? row;
+      // The wake waited for a switch, and the session is of the other kind now.
+      if (sdk !== (row.backing === 'chat')) {
+        throw new Error(sdk ? SDK_IN_TERMINAL : SDK_NO_TERMINAL);
+      }
     }
     if (conn.closed) return;
     const rt = sdk ? null : this.#runtime(row);
@@ -725,7 +779,14 @@ export class SessionDaemon {
       if (!ref) throw new HostedError('give a session id');
       return findHosted(this.db, ref).id;
     };
-    if (isSdkCall(method)) return this.#sdk.call(method, id(), p);
+    if (isSdkCall(method)) {
+      const to = id();
+      const said = await this.#sdk.call(method, to, p);
+      if (method === 'sdkControl' && p.method === 'setModel' && 'ok' in said && said.ok) {
+        this.#named(to, Array.isArray(p.args) ? p.args[0] : null);
+      }
+      return said;
+    }
     switch (method as Method) {
       case 'hello':
         return this.hello();
@@ -778,6 +839,11 @@ export class SessionDaemon {
         return this.prompt(id(), str('text') ?? '', p.force === true);
       case 'read':
         return this.read(id(), num('lines'));
+      case 'switchBacking': {
+        const to = str('to');
+        if (to !== 'terminal' && to !== 'chat') throw new HostedError('to: terminal or chat');
+        return this.#switch.to(id(), to);
+      }
       default:
         throw new HostedError(`unknown method ${method}`);
     }
@@ -871,21 +937,29 @@ export class SessionDaemon {
    * its turn in the wake queue, and answers once it runs. A session already running is answered
    * at once; one already waiting or starting is not started twice.
    */
-  async wake(
-    id: string,
-    opts: {
-      cols?: number;
-      rows?: number;
-      sshAuthSock?: string | null;
-      prompt?: string | null;
-      model?: string | null;
-    } = {},
-  ): Promise<HostedSession> {
+  async wake(id: string, opts: WakeOptions = {}): Promise<HostedSession> {
+    const switched = this.#switch.under(id);
+    if (switched) await switched;
+    return this.#enqueue(id, opts);
+  }
+
+  /** wake, also in the middle of a switch: the switch's own start. */
+  async #enqueue(id: string, opts: WakeOptions = {}): Promise<HostedSession> {
     if (this.#stopping) throw new HostedError('the daemon is stopping', 409);
     const row = getHosted(this.db, id);
     if (!row) throw new HostedError(`no session ${id}`, 404);
     if (this.#runs(id)) return this.view(id);
     return this.#queue.enqueue(id, () => this.#start(id, opts));
+  }
+
+  /** Keeps why a queued wake could not start the session, and tells its viewers; throws it on. */
+  #wakeFailed(id: string, error: unknown): never {
+    if (!this.#stopping) {
+      this.#wakeErrors.set(id, error instanceof Error ? error.message : String(error));
+      const now = getHosted(this.db, id);
+      if (now) this.#announce(now);
+    }
+    throw error;
   }
 
   /**
@@ -899,25 +973,13 @@ export class SessionDaemon {
     if (!row) throw new HostedError(`no session ${id}`, 404);
     if (this.#runs(id)) return this.view(id);
     this.#wakeErrors.delete(id);
-    this.wake(id, opts).catch((error: unknown) => {
-      if (this.#stopping) return;
-      this.#wakeErrors.set(id, error instanceof Error ? error.message : String(error));
-      const now = getHosted(this.db, id);
-      if (now) this.#announce(now);
-    });
+    this.wake(id, opts)
+      .catch((error: unknown) => this.#wakeFailed(id, error))
+      .catch(() => {});
     return this.view(id);
   }
 
-  async #start(
-    id: string,
-    opts: {
-      cols?: number;
-      rows?: number;
-      sshAuthSock?: string | null;
-      prompt?: string | null;
-      model?: string | null;
-    },
-  ): Promise<HostedSession> {
+  async #start(id: string, opts: WakeOptions): Promise<HostedSession> {
     if (this.#stopping) throw new HostedError('the daemon is stopping', 409);
     const row = getHosted(this.db, id);
     if (!row) throw new HostedError(`no session ${id}`, 404);
@@ -953,6 +1015,7 @@ export class SessionDaemon {
     }
     rt.shell = plan.how === 'shell' ? { pid, replaced: false, looking: false } : null;
     const now = Date.now();
+    this.#named(row.id, opts.model);
     this.#wakeErrors.delete(row.id);
     this.#watched.delete(row.id);
     this.#asking.delete(row.id);
@@ -985,6 +1048,7 @@ export class SessionDaemon {
     const startOptions = storedStartOptions(row);
     if (!isDir(row.cwd)) throw new HostedError(`the folder ${row.cwd} is gone`, 409);
     const next = await this.#sdk.start(row, { ...opts, startOptions });
+    this.#named(row.id, opts.model);
     this.#wakeErrors.delete(row.id);
     this.#record();
     this.#announce(next);
@@ -1026,6 +1090,8 @@ export class SessionDaemon {
   }
 
   async stopSession(id: string): Promise<HostedSession> {
+    const switched = this.#switch.under(id);
+    if (switched) await switched;
     const rt = this.#runtimes.get(id);
     if (rt?.term.running) await rt.term.stop(3000);
     await this.#sdk.stop(id);
@@ -1037,6 +1103,8 @@ export class SessionDaemon {
   }
 
   async remove(id: string): Promise<void> {
+    const switched = this.#switch.under(id);
+    if (switched) await switched;
     const rt = this.#runtimes.get(id);
     if (rt?.term.running) await rt.term.stop(3000);
     await this.#sdk.stop(id);
@@ -1050,6 +1118,7 @@ export class SessionDaemon {
     rt?.term.dispose();
     this.#sdk.forget(id);
     this.#runtimes.delete(id);
+    this.#models.delete(id);
     this.#watched.delete(id);
     this.#asking.delete(id);
     this.#shellWaits.delete(id);
@@ -1065,6 +1134,9 @@ export class SessionDaemon {
    */
   async prompt(id: string, text: string, force: boolean): Promise<HostedSession> {
     if (!text.trim()) throw new HostedError('the prompt is empty');
+    // Sent while the session is switched, it goes to the kind that comes out of it.
+    const switched = this.#switch.under(id);
+    if (switched) await switched;
     if (this.#isSdk(id)) {
       if (!this.#sdk.runs(id)) await this.wake(id);
       this.#sdk.prompt(id, text, force);
@@ -1154,6 +1226,12 @@ export class SessionDaemon {
     return getHosted(this.db, id)?.backing === 'chat';
   }
 
+  /** Keeps the model its process was started with, or set to, by name. */
+  #named(id: string, model: unknown): void {
+    if (typeof model === 'string' && model) this.#models.set(id, model);
+    else this.#models.delete(id);
+  }
+
   /** Whether the session runs, in a terminal or through the Agent SDK. */
   #runs(id: string): boolean {
     return this.#runtimes.get(id)?.term.running === true || this.#sdk.runs(id);
@@ -1163,6 +1241,65 @@ export class SessionDaemon {
     const rt = this.#runtimes.get(id);
     if (!rt?.term.running) throw new HostedError('the session is not running (wake it first)', 409);
     return rt.term;
+  }
+
+  /** What a switch asks of a session (switch.ts): the idle-sleep rule's own signs, read now. */
+  #switchFacts(row: HostedRow): SwitchFacts {
+    const queued = this.#queue.ahead(row.id) !== null;
+    if (row.backing === 'chat') {
+      const { background: _, ...facts } = this.#sdk.facts(row.id);
+      return { ...facts, starting: facts.starting || queued, draft: undefined };
+    }
+    const term = this.#runtimes.get(row.id)?.term;
+    if (!term?.running) {
+      return {
+        starting: queued,
+        ending: false,
+        waits: false,
+        works: false,
+        queued: false,
+        left: null,
+        draft: undefined,
+      };
+    }
+    this.#live = readLive();
+    const status = statusOf(this.#liveOf(row));
+    const asks = status === null && (this.#shellWaits.has(row.id) || asksTrust(row, term));
+    return {
+      starting: queued || (status === null && !asks),
+      ending: term.stopping,
+      waits: asks || status === 'waiting',
+      works: status === 'busy' || Date.now() - (row.promptedAt ?? 0) < PROMPTED_MS,
+      queued: this.#typing.has(row.id),
+      left: null,
+      draft: promptDraft(term.visibleRows()),
+    };
+  }
+
+  /**
+   * What a running session does in the background and a switch would end, as the idle-sleep rule
+   * finds it (sleepIdle, src/server/lifecycle.ts): what the Agent SDK said, the tasks, subagents
+   * and scheduled prompts in its transcript, and the shell commands under its process.
+   */
+  async #backgroundOf(row: HostedRow): Promise<string | null> {
+    const { claudeSessionId, cwd, pid } = row;
+    const said = row.backing === 'chat' ? this.#sdk.facts(row.id).background : 0;
+    if (said > 0) return `${said} background tasks`;
+    if (claudeSessionId) {
+      const marks = sessionNow(claudeSessionId, () => locateTranscript(claudeSessionId, cwd), {
+        cwd,
+      })?.marks;
+      const tasks = marks ? marks.background + marks.scheduled : 0;
+      if (tasks > 0) return `${tasks} background tasks`;
+    }
+    // What it wrote last is to be on the screen when its input box is read.
+    await this.#runtimes.get(row.id)?.term.flushed();
+    if (pid === null) return null;
+    const ps = await runCommand(['ps', '-A', '-o', 'pid=,ppid=,args='], {
+      timeoutMs: 10_000,
+      stderr: 'ignore',
+    });
+    return ps.code === 0 ? backgroundCommand(parseProcesses(ps.out), pid) : null;
   }
 
   /** The runtime of a record: its terminal, made from the saved screen when there is none. */

@@ -5,11 +5,11 @@
 //                       writes the file; then schedules `/compact FOCUS` for when this turn has
 //                       ended, and with --continue a "continue from the handoff" prompt after it;
 //                       the handoff is added to the session's page. --save-only saves the handoff
-//                       and schedules nothing (a checkpoint). Where it can type depends on where the session
-//                       runs: a terminal of the session daemon ($VITRINE_TERMINAL) through the
-//                       daemon's prompt call, a herdr pane ($HERDR_PANE_ID) through herdr's own
-//                       `agent wait` and `agent prompt`; anywhere else it cannot, and says to ask the
-//                       person to type it.
+//                       and schedules nothing (a checkpoint). Where it can type depends on where the
+//                       session runs: one of the session daemon ($VITRINE_TERMINAL), in a terminal
+//                       or through the Agent SDK, through the daemon's prompt call; a herdr pane
+//                       ($HERDR_PANE_ID) through herdr's own `agent wait` and `agent prompt`;
+//                       anywhere else it cannot, and says to ask the person to type it.
 //   compact --cancel    takes back a compaction not sent yet
 //   compact --run ID    the detached run that carries a request out (started by `compact FOCUS`)
 // The run is a process of its own, started detached, so it outlives the turn and needs neither the
@@ -41,7 +41,7 @@ import {
   updateRequest,
 } from '../core/compact-store.ts';
 import { type Db, open } from '../core/db.ts';
-import { getHosted, liveRecordOf, statusOf } from '../core/hosted.ts';
+import { getHosted, hasTerminal, liveRecordOf, statusOf } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { sessionUrl } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
@@ -52,6 +52,7 @@ import { call } from '../daemon/client.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { sessionId } from './common.ts';
 import { selfCommand } from './hook.ts';
+import { statusNow } from './hosted-status.ts';
 
 /** The prompt that follows a compaction when Claude asked to go on. */
 export const CONTINUE_PROMPT = 'Continue from the handoff.';
@@ -263,8 +264,10 @@ async function schedule(input: Input): Promise<void> {
   });
   child.unref();
   const goOn = wantsMore && getSettings(db).compactContinue !== false;
+  const own = place.host === 'vitrine' ? getHosted(db, place.target ?? '') : null;
+  const kind = own && !hasTerminal(own) ? 'Vitrine session' : 'Vitrine terminal';
   console.log(
-    `Compaction scheduled (${place.host === 'vitrine' ? 'Vitrine terminal' : 'herdr pane'} ` +
+    `Compaction scheduled (${place.host === 'vitrine' ? kind : 'herdr pane'} ` +
       `${place.target}): once this turn has ended, Vitrine types\n\n  ${command}\n\n` +
       `${goOn ? `and after it "${CONTINUE_PROMPT}"` : 'and the session then waits for the person'}. ` +
       `${handoff ? `The handoff is on the board: ${sessionUrl(sid)}. ` : ''}` +
@@ -346,7 +349,7 @@ async function hostedIdle(db: Db, request: CompactRequest, until: number): Promi
       const verdict = notRunning(row);
       return verdict.wake ? { kind: 'asleep' } : { kind: 'stopped', why: verdict.why };
     }
-    const status = statusOf(liveRecordOf(row, readLive()));
+    const status = await statusNow(row);
     const now = Date.now();
     if (status === 'idle') {
       idleSince ??= now;
@@ -362,14 +365,14 @@ async function compacted(
   db: Db,
   request: CompactRequest,
   sentAt: number,
-  notTakenUp: () => boolean,
+  notTakenUp: () => boolean | Promise<boolean>,
 ): Promise<{ at: number } | 'stalled' | null> {
   const cwd = getSession(db, request.sessionId)?.cwd ?? null;
   const end = sentAt + compactWaitMs();
   for (;;) {
     const found = compactionSince(locateTranscript(request.sessionId, cwd), sentAt);
     if (found) return found;
-    if (Date.now() - sentAt >= takenUpMs() && notTakenUp()) return 'stalled';
+    if (Date.now() - sentAt >= takenUpMs() && (await notTakenUp())) return 'stalled';
     if (Date.now() >= end) return null;
     await Bun.sleep(500);
   }
@@ -400,8 +403,11 @@ async function runHosted(db: Db, request: CompactRequest, goOn: boolean): Promis
     return fail(db, request, `the daemon refused the prompt: ${(error as Error).message}`);
   }
   const typedAt = Date.now();
-  const stalled = () => {
+  const stalled = async () => {
     const row = getHosted(db, target);
+    // Through the Agent SDK a turn runs from the prompt to its end: idle with no compaction in the
+    // transcript, the /compact did nothing.
+    if (row && !hasTerminal(row)) return (await statusNow(row)) === 'idle';
     const live = row ? liveRecordOf(row, readLive()) : undefined;
     return statusOf(live) === 'idle' && (live?.statusAt ?? 0) < typedAt;
   };
@@ -438,7 +444,7 @@ async function hostedIdleAfter(db: Db, target: string, until: number): Promise<b
     const row = getHosted(db, target);
     if (row?.state !== 'running') return false;
     const now = Date.now();
-    if (statusOf(liveRecordOf(row, readLive())) === 'idle') {
+    if ((await statusNow(row)) === 'idle') {
       idleSince ??= now;
       if (now - idleSince >= settleMs()) return true;
     } else idleSince = null;

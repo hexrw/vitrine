@@ -2,7 +2,7 @@
 // scheduler's tick (src/server/scheduler.ts calls `tick` with its clock and whether the clock has
 // settled since its last gap). Claude Code does not carry on a response the Mac's sleep cut: it
 // writes one API error entry and the session waits. On a settled tick this looks at the end of the
-// transcript of each hosted session whose terminal runs, only when the file changed since its last
+// transcript of each hosted session that runs, only when the file changed since its last
 // look (a stat per session per tick; the end read again from the transcript's tail otherwise), and
 // for a session that stopped so, by the setting `afterSleep`, types one prompt through the daemon's
 // one-at-a-time queue (`prompt`), holds it for the owner's Carry on with one Inbox notice, or waits
@@ -300,7 +300,7 @@ export class AfterSleep {
       read = tail(look.path, LAST_READ);
       entries = read ? endEntries(read.text.toString('utf8'), read.whole) : [];
     }
-    look.stop = sleepStop(entries, gaps());
+    look.stop = sleepStop(entries, gaps(), !hasTerminal(row));
     return look.stop;
   }
 

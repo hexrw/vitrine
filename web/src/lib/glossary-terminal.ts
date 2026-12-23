@@ -573,10 +573,38 @@ export const RUNS_IN = {
   continueOutside: 'While it sleeps, this command goes on with it in a terminal outside Vitrine:',
   copy: 'Copy',
   close: 'Close',
+  /** The same Claude session goes on in the other kind (lib/kind-switch.ts). */
+  withoutTerminal: 'Continue without a terminal',
+  inTerminal: 'Continue in a terminal',
+  /** Why the first cannot be chosen while the setting sdkSessions is off. */
+  off: 'Off: turn on Sessions through the Agent SDK in Settings, Sessions',
+  /** A server without the route. */
+  cannotSwitch: 'This Vitrine cannot switch a session’s kind yet.',
+  /** Closes the line that says why a session stayed as it was. */
+  closeRefusal: 'Close this line',
   /** Why an entry for its terminal cannot run. */
   noTerminal: 'Runs through the Agent SDK: it has no terminal',
   /** Interrupt's tooltip, where there is no terminal to do as. */
   interruptHint: 'Esc in the box does the same',
+} as const;
+
+/**
+ * The permission mode and the model of a session through the Agent SDK, in its header, its menus
+ * and the palette (lib/sdk-controls.ts). The modes' own words are the start options'.
+ */
+export const SDK_CONTROLS = {
+  mode: 'Permission mode',
+  model: 'Model',
+  /** The header's button, for a screen reader: what it is, then what is in effect. */
+  inEffect: (name: string, value: string) => `${name}: ${value}`,
+  asleep: 'It sleeps: wake it, or send a message, to change this',
+  /** On a paired device: a mode that asks less. */
+  atTheMac: 'Chosen only at the Mac',
+  /** The mode in effect, when a running session cannot be put in it. */
+  fromTheStart: 'In effect since it started; not one a running session is put in',
+  /** Claude Code names the model with its next turn. */
+  modelNext: 'The new model answers from your next message',
+  failed: 'Not changed',
 } as const;
 
 export const COPY = {

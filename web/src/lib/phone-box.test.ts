@@ -12,6 +12,7 @@ import {
   waitsNote,
 } from './phone-box';
 import { masterBox, sessionBox } from './prompt-box';
+import { kindOffer } from './session-kind';
 
 describe('the right-hand control and where Interrupt is', () => {
   test('working with an empty box: the right button is Interrupt, and the line has none', () => {
@@ -104,6 +105,15 @@ describe('plusEntries', () => {
     const entries = plusEntries(sessionBox('h1'), { empty: true, prepared: 0, pick: null });
     expect(entries.map((e) => e.id)).toEqual(['attach', 'saved', 'setAside']);
     expect(entries.find((e) => e.id === 'setAside')?.disabled).toBe(PREPARED.refused.empty);
+  });
+  test('through the Agent SDK: Attach an image before Attach a file, each saying what it takes', () => {
+    const box = sessionBox('h1', kindOffer({ backing: 'chat' }));
+    const entries = plusEntries(box, { empty: false, prepared: 0, pick: null });
+    expect(entries.map((e) => e.id)).toEqual(['attachImage', 'attach', 'saved', 'setAside']);
+    expect(entries.slice(0, 2).map((e) => [e.label, e.note])).toEqual([
+      [BOX.attach.addImage, BOX.attach.imageHint],
+      [BOX.attach.action, BOX.attach.fileHint],
+    ]);
   });
   test('Send now, first, while a turn of an Agent SDK session runs', () => {
     const now = plusEntries(sessionBox('h1'), {

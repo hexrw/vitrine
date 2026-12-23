@@ -31,6 +31,7 @@
 // and nothing is written. One state line above it (`phoneLine`, else the page's word while it
 // works) carries Interrupt once something is written; attached files and the prepared prompts'
 // count share one strip that scrolls sideways. At a desk the row is as it was.
+import { PROMPT_IMAGE_TYPES } from '@shared/sdk-control';
 import type { ProjectRef } from '@shared/types';
 import {
   ArrowUp,
@@ -38,6 +39,7 @@ import {
   Bookmark,
   ChevronsUp,
   FileText,
+  ImagePlus,
   ListOrdered,
   ListPlus,
   type LucideIcon,
@@ -70,7 +72,14 @@ import { ComposerMenu, type MenuChoice, useMenuChoices } from '@/features/chat/c
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { loadSavedPrompts } from '@/lazy';
-import { closesMenu, isImageName, sizeWords, tooBig, withAttachments } from '@/lib/attachments';
+import {
+  attachRefusal,
+  closesMenu,
+  goesAsImage,
+  isImageName,
+  sizeWords,
+  withAttachments,
+} from '@/lib/attachments';
 import {
   type ChatDraft,
   DRAFTS_KEY,
@@ -122,6 +131,7 @@ const A = BOX.attach;
 const PLUS_ICONS: Record<PlusId, LucideIcon> = {
   sendNow: ChevronsUp,
   pick: AtSign,
+  attachImage: ImagePlus,
   attach: Paperclip,
   saved: Bookmark,
   setAside: ListPlus,
@@ -207,6 +217,12 @@ const draftFiles = (hostedId: string, files: readonly DraftFile[]): Attached[] =
     path: f.path,
     name: f.name,
   }));
+
+/** The sizes of the images attached, those still on their way included. */
+const imageSizes = (files: readonly Attached[]): number[] =>
+  files
+    .filter((f) => f.state !== 'failed' && (f.name ? isImageName(f.name) : f.preview !== null))
+    .map((f) => f.bytes);
 
 const revoke = (preview: string | null) => {
   if (preview?.startsWith('blob:')) URL.revokeObjectURL(preview);
@@ -304,6 +320,7 @@ export function PromptBox({
   fill = null,
   project = null,
   phoneLine = null,
+  commands = null,
 }: {
   /** What this page's box offers (lib/prompt-box.ts). */
   box: BoxConfig;
@@ -351,6 +368,8 @@ export function PromptBox({
   project?: Pick<ProjectRef, 'id' | 'name'> | null;
   /** On a phone: the one state line above the row (what Claude does, its subagents); null: none. */
   phoneLine?: string | null;
+  /** The / menu's commands where the session says them itself (useMenuChoices); null: Claude Code's. */
+  commands?: readonly string[] | null;
 }) {
   // This conversation's draft, as it was left.
   const [initial] = useState(() => (box.draft ? loadDraft(box.draft) : null));
@@ -376,8 +395,11 @@ export function PromptBox({
   );
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  const imagePicker = useRef<HTMLInputElement>(null);
   const attach = (list: readonly File[]) => {
     if (!hostedId) return;
+    // Where images go to Claude as images, what one message takes counts those here already.
+    const images = box.images ? imageSizes(files) : null;
     for (const file of list) {
       const key = ++attachCounter;
       const preview = file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
@@ -388,10 +410,12 @@ export function PromptBox({
         preview,
         state: 'adding',
       };
-      if (tooBig(file.size)) {
-        setFiles((now) => [...now, { ...entry, state: 'failed', error: A.tooBig }]);
+      const refusal = attachRefusal(file, images);
+      if (refusal) {
+        setFiles((now) => [...now, { ...entry, state: 'failed', error: refusal }]);
         continue;
       }
+      if (goesAsImage(file.type)) images?.push(file.size);
       setFiles((now) => [...now, entry]);
       attachFile(hostedId, file).then(
         (kept) =>
@@ -439,7 +463,7 @@ export function PromptBox({
   const menuToken = token && tokenKey !== closed ? token : null;
   // Worked out for the text as it is: Enter, Tab and a click never take an entry worked out for
   // older text (lib/composer.ts, menuPick; docs/chat.md, "Writing").
-  const menu = useMenuChoices(menuToken, cwd, box.terminal);
+  const menu = useMenuChoices(menuToken, cwd, commands);
   const now = menuToken ? menuFor(menuToken) : '';
   const choices = menu.for === now ? menu.choices : null;
   const offered = menuToken && choices && choices.length > 0 ? choices : null;
@@ -840,12 +864,14 @@ export function PromptBox({
   };
   boxActions.current = { sendNow, setAside: setAsideNow, showPrepared, openPicker };
   const openFiles = () => picker.current?.click();
+  const openImages = () => imagePicker.current?.click();
   // The "+" sheet on a phone runs the desk buttons' own functions. The file picker opens from the
   // tap itself (a browser opens it only then); the others once the sheet has let the focus go, so
   // what they focus (the box, a dialog, the prepared prompts) keeps it.
   const runPlus = (id: PlusId) => {
-    if (id === 'attach') {
-      openFiles();
+    if (id === 'attach' || id === 'attachImage') {
+      if (id === 'attach') openFiles();
+      else openImages();
       return;
     }
     window.setTimeout(() => {
@@ -1061,9 +1087,16 @@ export function PromptBox({
       }
     />
   );
-  const fileInput = (
+  const fileInput = [
+    { key: 'files', ref: picker },
+    // On a phone, images alone: its photos and camera, from the "+" sheet.
+    ...(phone && box.images
+      ? [{ key: 'images', ref: imagePicker, accept: PROMPT_IMAGE_TYPES.join(',') }]
+      : []),
+  ].map(({ key, ...picks }) => (
     <input
-      ref={picker}
+      key={key}
+      {...picks}
       type="file"
       multiple
       hidden
@@ -1074,7 +1107,7 @@ export function PromptBox({
         event.target.value = '';
       }}
     />
-  );
+  ));
 
   // ------------------------------------------------------------------ a phone
   // A press on the row's buttons leaves the focus in the text box: the keyboard stays up, and the
@@ -1330,7 +1363,7 @@ export function PromptBox({
                 size="icon"
                 className="size-10 shrink-0 rounded-xl text-muted-foreground"
                 aria-label={A.action}
-                title={`${A.action}: ${A.hint}`}
+                title={`${A.action}: ${box.images ? A.hintImages : A.hint}`}
                 data-attach=""
                 onClick={openFiles}
               >

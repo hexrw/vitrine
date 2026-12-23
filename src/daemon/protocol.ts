@@ -248,10 +248,13 @@ export interface Calls {
     result: { messages: SdkRelayed[]; gap: boolean; seq: number };
   };
   /**
-   * Moves a session between a terminal and the Agent SDK, the same Claude session going on. The
-   * one call of these that a session in a terminal takes. Refused: a turn runs, something waits
-   * on the owner, or it is that kind already. Built after the others: until then a daemon with
-   * SDK_FEATURE may answer `unknown method` too.
+   * Moves a session between a terminal and the Agent SDK, the same Claude session going on
+   * (switch.ts). The one call of these that a session in a terminal takes. One that runs is
+   * stopped and started again as the other kind, and the answer comes once it runs; one that
+   * sleeps only changes its kind. That kind already: ok, and nothing is done. Refused: it starts,
+   * ends, works, waits on the owner, holds unsent text, runs something in the background, has
+   * ended or is archived; or the other kind cannot run it. `why` also says how a switch that
+   * failed on its way left the session. Ask hello for SDK_SWITCH_FEATURE first.
    */
   switchBacking: {
     params: { id: string; to: HostedBacking };
@@ -318,6 +321,9 @@ export async function defaultsRefusal(
 
 /** Hello.features of a daemon that runs sessions through the Agent SDK. */
 export const SDK_FEATURE = 'sdk';
+
+/** Hello.features of a daemon that moves a session between the kinds (switchBacking). */
+export const SDK_SWITCH_FEATURE = 'sdk-switch';
 
 /**
  * What a session through the Agent SDK answers to anything that needs a terminal: an attach

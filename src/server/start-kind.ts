@@ -6,8 +6,14 @@ import { isAbsolute } from 'node:path';
 import { SDK_NO_BYPASS } from '../core/agent/session-options.ts';
 import { folderTrusted } from '../core/folder-trust.ts';
 import { FEATURES } from '../daemon/daemon.ts';
-import { backingRefusal, type Hello, SDK_FEATURE, SDK_NOT_YET } from '../daemon/protocol.ts';
-import { SDK_NOT_TRUSTED, SDK_OFF } from '../shared/start-options.ts';
+import {
+  backingRefusal,
+  type Hello,
+  SDK_FEATURE,
+  SDK_NOT_YET,
+  SDK_SWITCH_FEATURE,
+} from '../daemon/protocol.ts';
+import { RESTART_FIRST, SDK_NOT_TRUSTED, SDK_OFF } from '../shared/start-options.ts';
 import type { AppSettings, HostedBacking, HostedStartOptions } from '../shared/types.ts';
 
 type Said = Pick<Hello, 'features'> | null;
@@ -60,4 +66,21 @@ export async function startKind(
   if (!why && isAbsolute(cwd) && existsSync(cwd) && !trusted(cwd)) why = SDK_NOT_TRUSTED;
   if (!why) return { backing: 'chat', refused: null };
   return asked === 'chat' ? { backing: 'terminal', refused: why } : terminal;
+}
+
+/**
+ * Why a hosted session cannot be moved to the other kind, as far as it is not the daemon's to say
+ * (src/daemon/switch.ts), or null: for the route and the command. A daemon that does not answer is
+ * the call's own failure.
+ */
+export async function switchRefusal(
+  input: Pick<StartKindInput, 'cwd' | 'settings' | 'hello' | 'trusted'> & { to: HostedBacking },
+): Promise<string | null> {
+  const { to, cwd, settings, trusted = folderTrusted } = input;
+  // Back to a terminal is the way out once the setting is off: it never refuses that.
+  if (to === 'chat' && settings.sdkSessions !== true) return SDK_OFF;
+  const said = await input.hello();
+  if (said && !said.features?.includes(SDK_SWITCH_FEATURE)) return RESTART_FIRST;
+  if (to === 'chat' && existsSync(cwd) && !trusted(cwd)) return SDK_NOT_TRUSTED;
+  return null;
 }

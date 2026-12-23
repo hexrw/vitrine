@@ -26,6 +26,7 @@ import {
   backingRequest,
   backingRow,
   choiceValue,
+  optionRefusal,
   startPart,
   startRequest,
   withStartOption,
@@ -81,7 +82,7 @@ export function StartOptionsPart({
   const { info, chosen, setChosen, runsIn, setBacking } = state;
   // An older server says nothing of start options: the part is not offered.
   if (info === null) return null;
-  const part = startPart(chosen, info);
+  const part = startPart(chosen, info, runsIn);
   const change = (next: HostedStartOptions) => setChosen(next);
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="grid min-w-0 gap-2">
@@ -178,6 +179,10 @@ export function StartOptionsPart({
           }
           const value = choiceValue(part.value, option);
           const picked = option.choices.find((c) => c.value === value);
+          // What the kind does not take: still listed, disabled, with why beneath the row.
+          const refused = option.choices.flatMap(
+            (c) => optionRefusal(option, c.value, runsIn) ?? [],
+          );
           return (
             <div key={option.key} className="grid min-w-0 gap-1.5">
               <Label htmlFor={id}>{option.label}</Label>
@@ -191,7 +196,11 @@ export function StartOptionsPart({
                 <SelectContent>
                   <SelectItem value={CLAUDE_DEFAULT}>{option.defaultLabel}</SelectItem>
                   {option.choices.map((c) => (
-                    <SelectItem key={c.value} value={c.value}>
+                    <SelectItem
+                      key={c.value}
+                      value={c.value}
+                      disabled={optionRefusal(option, c.value, runsIn) !== null}
+                    >
                       {c.label}
                     </SelectItem>
                   ))}
@@ -202,6 +211,15 @@ export function StartOptionsPart({
               >
                 {picked ? picked.description : option.defaultDescription}
               </p>
+              {refused.map((why) => (
+                <p
+                  key={why}
+                  className={`text-xs ${optionRefusal(option, value, runsIn) ? 'text-destructive' : 'text-muted-foreground'}`}
+                  data-testid="start-option-refused"
+                >
+                  {why}
+                </p>
+              ))}
             </div>
           );
         })}

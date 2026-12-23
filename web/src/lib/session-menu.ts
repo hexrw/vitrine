@@ -22,8 +22,10 @@ import {
   WAKE_UP,
 } from './glossary-terminal';
 import { hostedLook } from './hosted';
+import { type SwitchAction, switchEntry } from './kind-switch';
 import { isArchived } from './lifecycle';
 import type { MenuEntry } from './row-menu';
+import { type ChosenControls, sdkControls } from './sdk-controls';
 import type { GroupChoices } from './session-groups';
 import { noTerminal, paneOf } from './session-kind';
 import { nextWakeUp, whenWords } from './wake-ups';
@@ -54,6 +56,9 @@ export type SessionAction =
   | 'remind'
   | 'keepAwake'
   | 'autoAccept'
+  | 'setMode'
+  | 'setModel'
+  | SwitchAction
   | 'rename'
   | 'changeIcon'
   | 'newHere'
@@ -108,6 +113,12 @@ export interface SessionMenuContext {
    * its terminal is fitted now; the entry shows while the terminal is in view and running.
    */
   phoneFit?: { fitted: boolean } | null;
+  /** This page is a paired device's: what is chosen only at the Mac says so. */
+  away?: boolean;
+  /** Sessions can run through the Agent SDK (the setting sdkSessions). */
+  sdkOn?: boolean;
+  /** The mode and model chosen here that the session has not said yet (lib/sdk-controls.ts). */
+  chosenControls?: ChosenControls;
 }
 
 /** Brought over and never run here: no screen, no reply to copy, nothing to type into. */
@@ -171,7 +182,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
       shortcut: 'terminals.activity',
       checked: ctx.open ? ctx.activityOpen === true : false,
     },
-    openElsewhere(s),
+    openElsewhere(s, ctx),
     // what it waits on
     look.needsYou
       ? { id: 'answer', label: ROW_MENU.answer, group: 'answer', note: ROW_MENU.answerNote }
@@ -235,6 +246,14 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           checked: s.keepAwake === true,
         },
     archived ? null : autoAcceptEntry(s),
+    // Through the Agent SDK: its permission mode and its model, as its header's menus.
+    ...(archived
+      ? []
+      : sdkControls(s, { daemon: ctx.daemon, away: ctx.away, chosen: ctx.chosenControls }).map(
+          (c) => c.entry,
+        )),
+    // The same Claude session back in a terminal; the way out of one is in Open elsewhere.
+    archived || !noTerminal(s) ? null : switchEntry(s, ctx),
     // organise
     { id: 'rename', label: TERMINAL.rename, group: 'organise', shortcut: 'terminals.rename' },
     // Its icon belongs to its Claude session, which a record not started yet does not have.
@@ -360,9 +379,10 @@ export function flatEntries<Id extends string>(entries: readonly MenuEntry<Id>[]
 
 /**
  * The places a session opens in other than here, in one submenu (the menu is near the window's
- * height): a new tab, its session page (once its Claude session is known), its project's page.
+ * height): a new tab, its session page (once its Claude session is known), its project's page and,
+ * for one in a terminal, the same Claude session without it (lib/kind-switch.ts).
  */
-function openElsewhere(s: HostedSession): MenuEntry<SessionAction> {
+function openElsewhere(s: HostedSession, ctx: SessionMenuContext): MenuEntry<SessionAction> {
   const sub: (MenuEntry<SessionAction> | null)[] = [
     { id: 'openTab', label: ROW_MENU.openIn.tab, name: ROW_MENU.openTab, group: 'open' },
     s.claudeSessionId
@@ -378,6 +398,7 @@ function openElsewhere(s: HostedSession): MenuEntry<SessionAction> {
     s.project
       ? { id: 'project', label: ROW_MENU.openIn.project, name: ROW_MENU.openProject, group: 'open' }
       : null,
+    isArchived(s) || noTerminal(s) ? null : switchEntry(s, ctx),
   ];
   return {
     id: 'openElsewhere',

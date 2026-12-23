@@ -1,12 +1,17 @@
 import { describe, expect, test } from 'bun:test';
+import { imagesRefusal, PROMPT_IMAGES } from '@shared/sdk-control';
 import {
   ATTACH_MAX,
   attachmentsIn,
+  attachRefusal,
   closesMenu,
+  goesAsImage,
   sizeWords,
   tooBig,
   withAttachments,
+  withImages,
 } from './attachments';
+import { BOX } from './glossary-chat';
 
 const path = (name: string) => `/Users/me/vitrine/data/attachments/h-1/${name}`;
 
@@ -53,5 +58,62 @@ describe('attachments', () => {
     expect(sizeWords(512)).toBe('512 B');
     expect(sizeWords(5 * 1024 * 1024)).toBe('5.0 MB');
     expect(sizeWords(2048)).toBe('2 kB');
+  });
+});
+
+describe('images to a session through the Agent SDK', () => {
+  const shot = path('20261212-101500-ab12cd34.png');
+  const photo = path('20261212-101501-ab12cd35.jpg');
+  const log = path('20261212-101502-ab12cd36.log');
+
+  test('they leave the text, by their names and in their order; another file stays as @path', () => {
+    const text = withAttachments('What is wrong here?', [photo, log, shot]);
+    expect(withImages(text, 'h-1')).toEqual({
+      text: `What is wrong here? @${log}`,
+      images: ['20261212-101501-ab12cd35.jpg', '20261212-101500-ab12cd34.png'],
+    });
+    expect(withImages(withAttachments('', [shot]), 'h-1')).toEqual({
+      text: '',
+      images: ['20261212-101500-ab12cd34.png'],
+    });
+  });
+
+  test('without one, or with another session’s, the text is as written', () => {
+    for (const text of ['Just text', withAttachments('Read', [log]), 'See @src/logo.png please']) {
+      expect(withImages(text, 'h-1')).toEqual({ text, images: [] });
+    }
+    const other = withAttachments('Look', [shot]);
+    expect(withImages(other, 'h-2')).toEqual({ text: other, images: [] });
+  });
+
+  test('refused past the limits of one image and of one message, in words', () => {
+    const png = (size: number) => ({ type: 'image/png', size });
+    const { each, count, total } = PROMPT_IMAGES;
+    expect(attachRefusal(png(each), [])).toBeNull();
+    expect(attachRefusal(png(each + 1), [])).toBe(imagesRefusal([each + 1]));
+    expect(attachRefusal(png(1), Array(count - 1).fill(1))).toBeNull();
+    expect(attachRefusal(png(1), Array(count).fill(1))).toContain(`at most ${count} images`);
+    expect(attachRefusal(png(each), [each, each])).toContain('together');
+    // The words beside the box say the same numbers.
+    expect(BOX.attach.imageHint).toContain(`${each / 1024 / 1024} MB`);
+    expect(BOX.attach.imageHint).toContain(`${count} to a message`);
+    expect(BOX.attach.hintImages).toContain(`${each / 1024 / 1024} MB`);
+    // As base64, in one frame to the session daemon (MAX_FRAME, 16 MB) with room for the text.
+    expect((total * 4) / 3).toBeLessThan(15 * 1024 * 1024);
+  });
+
+  test('any other file, and every file where images go by their path, has the file’s own limit', () => {
+    expect(attachRefusal({ type: 'text/plain', size: 5 * 1024 * 1024 }, [])).toBeNull();
+    expect(attachRefusal({ type: 'text/plain', size: ATTACH_MAX + 1 }, [])).toBe(BOX.attach.tooBig);
+    expect(attachRefusal({ type: 'image/png', size: ATTACH_MAX }, null)).toBeNull();
+    expect(attachRefusal({ type: 'image/png', size: ATTACH_MAX + 1 }, null)).toBe(
+      BOX.attach.tooBig,
+    );
+    expect(['image/webp', 'image/heic', 'image/svg+xml', ''].map(goesAsImage)).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
   });
 });

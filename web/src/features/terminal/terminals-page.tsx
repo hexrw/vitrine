@@ -68,6 +68,7 @@ import {
 } from '@/api/lifecycle';
 import { doingFrom, useNowData, useNowPoller } from '@/api/now';
 import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
+import { switchBacking } from '@/api/sdk';
 import { useGroupWrites } from '@/api/session-groups';
 import { slotQuery } from '@/api/slot';
 import { AppHeader, HeaderToggle, useSwitcherShown } from '@/components/app-header';
@@ -77,6 +78,7 @@ import { claimList, useColumnSlot } from '@/components/column-slot';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { IconMark } from '@/components/icon-mark';
+import { KindMark } from '@/components/kind-mark';
 import { SheetEntries, SheetMenu } from '@/components/sheet-menu';
 import {
   AlertDialog,
@@ -144,6 +146,7 @@ import {
   shortPath,
   waitingWords,
 } from '@/lib/hosted';
+import { switchRefusal } from '@/lib/kind-switch';
 import {
   chooseRows,
   chosenShown,
@@ -199,6 +202,7 @@ import { ListControls } from './list-controls';
 import { NewSessionDialog } from './new-session-dialog';
 import { usePhoneFit } from './phone-fit-store';
 import { RenameField } from './rename-field';
+import { SdkControls } from './sdk-controls';
 import { type GroupActions, rowLink, SessionList, type SessionListActions } from './session-list';
 import { BarMenuEntries, OfferSessionActions } from './session-menu';
 import { SlotIndicator } from './slot-indicator';
@@ -437,6 +441,8 @@ export function TerminalsPage({
   // bar's button, a link), a panel says so above the chat (`sdkPanel`: the session it shows for).
   const kind = kindOffer(current);
   const [sdkPanel, setSdkPanel] = useState<string | null>(null);
+  /** A session that stayed in its kind when it was to go on in the other, and why. */
+  const [kept, setKept] = useState<{ id: string; why: string } | null>(null);
   const showView = (s: HostedSession, next: PaneView) => {
     if (kindOffer(s).terminal) setPaneView(next);
     else setSdkPanel(next === 'terminal' ? s.id : null);
@@ -772,6 +778,24 @@ export function TerminalsPage({
           onError: fail(`${WAKE_UP.failed}: ${hostedTitle(s)}`),
         },
       );
+    },
+    continueIn: (s, to) => {
+      setKept(null);
+      switchBacking(s.id, to)
+        .then(
+          () => {
+            setSdkPanel(null);
+            if (to === 'terminal') setPaneView('terminal');
+            return client.invalidateQueries({ queryKey: HOSTED_KEY });
+          },
+          (error: Error) => setKept({ id: s.id, why: switchRefusal(error) }),
+        )
+        .then(() => {
+          // Asked for from another session's row: it opens, in its new kind or with why not.
+          if (s.id === id) return;
+          wakeOnOpen.mark('click');
+          go(s.id, to === 'terminal');
+        });
     },
     markRead,
     doneMany: (list) => {
@@ -1397,6 +1421,8 @@ export function TerminalsPage({
                   </span>
                 </BarTitle>
               )}
+              {/* At a desk the button that opens its panel says what it runs in. */}
+              <KindMark session={current} className="hidden phone:inline-flex" />
             </div>
             {/* The marks that may go: one line, those that do not fit wrap out of sight. */}
             <div
@@ -1512,6 +1538,7 @@ export function TerminalsPage({
                 <TooltipContent>{CHAT.find.action} (S)</TooltipContent>
               </Tooltip>
             )}
+            <SdkControls session={current} daemon={daemon} />
             {partShows('slot', modes.ctx) && (
               <span className="flex shrink-0 max-sm:hidden">
                 <SlotIndicator view={slot.data} now={now} />
@@ -1684,9 +1711,29 @@ export function TerminalsPage({
               </Button>
             </div>
           )}
+          {kept?.id === current.id && (
+            <div
+              role="alert"
+              data-kind-kept=""
+              className="mx-2 mt-2 flex items-center gap-3 rounded-lg border bg-fill py-1 pr-1 pl-3 text-sm"
+            >
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{kept.why}</span>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="shrink-0 text-muted-foreground pointer-coarse:size-11"
+                aria-label={RUNS_IN.closeRefusal}
+                onClick={() => setKept(null)}
+              >
+                <X aria-hidden="true" />
+              </Button>
+            </div>
+          )}
           {!kind.terminal && sdkPanel === current.id && (
             <SdkPanel
               session={current}
+              daemon={daemon}
+              onContinue={() => actions.continueIn(current, 'terminal')}
               onClose={() => {
                 setSdkPanel(null);
                 chatInput.current?.focus();

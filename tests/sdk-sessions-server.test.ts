@@ -3,7 +3,7 @@
 // held requests as cards and their answers, accepting by itself, waiting on the owner in To do and
 // on the row, the daemon's drop and restart, the session's sleep.
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AutoAcceptPolicy } from '../src/core/auto-accept.ts';
@@ -18,6 +18,7 @@ import {
 } from '../src/core/hosted.ts';
 import { readLive, syncLive } from '../src/core/sessions.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
+import { INPUT_DECLINED } from '../src/server/sdk-live.ts';
 import { SdkSessions, type SdkSessionsOptions } from '../src/server/sdk-sessions.ts';
 import { RESTART_FIRST } from '../src/shared/start-options.ts';
 import type { ChatLiveState } from '../src/shared/types.ts';
@@ -243,6 +244,11 @@ describe('the subscription', () => {
     expect(live().ended).toMatchObject({ how: 'lost', why: 'Cut off by a restart' });
     expect(daemon.calls('sdkSince').at(-1)?.params.seq).toBe(0);
     expect(live()).toMatchObject({ working: false, sdk: { turn: false } });
+    // Said once: no card is left, and an answer sent from an old page reaches nobody.
+    expect(chat.requests()).toEqual([]);
+    const { outcome } = await chat.respond('req-cut', { kind: 'allow' });
+    expect(outcome).not.toBe('answered');
+    expect(daemon.answers).toEqual([]);
   });
 
   test('its sleep drops its state; its wake follows it anew', async () => {
@@ -395,11 +401,28 @@ describe('held requests', () => {
     }
   });
 
-  test('an MCP server’s question has no card', async () => {
+  const declined = () =>
+    live().sdk?.lines.filter((line) => line.text === INPUT_DECLINED).length ?? 0;
+
+  test('an MCP server’s question has no card: declined at once, and the chat says so', async () => {
     daemon.hold(row.id, heldRequest({ requestId: 'mcp', kind: 'elicitation', tool: 'shop' }));
     daemon.hold(row.id, heldRequest({ requestId: 'real' }));
     await until('the tool’s', () => held() === 'real');
+    await until('the line', () => declined() === 1);
+    expect(daemon.answers).toEqual([{ requestId: 'mcp', result: { action: 'decline' } }]);
     expect(chat.requests()).toHaveLength(1);
+  });
+
+  test('one held before the server came is declined; one the daemon does not take is tried again', async () => {
+    daemon.unknown.add('sdkAnswer');
+    daemon.hold(row.id, heldRequest({ requestId: 'mcp', kind: 'elicitation', tool: 'shop' }));
+    await until('a try', () => daemon.calls('sdkAnswer').length > 0);
+    await serverRestart();
+    await until('more tries', () => daemon.calls('sdkAnswer').length > 3);
+    expect(declined()).toBe(0);
+    daemon.unknown.clear();
+    await until('the line', () => declined() === 1);
+    expect(daemon.answers).toEqual([{ requestId: 'mcp', result: { action: 'decline' } }]);
   });
 
   test('back after a restart of the server, with its age; answered then', async () => {
@@ -427,6 +450,27 @@ describe('held requests', () => {
     await until('busy again', () => readLive().get(SID)?.status === 'busy');
     syncLive(db);
     expect(waitingDialogs(db)).toEqual([]);
+  });
+
+  test('a live file that names no status: idle once no turn runs, as the daemon says', async () => {
+    const dir = join(root, 'claude', 'sessions');
+    const file = join(dir, `${process.pid}.json`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file, JSON.stringify({ sessionId: SID, pid: process.pid, cwd: CWD }));
+    try {
+      daemon.say(row.id, { turn: true });
+      await until('busy', () => readLive().get(SID)?.status === 'busy');
+      daemon.say(row.id, { turn: false });
+      await until('idle', () => readLive().get(SID)?.status === 'idle');
+      // What the file does say is kept: background work, while no turn runs.
+      writeFileSync(
+        file,
+        JSON.stringify({ sessionId: SID, pid: process.pid, cwd: CWD, status: 'busy' }),
+      );
+      expect(readLive().get(SID)?.status).toBe('busy');
+    } finally {
+      rmSync(file, { force: true });
+    }
   });
 
   test('the row’s status from the daemon’s list', () => {

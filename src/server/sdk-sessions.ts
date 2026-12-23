@@ -46,6 +46,7 @@ import {
   type SdkLive,
   type SdkStep,
   sdkAsleep,
+  sdkInputDeclined,
   sdkLive,
   sdkLiveState,
   sdkRequestOf,
@@ -214,6 +215,8 @@ class Subscription implements SdkSource {
   readonly #autos = new Map<string, ReturnType<typeof setTimeout>>();
   /** Answers on their way to the daemon, and what each makes of the state once it took them. */
   readonly #answering = new Map<string, Apply>();
+  /** The MCP servers' questions declined, or being declined. */
+  readonly #declined = new Set<string>();
   #pushedAt = 0;
   #push: ReturnType<typeof setTimeout> | null = null;
   #lapse: ReturnType<typeof setTimeout> | null = null;
@@ -400,6 +403,10 @@ class Subscription implements SdkSource {
   }
 
   #hold(held: SdkHeld): void {
+    if (held.kind === 'elicitation') {
+      void this.#decline(held.requestId);
+      return;
+    }
     const asked = sdkRequestOf(held);
     if (!asked) return;
     let auto: SdkAuto | null = null;
@@ -412,6 +419,35 @@ class Subscription implements SdkSource {
       console.error('vitrine: accepting a prompt by itself could not be decided:', error);
     }
     this.#take(holdSdkRequest(this.#live, asked, this.#c.now(), auto));
+  }
+
+  /**
+   * An MCP server's question has no card yet, and the daemon holds it until it is answered: it is
+   * declined at once, so that the turn goes on, and the chat says so. One the daemon could not be
+   * asked about is tried again for as long as the session is followed.
+   */
+  async #decline(requestId: string): Promise<void> {
+    // The daemon names what it holds again at each attach.
+    if (this.#declined.has(requestId) || this.over || this.#closed) return;
+    this.#declined.add(requestId);
+    try {
+      const { socket } = this.#c;
+      const said = await call(
+        'sdkAnswer',
+        { id: this.#id, requestId, result: { action: 'decline' } },
+        { socket, timeoutMs: ANSWER_MS },
+      );
+      // Not taken: withdrawn or answered meanwhile, and nothing waits any more.
+      if (!said.ok || this.over || this.#closed) return;
+      this.#guard('a line', () => this.#take(sdkInputDeclined(this.#live, this.#c.now())));
+    } catch (error) {
+      console.error(
+        `vitrine: an MCP server's question of ${this.#id} could not be declined:`,
+        error,
+      );
+      this.#declined.delete(requestId);
+      setTimeout(() => void this.#decline(requestId), this.#c.retryMs).unref();
+    }
   }
 
   /** The daemon says a request is over; one answered from here ends as that answer says. */

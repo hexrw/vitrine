@@ -8,6 +8,7 @@
 // rest are counted ("38 others unchanged"). Text in a digest was written by others: data.
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../core/db.ts';
+import { hasTerminal } from '../../core/hosted.ts';
 import { listRecords } from '../../core/records.ts';
 import { hostedReplies } from '../../core/replies.ts';
 import { sessionReport } from '../../core/reports.ts';
@@ -36,6 +37,8 @@ export interface Digest {
    * Vitrine does not run.
    */
   status: string | null;
+  /** It runs through the Agent SDK, without a terminal; absent for one in a terminal. */
+  runs?: 'sdk';
   waitsFor: string | null;
   goal: string | null;
   openQuestions: number;
@@ -98,6 +101,7 @@ function signatureOf(f: Found, now: number): string {
     f.card?.openQuestions ?? 0,
     f.card?.openActions ?? 0,
     f.card?.pullRequests?.[0]?.state ?? h?.pullRequest?.state ?? null,
+    ...(h && !hasTerminal(h) ? ['sdk'] : []),
   ]);
 }
 
@@ -138,6 +142,7 @@ export function makeDigest(db: Db, f: Found, now: number): Digest {
         : f.row.state === 'running'
           ? (f.card?.status ?? null)
           : null,
+    ...(h && !hasTerminal(h) ? { runs: 'sdk' as const } : {}),
     waitsFor: clip(h?.waitingFor ?? f.card?.needs?.text ?? null, 120),
     goal: clip(goal, 120),
     openQuestions: f.card?.openQuestions ?? 0,
@@ -244,6 +249,7 @@ export function digestLine(d: Digest): string {
     `[${d.hosted ?? d.id}] "${d.title}"`,
     d.project,
     d.state === 'running' && d.status ? d.status : d.state,
+    d.runs ?? null,
     d.waitsFor ? `waits: ${d.waitsFor}` : null,
     d.goal ? `goal: ${d.goal}` : null,
     d.openQuestions > 0 ? `${d.openQuestions} open questions` : null,

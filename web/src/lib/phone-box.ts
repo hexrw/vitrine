@@ -69,7 +69,14 @@ export function phoneStateLine(s: {
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
-export type PlusId = 'sendNow' | 'pick' | 'attach' | 'saved' | 'setAside' | 'prepared';
+export type PlusId =
+  | 'sendNow'
+  | 'pick'
+  | 'attachImage'
+  | 'attach'
+  | 'saved'
+  | 'setAside'
+  | 'prepared';
 
 /**
  * The "+" sheet's entries: what the desk shows beside the box, under the same names, for what this
@@ -77,7 +84,7 @@ export type PlusId = 'sendNow' | 'pick' | 'attach' | 'saved' | 'setAside' | 'pre
  * the desk's tooltip as their second line. Prepared prompts only while there are some.
  */
 export function plusEntries(
-  box: Pick<BoxConfig, 'attach' | 'saved' | 'prepare'>,
+  box: Pick<BoxConfig, 'attach' | 'images' | 'saved' | 'prepare'>,
   s: {
     empty: boolean;
     /** How many prepared prompts the session has. */
@@ -99,8 +106,21 @@ export function plusEntries(
     });
   }
   if (s.pick) out.push({ id: 'pick', label: s.pick, group: 'open' });
+  if (box.attach && box.images) {
+    out.push({
+      id: 'attachImage',
+      label: BOX.attach.addImage,
+      group: 'open',
+      note: BOX.attach.imageHint,
+    });
+  }
   if (box.attach) {
-    out.push({ id: 'attach', label: BOX.attach.action, group: 'open', note: BOX.attach.hint });
+    out.push({
+      id: 'attach',
+      label: BOX.attach.action,
+      group: 'open',
+      note: box.images ? BOX.attach.fileHint : BOX.attach.hint,
+    });
   }
   if (box.saved) {
     out.push({

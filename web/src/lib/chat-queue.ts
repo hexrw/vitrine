@@ -3,7 +3,7 @@
 // where the server lists them, else only how many. A session in a terminal has none here: what
 // waits there is Claude Code's own to keep. Plain data.
 import type { ChatLiveSdk, SdkQueued } from '@shared/types';
-import type { SentPrompt } from './conversation';
+import { type SentPrompt, sentWords } from './conversation';
 import { QUEUE } from './glossary-chat';
 
 /** What became of a Withdraw pressed on a row, by the message's id. */
@@ -53,7 +53,7 @@ export function outsideQueue(sent: readonly SentPrompt[], view: QueueView): Sent
   const rows = view.rows.map((r) => flat(r.message.text));
   return sent.filter((s) => {
     if (s.state === 'failed') return true;
-    const at = rows.indexOf(flat(s.text));
+    const at = rows.indexOf(flat(sentWords(s)));
     if (at < 0) return true;
     rows.splice(at, 1);
     return false;
@@ -63,6 +63,6 @@ export function outsideQueue(sent: readonly SentPrompt[], view: QueueView): Sent
 /** The prompts sent from this page without one taken back (the newest with its words). */
 export function withoutWithdrawn(sent: readonly SentPrompt[], text: string): SentPrompt[] {
   const words = flat(text);
-  const at = sent.findLastIndex((s) => s.state !== 'failed' && flat(s.text) === words);
+  const at = sent.findLastIndex((s) => s.state !== 'failed' && flat(sentWords(s)) === words);
   return sent.filter((_, i) => i !== at);
 }
