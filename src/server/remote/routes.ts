@@ -46,7 +46,7 @@ const NO_STORE = { 'Cache-Control': 'no-store' };
 export const PAGE_ONLY = "Remote access is changed only from Vitrine's own page on this Mac.";
 
 export const NOT_A_SESSION =
-  'A Claude Code session asked for this. Only you turn remote access on or make a pairing code: in Settings, Remote access, on this Mac.';
+  'A Claude Code session asked for this. Only the owner turns remote access on or makes a pairing code, in Settings, Remote access, on this Mac: ask them to.';
 
 /** The most of a body these routes read. */
 export const BODY_MAX = 4096;

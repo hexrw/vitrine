@@ -12,16 +12,30 @@ export function fromOwnPage(c: Context): boolean {
   return callerOf(c).kind === 'local';
 }
 
+/** The longest a request waits for that walk: each of its commands has a deadline of its own. */
+export const WALK_MS = 5_000;
+
 /**
  * Whether a Claude Code session made the request, by the process at the other end of its
- * connection. False when that cannot be told (no lsof, a process that left its session).
+ * connection. False when that cannot be told (no lsof, no answer within `limitMs`, a process that
+ * left its session): the owner at the Mac is never locked out by a slow or failing command.
  */
-export async function madeBySession(c: Context, find: FindSession): Promise<boolean> {
+export async function madeBySession(
+  c: Context,
+  find: FindSession,
+  limitMs = WALK_MS,
+): Promise<boolean> {
   const peer = peerAddressOf(c);
   if (!peer) return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), limitMs);
+  });
   try {
-    return (await find(peer)) !== null;
+    return (await Promise.race([find(peer).catch(() => null), late])) !== null;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
