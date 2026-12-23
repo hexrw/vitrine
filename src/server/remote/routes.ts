@@ -48,10 +48,32 @@ export const PAGE_ONLY = "Remote access is changed only from Vitrine's own page 
 export const NOT_A_SESSION =
   'A Claude Code session asked for this. Only you turn remote access on or make a pairing code: in Settings, Remote access, on this Mac.';
 
+/** The most of a body these routes read. */
+export const BODY_MAX = 4096;
+
+/** A request's body as text, read no further than BODY_MAX bytes; null when it is longer. */
+async function smallText(req: Request): Promise<string | null> {
+  if (Number(req.headers.get('content-length') ?? 0) > BODY_MAX) return null;
+  const reader = req.body?.getReader();
+  if (!reader) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks).toString('utf8');
+    size += value.byteLength;
+    if (size > BODY_MAX) {
+      reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+}
+
 /** A small JSON body, or {} when absent or not an object; null when over 4 KiB. */
 export async function smallBody(c: Context): Promise<Record<string, unknown> | null> {
-  const text = await c.req.text().catch(() => '');
-  if (text.length > 4096) return null;
+  const text = await smallText(c.req.raw).catch(() => '');
+  if (text === null) return null;
   try {
     const value: unknown = JSON.parse(text || '{}');
     return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -245,6 +267,27 @@ export function openRemoteApp({
     // a caller sends before it cannot make each try look like another caller's.
     const forwarded = (c.req.header('x-forwarded-for') ?? '').split(',').at(-1)?.trim() ?? '';
     const who = `${forwarded}|${on.login}`;
+    // Each answer stays open for ANSWER_MS or longer: only so many at once, from one caller and in
+    // all, and one too many is refused before its body is read.
+    const leave = pairing.enter(who);
+    if (!leave) {
+      return c.json({ error: tooMany(1) }, 429, { ...NO_STORE, 'Retry-After': '1' });
+    }
+    try {
+      return await pairAnswer(c, on.login, who, forwarded, started);
+    } finally {
+      leave();
+    }
+  });
+
+  /** The answer to a typed code, no sooner than answerMs after the request began. */
+  async function pairAnswer(
+    c: Context,
+    login: string,
+    who: string,
+    forwarded: string,
+    started: number,
+  ): Promise<Response> {
     const body = await smallBody(c);
     let answer: Response;
     const wait = Math.ceil(pairing.waitFor(who) / 1000);
@@ -255,7 +298,7 @@ export function openRemoteApp({
       const typed = typeof body?.name === 'string' ? body.name.trim() : '';
       if (pairing.redeem(code, who) === 'ok') {
         const name = typed || deviceName(c.req.header('user-agent'));
-        const { device, token } = createDevice(db, { name, login: on.login });
+        const { device, token } = createDevice(db, { name, login });
         // The device's first write: its record starts with the pairing (the gate's own record of
         // a device's writes, serve.ts, starts only once it carries the cookie).
         recordDeviceAction(db, {
@@ -287,7 +330,7 @@ export function openRemoteApp({
     const rest = started + answerMs - Date.now();
     if (rest > 0) await Bun.sleep(rest);
     return answer;
-  });
+  }
 
   app.post(`${REMOTE_PREFIX}/forget`, (c) => {
     const caller = callerOf(c);

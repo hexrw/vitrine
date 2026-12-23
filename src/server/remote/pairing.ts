@@ -33,6 +33,9 @@ export const TRIES_KEPT_MS = 10 * 60_000;
 export const WRONG_TRIES = 12;
 /** The least time an answer to POST /api/remote/pair takes, right or wrong. */
 export const ANSWER_MS = 400;
+/** Pairing requests answered at once: of one caller, and in all. */
+export const AT_ONCE = 8;
+export const AT_ONCE_IN_ALL = 200;
 /** Callers whose tries are remembered; the oldest go past it. */
 const CALLERS_KEPT = 1000;
 
@@ -79,6 +82,9 @@ export class Pairing {
   /** What a code is compared with while none is live: a hash no typed code has. */
   readonly #standIn = hash(randomBytes(32).toString('hex'));
   readonly #tries = new Map<string, number[]>();
+  /** Requests being answered now, by caller. */
+  readonly #inside = new Map<string, number>();
+  #insideAll = 0;
 
   constructor({ now = Date.now }: { now?: () => number } = {}) {
     this.#now = now;
@@ -131,6 +137,20 @@ export class Pairing {
       }
     } else this.#live = null;
     return 'wrong';
+  }
+
+  /** Lets a caller's request in to be answered; what it gets back lets it out. Null: too many now. */
+  enter(caller: string): (() => void) | null {
+    const inside = this.#inside.get(caller) ?? 0;
+    if (inside >= AT_ONCE || this.#insideAll >= AT_ONCE_IN_ALL) return null;
+    this.#inside.set(caller, inside + 1);
+    this.#insideAll++;
+    return () => {
+      this.#insideAll--;
+      const left = (this.#inside.get(caller) ?? 1) - 1;
+      if (left > 0) this.#inside.set(caller, left);
+      else this.#inside.delete(caller);
+    };
   }
 
   /**

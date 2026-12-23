@@ -12,6 +12,8 @@ import { listInbox } from '../src/core/inbox.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { DEVICE_COOKIE } from '../src/server/gate.ts';
 import {
+  AT_ONCE,
+  AT_ONCE_IN_ALL,
   CODE_ALPHABET,
   CODE_MS,
   deviceCookie,
@@ -160,6 +162,21 @@ describe('the code', () => {
     }
     expect(pairing.state?.ended).toBe(true);
     expect(c.now() - from).toBeGreaterThan(4 * 60_000);
+  });
+
+  test('only so many of one caller are answered at once, and only so many in all', () => {
+    const pairing = new Pairing();
+    const leave = Array.from({ length: AT_ONCE }, () => pairing.enter('a'));
+    expect(leave.every((l) => l !== null)).toBe(true);
+    expect(pairing.enter('a')).toBeNull();
+    leave[0]?.();
+    leave[0] = pairing.enter('a');
+    expect(leave[0]).not.toBeNull();
+    let others = 0;
+    while (pairing.enter(`other-${others}`)) others++;
+    expect(others).toBe(AT_ONCE_IN_ALL - AT_ONCE);
+    leave[0]?.();
+    expect(pairing.enter('phone')).not.toBeNull();
   });
 
   test("the cookie: HttpOnly, Secure, SameSite=Strict, the __Host- prefix's rules", () => {
@@ -428,6 +445,14 @@ describe('pairing through the server, with remote access on (test only)', () => 
     expect(state.code).toEqual({ expiresAt, live: true, wrongTries: FREE_TRIES, ended: false });
     expect(JSON.stringify(state)).not.toContain(code);
     expect((await from('100.64.0.67', code)).status).toBe(200);
+  });
+
+  test('a body over 4 KiB is not read: no code in it counts', async () => {
+    const { code } = await newCode();
+    const padded = { code, name: 'x'.repeat(5000) };
+    const from = { 'X-Forwarded-For': '100.64.0.55' };
+    expect((await remote('POST', '/api/remote/pair', null, padded, from)).status).toBe(403);
+    expect((await remote('POST', '/api/remote/pair', null, { code }, from)).status).toBe(200);
   });
 
   test('the tries are counted by the address the way in gave, whatever came before it', async () => {
