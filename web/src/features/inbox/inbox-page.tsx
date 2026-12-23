@@ -23,6 +23,7 @@ import { useDismiss, useMarkRead, useRestoreInbox } from '@/api/inbox';
 import { usePatchSettings } from '@/api/mutations';
 import { boardQuery, inboxQuery, settingsQuery } from '@/api/queries';
 import { EmptyLine } from '@/components/empty-state';
+import { FilterMenu } from '@/components/filter-menu';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import {
@@ -35,13 +36,6 @@ import {
 import { useRowSwipe } from '@/components/row-swipe';
 import { SkipTarget } from '@/components/skip-links';
 import { Button } from '@/components/ui/button';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { isPairedDevice } from '@/features/remote/caller';
@@ -629,31 +623,38 @@ export function InboxPage() {
             ]}
             onChange={(show) => set({ show: show === 'unread' ? 'unread' : undefined })}
           />
-          <Select
-            value={search.kind ?? ALL_KINDS}
-            onValueChange={(kind) => set({ kind: kind === ALL_KINDS ? undefined : kind })}
-          >
-            <SelectTrigger size="sm" aria-label={INBOX.kind} className="h-7 min-w-36 bg-fill">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_KINDS}>{INBOX.anyKind}</SelectItem>
-              {counts.kinds.map((k) => (
-                <SelectItem key={k.kind} value={k.kind}>
-                  {kindLabel(k.kind)} <span className="text-muted-foreground">{k.count}</span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Chips
-            label={INBOX.severity}
-            value={search.severity ?? 'any'}
-            options={[
-              { value: 'any', label: INBOX.severityAny },
-              { value: 'notice', label: INBOX.severityNotice },
-              { value: 'warning', label: INBOX.severityWarning },
+          <FilterMenu
+            groups={[
+              {
+                label: INBOX.kind,
+                value: search.kind ?? ALL_KINDS,
+                none: ALL_KINDS,
+                options: [
+                  { value: ALL_KINDS, label: INBOX.anyKind },
+                  ...counts.kinds.map((k) => ({
+                    value: k.kind,
+                    label: kindLabel(k.kind),
+                    count: k.count,
+                  })),
+                ],
+                onChange: (kind) => set({ kind: kind === ALL_KINDS ? undefined : kind }),
+              },
+              {
+                label: INBOX.severity,
+                value: search.severity ?? 'any',
+                none: 'any',
+                options: [
+                  { value: 'any', label: INBOX.severityAny },
+                  { value: 'notice', label: INBOX.severityNotice },
+                  { value: 'warning', label: INBOX.severityWarning },
+                ],
+                onChange: (severity) =>
+                  set({
+                    severity:
+                      severity === 'notice' || severity === 'warning' ? severity : undefined,
+                  }),
+              },
             ]}
-            onChange={(severity) => set({ severity: severity === 'any' ? undefined : severity })}
           />
         </div>
       )}
@@ -695,7 +696,7 @@ export function InboxPage() {
           <SkipTarget />
           {days.map((day) => (
             <section key={day.day} aria-labelledby={`inbox-day-${day.day}`} className="grid gap-2">
-              <h2 id={`inbox-day-${day.day}`} className="px-1 text-muted-foreground type-section">
+              <h2 id={`inbox-day-${day.day}`} className="text-muted-foreground type-section">
                 {day.title}
               </h2>
               <ul className="card divide-y overflow-hidden">

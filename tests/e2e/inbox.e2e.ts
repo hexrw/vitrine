@@ -77,6 +77,21 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
     row(page, 'CI is red on main').getByRole('link', { name: `SHOP-42 ${SESSIONS.cart.name}` }),
   ).toBeVisible();
 
+  // A day's title starts on the page title's edge; kind and severity are behind Filters.
+  const edges = [
+    await page.getByRole('heading', { level: 1 }).boundingBox(),
+    await page.getByRole('heading', { level: 2 }).first().boundingBox(),
+  ].map((box) => box?.x ?? -1);
+  expect(Math.abs((edges[0] ?? 0) - (edges[1] ?? 99))).toBeLessThan(1);
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Warnings', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Filters, 1 on' })).toBeVisible();
+  await expect(page).toHaveURL(/severity=warning/);
+  await expect(row(page, 'Deployed the shop to staging')).toHaveCount(0);
+  await page.goto('/inbox');
+  await expect(row(page, 'Deployed the shop to staging')).toHaveCount(1);
+
   // Opened, it shows its text and is read.
   await row(page, 'CI is red on main').locator('[data-inbox-row]').click();
   await expect(row(page, 'CI is red on main')).toContainText('The cart test fails.');

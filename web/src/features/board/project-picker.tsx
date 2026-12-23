@@ -35,6 +35,7 @@ export function ProjectPicker({
         <Button
           {...props}
           variant="secondary"
+          size="sm"
           role="combobox"
           aria-label={`Project: ${label}`}
           className="min-w-0 flex-1 justify-between font-normal sm:w-56 sm:flex-none"

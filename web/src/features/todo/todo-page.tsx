@@ -183,7 +183,7 @@ function AnswersOnTheirWay({ items }: { items: readonly TodoItem[] }) {
   const total = groups.reduce((n, g) => n + g.items.length, 0);
   return (
     <section aria-label={ANSWER.waitingShort(total)} className="grid gap-2">
-      <h2 className="px-1 text-muted-foreground type-section">{ANSWER.waitingShort(total)}</h2>
+      <h2 className="text-muted-foreground type-section">{ANSWER.waitingShort(total)}</h2>
       <ul className="card divide-y overflow-hidden">
         {groups.map((group) => {
           const first = group.items[0];
@@ -212,8 +212,8 @@ function AnswersLeftBehind({ items }: { items: readonly TodoItem[] }) {
   const total = groups.reduce((n, g) => n + g.items.length, 0);
   return (
     <section aria-label={ANSWER.left(total)} data-answers-left="" className="grid gap-2">
-      <h2 className="px-1 text-muted-foreground type-section">{ANSWER.left(total)}</h2>
-      <p className="px-1 text-muted-foreground text-xs">{ANSWER.leftNote}</p>
+      <h2 className="text-muted-foreground type-section">{ANSWER.left(total)}</h2>
+      <p className="text-muted-foreground text-xs">{ANSWER.leftNote}</p>
       <ul className="card divide-y overflow-hidden">
         {groups.map((group) => {
           const first = group.items[0];
@@ -244,7 +244,7 @@ function AnswersLeftBehind({ items }: { items: readonly TodoItem[] }) {
 function NativeDialogs({ dialogs }: { dialogs: readonly TodoDialog[] }) {
   return (
     <section aria-label={ANSWER.dialogs} className="grid gap-2">
-      <h2 className="px-1 text-muted-foreground type-section">
+      <h2 className="text-muted-foreground type-section">
         {ANSWER.dialogs} <span className="font-normal tabular-nums">{dialogs.length}</span>
       </h2>
       <ul className="card divide-y overflow-hidden">
@@ -279,7 +279,7 @@ function ImprovementsWaiting({
 }) {
   return (
     <section aria-label={IMPROVE_TODO.section} className="grid gap-2">
-      <h2 className="px-1 text-muted-foreground type-section">
+      <h2 className="text-muted-foreground type-section">
         {IMPROVE_TODO.section} <span className="font-normal tabular-nums">{entries.length}</span>
       </h2>
       <ul className="card divide-y overflow-hidden">
@@ -643,7 +643,7 @@ export function TodoPage() {
           {groups.map((group) => (
             <section key={group.key} aria-label={group.label ?? TODO_PAGE} className="grid gap-2">
               {group.label && (
-                <h2 className="px-1 text-muted-foreground type-section">
+                <h2 className="text-muted-foreground type-section">
                   {group.label}{' '}
                   <span className="font-normal tabular-nums">{group.items.length}</span>
                 </h2>

@@ -245,8 +245,10 @@ export function CalendarPage() {
         <div className="ml-auto flex items-center gap-2">
           <ToggleGroup
             type="single"
-            variant="outline"
+            variant="default"
             size="sm"
+            spacing={0.5}
+            className="segmented grid auto-cols-fr grid-flow-col"
             aria-label={CALENDAR.view}
             value={view}
             onValueChange={(v) => {
@@ -255,7 +257,7 @@ export function CalendarPage() {
             }}
           >
             {CALENDAR_VIEWS.map((v) => (
-              <ToggleGroupItem key={v} value={v} className="px-2.5">
+              <ToggleGroupItem key={v} value={v} className="h-7.5 px-2.5">
                 {v === 'week' && narrow ? CALENDAR.threeDays : CALENDAR.views[v]}
               </ToggleGroupItem>
             ))}

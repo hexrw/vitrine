@@ -307,8 +307,8 @@ export function ReminderList({
 }) {
   return (
     <section aria-label={label} className="grid gap-2">
-      <div className="flex items-baseline justify-between gap-2 px-1">
-        <h2 className="font-semibold text-muted-foreground text-sm">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="text-muted-foreground type-section">
           {label} <span className="font-normal tabular-nums">{items.length}</span>
         </h2>
         {link}
