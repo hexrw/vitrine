@@ -202,6 +202,37 @@ A second kind of hosted session is prepared: Claude Code run through the Agent S
 - **The SDK's options** for such a session come from one pure function, `src/core/agent/session-options.ts`, that nothing calls yet. The session loads what `claude` in a terminal loads (the user's, the project's and the local settings, CLAUDE.md, skills, plugins, MCP servers); the environment is the child's whole environment, `$VITRINE_TERMINAL` included; the permission mode is always named (`manual` is the SDK's `default`), since Claude Code would otherwise pick one that may not ask. `bypassPermissions` is refused.
 - **The chat's side** is in [chat.md](chat.md#a-session-through-the-agent-sdk).
 
+### The contract
+
+Types only so far: no daemon answers these calls or sends these frames. The calls are in `src/daemon/protocol.ts`, the shapes in `src/shared/types.ts` (`SdkState`, `SdkHeld`, `SdkRelayed`, `SdkFrame`), where the web app reads them too.
+
+| Call | Does | Refuses, in words |
+|---|---|---|
+| `sdkPending` | The requests held, the newest `seq` and the state, for a server that comes later | |
+| `sdkAnswer` | Answers a held request with the SDK's own result | Not held any more; an answer of the other kind |
+| `sdkControl` | `interrupt`, `setPermissionMode`, `setModel`, `stopTask`, `supportedCommands`, `getContextUsage` | Not running; Claude Code refused; a mode the session may not take |
+| `sdkSend` | Sends blocks (images), or a message with a priority; plain text stays with `prompt` | Could not start; no content |
+| `sdkWithdraw` | Takes back a queued message | Read already |
+| `sdkSince` | The messages after a `seq`, with `gap` when some are gone | |
+| `switchBacking` | Moves a session between the two kinds (built last) | A turn runs; something waits on the owner |
+
+| Frame, to an attach with `view: 'sdk'` | Says |
+|---|---|
+| `sdk` | One message of the SDK, unchanged, with its `seq` and time |
+| `sdk-request` | A request is held |
+| `sdk-settled` | It ended: `answered`, `cancelled` (the turn was interrupted) or `lost` (Claude ended) |
+| `sdk-state` | The live state; `HostedSession.sdk` is its subset |
+| `sdk-gap` | Messages are missing: read the transcript |
+
+Who answers what when the builds or the kinds do not match:
+
+| Asked | Answer |
+|---|---|
+| An older daemon, any of these calls | `unknown method`; the server asks `hello` for `sdk` first (`backingRefusal`) |
+| An older daemon, an attach with the view | It ignores the view and streams a terminal, so the server asks `hello` first here too |
+| A session through the SDK: an attach without the view, `resize`, keys, `send` | Refused with `SDK_NO_TERMINAL`; a lone Esc through `send` interrupts the turn |
+| A session in a terminal: the calls (`switchBacking` aside), the view | Refused: 409, or an error frame |
+
 Tests: `tests/session-options.test.ts`, and cases in `tests/start-options.test.ts` (the refusal, the settings), `tests/start-options-routes.test.ts` (the create, the endpoint) and `web/src/lib/start-options.test.ts` (the row).
 
 ## The folder trust dialog
