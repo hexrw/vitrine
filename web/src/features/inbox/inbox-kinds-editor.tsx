@@ -40,7 +40,7 @@ export function InboxKindsEditor({
 }) {
   return (
     <ul className="grid w-full divide-y">
-      {INBOX_KINDS.map((k) => (
+      {INBOX_KINDS.filter((k) => !k.ownerOnly).map((k) => (
         <KindRow
           key={k.kind}
           label={k.label}

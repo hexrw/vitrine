@@ -213,7 +213,11 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
   ),
   inbox: withSubs(
     inboxMenu(
-      { readAt: null, about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' } },
+      {
+        kind: 'note',
+        readAt: null,
+        about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' },
+      },
       { open: false, path: '/s/c1', kind: 'Note' },
     ),
   ),

@@ -12,6 +12,7 @@ import { createDevice } from '../src/core/devices.ts';
 import { listInbox } from '../src/core/inbox.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { DEVICE_COOKIE, RemoteSwitch } from '../src/server/gate.ts';
+import { askedFrom, NOT_A_SESSION } from '../src/server/remote/routes.ts';
 import { RemoteAccess, readStored } from '../src/server/remote/switch.ts';
 import {
   type Outcome,
@@ -225,8 +226,12 @@ describe('the switch through the server', () => {
   let token = '';
   const fake = fakeWay();
 
+  /** The Claude Code session requests are traced to; null for a person's browser. */
+  let session: string | null = null;
+
   const start = (way: WayIn) =>
     serve({
+      findSession: async () => (session ? { sessionId: session, cwd: null, pid: 2 } : null),
       host: '127.0.0.1',
       port: 0,
       way,
@@ -298,6 +303,28 @@ describe('the switch through the server', () => {
     expect(running.remote.on).toBeNull();
   });
 
+  test('a request made below a Claude Code session turns nothing on and gets no code, whatever it says', async () => {
+    session = 'c0ffee00-0000-4000-8000-000000000001';
+    try {
+      for (const path of ['/api/remote/on', '/api/remote/pair-code']) {
+        const res = await page('POST', path);
+        expect(`${path} ${res.status}`).toBe(`${path} 403`);
+        expect(((await res.json()) as { error: string }).error).toBe(NOT_A_SESSION);
+      }
+    } finally {
+      session = null;
+    }
+    expect(running.remote.on).toBeNull();
+  });
+
+  test('where a request says it came from: the page, or a command by its name', () => {
+    expect(askedFrom('Mozilla/5.0 (Macintosh) Safari/605.1')).toBe(
+      'from the Settings page on this Mac',
+    );
+    expect(askedFrom('curl/8.7.1')).toBe('by a command on this Mac (curl)');
+    expect(askedFrom(undefined)).toBe('by a command on this Mac');
+  });
+
   test("On from the page serves this server's port; a device cannot use the switch; Off ends its stream", async () => {
     const status = (await (await page('GET', '/api/remote')).json()) as RemoteStatusResponse;
     expect(status).toMatchObject({ on: false, ready: true, name: NAME, way: 'Fake way' });
@@ -315,7 +342,7 @@ describe('the switch through the server', () => {
     // Turning it on is in the Inbox, whoever sent the request.
     const titles = listInbox(db).notifications.map((n) => `${n.kind} ${n.title}`);
     db.sqlite.close();
-    expect(titles).toContain('remote-device Remote access was turned on');
+    expect(titles).toContain('remote-access Remote access was turned on');
     for (const [method, path] of [
       ['GET', '/api/remote'],
       ['POST', '/api/remote/on'],

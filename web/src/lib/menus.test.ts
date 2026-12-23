@@ -211,7 +211,11 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
       ] satisfies MenuEntry<CardAction>[];
     case 'inbox':
       return inboxMenu(
-        { readAt: null, about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' } },
+        {
+          kind: 'note',
+          readAt: null,
+          about: { type: 'session', id: 'c1', label: 'Notes', path: '/s/c1' },
+        },
         { open: false, path: '/s/c1', kind: 'Note' },
       );
     case 'improvements':

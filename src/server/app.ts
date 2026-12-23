@@ -65,6 +65,7 @@ import {
 } from '../core/ticket-sources.ts';
 import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
+import type { FindSession } from '../core/vault/caller.ts';
 import { whereSoon } from '../core/where-running.ts';
 import { archiveSessions } from '../daemon/archive.ts';
 import { DaemonError } from '../daemon/client.ts';
@@ -223,6 +224,8 @@ export interface AppOptions {
   hub: ChangeHub;
   /** Where GitHub's login is found for a project's ticket sources; the machine's by default. */
   credentials?: Credentials;
+  /** How the session behind a connection is found (the Inbox's marks); tests hand their own. */
+  findSession?: FindSession;
   /** The built UI; defaults to web/dist. */
   webRoot?: string;
   heartbeatMs?: number;
@@ -479,6 +482,7 @@ export function createApp({
   chat = new ChatLive(),
   boardToken = () => secret('boardToken'),
   gateLog = new GateLog(),
+  findSession,
   loadLog,
   icons = new IconSource({ allowed: () => getSettings(db).iconFetch !== false }),
   credentials,
@@ -759,7 +763,7 @@ export function createApp({
   // ---------------------------------------------------------------- settings
 
   settingsRoutes(app, db, { notify: () => hub.notify(), ...(awake ? { awake } : {}) });
-  inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
+  inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions), findSession });
   reminderRoutes(app, db, { notify: () => hub.notify() });
   suggestionRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   usageRoutes(app, db, { indexer, ...(planLimits ? { limits: planLimits } : {}) });

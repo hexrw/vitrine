@@ -233,7 +233,10 @@ export interface TerminalBridgeOptions {
   vault?: Vault;
   /** The vault's Vaultwarden accesses (src/core/vault/warden.ts); one on `vault` when not given. */
   warden?: Warden;
-  /** How `vitrine vault`'s routes find the session behind a connection (tests hand their own). */
+  /**
+   * How `vitrine vault`'s routes and remote access's find the session behind a connection (tests
+   * hand their own).
+   */
   vaultFindSession?: FindSession;
   /** What this build's session daemon announces (FEATURES in daemon.ts); tests hand their own. */
   ownFeatures?: readonly string[];
@@ -846,6 +849,7 @@ export class TerminalBridge {
         db,
         gate: remote,
         pairing,
+        findSession: this.#options.vaultFindSession,
         notify: () => this.#options.hub?.notify(),
       });
     }

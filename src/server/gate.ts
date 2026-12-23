@@ -407,6 +407,19 @@ export function peerOf(c: Context): string | null {
   }
 }
 
+/** The connection's far end with its port, to find the process behind it; null when not known. */
+export function peerAddressOf(c: Context): { address: string; port: number } | null {
+  const env = c.env as
+    | { requestIP?: (req: Request) => { address: string; port: number } | null }
+    | undefined;
+  try {
+    const ip = env?.requestIP?.(c.req.raw);
+    return ip ? { address: ip.address, port: ip.port } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Who is asking for the request a route answers. */
 export const callerOf = (c: Context): Caller => verdictOf(c.req.raw, () => peerOf(c));
 

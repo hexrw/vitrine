@@ -7474,6 +7474,7 @@ export type InboxPage =
   | 'trash'
   | 'settings'
   | 'herdr-import'
+  | 'remote-access'
   | 'agenda'
   | 'improvements'
   | 'master';

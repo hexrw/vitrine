@@ -32,6 +32,12 @@ A request `tailscale serve` forwards to this server's port by any other entry (a
 - **State:** `remote.json` in the data folder (0600): on or off, the remote name and the owner's login recorded as it was turned on, since when, whether the warning was confirmed, and why it went off by itself. It is no setting: `vitrine settings`, the helper and `PATCH /api/settings` cannot write it.
 - **The server's start:** a stored On is believed only when the way in still serves this server under the same name and the owner's login is the same; until that is read, remote access is off. Otherwise it is off, with the reason shown in Settings, and what is served to this server is stopped.
 
+### What tells the owner
+
+Turning remote access on, by whatever request, and every pairing raise an Inbox warning of the kind `remote-access` (`warnOwner`, `src/server/remote/routes.ts`): open pages toast it, its text says where the request came from (the Settings page, or a command by its User-Agent; a paired device's address) and what to do if it was not you, and only the owner clears it, on the Inbox page on this Mac ([inbox.md](inbox.md)).
+
+A Claude Code session cannot turn it on or get a code: `POST /api/remote/on` and `pair-code` trace the request to its process (`madeBySession`, `src/server/remote/own-page.ts`, by the walk the vault uses) and refuse one made below a `claude` process, whatever headers it wrote. There is no `vitrine` command for either. What stays possible: a process of yours that is outside any session, or detached itself from one, can forge the page's request; the Inbox warning is then what tells you.
+
 ## Pairing
 
 1. On the Mac: Settings, Remote access, Pair a device. A code of 8 characters from `ACDEFGHJKMNPQRTVWXY34679` (no `0 O 1 I L 2 Z 5 S 8 B U`) shows for 5 minutes.
@@ -42,7 +48,7 @@ The rules (`src/server/remote/pairing.ts`): one live code, kept in memory only a
 
 Tries are counted per caller (the address the way in names, and the login), so one machine's wrong tries cost another nothing. A caller has 5 tries without a wait; then it waits between tries, 5 s at first and twice as long after each, up to a minute (429, with `Retry-After`), whether a code is live or not. 12 wrong tries of one caller at one code, over 4 minutes of them with the waits, end that code for everyone. Settings says under the code how many wrong tries it has seen, and when they ended it (`code` in `GET /api/remote`, `RemoteCodeState`; never the code itself). A process on the Mac can forge the way in's headers and so appear as many callers; no number of callers ends the code.
 
-A right code creates the device (`createDevice`, `src/core/devices.ts`: the store keeps only the token's SHA-256) and sets its cookie: `__Host-vitrine-device=<32 random bytes>; Path=/; Max-Age=7776000; Secure; HttpOnly; SameSite=Strict`. The Inbox says "A device was paired" (kind `remote-device`).
+A right code creates the device (`createDevice`, `src/core/devices.ts`: the store keeps only the token's SHA-256) and sets its cookie: `__Host-vitrine-device=<32 random bytes>; Path=/; Max-Age=7776000; Secure; HttpOnly; SameSite=Strict`. The Inbox says "A device was paired: <name>", with the address it came from (kind `remote-access`).
 
 Settings lists each device with when it was paired and last seen, and what it changed (its writes, `deviceActions`). **Revoke** (after a confirmation) ends that device's open answers, streams and WebSockets at once, answers its waiting requests 401, and leaves every other device's; the Inbox says "A device was revoked". A device unused for 30 days is let in no more. A device may **Forget this device** for itself (`POST /api/remote/forget`), nothing else of this list.
 
@@ -83,7 +89,7 @@ An unpaired remote caller reaches the app's shell (the built UI's files), `GET /
 | `POST /api/remote/forget` | a paired device | `{ok: true}`, the cookie removed |
 | `GET /api/settings/keep-awake` | anyone the gate lets in, a paired device too | what Keep this Mac awake does now ("While the Mac sleeps") |
 
-The first six are on the terminal bridge (the terminal token) and the Mac-only list, and answer only this board's own page: `Sec-Fetch-Site: same-origin`, which every browser sends and a command does not, and a local caller. A hosted session's own call is refused as far as the server can tell; a local process that forges headers is already the owner (README, threat model).
+The first six are on the terminal bridge (the terminal token) and the Mac-only list, and answer only this board's own page: `Sec-Fetch-Site: same-origin`, which every browser sends and a command does not, and a local caller; On and the code also refuse a request made below a Claude Code session ("What tells the owner").
 
 ## While the Mac sleeps
 

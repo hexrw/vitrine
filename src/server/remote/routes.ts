@@ -1,9 +1,10 @@
 // Remote access's routes (docs/remote.md, "Routes"). The switch's are on the terminals bridge, so
 // each meets its checks (Origin, the terminal token) and the gate's check 8 (Mac-only); on top,
 // each answers only this board's own page on this machine: Sec-Fetch-Site same-origin, which every
-// browser sends and a command does not, and the gate's "local". A hosted session's own call, a
-// command run by an agent, is refused as far as the server can tell; a local process forging
-// headers is the owner already (README, threat model).
+// browser sends and a command does not, and the gate's "local". On and a pairing code also refuse a
+// request whose process runs below a Claude Code session, whatever headers it wrote (own-page.ts),
+// and On and every pairing are in the Inbox under a kind only the owner clears. A process that left
+// its session, or was started outside one, can still forge a page's request (README, threat model).
 import { type Context, Hono } from 'hono';
 import type { Db } from '../../core/db.ts';
 import {
@@ -15,6 +16,7 @@ import {
   revokeDevice,
 } from '../../core/devices.ts';
 import { raiseQuietly } from '../../core/inbox.ts';
+import { type FindSession, sessionByProcess } from '../../core/vault/caller.ts';
 import type {
   RemoteDevicesResponse,
   RemoteOnRequest,
@@ -25,6 +27,7 @@ import type {
 } from '../../shared/types.ts';
 import { callerOf, DEVICE_COOKIE, type RemoteSwitch } from '../gate.ts';
 import { MAC_ONLY_SETTINGS } from '../mac-only.ts';
+import { fromOwnPage, madeBySession } from './own-page.ts';
 import { ANSWER_MS, clearedCookie, deviceCookie, deviceName, type Pairing } from './pairing.ts';
 import type { RemoteAccess } from './switch.ts';
 
@@ -41,11 +44,8 @@ export const isOpenRemotePath = (path: string): boolean =>
 const NO_STORE = { 'Cache-Control': 'no-store' };
 export const PAGE_ONLY = "Remote access is changed only from Vitrine's own page on this Mac.";
 
-/** This board's page, on this machine, not through the way in. */
-export function fromOwnPage(c: Context): boolean {
-  if (c.req.header('sec-fetch-site') !== 'same-origin') return false;
-  return callerOf(c).kind === 'local';
-}
+export const NOT_A_SESSION =
+  'A Claude Code session asked for this. Only you turn remote access on or make a pairing code: in Settings, Remote access, on this Mac.';
 
 /** A small JSON body, or {} when absent or not an object; null when over 4 KiB. */
 export async function smallBody(c: Context): Promise<Record<string, unknown> | null> {
@@ -71,6 +71,8 @@ export interface RemoteRoutesOptions {
   pairing: Pairing;
   /** The pages hear of a new device or Inbox line. */
   notify?: () => void;
+  /** How the session behind a connection is found; tests hand their own. */
+  findSession?: FindSession;
 }
 
 /** The devices, with their latest writes, for Settings. */
@@ -85,7 +87,27 @@ export function devicesResponse(db: Db, now = Date.now()): RemoteDevicesResponse
   };
 }
 
-/** The Inbox's line for a device paired or revoked (kind remote-device). */
+/**
+ * The Inbox's warning that this Mac can be reached from elsewhere, or by one device more (kind
+ * remote-access): every open page toasts it, and only the owner clears it, in the Inbox here.
+ */
+export function warnOwner(db: Db, title: string, body: string, notify?: () => void): void {
+  raiseQuietly(
+    db,
+    { kind: 'remote-access', title, body, about: { type: 'page', id: 'remote-access' } },
+    {},
+    notify ? () => notify() : undefined,
+  );
+}
+
+/** Where a request on this Mac says it came from: a browser's page, else a command by its name. */
+export function askedFrom(userAgent: string | null | undefined): string {
+  if (/^Mozilla\//.test(userAgent ?? '')) return 'from the Settings page on this Mac';
+  const name = /^[\w.-]{1,40}/.exec(userAgent ?? '')?.[0];
+  return `by a command on this Mac${name ? ` (${name})` : ''}`;
+}
+
+/** The Inbox's line for a device revoked (kind remote-device). */
 function tell(db: Db, title: string, body: string, notify?: () => void): void {
   raiseQuietly(db, { kind: 'remote-device', title, body }, {}, notify ? () => notify() : undefined);
 }
@@ -93,12 +115,15 @@ function tell(db: Db, title: string, body: string, notify?: () => void): void {
 /** The switch's, the pairing code's and the devices' routes, on the bridge's app (terminals.ts). */
 export function remoteRoutes(
   app: Hono,
-  { access, db, gate, pairing, notify }: RemoteRoutesOptions,
+  { access, db, gate, pairing, notify, findSession = sessionByProcess }: RemoteRoutesOptions,
 ): void {
   const refused = (c: Context) => c.json({ error: PAGE_ONLY }, 403, NO_STORE);
+  const bySession = (c: Context) => madeBySession(c, findSession);
+  const sessionRefused = (c: Context) => c.json({ error: NOT_A_SESSION }, 403, NO_STORE);
 
-  app.post(`${REMOTE_PREFIX}/pair-code`, (c) => {
+  app.post(`${REMOTE_PREFIX}/pair-code`, async (c) => {
     if (!fromOwnPage(c)) return refused(c);
+    if (await bySession(c)) return sessionRefused(c);
     if (!gate.on) return c.json({ error: 'Turn remote access on first.' }, 409, NO_STORE);
     const { code, expiresAt } = pairing.issue();
     return c.json(
@@ -134,6 +159,7 @@ export function remoteRoutes(
 
   app.post(`${REMOTE_PREFIX}/on`, async (c) => {
     if (!fromOwnPage(c)) return refused(c);
+    if (await bySession(c)) return sessionRefused(c);
     const body = await smallBody(c);
     if (body === null) return c.json({ error: 'The request is too large.' }, 413, NO_STORE);
     const ask = body as RemoteOnRequest;
@@ -141,7 +167,12 @@ export function remoteRoutes(
     const status = await access.turnOn(ask.acknowledged === true);
     // In the Inbox: a process on this Mac can send what the page sends (README, threat model).
     if (!was && status.on) {
-      tell(db, 'Remote access was turned on', `${status.address}, from this Mac`, notify);
+      warnOwner(
+        db,
+        'Remote access was turned on',
+        `At ${status.address}, ${askedFrom(c.req.header('user-agent'))}. If that was not you, turn it off in Settings, Remote access.`,
+        notify,
+      );
     }
     return c.json(status, 200, NO_STORE);
   });
@@ -164,6 +195,8 @@ export interface OpenRemoteOptions {
   gate: RemoteSwitch;
   pairing: Pairing;
   notify?: () => void;
+  /** What the way in is called, for the Inbox's words. */
+  way?: string;
   /** The least time a pairing answer takes (ANSWER_MS); tests make it short. */
   answerMs?: number;
 }
@@ -177,6 +210,7 @@ export function openRemoteApp({
   gate,
   pairing,
   notify,
+  way = 'the way in',
   answerMs = ANSWER_MS,
 }: OpenRemoteOptions): Hono {
   const app = new Hono();
@@ -230,7 +264,12 @@ export function openRemoteApp({
           sessionId: null,
           status: 200,
         });
-        tell(db, 'A device was paired', device.name, notify);
+        warnOwner(
+          db,
+          `A device was paired: ${device.name}`,
+          `From ${/^[\da-f.:]{2,45}$/i.test(forwarded) ? forwarded : 'an address not given'} through ${way}, with a code from Settings on this Mac. If that was not you, revoke it in Settings, Remote access.`,
+          notify,
+        );
         const paired: RemotePairResponse = {
           device: { id: device.id, name: device.name, pairedAt: device.pairedAt },
         };

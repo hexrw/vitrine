@@ -334,7 +334,7 @@ describe('pairing through the server, with remote access on (test only)', () => 
     const actions = deviceActions(db, who.device?.id ?? '').map((a) => `${a.method} ${a.path}`);
     db.sqlite.close();
     expect(actions).toEqual(['POST /api/remote/pair']);
-    expect(titles).toContain('remote-device A device was paired');
+    expect(titles).toContain('remote-access A device was paired: iPhone, Safari');
   });
 
   test('a device never calls the switch, the code, the list or Revoke; it forgets itself only', async () => {

@@ -37,6 +37,7 @@ import { ProviderSync } from '../core/sync.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
 import { setTaskSink, timed } from '../core/timed.ts';
 import { sweepTodo } from '../core/todo.ts';
+import type { FindSession } from '../core/vault/caller.ts';
 import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
@@ -233,6 +234,8 @@ export interface ServeOptions {
   gateSkip?: ReadonlySet<GateStep>;
   /** The way in remote access's switch uses (src/server/remote/); tests hand a fake. */
   way?: WayIn;
+  /** How the Claude Code session behind a connection is found; tests hand their own. */
+  findSession?: FindSession;
   /** Keep this Mac awake's hold, power source and working sessions (tests hand fakes). */
   awake?: Pick<MacAwakeOptions, 'hold' | 'power' | 'working'>;
 }
@@ -257,6 +260,7 @@ export function serve({
   remote: remoteOn,
   gateSkip,
   way,
+  findSession,
   awake: awakeOptions,
 }: ServeOptions = {}): Running {
   const db = open();
@@ -325,6 +329,7 @@ export function serve({
     gateLog,
     loadLog,
     planLimits,
+    findSession,
     awake: { state: () => awake.state(), changed: () => void awake.evaluate() },
     ...(github?.credentials ? { credentials: github.credentials } : {}),
   });
@@ -443,8 +448,9 @@ export function serve({
   // Pairing's code lives in memory only, and goes when remote access goes off.
   const pairing = new Pairing();
   // remoteAccess reads the server's port and the server's bridge holds remoteAccess: typed.
+  const wayIn = way ?? tailscale();
   const remoteAccess: RemoteAccess = new RemoteAccess({
-    way: way ?? tailscale(),
+    way: wayIn,
     gate: remote,
     port: () => Number(server.port ?? port),
     changed: (on) => {
@@ -453,7 +459,13 @@ export function serve({
     },
   });
   // Pairing, "who am I" and forgetting itself: a remote caller's, past the bridge (routes.ts).
-  const openRemote = openRemoteApp({ db, gate: remote, pairing, notify: () => hub.notify() });
+  const openRemote = openRemoteApp({
+    db,
+    gate: remote,
+    pairing,
+    way: wayIn.label,
+    notify: () => hub.notify(),
+  });
   const terminals: TerminalBridge = new TerminalBridge({
     db,
     host,
@@ -472,6 +484,7 @@ export function serve({
     remote,
     remoteAccess,
     pairing,
+    vaultFindSession: findSession,
   });
   // The names Host may give, read once as the server starts: a change to config.json or the
   // environment takes a restart, as the address and port do.

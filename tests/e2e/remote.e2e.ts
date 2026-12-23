@@ -88,6 +88,22 @@ test('On with the way in ready: the warning once, the address, a code and its co
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
     await toggle.click();
     await expect(toggle).not.toBeChecked();
+    // Each On is a warning in the Inbox that only the owner clears, here; it cannot be muted.
+    await page.goto('/inbox');
+    const notices = page
+      .getByRole('main')
+      .locator('li[data-notification]')
+      .filter({ hasText: 'Remote access was turned on' });
+    await expect(notices).toHaveCount(2);
+    const refused = await page.request.post('/api/inbox/dismiss', {
+      data: { ids: [await notices.first().getAttribute('data-notification')] },
+    });
+    expect(refused.status()).toBe(403);
+    const dismiss = page.getByRole('button', { name: 'Dismiss: Remote access was turned on' });
+    await dismiss.first().click();
+    await expect(notices).toHaveCount(1);
+    await dismiss.first().click();
+    await expect(notices).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     rmSync(state, { force: true });

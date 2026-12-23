@@ -60,7 +60,7 @@ import {
   inboxCounts,
   stepTo,
 } from '@/lib/inbox';
-import { type InboxAction, inboxMenu } from '@/lib/inbox-menu';
+import { canMute, type InboxAction, inboxMenu } from '@/lib/inbox-menu';
 import { menuIn, pageShows } from '@/lib/modes';
 import { focusAfter } from '@/lib/row-menu';
 import { cn } from '@/lib/utils';
@@ -288,10 +288,12 @@ function Row({
                     <X aria-hidden="true" />
                     {INBOX.dismiss}
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => actions.mute(n)}>
-                    <BellOff aria-hidden="true" />
-                    {INBOX.mute(kind)}
-                  </Button>
+                  {canMute(n.kind) && (
+                    <Button size="sm" variant="ghost" onClick={() => actions.mute(n)}>
+                      <BellOff aria-hidden="true" />
+                      {INBOX.mute(kind)}
+                    </Button>
+                  )}
                 </div>
               </>
             )}
@@ -428,7 +430,7 @@ export function InboxPage() {
     },
     mute: (n) => {
       const before = settings?.inboxMuted ?? [];
-      if (before.includes(n.kind)) return;
+      if (before.includes(n.kind) || !canMute(n.kind)) return;
       const label = kindLabel(n.kind);
       patchSettings.mutate(
         { inboxMuted: [...before, n.kind] },

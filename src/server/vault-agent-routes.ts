@@ -43,7 +43,7 @@ import type {
   VaultEntryResponse,
   VaultEntrySummary,
 } from '../shared/types.ts';
-import { callerOf as askedBy } from './gate.ts';
+import { callerOf as askedBy, peerAddressOf } from './gate.ts';
 import { body, STATUS, VAULT_AGENT_PREFIX, wardenRefusal } from './vault-routes.ts';
 
 /** The header a command sends its session id in (a fallback: the process walk comes first). */
@@ -87,19 +87,6 @@ export function fromCommand(c: Context): boolean {
   return true;
 }
 
-/** The far end of the connection, with its port (the server goes along as the app's env). */
-function peerAddress(c: Context): { address: string; port: number } | null {
-  const env = c.env as
-    | { requestIP?: (req: Request) => { address: string; port: number } | null }
-    | undefined;
-  try {
-    const ip = env?.requestIP?.(c.req.raw);
-    return ip ? { address: ip.address, port: ip.port } : null;
-  } catch {
-    return null;
-  }
-}
-
 const text = (value: unknown, max: number): string | null =>
   typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, max) : null;
 
@@ -112,7 +99,7 @@ export async function agentCallerOf(
   findSession: FindSession,
   c: Context,
 ): Promise<KnownCaller> {
-  const peer = peerAddress(c);
+  const peer = peerAddressOf(c);
   let found: string | null = null;
   try {
     found = peer ? ((await findSession(peer))?.sessionId ?? null) : null;
