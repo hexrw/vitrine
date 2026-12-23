@@ -407,6 +407,40 @@ test('scrolling: a page that breaks shows the error page, which scrolls to its l
   expect((await frameFit(page)).y).toBe(0);
 });
 
+test('New session: Runs in and the start options, whole at 393 px; the kind takes no bypass', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  try {
+    await page.request.patch('/api/settings', { data: { sdkSessions: true } });
+    await page.goto(`/sessions?new=1&folder=${encodeURIComponent(shop)}`);
+    const dialog = page.getByRole('dialog', { name: 'New session' });
+    const part = dialog.getByTestId('start-options');
+    await part.scrollIntoViewIfNeeded();
+    expect((await part.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await part.click();
+    const runsIn = dialog.getByRole('combobox', { name: 'Runs in' });
+    expect((await runsIn.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await runsIn.click();
+    await page.getByRole('option', { name: 'The Agent SDK' }).click();
+    await expect(dialog.getByTestId('start-options-summary')).toContainText('The Agent SDK');
+    await expect(dialog.getByTestId('start-option-refused')).toBeVisible();
+    await dialog.getByRole('combobox', { name: 'Permissions' }).click();
+    const bypass = page.getByRole('option', { name: 'Bypass permissions' });
+    await expect(bypass).toHaveAttribute('aria-disabled', 'true');
+    await page.getByRole('option', { name: 'Plan only' }).click();
+    await expect(dialog.getByRole('combobox', { name: 'Effort' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Start session' })).toBeInViewport();
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    expect(await sideways(page)).toBe(0);
+  } finally {
+    await page.request.patch('/api/settings', { data: { sdkSessions: false } });
+  }
+});
+
 test('fields are 16 px on a phone', async ({ page }) => {
   await page.goto('/search');
   const field = page.locator('#main input').first();
