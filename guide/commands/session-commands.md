@@ -17,6 +17,7 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 | `vitrine session keys <id> esc` | Presses keys: enter, esc, tab, up, ctrl-c, y… |
 | `vitrine session wait <id> --until idle` | Waits until it is idle, waits on you, or exited |
 | `vitrine session read <id>` | Prints its screen as text (`--conversation` without the input box) |
+| `vitrine session branch <id>` | Starts a copy of its conversation as a session of its own: `--name`, `--prompt`, `--at` ends it at an earlier message; not from inside a session ([Branch a session](../sessions/branch-a-session.md)) |
 | `vitrine session stop <id>` | Ends it; `vitrine session wake` resumes it later |
 | `vitrine session wake <id>` | Resumes a sleeping or exited session |
 | `vitrine session rename <id> "<title>"` | Changes its title |

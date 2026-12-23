@@ -29,7 +29,7 @@ The Sessions page lists the sessions Vitrine runs on the left and shows the open
 
 ## Threads: a session and its branches
 
-A branch is a copy of a session's conversation that goes on as a session of its own; the original stays as it was. Claude Code makes one with `/branch`, or when started with `--fork-session`. A session and its branches together are a thread.
+A branch is a copy of a session's conversation that goes on as a session of its own; the original stays as it was. **Branch** in a session's menu makes one ([Branch a session](branch-a-session.md)); so does Claude Code with `/branch`, or when started with `--fork-session`. A session and its branches together are a thread.
 
 - The branches fold under their session, behind a line that counts them ("2 branches"). Press the line, or Enter or Space on it, to open or fold them. Folded, it also says how many work or need you.
 - A thread is folded unless you have one of its sessions open, or a branch was made since you last looked. What you fold or open by hand stays so in this browser.

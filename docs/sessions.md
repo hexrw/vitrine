@@ -149,7 +149,25 @@ A branch is a session made by copying another's conversation (Claude Code says f
 - **The first that knows wins**; a later one only adds a missing message id. A transcript read again may correct what a transcript said.
 - **Sent** with each record of `GET /api/hosted-sessions` that is a branch (`parentId`, `branchOf`, `threadRoot`, `branchedAt`, added in `hosted-rows.ts`), with `GET /api/sessions/:id` (`branchOf`, `branches`), and by `vitrine session list`, which says "branch of" and the parent's short id. The page shows them under its facts (`thread-line.tsx`), the open session's bar in a menu (`thread-mark.tsx`).
 
-Tests: `tests/session-links.test.ts`, the hook in `tests/hook.test.ts`, the command in `tests/session-cli.test.ts`, the migration in `tests/model.test.ts`, the page in `tests/e2e/overview.e2e.ts`.
+### Branch
+
+`POST /api/hosted-sessions/:id/branch` and `vitrine session branch` make a branch, both through `branchSession` (`src/server/branch.ts`). `:id` is a hosted session's or a Claude session's id; one Vitrine does not run can be branched too, as the kind `startBacking` says.
+
+1. **Refused first, in words, before anything is copied:** no conversation yet, a transcript that is gone, no daemon, a folder that is gone, and what a new session of its kind is refused for (`startKind`: `sdkSessions` off, an older daemon, a folder not trusted).
+2. **Where it ends.** `at` is a transcript line's id, included in the copy. Without it the whole conversation is copied, unless the original works or waits on the owner: then the copy ends at its last finished reply (`finishedReply` in `src/core/branch.ts`: a stop reason that ends the turn, or the reply a `turn_duration` line follows), and the answer says so (`cut`). With no finished reply yet it is refused.
+3. **The copy** is the Agent SDK's `forkSession`, loaded on the first branch (`loadFork`). It reads the original's file and writes a new one beside it, titled as the branch; it starts no Claude Code and calls no model.
+4. **The link** is recorded (`learned: vitrine`, `made_by: owner`).
+5. **The copy starts** through the daemon's `create` with `resume`, in the original's folder, as its kind, with its start options and its model: the one an Agent SDK session says it runs, else its newest reply's, with `[1m]` when the context is larger than that model's window. The daemon needs no change for it. If `create` fails, the copy and its link stay, and the error names the command that starts it.
+
+A paired device may branch, as it may start a session; the copy gets the default start options when the original's are looser than a device may ask for. The command is the owner's: refused inside a Claude Code session.
+
+On the pages: **Branch** in `lib/session-menu.ts` and **Branch from here** in each chat message's menu (`messageMenu` in `web/src/lib/branch.ts`) open one dialog (`features/branch/`, asked for through `branch-store.ts`, mounted by the root). It says where the copy ends (`branchEnd`) and what its first turn reads again (`branchCost`: the rule and words of a costly send, going by the cache's clock alone, since a copy reads a living cache whether the original sleeps or not; from an earlier message always, as that may have no cache of its own). The Sessions page unfolds the thread (`onBranched`).
+
+A branch copies no files and no file checkpoints, and `forkSession` copies every path of a conversation that was rewound.
+
+Tests of Branch: `tests/branch.test.ts` (the route and the reply it is cut at, on made-up transcripts), `web/src/lib/branch.test.ts`, `tests/e2e/groups.e2e.ts` and, on a phone, `tests/e2e/phone.e2e.ts`.
+
+Tests of threads: `tests/session-links.test.ts`, the hook in `tests/hook.test.ts`, the command in `tests/session-cli.test.ts`, the migration in `tests/model.test.ts`, the page in `tests/e2e/overview.e2e.ts`.
 
 ## The socket protocol
 
