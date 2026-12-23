@@ -477,7 +477,11 @@ export function TodoPage() {
         {expiryDays
           ? `An open item nobody changes for ${expiryDays} days expires.`
           : 'An open item nobody changes for a while expires.'}{' '}
-        <Link to="/settings" className="no-underline hover:underline">
+        <Link
+          to="/settings"
+          search={{ group: 'retention' }}
+          className="no-underline hover:underline"
+        >
           Change how long
         </Link>
       </p>

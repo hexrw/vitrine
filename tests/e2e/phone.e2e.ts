@@ -452,11 +452,40 @@ test('scrolling: no page a phone shows scrolls the document; one region at most,
   }
 });
 
+test('Settings: a list of groups, one group on a page of its own, Back and All groups to the list', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  const list = page.getByRole('navigation', { name: 'Groups of settings' });
+  const rows = list.getByRole('link');
+  await expect(rows.first()).toBeVisible();
+  const shown = page.getByRole('main').locator('section[data-group]').filter({ visible: true });
+  await expect(shown).toHaveCount(0);
+  expect((await rows.first().boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+  await list.getByRole('link', { name: 'Appearance', exact: true }).click();
+  await expect(shown).toHaveCount(1);
+  await expect(shown.getByRole('heading', { level: 2, name: 'Appearance' })).toBeFocused();
+  await expect(list).toHaveCount(0);
+  await page.goBack();
+  await expect(rows.first()).toBeVisible();
+
+  await list.getByRole('link', { name: 'Appearance', exact: true }).click();
+  await page.getByRole('button', { name: 'All groups' }).click();
+  await expect(list.getByRole('link', { name: 'Appearance', exact: true })).toBeFocused();
+  // The search finds a setting in any group from the list.
+  await page.getByRole('searchbox').fill('date format');
+  await expect(shown.getByText('Date format', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    await page.evaluate(() => window.innerWidth),
+  );
+});
+
 test('scrolling: a long page scrolls in its region; the header and the bar stay put; it ends at the bar', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 500 });
-  await page.goto('/settings');
+  await page.goto('/settings?group=sessions');
   await expect(page.locator('#main')).toBeVisible();
   const region = page.locator('[data-page-scroll="page"]');
   const fit = () =>
@@ -884,7 +913,7 @@ test.describe('at a desk', () => {
   test('scrolling: the document scrolls as on main; no phone frame, no region', async ({
     page,
   }) => {
-    await page.goto('/settings');
+    await page.goto('/settings?group=sessions');
     await expect(page.locator('#main')).toBeVisible();
     const state = () =>
       page.evaluate(() => ({

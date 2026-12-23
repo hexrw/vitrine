@@ -98,12 +98,15 @@ test('a new install opens simple: the column’s pages, and Everything offered n
   await page.goto('/settings');
   const main = page.getByRole('main');
   const group = (name: string) => main.getByRole('heading', { level: 2, name, exact: true });
+  await expect(group('Mode')).toBeVisible();
+  const index = page.getByRole('navigation', { name: 'Groups of settings' });
   for (const name of ['Mode', 'Appearance', 'Sessions', 'Inbox']) {
-    await expect(group(name)).toBeVisible();
+    await expect(index.getByRole('link', { name, exact: true })).toBeVisible();
   }
   for (const name of ['Terminal', 'Layout', 'Everything', 'Usage', 'Scheduling']) {
-    await expect(group(name)).toBeHidden();
+    await expect(index.getByRole('link', { name, exact: true })).toHaveCount(0);
   }
+  await index.getByRole('link', { name: 'Appearance', exact: true }).click();
   // How times and dates are written is a look, so a newcomer finds it too.
   const look = main.getByRole('region', { name: 'Appearance', exact: true });
   for (const label of ['Clock', 'Date format']) {
@@ -154,7 +157,9 @@ test('the switch: the column’s foot for this browser, Settings for the install
   await page.reload();
   await expect(icon(page, 'board')).toHaveCount(1);
   await expect(
-    page.getByRole('main').getByRole('heading', { level: 2, name: 'Terminal' }),
+    page
+      .getByRole('navigation', { name: 'Groups of settings' })
+      .getByRole('link', { name: 'Terminal', exact: true }),
   ).toBeVisible();
 });
 

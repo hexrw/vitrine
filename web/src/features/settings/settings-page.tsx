@@ -16,7 +16,7 @@ import type {
   SidebarItem,
 } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { Monitor, Moon, Search, Sun, X } from 'lucide-react';
+import { ChevronLeft, Monitor, Moon, Search, Sun, X } from 'lucide-react';
 import {
   Fragment,
   type ReactNode,
@@ -57,6 +57,7 @@ import { useShortcuts } from '@/features/shortcuts/registry';
 import { onPageScroll, pageAtEnd } from '@/hooks/page-scroll';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useMode } from '@/hooks/use-mode';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { COMPOSIO_PALETTE } from '@/lib/composio';
 import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { HOOKS } from '@/lib/glossary-chat';
@@ -69,8 +70,10 @@ import { type ModeContext, partShows, settingsGroupShows } from '@/lib/modes';
 import type { SettingsSearch } from '@/lib/route-search';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
 import {
+  anchorOf,
   changedOf,
   currentGroup,
+  groupOn,
   isChanged,
   matches,
   matchesText,
@@ -81,11 +84,12 @@ import {
 } from '@/lib/settings-page';
 import { sidebarOrder } from '@/lib/sidebar';
 import { startNote } from '@/lib/start-options';
+import { cn } from '@/lib/utils';
 import { OWN_MODE_WORDS, OwnModeRow } from '../mode/own-mode-row';
 import { CHAT_HOOKS_WORDS, ChatHooksSection } from './chat-hooks-section';
 import { ComposioEntry } from './composio-entry';
 import { type Choice, ChoiceSelect, NumberField, Segmented, TextField } from './controls';
-import { anchorOf, GroupIndex, jumpToGroup } from './group-index';
+import { focusGroup, GroupIndex, GroupList, jumpToGroup, showMatch } from './group-index';
 import { HERDR_WORDS, HerdrImportRow, useHerdrInstalled } from './herdr-row';
 import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifications-section';
 import { AppearancePreview, TerminalPreview } from './previews';
@@ -124,6 +128,8 @@ interface Ctx {
   connection: { open: boolean; onOpened: () => void };
   /** The palette's Connect an app: Composio's dialog opens at once. */
   composioConnect: { open: boolean; onOpened: () => void };
+  /** The one group shown while nothing is searched; null for a phone's list of groups. */
+  group: string | null;
   /** The mode on this screen: which groups show (lib/modes.ts SETTINGS_GROUPS). */
   modes: ModeContext;
 }
@@ -357,7 +363,7 @@ function GroupReset({
         <Button
           variant="outline"
           size="sm"
-          className="w-fit"
+          className="w-fit lg:justify-self-end"
           aria-label={SETTINGS.resetAllLabel(group)}
         >
           {SETTINGS.resetAll}
@@ -523,7 +529,11 @@ function groupShown(id: string, query: string, modes: ModeContext, extra = EXTRA
   );
 }
 
-/** A group of the registry: its title, description, aside and Reset all; hidden when nothing in it matches. */
+/** Whether a group's section shows: every one the search finds, else the one the page is at. */
+const sectionShown = (ctx: Ctx, id: string): boolean =>
+  groupShown(id, ctx.query, ctx.modes, ctx.extra) && (ctx.query !== '' || id === ctx.group);
+
+/** A group of the registry: its title, description, aside and Reset all. */
 function RegistryGroup({
   ctx,
   id,
@@ -546,7 +556,7 @@ function RegistryGroup({
       title={group.label}
       description={group.description}
       anchor={anchorOf(id)}
-      hidden={!groupShown(id, ctx.query, ctx.modes, ctx.extra)}
+      hidden={!sectionShown(ctx, id)}
       aside={
         <>
           {aside}
@@ -567,15 +577,21 @@ function RegistryGroup({
 
 /**
  * `query`: the search it opens with (a link to one setting); a new one replaces what was typed.
+ * `group`: the one group it shows while nothing is searched, `onGroup` to show another (null: a
+ * phone's list of groups).
  * `open`: what to open at once (the palette's herdr import; Connections' Add buttons), forgotten
  * by `onOpened`.
  */
 export function SettingsPage({
   query: given = '',
+  group: asked,
+  onGroup,
   open,
   onOpened,
 }: {
   query?: string;
+  group: string | null;
+  onGroup: (id: string | null) => void;
   open?: SettingsSearch['open'];
   onOpened?: () => void;
 }) {
@@ -641,11 +657,46 @@ export function SettingsPage({
   const modes = useMode();
   const shown = GROUPS.filter((g) => groupShown(g.id, query, modes.ctx, extra));
   const anything = !query || shown.length > 0;
-  const [current, choose] = useCurrentGroup(settings !== undefined, query);
-  const go = (id: string) => {
-    choose(id);
-    jumpToGroup(id);
+  // One group at a time; a search shows every group it finds, and the index follows the scroll.
+  const phone = usePhoneLayout();
+  const group = groupOn(shown, asked, phone);
+  const [scrolledTo, choose] = useCurrentGroup(settings !== undefined, query);
+  const current = query ? scrolledTo : group;
+  // A phone's list of groups and its one group stand alone; else the index is beside or above.
+  const indexed = !phone || query !== '';
+  // The group the owner went to or came back from: the focus follows once it has drawn.
+  const moved = useRef<{ to: string | null; from: string | null } | null>(null);
+  const go = (id: string | null) => {
+    if (query && id !== null) {
+      choose(id);
+      jumpToGroup(id);
+    } else if (id !== null && id === group) {
+      focusGroup(id);
+    } else {
+      moved.current = { to: id, from: group };
+      onGroup(id);
+    }
   };
+  useEffect(() => {
+    const move = moved.current;
+    if (!move || move.to !== group) return;
+    moved.current = null;
+    if (group !== null) focusGroup(group);
+    else document.querySelector<HTMLElement>(`[data-group-link="${move.from}"]`)?.focus();
+  }, [group]);
+  // A link to one setting: its row comes into view once, when the page has drawn.
+  const drawn = settings !== undefined;
+  const found = useRef<string | null>(null);
+  useEffect(() => {
+    const words = given.trim();
+    if (!words) found.current = null;
+    if (!drawn || !words || query !== words || found.current === words) return;
+    const frame = requestAnimationFrame(() => {
+      found.current = words;
+      showMatch(words);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [drawn, given, query]);
   const step = (by: number) => {
     const next = stepGroup(
       shown.map((g) => g.id),
@@ -691,8 +742,10 @@ export function SettingsPage({
       <PageTitle>{SETTINGS_PAGE}</PageTitle>
       <p className="mt-1 text-muted-foreground">{SETTINGS.lead}</p>
       {/* The index first in the tab order: beside the settings on a wide screen, above them on a narrow one. */}
-      <div className="mt-5 xl:grid xl:grid-cols-[11rem_minmax(0,1fr)] xl:gap-x-10">
-        {settings ? (
+      <div
+        className={cn('mt-5', indexed && 'xl:grid xl:grid-cols-[11rem_minmax(0,1fr)] xl:gap-x-10')}
+      >
+        {!indexed ? null : settings ? (
           <GroupIndex groups={shown} current={current} onJump={go} />
         ) : (
           <div className="hidden xl:block" />
@@ -743,9 +796,21 @@ export function SettingsPage({
               <Skeleton className="h-40 rounded-2xl" />
             </div>
           ) : (
-            <div className="mt-6 max-w-6xl">
+            <div className="mt-6 grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-10">
+              {!indexed && group === null && <GroupList groups={shown} onJump={go} />}
+              {!indexed && group !== null && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => go(null)}
+                  className="-mb-6 -ml-2 w-fit"
+                >
+                  <ChevronLeft aria-hidden="true" />
+                  {SETTINGS.allGroups}
+                </Button>
+              )}
               {!anything && (
-                <p role="status" className="px-1 py-6 text-muted-foreground">
+                <p role="status" className="py-6 text-muted-foreground">
                   {SETTINGS.noMatch(query)}
                 </p>
               )}
@@ -759,6 +824,7 @@ export function SettingsPage({
                   herdr,
                   connection,
                   composioConnect,
+                  group,
                   modes: modes.ctx,
                 }}
                 projects={projects}
@@ -775,15 +841,14 @@ export function SettingsPage({
 const LINE = 140;
 
 /**
- * The group the page is at, following the scroll, measured once the settings have drawn; and how
+ * The group a search's page is at, following the scroll, measured once the settings have drawn; and how
  * to say which group was just jumped to (it stays the current one at the page's end).
  */
 function useCurrentGroup(drawn: boolean, query: string): [string | null, (id: string) => void] {
   const [current, setCurrent] = useState<string | null>(null);
   const chosen = useRef<string | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: measures again when the search changes what shows
   useEffect(() => {
-    if (!drawn) return;
+    if (!drawn || !query) return;
     let frame = 0;
     const measure = () => {
       frame = 0;
@@ -1164,17 +1229,17 @@ function Groups({
       </RegistryGroup>
     ),
     remote: (
-      <div hidden={!groupShown('remote', query, ctx.modes)}>
+      <div hidden={!sectionShown(ctx, 'remote')}>
         <RemoteSection anchor={anchorOf('remote')} query={query} />
       </div>
     ),
     slot: (
-      <div hidden={!groupShown('slot', query, ctx.modes)}>
+      <div hidden={!sectionShown(ctx, 'slot')}>
         <SlotSection anchor={anchorOf('slot')} query={query} />
       </div>
     ),
     providers: (
-      <div hidden={!groupShown('providers', query, ctx.modes)}>
+      <div hidden={!sectionShown(ctx, 'providers')}>
         <ProvidersSection
           anchor={anchorOf('providers')}
           query={query}
@@ -1191,7 +1256,7 @@ function Groups({
       />
     ),
     'chat-hooks': (
-      <div hidden={!groupShown('chat-hooks', query, ctx.modes)}>
+      <div hidden={!sectionShown(ctx, 'chat-hooks')}>
         <ChatHooksSection anchor={anchorOf('chat-hooks')} query={query} />
       </div>
     ),
