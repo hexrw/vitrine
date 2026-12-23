@@ -31,7 +31,9 @@ import {
 import { setTaskType } from '../core/store.ts';
 import { listSuggestions, targetText } from '../core/suggestions.ts';
 import { NOTHING_UNTRACKED, TASK_TYPE_DEFS, taskTypeDef } from '../core/task-types.ts';
+import { criterionProof } from '../shared/record-view.ts';
 import {
+  type CriterionRecord,
   type HumanActionCategory,
   type QuestionRecord,
   RECORD_STATES,
@@ -172,7 +174,16 @@ function verify(input: Input): void {
   const notVerified = input.flag('not-verified');
   const result = input.str('result');
   const how = input.str('how');
-  const meets = input.strs('meets');
+  // `--meets c1,c2` as well as one option each.
+  const meets = [
+    ...new Set(
+      input
+        .strs('meets')
+        .flatMap((refs) => refs.split(','))
+        .map((ref) => ref.trim())
+        .filter(Boolean),
+    ),
+  ];
   if (notVerified) {
     if (result !== undefined) die('verify: --not-verified has no --result');
     if (!input.str('why')) die('verify: --not-verified needs --why "why it was not checked"');
@@ -537,8 +548,16 @@ function typeLine(card: Card): string {
   return 'type      not set yet (vitrine type TYPE sets it)';
 }
 
+/** What showed a criterion met, by its short name; '' when it is not met, or nothing can be said. */
+function metBy(r: CriterionRecord, c: Card): string {
+  const proof = criterionProof(r, c.records);
+  if (proof?.by === 'check') return `met by ${refOf(proof.check)}`;
+  if (proof?.by === 'owner') return `met by ${refOf(proof.record)}`;
+  return proof?.by === 'none' && c.gated ? 'met, without a check' : '';
+}
+
 /** The record's own fields, in a few words. */
-function detail(r: WorkRecord, byId: Map<string, WorkRecord>): string {
+function detail(r: WorkRecord, byId: Map<string, WorkRecord>, c: Card): string {
   switch (r.kind) {
     case 'decision':
       return [
@@ -560,7 +579,7 @@ function detail(r: WorkRecord, byId: Map<string, WorkRecord>): string {
         .filter(Boolean)
         .join('; ');
     case 'criterion':
-      return [r.doneWhen ? `done when: ${r.doneWhen}` : '', r.na ? `n/a: ${r.na}` : '']
+      return [r.doneWhen ? `done when: ${r.doneWhen}` : '', r.na ? `n/a: ${r.na}` : '', metBy(r, c)]
         .filter(Boolean)
         .join('; ');
     case 'untracked':
@@ -598,7 +617,7 @@ function card(input: Input): void {
     const list = c.records.filter((r) => r.kind === kind);
     list.forEach((r, n) => {
       const state = r.kind === 'human' && r.state === 'done' ? r.category : r.state;
-      const extra = detail(r, byId);
+      const extra = detail(r, byId, c);
       const proof = r.evidence.length > 0 ? `  ${r.evidence.map((id) => `#${id}`).join(' ')}` : '';
       console.log(
         `${(n === 0 ? label : '').padEnd(10)}${refOf(r).padEnd(4)}${state.padEnd(9)} ${r.text}` +
@@ -676,7 +695,8 @@ export const RECORDS: CommandSpec[] = [
     details: [
       'Each becomes c1, c2... Tick one off in the same call as its check: vitrine verify ... ' +
         '--result passed --meets c1, or with evidence: vitrine mark c1 met -e 12. --done-when ' +
-        'says what will show it is met (ideally a command), one per criterion in order. A ' +
+        'says what will show it is met (ideally a command), one per criterion in order. The card ' +
+        'and the page name the check that met each one, or say "met, without a check". A ' +
         'criterion that no longer applies: vitrine mark c2 dropped.',
     ],
     session: true,
@@ -784,7 +804,9 @@ export const RECORDS: CommandSpec[] = [
         type: 'string',
         multiple: true,
         metavar: 'REF',
-        help: 'criterion this passed check meets (c1); it is marked met with the same evidence',
+        help:
+          'criteria this passed check meets (c1, or c1,c2): each is marked met with the same ' +
+          'evidence, and its line names this check',
       },
     ],
     examples: [

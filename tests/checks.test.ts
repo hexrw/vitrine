@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { sessionWork } from '../src/core/browse.ts';
 import { buildCard, cardGaps } from '../src/core/card.ts';
 import {
   CHECKS_SINCE,
@@ -281,6 +282,8 @@ describe('hints', () => {
     const c2 = add(sid, { kind: 'criterion', text: 'Two', state: 'met' });
     const c3 = add(sid, { kind: 'criterion', text: 'Three', state: 'met' });
     expect(hints(sid)).toEqual(['c1 c2 c3 met with no check behind it']);
+    // The page may say so: this session's checks could name their criteria.
+    expect(sessionWork(db, sid).checksLinked).toBe(true);
     add(sid, check('Covers one', { meets: [c1.id] }));
     createRecord(
       db,
@@ -338,6 +341,7 @@ describe('hints', () => {
     db.sqlite.query('UPDATE sessions SET started_at = ? WHERE id = ?').run(since - 60_000, sid);
     const card = buildCard(db, sid);
     expect(card).toMatchObject({ hints: [], gated: false });
+    expect(sessionWork(db, sid).checksLinked).toBe(false);
     expect(checkBriefs(db, [sid]).size).toBe(0);
   });
 

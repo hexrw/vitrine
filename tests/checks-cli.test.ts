@@ -136,6 +136,24 @@ describe('verify says how', () => {
     );
   });
 
+  test('one check can meet several criteria: --meets c1,c2', async () => {
+    const sid = 'checks-cli-meets';
+    await run(['criterion', 'The total drops', 'The receipt shows it', 'The badge updates'], sid);
+    const args = ['verify', 'Cart test', '--how', 'test', '--result', 'passed'];
+    const r = await run([...args, '--meets', 'c1, c2', '--meets', 'c2'], sid);
+    expect(r.out).toBe(
+      'recorded v1 verification "Cart test" passed\n' +
+        'marked c1 criterion "The total drops" met\n' +
+        'marked c2 criterion "The receipt shows it" met\n',
+    );
+    const criteria = listRecords(store$(), sid).filter((x) => x.kind === 'criterion');
+    expect(criteria.map((c) => c.state)).toEqual(['met', 'met', 'open']);
+    expect(checks(sid)[0]).toMatchObject({ meets: criteria.slice(0, 2).map((c) => c.id) });
+    expect((await run([...args, '--meets', 'c3,v1'], sid)).err).toContain(
+      'v1 is a verification, not a criterion',
+    );
+  });
+
   test('wrong combinations say what to fix', async () => {
     const err = async (args: string[]) => (await run(args)).err;
     expect(await err(['verify', 'x', '--not-verified'])).toContain(

@@ -388,6 +388,7 @@ export function SessionRows({
   cwd = null,
   items: pageItems,
   records,
+  checksLinked = false,
   workItems,
   pullRequests,
   activity,
@@ -404,6 +405,8 @@ export function SessionRows({
   cwd?: string | null;
   items: readonly Item[];
   records: readonly WorkRecord[];
+  /** Whether its checks could name the criteria they meet (SessionWork.checksLinked). */
+  checksLinked?: boolean;
   /** The session's tickets and pull requests: the one list every count on the page comes from. */
   workItems: readonly LinkedWorkItem[];
   pullRequests: readonly LinkedPullRequest[];
@@ -747,7 +750,12 @@ export function SessionRows({
                 <EvidenceBody row={row} grid={grid} />
               )
             ) : row.type === 'records' ? (
-              <RecordList records={row.records} items={byId} todo={todo} />
+              <RecordList
+                records={row.records}
+                all={{ records, checksLinked }}
+                items={byId}
+                todo={todo}
+              />
             ) : row.type === 'insight' ? (
               <InsightBody
                 row={row}

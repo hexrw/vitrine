@@ -5,10 +5,10 @@
 // does not apply (`--na`), which silences the hint. None of it applies to sessions that
 // started before the store first ran this code (`checksSince`, set by a migration).
 import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { criterionProof } from '../shared/record-view.ts';
 import type {
   CheckBrief,
   CheckLabel,
-  CriterionRecord,
   HumanActionRecord,
   SessionStatus,
   VerificationRecord,
@@ -150,11 +150,9 @@ export function checkHints({
     }
   }
 
-  const backed = (c: CriterionRecord) =>
-    !!c.na ||
-    passing.some((p) => p.meets?.includes(c.id)) ||
-    ofKind(records, 'human').some((h) => h.state === 'done' && h.relatesTo === c.id);
-  const bare = ofKind(records, 'criterion').filter((c) => c.state === 'met' && !backed(c));
+  const bare = ofKind(records, 'criterion').filter(
+    (c) => criterionProof(c, records)?.by === 'none',
+  );
   if (bare.length > 0) {
     const refs = bare.slice(0, 3).map((c) => ref('c', c));
     hints.push({

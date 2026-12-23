@@ -110,3 +110,52 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
 
   expect(errors, 'console errors').toEqual([]);
 });
+
+/** Adds a record to a session, as the page's own writes do; its id. */
+async function record(page: Page, sessionId: string, data: Record<string, unknown>) {
+  const res = await page.request.post(`/api/sessions/${sessionId}/records`, { data });
+  expect(res.status()).toBe(201);
+  return ((await res.json()) as { record: { id: string } }).record.id;
+}
+
+/** A row of the session page's Work entry, opened. */
+async function workRow(page: Page, name: string) {
+  const row = page.getByRole('main').getByRole('region', { name, exact: true });
+  await showEntry(page, 'Work');
+  const closed = row.getByRole('button', {
+    name: new RegExp(`^${literal(name)}`),
+    expanded: false,
+  });
+  await expect(row).toBeVisible();
+  if (await closed.isVisible()) await closed.click();
+  return row;
+}
+
+test('criteria: each says what will show it met, and the check that did', async ({ page }) => {
+  const { id } = SESSIONS.search;
+  const met = await record(page, id, {
+    kind: 'criterion',
+    text: 'A search answers within 200 ms',
+    state: 'met',
+    doneWhen: 'bun run bench search passes',
+  });
+  await record(page, id, { kind: 'criterion', text: 'Typing stays smooth', state: 'met' });
+  await record(page, id, {
+    kind: 'verification',
+    text: 'The search benchmark',
+    state: 'passed',
+    method: 'command',
+    command: 'bun run bench search',
+    meets: [met],
+  });
+  await page.goto(`/s/${id}`);
+  const criteria = await workRow(page, 'Goal and acceptance criteria');
+  const first = criteria.locator(`[data-record="${met}"]`);
+  await expect(first).toContainText('Done when: bun run bench search passes');
+  await expect(first).toContainText('Met by: The search benchmark (Ran)');
+  const bare = criteria.getByRole('listitem').filter({ hasText: 'Typing stays smooth' }).first();
+  await expect(bare).toContainText('Met, without a check');
+  // Its check is one press away, in the Verified block.
+  await first.getByRole('link', { name: 'The search benchmark' }).click();
+  await expect(block(page)).toContainText('bun run bench search');
+});

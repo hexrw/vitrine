@@ -28,6 +28,11 @@ export const CHECK_RESULT: Record<string, string> = {
   partial: 'Partly',
   blocked: 'Blocked',
 };
+/** A criterion's line: what will show it is met, and what did. */
+export const DONE_WHEN = 'Done when';
+export const MET_BY = 'Met by';
+/** A criterion marked met that no check and no word of the owner's stands behind. */
+export const MET_WITHOUT_CHECK = 'Met, without a check';
 export const STEPS = 'Steps to reproduce';
 export const EXPECTED = 'Expected';
 export const CHECK_YOURSELF = 'Check it yourself';

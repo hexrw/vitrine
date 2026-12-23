@@ -212,7 +212,11 @@ describe('a bugfix keeps its card', () => {
     const lines = card.out.trimEnd().split('\n');
     expect(lines[0]).toBe('type      bugfix (set by this session; vitrine type TYPE changes it)');
     expect(lines[1]).toBe('goal      g1  open      Removing a coupon updates the cart total');
-    expect(lines[2]).toMatch(/^criteria {2}c1 {2}met {7}The total drops {2}#\d+$/);
+    // Each met criterion names the check that met it, or says there was none.
+    expect(lines[2]).toMatch(/^criteria {2}c1 {2}met {7}The total drops {2}\(met by v2\) {2}#\d+$/);
+    expect(lines[3]).toMatch(
+      /^ {10}c2 {2}met {7}The checkout shows the new total {2}\(met, without a check\) {2}#\d+$/,
+    );
     expect(lines[4]).toMatch(
       /^checks {4}v1 {2}failed {4}Cart test reproduces it {2}\(test\) {2}#\d+$/,
     );

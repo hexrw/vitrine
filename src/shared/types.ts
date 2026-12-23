@@ -2458,6 +2458,11 @@ export interface SessionWork {
   records: WorkRecord[];
   /** Counted from `pullRequests`. Always sent; optional only so older fixtures compile. */
   pullRequestCounts?: PullRequestCounts;
+  /**
+   * The session started once a check could name the criteria it meets, so a met criterion that
+   * no check names was met without one. Absent or false: nothing can be said of it.
+   */
+  checksLinked?: boolean;
 }
 
 export interface SessionWorkResponse extends SessionWork {
