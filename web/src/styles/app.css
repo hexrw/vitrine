@@ -2069,6 +2069,10 @@ html[data-phone] [data-card-sheet="away"] {
     translate 220ms var(--ease-exit),
     visibility 0s linear 220ms;
 }
+/* Just shown: a press lands on the sheet itself and does nothing (SETTLE_MS, lib/card-sheet.ts). */
+html[data-phone] [data-card-sheet][data-settling] > * {
+  pointer-events: none;
+}
 html[data-card-open] nav[data-phone-bar] {
   visibility: hidden;
 }

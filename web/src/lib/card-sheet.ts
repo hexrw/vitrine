@@ -165,6 +165,12 @@ export function sheetAfter(s: SheetState, event: SheetEvent): SheetState {
   }
 }
 
+/**
+ * How long (ms) a card just shown takes no press: a tap meant for what the sheet rises over, or the
+ * second of two on a card that gave way to the next, must not answer. The sheet slides for as long.
+ */
+export const SETTLE_MS = 500;
+
 // ------------------------------------------------------------ the sheet's size
 
 /** The most of the visible page the sheet takes, so the conversation shows above it. */

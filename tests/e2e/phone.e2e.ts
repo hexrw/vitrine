@@ -1064,10 +1064,23 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
     const chat = await chatWithCards(page, 'Phone permission');
     try {
       const command = Array.from({ length: 60 }, (_, i) => `bake loaf-${i} --slowly`).join(' && ');
+      // As the sheet rises its buttons take no press: a tap may have been meant for the box or the bar.
+      await page.evaluate(() => {
+        const look = () => {
+          const button = document.querySelector(
+            '[data-card-sheet="open"] [data-card-footer] button',
+          );
+          if (!button) requestAnimationFrame(look);
+          else document.body.dataset.firstPress = getComputedStyle(button).pointerEvents;
+        };
+        look();
+      });
       let answer = chat.ask(command);
       const sheet = up(page);
       await expect(sheet).toBeVisible({ timeout: 15_000 });
       const allow = sheet.getByRole('button', { name: 'Allow once' });
+      await expect(page.locator('body')).toHaveAttribute('data-first-press', 'none');
+      await expect(sheet).not.toHaveAttribute('data-settling', '');
       await expect.poll(async () => Math.round((await bottomOf(sheet)).bottom)).toBe(852);
       const at = await bottomOf(allow);
       expect(at.bottom).toBeLessThanOrEqual(852);

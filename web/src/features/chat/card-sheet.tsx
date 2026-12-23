@@ -25,6 +25,7 @@ import {
   fieldShift,
   lineWhat,
   NO_SHEET,
+  SETTLE_MS,
   SHEET_TIGHT,
   type SheetDrag,
   type SheetState,
@@ -133,6 +134,18 @@ export function CardSheet({
   const current = drawn[at];
   const now = useClock(cards.some((c) => Boolean(c.ends)));
   const when = current ? whenWords(current, now) : null;
+
+  // Which card has stood long enough to take a press (SETTLE_MS); none while the sheet is away.
+  const standing = open ? state.shown : null;
+  const [settled, setSettled] = useState<string | null>(null);
+  useEffect(() => {
+    if (standing === null) {
+      setSettled(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setSettled(standing), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [standing]);
 
   // Told of while this page watched, not before it opened.
   const toldBefore = useRef(state.told);
@@ -318,6 +331,7 @@ export function CardSheet({
           showCloseButton={false}
           data-card-sheet={open ? 'open' : 'away'}
           data-tight={visible < SHEET_TIGHT ? '' : undefined}
+          data-settling={standing !== null && settled !== standing ? '' : undefined}
           aria-describedby={undefined}
           style={
             {
