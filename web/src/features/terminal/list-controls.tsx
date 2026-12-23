@@ -168,7 +168,7 @@ export function ListControls({
                   'shrink-0 text-xs tabular-nums',
                   q === 'needs' && counts.needs > 0
                     ? 'rounded-full bg-waiting-wash px-1.5 font-semibold text-waiting-ink'
-                    : 'text-foreground/60',
+                    : 'text-foreground/70',
                 )}
               >
                 <span className="sr-only">, </span>

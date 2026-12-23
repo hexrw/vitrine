@@ -64,7 +64,11 @@ export function SlotIndicator({
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent>{look.long}</TooltipContent>
+        {/* What it is, in plain words: "slot" says nothing to someone new. */}
+        <TooltipContent className="max-w-72">
+          <p>{look.long}</p>
+          <p>{SLOT.about}</p>
+        </TooltipContent>
       </Tooltip>
       <PopoverContent
         align="end"
