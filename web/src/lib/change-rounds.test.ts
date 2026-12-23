@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   ChangeRounds,
   isWrite,
+  listsChange,
   OWN_MS,
   OwnWrites,
   ROUND_MS,
@@ -160,5 +161,12 @@ describe('OwnWrites', () => {
       true,
       true,
     ]);
+  });
+
+  test('a read mark and a draft are no change of what the pages list', () => {
+    expect(listsChange('/api/hosted-sessions/read-marks')).toBe(false);
+    expect(listsChange('/api/hosted-sessions/h1/chat/kept-draft')).toBe(false);
+    expect(listsChange('/api/hosted-sessions/h1/chat/prompt')).toBe(true);
+    expect(listsChange('/api/hosted-sessions')).toBe(true);
   });
 });

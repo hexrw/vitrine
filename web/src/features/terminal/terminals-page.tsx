@@ -527,7 +527,7 @@ export function TerminalsPage({
   );
   // The Archived view's rows shown under the filter: what Remove for good offers to take.
   const archivedShown = view.filters.quick === 'archived' ? sorted.filter(isArchived) : [];
-  const { isUnseen, isNewBranch, markRead } = useSeen(list.data?.sessions, current);
+  const { isUnseen, isNewBranch, markRead } = useSeen(current);
   // The branches of a session fold under its row (lib/threads.ts).
   const threads: ThreadView = {
     collapsed: view.collapsed,

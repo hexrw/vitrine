@@ -7,8 +7,6 @@ import {
   type NeedsCard,
   needsCards,
   newItems,
-  nextSeen,
-  parseSeen,
   sinceOf,
   WALL_CAP,
   WALL_DAYS,
@@ -195,28 +193,6 @@ describe('what waits, one line each', () => {
 });
 
 describe('the since-mark', () => {
-  test('read back: a moment, never later than now; anything else is no mark', () => {
-    expect(parseSeen(String(NOW - 5000), NOW)).toBe(NOW - 5000);
-    expect(parseSeen(String(NOW + 5000), NOW)).toBe(NOW);
-    expect(parseSeen(null, NOW)).toBeNull();
-    expect(parseSeen('', NOW)).toBeNull();
-    expect(parseSeen('soon', NOW)).toBeNull();
-    expect(parseSeen('-3', NOW)).toBeNull();
-  });
-
-  test('showing the pane (a reload) leaves it; leaving and Mark all seen move it to now', () => {
-    const seen = NOW - DAY;
-    expect(nextSeen(seen, 'show', NOW)).toBe(seen);
-    expect(nextSeen(null, 'show', NOW)).toBeNull();
-    expect(nextSeen(seen, 'leave', NOW)).toBe(NOW);
-    expect(nextSeen(seen, 'markAll', NOW)).toBe(NOW);
-    expect(nextSeen(null, 'markAll', NOW)).toBe(NOW);
-  });
-
-  test('it never goes back', () => {
-    expect(nextSeen(NOW + 1000, 'leave', NOW)).toBe(NOW + 1000);
-  });
-
   test('the wall looks back to the mark, the last day without one, a week at most', () => {
     expect(sinceOf(NOW - 3600_000, NOW)).toBe(NOW - 3600_000);
     expect(sinceOf(null, NOW)).toBe(NOW - DAY);

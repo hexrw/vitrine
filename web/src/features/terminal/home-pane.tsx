@@ -10,6 +10,7 @@ import { type ReactNode, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { boardQuery, daysQuery, sessionQuery, todoQuery } from '@/api/queries';
+import { markHome } from '@/api/read-marks';
 import { EmptyLine } from '@/components/empty-state';
 import { IconMark } from '@/components/icon-mark';
 import { oneTabStop } from '@/components/one-tab-stop';
@@ -23,7 +24,6 @@ import { Source, sessionLabel, TodoRow } from '@/features/todo/todo-row';
 import { focusNextTodo, useTodoChange, useTodoRun } from '@/features/todo/todo-run';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
-import { readStored, writeStored } from '@/hooks/use-stored';
 import { boardTally } from '@/lib/board';
 import { fileUrl } from '@/lib/files';
 import { ago, stamp } from '@/lib/format';
@@ -34,9 +34,6 @@ import {
   homeSentence,
   needsCards,
   newItems,
-  nextSeen,
-  parseSeen,
-  SEEN_KEY,
   sinceOf,
   WALL_CAP,
   type WallTile,
@@ -47,6 +44,7 @@ import { hostedTitle } from '@/lib/hosted';
 import { pageShows } from '@/lib/modes';
 import { displayTitle } from '@/lib/names';
 import { cn } from '@/lib/utils';
+import { useHomeMark } from './use-seen';
 
 /**
  * What waits is one Tab stop and the wall another, the sentence's buttons between them: the arrows,
@@ -62,28 +60,28 @@ const TILE_KEYS = oneTabStop({ items: '[data-home-tile]', keepTab: '[data-home-t
 // (React's development check mounts it twice) cancels it. A reload runs no cleanup and keeps it.
 let leaving: number | undefined;
 
-/** The since-mark of this browser (lib/home.ts): moved by leaving the pane and Mark all seen. */
-function useSeenMark(): { seen: number | null; markAll: () => void } {
-  const [seen, setSeen] = useState(() => parseSeen(readStored(SEEN_KEY), Date.now()));
+/**
+ * The since-mark, the same on every device (lib/read-marks.ts): moved by leaving the pane and Mark
+ * all seen. The pane keeps the one it opened with, so what is new stays in sight while it shows,
+ * whatever another device marks meanwhile. `known`: the mark was read.
+ */
+function useSeenMark(): { seen: number | null; known: boolean; markAll: () => void } {
+  const { home, known } = useHomeMark();
+  const [seen, setSeen] = useState<number | null | undefined>(() => (known ? home : undefined));
+  if (seen === undefined && known) setSeen(home);
   useEffect(() => {
     window.clearTimeout(leaving);
     return () => {
-      leaving = window.setTimeout(() => {
-        const now = Date.now();
-        const next = nextSeen(parseSeen(readStored(SEEN_KEY), now), 'leave', now);
-        if (next !== null) writeStored(SEEN_KEY, String(next));
-      }, 0);
+      leaving = window.setTimeout(() => markHome(Date.now()), 0);
     };
   }, []);
   const markAll = () => {
     const now = Date.now();
-    const next = nextSeen(seen, 'markAll', now);
-    if (next === null) return;
-    writeStored(SEEN_KEY, String(next));
-    setSeen(next);
+    markHome(now);
+    setSeen(now);
     toast.success(HOME.markedSeen);
   };
-  return { seen, markAll };
+  return { seen: seen ?? null, known: seen !== undefined, markAll };
 }
 
 /**
@@ -93,14 +91,14 @@ function useSeenMark(): { seen: number | null; markAll: () => void } {
  */
 export default function HomePane({ intro }: { intro?: ReactNode }) {
   const now = useNow();
-  const { seen, markAll } = useSeenMark();
+  const { seen, known, markAll } = useSeenMark();
   // The simple mode has no Everything (lib/modes.ts).
   const everything = pageShows('/everything', useMode().ctx);
   const board = useQuery(boardQuery);
   const todo = useQuery(todoQuery('open'));
   const since = sinceOf(seen, now);
   const range = wallRange(since, now);
-  const days = useQuery(daysQuery(range.from, range.to));
+  const days = useQuery({ ...daysQuery(range.from, range.to), enabled: known });
   // The page's own list, read where it is: the pane asks for nothing more.
   const hosted = useQuery({ ...hostedSessionsQuery, refetchOnMount: false });
   const [shown, setShown] = useState(WALL_CAP);
@@ -117,7 +115,7 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
     { needs: cards.length, working, images: wall.images, videos: wall.videos },
     seen !== null ? stamp(seen, now) : null,
   );
-  const loaded = board.data !== undefined && todo.data !== undefined;
+  const loaded = known && board.data !== undefined && todo.data !== undefined;
 
   // The palette offers Mark all seen while the pane shows (docs/web.md, "Where an action lives").
   useOfferActions({

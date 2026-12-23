@@ -7,6 +7,8 @@ const WHO_MS = 5000;
 
 interface StreamHandlers {
   onEvent(event: MessageEvent): void;
+  /** Other events of the same stream, by name. */
+  also?: Readonly<Record<string, (event: MessageEvent) => void>>;
   onOpen?(again: boolean): void;
   onLost?(): void;
 }
@@ -30,6 +32,9 @@ export function eventStream(path: string, name: string, handlers: StreamHandlers
     connect: (opened, failed) => {
       const source = new EventSource(path);
       source.addEventListener(name, handlers.onEvent);
+      for (const [other, heard] of Object.entries(handlers.also ?? {})) {
+        source.addEventListener(other, heard);
+      }
       source.onopen = opened;
       source.onerror = failed;
       return source;
