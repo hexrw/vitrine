@@ -286,7 +286,7 @@ export const TERMINAL = {
   // the new session dialog
   /** What Enter does, as the dialog stands (the New tab's action, or resuming). */
   newDescription: (does: NewAction | 'resume' | 'reopen' | 'clone') =>
-    `Claude Code in a terminal Vitrine keeps running. ${ENTER_DOES[does]}`,
+    `A Claude Code session that Vitrine keeps running. ${ENTER_DOES[does]}`,
   newTab: 'New',
   resumeTab: 'Resume',
   newIn: (project: string) => `${NEW_SESSION} in ${project}`,
