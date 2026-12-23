@@ -7,6 +7,7 @@ import {
   type ThreadView,
   threadCounts,
   threadIds,
+  threadLinks,
   threadRows,
   toggleThread,
   unfoldAround,
@@ -194,5 +195,29 @@ describe('the keys and moves of the list', () => {
     expect(threadIds(sessions, v)).toEqual(['cart', 'notes']);
     const next = { ...v, collapsed: unfoldAround(groups(), 'layout', v) };
     expect(threadIds(sessions, next)).toEqual(['cart', 'cache', 'layout', 'notes']);
+  });
+});
+
+describe("the open session's bar", () => {
+  const all = [cart, layout, notes, cache, deep];
+  const links = (s: HostedSession) => threadLinks(s, all, (x) => x.id.toUpperCase());
+
+  test('names what it was branched from and its own branches, each where it opens', () => {
+    expect(links(cart)).toEqual({
+      from: null,
+      branches: [
+        { id: 'c-cache', title: 'CACHE', hosted: 'cache' },
+        { id: 'c-layout', title: 'LAYOUT', hosted: 'layout' },
+      ],
+    });
+    expect(links(deep).from).toEqual({ id: 'c-layout', title: 'LAYOUT', hosted: 'layout' });
+    expect(links(notes)).toEqual({ from: null, branches: [] });
+  });
+
+  test('a parent not among them opens on its own page; one Vitrine does not have, nowhere', () => {
+    const known = branch('a', 'old', 1, 'old', { branchOf: { id: 'c-old', title: 'Old one' } });
+    expect(links(known).from).toEqual({ id: 'c-old', title: 'Old one', hosted: null });
+    const gone = branch('b', 'old', 1, 'old', { branchOf: { id: 'c-old', title: null } });
+    expect(links(gone).from).toEqual({ id: 'c-old', title: null, hosted: null });
   });
 });

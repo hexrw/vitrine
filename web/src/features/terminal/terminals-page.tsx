@@ -220,6 +220,7 @@ import { SlotIndicator } from './slot-indicator';
 import { StateMark } from './state-mark';
 import { StateMarks } from './state-marks';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
+import { ThreadMark } from './thread-mark';
 import { useSeen } from './use-seen';
 import { useWakeOnOpen } from './use-wake-on-open';
 import { WakeUpMark } from './wake-up-mark';
@@ -1493,6 +1494,7 @@ export function TerminalsPage({
             </div>
             {/* Kept: a button (it opens the answers waiting), then the cache and the context. */}
             <AnswersMark count={current.answersWaiting} sessionId={current.claudeSessionId} />
+            <ThreadMark session={current} sessions={sessions} />
             <CacheMark cache={current.cache} minutes="alive" focusable className="px-1" />
             <ContextMeter
               context={current.context}

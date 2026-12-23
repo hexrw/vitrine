@@ -191,3 +191,39 @@ export const threadCounts = (
  */
 export const newBranch = (s: HostedSession, seenAt: number | undefined, since: number): boolean =>
   !!s.parentId && (s.branchedAt ?? 0) > Math.max(seenAt ?? 0, s.lastAttachedAt ?? 0, since);
+
+/** A session of the open one's thread, as its bar links to it. */
+export interface ThreadLink {
+  /** Its Claude session's id. */
+  id: string;
+  /** Null for a parent Vitrine does not have: it is named, and leads nowhere. */
+  title: string | null;
+  /** Its record on the Sessions page, where it opens; null: it opens on its own page. */
+  hosted: string | null;
+}
+
+/**
+ * What the open session's bar says of its thread: what it was branched from, and its branches
+ * among the sessions Vitrine runs, in the order they were made. `titleOf` names a session.
+ */
+export function threadLinks(
+  current: HostedSession,
+  sessions: readonly HostedSession[],
+  titleOf: (s: HostedSession) => string,
+): { from: ThreadLink | null; branches: ThreadLink[] } {
+  const parent = current.parentId
+    ? sessions.find((s) => s.claudeSessionId === current.parentId)
+    : undefined;
+  const from = current.parentId
+    ? {
+        id: current.parentId,
+        title: parent ? titleOf(parent) : (current.branchOf?.title ?? null),
+        hosted: parent?.id ?? null,
+      }
+    : null;
+  const branches = sessions
+    .filter((s) => s.parentId && s.parentId === current.claudeSessionId && s.id !== current.id)
+    .sort((a, b) => madeAt(a) - madeAt(b))
+    .map((s) => ({ id: s.claudeSessionId ?? s.id, title: titleOf(s), hosted: s.id }));
+  return { from, branches };
+}

@@ -22,6 +22,7 @@ import {
   PULL_REQUESTS,
   SESSIONS,
 } from './fixture.ts';
+import { startThread } from './hosted.ts';
 
 const index = (page: Page) => page.getByRole('tablist', { name: 'On this page' });
 const entry = (page: Page, name: string) =>
@@ -176,6 +177,26 @@ async function addRecord(page: Page, data: Record<string, unknown>): Promise<str
   expect(res.status()).toBe(201);
   return ((await res.json()) as RecordResponse).record.id;
 }
+
+test('a thread: a session’s page lists its branches, a branch’s says what it was branched from', async ({
+  page,
+}) => {
+  const HEAD = 'Page thread the cart layout';
+  const BRANCH = 'Page thread the wide one';
+  const thread = await startThread(page, 'e2e7b4eb', HEAD, [BRANCH]);
+  try {
+    await page.goto(`/s/${thread.head.claude}`);
+    const line = page.locator('[data-thread-line]');
+    await expect(line.getByRole('list', { name: 'Branches' })).toBeVisible({ timeout: 15_000 });
+    await line.getByRole('link', { name: BRANCH }).click();
+    await expect(page).toHaveURL(new RegExp(`/s/${thread.branches[0]?.claude}`));
+    await expect(line).toContainText(`Branched from ${HEAD}`);
+    await line.getByRole('link', { name: HEAD }).click();
+    await expect(page).toHaveURL(new RegExp(`/s/${thread.head.claude}`));
+  } finally {
+    await thread.cleanup();
+  }
+});
 
 test('the Overview answers its questions in place, by click and by keyboard, and To do follows', async ({
   page,

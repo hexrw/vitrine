@@ -20,6 +20,7 @@ import type {
   RecordResponse,
 } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
+import { startThread } from './hosted.ts';
 
 const IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
@@ -237,6 +238,25 @@ test('a row’s menu is a bottom sheet, from its "more" button and from a long p
     await expect(sheet).toBeVisible();
   } finally {
     await s.remove(made.id);
+  }
+});
+
+test('a thread folds behind a line a finger can press', async ({ page }) => {
+  const HEAD = 'Phone thread the cart layout';
+  const BRANCH = 'Phone thread the wide one';
+  const thread = await startThread(page, 'e2e7b4ec', HEAD, [BRANCH]);
+  try {
+    await page.goto('/sessions');
+    const fold = page.getByRole('button', { name: new RegExp(`^1 branch of ${HEAD}`) });
+    await expect(fold).toHaveAttribute('aria-expanded', 'false', { timeout: 30_000 });
+    expect((await fold.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await fold.tap();
+    const branch = page.locator('[data-session-row]', { hasText: BRANCH });
+    await expect(branch).toBeVisible();
+    await fold.tap();
+    await expect(branch).toHaveCount(0);
+  } finally {
+    await thread.cleanup();
   }
 });
 
