@@ -80,9 +80,13 @@ export function backingRow(
   };
 }
 
-/** What a create sends of the row: nothing for a terminal, which every server starts. */
+/**
+ * What a create sends of the row: the kind it shows, a terminal too (a create that names none is
+ * started as the setting startBacking says). Nothing without a row, on a server that may not know
+ * the word.
+ */
 export const backingRequest = (row: BackingRow | null): { backing?: HostedBacking } =>
-  row?.value === 'chat' ? { backing: 'chat' } : {};
+  row ? { backing: row.value } : {};
 
 /** The record with one option set; Claude Code's own default (or no folder) leaves it out. */
 export function withStartOption(

@@ -82,17 +82,19 @@ describe('the Runs in row', () => {
         ],
         note: RESTART_FIRST,
       });
-      expect(backingRequest(row)).toEqual({});
+      expect(backingRequest(row)).toEqual({ backing: 'terminal' });
     }
   });
 
-  test('once it applies: the default, then what is chosen, sent only when not a terminal', () => {
+  test('once it applies: the default, then what is chosen; either one is sent by name', () => {
     const byDefault = backingRow(null, true, can);
     expect(byDefault).toMatchObject({ value: 'chat', note: null });
     expect(byDefault?.choices.some((c) => c.disabled)).toBe(false);
     expect(backingRequest(byDefault)).toEqual({ backing: 'chat' });
-    expect(backingRequest(backingRow('terminal', true, can))).toEqual({});
+    // Named, since a create that names no kind is started as the default says: the Agent SDK here.
+    expect(backingRequest(backingRow('terminal', true, can))).toEqual({ backing: 'terminal' });
     expect(backingRow(null, true, { ...plain, sdk: { applies: true } })?.value).toBe('terminal');
+    // No row: the setting is off, or an older server that may not know the word.
     expect(backingRequest(null)).toEqual({});
   });
 });

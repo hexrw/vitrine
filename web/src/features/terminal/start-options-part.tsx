@@ -50,7 +50,7 @@ export function useStartOptions() {
     setBacking,
     /**
      * For the create's body: `startOptions` when the server said what the defaults are, and
-     * `backing` when it is not a terminal.
+     * `backing`, the kind the Runs in row shows, while there is that row.
      */
     request: (): { startOptions?: HostedStartOptions; backing?: HostedBacking } => {
       const record = startRequest(chosen, info);
