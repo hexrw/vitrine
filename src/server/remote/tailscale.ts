@@ -230,7 +230,11 @@ function servingOn443(config: Record<string, unknown>, port: number): Serving {
   if (!handlers || Object.keys(handlers).length !== 1) return { state: 'other' };
   const root = handlers['/'];
   if (!isObject(root) || root.Proxy !== `http://127.0.0.1:${port}`) return { state: 'other' };
-  if (Object.values(funnel).some((open) => open === true)) return { state: 'public' };
+  // Funnel is kept by host and port: one on another port opens that port, not this one.
+  const open = Object.entries(funnel).some(
+    ([at, on]) => on === true && (at.endsWith(`:${PORT}`) || !/:\d+$/.test(at)),
+  );
+  if (open) return { state: 'public' };
   const name = bareName(host.slice(0, -`:${PORT}`.length));
   return name ? { state: 'ours', name } : { state: 'unknown' };
 }
