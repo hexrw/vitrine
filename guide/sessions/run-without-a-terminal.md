@@ -61,7 +61,7 @@ PNG, JPEG, GIF and WebP work, up to 3.75 MB each and 10 images or 10 MB to a mes
 The same conversation goes on, in the other kind.
 
 - In a session that runs without a terminal, choose **Continue in a terminal** in its menu.
-- In a session in a terminal, choose **Continue without a terminal** in its menu. It is greyed out while **Sessions through the Agent SDK** is off.
+- In a session in a terminal, choose **Open elsewhere**, then **Continue without a terminal** in its menu. It is greyed out while **Sessions through the Agent SDK** is off.
 
 When it cannot switch now, for example while Claude works or waits for your answer, a line above the session says why.
 

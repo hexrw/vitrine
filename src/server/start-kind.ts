@@ -77,7 +77,8 @@ export async function switchRefusal(
   input: Pick<StartKindInput, 'cwd' | 'settings' | 'hello' | 'trusted'> & { to: HostedBacking },
 ): Promise<string | null> {
   const { to, cwd, settings, trusted = folderTrusted } = input;
-  if (settings.sdkSessions !== true) return SDK_OFF;
+  // Back to a terminal is the way out once the setting is off: it never refuses that.
+  if (to === 'chat' && settings.sdkSessions !== true) return SDK_OFF;
   const said = await input.hello();
   if (said && !said.features?.includes(SDK_SWITCH_FEATURE)) return RESTART_FIRST;
   if (to === 'chat' && existsSync(cwd) && !trusted(cwd)) return SDK_NOT_TRUSTED;
