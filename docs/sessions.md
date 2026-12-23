@@ -167,6 +167,22 @@ A branch copies no files and no file checkpoints, and `forkSession` copies every
 
 Tests of Branch: `tests/branch.test.ts` (the route and the reply it is cut at, on made-up transcripts), `web/src/lib/branch.test.ts`, `tests/e2e/groups.e2e.ts` and, on a phone, `tests/e2e/phone.e2e.ts`.
 
+### Rewind to here
+
+`POST /api/hosted-sessions/:id/rewind` `{ at }` (`src/server/rewind.ts`) takes a hosted session back to just before one of the owner's prompts. Claude Code's own rewind has no command that names a prompt, so the conversation is copied, as Branch copies it, and the session continues on the copy; the original is only read.
+
+1. **Refused first, in words:** while Claude starts, works or waits on the owner, and while the terminal's input box holds unsent text (`rewindBlock` in `src/shared/rewind-now.ts`, which the menu asks too, without the box's text); a line that is no prompt between two turns, and a first prompt.
+2. **Where the copy ends:** the last message on the prompt's own path before it (`beforePrompt` in `src/core/branch.ts`, following `parentUuid`; after a compaction, its summary).
+3. **The link** is recorded with kind `rewind` before the session moves, so nothing else learns it as a branch.
+4. **The session goes on in the copy.** Asleep: its record names the copy, and it wakes in it; nothing is typed. In a terminal: `/resume <copy>` through the daemon's `prompt`, and the record follows as it does after `/clear`; the route waits up to 20 s for that. When it does not happen the link is dropped and the answer says so: the session is as it was. Through the Agent SDK: `stop`, the record moved, `wake`. The daemon needs no change for any of them.
+5. **The answer** carries the prompt's whole text, which goes to the box.
+
+In a thread the session that went on stands in the place of the one before (`withThreads`): that one's branches are its own, and what it was branched from too. The conversations before are in `rewoundFrom`, drawn under the thread's first session as "before rewind"; the page of one says when it was rewound and where it continued (`rewoundTo`).
+
+`POST /api/hosted-sessions/:id/restore-files` types `/rewind` under the same refusals, in a running terminal only: Claude Code's own menu restores files. A copy has no file checkpoints from before it.
+
+A paired device may use both, as it may send a prompt. Tests: `tests/rewind.test.ts`, `tests/session-links.test.ts`, `web/src/lib/branch.test.ts`, `web/src/lib/threads.test.ts`, `tests/e2e/groups.e2e.ts`.
+
 Tests of threads: `tests/session-links.test.ts`, the hook in `tests/hook.test.ts`, the command in `tests/session-cli.test.ts`, the migration in `tests/model.test.ts`, the page in `tests/e2e/overview.e2e.ts`.
 
 ## The socket protocol
