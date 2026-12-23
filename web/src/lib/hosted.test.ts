@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { HostedSession } from '@shared/types';
 import {
+  askingCount,
   automaticTitle,
   endedLabel,
   folderName,
@@ -10,7 +11,6 @@ import {
   hostedFor,
   hostedLook,
   hostedTitle,
-  needsYouCount,
   noticesBetween,
   shortPath,
   waitingWords,
@@ -110,7 +110,7 @@ describe('hostedLook', () => {
     });
     expect(hostedLook(hosted({ status: 'waiting' }))).toEqual({
       dot: 'waiting',
-      label: 'Needs you',
+      label: 'Asking now',
       needsYou: true,
     });
     expect(hostedLook(hosted({ status: 'idle' })).label).toBe('Idle');
@@ -148,7 +148,7 @@ describe('hostedLook', () => {
     expect('dialog' in old || 'dialogText' in old).toBe(false);
     expect(hostedLook(old)).toEqual({ dot: 'busy', label: 'Starting', needsYou: false });
     expect(waitingWords(old)).toBeNull();
-    expect(needsYouCount([old, hosted({ id: 'b', dialog: 'trust' })])).toBe(1);
+    expect(askingCount([old, hosted({ id: 'b', dialog: 'trust' })])).toBe(1);
   });
 
   test('after it ends it sleeps, however it ended; a wake asked for says so', () => {

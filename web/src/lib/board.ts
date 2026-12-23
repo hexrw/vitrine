@@ -10,7 +10,7 @@ import type {
   SessionStatus,
 } from '@shared/types';
 import { CARD_SIZE, cardHeight, type RowSize } from './app';
-import { NEEDS_YOU } from './glossary';
+import { ASKING } from './glossary';
 import { type Counts, totalCount } from './kinds';
 import { lastActive, sessionName } from './names';
 
@@ -48,7 +48,7 @@ export const STATUSES: readonly SessionStatus[] = ['waiting', 'busy', 'idle', 'e
 
 export const STATUS_LABEL: Record<SessionStatus, string> = {
   busy: 'Working',
-  waiting: NEEDS_YOU,
+  waiting: ASKING,
   idle: 'Idle',
   ended: 'Ended',
 };
@@ -319,7 +319,7 @@ export const SECTIONS: readonly SectionId[] = ['pinned', 'waiting', 'busy', 'idl
 
 export const SECTION_LABEL: Record<SectionId, string> = {
   pinned: 'Pinned',
-  waiting: NEEDS_YOU,
+  waiting: ASKING,
   busy: 'Working',
   idle: 'Idle',
   ended: 'Ended',
@@ -357,7 +357,7 @@ export interface BoardSection {
   /** In the board's order. */
   entries: BoardEntry[];
   state: SectionState;
-  /** Needs you always shows: what waits on the owner is never folded away. */
+  /** Asking now always shows: what waits on the owner is never folded away. */
   collapsible: boolean;
 }
 
@@ -365,7 +365,7 @@ const QUIET: readonly SectionId[] = ['idle', 'ended'];
 
 /**
  * The board as sections: pinned entries first whatever their status, then one section per
- * status. A section with nothing in it is left out. Pinned, Needs you and Working are open and
+ * status. A section with nothing in it is left out. Pinned, Asking now and Working are open and
  * Idle and Ended `auto` until the owner chooses; when they closed every one, the first status
  * section opens, so the board never shows headings alone.
  */

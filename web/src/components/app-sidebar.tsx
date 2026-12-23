@@ -70,13 +70,13 @@ import {
 } from '@/lib/column';
 import {
   ASK_HELPER,
+  ASKING,
   COLUMN,
   EVERYTHING,
   IMPROVEMENTS_PAGE,
   INBOX_ABOUT,
   INBOX_PAGE,
   MASTER,
-  NEEDS_YOU,
   SESSIONS_ABOUT,
   SESSIONS_PAGE,
   SKILLS_ABOUT,
@@ -521,7 +521,7 @@ export function AppSidebar({
         <SidebarMenuBadge
           className={cn(ICON_BADGE, 'bg-waiting-wash font-semibold text-waiting-ink')}
         >
-          <span className="sr-only">{NEEDS_YOU}: </span>
+          <span className="sr-only">{ASKING}: </span>
           {tally.waiting}
         </SidebarMenuBadge>
       );
@@ -552,7 +552,7 @@ export function AppSidebar({
   const tip = (page: Page) => {
     const name =
       page === 'board' && tally.waiting > 0
-        ? `${EVERYTHING}, ${NEEDS_YOU}: ${tally.waiting}`
+        ? `${EVERYTHING}, ${ASKING}: ${tally.waiting}`
         : NAME[page];
     const about = ABOUT[page];
     const keys = KEYS[page];

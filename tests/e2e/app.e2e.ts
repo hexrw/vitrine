@@ -164,7 +164,7 @@ const baseURL = () => String(test.info().project.use.baseURL);
 
 test('the board shows each session in its group, with the unread ones marked', async ({ page }) => {
   await board(page);
-  const waiting = await group(page, 'Needs you');
+  const waiting = await group(page, 'Asking now');
   await expect(card(waiting, SESSIONS.checkout.name)).toContainText(OPEN_QUESTION);
   const working = await group(page, 'Working');
   await expect(card(working, SESSIONS.cart.name)).toBeVisible();

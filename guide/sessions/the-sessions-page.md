@@ -3,7 +3,7 @@ title: The Sessions page
 summary: The list of the sessions Vitrine runs, how to group, order and filter it, and what each row shows.
 section: Sessions
 order: 230
-keywords: [sessions page, session list, list, rows, group, order, filter, needs you, cache ring, context, menu, right click, keys, terminals page, thread, branch, branches, fork, forked session, sent by, another session, who typed]
+keywords: [sessions page, session list, list, rows, group, order, filter, needs you, asking now, cache ring, context, menu, right click, keys, terminals page, thread, branch, branches, fork, forked session, sent by, another session, who typed]
 ---
 
 The Sessions page lists the sessions Vitrine runs on the left and shows the open one beside it. It is the page Vitrine opens on (the setting **Opens on**).
@@ -15,14 +15,14 @@ The Sessions page lists the sessions Vitrine runs on the left and shows the open
 
 ## The list
 
-- Grouped by project by default. **Group and order** over the list groups by **Project**, by state, by ticket or not at all, and orders by **Needs you first**, **Latest activity**, **Cache: soonest to expire**, **Name**, **Created** or **By hand** (drag the rows).
+- Grouped by project by default. **Group and order** over the list groups by **Project**, by state, by ticket or not at all, and orders by **Asking first**, **Latest activity**, **Cache: soonest to expire**, **Name**, **Created** or **By hand** (drag the rows).
 - **Filter sessions** narrows by title, folder, ticket or project; **Filters** picks projects and states; **Clear filters** resets them.
 - **Archived** beside the filter lists the archived ones ([Archive and bring back](archive-and-bring-back.md)).
 - Within a project you can make your own groups: **Move to group** in a row's menu, then **New group…**.
 
 ## A row
 
-- The title, its ticket first, and a shade for its state: **Working**, **Idle**, needs you, or quiet when it does not run (**Sleeping**).
+- The title, its ticket first, and a shade for its state: **Asking now**, **Working**, **Idle**, or quiet when it does not run (**Sleeping**).
 - A ring for its prompt cache: blue while alive, orange in its last ten minutes, red in its last three, dashed grey once expired. While it is alive the next prompt is cheap; after, the whole conversation is read again at full price. Hover it for the time left.
 - How full its context is, and a dot for what happened since you last looked.
 - **Running elsewhere: close it there first** when its Claude Code runs in another terminal.
@@ -31,7 +31,7 @@ The Sessions page lists the sessions Vitrine runs on the left and shows the open
 
 A branch is a copy of a session's conversation that goes on as a session of its own; the original stays as it was. **Branch** in a session's menu makes one ([Branch a session](branch-a-session.md)); so does Claude Code with `/branch`, or when started with `--fork-session`. A session and its branches together are a thread.
 
-- The branches fold under their session, behind a line that counts them ("2 branches"). Press the line, or Enter or Space on it, to open or fold them. Folded, it also says how many work or need you.
+- The branches fold under their session, behind a line that counts them ("2 branches"). Press the line, or Enter or Space on it, to open or fold them. Folded, it also says how many work or ask now.
 - A thread is folded unless you have one of its sessions open, or a branch was made since you last looked. What you fold or open by hand stays so in this browser. A filter shows every branch it matched.
 - A branch you put in another group stays there, with "branch of" and its session's title under it. Moving a session into a group takes the branches under it along.
 - On a branch's page and in its bar, **Branched from** leads to the session it came from; that session lists its **Branches**. A session made on another computer, or removed, shows as "a session Vitrine does not have".
@@ -49,13 +49,13 @@ When a session sends a prompt or keys to another one with a command, the chat sa
 | Key | Does |
 |---|---|
 | j, k | Next, previous session |
-| w | The next session that needs you |
+| w | The next session that asks now |
 | / | Filter |
 | o | Fold or unfold a group |
 | x | Choose a row |
 | e | **Done** |
 | r | **Rename** |
 
-The sidebar and the window's title count what needs you.
+Two counts, two meanings. **Asking now** is a session that stopped to ask you something (a question, a permission, the folder's trust): the filter over the list, the count on **Sessions** and the window's title. **Needs you** is all that waits on you: those, the open questions and action items, and the sessions to check. The count on **To do** and the page with no session open show that one.
 
 Related: [A session's three views](a-sessions-views.md), [Start a session](start-a-session.md).

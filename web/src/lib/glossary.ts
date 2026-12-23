@@ -56,10 +56,21 @@ export const SUMMARY_FROM: Record<SummarySource, string | null> = {
 };
 
 /**
- * What waits on the owner: a waiting session (the board's section, its status, the sidebar)
- * and, on a session's page, its request and its open questions.
+ * Everything that waits on the owner: what sessions ask now, their open questions and action
+ * items, and the ones that wait for a check. Counted in one place (lib/needs-you.ts) for the To do
+ * count and the home pane; on a session's page, that session's own.
  */
 export const NEEDS_YOU = 'Needs you';
+
+/**
+ * A session's state while it asks something right now (a question, a permission, the folder's
+ * trust): the Sessions list's filter and groups, the board's section, the sidebar's orange count.
+ * Narrower than NEEDS_YOU, which also counts what a session left open and went on from.
+ */
+export const ASKING = 'Asking now';
+/** How many ask now: a heading's count, the board's title line. */
+export const askingWords = (n: number): string =>
+  n === 0 ? 'No session is asking now' : `${n} asking now`;
 
 /** The links first in the page, shown on focus: past the sidebar to the page, or to its list. */
 export const SKIP = {

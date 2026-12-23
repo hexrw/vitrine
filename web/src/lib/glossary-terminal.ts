@@ -7,9 +7,10 @@
 import type { HostedResumableHeld, HostedResumableSource, HostedState } from '@shared/types';
 import {
   ARCHIVED,
+  ASKING,
+  askingWords,
   CACHE,
   COLUMN,
-  NEEDS_YOU,
   NEW_SESSION,
   SESSIONS_ABOUT,
   SESSIONS_PAGE,
@@ -121,17 +122,17 @@ export const TERMINAL = {
   shown: (n: number, of: number) => `${n} of ${of}`,
   // the quick filter over the list
   quickLabel: 'Show',
-  quick: { all: 'All', running: 'Running', needs: NEEDS_YOU, archived: 'Archived' },
+  quick: { all: 'All', running: 'Running', needs: ASKING, archived: 'Archived' },
   /** The quick filter alone lets nothing through. */
   quickEmpty: {
     all: '',
     running: 'No session runs here now.',
-    needs: 'Nothing needs you now.',
+    needs: `${askingWords(0)}.`,
     archived:
       'Nothing is archived. Done, in a session’s menu or with E, archives it: it leaves the list, the board and the counts, sleeps, and waits here until Bring back. Nothing is deleted.',
   },
   showAll: 'Show all',
-  needCount: (n: number) => (n === 1 ? '1 needs you' : `${n} need you`),
+  needCount: askingWords,
   // the list's filters, groups and order
   filterPlaceholder: 'Filter sessions',
   filterLabel: 'Filter by title, folder, ticket or project',
@@ -155,7 +156,7 @@ export const TERMINAL = {
   ticketGroup: (key: string, title: string) => `${key}: ${title}`,
   orderBy: 'Order',
   order: {
-    attention: 'Needs you first',
+    attention: 'Asking first',
     active: 'Latest activity',
     cache: CACHE.order,
     name: 'Name',
@@ -163,7 +164,7 @@ export const TERMINAL = {
     manual: 'By hand',
   },
   state: {
-    needs: NEEDS_YOU,
+    needs: ASKING,
     working: 'Working',
     idle: 'Idle',
     elsewhere: ELSEWHERE,

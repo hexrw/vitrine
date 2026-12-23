@@ -5,6 +5,7 @@
 // a session opened from the column in its place. It asks its own question, so the seeded ones stay as later specs expect.
 import { expect, type Page, test } from '@playwright/test';
 import type {
+  BoardResponse,
   HostedSessionResponse,
   ProjectsResponse,
   RecordResponse,
@@ -16,10 +17,12 @@ const QUESTION = 'Show the gift message on the receipt as well?';
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** What needs the owner, as To do counts it: Claude Code's dialogs and the open items. */
+/** What needs the owner, as To do lists it: Claude Code's dialogs, the open items, the checks. */
 async function needsCount(page: Page): Promise<number> {
   const todo = (await (await page.request.get('/api/todo?view=open')).json()) as TodoResponse;
-  return todo.items.length + (todo.dialogs?.length ?? 0);
+  const board = (await (await page.request.get('/api/sessions')).json()) as BoardResponse;
+  const checks = board.sessions.filter((s) => s.checks?.waiting && !s.archived);
+  return todo.items.length + (todo.dialogs?.length ?? 0) + checks.length;
 }
 
 test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a session in its place', async ({
@@ -62,6 +65,11 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
       return said === null ? !/needs? you\./.test(text) : text.includes(said);
     };
     await expect.poll(agrees).toBe(true);
+    // The column's To do count says the same number.
+    const count = page.locator('[data-sidebar="menu-badge"]', { hasText: 'Needs you' });
+    await expect
+      .poll(async () => (await count.textContent()) === `Needs you: ${await needsCount(page)}`)
+      .toBe(true);
     await expect(sentence).toContainText(/new pictures and videos in the last day\./);
 
     // Needs you: the question asked above on one line, its session and its words; Answer opens To

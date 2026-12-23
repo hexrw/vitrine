@@ -5,15 +5,19 @@ import type {
   Day,
   HostedSession,
   MilestoneThumb,
+  SessionCard,
   TodoDialog,
   TodoItem,
   TodoResponse,
 } from '@shared/types';
 import { isoDay } from './days';
+import { CHECK_STATE, WAITING_FOR_CHECK } from './glossary';
 import { HOME } from './glossary-home';
 import { ACTION_KIND } from './glossary-todo';
 import { isArchived } from './lifecycle';
-import { filterTodo } from './todo';
+import { lastActive } from './names';
+import { asksOnScreen } from './needs-you';
+import { filterTodo, sessionsToCheck } from './todo';
 import { stateWords, wakeUpsOf } from './wake-ups';
 
 const DAY = 86_400_000;
@@ -28,7 +32,7 @@ export const WALL_CAP = 12;
 // ---------------------------------------------------------------- the sentence
 
 export interface HomeCounts {
-  /** Needs you cards: dialogs and open items. */
+  /** What needs the owner (lib/needs-you.ts). */
   needs: number;
   /** Sessions working now. */
   working: number;
@@ -72,27 +76,37 @@ export function needsCards(todo: Pick<TodoResponse, 'items' | 'dialogs'> | undef
   ];
 }
 
-/** One line of what waits on the owner: what for, in a few words, since when, and where to answer. */
+/** One line of the pane: what a session waits for, or what became of it, and where to go. */
 export interface HomeLine {
   key: string;
+  /** The session it belongs to: its lines stand together (`homeBlocks`). */
+  session: string;
   /** What kind of wait it is ("Question", "Send a message", "Stopped with an error"). */
   what: string;
   /** Its own words: the question, the command, the exit; null when nothing says. */
   text: string | null;
   /** Since when (ms); null when nothing says. */
   at: number | null;
-  /** The card its action opens under it; null when the action opens the session itself. */
+  /** The card that unfolds under it; null when its action leads to the session. */
   card: NeedsCard | null;
-  /** The session Vitrine runs, for a line that has no card. */
+  /** The session Vitrine runs, for a line that leads to it. */
   hosted: HostedSession | null;
+  /** The session whose checks wait for a look, for a line that leads to them. */
+  check: SessionCard | null;
 }
 
-/** A session that stopped with an error keeps its line for a day: after that it is history. */
-const STOPPED_FOR = DAY;
+const hostedKey = (s: HostedSession): string => s.claudeSessionId ?? s.id;
 
 function dialogLine(card: Extract<NeedsCard, { kind: 'dialog' }>): HomeLine {
-  const { kind, asking, tool, action, waitingFor, since } = card.dialog;
-  const base = { key: card.key, at: since ?? null, card, hosted: null };
+  const { session, kind, asking, tool, action, waitingFor, since } = card.dialog;
+  const base = {
+    key: card.key,
+    session: session.id,
+    at: since ?? null,
+    card,
+    hosted: null,
+    check: null,
+  };
   if (kind === 'question') {
     const text = asking?.questions[0]?.question ?? waitingFor;
     return { ...base, what: HOME.waits.question, text: text ?? null };
@@ -110,41 +124,79 @@ function itemLine(card: Extract<NeedsCard, { kind: 'item' }>): HomeLine {
   const r = card.item.record;
   return {
     key: card.key,
+    session: card.item.session.id,
     what: r.kind === 'question' ? HOME.waits.question : ACTION_KIND[r.actionKind],
     text: r.text,
     at: r.updatedAt,
     card,
     hosted: null,
+    check: null,
   };
 }
 
+/** A line that leads to a session Vitrine runs. */
+const hostedLine = (
+  s: HostedSession,
+  kind: string,
+  line: Pick<HomeLine, 'what' | 'text' | 'at'>,
+): HomeLine => ({
+  ...line,
+  key: `${kind}-${s.id}`,
+  session: hostedKey(s),
+  card: null,
+  hosted: s,
+  check: null,
+});
+
 /**
- * What waits on the owner, one line each, the most stuck first: the dialogs and the open items
- * (`needsCards`, To do's order), then the sessions Vitrine runs that wait before Claude has a
- * status (the folder's trust, a login shell's question), those that stopped with an error in the
- * last day (newest first), and the wake-ups that are due or held (soonest first). An archived
- * session has no line of its own.
+ * What "Needs you" lists, the most urgent first: Claude Code's own dialogs, the sessions Vitrine
+ * runs that ask on their own screen before Claude has a status, the open items in To do's order
+ * (`needsCards`), and the sessions that wait for the owner's check, newest first. As many lines as
+ * `needsYou` (lib/needs-you.ts) counts from the same sessions.
  */
-export function homeLines(
+export function needsLines(
   cards: readonly NeedsCard[],
+  sessions: readonly SessionCard[],
   hosted: readonly HostedSession[],
-  now: number,
 ): HomeLine[] {
-  const live = hosted.filter((s) => !isArchived(s));
-  const asked = new Set(
-    cards.flatMap((c) => (c.kind === 'dialog' ? [c.dialog.session.hostedId] : [])),
+  const asked = new Set(cards.flatMap((c) => (c.kind === 'dialog' ? [c.dialog.session.id] : [])));
+  const screens = asksOnScreen(hosted, asked).map((s) =>
+    hostedLine(s, 'screen', {
+      what: HOME.waits.other,
+      text: s.dialogText ?? null,
+      at: s.startedAt,
+    }),
   );
-  const own = (s: HostedSession, kind: string, line: Pick<HomeLine, 'what' | 'text' | 'at'>) => ({
-    ...line,
-    key: `${kind}-${s.id}`,
-    card: null,
-    hosted: s,
-  });
-  const screens = live
-    .filter((s) => s.state === 'running' && s.dialog && !asked.has(s.id))
-    .map((s) =>
-      own(s, 'screen', { what: HOME.waits.other, text: s.dialogText ?? null, at: s.startedAt }),
-    );
+  const checks = sessionsToCheck(sessions).map(
+    (s): HomeLine => ({
+      key: `check-${s.id}`,
+      session: s.id,
+      what: WAITING_FOR_CHECK,
+      text: s.checks ? CHECK_STATE[s.checks.state] : null,
+      at: s.checks?.at ?? null,
+      card: null,
+      hosted: null,
+      check: s,
+    }),
+  );
+  return [
+    ...cards.flatMap((c) => (c.kind === 'dialog' ? [dialogLine(c)] : [])),
+    ...screens,
+    ...cards.flatMap((c) => (c.kind === 'item' ? [itemLine(c)] : [])),
+    ...checks,
+  ];
+}
+
+/** A session that stopped with an error keeps its line for a day: after that it is history. */
+const STOPPED_FOR = DAY;
+
+/**
+ * What stopped or came due without asking anything, so it is not counted under "Needs you": the
+ * sessions Vitrine ran that stopped with an error in the last day (newest first), then the
+ * wake-ups that are due or held (soonest first). An archived session has no line.
+ */
+export function stoppedOrDue(hosted: readonly HostedSession[], now: number): HomeLine[] {
+  const live = hosted.filter((s) => !isArchived(s));
   const stopped = live
     .filter(
       (s) =>
@@ -152,7 +204,7 @@ export function homeLines(
     )
     .sort((a, b) => (b.exitedAt ?? 0) - (a.exitedAt ?? 0))
     .map((s) =>
-      own(s, 'stopped', {
+      hostedLine(s, 'stopped', {
         what: HOME.waits.stopped,
         text: HOME.exit(s.exitCode),
         at: s.exitedAt,
@@ -165,19 +217,41 @@ export function homeLines(
     })
     .sort((a, b) => a.due.at - b.due.at)
     .map(({ s, due }) =>
-      own(s, 'wake', {
+      hostedLine(s, 'wake', {
         what: HOME.waits.wakeUp,
         text: [stateWords(due, now), due.note].filter(Boolean).join(' '),
         at: Math.min(due.at, now),
       }),
     );
-  return [
-    ...cards.map((c) => (c.kind === 'dialog' ? dialogLine(c) : itemLine(c))),
-    ...screens,
-    ...stopped,
-    ...wakes,
-  ];
+  return [...stopped, ...wakes];
 }
+
+/** One session's lines, the most urgent first. */
+export interface HomeBlock {
+  /** The session's id (HomeLine.session). */
+  key: string;
+  lines: HomeLine[];
+}
+
+/** Blocks a list of the pane shows before Show all. */
+export const BLOCK_CAP = 6;
+
+/** The lines by session: a session comes where its most urgent line would, its lines in order. */
+export function homeBlocks(lines: readonly HomeLine[]): HomeBlock[] {
+  const blocks = new Map<string, HomeBlock>();
+  for (const line of lines) {
+    const block = blocks.get(line.session);
+    if (block) block.lines.push(line);
+    else blocks.set(line.session, { key: line.session, lines: [line] });
+  }
+  return [...blocks.values()];
+}
+
+/** What works now, as the board counts it (boardTally): the latest active first. */
+export const workingNow = (sessions: readonly SessionCard[]): SessionCard[] =>
+  sessions
+    .filter((s) => s.status === 'busy' && !s.archived)
+    .sort((a, b) => lastActive(b) - lastActive(a));
 
 /**
  * Whether the Sessions page with no session open shows the home pane rather than its intro:

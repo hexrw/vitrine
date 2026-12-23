@@ -65,7 +65,7 @@ const ROW_SCOPES: readonly ShortcutScope[] = [
 const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'terminals.next': 'moves the choice: a click on a row',
   'terminals.prev': 'moves the choice: a click on a row',
-  'terminals.needsYou': 'moves the choice: the Needs you filter beside the list',
+  'terminals.needsYou': 'moves the choice: the Asking now filter beside the list',
   'terminals.search': 'the filter field over the list',
   'terminals.new': 'the New session button over the list',
   'terminals.leave': 'a click outside the terminal',

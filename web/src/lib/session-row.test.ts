@@ -89,7 +89,7 @@ describe('rowLine: the state in words first, so no state rests on the shade alon
       true,
       NOW,
     );
-    expect(r).toEqual({ text: 'Needs you · permission prompt', tone: 'needs' });
+    expect(r).toEqual({ text: 'Asking now · permission prompt', tone: 'needs' });
   });
 
   test('asleep: why and since when, or Sleeping; archived says so', () => {

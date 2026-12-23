@@ -28,16 +28,18 @@ import { boardTally } from '@/lib/board';
 import { fileUrl } from '@/lib/files';
 import { ago, stamp } from '@/lib/format';
 import { HOME } from '@/lib/glossary-home';
+import { OPEN_CHECKS } from '@/lib/glossary-todo';
 import {
   type HomeLine,
-  homeLines,
   homeSentence,
   needsCards,
+  needsLines,
   newItems,
   nextSeen,
   parseSeen,
   SEEN_KEY,
   sinceOf,
+  stoppedOrDue,
   WALL_CAP,
   type WallTile,
   wallLayout,
@@ -46,6 +48,7 @@ import {
 import { hostedTitle } from '@/lib/hosted';
 import { pageShows } from '@/lib/modes';
 import { displayTitle } from '@/lib/names';
+import { needsYou } from '@/lib/needs-you';
 import { cn } from '@/lib/utils';
 
 /**
@@ -105,16 +108,16 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
   const hosted = useQuery({ ...hostedSessionsQuery, refetchOnMount: false });
   const [shown, setShown] = useState(WALL_CAP);
 
-  const cards = needsCards(todo.data);
-  const lines = homeLines(cards, hosted.data?.sessions ?? [], now);
+  const run = hosted.data?.sessions ?? [];
   const items = newItems(days.data?.days ?? [], since);
   const wall = wallLayout(items, shown);
   const all = board.data?.sessions ?? [];
+  const lines = [...needsLines(needsCards(todo.data), all, run), ...stoppedOrDue(run, now)];
   const sessions = new Map(all.map((s): [string, SessionCard] => [s.id, s]));
   // Archived sessions are left out of the count, as on the board's line.
   const working = boardTally(all).working;
   const sentence = homeSentence(
-    { needs: cards.length, working, images: wall.images, videos: wall.videos },
+    { needs: needsYou(all, run).count, working, images: wall.images, videos: wall.videos },
     seen !== null ? stamp(seen, now) : null,
   );
   const loaded = board.data !== undefined && todo.data !== undefined;
@@ -307,18 +310,24 @@ function Line({
   sessions: ReadonlyMap<string, SessionCard>;
   now: number;
 }) {
-  const { card, hosted } = line;
+  const { card, hosted, check } = line;
   const from = card?.kind === 'dialog' ? card.dialog.session : card?.item.session;
-  const name = from ? sessionLabel(from).name : hosted ? hostedTitle(hosted) : '';
+  const name = from
+    ? sessionLabel(from).name
+    : hosted
+      ? hostedTitle(hosted)
+      : check
+        ? displayTitle(check).name
+        : '';
   const action =
     card?.kind === 'item' && card.item.record.kind === 'action' ? HOME.open : HOME.answer;
   const word = open ? HOME.close : action;
   return (
     <div className="flex min-w-0 flex-1 items-center gap-3">
       <IconMark
-        icon={(from ? sessions.get(from.id)?.icon : hosted?.icon) ?? null}
+        icon={(from ? sessions.get(from.id)?.icon : (hosted ?? check)?.icon) ?? null}
         label={name}
-        seed={from?.id ?? hosted?.claudeSessionId ?? hosted?.id ?? line.key}
+        seed={line.session}
         size="sm"
         className="shrink-0"
       />
@@ -337,6 +346,15 @@ function Line({
               {name}
             </Link>
           )
+        )}
+        {check && (
+          <Link
+            to="/s/$id"
+            params={{ id: check.id }}
+            className="min-w-0 truncate text-foreground no-underline hover:underline"
+          >
+            {name}
+          </Link>
         )}
         <p
           className="@xl/pane:col-span-1 @xl/pane:col-start-2 col-span-2 row-start-2 @xl/pane:row-start-1 min-w-0 truncate text-muted-foreground"
@@ -359,6 +377,18 @@ function Line({
           onClick={onToggle}
         >
           {word}
+        </Button>
+      ) : check ? (
+        <Button asChild size="sm" variant="outline" className="min-w-18">
+          <Link
+            to="/s/$id"
+            params={{ id: check.id }}
+            hash="verified"
+            aria-label={HOME.actionOn(OPEN_CHECKS, name)}
+            className="text-foreground no-underline"
+          >
+            {OPEN_CHECKS}
+          </Link>
         </Button>
       ) : (
         hosted && (

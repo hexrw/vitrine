@@ -56,7 +56,7 @@ export interface BarEntry {
   /** The page it opens; null for More, which opens its sheet. */
   path: string | null;
   /**
-   * The count it carries: To do's open items and questions, the Inbox's unread notifications,
+   * The count it carries: what needs the owner (lib/needs-you.ts), the Inbox's unread notifications,
    * counted as the column counts them (features/todo/todo-badge.tsx, features/inbox/inbox-badge.tsx).
    */
   count: 'open' | 'unread' | null;

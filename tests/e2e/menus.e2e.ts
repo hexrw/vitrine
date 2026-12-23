@@ -388,7 +388,7 @@ test('the quick filters keep their words and counts at the list’s narrowest wi
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/sessions');
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-    await expect(nav.getByRole('radio', { name: /^Needs you/ })).toBeVisible();
+    await expect(nav.getByRole('radio', { name: /^Asking now/ })).toBeVisible();
     const cut = await nav.locator('[data-quick]').evaluateAll((items) =>
       items
         .flatMap((item) => [...item.querySelectorAll<HTMLElement>('span:not(.sr-only)')])
