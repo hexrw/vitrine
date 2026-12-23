@@ -27,7 +27,7 @@ import { SdkSessions } from '../src/server/sdk-sessions.ts';
 import { startKind, switchRefusal } from '../src/server/start-kind.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
 import { RESTART_FIRST, SDK_NOT_TRUSTED, SDK_OFF } from '../src/shared/start-options.ts';
-import type { HostedSession } from '../src/shared/types.ts';
+import type { HostedSession, StartOptionsResponse } from '../src/shared/types.ts';
 import { FAKE_WAITS, heldRequest, SdkDaemonFake } from './sdk-daemon-fake.ts';
 
 // Its real path, as Claude Code records a folder (macOS links its temporary folder).
@@ -168,6 +168,26 @@ describe('what a new session runs in', () => {
     expect(status).toBe(201);
     expect(created()).toMatchObject({ backing: 'chat', cwd: trusted, prompt: 'Fix the total' });
     expect(body.session?.backing).toBe('chat');
+  });
+
+  test('the start options’ answer says beforehand why not in a folder, in the refusal’s words', async () => {
+    const why = async (query: string) => {
+      const res = await fetch(`${base}/start-options${query}`, {
+        headers: { 'X-Vitrine-Token': TOKEN },
+      });
+      expect(res.status).toBe(200);
+      return ((await res.json()) as StartOptionsResponse).sdk?.folderWhy;
+    };
+    const at = (cwd: string) => `?cwd=${encodeURIComponent(cwd)}`;
+    // The setting off: that is the reason (`why`), and no folder is looked at.
+    expect(await why(at(strange))).toBeUndefined();
+    setSettings(db, { sdkSessions: true });
+    expect(await why(at(strange))).toBe(SDK_NOT_TRUSTED);
+    expect(await why(at(trusted))).toBeUndefined();
+    expect(await why('')).toBeUndefined();
+    // Not there, or no full path: the daemon's to refuse, as at a start.
+    expect(await why(at(`${strange}-gone`))).toBeUndefined();
+    expect(await why(at('shop'))).toBeUndefined();
   });
 
   test('refused in words, and the daemon starts nothing', async () => {

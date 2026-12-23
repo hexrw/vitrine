@@ -22,7 +22,7 @@ Claude Code can run a session through its Agent SDK instead of in a terminal. Yo
 3. Under **Runs in**, choose **The Agent SDK**.
 4. Press **Start session**.
 
-If it cannot start, the line under **Runs in** says why:
+If it cannot start, the line under **Runs in** says why, for the folder before you press **Start session**:
 
 - Claude Code has not been asked to trust the folder. Start the first session there in a terminal; later ones can run without one.
 - The permission mode is Bypass permissions, which these sessions do not take. Choose another mode, or start it in a terminal.

@@ -175,7 +175,7 @@ import {
   TEXT_FIELD,
 } from './dialog-parts';
 import { type Cloned, GitHubSource, useGitHubSource } from './github-source';
-import { StartOptionsPart, useStartOptions } from './start-options-part';
+import { StartOptionsPart, useFolderWhy, useStartOptions } from './start-options-part';
 import { type Ticket, TicketField } from './ticket-field';
 
 /** How long typing rests before the server checks a folder or a base. */
@@ -792,6 +792,7 @@ function NewTab({
   const error = createWorktree.error ?? create.error;
   // Refused for what it runs in: said under that row, while the row shows.
   const refusal = startOptions.runsIn && !createWorktree.error ? kindRefusal(create.error) : null;
+  const folderWhy = useFolderWhy(startOptions, cwd, where?.kind === 'new' ? where.folder : null);
   const ready =
     !!cwd && !busy && !baseChecking && !baseProblem && (mode === 'other' || (!!project && !!where));
   // A session runs or sleeps in the worktree chosen: opening it is what Enter does; another one
@@ -1085,7 +1086,7 @@ function NewTab({
                   )}
                 </Field>
                 <Trust id={ids.trust} checked={trust} onChange={setTrust} />
-                <StartOptionsPart state={startOptions} refusal={refusal} />
+                <StartOptionsPart state={startOptions} refusal={refusal ?? folderWhy} />
               </>
             )}
           </div>
@@ -1509,6 +1510,7 @@ function ResumeTab({
     s.ticket ? ticketTitle(s.ticket, resumableTitle(s)) : resumableTitle(s);
   const title = titleTyped ?? (chosenSession ? named(chosenSession) : '');
   const trust = trustChosen ?? trustByDefault(cwd, projects, host);
+  const folderWhy = useFolderWhy(startOptions, cwd);
   const opens = action?.kind === 'open' ? hosted.find((h) => h.id === action.hostedId) : undefined;
   // Running in another terminal, asleep in Vitrine: its page, which shows its last screen.
   const asleep =
@@ -1866,7 +1868,7 @@ function ResumeTab({
             />
           </Field>
           <Trust id={ids.trust} checked={trust} onChange={setTrust} />
-          <StartOptionsPart state={startOptions} refusal={refusal} />
+          <StartOptionsPart state={startOptions} refusal={refusal ?? folderWhy} />
         </>
       )}
       {(createWorktree.error ?? create.error) && !refusal && (

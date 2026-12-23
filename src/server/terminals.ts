@@ -153,7 +153,7 @@ import type { Scheduler } from './scheduler.ts';
 import { sdkControlRoutes } from './sdk-control-routes.ts';
 import { sdkCall } from './sdk-sessions.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
-import { sdkRefusal, startKind, switchRefusal } from './start-kind.ts';
+import { folderRefusal, sdkRefusal, startKind, switchRefusal } from './start-kind.ts';
 import { vaultAgentRoutes } from './vault-agent-routes.ts';
 import { VAULT_PREFIX, vaultRoutes } from './vault-routes.ts';
 
@@ -675,12 +675,14 @@ export class TerminalBridge {
     });
 
     // Whether the running daemon applies start options (null: none answers), the defaults a new
-    // session gets, and whether one can run through the Agent SDK: for the New session dialog's
-    // Start options and the Settings rows.
+    // session gets, and whether one can run through the Agent SDK (in the folder `cwd`, when
+    // named): for the New session dialog's Start options and the Settings rows.
     app.get(`${HOSTED_PREFIX}/start-options`, async (c) => {
       const said = await hello(socket);
       const settings = getSettings(db);
       const why = sdkRefusal(settings, said, this.#options.ownFeatures);
+      const cwd = c.req.query('cwd');
+      const folderWhy = why === null && cwd ? folderRefusal(cwd) : null;
       return c.json({
         applies: said ? (said.features ?? []).includes(START_OPTIONS_FEATURE) : null,
         defaults: startDefaults(settings),
@@ -688,6 +690,7 @@ export class TerminalBridge {
           applies: why === null,
           ...(why === null ? {} : { why }),
           startBacking: settings.startBacking ?? 'terminal',
+          ...(folderWhy === null ? {} : { folderWhy }),
         },
       } satisfies StartOptionsResponse);
     });

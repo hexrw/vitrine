@@ -5145,9 +5145,11 @@ export interface StartOptionsResponse {
   defaults: HostedStartOptions;
   /**
    * Whether a new session can run through the Agent SDK now; `why` says in words why not, and
-   * `startBacking` is that setting. Absent from an older server: it cannot.
+   * `startBacking` is that setting. Absent from an older server: it cannot. `folderWhy`, asked for
+   * with a folder (`?cwd=`), says in the start's own words why one cannot start in it (Claude Code
+   * was never asked to trust it); absent when one can, or when `applies` is false.
    */
-  sdk?: { applies: boolean; why?: string; startBacking?: HostedBacking };
+  sdk?: { applies: boolean; why?: string; startBacking?: HostedBacking; folderWhy?: string };
 }
 
 /** What importing a herdr pane does: adds a sleeping session, or why it does not. */

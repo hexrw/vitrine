@@ -64,11 +64,17 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     await dialog.getByTestId('start-options').click();
     await dialog.getByRole('combobox', { name: 'Runs in' }).click();
     await page.getByRole('option', { name: 'The Agent SDK' }).click();
+    // Said once the kind and the folder are chosen, before Start; Start then refuses in the same words.
+    const refused = dialog.getByTestId('start-runs-in-refused');
+    await expect(refused).toContainText('has not been asked to trust this folder yet');
     const start = dialog.getByRole('button', { name: 'Start session' });
-    await start.click();
-    await expect(dialog.getByTestId('start-runs-in-refused')).toContainText(
-      'has not been asked to trust this folder yet',
+    const answered = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/hosted-sessions',
     );
+    await start.click();
+    expect((await answered).status()).toBe(409);
+    await expect(refused).toContainText('has not been asked to trust this folder yet');
     await expect(dialog.getByRole('alert')).toHaveCount(1);
 
     const known = before ? (JSON.parse(before) as { projects?: Record<string, unknown> }) : {};
