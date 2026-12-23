@@ -29,8 +29,23 @@ interface Peer {
   reader: FrameReader;
   /** The session it attached to, with the view. */
   session: string | null;
+  /** What the socket's buffer (8 kB on macOS) had no room for yet. */
+  unsent: Uint8Array;
 }
 type Socket = Bun.Socket<Peer>;
+
+const NOTHING = new Uint8Array(0);
+
+/** Writes what the socket takes; the rest goes out as it drains. */
+function flush(s: Socket): void {
+  const { unsent } = s.data;
+  if (unsent.byteLength > 0) s.data.unsent = unsent.subarray(Math.max(0, s.write(unsent)));
+}
+
+function write(s: Socket, message: ServerMessage): void {
+  s.data.unsent = Buffer.concat([s.data.unsent, jsonFrame(message)]);
+  flush(s);
+}
 
 export interface FakeSdkSession {
   session: HostedSession;
@@ -95,10 +110,11 @@ export class SdkDaemonFake {
       unix: this.socket,
       socket: {
         open: (s) => {
-          s.data = { reader: new FrameReader(), session: null };
+          s.data = { reader: new FrameReader(), session: null, unsent: NOTHING };
           this.#peers.add(s);
         },
         data: (s, chunk) => this.#received(s, new Uint8Array(chunk)),
+        drain: flush,
         close: (s) => {
           this.#peers.delete(s);
         },
@@ -191,7 +207,7 @@ export class SdkDaemonFake {
   }
 
   #send(id: string, message: ServerMessage): void {
-    for (const s of this.#peers) if (s.data.session === id) s.write(jsonFrame(message));
+    for (const s of this.#peers) if (s.data.session === id) write(s, message);
   }
 
   #received(s: Socket, chunk: Uint8Array): void {
@@ -205,11 +221,11 @@ export class SdkDaemonFake {
       const params = (m.params ?? {}) as Record<string, unknown>;
       this.asked.push({ method, params });
       try {
-        s.write(jsonFrame({ t: 'result', id, ok: true, value: this.#answer(method, params) }));
+        write(s, { t: 'result', id, ok: true, value: this.#answer(method, params) });
       } catch (error) {
         const said = error instanceof Error ? error.message : String(error);
         const status = said.startsWith('no session') ? 404 : 400;
-        s.write(jsonFrame({ t: 'result', id, ok: false, error: said, status }));
+        write(s, { t: 'result', id, ok: false, error: said, status });
       }
     }
   }
@@ -219,19 +235,19 @@ export class SdkDaemonFake {
     this.attaches.push({ session: id, view: m.view, since: m.since });
     const known = this.sessions.get(id);
     if (!known) {
-      s.write(jsonFrame({ t: 'error', message: `no session ${id}` }));
+      write(s, { t: 'error', message: `no session ${id}` });
       s.end();
       return;
     }
     s.data.session = id;
     const { session, ring, held, state } = known;
     const since = typeof m.since === 'number' ? m.since : null;
-    s.write(jsonFrame({ t: 'attached', session }));
+    write(s, { t: 'attached', session });
     for (const relayed of ring) {
-      if (since !== null && relayed.seq > since) s.write(jsonFrame({ t: 'sdk', ...relayed }));
+      if (since !== null && relayed.seq > since) write(s, { t: 'sdk', ...relayed });
     }
-    for (const request of held) s.write(jsonFrame({ t: 'sdk-request', request }));
-    s.write(jsonFrame({ t: 'sdk-state', state }));
+    for (const request of held) write(s, { t: 'sdk-request', request });
+    write(s, { t: 'sdk-state', state });
   }
 
   #answer(method: string, params: Record<string, unknown>): unknown {
