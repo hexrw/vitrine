@@ -62,6 +62,7 @@ vitrine shot --url http://localhost:3000/pricing -t "Pricing page, whole length"
 | `--full` | The whole scrollable page |
 | `--clip X,Y,W,H` | A fixed rectangle of the viewport |
 | `--viewport 390x844` | Window size, default 1280x800. Use a phone size for a mobile view |
+| `--widths 1440,400` | The same shot at each width (320 to 2560, four at most), side by side on the page under one title. A script runs once per width |
 | `--profile DIR` | Keep the browser profile (login, cookies, local storage) between runs |
 | `--storage-state FILE` | Start from a Playwright storage state. Not with `--profile` |
 | `--nav-timeout SECONDS` | Page loads, default 45 |

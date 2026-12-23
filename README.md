@@ -191,6 +191,7 @@ To move an existing board, copy the whole folder including `data/` and run `./in
 vitrine record flow.mjs --url http://localhost:3000 -t "Checkout with a coupon" --dry-run
 vitrine record flow.mjs --url http://localhost:3000 -t "Checkout with a coupon"
 vitrine shot --url http://localhost:3000 -t "Header on a phone" --selector header --viewport 390x844
+vitrine shot http://localhost:3000/cart/42 -t "Cart overview" --widths 1440,400   # one titled set, side by side
 vitrine add report.pdf errors.log -t "Generated contract" -t "API log of the save" -c "Page 3; line 12."
 vitrine batch manifest.json  # many items from one JSON manifest, all or nothing
 vitrine diagram flow.mmd -t "Request path"
