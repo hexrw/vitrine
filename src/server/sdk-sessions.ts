@@ -35,18 +35,18 @@ import type {
 import { ChatAnswerError, type ChatLive, ENDED_MS, type SdkSource } from './chat-live.ts';
 import {
   acceptSdkRequest,
+  answerSdkElicitation,
   answerSdkRequest,
   closeSdkRequest,
+  holdSdkElicitation,
   holdSdkRequest,
   keepSdkRequest,
   readSdkMessage,
   readSdkState,
-  type SdkAnswer,
   type SdkAuto,
   type SdkLive,
   type SdkStep,
   sdkAsleep,
-  sdkInputDeclined,
   sdkLive,
   sdkLiveState,
   sdkRequestOf,
@@ -191,7 +191,8 @@ export class SdkSessions {
   }
 }
 
-type Apply = (state: SdkLive, now: number) => SdkAnswer;
+/** An answer: the next state, and what goes back to the SDK; null for a request held no more. */
+type Apply = (state: SdkLive, now: number) => SdkStep & { result: unknown };
 
 /** One session's subscription, from its record running to its sleep. */
 class Subscription implements SdkSource {
@@ -215,8 +216,6 @@ class Subscription implements SdkSource {
   readonly #autos = new Map<string, ReturnType<typeof setTimeout>>();
   /** Answers on their way to the daemon, and what each makes of the state once it took them. */
   readonly #answering = new Map<string, Apply>();
-  /** The MCP servers' questions declined, or being declined. */
-  readonly #declined = new Set<string>();
   #pushedAt = 0;
   #push: ReturnType<typeof setTimeout> | null = null;
   #lapse: ReturnType<typeof setTimeout> | null = null;
@@ -403,8 +402,9 @@ class Subscription implements SdkSource {
   }
 
   #hold(held: SdkHeld): void {
+    // Only a person answers an MCP server's question, and only until the daemon declines it.
     if (held.kind === 'elicitation') {
-      void this.#decline(held.requestId);
+      this.#take(holdSdkElicitation(this.#live, held, this.#c.now()));
       return;
     }
     const asked = sdkRequestOf(held);
@@ -419,35 +419,6 @@ class Subscription implements SdkSource {
       console.error('vitrine: accepting a prompt by itself could not be decided:', error);
     }
     this.#take(holdSdkRequest(this.#live, asked, this.#c.now(), auto));
-  }
-
-  /**
-   * An MCP server's question has no card yet, and the daemon holds it until it is answered: it is
-   * declined at once, so that the turn goes on, and the chat says so. One the daemon could not be
-   * asked about is tried again for as long as the session is followed.
-   */
-  async #decline(requestId: string): Promise<void> {
-    // The daemon names what it holds again at each attach.
-    if (this.#declined.has(requestId) || this.over || this.#closed) return;
-    this.#declined.add(requestId);
-    try {
-      const { socket } = this.#c;
-      const said = await call(
-        'sdkAnswer',
-        { id: this.#id, requestId, result: { action: 'decline' } },
-        { socket, timeoutMs: ANSWER_MS },
-      );
-      // Not taken: withdrawn or answered meanwhile, and nothing waits any more.
-      if (!said.ok || this.over || this.#closed) return;
-      this.#guard('a line', () => this.#take(sdkInputDeclined(this.#live, this.#c.now())));
-    } catch (error) {
-      console.error(
-        `vitrine: an MCP server's question of ${this.#id} could not be declined:`,
-        error,
-      );
-      this.#declined.delete(requestId);
-      setTimeout(() => void this.#decline(requestId), this.#c.retryMs).unref();
-    }
   }
 
   /** The daemon says a request is over; one answered from here ends as that answer says. */
@@ -597,7 +568,9 @@ class Subscription implements SdkSource {
   }
 
   async answer(requestId: string, given: ChatAnswer): Promise<ChatAnswerResponse> {
-    const apply: Apply = (state, now) => answerSdkRequest(state, requestId, given, now);
+    const asked = this.requests().find((r) => r.id === requestId);
+    const answered = asked?.kind === 'elicitation' ? answerSdkElicitation : answerSdkRequest;
+    const apply: Apply = (state, now) => answered(state, requestId, given, now);
     const { result } = apply(this.#live, this.#c.now());
     if (!result) return this.#gone(requestId);
     if (this.#answering.has(requestId)) {

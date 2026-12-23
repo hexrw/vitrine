@@ -13,6 +13,7 @@ import type {
   MasterNote,
   MasterState,
 } from '@shared/types';
+import { CARD as CHAT_CARD } from './glossary-chat';
 import { CARD, CARD_TITLE, MASTER_STEP, MASTER_TEXT, NOTE } from './glossary-master';
 import { cardWhere, clockOf, stepLabel as helperStepLabel, money } from './helper';
 
@@ -380,6 +381,9 @@ export function answerWords(answer: ChatAnswer): string {
       return CARD.approveInto(answer.mode);
     case 'keep-planning':
       return CARD.keepPlanningWith(answer.message);
+    // The master suggests no answer to an MCP server's question; its card is the chat's alone.
+    case 'elicit':
+      return CHAT_CARD.elicit.answered[answer.action];
   }
 }
 
@@ -397,6 +401,7 @@ function pressWords(answer: ChatAnswer): string {
     case 'keep-planning':
       return CARD.decision.keepPlanning;
     case 'answers':
+    case 'elicit':
       return CARD.press.answer_question;
   }
 }

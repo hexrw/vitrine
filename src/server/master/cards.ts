@@ -148,6 +148,8 @@ export function answerWords(answer: ChatAnswer): string {
       return `Approve, then ${answer.mode}`;
     case 'keep-planning':
       return `Keep planning: ${answer.message}`;
+    case 'elicit':
+      return answer.action === 'accept' ? 'Send' : answer.action;
   }
 }
 

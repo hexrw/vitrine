@@ -2,6 +2,8 @@
 // `query` that answers prompts as they come, with a child process of its own in place of `claude`.
 // The messages are those of tests/sdk-fake.ts. A prompt says what the turn does:
 //   ask CMD   asks to run Bash with CMD, says "answer: <behavior>" once it is answered
+//   elicit    an MCP server asks for a size and whether to wrap it, says "elicited: <answer>"
+//   elicit url   it asks to open an address
 //   work      writes, and goes on until it is interrupted
 //   reject    leaves a rejected promise nobody handles, then replies
 //   throw     the query throws
@@ -14,6 +16,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   CanUseTool,
+  OnElicitation,
   Options,
   SDKMessage,
   SDKUserMessage,
@@ -107,6 +110,30 @@ export function query({
         title: `Claude wants to run ${text.slice(4)}`,
       } as Parameters<CanUseTool>[2]);
       reply = `answer: ${said?.behavior}`;
+    }
+    if (text === 'elicit' || text === 'elicit url') {
+      const given = await options.onElicitation?.(
+        {
+          serverName: 'shop',
+          message: 'Which one goes in the parcel?',
+          ...(text === 'elicit url'
+            ? { mode: 'url' as const, url: 'https://shop.example.com/sign-in' }
+            : {
+                mode: 'form' as const,
+                requestedSchema: {
+                  type: 'object',
+                  properties: {
+                    size: { type: 'string', title: 'Size', enum: ['Small', 'Large'] },
+                    wrap: { type: 'boolean', title: 'Wrap it' },
+                    count: { type: 'integer', title: 'How many', minimum: 1 },
+                  },
+                  required: ['size', 'count'],
+                },
+              }),
+        },
+        { signal: new AbortController().signal } as Parameters<OnElicitation>[1],
+      );
+      reply = `elicited: ${JSON.stringify(given)}`;
     }
     yield delta(reply.slice(0, 5), fields);
     yield delta(reply.slice(5), fields);

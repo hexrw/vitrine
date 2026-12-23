@@ -23,12 +23,15 @@ import type { AutoAcceptPolicy } from '../src/core/auto-accept.ts';
 import { ChatAnswerError, MESSAGE_CHARS } from '../src/server/chat-live.ts';
 import {
   acceptSdkRequest,
+  answerSdkElicitation,
   answerSdkRequest,
   CALLS,
   CLOSED,
   closeSdkRequest,
   DENIED,
+  holdSdkElicitation,
   holdSdkRequest,
+  inputDeclined,
   keepSdkRequest,
   NO_EXPIRY,
   readSdkMessage,
@@ -38,7 +41,8 @@ import {
   sdkLive,
   sdkLiveState,
 } from '../src/server/sdk-live.ts';
-import type { ChatLiveState } from '../src/shared/types.ts';
+import { ELICIT_ANSWER_MS } from '../src/shared/elicitation.ts';
+import type { ChatAnswer, ChatLiveState, SdkHeld } from '../src/shared/types.ts';
 import { type RecordedRow, recorded } from './sdk-fake.ts';
 
 const SID = 'c0ffee00-0000-4000-8000-0000000000d1';
@@ -789,6 +793,118 @@ describe('a request', () => {
     const { state, events } = answerSdkRequest(both.state, 'req-1', { kind: 'allow' }, 6000);
     expect(events[0]?.request?.id).toBe('req-2');
     expect(answerSdkRequest(state, 'req-2', { kind: 'allow' }, 6001).result).not.toBeNull();
+  });
+});
+
+describe('an MCP server’s question', () => {
+  const FORM = {
+    type: 'object',
+    properties: { city: { type: 'string', title: 'City' }, nights: { type: 'integer' } },
+    required: ['city'],
+  };
+  const asks = (input: Record<string, unknown>): SdkHeld => ({
+    requestId: 'ask-1',
+    kind: 'elicitation',
+    tool: 'maps',
+    input: { serverName: 'maps', message: 'Where do you stay?', ...input },
+    arrivedAt: 5000,
+  });
+  const held = (input: Record<string, unknown> = { mode: 'form', requestedSchema: FORM }) =>
+    holdSdkElicitation(run([init()]).state, asks(input), 5001);
+  const answer = (given: ChatAnswer, from = held().state) =>
+    answerSdkElicitation(from, 'ask-1', given, 6000);
+
+  test('is a card of its own kind, held until the daemon declines it, never accepted by itself', () => {
+    const { state, events } = held();
+    expect(events[0]?.request).toMatchObject({
+      id: 'ask-1',
+      kind: 'elicitation',
+      source: 'sdk',
+      tool: 'maps',
+      at: 5000,
+      until: 5000 + ELICIT_ANSWER_MS,
+      elicitation: {
+        mode: 'form',
+        message: 'Where do you stay?',
+        fields: [
+          { name: 'city', type: 'text', label: 'City', required: true },
+          { name: 'nights', type: 'number', whole: true, required: false },
+        ],
+      },
+    });
+    expect(events[0]?.request?.auto).toBeUndefined();
+    expect(events[0]?.sdk?.pending).toBe(1);
+    expect(acceptSdkRequest(state, 'ask-1', 90_000).result).toBeNull();
+    expect(holdSdkElicitation(state, asks({}), 5002).events).toEqual([]);
+  });
+
+  test('Send gives what was filled in, which the card that ended does not keep', () => {
+    const content = { city: 'Springfield', nights: 2 };
+    const step = answer({ kind: 'elicit', action: 'accept', content });
+    expect(step.result).toEqual({ action: 'accept', content });
+    expect(step.state.ended).toMatchObject({
+      how: 'answered',
+      answer: { kind: 'elicit', action: 'accept' },
+    });
+    expect(JSON.stringify(step.state.ended)).not.toContain('Springfield');
+    expect(step.state.held).toEqual([]);
+  });
+
+  test('Decline and Cancel carry nothing; an older page’s Deny declines', () => {
+    expect(answer({ kind: 'elicit', action: 'decline', content: { city: 'x' } }).result).toEqual({
+      action: 'decline',
+    });
+    expect(answer({ kind: 'elicit', action: 'cancel' }).result).toEqual({ action: 'cancel' });
+    expect(answer({ kind: 'deny' }).result).toEqual({ action: 'decline' });
+  });
+
+  test('what does not fit is refused in words, and the question stays held', () => {
+    const { state } = held();
+    for (const given of [
+      { kind: 'allow' },
+      { kind: 'elicit', action: 'accept' },
+      { kind: 'elicit', action: 'accept', content: { city: 7 } },
+      { kind: 'elicit', action: 'accept', content: { city: 'x', nights: 1.5 } },
+      { kind: 'elicit', action: 'later' },
+    ]) {
+      expect(() => answer(given as ChatAnswer, state)).toThrow(ChatAnswerError);
+    }
+    expect(state.held).toHaveLength(1);
+  });
+
+  test('a form the card cannot draw takes any JSON object, beside its schema', () => {
+    const { state } = held({ requestedSchema: { properties: { tags: { type: 'array' } } } });
+    const asked = state.held[0]?.request.elicitation;
+    expect(asked?.fields).toBeNull();
+    expect(asked?.schema).toContain('"tags"');
+    const content = { tags: ['a'] };
+    expect(answer({ kind: 'elicit', action: 'accept', content }, state).result).toEqual({
+      action: 'accept',
+      content,
+    });
+  });
+
+  test('an address: Done accepts with nothing in it; one that is no web address is not offered', () => {
+    const { state } = held({ mode: 'url', url: 'https://maps.example.com/sign-in' });
+    expect(state.held[0]?.request.elicitation).toMatchObject({
+      mode: 'url',
+      url: 'https://maps.example.com/sign-in',
+    });
+    expect(answer({ kind: 'elicit', action: 'accept' }, state).result).toEqual({
+      action: 'accept',
+    });
+    const other = held({ mode: 'url', url: 'javascript:alert(1)' }).state;
+    expect(other.held[0]?.request.elicitation?.url).toBeNull();
+  });
+
+  test('declined by the daemon at the end of its time: said so, on the card and in the chat', () => {
+    const { state } = held();
+    const late = closeSdkRequest(state, 'ask-1', 'elsewhere', 5000 + ELICIT_ANSWER_MS);
+    expect(late.state.ended).toMatchObject({ how: 'expired', why: CLOSED.timeout });
+    expect(late.state.lines.at(-1)?.text).toBe(inputDeclined('maps'));
+    const early = closeSdkRequest(state, 'ask-1', 'elsewhere', 9000);
+    expect(early.state.ended).toMatchObject({ how: 'elsewhere', why: CLOSED.elsewhere });
+    expect(early.state.lines).toEqual([]);
   });
 });
 

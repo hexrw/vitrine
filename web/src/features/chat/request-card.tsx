@@ -1,12 +1,12 @@
 // The card for what Claude Code asks the owner (docs/chat.md): a permission (allow once, one of
 // Claude Code's own "always" choices with where it is saved, deny with a reason), questions (one
-// to four, single or multi-select, with the owner's own words), or a plan to approve into a mode
-// or send back with what to change. It answers the PermissionRequest hook the server holds; the
-// terminal shows the same dialog meanwhile and the first answer counts. One card for the chat,
-// To do and the Activity panel. The Master page shows it on an answer card with the master's
-// suggestion as a note, and routes the owner's choice through its own press (onAnswer). A request
-// from the Agent SDK (`source`, docs/chat.md) is the same card: only pages answer it, so nothing
-// on it speaks of a terminal (lib/chat-cards.ts).
+// to four, single or multi-select, with the owner's own words), a plan to approve into a mode or
+// send back with what to change, or an MCP server's question (elicit-form.tsx). It answers the
+// PermissionRequest hook the server holds; the terminal shows the same dialog meanwhile and the
+// first answer counts. One card for the chat, To do and the Activity panel. The Master page shows
+// it on an answer card with the master's suggestion as a note, and routes the owner's choice
+// through its own press (onAnswer). A request from the Agent SDK (`source`, docs/chat.md) is the
+// same card: only pages answer it, so nothing on it speaks of a terminal (lib/chat-cards.ts).
 import type { ChatAnswer, ChatRequest, ChatRequestEnd } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, CircleSlash } from 'lucide-react';
@@ -36,6 +36,7 @@ import {
 } from '@/lib/chat-cards';
 import { CARD } from '@/lib/glossary-chat';
 import { cn } from '@/lib/utils';
+import { ElicitForm } from './elicit-form';
 
 const PLAN_MODES = ['auto', 'acceptEdits', 'default'] as const;
 /** A choice on a card: the one taken stands out as the action does. */
@@ -483,6 +484,22 @@ function PlanCard({ request }: { request: ChatRequest }) {
   );
 }
 
+function ElicitationCard({ request }: { request: ChatRequest }) {
+  const { pending, send } = useAnswer(request);
+  return (
+    <Frame request={request}>
+      {request.elicitation && (
+        <ElicitForm
+          asked={request.elicitation}
+          until={request.until}
+          pending={pending}
+          onAnswer={(answer) => void send(answer)}
+        />
+      )}
+    </Frame>
+  );
+}
+
 export function RequestCard({
   request,
   className,
@@ -504,6 +521,8 @@ export function RequestCard({
       <QuestionCard key={request.id} request={request} />
     ) : request.kind === 'plan' ? (
       <PlanCard key={request.id} request={request} />
+    ) : request.kind === 'elicitation' ? (
+      <ElicitationCard key={request.id} request={request} />
     ) : (
       <PermissionCard key={request.id} request={request} />
     );

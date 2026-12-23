@@ -7809,12 +7809,49 @@ export interface ChatSuggestion {
   destination: string | null;
 }
 
+/** One field of the form an MCP server asks the owner to fill in (src/shared/elicitation.ts). */
+export interface ElicitField {
+  /** The property's name in the answer. */
+  name: string;
+  /** boolean: yes or no; choice: one of `options`. */
+  type: 'text' | 'number' | 'boolean' | 'choice';
+  label: string;
+  description: string | null;
+  required: boolean;
+  /** number: no decimals. */
+  whole: boolean;
+  /** The least and the most: of a number, or of a text's characters. */
+  min: number | null;
+  max: number | null;
+  /** text: what the server wants it to be (`email`, `uri`, `date`, `date-time`). */
+  format: string | null;
+  options: { value: string; label: string }[];
+  /** What the server fills in beforehand. */
+  initial: string | number | boolean | null;
+}
+
+/** What an MCP server asks the owner (an elicitation), on a card of that kind. */
+export interface ChatElicitation {
+  /** form: something to fill in; url: an address to open, then Done. */
+  mode: 'form' | 'url';
+  message: string;
+  /** url: the address as the server gave it; null when it is no http(s) address. */
+  url: string | null;
+  /** form: its fields, none when it asks for nothing; null: not drawable, so the answer is JSON. */
+  fields: ElicitField[] | null;
+  /** The form's schema as JSON, when `fields` is null: what the JSON must look like. */
+  schema: string | null;
+}
+
 /** A PermissionRequest Claude Code's hook holds open until the owner answers (or the call goes on). */
 export interface ChatRequest {
   id: string;
   sessionId: string;
-  /** permission (a tool), question (AskUserQuestion) or plan (ExitPlanMode). */
-  kind: 'permission' | 'question' | 'plan';
+  /**
+   * permission (a tool), question (AskUserQuestion), plan (ExitPlanMode) or, with source 'sdk',
+   * elicitation (an MCP server's question; `tool` is the server's name).
+   */
+  kind: 'permission' | 'question' | 'plan' | 'elicitation';
   tool: string;
   /** One line: the command, the file, the address. */
   target: string | null;
@@ -7826,7 +7863,10 @@ export interface ChatRequest {
   /** The permission mode when asked. */
   mode: string | null;
   at: number;
-  /** When the hook gives up (its timeout). With source 'sdk' nothing does: the latest date there is. */
+  /**
+   * When the hook gives up (its timeout). With source 'sdk' nothing does: the latest date there is,
+   * but for an elicitation, which the session daemon declines then.
+   */
   until: number;
   /** Accepted by itself at `at` unless answered first (the setting), and by which rule. */
   auto?: { at: number; rule: AutoAcceptRule } | null;
@@ -7853,6 +7893,8 @@ export interface ChatRequest {
   matchedAskRule?: { source: string; toolName: string; ruleContent?: string } | null;
   /** When the request reached the session daemon; the wait before accepting it counts from here. */
   arrivedAt?: number;
+  /** elicitation: what the MCP server asks. */
+  elicitation?: ChatElicitation | null;
 }
 
 /** What became of a held request, shown on its card for a while. */
@@ -8014,7 +8056,12 @@ export type ChatAnswer =
   /** Plan: approve into a mode Claude Code offers (acceptEdits, auto, default). */
   | { kind: 'approve'; mode: string }
   /** Plan: keep planning, with what to change. */
-  | { kind: 'keep-planning'; message: string };
+  | { kind: 'keep-planning'; message: string }
+  /**
+   * An MCP server's question: accept (Send with what was filled in, or Done for an address),
+   * decline, or cancel (closed without deciding).
+   */
+  | { kind: 'elicit'; action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> };
 
 export interface ChatAnswerResponse {
   /** answered: the hook got it; gone: the request ended before the answer. */

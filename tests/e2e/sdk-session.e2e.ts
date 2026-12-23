@@ -308,6 +308,45 @@ test('an image attached goes with the message as an image', async ({ page }) => 
   });
 });
 
+test('an MCP server’s question is a card: its form, the time left, an address', async ({
+  page,
+}) => {
+  await onOwnSession(page, 'sdk-elicit', async () => {
+    const chat = page.locator('[data-chat-view]');
+    const box = chat.locator('[data-chat-input]');
+    const card = chat.locator('[data-request-card="elicitation"]');
+    const rows = chat.locator('[data-chat-rows]');
+    await box.fill('elicit');
+    await box.press('Enter');
+    await expect(card).toContainText('shop asks you for input');
+    await expect(card).toContainText('Which one goes in the parcel?');
+    await expect(card.locator('[data-elicit-left]')).toContainText('s left to answer');
+    const send = card.getByRole('button', { name: 'Send', exact: true });
+    await expect(send).toBeDisabled();
+    await card.getByRole('combobox', { name: 'Size' }).click();
+    await page.getByRole('option', { name: 'Large' }).click();
+    await card.getByRole('textbox', { name: 'How many' }).fill('0');
+    await expect(card).toContainText('At least 1.');
+    await expect(send).toBeDisabled();
+    await card.getByRole('textbox', { name: 'How many' }).fill('2');
+    await send.click();
+    await expect(rows).toContainText(
+      'elicited: {"action":"accept","content":{"size":"Large","count":2}}',
+    );
+    await expect(card).toHaveCount(0);
+
+    await box.fill('elicit url');
+    await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+    await box.press('Enter');
+    await expect(card.getByRole('link')).toHaveAttribute(
+      'href',
+      'https://shop.example.com/sign-in',
+    );
+    await card.getByRole('button', { name: 'Decline' }).click();
+    await expect(rows).toContainText('elicited: {"action":"decline"}');
+  });
+});
+
 test('the way to the other kind: in its menu and its panel, a refusal in words', async ({
   page,
 }) => {
