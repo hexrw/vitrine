@@ -444,6 +444,7 @@ vitrine session wait 3f2a --until idle --until waiting --timeout 600
 vitrine session wait 3f2a --until idle --next   # the next idle, not the current one
 vitrine session read 3f2a --lines 40      # --conversation: without the input box and status lines
 vitrine session stop 3f2a                 # wake resumes it; rm forgets it
+vitrine session switch 3f2a --to sdk      # goes on without a terminal; --to terminal brings it back
 vitrine session archive 3f2a 9c1d         # out of the list and the board, asleep; unarchive brings back
 vitrine session list --archived           # list hides archived sessions; --all shows both
 vitrine session daemon --stop             # stop the daemon on purpose: nothing resumes by itself

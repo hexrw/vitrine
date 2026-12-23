@@ -171,6 +171,7 @@ Its subscriber (`src/server/sdk-sessions.ts`, [sessions.md](sessions.md#the-serv
 
 - **No time limit.** There is no dialog in a terminal to fall back on, so the card stays until it is answered, the turn is interrupted ("The turn was interrupted"), another server answered ("Answered on another page") or Claude ended (the daemon's words, else "Cut off by a restart").
 - **Several at once.** The oldest shows; `sdk.pending` counts them.
+- **An MCP server's question** (an elicitation) has no card yet. The server declines it at once, so the turn goes on, and a line in the chat says so.
 - **The answer** goes to the daemon (`sdkAnswer`) before the card closes. Refused, the route answers 409 with the daemon's words and the card stays; with no daemon, 503.
 - **Accepting by itself** counts from when the request reached the daemon, so it goes on over a restart of the server. A request the owner kept for a person (Don't accept), or whose answer failed, is remembered in `sdk-kept.json` in the data folder and never accepted by itself. It never accepts what matches the owner's own ask rule or needs a deliberate answer.
 - **After a restart of the server** the cards come back from the daemon with their age.

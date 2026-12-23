@@ -36,6 +36,7 @@ A session keeps what it runs in. An icon named "Runs through the Agent SDK" mark
 - Messages that wait show above the box. **Withdraw** takes one back into the box, unless Claude has read it already. Sometimes only their number shows.
 - Cards wait for you without a time limit. When several wait, the card says "1 of 3" and the next one follows your answer.
 - Errors, retries and plan limits show as lines in the conversation.
+- An MCP server that asks you for input gets no card yet: Vitrine declines it, and a line in the conversation says so.
 - Opening a sleeping session does not wake it. Sending a message does, and so does **Wake** in its menu.
 - Commands that open a screen of their own in a terminal, such as /config, are not in the / menu.
 
@@ -46,5 +47,7 @@ A session keeps what it runs in. An icon named "Runs through the Agent SDK" mark
 3. Press **Copy** beside the command, and run it in a terminal on the Mac.
 
 The command shows only while the session sleeps, so that two copies of Claude Code never write the same conversation. End it in the terminal before you send a message in Vitrine again.
+
+To move the session itself into a terminal in Vitrine, run `vitrine session switch <id> --to terminal` on the Mac while Claude is idle. `--to sdk` moves one the other way. The conversation goes on; permissions you gave for the session only are asked for again.
 
 Related: [Start a session](start-a-session.md), [A session's three views](a-sessions-views.md), [Sleep and wake](sleep-and-wake.md), [Send a message](../chat/send-a-message.md).
