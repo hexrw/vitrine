@@ -5,6 +5,7 @@
 import type { HostedSession } from '@shared/types';
 import { hostedLook } from './hosted';
 import { DEFAULT_LIMITS, type LifecycleLimits, restartWords, wakeWords } from './lifecycle';
+import { sessionCan } from './session-can';
 import { type RowDetail, rowDetail, sleepFacts, stateOf } from './terminal-list';
 
 /**
@@ -54,7 +55,9 @@ export interface RowDoing {
 /**
  * Line 2's words: its state first, then what tells it from its neighbours (rowDetail). Needs you
  * says what it waits on; working says what it does now (else Working); idle says Idle; a session
- * that does not run says why it sleeps, or Sleeping, or that it runs elsewhere.
+ * that does not run says why it sleeps, or Sleeping, or that it runs elsewhere. On a phone, where
+ * no tooltip or button beside the row says it, that one says first what can be done with it
+ * (session-can.ts).
  */
 export function rowLine(
   s: HostedSession,
@@ -62,11 +65,19 @@ export function rowLine(
   byProject: boolean,
   now = Date.now(),
   limits: LifecycleLimits = DEFAULT_LIMITS,
+  phone = false,
 ): RowDetail {
   const detail = rowDetail(s, byProject, now, limits);
   const join = (parts: readonly (string | null | undefined)[]) => parts.filter(Boolean).join(' · ');
   const look = hostedLook(s);
   const state = stateOf(s);
+  // A wake waiting its turn says so instead.
+  const can = phone && !wakeWords(s) ? sessionCan({ hosted: s }) : null;
+  if (can?.short) {
+    // Why it sleeps follows; where it runs and that it is archived are said already.
+    const why = can.place === 'sleeping' ? detail.text : null;
+    return { text: join([can.short, why]), tone: detail.tone };
+  }
   if (state === 'needs' || state === 'elsewhere') return detail;
   if (state === 'working' || state === 'idle') {
     // Starting reads as itself; working says what it does, when known.
