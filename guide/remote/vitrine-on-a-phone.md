@@ -7,7 +7,7 @@ keywords: [answer on my phone, question on phone, permission on phone, later, pu
 since: 2026-12
 ---
 
-A paired device, and any phone or touch screen less than 640 pixels wide, shows Vitrine in a layout made for one hand. On a phone it is always the simple view. A desk and a tablet keep the desk's layout, unless paired. To pair a phone first: [Pair a phone or another device](pair-a-device.md).
+A phone, and any touch screen less than 640 pixels wide, shows Vitrine in a layout made for one hand. On a phone it is always the simple view. A computer and a tablet keep the desk's layout, paired or not. To pair a phone first: [Pair a phone or another device](pair-a-device.md).
 
 ## The bar at the bottom
 

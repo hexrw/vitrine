@@ -1,10 +1,8 @@
 // Whether this page has the phone layout (lib/phone.ts isPhoneLayout), read from the browser: a
-// paired device, or a touch screen narrower than 640 px or of a phone's size. Read again as the
-// window's width crosses 640 px or the pointer changes; whether it is on its side, as the window
+// touch screen narrower than 640 px or of a phone's size. Read again as the window's width crosses 640 px or the pointer changes; whether it is on its side, as the window
 // resizes. The shell marks <html> with `data-phone` while it holds, so CSS hangs on it too (the
 // `phone:` variant in app.css).
 import { useSyncExternalStore } from 'react';
-import { isPairedDevice } from '@/features/remote/caller';
 import { isPhoneLandscape, isPhoneLayout, PHONE_WIDTH } from '@/lib/phone';
 
 const COARSE = '(pointer: coarse)';
@@ -15,7 +13,6 @@ const matches = (query: string): boolean => window.matchMedia?.(query).matches ?
 /** The phone layout now, for code outside components. */
 export function phoneNow(): boolean {
   return isPhoneLayout({
-    paired: isPairedDevice(),
     coarse: matches(COARSE),
     width: window.innerWidth,
     short: Math.min(window.screen.width, window.screen.height),

@@ -29,6 +29,8 @@ export const MODE = {
   ownFollow: 'As the install says',
   /** Why the switch cannot change here. */
   phone: 'A phone always shows the simple view.',
+  /** The same on a device paired through remote access, whatever its screen. */
+  device: 'A paired device always shows the simple view.',
   /** Said once the switch has flipped. */
   nowAdvanced: 'Advanced mode is on',
   nowSimple: 'Simple view',

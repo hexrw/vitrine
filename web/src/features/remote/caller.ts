@@ -1,6 +1,6 @@
 // Who this page is, as the server's gate says (GET /api/remote/whoami), asked once before the app
 // draws when the page came in over HTTPS (main.tsx). A paired device sees the app in the simple
-// mode at phone width, never sends its terminal's size, and shows Mac-only rows read-only.
+// mode, never sends its terminal's size, and shows Mac-only rows read-only.
 import type { RemoteWhoamiResponse } from '@shared/types';
 import { linkFor, type SeenLink, type Viewer } from '@/lib/files';
 
