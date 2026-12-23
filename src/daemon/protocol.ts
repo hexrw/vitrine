@@ -16,7 +16,12 @@
 // sends {t:'size'} whenever the terminal's size changes, {t:'state'} when the session starts,
 // exits or is removed, and {t:'error'} before closing a connection it refuses.
 import { isDefaultStart, RESTART_FIRST, startDefaults } from '../shared/start-options.ts';
-import type { AppSettings, HostedSession, HostedStartOptions } from '../shared/types.ts';
+import type {
+  AppSettings,
+  HostedBacking,
+  HostedSession,
+  HostedStartOptions,
+} from '../shared/types.ts';
 
 /** Bumped when the protocol changes incompatibly; install.sh restarts the daemon only then. */
 export const PROTOCOL = 1;
@@ -119,6 +124,11 @@ export interface CreateParams {
    * ignores it: ask hello first (startOptionsRefusal).
    */
   startOptions?: HostedStartOptions | null;
+  /**
+   * What it runs in; absent: a terminal. 'chat' is through the Agent SDK. A daemon without the
+   * 'sdk' feature ignores it and starts a terminal: ask hello first (backingRefusal).
+   */
+  backing?: HostedBacking;
   cols?: number;
   rows?: number;
   /** The caller's SSH agent, used when the daemon has none that works. */
@@ -211,6 +221,28 @@ export async function defaultsRefusal(
 ): Promise<string | null> {
   const defaults = startDefaults(settings);
   return isDefaultStart(defaults) ? null : startOptionsRefusal(defaults, await hello());
+}
+
+/** Hello.features of a daemon that runs sessions through the Agent SDK. No build has it yet. */
+export const SDK_FEATURE = 'sdk';
+
+/** Why no session daemon of this build can run a session through the Agent SDK. */
+export const SDK_NOT_YET =
+  'This build’s session daemon cannot run sessions through the Agent SDK yet.';
+
+/**
+ * Why a session with this backing cannot go to the running daemon, or null when it can. `own` is
+ * what this build's daemon announces (FEATURES in daemon.ts): a restart helps only when that has
+ * the feature. Unknown (no hello) with a build that has it: null, as modelRefusal.
+ */
+export function backingRefusal(
+  backing: HostedBacking | null | undefined,
+  hello: Pick<Hello, 'features'> | null,
+  own: readonly string[],
+): string | null {
+  if (backing !== 'chat' || hello?.features?.includes(SDK_FEATURE)) return null;
+  if (!own.includes(SDK_FEATURE)) return SDK_NOT_YET;
+  return hello ? RESTART_FIRST : null;
 }
 
 export interface Hello {

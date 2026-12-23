@@ -14,10 +14,12 @@ import {
   FrameReader,
   jsonFrame,
   parseMessage,
+  SDK_FEATURE,
+  SDK_NOT_YET,
   START_OPTIONS_FEATURE,
 } from '../src/daemon/protocol.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
-import { RESTART_FIRST } from '../src/shared/start-options.ts';
+import { RESTART_FIRST, SDK_OFF } from '../src/shared/start-options.ts';
 import type { HostedStartOptions, StartOptionsResponse } from '../src/shared/types.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'vitrine-start-options-'));
@@ -188,6 +190,42 @@ describe('a daemon without start-options', () => {
   });
 });
 
+describe('what a session runs in', () => {
+  test('a terminal, named or not, goes to the daemon as before', async () => {
+    expect((await create({ backing: 'terminal' })).status).toBe(201);
+    expect((await create({})).status).toBe(201);
+    for (const params of created) expect(params).not.toHaveProperty('backing');
+  });
+
+  test('the Agent SDK is refused with the setting’s name while it is off', async () => {
+    const { status, body } = await create({ backing: 'chat' });
+    expect(status).toBe(409);
+    expect(body.error).toBe(SDK_OFF);
+    expect(body.error).toContain('sdkSessions');
+    expect(created).toEqual([]);
+  });
+
+  test('with the setting on it is refused too: this build runs none, whatever the daemon says', async () => {
+    setSettings(db, { sdkSessions: true, startBacking: 'chat' });
+    expect((await create({ backing: 'chat' })).body.error).toBe(SDK_NOT_YET);
+    features = [...features, SDK_FEATURE];
+    const { status, body } = await create({ backing: 'chat' });
+    expect(status).toBe(409);
+    expect(body.error).toBe(SDK_NOT_YET);
+    expect(created).toEqual([]);
+    // startBacking alone changes no create.
+    expect((await create({})).status).toBe(201);
+    expect(created.at(-1)).not.toHaveProperty('backing');
+  });
+
+  test('any other word is refused before the daemon', async () => {
+    for (const backing of ['sdk', '', null, 1]) {
+      expect((await create({ backing })).status).toBe(400);
+    }
+    expect(created).toEqual([]);
+  });
+});
+
 describe('a caller away from the Mac', () => {
   const modes = ['manual', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions'];
 
@@ -237,12 +275,23 @@ describe('what the dialog and Settings read', () => {
     ).json()) as StartOptionsResponse;
 
   test('whether the running daemon applies them, and the defaults', async () => {
-    expect(await read()).toEqual({ applies: true, defaults: {} });
+    const sdk = { applies: false, why: SDK_OFF, startBacking: 'terminal' as const };
+    expect(await read()).toEqual({ applies: true, defaults: {}, sdk });
     features = ['wake-queue'];
     setSettings(db, { startPermissionMode: 'plan', startAddDirs: ['/Users/me/docs'] });
     expect(await read()).toEqual({
       applies: false,
       defaults: { permissionMode: 'plan', addDirs: ['/Users/me/docs'] },
+      sdk,
+    });
+  });
+
+  test('whether a session can run through the Agent SDK, why not, and the default', async () => {
+    setSettings(db, { sdkSessions: true, startBacking: 'chat' });
+    expect((await read()).sdk).toEqual({
+      applies: false,
+      why: SDK_NOT_YET,
+      startBacking: 'chat',
     });
   });
 });

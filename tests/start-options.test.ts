@@ -11,8 +11,15 @@ import { CliError } from '../src/cli/args.ts';
 import { startOptionsOf } from '../src/cli/session.ts';
 import { TERMINAL_ENV } from '../src/core/hosted.ts';
 import { parseSettingsPatch } from '../src/core/settings.ts';
+import { FEATURES } from '../src/daemon/daemon.ts';
 import { claudeArgs, directArgv, planLaunch, terminalArgv } from '../src/daemon/launch.ts';
-import { START_OPTIONS_FEATURE, startOptionsRefusal } from '../src/daemon/protocol.ts';
+import {
+  backingRefusal,
+  SDK_FEATURE,
+  SDK_NOT_YET,
+  START_OPTIONS_FEATURE,
+  startOptionsRefusal,
+} from '../src/daemon/protocol.ts';
 import { MAC_ONLY_SETTINGS } from '../src/server/mac-only.ts';
 import { settingOf } from '../src/shared/settings-registry.ts';
 import {
@@ -110,6 +117,20 @@ describe('the registry', () => {
       expect(MAC_ONLY_SETTINGS.has(key)).toBe(true);
       expect(settingOf(key)?.helper).toBe('never');
     }
+  });
+
+  test('what a session runs in: off and a terminal by default, the owner’s alone', () => {
+    expect(settingOf('sdkSessions')?.default).toBe(false);
+    expect(settingOf('startBacking')?.default).toBe('terminal');
+    for (const key of ['sdkSessions', 'startBacking'] as const) {
+      expect(MAC_ONLY_SETTINGS.has(key)).toBe(true);
+      expect(settingOf(key)?.helper).toBe('never');
+      expect(settingOf(key)?.group).toBe('sessions');
+    }
+    expect(parseSettingsPatch({ startBacking: 'chat' })).toEqual({ startBacking: 'chat' });
+    expect(() => parseSettingsPatch({ startBacking: 'sdk' })).toThrow(
+      'startBacking: one of terminal, chat',
+    );
   });
 
   test('the record kept with a session: null when none, read back as written', () => {
@@ -414,3 +435,36 @@ describe('starts nobody chose options for', () => {
 });
 
 process.on('exit', () => rmSync(root, { recursive: true, force: true }));
+
+describe('what a session runs in, against the running daemon', () => {
+  const old = { features: ['wake-queue', START_OPTIONS_FEATURE] };
+  const able = { features: ['wake-queue', START_OPTIONS_FEATURE, SDK_FEATURE] };
+
+  test('a terminal goes to any daemon', () => {
+    for (const hello of [old, able, {}, null]) {
+      expect(backingRefusal('terminal', hello, [])).toBeNull();
+      expect(backingRefusal(undefined, hello, [])).toBeNull();
+      expect(backingRefusal(null, hello, [SDK_FEATURE])).toBeNull();
+    }
+  });
+
+  test('the Agent SDK goes to a daemon that has the feature', () => {
+    expect(backingRefusal('chat', able, able.features)).toBeNull();
+  });
+
+  test('a restart is named only when this build’s daemon would have it', () => {
+    expect(backingRefusal('chat', old, able.features)).toBe(RESTART_FIRST);
+    expect(backingRefusal('chat', {}, able.features)).toBe(RESTART_FIRST);
+    expect(backingRefusal('chat', old, old.features)).toBe(SDK_NOT_YET);
+    expect(SDK_NOT_YET).not.toContain('restart');
+  });
+
+  test('no daemon answers: unknown, unless no daemon of this build could', () => {
+    expect(backingRefusal('chat', null, able.features)).toBeNull();
+    expect(backingRefusal('chat', null, old.features)).toBe(SDK_NOT_YET);
+  });
+
+  test('this build’s daemon does not announce it', () => {
+    expect(FEATURES).not.toContain(SDK_FEATURE);
+  });
+});

@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { ATTACHMENT_MAX } from '../src/core/attachments.ts';
 import { switchesOf } from '../src/core/auto-accept.ts';
 import { open } from '../src/core/db.ts';
-import { createHosted } from '../src/core/hosted.ts';
+import { createHosted, deleteHosted, updateHosted } from '../src/core/hosted.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
@@ -187,6 +187,52 @@ describe('the hooks intake', () => {
     expect(huge.status).toBe(200);
     expect(live.state(SID).version).toBe(before);
     expect(live.state('other').heardAt).toBeNull();
+  });
+});
+
+describe('a session run through the Agent SDK', () => {
+  const SDK_SID = 'c0ffee00-0000-4000-8000-0000000000e5';
+  const asSdk = (body: Record<string, unknown>) => ({
+    ...body,
+    session_id: SDK_SID,
+    transcript_path: TRANSCRIPT.replace(SID, SDK_SID),
+  });
+  const asked = asSdk(
+    event('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'npm test' } }),
+  );
+  let hosted = '';
+  beforeAll(() => {
+    const row = createHosted(db, {
+      cwd: CWD,
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: SDK_SID,
+    });
+    hosted = row.id;
+    updateHosted(db, row.id, { backing: 'chat' });
+  });
+  afterAll(() => deleteHosted(db, hosted));
+
+  test('its PermissionRequest is answered at once with nothing and never held', async () => {
+    const res = await hook('PermissionRequest', asked);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('');
+    expect(live.state(SDK_SID).request).toBeNull();
+    expect(live.requests()).toEqual([]);
+  });
+
+  test('its MessageDisplay is ignored', async () => {
+    const res = await hook('MessageDisplay', asSdk(line(0, 'Bread.\n')));
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('');
+    expect(live.state(SDK_SID)).toMatchObject({ messages: [], version: 0, heardAt: null });
+  });
+
+  test('the same session in a terminal is taken as before', async () => {
+    updateHosted(db, hosted, { backing: 'terminal' });
+    await hook('MessageDisplay', asSdk(line(0, 'Bread.\n')));
+    expect(live.state(SDK_SID).messages[0]?.text).toBe('Bread.\n');
+    updateHosted(db, hosted, { backing: 'chat' });
   });
 });
 
