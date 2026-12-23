@@ -923,6 +923,10 @@ async function chatWithCards(page: Page, title: string) {
     };
   });
   writeFileSync(transcript, rows.map((r) => `${JSON.stringify(r)}\n`).join(''));
+  // The hook secret: made by the server on the first hook it hears (one without it is refused).
+  expect((await page.request.post('/api/hooks/PermissionRequest', { data: {} })).status()).toBe(
+    403,
+  );
   const secret = readFileSync(join(root, 'vitrine', 'hooks', 'token'), 'utf8').trim();
   await page.goto(`/sessions/${made.id}?pane=chat`);
   await expect(page.locator('[data-phone-row]')).toBeVisible({ timeout: 15_000 });
@@ -1048,7 +1052,7 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       await sheet.getByRole('button', { name: 'No: leave them' }).tap();
       await expect(sheet.getByRole('textbox')).toHaveValue('No: leave them');
       await expect(sheet.getByRole('textbox')).not.toBeFocused();
-      await sheet.getByRole('button', { name: /^Answer/ }).tap();
+      await sheet.getByRole('button', { name: /^Send now/ }).tap();
       await expect(up(page)).toHaveCount(0);
       await expect(line(page)).toHaveCount(0);
       expect(await sideways(page)).toBeLessThanOrEqual(0);
