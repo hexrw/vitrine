@@ -67,7 +67,7 @@ import {
   useOpenHosted,
   useWakeUpAction,
 } from '@/api/lifecycle';
-import { doingFrom, useNowData, useNowPoller } from '@/api/now';
+import { doingFrom, useNowData, useRunningPoller } from '@/api/now';
 import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
 import { switchBacking } from '@/api/sdk';
 import { useGroupWrites } from '@/api/session-groups';
@@ -1063,7 +1063,7 @@ export function TerminalsPage({
   const panelOpen = activityShown && (docked ? activityOpen : sheetOpen);
   const setPanelOpen = (on: boolean) => (docked ? setActivityOpen(on) : setSheetOpen(on));
   // What each running session does now (its newest calls), for its row and the bar.
-  useNowPoller(sessions.some((s) => s.state === 'running'));
+  useRunningPoller(sessions.filter((s) => s.state === 'running'));
   const nowData = useNowData();
   const doingOf = (s: HostedSession) =>
     s.state === 'running' ? doingFrom(nowData, s.claudeSessionId) : null;
