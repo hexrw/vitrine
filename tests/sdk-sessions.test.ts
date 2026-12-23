@@ -634,8 +634,8 @@ describe('an MCP server’s question', () => {
     ...say(said('ok'), result()),
   ];
   /** One held, with a server attached. */
-  async function asked(signal?: AbortSignal, given: Partial<SdkSessionsOptions> = {}) {
-    const r = rig([elicit(signal)], given);
+  async function asked(signal?: AbortSignal) {
+    const r = rig([elicit(signal)]);
     const { id } = make();
     await r.start(rowOf(id));
     const listener = new Listener();
