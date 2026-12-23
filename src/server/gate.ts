@@ -503,6 +503,43 @@ export class RemoteSwitch {
 }
 
 /**
+ * A device's answer while its route still works on it, or null as soon as remote access goes off
+ * or the device is revoked: a long wait ends then, not when the route is done. The route's own
+ * answer, if it comes later, is let go of unread.
+ */
+export async function answerWhileOn(
+  remote: RemoteSwitch,
+  device: string,
+  answer: Response | undefined | Promise<Response | undefined>,
+): Promise<Response | undefined | null> {
+  const route = Promise.resolve(answer);
+  let release = () => {};
+  const ended = new Promise<null>((resolve) => {
+    release = remote.hold(device, () => resolve(null));
+  });
+  try {
+    const first = await Promise.race([ended, route]);
+    if (first === null) {
+      route.then((late) => late?.body?.cancel()).catch(() => {});
+    }
+    return first;
+  } finally {
+    release();
+  }
+}
+
+/** What a request gets whose device was revoked, or remote access turned off, while it waited. */
+export const endedAnswer = (): Response =>
+  new Response('Unauthorized.\n', {
+    status: 401,
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+
+/**
  * A device's answer, its body ended when remote access goes off or the device is revoked. A body
  * that declares its length is cut there: the stream of a sliced file (a Range answer, 206) runs on
  * to the file's end in Bun, where the answer itself would have stopped.

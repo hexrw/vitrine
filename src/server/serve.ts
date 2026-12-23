@@ -47,6 +47,8 @@ import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
 import { ChatLive } from './chat-live.ts';
 import { longRequest } from './chat-routes.ts';
 import {
+  answerWhileOn,
+  endedAnswer,
   GateLog,
   type GateStep,
   gate,
@@ -487,7 +489,8 @@ export function serve({
   };
   /**
    * A paired device's answer: each write recorded with the device and its status, and the body
-   * held, so that turning remote access off or revoking the device ends it (check 10).
+   * held, so that turning remote access off or revoking the device ends it (check 10); one still
+   * waited for is answered 401 then.
    */
   const forDevice = async (
     device: string,
@@ -496,14 +499,18 @@ export function serve({
   ) => {
     let res: Response | undefined;
     try {
-      res = await answer;
       // Forget this device ends the device before it answers; that answer, which removes the
       // cookie, is the one a device gets afterwards (a revoked device's later ones end at once).
-      const forgot =
-        req.method === 'POST' && new URL(req.url).pathname === `${REMOTE_PREFIX}/forget`;
-      return res && !forgot ? heldAnswer(remote, device, res) : res;
+      if (req.method === 'POST' && new URL(req.url).pathname === `${REMOTE_PREFIX}/forget`) {
+        res = await answer;
+        return res;
+      }
+      const first = await answerWhileOn(remote, device, answer);
+      if (first === null) return endedAnswer();
+      res = first;
+      return res && heldAnswer(remote, device, res);
     } finally {
-      // Recorded also when the route failed: the attempt, without a status.
+      // Recorded also when the route failed or was cut off: the attempt, without a status.
       if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) {
         const path = new URL(req.url).pathname;
         try {

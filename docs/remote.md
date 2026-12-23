@@ -28,7 +28,7 @@ A request `tailscale serve` forwards to this server's port by any other entry (a
 `src/server/remote/switch.ts`, with its routes in `src/server/remote/routes.ts`.
 
 - **On:** the first time, the owner confirms that the Mac's name enters public certificate logs (a certificate is asked for the name; only the name becomes public, nothing outside the private network can reach the Mac). Then the way in checks, serves this server and reads it back; only then does the gate learn the remote name and the owner's login (`RemoteSwitch.turnOn`), so its checks 3 to 8 go live. The address is `https://<name>`. While on, Settings shows it as its own block to take to a phone: the host name large and selectable (the phone's app adds `https://` itself), the full address under it, Copy, and a QR code of the full address (error level M, dark on light in any theme; `web/src/features/settings/remote-address.tsx`, its own chunk with the generator `uqr`, `web/src/lib/qr-address.ts`).
-- **Off:** the gate forgets the name first (check 10: the next remote request is refused, every answer, stream and WebSocket a device holds open ends at once), the pairing code is forgotten, then the way in stops serving.
+- **Off:** the gate forgets the name first (check 10: the next remote request is refused, every answer, stream and WebSocket a device holds open ends at once, and a request whose route is still at work is answered 401 then), the pairing code is forgotten, then the way in stops serving.
 - **State:** `remote.json` in the data folder (0600): on or off, the remote name and the owner's login recorded as it was turned on, since when, whether the warning was confirmed, and why it went off by itself. It is no setting: `vitrine settings`, the helper and `PATCH /api/settings` cannot write it.
 - **The server's start:** a stored On is believed only when the way in still serves this server under the same name and the owner's login is the same; until that is read, remote access is off. Otherwise it is off, with the reason shown in Settings, and what is served to this server is stopped.
 
@@ -42,7 +42,7 @@ The rules (`src/server/remote/pairing.ts`): one live code, kept in memory only a
 
 A right code creates the device (`createDevice`, `src/core/devices.ts`: the store keeps only the token's SHA-256) and sets its cookie: `__Host-vitrine-device=<32 random bytes>; Path=/; Max-Age=7776000; Secure; HttpOnly; SameSite=Strict`. The Inbox says "A device was paired" (kind `remote-device`).
 
-Settings lists each device with when it was paired and last seen, and what it changed (its writes, `deviceActions`). **Revoke** (after a confirmation) ends that device's open answers, streams and WebSockets at once and leaves every other device's; the Inbox says "A device was revoked". A device unused for 30 days is let in no more. A device may **Forget this device** for itself (`POST /api/remote/forget`), nothing else of this list.
+Settings lists each device with when it was paired and last seen, and what it changed (its writes, `deviceActions`). **Revoke** (after a confirmation) ends that device's open answers, streams and WebSockets at once, answers its waiting requests 401, and leaves every other device's; the Inbox says "A device was revoked". A device unused for 30 days is let in no more. A device may **Forget this device** for itself (`POST /api/remote/forget`), nothing else of this list.
 
 ## What a device can and cannot do
 
