@@ -212,7 +212,11 @@ describe('a bugfix keeps its card', () => {
     const lines = card.out.trimEnd().split('\n');
     expect(lines[0]).toBe('type      bugfix (set by this session; vitrine type TYPE changes it)');
     expect(lines[1]).toBe('goal      g1  open      Removing a coupon updates the cart total');
-    expect(lines[2]).toMatch(/^criteria {2}c1 {2}met {7}The total drops {2}#\d+$/);
+    // Each met criterion names the check that met it, or says there was none.
+    expect(lines[2]).toMatch(/^criteria {2}c1 {2}met {7}The total drops {2}\(met by v2\) {2}#\d+$/);
+    expect(lines[3]).toMatch(
+      /^ {10}c2 {2}met {7}The checkout shows the new total {2}\(met, without a check\) {2}#\d+$/,
+    );
     expect(lines[4]).toMatch(
       /^checks {4}v1 {2}failed {4}Cart test reproduces it {2}\(test\) {2}#\d+$/,
     );
@@ -240,7 +244,36 @@ describe('decisions, changes, questions and the human', () => {
         { option: 'In the browser', why: 'drifts' },
         { option: 'Cache it', why: null },
       ],
+      finding: false,
+      outOfScope: false,
     });
+  });
+
+  test('--finding: a fact checked, listed on the card before the decisions', async () => {
+    const text = 'The ticket says every coupon fails; only percentage coupons do';
+    const r = await run(['decision', text, '--finding', '--why', 'read in total.ts']);
+    expect(r.out).toBe(`recorded d2 decision "${text}"\n`);
+    expect(byRef('d2')).toMatchObject({ finding: true, why: 'read in total.ts' });
+    const lines = (await run(['card'])).out.split('\n');
+    const at = lines.indexOf(`findings  d2  made      ${text}  (why: read in total.ts)`);
+    expect(at).toBeGreaterThan(0);
+    expect(lines[at + 1]).toStartWith('decisions d1  made      Recompute on the server');
+    expect((await run(['mark', 'g1', '--finding'])).err).toContain(
+      '--finding does not apply to a goal',
+    );
+  });
+
+  test('--out-of-scope: left out on the card, and at the end of verified', async () => {
+    await run(['decision', 'The receipt rounds too', '--out-of-scope', '--why', 'another ticket']);
+    expect(byRef('d3')).toMatchObject({ outOfScope: true, finding: false });
+    expect((await run(['card'])).out).toContain(
+      '\nleft out  d3  made      The receipt rounds too  (why: another ticket)\n',
+    );
+    const ending = `\nLeft out:\n- The receipt rounds too: another ticket\nview: ${BASE}/s/${SID}\n`;
+    expect((await run(['verified'])).out).toEndWith(ending);
+    // Fixed after all: no longer left out.
+    await run(['mark', 'd3', 'reversed']);
+    expect((await run(['verified'])).out).not.toContain('Left out');
   });
 
   test('an untracked change: target inferred, undo asked for', async () => {

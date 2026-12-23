@@ -175,6 +175,7 @@ export function SessionPage({ id }: { id: string }) {
         cwd={session.cwd}
         items={items}
         records={work?.records ?? []}
+        checksLinked={work?.checksLinked === true}
         workItems={work?.workItems ?? []}
         pullRequests={work?.pullRequests ?? []}
         activity={activity.data}

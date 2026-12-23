@@ -3,9 +3,12 @@
 // its command seen running, its steps, a line for the owner that copies), what was not checked;
 // the owner's "Not right" with a note; the board's check state and its "Waiting for your
 // check" filter; the same group on the To do page. Runs after todo.e2e.ts (files run in name
-// order) because it changes what the board shows.
+// order) because it changes what the board shows. Then what the records say of each other: the
+// check that met a criterion, a check watched failing first, findings and what was left out; and
+// one shot at two widths.
 import { expect, type Page, test } from '@playwright/test';
-import { CHECKS, SESSIONS } from './fixture.ts';
+import type { SessionResponse } from '../../src/shared/types.ts';
+import { CART_ITEMS, CHECKS, SESSIONS } from './fixture.ts';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
@@ -47,7 +50,7 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   const testCheck = verified.getByRole('listitem').filter({ hasText: CHECKS.command });
   await expect(testCheck).toHaveCount(1);
   await expect(testCheck).toContainText('Ran');
-  await expect(testCheck).toContainText('Failed first');
+  await expect(testCheck).toContainText('Watched failing first');
   await expect(testCheck).toContainText('Seen in this session');
 
   const browser = verified.getByRole('listitem').filter({ hasText: CHECKS.browser });
@@ -122,4 +125,126 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   else await expect(badge).toHaveCount(0);
 
   expect(errors, 'console errors').toEqual([]);
+});
+
+/** Adds a record to a session, as the page's own writes do; its id. */
+async function record(page: Page, sessionId: string, data: Record<string, unknown>) {
+  const res = await page.request.post(`/api/sessions/${sessionId}/records`, { data });
+  expect(res.status()).toBe(201);
+  return ((await res.json()) as { record: { id: string } }).record.id;
+}
+
+/** A row of the session page under an entry of its index, opened. */
+async function openRow(page: Page, entry: string, name: string) {
+  const row = page.getByRole('main').getByRole('region', { name, exact: true });
+  await showEntry(page, entry);
+  const closed = row.getByRole('button', {
+    name: new RegExp(`^${literal(name)}`),
+    expanded: false,
+  });
+  await expect(row).toBeVisible();
+  if (await closed.isVisible()) await closed.click();
+  return row;
+}
+
+test('criteria: each says what will show it met, and the check that did', async ({ page }) => {
+  const { id } = SESSIONS.search;
+  const met = await record(page, id, {
+    kind: 'criterion',
+    text: 'A search answers within 200 ms',
+    state: 'met',
+    doneWhen: 'bun run bench search passes',
+  });
+  await record(page, id, { kind: 'criterion', text: 'Typing stays smooth', state: 'met' });
+  await record(page, id, {
+    kind: 'verification',
+    text: 'The search benchmark',
+    state: 'passed',
+    method: 'command',
+    command: 'bun run bench search',
+    meets: [met],
+  });
+  await page.goto(`/s/${id}`);
+  const criteria = await openRow(page, 'Work', 'Goal and acceptance criteria');
+  const first = criteria.locator(`[data-record="${met}"]`);
+  await expect(first).toContainText('Done when: bun run bench search passes');
+  await expect(first).toContainText('Met by: The search benchmark (Ran)');
+  const bare = criteria.getByRole('listitem').filter({ hasText: 'Typing stays smooth' }).first();
+  await expect(bare).toContainText('Met, without a check');
+  // Its check is one press away, in the Verified block.
+  await first.getByRole('link', { name: 'The search benchmark' }).click();
+  await expect(block(page)).toContainText('bun run bench search');
+});
+
+test('a check says how it was watched failing first', async ({ page }) => {
+  const { id } = SESSIONS.search;
+  await record(page, id, {
+    kind: 'verification',
+    text: 'The search ranking test',
+    state: 'passed',
+    method: 'test',
+    red: 'without the fix the exact match came third',
+  });
+  await page.goto(`/s/${id}#verified`);
+  const item = block(page).getByRole('listitem').filter({ hasText: 'The search ranking test' });
+  await expect(item).toContainText(
+    'Watched failing first: without the fix the exact match came third',
+  );
+});
+
+test('the session decisions: what it checked, what it chose, what it left out', async ({
+  page,
+}) => {
+  const { id } = SESSIONS.search;
+  await record(page, id, { kind: 'decision', text: 'Index the names only' });
+  await record(page, id, {
+    kind: 'decision',
+    text: 'The ticket says the database is slow; the log shows the network is',
+    finding: true,
+  });
+  await record(page, id, {
+    kind: 'decision',
+    text: 'Suppliers are searched the old way',
+    why: 'Another ticket covers them',
+    outOfScope: true,
+  });
+  await page.goto(`/s/${id}`);
+  const decisions = await openRow(page, 'Work', 'Session decisions');
+  await expect(decisions.getByRole('heading', { level: 4 })).toHaveText([
+    'Findings',
+    'Decisions',
+    'Left out',
+  ]);
+  await expect(decisions.getByRole('region', { name: 'Left out' })).toContainText(
+    'Suppliers are searched the old way',
+  );
+  await expect(decisions.getByRole('region', { name: 'Findings' })).toContainText(
+    'the log shows the network is',
+  );
+  await expect(decisions.getByRole('region', { name: 'Decisions', exact: true })).toContainText(
+    'Index the names only',
+  );
+});
+
+test('one shot at two widths: one titled row, the widths side by side', async ({ page }) => {
+  // The cart's two screenshots, as `vitrine shot --widths 1440,400` would have published them.
+  const { id } = SESSIONS.cart;
+  await page.route(`**/api/sessions/${id}`, async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as SessionResponse;
+    const widths = [1440, 400];
+    const shots: string[] = [CART_ITEMS.before, CART_ITEMS.after];
+    for (const item of json.items) {
+      const width = widths[shots.indexOf(item.title ?? '')];
+      if (!width) continue;
+      item.title = `Cart overview (${width} px)`;
+      item.section = 'Cart overview';
+      item.meta = { viewport: { width, height: 800 }, widths };
+    }
+    await route.fulfill({ response, json });
+  });
+  await page.goto(`/s/${id}`);
+  const pair = await openRow(page, 'Evidence', 'Cart overview');
+  await expect(pair.getByRole('heading', { level: 4 })).toHaveText(['1440 px wide', '400 px wide']);
+  await expect(pair.getByRole('button', { name: 'Enlarge: Cart overview (400 px)' })).toBeVisible();
 });

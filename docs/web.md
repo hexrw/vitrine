@@ -228,6 +228,13 @@ What the session did in time order, one line per step with its pictures inline (
 
 Beside the story (above it on a narrow window), a vertical tab list, "On this page": Story (the default), Evidence, Verified, each project section, Your decisions, Changes, Tickets and pull requests, Usage, Activity (the tool calls), Suggestions, Conversation, and Work (the first prompt, the latest report, the plan and the records by kind). Picking one shows that block in the story's place, in the state it was left in (a block is collapsed to its line until opened). An entry shows only when its block has something, except Evidence, which says how to get some. The address names the entry (`#evidence`, `#work`, `#conversation`, or the block's or row's own anchor, `#verified`, `#changes`), and a link to a row, record or item picks the entry that holds it, so the older links still land where they did.
 
+What the records say of each other is worked out in one place for the page, the card and `vitrine verified` (`src/shared/record-view.ts`):
+
+- A met criterion's line names the newest passed check that meets it (`meets`), a link to that check in Verified; else the owner's own word on it; else "Met, without a check", with the reason when the session gave one (`na`). `checksLinked` in the session's work is false for a session from before checks could name their criteria, and nothing is said there.
+- A check reads "Watched failing first" with the session's words (`red`), or without them when an earlier run of the same check was recorded as failed.
+- Session decisions come in three groups, each under a small heading once one of the first or last kind is there: Findings (`finding`), Decisions, Left out (`outOfScope`).
+- A section whose items are all shots of one `vitrine shot --widths` (`meta.widths`) shows a column per width, as a Before section stands beside its After (`widthGroups` in `web/src/lib/sections.ts`).
+
 ## Error surfaces
 
 Every place where Vitrine says something failed says what failed in the owner's terms, what to do, offers the ways on and the details. One model and one family of components:

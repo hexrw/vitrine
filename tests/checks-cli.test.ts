@@ -124,7 +124,7 @@ describe('verify says how', () => {
     expect(verified.out).toBe(
       [
         'Verified:',
-        '- Ran `bun test tests/cart.test.ts`: Cart test (failed before the fix)',
+        '- Ran `bun test tests/cart.test.ts`: Cart test (watched failing first)',
         'Not checked:',
         '- Receipt email shows the new total: no mail provider here',
         '- no screen changed: the total is computed on the server',
@@ -134,6 +134,41 @@ describe('verify says how', () => {
         '',
       ].join('\n'),
     );
+  });
+
+  test('one check can meet several criteria: --meets c1,c2', async () => {
+    const sid = 'checks-cli-meets';
+    await run(['criterion', 'The total drops', 'The receipt shows it', 'The badge updates'], sid);
+    const args = ['verify', 'Cart test', '--how', 'test', '--result', 'passed'];
+    const r = await run([...args, '--meets', 'c1, c2', '--meets', 'c2'], sid);
+    expect(r.out).toBe(
+      'recorded v1 verification "Cart test" passed\n' +
+        'marked c1 criterion "The total drops" met\n' +
+        'marked c2 criterion "The receipt shows it" met\n',
+    );
+    const criteria = listRecords(store$(), sid).filter((x) => x.kind === 'criterion');
+    expect(criteria.map((c) => c.state)).toEqual(['met', 'met', 'open']);
+    expect(checks(sid)[0]).toMatchObject({ meets: criteria.slice(0, 2).map((c) => c.id) });
+    expect((await run([...args, '--meets', 'c3,v1'], sid)).err).toContain(
+      'v1 is a verification, not a criterion',
+    );
+  });
+
+  test('--red says how it was seen failing: stored, on the card, in verified', async () => {
+    const sid = 'checks-cli-red';
+    const args = ['verify', 'Coupon test', '--how', 'test', '--result', 'passed'];
+    expect((await run([...args, '--red', 'expected 35.70, got 42.00'], sid)).code).toBe(0);
+    expect(checks(sid)[0]).toMatchObject({ red: 'expected 35.70, got 42.00' });
+    expect((await run(['card'], sid)).out).toContain(
+      'Coupon test  (test; watched failing first: expected 35.70, got 42.00)',
+    );
+    await run(['mark', 'v1', '--red', 'got 42.00'], sid);
+    expect((await run(['verified'], sid)).out).toBe(
+      'Verified:\n- Ran: Coupon test (watched failing first: got 42.00)\n' +
+        `view: ${BASE}/s/${sid}\n`,
+    );
+    const none = ['verify', 'x', '--not-verified', '--why', 'no', '--red', 'got 42.00'];
+    expect((await run(none, sid)).err).toContain('--red goes with a check that ran');
   });
 
   test('wrong combinations say what to fix', async () => {

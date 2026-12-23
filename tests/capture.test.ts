@@ -13,7 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { convertArgs } from '../src/cli/capture.ts';
+import { convertArgs, parseWidths } from '../src/cli/capture.ts';
 import { type Db, open } from '../src/core/db.ts';
 import * as store from '../src/core/store.ts';
 import { child } from './run-cli.ts';
@@ -244,6 +244,70 @@ describe.skipIf(!HAVE_NODE)('shot and record', () => {
         `view: ${BASE}/s/cap-profile\n`,
     );
     expect(store.sessionItems(store$(), 'cap-profile')).toHaveLength(1);
+  });
+
+  test('--widths takes the shot at each width and publishes one titled set', async () => {
+    const sid = 'cap-widths';
+    const args = ['shot', 'http://app.test/cart', '-t', 'Cart overview', '--widths', '1440,400'];
+    const run = await cli([...args, '--viewport', '1280x700', '-c', 'The badge wraps.'], sid);
+    expect(run.code).toBe(0);
+    // The last run: the page given as the argument, its width in place of --viewport's.
+    expect(given()).toMatchObject({
+      url: 'http://app.test/cart',
+      script: null,
+      width: 400,
+      height: 700,
+    });
+    const [wide, narrow] = added(run.out);
+    expect(run.out).toBe(
+      'measured: header is 64px tall\n'.repeat(2) +
+        `added #${wide} image "Cart overview (1440 px)" (element header)\n` +
+        `added #${narrow} image "Cart overview (400 px)" (element header)\n` +
+        `view: ${BASE}/s/${sid}\n`,
+    );
+    const items = store.sessionItems(store$(), sid);
+    expect(items.map((i) => [i.section, i.caption, i.meta.viewport?.width])).toEqual([
+      ['Cart overview', 'The badge wraps.', 1440],
+      ['Cart overview', 'The badge wraps.', 400],
+    ]);
+    expect(items.map((i) => i.meta.widths)).toEqual([
+      [1440, 400],
+      [1440, 400],
+    ]);
+  });
+
+  test('--widths: one width is a plain shot; a section given is kept; a dry run lists each', async () => {
+    await cli(['shot', '--url', 'http://app.test', '-t', 'Cart', '--widths', '400'], 'cap-one');
+    const [one] = store.sessionItems(store$(), 'cap-one');
+    expect(one).toMatchObject({ title: 'Cart', section: null });
+    expect(one?.meta).toEqual({ viewport: { width: 400, height: 800 } });
+    const dry = await cli(
+      [
+        'shot',
+        '--url',
+        'http://app.test',
+        '-t',
+        'Cart',
+        '--widths',
+        '900,400',
+        '--section',
+        'After',
+        '--dry-run',
+      ],
+      'cap-dry-widths',
+    );
+    expect(dry.out).toContain('would add image "Cart (900 px)" [After] (element header)');
+    expect(dry.out).toContain('would add image "Cart (400 px)" [After] (element header)');
+    const dirs = [...dry.out.matchAll(/the captures are in (.+)$/gm)].map((m) => m[1] ?? '');
+    expect(dirs).toHaveLength(2);
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('widths are whole numbers from 320 to 2560, four at most, each once', () => {
+    expect(parseWidths('1440, 400,400')).toEqual([1440, 400]);
+    for (const bad of ['', '1440,', '300', '3000', 'wide', '400.5', '320,400,800,1200,1600']) {
+      expect(() => parseWidths(bad)).toThrow('--widths: at most 4 widths from 320 to 2560');
+    }
   });
 
   test('--profile and --storage-state do not mix', async () => {

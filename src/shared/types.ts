@@ -26,6 +26,8 @@ export interface ItemMeta {
   chapters?: Chapter[];
   crop?: { x: number; y: number; w: number; h: number } | null;
   viewport?: { width: number; height: number } | null;
+  /** Every width of one `vitrine shot --widths`, on each of its shots; which one it is: `viewport`. */
+  widths?: number[];
   /** A recording's subtitle band: its height in pixels, above the page (the video is that much taller). */
   band?: number | null;
   url?: string | null;
@@ -2458,6 +2460,11 @@ export interface SessionWork {
   records: WorkRecord[];
   /** Counted from `pullRequests`. Always sent; optional only so older fixtures compile. */
   pullRequestCounts?: PullRequestCounts;
+  /**
+   * The session started once a check could name the criteria it meets, so a met criterion that
+   * no check names was met without one. Absent or false: nothing can be said of it.
+   */
+  checksLinked?: boolean;
 }
 
 export interface SessionWorkResponse extends SessionWork {
@@ -2859,6 +2866,10 @@ export interface DecisionRecord extends RecordBase {
   state: DecisionState;
   why: string | null;
   rejected: RejectedOption[];
+  /** A fact checked against the code, the data or the logs, rather than a choice. */
+  finding?: boolean;
+  /** Seen on the way and deliberately left: not part of this work. */
+  outOfScope?: boolean;
 }
 
 export interface VerificationRecord extends RecordBase {
@@ -2891,6 +2902,8 @@ export interface VerificationRecord extends RecordBase {
   na?: string | null;
   /** Ids of the criteria this check meets. */
   meets?: string[];
+  /** How it was seen failing before the fix, in a sentence. */
+  red?: string | null;
 }
 
 export interface UntrackedChangeRecord extends RecordBase {
@@ -3071,6 +3084,8 @@ export type WorkRecordInput =
       state?: DecisionState;
       why?: string | null;
       rejected?: RejectedOption[];
+      finding?: boolean;
+      outOfScope?: boolean;
     })
   | (InputBase & {
       kind: 'verification';
@@ -3091,6 +3106,7 @@ export type WorkRecordInput =
       na?: string | null;
       /** Criterion ids of the same session. */
       meets?: string[];
+      red?: string | null;
     })
   | (InputBase & {
       kind: 'untracked';
@@ -3146,6 +3162,8 @@ export interface WorkRecordPatch {
   evidence?: number[];
   why?: string | null;
   rejected?: RejectedOption[];
+  finding?: boolean;
+  outOfScope?: boolean;
   method?: VerificationMethod;
   notes?: string | null;
   command?: string | null;
@@ -3156,6 +3174,7 @@ export interface WorkRecordPatch {
   notVerified?: boolean;
   na?: string | null;
   meets?: string[];
+  red?: string | null;
   doneWhen?: string | null;
   target?: UntrackedTarget;
   /** An untracked change's place (text required); an action's (null clears it). */

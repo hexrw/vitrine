@@ -1,5 +1,6 @@
 // A session page below its overview: one collapsed row per section of evidence,
 // per kind of work record and for the activity, and which of them are open.
+import { type DecisionGroup, decisionGroups } from '@shared/record-view';
 import type { HumanActionRecord, Item, PlanProgress, WorkRecord } from '@shared/types';
 import { sectionAnchors, slugify } from './anchors';
 import {
@@ -12,6 +13,7 @@ import {
   UNSECTIONED,
   YOUR_DECISIONS,
 } from './glossary';
+import { AT_WIDTH } from './glossary-checks';
 import {
   countItems,
   type GroupCount,
@@ -20,7 +22,7 @@ import {
   groupOf,
   KIND_GROUPS,
 } from './kinds';
-import { groupSections, isAfter, isBefore, orderItems } from './sections';
+import { groupSections, isAfter, isBefore, orderItems, widthGroups } from './sections';
 
 export type KindFilter = GroupKey | 'all';
 
@@ -39,7 +41,7 @@ export interface EvidenceRow {
   /** Other fragments that lead to it (the After of a Before and After pair). */
   aliases: string[];
   label: string;
-  /** One section, or a Before and the After beside it. */
+  /** One section, or parts shown side by side: a Before and its After, one shot at each width. */
   parts: RowPart[];
   /** Every item the filter lets through, parts in order. */
   shown: Item[];
@@ -238,7 +240,11 @@ function evidenceRows(items: readonly Item[], filter: KindFilter, seenAt: number
           anchor,
           [],
           label,
-          [{ name: group.name, label, items: group.items }],
+          widthGroups(group.items)?.map((g) => ({
+            name: group.name,
+            label: AT_WIDTH(g.width),
+            items: g.items,
+          })) ?? [{ name: group.name, label, items: group.items }],
           filter,
           seenAt,
         ),
@@ -260,6 +266,13 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 function stateCount(records: readonly WorkRecord[], state: string): number {
   return records.filter((r) => r.state === state).length;
 }
+
+/** How many of each group of decisions, in the row's summary. */
+const DECISION_COUNT: Record<DecisionGroup, (n: number) => string> = {
+  findings: (n) => plural(n, 'finding', 'findings'),
+  decisions: (n) => plural(n, 'decision', 'decisions'),
+  leftOut: (n) => `${n} left out`,
+};
 
 function summarize(
   key: string,
@@ -287,6 +300,12 @@ function summarize(
     }
     case 'decisions': {
       const reversed = stateCount(list, 'reversed');
+      const groups = decisionGroups(list);
+      if (groups.some((g) => g.group !== 'decisions')) {
+        const parts = groups.map((g) => DECISION_COUNT[g.group](g.records.length));
+        if (reversed > 0) parts.push(`${reversed} reversed`);
+        return { summary: parts.join(', '), attention: false };
+      }
       return {
         summary:
           reversed > 0

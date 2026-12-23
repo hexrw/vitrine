@@ -1,4 +1,5 @@
-import type { Item, WorkRecord } from '@shared/types';
+import { criterionProof, decisionGroups } from '@shared/record-view';
+import type { CriterionRecord, Item, WorkRecord } from '@shared/types';
 import { Check, RotateCcw } from 'lucide-react';
 import { DraftBlock } from '@/components/draft-block';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
@@ -7,12 +8,20 @@ import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { ASKED, HUMAN_ACTION, UNASKED } from '@/lib/glossary';
+import {
+  CHECK_LABEL,
+  DECISION_GROUP,
+  DONE_WHEN,
+  MET_BY,
+  MET_WITHOUT_CHECK,
+} from '@/lib/glossary-checks';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { ACTION_KIND, AUTHOR_LABEL, MARK_ANSWERED, MARK_DONE, REOPEN } from '@/lib/glossary-todo';
 import { KIND_LABEL } from '@/lib/kinds';
 import { menuIn } from '@/lib/modes';
 import { todoMenu, todoViewOf } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
+import { labelOf } from '@/lib/verified';
 import { TODO_ICONS } from '../todo/todo-row';
 import type { TodoRunItem } from '../todo/todo-run';
 import { useExhibitContext } from './exhibit-context';
@@ -74,8 +83,53 @@ function StateChip({ record }: { record: WorkRecord }) {
   );
 }
 
+/** The session's records together, for what one of them says about another. */
+export interface RecordContext {
+  records: readonly WorkRecord[];
+  /** Whether a check could name its criteria when the session ran (SessionWork.checksLinked). */
+  checksLinked: boolean;
+}
+
+/** What will show a criterion met, and what did: its check (a link to it) or the owner's word. */
+function CriterionDetails({ record, all }: { record: CriterionRecord; all: RecordContext }) {
+  const proof = criterionProof(record, all.records);
+  return (
+    <>
+      {record.doneWhen && (
+        <p className="break-words">
+          <span className="text-muted-foreground">{DONE_WHEN}: </span>
+          {record.doneWhen}
+        </p>
+      )}
+      {proof?.by === 'check' && (
+        <p className="break-words">
+          <span className="text-muted-foreground">{MET_BY}: </span>
+          <a href={`#record-${proof.check.id}`} className="no-underline hover:underline">
+            {proof.check.text}
+          </a>
+          <span className="text-muted-foreground"> ({CHECK_LABEL[labelOf(proof.check)]})</span>
+        </p>
+      )}
+      {proof?.by === 'owner' && (
+        <p className="break-words">
+          <span className="text-muted-foreground">
+            {HUMAN_ACTION[proof.record.category] ?? proof.record.category}:{' '}
+          </span>
+          {proof.record.text}
+        </p>
+      )}
+      {(proof?.by === 'reason' || (proof?.by === 'none' && all.checksLinked)) && (
+        <p className="break-words text-muted-foreground">
+          {MET_WITHOUT_CHECK}
+          {proof.by === 'reason' && `: ${proof.why}`}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** The record's own fields, in a sentence or two each. */
-function Details({ record }: { record: WorkRecord }) {
+function Details({ record, all }: { record: WorkRecord; all: RecordContext }) {
   const line = (label: string, text: string | null | undefined) =>
     text ? (
       <p>
@@ -84,6 +138,8 @@ function Details({ record }: { record: WorkRecord }) {
       </p>
     ) : null;
   switch (record.kind) {
+    case 'criterion':
+      return <CriterionDetails record={record} all={all} />;
     case 'decision':
       return (
         <>
@@ -186,10 +242,12 @@ export function Evidence({
  */
 export function RecordList({
   records,
+  all,
   items,
   todo = null,
 }: {
   records: readonly WorkRecord[];
+  all: RecordContext;
   items: ReadonlyMap<number, Item>;
   todo?: SessionTodo | null;
 }) {
@@ -269,7 +327,7 @@ export function RecordList({
                 )}
               </div>
               <div className="grid gap-1 pl-0.5 leading-5">
-                <Details record={record} />
+                <Details record={record} all={all} />
               </div>
               <Evidence ids={record.evidence} items={items} />
               <p className="text-muted-foreground text-xs">
@@ -293,5 +351,37 @@ export function RecordList({
         </RowMenu>
       )}
     </>
+  );
+}
+
+/**
+ * The session's decisions: the facts it checked first, then what it chose, then what it saw and
+ * left out, each group under a small heading. A session with choices only has no heading: the
+ * row's name says what they are.
+ */
+export function DecisionList({
+  records,
+  all,
+  items,
+}: {
+  records: readonly WorkRecord[];
+  all: RecordContext;
+  items: ReadonlyMap<number, Item>;
+}) {
+  const groups = decisionGroups(records);
+  if (groups.every((g) => g.group === 'decisions')) {
+    return <RecordList records={records} all={all} items={items} />;
+  }
+  return (
+    <div className="grid gap-5">
+      {groups.map((g) => (
+        <section key={g.group} aria-label={DECISION_GROUP[g.group]}>
+          <h4 className="mb-2 font-medium text-muted-foreground text-sm">
+            {DECISION_GROUP[g.group]}
+          </h4>
+          <RecordList records={g.records} all={all} items={items} />
+        </section>
+      ))}
+    </div>
   );
 }
