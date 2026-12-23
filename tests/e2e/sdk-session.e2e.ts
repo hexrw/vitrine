@@ -19,6 +19,7 @@ import type {
   StartOptionsResponse,
 } from '../../src/shared/types.ts';
 import { hostedHeaders, hostedSessions } from './hosted.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 const NAME = 'Notes without a terminal';
 const KIND = 'Runs through the Agent SDK';
@@ -188,8 +189,7 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     const asleep = chat.locator('[data-chat-asleep]');
     await expect(asleep).toHaveCount(0);
     await page.route('**/api/hosted-sessions', async (route) => {
-      const asked = { ...route.request().headers(), 'sec-fetch-site': 'same-origin' };
-      const answer = await route.fetch({ headers: asked });
+      const answer = await wholeAnswer(route, { 'sec-fetch-site': 'same-origin' });
       const list = (await answer.json()) as HostedSessionsResponse;
       for (const s of list.sessions) if (s.id === id && s.state === 'exited') s.state = 'sleeping';
       await route.fulfill({ response: answer, json: list });
