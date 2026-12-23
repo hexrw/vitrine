@@ -563,7 +563,6 @@ export const HOOKS = {
   /** From a terminal: every hook of Vitrine's, these two among them. */
   terminal: 'Or, in a terminal on this machine (installs all of Vitrine’s hooks):',
   copy: 'Copy the command',
-  copied: 'Command copied',
   /** When a reply still comes whole although they are in place. */
   stillWhole: 'If a reply still comes a block at a time',
   causes: [

@@ -385,6 +385,14 @@ test('the classifier’s and the vault’s switches show; the last group ends wi
   const uninstall = main.locator('[data-uninstall]');
   await expect(uninstall.getByRole('button')).toBeVisible();
   await expect(main.getByText('vitrine uninstall', { exact: true })).toBeVisible();
+  // A copy the browser refuses says so, with the text to copy by hand.
+  await page.evaluate(() => {
+    document.execCommand = () => false;
+    navigator.clipboard.writeText = () => Promise.reject(new Error('refused'));
+  });
+  await uninstall.getByRole('button').click();
+  const refused = page.locator('[data-sonner-toast]').filter({ hasText: 'refused the clipboard' });
+  await expect(refused).toContainText('vitrine uninstall');
 });
 
 test('the group index: every group, a jump by mouse and by key lands in the group', async ({

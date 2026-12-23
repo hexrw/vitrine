@@ -4,15 +4,16 @@
 // reply from coming line by line. The chat's note links here.
 import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, Copy, Download } from 'lucide-react';
-import { toast } from 'sonner';
 import { chatHooksQuery } from '@/api/chat';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useInstallHooks } from '@/features/chat/hooks-note';
 import { isPairedDevice } from '@/features/remote/caller';
+import { copyText } from '@/features/terminal/clipboard';
 import { useNow } from '@/hooks/use-now';
 import { ago, stamp } from '@/lib/format';
 import { HOOKS } from '@/lib/glossary-chat';
+import { ROW_MENU } from '@/lib/glossary-menus';
 import { REMOTE } from '@/lib/glossary-remote';
 import { matchesText } from '@/lib/settings-page';
 import { Group, Row } from './settings-group';
@@ -32,11 +33,7 @@ export function ChatHooksSection({ anchor, query = '' }: { anchor?: string; quer
   const state = useQuery(chatHooksQuery).data;
   const install = useInstallHooks();
   const now = useNow();
-  const copy = () =>
-    navigator.clipboard.writeText(state?.command ?? 'vitrine hooks install').then(
-      () => toast.success(HOOKS.copied),
-      () => undefined,
-    );
+  const copy = () => copyText(state?.command ?? 'vitrine hooks install', ROW_MENU.what.command);
   return (
     <Group title={HOOKS.title} description={HOOKS.about} anchor={anchor}>
       {!state ? (

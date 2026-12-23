@@ -143,6 +143,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
   const noScreen = screenless(s);
   const look = hostedLook(s);
   const removal = removeWords(s);
+  const copyWords = ctx.away ? ROW_MENU.onMac : ROW_MENU;
   const entries: (MenuEntry<SessionAction> | null)[] = [
     // open and view
     ctx.open && running
@@ -319,12 +320,17 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
         { id: 'copyId', label: ROW_MENU.copyIn.id, name: ROW_MENU.copyId, group: 'copy' },
         {
           id: 'copyResume',
-          label: ROW_MENU.copyIn.resume,
-          name: ROW_MENU.copyResume,
+          label: copyWords.copyIn.resume,
+          name: copyWords.copyResume,
           group: 'copy',
           disabled: s.claudeSessionId ? null : ROW_MENU.noClaudeSession,
         },
-        { id: 'copyPath', label: ROW_MENU.copyIn.path, name: ROW_MENU.copyPath, group: 'copy' },
+        {
+          id: 'copyPath',
+          label: copyWords.copyIn.path,
+          name: copyWords.copyPath,
+          group: 'copy',
+        },
       ],
     },
     // destructive, last: Remove terminal takes the terminal (removeWords: what it does for one
@@ -763,13 +769,19 @@ export type PageAction =
  */
 export function pageMenu(
   s: Pick<Session, 'archived' | 'prUrl'>,
-  offer: { rename: boolean; resume: boolean; carryOn?: boolean },
+  offer: { rename: boolean; resume: boolean; carryOn?: boolean; away?: boolean },
 ): MenuEntry<PageAction>[] {
   const entries: (MenuEntry<PageAction> | null)[] = [
     offer.rename
       ? { id: 'rename', label: TERMINAL.rename, group: 'organise', shortcut: 'session.rename' }
       : null,
-    offer.resume ? { id: 'copyResume', label: ROW_MENU.copyResume, group: 'copy' } : null,
+    offer.resume
+      ? {
+          id: 'copyResume',
+          label: (offer.away ? ROW_MENU.onMac : ROW_MENU).copyResume,
+          group: 'copy',
+        }
+      : null,
     { id: 'copyLink', label: ROW_MENU.copyLink, group: 'copy' },
     isHttpUrl(s.prUrl) ? { id: 'openPr', label: ROW_MENU.openPr, group: 'open' } : null,
     { id: 'changeIcon', label: ROW_MENU.changeIcon, group: 'organise' },

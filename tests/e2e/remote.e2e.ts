@@ -203,6 +203,19 @@ test('On a paired device the vault’s page says that it opens only on the Mac, 
   await expect(more.getByText('Vault')).toHaveCount(0);
 });
 
+test('On a paired phone the resume command is named for a terminal on the Mac', async ({
+  page,
+  baseURL,
+}) => {
+  await asDevice(page, baseURL);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${DEVICE_ORIGIN}/s/${SESSIONS.checkout.id}`);
+  await page.locator('[data-session-menu]').click();
+  await expect(
+    page.getByRole('dialog').getByText('Copy resume command, for a terminal on the Mac'),
+  ).toBeVisible();
+});
+
 test('On a paired device Settings says that notifications show on the Mac', async ({
   page,
   baseURL,

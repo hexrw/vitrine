@@ -23,6 +23,7 @@ import { api } from '@/api/client';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { boardQuery } from '@/api/queries';
 import { MenuEntries, RowMenu, type RowMenuControl } from '@/components/row-menu';
+import { isPairedDevice } from '@/features/remote/caller';
 import type { BoardEntry } from '@/lib/board';
 import { answerOnCard } from '@/lib/board-answer';
 import { type CardAction, cardMenu } from '@/lib/board-menu';
@@ -133,7 +134,7 @@ export default function CardMenu({
     <RowMenu menu={control} label={(entry) => ROW_MENU.menuFor(nameOf(entry))}>
       {(entry) => (
         <MenuEntries<CardAction>
-          entries={cardMenu(entry, { hostedId: hostedOf(entry) })}
+          entries={cardMenu(entry, { hostedId: hostedOf(entry), away: isPairedDevice() })}
           run={(id) => run(entry, id)}
           icons={
             {
