@@ -423,10 +423,9 @@
 :root {
   --list-title-size: 0.8125rem;
   --list-title-lh: calc(var(--spacing) * 4.25);
-  --list-line-size: 0.6875rem;
-  --list-line-lh: calc(var(--spacing) * 3.5);
+  --list-line-size: 0.75rem;
+  --list-line-lh: calc(var(--spacing) * 3.75);
   --list-line-h: calc(var(--spacing) * 3.75);
-  --list-meter-size: 0.65625rem;
   --list-mark: calc(var(--spacing) * 5.5);
   --list-mark-x: calc(var(--spacing) * 3.5);
   --list-indent: calc(var(--spacing) * 10.5);
@@ -438,7 +437,7 @@
   --list-handle-h: calc(var(--spacing) * 6);
   --list-heading-h: calc(var(--spacing) * 5);
   --list-heading-size: 0.75rem;
-  --list-count-size: 0.6875rem;
+  --list-count-size: 0.75rem;
   --list-heading-button: calc(var(--spacing) * 5);
   --list-button-h: calc(var(--spacing) * 7);
   --list-segment-h: calc(var(--spacing) * 6);
@@ -464,7 +463,6 @@
   --list-line-size: 0.75rem;
   --list-line-lh: calc(var(--spacing) * 4);
   --list-line-h: calc(var(--spacing) * 4.5);
-  --list-meter-size: 0.6875rem;
   --list-mark: calc(var(--spacing) * 7);
   --list-mark-x: calc(var(--spacing) * 4);
   --list-indent: calc(var(--spacing) * 13);
@@ -1826,7 +1824,6 @@
 :root[data-sidebar-variant="a"] [data-column-list] [data-row-room],
 :root[data-sidebar-variant="a"] [data-column-list] [data-row-state],
 :root[data-sidebar-variant="a"] [data-column-list] [data-row-facts],
-:root[data-sidebar-variant="a"] [data-column-list] [data-row-context],
 :root[data-sidebar-variant="a"] [data-column-list] [data-browser-badge] {
   display: none;
 }

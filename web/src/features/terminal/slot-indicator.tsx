@@ -93,7 +93,7 @@ export function SlotRowMark({ role }: { role: SlotRole }) {
   const long = holds ? SLOT.rowHoldsLong : SLOT.rowWaitsLong(role.place);
   return (
     <span
-      title={long}
+      title={`${long}\n${SLOT.about}`}
       data-slot-role={role.role}
       className={cn(
         'inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full px-1.5 font-semibold text-xs leading-none',

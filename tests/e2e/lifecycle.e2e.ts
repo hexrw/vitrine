@@ -91,7 +91,10 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
     const rows = nav.locator('[data-session-link]');
     const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
-    await expect(rows.filter({ hasText: 'Gamma notes' })).toContainText('Sleeping, stopped by you');
+    // The row says that it sleeps; why is in its description (its tooltip).
+    const asleep = rows.filter({ hasText: 'Gamma notes' });
+    await expect(asleep.locator('[data-row-state]')).toHaveText('Sleeping');
+    await expect(asleep).toHaveAccessibleDescription(/^Sleeping, stopped by you, /);
 
     // j and k move the choice over sleeping rows: each shows its last screen, none wakes.
     const order = await rows.evaluateAll((links) =>
@@ -163,7 +166,8 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
     // and asleep: its bar says why, with Bring back in place of Wake. Bring back brings it back.
     const archivedToggle = nav.getByRole('button', { name: /^Archived, \d+$/ });
     await archivedToggle.click();
-    await expect(rowOf(second)).toContainText('Archived by you');
+    await expect(rowOf(second).locator('[data-row-state]')).toHaveText('Archived');
+    await expect(rowOf(second)).toHaveAccessibleDescription(/^Archived by you, /);
     await rowOf(second).click();
     const note = page.locator('[data-ended-note]');
     await expect(note).toContainText('Archived by you');

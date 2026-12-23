@@ -283,7 +283,7 @@ test('the list is compact by default; List density in Settings makes it comforta
     expect(await size()).toEqual({
       row: 34,
       title: '13px',
-      line: '11px',
+      line: '12px',
       mark: 22,
       markTop: 6,
       heading: 20,

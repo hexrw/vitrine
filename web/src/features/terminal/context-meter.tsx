@@ -55,7 +55,7 @@ export function ContextMeter({
     <span
       role="img"
       aria-label={label}
-      title={label}
+      title={`${label}\n${CONTEXT.why}`}
       data-context-meter={figure.step}
       className={cn(
         'inline-flex shrink-0 items-center gap-1 font-medium text-xs tabular-nums leading-none',

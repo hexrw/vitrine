@@ -181,7 +181,10 @@ test('two-line rows: the title alone, the state in words, the context, no pull r
     await route.fulfill({ response: res, json: body });
   });
   const s = await setup(page);
+  // A row shows the context from the first compaction reminder on: here 50%, below the big one's.
+  await page.request.patch('/api/settings', { data: { compactRemindAt: 50 } });
   try {
+    await page.goto('/sessions');
     const big = row(page, SESSIONS.big.title);
     await expect(big).toBeVisible({ timeout: 30_000 });
 
@@ -191,15 +194,22 @@ test('two-line rows: the title alone, the state in words, the context, no pull r
     await expect(title).toHaveAttribute('title', /Pull request #42/);
     await expect(big).not.toContainText('#42');
 
-    // Line 2: the state in words, then the context figure with its exact numbers.
+    // Line 2: the state in words, two facts at most, here the context with its exact numbers.
     const line = big.locator('[data-row-line]');
     await expect(line.locator('[data-row-state]')).toHaveText(/^(Idle|Working|Starting)/);
     const meter = big.getByRole('img', { name: /^Context 571,204 of [\d,]+ tokens, \d+%$/ });
     await expect(meter).toBeVisible();
     await expect(meter).toHaveText('571k');
+    expect(await big.locator('[data-row-facts] > *').count()).toBeLessThanOrEqual(2);
     // Unknown: nothing, never a zero.
     await expect(row(page, FRESH).locator('[data-context-meter]')).toHaveCount(0);
-    await expect(row(page, SESSIONS.small.title).locator('[data-context-meter]')).toHaveText('42k');
+    // Below the reminder: not on the row, but in its description and its tooltip.
+    const calm = row(page, SESSIONS.small.title);
+    await expect(calm.locator('[data-context-meter]')).toHaveCount(0);
+    await expect(calm.locator('[data-session-link]')).toHaveAccessibleDescription(
+      /Context 42,000 of [\d,]+ tokens, \d+%/,
+    );
+    await expect(calm.locator('[data-row-line]')).toHaveAttribute('title', /Context 42,000 of /);
 
     // The title alone above line 2; running rows are shaded.
     const [titleBox, lineBox] = [await title.boundingBox(), await line.boundingBox()];
@@ -240,6 +250,7 @@ test('two-line rows: the title alone, the state in words, the context, no pull r
     expect(sideways).toBe(0);
     expect(problems).toEqual([]);
   } finally {
+    await page.request.patch('/api/settings', { data: { compactRemindAt: 60 } });
     await page.unroute('**/api/hosted-sessions');
     await s.cleanup();
   }

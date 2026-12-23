@@ -249,6 +249,8 @@ export const CACHE = {
   cached: (n: string) => `${n} tokens cached`,
   reread: (n: string) => `next prompt re-reads ${n} tokens`,
   underMinute: 'under a minute',
+  /** What the ring is, for someone who never heard of a prompt cache: under its words on hover. */
+  why: 'Claude reads a conversation cheaply only for a while after its last message; after that, the next message pays for all of it again.',
   /** The order that puts the caches closest to expiring first. */
   order: 'Cache: soonest to expire',
   /** The filter that keeps the sessions whose cache is alive. */
@@ -328,6 +330,8 @@ export const HEAVY = {
   factor: (times: string) => `${times}x usual`,
   label: (factor: string) => `Heavy use: ${factor} for your sessions`,
   agentLabel: (factor: string) => `Heavy use: a subagent at ${factor} for its kind`,
+  /** What the flame means, under its words on hover. */
+  why: 'It uses far more tokens than your sessions usually do, so your plan’s limits come sooner.',
 };
 
 /**
