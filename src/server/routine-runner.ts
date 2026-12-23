@@ -20,7 +20,7 @@
 
 import { and, asc, eq, lte } from 'drizzle-orm';
 import type { Db } from '../core/db.ts';
-import { getHosted, liveRecordOf } from '../core/hosted.ts';
+import { getHosted, hasTerminal, liveRecordOf } from '../core/hosted.ts';
 import { raiseNotification } from '../core/inbox.ts';
 import { markSlept } from '../core/lifecycle.ts';
 import { timePrefs } from '../core/reminders.ts';
@@ -591,7 +591,9 @@ export class RoutineRunner {
       return true;
     }
     const rec = liveRecordOf(row, this.#live());
-    const changedSince = (rec?.statusAt ?? 0) > turnFrom;
+    // Through the Agent SDK a turn runs from the prompt on, and the daemon says so at once: idle a
+    // minute later, it ended between two ticks, whatever a live file says of it.
+    const changedSince = !hasTerminal(row) || (rec?.statusAt ?? 0) > turnFrom;
     const idle = status === 'idle';
     const ended = idle && (busyAt !== null || (changedSince && now - turnFrom >= QUIET_TURN_MS));
     if (ended) {

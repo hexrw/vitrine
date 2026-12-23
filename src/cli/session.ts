@@ -60,6 +60,7 @@ import type {
   SessionStatus,
 } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
+import { lastSaid, sdkSeen } from './hosted-status.ts';
 
 const ID_ARG = {
   name: 'id',
@@ -636,6 +637,8 @@ async function takenUp(
   for (;;) {
     const row = getHosted(db, id);
     if (row?.state !== 'running') return true;
+    // Without a terminal the daemon's answer says it: the message is Claude's, or in its queue.
+    if (!hasTerminal(row)) return true;
     const live = liveRecordOf(row, readLive());
     const status = statusOf(live);
     if (status === 'busy' || status === 'waiting') return true;
@@ -715,7 +718,7 @@ async function waitFor(
   const end = started + timeout;
   let left = false;
   for (;;) {
-    const seen = observe(db, id);
+    const seen = (await sdkSeen(db, id)) ?? observe(db, id);
     if (seen.state === 'gone' || seen.state === 'exited') return seen.state;
     if (!until.has(seen.state)) left = true;
     else {
@@ -739,7 +742,9 @@ async function finishWait(
   next: boolean,
 ): Promise<void> {
   const state = await waitFor(db, id, until, timeout, next);
-  if (state === 'timeout') die(`timed out (${stateNow(db, id)})`, 1);
+  if (state === 'timeout') {
+    die(`timed out (${(await sdkSeen(db, id))?.state ?? stateNow(db, id)})`, 1);
+  }
   if (state === 'gone') die('the session was removed', 1);
   if (state === 'exited' && !until.has('exited')) die('the session exited', 1);
   console.log(state);
@@ -760,7 +765,8 @@ async function readCommand(input: Input): Promise<void> {
   // Without a terminal it is Claude's last reply, with no box or status lines to leave out.
   const text =
     input.flag('conversation') && hasTerminal(row) ? conversationText(result.text) : result.text;
-  if (text) console.log(text);
+  const said = text || lastSaid(open(), row);
+  if (said) console.log(said);
 }
 
 async function stopCommand(input: Input): Promise<void> {

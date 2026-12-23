@@ -1,7 +1,7 @@
 // Sessions through the Agent SDK on the terminal bridge's routes, with the fake daemon: what a new
 // session runs in (the setting, the daemon, the permission mode, the folder's trust), what needs a
 // terminal refused in words without asking the daemon for a screen, Send now, a queued message
-// taken back, cards answered by the route, the list; then the command's flags and the reader of
+// taken back, Continue and Compact, cards answered by the route, the list; then the command's flags and the reader of
 // Claude Code's record of trusted folders. Nothing runs claude.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -15,6 +15,7 @@ import { folderTrusted } from '../src/core/folder-trust.ts';
 import { createHosted, deleteHosted, type HostedRow, updateHosted } from '../src/core/hosted.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { SDK_FEATURE, SDK_NO_TERMINAL, SDK_NOT_YET } from '../src/daemon/protocol.ts';
+import { CONTINUE_PROMPT } from '../src/daemon/restart.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { NOW_NEEDS_SDK, QUEUE_NEEDS_SDK } from '../src/server/chat-routes.ts';
 import { SdkSessions } from '../src/server/sdk-sessions.ts';
@@ -22,7 +23,7 @@ import { startKind } from '../src/server/start-kind.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
 import { RESTART_FIRST, SDK_NOT_TRUSTED, SDK_OFF } from '../src/shared/start-options.ts';
 import type { HostedSession } from '../src/shared/types.ts';
-import { heldRequest, SdkDaemonFake } from './sdk-daemon-fake.ts';
+import { FAKE_WAITS, heldRequest, SdkDaemonFake } from './sdk-daemon-fake.ts';
 
 // Its real path, as Claude Code records a folder (macOS links its temporary folder).
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-sdk-routes-')));
@@ -245,6 +246,48 @@ describe('what needs a terminal', () => {
   test('a stop interrupts it by a lone Esc', async () => {
     expect((await ask('POST', `/${row.id}/chat/stop`)).status).toBe(200);
     expect(daemon.calls('send')[0]?.params).toEqual({ id: row.id, data: '\x1b' });
+  });
+});
+
+describe('its life cycle, with no screen asked for', () => {
+  test('cut off by a forced restart: marked, and Continue goes in as a message', async () => {
+    const at = Date.now();
+    const cut = { startedAt: at, restartResumedAt: at, cutBusy: 1, promptedAt: at - 1000 };
+    const marked = updateHosted(db, row.id, cut) ?? row;
+    daemon.add(marked);
+    const { body } = await ask('GET', '');
+    const listed = (body.sessions as HostedSession[]).find((s) => s.id === row.id);
+    expect(listed).toMatchObject({ backing: 'chat', cutBusy: true, status: 'idle' });
+    expect((await ask('POST', `/${row.id}/continue`)).status).toBe(200);
+    expect(daemon.prompts(row.id)).toEqual([CONTINUE_PROMPT]);
+    // A request still held is answered on its card, never by a prompt.
+    daemon.hold(row.id, heldRequest({ requestId: 'req-1' }));
+    const refused = await ask('POST', `/${row.id}/continue`);
+    expect([refused.status, refused.body.error]).toEqual([409, FAKE_WAITS]);
+    expect(daemon.screenCalls()).toEqual([]);
+  });
+
+  test('Compact from its menu: /compact with its focus while idle, refused in words otherwise', async () => {
+    const compact = async () => {
+      const { status, body } = await ask('POST', `/${row.id}/compact`, { focus: 'the cart' });
+      return { status, error: body.error };
+    };
+    daemon.say(row.id, { turn: true });
+    expect(await compact()).toMatchObject({
+      status: 409,
+      error: 'it is working: compact it once it is idle',
+    });
+    daemon.hold(row.id, heldRequest({ requestId: 'req-1' }));
+    expect(await compact()).toMatchObject({
+      status: 409,
+      error: 'it waits on you: answer it first',
+    });
+    daemon.settle(row.id, 'req-1', 'answered');
+    daemon.say(row.id, { turn: false });
+    expect(daemon.calls('prompt')).toEqual([]);
+    expect((await compact()).status).toBe(200);
+    expect(daemon.prompts(row.id)).toEqual(['/compact the cart']);
+    expect(daemon.screenCalls()).toEqual([]);
   });
 });
 

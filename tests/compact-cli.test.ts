@@ -1,6 +1,6 @@
 // `vitrine compact` in each place a session can run: a terminal of the session daemon (a daemon
-// process and the fake claude, which compacts as Claude Code does), a herdr pane (a fake herdr),
-// and anywhere else; and the handoff the command takes and saves itself (a here-document, a file).
+// process and the fake claude, which compacts as Claude Code does), a session without one (the
+// fake daemon of the Agent SDK's sessions), a herdr pane (a fake herdr), and anywhere else; and the handoff the command takes and saves itself (a here-document, a file).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import {
   chmodSync,
@@ -14,9 +14,11 @@ import { basename, dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { type CompactRequest, listRequests } from '../src/core/compact-store.ts';
 import { open } from '../src/core/db.ts';
+import { createHosted, type HostedRow, updateHosted } from '../src/core/hosted.ts';
 import * as t from '../src/core/schema.ts';
 import type { HostedSession } from '../src/shared/types.ts';
 import { child } from './run-cli.ts';
+import { heldRequest, SdkDaemonFake } from './sdk-daemon-fake.ts';
 import { type Daemon, MAIN, sandbox, startDaemon, until, vitrine } from './sessions-env.ts';
 
 setDefaultTimeout(60_000);
@@ -230,6 +232,92 @@ describe('in a terminal of the session daemon', () => {
     expect(big.err).toContain('at most');
     expect(requestOf('delta-1')).toBeUndefined();
     expect(existsSync(join(cwd, '.claude', 'handoffs'))).toBe(false);
+  });
+});
+
+describe('in a session through the Agent SDK', () => {
+  let sdk: SdkDaemonFake;
+  beforeAll(() => {
+    sdk = new SdkDaemonFake(join(box.root, 'sdk.sock'));
+  });
+  afterAll(() => sdk.stop());
+
+  /** One in the middle of a turn, with what its own Bash tool has in the environment. */
+  function working(name: string) {
+    const cwd = folder(name);
+    const sid = crypto.randomUUID();
+    const made = createHosted(db, {
+      cwd,
+      title: name,
+      state: 'running',
+      origin: 'new',
+      claudeSessionId: sid,
+    });
+    const row = updateHosted(db, made.id, { backing: 'chat', pid: process.pid }) as HostedRow;
+    sdk.add(row, { turn: true });
+    const env = {
+      VITRINE_TERMINAL: row.id,
+      CLAUDE_CODE_SESSION_ID: sid,
+      VITRINE_SESSIONS_SOCKET: sdk.socket,
+    };
+    return { row, sid, cwd, env };
+  }
+
+  test('waits for the turn by the daemon’s word, never while a request is held, then continues', async () => {
+    const { row, sid, cwd, env } = working('theta');
+    const asked = await asSession(
+      ['compact', 'theta: tests next', '--continue'],
+      cwd,
+      env,
+      '# Handoff: theta\n',
+    );
+    expect(asked.code).toBe(0);
+    expect(asked.out).toContain(`Compaction scheduled (Vitrine session ${row.id})`);
+    await Bun.sleep(1500);
+    expect(sdk.prompts(row.id)).toEqual([]);
+    sdk.hold(row.id, heldRequest({ requestId: 'req-1' }));
+    sdk.say(row.id, { turn: false });
+    await Bun.sleep(1500);
+    expect(sdk.prompts(row.id)).toEqual([]);
+    sdk.settle(row.id, 'req-1', 'answered');
+    await until(() => sdk.prompts(row.id).length === 1, 'the /compact');
+    expect(sdk.prompts(row.id)).toEqual(['/compact theta: tests next']);
+    // The compaction ends its turn, with its boundary in the transcript.
+    const dir = join(box.claudeDir, 'projects', 'theta');
+    mkdirSync(dir, { recursive: true });
+    const boundary = {
+      type: 'system',
+      subtype: 'compact_boundary',
+      isSidechain: false,
+      compactMetadata: { trigger: 'manual', preTokens: 250_000, postTokens: 30_000 },
+      timestamp: new Date().toISOString(),
+      sessionId: sid,
+    };
+    writeFileSync(join(dir, `${sid}.jsonl`), `${JSON.stringify(boundary)}\n`);
+    sdk.say(row.id, { turn: false });
+    expect(await settled(sid, 'continued', 'failed')).toMatchObject({
+      state: 'continued',
+      host: 'vitrine',
+      target: row.id,
+    });
+    expect(sdk.prompts(row.id)[1]).toBe('Continue from the handoff.');
+    expect(sdk.screenCalls()).toEqual([]);
+  });
+
+  test('a /compact that ends its turn with no compaction: given up on, nothing more sent', async () => {
+    const { row, sid, cwd, env } = working('iota');
+    sdk.say(row.id, { turn: false });
+    const quick = { ...env, VITRINE_COMPACT_TAKEN_UP_MS: '1000' };
+    const args = ['compact', 'iota', '--continue', '--no-handoff'];
+    expect((await asSession(args, cwd, quick)).code).toBe(0);
+    await until(() => sdk.prompts(row.id).length === 1, 'the /compact');
+    // It still works on it: waited for past that time.
+    await Bun.sleep(2000);
+    expect(requestOf(sid)?.state).toBe('compacting');
+    sdk.say(row.id, { turn: false });
+    expect((await settled(sid, 'failed')).reason).toBe('the /compact was not taken up');
+    expect(sdk.prompts(row.id)).toHaveLength(1);
+    expect(sdk.screenCalls()).toEqual([]);
   });
 });
 

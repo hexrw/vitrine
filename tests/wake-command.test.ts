@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
-import { createHosted } from '../src/core/hosted.ts';
+import { createHosted, updateHosted } from '../src/core/hosted.ts';
 import { DAY, MINUTE } from '../src/core/schedule.ts';
 import {
   addRun,
@@ -104,6 +104,20 @@ afterAll(() => {
 });
 
 describe('setting one', () => {
+  test('from a session through the Agent SDK: for that session, as from one in a terminal', async () => {
+    clear();
+    context(412_000);
+    updateHosted(db, hostedId, { backing: 'chat' });
+    try {
+      const r = await asSession(['--in', '2h', 'Check whether the deploy finished']);
+      expect(r.code).toBe(0);
+      expect(r.out).toContain('This session sleeps when your turn ends.');
+      expect(getSchedule(db, idOf(r.out))).toMatchObject({ action: 'wake', targetId: hostedId });
+    } finally {
+      updateHosted(db, hostedId, { backing: 'terminal' });
+    }
+  });
+
   test('under the threshold with the cache gone by then: as it is, sleeps, and says what it re-reads', async () => {
     clear();
     context(412_000);

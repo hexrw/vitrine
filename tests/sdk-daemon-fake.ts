@@ -90,10 +90,14 @@ export const heldRequest = (over: Partial<SdkHeld> & { requestId: string }): Sdk
 export class SdkDaemonFake {
   features: string[] = ['wake-queue', 'model', 'start-options', SDK_FEATURE];
   startedAt = 1;
+  /** What `read` answers: the last reply it still knows. */
+  said = 'Its last reply.';
   /** Methods answered as an older daemon does. */
   readonly unknown = new Set<string>();
   /** Why a call is answered `ok: false` (`prompt`: refused with 409), by method. */
   readonly refuses = new Map<string, string>();
+  /** Makes the record of a session it is told to create, which it then runs; null: it keeps none. */
+  creates: ((params: CreateParams) => HostedRow) | null = null;
   /** Every call, in order. */
   readonly asked: Asked[] = [];
   /** Every attach, in order. */
@@ -312,7 +316,7 @@ export class SdkDaemonFake {
         }
         return { sent: 1 };
       case 'read':
-        return { text: 'Its last reply.', cols: 80, rows: 24, state: s.session.state, draft: null };
+        return { text: this.said, cols: 80, rows: 24, state: s.session.state, draft: null };
       case 'sdkPending':
         return { requests: s.held, seq: s.seq, state: s.state };
       case 'sdkSince': {
@@ -356,6 +360,10 @@ export class SdkDaemonFake {
   }
 
   #created(params: CreateParams): HostedSession {
+    if (this.creates) {
+      const row = this.creates(params);
+      return this.#listed(this.add(row, { turn: Boolean(params.prompt) }));
+    }
     const id = `fake-${this.calls('create').length}`;
     return {
       id,
