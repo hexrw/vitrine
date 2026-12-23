@@ -11,8 +11,8 @@ import { CliError } from '../src/cli/args.ts';
 import { startOptionsOf } from '../src/cli/session.ts';
 import { TERMINAL_ENV } from '../src/core/hosted.ts';
 import { parseSettingsPatch } from '../src/core/settings.ts';
-import { claudeArgs, directArgv, planLaunch, terminalArgv } from '../src/daemon/launch.ts';
 import { FEATURES } from '../src/daemon/daemon.ts';
+import { claudeArgs, directArgv, planLaunch, terminalArgv } from '../src/daemon/launch.ts';
 import {
   backingRefusal,
   SDK_FEATURE,
