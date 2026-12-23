@@ -177,6 +177,12 @@ function fileOf(hostedId: string, name: string): string | null {
   return existsSync(path) ? path : null;
 }
 
+/** An attachment's size in bytes, without reading it; null when it is not kept (any more). */
+export function attachmentSize(hostedId: string, name: string): number | null {
+  const path = fileOf(hostedId, name);
+  return path ? statSync(path).size : null;
+}
+
 /** An attached image, for the conversation's thumbnail: images only, by their bytes. */
 export function attachmentImage(
   hostedId: string,

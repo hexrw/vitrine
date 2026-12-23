@@ -8,7 +8,7 @@
 // they are (409). A paired device may use both, but puts a session only in a mode that asks more
 // (remoteModeRefusal, src/shared/sdk-control.ts); nobody puts one in bypassPermissions.
 import type { Hono } from 'hono';
-import { attachmentImage } from '../core/attachments.ts';
+import { attachmentImage, attachmentSize } from '../core/attachments.ts';
 import type { Db } from '../core/db.ts';
 import { findHosted, HostedError, hasTerminal } from '../core/hosted.ts';
 import { unarchive } from '../core/lifecycle.ts';
@@ -68,15 +68,20 @@ function controlOf(method: unknown, value: unknown): SdkControlCall | string {
 
 /** The message's blocks: its text (when there is any), then its images in their order. */
 function blocksOf(id: string, text: string, names: readonly string[]): SdkContentBlock[] {
-  const images: { type: (typeof PROMPT_IMAGE_TYPES)[number]; bytes: Buffer }[] = [];
-  for (const name of names) {
+  const sizes = names.map((name) => {
+    const size = attachmentSize(id, name);
+    if (size === null) throw new HostedError(NO_SUCH_IMAGE, 409);
+    return size;
+  });
+  // Before any of them is read.
+  const why = imagesRefusal(sizes);
+  if (why) throw new HostedError(`${why}.`, 400);
+  const images = names.map((name) => {
     const image = attachmentImage(id, name);
     const type = PROMPT_IMAGE_TYPES.find((t) => t === image?.type);
     if (!image || !type) throw new HostedError(NO_SUCH_IMAGE, 409);
-    images.push({ type, bytes: image.bytes });
-    const why = imagesRefusal(images.map((i) => i.bytes.length));
-    if (why) throw new HostedError(`${why}.`, 400);
-  }
+    return { type, bytes: image.bytes };
+  });
   return [
     ...(text.trim() ? [{ type: 'text' as const, text }] : []),
     ...images.map(({ type, bytes }) => ({
