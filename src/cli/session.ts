@@ -24,6 +24,7 @@ import {
 import { dropForRemoved } from '../core/lifecycle.ts';
 import { localUrl } from '../core/paths.ts';
 import { withSelfReasons } from '../core/self-control.ts';
+import { withThreads } from '../core/session-links.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
@@ -226,6 +227,8 @@ async function listCommand(input: Input): Promise<void> {
     const rec = elsewhere(s);
     return { ...s, liveElsewhere: !!rec, liveWhere: rec ? whereOf(rec) : null };
   });
+  // Which were branched from another session, and from which (its id in the fourth column).
+  sessions = withThreads(db, sessions);
   // By what they run in; the archived ones are then counted among those.
   if (sdk || terminal) sessions = sessions.filter((s) => hasTerminal(s) === terminal);
   // Archived sessions are out of the list unless asked for.
@@ -255,7 +258,7 @@ async function listCommand(input: Input): Promise<void> {
     statusLine(s),
     short(s.claudeSessionId),
     s.viewers > 0 ? String(s.viewers) : '',
-    `${s.title ?? ''}  ${s.cwd}`,
+    `${s.title ?? ''}${s.parentId ? ` (branch of ${short(s.parentId)})` : ''}  ${s.cwd}`,
   ]);
   if (archived > 0 && !input.flag('archived') && !input.flag('all')) {
     rows.push(['', '', `${archived} archived (--archived lists them)`, '', '', '']);
@@ -963,6 +966,9 @@ export const SESSION: CommandSpec[] = [
       "Each session's short id, what it runs in (terminal, or sdk: through the Agent SDK), state (running, exited, sleeping) or, while running, Claude's " +
         'own status (busy, waiting, idle), its Claude session id, attached viewers, title and ' +
         'folder. Without the session daemon, the records alone.',
+      'A session branched from another (its conversation copied into a session of its own) says ' +
+        '"branch of" and the first characters of the Claude session id it was copied from; with ' +
+        '--json that id is parentId.',
     ],
     options: [
       { name: 'json', type: 'boolean', help: 'print { daemon, sessions: HostedSession[] }' },

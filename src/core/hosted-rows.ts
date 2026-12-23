@@ -22,6 +22,7 @@ import { openWakes, type ScheduleRow, wakeForecast, wakeView } from './schedule-
 import * as t from './schema.ts';
 import { openSelf, selfView, withSelfReasons } from './self-control.ts';
 import { groupMembership } from './session-groups.ts';
+import { withThreads } from './session-links.ts';
 import { readLive } from './sessions.ts';
 import { heavyMarks } from './spend.ts';
 import { type LiveProcess, whereSoon } from './where-running.ts';
@@ -108,7 +109,7 @@ export function withBoardFacts(
   now = Date.now(),
   live: LiveSessions = readLive,
 ): HostedSession[] {
-  const sessions = withSelfReasons(db, given.map(withSdkStatus));
+  const sessions = withThreads(db, withSelfReasons(db, given.map(withSdkStatus)));
   const claudeIds = [
     ...new Set(sessions.map((s) => s.claudeSessionId).filter((id): id is string => !!id)),
   ];

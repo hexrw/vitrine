@@ -1977,11 +1977,10 @@ describe('upgrading to start options kept with a hosted session', () => {
 });
 
 describe('upgrading to saved prompts', () => {
-  // The last step, schema 49: saved_prompts, a table of its own (src/core/saved-prompts.ts).
-  const STEP = MIGRATIONS.length - 1;
+  // The step to schema 49: saved_prompts, a table of its own (src/core/saved-prompts.ts).
+  const STEP = 48;
 
-  test('the step is the last one, schema 49, and makes only saved_prompts', () => {
-    expect(SCHEMA_VERSION).toBe(49);
+  test('the step makes only saved_prompts', () => {
     const step = String(MIGRATIONS[STEP]);
     expect(step).toContain('CREATE TABLE IF NOT EXISTS saved_prompts');
     expect(step.match(/CREATE TABLE/g)).toHaveLength(1);
@@ -2034,5 +2033,49 @@ describe('upgrading to saved prompts', () => {
     });
     expect(describeDb(again.sqlite, 'saved_prompts')).toEqual(describeSchema(schema.savedPrompts));
     again.sqlite.close();
+  });
+});
+
+describe('upgrading to threads', () => {
+  // The last step, schema 50: session_links and lineage_reads (src/core/session-links.ts).
+  const STEP = MIGRATIONS.length - 1;
+  const TABLES = [
+    ['session_links', schema.sessionLinks],
+    ['lineage_reads', schema.lineageReads],
+  ] as const;
+
+  test('the step is the last one, schema 50, and makes only its two tables', () => {
+    expect(SCHEMA_VERSION).toBe(50);
+    const step = String(MIGRATIONS[STEP]);
+    for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(2);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store at 49 gains the empty tables, keeps the rest, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-threads.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE session_links; DROP TABLE lineage_reads;
+       INSERT INTO hosted_sessions (id, title, cwd, state, origin, created_at, updated_at)
+       VALUES ('fx-kept', 'Shop', '/Users/me/shop', 'sleeping', 'new', 5, 6);
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    for (const _run of ['first', 'second']) {
+      const up = open(path);
+      expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({
+        user_version: SCHEMA_VERSION,
+      });
+      for (const [name, table] of TABLES) {
+        expect(up.sqlite.query(`SELECT count(*) AS n FROM ${name}`).get()).toEqual({ n: 0 });
+        expect(describeDb(up.sqlite, name)).toEqual(describeSchema(table));
+      }
+      expect(up.sqlite.query('SELECT id, title FROM hosted_sessions').all()).toEqual([
+        { id: 'fx-kept', title: 'Shop' },
+      ]);
+      up.sqlite.exec(`PRAGMA user_version = ${STEP};`);
+      up.sqlite.close();
+    }
   });
 });

@@ -69,13 +69,14 @@ import {
   isRealPrompt,
 } from '../core/classify.ts';
 import { type Db, open } from '../core/db.ts';
-import { nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
+import { getHosted, nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { chosenIcon } from '../core/icon-store.ts';
 import { MASTER_CLAIMED_NOTE, MASTER_NOTE, matchSend } from '../core/master-sends.ts';
 import { claudeDir, dbPath, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { listRecords } from '../core/records.ts';
 import * as t from '../core/schema.ts';
 import { dropSelf, dropsSelf, openSelfOf } from '../core/self-control.ts';
+import { linkFromHook } from '../core/session-links.ts';
 import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { getSession } from '../core/store.ts';
@@ -495,7 +496,11 @@ async function sessionStart(data: Data): Promise<string | null> {
   const db = open();
   // In a terminal the session daemon runs: that record now resumes this Claude session (never
   // a claude started inside it).
-  if (process.env[TERMINAL_ENV] && !(await nested())) await reportHostedSession(db, sid);
+  const terminal = process.env[TERMINAL_ENV];
+  const previousId = terminal ? (getHosted(db, terminal)?.claudeSessionId ?? null) : null;
+  const moved = terminal && !(await nested()) ? await reportHostedSession(db, sid) : false;
+  // A branch (Claude Code's fork) names the session it was copied from.
+  if (data.source === 'fork') noteFork(db, sid, data, moved ? previousId : null);
   const built = getSession(db, sid)?.taskType ? buildCard(db, sid) : null;
   const card = built ? briefCard(built) : null;
   // The suggestions on how the work was confirmed, once per session: an unfinished card.
@@ -507,6 +512,16 @@ async function sessionStart(data: Data): Promise<string | null> {
   if (!said || (await nested())) return null;
   if (sections) noteTold(db, sid, str(data.cwd), sections.ids);
   return said;
+}
+
+/** Records what a forked session was branched from (src/core/session-links.ts). */
+function noteFork(db: Db, sid: string, data: Data, previousId: string | null): void {
+  if (str(data.agent_id)) return;
+  try {
+    linkFromHook(db, { sessionId: sid, transcriptPath: str(data.transcript_path), previousId });
+  } catch (error) {
+    logError('session-start', error);
+  }
 }
 
 // --------------------------------------------------------- project sections

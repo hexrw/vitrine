@@ -1512,6 +1512,10 @@ export interface SessionResponse {
    * and those of the last week, newest first, for the Scheduled block; absent from older servers.
    */
   carryOns?: CarryOnView[];
+  /** What it was branched from; null for a session that is no branch. Absent from older servers. */
+  branchOf?: ThreadSession | null;
+  /** The sessions branched from it that Vitrine has, in the order they were made. */
+  branches?: ThreadSession[];
 }
 
 /**
@@ -4432,6 +4436,14 @@ export interface LiveWhere {
   since: number | null;
 }
 
+/** A session of a thread as another one's row or page names it (docs/sessions.md, "Threads"). */
+export interface ThreadSession {
+  /** Its Claude session's id. */
+  id: string;
+  /** Its title; null when Vitrine does not have the session. */
+  title: string | null;
+}
+
 export interface HostedSession {
   id: string;
   title: string | null;
@@ -4587,6 +4599,16 @@ export interface HostedSession {
    * the web server; absent from older ones and for a session no routine ran.
    */
   routine?: HostedRoutineMark | null;
+  // Its thread (docs/sessions.md, "Threads"), added by the web server for a session branched from
+  // another one; absent for every other session and from older servers.
+  /** The Claude session it was branched from, kept when Vitrine does not have that one. */
+  parentId?: string | null;
+  /** The same, with its title (null when Vitrine does not have it). */
+  branchOf?: ThreadSession | null;
+  /** The thread's first session, by its Claude session id: `parentId` unless that is a branch too. */
+  threadRoot?: string | null;
+  /** When it was branched, as near as is known. */
+  branchedAt?: number | null;
   /**
    * The start options it was made with (src/shared/start-options.ts), applied at each start of
    * its terminal: only those other than Claude Code's own default; null or absent when none (and

@@ -13,6 +13,7 @@ import {
   statusOf,
   updateHosted,
 } from '../src/core/hosted.ts';
+import { recordLink } from '../src/core/session-links.ts';
 import { readLive } from '../src/core/sessions.ts';
 import { PROTOCOL, SDK_NO_TERMINAL } from '../src/daemon/protocol.ts';
 import { ticketStartPrompt } from '../src/shared/ticket-start.ts';
@@ -654,6 +655,22 @@ describe('vitrine session', () => {
     } finally {
       rmSync(liveFile, { force: true });
     }
+  });
+
+  test('session list says what a branch was copied from, --json with its id', async () => {
+    const parentId = 'bbbbbbbb-7777-4000-8000-000000000001';
+    const row = createHosted(db, {
+      cwd: folder('branched'),
+      title: 'The other layout',
+      claudeSessionId: 'bbbbbbbb-7777-4000-8000-000000000002',
+      state: 'sleeping',
+      origin: 'new',
+    });
+    recordLink(db, { sessionId: row.claudeSessionId ?? '', parentId, learned: 'transcript' });
+    expect((await run('session', 'list')).out).toContain('The other layout (branch of bbbbbbbb)');
+    const listed = (await listJson()).sessions;
+    expect(listed.find((s) => s.id === row.id)).toMatchObject({ parentId, threadRoot: parentId });
+    expect(listed.some((s) => s.id !== row.id && s.parentId)).toBe(false);
   });
 
   test('archive puts a running session to sleep and out of the list; unarchive brings it back', async () => {

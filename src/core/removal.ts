@@ -93,6 +93,10 @@ export const SESSION_COLUMNS: Readonly<Record<string, ColumnRule>> = {
   // Project sections and session groups it is in.
   'session_sections.session_id': gone(),
   'session_group_members.hosted_id': gone('hosted'),
+  // What it was branched from. Its own branches keep its id as their parent (parent_id), which
+  // then reads as a session Vitrine does not have.
+  'session_links.session_id': gone(),
+  'lineage_reads.session_id': gone(),
   // What the master holds about it.
   'master_actions.session_id': gone(),
   'master_actions.hosted_id': gone('hosted'),
