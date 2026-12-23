@@ -4,14 +4,17 @@
 // started; its text as it comes; a permission answered on its card; a message that waits its turn
 // and one sent with Send now; Interrupt; asleep, the command that goes on with it elsewhere, and
 // opening it wakes nothing; its mark in the list. No terminal anywhere, and no terminal socket.
+// Then, each on a session of its own: the header's mode and model, the / menu, an image in a
+// message, the ways to the other kind.
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import type {
   ChatPromptRequest,
   HostedSessionCreate,
   HostedSessionResponse,
   ProjectsResponse,
+  SdkSendRequest,
   StartOptionsResponse,
 } from '../../src/shared/types.ts';
 import { hostedHeaders, hostedSessions } from './hosted.ts';
@@ -149,7 +152,7 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
 
     // Its mark in the list, and Show the terminal disabled with why in its menu.
     const row = page.locator(`[data-session-row="${id}"]`);
-    await expect(row.locator('[data-kind-mark]')).toHaveAttribute('aria-label', KIND);
+    await expect(row.locator('[data-kind-mark]:visible')).toHaveAttribute('aria-label', KIND);
     await row.locator('[data-row-more]').click();
     await expect(page.getByRole('menuitem', { name: /Show the terminal/ })).toHaveAttribute(
       'aria-disabled',
@@ -188,4 +191,142 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     if (before === null) rmSync(trustFile, { force: true });
     else writeFileSync(trustFile, before);
   }
+});
+
+/** A session through the Agent SDK of its own, open on its page; everything is put back after. */
+async function onOwnSession(
+  page: Page,
+  name: string,
+  run: (own: { id: string; headers: Record<string, string> }) => Promise<void>,
+): Promise<void> {
+  const headers = await hostedHeaders(page);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const root = dirname(dirname(shop));
+  mkdirSync(join(root, name), { recursive: true });
+  const folder = realpathSync(join(root, name));
+  const trustFile = join(root, 'claude', '.claude.json');
+  const before = existsSync(trustFile) ? readFileSync(trustFile, 'utf8') : null;
+  const known = before ? (JSON.parse(before) as { projects?: Record<string, unknown> }) : {};
+  let id: string | null = null;
+  try {
+    writeFileSync(
+      trustFile,
+      JSON.stringify({
+        ...known,
+        projects: { ...known.projects, [folder]: { hasTrustDialogAccepted: true } },
+      }),
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.request.patch('/api/settings', { data: { sdkSessions: true } });
+    const made = await page.request.post('/api/hosted-sessions', {
+      headers,
+      data: { cwd: folder, title: name, backing: 'chat' } satisfies HostedSessionCreate,
+    });
+    expect(made.status()).toBe(201);
+    id = ((await made.json()) as HostedSessionResponse).session.id;
+    await page.goto(`/sessions/${id}`);
+    await expect(page.locator('[data-chat-view] [data-chat-input]')).toBeVisible();
+    await run({ id, headers });
+  } finally {
+    if (id) await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
+    await page.request.patch('/api/settings', { data: { sdkSessions: false } });
+    if (before === null) rmSync(trustFile, { force: true });
+    else writeFileSync(trustFile, before);
+  }
+}
+
+/** Sends a message and waits for the fake's reply to it. */
+async function say(page: Page, text: string): Promise<void> {
+  const chat = page.locator('[data-chat-view]');
+  await chat.locator('[data-chat-input]').fill(text);
+  await chat.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(chat.locator('[data-chat-rows]')).toContainText(`reply: ${text}`);
+}
+
+test('its header names the permission mode and the model, and changes them', async ({ page }) => {
+  await onOwnSession(page, 'sdk-modes', async ({ id }) => {
+    await say(page, 'hello');
+    const mode = page.locator('[data-sdk-control="mode"]');
+    await expect(mode).toHaveText('Ask first');
+    await expect(page.locator('[data-sdk-control="model"]')).toHaveText('Haiku 5.5');
+    await mode.click();
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitemcheckbox', { name: /^Ask first/ })).toBeChecked();
+    await expect(menu.getByText('Bypass permissions', { exact: true })).toHaveCount(0);
+    await menu.getByRole('menuitemcheckbox', { name: /^Plan only/ }).click();
+    await expect(mode).toHaveText('Plan only');
+    // The next turn runs in it, and says so.
+    await say(page, 'and now');
+    await expect
+      .poll(async () => (await hostedSessions(page)).find((s) => s.id === id)?.sdk?.mode)
+      .toBe('plan');
+    await expect(mode).toHaveText('Plan only');
+  });
+});
+
+test('its / menu lists the commands it said it has, without a terminal’s', async ({ page }) => {
+  await onOwnSession(page, 'sdk-commands', async () => {
+    const box = page.locator('[data-chat-view] [data-chat-input]');
+    const menu = page.locator('[data-composer-menu="command"]');
+    await say(page, 'hello');
+    await box.fill('/');
+    await expect(menu.getByRole('option')).toHaveCount(3);
+    await expect(menu).toContainText('/notes-tidy');
+    await expect(menu).not.toContainText('/theme');
+    await box.pressSequentially('notes');
+    await box.press('Enter');
+    await expect(box).toHaveValue('/notes-tidy ');
+  });
+});
+
+test('an image attached goes with the message as an image', async ({ page }) => {
+  await onOwnSession(page, 'sdk-images', async () => {
+    const chat = page.locator('[data-chat-view]');
+    const dot =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    await chat.locator('input[type="file"]').setInputFiles({
+      name: 'dot.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(dot, 'base64'),
+    });
+    const chip = chat.locator('[data-attached="ready"]');
+    await expect(chip).toContainText('dot.png');
+    await expect(chip.locator('img')).toBeVisible();
+    await chat.locator('[data-chat-input]').fill('What colour is it?');
+    const sent = page.waitForResponse((r) => r.url().endsWith('/sdk/send'));
+    await chat.getByRole('button', { name: 'Send', exact: true }).click();
+    const answer = await sent;
+    expect(answer.ok()).toBe(true);
+    const body = answer.request().postDataJSON() as SdkSendRequest;
+    expect([body.text, body.images.length]).toEqual(['What colour is it?', 1]);
+    await expect(chip).toHaveCount(0);
+    await expect(chat.locator('[data-chat-rows]')).toContainText(
+      'reply: What colour is it? [image]',
+    );
+  });
+});
+
+test('the way to the other kind: in its menu and its panel, a refusal in words', async ({
+  page,
+}) => {
+  await onOwnSession(page, 'sdk-switch', async ({ id }) => {
+    const row = page.locator(`[data-session-row="${id}"]`);
+    await row.locator('[data-row-more]').click();
+    const entry = page.getByRole('menuitem', { name: 'Continue in a terminal' });
+    await expect(entry).toBeVisible();
+    await expect(entry).not.toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
+    // The server's answer is the test's own: what the route does is tested with the route.
+    await page.route(`**/api/hosted-sessions/${id}/backing`, (route) =>
+      route.fulfill({ status: 409, json: { error: 'A turn runs: wait for it to end.' } }),
+    );
+    await page.locator('[data-sdk-panel-toggle]').click();
+    await page.locator('[data-sdk-in-terminal]').click();
+    const line = page.locator('[data-kind-kept]');
+    await expect(line).toContainText('A turn runs: wait for it to end.');
+    await line.getByRole('button').click();
+    await expect(line).toHaveCount(0);
+  });
 });

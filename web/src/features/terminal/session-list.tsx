@@ -1002,7 +1002,7 @@ function Row({
                 <AnswersMark count={session.answersWaiting} />
                 <WakeUpMark session={session} now={now} />
                 <RoutineMark routine={session.routine} />
-                <KindMark session={session} />
+                <KindMark session={session} className="phone:hidden" />
                 <SlotRowMark role={slot} />
                 <StateMarks sessionId={running ? session.claudeSessionId : null} />
                 <HeavyMark heavy={session.heavy} />
@@ -1010,6 +1010,8 @@ function Row({
                 <KeepAwakeMark label={keepAwakeMark(session, limits)} />
                 <SessionInboxMark sessionId={session.claudeSessionId} />
               </span>
+              {/* On a phone the facts before may all be cut: what it runs in is not one of them. */}
+              <KindMark session={session} className="hidden phone:inline-flex" />
               <span className="flex shrink-0 items-center gap-2">
                 {/* The cache's ring, the context's bar and its figure read as one group, each the
                     same gap from the next; the time stands apart at the right edge. */}

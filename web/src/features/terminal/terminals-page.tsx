@@ -78,6 +78,7 @@ import { claimList, useColumnSlot } from '@/components/column-slot';
 import { EmptyState, Phrase } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { IconMark } from '@/components/icon-mark';
+import { KindMark } from '@/components/kind-mark';
 import { SheetEntries, SheetMenu } from '@/components/sheet-menu';
 import {
   AlertDialog,
@@ -1420,6 +1421,8 @@ export function TerminalsPage({
                   </span>
                 </BarTitle>
               )}
+              {/* At a desk the button that opens its panel says what it runs in. */}
+              <KindMark session={current} className="hidden phone:inline-flex" />
             </div>
             {/* The marks that may go: one line, those that do not fit wrap out of sight. */}
             <div
