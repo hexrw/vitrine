@@ -29,6 +29,16 @@ const record = (value: unknown): Json | null =>
 const text = (value: unknown): string | null =>
   typeof value === 'string' && value !== '' ? value : null;
 
+/** The ids of a kind of block in a message: the tool calls it makes, or the results it brings. */
+function toolIds(message: Json | null, type: 'tool_use' | 'tool_result'): string[] {
+  if (!message || !Array.isArray(message.content)) return [];
+  const key = type === 'tool_use' ? 'id' : 'tool_use_id';
+  return message.content.flatMap((block: unknown) => {
+    const rec = record(block);
+    return rec?.type === type ? [text(rec[key]) ?? ''] : [];
+  });
+}
+
 const MARKS = ['"type":"assistant"', '"type":"user"', '"turn_duration"'] as const;
 
 /** Whether a message of the reply still waits for a tool's result. */
@@ -77,6 +87,55 @@ export function finishedReplyIn(lines: readonly string[]): FinishedReply | null 
   return found;
 }
 
+/** Whether the lines end in a tool call without its result: a session stopped in the middle of one. */
+export function endsInToolCall(lines: readonly string[]): boolean {
+  const open = new Set<string>();
+  for (const line of lines) {
+    if (!line.includes('"tool_use"') && !line.includes('"type":"user"')) continue;
+    let rec: Json | null = null;
+    try {
+      rec = record(JSON.parse(line));
+    } catch {
+      continue;
+    }
+    if (!rec || rec.isSidechain === true || rec.isMeta === true) continue;
+    const message = record(rec.message);
+    if (rec.type === 'assistant') for (const id of toolIds(message, 'tool_use')) open.add(id);
+    if (rec.type !== 'user') continue;
+    const results = toolIds(message, 'tool_result');
+    for (const id of results) open.delete(id);
+    // The conversation went on with another prompt: what was left open before it is behind it.
+    if (results.length === 0) open.clear();
+  }
+  return open.size > 0;
+}
+
+/**
+ * What the transcript says of a message a copy is asked to end at: a prompt or a reply's words
+ * (`message`), another line of it, as a tool's call or result (`other`), or nothing (`none`).
+ */
+export function messageAt(path: string, uuid: string): 'message' | 'other' | 'none' {
+  for (const line of lastLines(path, Number.POSITIVE_INFINITY)?.lines ?? []) {
+    if (!line.includes(uuid)) continue;
+    let rec: Json | null = null;
+    try {
+      rec = record(JSON.parse(line));
+    } catch {
+      continue;
+    }
+    if (rec?.uuid !== uuid) continue;
+    if (rec.isSidechain === true) return 'other';
+    // A prompt queued during a turn is kept as an attachment.
+    if (record(rec.attachment)?.type === 'queued_command') return 'message';
+    const message = record(rec.message);
+    if (!message) return 'other';
+    if (rec.type === 'assistant') return callsTool(message) ? 'other' : 'message';
+    if (rec.type !== 'user') return 'other';
+    return toolIds(message, 'tool_result').length > 0 ? 'other' : 'message';
+  }
+  return 'none';
+}
+
 /** The transcript's last lines, at most `bytes` of it; `whole` when that is all of it. */
 function lastLines(path: string, bytes: number): { lines: string[]; whole: boolean } | null {
   let fd: number;
@@ -103,6 +162,10 @@ function lastLines(path: string, bytes: number): { lines: string[]; whole: boole
     closeSync(fd);
   }
 }
+
+/** Whether the transcript at `path` ends in a tool call without its result. */
+export const stoppedInToolCall = (path: string, tail = TAIL): boolean =>
+  endsInToolCall(lastLines(path, tail)?.lines ?? []);
 
 /** The last finished reply in the transcript at `path`; null when it has none. */
 export function finishedReply(path: string, tail = TAIL): FinishedReply | null {

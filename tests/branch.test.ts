@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { finishedReply, finishedReplyIn } from '../src/core/branch.ts';
+import { finishedReply, finishedReplyIn, messageAt } from '../src/core/branch.ts';
 import { open } from '../src/core/db.ts';
 import { createHosted, HostedError, type HostedRow, updateHosted } from '../src/core/hosted.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
@@ -26,6 +26,7 @@ import { SDK_FEATURE } from '../src/daemon/protocol.ts';
 import {
   branchSession,
   NO_FINISHED_REPLY,
+  NO_MESSAGE,
   NOT_IN_TRANSCRIPT,
   NOTHING_TO_BRANCH,
   TRANSCRIPT_GONE,
@@ -270,6 +271,16 @@ describe('POST /api/hosted-sessions/:id/branch', () => {
     expect(created()).toMatchObject({ backing: 'chat', model: 'model-one' });
   });
 
+  test('one stopped in the middle of a tool call is cut before the call too', async () => {
+    said.asks('Now the taxes');
+    said.calls();
+    writeFileSync(fileOf(sid), jsonl(said.all));
+    const { body } = await branch(parent.id);
+    expect(body.error).toBeUndefined();
+    expect(body).toMatchObject({ cut: true, at: said.all[3]?.uuid });
+    expect(words(String(created()?.resume)).at(-1)).toBe('The total too.');
+  });
+
   test('by its Claude session’s id, one Vitrine does not run too', async () => {
     const other = id('bbbbbbbb');
     const own = talk(other);
@@ -295,6 +306,12 @@ describe('POST /api/hosted-sessions/:id/branch', () => {
     expect(await refused(parent.id, { at: '../x' })).toEqual([400, 'not a message’s id: ../x']);
     expect(await refused(parent.id, { name: 7 })).toEqual([400, 'name: text']);
     expect(await refused(parent.id, { at: id('dddddddd') })).toEqual([409, NOT_IN_TRANSCRIPT]);
+    // A tool's call and its result are lines of the transcript, and no message to end at.
+    const lines = [said.calls(), said.result()];
+    writeFileSync(fileOf(sid), jsonl(said.all));
+    for (const { uuid } of lines) {
+      expect(await refused(parent.id, { at: uuid })).toEqual([409, NO_MESSAGE]);
+    }
     expect((await refused('nobody-here'))[0]).toBe(404);
 
     // One that never ran, and one whose transcript was deleted.
@@ -340,6 +357,18 @@ describe('POST /api/hosted-sessions/:id/branch', () => {
     await branchSession({ ...deps, remote: true }, { ref: parent.id });
     expect(created()?.startOptions).toEqual({});
   });
+});
+
+test('a queued prompt is a message to end at, a subagent’s line is not', () => {
+  const path = join(root, 'queued.jsonl');
+  const queued = { type: 'attachment', uuid: 'q-1', attachment: { type: 'queued_command' } };
+  const inside = { type: 'user', uuid: 's-1', isSidechain: true, message: { content: 'x' } };
+  writeFileSync(path, [queued, inside].map((l) => JSON.stringify(l)).join('\n'));
+  expect(['q-1', 's-1', 'z-1'].map((at) => messageAt(path, at))).toEqual([
+    'message',
+    'other',
+    'none',
+  ]);
 });
 
 describe('the last finished reply', () => {

@@ -4,7 +4,13 @@
 // and the command (`vitrine session branch`). Every refusal comes before the copy is made, so a
 // refused branch leaves nothing behind.
 import { statSync } from 'node:fs';
-import { type ForkSession, finishedReply, loadFork } from '../core/branch.ts';
+import {
+  type ForkSession,
+  finishedReply,
+  loadFork,
+  messageAt,
+  stoppedInToolCall,
+} from '../core/branch.ts';
 import { modelWindow, readContext } from '../core/compact.ts';
 import type { Db } from '../core/db.ts';
 import {
@@ -42,6 +48,8 @@ export const TRANSCRIPT_GONE =
 export const NO_FINISHED_REPLY =
   'This session has not finished its first reply yet: branch it once it has.';
 export const NOT_IN_TRANSCRIPT = 'That message is not in the session’s transcript any more.';
+export const NO_MESSAGE =
+  'A copy ends at a prompt or at a reply’s words: that line of the transcript is neither.';
 
 /** A transcript line's id, as the chat's items carry it before the colon. */
 const MESSAGE_ID = /^[\w-]{1,128}$/;
@@ -152,8 +160,14 @@ function modelOf(path: string): string | null {
 
 /** Where the copy ends, and whether that leaves out the turn the parent is in. */
 function endOf(path: string, asked: string | null, working: boolean) {
-  if (asked !== null) return { at: asked, cut: false };
-  if (!working) return { at: null, cut: false };
+  if (asked !== null) {
+    const what = messageAt(path, asked);
+    if (what === 'none') throw new HostedError(NOT_IN_TRANSCRIPT, 409);
+    if (what === 'other') throw new HostedError(NO_MESSAGE, 409);
+    return { at: asked, cut: false };
+  }
+  // One stopped in the middle of a tool call is cut too: the copy would end in the call.
+  if (!working && !stoppedInToolCall(path)) return { at: null, cut: false };
   const reply = finishedReply(path);
   if (!reply) throw new HostedError(NO_FINISHED_REPLY, 409);
   return { at: reply.uuid, cut: !reply.last };
@@ -201,7 +215,10 @@ export async function branchSession(
     NAME_CHARS,
   );
 
-  const copy = await copyOf(await fork(), parent.claudeId, { at, name });
+  const copy = await copyOf(await fork(), parent.claudeId, {
+    at,
+    name,
+  });
   recordLink(db, {
     sessionId: copy,
     parentId: parent.claudeId,
@@ -244,7 +261,10 @@ async function copyOf(
   { at, name }: { at: string | null; name: string },
 ): Promise<string> {
   try {
-    const done = await fork(sessionId, { title: name, ...(at ? { upToMessageId: at } : {}) });
+    const done = await fork(sessionId, {
+      title: name,
+      ...(at ? { upToMessageId: at } : {}),
+    });
     return done.sessionId;
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
