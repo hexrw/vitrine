@@ -870,22 +870,28 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     await permissions.click();
     await page.getByRole('option', { name: 'Plan only' }).click();
     await expect(summary).toHaveText('Permissions: Plan only · Effort: default');
+    // The model, Claude Code's own default until one is chosen.
+    const model = dialog.getByRole('combobox', { name: 'Model' });
+    await expect(model).toContainText('Claude Code’s own default');
+    await model.click();
+    await page.getByRole('option', { name: 'Sonnet' }).click();
+    await expect(summary).toHaveText('Model: Sonnet · Permissions: Plan only · Effort: default');
 
     const sent = page.waitForRequest(
       (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/hosted-sessions',
     );
     await dialog.getByRole('button', { name: 'Start session' }).click();
-    expect(((await sent).postDataJSON() as HostedSessionCreate).startOptions).toEqual({
-      permissionMode: 'plan',
-    });
+    const body = (await sent).postDataJSON() as HostedSessionCreate;
+    expect(body.startOptions).toEqual({ permissionMode: 'plan' });
+    expect(body.model).toBe('sonnet');
     await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
-    // What the daemon's claude (the fake) was started with: the mode, before nothing else.
+    // What the daemon's claude (the fake) was started with: the model, then the mode, no more.
     const args = join(folder, 'claude.args');
     await expect
       .poll(() => (existsSync(args) ? readFileSync(args, 'utf8').split('\n') : []), {
         timeout: 15_000,
       })
-      .toEqual(['--permission-mode', 'plan', '']);
+      .toEqual(['--model', 'sonnet', '--permission-mode', 'plan', '']);
     // Kept with the session: its record says so.
     const sessions = (
       (await (

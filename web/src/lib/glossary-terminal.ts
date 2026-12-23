@@ -446,10 +446,14 @@ export const TERMINAL = {
   startOptionsAbout: 'Change how Claude Code starts for this session',
   /** The part's first row, while the setting sdkSessions is on: a terminal or the Agent SDK. */
   startRunsIn: 'Runs in',
+  /** The row of the model, for either kind; its choices are SESSION_MODELS. */
+  startModel: 'Model',
+  startModelAbout:
+    'For this start only (claude --model): once it has slept, it wakes on Claude Code’s own default.',
   startOptionsFolder: '/Users/me/other-folder',
   startOptionsFolderRefused: (folder: string) => `Not an absolute folder path: ${folder}`,
   startOptionsKept:
-    'The session keeps these for every later start; Settings, Sessions holds the defaults.',
+    'The session keeps these, but not the model, for every later start; Settings, Sessions holds the defaults.',
   startBadgeAbout: 'Started with this permission mode: Claude does not stop to ask you',
   start: 'Start session',
   starting2: 'Starting',
