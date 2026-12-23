@@ -1505,6 +1505,8 @@ export interface SessionResponse {
    * Scheduled block; absent from older servers and for a session Vitrine does not run.
    */
   wakeUps?: WakeUpView[];
+  /** What the session asked for itself, once its turn ends (HostedSession.selfControl). */
+  selfControl?: SelfControlView | null;
   /**
    * Carrying on after the Mac slept (docs/scheduling.md, "After the Mac slept"): the held ones
    * and those of the last week, newest first, for the Scheduled block; absent from older servers.
@@ -1688,6 +1690,8 @@ export interface AppSettings {
   ticketStartPrompt?: string;
   /** Rule D: a session nobody touched for this many days is archived (0 never). Default 30. */
   sessionArchiveAfterDays?: number;
+  /** A session may put itself to sleep and archive itself (vitrine session sleep, archive). Default true. */
+  sessionSelfControl?: boolean;
   /**
    * Start options every new session gets unless the owner chose others for it
    * (src/shared/start-options.ts): `claude --permission-mode`, `--effort` and `--add-dir`.
@@ -4563,6 +4567,11 @@ export interface HostedSession {
    */
   wakeUps?: WakeUpView[];
   /**
+   * What it asked for itself and still waits for its turn to end: sleep or archive. Added by the
+   * web server; absent from older ones, null when it asked for nothing.
+   */
+  selfControl?: SelfControlView | null;
+  /**
    * Its carry-on held after the Mac slept (docs/scheduling.md, "After the Mac slept"), the newest
    * when there are several: its Carry on is offered in the row's menu and the palette. Added by
    * the web server; absent from older ones, null when none is held.
@@ -4929,15 +4938,39 @@ export interface SessionGroupRemoved {
 /**
  * Why a hosted session was put to sleep, when a rule or the owner did it: idle, the idle rule
  * (sessionSleepAfterHours); archived, archiving stopped it; wake-up, it sleeps until a wake-up it
- * asked for (docs/scheduling.md). Older pages show an unknown reason as plain Sleeping.
+ * asked for (docs/scheduling.md); asked, it put itself to sleep (vitrine session sleep). Older pages
+ * show an unknown reason as plain Sleeping.
  */
-export type HostedSleptWhy = 'idle' | 'archived' | 'wake-up';
+export type HostedSleptWhy = 'idle' | 'archived' | 'wake-up' | 'asked';
 
 /**
  * Why a session was archived: owner, the owner's Done (or the board's Archive); untouched, nobody
- * touched it for sessionArchiveAfterDays; gone, it ran in a temporary folder that no longer exists.
+ * touched it for sessionArchiveAfterDays; gone, it ran in a temporary folder that no longer exists;
+ * self, it archived itself (vitrine session archive).
  */
-export type ArchivedWhy = 'owner' | 'untouched' | 'gone';
+export type ArchivedWhy = 'owner' | 'untouched' | 'gone' | 'self';
+
+/** What a session may ask for itself: to go to sleep, or to be archived. */
+export type SelfControlAction = 'sleep' | 'archive';
+
+/**
+ * What a session asked for itself and the server does once its turn has ended (docs/sessions.md,
+ * "A session ends itself"). The owner takes it back with POST
+ * /api/hosted-sessions/self-control/:id/cancel, answered with SelfControlResponse; no route asks
+ * for one, only the session's own command on this machine does.
+ */
+export interface SelfControlView {
+  id: string;
+  action: SelfControlAction;
+  /** Its one line on why (archiving: what was finished); null when it gave none. */
+  why: string | null;
+  /** When it asked. */
+  at: number;
+}
+
+export interface SelfControlResponse {
+  selfControl: SelfControlView | null;
+}
 
 /**
  * POST /api/hosted-sessions/:id/compact: the owner compacts a session from its menu. Typed through

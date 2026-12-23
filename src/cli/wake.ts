@@ -160,7 +160,7 @@ const refusalExit = (why: string, setting: string, value: unknown): never =>
 // ------------------------------------------------------------------ where it runs
 
 /** The hosted record this Claude session runs in, or why there is none. */
-function hostedOf(db: Db, sid: string): { row: HostedRow } | { why: string } {
+export function hostedOf(db: Db, sid: string): { row: HostedRow } | { why: string } {
   const terminal = process.env[TERMINAL_ENV];
   if (!terminal) return { why: 'it does not run in a terminal of Vitrine’s' };
   const row = getHosted(db, terminal);

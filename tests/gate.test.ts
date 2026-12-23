@@ -740,6 +740,10 @@ describe('the Mac-only list', () => {
     // Taking a queued message back, as sending one: a device's too.
     expect(routeAnswer('DELETE', '/api/hosted-sessions/:id/chat/queued/:uuid')).toBe('device');
     expect(macOnlyRoute('DELETE', '/api/hosted-sessions/h1/chat/queued/u-1')).toBe(false);
+    // The owner's Cancel of a sleep or an archive a session asked for itself: a device's too, as a
+    // wake-up's Cancel. Asking for one is no route at all: only the session's own command does.
+    expect(routeAnswer('POST', '/api/hosted-sessions/self-control/:id/cancel')).toBe('device');
+    expect(macOnlyRoute('POST', '/api/hosted-sessions/self-control/s-1/cancel')).toBe(false);
     // An Agent SDK session's mode and model, and a prompt with images: a device's too. The route
     // itself refuses it a mode that asks less (tests/sdk-control-routes.test.ts).
     for (const what of ['control', 'send']) {

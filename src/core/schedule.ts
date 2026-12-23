@@ -74,7 +74,11 @@ export type ScheduleWhy =
   // held when its cache expired or after three carry-ons in a day
   | 'usage-limit'
   | 'cache-gone'
-  | 'carry-ons';
+  | 'carry-ons'
+  // what a session asked for itself (src/core/self-control.ts): a prompt came first; something
+  // was left open since
+  | 'prompted'
+  | 'left-open';
 
 /** A wake-up's details, kept as the entry's payload. */
 export interface WakePayload {

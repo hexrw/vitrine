@@ -1,0 +1,181 @@
+// `vitrine session sleep` and `vitrine session archive` as a session runs them on itself
+// (src/cli/self-control.ts): kept for the end of the turn, never done at once, also when it names
+// its own id; each refusal and its words; --cancel and --status; the hooks: a prompt that comes
+// first drops it, a subagent's is taken back.
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { type Db, open } from '../src/core/db.ts';
+import { createHosted, getHosted } from '../src/core/hosted.ts';
+import { createRecord } from '../src/core/records.ts';
+import { createWake } from '../src/core/schedule-store.ts';
+import { latestSelf, openSelfOf } from '../src/core/self-control.ts';
+import { getSettings, setSettings } from '../src/core/settings.ts';
+import { ensureSession } from '../src/core/store.ts';
+import { makeCli } from './run-cli.ts';
+
+const SID = 'self-session-0001';
+const cli = makeCli('vitrine-self-', SID);
+process.env.VITRINE_HOME = cli.home;
+process.env.CLAUDE_CONFIG_DIR = cli.claude;
+const work = join(cli.home, 'work', 'shop');
+let db: Db;
+let hostedId = '';
+let otherId = '';
+
+const run = (args: string[], env: Record<string, string> = {}) =>
+  cli.run(args, { cwd: work, env: { VITRINE_TERMINAL: hostedId, ...env } });
+const hook = async (event: 'prompt' | 'post-tool', data: Record<string, unknown>) => {
+  const r = await cli.run(['hook', event], {
+    stdin: JSON.stringify({ session_id: SID, ...data }),
+    env: { CLAUDE_CODE_SESSION_ID: '', VITRINE_TERMINAL: hostedId },
+  });
+  return r.out ? (JSON.parse(r.out).hookSpecificOutput.additionalContext as string) : '';
+};
+
+beforeAll(() => {
+  mkdirSync(work, { recursive: true });
+  db = open();
+  ensureSession(db, SID, { cwd: work });
+  hostedId = createHosted(db, {
+    cwd: work,
+    title: 'Shop',
+    origin: 'new',
+    state: 'running',
+    claudeSessionId: SID,
+  }).id;
+  otherId = createHosted(db, { cwd: work, title: 'Other', origin: 'new', state: 'sleeping' }).id;
+});
+beforeEach(() => {
+  db.sqlite.exec('DELETE FROM schedules; DELETE FROM work_records');
+  setSettings(db, { sessionSelfControl: true });
+});
+afterAll(() => {
+  db.sqlite.close();
+  rmSync(cli.home, { recursive: true, force: true });
+});
+
+describe('asked for', () => {
+  test('sleep: kept for the end of the turn, one line; --status, then --cancel', async () => {
+    const r = await run(['session', 'sleep']);
+    expect(r.code).toBe(0);
+    expect(r.out.trim().split('\n')).toHaveLength(1);
+    expect(r.out).toContain(
+      'This session goes to sleep once this turn has ended: end your turn now.',
+    );
+    expect(getHosted(db, hostedId)?.state).toBe('running');
+    expect(openSelfOf(db, SID)).toMatchObject({ action: 'sleep', targetId: hostedId, note: null });
+    expect((await run(['session', 'sleep', '--status'])).out).toContain('sleep: scheduled');
+    expect((await run(['session', 'sleep', '--cancel'])).out).toContain('taken back');
+    expect(openSelfOf(db, SID)).toBeNull();
+    expect((await run(['session', 'sleep', '--cancel'])).out).toContain('nothing scheduled');
+    expect((await run(['session', 'sleep', '--status'])).out).toContain('taken back');
+  });
+
+  test('archive: with why; its open action items said; in place of the sleep asked before', async () => {
+    createRecord(db, SID, { kind: 'action', text: 'Post the comment' }, 'agent');
+    await run(['session', 'sleep']);
+    const r = await run(['session', 'archive', '--why', 'Coupon form shipped']);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('This session is archived once this turn has ended');
+    expect(r.out).toContain('Its open action item closes with it.');
+    expect(openSelfOf(db, SID)).toMatchObject({ action: 'archive', note: 'Coupon form shipped' });
+    expect(getHosted(db, hostedId)?.archivedAt).toBeNull();
+  });
+
+  test('its own id, hosted or Claude’s: the same, never at once; another’s id: at once', async () => {
+    const stopped = await run(['session', 'stop', hostedId]);
+    expect(stopped.out).toContain('goes to sleep once this turn has ended');
+    expect(openSelfOf(db, SID)?.action).toBe('sleep');
+    const r = await run(['session', 'archive', SID, otherId, '--why', 'Both done']);
+    expect(r.out).toContain('is archived once this turn has ended');
+    expect(r.out).toContain(`archived ${otherId.slice(0, 8)}`);
+    expect(getHosted(db, hostedId)).toMatchObject({ archivedAt: null, state: 'running' });
+    expect(getHosted(db, otherId)?.archivedWhy).toBe('owner');
+    const only = await run(['session', 'archive', otherId, '--why', 'Not mine']);
+    expect(only.code).toBe(2);
+    expect(only.err).toContain('--why and --anyway are for a session archiving itself');
+  });
+});
+
+describe('refused, naming what clears it', () => {
+  test('archive with no why', async () => {
+    const r = await run(['session', 'archive']);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('--why');
+  });
+
+  test('a question open: --anyway passes it; a wake-up pending: it does not', async () => {
+    createRecord(db, SID, { kind: 'question', text: 'Keep the old endpoint?' }, 'agent');
+    const why = ['--why', 'Done'];
+    const asked = await run(['session', 'archive', ...why]);
+    expect(asked.code).toBe(1);
+    expect(asked.err).toContain('Keep the old endpoint?');
+    expect(asked.err).toContain('vitrine mark q1');
+    createWake(db, {
+      id: 'w-0000cccc',
+      action: 'wake',
+      hostedId,
+      sessionId: SID,
+      at: Date.now() + 3_600_000,
+      note: 'Look again',
+      chain: 1,
+      payload: null,
+    });
+    const waits = await run(['session', 'archive', ...why, '--anyway']);
+    expect(waits.code).toBe(1);
+    expect(waits.err).toContain('vitrine wake --cancel all');
+    expect(openSelfOf(db, SID)).toBeNull();
+    // Asleep it keeps both.
+    expect((await run(['session', 'sleep'])).code).toBe(0);
+    db.sqlite.exec('DELETE FROM schedules');
+    expect((await run(['session', 'archive', ...why, '--anyway'])).code).toBe(0);
+  });
+
+  test('the setting off, which a session does not turn on', async () => {
+    setSettings(db, { sessionSelfControl: false });
+    for (const args of [['sleep'], ['archive', '--why', 'Done'], ['stop', hostedId]]) {
+      const r = await run(['session', ...args]);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain('Sessions may put themselves to sleep and archive themselves');
+    }
+    expect((await run(['settings', 'set', 'sessionSelfControl', 'true'])).code).toBe(2);
+    expect(getSettings(db).sessionSelfControl).toBe(false);
+  });
+
+  test('a session Vitrine does not run, and a claude inside its terminal', async () => {
+    const none = await run(['session', 'sleep'], { VITRINE_TERMINAL: '' });
+    expect(none.code).toBe(3);
+    expect(none.err).toContain('close its terminal yourself');
+    const inner = await run(['session', 'stop', hostedId], { CLAUDE_CODE_SESSION_ID: 'inner-1' });
+    expect(inner.code).toBe(3);
+    expect(latestSelf(db, SID)).toEqual([]);
+  });
+});
+
+describe('the hooks', () => {
+  test('a prompt before it is done drops it and says so; a /compact does not', async () => {
+    await run(['session', 'archive', '--why', 'Done']);
+    await hook('prompt', { prompt: '/compact the coupon form' });
+    expect(openSelfOf(db, SID)).not.toBeNull();
+    const said = await hook('prompt', { prompt: 'wait' });
+    expect(said).toContain('had asked to archive itself');
+    expect(openSelfOf(db, SID)).toBeNull();
+    expect((await run(['session', 'archive', '--status'])).out).toContain(
+      'a new prompt came first',
+    );
+    expect(await hook('prompt', { prompt: 'wait' })).not.toContain('had asked to');
+  });
+
+  test('a subagent’s is taken back; the main conversation’s stays', async () => {
+    const bash = {
+      tool_name: 'Bash',
+      tool_input: { command: 'vitrine session archive --why "Done"' },
+    };
+    await run(['session', 'archive', '--why', 'Done']);
+    await hook('post-tool', bash);
+    expect(openSelfOf(db, SID)).not.toBeNull();
+    expect(await hook('post-tool', { ...bash, agent_id: 'a1' })).toContain('A subagent does not');
+    expect(openSelfOf(db, SID)).toBeNull();
+  });
+});

@@ -48,6 +48,7 @@ import { sessionReport } from '../core/reports.ts';
 import { openWakesOf, wakeForecast, wakeView } from '../core/schedule-store.ts';
 import { searchEngine } from '../core/search.ts';
 import { secret } from '../core/secrets.ts';
+import { openSelfOf, selfView } from '../core/self-control.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import type { SkillPlaces } from '../core/skills.ts';
@@ -540,6 +541,7 @@ export function createApp({
     // The wake-ups it asked for, pending, for the Scheduled block (docs/scheduling.md).
     const wakes = openWakesOf(db, id).filter((w) => w.action === 'wake');
     const hosted = wakes[0]?.targetId ? getHosted(db, wakes[0].targetId) : null;
+    const asked = openSelfOf(db, id);
     const context =
       wakes.length > 0 ? sessionContext(id, locateTranscript(id, session.cwd), session.cwd) : null;
     return c.json({
@@ -557,6 +559,7 @@ export function createApp({
         ...wakeView(w),
         forecast: wakeForecast(w, { state: hosted?.state ?? 'sleeping', cache, context }),
       })),
+      selfControl: asked ? selfView(asked) : null,
       carryOns: carryOnViews(db, id, Date.now()),
     } satisfies SessionResponse);
   });

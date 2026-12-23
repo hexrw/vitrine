@@ -79,6 +79,7 @@ import type { WayIn } from './remote/way-in.ts';
 import { WhenReader } from './routine-when.ts';
 import { Scheduler } from './scheduler.ts';
 import { SdkSessions } from './sdk-sessions.ts';
+import { SelfControl } from './self-control.ts';
 import { ServerSlot } from './slot-routes.ts';
 import { type BridgeSocket, TerminalBridge } from './terminals.ts';
 
@@ -427,11 +428,14 @@ export function serve({
       routinesRunning: () => scheduler.routines.running(),
     },
   });
+  // Sessions that asked to sleep or be archived once their turn ends, on the same tick.
+  const selfControl = new SelfControl({ db, notify: (ids) => hub.notify(ids) });
   const scheduler: Scheduler = new Scheduler({
     db,
     notify: (ids) => hub.notify(ids),
     index: (sid, cwd) => void indexer.request(sid, cwd),
     afterSleep,
+    selfControl,
     // The master's scheduled check-ins ride on this clock (docs/master.md, "Check-ins").
     // So do messages waiting for a session's turn to end (send_when_idle).
     checkIns: async (now, settled) => {
@@ -485,6 +489,7 @@ export function serve({
     hub,
     scheduler,
     afterSleep,
+    selfControl,
     whenReader,
     github: new GitHubAccess(github),
     // The Ticket field's search reads GitHub as the dialog's clones do (tests hand their answers).

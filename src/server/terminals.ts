@@ -152,6 +152,8 @@ import { scheduleRoutes } from './schedule-routes.ts';
 import type { Scheduler } from './scheduler.ts';
 import { sdkControlRoutes } from './sdk-control-routes.ts';
 import { sdkCall } from './sdk-sessions.ts';
+import type { SelfControl } from './self-control.ts';
+import { selfControlRoutes } from './self-control-routes.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
 import { sdkRefusal, startKind, switchRefusal } from './start-kind.ts';
 import { vaultAgentRoutes } from './vault-agent-routes.ts';
@@ -220,6 +222,8 @@ export interface TerminalBridgeOptions {
   scheduler?: Scheduler;
   /** Carrying on after the Mac slept (src/server/after-sleep.ts); its Carry on route is left out when not given. */
   afterSleep?: Pick<AfterSleep, 'carryOn'>;
+  /** What sessions asked for themselves: the owner's Cancel (src/server/self-control.ts). */
+  selfControl?: Pick<SelfControl, 'cancel'>;
   /** The When box's small-model reader (src/server/routine-when.ts); unavailable when not given. */
   whenReader?: WhenReader;
   /** The Ticket field's search (src/core/ticket-search.ts); one is made when not given. */
@@ -889,6 +893,8 @@ export class TerminalBridge {
     if (this.#options.scheduler) scheduleRoutes(app, db, this.#options.scheduler, facts);
     // A held carry-on after the Mac slept: the owner's Carry on (src/server/after-sleep-routes.ts).
     if (this.#options.afterSleep) afterSleepRoutes(app, this.#options.afterSleep, facts);
+    // A session's sleep or archive of its own, still to come: the owner's Cancel.
+    if (this.#options.selfControl) selfControlRoutes(app, this.#options.selfControl);
     // Routines: the page's list, one with its runs, making, Run now, pause and the rest
     // (src/server/routine-routes.ts); behind these checks, as the routes that start sessions.
     if (this.#options.scheduler) {

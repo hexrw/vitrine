@@ -20,6 +20,7 @@ import { type SessionRefs, sessionRefs, toProjectRef } from './refs.ts';
 import { routineMarks } from './routines.ts';
 import { openWakes, type ScheduleRow, wakeForecast, wakeView } from './schedule-store.ts';
 import * as t from './schema.ts';
+import { openSelf, selfView, withSelfReasons } from './self-control.ts';
 import { groupMembership } from './session-groups.ts';
 import { readLive } from './sessions.ts';
 import { heavyMarks } from './spend.ts';
@@ -107,7 +108,7 @@ export function withBoardFacts(
   now = Date.now(),
   live: LiveSessions = readLive,
 ): HostedSession[] {
-  const sessions = given.map(withSdkStatus);
+  const sessions = withSelfReasons(db, given.map(withSdkStatus));
   const claudeIds = [
     ...new Set(sessions.map((s) => s.claudeSessionId).filter((id): id is string => !!id)),
   ];
@@ -205,6 +206,16 @@ export function withBoardFacts(
     if (w.targetId) wakes.set(w.targetId, [...(wakes.get(w.targetId) ?? []), w]);
   }
 
+  // What each asked for itself, still to come (src/core/self-control.ts), the newest.
+  const selfs = new Map(
+    openSelf(
+      db,
+      sessions.map((s) => s.id),
+    )
+      .reverse()
+      .map((r) => [r.targetId, selfView(r)]),
+  );
+
   // The carry-on held for each after the Mac slept, the newest (docs/scheduling.md).
   const held = new Map<string, CarryOnView>();
   for (const c of heldCarryOns(db)) if (c.targetId) held.set(c.targetId, carryOnView(c, null));
@@ -281,6 +292,7 @@ export function withBoardFacts(
         ...wakeView(w),
         forecast: wakeForecast(w, { state: s.state, cache, context }),
       })),
+      selfControl: selfs.get(s.id) ?? null,
       routine: routines.get(s.id) ?? null,
       carryOn: held.get(s.id) ?? null,
     };
