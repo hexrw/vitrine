@@ -20,28 +20,24 @@ const ADVANCED: ModeContext = { mode: 'advanced', vault: false };
 
 describe('isPhoneLayout', () => {
   test('a touch screen narrower than 640 px is a phone', () => {
-    expect(isPhoneLayout({ paired: false, coarse: true, width: 390, short: 390 })).toBe(true);
-    expect(isPhoneLayout({ paired: false, coarse: true, width: PHONE_WIDTH - 1, short: 600 })).toBe(
-      true,
-    );
+    expect(isPhoneLayout({ coarse: true, width: 390, short: 390 })).toBe(true);
+    expect(isPhoneLayout({ coarse: true, width: PHONE_WIDTH - 1, short: 600 })).toBe(true);
   });
   test('a narrow desktop window and a tablet keep the desk layout', () => {
-    expect(isPhoneLayout({ paired: false, coarse: false, width: 390, short: 390 })).toBe(false);
-    expect(isPhoneLayout({ paired: false, coarse: true, width: 820, short: 820 })).toBe(false);
-    expect(isPhoneLayout({ paired: false, coarse: true, width: PHONE_WIDTH, short: 600 })).toBe(
-      false,
-    );
-    expect(isPhoneLayout({ paired: false, coarse: false, width: 1440, short: 900 })).toBe(false);
+    expect(isPhoneLayout({ coarse: false, width: 390, short: 390 })).toBe(false);
+    expect(isPhoneLayout({ coarse: true, width: 820, short: 820 })).toBe(false);
+    expect(isPhoneLayout({ coarse: true, width: PHONE_WIDTH, short: 600 })).toBe(false);
+    expect(isPhoneLayout({ coarse: false, width: 1440, short: 900 })).toBe(false);
   });
   test('a phone on its side stays a phone', () => {
-    expect(isPhoneLayout({ paired: false, coarse: true, width: 844, short: 390 })).toBe(true);
-    expect(isPhoneLayout({ paired: false, coarse: true, width: 956, short: 440 })).toBe(true);
+    expect(isPhoneLayout({ coarse: true, width: 844, short: 390 })).toBe(true);
+    expect(isPhoneLayout({ coarse: true, width: 956, short: 440 })).toBe(true);
     // A desk's window as short has a fine pointer.
-    expect(isPhoneLayout({ paired: false, coarse: false, width: 844, short: 390 })).toBe(false);
+    expect(isPhoneLayout({ coarse: false, width: 844, short: 390 })).toBe(false);
   });
-  test('a paired device is a phone at any width', () => {
-    expect(isPhoneLayout({ paired: true, coarse: true, width: 390, short: 390 })).toBe(true);
-    expect(isPhoneLayout({ paired: true, coarse: false, width: 1024, short: 768 })).toBe(true);
+  test('a laptop paired through remote access has a desk’s screen and pointer', () => {
+    expect(isPhoneLayout({ coarse: false, width: 1440, short: 900 })).toBe(false);
+    expect(isPhoneLayout({ coarse: false, width: 600, short: 900 })).toBe(false);
   });
 });
 
@@ -119,7 +115,7 @@ describe('a phone on its side', () => {
     expect(side(390, 844)).toBe(false);
     // A keyboard that shortens an upright phone's window does not turn it.
     expect(side(412, 390)).toBe(false);
-    // A paired tablet, and a desk's window.
+    // A tablet, and a desk's window.
     expect(side(1180, 820)).toBe(false);
     expect(side(844, 390, false)).toBe(false);
   });

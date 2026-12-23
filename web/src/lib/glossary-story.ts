@@ -87,3 +87,9 @@ export const INDEX = {
   /** The rest of the work rows: the first prompt, the report, the plan, the records by kind. */
   work: 'Work',
 };
+
+/** A video whose format this browser does not play (components/cannot-play.tsx). */
+export const CANNOT_PLAY = {
+  words: 'This video cannot be played here.',
+  download: 'Download the video',
+};

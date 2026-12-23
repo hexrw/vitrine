@@ -385,6 +385,14 @@ test('the classifier’s and the vault’s switches show; the last group ends wi
   const uninstall = main.locator('[data-uninstall]');
   await expect(uninstall.getByRole('button')).toBeVisible();
   await expect(main.getByText('vitrine uninstall', { exact: true })).toBeVisible();
+  // A copy the browser refuses says so, with the text to copy by hand.
+  await page.evaluate(() => {
+    document.execCommand = () => false;
+    navigator.clipboard.writeText = () => Promise.reject(new Error('refused'));
+  });
+  await uninstall.getByRole('button').click();
+  const refused = page.locator('[data-sonner-toast]').filter({ hasText: 'refused the clipboard' });
+  await expect(refused).toContainText('vitrine uninstall');
 });
 
 test('the group index: every group, a jump by mouse and by key lands in the group', async ({
@@ -624,7 +632,7 @@ test('keep this Mac awake: its two rows in Sessions and the line under them, wit
     main.getByRole('switch', { name: 'Keep this Mac awake on battery too', exact: true }),
   ).not.toBeChecked();
   const line = main.locator('[data-keep-awake-state]');
-  await expect(line).toHaveText('Off: Vitrine does not keep this Mac awake.');
+  await expect(line).toHaveText('Off: Vitrine does not keep the Mac awake.');
   await chooser.click();
   await expect(page.getByRole('option')).toHaveText([
     'Off',
@@ -639,12 +647,12 @@ test('keep this Mac awake: its two rows in Sessions and the line under them, wit
   await page.getByRole('option', { name: 'Always', exact: true }).click();
   await saved;
   // The e2e server's fake hold (VITRINE_AWAKE_BIN) on its fake mains power (VITRINE_PMSET_BIN).
-  await expect(line).toHaveText('Keeping this Mac awake: always.');
+  await expect(line).toHaveText('Keeping the Mac awake: always.');
   const read = async () =>
     ((await (await page.request.get('/api/settings/keep-awake')).json()) as KeepAwakeResponse)
       .keepAwake;
   expect(await read()).toMatchObject({ choice: 'always', holding: true, why: 'always' });
   await resetAll(page.request);
-  await expect(line).toHaveText('Off: Vitrine does not keep this Mac awake.');
+  await expect(line).toHaveText('Off: Vitrine does not keep the Mac awake.');
   expect(await read()).toMatchObject({ holding: false, why: 'off', pid: null });
 });

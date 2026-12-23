@@ -6,6 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { isPairedDevice } from '@/features/remote/caller';
 import { useMode } from '@/hooks/use-mode';
 import { MODE } from '@/lib/glossary-mode';
 import { matchesText } from '@/lib/settings-page';
@@ -29,10 +30,11 @@ export const OWN_MODE_WORDS = `${MODE.ownLabel} ${MODE.ownAbout} ${MODE.phone}`;
 export function OwnModeRow({ query }: { query: string }): ReactNode {
   const id = useId();
   const { own, phone, keepHere } = useMode();
+  const why = isPairedDevice() ? MODE.device : MODE.phone;
   return (
     <Row
       title={MODE.ownLabel}
-      description={phone ? `${MODE.ownAbout} ${MODE.phone}` : MODE.ownAbout}
+      description={phone ? `${MODE.ownAbout} ${why}` : MODE.ownAbout}
       htmlFor={id}
       match={query !== '' && matchesText(OWN_MODE_WORDS, query)}
       query={query}

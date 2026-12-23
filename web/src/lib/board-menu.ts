@@ -29,11 +29,14 @@ export interface CardMenuContext {
   /** What can be done with it (session-can.ts), once known, and what continuing it here costs. */
   can?: SessionCan | null;
   cost?: string | null;
+  /** This page is a paired device's: what is of use on the Mac only is named so. */
+  away?: boolean;
 }
 
 /** The card's menu: open and view, what it waits on, organise, copy. Nothing on it deletes. */
 export function cardMenu(entry: BoardEntry, ctx: CardMenuContext): MenuEntry<CardAction>[] {
   const session = entry.kind === 'session' ? entry.session : null;
+  const copyWords = ctx.away ? ROW_MENU.onMac : ROW_MENU;
   const entries: (MenuEntry<CardAction> | null)[] = [
     { id: 'open', label: ROW_MENU.open, group: 'open', shortcut: 'board.open' },
     { id: 'openTab', label: ROW_MENU.openTab, group: 'open' },
@@ -62,8 +65,8 @@ export function cardMenu(entry: BoardEntry, ctx: CardMenuContext): MenuEntry<Car
       shortcut: 'board.hide',
     },
     session ? { id: 'copyId', label: ROW_MENU.copyId, group: 'copy' } : null,
-    session ? { id: 'copyResume', label: ROW_MENU.copyResume, group: 'copy' } : null,
-    session?.cwd ? { id: 'copyPath', label: ROW_MENU.copyPath, group: 'copy' } : null,
+    session ? { id: 'copyResume', label: copyWords.copyResume, group: 'copy' } : null,
+    session?.cwd ? { id: 'copyPath', label: copyWords.copyPath, group: 'copy' } : null,
     entry.kind === 'ticket' ? { id: 'copyKey', label: ROW_MENU.copyKey, group: 'copy' } : null,
   ];
   return entries.filter((e): e is MenuEntry<CardAction> => e !== null);

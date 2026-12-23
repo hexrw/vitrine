@@ -94,8 +94,8 @@ export const SETTINGS = {
  * sleep. The setting's own name and choices come from the registry.
  */
 export const KEEP_MAC_AWAKE = {
-  off: 'Off: Vitrine does not keep this Mac awake.',
-  holding: (what: string) => `Keeping this Mac awake: ${what}.`,
+  off: 'Off: Vitrine does not keep the Mac awake.',
+  holding: (what: string) => `Keeping the Mac awake: ${what}.`,
   working: (n: number) => (n === 1 ? '1 session working' : `${n} sessions working`),
   remote: 'remote access is on',
   always: 'always',

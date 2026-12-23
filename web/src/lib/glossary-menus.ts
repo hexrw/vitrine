@@ -38,6 +38,12 @@ export const ROW_MENU = {
   copyPath: 'Copy the path',
   copyName: 'Copy the name',
   copyResume: 'Copy resume command',
+  /** The same on a paired device, whose clipboard is not the Mac's: where each is of use. */
+  onMac: {
+    copyIn: { resume: 'Resume command, for a terminal on the Mac', path: 'Folder path on the Mac' },
+    copyPath: 'Copy the path on the Mac',
+    copyResume: 'Copy resume command, for a terminal on the Mac',
+  },
   /** The session page's menu: its address, and its pull request. */
   copyLink: 'Copy link',
   openPr: 'Open the pull request',
@@ -54,6 +60,7 @@ export const ROW_MENU = {
     name: 'the name',
     key: 'the ticket key',
     draft: 'the draft',
+    command: 'the command',
   },
   // why an entry cannot run now
   noDaemon: 'The session daemon is not running',

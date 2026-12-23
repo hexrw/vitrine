@@ -399,6 +399,8 @@ export const CHECK_IN_FAILED = 'No check-in';
 export const PLAIN_ERROR = {
   title: 'This page could not be shown',
   hint: 'Reload to try again. If Vitrine’s server stopped, start it with vitrine serve.',
+  /** The same on a paired device. */
+  hintOnDevice: 'Reload to try again. The Mac may be asleep, or Vitrine stopped.',
   reload: 'Reload',
   part: 'This part of the page could not be shown.',
 };

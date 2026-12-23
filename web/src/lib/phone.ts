@@ -3,7 +3,8 @@
 // desk. Pure, so the rules are tested without a browser; hooks/use-phone.ts reads the browser.
 //
 // Which mode a device gets is lib/device.ts's question (a phone is always simple, decided by the
-// device). This is the layout's: one hand on a small touch screen, or a paired device.
+// device, and so is a paired device). What a paired device may do is `isPairedDevice`'s
+// (features/remote/caller.ts). This is the layout's alone: one hand on a small touch screen.
 
 import { SIDEBAR_ITEMS } from '@shared/sidebar-items';
 import type { SidebarItem } from '@shared/types';
@@ -19,8 +20,6 @@ export const PHONE_WIDTH = 640;
 export const PHONE_SHORT = 500;
 
 export interface PhoneSignals {
-  /** This page is a paired device's, through remote access (features/remote/caller.ts). */
-  paired: boolean;
   /** The primary pointer is coarse, a finger: `(pointer: coarse)`. */
   coarse: boolean;
   /** The window's width in px. */
@@ -30,13 +29,13 @@ export interface PhoneSignals {
 }
 
 /**
- * Whether the page takes the phone layout: a paired device always (it reaches the Mac from a
- * phone, and the simple mode is all it has), or a touch screen narrower than 640 px or of a phone's
+ * Whether the page takes the phone layout: a touch screen narrower than 640 px or of a phone's
  * size, so a phone turned on its side stays one (isPhoneLandscape). A narrow desktop window (a fine
- * pointer) keeps the desk's layout, and so does a tablet, which has the room for it.
+ * pointer) keeps the desk's layout, and so does a tablet, which has the room for it. Paired or not
+ * makes no difference: a laptop paired through remote access has a desk's screen and pointer.
  */
 export function isPhoneLayout(s: PhoneSignals): boolean {
-  return s.paired || (s.coarse && (s.width < PHONE_WIDTH || s.short < PHONE_SHORT));
+  return s.coarse && (s.width < PHONE_WIDTH || s.short < PHONE_SHORT);
 }
 
 /** The least width (px) of a phone on its side: more than any has upright, so a keyboard that

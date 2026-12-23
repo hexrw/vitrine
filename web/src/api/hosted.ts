@@ -27,7 +27,7 @@ import type {
   TicketSourceName,
 } from '@shared/types';
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ApiError, api, jsonBody } from './client';
+import { ApiError, api, type Fetch, jsonBody } from './client';
 
 let token: Promise<string> | null = null;
 
@@ -47,19 +47,19 @@ const wrongToken = (error: unknown) =>
   error instanceof ApiError && error.status === 403 && /terminal token/.test(error.message);
 
 /** A call to /api/hosted-sessions<path> with the token; a token the server no longer takes is asked for again once. */
-export function hostedApi<T>(path: string, init: RequestInit = {}): Promise<T> {
-  return bridgeApi<T>(`/api/hosted-sessions${path}`, init);
+export function hostedApi<T>(path: string, init: RequestInit = {}, send?: Fetch): Promise<T> {
+  return bridgeApi<T>(`/api/hosted-sessions${path}`, init, send);
 }
 
 /**
  * A call to an endpoint behind the terminal bridge's checks (hosted sessions, the helper, Jira
  * connections) with the token; a token the server no longer takes is asked for again once.
  */
-export async function bridgeApi<T>(url: string, init: RequestInit = {}): Promise<T> {
+export async function bridgeApi<T>(url: string, init: RequestInit = {}, send?: Fetch): Promise<T> {
   const call = async (fresh: boolean) => {
     const headers = new Headers(init.headers);
     headers.set('X-Vitrine-Token', await terminalToken(fresh));
-    return api<T>(url, { ...init, headers });
+    return api<T>(url, { ...init, headers }, send);
   };
   try {
     return await call(false);

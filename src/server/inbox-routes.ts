@@ -40,7 +40,7 @@ export interface InboxRouteOptions {
 
 /** Why a mark on a notice of a kind only the owner clears is refused. */
 export const OWNER_MARKS =
-  'Remote access’s own notices are cleared only by you, in the Inbox on this Mac.';
+  'Remote access’s own notices are cleared only by you, in the Inbox on the Mac.';
 
 const SESSION_ID = /^[\w.-]{1,128}$/;
 const ID = /^[\w-]{1,64}$/;

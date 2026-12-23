@@ -37,6 +37,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { OwnerBubble } from '@/features/conversation/owner-bubble';
 import { EndNote, ReplyBlock } from '@/features/conversation/reply-block';
 import { StepLine } from '@/features/conversation/step-line';
+import { macZone } from '@/features/remote/caller';
 import Markdown from '@/features/session/insights/markdown';
 import { loadDiffViewer } from '@/lazy';
 import { callLine, took } from '@/lib/activity';
@@ -49,6 +50,7 @@ import { formatClock } from '@/lib/format';
 import { CALL_STATE } from '@/lib/glossary-activity';
 import { BOX, CHAT, MODE_WORDS, NEXT } from '@/lib/glossary-chat';
 import { hookNotesView } from '@/lib/hook-notes';
+import { macInstant } from '@/lib/mac-clock';
 import { contextParts } from '@/lib/next-prompt';
 import { senderLine } from '@/lib/session-sends';
 import { cn } from '@/lib/utils';
@@ -185,6 +187,9 @@ export function PromptBubble({
   // is that session's, whatever marker its words carry.
   const wakeUp = item.sentBy ? null : wakeUpPrompt(item.text);
   const carryOn = wakeUp || item.sentBy ? null : carryOnPrompt(item.text);
+  // The marker's times are the Mac's clock: written here as every other time.
+  const here = (written: string) =>
+    item.at === null ? written : clock(macInstant(written, item.at, macZone()));
   const { text, files } = attachmentsIn(wakeUp?.note ?? carryOn?.note ?? item.text);
   return (
     <OwnerBubble
@@ -199,12 +204,12 @@ export function PromptBubble({
         ) : wakeUp ? (
           <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
             <AlarmClock aria-hidden="true" className="size-3.5" />
-            {CHAT.wakeUp(wakeUp.asked, wakeUp.due)}
+            {CHAT.wakeUp(here(wakeUp.asked), here(wakeUp.due))}
           </p>
         ) : carryOn ? (
           <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
             <MoonStar aria-hidden="true" className="size-3.5" />
-            {CHAT.carryOn(carryOn.at)}
+            {CHAT.carryOn(here(carryOn.at))}
           </p>
         ) : (
           <p className="sr-only">{CHAT.you}</p>

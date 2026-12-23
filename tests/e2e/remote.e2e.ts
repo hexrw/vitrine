@@ -189,18 +189,56 @@ test('On a paired device a link to the Mac’s own Vitrine opens here; a dev ser
   await expect(item(ACTIONS.checkout.title).getByRole('link', { name: dev })).toHaveCount(0);
 });
 
-test('On a paired device the vault’s page says that it opens only on the Mac, and More leaves it out', async ({
+test.describe('A paired phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('the vault’s page says that it opens only on the Mac, and More leaves it out', async ({
+    page,
+    baseURL,
+  }) => {
+    await asDevice(page, baseURL);
+    await page.goto(`${DEVICE_ORIGIN}/vault`);
+    await expect(page.getByText('The vault opens only on the Mac.')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    const more = page.getByRole('dialog', { name: 'More pages and actions' });
+    await expect(more.getByText('Usage')).toBeVisible();
+    await expect(more.getByText('Vault')).toHaveCount(0);
+  });
+
+  test('the resume command is named for a terminal on the Mac', async ({ page, baseURL }) => {
+    await asDevice(page, baseURL);
+    await page.goto(`${DEVICE_ORIGIN}/s/${SESSIONS.checkout.id}`);
+    await page.locator('[data-session-menu]').click();
+    await expect(
+      page.getByRole('dialog').getByText('Copy resume command, for a terminal on the Mac'),
+    ).toBeVisible();
+  });
+});
+
+test('A paired computer has the desk’s layout, in the simple mode, without what only the Mac may do', async ({
   page,
   baseURL,
 }) => {
   await asDevice(page, baseURL);
-  await page.goto(`${DEVICE_ORIGIN}/vault`);
-  await expect(page.getByText('The vault opens only on the Mac.')).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button', { name: 'More', exact: true }).click();
-  const more = page.getByRole('dialog', { name: 'More pages and actions' });
-  await expect(more.getByText('Usage')).toBeVisible();
-  await expect(more.getByText('Vault')).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${DEVICE_ORIGIN}/sessions`);
+  const column = page.getByRole('navigation', { name: 'Vitrine', exact: true });
+  await expect(column).toBeVisible();
+  await expect(page.locator('nav[data-phone-bar]')).toHaveCount(0);
+  await expect(page.locator('html[data-phone]')).toHaveCount(0);
+  await expect(column.locator('[data-column-icon="usage"]')).toBeVisible();
+  for (const hidden of ['vault', 'board', 'projects']) {
+    await expect(column.locator(`[data-column-icon="${hidden}"]`)).toHaveCount(0);
+  }
+  // A page of Advanced mode still opens by its address, and says why nothing here turns it on.
+  await page.goto(`${DEVICE_ORIGIN}/projects`);
+  const line = page.locator('[data-hidden-page]');
+  await expect(line).toContainText('A paired device always shows the simple view.');
+  await expect(line.getByRole('button')).toHaveCount(0);
+  // Settings shows this device where the Mac has the switch and the pairing.
+  await page.goto(`${DEVICE_ORIGIN}/settings`);
+  await expect(page.getByText('This device is paired with the Mac.')).toBeVisible();
 });
 
 test('On a paired device Settings says that notifications show on the Mac', async ({
@@ -214,6 +252,29 @@ test('On a paired device Settings says that notifications show on the Mac', asyn
     .fill('browser notifications');
   await expect(page.getByText('notifications show on the Mac.')).toBeVisible();
   await expect(page.getByRole('switch', { name: 'Browser notifications' })).toBeDisabled();
+});
+
+test('On a paired device a stream whose heartbeats stop is opened again', async ({
+  page,
+  baseURL,
+}) => {
+  await asDevice(page, baseURL);
+  // The first stream says its next heartbeat is due in 200 ms, and then nothing more.
+  await page.addInitScript(() => {
+    const Silent = window.EventSource;
+    let first = true;
+    window.EventSource = class extends Silent {
+      constructor(url: string | URL) {
+        super(url);
+        if (!first || !String(url).endsWith('/api/events')) return;
+        first = false;
+        setTimeout(() => this.dispatchEvent(new MessageEvent('beat', { data: '200' })), 50);
+      }
+    };
+  });
+  await page.goto(`${DEVICE_ORIGIN}/todo`);
+  const streams = () => page.evaluate(() => (window as unknown as { __streams: number }).__streams);
+  await expect.poll(streams).toBe(2);
 });
 
 test('On a paired device the network coming back opens the event stream anew', async ({

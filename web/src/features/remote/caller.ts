@@ -1,6 +1,6 @@
 // Who this page is, as the server's gate says (GET /api/remote/whoami), asked once before the app
 // draws when the page came in over HTTPS (main.tsx). A paired device sees the app in the simple
-// mode at phone width, never sends its terminal's size, and shows Mac-only rows read-only.
+// mode, never sends its terminal's size, and shows Mac-only rows read-only.
 import type { RemoteWhoamiResponse } from '@shared/types';
 import { linkFor, type SeenLink, type Viewer } from '@/lib/files';
 
@@ -28,6 +28,9 @@ export async function askWho(): Promise<RemoteWhoamiResponse | null> {
 
 /** This page is a paired device's, through remote access. */
 export const isPairedDevice = (): boolean => who?.caller === 'device';
+
+/** The Mac's time zone, on a paired device; undefined at the Mac, whose zone is the page's own. */
+export const macZone = (): string | undefined => who?.zone;
 
 /** The paired device this page is, for Settings' This device. */
 export const pairedDevice = (): RemoteWhoamiResponse['device'] => who?.device ?? null;

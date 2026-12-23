@@ -101,7 +101,7 @@ export function UsageBody({ sessionId }: { sessionId: string }) {
     return (
       <p className="text-muted-foreground">
         {data.state === 'missing'
-          ? 'No transcript of this session on this machine, so no usage.'
+          ? 'No transcript of this session on the Mac, so no usage.'
           : 'No replies counted yet.'}
       </p>
     );

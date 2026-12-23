@@ -17,6 +17,7 @@ import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
 import { EVERYTHING, IMPROVE_ACTIONS, SWITCHER } from './glossary';
 import { CHAT } from './glossary-chat';
 import { DECIDE, IMPROVE } from './glossary-improvements';
+import { ROW_MENU } from './glossary-menus';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
 import { AFTER_SLEEP, CAN, PHONE_FIT, TERMINAL } from './glossary-terminal';
 import { CONNECTIONS } from './glossary-tickets';
@@ -828,6 +829,26 @@ describe('Carry on after the Mac slept, where a person looks', () => {
         (e) => e.id === 'carryOn',
       ),
     ).toBe(false);
+  });
+});
+
+describe('what is copied for the Mac, on a paired device', () => {
+  const labels = (away: boolean) => {
+    const ctx = { daemon: true, open: false, chosen: false, unseen: false, away };
+    const row = sessionMenu(hosted(), ctx).flatMap((e) => e.sub ?? []);
+    const page = pageMenu({ archived: false, prUrl: null }, { rename: false, resume: true, away });
+    const board = cardMenu(card(), { hostedId: null, away });
+    return [...row, ...page, ...board]
+      .filter((e) => e.id === 'copyResume' || e.id === 'copyPath')
+      .map((e) => e.label);
+  };
+
+  test('the resume command and the folder say that they are of use there', () => {
+    expect(labels(false)).toContain(ROW_MENU.copyResume);
+    expect(labels(false).filter((label) => label.includes('Mac'))).toEqual([]);
+    const away = labels(true);
+    expect(away).toHaveLength(labels(false).length);
+    expect(away.filter((label) => !/on the Mac$/.test(label))).toEqual([]);
   });
 });
 

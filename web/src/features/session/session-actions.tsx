@@ -35,6 +35,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { toastFailure } from '@/features/errors/toast-failure';
 import { openIconPicker } from '@/features/icons/picker-host';
 import { openRemind } from '@/features/reminders/remind-store';
+import { isPairedDevice } from '@/features/remote/caller';
 import { useMode } from '@/hooks/use-mode';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { isHttpUrl } from '@/lib/files';
@@ -277,6 +278,7 @@ export function SessionMenu({
       carryOn: carryOn?.state === 'held',
       can,
       cost,
+      away: isPairedDevice(),
     }),
     'page',
     modes.ctx,

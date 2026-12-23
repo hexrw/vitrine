@@ -356,6 +356,8 @@ describe('the reads', () => {
       }
     };
     await until(1);
+    // The heartbeat's first, with the time until the next: the page watches for it from here on.
+    expect(text).toContain('event: beat\ndata: 20000\n\n');
     await hook(
       'MessageDisplay',
       event('MessageDisplay', {

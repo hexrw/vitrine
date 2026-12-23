@@ -76,6 +76,7 @@ import { renameSession } from '../daemon/rename.ts';
 import { hookSecret } from '../hooks/chat-hooks.ts';
 import { followSlot } from '../hooks/follow-settings.ts';
 import { slotHookStatus } from '../hooks/settings.ts';
+import { HEARTBEAT_MS, heartbeat } from '../shared/heartbeat.ts';
 import type {
   ActivityResponse,
   BoardResponse,
@@ -429,7 +430,7 @@ export async function versioned(c: Context): Promise<void> {
       : new Response(text, { status: 200, headers });
 }
 
-/** Server-Sent Events: `change` when the board should reload, a comment now and then. */
+/** Server-Sent Events: `change` when the board should reload, and the heartbeat. */
 function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
   const encoder = new TextEncoder();
   let stop = () => {};
@@ -449,7 +450,7 @@ function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
           `event: change\ndata: ${JSON.stringify((only ? { at, sessions, only } : { at, sessions }) satisfies ChangeEvent)}\n\n`,
         ),
       );
-      const beat = setInterval(() => send(': ping\n\n'), heartbeatMs);
+      const beat = setInterval(() => send(heartbeat(heartbeatMs)), heartbeatMs);
       stop = () => {
         if (!open) return;
         open = false;
@@ -462,7 +463,7 @@ function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
           controller.close();
         } catch {}
       });
-      send('retry: 3000\n: connected\n\n');
+      send(`retry: 3000\n: connected\n\n${heartbeat(heartbeatMs)}`);
     },
     cancel() {
       stop();
@@ -481,7 +482,7 @@ export function createApp({
   db,
   hub,
   webRoot = webDir(),
-  heartbeatMs = 20_000,
+  heartbeatMs = HEARTBEAT_MS,
   indexer = new Indexer({ db, onChange: (ids) => hub.notify(ids) }),
   sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) }),
   skillPlaces,
