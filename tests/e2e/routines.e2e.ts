@@ -5,11 +5,39 @@
 // by the small model (the e2e server's stand-in, tests/e2e/helper-sdk.ts) and read back before
 // saving. Nothing here starts a session (Run now is covered by the lib test and the server's
 // tests/routines.test.ts).
-import { expect, test } from '@playwright/test';
-import type { ProjectsResponse } from '../../src/shared/types.ts';
+import { expect, type Page, test } from '@playwright/test';
+import type { ProjectsResponse, RoutinesResponse } from '../../src/shared/types.ts';
 import { ROUTINES_SEED } from './fixture.ts';
+import { hostedHeaders, hostedSessions } from './hosted.ts';
 
 const { review, backup, proposal } = ROUTINES_SEED;
+
+const routineIds = async (page: Page) =>
+  (
+    (await (
+      await page.request.get('/api/routines', { headers: await hostedHeaders(page) })
+    ).json()) as RoutinesResponse
+  ).routines
+    .map((r) => r.id)
+    .sort();
+const sessionIds = async (page: Page) => (await hostedSessions(page)).map((s) => s.id).sort();
+
+// The routines a test makes are deleted once it ends: Standup notes runs every weekday at 8:30,
+// and on the shared server a run would start a session that the specs after this one count. The
+// test also checks that it started no session itself.
+let before = { routines: [] as string[], sessions: [] as string[] };
+test.beforeEach(async ({ page }) => {
+  before = { routines: await routineIds(page), sessions: await sessionIds(page) };
+});
+test.afterEach(async ({ page }) => {
+  const headers = await hostedHeaders(page);
+  for (const id of await routineIds(page)) {
+    if (!before.routines.includes(id))
+      await page.request.delete(`/api/routines/${id}`, { headers });
+  }
+  expect(await routineIds(page)).toEqual(before.routines);
+  expect(await sessionIds(page)).toEqual(before.sessions);
+});
 
 test('the order, New routine by keys, Pause and Resume, the runs, Accept', async ({ page }) => {
   test.setTimeout(120_000);
