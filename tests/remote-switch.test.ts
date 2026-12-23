@@ -12,6 +12,7 @@ import { createDevice } from '../src/core/devices.ts';
 import { listInbox } from '../src/core/inbox.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { DEVICE_COOKIE, RemoteSwitch } from '../src/server/gate.ts';
+import { askedFrom, NOT_A_SESSION } from '../src/server/remote/routes.ts';
 import { RemoteAccess, readStored } from '../src/server/remote/switch.ts';
 import {
   type Outcome,
@@ -161,7 +162,72 @@ describe('the switch', () => {
     expect(readStored(file).on).toBe(false);
   });
 
-  test('a restart with another login, or an answer not understood: off', async () => {
+  test('a restart before the way in answers: it waits, then goes on by itself, or off at last', async () => {
+    const file = freshFile();
+    const options = { port: () => 1, startAgainMs: 5 };
+    await new RemoteAccess({
+      ...options,
+      way: fakeWay().way,
+      gate: new RemoteSwitch(),
+      file,
+    }).turnOn(true);
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 200 && !done(); i++) await Bun.sleep(5);
+      expect(done()).toBe(true);
+    };
+    const later = fakeWay();
+    later.state.serving = { state: 'unknown' };
+    const gate = new RemoteSwitch();
+    const access = new RemoteAccess({ ...options, way: later.way, gate, file });
+    await access.start();
+    expect(gate.on).toBeNull();
+    expect(await access.status()).toMatchObject({ on: false, waiting: true, offReason: null });
+    expect(readStored(file).on).toBe(true);
+    // Served again, but the app is still connecting: it waits on; then it is on.
+    later.state.serving = { state: 'ours', name: NAME };
+    later.state.ready = { ok: false, refusal: refusal('not-running', 'Not connected.') };
+    await Bun.sleep(30);
+    expect(gate.on).toBeNull();
+    later.state.ready = { ok: true, value: { name: NAME, login: LOGIN } };
+    await until(() => gate.on !== null);
+    expect((await access.status()).waiting).toBe(false);
+    // It never answers: off, with the reason, and told.
+    const said: string[] = [];
+    const silent = fakeWay();
+    silent.state.serving = { state: 'unknown' };
+    const last = new RemoteAccess({
+      ...options,
+      way: silent.way,
+      gate: new RemoteSwitch(),
+      file,
+      startWaitMs: 40,
+      wentOff: (reason) => said.push(reason),
+    });
+    await last.start();
+    await until(() => said.length > 0);
+    expect(said[0]).toContain('could not read');
+    expect(readStored(file).on).toBe(false);
+    expect((await last.status()).waiting).toBe(false);
+  });
+
+  test('Off while the start waits: it does not go on again', async () => {
+    const file = freshFile();
+    const options = { port: () => 1, file, startAgainMs: 5 };
+    const first = new RemoteAccess({ ...options, way: fakeWay().way, gate: new RemoteSwitch() });
+    await first.turnOn(true);
+    const later = fakeWay();
+    later.state.serving = { state: 'unknown' };
+    const gate = new RemoteSwitch();
+    const access = new RemoteAccess({ ...options, way: later.way, gate });
+    await access.start();
+    await access.turnOff();
+    later.state.serving = { state: 'ours', name: NAME };
+    await Bun.sleep(30);
+    expect(gate.on).toBeNull();
+    expect(readStored(file).on).toBe(false);
+  });
+
+  test('a restart with another login, or an answer not understood in time: off', async () => {
     for (const [serving, login, offRuns] of [
       [{ state: 'ours', name: NAME }, 'someone@example.com', true],
       [{ state: 'unknown' }, LOGIN, false],
@@ -178,7 +244,13 @@ describe('the switch', () => {
       later.state.serving = serving;
       later.state.ready = { ok: true, value: { name: NAME, login } };
       const gate = new RemoteSwitch();
-      const access = new RemoteAccess({ way: later.way, gate, port: () => 1, file });
+      const access = new RemoteAccess({
+        way: later.way,
+        gate,
+        port: () => 1,
+        file,
+        startWaitMs: 0,
+      });
       await access.start();
       expect(gate.on).toBeNull();
       expect(later.calls.includes('off')).toBe(offRuns);
@@ -219,14 +291,95 @@ describe('a forward to this server', () => {
   });
 });
 
+describe('while on, the way in is read again', () => {
+  const forwarded = refusal(
+    'forwarded',
+    "Fake way also forwards TCP port 8443 to this server's port 1.",
+    'Remove it with `fake-way off 8443`, then try again.',
+  );
+  /** Remote access on over a fake way in, and what it said as it went off by itself. */
+  const turnedOn = async () => {
+    const fake = fakeWay();
+    const gate = new RemoteSwitch();
+    const file = freshFile();
+    const said: string[] = [];
+    const access = new RemoteAccess({
+      way: fake.way,
+      gate,
+      port: () => 1,
+      file,
+      wentOff: (reason) => said.push(reason),
+    });
+    await access.turnOn(true);
+    expect(gate.on).not.toBeNull();
+    fake.calls.length = 0;
+    return { ...fake, gate, file, said, access };
+  };
+
+  test('a forward made since then: off at once, with the reason kept and told', async () => {
+    const { state, calls, gate, file, said, access } = await turnedOn();
+    await access.look();
+    expect(gate.on).not.toBeNull();
+    expect(said).toEqual([]);
+    const ended: string[] = [];
+    gate.hold('phone-1', () => ended.push('phone-1'));
+    state.serving = { state: 'ours', name: NAME, forwarded };
+    await access.look();
+    const reason =
+      "Fake way also forwards TCP port 8443 to this server's port 1. Remove it with `fake-way off 8443`, then try again.";
+    expect(gate.on).toBeNull();
+    expect(ended).toEqual(['phone-1']);
+    expect(calls).toContain('off');
+    expect(said).toEqual([reason]);
+    expect((await access.status()).offReason).toBe(reason);
+    expect(readStored(file).on).toBe(false);
+  });
+
+  test('opened to the internet: off; an answer not read, or served no more: left as it is', async () => {
+    const { state, gate, said, access } = await turnedOn();
+    for (const serving of [{ state: 'unknown' }, { state: 'none' }, { state: 'other' }] as const) {
+      state.serving = serving;
+      await access.look();
+      expect(gate.on).not.toBeNull();
+    }
+    state.serving = { state: 'public' };
+    await access.look();
+    expect(gate.on).toBeNull();
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('internet');
+  });
+
+  test('while off it asks nothing; watch looks by itself until it is stopped', async () => {
+    const { state, calls, gate, said, access } = await turnedOn();
+    await access.turnOff();
+    calls.length = 0;
+    await access.look();
+    expect(calls).toEqual([]);
+    await access.turnOn();
+    state.serving = { state: 'ours', name: NAME, forwarded };
+    access.watch(10);
+    for (let i = 0; i < 100 && gate.on; i++) await Bun.sleep(10);
+    access.stop();
+    expect(gate.on).toBeNull();
+    expect(said).toHaveLength(1);
+    // Off by the owner's hand is no notice.
+    await access.turnOff();
+    expect(said).toHaveLength(1);
+  });
+});
+
 describe('the switch through the server', () => {
   let running: Running;
   let base = '';
   let token = '';
   const fake = fakeWay();
 
+  /** The Claude Code session requests are traced to; null for a person's browser. */
+  let session: string | null = null;
+
   const start = (way: WayIn) =>
     serve({
+      findSession: async () => (session ? { sessionId: session, cwd: null, pid: 2 } : null),
       host: '127.0.0.1',
       port: 0,
       way,
@@ -298,6 +451,28 @@ describe('the switch through the server', () => {
     expect(running.remote.on).toBeNull();
   });
 
+  test('a request made below a Claude Code session turns nothing on and gets no code, whatever it says', async () => {
+    session = 'c0ffee00-0000-4000-8000-000000000001';
+    try {
+      for (const path of ['/api/remote/on', '/api/remote/pair-code']) {
+        const res = await page('POST', path);
+        expect(`${path} ${res.status}`).toBe(`${path} 403`);
+        expect(((await res.json()) as { error: string }).error).toBe(NOT_A_SESSION);
+      }
+    } finally {
+      session = null;
+    }
+    expect(running.remote.on).toBeNull();
+  });
+
+  test('where a request says it came from: the page, or a command by its name', () => {
+    expect(askedFrom('Mozilla/5.0 (Macintosh) Safari/605.1')).toBe(
+      'from the Settings page on this Mac',
+    );
+    expect(askedFrom('curl/8.7.1')).toBe('by a command on this Mac (curl)');
+    expect(askedFrom(undefined)).toBe('by a command on this Mac');
+  });
+
   test("On from the page serves this server's port; a device cannot use the switch; Off ends its stream", async () => {
     const status = (await (await page('GET', '/api/remote')).json()) as RemoteStatusResponse;
     expect(status).toMatchObject({ on: false, ready: true, name: NAME, way: 'Fake way' });
@@ -315,7 +490,7 @@ describe('the switch through the server', () => {
     // Turning it on is in the Inbox, whoever sent the request.
     const titles = listInbox(db).notifications.map((n) => `${n.kind} ${n.title}`);
     db.sqlite.close();
-    expect(titles).toContain('remote-device Remote access was turned on');
+    expect(titles).toContain('remote-access Remote access was turned on');
     for (const [method, path] of [
       ['GET', '/api/remote'],
       ['POST', '/api/remote/on'],
@@ -365,6 +540,10 @@ describe('the switch through the server', () => {
     const after = await settled();
     expect(after.on).toBe(false);
     expect(after.offReason).toContain('no longer served');
+    const db = open();
+    const titles = listInbox(db).notifications.map((n) => `${n.kind} ${n.title}`);
+    db.sqlite.close();
+    expect(titles).toContain('remote-access Remote access went off by itself');
     expect(running.remote.on).toBeNull();
   });
 });

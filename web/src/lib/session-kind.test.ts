@@ -3,6 +3,7 @@ import { BACKINGS } from '@shared/start-options';
 import type { HostedSession } from '@shared/types';
 import { TERMINAL } from './glossary-terminal';
 import {
+  asleepLine,
   continueCommand,
   kindMark,
   kindOffer,
@@ -79,6 +80,26 @@ describe('going on in a terminal outside Vitrine', () => {
     expect(continueCommand(session({ claudeSessionId: null }))).toBeNull();
     expect(continueCommand(session({ liveElsewhere: true }))).toBeNull();
     expect(continueCommand(session({ backing: 'terminal' }))).toBeNull();
+  });
+});
+
+describe('asleep, with opening waking nothing', () => {
+  const asleep = (over: Partial<HostedSession> = {}) => ({
+    ...session(),
+    archivedAt: null as HostedSession['archivedAt'],
+    ...over,
+  });
+
+  test('a line above the box says what wakes it', () => {
+    expect(asleepLine(asleep(), true)).toBe('Asleep. Sending a message wakes it.');
+  });
+
+  test('none while it runs, sending cannot wake it, it is archived, or opening wakes it', () => {
+    expect(asleepLine(asleep({ state: 'running' }), true)).toBeNull();
+    expect(asleepLine(asleep(), false)).toBeNull();
+    expect(asleepLine(asleep({ archivedAt: 1 }), true)).toBeNull();
+    expect(asleepLine(asleep({ backing: 'terminal' }), true)).toBeNull();
+    expect(asleepLine(null, true)).toBeNull();
   });
 });
 

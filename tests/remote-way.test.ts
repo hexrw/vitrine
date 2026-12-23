@@ -134,6 +134,54 @@ describe('on()', () => {
     }
   });
 
+  test('Vitrine beside other services, as Tailscale prints them: only what names its port is a forward', () => {
+    const web = (at: number, handlers: Record<string, unknown>) => ({
+      [`${NAME}:${at}`]: { Handlers: handlers },
+    });
+    const shape = (more: Record<string, unknown>, tcp = {}, funnel?: Record<string, boolean>) =>
+      JSON.stringify(
+        {
+          TCP: { '443': { HTTPS: true }, ...tcp },
+          Web: { ...web(443, { '/': { Proxy: `http://127.0.0.1:${PORT}` } }), ...more },
+          ...(funnel ? { AllowFunnel: funnel } : {}),
+        },
+        null,
+        2,
+      );
+    const other = web(9443, { '/': { Proxy: 'http://127.0.0.1:4799' } });
+    const on9443 = { '9443': { HTTPS: true } };
+    const own = { state: 'ours', name: NAME } as const;
+    for (const text of [
+      shape({}),
+      shape(other, on9443),
+      shape({ ...other, ...web(8443, { '/': { Path: '/srv/files' }, '/a': { Text: 'hello' } }) }),
+      shape({}, { '2222': { TCPForward: '127.0.0.1:22' } }),
+      // Another service of this Mac open to the internet, on its own port.
+      shape(other, on9443, { [`${NAME}:9443`]: true }),
+      shape({}, {}, { [`${NAME}:443`]: false }),
+    ]) {
+      expect(readServing(text, PORT)).toEqual(own);
+    }
+    // Its own port 443 written another way is not a forward either.
+    for (const target of [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}/`]) {
+      const text = JSON.stringify({
+        TCP: { '443': { HTTPS: true } },
+        Web: web(443, { '/': { Proxy: target } }),
+      });
+      expect(readServing(text, PORT).forwarded).toBeUndefined();
+    }
+    // The same entries once they name Vitrine's port.
+    const mine = web(9443, { '/': { Proxy: `http://localhost:${PORT}/` } });
+    expect(readServing(shape(mine, on9443), PORT).forwarded?.code).toBe('forwarded');
+    const opened = readServing(shape(mine, on9443, { [`${NAME}:9443`]: true }), PORT);
+    expect(opened.forwarded?.code).toBe('forwarded');
+    expect(readServing(shape({}, {}, { [`${NAME}:443`]: true }), PORT).state).toBe('public');
+    // Nothing served, an empty answer, and one that cannot be read.
+    expect(readServing('{}', PORT)).toEqual({ state: 'none' });
+    expect(readServing('', PORT)).toEqual({ state: 'unknown' });
+    expect(readServing('{"TCP":', PORT)).toEqual({ state: 'unknown' });
+  });
+
   test('open to the internet, or an answer it does not understand: refused, nothing run', async () => {
     const funnel = ours(PORT, { AllowFunnel: { [`${NAME}:443`]: true } });
     for (const [answer, code] of [
@@ -174,6 +222,26 @@ describe('on()', () => {
     const got = await way.on(PORT);
     expect(got.ok ? null : got.refusal.code).toBe('failed');
     expect(got.ok ? '' : got.refusal.words).toContain('serve: permission denied');
+  });
+
+  test('the serve command runs out of time after it served: undone, and not on', async () => {
+    let served = false;
+    const { way, calls } = fake({
+      [STATUS]: ran(status()),
+      [SERVE_STATUS]: () => ran(served ? ours() : '{}'),
+      [SERVE_ON]: () => {
+        served = true;
+        return ran('', null, { timedOut: true });
+      },
+      [SERVE_OFF]: () => {
+        served = false;
+        return ran('');
+      },
+    });
+    const got = await way.on(PORT);
+    expect(got.ok ? null : got.refusal.code).toBe('failed');
+    expect(calls.at(-1)).toBe(SERVE_OFF);
+    expect(served).toBe(false);
   });
 });
 

@@ -36,6 +36,8 @@ import {
 } from '@/lib/start-options';
 
 const FOLDER = new RegExp(FOLDER_PATTERN);
+/** 44 px for a finger; a minimum, as the stock trigger's own height is the stronger rule. */
+const TOUCH = 'pointer-coarse:min-h-11';
 
 /** The part's state: what is chosen for this session, and the record a create sends. */
 export function useStartOptions() {
@@ -104,7 +106,7 @@ export function StartOptionsPart({
           size="sm"
           aria-label={TERMINAL.startOptions}
           title={TERMINAL.startOptionsAbout}
-          className="h-auto min-w-0 justify-start gap-1.5 px-1 py-1 text-left font-normal"
+          className={`h-auto min-w-0 justify-start gap-1.5 px-1 py-1 text-left font-normal ${TOUCH}`}
           data-testid="start-options"
         >
           <ChevronRight
@@ -112,8 +114,9 @@ export function StartOptionsPart({
             className={`size-3.5 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`}
           />
           <span className="shrink-0 font-medium">{TERMINAL.startOptions}</span>
+          {/* On a phone two lines: one held the kind and cut the options off. */}
           <span
-            className="min-w-0 truncate text-muted-foreground"
+            className="min-w-0 text-muted-foreground max-sm:line-clamp-2 max-sm:whitespace-normal sm:truncate"
             data-testid="start-options-summary"
           >
             {part.summary}
@@ -125,7 +128,7 @@ export function StartOptionsPart({
           {part.note}
         </p>
       )}
-      <CollapsibleContent className="grid min-w-0 gap-3 ps-6">
+      <CollapsibleContent className="grid min-w-0 gap-3 sm:ps-6">
         {runsIn && (
           <div className="grid min-w-0 gap-1.5" data-testid="start-runs-in">
             <Label htmlFor={`${base}-backing`}>{TERMINAL.startRunsIn}</Label>
@@ -138,13 +141,13 @@ export function StartOptionsPart({
               <SelectTrigger
                 id={`${base}-backing`}
                 aria-label={TERMINAL.startRunsIn}
-                className="w-full min-w-0"
+                className={`w-full min-w-0 ${TOUCH}`}
               >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {runsIn.choices.map((c) => (
-                  <SelectItem key={c.value} value={c.value} disabled={c.disabled}>
+                  <SelectItem key={c.value} value={c.value} disabled={c.disabled} className={TOUCH}>
                     {c.label}
                   </SelectItem>
                 ))}
@@ -221,16 +224,23 @@ export function StartOptionsPart({
                 value={value}
                 onValueChange={(next) => change(withStartOption(part.value, option, next))}
               >
-                <SelectTrigger id={id} aria-label={option.label} className="w-full min-w-0">
+                <SelectTrigger
+                  id={id}
+                  aria-label={option.label}
+                  className={`w-full min-w-0 ${TOUCH}`}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={CLAUDE_DEFAULT}>{option.defaultLabel}</SelectItem>
+                  <SelectItem value={CLAUDE_DEFAULT} className={TOUCH}>
+                    {option.defaultLabel}
+                  </SelectItem>
                   {option.choices.map((c) => (
                     <SelectItem
                       key={c.value}
                       value={c.value}
                       disabled={optionRefusal(option, c.value, runsIn) !== null}
+                      className={TOUCH}
                     >
                       {c.label}
                     </SelectItem>

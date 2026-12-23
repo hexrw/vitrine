@@ -141,6 +141,8 @@ export const TERMINAL = {
   states: 'States',
   cache: CACHE.word,
   cacheAlive: CACHE.aliveFilter,
+  /** The filter for sessions through the Agent SDK, under "Runs in". */
+  noTerminalFilter: 'Without a terminal',
   clearFilters: 'Clear filters',
   removeFilter: (label: string) => `Remove the filter ${label}`,
   noMatch: 'No session matches the filters.',
@@ -579,6 +581,8 @@ export const RUNS_IN = {
   continueOutside: 'While it sleeps, this command goes on with it in a terminal outside Vitrine:',
   copy: 'Copy',
   close: 'Close',
+  /** Above the box while it sleeps: opening it wakes nothing. */
+  asleep: 'Asleep. Sending a message wakes it.',
   /** The same Claude session goes on in the other kind (lib/kind-switch.ts). */
   withoutTerminal: 'Continue without a terminal',
   inTerminal: 'Continue in a terminal',
@@ -601,7 +605,9 @@ export const RUNS_IN = {
 export const SDK_CONTROLS = {
   mode: 'Permission mode',
   model: 'Model',
-  /** The header's button, for a screen reader: what it is, then what is in effect. */
+  /** The header's one button for both, while the session has said neither. */
+  both: 'Mode and model',
+  /** That button for a screen reader, each of the two: what it is, then what is in effect. */
   inEffect: (name: string, value: string) => `${name}: ${value}`,
   asleep: 'It sleeps: wake it, or send a message, to change this',
   /** On a paired device: a mode that asks less. */

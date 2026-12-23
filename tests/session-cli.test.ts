@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import {
   createHosted,
+  deleteHosted,
   getHosted,
   type HostedRow,
   listHosted,
@@ -745,6 +746,33 @@ describe('vitrine session on one through the Agent SDK, on its fake daemon', () 
     // Idle already is no news for --next.
     expect((await session('wait', row.id, '--next', '--timeout', '1')).code).toBe(1);
     expect(sdk.screenCalls()).toEqual([]);
+  });
+
+  test('list: --sdk and --terminal keep one kind, and not both at once', async () => {
+    const row = sdkSession('kinds');
+    const made = createHosted(db, {
+      cwd: folder('kinds-term'),
+      title: 'kinds-term',
+      state: 'exited',
+      origin: 'new',
+    });
+    // From the records, which hold both kinds: the fake daemon knows its own sessions only.
+    const env = { VITRINE_SESSIONS_SOCKET: join(box.root, 'no-daemon.sock') };
+    const listed = async (...flags: string[]) => {
+      const { out } = await vitrine(box, ['session', 'list', '--json', ...flags], { env });
+      const { sessions } = JSON.parse(out) as { sessions: { id: string; backing?: string }[] };
+      return sessions;
+    };
+    const chat = await listed('--sdk');
+    expect(chat.map((s) => s.id)).toContain(row.id);
+    expect(chat.every((s) => s.backing === 'chat')).toBe(true);
+    const terminals = await listed('--terminal');
+    expect(terminals.map((s) => s.id)).toContain(made.id);
+    expect(terminals.every((s) => s.backing !== 'chat')).toBe(true);
+    const both = await session('list', '--sdk', '--terminal');
+    expect(both.code).not.toBe(0);
+    expect(both.err).toContain('not both');
+    deleteHosted(db, made.id);
   });
 
   test('a held request: prompt refused in words, wait says waiting', async () => {

@@ -74,6 +74,24 @@ export interface ControlView {
 }
 
 /**
+ * The header's one button for both: the values it names, the mode's first (none while the session
+ * has said neither), and its whole name for a screen reader and its tooltip.
+ */
+export function controlsButton(controls: readonly ControlView[]): {
+  values: { what: SdkControl; value: string }[];
+  name: string;
+} {
+  return {
+    values: controls.flatMap(({ what, value }) => (value === null ? [] : [{ what, value }])),
+    name: controls
+      .map(({ value, entry }) =>
+        value === null ? entry.label : SDK_CONTROLS.inEffect(entry.label, value),
+      )
+      .join(', '),
+  };
+}
+
+/**
  * The mode and the model of a session through the Agent SDK, in that order; none for one in a
  * terminal. Asleep, each says why it cannot change now.
  */

@@ -52,6 +52,7 @@ import {
   type RuntimeHost,
   type RuntimeState,
   SdkRuntime,
+  systemClock,
   wordsOf,
 } from './sdk.ts';
 import type { SwitchFacts } from './switch.ts';
@@ -73,8 +74,9 @@ const QUEUED_CHARS = 4000;
  */
 const ELICIT_NOTICE_MS = 3000;
 /**
- * ...and one that nobody answered by then is declined here: an attached server that knows no such
- * request, or none at all, would leave its turn waiting for good.
+ * ...and one that nobody answered by then is declined here, unless a server says that it shows it
+ * (sdkHold): an attached server that knows no such request, or none at all, would leave its turn
+ * waiting for good.
  */
 const ELICIT_DECLINE_MS = 30_000;
 /** The owner did something in the session this recently: a finished turn is no news. */
@@ -89,6 +91,7 @@ const WAITS =
 export const SDK_CALLS = [
   'sdkPending',
   'sdkAnswer',
+  'sdkHold',
   'sdkControl',
   'sdkSend',
   'sdkWithdraw',
@@ -132,13 +135,21 @@ export interface SdkSessionsOptions {
   notify(notice: Notice): void;
   /** A turn longer than this raises a notification when it ends. */
   notifyAfterMs: number;
-  elicitNoticeMs?: number;
-  elicitDeclineMs?: number;
   log(line: string): void;
   /** `claude --version`'s number; null when it does not say. */
   version?(claude: string): Promise<string | null>;
-  /** The runtimes' clock and children, in tests. */
+  /** The clock (the runtimes' too) and the runtimes' children, in tests. */
   runtime?: Pick<RuntimeHost, 'clock' | 'spawn'>;
+}
+
+/** An MCP server's question that is held. */
+interface Question {
+  readonly request: HeldRequest;
+  /** The connections whose servers show it; it is declined in its time while there is none. */
+  readonly shownBy: Set<object>;
+  /** Each ends its timer, if that still runs. */
+  readonly endNotice: () => void;
+  endDecline: () => void;
 }
 
 interface Entry {
@@ -151,6 +162,8 @@ interface Entry {
   lastText: string | null;
   error: string | null;
   readonly listeners: Set<SdkListener>;
+  /** The MCP servers' questions held, by request id; each leaves as it settles. */
+  readonly questions: Map<string, Question>;
   /** start() is at work: an end now is its answer, and no change of the record. */
   starting: boolean;
   /** The stop under way. */
@@ -341,6 +354,7 @@ export class SdkSessions {
         lastText: null,
         error: null,
         listeners: new Set(),
+        questions: new Map(),
         starting: false,
         ending: null,
         busySince: null,
@@ -582,13 +596,31 @@ export class SdkSessions {
       notify();
       return;
     }
-    const stillHeld = (ms: number, what: string, act: () => void): void => {
-      setTimeout(() => {
-        if (this.#held(entry).includes(request)) this.#safely(entry.id, what, act);
-      }, ms).unref();
-    };
-    stillHeld(this.#given.elicitNoticeMs ?? ELICIT_NOTICE_MS, 'a notification', notify);
-    stillHeld(this.#given.elicitDeclineMs ?? ELICIT_DECLINE_MS, 'an unanswered question', () => {
+    entry.questions.set(request.requestId, {
+      request,
+      shownBy: new Set(),
+      endNotice: this.#later(entry, request, ELICIT_NOTICE_MS, 'a notification', notify),
+      endDecline: this.#declineLater(entry, request),
+    });
+  }
+
+  /** Runs `act` in `ms` if the request is held then; the answer calls it off. */
+  #later(
+    entry: Entry,
+    request: HeldRequest,
+    ms: number,
+    what: string,
+    act: () => void,
+  ): () => void {
+    return (this.#given.runtime?.clock ?? systemClock).after(ms, () =>
+      this.#safely(entry.id, what, () => {
+        if (this.#held(entry).includes(request)) act();
+      }),
+    );
+  }
+
+  #declineLater(entry: Entry, request: HeldRequest): () => void {
+    return this.#later(entry, request, ELICIT_DECLINE_MS, 'an unanswered question', () => {
       this.#given.log(
         `${entry.id}: declined a question of the MCP server ${request.tool}: nobody answered it`,
       );
@@ -596,7 +628,16 @@ export class SdkSessions {
     });
   }
 
+  /** Its question is over, and its timers with it. */
+  #dropQuestion(entry: Entry, requestId: string): void {
+    const question = entry.questions.get(requestId);
+    entry.questions.delete(requestId);
+    question?.endNotice();
+    question?.endDecline();
+  }
+
   #settled(entry: Entry, requestId: string, settled: SdkSettledHow): void {
+    this.#dropQuestion(entry, requestId);
     // A stop interrupts the turn first: what waited is lost with the session, not with the turn.
     const how = settled === 'cancelled' && entry.ending ? 'lost' : settled;
     let why = how === 'answered' ? null : SETTLED_WHY[how];
@@ -640,6 +681,8 @@ export class SdkSessions {
   }
 
   #ended(entry: Entry, exit: RuntimeExit): void {
+    // Each settled before this, but in a runtime that was given up on.
+    for (const requestId of [...entry.questions.keys()]) this.#dropQuestion(entry, requestId);
     entry.left = exit.left;
     entry.background = 0;
     entry.busySince = null;
@@ -698,6 +741,18 @@ export class SdkSessions {
 
   detach(id: string, listener: SdkListener): void {
     this.#entries.get(id)?.listeners.delete(listener);
+  }
+
+  /** A connection closed, attached or not: a question only it held has its whole time again. */
+  closed(conn: object): void {
+    for (const entry of this.#entries.values()) {
+      this.#safely(entry.id, 'a closed connection', () => {
+        for (const question of entry.questions.values()) {
+          if (!question.shownBy.delete(conn) || question.shownBy.size > 0) continue;
+          question.endDecline = this.#declineLater(entry, question.request);
+        }
+      });
+    }
   }
 
   #each(entry: Entry, tell: (listener: SdkListener) => void): void {
@@ -813,11 +868,15 @@ export class SdkSessions {
     return { sent: data.length };
   }
 
-  /** One of SDK_CALLS. Throws what does not fit the call; the rest it answers in words. */
+  /**
+   * One of SDK_CALLS. Throws what does not fit the call; the rest it answers in words. `conn` is
+   * the connection that asks, whose end is told to `closed`: sdkHold lasts as long as it does.
+   */
   async call(
     method: SdkCall,
     id: string,
     p: Record<string, unknown>,
+    conn?: object,
   ): Promise<Calls[SdkCall]['result']> {
     const row = getHosted(this.#given.db, id);
     if (!row) throw new HostedError(`no session ${id}`, 404);
@@ -863,6 +922,10 @@ export class SdkSessions {
         return done;
       });
     }
+    if (method === 'sdkHold') {
+      const requestId = text('requestId');
+      return this.#answered(() => this.#hold(id, requestId, conn));
+    }
     const control = text('method');
     const args: unknown[] = Array.isArray(p.args) ? p.args : [];
     return this.#answered(() => {
@@ -872,6 +935,20 @@ export class SdkSessions {
       }
       return runtime.control(control, args);
     });
+  }
+
+  /** The server on `conn` shows a question: it is not declined while that connection is there. */
+  #hold(id: string, requestId: string, conn: object | undefined): Calls['sdkHold']['result'] {
+    const { entry } = this.#running(id);
+    if (!this.#held(entry).some((request) => request.requestId === requestId)) {
+      return no('This request is not held any more.');
+    }
+    const question = entry.questions.get(requestId);
+    if (!question) return no('This request has no time limit: it waits until it is answered.');
+    if (!conn) return no('Only a connection can hold a request.');
+    question.shownBy.add(conn);
+    question.endDecline();
+    return { ok: true };
   }
 
   /** What `act` answers; what it throws becomes a refusal in its words. */

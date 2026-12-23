@@ -432,6 +432,47 @@ export const CARD = {
     expired: 'The turn was interrupted',
     lost: 'Cut off by a restart',
   },
+  /** An MCP server's question (an elicitation): only of a session through the Agent SDK. */
+  elicit: {
+    asks: (server: string) => `${server} asks you for input`,
+    /** Under a heading of the server's own. */
+    from: (server: string) => `From the MCP server ${server}`,
+    send: 'Send',
+    done: 'Done',
+    decline: 'Decline',
+    declineHint: 'Tells the server no',
+    cancel: 'Cancel',
+    cancelHint: 'Closes it without a yes or a no',
+    left: (seconds: number) =>
+      seconds > 0
+        ? `${seconds} s left to answer, then it is declined by itself.`
+        : 'Time is up: it is being declined.',
+    openFirst: 'Open this address, finish there, then press Done.',
+    noAddress: 'The server gave no address that can be opened here.',
+    yes: 'Yes',
+    no: 'No',
+    optional: 'optional',
+    choose: 'Choose one',
+    none: 'No answer',
+    /** A schema the card cannot draw as fields. */
+    json: 'This form cannot be shown as fields. Write the answer as a JSON object.',
+    jsonLabel: 'The answer as JSON',
+    jsonWrong: 'Not a JSON object yet.',
+    schema: 'What the server expects',
+    format: {
+      email: 'An e-mail address',
+      uri: 'An address (URL)',
+      date: 'A date, like 2026-12-31',
+      'date-time': 'A date and time, like 2026-12-31T09:00:00Z',
+    } as Record<string, string>,
+    problem: {
+      number: 'A number is needed.',
+      whole: 'A whole number is needed.',
+      least: (n: number, text: boolean) => (text ? `At least ${n} characters.` : `At least ${n}.`),
+      most: (n: number, text: boolean) => (text ? `At most ${n} characters.` : `At most ${n}.`),
+    },
+    answered: { accept: 'Sent', decline: 'Declined', cancel: 'Cancelled' },
+  },
   answer: {
     allow: 'Allowed once',
     always: 'Always allowed',
@@ -527,6 +568,30 @@ export const HOOKS = {
 /** The open questions the session recorded, above the chat's box. */
 export const ASKED = {
   title: (n: number) => (n === 1 ? 'The session asks you' : `The session asks you ${n} questions`),
+} as const;
+
+/**
+ * What waits on the owner, on a phone: the card in a sheet over the conversation, and the line above
+ * the box while it is put away (lib/card-sheet.ts).
+ */
+export const CARD_SHEET = {
+  /** The line, by what waits; any other request goes by its card's heading. */
+  questions: (n: number) => (n === 1 ? 'A question waits' : `${n} questions wait`),
+  plan: 'A plan waits for you',
+  /** A request lost to a restart: only the terminal can answer it. */
+  lost: 'Claude waits in the terminal',
+  andMore: (what: string, n: number) => `${what}, and ${n} more`,
+  /** How long it has waited. */
+  minutes: (n: number) => `${n} min`,
+  hours: (n: number) => `${n} h`,
+  days: (n: number) => `${n} d`,
+  later: 'Later',
+  laterHint: 'Puts this away unanswered. A line above the message box brings it back.',
+  /** The line's hint. */
+  open: 'Opens it again',
+  previous: 'Previous one',
+  next: 'Next one',
+  nth: (i: number, n: number) => `${i} of ${n}`,
 } as const;
 
 export const NEXT = {

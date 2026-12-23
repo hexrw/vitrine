@@ -1148,6 +1148,7 @@ export function TerminalsPage({
           view={view}
           onView={setView}
           sessions={sessions}
+          sdkOn={settingsRead.data?.settings.sdkSessions === true}
           groupKeys={
             view.group === 'none'
               ? []

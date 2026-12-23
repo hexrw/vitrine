@@ -292,7 +292,7 @@ export interface RuntimeClock {
   after(ms: number, then: () => void): () => void;
 }
 
-const systemClock: RuntimeClock = {
+export const systemClock: RuntimeClock = {
   now: () => Date.now(),
   after(ms, then) {
     const timer = setTimeout(then, ms);

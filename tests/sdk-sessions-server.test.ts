@@ -18,10 +18,11 @@ import {
 } from '../src/core/hosted.ts';
 import { readLive, syncLive } from '../src/core/sessions.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
-import { INPUT_DECLINED } from '../src/server/sdk-live.ts';
+import { inputDeclined } from '../src/server/sdk-live.ts';
 import { SdkSessions, type SdkSessionsOptions } from '../src/server/sdk-sessions.ts';
+import { ELICIT_ANSWER_MS, NO_EXPIRY } from '../src/shared/elicitation.ts';
 import { RESTART_FIRST } from '../src/shared/start-options.ts';
-import type { ChatLiveState } from '../src/shared/types.ts';
+import type { ChatLiveState, SdkHeld } from '../src/shared/types.ts';
 import { heldRequest, SdkDaemonFake } from './sdk-daemon-fake.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'vitrine-sdk-sessions-'));
@@ -401,28 +402,106 @@ describe('held requests', () => {
     }
   });
 
+  const mcp = (over: Partial<SdkHeld> = {}) =>
+    heldRequest({
+      requestId: 'mcp',
+      kind: 'elicitation',
+      tool: 'shop',
+      input: {
+        serverName: 'shop',
+        message: 'Which size?',
+        requestedSchema: { type: 'object', properties: { size: { type: 'string' } } },
+      },
+      ...over,
+    });
   const declined = () =>
-    live().sdk?.lines.filter((line) => line.text === INPUT_DECLINED).length ?? 0;
+    live().sdk?.lines.filter((line) => line.text === inputDeclined('shop')).length ?? 0;
 
-  test('an MCP server’s question has no card: declined at once, and the chat says so', async () => {
-    daemon.hold(row.id, heldRequest({ requestId: 'mcp', kind: 'elicitation', tool: 'shop' }));
-    daemon.hold(row.id, heldRequest({ requestId: 'real' }));
-    await until('the tool’s', () => held() === 'real');
-    await until('the line', () => declined() === 1);
-    expect(daemon.answers).toEqual([{ requestId: 'mcp', result: { action: 'decline' } }]);
+  test('an MCP server’s question is a card a person answers, and waits as any request', async () => {
+    daemon.hold(row.id, mcp());
+    await until('the card', () => held() === 'mcp');
+    expect(live().request).toMatchObject({ kind: 'elicitation', tool: 'shop' });
     expect(chat.requests()).toHaveLength(1);
+    await until('waiting', () => readLive().get(SID)?.status === 'waiting');
+    syncLive(db);
+    expect(waitingDialogs(db)).toMatchObject([{ session: { id: SID } }]);
+    expect(daemon.answers).toEqual([]);
+    const content = { size: 'M' };
+    expect((await chat.respond('mcp', { kind: 'elicit', action: 'accept', content })).outcome).toBe(
+      'answered',
+    );
+    expect(daemon.answers).toEqual([{ requestId: 'mcp', result: { action: 'accept', content } }]);
+    expect(held()).toBeNull();
+    expect(declined()).toBe(0);
   });
 
-  test('one held before the server came is declined; one the daemon does not take is tried again', async () => {
-    daemon.unknown.add('sdkAnswer');
-    daemon.hold(row.id, heldRequest({ requestId: 'mcp', kind: 'elicitation', tool: 'shop' }));
-    await until('a try', () => daemon.calls('sdkAnswer').length > 0);
+  test('it is never accepted by itself, whatever the setting', async () => {
+    chat.close();
+    sessions.close();
+    chat = new ChatLive();
+    const asked: string[] = [];
+    sessions = follow({
+      auto: (session) => {
+        asked.push(session.id);
+        return null;
+      },
+    });
+    await attached();
+    daemon.hold(row.id, mcp());
+    await until('the card', () => held() === 'mcp');
+    expect(asked).toEqual([]);
+    expect(live().request?.auto ?? null).toBeNull();
+  });
+
+  test('the daemon holds it for the card, which has no time limit then; a new server says so again', async () => {
+    daemon.hold(row.id, mcp());
+    await until('the card', () => held() === 'mcp');
+    expect(live().request?.until).toBe(NO_EXPIRY);
+    await until('the hold', () => daemon.holds.length === 1);
+    daemon.hold(row.id, heldRequest({ requestId: 'tool' }));
+    await until('both', () => chat.requests().length === 2);
     await serverRestart();
-    await until('more tries', () => daemon.calls('sdkAnswer').length > 3);
-    expect(declined()).toBe(0);
-    daemon.unknown.clear();
-    await until('the line', () => declined() === 1);
-    expect(daemon.answers).toEqual([{ requestId: 'mcp', result: { action: 'decline' } }]);
+    await until('the hold again', () => daemon.holds.length === 2);
+    expect(live().request).toMatchObject({ id: 'mcp', until: NO_EXPIRY });
+    // On the attached connection, which it lasts as long as; never for a tool's request.
+    const own = { requestId: 'mcp', attached: true };
+    expect(daemon.holds).toEqual([own, own]);
+    expect(daemon.calls('sdkHold')).toHaveLength(2);
+  });
+
+  test('one the daemon refuses to hold keeps its time', async () => {
+    daemon.refuses.set('sdkHold', 'Not now.');
+    const asked = mcp();
+    daemon.hold(row.id, asked);
+    const time = asked.arrivedAt + ELICIT_ANSWER_MS;
+    await until('its time', () => live().request?.until === time);
+    expect(daemon.calls('sdkHold')).toHaveLength(1);
+  });
+
+  test('the connection lost, its time runs again until it is held again', async () => {
+    daemon.hold(row.id, mcp());
+    await until('the hold', () => daemon.holds.length === 1);
+    const from = Date.now();
+    daemon.stop();
+    await until('its time', () => live().request?.until !== NO_EXPIRY);
+    expect(live().request?.until).toBeGreaterThanOrEqual(from + ELICIT_ANSWER_MS);
+    daemon.start();
+    await until('the hold again', () => daemon.holds.length === 2);
+    expect(live().request?.until).toBe(NO_EXPIRY);
+  });
+
+  test('with an older daemon, one held before the server came keeps its time; declined, it closes with a line', async () => {
+    daemon.features = daemon.features.filter((feature) => feature !== 'sdk-hold');
+    const arrivedAt = Date.now() - ELICIT_ANSWER_MS;
+    daemon.hold(row.id, mcp({ arrivedAt }));
+    await serverRestart();
+    await until('the card', () => held() === 'mcp');
+    expect(live().request?.until).toBe(arrivedAt + ELICIT_ANSWER_MS);
+    expect(daemon.calls('sdkHold')).toEqual([]);
+    daemon.settle(row.id, 'mcp', 'answered');
+    await until('closed', () => held() === null);
+    expect(live().ended).toMatchObject({ how: 'expired', kind: 'elicitation' });
+    expect(declined()).toBe(1);
   });
 
   test('back after a restart of the server, with its age; answered then', async () => {

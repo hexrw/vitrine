@@ -85,6 +85,8 @@ export function useFollowEnd({
   const atEnd = useRef(true);
   // The row being read while the view does not follow the end, and how far below the top it is.
   const reading = useRef<Reading | null>(null);
+  // Where the view last put itself to show the end.
+  const followed = useRef<number | null>(null);
   const [showJump, setShowJump] = useState(false);
   const jumpShown = useRef(false);
   const jumpable = (on: boolean) => {
@@ -99,6 +101,7 @@ export function useFollowEnd({
     if (!at) return;
     if (atEnd.current) {
       at.scrollTop = at.scrollHeight;
+      followed.current = at.scrollTop;
       return;
     }
     const was = reading.current;
@@ -122,6 +125,8 @@ export function useFollowEnd({
   const onScroll = () => {
     const at = area();
     if (!at) return;
+    // The view's own move to the end, told of after more came below it: the end is still followed.
+    if (atEnd.current && Math.abs(at.scrollTop - (followed.current ?? -1)) < 1) return;
     // The view's own move to hold the row being read (above): nothing the person did.
     const was = reading.current;
     if (was?.row.isConnected && Math.abs(at.scrollTop - was.scrollTop) < 1) return;
@@ -174,7 +179,9 @@ export function useFollowEnd({
     jumpable(false);
     onJump?.();
     const at = area();
-    if (at) at.scrollTop = at.scrollHeight;
+    if (!at) return;
+    at.scrollTop = at.scrollHeight;
+    followed.current = at.scrollTop;
   };
 
   return { atEnd, reading, showJump, jump, onClickCapture };

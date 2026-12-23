@@ -2046,6 +2046,90 @@ html[data-phone] :is([data-swipe="past"], [data-swipe="gone"]) > [data-swipe-str
   background: var(--primary);
 }
 
+/* What waits on the owner in a session's chat (features/chat/card-sheet.tsx): a sheet above the
+   on-screen keyboard, at most --card-sheet-max tall, which slides out of view when put away and
+   stays there with what was written in it. The conversation behind it is dimmed and still scrolls;
+   the bar gives way under it, its room kept, so nothing behind the sheet moves. */
+html[data-phone] [data-card-sheet] {
+  bottom: var(--card-sheet-bottom, 0px);
+  max-height: var(--card-sheet-max, 85dvh);
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  transition:
+    translate var(--duration-sheet) var(--ease-spring),
+    visibility 0s;
+}
+html[data-phone][data-phone-keyboard] [data-card-sheet] {
+  padding-bottom: 0.5rem;
+}
+html[data-phone] [data-card-sheet="away"] {
+  visibility: hidden;
+  translate: 0 100%;
+  transition:
+    translate 220ms var(--ease-exit),
+    visibility 0s linear 220ms;
+}
+/* Just shown: a press lands on the sheet itself and does nothing (SETTLE_MS, lib/card-sheet.ts). */
+html[data-phone] [data-card-sheet][data-settling] > * {
+  pointer-events: none;
+}
+html[data-card-open] nav[data-phone-bar] {
+  visibility: hidden;
+}
+html[data-phone] [data-chat-view]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: var(--scrim);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease-out;
+}
+html[data-card-open] [data-chat-view]::after {
+  opacity: 1;
+}
+/* Any card, drawn as it is, without a frame of its own: the sheet is the frame and does the
+   scrolling. A long command or plan is read in full; only code scrolls sideways, in its block. */
+html[data-phone]
+  [data-card-sheet]
+  :is([data-card], [data-screen-notice]):not([data-card] [data-card]) {
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* The card's actions, in the footer: one to a row, the first the full width of the sheet; side by
+   side where the page is low (the keyboard up, the phone on its side). */
+html[data-phone] [data-card-footer] {
+  max-height: calc(var(--card-sheet-max, 85dvh) * 0.7);
+}
+html[data-phone] [data-card-actions] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+html[data-phone] [data-card-actions] > :is(button, a) {
+  flex: 1 1 100%;
+  min-height: 44px;
+  font-size: 0.9375rem;
+}
+html[data-phone] [data-card-sheet][data-tight] [data-card-actions] > :is(button, a) {
+  flex: 1 1 auto;
+}
+/* The line above the message box, told of something while the owner was busy: one pulse. */
+html[data-phone] [data-card-line][data-told] {
+  animation: card-told 900ms ease-out 1;
+}
+@keyframes card-told {
+  30% {
+    box-shadow: 0 0 0 4px var(--waiting);
+  }
+}
+
 /* On its side (lib/phone.ts isPhoneLandscape; phone-bar.tsx marks it): the page keeps clear of the
    notch at either end. While a session is open the bar is hidden, the session's header is one low
    row, and the terminal or the chat takes the whole height, its pane without a frame; the home
@@ -2097,4 +2181,11 @@ html[data-phone] :is([data-terminal-title], [data-switcher-title]) {
 }
 html[data-phone][data-phone-landscape] :is([data-terminal-title], [data-switcher-title]) {
   -webkit-line-clamp: 1;
+}
+
+/* Every button of a card in the phone's sheet, its footer included, is at least 44 px tall. */
+html[data-phone]
+  [data-card-scroll]
+  button:not([role="radio"], [role="checkbox"], [role="switch"], [aria-pressed][data-state]) {
+  min-height: 44px;
 }

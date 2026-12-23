@@ -12,9 +12,9 @@ A device reaches the Mac only while the Mac is awake, Vitrine runs on it, remote
 
 1. The device's Tailscale (VPN) app is on and signed in with your account.
 2. The Mac is awake. A sleeping Mac answers nothing; wake it. To keep it from sleeping when idle, set **Keep this Mac awake** ([Keep this Mac awake](keep-this-mac-awake.md)).
-3. Remote access is on in the Mac's Settings, under **Remote access**. If it reads **Remote access went off by itself**, the line under it says why: fix that and turn it on again ([Turn on remote access](turn-on-remote-access.md)).
+3. Remote access is on in the Mac's Settings, under **Remote access**. If it reads **Remote access went off by itself**, the line under it says why: fix that and turn it on again ([Turn on remote access](turn-on-remote-access.md)). Just after the Mac starts it may say that it waits for Tailscale to answer: it goes on again by itself, within 10 minutes, or says why not.
 4. The address is right: the device opens exactly the **Address** Settings shows, such as `https://mac.example.ts.net`.
-5. The device is still paired: if it shows **Pair this device with your Mac** again, it was revoked, forgotten or unused for 30 days. Pair it again ([Pair a phone or another device](pair-a-device.md)).
+5. The device is still paired: if it shows **Pair this device with your Mac** again, it was revoked, forgotten, unused for 30 days or paired 90 days ago. Pair it again ([Pair a phone or another device](pair-a-device.md)).
 
 ## What the device shows
 

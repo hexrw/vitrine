@@ -4,10 +4,12 @@ import { REMOTE } from './glossary-remote';
 import {
   addressParts,
   asksWho,
+  codeTries,
   countdown,
   deviceLine,
   firstScreen,
   needsWarning,
+  openedLine,
   shownCode,
   switchLine,
   typedCode,
@@ -31,6 +33,9 @@ const OFF: RemoteStatusResponse = {
 describe('the state in words', () => {
   test('off and ready, on, and off with a refusal and what to do', () => {
     expect(switchLine(OFF)).toBe(REMOTE.switchOff);
+    expect(switchLine({ ...OFF, waiting: true })).toBe(
+      'Waiting for Fake way to answer; remote access then goes on again by itself.',
+    );
     expect(wayLine(OFF)).toBe('Fake way: running, HTTPS on');
     const on = { ...OFF, on: true, address: 'https://mac.example.ts.net', since: 1 };
     expect(switchLine(on)).toBe(REMOTE.switchOn);
@@ -53,7 +58,18 @@ describe('the state in words', () => {
     expect(wayLine(asked)).toBe('Fake way: running, HTTPS on');
   });
 
-  test('a device: paired and seen, never seen, revoked, expired', () => {
+  test('a shown code: its wrong tries; nothing for another code', () => {
+    const shown = { expiresAt: 100 };
+    const state = { expiresAt: 100, live: true, wrongTries: 0 };
+    expect(codeTries(undefined, shown)).toBeNull();
+    expect(codeTries(null, shown)).toBeNull();
+    expect(codeTries(state, shown)).toBeNull();
+    expect(codeTries({ ...state, wrongTries: 1 }, shown)).toBe('1 wrong try');
+    expect(codeTries({ ...state, wrongTries: 2 }, { expiresAt: 101 })).toBeNull();
+    expect(codeTries({ ...state, live: false, wrongTries: 12 }, shown)).toBe('12 wrong tries');
+  });
+
+  test('a device: paired and seen, never seen, until when it is let in, revoked, expired', () => {
     const when = (ms: number) => `t${ms}`;
     const device: RemoteDevice = {
       id: 'd',
@@ -64,10 +80,28 @@ describe('the state in words', () => {
       expiresAt: 100,
       actions: [],
     };
-    expect(deviceLine(device, 50, when)).toBe('paired t1, seen t2');
-    expect(deviceLine({ ...device, lastSeenAt: null }, 50, when)).toBe('paired t1, not seen yet');
+    expect(deviceLine(device, 50, when)).toBe('paired t1, seen t2, let in until t100');
+    expect(deviceLine({ ...device, lastSeenAt: null }, 50, when)).toBe(
+      'paired t1, not seen yet, let in until t100',
+    );
     expect(deviceLine({ ...device, revokedAt: 3 }, 50, when)).toBe('paired t1, revoked t3');
-    expect(deviceLine(device, 100, when)).toBe(`paired t1, ${REMOTE.expired}`);
+    const day = 86_400_000;
+    const unused = { ...device, expiresAt: 2 + 30 * day };
+    expect(deviceLine(unused, 3, when)).toBe(
+      `paired t1, seen t2, let in until t${2 + 30 * day} unless used before then`,
+    );
+    expect(deviceLine(unused, 31 * day, when)).toBe(`paired t1, ${REMOTE.expired}`);
+    // Used until its 90 days since pairing were over.
+    const old = { ...device, lastSeenAt: 89 * day, expiresAt: 1 + 90 * day };
+    expect(deviceLine(old, 91 * day, when)).toBe(`paired t1, ${REMOTE.tooOld}`);
+    // The session it opened last; nothing before the first, or from an older server.
+    expect(openedLine(device, when)).toBeNull();
+    expect(openedLine({ opened: [] }, when)).toBeNull();
+    const opened = [
+      { at: 9, view: 'chat' as const, sessionId: 's2', title: 'Cart total' },
+      { at: 8, view: 'terminal' as const, sessionId: 's1', title: 'Notes' },
+    ];
+    expect(openedLine({ opened }, when)).toBe('Last opened: Cart total, t9');
   });
 });
 

@@ -76,6 +76,18 @@ export function runsInLine(s: OfKind): string | null {
 }
 
 /**
+ * The line above the box of one that sleeps and that opening did not wake, `sends` while the box
+ * takes a message; null for one whose opening wakes it. An archived one has a line of its own.
+ */
+export const asleepLine = (
+  s: Pick<HostedSession, 'backing' | 'state' | 'archivedAt'> | null | undefined,
+  sends: boolean,
+): string | null =>
+  s?.state === 'sleeping' && sends && s.archivedAt == null && !kindOffer(s).wakeOnOpen
+    ? RUNS_IN.asleep
+    : null;
+
+/**
  * The command that goes on with it in a terminal outside Vitrine: only while it sleeps here (two
  * processes would write one conversation), its Claude session is known and it runs nowhere else.
  */

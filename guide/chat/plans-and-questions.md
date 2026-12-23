@@ -23,6 +23,7 @@ In plan mode, Claude shows its plan as a card: "Claude has a plan for you to app
 
 ## Good to know
 
+- On a phone the card is a sheet you can put away with **Later** and bring back from the line above the message box ([Vitrine on a phone](../remote/vitrine-on-a-phone.md#when-a-session-waits-on-you)).
 - The terminal shows the same question or plan; the first answer counts.
 - Questions and plans are never accepted by themselves, whatever the settings.
 - Questions a session asks through Vitrine's own question tool also show in To do, where you can answer them later ([To do and questions](../todo/to-do-and-questions.md)).

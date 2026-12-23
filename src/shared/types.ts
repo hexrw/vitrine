@@ -4061,8 +4061,8 @@ export interface GateResponse {
 // From a remote caller through the way in (the gate lets an unpaired one reach these two only):
 //   GET  /api/remote/whoami                -> RemoteWhoamiResponse (from this machine too)
 //   POST /api/remote/pair  RemotePairRequest -> RemotePairResponse and the device's cookie;
-//                                             403 for a wrong, used, burned or expired code, 429
-//                                             for too many tries from one caller
+//                                             403 for a wrong, used or expired code, 429
+//                                             while one caller must wait before its next try
 // From a paired device only:
 //   POST /api/remote/forget                -> { ok: true }: the device revokes itself
 
@@ -4110,10 +4110,26 @@ export interface RemoteStatusResponse {
   refusal: RemoteRefusal | null;
   /** Why it went off by itself (the server's start found it no longer served); null otherwise. */
   offReason: string | null;
+  /**
+   * Off for now: the server started while it was on, and waits for the way in to answer to put it
+   * on again; absent from an older server.
+   */
+  waiting?: boolean;
   /** The next On must first confirm that the Mac's name enters public certificate logs. */
   warnCertificates: boolean;
   /** How to stop the way in by hand: one command line. */
   offByHand: string;
+  /** The last pairing code issued while on; null when none, absent from an older server. */
+  code?: RemoteCodeState | null;
+}
+
+/** A pairing code as Settings tells it after it was issued, never the code itself. */
+export interface RemoteCodeState {
+  expiresAt: number;
+  /** It still pairs a device: not used, not over. */
+  live: boolean;
+  /** Wrong codes typed while it was live, by any device. */
+  wrongTries: number;
 }
 
 export interface RemoteOnRequest {
@@ -4142,10 +4158,21 @@ export interface RemoteDevice {
   pairedAt: number;
   lastSeenAt: number | null;
   revokedAt: number | null;
-  /** When it stops being let in unless seen again (unused for 30 days). */
+  /** When it stops being let in: unused for 30 days, or 90 days after it was paired. */
   expiresAt: number;
   /** Its latest writes, newest first. */
   actions: RemoteDeviceAction[];
+  /** The sessions it opened last, newest first (at most 20); absent from an older server. */
+  opened?: RemoteDeviceOpening[];
+}
+
+/** A paired device opened a session's terminal or its chat. */
+export interface RemoteDeviceOpening {
+  at: number;
+  view: 'terminal' | 'chat';
+  /** The id it was opened by: the terminal's record's, or the Claude session's for a chat. */
+  sessionId: string;
+  title: string;
 }
 
 export interface RemoteDevicesResponse {
@@ -7486,6 +7513,7 @@ export type InboxPage =
   | 'trash'
   | 'settings'
   | 'herdr-import'
+  | 'remote-access'
   | 'agenda'
   | 'improvements'
   | 'master';
@@ -7834,12 +7862,49 @@ export interface ChatSuggestion {
   destination: string | null;
 }
 
+/** One field of the form an MCP server asks the owner to fill in (src/shared/elicitation.ts). */
+export interface ElicitField {
+  /** The property's name in the answer. */
+  name: string;
+  /** boolean: yes or no; choice: one of `options`. */
+  type: 'text' | 'number' | 'boolean' | 'choice';
+  label: string;
+  description: string | null;
+  required: boolean;
+  /** number: no decimals. */
+  whole: boolean;
+  /** The least and the most: of a number, or of a text's characters. */
+  min: number | null;
+  max: number | null;
+  /** text: what the server wants it to be (`email`, `uri`, `date`, `date-time`). */
+  format: string | null;
+  options: { value: string; label: string }[];
+  /** What the server fills in beforehand. */
+  initial: string | number | boolean | null;
+}
+
+/** What an MCP server asks the owner (an elicitation), on a card of that kind. */
+export interface ChatElicitation {
+  /** form: something to fill in; url: an address to open, then Done. */
+  mode: 'form' | 'url';
+  message: string;
+  /** url: the address as the server gave it; null when it is no http(s) address. */
+  url: string | null;
+  /** form: its fields, none when it asks for nothing; null: not drawable, so the answer is JSON. */
+  fields: ElicitField[] | null;
+  /** The form's schema as JSON, when `fields` is null: what the JSON must look like. */
+  schema: string | null;
+}
+
 /** A PermissionRequest Claude Code's hook holds open until the owner answers (or the call goes on). */
 export interface ChatRequest {
   id: string;
   sessionId: string;
-  /** permission (a tool), question (AskUserQuestion) or plan (ExitPlanMode). */
-  kind: 'permission' | 'question' | 'plan';
+  /**
+   * permission (a tool), question (AskUserQuestion), plan (ExitPlanMode) or, with source 'sdk',
+   * elicitation (an MCP server's question; `tool` is the server's name).
+   */
+  kind: 'permission' | 'question' | 'plan' | 'elicitation';
   tool: string;
   /** One line: the command, the file, the address. */
   target: string | null;
@@ -7851,7 +7916,10 @@ export interface ChatRequest {
   /** The permission mode when asked. */
   mode: string | null;
   at: number;
-  /** When the hook gives up (its timeout). With source 'sdk' nothing does: the latest date there is. */
+  /**
+   * When the hook gives up (its timeout). With source 'sdk' nothing does: the latest date there is
+   * (NO_EXPIRY), but for an elicitation the session daemon does not hold for its card: declined then.
+   */
   until: number;
   /** Accepted by itself at `at` unless answered first (the setting), and by which rule. */
   auto?: { at: number; rule: AutoAcceptRule } | null;
@@ -7878,6 +7946,8 @@ export interface ChatRequest {
   matchedAskRule?: { source: string; toolName: string; ruleContent?: string } | null;
   /** When the request reached the session daemon; the wait before accepting it counts from here. */
   arrivedAt?: number;
+  /** elicitation: what the MCP server asks. */
+  elicitation?: ChatElicitation | null;
 }
 
 /** What became of a held request, shown on its card for a while. */
@@ -8039,7 +8109,12 @@ export type ChatAnswer =
   /** Plan: approve into a mode Claude Code offers (acceptEdits, auto, default). */
   | { kind: 'approve'; mode: string }
   /** Plan: keep planning, with what to change. */
-  | { kind: 'keep-planning'; message: string };
+  | { kind: 'keep-planning'; message: string }
+  /**
+   * An MCP server's question: accept (Send with what was filled in, or Done for an address),
+   * decline, or cancel (closed without deciding).
+   */
+  | { kind: 'elicit'; action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> };
 
 export interface ChatAnswerResponse {
   /** answered: the hook got it; gone: the request ended before the answer. */

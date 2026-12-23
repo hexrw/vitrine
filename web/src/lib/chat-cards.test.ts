@@ -264,3 +264,40 @@ describe('a request of the Agent SDK', () => {
     expect(autoSecondsLeft(sdk(), 0)).toBeNull();
   });
 });
+
+describe('an MCP server’s question', () => {
+  const asked: ChatRequest = {
+    ...request('mcp'),
+    kind: 'elicitation',
+    source: 'sdk',
+    tool: 'maps',
+    target: null,
+    elicitation: { mode: 'form', message: 'Where?', url: null, fields: [], schema: null },
+  };
+
+  test('names the server in its heading, or under one of the server’s own', () => {
+    expect(cardHeading(asked)).toBe('maps asks you for input');
+    expect(cardNotes(asked)).toEqual([]);
+    const titled = { ...asked, title: 'Choose a city' };
+    expect(cardHeading(titled)).toBe('Choose a city');
+    expect(cardNotes(titled)).toEqual(['From the MCP server maps']);
+  });
+
+  test('ends in the words of what was pressed, or the server’s when nobody did', () => {
+    const ended: ChatRequestEnd = {
+      id: 'mcp',
+      kind: 'elicitation',
+      tool: 'maps',
+      target: null,
+      how: 'answered',
+      answer: { kind: 'elicit', action: 'accept' },
+      at: 1,
+      source: 'sdk',
+    };
+    expect(endWords(ended)).toBe('Sent');
+    expect(endWords({ ...ended, answer: { kind: 'elicit', action: 'decline' } })).toBe('Declined');
+    const late = { ...ended, how: 'expired', answer: null, why: 'Nobody answered' } as const;
+    expect(endWords(late)).toBe('Nobody answered');
+    expect(endedAnswered(late)).toBe(false);
+  });
+});

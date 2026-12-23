@@ -3,7 +3,7 @@ title: Run a session without a terminal
 summary: Start a session that runs through the Agent SDK, work with it in the chat, and go on with it in a terminal later.
 section: Sessions
 order: 215
-keywords: [agent sdk, sdk, no terminal, without terminal, chat only, runs in, send now, withdraw, queued message, claude --resume, continue in terminal, continue without terminal, permission mode, plan mode, model, image, screenshot, slash command]
+keywords: [mcp server, elicitation, agent sdk, sdk, no terminal, without terminal, chat only, runs in, send now, withdraw, queued message, claude --resume, continue in terminal, continue without terminal, permission mode, plan mode, model, image, screenshot, slash command]
 since: 2026-12
 ---
 
@@ -29,22 +29,31 @@ If it cannot start, the line under **Runs in** says why:
 
 The other start options are the same as for a terminal. Bypass permissions is greyed out.
 
-An icon named "Runs through the Agent SDK" marks it in the list and on the board, and its page says "Runs in: The Agent SDK" under its folder.
+An icon named "Runs through the Agent SDK" marks it in the list and on the board, and its page says "Runs in: The Agent SDK" under its folder. To list only these sessions, press **Filters** and choose **Without a terminal**.
 
 ## What is different
 
 - There is no **Terminal** view. **Show the terminal** is greyed out in the menus, and T shows what the session runs in instead.
 - While Claude works, **Send** has your message wait its turn. **Send now** (⌥Enter; on a phone, under the + button) interrupts Claude, which reads the message at once.
 - Messages that wait show above the box. **Withdraw** takes one back into the box, unless Claude has read it already. Sometimes only their number shows.
-- Cards wait for you without a time limit. When several wait, the card says "1 of 3" and the next one follows your answer.
+- Cards wait for you without a time limit, except an MCP server's question (below). When several wait, the card says "1 of 3" and the next one follows your answer.
 - Errors, retries and plan limits show as lines in the conversation.
-- An MCP server that asks you for input gets no card yet: Vitrine declines it, and a line in the conversation says so.
-- Opening a sleeping session does not wake it. Sending a message does, and so does **Wake** in its menu.
+- Opening a sleeping session does not wake it, and a line above the box says so. Sending a message wakes it, and so does **Wake** in its menu.
 - The / menu lists the commands the session has. Commands that need a terminal are not in it. Before the first message, and while the session sleeps, it lists only /compact, /clear and /context.
+
+## Answer an MCP server's question
+
+An MCP server can ask you for something itself, such as a choice or a sign-in. Its card names the server and shows what it asks.
+
+- Fill in the fields and press **Send**. A form Vitrine cannot show as fields takes the answer as JSON.
+- If it asks you to open an address, open the link, finish there, then press **Done**.
+- **Decline** tells the server no. **Cancel** closes the question without a yes or a no.
+
+The question waits until you answer it. If the card counts seconds down, answer before they run out: after that the question is declined by itself, and a line in the conversation says so.
 
 ## Change its permission mode or model
 
-While the session runs, its bar shows both. Press one and choose another. They are also in the session's menu, as **Permission mode** and **Model**; on a phone, look there.
+While the session runs, one button in its bar names both. Press it and choose another mode or model. They are also in the session's menu, as **Permission mode** and **Model**; on a phone, look there.
 
 - A new mode counts at once. A new model answers from your next message.
 - Bypass permissions is never offered for a session that runs.

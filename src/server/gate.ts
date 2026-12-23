@@ -228,7 +228,9 @@ const theOwnersLogin: GateCheck = (a) =>
 // 6. Another site open in the same browser: it sends its own Origin on writes and on reads it
 // wants to see, and every browser sends one on a WebSocket. A browser sends no Origin on a
 // same-origin GET, an event stream included, so a read without one goes on. Through the proxy a
-// write must carry one (https), and Sec-Fetch-Site must not say another site but on a navigation.
+// write must carry one (https), and Sec-Fetch-Site must not say another site but on a navigation
+// to a page of the app: another host of the owner's network may count as the same site, so its
+// links carry the device's cookie, and none may open a route of the API or a stored file.
 const fromThisServersPages: GateCheck = (a) => {
   const h = a.req.headers;
   const origin = h.get('origin');
@@ -244,7 +246,7 @@ const fromThisServersPages: GateCheck = (a) => {
   }
   if (!viaRemote(a)) return null;
   const site = h.get('sec-fetch-site');
-  const navigation = READS.has(a.method) && h.get('sec-fetch-mode') === 'navigate';
+  const navigation = h.get('sec-fetch-mode') === 'navigate' && theShell(a);
   if (site === null || site === 'same-origin' || site === 'none' || navigation) return null;
   return refuse('origin', 403, 'sec-fetch-site');
 };
@@ -407,6 +409,19 @@ export function peerOf(c: Context): string | null {
   }
 }
 
+/** The connection's far end with its port, to find the process behind it; null when not known. */
+export function peerAddressOf(c: Context): { address: string; port: number } | null {
+  const env = c.env as
+    | { requestIP?: (req: Request) => { address: string; port: number } | null }
+    | undefined;
+  try {
+    const ip = env?.requestIP?.(c.req.raw);
+    return ip ? { address: ip.address, port: ip.port } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Who is asking for the request a route answers. */
 export const callerOf = (c: Context): Caller => verdictOf(c.req.raw, () => peerOf(c));
 
@@ -501,6 +516,43 @@ export class RemoteSwitch {
     }
   }
 }
+
+/**
+ * A device's answer while its route still works on it, or null as soon as remote access goes off
+ * or the device is revoked: a long wait ends then, not when the route is done. The route's own
+ * answer, if it comes later, is let go of unread.
+ */
+export async function answerWhileOn(
+  remote: RemoteSwitch,
+  device: string,
+  answer: Response | undefined | Promise<Response | undefined>,
+): Promise<Response | undefined | null> {
+  const route = Promise.resolve(answer);
+  let release = () => {};
+  const ended = new Promise<null>((resolve) => {
+    release = remote.hold(device, () => resolve(null));
+  });
+  try {
+    const first = await Promise.race([ended, route]);
+    if (first === null) {
+      route.then((late) => late?.body?.cancel()).catch(() => {});
+    }
+    return first;
+  } finally {
+    release();
+  }
+}
+
+/** What a request gets whose device was revoked, or remote access turned off, while it waited. */
+export const endedAnswer = (): Response =>
+  new Response('Unauthorized.\n', {
+    status: 401,
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
 
 /**
  * A device's answer, its body ended when remote access goes off or the device is revoked. A body

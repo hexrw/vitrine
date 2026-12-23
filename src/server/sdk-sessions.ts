@@ -19,7 +19,13 @@ import { followLive } from '../core/sessions.ts';
 import { timed } from '../core/timed.ts';
 import { call, DaemonConnection, DaemonError, hello } from '../daemon/client.ts';
 import { socketPath } from '../daemon/paths.ts';
-import { SDK_FEATURE, type ServerMessage } from '../daemon/protocol.ts';
+import {
+  type Calls,
+  SDK_FEATURE,
+  SDK_HOLD_FEATURE,
+  type ServerMessage,
+} from '../daemon/protocol.ts';
+import { ELICIT_ANSWER_MS, NO_EXPIRY } from '../shared/elicitation.ts';
 import { RESTART_FIRST } from '../shared/start-options.ts';
 import type {
   AutoAcceptRule,
@@ -35,22 +41,23 @@ import type {
 import { ChatAnswerError, type ChatLive, ENDED_MS, type SdkSource } from './chat-live.ts';
 import {
   acceptSdkRequest,
+  answerSdkElicitation,
   answerSdkRequest,
   closeSdkRequest,
+  holdSdkElicitation,
   holdSdkRequest,
   keepSdkRequest,
   readSdkMessage,
   readSdkState,
-  type SdkAnswer,
   type SdkAuto,
   type SdkLive,
   type SdkStep,
   sdkAsleep,
-  sdkInputDeclined,
   sdkLive,
   sdkLiveState,
   sdkRequestOf,
   settleSdk,
+  timeSdkElicitation,
 } from './sdk-live.ts';
 
 /** At most one `live` event per session in this long; the last one always goes out. */
@@ -191,7 +198,8 @@ export class SdkSessions {
   }
 }
 
-type Apply = (state: SdkLive, now: number) => SdkAnswer;
+/** An answer: the next state, and what goes back to the SDK; null for a request held no more. */
+type Apply = (state: SdkLive, now: number) => SdkStep & { result: unknown };
 
 /** One session's subscription, from its record running to its sleep. */
 class Subscription implements SdkSource {
@@ -207,6 +215,11 @@ class Subscription implements SdkSource {
   /** The daemon that counted it. */
   #daemon: number | null = null;
   #pid: number | null = null;
+  /** The daemon lets a server hold an MCP server's question past its time (sdkHold). */
+  #canHold = false;
+  /** The holds asked for on this connection and not answered, by the call's number. */
+  readonly #holding = new Map<number, SdkHeld>();
+  #calls = 0;
   #tries = 0;
   /** What the daemon last refused an attach with. */
   #refused: string | null = null;
@@ -215,8 +228,6 @@ class Subscription implements SdkSource {
   readonly #autos = new Map<string, ReturnType<typeof setTimeout>>();
   /** Answers on their way to the daemon, and what each makes of the state once it took them. */
   readonly #answering = new Map<string, Apply>();
-  /** The MCP servers' questions declined, or being declined. */
-  readonly #declined = new Set<string>();
   #pushedAt = 0;
   #push: ReturnType<typeof setTimeout> | null = null;
   #lapse: ReturnType<typeof setTimeout> | null = null;
@@ -264,6 +275,7 @@ class Subscription implements SdkSource {
         // A restarted daemon counts anew.
         if (restarted) this.#seq = 0;
         this.#daemon = said.startedAt;
+        this.#canHold = said.features?.includes(SDK_HOLD_FEATURE) ?? false;
         const pending = await call('sdkPending', params, { socket });
         const since = await call('sdkSince', { ...params, seq: this.#seq }, { socket });
         if (this.over) return;
@@ -327,6 +339,7 @@ class Subscription implements SdkSource {
         close: () => {
           if (!opened || this.#conn !== opened) return;
           this.#conn = null;
+          this.#guard('a lost connection', () => this.#letGo());
           this.#later(this.#wait());
         },
       },
@@ -356,6 +369,9 @@ class Subscription implements SdkSource {
       case 'sdk-request':
         this.#hold(m.request);
         this.#armAll();
+        break;
+      case 'result':
+        this.#held(m);
         break;
       case 'sdk-settled':
         this.#settle(
@@ -403,8 +419,11 @@ class Subscription implements SdkSource {
   }
 
   #hold(held: SdkHeld): void {
+    // Only a person answers an MCP server's question; an older daemon declines it in its time.
     if (held.kind === 'elicitation') {
-      void this.#decline(held.requestId);
+      const until = this.#canHold ? NO_EXPIRY : undefined;
+      this.#take(holdSdkElicitation(this.#live, held, this.#c.now(), until));
+      this.#claim(held);
       return;
     }
     const asked = sdkRequestOf(held);
@@ -422,31 +441,35 @@ class Subscription implements SdkSource {
   }
 
   /**
-   * An MCP server's question has no card yet, and the daemon holds it until it is answered: it is
-   * declined at once, so that the turn goes on, and the chat says so. One the daemon could not be
-   * asked about is tried again for as long as the session is followed.
+   * Tells the daemon that a card shows the question, so that it does not decline it. The hold ends
+   * with the connection it is made on, so it is this one, and made again on the next: an attach is
+   * told every request held (those of sdkPending, after a restart of the server too).
    */
-  async #decline(requestId: string): Promise<void> {
-    // The daemon names what it holds again at each attach.
-    if (this.#declined.has(requestId) || this.over || this.#closed) return;
-    this.#declined.add(requestId);
-    try {
-      const { socket } = this.#c;
-      const said = await call(
-        'sdkAnswer',
-        { id: this.#id, requestId, result: { action: 'decline' } },
-        { socket, timeoutMs: ANSWER_MS },
-      );
-      // Not taken: withdrawn or answered meanwhile, and nothing waits any more.
-      if (!said.ok || this.over || this.#closed) return;
-      this.#guard('a line', () => this.#take(sdkInputDeclined(this.#live, this.#c.now())));
-    } catch (error) {
-      console.error(
-        `vitrine: an MCP server's question of ${this.#id} could not be declined:`,
-        error,
-      );
-      this.#declined.delete(requestId);
-      setTimeout(() => void this.#decline(requestId), this.#c.retryMs).unref();
+  #claim(held: SdkHeld): void {
+    if (!this.#canHold || !this.#conn) return;
+    const id = ++this.#calls;
+    this.#holding.set(id, held);
+    const params = { id: this.#id, requestId: held.requestId };
+    this.#conn.send({ t: 'call', id, method: 'sdkHold', params });
+  }
+
+  /** The answer to a claim: a question the daemon does not hold for the card keeps its time. */
+  #held(answer: Extract<ServerMessage, { t: 'result' }>): void {
+    const asked = this.#holding.get(answer.id);
+    this.#holding.delete(answer.id);
+    if (!asked) return;
+    if (answer.ok && (answer.value as Calls['sdkHold']['result']).ok) return;
+    const until = asked.arrivedAt + ELICIT_ANSWER_MS;
+    this.#take(timeSdkElicitation(this.#live, asked.requestId, until, this.#c.now()));
+  }
+
+  /** The connection went, and its holds with it: the daemon counts their time anew. */
+  #letGo(): void {
+    this.#holding.clear();
+    if (!this.#canHold) return;
+    const now = this.#c.now();
+    for (const { id } of this.requests()) {
+      this.#take(timeSdkElicitation(this.#live, id, now + ELICIT_ANSWER_MS, now));
     }
   }
 
@@ -597,7 +620,9 @@ class Subscription implements SdkSource {
   }
 
   async answer(requestId: string, given: ChatAnswer): Promise<ChatAnswerResponse> {
-    const apply: Apply = (state, now) => answerSdkRequest(state, requestId, given, now);
+    const asked = this.requests().find((r) => r.id === requestId);
+    const answered = asked?.kind === 'elicitation' ? answerSdkElicitation : answerSdkRequest;
+    const apply: Apply = (state, now) => answered(state, requestId, given, now);
     const { result } = apply(this.#live, this.#c.now());
     if (!result) return this.#gone(requestId);
     if (this.#answering.has(requestId)) {
