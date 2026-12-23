@@ -14,6 +14,7 @@
 // here when it is read, never taken from the request.
 import {
   and,
+  asc,
   desc,
   eq,
   gte,
@@ -21,6 +22,8 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
+  ne,
   notInArray,
   type SQL,
   sql,
@@ -39,6 +42,7 @@ import { settingOf } from '../shared/settings-registry.ts';
 import type {
   InboxAbout,
   InboxAboutType,
+  InboxMember,
   InboxNotification,
   InboxResponse,
   InboxSend,
@@ -417,9 +421,16 @@ function pageOf(row: Pick<Row, 'aboutType' | 'aboutId'>): string | null {
   }
 }
 
+/** The key of the notice several fold into; no other key starts so. */
+const TOGETHER_KEY = 'together:';
+
+/** The titles on its body's lines, without the line that counts the rest. */
+const titlesIn = (body: string): string[] =>
+  body.split('\n').filter((line) => !/^and \d+ more$/.test(line));
+
 /** One more title on the body's lines, the last of which counts what is not named. */
 function withTitle(body: string, title: string, n: number): string {
-  const lines = body.split('\n').filter((line) => !/^and \d+ more$/.test(line));
+  const lines = titlesIn(body);
   if (lines.length < TOGETHER_NAMED) lines.push(title);
   return [...lines, ...(n > lines.length ? [`and ${n - lines.length} more`] : [])].join('\n');
 }
@@ -431,7 +442,7 @@ function gather(db: Db, id: string, kind: string, now: number): RaiseResult | nu
   const row = (where: SQL) => db.select().from(t.notifications).where(where).get();
   const added = row(eq(t.notifications.id, id));
   if (!added) return null;
-  const key = `together:${open.key}:${kind}`;
+  const key = `${TOGETHER_KEY}${open.key}:${kind}`;
   const group = row(eq(t.notifications.key, key));
   const firstId = open.first.get(kind);
   const first = group ?? (firstId ? row(eq(t.notifications.id, firstId)) : undefined);
@@ -640,7 +651,40 @@ export function sendNotification(
 
 type Row = typeof t.notifications.$inferSelect;
 
+/**
+ * What a folded notice names, each with its own page, however different those are: the notices
+ * folded into it are kept, dismissed, so they are found by their kind, their time and their title.
+ * One no longer stored keeps its title and has no page.
+ */
+function membersOf(db: Db, row: Row): InboxMember[] | undefined {
+  if (!row.key?.startsWith(TOGETHER_KEY) || !row.body) return undefined;
+  const titles = titlesIn(row.body);
+  const folded = db
+    .select()
+    .from(t.notifications)
+    .where(
+      and(
+        eq(t.notifications.kind, row.kind),
+        eq(t.notifications.raisedBy, 'vitrine'),
+        ne(t.notifications.id, row.id),
+        isNotNull(t.notifications.dismissedAt),
+        gte(t.notifications.createdAt, row.createdAt),
+        lte(t.notifications.createdAt, row.latestAt),
+        inArray(t.notifications.title, titles),
+      ),
+    )
+    .orderBy(asc(t.notifications.createdAt))
+    .all();
+  return titles.map((title) => {
+    // Two of one title are two lines: each takes its own.
+    const at = folded.findIndex((f) => f.title === title);
+    const own = at < 0 ? undefined : folded.splice(at, 1)[0];
+    return { title, path: own ? (aboutOf(db, own.aboutType, own.aboutId)?.path ?? null) : null };
+  });
+}
+
 function toNotification(db: Db, row: Row): InboxNotification {
+  const members = membersOf(db, row);
   const from = row.raisedBy === 'session' || row.raisedBy === 'outside' ? row.raisedBy : 'vitrine';
   const sender = row.fromSessionId ? sessionRow(db, row.fromSessionId) : undefined;
   return {
@@ -657,6 +701,7 @@ function toNotification(db: Db, row: Row): InboxNotification {
     createdAt: row.createdAt,
     latestAt: row.latestAt,
     readAt: row.readAt,
+    ...(members ? { members } : {}),
   };
 }
 

@@ -180,6 +180,44 @@ describe('raising', () => {
     foldTogether(db, 'over', 0);
   });
 
+  test('several folded into one: each it names keeps its own page, however different', () => {
+    clear();
+    const raise = (
+      title: string,
+      about: Parameters<typeof raiseNotification>[1]['about'],
+      at: number,
+    ) =>
+      raiseNotification(
+        db,
+        { kind: 'wake-held', title, about, key: `wake-held:${at}` },
+        { now: at },
+      );
+    foldTogether(db, 'pages', T0 + 60_000);
+    raise('Held: Cart', { type: 'session', id: 'cart' }, T0);
+    expect(listInbox(db).notifications[0]?.members).toBeUndefined();
+    raise('Held: shop', { type: 'project', id: PROJECT }, T0 + 1);
+    raise('Held: nothing', null, T0 + 2);
+    // One title twice: each line has its own page.
+    raise('Held: Cart', { type: 'session', id: 'docs' }, T0 + 3);
+    const [folded, ...others] = listInbox(db).notifications;
+    expect(others).toHaveLength(0);
+    // Their pages differ, so the notice itself has none.
+    expect(folded).toMatchObject({ count: 4, about: null });
+    expect(folded?.members).toEqual([
+      { title: 'Held: Cart', path: '/s/cart' },
+      { title: 'Held: shop', path: `/p/${PROJECT}` },
+      { title: 'Held: nothing', path: null },
+      { title: 'Held: Cart', path: '/s/docs' },
+    ]);
+    // Beyond eight the body counts the rest, which have no line and no link.
+    for (let i = 4; i < 10; i += 1) raise(`Held: ${i}`, { type: 'session', id: 'api' }, T0 + i);
+    const more = listInbox(db).notifications[0];
+    expect(more?.body?.split('\n').at(-1)).toBe('and 2 more');
+    expect(more?.members).toHaveLength(8);
+    expect(more?.members?.at(-1)).toEqual({ title: 'Held: 7', path: '/s/api' });
+    foldTogether(db, 'over', 0);
+  });
+
   test('a muted kind keeps nothing; unmuted it comes in again', () => {
     clear();
     setSettings(db, { inboxMuted: ['store'] });

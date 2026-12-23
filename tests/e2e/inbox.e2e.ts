@@ -173,3 +173,41 @@ test('a new warning: once as a toast, on its session’s card and page; info nev
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);
 });
+
+test('several folded into one: opened, each it names is a link to its own page', async ({
+  page,
+}) => {
+  // Notices fold together only as the server starts: the page's answer is the test's own.
+  const now = Date.now();
+  const folded: InboxResponse['notifications'][number] = {
+    id: 'folded-one',
+    kind: 'wake-held',
+    title: '10 wake-ups held',
+    body: 'Held: the cart\nHeld: nothing to open\nand 8 more',
+    severity: 'notice',
+    about: null,
+    sessionId: null,
+    from: 'vitrine',
+    fromSession: null,
+    count: 10,
+    createdAt: now,
+    latestAt: now,
+    readAt: now,
+    members: [
+      { title: 'Held: the cart', path: `/s/${SESSIONS.cart.id}` },
+      { title: 'Held: nothing to open', path: null },
+    ],
+  };
+  await page.route('**/api/inbox', (route) =>
+    route.fulfill({ json: { notifications: [folded], unread: 0, now } satisfies InboxResponse }),
+  );
+  await page.goto('/inbox');
+  const one = row(page, '10 wake-ups held');
+  await one.getByRole('button', { name: '10 wake-ups held' }).first().click();
+  const named = one.locator('[data-inbox-members]');
+  await expect(named.getByRole('listitem')).toHaveCount(2);
+  await expect(named.getByRole('link')).toHaveCount(1);
+  await expect(one).toContainText('and 8 more');
+  await named.getByRole('link', { name: 'Held: the cart' }).click();
+  await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.cart.id}$`));
+});

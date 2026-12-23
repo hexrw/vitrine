@@ -5,6 +5,7 @@ import {
   filterInbox,
   groupByDay,
   inboxCounts,
+  namedLines,
   parseInboxSearch,
   stepTo,
   stripNotices,
@@ -144,5 +145,40 @@ describe('toasts', () => {
     // Folded again: a new time, a new toast.
     expect(toastsToShow([toast('new', NOW + 1)], seen, since, true)).toHaveLength(1);
     expect(toastsToShow(recent, new Set(), since, false)).toEqual([]);
+  });
+});
+
+describe('a notice several folded into', () => {
+  test('its text is one line per notice, each with its own page, then what counts the rest', () => {
+    const folded = note('3 held', at(10, 14), {
+      count: 4,
+      body: 'Held: Cart\nHeld: Docs\nHeld: Api\nand 1 more',
+      members: [
+        { title: 'Held: Cart', path: '/s/cart' },
+        { title: 'Held: Docs', path: null },
+        { title: 'Held: Api', path: '//evil.example/x' },
+      ],
+    });
+    expect(namedLines(folded)).toEqual({
+      named: [
+        { title: 'Held: Cart', path: '/s/cart' },
+        { title: 'Held: Docs', path: null },
+        { title: 'Held: Api', path: null },
+      ],
+      rest: 'and 1 more',
+    });
+  });
+
+  test('all of them named: nothing after them', () => {
+    const members = [
+      { title: 'A', path: '/todo' },
+      { title: 'B', path: '/plugins' },
+    ];
+    expect(namedLines(note('2', 0, { body: 'A\nB', members }))?.rest).toBeNull();
+  });
+
+  test('any other notice, and one from an older server, keeps its text as it is', () => {
+    expect(namedLines(note('one', 0, { body: 'A\nB' }))).toBeNull();
+    expect(namedLines(note('none', 0, { body: 'A', members: [] }))).toBeNull();
   });
 });
