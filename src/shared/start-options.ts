@@ -9,7 +9,13 @@
 // Nothing a caller writes reaches the command line except through an entry's own check: a choice
 // is one of its values, a folder an absolute path without control characters. The daemon also
 // checks that each folder exists when the session starts.
-import type { AppSettings, HostedStartOptions, StartEffort, StartPermissionMode } from './types.ts';
+import type {
+  AppSettings,
+  HostedBacking,
+  HostedStartOptions,
+  StartEffort,
+  StartPermissionMode,
+} from './types.ts';
 
 /** A choice's value that means no flag: Claude Code starts as its own settings say. */
 export const CLAUDE_DEFAULT = 'default';
@@ -171,6 +177,16 @@ export const OWNER_ONLY =
 /** Why the running session daemon cannot apply start options, and what applies them. */
 export const RESTART_FIRST =
   'These apply once the session daemon has been restarted: vitrine session daemon --stop on this Mac (the service starts it again; running sessions go to sleep and resume when opened)';
+
+/** What a session can run in (HostedBacking), in the words of the dialog and the setting. */
+export const BACKINGS: readonly { value: HostedBacking; label: string }[] = [
+  { value: 'terminal', label: 'A terminal' },
+  { value: 'chat', label: 'The Agent SDK' },
+];
+
+/** Why no session runs through the Agent SDK while the setting is off. */
+export const SDK_OFF =
+  'Sessions through the Agent SDK are off: the setting sdkSessions (Settings, Sessions) turns them on.';
 
 /** A folder as an option takes it: absolute, without control characters, at most 1024 long. */
 export const FOLDER_PATTERN = '^/[^\\u0000-\\u001f\\u007f]{0,1023}$';

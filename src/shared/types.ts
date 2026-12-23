@@ -1691,6 +1691,13 @@ export interface AppSettings {
   startEffort?: 'default' | StartEffort;
   startAddDirs?: string[];
   /**
+   * Whether New session offers sessions through the Agent SDK (HostedBacking 'chat'). Off by
+   * default; on, the choice still waits for a session daemon that can run them.
+   */
+  sdkSessions?: boolean;
+  /** What a new session runs in unless chosen otherwise. Default 'terminal'. */
+  startBacking?: HostedBacking;
+  /**
    * Days an open action item or open question is kept after its last change, 1 to 3650; then it
    * expires (state 'expired', out of the To do list) and goes for good after the trash's
    * retention. Default 30. Always sent; optional only so older fixtures compile.
