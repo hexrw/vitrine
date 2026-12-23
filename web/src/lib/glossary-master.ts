@@ -2,6 +2,7 @@
 // in glossary.ts (MASTER). The settings' own words come from the settings registry.
 import type { MasterCardKind, MasterCardState, MasterMemoryKind } from '@shared/types';
 import { CHECK_IN_NOW } from './glossary';
+import { TERMINAL } from './glossary-terminal';
 
 export const MASTER_TEXT = {
   title: 'Master',
@@ -270,6 +271,8 @@ export const CARD = {
   prompt: 'First message',
   model: 'Model',
   modelDefault: 'Default',
+  /** What the session runs in, when it was asked for: New session's words. */
+  runsIn: TERMINAL.startRunsIn,
   focus: 'Focus',
   from: 'Now',
   to: 'New title',

@@ -7108,6 +7108,8 @@ export interface MasterCard {
      * a press makes it again as it starts. Absent from older servers.
      */
     ticketPrompt?: string | null;
+    /** What it will run in, asked for by name; absent: the setting startBacking decides. */
+    backing?: HostedBacking | null;
   } | null;
   /** rename: the title before and after. */
   rename?: { from: string | null; to: string } | null;

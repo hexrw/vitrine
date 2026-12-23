@@ -23,6 +23,7 @@ import type {
   ChatAnswer,
   ChatAnswerResponse,
   ChatRequest,
+  HostedBacking,
   HostedSession,
 } from '../../shared/types.ts';
 import type { ChatLive } from '../chat-live.ts';
@@ -42,6 +43,8 @@ export interface StartInput {
   trust: boolean;
   /** The ticket it is for: with no prompt, it starts on it (src/core/ticket-start.ts). */
   ticket?: string | null;
+  /** What it runs in, asked for by name; absent: the setting startBacking. */
+  backing?: HostedBacking;
 }
 
 export interface MasterActs {
@@ -59,6 +62,8 @@ export interface MasterActs {
   /** A new worktree in a project's folder, as New session makes one; its path. */
   worktree(input: { project: string; folder: string; name: string }): Promise<string>;
   start(input: StartInput): Promise<HostedSession>;
+  /** Why a session asked to run in that cannot start in the folder now, in words, or null. */
+  kindRefusal?(backing: HostedBacking, cwd: string): Promise<string | null>;
   /** The owner's own words typed in (Send as mine), with the chat's refusals. */
   prompt(id: string, text: string): Promise<HostedSession>;
 }
@@ -118,12 +123,14 @@ export function daemonActs(
         const refused = startOptionsRefusal(defaults, await hello(socket));
         if (refused) throw new Error(refused);
       }
-      const { backing } = await startKind({
+      const { backing, refused: notSdk } = await startKind({
+        asked: input.backing,
         cwd: input.cwd,
         options: defaults,
         settings,
         hello: () => hello(socket),
       });
+      if (notSdk) throw new Error(notSdk);
       const session = await call(
         'create',
         {
@@ -149,6 +156,12 @@ export function daemonActs(
       }
       notify();
       return session;
+    },
+    async kindRefusal(backing, cwd) {
+      const settings = getSettings(db);
+      const options = startDefaults(settings);
+      const ask = { asked: backing, cwd, options, settings, hello: () => hello(socket) };
+      return (await startKind(ask)).refused;
     },
     async prompt(id, text) {
       const session = await promptSession(db, id, text, opts);
