@@ -72,7 +72,7 @@ import { LoadLog } from './load-log.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
 import { Pairing } from './remote/pairing.ts';
-import { isOpenRemotePath, openRemoteApp, REMOTE_PREFIX } from './remote/routes.ts';
+import { isOpenRemotePath, openRemoteApp, REMOTE_PREFIX, warnOwner } from './remote/routes.ts';
 import { RemoteAccess } from './remote/switch.ts';
 import { tailscale } from './remote/tailscale.ts';
 import type { WayIn } from './remote/way-in.ts';
@@ -462,6 +462,8 @@ export function serve({
       if (!on) pairing.forget();
       void awake.evaluate();
     },
+    wentOff: (reason) =>
+      warnOwner(db, 'Remote access went off by itself', reason, () => hub.notify()),
   });
   // Pairing, "who am I" and forgetting itself: a remote caller's, past the bridge (routes.ts).
   const openRemote = openRemoteApp({
@@ -723,6 +725,7 @@ export function serve({
   );
   scheduler.start();
   remoteAccess.start().catch((error: unknown) => console.error('vitrine: remote access:', error));
+  remoteAccess.watch();
   const url = `http://${host}:${server.port}`;
   console.log(`vitrine on ${url}  data: ${homeDir()}`);
   return {
@@ -737,6 +740,7 @@ export function serve({
     async stop() {
       // First: the hold's child goes whatever fails below (it would go with this process anyway).
       awake.stop();
+      remoteAccess.stop();
       clearInterval(purging);
       stopLoopWatch();
       setTaskSink(null);

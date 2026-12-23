@@ -44,4 +44,6 @@ Next: [Pair a phone or another device](pair-a-device.md).
 | "Tailscale already serves something else on this Mac's port 443; Vitrine does not take it over." | See what with `tailscale serve status`; remove it yourself if you no longer need it |
 | "This Mac's port 443 is open to the internet through Tailscale Funnel." | Close it with `tailscale serve --https=443 off`; Vitrine never opens it to the internet |
 
-If remote access was on and the Settings group says **Remote access went off by itself**, the line under it says why (for example Tailscale stopped serving the Mac, or you signed in as someone else). Fix that and turn it on again.
+If remote access was on and the Settings group says **Remote access went off by itself**, the line under it says why (for example Tailscale stopped serving the Mac, you signed in as someone else, or something else forwards to Vitrine's port), and the Inbox says it too. Fix that and turn it on again.
+
+While it is on, Vitrine checks every 3 minutes that Tailscale forwards nothing else to it. It cannot see a forward you make another way, such as an SSH tunnel to its port: whoever reaches the other end of one counts as you at this Mac.

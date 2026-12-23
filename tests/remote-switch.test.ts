@@ -220,6 +220,83 @@ describe('a forward to this server', () => {
   });
 });
 
+describe('while on, the way in is read again', () => {
+  const forwarded = refusal(
+    'forwarded',
+    "Fake way also forwards TCP port 8443 to this server's port 1.",
+    'Remove it with `fake-way off 8443`, then try again.',
+  );
+  /** Remote access on over a fake way in, and what it said as it went off by itself. */
+  const turnedOn = async () => {
+    const fake = fakeWay();
+    const gate = new RemoteSwitch();
+    const file = freshFile();
+    const said: string[] = [];
+    const access = new RemoteAccess({
+      way: fake.way,
+      gate,
+      port: () => 1,
+      file,
+      wentOff: (reason) => said.push(reason),
+    });
+    await access.turnOn(true);
+    expect(gate.on).not.toBeNull();
+    fake.calls.length = 0;
+    return { ...fake, gate, file, said, access };
+  };
+
+  test('a forward made since then: off at once, with the reason kept and told', async () => {
+    const { state, calls, gate, file, said, access } = await turnedOn();
+    await access.look();
+    expect(gate.on).not.toBeNull();
+    expect(said).toEqual([]);
+    const ended: string[] = [];
+    gate.hold('phone-1', () => ended.push('phone-1'));
+    state.serving = { state: 'ours', name: NAME, forwarded };
+    await access.look();
+    const reason =
+      "Fake way also forwards TCP port 8443 to this server's port 1. Remove it with `fake-way off 8443`, then try again.";
+    expect(gate.on).toBeNull();
+    expect(ended).toEqual(['phone-1']);
+    expect(calls).toContain('off');
+    expect(said).toEqual([reason]);
+    expect((await access.status()).offReason).toBe(reason);
+    expect(readStored(file).on).toBe(false);
+  });
+
+  test('opened to the internet: off; an answer not read, or served no more: left as it is', async () => {
+    const { state, gate, said, access } = await turnedOn();
+    for (const serving of [{ state: 'unknown' }, { state: 'none' }, { state: 'other' }] as const) {
+      state.serving = serving;
+      await access.look();
+      expect(gate.on).not.toBeNull();
+    }
+    state.serving = { state: 'public' };
+    await access.look();
+    expect(gate.on).toBeNull();
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('internet');
+  });
+
+  test('while off it asks nothing; watch looks by itself until it is stopped', async () => {
+    const { state, calls, gate, said, access } = await turnedOn();
+    await access.turnOff();
+    calls.length = 0;
+    await access.look();
+    expect(calls).toEqual([]);
+    await access.turnOn();
+    state.serving = { state: 'ours', name: NAME, forwarded };
+    access.watch(10);
+    for (let i = 0; i < 100 && gate.on; i++) await Bun.sleep(10);
+    access.stop();
+    expect(gate.on).toBeNull();
+    expect(said).toHaveLength(1);
+    // Off by the owner's hand is no notice.
+    await access.turnOff();
+    expect(said).toHaveLength(1);
+  });
+});
+
 describe('the switch through the server', () => {
   let running: Running;
   let base = '';
@@ -392,6 +469,10 @@ describe('the switch through the server', () => {
     const after = await settled();
     expect(after.on).toBe(false);
     expect(after.offReason).toContain('no longer served');
+    const db = open();
+    const titles = listInbox(db).notifications.map((n) => `${n.kind} ${n.title}`);
+    db.sqlite.close();
+    expect(titles).toContain('remote-access Remote access went off by itself');
     expect(running.remote.on).toBeNull();
   });
 });

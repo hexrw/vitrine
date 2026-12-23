@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
-import { createDevice, deviceActions, deviceBook } from '../src/core/devices.ts';
+import { createDevice, deviceActions, deviceBook, deviceOpenings } from '../src/core/devices.ts';
 import { allowedNames } from '../src/core/host-names.ts';
 import { getHosted } from '../src/core/hosted.ts';
 import * as t from '../src/core/schema.ts';

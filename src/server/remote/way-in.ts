@@ -33,7 +33,8 @@ export type Serving = (
   /**
    * Set when anything besides ours forwards to this server's port (a TCP forward, another port
    * proxying here): such a request arrives from loopback with no proxy headers, so the gate would
-   * count it as this Mac's own. On is refused with it; a stored On goes off with it at the start.
+   * count it as this Mac's own. On is refused with it; a stored On goes off with it at the start,
+   * and one that is on as soon as a later look finds it (RemoteAccess.look).
    */
   forwarded?: RemoteRefusal;
 };

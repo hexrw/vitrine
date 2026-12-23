@@ -10,13 +10,15 @@
 // the next remote request is refused, every held answer and WebSocket ends), then the way in stops.
 // At the start, a state that says on is believed only when the way in still serves this server
 // under the same name and the owner's login is the same; otherwise it is off, with the reason.
+// While on, the way in is read again every LOOK_EVERY_MS (look): a forward to this server's port
+// made since then would let its callers in as this Mac's own, so it goes off with the reason.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homeDir } from '../../core/paths.ts';
 import { writePrivate } from '../../daemon/paths.ts';
 import type { RemoteRefusal, RemoteStatusResponse } from '../../shared/types.ts';
 import type { RemoteSwitch } from '../gate.ts';
-import { type Outcome, type Ready, refusal, type WayIn } from './way-in.ts';
+import { type Outcome, type Ready, refusal, type Serving, type WayIn } from './way-in.ts';
 
 /** Where the switch's state is kept. */
 export const remoteFile = (): string => join(homeDir(), 'remote.json');
@@ -69,8 +71,15 @@ export const CERTIFICATES = refusal(
   'Confirm to go on; this is asked once.',
 );
 
+/** While on: how often what the way in serves is read again. */
+export const LOOK_EVERY_MS = 3 * 60_000;
+
 /** How long a check's answer is reused for the page's reads while off. */
 const CHECK_KEPT_MS = 5_000;
+
+/** Why a forward to this server's port turns it off, with what to do. */
+const forwardedReason = (found: RemoteRefusal): string =>
+  [found.words, found.todo].filter(Boolean).join(' ');
 
 export interface RemoteAccessOptions {
   way: WayIn;
@@ -82,6 +91,8 @@ export interface RemoteAccessOptions {
   now?: () => number;
   /** Remote access went on or off (pairing forgets its code; the pages hear). */
   changed?: (on: boolean) => void;
+  /** It went off by itself, at the start or while on, and why: the owner's Inbox says it. */
+  wentOff?: (reason: string) => void;
 }
 
 export class RemoteAccess {
@@ -91,6 +102,8 @@ export class RemoteAccess {
   readonly #file: string;
   readonly #now: () => number;
   readonly #changed: (on: boolean) => void;
+  readonly #wentOff: (reason: string) => void;
+  #timer: ReturnType<typeof setInterval> | null = null;
   #stored: Stored;
   #queue: Promise<unknown> = Promise.resolve();
   #checked: { at: number; outcome: Outcome<Ready> } | null = null;
@@ -104,6 +117,7 @@ export class RemoteAccess {
     file = remoteFile(),
     now = Date.now,
     changed,
+    wentOff,
   }: RemoteAccessOptions) {
     this.#way = way;
     this.#gate = gate;
@@ -111,6 +125,7 @@ export class RemoteAccess {
     this.#file = file;
     this.#now = now;
     this.#changed = changed ?? (() => {});
+    this.#wentOff = wentOff ?? (() => {});
     this.#stored = readStored(file);
   }
 
@@ -139,7 +154,7 @@ export class RemoteAccess {
       const ready = serving.state === 'ours' ? await this.#way.check() : null;
       let reason: string | null = null;
       if (serving.forwarded) {
-        reason = [serving.forwarded.words, serving.forwarded.todo].filter(Boolean).join(' ');
+        reason = forwardedReason(serving.forwarded);
       } else if (serving.state === 'unknown') {
         reason = `Vitrine could not read what ${label} serves on this Mac as the server started.`;
       } else if (serving.state !== 'ours') {
@@ -155,13 +170,53 @@ export class RemoteAccess {
         this.#changed(true);
         return;
       }
-      // What is served under this server's port is its own: stopped, so nothing serves it unseen.
-      if (serving.state === 'ours' || serving.state === 'public') {
-        await this.#way.off(this.#port());
-      }
-      this.#save({ ...stored, on: false, since: null, offReason: reason ?? 'Not verified.' });
-      this.#changed(false);
+      await this.#offByItself(serving, reason ?? 'Not verified.');
     });
+  }
+
+  /** Stops what is served under this server's port, its own, and keeps and tells the reason. */
+  async #offByItself(serving: Serving, reason: string): Promise<void> {
+    this.#gate.off();
+    this.#save({ ...this.#stored, on: false, since: null, offReason: reason });
+    this.#changed(false);
+    this.#wentOff(reason);
+    if (serving.state === 'ours' || serving.state === 'public') await this.#way.off(this.#port());
+  }
+
+  /**
+   * While on: reads again what the way in serves, and goes off when something besides it forwards
+   * to this server's port or it is open to the internet. An answer that cannot be read changes
+   * nothing: one slow command does not end the owner's access.
+   */
+  look(): Promise<void> {
+    return this.#serial(async () => {
+      if (!this.#stored.on || !this.#gate.on) return;
+      const serving = await this.#way.status(this.#port());
+      // Off may have come while it answered: it forgets the name without waiting its turn.
+      if (!this.#gate.on) return;
+      if (serving.forwarded) await this.#offByItself(serving, forwardedReason(serving.forwarded));
+      else if (serving.state === 'public') {
+        await this.#offByItself(
+          serving,
+          `${this.#way.label} opened Vitrine's port on this Mac to the internet.`,
+        );
+      }
+    });
+  }
+
+  /** Looks every `everyMs` until stop(); a look runs no command while remote access is off. */
+  watch(everyMs = LOOK_EVERY_MS): void {
+    this.stop();
+    this.#timer = setInterval(() => {
+      this.look().catch((error: unknown) => console.error('vitrine: remote access:', error));
+    }, everyMs);
+    this.#timer.unref?.();
+  }
+
+  /** Stops looking (the server is stopping). */
+  stop(): void {
+    if (this.#timer) clearInterval(this.#timer);
+    this.#timer = null;
   }
 
   async #check(): Promise<Outcome<Ready>> {
