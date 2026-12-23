@@ -85,6 +85,7 @@ import {
 } from '../daemon/protocol.ts';
 import { coldSend } from '../shared/cold-send.ts';
 import { startDefaults } from '../shared/start-options.ts';
+import { clockText } from '../shared/time-format.ts';
 import type { HostedSession } from '../shared/types.ts';
 import type { AfterSleep } from './after-sleep.ts';
 import { RoutineRunner, type RoutineRunnerOptions } from './routine-runner.ts';
@@ -202,12 +203,6 @@ const startOfDay = (now: number) => {
   const d = new Date(now);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
-const two = (n: number) => String(n).padStart(2, '0');
-const clock = (ms: number) => {
-  const d = new Date(ms);
-  return `${two(d.getHours())}:${two(d.getMinutes())}`;
-};
-
 /** Words for why a wake-up was held, for the Inbox. */
 const HELD: Partial<Record<ScheduleWhy, string>> = {
   off: 'Scheduling is turned off (Settings, Scheduling).',
@@ -562,7 +557,7 @@ export class Scheduler {
         this.#raise({
           kind: 'wake-limit',
           title: `${Word} limit reached: ${title}`,
-          body: `Since its ${word} at ${clock(run.startedAt ?? now)} it spent $${spent.toFixed(2)} at list price, the most a ${word} may (Settings, Scheduling: Spend per wake-up). It was asked to stop and is put to sleep once its turn ends.${entry?.note ? `\n\nIts note: ${entry.note}` : ''}`,
+          body: `Since its ${word} at ${this.#clockText(run.startedAt ?? now)} it spent $${spent.toFixed(2)} at list price, the most a ${word} may (Settings, Scheduling: Spend per wake-up). It was asked to stop and is put to sleep once its turn ends.${entry?.note ? `\n\nIts note: ${entry.note}` : ''}`,
           sessionId: run.sessionId,
           key: `wake-limit:${run.id}`,
         });
@@ -718,6 +713,11 @@ export class Scheduler {
     this.#inflight.set(id, done);
   }
 
+  /** A clock time in a notification's text, by the Clock setting. */
+  #clockText(at: number): string {
+    return clockText(at, timePrefs(getSettings(this.#db)));
+  }
+
   #hold(entry: ScheduleRow, why: ScheduleWhy, now: number): void {
     if (!moveEntry(this.#db, entry.id, ['active', 'queued'], 'held', { why }, now)) return;
     const title = entry.targetId
@@ -727,7 +727,7 @@ export class Scheduler {
     this.#raise({
       kind: 'wake-held',
       title: `Wake-up held: ${title}`,
-      body: `${HELD[why] ?? why} Due ${clock(entry.nextAt ?? now)}.${setting ? ` (${setting})` : ''}\n\nIts note: ${entry.note ?? ''}\n\nWake now or Cancel from the session’s menu.`,
+      body: `${HELD[why] ?? why} Due ${this.#clockText(entry.nextAt ?? now)}.${setting ? ` (${setting})` : ''}\n\nIts note: ${entry.note ?? ''}\n\nWake now or Cancel from the session’s menu.`,
       sessionId: entry.sessionId,
       key: `wake-held:${entry.id}`,
     });
@@ -784,7 +784,7 @@ export class Scheduler {
     this.#raise({
       kind: 'wake-owner',
       title: `${title ? `Session ${title}` : 'A session'} asked to be woken now`,
-      body: `It does not run in Vitrine, so nothing can wake it: pass its note on, or open it and type.\n\nIts note: ${entry.note ?? ''}\n\nAsked at ${clock(entry.createdAt)}, due ${clock(entry.nextAt ?? now)}.`,
+      body: `It does not run in Vitrine, so nothing can wake it: pass its note on, or open it and type.\n\nIts note: ${entry.note ?? ''}\n\nAsked at ${this.#clockText(entry.createdAt)}, due ${this.#clockText(entry.nextAt ?? now)}.`,
       sessionId: entry.sessionId,
       key: `wake-owner:${entry.id}`,
     });

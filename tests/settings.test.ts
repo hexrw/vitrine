@@ -92,6 +92,12 @@ describe('the registry', () => {
     expect(DEFAULT_SETTINGS.improvements).toBe(true);
   });
 
+  test('the clock and the date format sit with the look, where the simple mode shows them', () => {
+    expect(def('timeFormat')).toMatchObject({ group: 'appearance', default: 'auto' });
+    expect(def('dateFormat')).toMatchObject({ group: 'appearance', default: 'auto' });
+    expect(def('weekStart')).toMatchObject({ group: 'scheduling' });
+  });
+
   test('afterSleep: three choices in Scheduling, only while the cache is valid by default, the owner’s only', () => {
     expect(def('afterSleep')).toMatchObject({
       group: 'scheduling',

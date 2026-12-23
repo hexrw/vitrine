@@ -101,6 +101,9 @@ describe('plan limits in words', () => {
     expect(resetText(TUESDAY, NOW, 'en-GB')).toBe('resets in 3 d 21 h (Tue 09:00)');
     expect(resetText(NOW - MINUTE, NOW, 'en-GB')).toBe(USAGE.limits.resetPassed);
     expect(resetText(null, NOW)).toBeNull();
+    setTimePrefs({ timeFormat: '12h', dateFormat: 'd MMM yyyy' });
+    expect(resetText(TUESDAY, NOW, 'de-DE')).toBe('resets in 3 d 21 h (Tue 9:00 AM)');
+    setTimePrefs({ timeFormat: '24h' });
   });
 
   test('how old the read is', () => {
