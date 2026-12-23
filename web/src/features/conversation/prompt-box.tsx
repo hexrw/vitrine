@@ -93,6 +93,7 @@ import {
   parseDrafts,
 } from '@/lib/chat-draft';
 import { defaultActive, insertToken, menuFor, menuPick, tokenAt } from '@/lib/composer';
+import { composing } from '@/lib/composing';
 import { type BoxState, canSend, historyStep } from '@/lib/conversation';
 import { BOX, CHAT, PREPARED, SAVED } from '@/lib/glossary-chat';
 import {
@@ -976,7 +977,7 @@ export function PromptBox({
   };
 
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (composing(event.nativeEvent)) return;
     const el = event.currentTarget;
     // ⌘⇧Enter (Ctrl+Shift+Enter off a Mac) sets the prompt aside; ⌘⇧S opens the saved prompts.
     const mod = (event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey;

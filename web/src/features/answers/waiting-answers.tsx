@@ -14,7 +14,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Textarea } from '@/components/ui/textarea';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
-import { canChange, deliveryWord, enterMeans, sendNowPlan } from '@/lib/answers';
+import { canChange, deliveryWord, sendNowPlan } from '@/lib/answers';
+import { enterMeans, escapes } from '@/lib/composing';
 import { ANSWER } from '@/lib/glossary-todo';
 import { cn } from '@/lib/utils';
 
@@ -47,7 +48,7 @@ function AnswerLine({ item, gone = false }: { item: TodoItem; gone?: boolean }) 
             aria-label={`${ANSWER.field}: ${r.text}`}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Escape') setEditing(false);
+              if (escapes(event.nativeEvent)) setEditing(false);
               if (enterMeans(event.nativeEvent) !== 'send') return;
               event.preventDefault();
               save();
@@ -72,7 +73,10 @@ function AnswerLine({ item, gone = false }: { item: TodoItem; gone?: boolean }) 
                 size="sm"
                 variant="ghost"
                 className="h-7 px-2"
-                onClick={() => setEditing(true)}
+                onClick={() => {
+                  setText(r.answer ?? '');
+                  setEditing(true);
+                }}
               >
                 <Pencil aria-hidden="true" />
                 {ANSWER.edit}
@@ -168,11 +172,8 @@ export function WaitingAnswers({
       {plan?.note && waiting.length > 0 && <p className="text-waiting-ink text-xs">{plan.note}</p>}
       <ul className="grid gap-3">
         {items.map((item) => (
-          <AnswerLine
-            key={`${item.record.id}-${item.record.updatedAt}`}
-            item={item}
-            gone={gone !== null}
-          />
+          // By its id alone: a delivery that changes meanwhile must not replace a field being written in.
+          <AnswerLine key={item.record.id} item={item} gone={gone !== null} />
         ))}
       </ul>
     </section>

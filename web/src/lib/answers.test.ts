@@ -11,7 +11,6 @@ import {
   canChange,
   deliveryWord,
   dialogPlan,
-  enterMeans,
   sendNowPlan,
   waitingBySession,
 } from './answers';
@@ -134,14 +133,6 @@ describe('the answer box', () => {
     );
     expect(cold?.buttons[0]).toMatchObject({ label: ANSWER.sendNow, hint: ANSWER.hintWake });
     expect(cold?.note).toBe('It sleeps: waking it reads all 9k tokens again.');
-  });
-
-  test('Enter sends, Shift+Enter or Alt+Enter is a new line, composing text is left alone', () => {
-    expect(enterMeans({ key: 'Enter', shiftKey: false })).toBe('send');
-    expect(enterMeans({ key: 'Enter', shiftKey: true })).toBe('newline');
-    expect(enterMeans({ key: 'Enter', shiftKey: false, altKey: true })).toBe('newline');
-    expect(enterMeans({ key: 'Enter', shiftKey: false, isComposing: true })).toBeNull();
-    expect(enterMeans({ key: 'a', shiftKey: false })).toBeNull();
   });
 });
 

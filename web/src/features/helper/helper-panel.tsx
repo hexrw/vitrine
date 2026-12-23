@@ -41,6 +41,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useNow } from '@/hooks/use-now';
 import { loadNewSessionDialog } from '@/lazy';
+import { enterMeans, escapes } from '@/lib/composing';
 import { HELPER } from '@/lib/glossary';
 import { HELPER_TEXT } from '@/lib/glossary-helper';
 import {
@@ -231,7 +232,7 @@ export function HelperPanel({
   };
 
   const onInputKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (enterMeans(event.nativeEvent) === 'send') {
       event.preventDefault();
       submit(text);
     } else if (event.key === 'ArrowUp' && text === '') {
@@ -245,7 +246,7 @@ export function HelperPanel({
   };
 
   const onPanelKey = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === 'Escape' && !event.defaultPrevented) {
+    if (escapes(event.nativeEvent) && !event.defaultPrevented) {
       event.preventDefault();
       // Esc stops an answer being written first; once nothing is, it closes the panel.
       if (state?.answering) stop();

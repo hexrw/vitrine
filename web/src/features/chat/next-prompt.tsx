@@ -13,7 +13,8 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
-import { type AnswerButton, canChange, deliveryWord, enterMeans, sendNowPlan } from '@/lib/answers';
+import { type AnswerButton, canChange, deliveryWord, sendNowPlan } from '@/lib/answers';
+import { enterMeans, escapes } from '@/lib/composing';
 import { stamp } from '@/lib/format';
 import { NEXT } from '@/lib/glossary-chat';
 import { ANSWER } from '@/lib/glossary-todo';
@@ -109,7 +110,7 @@ function Line({
             aria-label={`${ANSWER.field}: ${r.text}`}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Escape') {
+              if (escapes(event.nativeEvent)) {
                 event.stopPropagation();
                 setEditing(false);
               }
@@ -136,7 +137,15 @@ function Line({
       )}
       {changeable && !editing && (
         <div className="flex flex-wrap gap-1">
-          {action(ANSWER.edit, <Pencil aria-hidden="true" />, () => setEditing(true), false)}
+          {action(
+            ANSWER.edit,
+            <Pencil aria-hidden="true" />,
+            () => {
+              setText(r.answer ?? '');
+              setEditing(true);
+            },
+            false,
+          )}
           {action(
             ANSWER.withdraw,
             <Undo2 aria-hidden="true" />,
@@ -201,8 +210,9 @@ export function NextPrompt({ sessionId }: { sessionId: string }) {
           {/* The answers scroll; what the prompt carries stays in view above them. */}
           <ul className="-mx-1 grid min-h-0 gap-2 overflow-y-auto px-1">
             {items.map((item) => (
+              // By its id alone: a delivery that changes meanwhile must not replace a field being written in.
               <Line
-                key={`${item.record.id}-${item.record.updatedAt}`}
+                key={item.record.id}
                 item={item}
                 send={plan?.buttons[0] ?? null}
                 others={items.filter(canChange).length - (canChange(item) ? 1 : 0)}

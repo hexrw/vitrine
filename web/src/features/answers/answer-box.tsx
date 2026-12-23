@@ -22,7 +22,8 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
 import { phoneNow } from '@/hooks/use-phone';
 import { loadQuestionRich } from '@/lazy';
-import { type AnswerButton, type AnswerPlan, answerPlan, enterMeans } from '@/lib/answers';
+import { type AnswerButton, type AnswerPlan, answerPlan } from '@/lib/answers';
+import { enterMeans } from '@/lib/composing';
 import { ANSWER, QUESTION_CARD } from '@/lib/glossary-todo';
 import {
   type ChoiceView,

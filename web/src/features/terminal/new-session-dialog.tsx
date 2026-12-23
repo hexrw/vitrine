@@ -110,6 +110,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useNow } from '@/hooks/use-now';
 import { useSettled } from '@/hooks/use-settled';
+import { modEnter } from '@/lib/composing';
 import { ago } from '@/lib/format';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { folderName, hostedTitle, shortPath } from '@/lib/hosted';
@@ -1043,7 +1044,7 @@ function NewTab({
                     placeholder={TERMINAL.firstPromptPlaceholder}
                     onChange={(event) => setPrompt(event.target.value)}
                     onKeyDown={(event) => {
-                      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                      if (modEnter(event.nativeEvent)) {
                         event.preventDefault();
                         enter();
                       }
