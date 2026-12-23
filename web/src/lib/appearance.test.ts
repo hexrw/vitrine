@@ -174,10 +174,15 @@ describe('every accent holds its contrast in light and dark', () => {
       // Links on the page and on a card.
       expect(contrast(hex(at('--link')), page)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(hex(at('--link')), card)).toBeGreaterThanOrEqual(4.5);
-      // The focus ring against the page.
+      // The focus ring, drawn at full strength, against the page and a card.
       expect(contrast(hex(at('--ring')), page)).toBeGreaterThanOrEqual(3);
+      expect(contrast(hex(at('--ring')), card)).toBeGreaterThanOrEqual(3);
     }
   });
+});
+
+test('a control’s focus ring is the accent at full strength, whatever its utilities say', () => {
+  expect(APP_CSS).toMatch(/^:focus-visible:not\([^{]*\{\s*--tw-ring-color:\s*var\(--ring\);/m);
 });
 
 describe('link-style buttons hold 4.5:1 in light and dark', () => {

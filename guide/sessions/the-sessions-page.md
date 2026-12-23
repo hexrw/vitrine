@@ -8,6 +8,11 @@ keywords: [sessions page, session list, list, rows, group, order, filter, needs 
 
 The Sessions page lists the sessions Vitrine runs on the left and shows the open one beside it. It is the page Vitrine opens on (the setting **Opens on**).
 
+## With no session open
+
+- **Needs you** comes first, one line for each thing that waits on you: a permission, a question, something to do by hand, a session that stopped with an error, a wake-up that is due. **Answer** or **Open** shows the rest under the line, or opens the session.
+- Below it, how many sessions work and the pictures and videos made since you last looked. **Mark all seen** empties them.
+
 ## The list
 
 - Grouped by project by default. **Group and order** over the list groups by **Project**, by state, by ticket or not at all, and orders by **Needs you first**, **Latest activity**, **Cache: soonest to expire**, **Name**, **Created** or **By hand** (drag the rows).

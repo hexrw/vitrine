@@ -41,6 +41,7 @@ import {
   vaultStatusQuery,
   vaultsQuery,
 } from '@/api/vault';
+import { EmptyLine } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
 import {
@@ -581,16 +582,16 @@ function VaultOpen({
           {VAULT.failed.load}: {entriesAnswer.error.message}
         </p>
       ) : entriesAnswer.isPending ? null : inVault.length === 0 ? (
-        <p className="mt-6 text-muted-foreground text-sm">{VAULT.list.empty}</p>
+        <EmptyLine className="mt-6">{VAULT.list.empty}</EmptyLine>
       ) : shown.length === 0 ? (
-        <p className="mt-6 text-muted-foreground text-sm">{VAULT.list.noMatch(q.trim())}</p>
+        <EmptyLine className="mt-6">{VAULT.list.noMatch(q.trim())}</EmptyLine>
       ) : (
         <>
           <p className="mt-3 text-muted-foreground text-xs" data-vault-count="">
             {VAULT.list.count(shown.length, inVault.length)}
           </p>
           <ul
-            className="mt-2 grid gap-2"
+            className="card mt-2 divide-y overflow-hidden"
             aria-label={labelOf(current?.id ?? '')}
             data-vault-entries=""
           >
@@ -600,7 +601,7 @@ function VaultOpen({
                 <li
                   key={e.id}
                   data-vault-row={e.id}
-                  className="group/row flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-3 py-2.5 sm:px-4"
+                  className="group/row flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5"
                   {...menu.triggers(e)}
                 >
                   <div className="min-w-0 flex-1">

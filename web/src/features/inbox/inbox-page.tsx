@@ -22,7 +22,7 @@ import { toast } from 'sonner';
 import { useDismiss, useMarkRead, useRestoreInbox } from '@/api/inbox';
 import { usePatchSettings } from '@/api/mutations';
 import { boardQuery, inboxQuery, settingsQuery } from '@/api/queries';
-import { EmptyState } from '@/components/empty-state';
+import { EmptyLine } from '@/components/empty-state';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import {
@@ -595,9 +595,9 @@ export function InboxPage() {
           ))}
         </div>
       ) : shown.length === 0 ? (
-        <EmptyState
+        <EmptyLine
           icon={Inbox}
-          title={filtered && all.length > 0 ? INBOX.emptyFiltered : INBOX.emptyTitle}
+          className="mt-4"
           action={
             filtered && all.length > 0 ? (
               <Button
@@ -610,8 +610,8 @@ export function InboxPage() {
             ) : undefined
           }
         >
-          {!(filtered && all.length > 0) && <p>{INBOX.emptyBody}</p>}
-        </EmptyState>
+          {filtered && all.length > 0 ? INBOX.emptyFiltered : INBOX.empty}
+        </EmptyLine>
       ) : (
         <div
           className="mt-4 grid gap-6"

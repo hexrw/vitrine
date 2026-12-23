@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import type { Milestone, TodoDialog, TodoItem } from '@shared/types';
+import type { HostedSession, Milestone, TodoDialog, TodoItem } from '@shared/types';
 import {
+  homeLines,
   homeSentence,
   homeShows,
+  type NeedsCard,
   needsCards,
   newItems,
   nextSeen,
@@ -76,6 +78,119 @@ describe('needs you', () => {
   test('nothing loaded yet, or an older server without dialogs', () => {
     expect(needsCards(undefined)).toEqual([]);
     expect(needsCards({ items: [item('a1')] }).map((c) => c.key)).toEqual(['a1']);
+  });
+});
+
+describe('what waits, one line each', () => {
+  const MIN = 60_000;
+  const dialog = (over: object) =>
+    ({
+      kind: 'dialog',
+      key: 'dialog-s1',
+      dialog: {
+        session: { id: 's1', hostedId: 'h1' },
+        kind: 'permission',
+        waitingFor: 'permission to run Bash',
+        asking: null,
+        tool: null,
+        action: null,
+        since: NOW - MIN,
+        ...over,
+      },
+    }) as unknown as NeedsCard;
+  const item = (record: object) =>
+    ({
+      kind: 'item',
+      key: 'r1',
+      item: { record: { id: 'r1', state: 'open', updatedAt: NOW - MIN, ...record } },
+    }) as unknown as NeedsCard;
+  const hosted = (id: string, over: object) =>
+    ({
+      id,
+      state: 'running',
+      archivedAt: null,
+      exitReason: null,
+      ...over,
+    }) as unknown as HostedSession;
+  const words = (cards: NeedsCard[], sessions: HostedSession[] = []) =>
+    homeLines(cards, sessions, NOW).map((l) => [l.what, l.text]);
+
+  test('a dialog says what it asks: the command, else Claude’s words, or the question', () => {
+    expect(words([dialog({ tool: 'Bash', action: 'git push' })])).toEqual([
+      ['Permission', 'Bash, git push'],
+    ]);
+    expect(words([dialog({})])).toEqual([['Permission', 'run Bash']]);
+    const asking = { questions: [{ question: 'Which branch?' }, { question: 'And when?' }] };
+    expect(words([dialog({ kind: 'question', asking })])).toEqual([['Question', 'Which branch?']]);
+    expect(words([dialog({ kind: 'other', waitingFor: null })])).toEqual([['Waits for you', null]]);
+  });
+
+  test('an item says its kind and its text, since its last change, and opens its card', () => {
+    const question = item({ kind: 'question', text: 'Keep it?' });
+    const [line] = homeLines([question], [], NOW);
+    expect(line).toMatchObject({ what: 'Question', text: 'Keep it?', at: NOW - MIN });
+    expect(line?.card).toBe(question);
+    expect(line?.hosted).toBeNull();
+    expect(words([item({ kind: 'action', actionKind: 'comment', text: 'Reply' })])[0]?.[1]).toBe(
+      'Reply',
+    );
+  });
+
+  test('a session that crashed in the last day, not one stopped, older or archived', () => {
+    const crashed = { state: 'exited', exitReason: 'crashed', exitCode: 1 };
+    const lines = homeLines(
+      [],
+      [
+        hosted('old', { ...crashed, exitedAt: NOW - 2 * DAY }),
+        hosted('first', { ...crashed, exitedAt: NOW - 9 * MIN }),
+        hosted('last', { ...crashed, exitedAt: NOW - 2 * MIN, exitCode: null }),
+        hosted('stopped', { ...crashed, exitReason: 'stopped', exitedAt: NOW }),
+        hosted('archived', { ...crashed, exitedAt: NOW, archivedAt: NOW }),
+      ],
+      NOW,
+    );
+    expect(lines.map((l) => l.key)).toEqual(['stopped-last', 'stopped-first']);
+    expect(lines.map((l) => l.text)).toEqual(['by a signal', 'code 1']);
+    expect(lines[0]).toMatchObject({ what: 'Stopped with an error', card: null });
+  });
+
+  test('a wake-up due or held, not one still to come', () => {
+    const wake = (at: number, state: string) => ({
+      id: 'w',
+      at,
+      state,
+      why: null,
+      note: 'Check CI',
+    });
+    const lines = homeLines(
+      [],
+      [
+        hosted('later', { wakeUps: [wake(NOW + 5 * MIN, 'active')] }),
+        hosted('due', { wakeUps: [wake(NOW - MIN, 'active')] }),
+        hosted('held', { wakeUps: [wake(NOW + 5 * MIN, 'held')] }),
+      ],
+      NOW,
+    );
+    expect(lines.map((l) => l.key)).toEqual(['wake-due', 'wake-held']);
+    expect(lines.every((l) => l.text?.endsWith('Check CI'))).toBe(true);
+    // Never an age ahead of now.
+    expect(lines.map((l) => l.at)).toEqual([NOW - MIN, NOW]);
+  });
+
+  test('the order: dialogs and items, a session’s own screen, crashed, wake-ups; each once', () => {
+    const lines = homeLines(
+      [dialog({}), item({ kind: 'question', text: 'Keep it?' })],
+      [
+        hosted('w', { wakeUps: [{ at: NOW - MIN, state: 'active', why: null, note: '' }] }),
+        hosted('c', { state: 'exited', exitReason: 'crashed', exitCode: 1, exitedAt: NOW }),
+        // Its dialog has its card already.
+        hosted('h1', { dialog: 'trust' }),
+        hosted('t', { dialog: 'shell', dialogText: 'Update now? [y/n]', startedAt: NOW - MIN }),
+      ],
+      NOW,
+    );
+    expect(lines.map((l) => l.key)).toEqual(['dialog-s1', 'r1', 'screen-t', 'stopped-c', 'wake-w']);
+    expect(lines[2]?.text).toBe('Update now? [y/n]');
   });
 });
 

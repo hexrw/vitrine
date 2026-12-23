@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { ExternalLink, GitPullRequest } from 'lucide-react';
 import { ApiError } from '@/api/client';
 import { projectsQuery, sessionQuery, workItemQuery } from '@/api/queries';
+import { EmptyLine } from '@/components/empty-state';
 import { KindCounts } from '@/components/kind-counts';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { SessionLine } from '@/components/session-line';
@@ -23,7 +24,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { isHttpUrl } from '@/lib/files';
 import { ago } from '@/lib/format';
-import { MENTIONS, PROJECTS } from '@/lib/glossary';
+import { EMPTY, MENTIONS, PROJECTS } from '@/lib/glossary';
 import { ERRORS } from '@/lib/glossary-errors';
 import { type Counts, totalCount } from '@/lib/kinds';
 import { lastActive } from '@/lib/names';
@@ -200,9 +201,7 @@ export function WorkItemPage({ id }: { id: string }) {
                 ))}
             </ul>
           ) : (
-            <p className="rounded-2xl border border-dashed px-4 py-3 text-muted-foreground">
-              No session has worked on it.
-            </p>
+            <EmptyLine>{EMPTY.workSessions}</EmptyLine>
           )}
           {mentions.length > 0 && (
             <>
@@ -235,9 +234,7 @@ export function WorkItemPage({ id }: { id: string }) {
               ))}
             </ul>
           ) : (
-            <p className="rounded-2xl border border-dashed px-4 py-3 text-muted-foreground">
-              No pull request carries it yet.
-            </p>
+            <EmptyLine>{EMPTY.workPulls}</EmptyLine>
           )}
         </section>
       </div>

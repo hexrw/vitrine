@@ -3,13 +3,14 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { FolderKanban } from 'lucide-react';
 import { projectsQuery, settingsQuery } from '@/api/queries';
-import { EmptyState } from '@/components/empty-state';
+import { EmptyLine } from '@/components/empty-state';
 import { IconMark } from '@/components/icon-mark';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
+import { EMPTY } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
 
 const NUM = 'px-3 py-2.5 text-right tabular-nums whitespace-nowrap';
@@ -45,9 +46,9 @@ export function ProjectsPage() {
           ))}
         </div>
       ) : projects.length === 0 ? (
-        <EmptyState icon={FolderKanban} title="No projects yet">
-          <p>A project appears once a session runs in a folder.</p>
-        </EmptyState>
+        <EmptyLine icon={FolderKanban} className="mt-6">
+          {EMPTY.projects}
+        </EmptyLine>
       ) : (
         <div className="card mt-6 overflow-x-auto">
           <table className="w-full min-w-[40rem] text-sm">

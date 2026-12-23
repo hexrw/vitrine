@@ -174,7 +174,7 @@ function PageList({
         }}
       >
         <SortableContext items={items} strategy={verticalListSortingStrategy}>
-          <ul aria-labelledby={id} className="grid divide-y rounded-xl border bg-card">
+          <ul aria-labelledby={id} className="card grid divide-y">
             {items.map((item) => (
               <PageRow
                 key={item}
@@ -213,7 +213,7 @@ function PageRow({
         transition: sortable.transition,
       }}
       data-dragging={sortable.isDragging || undefined}
-      className="relative flex min-h-11 items-center gap-2.5 bg-card py-1.5 pr-3 pl-1.5 first:rounded-t-xl last:rounded-b-xl data-[dragging]:z-10 data-[dragging]:shadow-lift"
+      className="relative flex min-h-11 items-center gap-2.5 bg-card py-1.5 pr-3 pl-1.5 first:rounded-t-[calc(var(--card-radius)-1px)] last:rounded-b-[calc(var(--card-radius)-1px)] data-[dragging]:z-10 data-[dragging]:rounded-xl data-[dragging]:shadow-lift"
     >
       <button
         type="button"

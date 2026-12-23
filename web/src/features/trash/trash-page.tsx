@@ -6,7 +6,7 @@ import { type ReactElement, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { usePurge, useRestoreItem } from '@/api/item-mutations';
 import { trashQuery } from '@/api/queries';
-import { EmptyState } from '@/components/empty-state';
+import { EmptyLine } from '@/components/empty-state';
 import { KindIcon } from '@/components/kind-icon';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import {
@@ -27,6 +27,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { fileUrl } from '@/lib/files';
 import { ago } from '@/lib/format';
+import { EMPTY } from '@/lib/glossary';
 import { groupOf, KIND_LABEL } from '@/lib/kinds';
 
 const DAY = 86_400_000;
@@ -179,9 +180,9 @@ export function TrashPage() {
           ))}
         </div>
       ) : items.length === 0 ? (
-        <EmptyState icon={Trash2} title="The trash is empty">
-          <p>Anything you remove from a session waits here, so it can be put back.</p>
-        </EmptyState>
+        <EmptyLine icon={Trash2} className="mt-6">
+          {EMPTY.trash}
+        </EmptyLine>
       ) : (
         <ul className="card mt-6 divide-y overflow-hidden">
           {items.map((item) => (

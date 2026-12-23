@@ -12,7 +12,7 @@ import { PackageSearch, RefreshCw, SearchX, Store } from 'lucide-react';
 import { useDeferredValue, useRef } from 'react';
 import { pluginsQuery } from '@/api/skills';
 import { AppHeader } from '@/components/app-header';
-import { EmptyState } from '@/components/empty-state';
+import { EmptyLine, EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useShortcuts } from '@/features/shortcuts/registry';
@@ -274,19 +274,24 @@ export function PluginsPage({ id }: { id: string | null }) {
             {list.error.message}
           </p>
         ) : marketplaces.length === 0 ? (
-          <p className="px-3 py-3 text-muted-foreground text-sm">{PLUGINS.noneBody}</p>
+          <EmptyLine bare>{PLUGINS.noneBody}</EmptyLine>
         ) : filtered.length === 0 && hasPluginFilters(filters) ? (
-          <div role="status" className="grid justify-items-start gap-2 px-3 py-3 text-sm">
-            <p className="text-muted-foreground">{PLUGINS.noMatch}</p>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="pointer-coarse:h-11"
-              onClick={() => setFilters(NO_PLUGIN_FILTERS)}
-            >
-              {SKILLS.clearFilters}
-            </Button>
-          </div>
+          <EmptyLine
+            bare
+            role="status"
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                className="pointer-coarse:h-11"
+                onClick={() => setFilters(NO_PLUGIN_FILTERS)}
+              >
+                {SKILLS.clearFilters}
+              </Button>
+            }
+          >
+            {PLUGINS.noMatch}
+          </EmptyLine>
         ) : (
           <PluginList
             groups={groups}

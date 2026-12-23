@@ -270,7 +270,7 @@ function Devices({ match, query }: { match: boolean; query: string }) {
       ) : list.devices.length === 0 ? (
         <p className="text-muted-foreground text-sm">{REMOTE.noDevices}</p>
       ) : (
-        <ul className="grid gap-3" data-remote-devices>
+        <ul className="card divide-y overflow-hidden" data-remote-devices>
           {list.devices.map((device) => (
             <DeviceItem key={device.id} device={device} now={now} when={when} />
           ))}
@@ -291,7 +291,7 @@ function DeviceItem({
 }) {
   const revoke = useRevokeDevice();
   return (
-    <li className="rounded-md border px-3 py-2" data-device={device.id}>
+    <li className="px-4 py-3" data-device={device.id}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="font-medium text-sm">{device.name}</p>

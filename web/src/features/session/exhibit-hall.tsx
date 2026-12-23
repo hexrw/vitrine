@@ -1,9 +1,10 @@
 import type { Item } from '@shared/types';
 import { ChevronRight } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
-import { EmptyState, Phrase } from '@/components/empty-state';
+import { EmptyLine, Phrase } from '@/components/empty-state';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { sectionAnchors, UNSECTIONED } from '@/lib/anchors';
+import { EMPTY } from '@/lib/glossary';
 import { countItems, type GroupKey, groupCounts, groupOf } from '@/lib/kinds';
 import { groupSections, kindRuns, layoutSections, type SectionGroup } from '@/lib/sections';
 import { cn } from '@/lib/utils';
@@ -107,12 +108,9 @@ export function ExhibitHall({
 
   if (items.length === 0) {
     return (
-      <EmptyState title="Nothing to show yet">
-        <p>
-          This session has not put anything in Vitrine. Ask it:{' '}
-          <Phrase>show me this with vitrine</Phrase>.
-        </p>
-      </EmptyState>
+      <EmptyLine>
+        {EMPTY.evidence} <Phrase>show me this with vitrine</Phrase>
+      </EmptyLine>
     );
   }
 
