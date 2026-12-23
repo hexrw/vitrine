@@ -294,6 +294,7 @@ vitrine verify "Removed a coupon in Chrome" --how browser --result passed -e 12 
 vitrine verify "Receipt email" --not-verified --why "no mail provider here"
 vitrine verified                                      # how it was confirmed, to end a reply with
 vitrine decision "Recompute on the server" --why "one source of truth"
+vitrine decision "The ticket says every coupon fails; only percentage ones do" --finding   # a fact checked, not a choice
 vitrine untracked "Raised the PHP memory limit" --where web-1:/etc/php/8.3/fpm/php.ini --undo "set it back to 256M"
 vitrine question "Keep the old endpoint?" --default "keep it for one release" --option "Keep it" --option "Remove it"
 vitrine action "Post the review reply on the pull request" --kind comment \

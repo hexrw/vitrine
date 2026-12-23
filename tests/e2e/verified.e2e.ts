@@ -175,3 +175,22 @@ test('a check says how it was watched failing first', async ({ page }) => {
     'Watched failing first: without the fix the exact match came third',
   );
 });
+
+test('the session decisions: what it found checked first, then what it chose', async ({ page }) => {
+  const { id } = SESSIONS.search;
+  await record(page, id, { kind: 'decision', text: 'Index the names only' });
+  await record(page, id, {
+    kind: 'decision',
+    text: 'The ticket says the database is slow; the log shows the network is',
+    finding: true,
+  });
+  await page.goto(`/s/${id}`);
+  const decisions = await workRow(page, 'Session decisions');
+  await expect(decisions.getByRole('heading', { level: 4 })).toHaveText(['Findings', 'Decisions']);
+  await expect(decisions.getByRole('region', { name: 'Findings' })).toContainText(
+    'the log shows the network is',
+  );
+  await expect(decisions.getByRole('region', { name: 'Decisions', exact: true })).toContainText(
+    'Index the names only',
+  );
+});

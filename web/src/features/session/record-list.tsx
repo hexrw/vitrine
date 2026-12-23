@@ -1,4 +1,4 @@
-import { criterionProof } from '@shared/record-view';
+import { criterionProof, decisionGroups } from '@shared/record-view';
 import type { CriterionRecord, Item, WorkRecord } from '@shared/types';
 import { Check, RotateCcw } from 'lucide-react';
 import { DraftBlock } from '@/components/draft-block';
@@ -8,7 +8,13 @@ import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { ASKED, HUMAN_ACTION, UNASKED } from '@/lib/glossary';
-import { CHECK_LABEL, DONE_WHEN, MET_BY, MET_WITHOUT_CHECK } from '@/lib/glossary-checks';
+import {
+  CHECK_LABEL,
+  DECISION_GROUP,
+  DONE_WHEN,
+  MET_BY,
+  MET_WITHOUT_CHECK,
+} from '@/lib/glossary-checks';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { ACTION_KIND, AUTHOR_LABEL, MARK_ANSWERED, MARK_DONE, REOPEN } from '@/lib/glossary-todo';
 import { KIND_LABEL } from '@/lib/kinds';
@@ -345,5 +351,36 @@ export function RecordList({
         </RowMenu>
       )}
     </>
+  );
+}
+
+/**
+ * The session's decisions: the facts it checked first, then what it chose, each group under a
+ * small heading. A session with choices only has no heading: the row's name says what they are.
+ */
+export function DecisionList({
+  records,
+  all,
+  items,
+}: {
+  records: readonly WorkRecord[];
+  all: RecordContext;
+  items: ReadonlyMap<number, Item>;
+}) {
+  const groups = decisionGroups(records);
+  if (groups.every((g) => g.group === 'decisions')) {
+    return <RecordList records={records} all={all} items={items} />;
+  }
+  return (
+    <div className="grid gap-5">
+      {groups.map((g) => (
+        <section key={g.group} aria-label={DECISION_GROUP[g.group]}>
+          <h4 className="mb-2 font-medium text-muted-foreground text-sm">
+            {DECISION_GROUP[g.group]}
+          </h4>
+          <RecordList records={g.records} all={all} items={items} />
+        </section>
+      ))}
+    </div>
   );
 }

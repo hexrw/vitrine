@@ -83,7 +83,7 @@ export const HUMAN_CATEGORIES: readonly HumanActionCategory[] = [
 const FIELDS: Record<RecordKind, readonly string[]> = {
   goal: [],
   criterion: ['doneWhen', 'na'],
-  decision: ['why', 'rejected'],
+  decision: ['why', 'rejected', 'finding'],
   verification: [
     'method',
     'notes',
@@ -260,6 +260,10 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
   const d = out.data;
   if (body.why !== undefined) d.why = optionalText(body.why, 'why');
   if (body.rejected !== undefined) d.rejected = rejectedList(body.rejected);
+  if (body.finding !== undefined) {
+    if (typeof body.finding !== 'boolean') throw new RecordError('finding: true or false');
+    d.finding = body.finding;
+  }
   if (body.method !== undefined) d.method = oneOf(body.method, METHODS, 'method');
   if (body.notes !== undefined) d.notes = optionalText(body.notes, 'notes');
   if (body.command !== undefined) d.command = optionalText(body.command, 'command');
@@ -527,6 +531,7 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
               return option ? [{ option, why: strOrNull(e.why) }] : [];
             })
           : [],
+        finding: d.finding === true,
       };
     case 'verification': {
       const method = METHODS.find((m) => m === d.method) ?? 'other';

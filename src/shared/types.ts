@@ -2864,6 +2864,8 @@ export interface DecisionRecord extends RecordBase {
   state: DecisionState;
   why: string | null;
   rejected: RejectedOption[];
+  /** A fact checked against the code, the data or the logs, rather than a choice. */
+  finding?: boolean;
 }
 
 export interface VerificationRecord extends RecordBase {
@@ -3078,6 +3080,7 @@ export type WorkRecordInput =
       state?: DecisionState;
       why?: string | null;
       rejected?: RejectedOption[];
+      finding?: boolean;
     })
   | (InputBase & {
       kind: 'verification';
@@ -3154,6 +3157,7 @@ export interface WorkRecordPatch {
   evidence?: number[];
   why?: string | null;
   rejected?: RejectedOption[];
+  finding?: boolean;
   method?: VerificationMethod;
   notes?: string | null;
   command?: string | null;

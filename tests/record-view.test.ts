@@ -1,9 +1,11 @@
 // What a session's records say together (src/shared/record-view.ts), for the card, `vitrine
-// verified` and the session's page: what showed a criterion met, how a check was watched failing.
+// verified` and the session's page: what showed a criterion met, how a check was watched failing,
+// and the decisions in their groups.
 import { describe, expect, test } from 'bun:test';
-import { criterionProof, watchedFailing } from '../src/shared/record-view.ts';
+import { criterionProof, decisionGroups, watchedFailing } from '../src/shared/record-view.ts';
 import type {
   CriterionRecord,
+  DecisionRecord,
   HumanActionRecord,
   VerificationRecord,
 } from '../src/shared/types.ts';
@@ -36,6 +38,14 @@ const check = (text: string, fields: Partial<VerificationRecord> = {}): Verifica
   state: 'passed',
   method: 'test',
   notes: null,
+  ...fields,
+});
+const decision = (text: string, fields: Partial<DecisionRecord> = {}): DecisionRecord => ({
+  ...base(text),
+  kind: 'decision',
+  state: 'made',
+  why: null,
+  rejected: [],
   ...fields,
 });
 const human = (text: string, relatesTo: string): HumanActionRecord => ({
@@ -96,5 +106,31 @@ describe('watched failing first', () => {
     expect(watchedFailing(check('Cart test'), [check('Cart test')])).toBeNull();
     // Still failing: it was not fixed, so nothing failed "first".
     expect(watchedFailing(check('Cart test', { state: 'failed' }), [failed])).toBeNull();
+  });
+});
+
+describe('the decisions in their groups', () => {
+  const texts = (records: Parameters<typeof decisionGroups>[0]) =>
+    decisionGroups(records).map((g) => [g.group, g.records.map((r) => r.text)]);
+
+  test('the findings first, each group in its own order, other records left out', () => {
+    expect(
+      texts([
+        criterion('The total drops'),
+        decision('Recompute on the server'),
+        decision('Only percentage coupons fail', { finding: true }),
+        decision('Keep the old endpoint'),
+      ]),
+    ).toEqual([
+      ['findings', ['Only percentage coupons fail']],
+      ['decisions', ['Recompute on the server', 'Keep the old endpoint']],
+    ]);
+  });
+
+  test('an empty group is not there', () => {
+    expect(texts([])).toEqual([]);
+    expect(texts([decision('Recompute on the server')])).toEqual([
+      ['decisions', ['Recompute on the server']],
+    ]);
   });
 });

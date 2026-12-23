@@ -244,7 +244,22 @@ describe('decisions, changes, questions and the human', () => {
         { option: 'In the browser', why: 'drifts' },
         { option: 'Cache it', why: null },
       ],
+      finding: false,
     });
+  });
+
+  test('--finding: a fact checked, listed on the card before the decisions', async () => {
+    const text = 'The ticket says every coupon fails; only percentage coupons do';
+    const r = await run(['decision', text, '--finding', '--why', 'read in total.ts']);
+    expect(r.out).toBe(`recorded d2 decision "${text}"\n`);
+    expect(byRef('d2')).toMatchObject({ finding: true, why: 'read in total.ts' });
+    const lines = (await run(['card'])).out.split('\n');
+    const at = lines.indexOf(`findings  d2  made      ${text}  (why: read in total.ts)`);
+    expect(at).toBeGreaterThan(0);
+    expect(lines[at + 1]).toStartWith('decisions d1  made      Recompute on the server');
+    expect((await run(['mark', 'g1', '--finding'])).err).toContain(
+      '--finding does not apply to a goal',
+    );
   });
 
   test('an untracked change: target inferred, undo asked for', async () => {

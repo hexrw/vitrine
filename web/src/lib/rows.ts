@@ -1,5 +1,6 @@
 // A session page below its overview: one collapsed row per section of evidence,
 // per kind of work record and for the activity, and which of them are open.
+import { type DecisionGroup, decisionGroups } from '@shared/record-view';
 import type { HumanActionRecord, Item, PlanProgress, WorkRecord } from '@shared/types';
 import { sectionAnchors, slugify } from './anchors';
 import {
@@ -261,6 +262,12 @@ function stateCount(records: readonly WorkRecord[], state: string): number {
   return records.filter((r) => r.state === state).length;
 }
 
+/** How many of each group of decisions, in the row's summary. */
+const DECISION_COUNT: Record<DecisionGroup, (n: number) => string> = {
+  findings: (n) => plural(n, 'finding', 'findings'),
+  decisions: (n) => plural(n, 'decision', 'decisions'),
+};
+
 function summarize(
   key: string,
   list: readonly WorkRecord[],
@@ -287,6 +294,12 @@ function summarize(
     }
     case 'decisions': {
       const reversed = stateCount(list, 'reversed');
+      const groups = decisionGroups(list);
+      if (groups.some((g) => g.group !== 'decisions')) {
+        const parts = groups.map((g) => DECISION_COUNT[g.group](g.records.length));
+        if (reversed > 0) parts.push(`${reversed} reversed`);
+        return { summary: parts.join(', '), attention: false };
+      }
       return {
         summary:
           reversed > 0

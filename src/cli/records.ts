@@ -31,7 +31,7 @@ import {
 import { setTaskType } from '../core/store.ts';
 import { listSuggestions, targetText } from '../core/suggestions.ts';
 import { NOTHING_UNTRACKED, TASK_TYPE_DEFS, taskTypeDef } from '../core/task-types.ts';
-import { criterionProof } from '../shared/record-view.ts';
+import { criterionProof, type DecisionGroup, decisionGroups } from '../shared/record-view.ts';
 import {
   type CriterionRecord,
   type HumanActionCategory,
@@ -145,6 +145,7 @@ function decision(input: Input): void {
     ...(input.strs('rejected').length > 0
       ? { rejected: input.strs('rejected').map(rejectedOption) }
       : {}),
+    ...(input.flag('finding') ? { finding: true } : {}),
   });
   printRecord('recorded', record);
 }
@@ -491,6 +492,10 @@ function mark(input: Input): void {
     if (record.kind !== 'verification') die(`mark: --step does not apply to a ${record.kind}`);
     patch.steps = steps;
   }
+  if (input.flag('finding')) {
+    if (record.kind !== 'decision') die(`mark: --finding does not apply to a ${record.kind}`);
+    patch.finding = true;
+  }
   if (evidence.length > 0) patch.evidence = [...new Set([...record.evidence, ...evidence])];
   if (Object.keys(patch).length === 0) die('mark: give a state, -e ID or a field to change');
   const updated = guard(() => updateRecord(db, record.id, patch, 'agent'));
@@ -524,10 +529,12 @@ function typeCommand(input: Input): void {
 
 // ------------------------------------------------------------------- card
 
-const SECTIONS: [RecordKind, string][] = [
+/** The card's lines in order: a kind of record, or one group of the decisions. */
+const SECTIONS: [RecordKind | DecisionGroup, string][] = [
   ['goal', 'goal'],
   ['criterion', 'criteria'],
-  ['decision', 'decisions'],
+  ['findings', 'findings'],
+  ['decisions', 'decisions'],
   ['verification', 'checks'],
   ['untracked', 'untracked'],
   ['question', 'needs you'],
@@ -617,8 +624,10 @@ function card(input: Input): void {
   const c = buildCard(db, sid);
   console.log(typeLine(c));
   const byId = new Map(c.records.map((r) => [r.id, r]));
-  for (const [kind, label] of SECTIONS) {
-    const list = c.records.filter((r) => r.kind === kind);
+  const decided = decisionGroups(c.records);
+  for (const [of, label] of SECTIONS) {
+    const list: WorkRecord[] =
+      decided.find((g) => g.group === of)?.records ?? c.records.filter((r) => r.kind === of);
     list.forEach((r, n) => {
       const state = r.kind === 'human' && r.state === 'done' ? r.category : r.state;
       const extra = detail(r, byId, c);
@@ -727,6 +736,9 @@ export const RECORDS: CommandSpec[] = [
     details: [
       'For a choice the owner would want explained later, and for findings of an ' +
         'investigation or review. Reverse one with vitrine mark d1 reversed.',
+      '--finding marks a fact checked against the code, the data or the logs, such as what a ' +
+        'ticket says against what the code does: the card and the page list those first, under ' +
+        'Findings.',
     ],
     session: true,
     args: [TEXT('what was decided or found')],
@@ -739,10 +751,17 @@ export const RECORDS: CommandSpec[] = [
         metavar: 'OPTION',
         help: 'an option not taken, as "OPTION" or "OPTION: why not"',
       },
+      {
+        name: 'finding',
+        type: 'boolean',
+        help: 'a fact checked against the code, the data or the logs, not a choice',
+      },
     ],
     examples: [
       'vitrine decision "Recompute the total on the server" --why "one source of truth" ' +
         '--rejected "Recompute in the browser: drifts from the invoice"',
+      'vitrine decision "The ticket says every coupon fails; only percentage coupons do" --finding ' +
+        '--why "src/cart/total.ts rounds before it subtracts"',
     ],
     run: decision,
   },
@@ -1081,6 +1100,7 @@ export const RECORDS: CommandSpec[] = [
         help: 'why a usual field does not apply (a check), or why a criterion needs no check',
       },
       { name: 'done-when', type: 'string', metavar: 'CHECK', help: "a criterion's done-when" },
+      { name: 'finding', type: 'boolean', help: 'a decision that is a fact checked, not a choice' },
       { name: 'where', type: 'string', help: "an untracked change's place" },
       { name: 'undo', type: 'string', help: 'how to undo an untracked change' },
       { name: 'default', type: 'string', metavar: 'WHAT', help: "a question's default" },
@@ -1120,11 +1140,11 @@ export const RECORDS: CommandSpec[] = [
     group: 'records',
     summary: 'Print how the work was confirmed, as a block to end a reply with',
     details: [
-      'Verified (what, and how: Ran, Seen, Read only; watched failing first), what did not pass, what was not ' +
-        'checked and why, what the owner can do to check it themselves (shortest first), and ' +
-        'the view line, all from the checks recorded with vitrine verify. A check run again ' +
-        'counts once. End a reply that reports work done with it, in your own words where ' +
-        'that reads better.',
+      'Verified (what, and how: Ran, Seen, Read only; watched failing first), what did not ' +
+        'pass, what was not checked and why, what the owner can do to check it themselves ' +
+        '(shortest first), and the view line, all from the checks recorded with vitrine ' +
+        'verify. A check run again counts once. End a reply that reports work done with it, ' +
+        'in your own words where that reads better.',
     ],
     session: true,
     examples: ['vitrine verified'],

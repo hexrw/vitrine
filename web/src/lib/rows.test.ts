@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { HumanActionRecord, Item, ItemKind, WorkRecord } from '@shared/types';
+import type { DecisionRecord, HumanActionRecord, Item, ItemKind, WorkRecord } from '@shared/types';
 import {
   type EvidenceRow,
   parseRowMemory,
@@ -203,6 +203,18 @@ describe('sessionRows: what the transcript and git show', () => {
     ).toEqual(['Your decisions', 5, '4 decisions, 1 recorded', 1]);
     const made = rows.find((r) => r.key === 'decisions');
     expect(made?.label).toBe('Session decisions');
+  });
+
+  test('the session decisions row counts its findings apart', () => {
+    const summary = (list: WorkRecord[]) =>
+      records(sessionRows({ items: [], records: list })).find((r) => r.key === 'decisions')
+        ?.summary;
+    const decision = (fields: Partial<DecisionRecord> = {}) =>
+      record({ kind: 'decision', state: 'made', ...fields } as Partial<WorkRecord> &
+        Pick<WorkRecord, 'kind' | 'state'>);
+    expect(summary([decision(), decision()])).toBe('2 decisions');
+    expect(summary([decision(), decision({ finding: true })])).toBe('1 finding, 1 decision');
+    expect(summary([decision({ finding: true, state: 'reversed' })])).toBe('1 finding, 1 reversed');
   });
 
   test('the first prompt and the tickets and pull requests have rows of their own, in place', () => {

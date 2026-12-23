@@ -1,9 +1,10 @@
 // What a session's records say together, one way for the card (`vitrine card`), the block
-// `vitrine verified` prints and the session's page: what showed that a criterion is met, and how
-// a check was watched failing before it passed.
+// `vitrine verified` prints and the session's page: what showed that a criterion is met, how a
+// check was watched failing before it passed, and a session's decisions in their groups.
 // Nothing here refuses or requires anything: it only says what the records hold.
 import type {
   CriterionRecord,
+  DecisionRecord,
   HumanActionRecord,
   VerificationRecord,
   WorkRecord,
@@ -65,4 +66,24 @@ export function watchedFailing(
   return check.state === 'passed' && earlier.some((c) => c.state === 'failed')
     ? { red: null }
     : null;
+}
+
+/** The groups a session's decisions are shown in, in this order. */
+export const DECISION_GROUPS = ['findings', 'decisions'] as const;
+export type DecisionGroup = (typeof DECISION_GROUPS)[number];
+
+/** Which group a decision belongs to. */
+export function decisionGroup(d: DecisionRecord): DecisionGroup {
+  return d.finding ? 'findings' : 'decisions';
+}
+
+/** The decisions among these records by group, the groups in order, each in the order given. */
+export function decisionGroups(
+  records: readonly WorkRecord[],
+): { group: DecisionGroup; records: DecisionRecord[] }[] {
+  const all = records.filter((r): r is DecisionRecord => r.kind === 'decision');
+  return DECISION_GROUPS.map((group) => ({
+    group,
+    records: all.filter((d) => decisionGroup(d) === group),
+  })).filter((g) => g.records.length > 0);
 }

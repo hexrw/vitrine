@@ -3,6 +3,7 @@
 // session page shows them, so the board's first load does not carry them. The same rule holds:
 // one label per concept, taken from here. The board's words for the same states are
 // CHECK_STATE and WAITING_FOR_CHECK in glossary.ts.
+import type { DecisionGroup } from '@shared/record-view';
 import type { CheckLabel } from '@shared/types';
 
 /** The block on top of a session's page: how its work was confirmed. */
@@ -33,6 +34,11 @@ export const DONE_WHEN = 'Done when';
 export const MET_BY = 'Met by';
 /** A criterion marked met that no check and no word of the owner's stands behind. */
 export const MET_WITHOUT_CHECK = 'Met, without a check';
+/** The groups of a session's decisions, each under its small heading once there is more than one kind. */
+export const DECISION_GROUP: Record<DecisionGroup, string> = {
+  findings: 'Findings',
+  decisions: 'Decisions',
+};
 export const STEPS = 'Steps to reproduce';
 export const EXPECTED = 'Expected';
 export const CHECK_YOURSELF = 'Check it yourself';

@@ -83,7 +83,7 @@ import { ItemViewer } from './item-viewer';
 import { KindFilter } from './kind-filter';
 import { Lightbox, type Shot } from './lightbox';
 import { ProjectSectionBlock } from './project-section-block';
-import { RecordList } from './record-list';
+import { DecisionList, RecordList } from './record-list';
 import type { SessionTodo } from './session-todo';
 import { StoryQuestion, StoryView } from './story-view';
 import { SuggestionsBlock } from './suggestions-block';
@@ -749,6 +749,8 @@ export function SessionRows({
               ) : (
                 <EvidenceBody row={row} grid={grid} />
               )
+            ) : row.type === 'records' && row.key === 'decisions' ? (
+              <DecisionList records={row.records} all={{ records, checksLinked }} items={byId} />
             ) : row.type === 'records' ? (
               <RecordList
                 records={row.records}
