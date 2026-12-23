@@ -25,7 +25,7 @@ The Sessions page lists the sessions Vitrine runs on the left and shows the open
 
 - The title, its ticket first, and a shade for its state: **Asking now**, **Working**, **Idle**, or quiet when it does not run (**Sleeping**).
 - How long ago it was last active, a dot for what happened since you last looked, and at most two facts that matter now: the prompt cache once it runs out, a context that is getting full, use far above your usual, the heavy slot, answers waiting, the next wake-up.
-- Everything else is one step away: hover the row's second line for all of it (why it sleeps, its folder, its cache and context), or open the session, whose bar shows it.
+- Everything else is one step away (why it sleeps, its folder, its cache and context): hover the row's second line, move to the row with the keyboard, or on a touch screen open the row's menu, which starts with it. The open session's bar shows it too.
 - The ring is the prompt cache: orange in its last ten minutes, red in its last three. While it is alive the next prompt is cheap; after, the whole conversation is read again at full price. Order by **Cache: soonest to expire** to see it on every row: blue while alive, dashed grey once expired.
 - **Running elsewhere: close it there first** when its Claude Code runs in another terminal.
 

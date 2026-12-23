@@ -43,7 +43,7 @@ import { Link } from '@tanstack/react-router';
 import { Check, ChevronRight, Folder, FolderOpen, GripVertical, Plus, Split } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { type Doing, useNowData } from '@/api/now';
+import type { Doing } from '@/api/now';
 import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { HeavyMark } from '@/components/heavy-mark';
@@ -55,11 +55,12 @@ import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-me
 import { useSkipTarget } from '@/components/skip-links';
 import { StartBadge } from '@/components/start-badge';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnswersMark } from '@/features/answers/waiting-answers';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import type { PaneView } from '@/features/chat/pane-switch';
 import { openIconPicker } from '@/features/icons/picker-host';
-import { SessionInboxMark, useSessionInbox } from '@/features/inbox/inbox-mark';
+import { SessionInboxMark } from '@/features/inbox/inbox-mark';
 import { stamp } from '@/lib/format';
 import { GROUPS, LIFECYCLE, TERMINAL, THREADS } from '@/lib/glossary-terminal';
 import { automaticTitle, hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
@@ -77,16 +78,7 @@ import {
   type SessionFolder,
 } from '@/lib/session-groups';
 import type { HeadingAction } from '@/lib/session-menu';
-import {
-  factWords,
-  type RowFact,
-  rowDetails,
-  rowLine,
-  rowLook,
-  rowShade,
-  shownFacts,
-} from '@/lib/session-row';
-import { rowMarks } from '@/lib/session-state';
+import { type RowFact, rowLook, rowShade } from '@/lib/session-row';
 import type { SlotRole } from '@/lib/slot';
 import {
   activeAtOf,
@@ -105,13 +97,14 @@ import {
 } from '@/lib/threads';
 import { cn } from '@/lib/utils';
 import { pullRequestSentence } from '@/lib/work-status';
-import { ContextMeter, useRemindAt } from './context-meter';
+import { ContextMeter } from './context-meter';
 import { KeepAwakeMark } from './keep-awake-mark';
 import { RenameField } from './rename-field';
 import { SelfControlMark } from './self-control-mark';
 import { HeadingRowMenu, SessionRowMenu } from './session-menu';
 import { SlotRowMark } from './slot-indicator';
 import { StateMarks } from './state-marks';
+import { useRowFacts } from './use-row-facts';
 import { WakeUpMark } from './wake-up-mark';
 
 /** A row's link, by session id. */
@@ -385,6 +378,14 @@ export function SessionList({ groups, ...props }: SessionListProps) {
           actions={actions}
           startRename={(s) => props.onRenaming(s.id)}
           groupsFor={groupsFor}
+          viewOf={(s) => ({
+            slot: props.slotRoleOf?.(s) ?? null,
+            doing: props.doingOf?.(s) ?? null,
+            byProject,
+            byCache: props.threads.order === 'cache',
+            now: props.now,
+            limits: props.limits,
+          })}
         />
         <HeadingRowMenu
           menu={headings}
@@ -801,6 +802,7 @@ function Rows({
       slot={slotRoleOf?.(s) ?? null}
       doing={doingOf?.(s) ?? null}
       chosen={chosen?.includes(s.id) ?? false}
+      choosing={(chosen?.length ?? 0) > 0}
       limits={limits}
       menu={menu}
     >
@@ -933,6 +935,30 @@ function ThreadBranches({
   );
 }
 
+/**
+ * What a row's hover says, beside the row the keyboard's focus is on. Only that row draws one. It
+ * stays while the list scrolls the row into view; the focus leaving, Enter or Esc closes it.
+ */
+function RowTip({ details, onEscape }: { details: readonly string[]; onEscape: () => void }) {
+  return (
+    <Tooltip open>
+      <TooltipTrigger asChild>
+        <span aria-hidden="true" className="pointer-events-none absolute inset-0" />
+      </TooltipTrigger>
+      <TooltipContent
+        side="right"
+        align="start"
+        collisionPadding={8}
+        onEscapeKeyDown={onEscape}
+        data-row-tip=""
+        className="pointer-events-none max-w-80 whitespace-pre-line text-pretty"
+      >
+        {details.join('\n')}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** One of a row's facts, as its mark. */
 function FactMark({
   fact,
@@ -994,6 +1020,7 @@ function Row({
   slot,
   doing,
   chosen,
+  choosing,
   limits,
   menu,
   children,
@@ -1014,6 +1041,8 @@ function Row({
   slot: SlotRole;
   doing: Doing | null;
   chosen: boolean;
+  /** Some rows are chosen, this one or others. */
+  choosing: boolean;
   limits?: LifecycleLimits;
   menu: RowMenuControl<HostedSession>;
   /** Under the row: its branches, or what it was branched from. */
@@ -1025,7 +1054,11 @@ function Row({
   // Saved or put back from the keyboard: the keys come back to this row once it shows again.
   const link = useRef<HTMLAnchorElement>(null);
   const refocus = useRef(false);
+  // The keyboard's focus is on the row: what a hover says shows beside it.
+  const [tip, setTip] = useState(false);
   useEffect(() => {
+    // The link goes while its title is edited, and its focus with it.
+    if (renaming) setTip(false);
     if (renaming || !refocus.current) return;
     refocus.current = false;
     link.current?.focus();
@@ -1039,23 +1072,17 @@ function Row({
     transform: CSS.Translate.toString(sortable.transform),
     transition: sortable.transition,
   };
-  // While it works, line 2 says what it does now; what it waits on comes first when it needs you.
-  const busy = look.needsYou ? null : doing;
-  const line = rowLine(session, busy, byProject, now, limits);
   const shade = rowShade(session);
-  // Two facts beside the state and the age; everything known in the row's tooltip and, but for what
-  // the row says already, in its description.
-  const remindAt = useRemindAt();
-  const nowData = useNowData();
-  const inbox = useSessionInbox(session.claudeSessionId);
-  const live = running && session.claudeSessionId ? session.claudeSessionId : null;
-  const marks = rowMarks(live ? nowData?.sessions[live]?.marks : null, nowData?.now ?? 0);
-  const world = { now, limits, remindAt, slot, marks: marks.map((m) => m.label), inbox };
-  const known = factWords(session, world);
-  const facts = shownFacts(session, known, world, { byProject, byCache });
-  const details = rowDetails(session, known, busy, byProject, now, limits);
-  const said = [line.text, ...facts.map((fact) => known[fact])];
-  const described = details.filter((words) => !said.includes(words));
+  // Two facts beside the state and the age; everything known in the row's tooltip (on hover, and
+  // while the keyboard's focus is on it) and, but for what the row says already, in its description.
+  const { busy, line, facts, details, described } = useRowFacts(session, {
+    slot,
+    doing,
+    byProject,
+    byCache,
+    now,
+    limits,
+  });
   const detailsId = useId();
   // The whole title on hover, with the pull request the row no longer shows.
   const pr = session.pullRequest;
@@ -1126,7 +1153,10 @@ function Row({
             data-active={active}
             aria-current={active ? 'page' : undefined}
             aria-describedby={detailsId}
+            onFocus={(event) => setTip(event.currentTarget.matches(':focus-visible'))}
+            onBlur={() => setTip(false)}
             onClick={(event) => {
+              setTip(false);
               // Cmd or Ctrl click and Shift click choose rows instead of opening one.
               if (event.metaKey || event.ctrlKey || event.shiftKey) {
                 event.preventDefault();
@@ -1240,6 +1270,10 @@ function Row({
           <span id={detailsId} hidden>
             {described.join('. ')}
           </span>
+        )}
+        {/* Not while rows are being chosen: Esc then clears the choice, not a tooltip. */}
+        {tip && !renaming && !choosing && (
+          <RowTip details={details} onEscape={() => setTip(false)} />
         )}
         {!renaming && (
           // The row's menu, for a pointer that does not right-click and a finger.
