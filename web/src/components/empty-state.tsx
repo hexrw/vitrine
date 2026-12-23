@@ -57,6 +57,41 @@ export function EmptyState({
   );
 }
 
+/**
+ * The place of a list with nothing in it, one shape on every page: an icon or none, one line, at
+ * most one action (the page's own create or clear). On the one card where the list's card would
+ * be; `bare` in a narrow column that is a card already, where the action wraps under the line.
+ */
+export function EmptyLine({
+  icon: Icon,
+  children,
+  action,
+  bare = false,
+  className,
+  ...props
+}: Omit<React.ComponentProps<'div'>, 'children'> & {
+  icon?: LucideIcon;
+  children: React.ReactNode;
+  action?: React.ReactNode;
+  bare?: boolean;
+}) {
+  return (
+    <div
+      {...props}
+      data-empty-line=""
+      className={cn(
+        'flex flex-wrap items-center gap-x-3 gap-y-2 text-sm',
+        bare ? 'px-3 py-3' : 'card card-pad-compact min-h-15',
+        className,
+      )}
+    >
+      {Icon && <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
+      <p className="min-w-0 flex-[1_1_10rem] text-muted-foreground">{children}</p>
+      {action}
+    </div>
+  );
+}
+
 /** A command or phrase to type, set off from the sentence around it. */
 export function Phrase({ children }: { children: React.ReactNode }) {
   return (

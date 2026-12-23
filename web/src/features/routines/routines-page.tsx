@@ -22,7 +22,7 @@ import {
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { type RoutineCall, routinesQuery, useRoutineCall } from '@/api/routines';
-import { EmptyState } from '@/components/empty-state';
+import { EmptyLine } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
 import {
@@ -194,26 +194,18 @@ export function RoutinesPage() {
           {ROUTINES.failed.load}: {error.message}
         </p>
       ) : isPending ? null : routines.length === 0 ? (
-        <EmptyState
-          title={ROUTINES.empty.title}
+        <EmptyLine
           icon={Repeat}
+          className="mt-5"
           action={
-            <Button onClick={openNew}>
+            <Button variant="outline" size="sm" onClick={openNew}>
               <Plus aria-hidden="true" />
               {ROUTINES.newRoutine}
             </Button>
           }
         >
-          <p>{ROUTINES.empty.body}</p>
-          {ROUTINES.empty.examples.map((line) => (
-            <code
-              key={line}
-              className="mt-2 block break-all rounded-md bg-muted px-2 py-1 text-left font-mono text-xs"
-            >
-              {line}
-            </code>
-          ))}
-        </EmptyState>
+          {ROUTINES.empty}
+        </EmptyLine>
       ) : (
         <ul className="mt-5 grid gap-2" aria-label={ROUTINES.list} data-routines="">
           {routines.map((r) => {

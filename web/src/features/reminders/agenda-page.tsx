@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { remindersQuery } from '@/api/reminders';
-import { EmptyState } from '@/components/empty-state';
+import { EmptyLine } from '@/components/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { groupAgenda } from '@/lib/agenda';
 import { weekStart } from '@/lib/format-when';
@@ -20,7 +20,7 @@ export function AgendaView({ now }: { now: number }) {
         {isPending ? (
           <Skeleton className="h-24 rounded-2xl" />
         ) : groups.length === 0 ? (
-          <EmptyState title={REMINDERS.empty} />
+          <EmptyLine>{REMINDERS.empty}</EmptyLine>
         ) : (
           groups.map((g) => (
             <ReminderList key={g.key} items={g.items} now={now} label={REMINDERS.groups[g.key]} />

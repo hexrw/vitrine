@@ -73,11 +73,14 @@
 
   /*
    * One card (the `card` utility below): its hairline edge, its one corner and its two paddings.
-   * A card inside a card (the home pane's list, a session's To do) keeps a clearer edge, its fill
-   * being the same as the card around it.
+   * A card inside a card (the home pane's list, a session's To do) takes --card-nested: in dark a
+   * step lighter than the card around it, with lines that show on it; in light both are white and
+   * a slightly clearer edge tells them apart. --card-edge-inner is that edge, and a picture's.
    */
   --card-edge: rgb(0 0 0 / 0.06);
   --card-edge-inner: rgb(0 0 0 / 0.07);
+  --card-nested: #ffffff;
+  --card-nested-line: #e3e3e8;
   --card-radius: calc(0.875rem + 8px);
 
   /* One page width each for a list page and a reading page (components/page-frame.tsx). */
@@ -206,6 +209,8 @@
   /* A card is told from the black page by its fill; its edge is a faint hairline, not a ring. */
   --card-edge: rgb(255 255 255 / 0.04);
   --card-edge-inner: rgb(255 255 255 / 0.08);
+  --card-nested: #28282b;
+  --card-nested-line: #3a3a3d;
   --lift-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.7);
 
   --glass: rgb(28 28 30 / 0.78);
@@ -698,7 +703,7 @@
  * One type scale. The page title is PageTitle's (components/page-frame.tsx); a section's title
  * (a group of cards, a block of a page) is `type-section`; a card's or a row's own title is
  * `type-card-title`; body is the page's 14 px (`text-sm`); meta is 12 px (`text-xs`) and nothing
- * people read is smaller. Text takes two weights, regular and semibold. Leading, tracking and
+ * people read is smaller. Text takes two weights, regular and semibold, buttons and pills too. Leading, tracking and
  * weight yield to an explicit `leading-*`, `tracking-*` or `font-*` on the same element.
  */
 @utility type-section {
@@ -787,6 +792,26 @@
   [data-slot="input"],
   [data-slot="textarea"] {
     --radius: 1rem;
+  }
+  /*
+   * Weight. Buttons, badges, chips and pills take the type scale's two weights: regular, and
+   * semibold for the filled button, a view's one primary. The registry writes them medium, so the
+   * token `font-medium` reads is what changes; an explicit `font-*` still wins. A segment carries
+   * a button's data-variant too, so it is left out of the filled ones.
+   */
+  .rounded-full,
+  [data-slot="badge"],
+  [data-slot="tabs-trigger"],
+  [data-slot="kbd"],
+  [data-slot^="toggle"],
+  [data-variant][data-size] {
+    --font-weight-medium: var(--font-weight-normal);
+  }
+  :is([data-variant="default"], [data-variant="destructive"])[data-size]:not(
+    [data-slot^="toggle"],
+    [role="radio"]
+  ) {
+    --font-weight-medium: var(--font-weight-semibold);
   }
   /*
    * A link-style button (the Button's link variant, whose text is --primary) takes the links'
@@ -975,8 +1000,46 @@
   color: var(--destructive-ink);
 }
 
-/* A card inside a card: the same fill, so the edge is what tells them apart. */
-.card :is(.card, .ring-card-edge) {
+/*
+ * Focus. With the keyboard every control shows its ring in the accent at full strength: the half
+ * strength the registry writes read about 2:1 on a card, the token holds 3:1 on the page and on a
+ * card with each accent, light and dark (lib/appearance.test.ts). Outside any layer, so it wins
+ * over the utilities' colour; how wide a ring is and whether it is drawn inside stays the
+ * control's. A text field is left out: a click focuses it too, and its border already takes the
+ * accent, so its halo stays soft. On a filled control the ring stands off by 2 px, blue on blue
+ * being one shape, and on a link-style button, whose words it would touch. A link cut to one line draws its outline inside the line, which would clip it.
+ */
+:focus-visible:not(input, textarea, [contenteditable="true"]) {
+  --tw-ring-color: var(--ring);
+  outline-color: var(--ring);
+}
+:is([data-variant="default"], [data-variant="link"])[data-size]:focus-visible:not(
+  [data-slot^="toggle"],
+  [role="radio"]
+),
+[data-state="checked"]:focus-visible:not([data-slot^="toggle"], [role="radio"]) {
+  --tw-ring-offset-width: 2px;
+  --tw-ring-offset-shadow: 0 0 0 2px var(--card);
+}
+[data-slot="tabs-content"]:focus-visible,
+[data-slot="resizable-handle"]:focus-visible {
+  outline: 2px solid var(--ring);
+}
+.truncate > a:focus-visible {
+  outline-offset: -2px;
+}
+
+/*
+ * A card inside a card: its own fill, which in dark is what tells them apart (its edge stays the
+ * card's faint hairline), and lines that show on it. A picture keeps the clearer edge, since a
+ * dark one would run into the card; so does a nested card in light, where both fills are white.
+ */
+.card .card {
+  --card: var(--card-nested);
+  --border: var(--card-nested-line);
+}
+:root:not(.dark) .card .card,
+.card .ring-card-edge {
   --card-edge: var(--card-edge-inner);
 }
 /* The stock Card takes the one card's edge and corner. */

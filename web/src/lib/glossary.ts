@@ -403,3 +403,23 @@ export const PLAIN_ERROR = {
 };
 /** The board's own answer failed (its error box says why). */
 export const BOARD_FAILED = 'The board could not be loaded';
+
+/**
+ * An empty list's one line (components/empty-state.tsx, EmptyLine), on the pages without a
+ * glossary file of their own; the others keep theirs beside their words.
+ */
+export const EMPTY = {
+  projects: 'No projects yet.',
+  projectSessions: 'No session has run here yet.',
+  projectTickets: 'No ticket mentioned by its sessions.',
+  projectPulls: 'No pull request opened or mentioned yet.',
+  workSessions: 'No session has worked on it.',
+  workPulls: 'No pull request carries it yet.',
+  trash: 'The trash is empty.',
+  search: (q: string) => `Nothing matches “${q}”.`,
+  /** Search held to one kind; its action shows every kind, as the chip of that name does. */
+  searchKind: (q: string, kind: string) => `Nothing matches “${q}” among ${kind.toLowerCase()}.`,
+  searchAll: 'Everything',
+  /** A session's Evidence with nothing in it; what to type follows, set as a phrase. */
+  evidence: 'Nothing to show yet. Ask the session:',
+};

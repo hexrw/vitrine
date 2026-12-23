@@ -5,6 +5,7 @@ import { ExternalLink, GitPullRequest, LayoutGrid, Shapes } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { projectQuery } from '@/api/queries';
+import { EmptyLine } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { SessionLine } from '@/components/session-line';
 import { Button } from '@/components/ui/button';
@@ -24,7 +25,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { fileUrl } from '@/lib/files';
 import { ago } from '@/lib/format';
-import { PROJECTS } from '@/lib/glossary';
+import { EMPTY, PROJECTS } from '@/lib/glossary';
 import { ERRORS } from '@/lib/glossary-errors';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { lastActive, sessionName } from '@/lib/names';
@@ -277,7 +278,7 @@ export function ProjectPage({ id }: { id: string }) {
           Sessions <span className="font-normal text-muted-foreground">{data.sessions.length}</span>
         </h2>
         {sessions.length === 0 ? (
-          <p className="text-muted-foreground">No session has run here yet.</p>
+          <EmptyLine>{EMPTY.projectSessions}</EmptyLine>
         ) : (
           <>
             <ul className={LIST}>
@@ -312,9 +313,7 @@ export function ProjectPage({ id }: { id: string }) {
               render={(item) => <WorkItemRow key={item.id} item={item} now={now} />}
             />
           ) : (
-            <p className="rounded-2xl border border-dashed px-4 py-3 text-muted-foreground">
-              No ticket mentioned by its sessions.
-            </p>
+            <EmptyLine>{EMPTY.projectTickets}</EmptyLine>
           )}
         </section>
         <section aria-labelledby="project-prs" className="min-w-0">
@@ -329,9 +328,7 @@ export function ProjectPage({ id }: { id: string }) {
               render={(pr) => <PullRequestRow key={pr.id} pr={pr} />}
             />
           ) : (
-            <p className="rounded-2xl border border-dashed px-4 py-3 text-muted-foreground">
-              No pull request opened or mentioned yet.
-            </p>
+            <EmptyLine>{EMPTY.projectPulls}</EmptyLine>
           )}
         </section>
       </div>
