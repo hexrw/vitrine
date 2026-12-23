@@ -90,6 +90,19 @@ describe('the Verified block', () => {
     ]);
     expect(view?.confirmed).toEqual({ ran: 1, seen: 1, read: 1 });
     expect(view?.open).toBe(0);
+    expect(view?.rows.map((r) => r.red)).toEqual([null, null, null]);
+  });
+
+  test('how it was seen failing, in the words of the check or of an earlier run of it', () => {
+    const view = verifiedView([
+      check(1, 'Coupon test', { red: 'got 42.00' }),
+      check(2, 'Coupon test'),
+      check(3, 'Lint', { method: 'command' }),
+    ]);
+    expect(view?.rows.map((r) => [r.record.text, r.failedFirst, r.red])).toEqual([
+      ['Lint', false, null],
+      ['Coupon test', true, 'got 42.00'],
+    ]);
   });
 
   test('the one line: what was confirmed, what did not pass, what was not checked', () => {
@@ -106,7 +119,7 @@ describe('the Verified block', () => {
     expect(line([said(1, 'checked')])).toBe(NOTHING_CHECKED);
   });
 
-  test('not checked and left out are listed apart, each reason once', () => {
+  test('what was not checked and what does not apply are listed apart, each reason once', () => {
     const view = verifiedView([
       check(1, 'Cart test', { na: 'no screen changed' }),
       check(2, 'Again', { na: 'no screen changed' }),
@@ -119,7 +132,7 @@ describe('the Verified block', () => {
     ]);
     expect(view?.rows.map((r) => r.record.text)).toEqual(['Again', 'Cart test']);
     expect(view?.notChecked.map((c) => c.why)).toEqual(['no mail provider']);
-    expect(view?.leftOut).toEqual(['no screen changed']);
+    expect(view?.doesNotApply).toEqual(['no screen changed']);
     expect(view?.asksOwner).toBe(true);
   });
 

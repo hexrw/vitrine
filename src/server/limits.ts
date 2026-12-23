@@ -39,6 +39,7 @@ import {
 import { AccountsFile, type FileAccount } from '../core/agent/limits-file.ts';
 import type { Db } from '../core/db.ts';
 import { dayKey, raiseNotification } from '../core/inbox.ts';
+import { timePrefs } from '../core/reminders.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
 import {
@@ -48,6 +49,7 @@ import {
   UNKNOWN_ACCOUNT,
   usedNow,
 } from '../shared/plan-accounts.ts';
+import { clockText, type TimePrefs, weekdayText } from '../shared/time-format.ts';
 import type {
   PlanLimits,
   PlanLimitsAccount,
@@ -207,14 +209,10 @@ export function levelOf(w: PlanLimitWindow, warnAt: number): Level | null {
   return null;
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-/** A reset's time in the server's local time: 14:00 today, else Fri 14:00. */
-export function resetClock(at: number, now: number): string {
-  const d = new Date(at);
-  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  return dayKey(at) === dayKey(now) ? time : `${WEEKDAYS[d.getDay()]} ${time}`;
+/** A reset's time in the server's local time, by the Clock setting: 14:00 today, else Fri 14:00. */
+export function resetClock(at: number, now: number, prefs: TimePrefs = {}): string {
+  const time = clockText(at, prefs);
+  return dayKey(at) === dayKey(now) ? time : `${weekdayText(new Date(at).getDay(), prefs)} ${time}`;
 }
 
 /** The window in a sentence: "the 5-hour window", "the weekly limit for Fable". */
@@ -240,9 +238,10 @@ export function planLimitTitle(
   level: Level,
   now: number,
   account: string | null = null,
+  prefs: TimePrefs = {},
 ): string {
   const state = level === 'reached' ? 'is used up' : `is at ${Math.round(w.usedPercent)}%`;
-  const resets = w.resetsAt === null ? '' : `, resets at ${resetClock(w.resetsAt, now)}`;
+  const resets = w.resetsAt === null ? '' : `, resets at ${resetClock(w.resetsAt, now, prefs)}`;
   const whose = account ? `, ${account}` : '';
   return `Plan limit${whose}: ${windowPhrase(w)} ${state}${resets}`;
 }
@@ -271,6 +270,7 @@ export function noteLimits(
 ): number {
   for (const [key, entry] of Object.entries(told)) if (entry.until <= now) delete told[key];
   let raised = 0;
+  const prefs = timePrefs(getSettings(db));
   for (const w of limits.windows) {
     const level = levelOf(w, warnAt);
     if (!level || hasReset(w, now)) continue;
@@ -282,7 +282,7 @@ export function noteLimits(
         db,
         {
           kind: 'plan-limit',
-          title: planLimitTitle(w, level, now, account.named),
+          title: planLimitTitle(w, level, now, account.named, prefs),
           body:
             level === 'reached'
               ? 'Claude Code refuses new requests on this window until it resets. Every window is on the Usage page.'

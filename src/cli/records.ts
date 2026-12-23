@@ -31,7 +31,9 @@ import {
 import { setTaskType } from '../core/store.ts';
 import { listSuggestions, targetText } from '../core/suggestions.ts';
 import { NOTHING_UNTRACKED, TASK_TYPE_DEFS, taskTypeDef } from '../core/task-types.ts';
+import { criterionProof, type DecisionGroup, decisionGroups } from '../shared/record-view.ts';
 import {
+  type CriterionRecord,
   type HumanActionCategory,
   type QuestionRecord,
   RECORD_STATES,
@@ -143,6 +145,8 @@ function decision(input: Input): void {
     ...(input.strs('rejected').length > 0
       ? { rejected: input.strs('rejected').map(rejectedOption) }
       : {}),
+    ...(input.flag('finding') ? { finding: true } : {}),
+    ...(input.flag('out-of-scope') ? { outOfScope: true } : {}),
   });
   printRecord('recorded', record);
 }
@@ -158,6 +162,7 @@ function checkFields(input: Input): Record<string, unknown> {
     ['na', 'na'],
     ['notes', 'notes'],
     ['why', 'why'],
+    ['red', 'red'],
   ];
   for (const [option, field] of options) {
     const value = input.str(option);
@@ -172,11 +177,21 @@ function verify(input: Input): void {
   const notVerified = input.flag('not-verified');
   const result = input.str('result');
   const how = input.str('how');
-  const meets = input.strs('meets');
+  // `--meets c1,c2` as well as one option each.
+  const meets = [
+    ...new Set(
+      input
+        .strs('meets')
+        .flatMap((refs) => refs.split(','))
+        .map((ref) => ref.trim())
+        .filter(Boolean),
+    ),
+  ];
   if (notVerified) {
     if (result !== undefined) die('verify: --not-verified has no --result');
     if (!input.str('why')) die('verify: --not-verified needs --why "why it was not checked"');
     if (meets.length > 0) die('verify: a check that was not verified meets no criteria');
+    if (input.str('red')) die('verify: --red goes with a check that ran, not --not-verified');
   } else {
     if (!how) die(`verify: say how it was checked with --how (${METHODS.join(', ')})`);
     if (!result) die(`verify: give its --result (${RESULTS.join(', ')})`);
@@ -432,6 +447,7 @@ const FIELD_OPTIONS: [string, string, readonly RecordKind[]][] = [
   ['cmd', 'command', ['verification']],
   ['at', 'at', ['verification']],
   ['expect', 'expect', ['verification']],
+  ['red', 'red', ['verification']],
   ['check-yourself', 'checkYourself', ['verification']],
   ['na', 'na', ['verification', 'criterion']],
   ['done-when', 'doneWhen', ['criterion']],
@@ -477,6 +493,14 @@ function mark(input: Input): void {
     if (record.kind !== 'verification') die(`mark: --step does not apply to a ${record.kind}`);
     patch.steps = steps;
   }
+  for (const [option, field] of [
+    ['finding', 'finding'],
+    ['out-of-scope', 'outOfScope'],
+  ] as const) {
+    if (!input.flag(option)) continue;
+    if (record.kind !== 'decision') die(`mark: --${option} does not apply to a ${record.kind}`);
+    patch[field] = true;
+  }
   if (evidence.length > 0) patch.evidence = [...new Set([...record.evidence, ...evidence])];
   if (Object.keys(patch).length === 0) die('mark: give a state, -e ID or a field to change');
   const updated = guard(() => updateRecord(db, record.id, patch, 'agent'));
@@ -510,10 +534,13 @@ function typeCommand(input: Input): void {
 
 // ------------------------------------------------------------------- card
 
-const SECTIONS: [RecordKind, string][] = [
+/** The card's lines in order: a kind of record, or one group of the decisions. */
+const SECTIONS: [RecordKind | DecisionGroup, string][] = [
   ['goal', 'goal'],
   ['criterion', 'criteria'],
-  ['decision', 'decisions'],
+  ['findings', 'findings'],
+  ['decisions', 'decisions'],
+  ['leftOut', 'left out'],
   ['verification', 'checks'],
   ['untracked', 'untracked'],
   ['question', 'needs you'],
@@ -537,8 +564,16 @@ function typeLine(card: Card): string {
   return 'type      not set yet (vitrine type TYPE sets it)';
 }
 
+/** What showed a criterion met, by its short name; '' when it is not met, or nothing can be said. */
+function metBy(r: CriterionRecord, c: Card): string {
+  const proof = criterionProof(r, c.records);
+  if (proof?.by === 'check') return `met by ${refOf(proof.check)}`;
+  if (proof?.by === 'owner') return `met by ${refOf(proof.record)}`;
+  return proof?.by === 'none' && c.gated ? 'met, without a check' : '';
+}
+
 /** The record's own fields, in a few words. */
-function detail(r: WorkRecord, byId: Map<string, WorkRecord>): string {
+function detail(r: WorkRecord, byId: Map<string, WorkRecord>, c: Card): string {
   switch (r.kind) {
     case 'decision':
       return [
@@ -554,13 +589,14 @@ function detail(r: WorkRecord, byId: Map<string, WorkRecord>): string {
         r.at ? `at ${r.at}` : '',
         r.steps && r.steps.length > 0 ? `${r.steps.length} steps` : '',
         r.checkYourself ? 'check it yourself' : '',
+        r.red ? `watched failing first: ${r.red}` : '',
         r.na ? `n/a: ${r.na}` : '',
         r.notes ?? '',
       ]
         .filter(Boolean)
         .join('; ');
     case 'criterion':
-      return [r.doneWhen ? `done when: ${r.doneWhen}` : '', r.na ? `n/a: ${r.na}` : '']
+      return [r.doneWhen ? `done when: ${r.doneWhen}` : '', r.na ? `n/a: ${r.na}` : '', metBy(r, c)]
         .filter(Boolean)
         .join('; ');
     case 'untracked':
@@ -594,11 +630,13 @@ function card(input: Input): void {
   const c = buildCard(db, sid);
   console.log(typeLine(c));
   const byId = new Map(c.records.map((r) => [r.id, r]));
-  for (const [kind, label] of SECTIONS) {
-    const list = c.records.filter((r) => r.kind === kind);
+  const decided = decisionGroups(c.records);
+  for (const [of, label] of SECTIONS) {
+    const list: WorkRecord[] =
+      decided.find((g) => g.group === of)?.records ?? c.records.filter((r) => r.kind === of);
     list.forEach((r, n) => {
       const state = r.kind === 'human' && r.state === 'done' ? r.category : r.state;
-      const extra = detail(r, byId);
+      const extra = detail(r, byId, c);
       const proof = r.evidence.length > 0 ? `  ${r.evidence.map((id) => `#${id}`).join(' ')}` : '';
       console.log(
         `${(n === 0 ? label : '').padEnd(10)}${refOf(r).padEnd(4)}${state.padEnd(9)} ${r.text}` +
@@ -676,7 +714,8 @@ export const RECORDS: CommandSpec[] = [
     details: [
       'Each becomes c1, c2... Tick one off in the same call as its check: vitrine verify ... ' +
         '--result passed --meets c1, or with evidence: vitrine mark c1 met -e 12. --done-when ' +
-        'says what will show it is met (ideally a command), one per criterion in order. A ' +
+        'says what will show it is met (ideally a command), one per criterion in order. The card ' +
+        'and the page name the check that met each one, or say "met, without a check". A ' +
         'criterion that no longer applies: vitrine mark c2 dropped.',
     ],
     session: true,
@@ -703,6 +742,12 @@ export const RECORDS: CommandSpec[] = [
     details: [
       'For a choice the owner would want explained later, and for findings of an ' +
         'investigation or review. Reverse one with vitrine mark d1 reversed.',
+      '--finding marks a fact checked against the code, the data or the logs, such as what a ' +
+        'ticket says against what the code does: the card and the page list those first, under ' +
+        'Findings.',
+      '--out-of-scope marks what was seen on the way and deliberately left, with --why: listed ' +
+        'under Left out, and at the end of vitrine verified, until it is marked reversed ' +
+        '(done after all, or no longer true).',
     ],
     session: true,
     args: [TEXT('what was decided or found')],
@@ -715,10 +760,24 @@ export const RECORDS: CommandSpec[] = [
         metavar: 'OPTION',
         help: 'an option not taken, as "OPTION" or "OPTION: why not"',
       },
+      {
+        name: 'finding',
+        type: 'boolean',
+        help: 'a fact checked against the code, the data or the logs, not a choice',
+      },
+      {
+        name: 'out-of-scope',
+        type: 'boolean',
+        help: 'something seen and deliberately left: vitrine verified lists it under Left out',
+      },
     ],
     examples: [
       'vitrine decision "Recompute the total on the server" --why "one source of truth" ' +
         '--rejected "Recompute in the browser: drifts from the invoice"',
+      'vitrine decision "The ticket says every coupon fails; only percentage coupons do" --finding ' +
+        '--why "src/cart/total.ts rounds before it subtracts"',
+      'vitrine decision "The receipt still rounds to whole numbers" --out-of-scope ' +
+        '--why "a different template, not in this ticket"',
     ],
     run: decision,
   },
@@ -731,7 +790,8 @@ export const RECORDS: CommandSpec[] = [
         '(Ran), browser or screen (Seen: in a browser, or in an app, a simulator, a terminal), ' +
         'code (Read only: reasoned from the code, nothing ran), other. --result is passed, ' +
         'failed, partial or blocked. For a bugfix, record the failing check that reproduces the ' +
-        'bug before the fix, then the same check passing after it.',
+        'bug before the fix, then the same check passing after it; or give --red on the passing ' +
+        'one, with how it was seen failing.',
       'Say how, with what fits the work and nothing more: --cmd for the exact command; --at ' +
         'for where (a URL, a path, a host); --step for each step to reproduce it, in order, ' +
         'with --expect for what should happen; --check-yourself for what the owner can do in a ' +
@@ -777,6 +837,12 @@ export const RECORDS: CommandSpec[] = [
         help: 'it was not checked: say why with --why (no --how or --result needed)',
       },
       { name: 'why', type: 'string', help: 'why it was not verified' },
+      {
+        name: 'red',
+        type: 'string',
+        metavar: 'HOW',
+        help: 'how it was seen failing before the fix; shown as "watched failing first"',
+      },
       NOTES,
       EVIDENCE,
       {
@@ -784,7 +850,9 @@ export const RECORDS: CommandSpec[] = [
         type: 'string',
         multiple: true,
         metavar: 'REF',
-        help: 'criterion this passed check meets (c1); it is marked met with the same evidence',
+        help:
+          'criteria this passed check meets (c1, or c1,c2): each is marked met with the same ' +
+          'evidence, and its line names this check',
       },
     ],
     examples: [
@@ -792,6 +860,8 @@ export const RECORDS: CommandSpec[] = [
         '--cmd "bun test tests/cart.test.ts" --notes "expected 35.70, got 42.00"',
       'vitrine verify "Cart test" --how test --result passed --cmd "bun test tests/cart.test.ts" ' +
         '--meets c1 --na "no screen changed: the total is computed on the server"',
+      'vitrine verify "Coupon test" --how test --result passed --cmd "bun test tests/coupon.test.ts" ' +
+        '--red "without the fix: expected 35.70, got 42.00"',
       'vitrine verify "Removed a coupon in Chrome" --how browser --result passed ' +
         '--at http://localhost:3000/cart/42 --step "Open the cart with SAVE15 applied" ' +
         '--step "Remove SAVE15" --expect "The total drops from 42.00 to 35.70" -e 12 ' +
@@ -1032,6 +1102,7 @@ export const RECORDS: CommandSpec[] = [
         help: "a check's steps to reproduce, in order (replaces them)",
       },
       { name: 'expect', type: 'string', help: 'what should happen after the steps' },
+      { name: 'red', type: 'string', metavar: 'HOW', help: 'how a check was seen failing first' },
       {
         name: 'check-yourself',
         type: 'string',
@@ -1045,6 +1116,8 @@ export const RECORDS: CommandSpec[] = [
         help: 'why a usual field does not apply (a check), or why a criterion needs no check',
       },
       { name: 'done-when', type: 'string', metavar: 'CHECK', help: "a criterion's done-when" },
+      { name: 'finding', type: 'boolean', help: 'a decision that is a fact checked, not a choice' },
+      { name: 'out-of-scope', type: 'boolean', help: 'a decision that is something left out' },
       { name: 'where', type: 'string', help: "an untracked change's place" },
       { name: 'undo', type: 'string', help: 'how to undo an untracked change' },
       { name: 'default', type: 'string', metavar: 'WHAT', help: "a question's default" },
@@ -1084,11 +1157,11 @@ export const RECORDS: CommandSpec[] = [
     group: 'records',
     summary: 'Print how the work was confirmed, as a block to end a reply with',
     details: [
-      'Verified (what, and how: Ran, Seen, Read only), what did not pass, what was not ' +
-        'checked and why, what the owner can do to check it themselves (shortest first), and ' +
-        'the view line, all from the checks recorded with vitrine verify. A check run again ' +
-        'counts once. End a reply that reports work done with it, in your own words where ' +
-        'that reads better.',
+      'Verified (what, and how: Ran, Seen, Read only; watched failing first), what did not ' +
+        'pass, what was not checked and why, what the owner can do to check it themselves ' +
+        '(shortest first), all from the checks recorded with vitrine verify; then Left out ' +
+        '(vitrine decision --out-of-scope) and the view line. A check run again counts once. ' +
+        'End a reply that reports work done with it, in your own words where that reads better.',
     ],
     session: true,
     examples: ['vitrine verified'],

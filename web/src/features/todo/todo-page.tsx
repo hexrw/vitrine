@@ -56,6 +56,7 @@ import {
   keepSelected,
   parseFilter,
   parseGroupBy,
+  sessionsToCheck,
   type TodoGroupBy,
 } from '@/lib/todo';
 import { WaitingDialogBox } from '../answers/waiting-dialog';
@@ -366,10 +367,7 @@ export function TodoPage() {
   const toCheck =
     useQuery({
       ...boardQuery,
-      select: (board) =>
-        board.sessions
-          .filter((s) => s.checks?.waiting && !s.archived)
-          .sort((a, b) => (b.checks?.at ?? 0) - (a.checks?.at ?? 0)),
+      select: (board) => sessionsToCheck(board.sessions),
     }).data ?? [];
   const showChecks = view === 'open' && filter === 'all' && toCheck.length > 0;
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());

@@ -104,6 +104,11 @@ test('a new install opens simple: the column’s pages, and Everything offered n
   for (const name of ['Terminal', 'Layout', 'Everything', 'Usage', 'Scheduling']) {
     await expect(group(name)).toBeHidden();
   }
+  // How times and dates are written is a look, so a newcomer finds it too.
+  const look = main.getByRole('region', { name: 'Appearance', exact: true });
+  for (const label of ['Clock', 'Date format']) {
+    await expect(look.getByText(label, { exact: true })).toBeVisible();
+  }
 });
 
 test('a hidden page opened by its address works, with one line and the switch', async ({

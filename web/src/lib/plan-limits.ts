@@ -2,13 +2,14 @@
 // when it resets, how old the read is and the one-line summary other screens show. Plain data
 // only; the words come from glossary-usage.ts.
 import { hasReset, UNKNOWN_ACCOUNT, usedNow } from '@shared/plan-accounts';
+import { weekdayText } from '@shared/time-format';
 import type {
   PlanLimitSeverity,
   PlanLimitsAccount,
   PlanLimitsResponse,
   PlanLimitWindow,
 } from '@shared/types';
-import { ago, clockTime, language } from './format';
+import { ago, clockTime, language, timePrefsNow } from './format';
 import { USAGE } from './glossary-usage';
 
 const MINUTE = 60_000;
@@ -61,8 +62,7 @@ export function timeLeft(ms: number): string {
 export function resetTime(at: number, now: number, locale: string = language()): string {
   const time = clockTime(at, locale);
   if (new Date(at).toDateString() === new Date(now).toDateString()) return time;
-  const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(new Date(at));
-  return `${weekday} ${time}`;
+  return `${weekdayText(new Date(at).getDay(), timePrefsNow(), locale)} ${time}`;
 }
 
 /** "resets in 2 h 10 min (14:00)"; null when the reset is not known. */

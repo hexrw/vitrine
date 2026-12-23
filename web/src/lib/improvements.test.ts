@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type {
   ImproveApplyTo,
   ImproveChange,
@@ -8,6 +8,7 @@ import type {
   ImproveStatus,
   SuggestionEntry,
 } from '@shared/types';
+import { setTimePrefs } from './format';
 import { DECIDE, IMPROVE, RULES } from './glossary-improvements';
 import {
   applyFiles,
@@ -46,6 +47,9 @@ import {
   verdictCounts,
   verdictLine,
 } from './improvements';
+
+beforeAll(() => setTimePrefs({ dateFormat: 'yyyy-MM-dd' }));
+afterAll(() => setTimePrefs({}));
 
 const entry = (over: Partial<SuggestionEntry> = {}): SuggestionEntry => ({
   id: 'sg-00000001',
@@ -588,6 +592,11 @@ describe('the Rules view', () => {
     const due = ruleRow(rule({ reviewAt: NOW - DAY }), NOW, 'x');
     expect(due.due).toBe(true);
     expect(due.facts.at(-1)).toBe('review was due 2026-12-15');
+    setTimePrefs({ dateFormat: 'd MMM yyyy' });
+    expect(ruleRow(rule({ reviewAt: NOW - DAY }), NOW, 'x').facts.at(-1)).toBe(
+      'review was due 15 Dec',
+    );
+    setTimePrefs({ dateFormat: 'yyyy-MM-dd' });
     expect(ruleRow(rule({ reviewAt: NOW - DAY, pruning: true }), NOW, 'x').facts.at(-1)).toBe(
       RULES.pruning,
     );

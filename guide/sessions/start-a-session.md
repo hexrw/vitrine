@@ -29,6 +29,8 @@ With a ticket chosen and no first prompt typed, the session starts working on th
 
 **Start options**, closed under the fields, say how Claude Code starts: its permission mode, its effort and other folders it may work in. They come filled with your defaults from Settings, **Sessions** (**New sessions: permissions**, **New sessions: effort**, **New sessions: other folders**); a change here applies to this session only and is kept with it, every time it wakes.
 
+**Model** starts this session on **Opus**, **Sonnet** or **Haiku** instead of Claude Code’s own default. It is for this start only: once the session has slept, it wakes on the default. In a running session’s terminal, `/model` changes it.
+
 The first row, **Runs in**, shows only while **Sessions through the Agent SDK** is on (Settings, **Sessions**; off by default). **A terminal** is how sessions run unless you choose otherwise. **The Agent SDK** runs this one [without a terminal](run-without-a-terminal.md); while it is greyed out, the line under the row says why.
 
 ## A folder Claude Code has not seen

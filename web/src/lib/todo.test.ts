@@ -18,6 +18,7 @@ import {
   openTodoCount,
   purgeText,
   sessionEnded,
+  sessionsToCheck,
   settledText,
   versionChanges,
 } from './todo';
@@ -169,6 +170,18 @@ describe('the clock', () => {
       { openQuestions: 0 },
       {},
     ] as unknown as SessionCard[];
+    expect(openTodoCount(cards)).toBe(3);
+  });
+
+  test('sessions waiting for a check: listed newest first, and counted by the badge', () => {
+    const cards = [
+      { id: 'old', openActions: 1, checks: { waiting: true, at: 1 } },
+      { id: 'new', checks: { waiting: true, at: 5 } },
+      { id: 'checked', checks: { waiting: false, at: 9 } },
+      { id: 'archived', archived: true, checks: { waiting: true, at: 7 } },
+      { id: 'plain' },
+    ] as unknown as SessionCard[];
+    expect(sessionsToCheck(cards).map((s) => s.id)).toEqual(['new', 'old']);
     expect(openTodoCount(cards)).toBe(3);
   });
 

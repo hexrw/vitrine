@@ -21,7 +21,7 @@ import { pruneHistory } from '../core/history.ts';
 import { allowedNames, serverNames } from '../core/host-names.ts';
 import { getHosted, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
-import { sweepInbox } from '../core/inbox.ts';
+import { foldTogether, sweepInbox } from '../core/inbox.ts';
 import { Indexer, locateTranscript } from '../core/indexer.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { readPlugins } from '../core/plugins.ts';
@@ -73,6 +73,9 @@ import { Scheduler } from './scheduler.ts';
 import { SdkSessions } from './sdk-sessions.ts';
 import { ServerSlot } from './slot-routes.ts';
 import { type BridgeSocket, TerminalBridge } from './terminals.ts';
+
+/** How long after a start several notices of one kind are one (src/core/inbox.ts foldTogether). */
+const START_NOTICES_MS = 60_000;
 
 export interface WatchOptions {
   db: Db;
@@ -258,6 +261,9 @@ export function serve({
   awake: awakeOptions,
 }: ServeOptions = {}): Running {
   const db = open();
+  // What this start finds to tell: at most one notice of each kind in the Inbox.
+  const started = Date.now();
+  foldTogether(db, `start-${started}`, started + START_NOTICES_MS);
   const remote = new RemoteSwitch(remoteOn ?? null, { keepOpen: gateSkip?.has('off') ?? false });
   // A backup's snapshot or a restore's staging left by a process stopped midway: a copy of the store.
   for (const name of sweepTemporary(homeDir()))

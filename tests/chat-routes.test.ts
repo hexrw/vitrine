@@ -546,6 +546,35 @@ describe('the reads', () => {
       413,
     );
     expect((await upload(PNG, 'x.png', 'nope')).status).toBe(403);
+    // An iPhone's photo is kept as the JPEG sips makes of it (a script here); refused without one.
+    const photo = Buffer.from('\0\0\0\x14ftypheic\0\0\0\0heicinvented', 'latin1');
+    const sipsBefore = process.env.VITRINE_SIPS_BIN;
+    try {
+      const fake = join(root, 'fake-sips');
+      writeFileSync(
+        fake,
+        `#!/bin/sh\nfor out in "$@"; do :; done\nprintf '\\377\\330\\377\\340' > "$out"\n`,
+        { mode: 0o755 },
+      );
+      process.env.VITRINE_SIPS_BIN = fake;
+      const turned = await upload(photo, 'IMG_0001.HEIC');
+      expect(turned.status).toBe(201);
+      const jpeg = (await turned.json()) as ChatAttachment;
+      expect(jpeg).toMatchObject({
+        kind: 'image',
+        type: 'image/jpeg',
+        bytes: 4,
+        original: 'IMG_0001.HEIC',
+      });
+      expect(jpeg.name.endsWith('.jpg')).toBe(true);
+      process.env.VITRINE_SIPS_BIN = join(root, 'no-such-sips');
+      const refused = await upload(photo, 'IMG_0002.HEIC');
+      expect(refused.status).toBe(415);
+      expect(((await refused.json()) as { error: string }).error).toContain('on a Mac');
+    } finally {
+      if (sipsBefore === undefined) delete process.env.VITRINE_SIPS_BIN;
+      else process.env.VITRINE_SIPS_BIN = sipsBefore;
+    }
     // The image is served back as an image, sandboxed; text never is; a name not the server's is not.
     const served = await fetch(`${base}/api/chat/attachments/${row.id}/${kept.name}`);
     expect(served.headers.get('content-type')).toBe('image/png');

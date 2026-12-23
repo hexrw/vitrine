@@ -83,7 +83,7 @@ export const HUMAN_CATEGORIES: readonly HumanActionCategory[] = [
 const FIELDS: Record<RecordKind, readonly string[]> = {
   goal: [],
   criterion: ['doneWhen', 'na'],
-  decision: ['why', 'rejected'],
+  decision: ['why', 'rejected', 'finding', 'outOfScope'],
   verification: [
     'method',
     'notes',
@@ -96,6 +96,7 @@ const FIELDS: Record<RecordKind, readonly string[]> = {
     'why',
     'na',
     'meets',
+    'red',
   ],
   untracked: ['target', 'where', 'undo'],
   question: [
@@ -276,6 +277,7 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
   }
   if (body.na !== undefined) d.na = optionalText(body.na, 'na');
   if (body.meets !== undefined) d.meets = idList(body.meets, 'meets');
+  if (body.red !== undefined) d.red = optionalText(body.red, 'red');
   if (body.doneWhen !== undefined) d.doneWhen = optionalText(body.doneWhen, 'doneWhen');
   if (body.target !== undefined) d.target = oneOf(body.target, TARGETS, 'target');
   if (body.where !== undefined) {
@@ -307,7 +309,7 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
     // New plain options leave no help behind for answers no longer offered.
     d.choices = null;
   }
-  for (const flag of ['multiple', 'freeText'] as const) {
+  for (const flag of ['multiple', 'freeText', 'finding', 'outOfScope'] as const) {
     if (body[flag] === undefined) continue;
     if (typeof body[flag] !== 'boolean') throw new RecordError(`${flag}: true or false`);
     d[flag] = body[flag];
@@ -525,6 +527,8 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
               return option ? [{ option, why: strOrNull(e.why) }] : [];
             })
           : [],
+        finding: d.finding === true,
+        outOfScope: d.outOfScope === true,
       };
     case 'verification': {
       const method = METHODS.find((m) => m === d.method) ?? 'other';
@@ -545,6 +549,7 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
         why: strOrNull(d.why),
         na: strOrNull(d.na),
         meets: strList(d.meets),
+        red: strOrNull(d.red),
       };
     }
     case 'untracked':

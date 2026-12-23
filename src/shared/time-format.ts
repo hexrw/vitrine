@@ -1,5 +1,5 @@
-// How Vitrine writes a time and a date, by the settings `timeFormat`, `dateFormat` and `weekStart`
-// (Settings, Scheduling): the one place, used by the web app's `lib/format.ts` and by the server's
+// How Vitrine writes a time and a date, by the settings `timeFormat` and `dateFormat` (Settings,
+// Appearance) and `weekStart` (Settings, Scheduling): the one place, used by the web app's `lib/format.ts` and by the server's
 // own texts (a reminder's Inbox notification). `auto` follows the browser's language where there
 // is one (the web app passes it) and is 24 hour, "16 Dec" where there is none (the server).
 import type { DateFormat, TimeFormat, WeekStart } from './types.ts';

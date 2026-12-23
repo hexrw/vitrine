@@ -191,6 +191,7 @@ To move an existing board, copy the whole folder including `data/` and run `./in
 vitrine record flow.mjs --url http://localhost:3000 -t "Checkout with a coupon" --dry-run
 vitrine record flow.mjs --url http://localhost:3000 -t "Checkout with a coupon"
 vitrine shot --url http://localhost:3000 -t "Header on a phone" --selector header --viewport 390x844
+vitrine shot http://localhost:3000/cart/42 -t "Cart overview" --widths 1440,400   # one titled set, side by side
 vitrine add report.pdf errors.log -t "Generated contract" -t "API log of the save" -c "Page 3; line 12."
 vitrine batch manifest.json  # many items from one JSON manifest, all or nothing
 vitrine diagram flow.mmd -t "Request path"
@@ -294,6 +295,8 @@ vitrine verify "Removed a coupon in Chrome" --how browser --result passed -e 12 
 vitrine verify "Receipt email" --not-verified --why "no mail provider here"
 vitrine verified                                      # how it was confirmed, to end a reply with
 vitrine decision "Recompute on the server" --why "one source of truth"
+vitrine decision "The ticket says every coupon fails; only percentage ones do" --finding   # a fact checked, not a choice
+vitrine decision "The receipt rounds too" --out-of-scope --why "another ticket"   # seen and left
 vitrine untracked "Raised the PHP memory limit" --where web-1:/etc/php/8.3/fpm/php.ini --undo "set it back to 256M"
 vitrine question "Keep the old endpoint?" --default "keep it for one release" --option "Keep it" --option "Remove it"
 vitrine action "Post the review reply on the pull request" --kind comment \
@@ -321,7 +324,9 @@ A project can ask every session of it to fill sections of its own on its page, s
 
 ### How the work was confirmed
 
-A check (`vitrine verify`) says how it was confirmed, in one word the owner reads: **Ran** (`--how test` or `command`), **Seen** (`browser`, or `screen` for an app, a simulator or a terminal), **Read only** (`code`: reasoned from the code, nothing ran) or **Not checked** (`--not-verified --why "..."`, stored as blocked so no older build shows it as passed). The rest is optional and the session chooses what fits: the exact command (`--cmd`), the place (`--at`), the steps to reproduce (`--step`, in order) and what should happen (`--expect`), what the owner can do in a minute to see it (`--check-yourself`), and, when a usual field does not apply, why (`--na "..."`). `vitrine mark vN` fills any of them in later; `vitrine criterion --done-when` says what will show a criterion is met. `vitrine verified` prints the checks as a block to end a reply with: Verified (and how), what did not pass, Not checked (and why), Check it yourself (shortest first) and the view line.
+A check (`vitrine verify`) says how it was confirmed, in one word the owner reads: **Ran** (`--how test` or `command`), **Seen** (`browser`, or `screen` for an app, a simulator or a terminal), **Read only** (`code`: reasoned from the code, nothing ran) or **Not checked** (`--not-verified --why "..."`, stored as blocked so no older build shows it as passed). The rest is optional and the session chooses what fits: the exact command (`--cmd`), the place (`--at`), the steps to reproduce (`--step`, in order) and what should happen (`--expect`), what the owner can do in a minute to see it (`--check-yourself`), how it was seen failing before the fix (`--red`, shown as "watched failing first", as is a check whose earlier run was recorded as failed), and, when a usual field does not apply, why (`--na "..."`). `vitrine mark vN` fills any of them in later; `vitrine criterion --done-when` says what will show a criterion is met, and `vitrine verify ... --meets c1,c2` marks the criteria a passed check meets: the card and the page then name that check on each criterion's line, or the owner's own check, or say "met, without a check" (nothing is refused). `vitrine verified` prints the checks as a block to end a reply with: Verified (and how), what did not pass, Not checked (and why), Check it yourself (shortest first), Left out and the view line.
+
+Two marks tell decisions apart: `--finding` for a fact checked against the code, the data or the logs before the work builds on it, and `--out-of-scope` for what was seen on the way and deliberately left. The card and the session's page list Findings first, then the other decisions, then Left out; `vitrine verified` lists what was left out too, until it is marked reversed.
 
 Nothing is required. `vitrine card` and `vitrine ls` add up to three suggestions under "worth a look": a visible change in a feature or bugfix with no capture, steps or check-it-yourself line; a bugfix whose passing check does not repeat the failing one; a criterion met with no check behind it; work reported done on read-only checks where something could run. A reason given with `--na` silences them. They apply only to sessions that started once the store ran a build with this (the `checksSince` setting), and are said once more, at most, when the summary is set, after a pull request is opened, and at session start.
 

@@ -13,6 +13,7 @@ import {
   BODY_MAX,
   DAY_MS,
   dismiss,
+  foldTogether,
   getNotification,
   InboxError,
   inboxSummary,
@@ -135,6 +136,37 @@ describe('raising', () => {
     // once: a raise for a state that still holds changes nothing.
     expect(raiseNotification(db, input, { now: T0 + 120_000, once: true }).outcome).toBe('kept');
     expect(getNotification(db, first.id ?? '')?.count).toBe(2);
+  });
+
+  test('after a start, one notice per kind: the second of a kind folds the first into it', () => {
+    clear();
+    const raise = (kind: string, title: string, now: number) =>
+      raiseNotification(db, { kind, title, key: `${kind}:${title}` }, { now, once: true });
+    const shown = () =>
+      listInbox(db)
+        .notifications.map((n) => `${n.title} x${n.count}`)
+        .sort();
+    foldTogether(db, 'start-1', T0 + 60_000);
+    expect(raise('wake-held', 'Wake-up held: Cart', T0).outcome).toBe('added');
+    expect(raise('store', 'The store moved', T0).outcome).toBe('added');
+    expect(raise('wake-held', 'Wake-up held: Docs', T0 + 1).outcome).toBe('folded');
+    expect(shown()).toEqual(['2 wake-ups held x2', 'The store moved x1']);
+    expect(raise('wake-held', 'Wake-up held: Api', T0 + 2).outcome).toBe('folded');
+    // Told once each, though they are folded away.
+    expect(raise('wake-held', 'Wake-up held: Cart', T0 + 3).outcome).toBe('kept');
+    expect(shown()).toEqual(['3 wake-ups held x3', 'The store moved x1']);
+    // A paired device always stands alone; what comes after the window does too.
+    raise('remote-device', 'Phone paired', T0 + 4);
+    raise('remote-device', 'Tablet paired', T0 + 5);
+    raise('wake-held', 'Wake-up held: Later', T0 + 61_000);
+    expect(shown()).toEqual([
+      '3 wake-ups held x3',
+      'Phone paired x1',
+      'Tablet paired x1',
+      'The store moved x1',
+      'Wake-up held: Later x1',
+    ]);
+    foldTogether(db, 'over', 0);
   });
 
   test('a muted kind keeps nothing; unmuted it comes in again', () => {
@@ -377,11 +409,29 @@ describe('the first kinds, each raised once by its event', () => {
     hosted('h-old', null, now - 2 * DAY_MS, 0);
     expect(noteResumed(db, now).sort()).toEqual(['cart', 'h-calm']);
     expect(noteResumed(db, now)).toEqual([]);
-    const resumed = kinds('resumed');
-    const rows = resumed.map((n) => [n.title, n.severity, n.about?.path]);
-    expect(rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([
-      ['Interrupted while working: Session h-cut', 'warning', '/s/cart'],
-      ['Resumed after a restart: Session h-calm', 'notice', '/sessions'],
+    // Two at once are one notice, as loud as the loudest, naming both.
+    const facts = () =>
+      kinds('resumed').map((n) => [n.title, n.severity, n.about?.path, n.count, n.readAt]);
+    expect(facts()).toEqual([
+      ['Resumed 2 sessions after a restart', 'warning', '/sessions', 2, null],
+    ]);
+    expect(kinds('resumed')[0]?.body?.split('\n').sort()).toEqual([
+      'Interrupted while working: Session h-cut',
+      'Resumed after a restart: Session h-calm',
+    ]);
+    // One the same daemon resumes later joins it, unread again.
+    hosted('h-late', null, now, 0);
+    expect(noteResumed(db, now + 60_000)).toEqual(['h-late']);
+    expect(facts()).toEqual([
+      ['Resumed 3 sessions after a restart', 'warning', '/sessions', 3, null],
+    ]);
+    // One alone keeps its own words and its session.
+    clear();
+    db.delete(t.hostedSessions).run();
+    hosted('h-cut', 'cart', now - 60_000, 1);
+    expect(noteResumed(db, now)).toEqual(['cart']);
+    expect(facts()).toEqual([
+      ['Interrupted while working: Session h-cut', 'warning', '/s/cart', 1, null],
     ]);
     db.delete(t.hostedSessions).run();
   });
@@ -442,6 +492,23 @@ describe('the first kinds, each raised once by its event', () => {
       'lamp-kit 1.1.0 is available',
     ]);
     expect(kinds('plugin-update')[0]?.body).toBe('Installed: 1.0.0. The Plugins page updates it.');
+    // Several new ones at once: one notice; the next hour they are told already.
+    clear();
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      ...plugin('2.0.0', true),
+      id: `kit-${i}@lantern-market`,
+      name: `kit-${i}`,
+    }));
+    expect(notePluginUpdates(db, many, T0)).toBe(10);
+    expect(notePluginUpdates(db, many, T0 + 3_600_000)).toBe(0);
+    const told = kinds('plugin-update');
+    expect(told.map((n) => [n.title, n.count, n.about?.path])).toEqual([
+      ['10 plugin updates are available', 10, '/skills/plugins'],
+    ]);
+    const lines = told[0]?.body?.split('\n') ?? [];
+    expect(lines).toHaveLength(9);
+    expect(lines[0]).toBe('kit-0 2.0.0 is available');
+    expect(lines.at(-1)).toBe('and 2 more');
   });
 
   test('herdr: its sessions to import, said the first time there are any, never again', () => {

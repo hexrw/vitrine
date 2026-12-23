@@ -34,7 +34,7 @@ One long-lived chat, on its own page (**Master**: the sidebar's foot, the palett
 
 | Act | Tool | At once, with no card, when (Ask with a card, the default) | Right away (Act right away), in a turn the owner started | Recorded |
 |---|---|---|---|---|
-| Start a session, or resume an ended one | `start_session` | never: always a card | yes, at most 3 in one answer | yes; right away with "Stop and archive it" |
+| Start a session, or resume an ended one; `kind` (`terminal` or `sdk`) when the owner asked for one, refused in New session's words where it cannot run, else the setting `startBacking` | `start_session` | never: always a card | yes, at most 3 in one answer | yes; right away with "Stop and archive it" |
 | Wake | `wake` | asked now, and waking reads nothing large again (the cold-send rule asks nothing) | waking reads nothing large again | yes |
 | Put to sleep | `sleep` | asked now, and it is idle | it is idle | yes |
 | Stop its turn (Esc) | `stop_turn` | asked now | yes | yes |

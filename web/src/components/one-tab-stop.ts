@@ -28,6 +28,8 @@ export interface OneTabStop {
    * a To do item's buttons): Tab moves inside it, and out of the list from its last one.
    */
   keepTab?: string;
+  /** A toolbar: Tab comes back to the item that had the focus last, while it still shows. */
+  remember?: boolean;
   /** Items take the focus themselves (a chat's messages, tabindex -1), not their first control. */
   itemsTakeFocus?: boolean;
 }
@@ -75,11 +77,14 @@ function outside(box: HTMLElement, back: boolean): HTMLElement | null {
 /** Handlers for the box that holds the items; spread them on it. */
 export function oneTabStop(options: OneTabStop) {
   const items = (box: HTMLElement) => [...box.querySelectorAll(options.items)].filter(shown);
+  const last = new WeakMap<HTMLElement, HTMLElement>();
   return {
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       const box = event.currentTarget;
       const target = event.target as HTMLElement;
+      // A menu or a dialog opened from the box is drawn elsewhere: its keys are its own.
+      if (!box.contains(target)) return;
       if (typing(target)) return;
       // A row being dragged with the keys: its arrows are the drag's.
       if (
@@ -136,15 +141,22 @@ export function oneTabStop(options: OneTabStop) {
     // Tab into the box lands on its current item, not on whatever comes first in it.
     onFocusCapture: (event: FocusEvent<HTMLElement>) => {
       const box = event.currentTarget;
-      const from = event.relatedTarget;
-      if (from instanceof Node && box.contains(from)) return;
-      if (Date.now() - tabAt > 300 || !options.current) return;
       const target = event.target as HTMLElement;
-      const wanted = typeof options.current === 'string' ? [options.current] : options.current;
+      if (!box.contains(target)) return;
+      const from = event.relatedTarget;
+      const before = last.get(box);
+      if (options.remember) last.set(box, target);
+      if (from instanceof Node && box.contains(from)) return;
+      if (Date.now() - tabAt > 300 || !(options.current || options.remember)) return;
+      const wanted =
+        typeof options.current === 'string' ? [options.current] : (options.current ?? []);
+      const list = items(box);
       const to =
+        (before && list.includes(before) ? before : undefined) ??
         wanted
           .map((selector) => [...box.querySelectorAll(selector)].find(shown))
-          .find((el) => el !== undefined) ?? items(box)[0];
+          .find((el) => el !== undefined) ??
+        list[0];
       if (!to || to === target || to.contains(target) || typing(target)) return;
       // Entering backwards from below with Shift+Tab still lands on the current item.
       queueMicrotask(() => focusItem(to, options.itemsTakeFocus));

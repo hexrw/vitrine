@@ -42,6 +42,7 @@ import {
   olderConversation,
 } from '../core/conversation.ts';
 import type { Db } from '../core/db.ts';
+import { heicToJpeg, isHeic } from '../core/heic.ts';
 import { LOOPBACK_NAMES, parseHost } from '../core/host-names.ts';
 import {
   findHosted,
@@ -555,7 +556,9 @@ export function chatBridgeRoutes(
       original = '';
     }
     try {
-      return c.json(saveAttachment(row.id, bytes, original) satisfies ChatAttachment, 201);
+      // An iPhone's photo is kept as a JPEG, which Claude reads (src/core/heic.ts).
+      const file = isHeic(bytes) ? await heicToJpeg(row.id, bytes) : bytes;
+      return c.json(saveAttachment(row.id, file, original) satisfies ChatAttachment, 201);
     } catch (error) {
       if (error instanceof AttachmentError) return c.json({ error: error.message }, error.status);
       throw error;

@@ -684,6 +684,15 @@ describe('the service', () => {
 });
 
 describe('the notification', () => {
+  test('its reset’s time follows the Clock setting', () => {
+    const at = new Date(2026, 11, 18, 14, 0).getTime();
+    const same = new Date(2026, 11, 18, 9, 0).getTime();
+    const before = new Date(2026, 11, 17, 9, 0).getTime();
+    expect(resetClock(at, same)).toBe('14:00');
+    expect(resetClock(at, same, { timeFormat: '12h' })).toBe('2:00 PM');
+    expect(resetClock(at, before, { timeFormat: '24h' })).toBe('Fri 14:00');
+  });
+
   test('once per window and reset period; a refusal folds into it; a new period raises again', async () => {
     let next = limitsRead(92, NOW);
     const { service, clock } = serviceWith({ readAlone: async () => next });

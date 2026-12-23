@@ -321,6 +321,22 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
 export const inboxKind = (kind: string): InboxKindInfo | undefined =>
   INBOX_KINDS.find((k) => k.kind === kind);
 
+/** The title of one notice that stands for `n` of a kind raised at once. */
+export function togetherTitle(kind: string, n: number): string {
+  switch (kind) {
+    case 'resumed':
+      return `Resumed ${n} sessions after a restart`;
+    case 'plugin-update':
+      return `${n} plugin updates are available`;
+    case 'wake-held':
+      return `${n} wake-ups held`;
+    case 'routine-missed':
+      return `${n} routines missed their time`;
+    default:
+      return `${inboxKind(kind)?.label ?? kind}: ${n} at once`;
+  }
+}
+
 /** The kinds a session (or the API) may send. */
 export const SENT_KINDS: readonly string[] = INBOX_KINDS.filter((k) => k.from === 'session').map(
   (k) => k.kind,
