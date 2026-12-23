@@ -3,6 +3,7 @@
 // import-herdr also work on the store alone when it is not running.
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { usd } from '../core/asks.ts';
 import { type Db, open } from '../core/db.ts';
 import {
   conversationText,
@@ -44,6 +45,7 @@ import {
 import { writeIntent } from '../daemon/restart.ts';
 import { daemonSdk } from '../daemon/sdk-load.ts';
 import { watchTrust } from '../daemon/trust.ts';
+import { startAsk, stopAsks } from '../server/ask.ts';
 import { branchSession } from '../server/branch.ts';
 import { startKind, switchRefusal } from '../server/start-kind.ts';
 import { keyName } from '../shared/session-sends.ts';
@@ -64,6 +66,7 @@ import type {
   HostedBranchResponse,
   HostedSession,
   HostedStartOptions,
+  SessionAsk,
   SessionStatus,
 } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
@@ -918,6 +921,44 @@ async function branchCommand(input: Input): Promise<void> {
   console.log(`attach: vitrine session attach ${short(session.id)}`);
 }
 
+/** Why no session asks another: an answer costs, and an agent could ask in a loop. */
+const OWNER_ASKS =
+  'only the owner asks a session this way: with Ask in its menu, or with vitrine session ask outside a Claude Code session';
+
+async function askCommand(input: Input): Promise<void> {
+  if (insideSession()) die(OWNER_ASKS, 2);
+  let started: ReturnType<typeof startAsk>;
+  try {
+    started = startAsk(
+      { db: open() },
+      { ref: input.str('id') ?? '', question: input.str('question') ?? '' },
+    );
+  } catch (error) {
+    if (error instanceof HostedError) die(error.message, 1);
+    throw error;
+  }
+  // Its process has a group of its own, which Ctrl-C does not reach.
+  const interrupted = () => void stopAsks();
+  process.on('SIGINT', interrupted);
+  process.on('SIGTERM', interrupted);
+  const ask = await started.done;
+  process.off('SIGINT', interrupted);
+  process.off('SIGTERM', interrupted);
+  // The answer alone on standard output; what it cost beside it.
+  if (ask.answer !== null) console.log(ask.answer);
+  if (ask.costUsd !== null)
+    console.error(`cost ${usd(ask.costUsd)} at list price${cacheNote(ask)}`);
+  if (ask.state === 'stopped') die('stopped before the answer came', 130);
+  if (ask.answer === null) die(ask.error ?? 'no answer came', 1);
+}
+
+const cacheNote = (ask: SessionAsk): string =>
+  ask.cacheRead === null
+    ? ''
+    : ask.cacheRead
+      ? '; read from its prompt cache'
+      : '; its prompt cache was gone, so the whole conversation was read again';
+
 async function rmCommand(input: Input): Promise<void> {
   const db = open();
   const row = resolveRow(db, input.str('id'));
@@ -1330,6 +1371,23 @@ export const SESSION: CommandSpec[] = [
     ],
     examples: ['vitrine session branch 3f2a --name "Try the other layout"'],
     run: branchCommand,
+  },
+  {
+    name: 'session ask',
+    group: 'sessions',
+    summary: 'Ask a session something without waking it or writing anything to it',
+    details: [
+      'Claude Code answers from a copy of the conversation that is never saved: the session, its ' +
+        'transcript and its state stay as they are, whether it runs, sleeps or is archived. The ' +
+        'answer goes to standard output, what it cost to standard error.',
+      'It answers with the tools your Claude Code settings allow without asking; any other is ' +
+        'refused to it. It has five minutes, and costs at most askSpendUsd (vitrine settings).',
+      'One question per session at a time, and two at once on this machine. Ctrl-C ends it.',
+      'Only the owner asks: refused inside a Claude Code session.',
+    ],
+    args: [ID_ARG, { name: 'question', help: 'the question, in quotes' }],
+    examples: ['vitrine session ask 3f2a "What is left to do on the cart?"'],
+    run: askCommand,
   },
   {
     name: 'session wake',
