@@ -84,6 +84,8 @@ import { type BridgeSocket, TerminalBridge } from './terminals.ts';
 
 /** How long after a start several notices of one kind are one (src/core/inbox.ts foldTogether). */
 const START_NOTICES_MS = 60_000;
+/** Between two steps of the hourly purge. */
+const PURGE_PAUSE_MS = 100;
 
 export interface WatchOptions {
   db: Db;
@@ -632,80 +634,82 @@ export function serve({
         ? importHerdr(db, await herdrPanes(), { dryRun: true })
         : null,
   });
-  // Videos past the owner's video retention go to the trash; items trashed
-  // longer ago than the trash retention go for good; open action items and
-  // questions nobody changed for the expiry setting expire, and closed ones go
-  // for good after the trash's retention.
-  const purge = () => {
-    try {
-      const moved = applyVideoRetention(db);
-      if (purgeExpiredTrash(db) + moved > 0) hub.notify();
-    } catch (error) {
-      console.error(error);
-    }
-    try {
-      const swept = sweepTodo(db);
-      if (swept.sessions.length > 0) hub.notify(swept.sessions);
-    } catch (error) {
-      console.error(error);
-    }
+  // The hourly purge, a step at a time: each fails and is timed by itself, so the log and the
+  // doctor name the one that takes long.
+  const purges: readonly (readonly [string, () => void])[] = [
+    // Videos past the owner's video retention go to the trash; items trashed longer ago than the
+    // trash retention go for good.
+    [
+      'trash',
+      () => {
+        const moved = applyVideoRetention(db);
+        if (purgeExpiredTrash(db) + moved > 0) hub.notify();
+      },
+    ],
+    // Open action items and questions nobody changed for the expiry setting expire, and closed
+    // ones go for good after the trash's retention.
+    [
+      'to do',
+      () => {
+        const swept = sweepTodo(db);
+        if (swept.sessions.length > 0) hub.notify(swept.sessions);
+      },
+    ],
     // Deleted skills past skillsTrashDays leave Vitrine's skills trash for good.
-    try {
-      sweepSkillsTrash(getSettings(db).skillsTrashDays ?? 30);
-    } catch (error) {
-      console.error(error);
-    }
+    ['skills trash', () => void sweepSkillsTrash(getSettings(db).skillsTrashDays ?? 30)],
     // The helper's conversations and transcripts past helperKeepDays go.
-    try {
-      helper.sweep();
-    } catch (error) {
-      console.error(error);
-    }
+    ['helper', () => void helper.sweep()],
     // The master's earlier conversations and transcripts past masterKeepDays go.
-    try {
-      master.sweep();
-    } catch (error) {
-      console.error(error);
-    }
+    ['master', () => void master.sweep()],
     // Usage per session past usageSessionKeepDays goes; day totals past usageDayKeepDays.
-    try {
-      pruneHistory(db);
-    } catch (error) {
-      console.error(error);
-    }
+    ['usage history', () => void pruneHistory(db)],
     // Files attached in the chat 30 days ago that no conversation shows any more go.
-    try {
-      sweepAttachments((id) => {
-        const row = getHosted(db, id);
-        const path = row?.claudeSessionId ? locateTranscript(row.claudeSessionId, row.cwd) : null;
-        return path ? [path] : [];
-      });
-    } catch (error) {
-      console.error(error);
-    }
-    // Notifications last raised longer ago than inboxKeepDays go; plugins behind are noted.
-    try {
-      if (sweepInbox(db) > 0) hub.notify();
-      inbox.hourly();
-    } catch (error) {
-      console.error(error);
-    }
+    [
+      'attachments',
+      () =>
+        void sweepAttachments((id) => {
+          const row = getHosted(db, id);
+          const path = row?.claudeSessionId ? locateTranscript(row.claudeSessionId, row.cwd) : null;
+          return path ? [path] : [];
+        }),
+    ],
+    // Notifications last raised longer ago than inboxKeepDays go.
+    [
+      'inbox',
+      () => {
+        if (sweepInbox(db) > 0) hub.notify();
+      },
+    ],
+    // Plugins behind are noted.
+    ['plugin updates', () => inbox.hourly()],
     // Vitrine's own improvement suggestions from its signals (src/core/suggestion-signals.ts).
-    try {
-      if (fileVitrineSuggestions(db, Date.now()).length > 0) hub.notify();
-    } catch (error) {
-      console.error(error);
-    }
+    [
+      'suggestions',
+      () => {
+        if (fileVitrineSuggestions(db, Date.now()).length > 0) hub.notify();
+      },
+    ],
     // The improvements' reviewer: one batch when enough suggestions wait and nothing holds it,
     // not waited for; otherwise why is kept for its status (src/core/review-schedule.ts).
+    ['reviewer', () => void improve.sweep()],
+  ];
+  const purge = ([name, step]: (typeof purges)[number]) => {
     try {
-      improve.sweep();
+      timed(`hourly purge: ${name}`, step);
     } catch (error) {
       console.error(error);
     }
   };
-  timed('hourly purge', purge);
-  const purging = setInterval(() => timed('hourly purge', purge), 3_600_000);
+  for (const step of purges) purge(step);
+  // Later runs leave the event loop to others between two steps.
+  let purgeOver = false;
+  const purging = setInterval(async () => {
+    for (const step of purges) {
+      if (purgeOver) return;
+      purge(step);
+      await Bun.sleep(PURGE_PAUSE_MS);
+    }
+  }, 3_600_000);
   // The sessions' life cycle (src/server/lifecycle.ts): long idle hosted sessions go to sleep,
   // untouched ones and those whose temporary folder is gone are archived. Every 10 minutes; the
   // environment's VITRINE_LIFECYCLE_SWEEP_MS and VITRINE_SESSIONS_SLEEP_AFTER_MS (instead of
@@ -751,6 +755,7 @@ export function serve({
       awake.stop();
       remoteAccess.stop();
       clearInterval(purging);
+      purgeOver = true;
       stopLoopWatch();
       setTaskSink(null);
       chat.close();
