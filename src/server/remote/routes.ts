@@ -17,6 +17,7 @@ import {
   revokeDevice,
 } from '../../core/devices.ts';
 import { raiseQuietly } from '../../core/inbox.ts';
+import { listenPort } from '../../core/paths.ts';
 import { type FindSession, sessionByProcess } from '../../core/vault/caller.ts';
 import type {
   RemoteDevicesResponse,
@@ -246,6 +247,7 @@ export function openRemoteApp({
       device: device ? { id: device.id, name: device.name, pairedAt: device.pairedAt } : null,
       // An unpaired caller learns that it is unpaired, and nothing more.
       macOnlySettings: caller.kind === 'device' ? [...MAC_ONLY_SETTINGS] : [],
+      ...(caller.kind === 'device' ? { port: listenPort() } : {}),
     };
     return c.json(body, 200, NO_STORE);
   });

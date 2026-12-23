@@ -74,6 +74,10 @@ One fit per session: a second device's fit takes it over and keeps the first siz
 
 A session has one terminal, and Claude Code in it has one input box. A prompt sent from any page, the Mac's or a paired device's, is typed into that box after whatever is already there, and Enter sends both together as one prompt. So text typed in the terminal on the Mac and not sent goes along with the next prompt sent from the phone. The chat box says so before sending: while it has the focus it reads the terminal's box (`GET /api/hosted-sessions/:id/chat/draft`, which a device may use) and shows "The terminal's input box already holds unsent text (…). What you send is added to it, and both are sent together." Clear or send that text in the terminal first to keep the two apart. A device never takes that text out of the box (`POST .../chat/draft/take` is Mac-only), so on a device the take-back after an interrupt leaves the message in the terminal's box, where the note shows it.
 
+**What a device is sent** is gzipped where that helps (`src/server/compress.ts`, asked by `serve.ts` for every caller but one on the Mac, where loopback gains nothing): the built UI's hashed files, each compressed once and kept in memory, and the API's JSON from 1 kB up, off the event loop's thread. Event streams, the agents' line-by-line answers, WebSocket upgrades, stored files, downloads, ranges and answers with an encoding pass with their bodies unread. A compressed answer carries `Vary: Accept-Encoding` and its version as a weak ETag (`W/"…"`); the page sends that back and `versioned` (`src/server/app.ts`) compares without the mark, so an unchanged answer is still a 304.
+
+What the Mac-only list (`src/server/mac-only.ts`) refuses, the pages do not offer on a paired device: each asks `isPairedDevice()` (`web/src/features/remote/caller.ts`), the menus through their context's `away`, and the vault counts as off there (`modeContext` in `web/src/lib/modes.ts`). A refusal is 403 with `{ "error": "Only on the Mac." }`, which the page shows.
+
 An unpaired remote caller reaches the app's shell (the built UI's files), `GET /api/remote/whoami` and `POST /api/remote/pair`, in exactly those spellings; everything else answers 401.
 
 ## Routes
@@ -86,7 +90,7 @@ An unpaired remote caller reaches the app's shell (the built UI's files), `GET /
 | `POST /api/remote/pair-code` | the same | `{code, expiresAt, now}`; 409 while off |
 | `GET /api/remote/devices` | the same | each device, with its latest writes |
 | `POST /api/remote/devices/:id/revoke` | the same | the devices after; 404 for no such live device |
-| `GET /api/remote/whoami` | anyone | who the gate says is asking, the device, the Mac-only settings |
+| `GET /api/remote/whoami` | anyone | who the gate says is asking; to a device also itself, the Mac-only settings and the server's port, by which the page knows its own `localhost` links |
 | `POST /api/remote/pair` `{code, name?}` | an unpaired remote caller | the device and its cookie; 403 wrong code, 409 paired already, 429 a wait before this caller's next try |
 | `POST /api/remote/forget` | a paired device | `{ok: true}`, the cookie removed |
 | `GET /api/settings/keep-awake` | anyone the gate lets in, a paired device too | what Keep this Mac awake does now ("While the Mac sleeps") |

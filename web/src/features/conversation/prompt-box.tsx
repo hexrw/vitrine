@@ -45,6 +45,7 @@ import {
   type LucideIcon,
   Paperclip,
   Plus,
+  RotateCw,
   Square,
   X,
 } from 'lucide-react';
@@ -80,6 +81,7 @@ import {
   PICKED_IMAGES,
   sizeWords,
   turned,
+  uploadAgain,
   withAttachments,
 } from '@/lib/attachments';
 import {
@@ -148,6 +150,8 @@ interface Attached {
   preview: string | null;
   state: 'adding' | 'ready' | 'failed';
   error?: string;
+  /** The file of an upload that failed on the way, kept for Try again. */
+  again?: File;
   /** Where the server keeps it, once it has. */
   path?: string;
   name?: string;
@@ -230,14 +234,16 @@ const revoke = (preview: string | null) => {
   if (preview?.startsWith('blob:')) URL.revokeObjectURL(preview);
 };
 
-/** A file above the box: its picture or mark, its name and size, Remove. */
+/** A file above the box: its picture or mark, its name and size, Try again if it failed, Remove. */
 function AttachedChip({
   file,
   onRemove,
+  onAgain,
   className,
 }: {
   file: Attached;
   onRemove: () => void;
+  onAgain: () => void;
   className?: string;
 }) {
   const failed = file.state === 'failed';
@@ -262,6 +268,17 @@ function AttachedChip({
         </span>
       </span>
       {file.state === 'adding' && <Spinner className="size-3 shrink-0" aria-label={A.adding} />}
+      {file.again && (
+        <Button
+          variant="outline"
+          size="xs"
+          className="shrink-0"
+          aria-label={A.againFor(file.original)}
+          onClick={onAgain}
+        >
+          <RotateCw aria-hidden="true" /> {A.again}
+        </Button>
+      )}
       <Button
         variant="ghost"
         size="icon-xs"
@@ -398,6 +415,52 @@ export function PromptBox({
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
+  /** The uploads under way, by their chip's key: Remove stops one. */
+  const uploads = useRef(new Map<number, AbortController>());
+  const changeFile = (key: number, change: Partial<Attached>) =>
+    setFiles((now) => now.map((f) => (f.key === key ? { ...f, ...change } : f)));
+  /** Sends a chip's file to the server; `images`: the sizes of the message's images, this one's too. */
+  const upload = (
+    to: string,
+    { key, preview }: Pick<Attached, 'key' | 'preview'>,
+    file: File,
+    images: number[] | null,
+  ) => {
+    const stop = new AbortController();
+    uploads.current.set(key, stop);
+    attachFile(to, file, stop.signal).then(
+      (kept) => {
+        // Removed just as its answer came: the server keeps nothing of it.
+        if (!uploads.current.delete(key)) {
+          void dropAttachment(to, kept.name).catch(() => {});
+          return;
+        }
+        const photo = turned(file, kept);
+        // A photo the server turned into a JPEG has its size, and its picture, only now.
+        const tooMuch = photo && images ? imagesRefusal([...images, kept.bytes]) : null;
+        if (tooMuch) {
+          void dropAttachment(to, kept.name).catch(() => {});
+          changeFile(key, { state: 'failed', error: tooMuch });
+          return;
+        }
+        if (photo) {
+          images?.push(kept.bytes);
+          revoke(preview);
+        }
+        const jpeg = photo ? { bytes: kept.bytes, preview: attachmentUrl(to, kept.name) } : {};
+        changeFile(key, { ...jpeg, state: 'ready', path: kept.path, name: kept.name });
+      },
+      (error: Error & { status?: number }) => {
+        // Not there: stopped by Remove, and its chip is gone.
+        if (!uploads.current.delete(key)) return;
+        changeFile(key, {
+          state: 'failed',
+          error: error.message,
+          again: uploadAgain(error) ? file : undefined,
+        });
+      },
+    );
+  };
   const attach = (list: readonly File[]) => {
     if (!hostedId) return;
     // Where images go to Claude as images, what one message takes counts those here already.
@@ -419,41 +482,27 @@ export function PromptBox({
       }
       if (goesAsImage(file.type)) images?.push(file.size);
       setFiles((now) => [...now, entry]);
-      attachFile(hostedId, file).then(
-        (kept) => {
-          const photo = turned(file, kept);
-          // A photo the server turned into a JPEG has its size, and its picture, only now.
-          const tooMuch = photo && images ? imagesRefusal([...images, kept.bytes]) : null;
-          if (tooMuch) {
-            void dropAttachment(hostedId, kept.name).catch(() => {});
-            setFiles((now) =>
-              now.map((f) => (f.key === key ? { ...f, state: 'failed', error: tooMuch } : f)),
-            );
-            return;
-          }
-          if (photo) {
-            images?.push(kept.bytes);
-            revoke(preview);
-          }
-          const jpeg = photo
-            ? { bytes: kept.bytes, preview: attachmentUrl(hostedId, kept.name) }
-            : {};
-          setFiles((now) =>
-            now.map((f) =>
-              f.key === key
-                ? { ...f, ...jpeg, state: 'ready', path: kept.path, name: kept.name }
-                : f,
-            ),
-          );
-        },
-        (error: Error) =>
-          setFiles((now) =>
-            now.map((f) => (f.key === key ? { ...f, state: 'failed', error: error.message } : f)),
-          ),
-      );
+      upload(hostedId, { key, preview }, file, images);
     }
   };
+  const tryAgain = (chip: Attached) => {
+    const file = chip.again;
+    if (!hostedId || !file) return;
+    // Others may have been attached since: what one message takes is asked again.
+    const images = box.images ? imageSizes(files) : null;
+    const refusal = attachRefusal(file, images);
+    if (refusal) changeFile(chip.key, { error: refusal });
+    else {
+      if (goesAsImage(file.type)) images?.push(file.size);
+      changeFile(chip.key, { state: 'adding', error: undefined, again: undefined });
+      upload(hostedId, chip, file, images);
+    }
+    own.current?.focus();
+  };
   const removeFile = (file: Attached) => {
+    const under = uploads.current.get(file.key);
+    uploads.current.delete(file.key);
+    under?.abort();
     revoke(file.preview);
     setFiles((now) => now.filter((f) => f.key !== file.key));
     if (hostedId && file.name) void dropAttachment(hostedId, file.name).catch(() => {});
@@ -1176,6 +1225,7 @@ export function PromptBox({
               key={file.key}
               file={file}
               onRemove={() => removeFile(file)}
+              onAgain={() => tryAgain(file)}
               className="max-w-60 shrink-0"
             />
           ))}
@@ -1347,7 +1397,12 @@ export function PromptBox({
         : files.length > 0 && (
             <ul aria-label={A.list} className="flex flex-wrap gap-1.5">
               {files.map((file) => (
-                <AttachedChip key={file.key} file={file} onRemove={() => removeFile(file)} />
+                <AttachedChip
+                  key={file.key}
+                  file={file}
+                  onRemove={() => removeFile(file)}
+                  onAgain={() => tryAgain(file)}
+                />
               ))}
             </ul>
           )}

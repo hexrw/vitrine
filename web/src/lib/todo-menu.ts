@@ -2,6 +2,7 @@
 // every one of the row's buttons and links, by the same names. A session's page offers the same
 // for its own items (place 'session'), in their rows' menus and in the palette.
 import type { TodoItem, TodoSession, TodoView } from '@shared/types';
+import { linkFor, type Viewer } from './files';
 import { ROW_MENU } from './glossary-menus';
 import { TERMINAL } from './glossary-terminal';
 import {
@@ -52,6 +53,8 @@ export interface TodoMenuContext {
    * choosing several.
    */
   place?: 'todo' | 'session' | 'home';
+  /** Who reads it: a link only the Mac can open is left out on a paired device. */
+  viewer?: Viewer;
 }
 
 /** An action item's "where" when it is a web address: the link it opens; null otherwise. */
@@ -59,6 +62,12 @@ export function whereLink(where: string | null | undefined): string | null {
   const url = where?.trim() ?? '';
   return /^https?:\/\/\S+$/i.test(url) ? url : null;
 }
+
+/** Whether an action item's "where" is a link this reader can open. */
+const opensHere = (where: string | null | undefined, viewer?: Viewer): boolean => {
+  const url = whereLink(where);
+  return url !== null && (!viewer || Boolean(linkFor(url, viewer)?.href));
+};
 
 /** Which of To do's views a record is in: open, or closed (done, dropped, answered, expired). */
 export const todoViewOf = (record: TodoItem['record']): TodoView =>
@@ -87,7 +96,7 @@ export function todoMenu(item: TodoMenuItem, ctx: TodoMenuContext): MenuEntry<To
     item.session.hostedId
       ? { id: 'terminal', label: TERMINAL.openInSessions, group: 'open' }
       : null,
-    r.kind === 'action' && whereLink(r.where)
+    r.kind === 'action' && opensHere(r.where, ctx.viewer)
       ? { id: 'link', label: OPEN_WHERE, group: 'open' }
       : null,
     // An ended session will not settle it: Drop comes first.

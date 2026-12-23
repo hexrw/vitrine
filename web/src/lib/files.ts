@@ -19,6 +19,48 @@ export function hostOf(url: string): string {
   }
 }
 
+/** Where a page is read, for the links on it. */
+export interface Viewer {
+  /** On a paired device, not at the Mac. */
+  remote: boolean;
+  /** The address the page was loaded from. */
+  origin: string;
+  /** The port this Vitrine listens on, on the Mac; null when not known. */
+  port: number | null;
+}
+
+/** An outside link as one viewer can use it. */
+export interface SeenLink {
+  /** The address to open; null when it opens only on the Mac. */
+  href: string | null;
+  /** A page of this Vitrine. */
+  own: boolean;
+}
+
+const LOOPBACK = /^((.+\.)?localhost|127(\.\d+){3}|0\.0\.0\.0|\[::1\])$/i;
+
+/**
+ * A link as this viewer can use it; null when it is not http(s). `localhost` means the machine
+ * the reader is at, while a session means the Mac: this Vitrine's own page there (the `view:`
+ * lines) becomes the same page on the address the reader came by, and any other page there
+ * (a dev server's) opens only on the Mac.
+ */
+export function linkFor(url: string | null | undefined, viewer: Viewer): SeenLink | null {
+  if (!isHttpUrl(url)) return null;
+  let to: URL;
+  try {
+    to = new URL(url);
+  } catch {
+    return { href: url, own: false };
+  }
+  if (!LOOPBACK.test(to.hostname)) return { href: url, own: false };
+  const port = Number(to.port) || (to.protocol === 'https:' ? 443 : 80);
+  if (port === viewer.port) {
+    return { href: `${viewer.origin}${to.pathname}${to.search}${to.hash}`, own: true };
+  }
+  return { href: viewer.remote ? null : url, own: false };
+}
+
 export interface Size {
   width: number;
   height: number;

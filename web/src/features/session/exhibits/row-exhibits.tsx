@@ -1,5 +1,6 @@
 import type { Item } from '@shared/types';
 import { useState } from 'react';
+import { OutLink } from '@/components/out-link';
 import { Button } from '@/components/ui/button';
 import { fileUrl, hostOf, isHttpUrl } from '@/lib/files';
 import { bytes } from '@/lib/format';
@@ -80,15 +81,7 @@ export function LinkExhibit({ item, hidden }: { item: Item; hidden: boolean }) {
     <ExhibitFigure item={item} hidden={hidden}>
       <ExhibitRow
         item={item}
-        title={
-          isHttpUrl(url) ? (
-            <a href={url} target="_blank" rel="noopener noreferrer">
-              {name}
-            </a>
-          ) : (
-            name
-          )
-        }
+        title={isHttpUrl(url) ? <OutLink url={url}>{name}</OutLink> : name}
         fine={url ? <span>{hostOf(url)}</span> : null}
       />
     </ExhibitFigure>

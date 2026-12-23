@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { fileUrl, hostOf, isHttpUrl, thumbSize } from './files';
+import { fileUrl, hostOf, isHttpUrl, linkFor, thumbSize, type Viewer } from './files';
 
 describe('fileUrl', () => {
   test('encodes each segment of the key but keeps the slashes', () => {
@@ -19,6 +19,50 @@ describe('isHttpUrl', () => {
     expect(isHttpUrl('file:///etc/passwd')).toBe(false);
     expect(isHttpUrl('')).toBe(false);
     expect(isHttpUrl(null)).toBe(false);
+  });
+});
+
+describe('linkFor', () => {
+  const phone: Viewer = { remote: true, origin: 'https://mac.example.ts.net', port: 4747 };
+  const mac: Viewer = { remote: false, origin: 'http://127.0.0.1:4747', port: 4747 };
+
+  test('this Vitrine’s own page on the Mac opens on the address the reader came by', () => {
+    for (const host of ['localhost', '127.0.0.1', 'LOCALHOST', '[::1]']) {
+      expect(linkFor(`http://${host}:4747/s/abc?tab=plan#top`, phone)).toEqual({
+        href: 'https://mac.example.ts.net/s/abc?tab=plan#top',
+        own: true,
+      });
+    }
+    expect(linkFor('http://localhost:4747/s/abc', mac)?.href).toBe('http://127.0.0.1:4747/s/abc');
+  });
+
+  test('a path that looks like a host stays on that address', () => {
+    expect(linkFor('http://localhost:4747//example.com/x', phone)?.href).toBe(
+      'https://mac.example.ts.net//example.com/x',
+    );
+  });
+
+  test('another port of the Mac opens only there', () => {
+    for (const url of [
+      'http://localhost:3000/cart',
+      'http://shop.localhost:3000',
+      'http://127.0.0.1/',
+    ]) {
+      expect(linkFor(url, phone)).toEqual({ href: null, own: false });
+      expect(linkFor(url, mac)).toEqual({ href: url, own: false });
+    }
+  });
+
+  test('with the port not known, no loopback link is taken for its own', () => {
+    expect(linkFor('http://localhost:4747/s/abc', { ...phone, port: null })?.href).toBeNull();
+  });
+
+  test('any other address is left as it is; what is not http is no link', () => {
+    const pull = 'https://github.com/example/shop/pull/7';
+    expect(linkFor(pull, phone)).toEqual({ href: pull, own: false });
+    expect(linkFor('http://localhost.example.com:4747/', phone)?.own).toBe(false);
+    expect(linkFor('javascript:alert(1)', phone)).toBeNull();
+    expect(linkFor(null, phone)).toBeNull();
   });
 });
 

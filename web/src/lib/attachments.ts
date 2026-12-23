@@ -10,6 +10,14 @@ export const ATTACH_MAX = 10 * 1024 * 1024;
 
 export const tooBig = (bytes: number): boolean => bytes > ATTACH_MAX;
 
+/**
+ * Whether a failed upload may go through when it is tried again: the connection or the server
+ * failed (no status, 408, 429, 5xx). A file the server refused, too large or of another kind,
+ * would be refused again.
+ */
+export const uploadAgain = (error: { status?: number }): boolean =>
+  !error.status || error.status === 408 || error.status === 429 || error.status >= 500;
+
 /** A size as people read it. */
 export function sizeWords(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

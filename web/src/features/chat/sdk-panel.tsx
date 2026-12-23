@@ -4,6 +4,7 @@
 import type { HostedSession } from '@shared/types';
 import { Copy, MessageSquareCode, SquareTerminal, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { isPairedDevice } from '@/features/remote/caller';
 import { copyText } from '@/features/terminal/clipboard';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { RUNS_IN } from '@/lib/glossary-terminal';
@@ -26,7 +27,8 @@ export function SdkPanel({
   className?: string;
 }) {
   const command = continueCommand(session);
-  const here = switchEntry(session, { daemon });
+  // Only the Mac may move a session between the two kinds (src/server/mac-only.ts).
+  const here = isPairedDevice() ? null : switchEntry(session, { daemon });
   return (
     <section
       aria-label={RUNS_IN.sdk}
@@ -43,19 +45,23 @@ export function SdkPanel({
       <div className="grid min-w-0 flex-1 gap-1">
         <p className="font-medium">{RUNS_IN.sdk}</p>
         <p className="text-muted-foreground">{RUNS_IN.about}</p>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Button
-            variant="outline"
-            size="xs"
-            className="pointer-coarse:h-11"
-            data-sdk-in-terminal=""
-            disabled={Boolean(here.disabled)}
-            onClick={onContinue}
-          >
-            <SquareTerminal aria-hidden="true" /> {here.label}
-          </Button>
-          {here.disabled && <span className="text-muted-foreground text-xs">{here.disabled}</span>}
-        </div>
+        {here && (
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Button
+              variant="outline"
+              size="xs"
+              className="pointer-coarse:h-11"
+              data-sdk-in-terminal=""
+              disabled={Boolean(here.disabled)}
+              onClick={onContinue}
+            >
+              <SquareTerminal aria-hidden="true" /> {here.label}
+            </Button>
+            {here.disabled && (
+              <span className="text-muted-foreground text-xs">{here.disabled}</span>
+            )}
+          </div>
+        )}
         {command && (
           <div className="mt-1 grid gap-1.5" data-sdk-continue="">
             <p className="text-muted-foreground">{RUNS_IN.continueOutside}</p>

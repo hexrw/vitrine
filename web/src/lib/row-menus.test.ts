@@ -89,6 +89,16 @@ describe('an Inbox row’s menu', () => {
     expect(ids(menu)).toEqual(['open', 'go', 'read', 'dismiss', 'copy']);
   });
 
+  test('on a paired device remote access’s own notices cannot be dismissed; others can', () => {
+    const offered = (kind: string, away: boolean) =>
+      ids(
+        inboxMenu({ kind, readAt: null, about }, { open: false, path: null, kind: 'Kind', away }),
+      ).includes('dismiss');
+    expect(offered('remote-access', true)).toBe(false);
+    expect(offered('remote-access', false)).toBe(true);
+    expect(offered('note', true)).toBe(true);
+  });
+
   test('read and open, about something gone: Mark unread, Close it, no way there', () => {
     const menu = inboxMenu(
       { kind: 'note', readAt: 5, about },
@@ -169,6 +179,27 @@ describe('a To do row’s menu', () => {
       place: 'session',
     });
     expect(ids(menu)).toEqual(['close', 'drop', 'copyText']);
+  });
+});
+
+describe('Open the link, by who reads it', () => {
+  const phone = { remote: true, origin: 'https://mac.example.ts.net', port: 4747 };
+  const mac = { remote: false, origin: 'http://localhost:4747', port: 4747 };
+  const offers = (where: string, viewer: typeof phone) =>
+    ids(
+      todoMenu(todo({ where }, 'h1'), {
+        view: 'open',
+        selected: false,
+        history: false,
+        busy: false,
+        viewer,
+      }),
+    ).includes('link');
+  test('a dev server’s address on the Mac is not offered on a paired device', () => {
+    expect(offers('http://localhost:3000/cart', phone)).toBe(false);
+    expect(offers('http://localhost:3000/cart', mac)).toBe(true);
+    expect(offers('http://localhost:4747/s/abc', phone)).toBe(true);
+    expect(offers('https://example.com/pull/7', phone)).toBe(true);
   });
 });
 

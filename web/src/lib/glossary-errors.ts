@@ -121,6 +121,8 @@ export const ERRORS = {
     title: 'Reconnecting to Vitrine’s server',
     hint: 'What is on this page stays; it catches up once the server is back.',
     long: 'Still not answering. If the server stopped, start it with vitrine serve.',
+    /** The same on a paired device, whose reader has no terminal on the Mac at hand. */
+    longOnDevice: 'Still not answering. The Mac may be asleep, or Vitrine stopped.',
     back: 'Back in touch with the server',
     updated: 'Vitrine was updated',
     updatedHint: 'Reload to get the new version.',

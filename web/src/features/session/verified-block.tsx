@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import { toast } from 'sonner';
 import { useVerdict } from '@/api/checks';
 import { CopyButton } from '@/components/copy-button';
+import { OutLink } from '@/components/out-link';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
@@ -60,15 +61,14 @@ const isUrl = (text: string) => /^https?:\/\/\S+$/i.test(text.trim());
 /** Where it was checked: a link when it is a web address. */
 function Place({ at }: { at: string }) {
   return isUrl(at) ? (
-    <a
-      href={at.trim()}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex min-w-0 max-w-full items-center gap-1 break-all text-link no-underline hover:underline"
+    <OutLink
+      url={at.trim()}
+      className="inline-flex min-w-0 max-w-full items-center gap-1 break-all"
+      linkClassName="text-link no-underline hover:underline"
+      icon={<ExternalLink aria-hidden="true" className="size-3 shrink-0" />}
     >
       {at.trim()}
-      <ExternalLink aria-hidden="true" className="size-3 shrink-0" />
-    </a>
+    </OutLink>
   ) : (
     <code className="break-all font-mono text-xs">{at}</code>
   );

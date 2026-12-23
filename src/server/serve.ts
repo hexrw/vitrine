@@ -52,6 +52,7 @@ import { ChangeHub, createApp } from './app.ts';
 import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
 import { ChatLive } from './chat-live.ts';
 import { isChatStream, longRequest } from './chat-routes.ts';
+import { compressor } from './compress.ts';
 import {
   answerWhileOn,
   endedAnswer,
@@ -569,6 +570,7 @@ export function serve({
       }
     }
   };
+  const compress = compressor();
   const server: Bun.Server<BridgeSocket> = Bun.serve({
     hostname: host,
     port,
@@ -581,8 +583,11 @@ export function serve({
       const caller = verdictOf(req, () => null);
       const answer = route(req, srv);
       // A WebSocket upgrade answers nothing here; the bridge holds the socket (terminals.ts).
-      if (caller.kind !== 'device' || answer === undefined) return answer;
-      return forDevice(caller.device, req, answer);
+      if (caller.kind === 'local' || answer === undefined) return answer;
+      // Beyond this machine what is sent is made smaller first, so that forDevice still holds the
+      // body that goes out.
+      const sent = compress(req, answer);
+      return caller.kind === 'device' ? forDevice(caller.device, req, sent) : sent;
     },
   });
   /** Where a request the gate let in goes. */

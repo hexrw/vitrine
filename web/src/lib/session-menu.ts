@@ -115,7 +115,7 @@ export interface SessionMenuContext {
    * its terminal is fitted now; the entry shows while the terminal is in view and running.
    */
   phoneFit?: { fitted: boolean } | null;
-  /** This page is a paired device's: what is chosen only at the Mac says so. */
+  /** This page is a paired device's: what only the Mac may do is left out, or says so. */
   away?: boolean;
   /** Sessions can run through the Agent SDK (the setting sdkSessions). */
   sdkOn?: boolean;
@@ -256,7 +256,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           (c) => c.entry,
         )),
     // The same Claude session back in a terminal; the way out of one is in Open elsewhere.
-    archived || !noTerminal(s) ? null : switchEntry(s, ctx),
+    archived || !noTerminal(s) || ctx.away ? null : switchEntry(s, ctx),
     // organise
     { id: 'rename', label: TERMINAL.rename, group: 'organise', shortcut: 'terminals.rename' },
     // Its icon belongs to its Claude session, which a record not started yet does not have.
@@ -324,7 +324,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
     // destructive, last: Remove terminal takes the terminal; then, behind a separator of its own,
     // an archived one can go for good, with all Vitrine holds of it
     { id: 'remove', label: TERMINAL.removeEntry, group: 'danger', note: TERMINAL.removeNote },
-    archived
+    archived && !ctx.away
       ? {
           id: 'removeForGood',
           label: REMOVE_FOR_GOOD.entry,
@@ -401,7 +401,7 @@ function openElsewhere(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
     s.project
       ? { id: 'project', label: ROW_MENU.openIn.project, name: ROW_MENU.openProject, group: 'open' }
       : null,
-    isArchived(s) || noTerminal(s) ? null : switchEntry(s, ctx),
+    isArchived(s) || noTerminal(s) || ctx.away ? null : switchEntry(s, ctx),
   ];
   return {
     id: 'openElsewhere',
@@ -612,7 +612,7 @@ export type ChoiceAction =
  */
 export function choiceMenu(
   sessions: readonly HostedSession[],
-  ctx: { daemon: boolean; groups?: GroupChoices },
+  ctx: { daemon: boolean; groups?: GroupChoices; away?: boolean },
 ): MenuEntry<ChoiceAction>[] {
   const live = sessions.filter((s) => !isArchived(s));
   const archived = sessions.length - live.length;
@@ -656,7 +656,7 @@ export function choiceMenu(
       shortcut: 'terminals.choose',
     },
     { id: 'clear', label: LIFECYCLE.clearSelection, group: 'organise' },
-    archived > 0
+    archived > 0 && !ctx.away
       ? {
           id: 'removeForGoodAll',
           label: REMOVE_FOR_GOOD.actionMany(archived),

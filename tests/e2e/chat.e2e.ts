@@ -1708,6 +1708,49 @@ function switchAndEnter([title, when]: [string, 'now' | 'frame']) {
   else requestAnimationFrame(enter);
 }
 
+test('an upload that fails offers Try again; Remove stops one that is still going', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const hosted = await hostedWith(page, 'Barley', (base) => commands(base, 'barley', 2));
+  try {
+    let answer: 'fail' | 'pass' | 'hold' = 'fail';
+    await page.route('**/chat/attachments', async (route) => {
+      if (answer === 'fail') return route.abort('connectionreset');
+      // Held: no answer comes, as on a slow line.
+      if (answer === 'pass') return route.fallback();
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const attached = chat.getByRole('list', { name: 'Attached to this message' });
+    const pick = async (name: string) => {
+      const chooser = page.waitForEvent('filechooser');
+      await chat.getByRole('button', { name: 'Attach a file' }).click();
+      await (await chooser).setFiles([
+        { name, mimeType: 'text/markdown', buffer: Buffer.from('# Notes') },
+      ]);
+    };
+    await pick('notes.md');
+    await expect(attached.locator('[data-attached="failed"]')).toContainText('Not attached');
+    answer = 'pass';
+    await attached.getByRole('button', { name: 'Try again: notes.md' }).click();
+    await expect(attached.locator('[data-attached="ready"]')).toHaveCount(1);
+    // One that is still going: Remove aborts its request.
+    answer = 'hold';
+    await pick('slow.md');
+    await expect(attached.locator('[data-attached="adding"]')).toHaveCount(1);
+    const stopped = page.waitForEvent('requestfailed', (r) =>
+      r.url().endsWith('/chat/attachments'),
+    );
+    await attached.getByRole('button', { name: 'Remove slow.md' }).click();
+    await stopped;
+    await expect(attached.locator('[data-attached]')).toHaveCount(1);
+  } finally {
+    await hosted.remove();
+  }
+});
+
 test('a draft stays: its text, caret and files kept per session through Terminal, another session, the sidebar hidden and a reload; gone once sent or cleared', async ({
   page,
 }) => {

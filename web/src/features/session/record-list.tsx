@@ -4,6 +4,7 @@ import { Check, RotateCcw } from 'lucide-react';
 import { DraftBlock } from '@/components/draft-block';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
 import { Button } from '@/components/ui/button';
+import { viewer } from '@/features/remote/caller';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
@@ -266,6 +267,7 @@ export function RecordList({
         history: null,
         busy: todo?.busy === item.record.id,
         place: 'session',
+        viewer: viewer(),
       }),
       'todo',
       modes.ctx,

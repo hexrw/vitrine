@@ -10,12 +10,24 @@ import {
   sizeWords,
   tooBig,
   turned,
+  uploadAgain,
   withAttachments,
   withImages,
 } from './attachments';
 import { BOX } from './glossary-chat';
 
 const path = (name: string) => `/Users/me/vitrine/data/attachments/h-1/${name}`;
+
+describe('uploadAgain', () => {
+  test('the connection or the server failed: Try again', () => {
+    for (const status of [undefined, 0, 408, 429, 500, 502, 504]) {
+      expect(uploadAgain({ status })).toBe(true);
+    }
+  });
+  test('the server refused the file: the same file would be refused again', () => {
+    for (const status of [400, 403, 404, 413, 415]) expect(uploadAgain({ status })).toBe(false);
+  });
+});
 
 describe('attachments', () => {
   test('sent as @path after what is written, then a space; a path with a space quoted; alone they are the prompt', () => {

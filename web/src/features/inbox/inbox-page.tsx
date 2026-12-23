@@ -44,6 +44,7 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { isPairedDevice } from '@/features/remote/caller';
 import { Chips } from '@/features/session/insights/parts';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { copyText } from '@/features/terminal/clipboard';
@@ -54,6 +55,7 @@ import { phoneNow } from '@/hooks/use-phone';
 import { clockTime, stamp } from '@/lib/format';
 import { INBOX, INBOX_PAGE, kindLabel } from '@/lib/glossary-inbox';
 import { ROW_MENU } from '@/lib/glossary-menus';
+import { REMOTE } from '@/lib/glossary-remote';
 import {
   appPath,
   filterInbox,
@@ -63,7 +65,7 @@ import {
   namedLines,
   stepTo,
 } from '@/lib/inbox';
-import { canMute, type InboxAction, inboxMenu } from '@/lib/inbox-menu';
+import { canDismiss, canMute, type InboxAction, inboxMenu } from '@/lib/inbox-menu';
 import { menuIn, pageShows } from '@/lib/modes';
 import { focusAfter } from '@/lib/row-menu';
 import { UNDO_TOAST_MS } from '@/lib/swipe';
@@ -143,6 +145,7 @@ function InboxRowMenu({
               open: isOpen(n),
               path: appPath(n.about?.path),
               kind: kindLabel(n.kind),
+              away: isPairedDevice(),
             }),
             'inbox',
             modes.ctx,
@@ -211,8 +214,11 @@ function Row({
   const lines = namedLines(n);
   const kind = kindLabel(n.kind);
   // On a phone a swipe to the left dismisses it; the toast's Undo brings it back.
+  const dismissible = canDismiss(n.kind, isPairedDevice());
   const swipe = useRowSwipe(
-    { label: INBOX.dismiss, icon: X, acts: true, run: () => actions.dismiss(n) },
+    dismissible
+      ? { label: INBOX.dismiss, icon: X, acts: true, run: () => actions.dismiss(n) }
+      : null,
     menu.triggers(n),
   );
   return (
@@ -335,10 +341,12 @@ function Row({
                     {n.readAt ? <Mail aria-hidden="true" /> : <MailOpen aria-hidden="true" />}
                     {n.readAt ? INBOX.markUnread : INBOX.markRead}
                   </Button>
-                  <Button size="sm" variant="secondary" onClick={() => actions.dismiss(n)}>
-                    <X aria-hidden="true" />
-                    {INBOX.dismiss}
-                  </Button>
+                  {dismissible && (
+                    <Button size="sm" variant="secondary" onClick={() => actions.dismiss(n)}>
+                      <X aria-hidden="true" />
+                      {INBOX.dismiss}
+                    </Button>
+                  )}
                   {canMute(n.kind) && (
                     <Button size="sm" variant="ghost" onClick={() => actions.mute(n)}>
                       <BellOff aria-hidden="true" />
@@ -358,16 +366,18 @@ function Row({
           >
             {clockTime(n.latestAt)}
           </time>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="pointer-coarse:size-11"
-            aria-label={`${INBOX.dismiss}: ${n.title}`}
-            title={INBOX.dismiss}
-            onClick={() => actions.dismiss(n)}
-          >
-            <X aria-hidden="true" />
-          </Button>
+          {dismissible && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="pointer-coarse:size-11"
+              aria-label={`${INBOX.dismiss}: ${n.title}`}
+              title={INBOX.dismiss}
+              onClick={() => actions.dismiss(n)}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          )}
           <MoreButton
             name={n.title}
             expanded={menu.isOpenFor(n)}
@@ -469,6 +479,10 @@ export function InboxPage() {
     goTo,
     read,
     dismiss: (n) => {
+      if (!canDismiss(n.kind, isPairedDevice())) {
+        toast(REMOTE.dismissOnMac, { id: 'inbox' });
+        return;
+      }
       const after = focusAfter(ids, [n.id]);
       const hadFocus = focusedRow() === n.id;
       dismiss.mutate([n.id], {
@@ -509,7 +523,8 @@ export function InboxPage() {
       toast(INBOX.nothingRead, { id: 'inbox' });
       return;
     }
-    const gone = all.filter((n) => n.readAt !== null);
+    // Those the server leaves on a paired device are not brought back either.
+    const gone = all.filter((n) => n.readAt !== null && canDismiss(n.kind, isPairedDevice()));
     dismiss.mutate(null, {
       onError: failed,
       onSuccess: ({ changed }) =>
