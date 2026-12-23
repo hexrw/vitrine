@@ -100,7 +100,18 @@ Diagrams are drawn by Mermaid in the browser. The command does not check the syn
 
 ## Sessions Vitrine runs
 
-Some sessions run in terminals Vitrine keeps (`$VITRINE_TERMINAL` is set inside one). `vitrine session list` shows them: id, state or Claude's status, folder. The other `vitrine session` commands start, type into and stop sessions; use them only when the user asks for exactly that, and never on the session you are in.
+Some sessions run in terminals Vitrine keeps (`$VITRINE_TERMINAL` is set inside one). `vitrine session list` shows them: id, state or Claude's status, folder. The other `vitrine session` commands start, type into and stop sessions; use them only when the user asks for exactly that, and never on the session you are in, except these two.
+
+### Ending your own session
+
+Only when the user tells you to ("wrap up and archive", "go to sleep when you are done"), never on your own judgment and never from a subagent. Finish first: the work, its records, the summary. Then run one of these as the last thing and end your turn:
+
+```sh
+vitrine session archive --why "Coupon form shipped, pull request merged"   # out of the list; the user gets the why
+vitrine session sleep                                                      # its process closes; opening it resumes it
+```
+
+Type them as written, `--why` first and no ids: these forms run without a permission prompt. Vitrine does it once your turn has ended; a prompt that comes first cancels it, and so does `--cancel`. Archiving drops your open questions and action items and is refused while a question is open (settle it, or `--anyway`), a wake-up is pending (`vitrine wake --cancel all`) or a compaction is scheduled (`vitrine compact --cancel`). Sleeping keeps all three. In a session Vitrine does not run, or with the setting off, both are refused: tell the user, and stop there.
 
 ## Heavy commands
 

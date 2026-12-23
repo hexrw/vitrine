@@ -287,6 +287,33 @@ test('its header names the permission mode and the model, and changes them', asy
   });
 });
 
+test('at 1440 with the sidebar open, its header shows a title of 40 characters whole', async ({
+  page,
+}) => {
+  const title = 'Round the totals once at the end of cart';
+  expect(title).toHaveLength(40);
+  await onOwnSession(page, title, async () => {
+    await say(page, 'hello');
+    const bar = page.locator('[data-terminal-bar]');
+    // The sidebar is open: the bar has no switcher, and is narrower than the window by the list.
+    await expect(page.locator('[data-terminal-bar] [data-switcher-title]')).toHaveCount(0);
+    await expect(bar.locator('[data-sdk-control="mode"]')).toBeVisible();
+    // Folded, the model is still in the button's name and tooltip.
+    await expect(bar.locator('[data-sdk-control="model"]')).toBeHidden();
+    await expect(bar.locator('[data-sdk-controls]')).toHaveAttribute(
+      'title',
+      'Permission mode: Ask first, Model: Haiku 5.5',
+    );
+    const shown = bar.locator('[data-terminal-title]');
+    await expect(shown).toHaveText(title);
+    await expect
+      .poll(() => shown.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(0);
+    // One row: nothing in the bar is taller than it, and nothing pushes it sideways.
+    expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  });
+});
+
 test('its / menu lists the commands it said it has, without a terminal’s', async ({ page }) => {
   await onOwnSession(page, 'sdk-commands', async () => {
     const box = page.locator('[data-chat-view] [data-chat-input]');
@@ -390,6 +417,9 @@ test('an MCP server’s question is a card: its form, no time limit, an address'
       'href',
       'https://shop.example.com/sign-in',
     );
+    await expect(
+      card.getByRole('button', { name: 'Cancel the request' }),
+    ).toHaveAccessibleDescription('The tool is told you gave no answer');
     await card.getByRole('button', { name: 'Decline' }).click();
     await expect(rows).toContainText('elicited: {"action":"decline"}');
   });
@@ -403,6 +433,8 @@ test.describe('on a phone', () => {
   }) => {
     await onOwnSession(page, 'sdk-elicit-phone', async () => {
       await page.setViewportSize({ width: 393, height: 852 });
+      // The phone's page draws the box again: what is typed before that goes with the old one.
+      await expect(page.locator('[data-session-menu]')).toBeVisible();
       const chat = page.locator('[data-chat-view]');
       const line = chat.locator('[data-card-line]');
       const sheet = page.locator('[data-card-sheet="open"]');
@@ -421,7 +453,13 @@ test.describe('on a phone', () => {
       await expect(sheet).toHaveCount(0);
       await line.tap();
       await expect(sheet.getByRole('textbox', { name: 'How many' })).toHaveValue('3');
-      const send = sheet.locator('[data-card-footer]').getByRole('button', { name: 'Send' });
+      const footer = sheet.locator('[data-card-footer]');
+      // Beside Later, which puts the sheet away, the button that answers says so.
+      await expect(footer.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
+      await expect(
+        footer.getByRole('button', { name: 'Cancel the request' }),
+      ).toHaveAccessibleDescription('The tool is told you gave no answer');
+      const send = footer.getByRole('button', { name: 'Send' });
       await expect(send).toBeInViewport();
       await send.tap();
       await expect(chat.locator('[data-chat-rows]')).toContainText(

@@ -24,6 +24,8 @@ Each routine has **Run now**, **Pause**, **Resume**, **Edit…**, **Delete…** 
 
 A routine that failed three runs in a row pauses itself and waits for you.
 
+Its prompt may end with "archive yourself when you are done": the session then [archives itself](../sessions/archive-and-bring-back.md) once its turn has ended.
+
 ## Proposed by a session
 
 Sessions and the helper may only propose a routine: it shows **Proposed by a session** with **Accept** and **Decline**. It runs only once you accept it.

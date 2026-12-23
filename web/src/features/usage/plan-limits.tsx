@@ -22,6 +22,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
+import { isPairedDevice } from '@/features/remote/caller';
 import { useNow } from '@/hooks/use-now';
 import { clockTime } from '@/lib/format';
 import { USAGE } from '@/lib/glossary-usage';
@@ -200,7 +201,7 @@ function AccountGroups({ data }: { data: PlanLimitsResponse }) {
                 {readText(a.readAt, data.now)}
                 {a.source === 'file' && `, ${words.fromFile}`}
               </span>
-              {!a.active && (
+              {!a.active && !isPairedDevice() && (
                 <Button
                   variant="ghost"
                   size="xs"

@@ -1,36 +1,47 @@
-// The Scheduled block of a session's page (docs/scheduling.md): each wake-up the session asked for
+// The Scheduled block of a session's page (docs/scheduling.md): first the sleep or the archive it
+// asked for itself and waits for its turn to end (docs/sessions.md, "A session ends itself"), with
+// Cancel; then each wake-up the session asked for
 // and still has pending, with its time, its note, who set it and when, how it will wake and what
 // that will re-read, and its two actions as visible buttons: Wake now and Cancel. Under them, its
 // carry-ons after the Mac slept: a held one's words with its Carry on button, and those typed in
 // the last week. Nothing when it has none. The wake-ups' actions are in the session's menus and the
 // palette on the Sessions page too.
-import type { CarryOnView, WakeUpView } from '@shared/types';
-import { AlarmClock, MoonStar } from 'lucide-react';
+import type { CarryOnView, SelfControlView, WakeUpView } from '@shared/types';
+import { AlarmClock, Archive, Moon, MoonStar } from 'lucide-react';
 import { toast } from 'sonner';
-import { useWakeUpAction } from '@/api/lifecycle';
+import { useCancelSelfControl, useWakeUpAction } from '@/api/lifecycle';
 import { Button } from '@/components/ui/button';
 import { useNow } from '@/hooks/use-now';
 import { carryOnLine } from '@/lib/after-sleep';
 import { ago, clockTime } from '@/lib/format';
-import { AFTER_SLEEP, WAKE_UP } from '@/lib/glossary-terminal';
+import { AFTER_SLEEP, SELF_CONTROL, WAKE_UP } from '@/lib/glossary-terminal';
+import { selfControlLine } from '@/lib/self-control';
 import { cn } from '@/lib/utils';
 import { costSentence, inWords, stateWords, whenWords } from '@/lib/wake-ups';
 import { useCarryOnAction } from './use-carry-on';
 
 export function ScheduledBlock({
+  selfControl,
   wakeUps,
   carryOns,
 }: {
+  selfControl?: SelfControlView | null | undefined;
   wakeUps: readonly WakeUpView[] | undefined;
   carryOns?: readonly CarryOnView[] | undefined;
 }) {
   const now = useNow();
   const act = useWakeUpAction();
   const carry = useCarryOnAction();
+  const undo = useCancelSelfControl();
   const wakes = wakeUps ?? [];
   const carried = carryOns ?? [];
-  if (wakes.length === 0 && carried.length === 0) return null;
+  if (!selfControl && wakes.length === 0 && carried.length === 0) return null;
   const carryOn = (c: CarryOnView) => carry.run(c.id);
+  const cancelSelf = (asked: SelfControlView) =>
+    undo.mutate(asked.id, {
+      onSuccess: () => toast.success(SELF_CONTROL.cancelled[asked.action]),
+      onError: (error) => toast.error(`${SELF_CONTROL.failed}: ${error.message}`),
+    });
   const run = (w: WakeUpView, action: 'now' | 'cancel') =>
     act.mutate(
       { id: w.id, action },
@@ -46,6 +57,31 @@ export function ScheduledBlock({
         {WAKE_UP.scheduled}
       </h2>
       <ul className="mt-3 grid gap-3">
+        {selfControl && (
+          <li data-self-control={selfControl.action} className="grid gap-1">
+            <p className="flex items-start gap-2 text-sm">
+              {selfControl.action === 'archive' ? (
+                <Archive aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              ) : (
+                <Moon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              )}
+              <span className="font-medium">{selfControlLine(selfControl)}</span>
+            </p>
+            <p className="text-muted-foreground text-xs">
+              {SELF_CONTROL.asked(ago(selfControl.at, now))} · {SELF_CONTROL.note}
+            </p>
+            <div className="mt-1 flex gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={undo.isPending}
+                onClick={() => cancelSelf(selfControl)}
+              >
+                {SELF_CONTROL.cancel[selfControl.action]}
+              </Button>
+            </div>
+          </li>
+        )}
         {[...wakes]
           .sort((a, b) => a.at - b.at)
           .map((w) => {

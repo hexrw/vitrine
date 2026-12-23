@@ -3,8 +3,10 @@ import { Download, ExternalLink } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { KindIcon } from '@/components/kind-icon';
 import { Button } from '@/components/ui/button';
-import { fileUrl, hostOf, isHttpUrl } from '@/lib/files';
+import { linkHere } from '@/features/remote/caller';
+import { fileUrl, hostOf } from '@/lib/files';
 import { bytes, clock } from '@/lib/format';
+import { REMOTE } from '@/lib/glossary-remote';
 import { groupOf, KIND_LABEL } from '@/lib/kinds';
 import { DiagramView } from './exhibits/diagram-exhibit';
 import { TextCard } from './exhibits/text-exhibit';
@@ -39,10 +41,9 @@ function VideoView({ item }: { item: Item }) {
 /** A link or a file has nothing to show here but where it goes. */
 function Elsewhere({ item }: { item: Item }) {
   const link = item.kind === 'link';
+  const seen = link ? linkHere(item.url) : null;
   const href = link
-    ? isHttpUrl(item.url)
-      ? item.url
-      : null
+    ? (seen?.href ?? null)
     : item.objectKey
       ? fileUrl(item.objectKey, { download: true })
       : null;
@@ -53,6 +54,7 @@ function Elsewhere({ item }: { item: Item }) {
         <p className="break-all text-muted-foreground text-sm">
           {link ? (item.url ?? '') : item.size !== null ? bytes(item.size) : KIND_LABEL[item.kind]}
         </p>
+        {seen && !seen.href && <p className="text-sm">{REMOTE.linkOnMac}</p>}
         {href && (
           <Button asChild size="sm">
             <a

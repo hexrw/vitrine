@@ -20,10 +20,16 @@ A paired device works on your sessions as if it sat at the Mac, with your rights
 
 - Turn remote access on or off, pair a device or revoke one.
 - Open the vault, the store and backups, hooks, the Skills page, the heavy slot's setup or the logins in Connections.
+- Remove a session or a ticket for good.
+- Move a session between a terminal and running without one.
+- Drop a Claude account's last reading on Usage, or dismiss remote access's own notices in the Inbox.
 - Change the Mac-only settings: on the device they show read-only, marked **only on the Mac**.
+
+What only the Mac can do is left out of the device's menus. If a page asks for it all the same, the answer is "Only on the Mac."
 
 ## Good to know
 
+- Notifications show on the Mac only. The device shows none, so look at **Inbox** and **To do** there.
 - The phone never resizes the Mac's terminal unless you choose **Fit to this phone**. It goes back to the Mac's size when you choose **Back to the Mac’s size**, leave the terminal, or someone types or resizes it at the Mac ([Vitrine on a phone](vitrine-on-a-phone.md)).
 - A session has one input box. If text was typed in its terminal on the Mac and not sent, what you send from the phone is added to it and both go together. The chat box warns you before sending; clear that text on the Mac first to keep them apart.
 - Everything a device changes is listed under it in the Mac's Settings, **What it changed**, and the last 20 sessions whose terminal or chat it opened under **What it opened**.

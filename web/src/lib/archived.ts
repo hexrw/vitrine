@@ -19,6 +19,7 @@ export function archivedWhyWords(
       : ARCHIVED.by.untouchedLong;
   }
   if (s.archivedWhy === 'gone') return ARCHIVED.by.gone;
+  if (s.archivedWhy === 'self') return ARCHIVED.by.self;
   return ARCHIVED.by.owner;
 }
 

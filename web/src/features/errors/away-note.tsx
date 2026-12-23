@@ -7,6 +7,7 @@ import { Loader2, RefreshCw, Wifi, X } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useConnection } from '@/api/live';
 import { Button } from '@/components/ui/button';
+import { isPairedDevice } from '@/features/remote/caller';
 import { ERRORS } from '@/lib/glossary-errors';
 import { newerBuild } from './view';
 
@@ -56,7 +57,10 @@ export function AwayNote(): ReactNode {
     phase === 'away'
       ? { title: ERRORS.away.title, hint: ERRORS.away.hint }
       : phase === 'long'
-        ? { title: ERRORS.away.title, hint: ERRORS.away.long }
+        ? {
+            title: ERRORS.away.title,
+            hint: isPairedDevice() ? ERRORS.away.longOnDevice : ERRORS.away.long,
+          }
         : phase === 'back'
           ? { title: ERRORS.away.back, hint: null }
           : phase === 'updated'

@@ -22,6 +22,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { isPairedDevice } from '@/features/remote/caller';
 import { REMOVE_FOR_GOOD as W } from '@/lib/glossary';
 
 export function WorkItemMenu({ id, itemKey }: { id: string; itemKey: string }) {
@@ -37,6 +38,8 @@ export function WorkItemMenu({ id, itemKey }: { id: string; itemKey: string }) {
       },
       onError: (error) => toast.error(W.workItemFailed, { description: error.message }),
     });
+  // Nothing is removed for good from a paired device (src/server/mac-only.ts).
+  if (isPairedDevice()) return null;
   return (
     <>
       <DropdownMenu>

@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { useCloseTodo, useReopen } from '@/api/todo';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { openLink } from '@/features/remote/caller';
 import { phoneNow } from '@/hooks/use-phone';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { UNDO } from '@/lib/glossary-todo';
@@ -114,7 +115,7 @@ export function useTodoRun(change: TodoChange): TodoRunner {
         return;
       case 'link': {
         const url = r.kind === 'action' ? whereLink(r.where) : null;
-        if (url) window.open(url, '_blank', 'noopener,noreferrer');
+        if (url) openLink(url);
         return;
       }
       case 'close':

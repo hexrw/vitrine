@@ -8,6 +8,7 @@ import type {
   HostedCompactRequest,
   HostedSession,
   HostedSessionResponse,
+  SelfControlResponse,
   SessionLeftoversResponse,
   SessionRemovalResponse,
   WakeUpResponse,
@@ -156,6 +157,22 @@ export function useCarryOn() {
     onSuccess: (r) => {
       if (r.session) patchList(client, r.session);
     },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: HOSTED_KEY });
+      void client.invalidateQueries({ queryKey: ['session'] });
+    },
+  });
+}
+
+/**
+ * Takes back the sleep or the archive a session asked for itself, before its turn has ended
+ * (docs/sessions.md, "A session ends itself").
+ */
+export function useCancelSelfControl() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      hostedApi<SelfControlResponse>(`/self-control/${encodeURIComponent(id)}/cancel`, post()),
     onSettled: () => {
       void client.invalidateQueries({ queryKey: HOSTED_KEY });
       void client.invalidateQueries({ queryKey: ['session'] });

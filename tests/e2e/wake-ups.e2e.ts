@@ -3,7 +3,10 @@
 // pending wake-up shows on its row and in its bar with its time and what it will re-read at list
 // price; Cancel from the row's menu with the mouse and with the keys; and a due wake-up wakes the
 // session and types its note, marked as its own, the server's clock moved forward through its test
-// clock (clock-skew) rather than waited for.
+// clock (clock-skew) rather than waited for. And a session that archives itself
+// (`vitrine session archive`, docs/sessions.md, "A session ends itself"): shown while its turn runs,
+// taken back from the row's menu and on its page, then done once the turn has ended, with one
+// notification in the Inbox.
 import { execFile } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -239,6 +242,104 @@ test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due o
     expect(problems).toEqual([]);
   } finally {
     writeFileSync(skew, '0');
+    await s.remove(made.id);
+  }
+});
+
+test('a session archives itself: shown while its turn runs, Cancel, then archived with a notification', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const s = await api(page);
+  const root = dirname(dirname(s.shop));
+  // The fake claude's turn is waited out.
+  test.setTimeout(120_000);
+  const claudeId = 'e2ec0e7e-0000-4000-8000-0000000000b2';
+  const folder = join(root, 'claude', 'projects', s.shop.replace(/[^A-Za-z0-9-]/g, '-'));
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(
+    join(folder, `${claudeId}.jsonl`),
+    `${JSON.stringify({
+      type: 'user',
+      sessionId: claudeId,
+      cwd: s.shop,
+      isSidechain: false,
+      timestamp: new Date(Date.now() - 60_000).toISOString(),
+      promptSource: 'typed',
+      origin: { kind: 'human' },
+      message: { role: 'user', content: 'Wrap up the coupon form and archive' },
+    })}\n`,
+  );
+  const made = await s.start('Coupon form', claudeId);
+  const vitrine = (args: string[]) =>
+    run(
+      join(process.cwd(), 'scripts', 'pinned-bun'),
+      [join(process.cwd(), 'src', 'cli', 'main.ts'), ...args],
+      {
+        cwd: s.shop,
+        env: {
+          PATH: process.env.PATH ?? '',
+          ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+          HOME: root,
+          VITRINE_HOME: join(root, 'vitrine'),
+          CLAUDE_CONFIG_DIR: join(root, 'claude'),
+          VITRINE_PROVIDER_SYNC: 'off',
+          VITRINE_TERMINAL: made.id,
+          CLAUDE_CODE_SESSION_ID: claudeId,
+        },
+      },
+    );
+  const archiveItself = () =>
+    vitrine(['session', 'archive', '--why', 'Coupon form shipped, pull request merged']);
+  /** A turn of the fake claude: it works that many seconds, as a turn that asks would. */
+  const works = async (seconds: number) => {
+    await expect.poll(async () => (await s.find(made.id))?.status).toBe('idle');
+    await vitrine(['session', 'prompt', made.id, `busy ${seconds}`]);
+    await expect.poll(async () => (await s.find(made.id))?.status).toBe('busy');
+  };
+
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${made.id}`);
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const row = nav.locator(`[data-session-link][href$="/${made.id}"]`);
+    const mark = row.locator('[data-self-control]');
+    await works(25);
+    expect((await archiveItself()).stdout).toContain(
+      'This session is archived once this turn has ended: end your turn now.',
+    );
+    await expect(mark).toHaveAccessibleName(
+      'Archives itself once its turn has ended: “Coupon form shipped, pull request merged”. A prompt you send first cancels it.',
+    );
+    // Taken back from the row's menu.
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Cancel archiving itself' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'It is not archived' }),
+    ).toBeVisible();
+    await expect(mark).toHaveCount(0);
+
+    // Asked again: its page says so in the Scheduled block, with the same Cancel.
+    await archiveItself();
+    await page.goto(`/s/${claudeId}`);
+    const block = page.getByRole('region', { name: 'Scheduled' });
+    await expect(block).toContainText('Archives itself once its turn has ended');
+    await block.getByRole('button', { name: 'Cancel archiving itself' }).click();
+    await expect(block).toHaveCount(0);
+    expect((await s.find(made.id))?.archivedAt ?? null).toBeNull();
+
+    // Asked for once more and left alone: the turn ends, and it is archived and asleep.
+    await archiveItself();
+    await expect
+      .poll(async () => (await s.find(made.id))?.archivedWhy ?? null, { timeout: 45_000 })
+      .toBe('self');
+    await expect.poll(async () => (await s.find(made.id))?.state).toBe('sleeping');
+    await page.goto('/inbox');
+    const notice = page.getByText('Coupon form archived itself');
+    await expect(notice).toHaveCount(1);
+    expect(problems).toEqual([]);
+  } finally {
     await s.remove(made.id);
   }
 });

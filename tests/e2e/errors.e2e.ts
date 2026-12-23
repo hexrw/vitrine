@@ -214,6 +214,24 @@ test('the server away: a calm note that clears by itself, then Reload for a newe
   await expect(note).toHaveAttribute('data-away', 'none');
 });
 
+test('a proxy answers for the stopped server with 502: the page comes back in touch by itself', async ({
+  page,
+}) => {
+  // An event stream answered with an error status is closed for good by the browser.
+  let stopped = true;
+  let asked = 0;
+  await page.route('**/api/events', (route: Route) => {
+    asked++;
+    return stopped ? route.fulfill({ status: 502, body: '' }) : route.fallback();
+  });
+  await page.goto('/settings');
+  const note = page.locator('[data-away]');
+  await expect(note).toHaveAttribute('data-away', 'away', { timeout: 10_000 });
+  await expect.poll(() => asked, { timeout: 10_000 }).toBeGreaterThan(1);
+  stopped = false;
+  await expect(note).toHaveAttribute('data-away', 'none', { timeout: 20_000 });
+});
+
 test('the error page at 390 px: nothing wider than the screen, every way out in reach', async ({
   page,
 }) => {

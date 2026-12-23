@@ -53,6 +53,10 @@ describe('why it sleeps or was archived', () => {
     expect(sleepWhy(hosted({ sleptWhy: 'archived', sleptAt: 8 }))?.words).toBe(
       'Put to sleep when archived',
     );
+    expect(sleepWhy(hosted({ sleptWhy: 'asked', sleptAt: 9 }))).toEqual({
+      words: 'Put itself to sleep',
+      at: 9,
+    });
     expect(sleepWhy(hosted({ state: 'exited', exitReason: 'stopped' }))).toEqual({
       words: 'Stopped',
       at: 50,

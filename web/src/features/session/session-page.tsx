@@ -201,7 +201,11 @@ export function SessionPage({ id }: { id: string }) {
             {hosted && <StartOptionsLine options={hosted.startOptions} className="mt-3 px-1" />}
             {/* Hosted, its terminal is the bar's Terminal view; otherwise where it runs, or Resume. */}
             {!hosted && <SessionTerminal session={session} liveWhere={data.liveWhere} />}
-            <ScheduledBlock wakeUps={data.wakeUps} carryOns={data.carryOns} />
+            <ScheduledBlock
+              selfControl={data.selfControl}
+              wakeUps={data.wakeUps}
+              carryOns={data.carryOns}
+            />
           </>
         }
         conversation={<ConversationSection session={session} />}

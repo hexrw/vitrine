@@ -7,6 +7,7 @@ import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import { isStale, LIVE_KEYS, parseChange, refetchIn } from '@/lib/live';
 import { ApiError } from './client';
+import { eventStream } from './event-stream';
 import { holdStream, holdsWhileShown } from './page-shown';
 
 type Connection = 'connecting' | 'live' | 'lost';
@@ -93,32 +94,20 @@ function askAgain(queryClient: QueryClient, urgent = false, changed = false) {
 export function useLiveUpdates(): void {
   const queryClient = useQueryClient();
   useEffect(() => {
-    let source: EventSource | null = null;
-    let opened = false;
-    // The event names the sessions that changed: theirs and the lists reload, other sessions' stay.
-    const onChange = (event: MessageEvent) => {
-      const change = parseChange(String(event.data));
-      void refreshLive(queryClient, change.sessions, change.only);
-    };
-    const connect = () => {
-      const next = new EventSource('/api/events');
-      next.addEventListener('change', onChange);
-      next.onopen = () => {
+    const stream = eventStream('/api/events', 'change', {
+      // The event names the sessions that changed: theirs and the lists reload, other sessions' stay.
+      onEvent: (event) => {
+        const change = parseChange(String(event.data));
+        void refreshLive(queryClient, change.sessions, change.only);
+      },
+      onOpen: (again) => {
         // After a gap, whatever happened in between is unknown: refresh.
-        if (opened) void refreshLive(queryClient);
-        opened = true;
+        if (again) void refreshLive(queryClient);
         setConnection('live');
-      };
-      // The browser keeps retrying on its own (the server asks for every 3 s).
-      next.onerror = () => setConnection('lost');
-      source = next;
-    };
-    const disconnect = () => {
-      source?.removeEventListener('change', onChange);
-      source?.close();
-      source = null;
-    };
-    connect();
+      },
+      onLost: () => setConnection('lost'),
+    });
+    stream.open();
     // Hidden, nothing was asked again: what went stale meanwhile is asked as the page shows. A
     // remote client's page asks through its reopened stream's refetch instead, once.
     const onShow = () => {
@@ -126,19 +115,16 @@ export function useLiveUpdates(): void {
     };
     document.addEventListener('visibilitychange', onShow);
     const release = holdStream({
-      close: disconnect,
-      open: () => {
-        if (source) return;
-        // The refetch below asks for what was missed: the reopened stream's first open does not.
-        opened = false;
-        connect();
-      },
+      close: () => stream.close(),
+      // The refetch below asks for what was missed: the reopened stream's first open does not.
+      open: () => stream.open(),
       refetch: () => void refreshLive(queryClient),
+      hurry: () => stream.hurry(),
     });
     return () => {
       release();
       document.removeEventListener('visibilitychange', onShow);
-      disconnect();
+      stream.close();
     };
   }, [queryClient]);
 }

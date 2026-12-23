@@ -34,6 +34,7 @@ import { usePhoneLayout } from '@/hooks/use-phone';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { cleanSelection, type ScreenRow, shownText } from '@/lib/clean-copy';
 import { ERRORS } from '@/lib/glossary-errors';
+import { REMOTE } from '@/lib/glossary-remote';
 import { COPY, KEY_ROW, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
 import { endedLabel } from '@/lib/hosted';
 import { ctrlAfter, type RowEntry, rowKeyBytes, withCtrl } from '@/lib/phone-keys';
@@ -49,7 +50,7 @@ import { sameSize, type TerminalSize, terminalUrl } from '@/lib/terminal-protoco
 import { holdsInput, mayClaimSize, type SizeAsk } from '@/lib/terminal-size';
 import { cn } from '@/lib/utils';
 import { elsewhereNote } from '@/lib/where-running';
-import { isPairedDevice } from '../remote/caller';
+import { isPairedDevice, openLink } from '../remote/caller';
 import { onMac } from '../shortcuts/keys-view';
 import { putOnClipboard } from './clipboard';
 import { KeyRow } from './key-row';
@@ -405,7 +406,7 @@ export function TerminalView({
     term.loadAddon(
       new WebLinksAddon((event, uri) => {
         event.preventDefault();
-        window.open(uri, '_blank', 'noopener,noreferrer');
+        if (!openLink(uri)) say(REMOTE.linkOnMac, true);
       }),
     );
     term.open(screen);

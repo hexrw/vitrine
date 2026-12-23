@@ -90,9 +90,17 @@ const OWNERS_GROUPS: Partial<Record<SettingDefinition['group'], string>> = {
   vault: 'Vault',
   composio: 'Composio',
 };
-/** Single settings only the owner changes, wherever their group: how new sessions start. */
-const OWNERS_KEYS: ReadonlySet<string> = new Set(START_OPTION_SETTINGS);
+/** Whether sessions may end themselves (src/core/self-control.ts): no session gives itself that. */
+const SELF_CONTROL = 'sessionSelfControl';
+/** Single settings only the owner changes, wherever their group: that, and how new sessions start. */
+const OWNERS_KEYS: ReadonlySet<string> = new Set([SELF_CONTROL, ...START_OPTION_SETTINGS]);
 function ownersOnly(def: SettingDefinition): void {
+  if (def.key === SELF_CONTROL && insideSession()) {
+    throw new CliError(
+      `${def.key} is a setting only the owner changes: in Settings, or with vitrine settings outside a Claude Code session`,
+      2,
+    );
+  }
   if (OWNERS_KEYS.has(def.key) && insideSession()) {
     throw new CliError(
       `${def.key} is one of the start options of new sessions, which only the owner changes: in Settings, or with vitrine settings outside a Claude Code session`,

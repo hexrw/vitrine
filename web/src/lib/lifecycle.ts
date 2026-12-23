@@ -58,6 +58,7 @@ export function sleepWhy(
   }
   if (s.sleptWhy === 'archived') return { words: LIFECYCLE.sleptArchived, at: s.sleptAt ?? null };
   if (s.sleptWhy === 'wake-up') return { words: LIFECYCLE.sleptWakeUp, at: s.sleptAt ?? null };
+  if (s.sleptWhy === 'asked') return { words: LIFECYCLE.sleptAsked, at: s.sleptAt ?? null };
   if (s.state === 'exited') return { words: endedLabel(s), at: s.exitedAt };
   // Brought over (from herdr) and never run here: nothing to say of how it stopped.
   if (s.startedAt === null) return null;
