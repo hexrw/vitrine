@@ -1782,6 +1782,14 @@ export interface AppSettings {
    * 'folded'.
    */
   chatHookNotes?: ChatHookNotes;
+  /**
+   * The microphone button in the boxes whose text goes to an agent: the system's dictation and
+   * recognition the browser runs on the device; also a browser's own that may send the audio to
+   * its maker; or no button. Default 'device'.
+   */
+  voiceInput?: VoiceInput;
+  /** The languages spoken, as tags, the first one the browser has; empty: the browser's own. */
+  voiceLanguages?: string[];
   /** The helper (HelperState): its button, key and endpoints. Default true. */
   helper?: boolean;
   /** The helper's model, a Claude Code alias. Default 'haiku'. */
@@ -2094,6 +2102,7 @@ export type SessionsGroupSetting = 'project' | 'state' | 'ticket' | 'none';
 /** The chat view or the terminal of a session (docs/chat.md). */
 export type SessionDefaultView = 'terminal' | 'chat';
 export type ChatHookNotes = 'folded' | 'open' | 'hidden';
+export type VoiceInput = 'device' | 'browser' | 'off';
 export type SessionsOrderSetting = 'attention' | 'active' | 'cache' | 'name' | 'created' | 'manual';
 export type HelperModel = 'haiku' | 'sonnet' | 'opus';
 /** off: the master answers nothing and acts on nothing; spoken: it runs when the owner writes to it. */
