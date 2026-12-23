@@ -2422,6 +2422,160 @@ test('prepared and saved prompts: two set aside, the second sent, the first kept
   expect(problems).toEqual([]);
 });
 
+/**
+ * A browser that recognises speech on this device, spoken to by the test: `say(words, settled)`.
+ * Nothing listens and no microphone is asked for.
+ */
+function fakeRecogniser() {
+  type Said = { 0: { transcript: string }; isFinal: boolean };
+  let results: Said[] = [];
+  let live: Recogniser | null = null;
+  class Recogniser {
+    onstart: (() => void) | null = null;
+    onresult: ((event: { results: Said[] }) => void) | null = null;
+    onend: (() => void) | null = null;
+    static available() {
+      return Promise.resolve('available');
+    }
+    start() {
+      results = [];
+      live = this;
+      setTimeout(() => this.onstart?.(), 0);
+    }
+    stop() {
+      setTimeout(() => this.onend?.(), 0);
+    }
+    abort() {
+      setTimeout(() => this.onend?.(), 0);
+    }
+  }
+  Object.defineProperty(Recogniser.prototype, 'processLocally', { value: false, writable: true });
+  const say = (transcript: string, isFinal: boolean) => {
+    if (results.length > 0 && !results[results.length - 1]?.isFinal) results.pop();
+    results.push({ 0: { transcript }, isFinal });
+    live?.onresult?.({ results });
+  };
+  Object.assign(window, { SpeechRecognition: Recogniser, say });
+}
+
+test('speaking a prompt: the words settle at the caret, Enter stops and sends nothing, Esc takes them back; Speak in New session too', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  await page.addInitScript(fakeRecogniser);
+  const say = (words: string, settled: boolean) =>
+    page.evaluate(
+      ([w, s]) =>
+        (window as unknown as { say: (w: string, s: boolean) => void }).say(String(w), s === true),
+      [words, settled],
+    );
+  const rye = await hostedWith(page, 'Rye', (base) => commands(base, 'rye', 1));
+  const prompts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/chat/prompt')) prompts.push(r.url());
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${rye.session.id}`);
+    const chat = await showChat(page);
+    const box = chat.locator('[data-chat-input]');
+    const panel = page.locator('[data-voice-panel]');
+    await box.fill('Please today');
+    await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(6, 6));
+
+    // The button: it listens, says where the audio goes, and the box keeps the focus.
+    await chat.getByRole('button', { name: 'Speak', exact: true }).click();
+    await expect(panel).toContainText('Listening in');
+    await expect(panel).toContainText('Stays on this device');
+    await expect(box).toBeFocused();
+    await say('check the', false);
+    await expect(panel.locator('[data-voice-interim]')).toHaveText('check the');
+    await expect(box).toHaveValue('Please today');
+    await say('check the oven', true);
+    await expect(box).toHaveValue('Please check the oven today');
+
+    // Enter ends it, with what was still settling; nothing is sent.
+    await say('timer', false);
+    await box.press('Enter');
+    await expect(panel).toHaveCount(0);
+    await expect(box).toHaveValue('Please check the oven timer today');
+    await expect(chat.getByRole('button', { name: 'Speak', exact: true })).toBeVisible();
+    expect(prompts).toEqual([]);
+
+    // The key; Esc takes back what this run put in, and only that.
+    await box.press('ControlOrMeta+Shift+U');
+    await expect(panel).toContainText('Listening in');
+    await say('and the lamp', true);
+    await expect(box).toHaveValue('Please check the oven timer and the lamp today');
+    await box.press('Escape');
+    await expect(box).toHaveValue('Please check the oven timer today');
+    await expect(panel).toHaveCount(0);
+
+    // The Enter that confirms a composition (Safari sends it after its end) sends nothing.
+    await box.evaluate((el) =>
+      el.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          keyCode: 229,
+          bubbles: true,
+          cancelable: true,
+        } as KeyboardEventInit),
+      ),
+    );
+    await expect(box).toHaveValue('Please check the oven timer today');
+    expect(prompts).toEqual([]);
+
+    // New session's first prompt: Esc ends the listening and leaves the dialog open.
+    await page.goto('/sessions');
+    await page.locator('[data-new-session]').first().click();
+    const dialog = page.getByRole('dialog', { name: 'New session' });
+    const first = dialog.getByRole('textbox', { name: 'First prompt' });
+    await dialog.getByRole('button', { name: 'Speak', exact: true }).click();
+    await expect(panel).toContainText('Listening in');
+    await say('count the jars', true);
+    await expect(first).toHaveValue('count the jars');
+    await first.press('Escape');
+    await expect(first).toHaveValue('');
+    await expect(dialog).toBeVisible();
+  } finally {
+    await rye.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('Speak where the browser does not listen: the box takes the focus, and how to dictate is said once', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    Object.assign(window, { SpeechRecognition: undefined, webkitSpeechRecognition: undefined });
+  });
+  const spelt = await hostedWith(page, 'Spelt', (base) => commands(base, 'spelt', 1));
+  try {
+    await page.goto(`/sessions/${spelt.session.id}`);
+    const chat = await showChat(page);
+    const box = chat.locator('[data-chat-input]');
+    const speak = chat.getByRole('button', { name: 'Speak', exact: true });
+    const hint = page.getByText('Speak with this device’s dictation');
+    await speak.click();
+    await expect(box).toBeFocused();
+    await expect(hint).toBeVisible();
+    await expect(page.locator('[data-voice-panel]')).toHaveCount(0);
+
+    // Said on this device already: after a reload the button only puts the focus in the box.
+    await page.reload();
+    await expect(box).toBeVisible();
+    await speak.click();
+    await expect(box).toBeFocused();
+    await expect(speak).toHaveAttribute('data-voice', 'unsupported');
+    await expect(hint).toHaveCount(0);
+  } finally {
+    await spelt.remove();
+  }
+});
+
 test('the chat in windows of other sizes leaves the session at its size; the Terminal view there sizes it once asked', async ({
   page,
   context,

@@ -134,6 +134,8 @@ describe('the registry', () => {
       textSize: 'default',
       chatWidth: 'wide',
       chatHookNotes: 'folded',
+      voiceInput: 'device',
+      voiceLanguages: [],
       reduceMotion: 'system',
       terminalFontSize: 13,
       terminalLineHeight: 1.15,
@@ -158,6 +160,10 @@ describe('each type is checked, and a refusal names what it takes', () => {
     expect(checkSetting(def('chatHookNotes'), 'hidden')).toBe('hidden');
     expect(refusal('chatHookNotes', 'loud')).toBe('chatHookNotes: one of folded, open, hidden');
     expect(changeableSettings()).toContain('chatHookNotes');
+    // Where the owner's voice may go is the owner's to say: never the helper's.
+    expect(checkSetting(def('voiceInput'), 'browser')).toBe('browser');
+    expect(refusal('voiceInput', 'cloud')).toBe('voiceInput: one of device, browser, off');
+    expect(changeableSettings()).not.toContain('voiceInput');
     expect(checkSetting(def('sessionsDensity'), 'comfortable')).toBe('comfortable');
     expect(refusal('sessionsDensity', 'tiny')).toBe('sessionsDensity: one of compact, comfortable');
   });
@@ -209,6 +215,14 @@ describe('each type is checked, and a refusal names what it takes', () => {
     expect(refusal('sidebarHidden', 'days')).toContain('sidebarHidden: a list of');
     expect(checkSetting(def('hiddenProjects'), ['a', 'b', 'a'])).toEqual(['a', 'b']);
     expect(refusal('hiddenProjects', [''])).toBe('hiddenProjects: a list of at most 1000 ids');
+    expect(checkSetting(def('voiceLanguages'), ['cs', 'en-US', 'zh-Hant-TW'])).toEqual([
+      'cs',
+      'en-US',
+      'zh-Hant-TW',
+    ]);
+    expect(refusal('voiceLanguages', ['English, please'])).toBe(
+      'voiceLanguages: a list of at most 10 language tags such as en-US',
+    );
   });
 
   test('a stored list from a newer build keeps the items this one knows', () => {

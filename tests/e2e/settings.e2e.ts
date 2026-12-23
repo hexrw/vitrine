@@ -611,6 +611,39 @@ test('carry on after the Mac slept: three choices in Scheduling, the cache’s o
   expect((await read()).afterSleep).toBe('cache');
 });
 
+test('voice input: three ways, the page says where the audio goes; languages added as tags', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  const main = page.getByRole('main');
+  const chooser = main.getByRole('combobox', { name: 'Voice input', exact: true });
+  const where = main.locator('[data-voice-where]');
+  await chooser.scrollIntoViewIfNeeded();
+  await expect(chooser).toHaveText('On this device');
+  await expect(where).toContainText('only where the browser recognises speech on this device');
+  await chooser.click();
+  await expect(page.getByRole('option')).toHaveText([
+    'On this device',
+    'Also the browser’s own service',
+    'Off',
+  ]);
+  await page.getByRole('option', { name: 'Also the browser’s own service', exact: true }).click();
+  await expect(where).toContainText('may send what you say to its maker');
+
+  const languages = main.getByRole('list', { name: 'Voice languages' });
+  const field = main.getByPlaceholder('Such as en-US');
+  await field.fill('English, please');
+  await field.press('Enter');
+  await expect(main.getByText('is not a language tag')).toBeVisible();
+  await field.fill('cs-CZ');
+  await field.press('Enter');
+  await expect(languages).toContainText('cs-CZ');
+  const read = async () =>
+    ((await (await page.request.get('/api/settings')).json()) as SettingsResponse).settings;
+  await expect.poll(async () => (await read()).voiceLanguages).toEqual(['cs-CZ']);
+  expect((await read()).voiceInput).toBe('browser');
+});
+
 test('keep this Mac awake: its two rows in Sessions and the line under them, with the fake hold', async ({
   page,
 }) => {

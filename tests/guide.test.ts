@@ -217,6 +217,7 @@ const ASKED: [query: string, page: string][] = [
   ['why did my session stop when the mac slept', 'scheduling/after-the-mac-slept'],
   ['start a session with bypass permissions', 'sessions/start-a-session'],
   ['save a prompt', 'chat/prepared-and-saved-prompts'],
+  ['dictate a prompt', 'chat/send-a-message'],
   ['delete a session', 'sessions/remove-a-session'],
   ['what is the heavy slot', 'slot/the-heavy-slot'],
 ];

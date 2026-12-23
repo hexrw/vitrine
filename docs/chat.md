@@ -286,6 +286,15 @@ After the prompt, the conversation shows what went with it: Claude Code writes a
 
 Elsewhere a person prompts the session: the terminal view's bar keeps its mark of answers waiting, which opens the same answers (To do's list, `features/answers/waiting-answers.tsx`), the Sessions list's row its count, the session's page its list. In the fake `claude` of the tests, a folder holding `.prompt-hook` runs Vitrine's prompt hook on each prompt and writes the turn (`tests/fake-claude-prompt.ts`).
 
+### Speaking a prompt
+
+**Speak** (`features/voice/voice-button.tsx`, ⌘⇧U or Ctrl+Shift+U, the palette) is in every box whose text goes to an agent: the chat's and the Master's, the answer boxes (To do, the board, the chat's cards), an answer edited before it goes, a request card's words, the helper and New session's first prompt. A box gives the button its field and its text; everything else is the button's.
+
+- **The run** is `web/src/lib/speech.ts`, without the DOM: a press focuses the box at once (a phone brings its keyboard up only inside the tap), asks the browser what it can do, listens, shows the words that may still change in a panel over the button and puts the settled ones at the caret, with the spaces they need. Enter or a second press ends it and keeps the words; Esc takes back what the run put in, wherever typing has moved it; a send or a clear, a hidden page and another box's press end it. `web/src/hooks/use-speech.ts` holds the browser's side: its recogniser, the box written as if typed (`setRangeText` and an `input` event, so each box's own `onChange` hears it), and the keys, taken before the box and its dialog see them.
+- **Where the audio goes.** The button listens only where the browser says it recognises the language on this device (`SpeechRecognition.available` with `processLocally`; `install` fetches a language once). A browser that would send the audio to its maker, or has no way to say, counts as unsupported unless **Voice input** (`voiceInput`) is `browser`. Unsupported (Safari, the iPhone's web view), the button focuses the box and says once per device (`localStorage` `vitrine.voice.hinted`) how to dictate with the system. Vitrine's server gets no audio, and nothing is recorded or kept.
+- **Languages**: `voiceLanguages`, else the browser's; one run listens in one language, the first the browser has or can fetch.
+- **Keys while text is composed** (`web/src/lib/composing.ts`): every such box asks `enterMeans`, `modEnter` or `escapes` what a key means. A key that belongs to an input method or to the system's dictation is left alone; Safari sends the Enter that confirms a composition after its end, told only by key code 229.
+
 ### Prepared and saved prompts
 
 **Prepared prompts** are prompts written in a session's box and set aside, to send later one at a time in any order (`web/src/lib/prepared-prompts.ts`, drawn by `features/conversation/prepared-list.tsx`, run by the box). Not the answers that go with the next prompt (above, `lib/next-prompt.ts`): those are the owner's answers to a session's questions, which Vitrine's prompt hook adds to whatever prompt goes next.
