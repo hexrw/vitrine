@@ -82,7 +82,7 @@ function Field({
             <ToggleGroupItem
               key={value}
               value={value}
-              className="bg-card px-2.5 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
+              className="bg-card px-2.5 pointer-coarse:min-h-11 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
             >
               {WORDS[value]}
             </ToggleGroupItem>
@@ -109,7 +109,7 @@ function Field({
           inputMode={field.type === 'number' ? (field.whole ? 'numeric' : 'decimal') : undefined}
           autoComplete="off"
           onChange={(event) => onType(event.target.value)}
-          className="h-8 bg-card"
+          className="h-8 bg-card pointer-coarse:min-h-11"
           {...about}
         />
       )}
