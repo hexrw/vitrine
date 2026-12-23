@@ -15,7 +15,7 @@ import { dayOf } from './calendar.ts';
 import type { Db } from './db.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
-import { daysBefore, usageHistory } from './spend.ts';
+import { dayCosts, daysBefore } from './spend.ts';
 import {
   BATCH_MAX,
   listRuns,
@@ -208,10 +208,10 @@ export function weekUse(db: Db, now: number): { from: number; runs: number; usd:
 /** Today's spend across sessions and a usual day's, from the usage history. */
 export function spendFacts(db: Db, now: number): { today: number; usual: number | null } {
   const today = dayOf(now);
-  const days = usageHistory(db, daysBefore(today, USUAL_DAYS), today, now).days;
-  const costs = days
-    .filter((d) => d.day !== today && d.total.cost > 0)
-    .map((d) => d.total.cost)
+  const days = dayCosts(db, daysBefore(today, USUAL_DAYS), today, now);
+  const costs = [...days]
+    .filter(([day, cost]) => day !== today && cost > 0)
+    .map(([, cost]) => cost)
     .sort((a, b) => a - b);
   const mid = costs.length >> 1;
   const usual =
@@ -220,7 +220,7 @@ export function spendFacts(db: Db, now: number): { today: number; usual: number 
       : costs.length % 2 === 1
         ? (costs[mid] ?? 0)
         : ((costs[mid - 1] ?? 0) + (costs[mid] ?? 0)) / 2;
-  return { today: days.find((d) => d.day === today)?.total.cost ?? 0, usual };
+  return { today: days.get(today) ?? 0, usual };
 }
 
 /**

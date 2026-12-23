@@ -42,6 +42,7 @@ import { dayKey, raiseNotification } from '../core/inbox.ts';
 import { timePrefs } from '../core/reminders.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
+import { timed } from '../core/timed.ts';
 import {
   accountKey,
   accountLabel,
@@ -412,7 +413,10 @@ export class PlanLimitsService {
     this.#file = o.accountsFile ?? new AccountsFile();
     const onClients = (clients: number) => {
       if (clients > 0 && !this.#timer) {
-        this.#timer = setInterval(() => void this.tick(), o.tickMs ?? 60_000);
+        this.#timer = setInterval(
+          () => void timed('plan limits', () => this.tick()),
+          o.tickMs ?? 60_000,
+        );
         void this.tick();
       } else if (clients === 0 && this.#timer) {
         clearInterval(this.#timer);

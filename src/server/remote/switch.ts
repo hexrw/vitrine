@@ -15,6 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homeDir } from '../../core/paths.ts';
+import { timed } from '../../core/timed.ts';
 import { writePrivate } from '../../daemon/paths.ts';
 import type { RemoteRefusal, RemoteStatusResponse } from '../../shared/types.ts';
 import type { RemoteSwitch } from '../gate.ts';
@@ -250,7 +251,9 @@ export class RemoteAccess {
   watch(everyMs = LOOK_EVERY_MS): void {
     this.#stopLooking();
     this.#timer = setInterval(() => {
-      this.look().catch((error: unknown) => console.error('vitrine: remote access:', error));
+      timed('remote access look', () => this.look()).catch((error: unknown) =>
+        console.error('vitrine: remote access:', error),
+      );
     }, everyMs);
     this.#timer.unref?.();
   }
