@@ -1613,6 +1613,9 @@ describe('sending to sessions', () => {
   });
 
   test('caps: 3 sends to a session an hour and 20 a day, in words that name the cap and where; Send as mine is not', async () => {
+    // The day cap counts from local midnight. At midday the sends seeded below, ten minutes
+    // and a minute back, fall on the same day whatever time the file runs.
+    clock = new Date(NOW).setHours(12, 0, 0, 0);
     for (let i = 0; i < 3; i++) {
       recordSend(db, {
         actionId: `a${i}`,
