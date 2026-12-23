@@ -14,6 +14,8 @@ Open it: click its row or press Enter on it, follow a link to it, or load its pa
 
 Moving through the list with j and k only shows a sleeping session's last screen; it wakes once you rest on it for a moment.
 
+A session that runs [without a terminal](run-without-a-terminal.md) does not wake when you open it: a message or **Wake** does.
+
 ## Put one to sleep
 
 **Stop** in its menu ends its process now; it shows **Stopped** and sleeps until opened.

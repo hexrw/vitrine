@@ -16,6 +16,8 @@ A session has three views in one switch at the top of its pane: **Overview**, **
 
 Chat and Terminal are two views of the same running Claude Code: switching never stops it. Which one a session opens on is the setting **Open a session on**; afterwards your browser remembers the last one. The menus have **Show the chat** and **Show the terminal**.
 
+A session that runs through the Agent SDK has no Terminal view ([Run a session without a terminal](run-without-a-terminal.md)).
+
 A session Vitrine does not run has only its Overview, with **Resume in Vitrine** to run it here.
 
 ## The Activity panel

@@ -25,6 +25,7 @@ import { hostedLook } from './hosted';
 import { isArchived } from './lifecycle';
 import type { MenuEntry } from './row-menu';
 import type { GroupChoices } from './session-groups';
+import { noTerminal, paneOf } from './session-kind';
 import { nextWakeUp, whenWords } from './wake-ups';
 
 export type SessionAction =
@@ -131,7 +132,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
     ctx.open && running
       ? { id: 'focus', label: ROW_MENU.typeHere, group: 'open', shortcut: 'terminals.focus' }
       : { id: 'open', label: ROW_MENU.open, group: 'open', keys: ['Enter'] },
-    viewEntry(ctx.view ?? 'chat'),
+    viewEntry(paneOf(s, ctx.view ?? 'chat'), noTerminal(s)),
     // The open session's conversation, the whole transcript read back from its end.
     ctx.open && s.claudeSessionId
       ? { id: 'find', label: CHAT.find.action, group: 'open', shortcut: 'terminals.find' }
@@ -146,7 +147,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           shortcut: 'terminals.full',
         },
     // On a paired device, the terminal at the phone's size or back at the Mac's (docs/remote.md).
-    ctx.open && ctx.phoneFit && running && ctx.view === 'terminal'
+    ctx.open && ctx.phoneFit && running && paneOf(s, ctx.view ?? 'chat') === 'terminal'
       ? {
           id: 'fitPhone',
           label: ctx.phoneFit.fitted ? PHONE_FIT.back : PHONE_FIT.fit,
@@ -386,8 +387,11 @@ function openElsewhere(s: HostedSession): MenuEntry<SessionAction> {
   };
 }
 
-/** The other view of the same session: Show the chat, or Show the terminal (the T key). */
-function viewEntry(shown: SessionDefaultView): MenuEntry<SessionAction> {
+/**
+ * The other view of the same session: Show the chat, or Show the terminal (the T key); disabled
+ * with why for a session that has no terminal (lib/session-kind.ts).
+ */
+function viewEntry(shown: SessionDefaultView, why: string | null): MenuEntry<SessionAction> {
   return shown === 'chat'
     ? {
         id: 'showTerminal',
@@ -395,6 +399,7 @@ function viewEntry(shown: SessionDefaultView): MenuEntry<SessionAction> {
         name: CHAT.views,
         group: 'open',
         shortcut: 'terminals.view',
+        ...(why ? { disabled: why } : {}),
       }
     : {
         id: 'showChat',
@@ -515,6 +520,8 @@ export function barMenu(
 ): MenuEntry<BarAction>[] {
   const entries: MenuEntry<BarAction>[] = sessionMenu(s, { ...ctx, open: true });
   if (screenless(s)) return entries;
+  // Copying as shown is the terminal's own: disabled with why where there is none.
+  const why = noTerminal(s);
   // Into its Copy submenu, after a piece of a reply.
   return entries.map((e) => {
     if (e.id !== 'copy' || !e.sub) return e;
@@ -535,9 +542,15 @@ export function barMenu(
         name: COPY.shownSelection,
         group: 'copy',
         shortcut: 'terminals.copyShown',
-        disabled: ctx.selection ? null : ROW_MENU.noSelection,
+        disabled: why ?? (ctx.selection ? null : ROW_MENU.noSelection),
       },
-      { id: 'asShown', label: COPY.asShownDefault, group: 'copy', checked: ctx.asShown },
+      {
+        id: 'asShown',
+        label: COPY.asShownDefault,
+        group: 'copy',
+        checked: ctx.asShown,
+        ...(why ? { disabled: why } : {}),
+      },
     );
     return { ...e, sub };
   });

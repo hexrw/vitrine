@@ -69,7 +69,7 @@ export function phoneStateLine(s: {
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
-export type PlusId = 'pick' | 'attach' | 'saved' | 'setAside' | 'prepared';
+export type PlusId = 'sendNow' | 'pick' | 'attach' | 'saved' | 'setAside' | 'prepared';
 
 /**
  * The "+" sheet's entries: what the desk shows beside the box, under the same names, for what this
@@ -82,11 +82,22 @@ export function plusEntries(
     empty: boolean;
     /** How many prepared prompts the session has. */
     prepared: number;
+    /** Send now beside Send (lib/prompt-box.ts, boxOffer); absent or null: not offered. */
+    now?: 'ready' | 'empty' | null;
     /** The Master page's "Pick a session" (its @ button at the desk); null where @ picks a file. */
     pick: string | null;
   },
 ): MenuEntry<PlusId>[] {
   const out: MenuEntry<PlusId>[] = [];
+  if (s.now) {
+    out.push({
+      id: 'sendNow',
+      label: BOX.sendNow,
+      group: 'answer',
+      disabled: s.now === 'empty' ? BOX.sendNowEmpty : null,
+      note: BOX.sendNowHint,
+    });
+  }
   if (s.pick) out.push({ id: 'pick', label: s.pick, group: 'open' });
   if (box.attach) {
     out.push({ id: 'attach', label: BOX.attach.action, group: 'open', note: BOX.attach.hint });

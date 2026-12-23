@@ -36,6 +36,7 @@ import {
   ArrowUp,
   AtSign,
   Bookmark,
+  ChevronsUp,
   FileText,
   ListOrdered,
   ListPlus,
@@ -100,7 +101,7 @@ import {
   swapIntoBox,
   takeOut,
 } from '@/lib/prepared-prompts';
-import { type BoxConfig, mentionAt, pickMatches, withoutMention } from '@/lib/prompt-box';
+import { type BoxConfig, boxOffer, mentionAt, pickMatches, withoutMention } from '@/lib/prompt-box';
 import { keyHint } from '@/lib/row-menu';
 import { insertAtCaret } from '@/lib/saved-prompts';
 import { InFlight } from '@/lib/send-once';
@@ -119,6 +120,7 @@ const A = BOX.attach;
 
 /** The "+" sheet's entries' icons on a phone: the desk's buttons' own. */
 const PLUS_ICONS: Record<PlusId, LucideIcon> = {
+  sendNow: ChevronsUp,
   pick: AtSign,
   attach: Paperclip,
   saved: Bookmark,
@@ -284,6 +286,7 @@ export function PromptBox({
   hostedId,
   history = NONE,
   onSend,
+  onSendNow = null,
   onSendPrepared,
   onInterrupt,
   inputRef,
@@ -316,6 +319,8 @@ export function PromptBox({
   history?: readonly string[];
   /** Sends what is written; the box empties at once, or for a promise once it says true. */
   onSend: (text: string) => Sent;
+  /** With `box.now`: sends what is written at once, interrupting the turn that runs. */
+  onSendNow?: ((text: string) => Sent) | null;
   /**
    * Sends a prepared prompt (default: `onSend`); false when the server refused it, which puts it
    * back into the list. A send whose answer was lost may have gone, so it stays out.
@@ -323,8 +328,11 @@ export function PromptBox({
   onSendPrepared?: (text: string) => Promise<boolean>;
   onInterrupt: () => void;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
-  /** Text to put back in the box, before what is typed (a new key each time). */
-  restore?: { text: string; key: number } | null;
+  /**
+   * Text to put back in the box, before what is typed (a new key each time), and why it is back
+   * (default: an interrupt before Claude answered).
+   */
+  restore?: { text: string; key: number; note?: string } | null;
   /** The conversation is scrolled up: on a phone, the way back to its end sits beside the box. */
   jump?: (() => void) | null;
   words?: Partial<BoxWords>;
@@ -431,7 +439,7 @@ export function PromptBox({
   const menuToken = token && tokenKey !== closed ? token : null;
   // Worked out for the text as it is: Enter, Tab and a click never take an entry worked out for
   // older text (lib/composer.ts, menuPick; docs/chat.md, "Writing").
-  const menu = useMenuChoices(menuToken, cwd);
+  const menu = useMenuChoices(menuToken, cwd, box.terminal);
   const now = menuToken ? menuFor(menuToken) : '';
   const choices = menu.for === now ? menu.choices : null;
   const offered = menuToken && choices && choices.length > 0 ? choices : null;
@@ -589,11 +597,27 @@ export function PromptBox({
 
   // The palette's entries for this box (box-actions.ts), run through the same functions as its
   // buttons and keys; offered while the box is drawn.
-  const boxActions = useRef({ setAside: () => {}, showPrepared: () => {}, openPicker: () => {} });
+  const boxActions = useRef({
+    sendNow: () => {},
+    setAside: () => {},
+    showPrepared: () => {},
+    openPicker: () => {},
+  });
   const drawn = state !== 'not-hosted' && state !== 'no-daemon';
+  const empty = !text.trim() && ready.length === 0;
+  // What Send, Send now and Interrupt do in this state (lib/prompt-box.ts).
+  const offer = boxOffer(box, { state, held, empty });
   useOfferBoxActions(
     drawn && (box.prepare || box.saved)
       ? {
+          sendNow:
+            offer.now === 'ready'
+              ? {
+                  label: BOX.sendNow,
+                  words: 'message prompt interrupt urgent chat box',
+                  run: () => boxActions.current.sendNow(),
+                }
+              : null,
           setAside: box.prepare
             ? {
                 label: PREPARED.setAsideThis,
@@ -642,6 +666,16 @@ export function PromptBox({
     if (result instanceof Promise) void result.then((ok) => ok && empty());
     else empty();
   };
+  /** The files go as @path; into a terminal, a menu Claude Code would open is closed. */
+  const asSent = (words: string, with_: readonly { path?: string }[]): string => {
+    const whole = box.attach
+      ? withAttachments(
+          words,
+          with_.map((f) => f.path ?? ''),
+        )
+      : words;
+    return box.terminal ? closesMenu(whole) : whole;
+  };
   const holding = (result: Sent): Sent => {
     if (result instanceof Promise) flight.current.hold(OWN_SEND, result);
     return result;
@@ -652,16 +686,12 @@ export function PromptBox({
     // The cold confirm arms last: only a send the box would make asks first.
     if ((!text.trim() && ready.length === 0) || adding || !sendable) return;
     if (box.cold === 'send' && cold.stop(text)) return;
-    // Into a terminal, the files go as @path and a menu Claude Code would open is closed.
-    const value = box.terminal
-      ? closesMenu(
-          withAttachments(
-            text,
-            ready.map((f) => f.path ?? ''),
-          ),
-        )
-      : text;
-    sent(holding(onSend(value)));
+    sent(holding(onSend(asSent(text, ready))));
+  };
+  // Never asked about a cold cache first: the turn it interrupts keeps the cache warm.
+  const sendNow = () => {
+    if (!onSendNow || offer.now !== 'ready' || adding || flight.current.going(OWN_SEND)) return;
+    sent(holding(onSendNow(asSent(text, ready))));
   };
   const sendExtra = () => {
     if (!extra || extra.disabled || !text.trim() || flight.current.going(OWN_SEND)) return;
@@ -736,15 +766,7 @@ export function PromptBox({
         return;
       }
     }
-    const value = box.terminal
-      ? closesMenu(
-          withAttachments(
-            item.text,
-            item.files.map((f) => f.path),
-          ),
-        )
-      : item.text;
-    const result = (onSendPrepared ?? onSend)(value);
+    const result = (onSendPrepared ?? onSend)(asSent(item.text, item.files));
     if (!(result instanceof Promise)) {
       setPrepared((now) => takeOut(now, item.id));
       return;
@@ -816,7 +838,7 @@ export function PromptBox({
     placeCaret.current = next.caret;
     own.current?.focus();
   };
-  boxActions.current = { setAside: setAsideNow, showPrepared, openPicker };
+  boxActions.current = { sendNow, setAside: setAsideNow, showPrepared, openPicker };
   const openFiles = () => picker.current?.click();
   // The "+" sheet on a phone runs the desk buttons' own functions. The file picker opens from the
   // tap itself (a browser opens it only then); the others once the sheet has let the focus go, so
@@ -827,7 +849,8 @@ export function PromptBox({
       return;
     }
     window.setTimeout(() => {
-      if (id === 'pick') pressAt();
+      if (id === 'sendNow') sendNow();
+      else if (id === 'pick') pressAt();
       else if (id === 'saved') openPicker();
       else if (id === 'setAside') setAsideNow();
       else showPrepared();
@@ -901,6 +924,12 @@ export function PromptBox({
     ) {
       event.preventDefault();
       sendExtra();
+      return;
+    }
+    // ⌥Enter is Send now while a turn runs; with nothing written it does nothing.
+    if (offer.now && event.key === 'Enter' && event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      sendNow();
       return;
     }
     // The menu first: Esc closes it (no interrupt), the arrows choose, Enter or Tab puts it in.
@@ -992,7 +1021,7 @@ export function PromptBox({
       data-chat-input=""
       aria-label={words?.label ?? BOX.label}
       aria-describedby={hint}
-      aria-keyshortcuts={extra ? 'Alt+Enter' : undefined}
+      aria-keyshortcuts={extra || offer.now ? 'Alt+Enter' : undefined}
       // A text box still (its role and name are what people and specs find it by), with the
       // menu's list named and its option followed as the arrows choose.
       aria-autocomplete="list"
@@ -1052,7 +1081,6 @@ export function PromptBox({
   // bar, which shows again once the box loses the focus, does not move the row under the finger
   // between the press and its click.
   const keepFocus = (event: MouseEvent<HTMLButtonElement>) => event.preventDefault();
-  const empty = !text.trim() && ready.length === 0;
   const row = { busy: state === 'busy', empty };
   const stopWord = words?.stop ?? BOX.interrupt;
   const stopHint = words?.stopHint ?? BOX.interruptHint;
@@ -1061,11 +1089,12 @@ export function PromptBox({
         empty,
         prepared: box.prepare ? prepared.length : 0,
         pick: sessions ? sessions.words.pick : null,
+        now: offer.now,
       })
     : [];
   const lineText = phoneLine ?? (row.busy ? (words?.working ?? CHAT.working) : null);
   const lineStop = stopOnLine(row);
-  const note = waitsNote({ ...row, queues: box.terminal });
+  const note = waitsNote({ ...row, queues: box.terminal || box.now });
   // Attached files and the prepared prompts' count: one strip that scrolls sideways, when either.
   const phoneStrip = (files.length > 0 || (box.prepare && prepared.length > 0)) && (
     <div
@@ -1242,7 +1271,7 @@ export function PromptBox({
       ) : (
         restored && (
           <p role="status" className="px-1 text-muted-foreground text-xs leading-5">
-            {BOX.restored}
+            {restore?.note ?? BOX.restored}
           </p>
         )
       )}
@@ -1337,6 +1366,20 @@ export function PromptBox({
               onClick={setAsideNow}
             >
               <ListPlus aria-hidden="true" />
+            </Button>
+          )}
+          {offer.now && (
+            <Button
+              variant="outline"
+              className="h-10 shrink-0 gap-1.5 rounded-xl"
+              title={`${BOX.sendNowHint} (${mac ? '⌥Enter' : 'Alt+Enter'})`}
+              aria-keyshortcuts="Alt+Enter"
+              data-send-now=""
+              disabled={offer.now === 'empty' || adding}
+              onClick={sendNow}
+            >
+              <ChevronsUp aria-hidden="true" />
+              {BOX.sendNow}
             </Button>
           )}
           {/* Send anyway while the cold confirm asks: the same button, the same size. */}

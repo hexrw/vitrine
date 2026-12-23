@@ -4,10 +4,12 @@
 // or send back with what to change. It answers the PermissionRequest hook the server holds; the
 // terminal shows the same dialog meanwhile and the first answer counts. One card for the chat,
 // To do and the Activity panel. The Master page shows it on an answer card with the master's
-// suggestion as a note, and routes the owner's choice through its own press (onAnswer).
+// suggestion as a note, and routes the owner's choice through its own press (onAnswer). A request
+// from the Agent SDK (`source`, docs/chat.md) is the same card: only pages answer it, so nothing
+// on it speaks of a terminal (lib/chat-cards.ts).
 import type { ChatAnswer, ChatRequest, ChatRequestEnd } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check } from 'lucide-react';
+import { Check, CircleSlash } from 'lucide-react';
 import { createContext, type ReactNode, useContext, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { answerRequest, chatRequestsQuery, keepRequest } from '@/api/chat';
@@ -24,7 +26,12 @@ import {
   type AnswerDraft,
   answersOf,
   autoSecondsLeft,
+  cardFoot,
+  cardHeading,
+  cardNotes,
+  endedAnswered,
   endWords,
+  goneWords,
   suggestionWords,
 } from '@/lib/chat-cards';
 import { CARD } from '@/lib/glossary-chat';
@@ -39,6 +46,8 @@ const CHOICE =
 interface AnswerRoute {
   onAnswer?: ((answer: ChatAnswer) => Promise<void>) | null;
   note?: ReactNode;
+  /** How many requests wait on the owner, this one included. */
+  waiting?: number;
 }
 const ROUTE = createContext<AnswerRoute>({});
 
@@ -54,7 +63,7 @@ function useAnswer(request: ChatRequest) {
         return;
       }
       const result = await answerRequest(request.id, answer);
-      if (result.outcome === 'gone') toast(CARD.gone);
+      if (result.outcome === 'gone') toast(goneWords(request, result.ended));
     } catch (error) {
       toastFailure(CARD.failed, error);
     } finally {
@@ -66,17 +75,18 @@ function useAnswer(request: ChatRequest) {
 }
 
 function Frame({
-  title,
   children,
   request,
   className,
 }: {
-  title: string;
   children: ReactNode;
   request: ChatRequest;
   className?: string;
 }) {
-  const { note } = useContext(ROUTE);
+  const { note, waiting } = useContext(ROUTE);
+  const title = cardHeading(request);
+  const notes = cardNotes(request);
+  const foot = cardFoot(request, waiting);
   return (
     <CardFrame
       as="section"
@@ -91,8 +101,21 @@ function Frame({
       )}
     >
       {note && <p className="text-sm">{note}</p>}
+      {notes.length > 0 && (
+        <div data-request-notes="" className="grid gap-0.5 text-muted-foreground text-xs">
+          {notes.map((line) => (
+            <p key={line} className="[overflow-wrap:anywhere]">
+              {line}
+            </p>
+          ))}
+        </div>
+      )}
       {children}
-      <p className="text-muted-foreground text-xs">{CARD.terminalToo}</p>
+      {foot && (
+        <p data-request-foot="" className="text-muted-foreground text-xs">
+          {foot}
+        </p>
+      )}
     </CardFrame>
   );
 }
@@ -212,8 +235,27 @@ function AutoLine({
 
 function PermissionCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
+  // The Agent SDK asks for a card that leads with Deny.
+  const no = request.defaultToNo === true;
+  const allow = (
+    <Button
+      size="sm"
+      variant={no ? 'outline' : 'default'}
+      disabled={pending}
+      onClick={() => void send({ kind: 'allow' })}
+    >
+      {pending && <Spinner className="size-3" aria-hidden="true" />}
+      {CARD.allowOnce}
+    </Button>
+  );
+  const deny = (
+    <DenyBox
+      pending={pending}
+      onDeny={(message) => void send({ kind: 'deny', message: message || null })}
+    />
+  );
   return (
-    <Frame title={CARD.asks(request.tool)} request={request}>
+    <Frame request={request}>
       <AutoLine request={request} pending={pending} onAccept={() => void send({ kind: 'allow' })} />
       {request.target && (
         <pre className="max-h-40 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-card px-2.5 py-2 font-mono text-[0.75rem] leading-[1.45] [overflow-wrap:anywhere]">
@@ -226,14 +268,17 @@ function PermissionCard({ request }: { request: ChatRequest }) {
         </p>
       )}
       <div className="flex flex-wrap items-start gap-2">
-        <Button size="sm" disabled={pending} onClick={() => void send({ kind: 'allow' })}>
-          {pending && <Spinner className="size-3" aria-hidden="true" />}
-          {CARD.allowOnce}
-        </Button>
-        <DenyBox
-          pending={pending}
-          onDeny={(message) => void send({ kind: 'deny', message: message || null })}
-        />
+        {no ? (
+          <>
+            {deny}
+            {allow}
+          </>
+        ) : (
+          <>
+            {allow}
+            {deny}
+          </>
+        )}
       </div>
       {request.suggestions.length > 0 && (
         <ul className="grid gap-1.5">
@@ -280,7 +325,7 @@ function QuestionCard({ request }: { request: ChatRequest }) {
   const set = (i: number, next: Partial<AnswerDraft>) =>
     setDrafts((all) => all.map((d, j) => (j === i ? { ...d, ...next } : d)));
   return (
-    <Frame title={CARD.questions(questions.length)} request={request}>
+    <Frame request={request}>
       {questions.map((q, i) => {
         const draft = drafts[i] ?? { chosen: [], own: '' };
         const labels = q.options.map((o) => o.label);
@@ -388,7 +433,7 @@ function PlanCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
   const [mode, setMode] = useState<(typeof PLAN_MODES)[number]>('auto');
   return (
-    <Frame title={CARD.plan} request={request}>
+    <Frame request={request}>
       {request.plan && (
         <div className="max-h-72 min-w-0 overflow-auto rounded-lg bg-card px-3 py-2">
           <Markdown text={request.plan} />
@@ -443,9 +488,12 @@ export function RequestCard({
   className,
   onAnswer,
   note,
+  waiting,
 }: {
   request: ChatRequest;
   className?: string;
+  /** How many requests of its session wait, this one included: past one the card says 1 of N. */
+  waiting?: number;
   /** Answers through the caller (the Master page's press) instead of the request's endpoint. */
   onAnswer?: (answer: ChatAnswer) => Promise<void>;
   /** A line under the card's title (the master's suggestion and reason). */
@@ -460,8 +508,8 @@ export function RequestCard({
       <PermissionCard key={request.id} request={request} />
     );
   const card =
-    onAnswer || note ? (
-      <ROUTE.Provider value={{ onAnswer: onAnswer ?? null, note }}>{inner}</ROUTE.Provider>
+    onAnswer || note || waiting ? (
+      <ROUTE.Provider value={{ onAnswer: onAnswer ?? null, note, waiting }}>{inner}</ROUTE.Provider>
     ) : (
       inner
     );
@@ -470,13 +518,14 @@ export function RequestCard({
 
 /** What became of the last request, for a while after it ended. */
 export function EndedNote({ ended }: { ended: ChatRequestEnd }) {
+  const Icon = endedAnswered(ended) ? Check : CircleSlash;
   return (
     <p
       role="status"
       data-request-ended={ended.how}
       className="flex min-w-0 items-center gap-1.5 px-1 text-muted-foreground text-xs"
     >
-      <Check aria-hidden="true" className="size-3.5 shrink-0" />
+      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="min-w-0 truncate">{endWords(ended)}</span>
     </p>
   );

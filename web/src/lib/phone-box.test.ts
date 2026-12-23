@@ -105,6 +105,23 @@ describe('plusEntries', () => {
     expect(entries.map((e) => e.id)).toEqual(['attach', 'saved', 'setAside']);
     expect(entries.find((e) => e.id === 'setAside')?.disabled).toBe(PREPARED.refused.empty);
   });
+  test('Send now, first, while a turn of an Agent SDK session runs', () => {
+    const now = plusEntries(sessionBox('h1'), {
+      empty: false,
+      prepared: 0,
+      pick: null,
+      now: 'ready',
+    });
+    expect(now.map((e) => e.id)).toEqual(['sendNow', 'attach', 'saved', 'setAside']);
+    expect(now[0]).toMatchObject({ label: BOX.sendNow, disabled: null });
+    const empty = plusEntries(sessionBox('h1'), {
+      empty: true,
+      prepared: 0,
+      pick: null,
+      now: 'empty',
+    });
+    expect(empty[0]?.disabled).toBe(BOX.sendNowEmpty);
+  });
   test('the Master page: only its Pick a session', () => {
     const entries = plusEntries(masterBox(), {
       empty: true,

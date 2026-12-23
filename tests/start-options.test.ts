@@ -464,7 +464,8 @@ describe('what a session runs in, against the running daemon', () => {
     expect(backingRefusal('chat', null, old.features)).toBe(SDK_NOT_YET);
   });
 
-  test('this build’s daemon does not announce it', () => {
-    expect(FEATURES).not.toContain(SDK_FEATURE);
+  test('this build’s daemon announces it, so an older one is restarted first', () => {
+    expect(FEATURES).toContain(SDK_FEATURE);
+    expect(backingRefusal('chat', old, FEATURES)).toBe(RESTART_FIRST);
   });
 });

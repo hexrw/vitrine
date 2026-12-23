@@ -80,9 +80,21 @@ export function backingRow(
   };
 }
 
-/** What a create sends of the row: nothing for a terminal, which every server starts. */
+/**
+ * What a create sends of the row: the kind it shows, a terminal too (a create that names none is
+ * started as the setting startBacking says). Nothing without a row, on a server that may not know
+ * the word.
+ */
 export const backingRequest = (row: BackingRow | null): { backing?: HostedBacking } =>
-  row?.value === 'chat' ? { backing: 'chat' } : {};
+  row ? { backing: row.value } : {};
+
+/**
+ * The server's words when it refused a create for its kind (an untrusted folder, Bypass
+ * permissions), to show under the Runs in row; null for any other refusal, which the dialog says
+ * at its end. Every one of those names the Agent SDK, and none of the others does.
+ */
+export const kindRefusal = (error: { status?: number; message: string } | null): string | null =>
+  error?.status === 409 && error.message.includes('Agent SDK') ? error.message : null;
 
 /** The record with one option set; Claude Code's own default (or no folder) leaves it out. */
 export function withStartOption(

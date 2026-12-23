@@ -286,7 +286,7 @@ export const TERMINAL = {
   // the new session dialog
   /** What Enter does, as the dialog stands (the New tab's action, or resuming). */
   newDescription: (does: NewAction | 'resume' | 'reopen' | 'clone') =>
-    `Claude Code in a terminal Vitrine keeps running. ${ENTER_DOES[does]}`,
+    `A Claude Code session that Vitrine keeps running. ${ENTER_DOES[does]}`,
   newTab: 'New',
   resumeTab: 'Resume',
   newIn: (project: string) => `${NEW_SESSION} in ${project}`,
@@ -560,6 +560,25 @@ export const TERMINAL = {
  * Copying what Claude wrote out of a session: its last reply, the pieces of a reply (the Copy
  * panel), and a selection in the terminal, clean or as shown.
  */
+/**
+ * What a session runs in when it is not a terminal (HostedBacking 'chat'; lib/session-kind.ts).
+ * Its label is New session's row, its value the choice there (src/shared/start-options.ts).
+ */
+export const RUNS_IN = {
+  label: TERMINAL.startRunsIn,
+  sdk: 'Runs through the Agent SDK',
+  /** One sentence on what that means, in place of its terminal. */
+  about: 'Claude Code runs here without a terminal: everything it says and asks shows in the chat.',
+  /** Only while it sleeps, above the command. */
+  continueOutside: 'While it sleeps, this command goes on with it in a terminal outside Vitrine:',
+  copy: 'Copy',
+  close: 'Close',
+  /** Why an entry for its terminal cannot run. */
+  noTerminal: 'Runs through the Agent SDK: it has no terminal',
+  /** Interrupt's tooltip, where there is no terminal to do as. */
+  interruptHint: 'Esc in the box does the same',
+} as const;
+
 export const COPY = {
   lastReply: 'Copy last reply',
   lastReplyShort: 'Copy reply',

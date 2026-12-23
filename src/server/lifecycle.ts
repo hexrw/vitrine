@@ -24,8 +24,10 @@ import {
   getHosted,
   HostedError,
   type HostedRow,
+  hasTerminal,
   listHosted,
   toHosted,
+  withSdkStatus,
 } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import {
@@ -80,7 +82,7 @@ const isUnknownMethod = (error: unknown) =>
 /** The daemon's view of every record, or the records alone when no daemon answers. */
 async function hostedViews(db: Db, opts: LifecycleOptions): Promise<HostedSession[]> {
   try {
-    return withLifecycle(db, await call('list', {}, opts));
+    return withLifecycle(db, await call('list', {}, opts)).map(withSdkStatus);
   } catch (error) {
     if (!(error instanceof DaemonUnavailable)) throw error;
     return listHosted(db).map((row) => toHosted(row));
@@ -180,7 +182,10 @@ export async function sleepIdle(
   if (limitMs <= 0) return [];
   let sessions: HostedSession[];
   try {
-    sessions = (await call('list', {}, options)).filter((s) => s.state === 'running');
+    // One through the Agent SDK that works, or waits on the owner, reads as one in a terminal.
+    sessions = (await call('list', {}, options))
+      .filter((s) => s.state === 'running')
+      .map(withSdkStatus);
   } catch (error) {
     if (error instanceof DaemonUnavailable) return [];
     throw error;
@@ -211,9 +216,13 @@ export async function sleepIdle(
     let verdict = idleRule({ ...facts, draft: undefined, background: undefined }, now, limitMs);
     if (!verdict.sleep && verdict.why === 'unknown') {
       // An older daemon does not say what is typed: undefined, and the session stays awake.
-      const draft = (await call('read', { id: s.id, lines: 1 }, options)).draft;
+      // One without a terminal has no box to type in.
+      const draft = hasTerminal(s)
+        ? (await call('read', { id: s.id, lines: 1 }, options)).draft
+        : null;
       let background: string | null = null;
-      if (s.claudeSessionId) {
+      if (s.sdk?.background) background = `${s.sdk.background} background tasks`;
+      if (!background && s.claudeSessionId) {
         const tasks = (options.background ?? stateBackground)(s.claudeSessionId, s.cwd);
         if (tasks > 0) background = `${tasks} background tasks`;
       }

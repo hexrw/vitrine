@@ -22,7 +22,7 @@ import { CloneError } from '../core/clone.ts';
 import type { Db } from '../core/db.ts';
 import { recordDeviceAction } from '../core/devices.ts';
 import { LOOPBACK_NAMES } from '../core/host-names.ts';
-import { findHosted, HostedError, listHosted, toHosted } from '../core/hosted.ts';
+import { findHosted, HostedError, hasTerminal, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
 import type { ImapOptions } from '../core/mail/imap.ts';
@@ -69,16 +69,12 @@ import {
   hello,
   promptSender,
 } from '../daemon/client.ts';
-import { FEATURES } from '../daemon/daemon.ts';
 import { herdrInstalled, herdrPanes, importHerdr, importRowView } from '../daemon/herdr.ts';
 import { sameToken, socketPath, terminalToken } from '../daemon/paths.ts';
 import {
-  backingRefusal,
-  type Hello,
   MODEL_NAME,
   modelRefusal,
-  SDK_FEATURE,
-  SDK_NOT_YET,
+  SDK_NO_TERMINAL,
   START_OPTIONS_FEATURE,
   startOptionsRefusal,
 } from '../daemon/protocol.ts';
@@ -88,12 +84,10 @@ import {
   checkStartOptions,
   isDefaultStart,
   remoteStartRefusal,
-  SDK_OFF,
   StartOptionsError,
   startDefaults,
 } from '../shared/start-options.ts';
 import type {
-  AppSettings,
   HerdrImportResponse,
   HerdrStatusResponse,
   HostedBaseResponse,
@@ -157,6 +151,7 @@ import type { WhenReader } from './routine-when.ts';
 import { scheduleRoutes } from './schedule-routes.ts';
 import type { Scheduler } from './scheduler.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
+import { sdkRefusal, startKind } from './start-kind.ts';
 import { vaultAgentRoutes } from './vault-agent-routes.ts';
 import { VAULT_PREFIX, vaultRoutes } from './vault-routes.ts';
 
@@ -238,6 +233,8 @@ export interface TerminalBridgeOptions {
   warden?: Warden;
   /** How `vitrine vault`'s routes find the session behind a connection (tests hand their own). */
   vaultFindSession?: FindSession;
+  /** What this build's session daemon announces (FEATURES in daemon.ts); tests hand their own. */
+  ownFeatures?: readonly string[];
   /** The mail reader's options for `vitrine mail`'s routes and the Vault page's Test: tests hand their server's certificate. */
   mailImap?: ImapOptions;
 }
@@ -318,20 +315,6 @@ function statusOf(error: unknown): 400 | 403 | 404 | 409 | 500 | 503 {
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-/**
- * Why no session can run through the Agent SDK now, in words, or null when one can: the setting
- * is off, this build does not run the kind (whatever a newer daemon says), or the running daemon
- * needs a restart first.
- */
-function sdkRefusal(
-  settings: Partial<AppSettings>,
-  said: Pick<Hello, 'features'> | null,
-): string | null {
-  if (settings.sdkSessions !== true) return SDK_OFF;
-  if (!FEATURES.includes(SDK_FEATURE)) return SDK_NOT_YET;
-  return backingRefusal('chat', said, FEATURES);
-}
 
 function positive(text: string | null | undefined): number | undefined {
   const n = Number(text);
@@ -462,7 +445,11 @@ export class TerminalBridge {
       }
       let id: string;
       try {
-        id = findHosted(this.#options.db, decodeURIComponent(terminal[1])).id;
+        const row = findHosted(this.#options.db, decodeURIComponent(terminal[1]));
+        if (!hasTerminal(row)) {
+          return Response.json({ error: SDK_NO_TERMINAL }, { status: 409, headers: NO_STORE });
+        }
+        id = row.id;
       } catch (error) {
         return Response.json({ error: message(error) }, { status: 404, headers: NO_STORE });
       }
@@ -604,15 +591,11 @@ export class TerminalBridge {
       const text = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : null);
       const size = (key: string) =>
         typeof body[key] === 'number' ? (body[key] as number) : undefined;
-      // What it runs in: a terminal, or the Agent SDK where the setting and the daemon allow it.
-      const { backing } = body;
-      if (backing !== undefined && backing !== 'terminal' && backing !== 'chat') {
+      const given = body.backing;
+      if (given !== undefined && given !== 'terminal' && given !== 'chat') {
         return c.json({ error: 'backing: terminal or chat' }, 400);
       }
-      if (backing === 'chat') {
-        const refused = sdkRefusal(getSettings(db), await hello(socket));
-        if (refused) return c.json({ error: refused }, 409);
-      }
+      const askedKind = given === 'chat' || given === 'terminal' ? given : null;
       const model = text('model')?.trim() || null;
       if (model) {
         // An older daemon ignores the model and would start the default one: asked first.
@@ -628,7 +611,8 @@ export class TerminalBridge {
         if (!(error instanceof StartOptionsError)) throw error;
         return c.json({ error: `start options: ${error.message}` }, 400);
       }
-      const defaults = startDefaults(getSettings(db));
+      const settings = getSettings(db);
+      const defaults = startDefaults(settings);
       // Away from the Mac (a paired device, the board token): the defaults, or a mode that asks more.
       if (asked !== undefined && callerOf(c).kind !== 'local') {
         const refused = remoteStartRefusal(asked, defaults);
@@ -640,6 +624,16 @@ export class TerminalBridge {
         const refused = startOptionsRefusal(effective, await hello(socket));
         if (refused) return c.json({ error: refused }, 409);
       }
+      // What it runs in: as asked, else the setting's kind where that can run (start-kind.ts).
+      const { backing, refused: notSdk } = await startKind({
+        asked: askedKind,
+        cwd,
+        options: effective,
+        settings,
+        hello: () => hello(socket),
+        own: this.#options.ownFeatures,
+      });
+      if (notSdk) return c.json({ error: notSdk }, 409);
       // A ticket named and no prompt: the ticket's first prompt is made here (ticket-start.ts),
       // passed as `prompt`, which every daemon's `create` takes.
       const resume = text('resume');
@@ -667,7 +661,7 @@ export class TerminalBridge {
       // As `vitrine session new --trust`: answers the folder trust dialog once it shows, also
       // after a login shell kept Claude waiting. It runs on after the answer; a session that never
       // shows the dialog is left alone.
-      if (body.trust === true) {
+      if (body.trust === true && backing === 'terminal') {
         watchTrust(db, session.id, true, opts).catch((error: unknown) =>
           console.warn(`vitrine: trust check of ${session.id}: ${message(error)}`),
         );
@@ -681,7 +675,7 @@ export class TerminalBridge {
     app.get(`${HOSTED_PREFIX}/start-options`, async (c) => {
       const said = await hello(socket);
       const settings = getSettings(db);
-      const why = sdkRefusal(settings, said);
+      const why = sdkRefusal(settings, said, this.#options.ownFeatures);
       return c.json({
         applies: said ? (said.features ?? []).includes(START_OPTIONS_FEATURE) : null,
         defaults: startDefaults(settings),

@@ -4,13 +4,15 @@
 // daemon while it runs; `vitrine session import-herdr`, rename, reorder and remove also work on
 // the store alone, so they need no daemon.
 import { readFileSync } from 'node:fs';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { isDefaultStart, readStartOptions } from '../shared/start-options.ts';
 import type {
   ArchivedWhy,
+  HostedBacking,
   HostedDialog,
   HostedExitReason,
   HostedOrigin,
+  HostedSdkState,
   HostedSession,
   HostedSleptWhy,
   HostedStartOptions,
@@ -56,6 +58,7 @@ export function toHosted(
     wakeAhead?: number | null;
     wakeError?: string | null;
     inputAt?: number | null;
+    sdk?: HostedSdkState | null;
   } = {},
 ): HostedSession {
   return {
@@ -89,7 +92,42 @@ export function toHosted(
     ...(live.wakeAhead !== undefined ? { wakeAhead: live.wakeAhead } : {}),
     ...(live.wakeError !== undefined ? { wakeError: live.wakeError } : {}),
     ...(live.inputAt !== undefined ? { inputAt: live.inputAt } : {}),
+    ...(live.sdk !== undefined ? { sdk: live.sdk } : {}),
   };
+}
+
+/** A session with a terminal, whose screen can be read and typed into: not one through the SDK. */
+export const hasTerminal = (row: { backing: string }): boolean => row.backing !== 'chat';
+
+/** What an SDK session waits on, in the words of Claude Code's own live file. */
+export const SDK_WAITS = 'permission prompt';
+
+/**
+ * A session through the Agent SDK as the pages and the rules read one in a terminal: waiting on
+ * the owner while a request is held, busy while a turn runs. Its viewers are none: what the daemon
+ * counts is this server's own subscription. Any other session is as it came.
+ */
+export function withSdkStatus(session: HostedSession): HostedSession {
+  if (hasTerminal(session) || session.state !== 'running') return session;
+  const { sdk } = session;
+  if (!sdk) return { ...session, viewers: 0 };
+  const waits = sdk.pending > 0;
+  const quiet = session.status === 'waiting' ? 'idle' : (session.status ?? 'idle');
+  return {
+    ...session,
+    viewers: 0,
+    status: waits ? 'waiting' : sdk.turn ? 'busy' : quiet,
+    waitingFor: waits ? (session.waitingFor ?? SDK_WAITS) : null,
+  };
+}
+
+/** The records of the sessions that run through the Agent SDK now, as the daemon keeps them. */
+export function runningSdk(db: Db): HostedRow[] {
+  return db
+    .select()
+    .from(t.hostedSessions)
+    .where(and(eq(t.hostedSessions.backing, 'chat'), eq(t.hostedSessions.state, 'running')))
+    .all();
 }
 
 /** The start options it was made with, as a viewer sees them: null when none. */
@@ -180,6 +218,8 @@ export interface NewHosted {
   state: HostedState;
   origin: HostedOrigin;
   originRef?: string | null;
+  /** What it runs in; absent: a terminal. */
+  backing?: HostedBacking;
   cols?: number | null;
   rows?: number | null;
   /** Its start options' record (startOptionsRecord); null or absent when none. */
@@ -202,7 +242,7 @@ export function createHosted(db: Db, input: NewHosted, now = Date.now()): Hosted
       title: input.title?.trim() || null,
       cwd: input.cwd,
       claudeSessionId: input.claudeSessionId ?? null,
-      backing: 'terminal',
+      backing: input.backing ?? 'terminal',
       state: input.state,
       position: (last?.position ?? -1) + 1,
       origin: input.origin,

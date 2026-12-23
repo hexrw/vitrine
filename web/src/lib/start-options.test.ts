@@ -4,6 +4,7 @@ import {
   EFFORT_OPTION,
   PERMISSION_OPTION,
   RESTART_FIRST,
+  SDK_NOT_TRUSTED,
   SDK_OFF,
 } from '@shared/start-options';
 import type { StartOptionsResponse } from '@shared/types';
@@ -11,6 +12,7 @@ import {
   backingRequest,
   backingRow,
   choiceValue,
+  kindRefusal,
   sameStart,
   sessionStartBadge,
   startNote,
@@ -82,18 +84,34 @@ describe('the Runs in row', () => {
         ],
         note: RESTART_FIRST,
       });
-      expect(backingRequest(row)).toEqual({});
+      expect(backingRequest(row)).toEqual({ backing: 'terminal' });
     }
   });
 
-  test('once it applies: the default, then what is chosen, sent only when not a terminal', () => {
+  test('once it applies: the default, then what is chosen; either one is sent by name', () => {
     const byDefault = backingRow(null, true, can);
     expect(byDefault).toMatchObject({ value: 'chat', note: null });
     expect(byDefault?.choices.some((c) => c.disabled)).toBe(false);
     expect(backingRequest(byDefault)).toEqual({ backing: 'chat' });
-    expect(backingRequest(backingRow('terminal', true, can))).toEqual({});
+    // Named, since a create that names no kind is started as the default says: the Agent SDK here.
+    expect(backingRequest(backingRow('terminal', true, can))).toEqual({ backing: 'terminal' });
     expect(backingRow(null, true, { ...plain, sdk: { applies: true } })?.value).toBe('terminal');
+    // No row: the setting is off, or an older server that may not know the word.
     expect(backingRequest(null)).toEqual({});
+  });
+});
+
+describe('a create refused for its kind', () => {
+  test('the server’s words, for the row; any other refusal is the dialog’s', () => {
+    for (const message of [SDK_NOT_TRUSTED, SDK_OFF]) {
+      expect(kindRefusal({ status: 409, message })).toBe(message);
+      expect(kindRefusal({ status: 500, message })).toBeNull();
+    }
+    expect(kindRefusal({ status: 409, message: RESTART_FIRST })).toBeNull();
+    expect(kindRefusal({ status: 409, message: 'It runs in another terminal.' })).toBeNull();
+    // No answer at all: an error without a status.
+    expect(kindRefusal(new Error(SDK_OFF))).toBeNull();
+    expect(kindRefusal(null)).toBeNull();
   });
 });
 

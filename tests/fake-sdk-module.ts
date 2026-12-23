@@ -1,0 +1,137 @@
+// The Agent SDK a daemon process loads in tests ($VITRINE_SESSION_SDK, src/daemon/sdk-load.ts): a
+// `query` that answers prompts as they come, with a child process of its own in place of `claude`.
+// The messages are those of tests/sdk-fake.ts. A prompt says what the turn does:
+//   ask CMD   asks to run Bash with CMD, says "answer: <behavior>" once it is answered
+//   work      writes, and goes on until it is interrupted
+//   reject    leaves a rejected promise nobody handles, then replies
+//   throw     the query throws
+//   die       the child exits 3
+//   other     two deltas, "reply: <prompt>", the result
+// What it was opened with goes to sdk.options.json in the session's folder. In a folder holding
+// .sdk-throws the query does not open; in one holding .sdk-stubborn the child outlives the end of
+// its input and SIGTERM.
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type {
+  CanUseTool,
+  Options,
+  SDKMessage,
+  SDKUserMessage,
+} from '@anthropic-ai/claude-agent-sdk';
+import { delta, init, result, said } from './sdk-fake.ts';
+
+const CHILD = 'while IFS= read -r line; do [ "$line" = die ] && exit 3; done; exit 0';
+const STUBBORN = "trap '' TERM HUP; while :; do sleep 1; done";
+
+const textOf = ({ message: { content } }: SDKUserMessage): string =>
+  typeof content === 'string'
+    ? content
+    : content.map((block) => (block.type === 'text' ? block.text : `[${block.type}]`)).join(' ');
+
+export function query({
+  prompt,
+  options,
+}: {
+  prompt: AsyncIterable<SDKUserMessage>;
+  options: Options;
+}) {
+  const cwd = options.cwd ?? '.';
+  if (existsSync(join(cwd, '.sdk-throws'))) throw new Error('the fake SDK does not open here');
+  writeFileSync(
+    join(cwd, 'sdk.options.json'),
+    JSON.stringify({
+      resume: options.resume ?? null,
+      model: options.model ?? null,
+      permissionMode: options.permissionMode ?? null,
+      claude: options.pathToClaudeCodeExecutable ?? null,
+      env: options.env ?? {},
+    }),
+  );
+  const fields = { session_id: options.resume ?? `sdk-${crypto.randomUUID()}` };
+
+  const ended = Promise.withResolvers<never>();
+  ended.promise.catch(() => {});
+  const child = options.spawnClaudeCodeProcess?.({
+    command: '/bin/sh',
+    args: ['-c', existsSync(join(cwd, '.sdk-stubborn')) ? STUBBORN : CHILD],
+    cwd,
+    env: options.env ?? {},
+    signal: options.abortController?.signal ?? new AbortController().signal,
+  });
+  child?.once('exit', (code, signal) => {
+    ended.reject(new Error(`Claude Code process ended (${signal ?? code})`));
+  });
+  options.abortController?.signal.addEventListener('abort', () => {
+    ended.reject(new Error('Claude Code process aborted by user'));
+  });
+  const orEnded = <T>(work: Promise<T>): Promise<T> => Promise.race([work, ended.promise]);
+
+  let interrupted = Promise.withResolvers<void>();
+  let asked = 0;
+
+  async function* turn(text: string): AsyncGenerator<SDKMessage, void> {
+    yield init({ ...fields, cwd });
+    if (text === 'throw') throw new Error('the fake SDK threw');
+    if (text === 'reject') void Promise.reject(new Error('left behind by the fake SDK'));
+    if (text === 'die') {
+      child?.stdin.write('die\n');
+      await ended.promise;
+    }
+    if (text === 'work') {
+      interrupted = Promise.withResolvers<void>();
+      yield delta('working', fields);
+      await orEnded(interrupted.promise);
+      yield result({
+        ...fields,
+        subtype: 'error_during_execution',
+        terminal_reason: 'aborted_streaming',
+      });
+      return;
+    }
+    let reply = `reply: ${text}`;
+    if (text.startsWith('ask ')) {
+      asked += 1;
+      const controller = new AbortController();
+      interrupted = Promise.withResolvers<void>();
+      interrupted.promise.then(() => controller.abort());
+      const said = await options.canUseTool?.('Bash', { command: text.slice(4) }, {
+        signal: controller.signal,
+        toolUseID: `toolu_${asked}`,
+        requestId: `ask-${asked}`,
+        title: `Claude wants to run ${text.slice(4)}`,
+      } as Parameters<CanUseTool>[2]);
+      reply = `answer: ${said?.behavior}`;
+    }
+    yield delta(reply.slice(0, 5), fields);
+    yield delta(reply.slice(5), fields);
+    yield said(reply, fields);
+    yield result({ ...fields, result: reply });
+  }
+
+  async function* run(): AsyncGenerator<SDKMessage, void> {
+    const input = prompt[Symbol.asyncIterator]();
+    try {
+      for (;;) {
+        const next = await orEnded(input.next());
+        if (next.done) return;
+        yield* turn(textOf(next.value));
+      }
+    } finally {
+      child?.stdin.end();
+    }
+  }
+
+  const nothing = async () => undefined;
+  return Object.assign(run(), {
+    interrupt: async () => {
+      interrupted.resolve();
+      return { still_queued: [] };
+    },
+    setPermissionMode: nothing,
+    setModel: nothing,
+    stopTask: nothing,
+    supportedCommands: async () => [{ name: 'fake', description: 'a command', argumentHint: '' }],
+    getContextUsage: nothing,
+    close: () => ended.reject(new Error('Claude Code process aborted by user')),
+  });
+}

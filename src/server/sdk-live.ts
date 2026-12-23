@@ -1,6 +1,6 @@
 // What a session run through the Agent SDK does now, read from the SDK's messages into the same
 // live state and held requests that ChatLive (chat-live.ts) makes from the hooks (docs/chat.md).
-// Nothing uses this module yet: no route and no daemon hands it messages.
+// sdk-sessions.ts hands it what the session daemon relays.
 //
 // Pure: a state and a message in, the next state and the `live` events to push out (none when
 // nothing a page shows changed). Several requests can wait at once, unlike a terminal's one
@@ -33,6 +33,9 @@ import type {
   ChatLiveState,
   ChatRequest,
   ChatRequestEnd,
+  SdkHeld,
+  SdkQueued,
+  SdkState,
 } from '../shared/types.ts';
 import {
   cardOf,
@@ -49,6 +52,9 @@ export const LINES = 20;
 const COMMANDS = 500;
 const SUGGESTIONS = 20;
 const WORDS_CHARS = 500;
+/** Queued messages shown, and characters of each. */
+const QUEUED = 50;
+const QUEUED_CHARS = 4000;
 /** A call's input is kept this far while it is written; the finished message has it whole. */
 const INPUT_CHARS = DETAIL_CHARS * 2;
 /** ChatRequest.until of a request nothing ends by time: the latest date there is. */
@@ -59,6 +65,7 @@ export const CLOSED = {
   interrupted: 'The turn was interrupted',
   elsewhere: 'Answered on another page',
   stopped: 'The session was stopped',
+  restart: 'Cut off by a restart',
 } as const;
 /** What Claude is told of a call denied with no reason given. */
 export const DENIED = 'The owner denied this.';
@@ -78,7 +85,8 @@ interface Block {
   json: string;
 }
 
-interface SdkHeld {
+/** A request held here: its card, and what answering it needs (SdkHeld is the daemon's own). */
+interface HeldCard {
   request: ChatRequest;
   input: Obj;
   /** As they came, in the card's order; none when the request takes no "always". */
@@ -106,7 +114,12 @@ export interface SdkLive {
   readonly model: string | null;
   readonly commands: readonly string[];
   /** Oldest first. */
-  readonly held: readonly SdkHeld[];
+  readonly held: readonly HeldCard[];
+  /** How many messages wait to be read, and which when the daemon says; null: not said. */
+  readonly queued: {
+    readonly count: number;
+    readonly messages: readonly SdkQueued[] | null;
+  } | null;
   readonly ended: ChatRequestEnd | null;
   readonly heardAt: number | null;
   readonly version: number;
@@ -134,6 +147,7 @@ export const sdkLive = (sessionId: string): SdkLive => ({
   model: null,
   commands: [],
   held: [],
+  queued: null,
   ended: null,
   heardAt: null,
   version: 0,
@@ -162,6 +176,8 @@ export function sdkLiveState(state: SdkLive, now: number): ChatLiveState {
       model: state.model,
       commands: [...state.commands],
       pending: state.held.length,
+      ...(state.queued ? { queuedCount: state.queued.count } : {}),
+      ...(state.queued?.messages ? { queued: [...state.queued.messages] } : {}),
     },
   };
 }
@@ -194,7 +210,7 @@ function read(state: SdkLive, message: SDKMessage, now: number): SdkLive {
     case 'assistant':
       return finished(state, message, now);
     case 'user':
-      return results(state, message.message.content);
+      return results(state, message.message.content, refusedCalls(message));
     case 'tool_progress':
       return progress(state, message, now);
     case 'result':
@@ -214,16 +230,21 @@ function system(
   now: number,
 ): SdkLive {
   switch (message.subtype) {
-    case 'init':
-      return {
-        ...state,
-        sessionId: message.session_id,
-        mode: message.permissionMode,
-        model: message.model,
-        commands: arr(message.slash_commands)
-          .filter((c): c is string => typeof c === 'string')
-          .slice(0, COMMANDS),
-      };
+    case 'init': {
+      // One comes with every turn: the settings this turn runs with, never a start of the session.
+      const { session_id: sessionId, permissionMode: mode, model } = message;
+      const inTerminal = new Set(arr(message.terminal_slash_commands));
+      const commands = arr(message.slash_commands)
+        .filter((c): c is string => typeof c === 'string' && !inTerminal.has(c))
+        .slice(0, COMMANDS);
+      const same =
+        state.sessionId === sessionId &&
+        state.mode === mode &&
+        state.model === model &&
+        state.commands.length === commands.length &&
+        state.commands.every((c, i) => c === commands[i]);
+      return same ? state : { ...state, sessionId, mode, model, commands };
+    }
     case 'status': {
       const next = {
         ...state,
@@ -396,7 +417,8 @@ function withCall(state: SdkLive, call: ChatLiveCall): SdkLive {
   return { ...state, calls };
 }
 
-const isOver = (call: ChatLiveCall): boolean => call.state === 'done' || call.state === 'failed';
+const isOver = ({ state }: ChatLiveCall): boolean =>
+  state === 'done' || state === 'failed' || state === 'denied';
 
 function withInput(state: SdkLive, index: number, block: Block, delta: string): SdkLive {
   const { stream } = state;
@@ -493,8 +515,23 @@ function wholeCall(state: SdkLive, block: Obj, parent: string | null, now: numbe
   });
 }
 
+/**
+ * The calls a message's results are refusals of. Claude Code gives a refused call an error for
+ * its result, as it does one that ran and failed; only this field, which the SDK's type leaves
+ * out, tells them apart.
+ */
+function refusedCalls(message: unknown): Set<string> {
+  return new Set(
+    arr(obj(message)?.tool_result_meta).flatMap((raw) => {
+      const meta = obj(raw);
+      const id = str(meta?.id);
+      return id && obj(meta?.permission_decision)?.decision === 'reject' ? [id] : [];
+    }),
+  );
+}
+
 /** The results of calls, in the message that answers them. */
-function results(state: SdkLive, content: unknown): SdkLive {
+function results(state: SdkLive, content: unknown, refused: ReadonlySet<string>): SdkLive {
   let next = state;
   for (const raw of arr(content)) {
     const block = obj(raw);
@@ -503,7 +540,7 @@ function results(state: SdkLive, content: unknown): SdkLive {
     if (!call || isOver(call)) continue;
     next = withCall(next, {
       ...call,
-      state: block.is_error === true ? 'failed' : 'done',
+      state: refused.has(call.id) ? 'denied' : block.is_error === true ? 'failed' : 'done',
       input: null,
     });
   }
@@ -532,20 +569,33 @@ const RESULTS: Record<Exclude<SDKResultMessage['subtype'], 'success'>, string> =
   error_max_structured_output_retries: 'Stopped: it gave no answer in the form asked for',
 };
 
+/** No turn runs: nothing is written, thought or waited for, and a call with no end never got one. */
+const settled = (state: SdkLive): SdkLive => ({
+  ...state,
+  turn: false,
+  since: null,
+  stream: null,
+  status: null,
+  thinking: null,
+  messages: state.messages.map((m) => (m.final ? m : { ...m, final: true })),
+  calls: state.calls.map(
+    (c): ChatLiveCall => (isOver(c) ? c : { ...c, state: 'failed', input: null }),
+  ),
+});
+
 /** The turn's end: nothing is written or runs any more, and a line when it did not go well. */
 function turnOver(state: SdkLive, message: SDKResultMessage, now: number): SdkLive {
+  // The turn's refused calls, once more: for a result that did not say so.
+  const denials = arr(obj(message)?.permission_denials).map((raw) => obj(raw)?.tool_use_id);
+  const calls = state.calls.map(
+    (c): ChatLiveCall =>
+      c.state !== 'done' && denials.includes(c.id) ? { ...c, state: 'denied', input: null } : c,
+  );
   const next: SdkLive = {
-    ...state,
-    turn: false,
-    since: null,
-    stream: null,
-    status: null,
-    thinking: null,
+    ...settled({ ...state, calls }),
+    // Messages wait: the next turn follows with nothing more sent, and nothing says it started.
+    turn: (message.queued_turn_count ?? 0) > 0,
     failed: false,
-    messages: state.messages.map((m) => (m.final ? m : { ...m, final: true })),
-    calls: state.calls.map(
-      (c): ChatLiveCall => (isOver(c) ? c : { ...c, state: 'failed', input: null }),
-    ),
   };
   const reason = message.terminal_reason;
   if (reason === 'aborted_streaming' || reason === 'aborted_tools') {
@@ -651,6 +701,20 @@ export interface SdkRequest
   requiresUserInteraction?: boolean;
 }
 
+/**
+ * The daemon's held request as the card's maker takes it; null for an MCP server's question,
+ * which has no card (the daemon declines those).
+ */
+export function sdkRequestOf(held: SdkHeld): SdkRequest | null {
+  if (held.kind !== 'tool') return null;
+  const { suggestions, ...rest } = held;
+  return {
+    ...rest,
+    // The SDK's own updates, relayed as they came.
+    ...(suggestions ? { suggestions: suggestions as PermissionUpdate[] } : {}),
+  };
+}
+
 /** What decides whether a request is accepted by itself (src/core/auto-accept.ts). */
 export interface SdkAuto {
   policy: AutoAcceptPolicy;
@@ -688,6 +752,18 @@ export function sdkVerdict(
   return verdict;
 }
 
+/**
+ * A permission card's heading when the SDK gives no `title`, which it seldom does: the tool and
+ * what it is about ("Write: denied.txt"), in the SDK's words or else in those of the hook's cards.
+ * None for questions and a plan, whose cards have headings of their own.
+ */
+function headingOf(asked: SdkRequest, card: ReturnType<typeof cardOf>): string | null {
+  if (card.kind !== 'permission') return null;
+  const name = asked.displayName || asked.tool;
+  const what = asked.description || card.target;
+  return words(what ? `${name}: ${what}` : name, TARGET_CHARS);
+}
+
 /** Holds a request until it is answered; one held already (told again) changes nothing. */
 export function holdSdkRequest(
   state: SdkLive,
@@ -699,23 +775,24 @@ export function holdSdkRequest(
   const suggestions = asked.suppressAlwaysAllowRule
     ? []
     : (asked.suggestions ?? []).slice(0, SUGGESTIONS);
-  const card = cardOf(asked.tool, asked.input, suggestions);
+  const made = cardOf(asked.tool, asked.input, suggestions);
+  // Questions that cannot be read: a card to allow or deny. With none the call would wait for good.
+  const card =
+    made.kind === 'question' && !made.questions?.length
+      ? { ...made, kind: 'permission' as const, questions: null }
+      : made;
   const verdict = auto ? sdkVerdict(asked, auto) : null;
   const said = (text: string | undefined) => (text ? words(text, TARGET_CHARS) : null);
   const request: ChatRequest = {
     id: asked.requestId,
     sessionId: state.sessionId,
     ...card,
-    // Questions that cannot be read: a card to allow or deny. With none the call would wait for good.
-    ...(card.kind === 'question' && !card.questions?.length
-      ? { kind: 'permission' as const, questions: null }
-      : {}),
     mode: state.mode,
     at: asked.arrivedAt,
     until: NO_EXPIRY,
     source: 'sdk',
     arrivedAt: asked.arrivedAt,
-    title: said(asked.title),
+    title: said(asked.title) ?? headingOf(asked, card),
     displayName: said(asked.displayName),
     description: said(asked.description),
     blockedPath: said(asked.blockedPath),
@@ -739,7 +816,7 @@ export function holdSdkRequest(
 /** The state without a held request, which ended so. */
 function over(
   state: SdkLive,
-  { request }: SdkHeld,
+  { request }: HeldCard,
   end: Pick<ChatRequestEnd, 'how' | 'answer' | 'rule' | 'why'>,
   now: number,
 ): SdkStep {
@@ -816,15 +893,72 @@ export function keepSdkRequest(state: SdkLive, requestId: string, now: number): 
   return step(state, { ...state, held }, now);
 }
 
-/** A request that needs no answer from here any more: its card closes and says why. */
+/**
+ * A request that needs no answer from here any more: its card closes and says why, in the
+ * daemon's own words (`said`) when it gave some.
+ */
 export function closeSdkRequest(
   state: SdkLive,
   requestId: string,
   why: keyof typeof CLOSED,
   now: number,
+  said: string | null = null,
 ): SdkStep {
   const held = state.held.find((h) => h.request.id === requestId);
   if (!held) return { state, events: [] };
-  const how = why === 'stopped' ? 'lost' : 'elsewhere';
-  return over(state, held, { how, answer: null, why: CLOSED[why] }, now);
+  const how = why === 'stopped' || why === 'restart' ? 'lost' : 'elsewhere';
+  return over(state, held, { how, answer: null, why: said ? words(said) : CLOSED[why] }, now);
 }
+
+// ------------------------------------------------------- what the daemon says of it
+
+const sameQueue = (a: SdkLive['queued'], b: SdkLive['queued']): boolean =>
+  a?.count === b?.count &&
+  (a?.messages ?? null)?.map((m) => m.uuid).join() ===
+    (b?.messages ?? null)?.map((m) => m.uuid).join();
+
+/** The daemon's own state of the session, which has the last word on whether a turn runs. */
+export function readSdkState(state: SdkLive, said: SdkState, now: number): SdkStep {
+  const queued = {
+    count: said.queued,
+    messages: said.queuedMessages
+      ? said.queuedMessages
+          .slice(0, QUEUED)
+          .map(({ uuid, text }) => ({ uuid, text: clip(text, QUEUED_CHARS) }))
+      : null,
+  };
+  const next: SdkLive = {
+    ...(state.turn && !said.turn ? settled(state) : state),
+    turn: said.turn,
+    mode: said.mode ?? state.mode,
+    model: said.model ?? state.model,
+    sessionId: said.sessionId ?? state.sessionId,
+    queued,
+  };
+  const same =
+    next.turn === state.turn &&
+    next.mode === state.mode &&
+    next.model === state.model &&
+    next.sessionId === state.sessionId &&
+    sameQueue(state.queued, queued);
+  return same ? { state, events: [] } : step(state, next, now);
+}
+
+/** The turn went with its process (a restart, or messages missed): nothing of it goes on. */
+export const settleSdk = (state: SdkLive, now: number): SdkStep =>
+  state.turn || state.messages.some((m) => !m.final)
+    ? step(state, settled(state), now)
+    : { state, events: [] };
+
+/** The session runs no more: only the card that closed last stays, for its while. */
+export const sdkAsleep = (state: SdkLive, now: number): SdkStep =>
+  step(
+    state,
+    {
+      ...sdkLive(state.sessionId),
+      ended: state.ended,
+      heardAt: state.heardAt,
+      version: state.version,
+    },
+    now,
+  );

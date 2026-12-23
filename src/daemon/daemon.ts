@@ -20,6 +20,9 @@
 // before Claude is up (a start-up file's question): while the shell is still the terminal's
 // process, Claude has no status and the screen has shown text and then rested, the record's
 // `dialog` is `shell`, with the screen's last line. Nothing answers it.
+//
+// A session run through the Agent SDK (backing 'chat') has no terminal: sdk-sessions.ts runs it,
+// and every method here that needs one asks for the record's kind first.
 import {
   chmodSync,
   existsSync,
@@ -31,6 +34,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute } from 'node:path';
+import { loadSdk } from '../core/agent/driver.ts';
 import { sessionCaches } from '../core/cache.ts';
 import { type Db, open } from '../core/db.ts';
 import {
@@ -63,7 +67,12 @@ import {
   startDefaults,
   startOptionsRecord,
 } from '../shared/start-options.ts';
-import type { HostedSession, HostedStartOptions, SessionStatus } from '../shared/types.ts';
+import type {
+  HostedBacking,
+  HostedSession,
+  HostedStartOptions,
+  SessionStatus,
+} from '../shared/types.ts';
 import {
   type ClaudeStart,
   claudeCommand,
@@ -71,6 +80,8 @@ import {
   liveDir,
   loginShell,
   planLaunch,
+  planSdk,
+  type SdkPlan,
   SHELL_LAUNCH,
   shellStartEnv,
   stableAgent,
@@ -101,6 +112,8 @@ import {
   PROTOCOL,
   parseMessage,
   type ReadResult,
+  SDK_FEATURE,
+  SDK_NO_TERMINAL,
   type ServerMessage,
   START_OPTIONS_FEATURE,
 } from './protocol.ts';
@@ -113,6 +126,8 @@ import {
   readRecord,
   writeRecord,
 } from './restart.ts';
+import type { RuntimeHost } from './sdk.ts';
+import { isSdkCall, SDK_IN_TERMINAL, type SdkListener, SdkSessions } from './sdk-sessions.ts';
 import { ShellEnvCache } from './shell-env.ts';
 import { clampCols, clampRows, HostedTerminal, type Viewer } from './terminal.ts';
 import { WakeQueue } from './wake-queue.ts';
@@ -124,6 +139,7 @@ export const FEATURES = [
   'draft',
   MODEL_FEATURE,
   START_OPTIONS_FEATURE,
+  SDK_FEATURE,
 ];
 
 export interface DaemonOptions {
@@ -144,27 +160,35 @@ export interface DaemonOptions {
   saveMs?: number;
   /** How long the login shell's start-up files may take when its environment is read. */
   envTimeoutMs?: number;
+  /** Makes the loader of the Agent SDK, called at the first start of a session through it. */
+  sdk?: (log: (line: string) => void) => RuntimeHost['load'];
   log?: (line: string) => void;
 }
 
 /** A connection's queued bytes past which its output is dropped until it drains. */
 const CONN_HIGH = 2 * 1024 * 1024;
+/** A turn longer than this raises a notification when it ends. */
+const NOTIFY_AFTER_MS = 45_000;
 const DEFAULT_COLS = 120;
 const DEFAULT_ROWS = 40;
 /** A shell started on the terminal has had this long to become claude before its screen counts. */
 const SHELL_WAIT_MS = 3000;
 /** ...and its screen has rested this long: what shows there waits. */
 const SHELL_REST_MS = 1000;
+/** Between a prompt's Enter and the next prompt's text: read together, they are one paste. */
+const ENTER_REST_MS = 150;
 
 const minutes = (ms: number) => {
   const m = Math.round(ms / 60_000);
   return m < 1 ? `${Math.round(ms / 1000)} s` : `${m} min`;
 };
 
-/** One client of the socket: makes calls, or watches one session as a Viewer. */
-class Conn implements Viewer {
+/** One client of the socket: makes calls, or watches one session as a Viewer (or SdkListener). */
+class Conn implements Viewer, SdkListener {
   readOnly = false;
   session: string | null = null;
+  /** Attached with `view: 'sdk'`: JSON frames of a session through the Agent SDK. */
+  sdk = false;
   readonly #reader = new FrameReader();
   readonly #queue: Uint8Array[] = [];
   #queued = 0;
@@ -210,6 +234,11 @@ class Conn implements Viewer {
   // Viewer
   output(bytes: Uint8Array): void {
     this.#write(encodeFrame(FRAME_DATA, bytes), true);
+  }
+
+  // SdkListener
+  relay(frame: Uint8Array): void {
+    this.#write(frame, true);
   }
 
   size(cols: number, rows: number): void {
@@ -314,6 +343,10 @@ export class SessionDaemon {
   readonly #queue: WakeQueue<HostedSession>;
   /** Why a queued wake could not start the session, until it next starts. */
   readonly #wakeErrors = new Map<string, string>();
+  /** The sessions through the Agent SDK. */
+  readonly #sdk: SdkSessions;
+  /** The prompt being typed into each terminal, and the rest after it: the next waits for both. */
+  readonly #typing = new Map<string, Promise<void>>();
 
   constructor(options: DaemonOptions = {}) {
     this.#options = options;
@@ -331,6 +364,24 @@ export class SessionDaemon {
           if (row) this.#announce(row);
         }
       },
+    });
+    this.#sdk = new SdkSessions({
+      db: this.db,
+      load: options.sdk?.(this.#log) ?? loadSdk,
+      place: (row, sshAuthSock) => this.#planSdk(row, sshAuthSock),
+      wake: (id) => this.wake(id),
+      refuseDuplicate: (claudeSessionId, own) => this.#refuseDuplicate(claudeSessionId, own),
+      stopping: () => this.#stopping,
+      // Once it stops, lifecycle.json says how: nothing may write over that.
+      record: () => {
+        if (!this.#stopping) this.#record();
+      },
+      announce: (row) => {
+        if (!this.#stopping) this.#announce(row);
+      },
+      notify: (notice) => this.#notifier.notify(notice),
+      notifyAfterMs: options.notifyAfterMs ?? NOTIFY_AFTER_MS,
+      log: this.#log,
     });
   }
 
@@ -405,6 +456,11 @@ export class SessionDaemon {
     this.#listener = null;
     await Promise.all([...this.#runtimes.values()].map((rt) => rt.term.stop(3000)));
     this.#saveScreens(true);
+    try {
+      await this.#sdk.closeAll();
+    } catch (error) {
+      this.#log(`closing the sessions through the Agent SDK: ${error}`);
+    }
     for (const conn of this.#conns) conn.end();
     for (const rt of this.#runtimes.values()) rt.term.dispose();
     this.#runtimes.clear();
@@ -517,7 +573,8 @@ export class SessionDaemon {
   #record(stop?: DaemonRecord['stop']): void {
     const running = [...this.#runtimes.entries()]
       .filter(([, rt]) => rt.term.running)
-      .map(([id]) => ({ id, busy: this.#watched.get(id)?.status === 'busy' }));
+      .map(([id]) => ({ id, busy: this.#watched.get(id)?.status === 'busy' }))
+      .concat(this.#sdk.running());
     try {
       writeRecord({
         pid: process.pid,
@@ -544,7 +601,8 @@ export class SessionDaemon {
     conn.closedBySocket();
     this.#conns.delete(conn);
     this.#sockets.delete(socket);
-    if (conn.session) {
+    if (conn.session && conn.sdk) this.#sdk.detach(conn.session, conn);
+    else if (conn.session) {
       const rt = this.#runtimes.get(conn.session);
       if (rt) {
         rt.term.detach(conn);
@@ -557,6 +615,10 @@ export class SessionDaemon {
 
   handle(conn: Conn, type: number, payload: Uint8Array): void {
     if (type === FRAME_DATA) {
+      if (conn.sdk) {
+        conn.fail(SDK_NO_TERMINAL);
+        return;
+      }
       const rt = conn.session ? this.#runtimes.get(conn.session) : undefined;
       rt?.term.input(conn, payload);
       return;
@@ -591,6 +653,10 @@ export class SessionDaemon {
         );
         return;
       case 'resize': {
+        if (conn.sdk) {
+          conn.fail(SDK_NO_TERMINAL);
+          return;
+        }
         const cols = Number(message.cols);
         const rows = Number(message.rows);
         if (rt && cols > 0 && rows > 0) rt.term.resize(conn, cols, rows);
@@ -607,8 +673,12 @@ export class SessionDaemon {
     }
   }
 
-  /** A connection drained after falling behind: it gets a fresh snapshot. */
+  /** A connection drained after falling behind: it gets a fresh snapshot, or hears of the gap. */
   resync(conn: Conn): void {
+    if (conn.sdk) {
+      conn.send({ t: 'sdk-gap' });
+      return;
+    }
     const rt = conn.session ? this.#runtimes.get(conn.session) : undefined;
     rt?.term.requestSnapshot(conn);
   }
@@ -617,6 +687,9 @@ export class SessionDaemon {
     if (conn.session) throw new Error('this connection is attached already');
     const ref = typeof message.session === 'string' ? message.session : '';
     let row = findHosted(this.db, ref);
+    const sdk = message.view === 'sdk';
+    // Before the wake below: a refused attach starts nothing.
+    if (sdk !== (row.backing === 'chat')) throw new Error(sdk ? SDK_IN_TERMINAL : SDK_NO_TERMINAL);
     const cols = Number(message.cols) || undefined;
     const rows = Number(message.rows) || undefined;
     const wake = message.wake;
@@ -625,12 +698,17 @@ export class SessionDaemon {
       row = getHosted(this.db, row.id) ?? row;
     }
     if (conn.closed) return;
-    const rt = this.#runtime(row);
+    const rt = sdk ? null : this.#runtime(row);
+    conn.sdk = sdk;
     conn.session = row.id;
     conn.readOnly = message.readOnly === true;
-    if (!conn.readOnly) row = updateHosted(this.db, row.id, { lastAttachedAt: Date.now() }) ?? row;
+    // The view `sdk` is a server's own subscription, there while nobody looks: no opening of it.
+    if (!conn.readOnly && !sdk) {
+      row = updateHosted(this.db, row.id, { lastAttachedAt: Date.now() }) ?? row;
+    }
     conn.send({ t: 'attached', session: this.#view(row) });
-    rt.term.attach(conn, cols, rows);
+    if (rt) rt.term.attach(conn, cols, rows);
+    else this.#sdk.attach(row.id, conn, typeof message.since === 'number' ? message.since : null);
   }
 
   // ---------------------------------------------------------------- calls
@@ -647,6 +725,7 @@ export class SessionDaemon {
       if (!ref) throw new HostedError('give a session id');
       return findHosted(this.db, ref).id;
     };
+    if (isSdkCall(method)) return this.#sdk.call(method, id(), p);
     switch (method as Method) {
       case 'hello':
         return this.hello();
@@ -663,6 +742,8 @@ export class SessionDaemon {
           model: str('model') ?? null,
           // Checked in create, whatever its form: absent stays absent (the defaults).
           ...('startOptions' in p ? { startOptions: p.startOptions as HostedStartOptions } : {}),
+          // Likewise.
+          ...('backing' in p ? { backing: p.backing as HostedBacking } : {}),
           cols: num('cols'),
           rows: num('rows'),
           sshAuthSock: str('sshAuthSock') ?? null,
@@ -688,8 +769,11 @@ export class SessionDaemon {
           : [];
         return reorderHosted(this.db, ids).map((row) => this.#view(row));
       }
-      case 'send':
-        return { sent: this.#runningTerm(id()).write(str('data') ?? '') };
+      case 'send': {
+        const to = id();
+        if (this.#isSdk(to)) return this.#sdk.send(to, str('data') ?? '');
+        return { sent: this.#runningTerm(to).write(str('data') ?? '') };
+      }
       case 'prompt':
         return this.prompt(id(), str('text') ?? '', p.force === true);
       case 'read':
@@ -734,6 +818,10 @@ export class SessionDaemon {
     if (model !== null && !MODEL_NAME.test(model)) {
       throw new HostedError(`not a model name: ${model}`);
     }
+    const backing = params.backing ?? 'terminal';
+    if (backing !== 'terminal' && backing !== 'chat') {
+      throw new HostedError('backing: terminal or chat');
+    }
     // The caller's options, checked here (the socket's caller is trusted no further), or the
     // defaults as the settings say now; kept with the session, so a later change of the defaults
     // leaves it as it was.
@@ -756,6 +844,7 @@ export class SessionDaemon {
       claudeSessionId: resume,
       state: 'exited',
       origin: resume ? 'resume' : 'new',
+      backing,
       cols: params.cols ? clampCols(params.cols) : DEFAULT_COLS,
       rows: params.rows ? clampRows(params.rows) : DEFAULT_ROWS,
       startOptions: startOptionsRecord(startOptions),
@@ -769,7 +858,10 @@ export class SessionDaemon {
         model,
       });
     } catch (error) {
-      if (error instanceof HostedError) deleteHosted(this.db, row.id);
+      if (error instanceof HostedError) {
+        deleteHosted(this.db, row.id);
+        this.#sdk.forget(row.id);
+      }
       throw error;
     }
   }
@@ -792,7 +884,7 @@ export class SessionDaemon {
     if (this.#stopping) throw new HostedError('the daemon is stopping', 409);
     const row = getHosted(this.db, id);
     if (!row) throw new HostedError(`no session ${id}`, 404);
-    if (this.#runtimes.get(id)?.term.running) return this.view(id);
+    if (this.#runs(id)) return this.view(id);
     return this.#queue.enqueue(id, () => this.#start(id, opts));
   }
 
@@ -805,7 +897,7 @@ export class SessionDaemon {
     if (this.#stopping) throw new HostedError('the daemon is stopping', 409);
     const row = getHosted(this.db, id);
     if (!row) throw new HostedError(`no session ${id}`, 404);
-    if (this.#runtimes.get(id)?.term.running) return this.view(id);
+    if (this.#runs(id)) return this.view(id);
     this.#wakeErrors.delete(id);
     this.wake(id, opts).catch((error: unknown) => {
       if (this.#stopping) return;
@@ -829,6 +921,7 @@ export class SessionDaemon {
     if (this.#stopping) throw new HostedError('the daemon is stopping', 409);
     const row = getHosted(this.db, id);
     if (!row) throw new HostedError(`no session ${id}`, 404);
+    if (row.backing === 'chat') return this.#startSdk(row, opts);
     const rt = this.#runtime(row);
     if (rt.term.running) return this.view(id);
     // Found before the wait below (asking launchd and reading the login shell's environment run
@@ -884,6 +977,30 @@ export class SessionDaemon {
     return this.#view(next);
   }
 
+  /** Starts a session through the Agent SDK, in its turn in the wake queue as a terminal's. */
+  async #startSdk(
+    row: HostedRow,
+    opts: { sshAuthSock?: string | null; prompt?: string | null; model?: string | null },
+  ): Promise<HostedSession> {
+    const startOptions = storedStartOptions(row);
+    if (!isDir(row.cwd)) throw new HostedError(`the folder ${row.cwd} is gone`, 409);
+    const next = await this.#sdk.start(row, { ...opts, startOptions });
+    this.#wakeErrors.delete(row.id);
+    this.#record();
+    this.#announce(next);
+    return this.#view(next);
+  }
+
+  /** The claude and the environment of a session through the Agent SDK, found as #plan does. */
+  async #planSdk(row: HostedRow, sshAuthSock: string | null): Promise<SdkPlan> {
+    const shell = loginShell();
+    const command = claudeCommand();
+    const agent = await stableAgent(agentLink(), sshAuthSock);
+    const base = shellStartEnv(row.cwd, process.env, agent);
+    const { result } = await this.#shellEnv.get(shell, row.cwd, base, command);
+    return planSdk({ id: row.id, cwd: row.cwd, shell, command, shellEnv: result });
+  }
+
   /**
    * How a terminal starts: claude straight with the login shell's environment (read without a
    * terminal, kept a while per folder), or the shell as before when that cannot be had. A read
@@ -911,6 +1028,7 @@ export class SessionDaemon {
   async stopSession(id: string): Promise<HostedSession> {
     const rt = this.#runtimes.get(id);
     if (rt?.term.running) await rt.term.stop(3000);
+    await this.#sdk.stop(id);
     const row = getHosted(this.db, id);
     if (!row) throw new HostedError(`no session ${id}`, 404);
     if (row.state === 'sleeping')
@@ -921,6 +1039,7 @@ export class SessionDaemon {
   async remove(id: string): Promise<void> {
     const rt = this.#runtimes.get(id);
     if (rt?.term.running) await rt.term.stop(3000);
+    await this.#sdk.stop(id);
     deleteHosted(this.db, id);
     rmSync(screenPath(id), { force: true });
     for (const conn of this.#conns) {
@@ -929,6 +1048,7 @@ export class SessionDaemon {
       conn.end();
     }
     rt?.term.dispose();
+    this.#sdk.forget(id);
     this.#runtimes.delete(id);
     this.#watched.delete(id);
     this.#asking.delete(id);
@@ -937,12 +1057,34 @@ export class SessionDaemon {
   }
 
   /**
-   * Types a prompt and presses Enter. A sleeping session wakes first, and the prompt waits until
-   * Claude is ready. Refused while Claude waits on the owner (it would answer that question)
-   * unless forced.
+   * Types a prompt and presses Enter; one through the Agent SDK gets it as a message. A sleeping
+   * session wakes first, and the prompt waits until Claude is ready. Refused while Claude waits on
+   * the owner (it would answer that question) unless forced. Prompts to one terminal are typed one
+   * after another, the next also when one failed: the text of one would else land between another's
+   * text and its Enter, and Claude would read both as one.
    */
   async prompt(id: string, text: string, force: boolean): Promise<HostedSession> {
     if (!text.trim()) throw new HostedError('the prompt is empty');
+    if (this.#isSdk(id)) {
+      if (!this.#sdk.runs(id)) await this.wake(id);
+      this.#sdk.prompt(id, text, force);
+      return this.view(id);
+    }
+    const typed = (this.#typing.get(id) ?? Promise.resolve()).then(() =>
+      this.#type(id, text, force),
+    );
+    const rested = typed.then(
+      () => Bun.sleep(ENTER_REST_MS),
+      () => {},
+    );
+    this.#typing.set(id, rested);
+    void rested.then(() => {
+      if (this.#typing.get(id) === rested) this.#typing.delete(id);
+    });
+    return typed;
+  }
+
+  async #type(id: string, text: string, force: boolean): Promise<HostedSession> {
     let row = getHosted(this.db, id);
     if (!row) throw new HostedError(`no session ${id}`, 404);
     if (row.state !== 'running') {
@@ -976,6 +1118,12 @@ export class SessionDaemon {
   async read(id: string, lines?: number): Promise<ReadResult> {
     const row = getHosted(this.db, id);
     if (!row) throw new HostedError(`no session ${id}`, 404);
+    if (row.backing === 'chat') {
+      return this.#sdk.read(row, {
+        cols: row.cols ?? DEFAULT_COLS,
+        rows: row.rows ?? DEFAULT_ROWS,
+      });
+    }
     const rt = this.#runtime(row);
     await rt.term.flushed();
     return {
@@ -993,13 +1141,22 @@ export class SessionDaemon {
   #refuseDuplicate(claudeSessionId: string, own: string | null): void {
     const live = readLive().get(claudeSessionId);
     if (!live || !pidAlive(live.pid)) return;
-    const ownPid = own ? this.#runtimes.get(own)?.term.pid : null;
+    const ownPid = own ? (this.#runtimes.get(own)?.term.pid ?? this.#sdk.pid(own)) : null;
     if (live.pid === ownPid) return;
     throw new HostedError(
       `Claude session ${claudeSessionId} is still running (pid ${live.pid}${live.cwd ? ` in ${live.cwd}` : ''}): ` +
         'close it where it runs first, then wake it here',
       409,
     );
+  }
+
+  #isSdk(id: string): boolean {
+    return getHosted(this.db, id)?.backing === 'chat';
+  }
+
+  /** Whether the session runs, in a terminal or through the Agent SDK. */
+  #runs(id: string): boolean {
+    return this.#runtimes.get(id)?.term.running === true || this.#sdk.runs(id);
   }
 
   #runningTerm(id: string): HostedTerminal {
@@ -1088,6 +1245,13 @@ export class SessionDaemon {
   }
 
   #view(row: HostedRow): HostedSession {
+    if (row.backing === 'chat') {
+      return toHosted(row, {
+        ...this.#sdk.look(row),
+        wakeAhead: this.#queue.ahead(row.id),
+        wakeError: this.#wakeErrors.get(row.id) ?? null,
+      });
+    }
     const live = this.#liveOf(row);
     const status = statusOf(live);
     const term = this.#runtimes.get(row.id)?.term;
@@ -1118,6 +1282,8 @@ export class SessionDaemon {
     while (Date.now() < until) {
       const row = getHosted(this.db, id);
       if (row?.state !== 'running') throw new HostedError('the session exited while starting', 409);
+      // One through the Agent SDK takes a prompt as soon as it runs.
+      if (row.backing === 'chat') return;
       this.#live = readLive();
       const status = statusOf(this.#liveOf(row));
       if (status === 'idle' || status === 'waiting') return;
@@ -1145,6 +1311,7 @@ export class SessionDaemon {
   /** Frees the terminals of sessions that do not run and nobody watches. */
   #freeIdle(): void {
     const idle = this.#options.idleMs ?? 10 * 60_000;
+    this.#sdk.freeIdle(idle);
     for (const [id, rt] of this.#runtimes) {
       if (rt.term.running || rt.term.viewers > 0 || Date.now() - rt.idleSince < idle) continue;
       if (rt.term.dirty) this.#saveScreen(id, rt.term);
@@ -1232,7 +1399,7 @@ export class SessionDaemon {
         });
       } else if (status === 'idle' && seen.status === 'busy') {
         const worked = now - seen.since;
-        if (worked >= (this.#options.notifyAfterMs ?? 45_000)) {
+        if (worked >= (this.#options.notifyAfterMs ?? NOTIFY_AFTER_MS)) {
           this.#notifier.notify({
             session: id,
             title: `${title} finished`,

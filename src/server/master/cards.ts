@@ -276,7 +276,7 @@ async function runAnswer(
       if (!a.request || !answer) throw new Error('the card holds no answer');
       if (!deps.answers) throw new Error('held requests cannot be answered from here');
       text = answerWords(answer);
-      const result = deps.answers.answer(a.request, answer);
+      const result = await deps.answers.answer(a.request, answer);
       if (result.outcome === 'gone') {
         return finish({ state: 'stale', outcome: 'it was answered elsewhere, or it ended' });
       }

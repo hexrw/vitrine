@@ -54,6 +54,8 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  * hook and goes to the transcript with what the hook added and its reply
  * (tests/fake-claude-prompt.ts); in one holding .transcript each line typed goes first to the
  * transcript as a typed prompt, as Claude Code writes one. Times are in ms. `claude plugin ...` goes to tests/fake-claude-plugin.ts.
+ * `claude --version` says 99.0.0, new enough for a session through the Agent SDK, which runs on
+ * tests/fake-sdk-module.ts in place of the SDK and starts a child of its own, not this one.
  */
 export const FAKE_QUOTE =
   'Lighthouses have guided sailors along dangerous coastlines for centuries, warning them away ' +
@@ -68,7 +70,11 @@ const FAKE_PLUGIN_CLI = resolve(import.meta.dir, 'fake-claude-plugin.ts');
 /** What runs Vitrine's prompt hook and writes the turn, in a folder holding .prompt-hook. */
 const FAKE_PROMPT_CLI = resolve(import.meta.dir, 'fake-claude-prompt.ts');
 
+/** The Agent SDK the sandbox's daemon loads (src/daemon/sdk-load.ts): never the real one. */
+export const FAKE_SDK = resolve(import.meta.dir, 'fake-sdk-module.ts');
+
 const FAKE_CLAUDE = `#!/bin/sh
+if [ "\${1:-}" = "--version" ]; then echo "99.0.0 (Claude Code)"; exit 0; fi
 if [ "\${1:-}" = "plugin" ]; then exec "$FAKE_BUN" "${FAKE_PLUGIN_CLI}" "$@"; fi
 dir="$CLAUDE_CONFIG_DIR/sessions"
 mkdir -p "$dir"
@@ -384,6 +390,7 @@ export function sandbox(prefix = 'vitrine-sessions-'): Sandbox {
     CLAUDE_CONFIG_DIR: claudeDir,
     VITRINE_SESSION_SHELL: fakeShell,
     VITRINE_SESSION_CLAUDE: fakeClaude,
+    VITRINE_SESSION_SDK: FAKE_SDK,
     VITRINE_NOTIFY_LOG: join(root, 'notify.log'),
     VITRINE_CLASSIFIER_MODEL: 'off',
     VITRINE_TOKEN_HELPERS: 'off',
