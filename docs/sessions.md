@@ -8,7 +8,7 @@ A hosted session is a Claude Code session that Vitrine runs itself, in a termina
 | Daemon | `src/daemon/daemon.ts` | The processes and screens; the socket; status from Claude Code's live session files; notifications (`notify.ts`); saved screens in `<data>/terminals/screens/<id>.screen` |
 | Terminal | `src/daemon/terminal.ts` | A PTY from `Bun.spawn`'s `terminal` option, a headless xterm.js with its scrollback, the viewers, the size policy and the flood limits |
 | Launch | `src/daemon/launch.ts`, `shell-env.ts` | `claude` started straight, with the environment the owner's login shell builds (read without a terminal), so it has the terminal's own pid and the same PATH as a terminal window; the login shell on the terminal as before when that cannot be had; `$VITRINE_TERMINAL` and a stable `SSH_AUTH_SOCK` link. See "How a terminal starts" |
-| Commands | `src/cli/session.ts` | `vitrine session list`, `new`, `attach`, `prompt`, `keys`, `wait`, `read`, `stop`, `wake`, `archive`, `unarchive`, `rename`, `rm`, `import-herdr`, `daemon` |
+| Commands | `src/cli/session.ts`, `sent-by.ts` | `vitrine session list`, `new`, `attach`, `prompt`, `keys`, `wait`, `read`, `stop`, `wake`, `archive`, `unarchive`, `rename`, `rm`, `import-herdr`, `daemon` |
 | Life cycle | `src/core/lifecycle.ts`, `src/server/lifecycle.ts`, `src/daemon/archive.ts`, `wake-queue.ts`, `restart.ts` | Sleep when long idle, archive, wake on open, the resume after a forced restart. See "Life cycle" |
 | Bridge | `src/server/terminals.ts` | REST under `/api/hosted-sessions` and one WebSocket per open terminal, relayed to the socket |
 | Board facts | `src/core/hosted-rows.ts` | What the server adds to each record as it answers: project, Claude's title, tickets, pull request, `activeAt`, `liveElsewhere` and `liveWhere` (where it runs, from `src/core/where-running.ts`), how full the context is (`context`, from `sessionContext` in `src/core/compact.ts`). Read-only |
@@ -157,6 +157,29 @@ The daemon keeps running the build it started with until it is restarted, and a 
 - `vitrine session daemon --check` prints the running daemon's protocol, the Bun it was built with (absent from daemons built before it said), pid and session counts; `vitrine doctor` says when the daemon is older than the installed binary or was built with another Bun.
 
 Tests: `tests/session-daemon.test.ts` (the daemon as a process), `tests/session-launch.test.ts` (how a terminal starts, with the fake login shell), `tests/session-cli.test.ts` (each command), `tests/terminal.test.ts` (one terminal in-process), `tests/hosted.test.ts` (records, the hook report, the launch environment and plan).
+
+## Sent by command
+
+A session has a shell and the `vitrine` command, so it can type into another session. All sessions run as the same user, so nothing here is a security boundary: what one session sends to another is recorded and shown, never refused.
+
+| Part | Code |
+|---|---|
+| Who runs the command, the record, the match with the chat's prompt, the notice | `src/core/session-sends.ts`, table `session_sends` (a migration of its own) |
+| The commands' part: record, send, tell | `src/cli/sent-by.ts` |
+| Key names, for the notice and the page | `src/shared/session-sends.ts` |
+| The chat's line and the Activity's | `web/src/lib/session-sends.ts` |
+
+- **Which commands.** What types: `vitrine session prompt`, `vitrine session keys`, `vitrine session new` with a first prompt (its own or the ticket's) and `vitrine answer` when it sends the answer now. `session stop`, `wake` and `switch` type nothing and are not recorded; an answer kept for the next prompt is not typed either.
+- **Who sent it** (`senderOf`), from the command's environment, as `vitrine wake` reads it: `CLAUDE_CODE_SESSION_ID` (else `VITRINE_SESSION`) and `VITRINE_TERMINAL`. Neither: the owner at a shell. The target's own: the session itself. Anything else: another session, hosted or not; a `claude` started inside a session is itself, by its own id. A command the owner runs from inside a session (`!` in Claude Code) counts as that session's.
+- **The record.** The command writes the row into the store itself, before it asks the daemon to type, so the chat has the sender with its first read of the prompt; the daemon and its protocol know nothing of it. A send the daemon refuses is forgotten; one it did not answer in time is kept, since it may have been typed. Kept are the target, the command, the sender with its title then, a hash of the prompt's first 1,000 characters and the names of keys. The prompt's words and typed characters are not: a character is kept as "a character key". Removing the target for good removes its rows; removing the sender leaves them with its title.
+- **The chat.** `GET /api/sessions/:id/conversation` gives such a prompt `sentBy`: the first prompt with the same words within two hours of the send (a queued one waits for its turn). The match is stored with the send, so the same words typed later by the owner stay the owner's. The line above the prompt is "Sent by the session" with the title, a link to its page. A prompt with a sender is never drawn as the session's own wake-up, whatever marker its words carry.
+- **The Activity.** `sends` of `GET /api/sessions/:id/calls`: one line per command ("“Fix the cart” pressed Enter, Escape"), with a link to the sender. The owner's own commands are recorded and shown nowhere.
+- **The owner is told** by one Inbox notice of the kind `session-sent` per sender and target, which counts the sends and links to both. None for the owner's own commands, for what the page sends, or for a session that sends to itself.
+- **Marked in their own way, not here:** the master's messages ([master.md](master.md), `master_sends`), wake-ups, carrying on after the Mac slept and routines ([scheduling.md](scheduling.md)). None of them goes through these commands, and the master and the helper have no shell.
+
+What it does not prevent, and does not see: the caller is what its environment says. A session talked into typing into another one shows; a process that wants to hide does not have to. It can clear or change those variables, speak to the daemon's socket or the terminal bridge itself, or type through `vitrine session attach`, which is not recorded.
+
+Tests: `tests/session-sends.test.ts`, the sender's case in `tests/session-cli.test.ts`, `web/src/lib/session-sends.test.ts`, and a case each in `tests/e2e/chat.e2e.ts`, `tool-calls.e2e.ts` and `inbox.e2e.ts`.
 
 ## The browser bridge
 

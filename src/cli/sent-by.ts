@@ -2,7 +2,7 @@
 // command"; src/core/session-sends.ts). Nothing is refused here: the send is recorded before it
 // is typed, forgotten when the daemon refuses it, and told to the owner when another session did it.
 import type { Db } from '../core/db.ts';
-import type { HostedRow } from '../core/hosted.ts';
+import { getHosted, type HostedRow } from '../core/hosted.ts';
 import {
   forgetSend,
   recordSend,
@@ -19,7 +19,8 @@ function callerFor(db: Db, target: HostedRow): Sender {
   const sender = senderOf(db, target);
   if (sender.by !== 'session' || !sender.sessionId || getSession(db, sender.sessionId))
     return sender;
-  ensureSession(db, sender.sessionId, { cwd: process.cwd() });
+  const own = sender.hostedId ? getHosted(db, sender.hostedId) : null;
+  ensureSession(db, sender.sessionId, { cwd: own?.cwd ?? process.cwd() });
   return senderOf(db, target);
 }
 
@@ -35,15 +36,16 @@ export async function sendAs<T>(
 ): Promise<T> {
   const sender = callerFor(db, target);
   const id = recordSend(db, target, sender, sending);
+  let result: T;
   try {
-    const result = await send();
-    tellOwner(db, target, sender, sending);
-    return result;
+    result = await send();
   } catch (error) {
     if (maybeTyped(error)) tellOwner(db, target, sender, sending);
     else forgetSend(db, id);
     throw error;
   }
+  tellOwner(db, target, sender, sending);
+  return result;
 }
 
 /** The first prompt of a session just started: its record exists only once it runs. */

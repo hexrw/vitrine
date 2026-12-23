@@ -3,7 +3,7 @@ title: The Sessions page
 summary: The list of the sessions Vitrine runs, how to group, order and filter it, and what each row shows.
 section: Sessions
 order: 230
-keywords: [sessions page, session list, list, rows, group, order, filter, needs you, cache ring, context, menu, right click, keys, terminals page]
+keywords: [sessions page, session list, list, rows, group, order, filter, needs you, cache ring, context, menu, right click, keys, terminals page, sent by, another session, who typed]
 ---
 
 The Sessions page lists the sessions Vitrine runs on the left and shows the open one beside it. It is the page Vitrine opens on (the setting **Opens on**).
@@ -30,6 +30,10 @@ The Sessions page lists the sessions Vitrine runs on the left and shows the open
 ## Actions
 
 Every action is in the row's menu: right-click, the menu key or Shift+F10, a long press, or the row's "more" button. **Wake** or **Stop**, **Compact**, **Keep awake**, **Rename**, **New session here**, **Mark as read**, **Done** or **Bring back**, **Copy** and **Remove**. With several rows chosen (Cmd or Ctrl click, Shift click, or x), the menu acts on all of them. The palette (⌘K) has the same for the open session.
+
+## When one session types into another
+
+When a session sends a prompt or keys to another one with a command, the chat says **Sent by the session** and its title above that prompt, the other session's Activity lists it, and the **Inbox** gets one notice for the two of them with a count. Vitrine shows this and stops nothing: a program that wants to hide who it is still can.
 
 ## Keys
 

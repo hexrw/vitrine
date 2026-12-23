@@ -302,7 +302,11 @@ test('what another session sent by command is a line of the Activity, keys by th
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   // Sent for real in chat.e2e.ts; here the answer's own sends, among the seeded session's calls.
-  const from = { by: 'session' as const, sessionId: SESSIONS.checkout.id, title: 'Fix the checkout' };
+  const from = {
+    by: 'session' as const,
+    sessionId: SESSIONS.checkout.id,
+    title: 'Fix the checkout',
+  };
   const at = Date.now();
   const sends = [
     { id: 'sent-2', at, via: 'keys', from, keys: ['', 'Enter', 'Escape'] },

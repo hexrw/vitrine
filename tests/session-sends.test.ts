@@ -310,7 +310,7 @@ describe('the answers that carry it', () => {
     const talk = (await (
       await app.request(`/api/sessions/${DOCS}/conversation`)
     ).json()) as ConversationResponse;
-    const prompts = talk.items.filter((i) => i.kind === 'prompt');
+    const prompts = talk.items.flatMap((i) => (i.kind === 'prompt' ? [i] : []));
     expect(prompts.map((p) => [p.text, sentBy(p)?.title ?? null])).toEqual([
       ['Hello', null],
       ['Rebase on main', 'Fix the cart'],
