@@ -186,6 +186,7 @@ describe('the verdict', () => {
   test('which prompts drop it', () => {
     expect(dropsSelf('wait')).toBe(true);
     expect(dropsSelf('/review 412')).toBe(true);
+    expect(dropsSelf('<button> has no label, fix it first')).toBe(true);
     expect(dropsSelf('/compact the coupon form')).toBe(false);
     expect(dropsSelf('<task-notification>done</task-notification>')).toBe(false);
     expect(dropsSelf('  ')).toBe(false);

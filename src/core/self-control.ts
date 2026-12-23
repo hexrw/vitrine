@@ -146,7 +146,7 @@ export function dropSelf(
  */
 export function dropsSelf(prompt: string): boolean {
   const text = prompt.trim();
-  return text !== '' && !text.startsWith('<') && !/^\/compact\b/.test(text);
+  return text !== '' && !/^<task-notification\b/.test(text) && !/^\/compact\b/.test(text);
 }
 
 // ------------------------------------------------------------------ what stays open
