@@ -42,6 +42,7 @@ import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { withImages } from '@/lib/attachments';
+import { requestWaits } from '@/lib/card-sheet';
 import { cardState } from '@/lib/chat-cards';
 import { withLines } from '@/lib/chat-lines';
 import { outsideQueue, queueView, type Withdrawal, withoutWithdrawn } from '@/lib/chat-queue';
@@ -59,7 +60,7 @@ import {
   waitingPrompts,
   windowStart,
 } from '@/lib/conversation';
-import { BOX, CARD, CHAT } from '@/lib/glossary-chat';
+import { BOX, CARD, CARD_SHEET, CHAT } from '@/lib/glossary-chat';
 import { LIFECYCLE, RUNS_IN } from '@/lib/glossary-terminal';
 import { hooksNote, lastTextAt, SILENT_AFTER_MS } from '@/lib/hooks-note';
 import { archivedChat, DEFAULT_LIMITS } from '@/lib/lifecycle';
@@ -74,6 +75,7 @@ import { ItemRow, SentBubble, SystemLine } from './chat-items';
 import { ChatQuestions } from './chat-questions';
 import { HooksNote } from './hooks-note';
 import { NextPrompt } from './next-prompt';
+import { PhoneCards } from './phone-cards';
 import { QueuedMessages } from './queued-messages';
 import { EndedNote, RequestCard } from './request-card';
 import { ScreenNoticeCard } from './screen-notice';
@@ -568,6 +570,47 @@ export default function ChatView({
     return 'mt-5';
   };
 
+  // What waits on the owner: cards above the box; on a phone they wait in a sheet over the
+  // conversation instead (phone-cards.tsx), whatever they ask. A screen of Claude Code's own with
+  // nothing to answer here stays a note above the box.
+  const inSheet = phone && sessionId !== null;
+  const lostCard = card?.kind === 'lost' && (
+    <CardFrame tone="waiting" role="status" data-request-lost="" className="text-sm">
+      <p className="text-waiting-ink">{CARD.lost}</p>
+      {card.request.kind === 'question' && hosted && sessionId && (
+        <SessionDialogBox sessionId={sessionId} className="text-[0.8125rem]" />
+      )}
+      {onTerminal && (
+        <Button variant="outline" size="sm" className="w-fit" onClick={() => onTerminal()}>
+          <SquareTerminal aria-hidden="true" /> {CARD.openTerminal}
+        </Button>
+      )}
+    </CardFrame>
+  );
+  const noticeCard = notice && (
+    <ScreenNoticeCard
+      notice={notice}
+      sessionId={sessionId}
+      hostedId={hosted?.id ?? null}
+      onTerminal={
+        onTerminal
+          ? () =>
+              onTerminal(
+                status === 'waiting'
+                  ? {
+                      name: notice.command ?? (notice.name ? `“${notice.name}”` : null),
+                      at: Date.now(),
+                      auto: false,
+                    }
+                  : undefined,
+              )
+          : undefined
+      }
+      onClose={closeScreen}
+      closing={closing}
+    />
+  );
+
   return (
     <section
       aria-label={labelled ? CHAT.conversation : undefined}
@@ -729,6 +772,8 @@ export default function ChatView({
             </p>
           )}
           {hookNote && held && !held.missing && <HooksNote note={hookNote} />}
+          {/* On a phone, room for what the card sheet covers of the conversation (card-sheet.tsx). */}
+          {phone && <div aria-hidden="true" className="h-[var(--card-room,0px)]" />}
         </ConversationColumn>
       </div>
       {showJump && <JumpToEnd onJump={jump} className="absolute right-4 bottom-28 max-sm:hidden" />}
@@ -768,47 +813,13 @@ export default function ChatView({
               })}
             </ul>
           )}
-          {card?.kind === 'request' && (
+          {!inSheet && card?.kind === 'request' && (
             <RequestCard request={card.request} waiting={live?.sdk?.pending} />
           )}
-          {card?.kind === 'lost' && (
-            <CardFrame tone="waiting" role="status" data-request-lost="" className="text-sm">
-              <p className="text-waiting-ink">{CARD.lost}</p>
-              {card.request.kind === 'question' && hosted && sessionId && (
-                <SessionDialogBox sessionId={sessionId} className="text-[0.8125rem]" />
-              )}
-              {onTerminal && (
-                <Button variant="outline" size="sm" className="w-fit" onClick={() => onTerminal()}>
-                  <SquareTerminal aria-hidden="true" /> {CARD.openTerminal}
-                </Button>
-              )}
-            </CardFrame>
-          )}
+          {!inSheet && lostCard}
           {card?.kind === 'ended' && <EndedNote ended={card.ended} />}
-          {notice && (
-            <ScreenNoticeCard
-              notice={notice}
-              sessionId={sessionId}
-              hostedId={hosted?.id ?? null}
-              onTerminal={
-                onTerminal
-                  ? () =>
-                      onTerminal(
-                        status === 'waiting'
-                          ? {
-                              name: notice.command ?? (notice.name ? `“${notice.name}”` : null),
-                              at: Date.now(),
-                              auto: false,
-                            }
-                          : undefined,
-                      )
-                  : undefined
-              }
-              onClose={closeScreen}
-              closing={closing}
-            />
-          )}
-          {sessionId && <ChatQuestions sessionId={sessionId} />}
+          {!(inSheet && notice?.question) && noticeCard}
+          {sessionId && !inSheet && <ChatQuestions sessionId={sessionId} />}
           {sessionId && <NextPrompt sessionId={sessionId} />}
           {archived && (
             <p
@@ -824,6 +835,38 @@ export default function ChatView({
             </p>
           )}
           <QueuedMessages view={queue} onWithdraw={withdraw} />
+          {inSheet && (
+            <PhoneCards
+              sessionId={sessionId}
+              active={active}
+              request={card?.kind === 'request' ? card.request : null}
+              pending={live?.sdk?.pending ?? 0}
+              endedId={live?.ended?.id ?? null}
+              more={[
+                ...(card?.kind === 'lost'
+                  ? [
+                      {
+                        // The same request, as far as the owner is concerned: put away, it stays so.
+                        ...requestWaits(card.request),
+                        what: CARD_SHEET.lost,
+                        ends: null,
+                        card: lostCard,
+                      },
+                    ]
+                  : []),
+                ...(notice?.question
+                  ? [
+                      {
+                        id: `screen:${running?.statusAt ?? 0}`,
+                        what: CARD_SHEET.questions(1),
+                        at: running?.statusAt ?? null,
+                        card: noticeCard,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          )}
           <PromptBox
             // Its draft is the hosted session's (read as it is drawn).
             key={hosted?.id ?? ''}
