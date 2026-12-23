@@ -242,7 +242,9 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     const section = page.getByRole('region', { name: 'Conversation' });
     await section.getByRole('button', { name: 'Show' }).click();
     await expect(section.locator('[data-request-card]')).toContainText('make');
-    await expect(section.getByText(/Vitrine does not run this session/)).toBeVisible();
+    await expect(
+      section.getByText(/^Running elsewhere.*Here you can read it and answer its questions/),
+    ).toBeVisible();
     await page.setViewportSize({ width: 390, height: 800 });
     const allow = section.getByRole('button', { name: 'Allow once' });
     await allow.scrollIntoViewIfNeeded();
