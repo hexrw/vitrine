@@ -81,7 +81,9 @@ test('On with the way in ready: the warning once, the address, a code and its co
     // Wrong codes typed on another device: the line under the code says how many (the answer is
     // the server's, with two counted; tests/remote-pairing.test.ts types real ones).
     await page.route('**/api/remote', async (route) => {
-      const answer = await route.fetch();
+      // Asked again from here it lacks what the browser adds, which the route wants of a page.
+      const headers = { ...route.request().headers(), 'sec-fetch-site': 'same-origin' };
+      const answer = await route.fetch({ headers });
       const status = (await answer.json()) as RemoteStatusResponse;
       if (status.code) status.code.wrongTries = 2;
       await route.fulfill({ response: answer, json: status });
