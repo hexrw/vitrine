@@ -226,6 +226,34 @@ describe("the board's list", () => {
     expect((await title(second.etag)).name).toBe('Fix the basket');
   });
 
+  test('what a person does on the page shows in the next answer: a new title, Archive, Bring back', async () => {
+    const on = app();
+    const card = async (etag?: string) => {
+      const res = await ask(on, etag);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as BoardResponse;
+      const found = body.sessions.find((s) => s.id === SID);
+      return { etag: versionOf(res), title: found?.name, archived: found?.archived };
+    };
+    const change = async (body: object) => {
+      const res = await on.request(`/api/sessions/${SID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+    };
+    const first = await card();
+    await change({ name: 'The till' });
+    const named = await card(first.etag);
+    expect(named.title).toBe('The till');
+    await change({ archived: true });
+    const gone = await card(named.etag);
+    expect(gone.archived).toBe(true);
+    await change({ archived: false, name: 'The cart' });
+    expect(await card(gone.etag)).toMatchObject({ title: 'The cart', archived: false });
+  });
+
   test('a transcript that grew shows its cache in the next answer, without a write', async () => {
     const on = app();
     db.update(t.sessions).set({ status: 'busy' }).run();
@@ -302,6 +330,15 @@ describe("the hosted sessions' list", () => {
       const named = await ask(first.etag);
       expect(named.body?.sessions[0]?.title).toBe('The cart');
       expect(storeVersion(db)).toBe(version);
+
+      // A status the daemon alone knows, both ways: never a round late.
+      const was = fake.session;
+      fake.session = { ...was, state: 'running', status: 'busy' };
+      const busy = await ask(named.etag);
+      expect(busy.body?.sessions[0]?.status).toBe('busy');
+      fake.session = { ...was, state: 'running', status: 'waiting', waitingFor: 'input needed' };
+      expect((await ask(busy.etag)).body?.sessions[0]?.status).toBe('waiting');
+      fake.session = was;
 
       // A write: the board's own title.
       db.update(t.sessions).set({ givenTitle: 'The basket' }).run();
