@@ -119,6 +119,8 @@ export interface SessionMenuContext {
   sdkOn?: boolean;
   /** The mode and model chosen here that the session has not said yet (lib/sdk-controls.ts). */
   chosenControls?: ChosenControls;
+  /** The model of its newest reply, until it says one itself. */
+  lastModel?: string | null;
 }
 
 /** Brought over and never run here: no screen, no reply to copy, nothing to type into. */
@@ -250,9 +252,12 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
     // Through the Agent SDK: its permission mode and its model, as its header's menus.
     ...(archived
       ? []
-      : sdkControls(s, { daemon: ctx.daemon, away: ctx.away, chosen: ctx.chosenControls }).map(
-          (c) => c.entry,
-        )),
+      : sdkControls(s, {
+          daemon: ctx.daemon,
+          away: ctx.away,
+          chosen: ctx.chosenControls,
+          lastModel: ctx.lastModel,
+        }).map((c) => c.entry)),
     // The same Claude session back in a terminal; the way out of one is in Open elsewhere.
     archived || !noTerminal(s) ? null : switchEntry(s, ctx),
     // organise

@@ -90,7 +90,7 @@ import { onMac } from '../shortcuts/keys-view';
 import { copyText } from './clipboard';
 import { toggleFit } from './phone-fit-store';
 import type { SessionListActions } from './session-list';
-import { useChosenControls, useSdkControl } from './use-sdk-control';
+import { useChosenControls, useLastModel, useSdkControl } from './use-sdk-control';
 
 export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   open: SquareTerminal,
@@ -363,9 +363,14 @@ function useSendNow(s: HostedSession): true | string | null {
 /** What a session's entries go by for its kind, beside its record. */
 function useKindContext(
   session: HostedSession | null,
-): Pick<SessionMenuContext, 'away' | 'chosenControls' | 'sdkOn'> {
+): Pick<SessionMenuContext, 'away' | 'chosenControls' | 'lastModel' | 'sdkOn'> {
   const sdkOn = useQuery(settingsQuery).data?.settings.sdkSessions === true;
-  return { away: isPairedDevice(), chosenControls: useChosenControls(session?.id), sdkOn };
+  return {
+    away: isPairedDevice(),
+    chosenControls: useChosenControls(session?.id),
+    lastModel: useLastModel(session),
+    sdkOn,
+  };
 }
 
 /** One session's entries, as its row's menu or the bar's shows them. */

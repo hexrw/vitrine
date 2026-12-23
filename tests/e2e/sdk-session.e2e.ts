@@ -266,9 +266,11 @@ async function say(page: Page, text: string): Promise<void> {
 
 test('its header names the permission mode and the model, and changes them', async ({ page }) => {
   await onOwnSession(page, 'sdk-modes', async ({ id }) => {
+    // Before its first turn it has said neither: the mode it was started with.
+    const both = page.locator('[data-sdk-controls]');
+    await expect(both).toHaveAccessibleName('Permission mode: Ask first, Model');
     await say(page, 'hello');
     // One button for both, whose menu holds the choices of each.
-    const both = page.locator('[data-sdk-controls]');
     await expect(both).toHaveCount(1);
     await expect(both).toHaveAccessibleName('Permission mode: Ask first, Model: Haiku 5.5');
     const mode = both.locator('[data-sdk-control="mode"]');
