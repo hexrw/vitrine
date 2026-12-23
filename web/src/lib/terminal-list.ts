@@ -488,8 +488,8 @@ export function rowDetail(
   const restart = restartWords(s);
   if (restart)
     return { text: join([restart.words, place]), tone: restart.interrupted ? 'needs' : 'plain' };
-  const asleep = sleepFacts(s, now, limits);
-  if (asleep) return { text: join([asleep.words, asleep.when, place]), tone: 'plain' };
+  const asleep = sleepWords(s, now, limits);
+  if (asleep) return { text: join([asleep, place]), tone: 'plain' };
   return { text: place ?? '', tone: 'plain' };
 }
 
@@ -511,6 +511,31 @@ export function sleepFacts(
   if (archived) return { words: archived, when: since(s.archivedAt) };
   const why = sleepWhy(s, limits);
   return why ? { words: why.words, when: since(why.at) } : null;
+}
+
+/** The same on one line, as the row and the open session's bar say it: "Slept after 6 h idle · 3h ago". */
+export function sleepWords(
+  s: HostedSession,
+  now = Date.now(),
+  limits: LifecycleLimits = DEFAULT_LIMITS,
+): string | null {
+  const facts = sleepFacts(s, now, limits);
+  return facts ? [facts.words, facts.when].filter(Boolean).join(' · ') : null;
+}
+
+/**
+ * The state the open session's bar names: the row's words, reason and time included, for one that
+ * sleeps or is archived ("Sleeping, stopped by you · 3h ago"); its look's label for one that runs,
+ * runs elsewhere or waits its turn to wake.
+ */
+export function barState(
+  s: HostedSession,
+  now = Date.now(),
+  limits: LifecycleLimits = DEFAULT_LIMITS,
+): string {
+  const { label } = hostedLook(s);
+  if (s.state === 'running' || stateOf(s) === 'elsewhere' || wakeWords(s)) return label;
+  return sleepWords(s, now, limits) ?? label;
 }
 
 /** Whether a row is one line: its second line would say nothing (see rowDetail). */

@@ -3,6 +3,7 @@ import type { CacheStatus, HostedSession, ProjectRef } from '@shared/types';
 import { hostedTitle, keyAt, needsYouCount, rowTitle } from './hosted';
 import {
   aliveCount,
+  barState,
   DEFAULT_VIEW,
   filterSessions,
   groupKeyOf,
@@ -757,6 +758,28 @@ describe('titles and times', () => {
         false,
       ),
     ).toEqual({ text: 'Interrupted while working · b', tone: 'needs' });
+  });
+
+  test('the bar names the state as the row does: why it sleeps and since when, or its label', () => {
+    const now = 100 * 3_600_000;
+    const bar = (over: Partial<HostedSession>) =>
+      barState(hosted('a', { startedAt: 1, ...over }), now, {
+        sleepAfterHours: 6,
+        archiveAfterDays: 30,
+      });
+    expect(bar({ state: 'exited', exitReason: 'stopped', exitedAt: now - 5000 })).toBe(
+      'Sleeping, stopped by you · just now',
+    );
+    expect(bar({ sleptWhy: 'idle', sleptAt: now - 3 * 3_600_000 })).toBe(
+      'Slept after 6 h idle · 3h ago',
+    );
+    expect(bar({ archivedAt: now, archivedWhy: 'gone' })).toBe(
+      'Archived: its temporary folder is gone · just now',
+    );
+    // Brought over and never run here: nothing to say of how it stopped.
+    expect(bar({ startedAt: null })).toBe('Sleeping');
+    expect(bar({ state: 'running', status: 'idle' })).toBe('Idle');
+    expect(bar({ wakeAhead: 2, sleptWhy: 'idle', sleptAt: now })).toBe('Waking, 2 ahead');
   });
 
   test('how long ago, in a few characters', () => {

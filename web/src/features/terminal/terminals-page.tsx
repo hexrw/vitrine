@@ -171,6 +171,7 @@ import { LIST_VIEW_KEY, listShown } from '@/lib/session-switcher';
 import { type SessionView, viewEntries } from '@/lib/session-views';
 import { slotRole } from '@/lib/slot';
 import {
+  barState,
   DEFAULT_VIEW,
   groupKeyOf,
   hasFilters,
@@ -1473,7 +1474,7 @@ export function TerminalsPage({
                       look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
                     )}
                   >
-                    {`${look.label} · `}
+                    {`${barState(current, now, limits)} · `}
                     {focused && !screenless && kind.terminal ? (
                       <>
                         <span className="pointer-coarse:hidden">
