@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { briefCard } from '../src/core/board-brief.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { parsePullRequestUrl } from '../src/core/forge.ts';
 import * as store from '../src/core/store.ts';
@@ -128,10 +129,23 @@ describe('the board and the session page', () => {
       expect(c[key]).toEqual(whole[key]);
     }
     expect(c).toMatchObject({ counts: {}, covers: [] });
-    for (const key of ['activity', 'workItems', 'pullRequests', 'checks', 'coverKey', 'cache']) {
+    for (const key of ['activity', 'workItems', 'pullRequests', 'coverKey', 'cache']) {
       expect(whole).toHaveProperty(key);
       expect(c).not.toHaveProperty(key);
     }
+    // To do's count is the same on both: checks stay on a card that waits for one, and only there.
+    const checks = whole.checks ?? {
+      state: 'read' as const,
+      waiting: false,
+      ran: 0,
+      seen: 0,
+      read: 1,
+      notChecked: 0,
+      at: 1,
+    };
+    const waits = { ...checks, waiting: true };
+    expect(briefCard({ ...whole, checks: waits }).checks).toEqual(waits);
+    expect(briefCard({ ...whole, checks: { ...checks, waiting: false } }).checks).toBeUndefined();
     expect(JSON.stringify(brief.sessions).length).toBeLessThan(
       JSON.stringify(full.sessions).length,
     );
