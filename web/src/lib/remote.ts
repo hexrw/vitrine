@@ -70,7 +70,7 @@ export const needsWarning = (status: RemoteStatusResponse): boolean =>
 /** A device unused this long is let in no more (DEVICE_IDLE_DAYS, src/core/devices.ts). */
 const IDLE_MS = 30 * 86_400_000;
 
-/** A device's state in a few words: revoked, expired, or when it was seen. */
+/** A device's state in a few words: revoked, expired, or when it was seen and until when it is let in. */
 export function deviceLine(
   device: RemoteDevice,
   now: number,
@@ -78,12 +78,14 @@ export function deviceLine(
 ): string {
   const paired = REMOTE.pairedOn(when(device.pairedAt));
   if (device.revokedAt !== null) return `${paired}, ${REMOTE.revoked(when(device.revokedAt))}`;
+  // Which of the two limits comes first: 30 days unused, or 90 days since it was paired.
+  const unused = device.expiresAt - (device.lastSeenAt ?? device.pairedAt) >= IDLE_MS;
   if (now >= device.expiresAt) {
-    const unused = device.expiresAt - (device.lastSeenAt ?? device.pairedAt) >= IDLE_MS;
     return `${paired}, ${unused ? REMOTE.expired : REMOTE.tooOld}`;
   }
   const seen = device.lastSeenAt === null ? REMOTE.neverSeen : REMOTE.seen(when(device.lastSeenAt));
-  return `${paired}, ${seen}`;
+  const ends = when(device.expiresAt);
+  return `${paired}, ${seen}, ${unused ? REMOTE.untilUnused(ends) : REMOTE.until(ends)}`;
 }
 
 /** The session a device opened last, and when; null when none, or from an older server. */

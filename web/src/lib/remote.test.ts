@@ -69,7 +69,7 @@ describe('the state in words', () => {
     expect(codeTries({ ...state, live: false, wrongTries: 12 }, shown)).toBe('12 wrong tries');
   });
 
-  test('a device: paired and seen, never seen, revoked, expired', () => {
+  test('a device: paired and seen, never seen, until when it is let in, revoked, expired', () => {
     const when = (ms: number) => `t${ms}`;
     const device: RemoteDevice = {
       id: 'd',
@@ -80,11 +80,16 @@ describe('the state in words', () => {
       expiresAt: 100,
       actions: [],
     };
-    expect(deviceLine(device, 50, when)).toBe('paired t1, seen t2');
-    expect(deviceLine({ ...device, lastSeenAt: null }, 50, when)).toBe('paired t1, not seen yet');
+    expect(deviceLine(device, 50, when)).toBe('paired t1, seen t2, let in until t100');
+    expect(deviceLine({ ...device, lastSeenAt: null }, 50, when)).toBe(
+      'paired t1, not seen yet, let in until t100',
+    );
     expect(deviceLine({ ...device, revokedAt: 3 }, 50, when)).toBe('paired t1, revoked t3');
     const day = 86_400_000;
     const unused = { ...device, expiresAt: 2 + 30 * day };
+    expect(deviceLine(unused, 3, when)).toBe(
+      `paired t1, seen t2, let in until t${2 + 30 * day} unless used before then`,
+    );
     expect(deviceLine(unused, 31 * day, when)).toBe(`paired t1, ${REMOTE.expired}`);
     // Used until its 90 days since pairing were over.
     const old = { ...device, lastSeenAt: 89 * day, expiresAt: 1 + 90 * day };
