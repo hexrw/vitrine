@@ -97,6 +97,7 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     remindedOf = { id: session.id, headers: { 'X-Vitrine-Token': token } };
     await page.goto('/sessions');
     await page.getByText('Fix the cart').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Remind me…' }).click();
     await expect(dialog).toContainText('Linked to session Fix the cart');
     await page.keyboard.type('in 5h Answer the review');

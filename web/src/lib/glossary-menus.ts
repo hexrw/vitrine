@@ -31,6 +31,8 @@ export const ROW_MENU = {
   markRead: 'Mark as read',
   /** A reminder linked to this session (docs/scheduling.md, "Reminders and events"). */
   remind: 'Remind me…',
+  /** A session's submenu of what is rarely needed (lib/session-menu.ts, withMore). */
+  moreMenu: 'More',
   /** The row's Copy submenu, and the short words of its entries there (each named in full too). */
   copyMenu: 'Copy',
   copyIn: { id: 'The id', resume: 'Resume command', path: 'Folder path' },

@@ -3,6 +3,7 @@ import type { HostedAutoAccept, HostedSession, Session } from '@shared/types';
 import { grouped, keyHint, MENU_GROUPS, type MenuEntry } from './row-menu';
 import type { GroupChoices } from './session-groups';
 import {
+  type BarAction,
   barMenu,
   choiceMenu,
   flatEntries,
@@ -10,6 +11,7 @@ import {
   pageMenu,
   type SessionMenuContext,
   sessionMenu,
+  withMore,
 } from './session-menu';
 
 const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
@@ -833,5 +835,38 @@ describe('the session page’s menu (/s/$id)', () => {
     // Opening an archived session's page brings it back: Remove for good lives on the lists.
     expect(ids(undefined, { archived: true, prUrl: null }).at(-1)).toBe('bringBack');
     expect(ids(undefined, { archived: true, prUrl: null })).not.toContain('removeForGood');
+  });
+});
+
+describe('More, what is rarely needed', () => {
+  const rare = ['list', 'remind', 'newHere', 'choose'];
+  const states: [string, MenuEntry<BarAction>[]][] = [
+    ['running', sessionMenu(hosted(), ctx())],
+    ['open', sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, list: 'shown' }))],
+    ['asleep', sessionMenu(hosted({ state: 'sleeping', status: null }), ctx())],
+    ['archived', sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx())],
+  ];
+
+  test('holds them in every state, last before the destructive ones, as they are', () => {
+    for (const [state, entries] of states) {
+      const drawn = withMore(entries);
+      const more = drawn.find((e) => e.id === 'more');
+      expect([state, more?.label]).toEqual([state, 'More']);
+      expect(more?.sub).toEqual(entries.filter((e) => rare.includes(e.id)));
+      expect(drawn.filter((e) => rare.includes(e.id))).toEqual([]);
+      expect(drawn[drawn.findIndex((e) => e.id === 'more') + 1]?.id).toBe('remove');
+      // Nothing is lost, and nothing else moves.
+      expect(ids(drawn).filter((id) => id !== 'more')).toEqual(
+        ids(entries).filter((id) => !rare.includes(id)),
+      );
+    }
+  });
+
+  test('a submenu is one level deep, and one entry makes none', () => {
+    for (const [, entries] of states) {
+      for (const e of entries.filter((x) => rare.includes(x.id))) expect(e.sub).toBeUndefined();
+    }
+    const few = sessionMenu(hosted(), ctx()).filter((e) => ['open', 'choose'].includes(e.id));
+    expect(withMore(few)).toEqual(few);
   });
 });

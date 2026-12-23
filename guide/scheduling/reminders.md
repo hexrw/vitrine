@@ -10,7 +10,7 @@ A reminder is something for you to do at a time: it lands in To do until you mar
 
 ## Make one
 
-1. Press **Remind me…**: in To do, on the **Calendar** page, in a session's menu (linked to that session), or in the palette.
+1. Press **Remind me…**: in To do, on the **Calendar** page, in a session's menu, under **More** (linked to that session), or in the palette.
 2. In **What and when**, type one line with the time first or last: "tomorrow 9 Review the release notes", "Check the deploy at 17:00", "in 2h call back", "every weekday 9 Standup notes". It shows how it read it (**Understood as**) before you save.
 3. Or open **Details**: **Kind**, **Title**, **Date**, **Time**, **Repeats**, **Notify**, **Notes**, **Link**.
 4. Press **Save**.

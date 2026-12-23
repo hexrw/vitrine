@@ -21,6 +21,7 @@ import {
   ClipboardType,
   Copy,
   Cpu,
+  Ellipsis,
   Eye,
   FolderInput,
   FolderKanban,
@@ -68,13 +69,14 @@ import { hostedTitle } from '@/lib/hosted';
 import { SWITCH_TO } from '@/lib/kind-switch';
 import { menuIn } from '@/lib/modes';
 import { resumeCommand } from '@/lib/names';
-import { keyHint } from '@/lib/row-menu';
+import { keyHint, type MenuEntry } from '@/lib/row-menu';
 import type { GroupChoices } from '@/lib/session-groups';
 import {
   type BarAction,
   barMenu,
   type ChoiceAction,
   choiceMenu,
+  type DrawnAction,
   flatEntries,
   type HeadingAction,
   type HeadingMenuTarget,
@@ -82,6 +84,7 @@ import {
   type SessionAction,
   type SessionMenuContext,
   sessionMenu,
+  withMore,
 } from '@/lib/session-menu';
 import { openBranch } from '../branch/branch-store';
 import { openIconPicker } from '../icons/picker-host';
@@ -95,7 +98,8 @@ import { toggleFit } from './phone-fit-store';
 import type { SessionListActions } from './session-list';
 import { useChosenControls, useLastModel, useSdkControl } from './use-sdk-control';
 
-export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
+export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
+  more: Ellipsis,
   open: SquareTerminal,
   focus: Keyboard,
   showChat: MessageSquare,
@@ -399,16 +403,20 @@ function SingleEntries({
   const sendNow = useSendNow(session);
   const modes = useMode();
   const full = { ...ctx, ...useKindContext(session), sendNow };
-  // The simple mode leaves some out (lib/modes.ts MENUS).
-  const entries = menuIn(
-    bar ? barMenu(session, { ...full, ...bar }) : sessionMenu(session, full),
-    'session',
-    modes.ctx,
+  // The simple mode leaves some out (lib/modes.ts MENUS); the rare ones go under More.
+  const entries = withMore(
+    menuIn<MenuEntry<BarAction>>(
+      bar ? barMenu(session, { ...full, ...bar }) : sessionMenu(session, full),
+      'session',
+      modes.ctx,
+    ),
   );
   return (
-    <MenuEntries<SessionAction | BarAction>
+    <MenuEntries<DrawnAction>
       entries={entries}
-      run={(id, arg) => run(session, id, arg)}
+      run={(id, arg) => {
+        if (id !== 'more') run(session, id, arg);
+      }}
       icons={SESSION_ICONS}
     />
   );
