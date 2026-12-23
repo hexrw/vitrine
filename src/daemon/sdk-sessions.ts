@@ -54,6 +54,7 @@ import {
   SdkRuntime,
   wordsOf,
 } from './sdk.ts';
+import type { SwitchFacts } from './switch.ts';
 
 /** A stop's interrupt of a running turn is given this long before the session is closed anyway. */
 const INTERRUPT_MS = 2000;
@@ -71,11 +72,10 @@ const THERE_MS = 10_000;
 
 export const SDK_IN_TERMINAL = 'This session runs in a terminal.';
 const NOT_RUNNING = 'The session is not running (wake it first).';
-const NOT_BUILT = 'Not built yet.';
 const WAITS =
   'Claude is waiting on a question in this session: answer it there, or force the prompt';
 
-/** The calls that only sessions of this kind take (protocol.ts), and the switch between kinds. */
+/** The calls that only sessions of this kind take (protocol.ts). */
 export const SDK_CALLS = [
   'sdkPending',
   'sdkAnswer',
@@ -83,7 +83,6 @@ export const SDK_CALLS = [
   'sdkSend',
   'sdkWithdraw',
   'sdkSince',
-  'switchBacking',
 ] as const;
 export type SdkCall = (typeof SDK_CALLS)[number];
 export const isSdkCall = (method: string): method is SdkCall =>
@@ -159,7 +158,7 @@ interface Entry {
 }
 
 /** `work`'s answer, or null when it takes longer than `ms`. */
-async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
+export async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), ms);
@@ -281,6 +280,27 @@ export class SdkSessions {
     return this.#entries.get(id)?.runtime?.state().pid ?? null;
   }
 
+  /** What a switch to a terminal asks of it (switch.ts); of one that does not run, nothing. */
+  facts(id: string): Omit<SwitchFacts, 'draft'> & { background: number } {
+    const entry = this.#entries.get(id);
+    const state = entry ? this.#runtime(entry)?.state() : undefined;
+    return {
+      starting: entry?.starting ?? false,
+      ending: Boolean(entry?.ending),
+      waits: (state?.pending ?? 0) > 0,
+      works: state?.turn ?? false,
+      queued: (state?.queued ?? 0) > 0,
+      left: this.left(id),
+      background: entry?.background ?? 0,
+    };
+  }
+
+  /** The process of its last run, when that one has still not ended. */
+  left(id: string): number | null {
+    const pid = this.#entries.get(id)?.left ?? null;
+    return pid !== null && pidAlive(pid) ? pid : null;
+  }
+
   /** Those that run and whether in the middle of a turn, for lifecycle.json. */
   running(): { id: string; busy: boolean }[] {
     return [...this.#entries.values()].flatMap((entry) => {
@@ -338,9 +358,10 @@ export class SdkSessions {
     if (entry.ending) await entry.ending;
     if (this.#runtime(entry)) return getHosted(db, row.id) ?? row;
     // Two processes on one Claude session would corrupt it.
-    if (entry.left !== null && pidAlive(entry.left)) {
+    const left = this.left(row.id);
+    if (left !== null) {
       throw new HostedError(
-        `Claude Code from its last run (process ${entry.left}) has not ended yet`,
+        `Claude Code from its last run (process ${left}) has not ended yet`,
         409,
       );
     }
@@ -781,7 +802,6 @@ export class SdkSessions {
   ): Promise<Calls[SdkCall]['result']> {
     const row = getHosted(this.#given.db, id);
     if (!row) throw new HostedError(`no session ${id}`, 404);
-    if (method === 'switchBacking') return no(NOT_BUILT);
     if (row.backing !== 'chat') throw new HostedError(SDK_IN_TERMINAL, 409);
     const text = (key: string): string => {
       const value = p[key];
@@ -854,7 +874,11 @@ export class SdkSessions {
   ): Promise<Calls['sdkSend']['result']> {
     if (!hasContent(content)) return no('There is nothing to send.');
     if (uuid && this.#entries.get(id)?.sent.has(uuid)) return { ok: true, uuid };
-    if (!this.runs(id)) await this.#given.wake(id);
+    if (!this.runs(id)) {
+      await this.#given.wake(id);
+      // The wake waited for a switch, which made it a session in a terminal.
+      if (getHosted(this.#given.db, id)?.backing !== 'chat') return no(SDK_IN_TERMINAL);
+    }
     const { entry, runtime } = this.#running(id);
     // The same message, sent twice while the session woke.
     if (uuid && entry.sent.has(uuid)) return { ok: true, uuid };
