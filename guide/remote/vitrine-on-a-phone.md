@@ -23,6 +23,11 @@ Vitrine opens on **Sessions**: the list at full width, with **All**, **Running**
 
 A session fills the screen. Its header keeps the way back, its title (a long one on two lines) and one menu, **Views and actions**: the views (**Overview**, **Chat**, **Terminal**) above the session's own actions. The message box stays at the bottom, above the keyboard.
 
+## What follows you
+
+- A session you read on the Mac shows nothing new on the phone, and the other way round.
+- A message you began on the Mac is in the box when you open the session on the phone, with its attached files and **Prepared prompts**. More: [Send a message](../chat/send-a-message.md).
+
 ## When a session waits on you
 
 In the chat, a permission prompt, a question or a plan rises from the bottom as a sheet, with its buttons always in view. The conversation stays readable above it, and still scrolls.

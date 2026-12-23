@@ -24,7 +24,7 @@ The Sessions page lists the sessions Vitrine runs on the left and shows the open
 
 - The title, its ticket first, and a shade for its state: **Working**, **Idle**, needs you, or quiet when it does not run (**Sleeping**).
 - A ring for its prompt cache: blue while alive, orange in its last ten minutes, red in its last three, dashed grey once expired. While it is alive the next prompt is cheap; after, the whole conversation is read again at full price. Hover it for the time left.
-- How full its context is, and a dot for what happened since you last looked.
+- How full its context is, and a dot for what happened since you last looked, on any of your devices.
 - **Running elsewhere: close it there first** when its Claude Code runs in another terminal.
 
 ## Threads: a session and its branches
