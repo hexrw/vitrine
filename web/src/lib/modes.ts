@@ -34,6 +34,12 @@ export interface ModeContext {
   vault: boolean;
 }
 
+/** The vault opens only on the Mac, so on a paired device it counts as off whatever its setting. */
+export const modeContext = (mode: Mode, vaultOn: boolean, paired: boolean): ModeContext => ({
+  mode,
+  vault: vaultOn && !paired,
+});
+
 /** Every route of web/src/router.tsx, by its path. */
 export const PAGES = {
   // Where `/` goes: the start page, which is never Everything in the simple mode (startIn).

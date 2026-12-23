@@ -453,7 +453,7 @@ export function SessionRowMenu({
             <MenuEntries<ChoiceAction>
               heading={LIFECYCLE.selected(many.length)}
               entries={menuIn(
-                choiceMenu(many, { daemon, groups: groupsFor?.(many) }),
+                choiceMenu(many, { daemon, groups: groupsFor?.(many), away: isPairedDevice() }),
                 'choice',
                 modes.ctx,
               )}

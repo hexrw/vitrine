@@ -27,6 +27,7 @@ import {
   isProxied,
   LINES_IN_ALL,
   LINES_PER_VALUE,
+  ONLY_ON_MAC,
   RemoteSwitch,
   refusalSummary,
   type Verdict,
@@ -896,7 +897,7 @@ describe('the server with remote access on (test only)', () => {
     for (const { method, path } of inventory().filter((r) => r.path !== '/api/remote/forget')) {
       const res = await device(method, path);
       const text = await peek(res);
-      const refused = res.status === 403 && text.endsWith('Forbidden.\n');
+      const refused = res.status === 403 && text.endsWith(JSON.stringify({ error: ONLY_ON_MAC }));
       if (macOnlyRoute(method, path) !== refused) wrong.push(`${method} ${path} ${res.status}`);
       for (const [name, value] of Object.entries(secrets)) {
         // The terminal token's own route hands it to a paired device's page, by design.

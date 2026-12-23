@@ -89,6 +89,16 @@ describe('an Inbox row’s menu', () => {
     expect(ids(menu)).toEqual(['open', 'go', 'read', 'dismiss', 'copy']);
   });
 
+  test('on a paired device remote access’s own notices cannot be dismissed; others can', () => {
+    const offered = (kind: string, away: boolean) =>
+      ids(
+        inboxMenu({ kind, readAt: null, about }, { open: false, path: null, kind: 'Kind', away }),
+      ).includes('dismiss');
+    expect(offered('remote-access', true)).toBe(false);
+    expect(offered('remote-access', false)).toBe(true);
+    expect(offered('note', true)).toBe(true);
+  });
+
   test('read and open, about something gone: Mark unread, Close it, no way there', () => {
     const menu = inboxMenu(
       { kind: 'note', readAt: 5, about },

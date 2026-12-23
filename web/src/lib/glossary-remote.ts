@@ -74,6 +74,8 @@ export const REMOTE = {
   /** After a dev server's address, which a paired device cannot open. */
   onTheMac: 'on the Mac',
   linkOnMac: 'This address opens only on the Mac',
+  vaultOnMac: 'The vault opens only on the Mac.',
+  dismissOnMac: 'Remote access’s own notices are dismissed only on the Mac',
   thisDevice: 'This device',
   thisDeviceHint:
     'This device is paired with the Mac. Remote access and the paired devices change only on the Mac.',

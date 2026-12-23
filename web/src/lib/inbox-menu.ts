@@ -15,10 +15,16 @@ export interface InboxMenuContext {
   path: string | null;
   /** Its kind's name. */
   kind: string;
+  /** This page is a paired device's. */
+  away?: boolean;
 }
 
 /** Whether a kind can be muted: not one only the owner clears (remote access's own notices). */
 export const canMute = (kind: string): boolean => !OWNER_KINDS.includes(kind);
+
+/** Whether a notification can be dismissed here: remote access's own notices only at the Mac. */
+export const canDismiss = (kind: string, away: boolean): boolean =>
+  !away || !OWNER_KINDS.includes(kind);
 
 export function inboxMenu(
   n: Pick<InboxNotification, 'readAt' | 'about' | 'kind'>,
@@ -48,7 +54,9 @@ export function inboxMenu(
       group: 'organise',
       shortcut: 'inbox.read',
     },
-    { id: 'dismiss', label: INBOX.dismiss, group: 'organise', shortcut: 'inbox.dismiss' },
+    canDismiss(n.kind, ctx.away === true)
+      ? { id: 'dismiss', label: INBOX.dismiss, group: 'organise', shortcut: 'inbox.dismiss' }
+      : null,
     { id: 'copy', label: ROW_MENU.copyText, group: 'copy' },
     canMute(n.kind)
       ? {

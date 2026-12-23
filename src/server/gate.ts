@@ -97,7 +97,7 @@ export interface Refusal {
   header: string | null;
   /** One line, the answer's text: why, and no more than the status says. */
   reason: string;
-  /** Answered as JSON `{ error }`, as the bridge answered it before the gate (check 9). */
+  /** Answered as JSON `{ error }`, for the page to show: checks 8 and 9. */
   json?: boolean;
 }
 
@@ -161,6 +161,9 @@ const OTHER_SITE = 'Forbidden: a page of another site sent this request.';
 const NO_ORIGIN = "Forbidden: a WebSocket opens only from this server's own pages.";
 /** The device's cookie: HttpOnly, Secure, SameSite=Strict, set by pairing (P4). */
 export const DEVICE_COOKIE = '__Host-vitrine-device';
+
+/** What a paired device's page shows for something only the Mac may do. */
+export const ONLY_ON_MAC = 'Only on the Mac.';
 
 const refuse = (check: GateCheckName, status: 401 | 403, header: string | null): Refusal => ({
   check,
@@ -294,7 +297,10 @@ function cookie(header: string | null, name: string): string | null {
 
 // 8. A remote device widening its own power or copying the whole store: the Mac-only list.
 const notMacOnly: GateCheck = (a) =>
-  a.device !== null && macOnlyRoute(a.method, a.path) ? refuse('mac-only', 403, null) : null;
+  a.device !== null && macOnlyRoute(a.method, a.path)
+    ? // Its page shows the words, so they are JSON as a route's own refusal is.
+      { status: 403, check: 'mac-only', header: null, reason: ONLY_ON_MAC, json: true }
+    : null;
 
 // 9. A page this server did not serve cannot read the per-install terminal token, which only GET
 // /api/hosted-sessions/token hands out under the checks above. The bridge's routes carry it, in

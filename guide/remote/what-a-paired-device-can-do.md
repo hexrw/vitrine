@@ -20,7 +20,12 @@ A paired device works on your sessions as if it sat at the Mac, with your rights
 
 - Turn remote access on or off, pair a device or revoke one.
 - Open the vault, the store and backups, hooks, the Skills page, the heavy slot's setup or the logins in Connections.
+- Remove a session or a ticket for good.
+- Move a session between a terminal and running without one.
+- Drop a Claude account's last reading on Usage, or dismiss remote access's own notices in the Inbox.
 - Change the Mac-only settings: on the device they show read-only, marked **only on the Mac**.
+
+What only the Mac can do is left out of the device's menus. If a page asks for it all the same, the answer is "Only on the Mac."
 
 ## Good to know
 

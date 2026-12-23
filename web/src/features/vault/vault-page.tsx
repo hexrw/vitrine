@@ -65,11 +65,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { isPairedDevice } from '@/features/remote/caller';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { language, timePrefsNow } from '@/lib/format';
 import { whenLabel } from '@/lib/format-when';
 import { ROW_MENU } from '@/lib/glossary-menus';
+import { REMOTE } from '@/lib/glossary-remote';
 import {
   ADD_MAILBOX,
   ENTRY_ACTIONS,
@@ -128,7 +130,7 @@ export function VaultPage() {
   const queryClient = useQueryClient();
   const settings = useQuery(settingsQuery);
   const on = settings.data?.settings.vault === true;
-  const status = useQuery({ ...vaultStatusQuery, enabled: on });
+  const status = useQuery({ ...vaultStatusQuery, enabled: on && !isPairedDevice() });
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
   const [lockedItself, setLockedItself] = useState(false);
   const unlocked = status.data?.status.unlocked === true;
@@ -186,6 +188,12 @@ export function VaultPage() {
     }
   }, [queryClient, closed]);
 
+  if (isPairedDevice())
+    return (
+      <Frame>
+        <p className="mt-6 text-muted-foreground text-sm">{REMOTE.vaultOnMac}</p>
+      </Frame>
+    );
   if (settings.isPending) return <Frame>{null}</Frame>;
   if (!on)
     return (

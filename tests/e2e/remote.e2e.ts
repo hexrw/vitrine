@@ -188,3 +188,17 @@ test('On a paired device a link to the Mac’s own Vitrine opens here; a dev ser
   await expect(item(ACTIONS.checkout.title)).toContainText(`${dev} (on the Mac)`);
   await expect(item(ACTIONS.checkout.title).getByRole('link', { name: dev })).toHaveCount(0);
 });
+
+test('On a paired device the vault’s page says that it opens only on the Mac, and More leaves it out', async ({
+  page,
+  baseURL,
+}) => {
+  await asDevice(page, baseURL);
+  await page.goto(`${DEVICE_ORIGIN}/vault`);
+  await expect(page.getByText('The vault opens only on the Mac.')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  const more = page.getByRole('dialog', { name: 'More pages and actions' });
+  await expect(more.getByText('Usage')).toBeVisible();
+  await expect(more.getByText('Vault')).toHaveCount(0);
+});
