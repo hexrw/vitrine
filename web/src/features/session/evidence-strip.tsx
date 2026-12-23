@@ -319,7 +319,7 @@ export function ItemChip({ item }: { item: Item }) {
           {...(item.kind === 'link'
             ? { target: '_blank', rel: 'noopener noreferrer' }
             : { download: true })}
-          className="min-w-0 truncate font-medium text-foreground text-sm no-underline outline-none hover:underline focus-visible:underline"
+          className="min-w-0 truncate rounded-sm font-medium text-foreground text-sm no-underline outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
           title={item.caption ?? item.title ?? undefined}
         >
           {name}

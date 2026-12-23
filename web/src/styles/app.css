@@ -995,6 +995,35 @@
   color: var(--destructive-ink);
 }
 
+/*
+ * Focus. With the keyboard every control shows its ring in the accent at full strength: the half
+ * strength the registry writes read about 2:1 on a card, the token holds 3:1 on the page and on a
+ * card with each accent, light and dark (lib/appearance.test.ts). Outside any layer, so it wins
+ * over the utilities' colour; how wide a ring is and whether it is drawn inside stays the
+ * control's. A text field is left out: a click focuses it too, and its border already takes the
+ * accent, so its halo stays soft. On a filled control the ring stands off by 2 px, blue on blue
+ * being one shape, and on a link-style button, whose words it would touch. A link cut to one line draws its outline inside the line, which would clip it.
+ */
+:focus-visible:not(input, textarea, [contenteditable="true"]) {
+  --tw-ring-color: var(--ring);
+  outline-color: var(--ring);
+}
+:is([data-variant="default"], [data-variant="link"])[data-size]:focus-visible:not(
+  [data-slot^="toggle"],
+  [role="radio"]
+),
+[data-state="checked"]:focus-visible:not([data-slot^="toggle"], [role="radio"]) {
+  --tw-ring-offset-width: 2px;
+  --tw-ring-offset-shadow: 0 0 0 2px var(--card);
+}
+[data-slot="tabs-content"]:focus-visible,
+[data-slot="resizable-handle"]:focus-visible {
+  outline: 2px solid var(--ring);
+}
+.truncate > a:focus-visible {
+  outline-offset: -2px;
+}
+
 /* A card inside a card: the same fill, so the edge is what tells them apart. */
 .card :is(.card, .ring-card-edge) {
   --card-edge: var(--card-edge-inner);
