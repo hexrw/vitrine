@@ -26,13 +26,13 @@ import type {
   ChatSuggestion,
 } from '../shared/types.ts';
 
-const MESSAGES = 6;
+export const MESSAGES = 6;
 export const MESSAGE_CHARS = 64_000;
 export const MAX_SESSIONS = 64;
 /** An ended request shows on its card this long. */
-const ENDED_MS = 60_000;
-const TARGET_CHARS = 2000;
-const DETAIL_CHARS = 3000;
+export const ENDED_MS = 60_000;
+export const TARGET_CHARS = 2000;
+export const DETAIL_CHARS = 3000;
 const PLAN_CHARS = 20_000;
 const ANSWER_CHARS = 4000;
 const REASON_CHARS = 2000;
@@ -163,9 +163,110 @@ function detailOf(tool: string, input: Obj): string | null {
   return clip(redact(json.slice(0, DETAIL_CHARS * 2)), DETAIL_CHARS);
 }
 
+/** What a card shows of the call it asks about, whoever asks (a hook, the Agent SDK). */
+export type RequestCard = Pick<
+  ChatRequest,
+  'kind' | 'tool' | 'target' | 'detail' | 'suggestions' | 'questions' | 'plan'
+>;
+
+/** The card of a tool call; `suggestions` as they came, their index kept. */
+export function cardOf(tool: string, input: Obj, suggestions: readonly unknown[]): RequestCard {
+  const kind: ChatRequest['kind'] =
+    tool === 'AskUserQuestion' ? 'question' : tool === 'ExitPlanMode' ? 'plan' : 'permission';
+  const action = toolAction(tool, input);
+  return {
+    kind,
+    tool,
+    target: kind === 'permission' && action ? clip(redact(action), TARGET_CHARS) : null,
+    detail: kind === 'permission' ? detailOf(tool, input) : null,
+    suggestions:
+      kind === 'permission'
+        ? suggestions.flatMap((s, i) => {
+            const made = suggestionOf(s, i);
+            return made ? [made] : [];
+          })
+        : [],
+    questions: kind === 'question' ? askedOf(input) : null,
+    plan: kind === 'plan' ? clip(str(input.plan) ?? '', PLAN_CHARS) : null,
+  };
+}
+
 const output = (decision: Obj): Obj => ({
   hookSpecificOutput: { hookEventName: 'PermissionRequest', decision },
 });
+
+/** What the owner's answer decides. */
+export type Decision =
+  | { behavior: 'deny'; message?: string }
+  | { behavior: 'allow'; updatedInput?: Obj; updatedPermissions?: unknown[] };
+
+/**
+ * An answer from a card as a decision on the call it is about; ChatAnswerError, in words, when it
+ * does not fit the request. `suggestions` as they came, in the card's order.
+ */
+export function decide(
+  held: { request: ChatRequest; input: Obj; suggestions: readonly unknown[] },
+  given: ChatAnswer,
+): Decision {
+  const { kind } = held.request;
+  const refuse = (why: string): never => {
+    throw new ChatAnswerError(why);
+  };
+  switch (given.kind) {
+    case 'deny': {
+      const message = typeof given.message === 'string' ? given.message.trim() : '';
+      return message
+        ? { behavior: 'deny', message: clip(message, REASON_CHARS) }
+        : { behavior: 'deny' };
+    }
+    case 'allow':
+      if (kind !== 'permission') refuse('this request needs an answer, not allow');
+      return { behavior: 'allow' };
+    case 'always': {
+      if (kind !== 'permission') refuse('this request offers no "always" choice');
+      const index = given.suggestion;
+      const known = held.request.suggestions.some((s) => s.index === index);
+      const chosen = Number.isInteger(index) && known ? held.suggestions[index] : undefined;
+      if (chosen === undefined) return refuse('no such suggestion');
+      return { behavior: 'allow', updatedPermissions: [chosen] };
+    }
+    case 'answers': {
+      if (kind !== 'question') refuse('this request asks no questions');
+      const asked = held.request.questions ?? [];
+      const raw = obj(given.answers) ?? {};
+      const answers: Record<string, string> = {};
+      // Keyed by the question's text as Claude asked it (not clipped), as the dialog answers.
+      const texts = questionsOf(held.input).map((q) => q.question);
+      asked.forEach((q, i) => {
+        const value = raw[q.question];
+        const text = texts[i];
+        if (typeof value === 'string' && value.trim() && text) {
+          answers[text] = clip(value.trim(), ANSWER_CHARS);
+        }
+      });
+      if (Object.keys(answers).length !== asked.length) refuse('answer every question');
+      return { behavior: 'allow', updatedInput: { ...held.input, answers } };
+    }
+    case 'approve': {
+      if (kind !== 'plan') refuse('this request is not a plan');
+      const mode = PLAN_MODES.find((m) => m === given.mode);
+      if (!mode) return refuse('no such mode');
+      return {
+        behavior: 'allow',
+        updatedInput: held.input,
+        updatedPermissions: [{ type: 'setMode', mode, destination: 'session' }],
+      };
+    }
+    case 'keep-planning': {
+      if (kind !== 'plan') refuse('this request is not a plan');
+      const message = typeof given.message === 'string' ? given.message.trim() : '';
+      if (!message) refuse('say what to change');
+      return { behavior: 'deny', message: clip(message, REASON_CHARS) };
+    }
+    default:
+      return refuse('unknown answer');
+  }
+}
 
 export class ChatLive {
   readonly #sessions = new Map<string, Live>();
@@ -267,27 +368,14 @@ export class ChatLive {
     // A new request: the one held before went on (Claude Code shows one dialog at a time).
     this.#over(live, 'elsewhere');
     const toolInput = obj(input.tool_input) ?? {};
-    const kind: ChatRequest['kind'] =
-      tool === 'AskUserQuestion' ? 'question' : tool === 'ExitPlanMode' ? 'plan' : 'permission';
     const suggestions = arr(input.permission_suggestions).slice(0, 20);
     const at = this.#options.now();
-    const action = toolAction(tool, toolInput);
+    const card = cardOf(tool, toolInput, suggestions);
+    const { kind } = card;
     const request: ChatRequest = {
       id: `r${at.toString(36)}${(++requestCounter).toString(36)}`,
       sessionId: live.id,
-      kind,
-      tool,
-      target: kind === 'permission' && action ? clip(redact(action), TARGET_CHARS) : null,
-      detail: kind === 'permission' ? detailOf(tool, toolInput) : null,
-      suggestions:
-        kind === 'permission'
-          ? suggestions.flatMap((s, i) => {
-              const made = suggestionOf(s, i);
-              return made ? [made] : [];
-            })
-          : [],
-      questions: kind === 'question' ? askedOf(toolInput) : null,
-      plan: kind === 'plan' ? clip(str(toolInput.plan) ?? '', PLAN_CHARS) : null,
+      ...card,
       mode: str(input.permission_mode),
       at,
       until: at + this.#options.holdMs,
@@ -419,7 +507,7 @@ export class ChatLive {
     const live = [...this.#sessions.values()].find((l) => l.held?.request.id === requestId);
     const held = live?.held;
     if (!live || !held) return { outcome: 'gone', ended: this.#endedFor(requestId) };
-    const decision = this.#decision(held, given);
+    const decision = decide(held, given);
     const ended = this.#end(live, 'answered', given, output(decision));
     return { outcome: 'answered', ended };
   }
@@ -429,67 +517,6 @@ export class ChatLive {
       if (live.ended?.id === requestId) return live.ended;
     }
     return null;
-  }
-
-  #decision(held: Held, given: ChatAnswer): Obj {
-    const { kind } = held.request;
-    const refuse = (why: string): never => {
-      throw new ChatAnswerError(why);
-    };
-    switch (given.kind) {
-      case 'deny': {
-        const message = typeof given.message === 'string' ? given.message.trim() : '';
-        return message
-          ? { behavior: 'deny', message: clip(message, REASON_CHARS) }
-          : { behavior: 'deny' };
-      }
-      case 'allow':
-        if (kind !== 'permission') refuse('this request needs an answer, not allow');
-        return { behavior: 'allow' };
-      case 'always': {
-        if (kind !== 'permission') refuse('this request offers no "always" choice');
-        const index = given.suggestion;
-        const known = held.request.suggestions.some((s) => s.index === index);
-        const chosen = Number.isInteger(index) && known ? held.suggestions[index] : undefined;
-        if (chosen === undefined) return refuse('no such suggestion');
-        return { behavior: 'allow', updatedPermissions: [chosen] };
-      }
-      case 'answers': {
-        if (kind !== 'question') refuse('this request asks no questions');
-        const asked = held.request.questions ?? [];
-        const raw = obj(given.answers) ?? {};
-        const answers: Record<string, string> = {};
-        // Keyed by the question's text as Claude asked it (not clipped), as the dialog answers.
-        const texts = questionsOf(held.input).map((q) => q.question);
-        asked.forEach((q, i) => {
-          const value = raw[q.question];
-          const text = texts[i];
-          if (typeof value === 'string' && value.trim() && text) {
-            answers[text] = clip(value.trim(), ANSWER_CHARS);
-          }
-        });
-        if (Object.keys(answers).length !== asked.length) refuse('answer every question');
-        return { behavior: 'allow', updatedInput: { ...held.input, answers } };
-      }
-      case 'approve': {
-        if (kind !== 'plan') refuse('this request is not a plan');
-        const mode = PLAN_MODES.find((m) => m === given.mode);
-        if (!mode) return refuse('no such mode');
-        return {
-          behavior: 'allow',
-          updatedInput: held.input,
-          updatedPermissions: [{ type: 'setMode', mode, destination: 'session' }],
-        };
-      }
-      case 'keep-planning': {
-        if (kind !== 'plan') refuse('this request is not a plan');
-        const message = typeof given.message === 'string' ? given.message.trim() : '';
-        if (!message) refuse('say what to change');
-        return { behavior: 'deny', message: clip(message, REASON_CHARS) };
-      }
-      default:
-        return refuse('unknown answer');
-    }
   }
 
   /** A hook call from this machine refused for a missing or wrong secret (chat-routes.ts). */
