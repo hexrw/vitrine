@@ -667,7 +667,8 @@ const BROWSER: OptionSpec[] = [
 
 const SCRIPT_HELP =
   'the page to open (a web address, as --url), or a module exporting default async ({ page, ' +
-  'context, browser, step, shot, pause, callout }) => {}, and optionally setup({ page, context }), run before --url opens';
+  'context, browser, step, shot, pause, callout }) => {}, and optionally setup({ page, ' +
+  'context }), run before --url opens';
 
 /** How a QA script becomes the capture script; shown by both commands. */
 const QA_SCRIPT =

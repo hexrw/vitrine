@@ -356,7 +356,8 @@ export function RecordList({
 
 /**
  * The session's decisions: the facts it checked first, then what it chose, then what it saw and
- * left out, each group under a small heading. A session with choices only has no heading: the row's name says what they are.
+ * left out, each group under a small heading. A session with choices only has no heading: the
+ * row's name says what they are.
  */
 export function DecisionList({
   records,

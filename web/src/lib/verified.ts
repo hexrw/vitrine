@@ -59,7 +59,7 @@ export interface VerifiedView {
   rows: CheckRow[];
   notChecked: VerificationRecord[];
   /** Why a usual field does not apply, as the session said, each once. */
-  leftOut: string[];
+  doesNotApply: string[];
   /** Passing checks by how they were confirmed. */
   confirmed: Record<Exclude<CheckLabel, 'not-checked'>, number>;
   /** Checks whose newest run did not pass. */
@@ -124,7 +124,7 @@ export function verifiedView(
   return {
     rows,
     notChecked: checks.filter((c) => c.notVerified),
-    leftOut: [...new Set(checks.flatMap((c) => (c.na ? [c.na] : [])))],
+    doesNotApply: [...new Set(checks.flatMap((c) => (c.na ? [c.na] : [])))],
     confirmed,
     open: rows.filter((r) => r.record.state !== 'passed').length,
     verdict,

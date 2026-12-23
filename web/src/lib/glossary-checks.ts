@@ -34,7 +34,7 @@ export const DONE_WHEN = 'Done when';
 export const MET_BY = 'Met by';
 /** A criterion marked met that no check and no word of the owner's stands behind. */
 export const MET_WITHOUT_CHECK = 'Met, without a check';
-/** The groups of a session's decisions, each under its small heading once there is more than one kind. */
+/** The groups of a session's decisions, each under its small heading (record-list.tsx). */
 export const DECISION_GROUP: Record<DecisionGroup, string> = {
   findings: 'Findings',
   decisions: 'Decisions',

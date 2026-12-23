@@ -119,7 +119,7 @@ describe('the Verified block', () => {
     expect(line([said(1, 'checked')])).toBe(NOTHING_CHECKED);
   });
 
-  test('not checked and left out are listed apart, each reason once', () => {
+  test('what was not checked and what does not apply are listed apart, each reason once', () => {
     const view = verifiedView([
       check(1, 'Cart test', { na: 'no screen changed' }),
       check(2, 'Again', { na: 'no screen changed' }),
@@ -132,7 +132,7 @@ describe('the Verified block', () => {
     ]);
     expect(view?.rows.map((r) => r.record.text)).toEqual(['Again', 'Cart test']);
     expect(view?.notChecked.map((c) => c.why)).toEqual(['no mail provider']);
-    expect(view?.leftOut).toEqual(['no screen changed']);
+    expect(view?.doesNotApply).toEqual(['no screen changed']);
     expect(view?.asksOwner).toBe(true);
   });
 

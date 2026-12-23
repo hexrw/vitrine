@@ -255,8 +255,9 @@ function latest(list: readonly VerificationRecord[]): VerificationRecord[] {
 
 /**
  * The block a reply that reports work done can end with: what was verified and how (Ran,
- * Seen, Read only, watched failing first), what did not pass, what was not checked and why, what the owner can do to
- * check it themselves (shortest first), what was seen and left out, and the session's page.
+ * Seen, Read only, watched failing first), what did not pass, what was not checked and why,
+ * what the owner can do to check it themselves (shortest first), what was seen and left out,
+ * and the session's page.
  */
 export function verifiedText(records: readonly WorkRecord[], view: string): string {
   const checks = ofKind(records, 'verification').sort(byTime);
