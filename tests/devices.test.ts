@@ -10,15 +10,20 @@ import {
   DEVICE_IDLE_DAYS,
   deviceActions,
   deviceBook,
+  deviceOpenings,
   findDevice,
   listDevices,
+  OPENINGS_KEPT,
   recordDeviceAction,
+  recordDeviceOpening,
   revokeDevice,
+  SAME_VISIT_MS,
   SEEN_EVERY_MS,
   sessionOfPath,
   tokenHash,
   touchDevice,
 } from '../src/core/devices.ts';
+import { createHosted } from '../src/core/hosted.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-devices-'));
 const before = process.env.VITRINE_HOME;
@@ -141,6 +146,67 @@ describe("a device's writes", () => {
       },
       { deviceId: device.id, at: NOW, method: 'POST', path, sessionId: 'abc-123', status: 200 },
     ]);
+  });
+
+  test('the sessions it opened: terminal and chat, by title, newest first; a reconnect is one visit', () => {
+    const { device } = createDevice(db, { name: 'Opener', login: 'owner@example.com', now: NOW });
+    const claude = 'c0ffee00-0000-4000-8000-0000000000aa';
+    const hosted = createHosted(db, {
+      cwd: '/Users/me/code/shop',
+      title: 'Cart total',
+      claudeSessionId: claude,
+      state: 'running',
+      origin: 'new',
+    });
+    const chat = (at: number) =>
+      recordDeviceOpening(db, { deviceId: device.id, sessionId: claude, view: 'chat', at });
+    recordDeviceOpening(db, {
+      deviceId: device.id,
+      sessionId: hosted.id,
+      view: 'terminal',
+      at: NOW,
+    });
+    chat(NOW + 1);
+    chat(NOW + SAME_VISIT_MS);
+    chat(NOW + 1 + SAME_VISIT_MS);
+    expect(deviceOpenings(db, device.id)).toEqual([
+      { at: NOW + 1 + SAME_VISIT_MS, view: 'chat', sessionId: claude, title: 'Cart total' },
+      { at: NOW + 1, view: 'chat', sessionId: claude, title: 'Cart total' },
+      { at: NOW, view: 'terminal', sessionId: hosted.id, title: 'Cart total' },
+    ]);
+    // A terminal is a write, and stays among them; reading a chat is not.
+    expect(deviceActions(db, device.id).map((a) => `${a.method} ${a.path}`)).toEqual([
+      `WS /api/hosted-sessions/${hosted.id}/terminal`,
+    ]);
+  });
+
+  test(`the last ${OPENINGS_KEPT} opened are kept for each device, its writes all`, () => {
+    const names = ['One', 'Two'] as const;
+    const [one, two] = names.map(
+      (name) => createDevice(db, { name, login: 'owner@example.com', now: NOW }).device.id,
+    ) as [string, string];
+    const terminal = (deviceId: string, n: number) =>
+      recordDeviceOpening(db, { deviceId, sessionId: `gone-${n}`, view: 'terminal', at: NOW + n });
+    terminal(two, 0);
+    recordDeviceAction(db, {
+      deviceId: one,
+      at: NOW,
+      method: 'POST',
+      path: '/api/remote/pair',
+      sessionId: null,
+      status: 200,
+    });
+    for (let n = 0; n < OPENINGS_KEPT + 5; n++) terminal(one, n);
+    const kept = deviceOpenings(db, one);
+    expect(kept).toHaveLength(OPENINGS_KEPT);
+    // A session no longer in the store shows by its id.
+    expect(kept[0]).toMatchObject({
+      sessionId: `gone-${OPENINGS_KEPT + 4}`,
+      title: `gone-${OPENINGS_KEPT + 4}`.slice(0, 8),
+    });
+    expect(kept.at(-1)?.sessionId).toBe('gone-5');
+    expect(deviceOpenings(db, two)).toHaveLength(1);
+    expect(deviceActions(db, one).some((a) => a.method === 'POST')).toBe(true);
   });
 
   test('the session a path names', () => {

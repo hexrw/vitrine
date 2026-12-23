@@ -26,6 +26,6 @@ A paired device works on your sessions as if it sat at the Mac, with your rights
 
 - The phone never resizes the Mac's terminal unless you choose **Fit to this phone**. It goes back to the Mac's size when you choose **Back to the Mac’s size**, leave the terminal, or someone types or resizes it at the Mac ([Vitrine on a phone](vitrine-on-a-phone.md)).
 - A session has one input box. If text was typed in its terminal on the Mac and not sent, what you send from the phone is added to it and both go together. The chat box warns you before sending; clear that text on the Mac first to keep them apart.
-- Everything a device changes is listed under it in the Mac's Settings, **What it changed**.
+- Everything a device changes is listed under it in the Mac's Settings, **What it changed**, and the last 20 sessions whose terminal or chat it opened under **What it opened**.
 
 Related: [Revoke a device](revoke-a-device.md), [Pair a phone or another device](pair-a-device.md).

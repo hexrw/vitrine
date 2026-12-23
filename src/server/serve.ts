@@ -16,7 +16,12 @@ import { sweepAttachments } from '../core/attachments.ts';
 import { policyOf, switchedOn, tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { sweepTemporary } from '../core/backup.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
-import { deviceBook, recordDeviceAction, sessionOfPath } from '../core/devices.ts';
+import {
+  deviceBook,
+  recordDeviceAction,
+  recordDeviceOpening,
+  sessionOfPath,
+} from '../core/devices.ts';
 import { pruneHistory } from '../core/history.ts';
 import { allowedNames, serverNames } from '../core/host-names.ts';
 import { getHosted, listHosted, toHosted } from '../core/hosted.ts';
@@ -46,7 +51,7 @@ import { AfterSleep } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
 import { ChatLive } from './chat-live.ts';
-import { longRequest } from './chat-routes.ts';
+import { isChatStream, longRequest } from './chat-routes.ts';
 import {
   answerWhileOn,
   endedAnswer,
@@ -501,7 +506,8 @@ export function serve({
     skip: gateSkip,
   };
   /**
-   * A paired device's answer: each write recorded with the device and its status, and the body
+   * A paired device's answer: each write recorded with the device and its status, a chat it opens
+   * too (a terminal's is recorded as its socket opens, terminals.ts), and the body
    * held, so that turning remote access off or revoking the device ends it (check 10); one still
    * waited for is answered 401 then.
    */
@@ -523,6 +529,15 @@ export function serve({
       res = first;
       return res && heldAnswer(remote, device, res);
     } finally {
+      const { pathname } = new URL(req.url);
+      const opened = isChatStream(pathname) && res?.ok ? sessionOfPath(pathname) : null;
+      if (opened !== null && req.method === 'GET') {
+        try {
+          recordDeviceOpening(db, { deviceId: device, sessionId: opened, view: 'chat' });
+        } catch (error) {
+          console.error(error);
+        }
+      }
       // Recorded also when the route failed or was cut off: the attempt, without a status.
       if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) {
         const path = new URL(req.url).pathname;

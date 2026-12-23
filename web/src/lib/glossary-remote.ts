@@ -61,6 +61,10 @@ export const REMOTE = {
   revokeBody:
     'It can no longer reach this Mac, and its open pages lose their connection at once. To use it again, pair it again here.',
   revokedDone: (name: string) => `${name} was revoked`,
+  lastOpened: (session: string, when: string) => `Last opened: ${session}, ${when}`,
+  opened: 'What it opened',
+  noOpened: 'No session opened from it yet.',
+  openedView: { terminal: 'terminal', chat: 'chat' },
   records: 'What it changed',
   noRecords: 'Nothing changed from it yet.',
   onlyOnMac: 'only on the Mac',

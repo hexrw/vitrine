@@ -5,7 +5,7 @@
 // devices change only on the Mac (the server refuses a device; this page does not offer it).
 import type { RemoteDevice, RemotePairCodeResponse, RemoteStatusResponse } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect, useId, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import {
   remoteCodeQuery,
@@ -44,11 +44,13 @@ import {
   countdown,
   deviceLine,
   needsWarning,
+  openedLine,
   shownCode,
   switchLine,
   wayLine,
 } from '@/lib/remote';
 import { matchesText } from '@/lib/settings-page';
+import { cn } from '@/lib/utils';
 import { Group, Row } from './settings-group';
 
 const RemoteAddress = lazy(loadRemoteAddress);
@@ -310,12 +312,18 @@ function DeviceItem({
   when: (ms: number) => string;
 }) {
   const revoke = useRevokeDevice();
+  const last = openedLine(device, when);
   return (
     <li className="px-4 py-3" data-device={device.id}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="font-medium text-sm">{device.name}</p>
           <p className="text-muted-foreground text-sm">{deviceLine(device, now, when)}</p>
+          {last && (
+            <p className="truncate text-muted-foreground text-sm" data-device-opened>
+              {last}
+            </p>
+          )}
         </div>
         {device.revokedAt === null && (
           <AlertDialog>
@@ -346,27 +354,51 @@ function DeviceItem({
           </AlertDialog>
         )}
       </div>
-      <Collapsible>
-        <CollapsibleTrigger asChild>
-          <Button variant="link" size="sm" className="h-auto p-0 text-link text-sm">
-            {REMOTE.records}
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          {device.actions.length === 0 ? (
-            <p className="text-muted-foreground text-sm">{REMOTE.noRecords}</p>
-          ) : (
-            <ul className="mt-1 grid gap-0.5 font-mono text-xs">
-              {device.actions.map((a) => (
-                <li key={`${a.at}-${a.method}-${a.path}`}>
-                  {when(a.at)} {a.method} {a.path} {a.status ?? ''}
-                </li>
-              ))}
-            </ul>
-          )}
-        </CollapsibleContent>
-      </Collapsible>
+      <Records title={REMOTE.opened} none={REMOTE.noOpened}>
+        {(device.opened ?? []).map((o) => (
+          <li key={`${o.at}-${o.view}-${o.sessionId}`}>
+            {when(o.at)} {o.title} ({REMOTE.openedView[o.view]})
+          </li>
+        ))}
+      </Records>
+      <Records title={REMOTE.records} none={REMOTE.noRecords} mono>
+        {device.actions.map((a) => (
+          <li key={`${a.at}-${a.method}-${a.path}`}>
+            {when(a.at)} {a.method} {a.path} {a.status ?? ''}
+          </li>
+        ))}
+      </Records>
     </li>
+  );
+}
+
+/** One of a device's records, folded under its name. */
+function Records({
+  title,
+  none,
+  mono = false,
+  children,
+}: {
+  title: string;
+  none: string;
+  mono?: boolean;
+  children: ReactNode[];
+}) {
+  return (
+    <Collapsible>
+      <CollapsibleTrigger asChild>
+        <Button variant="link" size="sm" className="h-auto p-0 text-link text-sm">
+          {title}
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        {children.length === 0 ? (
+          <p className="text-muted-foreground text-sm">{none}</p>
+        ) : (
+          <ul className={cn('mt-1 grid gap-0.5 text-xs', mono && 'font-mono')}>{children}</ul>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

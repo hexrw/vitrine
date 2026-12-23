@@ -9,6 +9,7 @@ import {
   deviceLine,
   firstScreen,
   needsWarning,
+  openedLine,
   shownCode,
   switchLine,
   typedCode,
@@ -86,6 +87,14 @@ describe('the state in words', () => {
     expect(deviceLine({ ...device, lastSeenAt: null }, 50, when)).toBe('paired t1, not seen yet');
     expect(deviceLine({ ...device, revokedAt: 3 }, 50, when)).toBe('paired t1, revoked t3');
     expect(deviceLine(device, 100, when)).toBe(`paired t1, ${REMOTE.expired}`);
+    // The session it opened last; nothing before the first, or from an older server.
+    expect(openedLine(device, when)).toBeNull();
+    expect(openedLine({ opened: [] }, when)).toBeNull();
+    const opened = [
+      { at: 9, view: 'chat' as const, sessionId: 's2', title: 'Cart total' },
+      { at: 8, view: 'terminal' as const, sessionId: 's1', title: 'Notes' },
+    ];
+    expect(openedLine({ opened }, when)).toBe('Last opened: Cart total, t9');
   });
 });
 

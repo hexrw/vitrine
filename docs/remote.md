@@ -50,7 +50,7 @@ Tries are counted per caller (the address the way in names, and the login), so o
 
 A right code creates the device (`createDevice`, `src/core/devices.ts`: the store keeps only the token's SHA-256) and sets its cookie: `__Host-vitrine-device=<32 random bytes>; Path=/; Max-Age=7776000; Secure; HttpOnly; SameSite=Strict`. The Inbox says "A device was paired: <name>", with the address it came from (kind `remote-access`).
 
-Settings lists each device with when it was paired and last seen, and what it changed (its writes, `deviceActions`). **Revoke** (after a confirmation) ends that device's open answers, streams and WebSockets at once, answers its waiting requests 401, and leaves every other device's; the Inbox says "A device was revoked". A device unused for 30 days is let in no more. A device may **Forget this device** for itself (`POST /api/remote/forget`), nothing else of this list.
+Settings lists each device with when it was paired and last seen, what it changed (its writes, `deviceActions`; a terminal it opened is one) and the session it opened last, with the last 20 (`recordDeviceOpening`, in the same table: a terminal as its socket opens, a chat as its stream does; a chat's stream opened again within a minute is the same visit). **Revoke** (after a confirmation) ends that device's open answers, streams and WebSockets at once, answers its waiting requests 401, and leaves every other device's; the Inbox says "A device was revoked". A device unused for 30 days is let in no more. A device may **Forget this device** for itself (`POST /api/remote/forget`), nothing else of this list.
 
 ## What a device can and cannot do
 

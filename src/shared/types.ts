@@ -4136,6 +4136,17 @@ export interface RemoteDevice {
   expiresAt: number;
   /** Its latest writes, newest first. */
   actions: RemoteDeviceAction[];
+  /** The sessions it opened last, newest first (at most 20); absent from an older server. */
+  opened?: RemoteDeviceOpening[];
+}
+
+/** A paired device opened a session's terminal or its chat. */
+export interface RemoteDeviceOpening {
+  at: number;
+  view: 'terminal' | 'chat';
+  /** The id it was opened by: the terminal's record's, or the Claude session's for a chat. */
+  sessionId: string;
+  title: string;
 }
 
 export interface RemoteDevicesResponse {

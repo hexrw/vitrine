@@ -774,6 +774,7 @@ describe('the gate in front of the terminal WebSocket', () => {
       sessionId: id,
       status: 101,
     });
+    expect(deviceOpenings(db, deviceId)[0]).toMatchObject({ view: 'terminal', sessionId: id });
     open.end();
   });
 

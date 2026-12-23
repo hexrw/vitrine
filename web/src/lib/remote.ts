@@ -80,6 +80,15 @@ export function deviceLine(
   return `${paired}, ${seen}`;
 }
 
+/** The session a device opened last, and when; null when none, or from an older server. */
+export function openedLine(
+  device: Pick<RemoteDevice, 'opened'>,
+  when: (ms: number) => string,
+): string | null {
+  const last = device.opened?.[0];
+  return last ? REMOTE.lastOpened(last.title, when(last.at)) : null;
+}
+
 /**
  * Whether the page asks the server who it is before it draws (GET /api/remote/whoami): only over
  * HTTPS, the way a paired device comes in; this Mac's own page over http draws at once.

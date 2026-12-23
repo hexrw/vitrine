@@ -6,7 +6,11 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { ProjectsResponse, RemoteStatusResponse } from '../../src/shared/types.ts';
+import type {
+  ProjectsResponse,
+  RemoteDevicesResponse,
+  RemoteStatusResponse,
+} from '../../src/shared/types.ts';
 
 test('Remote access in Settings: off, the way in refusal and what to do, nothing to pair', async ({
   page,
@@ -108,4 +112,41 @@ test('On with the way in ready: the warning once, the address, a code and its co
   } finally {
     rmSync(state, { force: true });
   }
+});
+
+test('A paired device in Settings: the session it opened last, and what it opened', async ({
+  page,
+}) => {
+  // This server cannot be reached as a device (HTTPS through the way in), so the list is given
+  // here; tests/devices.test.ts and tests/terminal-bridge.test.ts cover how it is kept.
+  const now = Date.now();
+  await page.route('**/api/remote/devices', (route) =>
+    route.fulfill({
+      json: {
+        now,
+        devices: [
+          {
+            id: 'd1',
+            name: 'My phone',
+            pairedAt: now - 86_400_000,
+            lastSeenAt: now,
+            revokedAt: null,
+            expiresAt: now + 86_400_000,
+            actions: [],
+            opened: [
+              { at: now - 60_000, view: 'terminal', sessionId: 's1', title: 'Cart total' },
+              { at: now - 120_000, view: 'chat', sessionId: 's2', title: 'Search notes' },
+            ],
+          },
+        ],
+      } satisfies RemoteDevicesResponse,
+    }),
+  );
+  await page.goto(`/settings?q=${encodeURIComponent('Remote access')}`);
+  const device = page.locator('[data-device="d1"]');
+  await expect(device.locator('[data-device-opened]')).toContainText('Last opened: Cart total');
+  await device.getByRole('button', { name: 'What it opened' }).click();
+  await expect(
+    device.getByRole('listitem').filter({ hasText: 'Search notes (chat)' }),
+  ).toBeVisible();
 });

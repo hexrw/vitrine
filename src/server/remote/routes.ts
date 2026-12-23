@@ -11,6 +11,7 @@ import {
   createDevice,
   DEVICE_IDLE_DAYS,
   deviceActions,
+  deviceOpenings,
   listDevices,
   recordDeviceAction,
   revokeDevice,
@@ -82,6 +83,7 @@ export function devicesResponse(db: Db, now = Date.now()): RemoteDevicesResponse
       ...d,
       expiresAt: (d.lastSeenAt ?? d.pairedAt) + DEVICE_IDLE_DAYS * DAY,
       actions: deviceActions(db, d.id, 20).map(({ deviceId: _, ...action }) => action),
+      opened: deviceOpenings(db, d.id),
     })),
     now,
   };
