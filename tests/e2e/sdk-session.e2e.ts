@@ -392,33 +392,44 @@ test('an MCP server’s question is a card: its form, no time limit, an address'
     );
     await card.getByRole('button', { name: 'Decline' }).click();
     await expect(rows).toContainText('elicited: {"action":"decline"}');
+  });
+});
 
-    // On a phone the same card is a sheet: put away and back, what was written stays; its Send, in
-    // the sheet's footer, sends the form.
-    await page.setViewportSize({ width: 393, height: 852 });
-    await expect(card).toHaveCount(0);
-    await box.fill('elicit');
-    await chat.getByRole('button', { name: 'Send', exact: true }).click();
-    const line = chat.locator('[data-card-line]');
-    const sheet = page.locator('[data-card-sheet="open"]');
-    await expect(line).toContainText('shop asks you for input');
-    if (!(await sheet.isVisible())) await line.click();
-    await expect(sheet).toContainText('Which one goes in the parcel?');
-    await expect(sheet.locator('[data-elicit-left]')).toHaveCount(0);
-    await sheet.getByRole('combobox', { name: 'Size' }).click();
-    await page.getByRole('option', { name: 'Small' }).click();
-    await sheet.getByRole('textbox', { name: 'How many' }).fill('3');
-    await sheet.getByRole('button', { name: 'Later' }).click();
-    await expect(sheet).toHaveCount(0);
-    await line.click();
-    await expect(sheet.getByRole('textbox', { name: 'How many' })).toHaveValue('3');
-    const form = sheet.locator('[data-card-footer]').getByRole('button', { name: 'Send' });
-    await expect(form).toBeInViewport();
-    await form.click();
-    await expect(rows).toContainText(
-      'elicited: {"action":"accept","content":{"size":"Small","count":3}}',
-    );
-    await expect(line).toHaveCount(0);
+test.describe('on a phone', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('an MCP server’s question is a sheet: Later keeps what was written, Send in its footer sends the form', async ({
+    page,
+  }) => {
+    await onOwnSession(page, 'sdk-elicit-phone', async () => {
+      await page.setViewportSize({ width: 393, height: 852 });
+      const chat = page.locator('[data-chat-view]');
+      const line = chat.locator('[data-card-line]');
+      const sheet = page.locator('[data-card-sheet="open"]');
+      await chat.locator('[data-chat-input]').fill('elicit');
+      await chat.getByRole('button', { name: 'Send', exact: true }).tap();
+      // The box keeps the focus, so only the line tells of it.
+      await expect(line).toContainText('shop asks you for input');
+      await line.tap();
+      await expect(sheet).toContainText('Which one goes in the parcel?');
+      await expect(chat.locator('[data-request-card]')).toHaveCount(0);
+      await expect(sheet.locator('[data-elicit-left]')).toHaveCount(0);
+      await sheet.getByRole('combobox', { name: 'Size' }).tap();
+      await page.getByRole('option', { name: 'Small' }).tap();
+      await sheet.getByRole('textbox', { name: 'How many' }).fill('3');
+      await sheet.getByRole('button', { name: 'Later' }).tap();
+      await expect(sheet).toHaveCount(0);
+      await line.tap();
+      await expect(sheet.getByRole('textbox', { name: 'How many' })).toHaveValue('3');
+      const send = sheet.locator('[data-card-footer]').getByRole('button', { name: 'Send' });
+      await expect(send).toBeInViewport();
+      await send.tap();
+      await expect(chat.locator('[data-chat-rows]')).toContainText(
+        'elicited: {"action":"accept","content":{"size":"Small","count":3}}',
+      );
+      await expect(line).toHaveCount(0);
+      await expect(sheet).toHaveCount(0);
+    });
   });
 });
 
