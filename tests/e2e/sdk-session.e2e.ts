@@ -159,6 +159,9 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
       'aria-disabled',
       'true',
     );
+    // Nothing in it takes a terminal it does not have.
+    await expect(page.getByRole('menuitem', { name: /^End and take off the list/ })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /Remove terminal/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
 
     // In place of the terminal: what it runs in; the command only once it sleeps.

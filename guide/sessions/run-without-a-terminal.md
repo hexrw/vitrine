@@ -34,6 +34,7 @@ An icon named "Runs through the Agent SDK" marks it in the list and on the board
 ## What is different
 
 - There is no **Terminal** view. **Show the terminal** is greyed out in the menus, and T shows what the session runs in instead.
+- **Remove terminal** in its menu is **End and take off the list**: it ends the session and deletes its record in Vitrine. Claude's transcript stays.
 - While Claude works, **Send** has your message wait its turn. **Send now** (⌥Enter; on a phone, under the + button) interrupts Claude, which reads the message at once.
 - Messages that wait show above the box. **Withdraw** takes one back into the box, unless Claude has read it already. Sometimes only their number shows.
 - Cards wait for you without a time limit, except an MCP server's question (below). When several wait, the card says "1 of 3" and the next one follows your answer.

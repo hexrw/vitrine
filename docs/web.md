@@ -212,6 +212,7 @@ What a session runs in (`HostedBacking`) decides what its page offers, in one pl
 | The bar's mode and model | Not shown: they are in the terminal | One button with a menu for both, while it runs |
 | The / menu | Claude Code's known commands, the folder's skills | The commands the session said it has |
 | An image in the box | Sent by its path, as every file | Sent as an image |
+| Remove, last in its menu (`removeWords`) | Remove terminal | End and take off the list |
 | Its other kind (menus, palette) | Continue without a terminal, in Open elsewhere | Continue in a terminal; in the panel too |
 
 The panel says what that means in a sentence and, only while the session sleeps and runs nowhere else, gives the command that goes on with it in a terminal (`continueCommand`), with Copy. The bar's button beside the switch shows and hides it, as T does.

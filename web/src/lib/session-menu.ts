@@ -27,7 +27,7 @@ import { isArchived } from './lifecycle';
 import type { MenuEntry } from './row-menu';
 import { type ChosenControls, sdkControls } from './sdk-controls';
 import type { GroupChoices } from './session-groups';
-import { noTerminal, paneOf } from './session-kind';
+import { noTerminal, paneOf, removeWords } from './session-kind';
 import { nextWakeUp, whenWords } from './wake-ups';
 
 export type SessionAction =
@@ -138,6 +138,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
   const archived = isArchived(s);
   const noScreen = screenless(s);
   const look = hostedLook(s);
+  const removal = removeWords(s);
   const entries: (MenuEntry<SessionAction> | null)[] = [
     // open and view
     ctx.open && running
@@ -318,9 +319,10 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
         { id: 'copyPath', label: ROW_MENU.copyIn.path, name: ROW_MENU.copyPath, group: 'copy' },
       ],
     },
-    // destructive, last: Remove terminal takes the terminal; then, behind a separator of its own,
+    // destructive, last: Remove terminal takes the terminal (removeWords: what it does for one
+    // without); then, behind a separator of its own,
     // an archived one can go for good, with all Vitrine holds of it
-    { id: 'remove', label: TERMINAL.removeEntry, group: 'danger', note: TERMINAL.removeNote },
+    { id: 'remove', label: removal.entry, group: 'danger', note: removal.note },
     archived
       ? {
           id: 'removeForGood',

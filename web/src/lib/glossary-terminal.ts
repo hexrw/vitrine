@@ -593,6 +593,11 @@ export const RUNS_IN = {
   closeRefusal: 'Close this line',
   /** Why an entry for its terminal cannot run. */
   noTerminal: 'Runs through the Agent SDK: it has no terminal',
+  /** Remove in its menu (TERMINAL.removeEntry is a terminal's): it has none to take. */
+  removeEntry: 'End and take off the list',
+  removeNote: 'Its record here goes too; Claude’s transcript stays. No undo',
+  removeBody:
+    'Ends it when it runs and deletes its record here, for good. Claude’s own transcript stays, so claude --resume still finds it. To put a finished session away instead, use Done: it archives it.',
   /** Interrupt's tooltip, where there is no terminal to do as. */
   interruptHint: 'Esc in the box does the same',
 } as const;
