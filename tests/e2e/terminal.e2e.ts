@@ -16,12 +16,16 @@ import type {
   HostedSessionResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { eachTestFromNoSessions } from './hosted.ts';
 import { pillOnChosen } from './segmented.ts';
 
 test.use({
   launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] },
   permissions: ['clipboard-read', 'clipboard-write'],
 });
+
+// The tests count the list's rows and groups, and one starts from its empty state.
+eachTestFromNoSessions();
 
 const mac = process.platform === 'darwin';
 

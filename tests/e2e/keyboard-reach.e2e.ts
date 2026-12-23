@@ -5,8 +5,12 @@
 // from the row with the right arrow. Fails above the bounds below.
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+import { eachTestFromNoSessions } from './hosted.ts';
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
+
+// The list below holds this test's two sessions and no other: the arrows and j move between them.
+eachTestFromNoSessions();
 
 /**
  * Tab presses from the start of a page just loaded until `target` has the focus; null past `max`.
