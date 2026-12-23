@@ -87,6 +87,7 @@ import type {
   ScreenDialog,
 } from '../shared/types.ts';
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
+import { followRoutes } from './follow-routes.ts';
 import { callerOf } from './gate.ts';
 import { savedPromptRoutes } from './saved-prompt-routes.ts';
 import { sdkCall } from './sdk-sessions.ts';
@@ -487,6 +488,8 @@ export interface ChatBridgeOptions {
   socket: string;
   /** Tells the pages that a session's records changed. */
   notify: (sessions: string[]) => void;
+  /** Tells the pages one small thing by an event of its own (ChangeHub.tell). */
+  tell?: (name: string, data: unknown) => void;
 }
 
 /** The chat view's writes, mounted on the terminal bridge (src/server/terminals.ts). */
@@ -494,7 +497,7 @@ export function chatBridgeRoutes(
   app: Hono,
   db: Db,
   live: ChatLive,
-  { socket, notify }: ChatBridgeOptions,
+  { socket, notify, tell }: ChatBridgeOptions,
   body: (req: Request) => Promise<Record<string, unknown>>,
 ): void {
   const opts = { socket };
@@ -708,4 +711,6 @@ export function chatBridgeRoutes(
 
   // Saved prompts: the owner's own texts for the box (saved-prompt-routes.ts).
   savedPromptRoutes(app, db, body);
+  // The read marks and each session's draft, which follow the owner (follow-routes.ts).
+  followRoutes(app, db, (name, data) => tell?.(name, data), body);
 }

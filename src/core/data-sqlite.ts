@@ -17,6 +17,7 @@ import type {
 import {
   type DatabaseFiles,
   type DataSource,
+  isPrivateColumn,
   isSecretColumn,
   MASK,
   QUERY_SIZE_CAP,
@@ -110,7 +111,7 @@ export class SqliteData implements DataSource {
       notNull: r.notnull === 1,
       primaryKey: r.pk,
       defaultValue: r.dflt_value,
-      masked: isSecretColumn(r.name),
+      masked: isSecretColumn(r.name) || isPrivateColumn(table, r.name),
     }));
   }
 

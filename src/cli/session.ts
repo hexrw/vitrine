@@ -21,8 +21,10 @@ import {
   updateHosted,
   withSdkStatus,
 } from '../core/hosted.ts';
+import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
 import { localUrl } from '../core/paths.ts';
+import { forgetReadMark } from '../core/read-marks.ts';
 import { withSelfReasons } from '../core/self-control.ts';
 import { withThreads } from '../core/session-links.ts';
 import { runsInside } from '../core/session-sends.ts';
@@ -929,7 +931,10 @@ async function rmCommand(input: Input): Promise<void> {
     // No daemon: nothing runs, the record alone goes.
     deleteHosted(db, row.id);
   }
-  // Removed for good: its open questions and action items are dropped, with why.
+  // Removed for good: its open questions and action items are dropped, with why; up to when it was
+  // read and what was written in its chat go.
+  forgetReadMark(db, row.id);
+  forgetDraft(db, row.id);
   const dropped = dropForRemoved(db, row.claudeSessionId);
   console.log(
     `removed ${short(row.id)} (${row.title ?? row.cwd})` +

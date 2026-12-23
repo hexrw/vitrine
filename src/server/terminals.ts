@@ -24,8 +24,10 @@ import { recordDeviceAction, recordDeviceOpening } from '../core/devices.ts';
 import { LOOPBACK_NAMES } from '../core/host-names.ts';
 import { findHosted, HostedError, hasTerminal, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
+import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
 import type { ImapOptions } from '../core/mail/imap.ts';
+import { forgetReadMark, listReadMarks } from '../core/read-marks.ts';
 import { repliesOf } from '../core/replies.ts';
 import { GitHubAccess } from '../core/repositories.ts';
 import { resumableList } from '../core/resumable.ts';
@@ -255,6 +257,8 @@ export interface ChangeStream {
   readonly clients: number;
   /** With `only`, just these kinds of answers (the heavy slot's `slot`). */
   notify(sessions?: readonly string[], only?: readonly string[]): void;
+  /** One small thing by an event of its own (a read mark, whose draft changed). */
+  tell?(name: string, data: unknown): void;
 }
 
 /**
@@ -580,6 +584,7 @@ export class TerminalBridge {
           sessions: withBoardFacts(db, sessions),
           daemon: true,
           groups: listGroups(db),
+          readMarks: listReadMarks(db),
         } satisfies HostedSessionsResponse);
       } catch (error) {
         if (!(error instanceof DaemonUnavailable)) throw error;
@@ -591,6 +596,7 @@ export class TerminalBridge {
           sessions,
           daemon: false,
           groups: listGroups(db),
+          readMarks: listReadMarks(db),
         } satisfies HostedSessionsResponse);
       }
     });
@@ -828,7 +834,11 @@ export class TerminalBridge {
         app,
         db,
         chat,
-        { socket, notify: (ids) => this.#options.hub?.notify(ids) },
+        {
+          socket,
+          notify: (ids) => this.#options.hub?.notify(ids),
+          tell: (name, data) => this.#options.hub?.tell?.(name, data),
+        },
         jsonBody,
       );
     sdkControlRoutes(
@@ -924,6 +934,7 @@ export class TerminalBridge {
         sessions: withBoardFacts(db, sessions),
         daemon: true,
         groups: listGroups(db),
+        readMarks: listReadMarks(db),
       } satisfies HostedSessionsResponse);
     });
 
@@ -1082,6 +1093,8 @@ export class TerminalBridge {
       const claude = listHosted(db).find((r) => r.id === c.req.param('id'))?.claudeSessionId;
       await call('remove', { id: c.req.param('id') }, opts);
       forgetMember(db, c.req.param('id'));
+      forgetReadMark(db, c.req.param('id'));
+      forgetDraft(db, c.req.param('id'));
       // Removed for good: its open questions and action items are dropped, with why.
       const dropped = dropForRemoved(db, claude ?? null);
       if (dropped.length > 0) this.#options.hub?.notify(dropped);

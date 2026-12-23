@@ -28,8 +28,10 @@ import { getHosted, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { foldTogether, sweepInbox } from '../core/inbox.ts';
 import { Indexer, locateTranscript } from '../core/indexer.ts';
+import { sweepDrafts } from '../core/kept-drafts.ts';
 import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { readPlugins } from '../core/plugins.ts';
+import { sweepReadMarks } from '../core/read-marks.ts';
 import { GitHubAccess, type GitHubAccessOptions } from '../core/repositories.ts';
 import { liveSignature, readLive, syncLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
@@ -682,6 +684,14 @@ export function serve({
           const path = row?.claudeSessionId ? locateTranscript(row.claudeSessionId, row.cwd) : null;
           return path ? [path] : [];
         }),
+    ],
+    // Drafts not touched for 30 days go, and the drafts and read marks of sessions no longer here.
+    [
+      'drafts and read marks',
+      () => {
+        sweepDrafts(db);
+        sweepReadMarks(db);
+      },
     ],
     // Notifications last raised longer ago than inboxKeepDays go.
     [
