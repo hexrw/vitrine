@@ -528,7 +528,8 @@ describe('a session through the Agent SDK', () => {
 
     // A rejection inside the SDK that nobody handles.
     const careless = await start('sdk-reject', { prompt: 'reject' });
-    await until(() => daemon.log().includes('left behind by the fake SDK'), 'the log line');
+    const line = 'the daemon goes on: left behind by the fake SDK';
+    await until(() => daemon.log().includes(line), 'the log line');
     await until(
       async () => (await call('read', { id: careless.id })).text === 'reply: reject',
       'its reply',
