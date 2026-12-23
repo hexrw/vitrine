@@ -18,6 +18,7 @@ import {
   GROUPS,
   LIFECYCLE,
   PHONE_FIT,
+  SELF_CONTROL,
   TERMINAL,
   WAKE_UP,
 } from './glossary-terminal';
@@ -52,6 +53,7 @@ export type SessionAction =
   | 'compact'
   | 'wakeUpNow'
   | 'cancelWakeUp'
+  | 'cancelSelf'
   | 'carryOn'
   | 'remind'
   | 'keepAwake'
@@ -235,6 +237,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
         }
       : null,
     archived || noScreen ? null : compactEntry(s),
+    cancelSelfEntry(s),
     ...wakeUpEntries(s, ctx),
     carryOnEntry(s, ctx),
     archived
@@ -450,6 +453,21 @@ function autoAcceptEntry(s: HostedSession): MenuEntry<SessionAction> | null {
     group: 'state',
     checked: all || auto.switch,
     disabled: all ? AUTO.switchAll : null,
+  };
+}
+
+/**
+ * Cancel for the sleep or the archive it asked for itself (docs/sessions.md, "A session ends
+ * itself"), named for which; none when it asked for neither.
+ */
+function cancelSelfEntry(s: HostedSession): MenuEntry<SessionAction> | null {
+  const asked = s.selfControl;
+  if (!asked) return null;
+  return {
+    id: 'cancelSelf',
+    label: SELF_CONTROL.cancel[asked.action],
+    group: 'state',
+    note: asked.why,
   };
 }
 

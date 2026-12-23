@@ -831,6 +831,7 @@ export const LIFECYCLE = {
   sleptIdle: (hours: number) => `Slept after ${hours} h idle`,
   sleptArchived: 'Put to sleep when archived',
   sleptWakeUp: 'Sleeps until its wake-up',
+  sleptAsked: 'Put itself to sleep',
   sleptRestart: 'Slept when Vitrine restarted',
   stoppedByYou: 'Stopped',
   /** Why it was archived. */
@@ -1063,6 +1064,24 @@ export const WAKE_UP = {
   /** The Done dialog: archiving cancels them. */
   leftover: (n: number) =>
     n === 1 ? '1 wake-up, cancelled when archived' : `${n} wake-ups, cancelled when archived`,
+} as const;
+
+/**
+ * What a session asked for itself, once its turn has ended (docs/sessions.md, "A session ends
+ * itself"): the mark on its row and bar, the Scheduled block's line and its Cancel.
+ */
+export const SELF_CONTROL = {
+  short: { sleep: 'Sleeps after this turn', archive: 'Archives after this turn' },
+  line: {
+    sleep: 'Goes to sleep once its turn has ended',
+    archive: 'Archives itself once its turn has ended',
+  },
+  detail: (line: string, why: string | null) => (why ? `${line}: “${why}”.` : `${line}.`),
+  note: 'A prompt you send first cancels it.',
+  asked: (when: string) => `Asked for by this session ${when}`,
+  cancel: { sleep: 'Cancel going to sleep', archive: 'Cancel archiving itself' },
+  cancelled: { sleep: 'It stays awake', archive: 'It is not archived' },
+  failed: 'Could not cancel it',
 } as const;
 
 /**

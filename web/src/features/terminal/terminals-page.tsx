@@ -60,6 +60,7 @@ import {
 } from '@/api/hosted';
 import {
   useArchiveHosted,
+  useCancelSelfControl,
   useCompactHosted,
   useContinueHosted,
   useKeepAwake,
@@ -131,6 +132,7 @@ import {
   GROUPS,
   LIFECYCLE,
   RUNS_IN,
+  SELF_CONTROL,
   TERMINAL,
   WAKE_UP,
 } from '@/lib/glossary-terminal';
@@ -204,6 +206,7 @@ import { NewSessionDialog } from './new-session-dialog';
 import { usePhoneFit } from './phone-fit-store';
 import { RenameField } from './rename-field';
 import { SdkControls } from './sdk-controls';
+import { SelfControlMark } from './self-control-mark';
 import { type GroupActions, rowLink, SessionList, type SessionListActions } from './session-list';
 import { BarMenuEntries, OfferSessionActions } from './session-menu';
 import { SlotIndicator } from './slot-indicator';
@@ -586,6 +589,7 @@ export function TerminalsPage({
   const sendAnswer = useSendAnswer();
   const compactHosted = useCompactHosted();
   const wakeUpAction = useWakeUpAction();
+  const cancelSelfControl = useCancelSelfControl();
   // Compact: the session whose dialog asks for a focus (null: closed).
   const [compactFor, setCompactFor] = useState<HostedSession | null>(null);
 
@@ -786,6 +790,14 @@ export function TerminalsPage({
           onError: fail(`${WAKE_UP.failed}: ${hostedTitle(s)}`),
         },
       );
+    },
+    cancelSelf: (s) => {
+      const asked = s.selfControl;
+      if (!asked) return;
+      cancelSelfControl.mutate(asked.id, {
+        onSuccess: () => toast.success(SELF_CONTROL.cancelled[asked.action]),
+        onError: fail(`${SELF_CONTROL.failed}: ${hostedTitle(s)}`),
+      });
     },
     continueIn: (s, to) => {
       setKept(null);
@@ -1448,6 +1460,7 @@ export function TerminalsPage({
               />
               <AutoAcceptMark auto={current.autoAccept} />
               <KeepAwakeMark label={keepAwakeMark(current, limits)} className="px-1" />
+              <SelfControlMark session={current} className="px-1" />
               <WakeUpMark session={current} now={now} wide className="px-1" />
               <HeavyMark heavy={current.heavy} className="px-1" />
             </div>

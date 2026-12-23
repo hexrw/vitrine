@@ -224,6 +224,8 @@ export const MENUS: {
     compact: 'advanced',
     wakeUpNow: 'both',
     cancelWakeUp: 'both',
+    // A sleep or an archive the session asked for itself, taken back.
+    cancelSelf: 'both',
     // Carry on after the Mac slept: how a stopped session continues, in both modes.
     carryOn: 'both',
     remind: 'advanced',

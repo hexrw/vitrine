@@ -193,6 +193,11 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
           }),
           ctx(),
         ),
+        // What it asked for itself: its Cancel (docs/sessions.md, "A session ends itself").
+        ...sessionMenu(
+          hosted({ selfControl: { id: 's1', action: 'archive', why: 'Shipped', at: 1 } }),
+          ctx(),
+        ),
         ...barMenu(hosted(), { ...ctx({ open: true }), selection: true, asShown: false }),
         ...choiceMenu([hosted(), hosted({ id: 'h2', archivedAt: 1 })], { daemon: true }),
         ...headingMenu({
