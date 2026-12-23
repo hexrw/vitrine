@@ -281,6 +281,23 @@ describe('POST /api/hosted-sessions/:id/branch', () => {
     expect(words(String(created()?.resume)).at(-1)).toBe('The total too.');
   });
 
+  test('copies the transcript of its own folder when another folder has one of that id', async () => {
+    const elsewhere = join(root, 'claude', 'projects', '-another-folder');
+    mkdirSync(elsewhere, { recursive: true });
+    const older = talk(sid);
+    older.asks('An older copy');
+    older.says('Old.');
+    writeFileSync(join(elsewhere, `${sid}.jsonl`), jsonl(older.all));
+    try {
+      const { body } = await branch(parent.id);
+      expect(body.error).toBeUndefined();
+      expect(words(String(created()?.resume))).toEqual(words(sid));
+      expect(readdirSync(elsewhere)).toHaveLength(1);
+    } finally {
+      rmSync(elsewhere, { recursive: true });
+    }
+  });
+
   test('by its Claude session’s id, one Vitrine does not run too', async () => {
     const other = id('bbbbbbbb');
     const own = talk(other);

@@ -3,7 +3,8 @@
 // (docs/sessions.md, "Branch"). One function for the route (POST /api/hosted-sessions/:id/branch)
 // and the command (`vitrine session branch`). Every refusal comes before the copy is made, so a
 // refused branch leaves nothing behind.
-import { statSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
+import { basename, dirname } from 'node:path';
 import {
   type ForkSession,
   finishedReply,
@@ -22,7 +23,7 @@ import {
   statusOf,
   withSdkStatus,
 } from '../core/hosted.ts';
-import { locateTranscript } from '../core/indexer.ts';
+import { encodeCwd, locateTranscript } from '../core/indexer.ts';
 import { recordLink } from '../core/session-links.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
@@ -173,6 +174,18 @@ function endOf(path: string, asked: string | null, working: boolean) {
   return { at: reply.uuid, cut: !reply.last };
 }
 
+/**
+ * The folder the SDK looks for the transcript under, when that is where it is: a session's file
+ * may be in two of Claude Code's folders, and the copy is made of the one read here.
+ */
+function folderOf(path: string, cwd: string): string | null {
+  try {
+    return basename(dirname(path)) === encodeCwd(realpathSync(cwd)) ? cwd : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Copies the conversation and starts the copy as a new hosted session. */
 export async function branchSession(
   deps: BranchDeps,
@@ -218,6 +231,7 @@ export async function branchSession(
   const copy = await copyOf(await fork(), parent.claudeId, {
     at,
     name,
+    dir: folderOf(path, parent.cwd),
   });
   recordLink(db, {
     sessionId: copy,
@@ -258,11 +272,12 @@ export async function branchSession(
 async function copyOf(
   fork: ForkSession,
   sessionId: string,
-  { at, name }: { at: string | null; name: string },
+  { at, name, dir }: { at: string | null; name: string; dir: string | null },
 ): Promise<string> {
   try {
     const done = await fork(sessionId, {
       title: name,
+      ...(dir ? { dir } : {}),
       ...(at ? { upToMessageId: at } : {}),
     });
     return done.sessionId;
