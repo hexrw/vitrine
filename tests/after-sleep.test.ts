@@ -111,6 +111,29 @@ describe('the matcher', () => {
     expect(stoppedBySleep(failed(T + MINUTE), [down])).toBe(false);
   });
 
+  test('through the Agent SDK a response that broke during a recorded sleep counts, whatever it says', () => {
+    const broke = (at: number, over: Record<string, unknown> = {}) =>
+      slept({
+        apiError: 'stream_error',
+        timestamp: iso(at),
+        message: { role: 'assistant', content: [{ type: 'text', text: 'API Error: aborted' }] },
+        ...over,
+      });
+    const gaps = [asleep(T - 8 * HOUR, T)];
+    expect(stoppedBySleep(slept(), [], true)).toBe(true);
+    expect(stoppedBySleep(broke(T - HOUR), gaps, true)).toBe(true);
+    expect(stoppedBySleep(broke(T + MINUTE, { error: undefined }), gaps, true)).toBe(true);
+    // Not in a terminal, not outside the sleep, and never what the API refused.
+    expect(stoppedBySleep(broke(T - HOUR), gaps)).toBe(false);
+    expect(stoppedBySleep(broke(T + 5 * MINUTE), gaps, true)).toBe(false);
+    expect(stoppedBySleep(broke(T - HOUR), [], true)).toBe(false);
+    for (const error of ['invalid_request', 'authentication_failed', 'rate_limit']) {
+      expect(stoppedBySleep(broke(T - HOUR, { error }), gaps, true)).toBe(false);
+    }
+    const limit = broke(T - HOUR, { apiError: 'usage_limit_reached' });
+    expect(stoppedBySleep(limit, gaps, true)).toBe(false);
+  });
+
   test('a subagent’s error, the owner’s entry and a reply are no stop', () => {
     expect(stoppedBySleep(slept({ isSidechain: true }), [])).toBe(false);
     expect(stoppedBySleep(prompt(T), [])).toBe(false);

@@ -87,6 +87,16 @@ const SLEPT_TEXTS: readonly RegExp[] = [/computer went to sleep mid-response/i];
 const NEVER: readonly string[] = ['usage_limit_reached', 'oauth_org_not_allowed'];
 /** Stopped by sleep only right after a recorded sleep (the network was not back yet). */
 const AFTER_WAKE: readonly string[] = ['connection_failed'];
+/** The `error` words of a response that broke, not of one the API refused: trying again can help. */
+const BROKE: readonly string[] = ['server_error', 'unknown'];
+
+/** The entry was written during a recorded sleep of the Mac, or within three minutes after it. */
+function inSleep(entry: Entry, gaps: readonly Gap[]): boolean {
+  const at = timeOf(entry);
+  return (
+    at !== null && gaps.some((g) => g.why === 'asleep' && at >= g.from && at <= g.to + AFTER_GAP_MS)
+  );
+}
 
 function textOf(entry: Entry): string {
   const message = isEntry(entry.message) ? entry.message : null;
@@ -103,21 +113,21 @@ function textOf(entry: Entry): string {
  * `apiError` says so; a connection that failed during a recorded sleep (`clock_gaps`, asleep) or
  * within three minutes after it; and, for an `apiError` not known here, the text Claude Code
  * shows. A plan limit, a refused login and every other error never count.
+ *
+ * `sdk`: a session through the Agent SDK. The same Claude Code writes its transcript, so the same
+ * entry is expected there, but none cut by a real sleep has been seen. The sleep log decides for it
+ * too: a response that broke during a recorded sleep, or within three minutes after it, counts
+ * whatever its `apiError` and text say.
  */
-export function stoppedBySleep(entry: Entry, gaps: readonly Gap[]): boolean {
+export function stoppedBySleep(entry: Entry, gaps: readonly Gap[], sdk = false): boolean {
   if (entry.type !== 'assistant' || entry.isSidechain === true) return false;
   if (entry.isApiErrorMessage !== true) return false;
   const api = str(entry.apiError);
   const error = str(entry.error);
   if ((api && NEVER.includes(api)) || (error && NEVER.includes(error))) return false;
   if (api && SLEPT_ERRORS.includes(api)) return true;
-  if (api && AFTER_WAKE.includes(api)) {
-    const at = timeOf(entry);
-    return (
-      at !== null &&
-      gaps.some((g) => g.why === 'asleep' && at >= g.from && at <= g.to + AFTER_GAP_MS)
-    );
-  }
+  if (sdk && (error === null || BROKE.includes(error)) && inSleep(entry, gaps)) return true;
+  if (api && AFTER_WAKE.includes(api)) return inSleep(entry, gaps);
   const text = textOf(entry);
   return SLEPT_TEXTS.some((re) => re.test(text));
 }
@@ -130,10 +140,17 @@ export interface SleepStop {
   apiError: string | null;
 }
 
-/** The stop a transcript's end shows: its last turn is an error entry the Mac's sleep caused. */
-export function sleepStop(entries: readonly unknown[], gaps: readonly Gap[]): SleepStop | null {
+/**
+ * The stop a transcript's end shows: its last turn is an error entry the Mac's sleep caused.
+ * `sdk`: the session runs through the Agent SDK (stoppedBySleep).
+ */
+export function sleepStop(
+  entries: readonly unknown[],
+  gaps: readonly Gap[],
+  sdk = false,
+): SleepStop | null {
   const last = lastTurn(entries);
-  if (!last || !stoppedBySleep(last, gaps)) return null;
+  if (!last || !stoppedBySleep(last, gaps, sdk)) return null;
   const at = timeOf(last);
   if (at === null) return null;
   return { key: str(last.uuid) ?? `at-${at}`, at, apiError: str(last.apiError) };

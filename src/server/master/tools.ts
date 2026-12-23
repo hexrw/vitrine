@@ -1229,7 +1229,7 @@ export function masterTools(ctx: MasterContext): MasterTool[] {
       name: 'list_sessions',
       summary: 'list every session in short: state, what it waits on, its last reply',
       description:
-        'Every session Vitrine knows lately, one digest line each: [id] "title" · project · state (busy means working) · what it waits on · goal · last reply · cache · context. view: working, waiting (needs the owner), today, all (default). project: part of a project name. limit: at most 60 (default 30). Start here for "what is waiting on me", "which sessions are working".',
+        'Every session Vitrine knows lately, one digest line each: [id] "title" · project · state (busy means working) · sdk when it runs without a terminal · what it waits on · goal · last reply · cache · context. view: working, waiting (needs the owner), today, all (default). project: part of a project name. limit: at most 60 (default 30). Start here for "what is waiting on me", "which sessions are working".',
       readOnly: true,
       acts: false,
       input: {
@@ -1294,7 +1294,7 @@ export function masterTools(ctx: MasterContext): MasterTool[] {
       'stop_turn',
       'stop',
       'stop what a session is doing (Esc)',
-      'Stop the turn of a working session, as Esc in its terminal. session: its id. Done at once only when the owner picked it with @ and asked; otherwise a card.',
+      'Stop the turn of a working session, as Esc does. session: its id. Done at once only when the owner picked it with @ and asked; otherwise a card.',
     ),
     {
       name: 'send_message',

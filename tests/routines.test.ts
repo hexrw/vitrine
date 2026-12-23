@@ -3,8 +3,9 @@
 // through the daemon's create (fresh) or prompting its one session (continued), the run's end on the
 // turn's end, waiting on the owner, failing, the time and spend caps, three failures pausing it, each
 // cap's refusal with its words, the switch, lateness after downtime, Run now, proposals, the board's
-// mark and the Calendar's data. Script routines run real children with a shortened minute.
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+// mark and the Calendar's data. Script routines run real children with a shortened minute. A session
+// through the Agent SDK is run on its fake daemon: never a call for a screen.
+import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   existsSync,
   mkdirSync,
@@ -19,7 +20,13 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { ACCESS_RULE } from '../src/core/access.ts';
 import { type Db, open } from '../src/core/db.ts';
-import { createHosted, getHosted, type HostedRow, toHosted } from '../src/core/hosted.ts';
+import {
+  createHosted,
+  getHosted,
+  type HostedRow,
+  toHosted,
+  updateHosted,
+} from '../src/core/hosted.ts';
 import { withBoardFacts } from '../src/core/hosted-rows.ts';
 import { listInbox } from '../src/core/inbox.ts';
 import {
@@ -47,9 +54,10 @@ import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
 import type { CreateParams } from '../src/daemon/protocol.ts';
 import { routineRoutes } from '../src/server/routine-routes.ts';
-import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
+import { daemonCalls, Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
 import { RESTART_FIRST } from '../src/shared/start-options.ts';
 import type { HostedSession } from '../src/shared/types.ts';
+import { heldRequest, SdkDaemonFake } from './sdk-daemon-fake.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-routines-'));
 process.env.VITRINE_HOME = HOME;
@@ -470,6 +478,104 @@ describe('a session routine', () => {
     } finally {
       setSettings(db, { startEffort: 'default' });
     }
+  });
+
+  describe('in a session through the Agent SDK, the kind the setting names', () => {
+    let sdk: SdkDaemonFake;
+    let made = 0;
+    beforeEach(() => {
+      sdk = new SdkDaemonFake(join(HOME, `sdk-${++made}.sock`));
+      // As the real daemon: a record of the kind asked for, running, with its Claude session.
+      sdk.creates = ({ cwd, title, backing }) => {
+        const sid = crypto.randomUUID();
+        ensureSession(db, sid, { cwd });
+        const row = createHosted(db, {
+          cwd,
+          title: title ?? null,
+          state: 'running',
+          origin: 'new',
+          claudeSessionId: sid,
+        });
+        return updateHosted(db, row.id, { backing: backing ?? 'terminal' }) as HostedRow;
+      };
+      // The folder Claude Code was told to trust, as it records it.
+      mkdirSync(join(HOME, 'claude'), { recursive: true });
+      writeFileSync(
+        join(HOME, 'claude', '.claude.json'),
+        JSON.stringify({ projects: { [realpathSync(FOLDER)]: { hasTrustDialogAccepted: true } } }),
+      );
+      setSettings(db, { sdkSessions: true, startBacking: 'chat' });
+    });
+    afterEach(() => {
+      sdk.stop();
+      setSettings(db, { sdkSessions: false, startBacking: 'terminal' });
+      expect(sdk.screenCalls()).toEqual([]);
+    });
+    const onSdk = () => scheduler({ daemon: daemonCalls(sdk.socket) });
+
+    test('a turn shorter than a tick is a run done, with no live file to say it', async () => {
+      const r = createRoutine(db, daily(), T0);
+      const s = onSdk();
+      clock.now = NINE + 1000;
+      await tick(s);
+      expect(sdk.calls('create')[0]?.params).toMatchObject({ cwd: FOLDER, backing: 'chat' });
+      const hostedId = runsOf(db, r.id)[0]?.hostedId as string;
+      sdk.say(hostedId, { turn: false });
+      clock.now += 15_000;
+      await tick(s);
+      expect(runsOf(db, r.id)[0]?.outcome).toBe('running');
+      clock.now += MINUTE;
+      await tick(s);
+      expect(runsOf(db, r.id)[0]?.outcome).toBe('done');
+      expect(sdk.calls('prompt')).toEqual([]);
+    });
+
+    test('a held request makes it wait on the owner; the next run prompts the same session, or skips it in use', async () => {
+      const r = createRoutine(db, daily({ sessionMode: 'continued' }), T0);
+      const s = onSdk();
+      clock.now = NINE + 1000;
+      await tick(s);
+      const hostedId = runsOf(db, r.id)[0]?.hostedId as string;
+      sdk.hold(hostedId, heldRequest({ requestId: 'req-1' }));
+      clock.now += MINUTE;
+      await tick(s);
+      expect(runsOf(db, r.id)[0]?.outcome).toBe('waiting');
+      sdk.settle(hostedId, 'req-1', 'answered');
+      clock.now += MINUTE;
+      await tick(s);
+      expect(runsOf(db, r.id)[0]?.outcome).toBe('running');
+      sdk.say(hostedId, { turn: false });
+      clock.now += MINUTE;
+      await tick(s);
+      expect(runsOf(db, r.id)[0]?.outcome).toBe('done');
+      await jump(s, NINE + 24 * HOUR + 1000);
+      expect(sdk.calls('create')).toHaveLength(1);
+      expect(sdk.prompts(hostedId)).toHaveLength(1);
+      sdk.say(hostedId, { turn: false });
+      clock.now += 2 * MINUTE;
+      await tick(s);
+      // The owner's own turn waits on them as the next time comes.
+      sdk.hold(hostedId, heldRequest({ requestId: 'req-2' }));
+      await jump(s, NINE + 48 * HOUR + 1000);
+      expect(runsOf(db, r.id)[0]).toMatchObject({ outcome: 'skipped' });
+      expect(sdk.prompts(hostedId)).toHaveLength(1);
+    });
+
+    test('past its time: a lone Esc, told to stop, put to sleep once that turn ends', async () => {
+      const r = createRoutine(db, daily({ maxWorkMinutes: 30 }), T0);
+      const s = onSdk();
+      clock.now = NINE;
+      await tick(s);
+      const hostedId = runsOf(db, r.id)[0]?.hostedId as string;
+      await advance(s, 30 * MINUTE);
+      expect(sdk.calls('send').map((a) => a.params)).toEqual([{ id: hostedId, data: '\x1b' }]);
+      expect(sdk.prompts(hostedId)).toEqual([LIMIT_TEXT]);
+      sdk.say(hostedId, { turn: false });
+      clock.now += 2 * MINUTE;
+      await tick(s);
+      expect(sdk.calls('stop')).toHaveLength(1);
+      expect(runsOf(db, r.id)[0]).toMatchObject({ outcome: 'limit' });
+    });
   });
 
   test('three failures in a row pause it, and the Inbox says why', async () => {
