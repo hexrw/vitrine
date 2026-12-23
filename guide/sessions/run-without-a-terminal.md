@@ -40,7 +40,7 @@ An icon named "Runs through the Agent SDK" marks it in the list and on the board
 - Cards wait for you without a time limit, except an MCP server's question (below). When several wait, the card says "1 of 3" and the next one follows your answer.
 - Errors, retries and plan limits show as lines in the conversation.
 - Opening a sleeping session does not wake it, and a line above the box says so. Sending a message wakes it, and so does **Wake** in its menu.
-- The / menu lists the commands the session has. Commands that need a terminal are not in it. Before the first message, and while the session sleeps, it lists only /compact, /clear and /context.
+- The / menu lists the commands the session has. Commands that need a terminal are not in it, nor is /model: the model has its button in the bar. Before the first message, and while the session sleeps, it lists only /compact, /clear and /context.
 
 ## Answer an MCP server's question
 
