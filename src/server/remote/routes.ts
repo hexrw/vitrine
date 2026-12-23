@@ -294,7 +294,8 @@ export function openRemoteApp({
     } else {
       const code = typeof body?.code === 'string' ? body.code : '';
       const typed = typeof body?.name === 'string' ? body.name.trim() : '';
-      if (pairing.redeem(code, who) === 'ok') {
+      // Off may have come while the body did; its code is forgotten only after the way in is read.
+      if (gate.on !== null && pairing.redeem(code, who) === 'ok') {
         const name = typed || deviceName(c.req.header('user-agent'));
         const { device, token } = createDevice(db, { name, login });
         // The device's first write: its record starts with the pairing (the gate's own record of

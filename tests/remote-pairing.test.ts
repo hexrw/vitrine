@@ -484,6 +484,48 @@ describe('pairing through the server, with remote access on (test only)', () => 
     expect(statuses.filter((status) => status === 429)).toHaveLength(1);
   });
 
+  test('remote access off while a request is still being sent: its right code pairs nothing', async () => {
+    const { code } = await newCode();
+    const { name, login } = running.remote.on ?? { name: '', login: '' };
+    const devices = async () =>
+      ((await (await page('GET', '/api/remote/devices')).json()) as RemoteDevicesResponse).devices
+        .length;
+    const before = await devices();
+    const headers = [
+      'POST /api/remote/pair HTTP/1.1',
+      `Host: ${NAME}`,
+      'X-Forwarded-For: 100.64.0.88',
+      `X-Forwarded-Host: ${NAME}`,
+      'X-Forwarded-Proto: https',
+      `Tailscale-User-Login: ${LOGIN}`,
+      `Origin: https://${NAME}`,
+      'Content-Type: application/json',
+      'Connection: close',
+    ];
+    const body = JSON.stringify({ code });
+    let said = '';
+    const closed = Promise.withResolvers<void>();
+    const socket = await Bun.connect({
+      hostname: '127.0.0.1',
+      port: Number(running.server.port),
+      socket: {
+        data: (_, chunk) => {
+          said += chunk.toString();
+        },
+        close: () => closed.resolve(),
+      },
+    });
+    // The gate lets the request in by its headers; its body follows after Off.
+    socket.write(`${headers.join('\r\n')}\r\nContent-Length: ${body.length}\r\n\r\n`);
+    await Bun.sleep(100);
+    running.remote.off();
+    socket.write(body);
+    await closed.promise;
+    expect(said).toStartWith('HTTP/1.1 403');
+    expect(await devices()).toBe(before);
+    expect(running.remote.turnOn({ name, login })).toBe(true);
+  });
+
   test('remote access off: the code no longer reaches pairing; the gate refuses the name', async () => {
     const { code } = await newCode();
     running.remote.off();
