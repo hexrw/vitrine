@@ -314,6 +314,8 @@ export interface RuntimeState {
   turn: boolean;
   /** Requests waiting for an answer. */
   pending: number;
+  /** Prompts the SDK has not read: which, `queued()` says. */
+  queued: number;
   mode: string | null;
   model: string | null;
   /** The Claude session; another one after /clear. */
@@ -478,6 +480,7 @@ export class SdkRuntime {
     return {
       turn: this.#turn,
       pending: this.#held.size,
+      queued: this.#queue.length,
       mode: this.#mode,
       model: this.#model,
       sessionId: this.#sessionId,
@@ -520,6 +523,7 @@ export class SdkRuntime {
     const behind = this.#queue.findIndex((queued) => queued.message.priority !== 'now');
     if (urgency === 'now' && behind >= 0) this.#queue.splice(behind, 0, entry);
     else this.#queue.push(entry);
+    this.#changed();
     this.#wakeInput?.();
     return { ok: true, uuid: id };
   }
@@ -539,6 +543,7 @@ export class SdkRuntime {
     const at = this.#queue.findIndex((entry) => entry.message.uuid === uuid);
     if (at < 0) return refused('no such prompt is waiting: it was read, withdrawn or never sent');
     this.#queue.splice(at, 1);
+    this.#changed();
     return { ok: true };
   }
 

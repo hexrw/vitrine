@@ -23,12 +23,14 @@ import {
 } from '../core/hosted.ts';
 import { carryIcon } from '../core/icon-store.ts';
 import { localUrl } from '../core/paths.ts';
+import { clip } from '../core/redact.ts';
 import { pidAlive } from '../core/sessions.ts';
 import type {
   HostedSdkState,
   HostedStartOptions,
   SdkContentBlock,
   SdkHeld,
+  SdkQueued,
   SdkSettledHow,
   SdkState,
   SessionStatus,
@@ -45,6 +47,7 @@ import {
 } from './protocol.ts';
 import {
   type HeldRequest,
+  type QueuedPrompt,
   type RuntimeExit,
   type RuntimeHost,
   type RuntimeState,
@@ -60,6 +63,9 @@ export const SHUTDOWN_MS = 4000;
 const KILLED_MS = 500;
 /** Messages remembered by their uuid, so that one sent again is not run twice. */
 const SENT = 1000;
+/** Queued messages named in the state, and characters of each: it must fit in a frame. */
+const QUEUED = 50;
+const QUEUED_CHARS = 4000;
 /** The owner did something in the session this recently: a finished turn is no news. */
 const THERE_MS = 10_000;
 
@@ -201,6 +207,15 @@ export function heldOf(request: HeldRequest): SdkHeld {
     input,
     arrivedAt,
   };
+}
+
+/** A message not read yet, as the pages show it; its images are left out. */
+function queuedOf({ uuid, content }: QueuedPrompt): SdkQueued {
+  const text =
+    typeof content === 'string'
+      ? content
+      : content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n');
+  return { uuid, text: clip(text, QUEUED_CHARS) };
 }
 
 /** What the session waits for, in Claude Code's own words where it has them. */
@@ -671,6 +686,7 @@ export class SdkSessions {
 
   #state(entry: Entry): SdkState {
     const state = entry.runtime?.state();
+    const queued = this.#runtime(entry)?.queued() ?? [];
     return {
       turn: state?.turn ?? false,
       pending: this.#held(entry).length,
@@ -678,7 +694,8 @@ export class SdkSessions {
       model: state?.model ?? null,
       background: entry.background,
       error: state ? state.error : entry.error,
-      queued: this.#runtime(entry)?.queued().length ?? 0,
+      queued: queued.length,
+      queuedMessages: queued.slice(0, QUEUED).map(queuedOf),
       sessionId: state?.sessionId ?? null,
       pid: state?.pid ?? null,
     };

@@ -125,6 +125,7 @@ describe('prompts', () => {
     expect(runtime.state()).toEqual({
       turn: false,
       pending: 0,
+      queued: 0,
       mode: 'default',
       model: 'claude-haiku-5-5',
       sessionId: 's1',
@@ -155,7 +156,7 @@ describe('prompts', () => {
   });
 
   test('now goes before next, and a withdrawn one is never read', async () => {
-    const { runtime, sdk } = await started([read, { do: 'interrupted' }]);
+    const { runtime, sdk, states } = await started([read, { do: 'interrupted' }]);
     const uuid = crypto.randomUUID();
     runtime.push({ content: 'one' });
     runtime.push({ content: 'two', uuid });
@@ -163,7 +164,9 @@ describe('prompts', () => {
     runtime.push({ content: 'urgent too', priority: 'now' });
     runtime.push({ content: 'three' });
     expect(runtime.push({ content: 'again', uuid })).toEqual({ ok: false, why: 'queued already' });
+    expect(states.at(-1)?.queued).toBe(5);
     expect(runtime.withdraw(uuid)).toEqual({ ok: true });
+    expect(states.at(-1)?.queued).toBe(4);
     expect(runtime.withdraw(uuid).ok).toBe(false);
     expect(runtime.queued().map(({ content, priority }) => [content, priority])).toEqual([
       ['urgent', 'now'],
@@ -175,6 +178,7 @@ describe('prompts', () => {
     await settle();
     expect(contents(sdk)).toEqual(['hi', 'urgent', 'urgent too', 'one', 'three']);
     expect(runtime.queued()).toEqual([]);
+    expect(states.at(-1)?.queued).toBe(0);
   });
 
   test('nothing to send, an odd uuid and a session that has ended are refused', async () => {

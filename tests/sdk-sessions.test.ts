@@ -541,6 +541,36 @@ describe('attached servers', () => {
     expect(r.sessions.look(rowOf(row.id)).viewers).toBe(1);
   });
 
+  test('the state says which messages wait, as they come, go back and are read', async () => {
+    const r = rig([[read, ...say(init()), { do: 'interrupted' }]]);
+    const row = make();
+    await r.start(row, { prompt: 'go' });
+    await settle();
+    const listener = new Listener();
+    r.sessions.attach(row.id, listener, null);
+    const waiting = () => listener.last('sdk-state')?.state.queuedMessages;
+    expect(waiting()).toEqual([]);
+    r.sessions.prompt(row.id, 'then the tests', false);
+    const uuid = crypto.randomUUID();
+    const source = { type: 'base64', media_type: 'image/png', data: 'aGk=' };
+    const content = [
+      { type: 'text', text: 'like this' },
+      { type: 'image', source },
+    ];
+    await r.sessions.call('sdkSend', row.id, { content, uuid });
+    expect(waiting()).toEqual([
+      { uuid: expect.any(String), text: 'then the tests' },
+      { uuid, text: 'like this' },
+    ]);
+    expect(listener.last('sdk-state')?.state.queued).toBe(2);
+    await r.sessions.call('sdkWithdraw', row.id, { uuid });
+    expect(waiting()).toMatchObject([{ text: 'then the tests' }]);
+    await r.sessions.send(row.id, '\x1b');
+    await settle();
+    expect(waiting()).toEqual([]);
+    expect(r.sdks[0]?.pushed.map((m) => m.message.content)).toEqual(['go', 'then the tests']);
+  });
+
   test('one that cannot be written to is dropped, and the session and the others go on', async () => {
     const r = rig([turn('fine')]);
     const row = make();
