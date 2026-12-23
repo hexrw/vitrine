@@ -1,5 +1,5 @@
 // Times, durations and sizes as people read them. Times and dates follow the settings timeFormat,
-// dateFormat and weekStart (Settings, Scheduling) through the one formatter they share with the
+// dateFormat (Settings, Appearance) and weekStart (Settings, Scheduling) through the one formatter they share with the
 // server (src/shared/time-format.ts); the root sets them as the settings load (setTimePrefs).
 import {
   type ClockOptions,

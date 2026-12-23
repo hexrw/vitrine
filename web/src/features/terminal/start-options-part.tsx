@@ -2,7 +2,9 @@
 // (prefilled with the defaults in Settings, Sessions), changeable for this one session. The
 // options and their words come from src/shared/start-options.ts; what it sends is the whole
 // record (web/src/lib/start-options.ts), checked again by the server and the daemon. While the
-// setting sdkSessions is on, its first row says what the session runs in.
+// setting sdkSessions is on, its first row says what the session runs in. The model is a create's
+// own field, for this start only: no setting holds a default and a wake names none.
+import { SESSION_MODELS } from '@shared/sdk-control';
 import { CLAUDE_DEFAULT, FOLDER_PATTERN, START_OPTIONS } from '@shared/start-options';
 import type { HostedBacking, HostedStartOptions } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
@@ -26,6 +28,7 @@ import {
   backingRequest,
   backingRow,
   choiceValue,
+  modelRequest,
   optionRefusal,
   startPart,
   startRequest,
@@ -44,6 +47,7 @@ export function useStartOptions() {
   const info = useQuery({ ...startOptionsQuery, staleTime }).data;
   const [chosen, setChosen] = useState<HostedStartOptions | null>(null);
   const [backing, setBacking] = useState<HostedBacking | null>(null);
+  const [model, setModel] = useState<string>(CLAUDE_DEFAULT);
   const runsIn = backingRow(backing, sdkOn, info);
   return {
     info,
@@ -51,15 +55,22 @@ export function useStartOptions() {
     setChosen,
     runsIn,
     setBacking,
+    model,
+    setModel,
     /**
-     * For the create's body: `startOptions` when the server said what the defaults are, and
-     * `backing`, the kind the Runs in row shows, while there is that row.
+     * For the create's body: `startOptions` when the server said what the defaults are,
+     * `backing`, the kind the Runs in row shows, while there is that row, and a model chosen.
      */
-    request: (): { startOptions?: HostedStartOptions; backing?: HostedBacking } => {
+    request: (): {
+      startOptions?: HostedStartOptions;
+      backing?: HostedBacking;
+      model?: string;
+    } => {
       const record = startRequest(chosen, info);
       return {
         ...(record === undefined ? {} : { startOptions: record }),
         ...backingRequest(runsIn),
+        ...modelRequest(model),
       };
     },
   };
@@ -81,10 +92,10 @@ export function StartOptionsPart({
     if (refusal) setOpen(true);
   }
   const base = useId();
-  const { info, chosen, setChosen, runsIn, setBacking } = state;
+  const { info, chosen, setChosen, runsIn, setBacking, model, setModel } = state;
   // An older server says nothing of start options: the part is not offered.
   if (info === null) return null;
-  const part = startPart(chosen, info, runsIn);
+  const part = startPart(chosen, info, runsIn, model);
   const change = (next: HostedStartOptions) => setChosen(next);
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="grid min-w-0 gap-2">
@@ -158,6 +169,26 @@ export function StartOptionsPart({
             )}
           </div>
         )}
+        <div className="grid min-w-0 gap-1.5" data-testid="start-model">
+          <Label htmlFor={`${base}-model`}>{TERMINAL.startModel}</Label>
+          <Select value={model} onValueChange={setModel}>
+            <SelectTrigger
+              id={`${base}-model`}
+              aria-label={TERMINAL.startModel}
+              className="w-full min-w-0"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SESSION_MODELS.map((m) => (
+                <SelectItem key={m.value} value={m.value}>
+                  {m.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-muted-foreground text-xs">{TERMINAL.startModelAbout}</p>
+        </div>
         {START_OPTIONS.map((option) => {
           const id = `${base}-${option.key}`;
           if (option.kind === 'folders') {

@@ -20,7 +20,7 @@ import { DECIDE, IMPROVE } from './glossary-improvements';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
 import { AFTER_SLEEP, PHONE_FIT } from './glossary-terminal';
 import { CONNECTIONS } from './glossary-tickets';
-import { MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
+import { DROP, MARK_ANSWERED, MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
 import {
   ADD_MAILBOX,
   ENTRY_ACTIONS,
@@ -48,7 +48,7 @@ import {
 import { viewEntries } from './session-views';
 import { matchesText } from './settings-page';
 import { findShortcuts, SHORTCUT_GROUPS } from './shortcuts';
-import { todoMenu, todoPaletteEntries, todoViewOf } from './todo-menu';
+import { todoMain, todoMenu, todoPaletteEntries, todoViewOf } from './todo-menu';
 import { entryButtons, entryMenu } from './vault';
 
 /** The screens whose rows have menus. */
@@ -619,6 +619,31 @@ describe('an action item or question: To do and its session’s page offer the s
       session: todoMenu(it, { ...base, place: 'session' }),
     };
   };
+
+  test('the swipe on a phone does the menu’s own first change, by its name', () => {
+    const now = 1_000;
+    const ended = (it: TodoItem) =>
+      ({ ...it, session: { ...it.session, hostedId: null, status: 'ended' } }) as TodoItem;
+    for (const [it, main] of [
+      [item({}), { id: 'close', label: MARK_DONE, undone: true }],
+      [item({ kind: 'question' }), { id: 'close', label: MARK_ANSWERED, undone: true }],
+      [ended(item({})), { id: 'drop', label: DROP, undone: true }],
+      // A call waits for the answer: closing it is told at once, so the swipe only shows the button.
+      [
+        item({ kind: 'question', waitingUntil: now + 1 }),
+        { id: 'close', label: MARK_ANSWERED, undone: false },
+      ],
+      [
+        item({ kind: 'question', waitingUntil: now }),
+        { id: 'close', label: MARK_ANSWERED, undone: true },
+      ],
+    ] as const) {
+      expect(todoMain(it, now)).toEqual(main);
+      const first = both(it).todo.find((e) => e.group === 'state');
+      expect({ id: first?.id, label: first?.label }).toEqual({ id: main.id, label: main.label });
+    }
+    expect(todoMain(item({ state: 'done' }), now)).toBeNull();
+  });
 
   test('the session’s page leaves out its own page and Select; every other entry is the same', () => {
     const { todo, session } = both(item({}));

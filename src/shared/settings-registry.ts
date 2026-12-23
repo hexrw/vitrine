@@ -285,6 +285,32 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       { value: 'off', label: 'Off' },
     ],
   },
+  timeFormat: {
+    group: 'appearance',
+    type: 'choice',
+    label: 'Clock',
+    description:
+      'How times are written everywhere in Vitrine: by your browser’s language, 24 hour or 12 hour.',
+    default: 'auto',
+    options: [
+      { value: 'auto', label: 'Automatic' },
+      { value: '24h', label: '24 hour' },
+      { value: '12h', label: '12 hour' },
+    ],
+  },
+  dateFormat: {
+    group: 'appearance',
+    type: 'choice',
+    label: 'Date format',
+    description: 'How dates are written everywhere in Vitrine.',
+    default: 'auto',
+    options: [
+      { value: 'auto', label: 'Automatic' },
+      { value: 'd MMM yyyy', label: '16 Dec 2026' },
+      { value: 'MMM d, yyyy', label: 'Dec 16, 2026' },
+      { value: 'yyyy-MM-dd', label: '2026-12-16' },
+    ],
+  },
 
   // -------------------------------------------------------------------- terminal
   terminalFont: {
@@ -1487,32 +1513,6 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     step: 1,
     unit: 'reminders',
     helper: 'never',
-  },
-  timeFormat: {
-    group: 'scheduling',
-    type: 'choice',
-    label: 'Clock',
-    description:
-      'How times are written everywhere in Vitrine: by your browser’s language, 24 hour or 12 hour.',
-    default: 'auto',
-    options: [
-      { value: 'auto', label: 'Automatic' },
-      { value: '24h', label: '24 hour' },
-      { value: '12h', label: '12 hour' },
-    ],
-  },
-  dateFormat: {
-    group: 'scheduling',
-    type: 'choice',
-    label: 'Date format',
-    description: 'How dates are written everywhere in Vitrine.',
-    default: 'auto',
-    options: [
-      { value: 'auto', label: 'Automatic' },
-      { value: 'd MMM yyyy', label: '16 Dec 2026' },
-      { value: 'MMM d, yyyy', label: 'Dec 16, 2026' },
-      { value: 'yyyy-MM-dd', label: '2026-12-16' },
-    ],
   },
   weekStart: {
     group: 'scheduling',

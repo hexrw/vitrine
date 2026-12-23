@@ -63,6 +63,7 @@ export function PaneSwitch({
   keyView = null,
   terminal = true,
   wordsClass = '@max-6xl/pane:sr-only',
+  inToolbar = false,
 }: {
   view: SessionView;
   onView: (view: PaneView) => void;
@@ -74,7 +75,10 @@ export function PaneSwitch({
   terminal?: boolean;
   /** When the words give way to the icons: by the pane's width in a pane, the window's in the header. */
   wordsClass?: string;
+  /** In a toolbar, whose arrows walk the views with its other buttons: the group moves nothing. */
+  inToolbar?: boolean;
 }) {
+  const onKeyDown = inToolbar ? undefined : moveFocusNow;
   const keyOf = (pane: PaneView) =>
     view === 'overview' ? (keyView === pane ? 't' : undefined) : terminal ? 't' : undefined;
   // The chat alone: nothing to switch to.
@@ -82,6 +86,7 @@ export function PaneSwitch({
   return (
     <ToggleGroup
       type="single"
+      rovingFocus={!inToolbar}
       size="sm"
       variant="default"
       spacing={0.5}
@@ -103,7 +108,7 @@ export function PaneSwitch({
       {(onOverview || view === 'overview') && (
         <ToggleGroupItem
           value="overview"
-          onKeyDown={moveFocusNow}
+          onKeyDown={onKeyDown}
           aria-keyshortcuts={view === 'overview' ? undefined : 'v'}
           title={view === 'overview' ? CHAT.overview : `${CHAT.overview} (${CHAT.overviewKey})`}
           className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
@@ -114,7 +119,7 @@ export function PaneSwitch({
       )}
       <ToggleGroupItem
         value="chat"
-        onKeyDown={moveFocusNow}
+        onKeyDown={onKeyDown}
         aria-keyshortcuts={keyOf('chat')}
         title={keyOf('chat') ? `${CHAT.chat} (${CHAT.switchKey})` : CHAT.chat}
         className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"
@@ -125,7 +130,7 @@ export function PaneSwitch({
       {terminal && (
         <ToggleGroupItem
           value="terminal"
-          onKeyDown={moveFocusNow}
+          onKeyDown={onKeyDown}
           aria-keyshortcuts={keyOf('terminal')}
           title={keyOf('terminal') ? `${CHAT.terminal} (${CHAT.switchKey})` : CHAT.terminal}
           className="h-7.5 gap-1.5 px-2.5 pointer-coarse:h-11 max-sm:data-[state=on]:hidden"

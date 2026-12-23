@@ -1,6 +1,8 @@
 // The New session dialog's Start options part and the Bypass badge, without the DOM: what the
 // part shows, what it sends and the badge's rule. The options' own words and checks are in
 // src/shared/start-options.ts.
+
+import { SESSION_MODELS } from '@shared/sdk-control';
 import {
   BACKINGS,
   CLAUDE_DEFAULT,
@@ -17,22 +19,24 @@ import type {
   HostedStartOptions,
   StartOptionsResponse,
 } from '@shared/types';
-import { RUNS_IN } from './glossary-terminal';
+import { RUNS_IN, TERMINAL } from './glossary-terminal';
 
 /**
  * What the part shows: the record chosen for this session, else the defaults (prefilled), and
- * its one line, which names the kind first when that is the Agent SDK (`row`, backingRow); `note`
- * says why none would apply now (an older running daemon), else null.
+ * its one line, which names the kind first when that is the Agent SDK (`row`, backingRow), then the
+ * model when one is chosen; `note` says why none would apply now (an older running daemon), else
+ * null.
  */
 export function startPart(
   chosen: HostedStartOptions | null,
   info: StartOptionsResponse | null | undefined,
   row: BackingRow | null = null,
+  model: string = CLAUDE_DEFAULT,
 ): { value: HostedStartOptions; summary: string; note: string | null; changed: boolean } {
   const value = chosen ?? info?.defaults ?? {};
   return {
     value,
-    summary: [sdkChoice(row), startSummary(value)].filter(Boolean).join(' · '),
+    summary: [sdkChoice(row), modelChoice(model), startSummary(value)].filter(Boolean).join(' · '),
     note: startNote(info),
     changed: chosen !== null && !sameStart(chosen, info?.defaults ?? {}),
   };
@@ -43,6 +47,16 @@ function sdkChoice(row: BackingRow | null): string | null {
   if (row?.value !== 'chat') return null;
   return `${RUNS_IN.label}: ${row.choices.find((c) => c.value === 'chat')?.label ?? ''}`;
 }
+
+/** "Model: Opus" for one chosen; null at Claude Code's own default. */
+function modelChoice(model: string): string | null {
+  if (model === CLAUDE_DEFAULT) return null;
+  return `${TERMINAL.startModel}: ${SESSION_MODELS.find((m) => m.value === model)?.label ?? model}`;
+}
+
+/** What a create sends of the model: one chosen, by its alias; nothing at Claude Code's default. */
+export const modelRequest = (model: string): { model?: string } =>
+  model === CLAUDE_DEFAULT ? {} : { model };
 
 /**
  * Why one value of an option cannot be chosen for the kind the row stands at, in words, or null

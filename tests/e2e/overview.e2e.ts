@@ -135,9 +135,12 @@ test('a hosted session: Overview, Chat and Terminal in one switch, by keys', asy
       'true',
     );
 
-    // The arrows then Space, as on any radio group: Overview, back on its page.
+    // The arrows of the session's bar, a toolbar (Home is its first button), then Space:
+    // Overview, back on its page.
     await bar.getByRole('radio', { name: 'Terminal' }).focus();
-    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowLeft');
+    await expect(bar.getByRole('radio', { name: 'Chat' })).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
     await expect(bar.getByRole('radio', { name: 'Overview' })).toBeFocused();
     await page.keyboard.press('Space');
     await expect(page).toHaveURL(new RegExp(`/s/${sid}$`));

@@ -482,6 +482,9 @@ test('resuming: the project chosen above lists its sessions, a ticket found in a
   transcript(claude, reported, catalog, 'Spring banner', 'Make the spring banner', {
     said: `The banner now shows a lighthouse over the bay. ${'Its colours follow the season. '.repeat(8)}`,
   });
+  // One whose title takes two lines on a phone.
+  const long = 'Compare the spring catalog with last year and list the changes';
+  transcript(claude, '5a0f3c1e-77aa-4d2b-9c11-0000000000a4', catalog, long, 'Compare them');
   let resumed: string | null = null;
 
   try {
@@ -508,6 +511,19 @@ test('resuming: the project chosen above lists its sessions, a ticket found in a
     const top = async (l: typeof projectBox) => (await l.boundingBox())?.y ?? Number.NaN;
     expect(await top(projectBox)).toBeLessThan(await top(dialog.getByRole('tablist')));
     expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    // A long title there takes two lines and is not cut.
+    await projectBox.click();
+    await page.getByRole('option', { name: 'All projects' }).click();
+    await search.fill('spring catalog with last year');
+    const title = dialog.locator('[data-resume-title]').filter({ hasText: long });
+    await expect(title).toBeVisible();
+    const lines = await title.evaluate((el) => ({
+      cut: el.scrollHeight - el.clientHeight,
+      count: Math.round(el.clientHeight / Number.parseFloat(getComputedStyle(el).lineHeight)),
+    }));
+    expect(lines.cut).toBeLessThanOrEqual(1);
+    expect(lines.count).toBe(2);
+    await search.fill('');
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(opener).toBeFocused();
@@ -854,22 +870,28 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     await permissions.click();
     await page.getByRole('option', { name: 'Plan only' }).click();
     await expect(summary).toHaveText('Permissions: Plan only · Effort: default');
+    // The model, Claude Code's own default until one is chosen.
+    const model = dialog.getByRole('combobox', { name: 'Model' });
+    await expect(model).toContainText('Claude Code’s own default');
+    await model.click();
+    await page.getByRole('option', { name: 'Sonnet' }).click();
+    await expect(summary).toHaveText('Model: Sonnet · Permissions: Plan only · Effort: default');
 
     const sent = page.waitForRequest(
       (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/hosted-sessions',
     );
     await dialog.getByRole('button', { name: 'Start session' }).click();
-    expect(((await sent).postDataJSON() as HostedSessionCreate).startOptions).toEqual({
-      permissionMode: 'plan',
-    });
+    const body = (await sent).postDataJSON() as HostedSessionCreate;
+    expect(body.startOptions).toEqual({ permissionMode: 'plan' });
+    expect(body.model).toBe('sonnet');
     await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]{36}$/);
-    // What the daemon's claude (the fake) was started with: the mode, before nothing else.
+    // What the daemon's claude (the fake) was started with: the model, then the mode, no more.
     const args = join(folder, 'claude.args');
     await expect
       .poll(() => (existsSync(args) ? readFileSync(args, 'utf8').split('\n') : []), {
         timeout: 15_000,
       })
-      .toEqual(['--permission-mode', 'plan', '']);
+      .toEqual(['--model', 'sonnet', '--permission-mode', 'plan', '']);
     // Kept with the session: its record says so.
     const sessions = (
       (await (

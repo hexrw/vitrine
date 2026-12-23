@@ -144,8 +144,10 @@ export function cardGaps({ type, records, noticed, lastEditAt }: CardInput): Gap
   const passed = checks.filter((r) => r.state === 'passed');
   if (expects.has('reproduction')) {
     const firstPass = passed[0]?.createdAt ?? Number.POSITIVE_INFINITY;
+    // A failing check before the first pass, or a check that says how it was seen failing (--red).
     const reproduced = checks.some(
-      (r) => (r.state === 'failed' || r.state === 'blocked') && r.createdAt <= firstPass,
+      (r) =>
+        !!r.red || ((r.state === 'failed' || r.state === 'blocked') && r.createdAt <= firstPass),
     );
     if (!reproduced) {
       gaps.push({ text: 'reproduction (a failing check before the fix)', fix: 'vitrine verify' });

@@ -34,6 +34,7 @@ import type {
   ChatRequest,
   HelperCard,
   HelperMessage,
+  HostedBacking,
   HostedSession,
   MasterAnswer,
   MasterCardKind,
@@ -1063,6 +1064,32 @@ async function startRightAway(
   };
 }
 
+/** What a new session may be asked to run in: a terminal, or the Agent SDK. */
+const KINDS = ['terminal', 'sdk'] as const;
+
+/**
+ * The kind asked for by name, for the card; refused in New session's own words when a session
+ * cannot run so in the folder now. Nothing asked: the setting startBacking decides as it starts.
+ */
+async function askedKind(
+  ctx: MasterContext,
+  kind: (typeof KINDS)[number] | undefined,
+  cwd: string,
+): Promise<{ backing?: HostedBacking }> {
+  if (!kind) return {};
+  const backing: HostedBacking = kind === 'sdk' ? 'chat' : 'terminal';
+  const refused = await ctx.acts.kindRefusal?.(backing, cwd);
+  if (refused) throw new ToolRefusal(refused);
+  return { backing };
+}
+
+/** The folder a proposed session starts in; for a new worktree, the repository's. */
+function startFolder(proposal: Extract<HelperCard, { kind: 'new-session' }>): string {
+  const { where } = proposal;
+  const chosen = where?.kind === 'worktree' ? where.worktree : where?.folder;
+  return chosen ?? proposal.folder ?? '';
+}
+
 /** A new session or one resumed: a card, made by the helper's own proposal code, or at once. */
 async function runStartSession(
   ctx: MasterContext,
@@ -1073,6 +1100,7 @@ async function runStartSession(
     title?: string;
     prompt?: string;
     model?: (typeof MODELS)[number];
+    kind?: (typeof KINDS)[number];
     resume?: string;
   },
 ) {
@@ -1106,6 +1134,7 @@ async function runStartSession(
         prompt: null,
         model: args.model ?? null,
         resume: proposal.session,
+        ...(await askedKind(ctx, args.kind, cwd)),
       },
     };
     ctx.message.steps.push({ tool: 'start_session', subject: clipped(proposal.title, 60) });
@@ -1156,6 +1185,7 @@ async function runStartSession(
       prompt: proposal.prompt,
       model: args.model ?? null,
       ...(ticketStart ? { ticketPrompt: ticketStart.prompt } : {}),
+      ...(await askedKind(ctx, args.kind, startFolder(proposal))),
     },
   };
   const step = {
@@ -1264,7 +1294,7 @@ export function masterTools(ctx: MasterContext): MasterTool[] {
       name: 'start_session',
       summary: 'start a new session, or resume an ended one (a card you press)',
       description:
-        "Start a new Claude Code session, or resume an ended one: always a card the owner starts with one press. project: a project name or id; folder: only a place the owner named; ticket: a key like ABC-123; title; prompt: the first message to the new session, written for it; model: haiku, sonnet or opus (leave out for the default). resume: an ended session's id instead (a sleeping one Vitrine runs is woken).",
+        "Start a new Claude Code session, or resume an ended one: always a card the owner starts with one press. project: a project name or id; folder: only a place the owner named; ticket: a key like ABC-123; title; prompt: the first message to the new session, written for it; model: haiku, sonnet or opus (leave out for the default); kind: terminal, or sdk for one without a terminal, only when the owner asked for it (leave out for the owner's default). resume: an ended session's id instead (a sleeping one Vitrine runs is woken).",
       readOnly: false,
       acts: true,
       input: {
@@ -1274,6 +1304,7 @@ export function masterTools(ctx: MasterContext): MasterTool[] {
         title: z.string().max(200).optional(),
         prompt: z.string().max(4000).optional(),
         model: z.enum(MODELS).optional(),
+        kind: z.enum(KINDS).optional(),
         resume: ID.optional(),
       },
       run: (args) => runStartSession(ctx, args as never),

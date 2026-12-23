@@ -70,7 +70,9 @@ export function SessionSwitcher({
                 (current ? (
                   <>
                     <IconMark icon={current.icon} label={current.title} seed={current.seed} />
-                    <span className="min-w-0 truncate font-medium">{current.title}</span>
+                    <span data-switcher-title="" className="min-w-0 truncate font-medium">
+                      {current.title}
+                    </span>
                     {current.mark}
                   </>
                 ) : (

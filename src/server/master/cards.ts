@@ -448,6 +448,7 @@ export async function runCard(
           trust: s.project !== null,
           // With no prompt, a session for a ticket starts on it (src/core/ticket-start.ts).
           ...(card.kind === 'start' && s.ticket ? { ticket: s.ticket } : {}),
+          ...(s.backing ? { backing: s.backing } : {}),
         });
         text = s.prompt;
         // Started right away: its Undo stops and archives it, until someone writes to it.

@@ -208,22 +208,63 @@ export function parseViewport(value: string): { width: number; height: number } 
   return { width: Number(match[1]), height: Number(match[2]) };
 }
 
+const WIDTH_MIN = 320;
+const WIDTH_MAX = 2560;
+const WIDTHS_MAX = 4;
+
+/** The widths of `--widths 1440,400`, each once, in the order given. */
+export function parseWidths(value: string): number[] {
+  const parts = value.split(',').map((p) => p.trim());
+  const widths = [...new Set(parts.map(Number))];
+  if (
+    parts.some((p) => !/^\d+$/.test(p)) ||
+    widths.some((w) => w < WIDTH_MIN || w > WIDTH_MAX) ||
+    widths.length > WIDTHS_MAX
+  ) {
+    die(
+      `--widths: at most ${WIDTHS_MAX} widths from ${WIDTH_MIN} to ${WIDTH_MAX}, separated by ` +
+        `commas, such as 1440,400; got '${value}'`,
+    );
+  }
+  return widths;
+}
+
+const isAddress = (text: string | undefined) => !!text && /^https?:\/\//i.test(text);
+
+/** The page to open first: --url, or a web address given in the script's place. */
+function pageUrl(input: Input): string | null {
+  const given = input.str('script');
+  const url = input.str('url');
+  if (!isAddress(given)) return url ?? null;
+  if (url) die('give the page once: as the argument or with --url');
+  return given ?? null;
+}
+
+interface Taken {
+  dir: string;
+  result: CaptureResult;
+}
+
+/** One run of the browser; `atWidth` is the window's width in place of --viewport's. */
 async function capture(
   mode: 'shot' | 'record',
   input: Input,
-): Promise<{ dir: string; result: CaptureResult }> {
+  atWidth: number | null = null,
+): Promise<Taken> {
   const profile = input.str('profile');
   const storageState = input.str('storage-state');
   if (profile && storageState) {
     die('give --profile or --storage-state, not both: a profile keeps its own login');
   }
   if (!Bun.which('node')) die('node is needed for record and shot');
-  const given = input.str('script');
+  const url = pageUrl(input);
+  const given = isAddress(input.str('script')) ? undefined : input.str('script');
   const script = given ? resolve(given) : null;
   if (script && !isFile(script)) die(`no such script: ${script}`);
-  const url = input.str('url') ?? null;
   if (!script && !url) die('give --url, a script, or both');
-  const { width, height } = parseViewport(input.str('viewport') ?? '1280x800');
+  const viewport = parseViewport(input.str('viewport') ?? '1280x800');
+  const width = atWidth ?? viewport.width;
+  const height = viewport.height;
   const navTimeout = input.num('nav-timeout') ?? 45;
   const opts: Record<string, unknown> = {
     mode,
@@ -283,6 +324,7 @@ async function publishShots(
   result: CaptureResult,
   caption: string | null,
   section: string | null,
+  widths: readonly number[] = [],
 ): Promise<number[]> {
   const ids: number[] = [];
   for (const shot of result.shots) {
@@ -292,7 +334,7 @@ async function publishShots(
       caption: shot.caption ?? caption,
       section,
       src: shot.path,
-      meta: { viewport: result.viewport },
+      meta: { viewport: result.viewport, ...(widths.length > 0 ? { widths: [...widths] } : {}) },
     });
     printAdded(id, 'image', shot.title, shot.what);
     ids.push(id);
@@ -330,27 +372,45 @@ function recordsFor(session: { db: Db; sid: string } | null, input: Input): Work
 
 async function shot(input: Input): Promise<void> {
   const dryRun = input.flag('dry-run');
+  const given = input.str('widths');
+  const widths = given === undefined ? [] : parseWidths(given);
   const session = dryRun ? null : openSession(input);
   const records = recordsFor(session, input);
-  const { dir, result } = await capture('shot', input);
-  const section = input.str('section') ?? null;
+  // Several widths make one titled set: a section named by the title, unless one is given.
+  const several = widths.length > 1 ? widths : [];
+  const section = input.str('section') ?? (several.length > 0 ? input.str('title') : null) ?? null;
+  const taken: Taken[] = [];
   try {
-    if (!result.ok) {
-      const kept = dryRun ? `\n${keptLine(dir)}` : '';
-      die(`screenshot failed, nothing published\n${failureText(result)}${kept}`, 1);
+    // One run of the browser per width, so the page and the script meet that width from the start.
+    for (const width of widths.length > 0 ? widths : [null]) {
+      const run = await capture('shot', input, width);
+      taken.push(run);
+      const { result } = run;
+      if (!result.ok) {
+        const at = several.length > 0 ? ` at ${width} px` : '';
+        const kept = dryRun ? taken.map((t) => `\n${keptLine(t.dir)}`).join('') : '';
+        die(`screenshot failed${at}, nothing published\n${failureText(result)}${kept}`, 1);
+      }
+      if (several.length > 0) {
+        for (const shot of result.shots) shot.title = `${shot.title} (${width} px)`;
+      }
     }
     if (!session) {
-      dryRunShots(result, section);
-      console.log(keptLine(dir));
+      for (const { result } of taken) dryRunShots(result, section);
+      for (const { dir } of taken) console.log(keptLine(dir));
       return;
     }
     const { db, sid } = session;
-    const ids = await publishShots(db, sid, result, input.str('caption') ?? null, section);
+    const caption = input.str('caption') ?? null;
+    const ids: number[] = [];
+    for (const { result } of taken) {
+      ids.push(...(await publishShots(db, sid, result, caption, section, several)));
+    }
     attachEvidence(db, records, ids);
     printView(sid);
     hintGaps(db, sid, ids);
   } finally {
-    if (!dryRun) rmSync(dir, { recursive: true, force: true });
+    if (!dryRun) for (const { dir } of taken) rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -503,7 +563,7 @@ async function record(input: Input): Promise<void> {
       crop,
       viewport: result.viewport,
       band: made.band?.height ?? null,
-      url: input.str('url') ?? null,
+      url: pageUrl(input),
       browser: result.browser,
     };
     const title = input.str('title');
@@ -606,8 +666,9 @@ const BROWSER: OptionSpec[] = [
 ];
 
 const SCRIPT_HELP =
-  'module exporting default async ({ page, context, browser, step, shot, pause, callout }) => {}, ' +
-  'and optionally setup({ page, context }), run before --url opens';
+  'the page to open (a web address, as --url), or a module exporting default async ({ page, ' +
+  'context, browser, step, shot, pause, callout }) => {}, and optionally setup({ page, ' +
+  'context }), run before --url opens';
 
 /** How a QA script becomes the capture script; shown by both commands. */
 const QA_SCRIPT =
@@ -626,6 +687,9 @@ export const CAPTURE: CommandSpec[] = [
         'captures the window, one element (--selector), a rectangle (--clip) or the whole page ' +
         '(--full). Inside the script, shot(title, { selector, fullPage, caption }) publishes ' +
         'extra screenshots along the way. A selector that matches nothing publishes nothing.',
+      '--widths 1440,400 takes the same shot at each width, in a run of its own (the script ' +
+        'runs once per width), and publishes them as one set: a section named by the title, ' +
+        'the widths side by side on the page. When one width fails, none is published.',
       QA_SCRIPT,
       'Success prints what was captured: element <selector>, full page, clipped, or the window ' +
         'size. Needs node and Playwright (vitrine setup-browser).',
@@ -648,11 +712,20 @@ export const CAPTURE: CommandSpec[] = [
         help: 'capture only this rectangle of the viewport',
       },
       { name: 'full', type: 'boolean', help: 'capture the whole scrollable page' },
+      {
+        name: 'widths',
+        type: 'string',
+        metavar: 'W,W',
+        help:
+          `window widths to take it at, such as 1440,400 (at most ${WIDTHS_MAX}, ${WIDTH_MIN} to ` +
+          `${WIDTH_MAX}); the height stays --viewport's`,
+      },
       { name: 'scale', type: 'int', default: 2, help: 'device pixel ratio (default 2)' },
     ],
     examples: [
       'vitrine shot --url http://localhost:3000/cart/42 -t "Cart overview"',
       'vitrine shot --url http://localhost:3000 -t "Home page" --selector header',
+      'vitrine shot http://localhost:3000/cart/42 -t "Cart overview" --widths 1440,400',
       'vitrine shot --url http://localhost:3000/cart/42 -t "Before: total" --section Before',
       'vitrine shot open-dialog.mjs --url http://localhost:3000/cart/42 -t "Upgrade dialog"',
       'vitrine shot qa.mjs --url http://localhost:3000/cart/42 -t "Cart on a phone" ' +

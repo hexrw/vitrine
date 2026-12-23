@@ -12,13 +12,14 @@
 // title, capped, without control characters, and never rendered as HTML or Markdown. What a
 // notification is about is stored as a type and an id the server looked up; its link is built
 // here when it is read, never taken from the request.
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, type SQL, sql } from 'drizzle-orm';
 import {
   INBOX_PAGES,
   INBOX_SEVERITIES,
   inboxKind,
   isInboxPage,
   SENT_KINDS,
+  togetherTitle,
 } from '../shared/inbox-kinds.ts';
 import { sessionTitle } from '../shared/session-title.ts';
 import { settingOf } from '../shared/settings-registry.ts';
@@ -346,6 +347,120 @@ export function isMuted(db: Db, kind: string): boolean {
   return (getSettings(db).inboxMuted ?? []).includes(kind);
 }
 
+// ------------------------------------------------------------------ many at once
+
+/** What a notice that stands for several names at most, a line each; the rest are counted. */
+const TOGETHER_NAMED = 8;
+/** Kinds that always stand alone: each is something the owner must see by itself. */
+const ALONE: ReadonlySet<string> = new Set(['remote-device', 'vault']);
+
+interface Together {
+  key: string;
+  until: number;
+  /** The first notice of each kind raised in it. */
+  first: Map<string, string>;
+}
+const windows = new WeakMap<Db, Together>();
+
+/**
+ * Until `until`, what Vitrine raises of one kind is one notice with a count and their titles, from
+ * the second on: a server that starts and finds many things to tell adds at most one per kind.
+ * Each is still stored under its own key, dismissed, so what is raised once stays told.
+ */
+export function foldTogether(db: Db, key: string, until: number): void {
+  windows.set(db, { key, until, first: new Map() });
+}
+
+/** The same for what `raise` raises, now; later raises under `key` join a notice it made. */
+export function raiseTogether<T>(db: Db, key: string, now: number, raise: () => T): T {
+  const outer = windows.get(db);
+  foldTogether(db, key, now);
+  try {
+    return raise();
+  } finally {
+    if (outer) windows.set(db, outer);
+    else windows.delete(db);
+  }
+}
+
+/** The page a notification's subject is on, for a notice about several of them. */
+function pageOf(row: Pick<Row, 'aboutType' | 'aboutId'>): string | null {
+  switch (row.aboutType) {
+    case 'page':
+      return row.aboutId;
+    case 'session':
+      return 'sessions';
+    case 'plugin':
+      return 'plugins';
+    case 'project':
+      return 'projects';
+    case 'setting':
+      return 'settings';
+    case 'todo':
+      return 'todo';
+    default:
+      return null;
+  }
+}
+
+/** One more title on the body's lines, the last of which counts what is not named. */
+function withTitle(body: string, title: string, n: number): string {
+  const lines = body.split('\n').filter((line) => !/^and \d+ more$/.test(line));
+  if (lines.length < TOGETHER_NAMED) lines.push(title);
+  return [...lines, ...(n > lines.length ? [`and ${n - lines.length} more`] : [])].join('\n');
+}
+
+/** Folds the notice just added into the one of its kind, inside a window; null when it stands alone. */
+function gather(db: Db, id: string, kind: string, now: number): RaiseResult | null {
+  const open = windows.get(db);
+  if (!open || now > open.until || ALONE.has(kind)) return null;
+  const row = (where: SQL) => db.select().from(t.notifications).where(where).get();
+  const added = row(eq(t.notifications.id, id));
+  if (!added) return null;
+  const key = `together:${open.key}:${kind}`;
+  const group = row(eq(t.notifications.key, key));
+  const firstId = open.first.get(kind);
+  const first = group ?? (firstId ? row(eq(t.notifications.id, firstId)) : undefined);
+  if (!group && (!first || first.dismissedAt !== null)) {
+    open.first.set(kind, id);
+    return null;
+  }
+  if (!first) return null;
+  const count = group ? group.count + 1 : 2;
+  const same = first.aboutType === added.aboutType && first.aboutId === added.aboutId;
+  const page = pageOf(first) === pageOf(added) ? pageOf(first) : null;
+  const louder =
+    INBOX_SEVERITIES.indexOf(added.severity as InboxSeverity) >
+    INBOX_SEVERITIES.indexOf(first.severity as InboxSeverity);
+  const fields = {
+    kind,
+    title: oneLine(togetherTitle(kind, count)),
+    body: bodyText(withTitle((group ? group.body : first.title) ?? '', added.title, count)),
+    severity: louder ? added.severity : first.severity,
+    aboutType: same ? first.aboutType : page ? 'page' : null,
+    aboutId: same ? first.aboutId : page,
+    sessionId: same ? first.sessionId : null,
+    raisedBy: 'vitrine',
+    count,
+    latestAt: now,
+    readAt: null,
+    dismissedAt: null,
+  };
+  const groupId = group?.id ?? newId();
+  if (group) {
+    db.update(t.notifications).set(fields).where(eq(t.notifications.id, group.id)).run();
+  } else {
+    db.insert(t.notifications)
+      .values({ id: groupId, ...fields, key, createdAt: first.createdAt })
+      .run();
+  }
+  db.update(t.notifications)
+    .set({ readAt: now, dismissedAt: now })
+    .where(inArray(t.notifications.id, group ? [id] : [first.id, id]))
+    .run();
+  return { outcome: 'folded', id: groupId, sessionId: fields.sessionId };
+}
+
 /**
  * Raises a notification: the one function every part of Vitrine uses. A muted kind stores
  * nothing; a key already stored folds into that notification. Throws InboxError when what it is
@@ -403,7 +518,8 @@ export function raiseNotification(
     db.insert(t.notifications)
       .values({ id, ...fields, key, count: 1, createdAt: now, latestAt: now })
       .run();
-    return { outcome: 'added', id, sessionId: placed.sessionId };
+    const folded = fields.raisedBy === 'vitrine' ? gather(db, id, input.kind, now) : null;
+    return folded ?? { outcome: 'added', id, sessionId: placed.sessionId };
   });
 }
 

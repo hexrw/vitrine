@@ -35,8 +35,9 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
 
   await page.goto('/todo');
   await expect(page.getByRole('heading', { level: 1, name: 'To do' })).toBeVisible();
-  // Two open action items and the open question: three, here and in the sidebar.
-  await expect(badge(page)).toHaveText('Open in To do: 3');
+  // Two open action items, the open question and the invoices waiting for a check: four.
+  await expect(badge(page)).toHaveText('Open in To do: 4');
+  await expect(page.locator('[data-check-session]')).toHaveCount(1);
   const reply = item(page, ACTIONS.cart.title);
   const message = item(page, ACTIONS.checkout.title);
   await expect(
@@ -65,7 +66,7 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
   // Done: it leaves the list; the count and the session follow.
   await reply.getByRole('button', { name: 'Mark done' }).click();
   await expect(reply).toHaveCount(0);
-  await expect(badge(page)).toHaveText('Open in To do: 2');
+  await expect(badge(page)).toHaveText('Open in To do: 3');
 
   // The closed view: the item just done, and the one nobody touched, expired.
   await page.getByRole('tab', { name: 'Closed' }).click();

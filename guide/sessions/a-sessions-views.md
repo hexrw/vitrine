@@ -3,7 +3,7 @@ title: A session's three views
 summary: The Overview, Chat and Terminal views of one session, and how to switch between them.
 section: Sessions
 order: 240
-keywords: [views, overview, chat, terminal, session page, switch view, what did it do, story, activity panel]
+keywords: [checks, criteria, findings, left out, views, overview, chat, terminal, session page, switch view, what did it do, story, activity panel]
 ---
 
 A session has three views in one switch at the top of its pane: **Overview**, **Chat** and **Terminal**.
@@ -19,6 +19,15 @@ Chat and Terminal are two views of the same running Claude Code: switching never
 A session that runs through the Agent SDK has no Terminal view ([Run a session without a terminal](run-without-a-terminal.md)).
 
 A session Vitrine does not run has only its Overview, with **Resume in Vitrine** to run it here.
+
+## How its work was confirmed
+
+On the Overview, pick an entry of the index beside the story:
+
+- **Verified** lists each check, with one word for how it was done: **Ran**, **Seen** or **Read only**. **Watched failing first** means the check was seen failing before the fix, so it does reach the problem. **Not checked** says what was not looked at, and why.
+- Work holds the goal with its acceptance criteria. A met one names the check that met it (press it to go there), or says **Met, without a check**.
+- **Session decisions**, also under Work, has up to three parts: **Findings** (facts the session checked before it built on them), **Decisions**, and **Left out** (what it saw on the way and did not do, and why).
+- Evidence holds the screenshots and videos. A page taken at several widths is one row, the widths side by side.
 
 ## The Activity panel
 

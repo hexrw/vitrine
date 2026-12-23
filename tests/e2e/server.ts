@@ -92,6 +92,12 @@ writeFileSync(
 writeFileSync(join(root, 'fake-pmset'), `#!/bin/sh\necho "Now drawing from 'AC Power'"\n`, {
   mode: 0o755,
 });
+// An iPhone's photo becomes a JPEG (src/core/heic.ts): here one of a few bytes.
+writeFileSync(
+  join(root, 'fake-sips'),
+  `#!/bin/sh\nfor out in "$@"; do :; done\nprintf '\\377\\330\\377\\340' > "$out"\n`,
+  { mode: 0o755 },
+);
 // VITRINE_ROOT goes too: a run started from a terminal of an installed Vitrine inherits that
 // install's root, and the page served would be the install's build, not this checkout's.
 for (const key of Object.keys(process.env)) {
@@ -113,6 +119,7 @@ Object.assign(process.env, {
   VITRINE_TAILSCALE_BIN: join(root, 'fake-tailscale'),
   VITRINE_AWAKE_BIN: join(root, 'fake-caffeinate'),
   VITRINE_PMSET_BIN: join(root, 'fake-pmset'),
+  VITRINE_SIPS_BIN: join(root, 'fake-sips'),
   // Where a session that runs elsewhere runs: the process table a spec writes to ps-table, else
   // none (only "Running elsewhere" is known), never this machine's own.
   VITRINE_PS_BIN: join(root, 'fake-ps'),

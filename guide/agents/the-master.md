@@ -18,7 +18,7 @@ To act on one session, pick it with @ (**Pick a session**) and ask: "@Billing st
 
 - By default (**When the master acts**: **Ask with a card**) an act comes back as a card showing the exact session and what will happen. Nothing happens until you press it. A session picked with @ is acted on at once when the act is safe: a cheap wake, an idle session put to sleep, a change with **Undo**.
 - **Act right away** lets it start, wake, stop, compact, archive, rename and write to sessions as soon as it decides, in a turn you started. Each act is listed in the chat with **Undo** where one exists; an **Undo** that no longer applies says why, as a stale card does. Turn this on only if you read its chat.
-- A new session is always a card: one press starts it.
+- A new session is always a card: one press starts it. Ask for one without a terminal, or in a terminal, and the card says what it **Runs in**; otherwise your default decides.
 
 To turn on **Act right away**:
 

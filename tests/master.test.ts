@@ -79,6 +79,7 @@ import { SdkSessions } from '../src/server/sdk-sessions.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
 import { DEFAULT_COLD_RULE } from '../src/shared/cold-send.ts';
 import { settingOf } from '../src/shared/settings-registry.ts';
+import { SDK_OFF } from '../src/shared/start-options.ts';
 import { ticketStartPrompt } from '../src/shared/ticket-start.ts';
 import type {
   ChatAnswer,
@@ -249,6 +250,8 @@ interface Done {
 }
 let done: Done[] = [];
 let promptRefusal: string | null = null;
+/** Why no session runs through the Agent SDK, as the server's own check would say. */
+let sdkRefused: string | null = null;
 
 /** What reaches the daemon, recorded; it changes the fake sessions as the daemon would. */
 const acts: MasterActs = {
@@ -296,6 +299,9 @@ const acts: MasterActs = {
     });
     HOSTED = [...HOSTED, made];
     return made;
+  },
+  async kindRefusal(backing) {
+    return backing === 'chat' ? sdkRefused : null;
   },
   async prompt(id, text) {
     if (promptRefusal) throw new HostedError(promptRefusal, 409);
@@ -1057,6 +1063,36 @@ describe('cards', () => {
     // Its reply is watched.
     expect(after.watching.map((w) => w.title)).toEqual(['Cart tax']);
     await expect(master.press(card?.id ?? '')).rejects.toThrow(/Already done/);
+  });
+
+  test('start: the kind asked for is on the card and starts so; one that cannot run is refused', async () => {
+    const master = masterWith();
+    const start = (kind?: string) =>
+      calling([['start_session', { folder: SHOP, title: 'Cart tax', prompt: 'Add', kind }]], 'ok');
+    script = start('sdk');
+    const [card] = cardsOf(await ask(master, 'start one without a terminal in the shop'));
+    expect(card?.start).toMatchObject({ folder: SHOP, backing: 'chat' });
+    await master.press(card?.id ?? '');
+    expect(done[0]).toMatchObject({ act: 'start', arg: { cwd: SHOP, backing: 'chat' } });
+    // Nothing asked: nothing said, and the setting decides as it starts.
+    script = start();
+    const plain = cardsOf(await ask(master, 'start one more in the shop')).at(-1);
+    expect(plain?.kind).toBe('start');
+    expect(plain?.start).not.toHaveProperty('backing');
+    // Refused in the server's words: no card.
+    sdkRefused = 'Sessions through the Agent SDK are off.';
+    try {
+      script = say('ok');
+      const before = cardsOf(await ask(master, 'how are you')).length;
+      script = start('sdk');
+      const state = await ask(master, 'start another without a terminal');
+      expect(cardsOf(state)).toHaveLength(before);
+      script = start('terminal');
+      const inTerminal = cardsOf(await ask(master, 'then in a terminal')).at(-1);
+      expect(inTerminal?.start).toMatchObject({ backing: 'terminal' });
+    } finally {
+      sdkRefused = null;
+    }
   });
 
   test('a start into a project’s new worktree makes the worktree first, named after the ticket', async () => {
@@ -3216,11 +3252,18 @@ describe('the real acts on a session through the Agent SDK, on its fake daemon',
       trust: false,
     };
     await real.start(input);
+    // Asked for by name while the setting is off: refused in its words, nothing started.
+    expect(await real.kindRefusal?.('chat', SHOP)).toBe(SDK_OFF);
+    await expect(real.start({ ...input, backing: 'chat' })).rejects.toThrow(SDK_OFF);
     setSettings(db, { sdkSessions: true, startBacking: 'chat' });
     await real.start({ ...input, trust: true });
+    expect(await real.kindRefusal?.('chat', SHOP)).toBeNull();
+    await real.start({ ...input, backing: 'terminal' });
     const asked = sdk.calls('create').map((a) => a.params);
     expect(asked[0]).not.toHaveProperty('backing');
     expect(asked[1]).toMatchObject({ backing: 'chat', prompt: 'Count', model: 'haiku' });
+    expect(asked).toHaveLength(3);
+    expect(asked[2]).not.toHaveProperty('backing');
     await Bun.sleep(300);
   });
 

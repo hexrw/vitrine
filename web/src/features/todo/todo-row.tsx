@@ -20,6 +20,7 @@ import {
 import { type ReactNode, useId, useState } from 'react';
 import { DraftBlock } from '@/components/draft-block';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
+import { useRowSwipe } from '@/components/row-swipe';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -43,7 +44,7 @@ import {
 import { menuIn } from '@/lib/modes';
 import { displayTitle } from '@/lib/names';
 import { AUTHOR, expiryText, purgeText, sessionEnded, settledText } from '@/lib/todo';
-import { type TodoAction, todoMenu, whereLink } from '@/lib/todo-menu';
+import { type TodoAction, todoMain, todoMenu, whereLink } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
 import { TodoHistory } from './todo-history';
 import type { TodoRunner } from './todo-run';
@@ -162,6 +163,18 @@ export function TodoRow({
     else if (id === 'history') setHistory((on) => !on);
     else run(item, id);
   };
+  // On a phone a swipe to the left does its main action (To do's rows alone).
+  const main = onTodo && view === 'open' ? todoMain(item, now) : null;
+  const swipe = useRowSwipe(
+    main && {
+      label: main.label,
+      icon: main.id === 'drop' ? X : Check,
+      acts: main.undone,
+      busy,
+      run: () => act(main.id),
+    },
+    menu.triggers(item),
+  );
   const titleId = useId();
   const historyId = useId();
   const kindLabel = r.kind === 'action' ? ACTION_KIND[r.actionKind] : QUESTION;
@@ -212,8 +225,9 @@ export function TodoRow({
           // The column gap only beside a checkbox: without one the row starts on the card's edge.
           view === 'open' && onTodo && 'gap-x-3',
         )}
-        {...menu.triggers(item)}
+        {...swipe.row}
       >
+        {swipe.strip}
         {line && (
           <div className="col-span-2 flex min-w-0 items-center gap-1">
             {line}

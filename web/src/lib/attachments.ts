@@ -62,6 +62,14 @@ export function attachmentsIn(text: string): {
 export const goesAsImage = (type: string): boolean =>
   PROMPT_IMAGE_TYPES.some((image) => image === type);
 
+/** What the phone's Attach an image picks: those, and an iPhone's own photos, which the server
+ * turns into a JPEG (src/core/heic.ts). */
+export const PICKED_IMAGES = [...PROMPT_IMAGE_TYPES, 'image/heic', 'image/heif'] as const;
+
+/** The server kept an image Claude reads where another type was sent: a photo it turned into one. */
+export const turned = (sent: { type: string }, kept: { type: string }): boolean =>
+  !goesAsImage(sent.type) && goesAsImage(kept.type);
+
 /**
  * Why a file cannot be attached, before it is sent to the server; null when it can. `images`: the
  * sizes of the images attached already, where images go as such (null: every file goes by its path).

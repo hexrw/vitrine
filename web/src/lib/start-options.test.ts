@@ -15,6 +15,7 @@ import {
   backingRow,
   choiceValue,
   kindRefusal,
+  modelRequest,
   optionRefusal,
   sameStart,
   sessionStartBadge,
@@ -179,6 +180,20 @@ describe('the options of a session through the Agent SDK', () => {
     for (const row of [terminal, null]) {
       expect(startPart(null, can, row).summary).toBe('Permissions: Plan only · Effort: default');
     }
+  });
+
+  test('a model chosen is named after the kind and sent by its alias; the default is neither', () => {
+    expect(startPart(null, can, sdk, 'opus').summary).toBe(
+      'Runs in: The Agent SDK · Model: Opus · Permissions: Plan only · Effort: default',
+    );
+    expect(startPart(null, can, terminal, 'haiku').summary).toBe(
+      'Model: Haiku · Permissions: Plan only · Effort: default',
+    );
+    expect(startPart(null, can, null, 'default').summary).toBe(
+      'Permissions: Plan only · Effort: default',
+    );
+    expect(modelRequest('opus')).toEqual({ model: 'opus' });
+    expect(modelRequest('default')).toEqual({});
   });
 
   test('every value of every option as for a terminal, but Bypass permissions, with why', () => {

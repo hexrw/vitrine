@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { sessionWork } from '../src/core/browse.ts';
 import { buildCard, cardGaps } from '../src/core/card.ts';
 import {
   CHECKS_SINCE,
@@ -260,6 +261,11 @@ describe('hints', () => {
       check('Whole suite', { command: 'bun test' }),
     ]);
     expect(hints(sid)).toEqual(['no passing check repeats the failing one (v1)']);
+    // A passing check that says how it was seen failing answers it too.
+    const v2 = listRecords(db, sid).find((r) => r.text === 'Whole suite')?.id ?? '';
+    updateRecord(db, v2, { red: 'expected 35.70, got 42.00' }, 'agent');
+    expect(hints(sid)).toEqual([]);
+    updateRecord(db, v2, { red: null }, 'agent');
     add(sid, check('Cart test again', { command: '  bun test   tests/cart.test.ts' }));
     expect(hints(sid)).toEqual([]);
     // Steps at the same place count as the same check.
@@ -281,6 +287,8 @@ describe('hints', () => {
     const c2 = add(sid, { kind: 'criterion', text: 'Two', state: 'met' });
     const c3 = add(sid, { kind: 'criterion', text: 'Three', state: 'met' });
     expect(hints(sid)).toEqual(['c1 c2 c3 met with no check behind it']);
+    // The page may say so: this session's checks could name their criteria.
+    expect(sessionWork(db, sid).checksLinked).toBe(true);
     add(sid, check('Covers one', { meets: [c1.id] }));
     createRecord(
       db,
@@ -338,6 +346,7 @@ describe('hints', () => {
     db.sqlite.query('UPDATE sessions SET started_at = ? WHERE id = ?').run(since - 60_000, sid);
     const card = buildCard(db, sid);
     expect(card).toMatchObject({ hints: [], gated: false });
+    expect(sessionWork(db, sid).checksLinked).toBe(false);
     expect(checkBriefs(db, [sid]).size).toBe(0);
   });
 
@@ -371,7 +380,7 @@ describe('vitrine verified', () => {
     expect(verifiedText(listRecords(db, sid), 'http://x/s/1')).toBe(
       [
         'Verified:',
-        '- Ran `bun test tests/cart.test.ts`: Cart test (failed before the fix)',
+        '- Ran `bun test tests/cart.test.ts`: Cart test (watched failing first)',
         'Not checked:',
         '- Receipt email shows the new total: no mail provider here',
         'Check it yourself:',
@@ -379,6 +388,50 @@ describe('vitrine verified', () => {
         'view: http://x/s/1',
       ].join('\n'),
     );
+  });
+
+  test('a check that says how it was seen failing', () => {
+    const sid = session('bugfix', [
+      check('Coupon test', { command: 'bun test tests/coupon.test.ts', red: 'got 42.00' }),
+      check('Coupon test', { command: 'bun test tests/coupon.test.ts' }),
+      check('Lint', { method: 'command' }),
+    ]);
+    expect(verifiedText(listRecords(db, sid), 'http://x/s/3')).toBe(
+      [
+        'Verified:',
+        '- Ran: Lint',
+        '- Ran `bun test tests/coupon.test.ts`: Coupon test (watched failing first: got 42.00)',
+        'view: http://x/s/3',
+      ].join('\n'),
+    );
+  });
+
+  test('what was seen and left out comes last, with why; one done after all is not there', () => {
+    const left = { kind: 'decision', outOfScope: true };
+    const sid = session('feature', [
+      { kind: 'decision', text: 'Recompute on the server' },
+      { ...left, text: 'The receipt rounds too', why: 'a different template' },
+      { ...left, text: 'The badge wraps', state: 'reversed' },
+      { ...left, text: 'The old endpoint has no test' },
+    ]);
+    const leftOut = [
+      'Left out:',
+      '- The receipt rounds too: a different template',
+      '- The old endpoint has no test',
+      'view: http://x/s/4',
+    ];
+    expect(verifiedText(listRecords(db, sid), 'http://x/s/4').split('\n')).toEqual([
+      'Verified: nothing recorded yet. Record each check with vitrine verify.',
+      ...leftOut,
+    ]);
+    add(sid, check('Cart test'));
+    expect(verifiedText(listRecords(db, sid), 'http://x/s/4').split('\n')).toEqual([
+      'Verified:',
+      '- Ran: Cart test',
+      ...leftOut,
+    ]);
+    const bad = () => createRecord(db, sid, { ...left, text: 'x', outOfScope: 'yes' }, 'agent');
+    expect(bad).toThrow('outOfScope: true or false');
   });
 
   test('a UI change: seen with a capture, the shortest way to check first', () => {
