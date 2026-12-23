@@ -310,6 +310,8 @@ A session has one title everywhere: the Sessions list's rule, in `src/shared/ses
 
 The first load is the entry script plus every `modulepreload` in the built `web/dist/index.html`. Its gzipped size stays under 200 kB; `CLAUDE.md` has the command that measures it. Measure after any change that adds an import to the shell, the sidebar or the routes' tree (`router.tsx`); the board loads with Everything, not with the first page.
 
+The build (`codeSplitting` in `web/vite.config.ts`) puts what the entry imports in one file (`index-*.js`), and what at least two later pages share of the icons, the Radix parts and our own `components`, `lib`, `api` and `hooks` in another (`shared-*.js`, about 290 kB gzipped, never part of the first load). Without that second group a cold Sessions page asked for 213 scripts, 91 of them under 1 kB; with it 51, for 5% more bytes. A highlighter's languages stay in files of their own.
+
 What keeps it there:
 
 - Routes load on demand (`lazyRouteComponent`), and links preload a session's page on hover or focus.
