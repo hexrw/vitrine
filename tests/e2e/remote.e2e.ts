@@ -7,6 +7,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type {
+  InboxResponse,
   ProjectsResponse,
   RemoteDevicesResponse,
   RemoteStatusResponse,
@@ -44,6 +45,10 @@ test('On with the way in ready: the warning once, the address, a code and its co
   const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
   if (!shop) throw new Error('no folder for shop');
   const state = join(dirname(dirname(shop)), 'tailscale-state');
+  const inbox = (await (await page.request.get('/api/inbox')).json()) as InboxResponse;
+  const before = inbox.notifications.filter(
+    (n) => n.title === 'Remote access was turned on',
+  ).length;
   writeFileSync(state, 'running');
   try {
     // The server reuses the way in's last check for 5 s: the page is loaded until it reads anew.
@@ -98,16 +103,17 @@ test('On with the way in ready: the warning once, the address, a code and its co
       .getByRole('main')
       .locator('li[data-notification]')
       .filter({ hasText: 'Remote access was turned on' });
-    await expect(notices).toHaveCount(2);
+    // The two of this test, whatever earlier runs left in the store.
+    await expect(notices).toHaveCount(before + 2);
     const refused = await page.request.post('/api/inbox/dismiss', {
       data: { ids: [await notices.first().getAttribute('data-notification')] },
     });
     expect(refused.status()).toBe(403);
     const dismiss = page.getByRole('button', { name: 'Dismiss: Remote access was turned on' });
     await dismiss.first().click();
-    await expect(notices).toHaveCount(1);
+    await expect(notices).toHaveCount(before + 1);
     await dismiss.first().click();
-    await expect(notices).toHaveCount(0);
+    await expect(notices).toHaveCount(before);
     expect(errors).toEqual([]);
   } finally {
     rmSync(state, { force: true });

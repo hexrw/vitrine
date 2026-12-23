@@ -21,7 +21,17 @@ import type {
   SDKMessage,
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+import { type RuntimeClock, systemClock } from '../src/daemon/sdk.ts';
 import { delta, init, result, said } from './sdk-fake.ts';
+
+// $FAKE_SDK_DECLINE_MS: the 30 seconds after which this daemon declines an MCP server's question
+// nobody shows are this many ms, so that a test does not wait them out.
+const DECLINE_MS = Number(process.env.FAKE_SDK_DECLINE_MS);
+if (DECLINE_MS > 0) {
+  const { after } = systemClock;
+  const clock: { after: RuntimeClock['after'] } = systemClock;
+  clock.after = (ms, then) => after(ms === 30_000 ? DECLINE_MS : ms, then);
+}
 
 const CHILD = 'while IFS= read -r line; do [ "$line" = die ] && exit 3; done; exit 0';
 const STUBBORN = "trap '' TERM HUP; while :; do sleep 1; done";
