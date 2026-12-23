@@ -70,8 +70,6 @@ const CHUNK = 1 << 20;
 const HEAD_BYTES = 64;
 let chunk: Buffer | null = null;
 
-type TranscriptRow = typeof t.transcripts.$inferSelect;
-
 /** Claude Code's folder name for a working directory. */
 export const encodeCwd = (cwd: string) => cwd.replace(/[^A-Za-z0-9-]/g, '-');
 
@@ -124,11 +122,26 @@ function subagentFiles(main: string, sessionId: string): { path: string; agentId
   return [...jsonlIn(dir), ...runs.flatMap((run) => jsonlIn(join(dir, 'workflows', run)))];
 }
 
-function rowsOf(db: Db, sessionId: string): TranscriptRow[] {
+/** A transcript's cursor, without the extractor's `state`: that is large and read for one file at a time. */
+const CURSOR = {
+  path: t.transcripts.path,
+  sessionId: t.transcripts.sessionId,
+  agentId: t.transcripts.agentId,
+  byteOffset: t.transcripts.byteOffset,
+  size: t.transcripts.size,
+  mtime: t.transcripts.mtime,
+  head: t.transcripts.head,
+  lines: t.transcripts.lines,
+  malformed: t.transcripts.malformed,
+};
+
+/** The session's cursors, its own transcript first; `only`: of these files alone. */
+function rowsOf(db: Db, sessionId: string, only?: ReadonlySet<string>): Cursor[] {
+  if (only?.size === 0) return [];
   return db
-    .select()
+    .select(CURSOR)
     .from(t.transcripts)
-    .where(eq(t.transcripts.sessionId, sessionId))
+    .where(only ? inArray(t.transcripts.path, [...only]) : eq(t.transcripts.sessionId, sessionId))
     .all()
     .sort(
       (a, b) =>
@@ -136,12 +149,35 @@ function rowsOf(db: Db, sessionId: string): TranscriptRow[] {
     );
 }
 
+const stateOf = (db: Db, path: string): string | null =>
+  db
+    .select({ state: t.transcripts.state })
+    .from(t.transcripts)
+    .where(eq(t.transcripts.path, path))
+    .get()?.state ?? null;
+
+/** Records a cursor for each of the session's files not in `known`; returns the new ones' paths. */
+function addNew(db: Db, sessionId: string, main: string, known: readonly KnownRow[]): string[] {
+  const paths = new Set(known.map((r) => r.path));
+  const fresh = [
+    { path: main, agentId: null as string | null },
+    ...subagentFiles(main, sessionId),
+  ].filter((f) => !paths.has(f.path));
+  if (fresh.length > 0) {
+    db.insert(t.transcripts)
+      .values(fresh.map((f) => ({ path: f.path, sessionId, agentId: f.agentId })))
+      .onConflictDoNothing()
+      .run();
+  }
+  return fresh.map((f) => f.path);
+}
+
 /**
  * Finds the session's transcript and its subagents' and records a cursor for
  * any not seen before. Returns the cursors, the session's own first; none
  * when there is no transcript on this machine.
  */
-export function discover(db: Db, sessionId: string, cwd: string | null): TranscriptRow[] {
+export function discover(db: Db, sessionId: string, cwd: string | null): Cursor[] {
   const rows = rowsOf(db, sessionId);
   let main = rows.find((r) => r.agentId === null)?.path ?? null;
   if (main && !existsSync(main)) main = null;
@@ -150,17 +186,7 @@ export function discover(db: Db, sessionId: string, cwd: string | null): Transcr
   // No cursor yet: it is read from the start, which adds all its usage. What was kept of it (a
   // session removed for good that came back, src/core/removed.ts) goes first, or it counts twice.
   if (rows.length === 0) forgetKeptUsage(db, sessionId);
-  const known = new Set(rows.map((r) => r.path));
-  const fresh = [
-    { path: main, agentId: null as string | null },
-    ...subagentFiles(main, sessionId),
-  ].filter((f) => !known.has(f.path));
-  if (fresh.length === 0) return rows;
-  db.insert(t.transcripts)
-    .values(fresh.map((f) => ({ path: f.path, sessionId, agentId: f.agentId })))
-    .onConflictDoNothing()
-    .run();
-  return rowsOf(db, sessionId);
+  return addNew(db, sessionId, main, rows).length === 0 ? rows : rowsOf(db, sessionId);
 }
 
 function headOf(path: string): string | null {
@@ -191,13 +217,13 @@ const statOf = (path: string): Stats | null => {
  * Whether the file holds bytes not read yet. An unfinished last line does not
  * count while the file is unchanged since a read reached its end.
  */
-function behind(row: TranscriptRow, st: Stats): boolean {
+function behind(row: Cursor, st: Stats): boolean {
   if (row.byteOffset >= st.size) return false;
   return !(st.size === row.size && Math.trunc(st.mtimeMs) === row.mtime);
 }
 
 /** Whether the file is no longer the one the cursor was made for: shorter, or other first bytes. */
-function replaced(row: TranscriptRow, st: Stats): boolean {
+function replaced(row: Cursor, st: Stats): boolean {
   if (st.size < row.byteOffset) return true;
   if (!row.head) return false;
   const head = headOf(row.path);
@@ -211,14 +237,20 @@ export interface StepResult {
   /** Every transcript of the session has been read to its end. */
   done: boolean;
   bytes: number;
+  /** What was read is forgotten: all the session's transcripts are read again from the start. */
+  again?: boolean;
 }
 
-/** Reads the next piece of the first transcript of the session that has unread bytes. */
+/**
+ * Reads the next piece of the first transcript of the session that has unread bytes. `only`: the
+ * files to look at, when the caller knows that the session's others have been read to their end.
+ */
 export function indexStep(
   db: Db,
   sessionId: string,
   cwd: string | null,
   limits: Limits = DEFAULT_LIMITS,
+  only?: ReadonlySet<string>,
 ): StepResult {
   const version = storedVersion(db, sessionId);
   if (version !== null && version !== PARSER_VERSION) {
@@ -226,10 +258,10 @@ export function indexStep(
     const known = rowsOf(db, sessionId).find((r) => r.agentId === null)?.path;
     const readable = (known && existsSync(known)) || locateTranscript(sessionId, cwd) !== null;
     resetActivity(db, sessionId, { history: readable });
-    return { stored: true, done: false, bytes: 0 };
+    return { stored: true, done: false, bytes: 0, again: true };
   }
-  let rows = rowsOf(db, sessionId);
-  if (rows.length === 0) rows = discover(db, sessionId, cwd);
+  let rows = rowsOf(db, sessionId, only);
+  if (rows.length === 0 && !only) rows = discover(db, sessionId, cwd);
   for (const row of rows) {
     const st = statOf(row.path);
     if (!st) continue;
@@ -240,7 +272,7 @@ export function indexStep(
     ) {
       resetActivity(db, sessionId);
       discover(db, sessionId, cwd);
-      return { stored: true, done: false, bytes: 0 };
+      return { stored: true, done: false, bytes: 0, again: true };
     }
     if (!behind(row, st)) continue;
     return readPiece(db, row, st, cwd, limits);
@@ -248,14 +280,8 @@ export function indexStep(
   return { stored: false, done: true, bytes: 0 };
 }
 
-function readPiece(
-  db: Db,
-  row: TranscriptRow,
-  st: Stats,
-  cwd: string | null,
-  limits: Limits,
-): StepResult {
-  const state = loadState(row.state);
+function readPiece(db: Db, row: Cursor, st: Stats, cwd: string | null, limits: Limits): StepResult {
+  const state = loadState(stateOf(db, row.path));
   const extractor = new Extractor(state, { agentId: row.agentId, cwd });
   const handle = (line: Buffer) => {
     if (line.length === 0) return;
@@ -380,7 +406,7 @@ interface FileLook {
  * SETTLED_LOOK_MS instead of on every live look: live sessions keep dozens of
  * finished subagents' transcripts, and a stat of each every few seconds is
  * most of what an idle browser would cost. Any other change to the session
- * reads all its transcripts anyway.
+ * has all its transcripts looked at anyway.
  */
 const SETTLED_MS = 10 * 60_000;
 const SETTLED_LOOK_MS = 60_000;
@@ -390,21 +416,22 @@ const statMark = (path: string): string => {
   return st ? `${st.size}:${Math.trunc(st.mtimeMs)}` : '-';
 };
 
-type MarkRow = Pick<TranscriptRow, 'path' | 'agentId'>;
+type KnownRow = Pick<Cursor, 'path' | 'agentId'>;
 
 /**
  * What a live session's files look like now: the session's own row (Claude
  * Code updates it as the session moves), each known transcript's size and
  * time, and the times of the folders new transcripts appear in. Anything
  * written changes it. `seen` holds the last look at each transcript; this
- * look goes into `looks`.
+ * look goes into `looks`. `all`: the settled transcripts are looked at too.
  */
 function liveMark(
   session: { id: string; cwd: string | null; status: string | null; updatedAt: number | null },
-  rows: readonly MarkRow[],
+  rows: readonly KnownRow[],
   seen: ReadonlyMap<string, FileLook>,
   looks: Map<string, FileLook>,
   now: number,
+  all: boolean,
 ): string {
   const parts = [`${session.status}:${session.updatedAt}:${session.cwd}:${rows.length}`];
   const main = rows.find((r) => r.agentId === null)?.path;
@@ -420,6 +447,7 @@ function liveMark(
     const before = seen.get(row.path);
     let look = before;
     const settled =
+      !all &&
       row.agentId !== null &&
       before !== undefined &&
       now - before.changedAt >= SETTLED_MS &&
@@ -442,6 +470,14 @@ function liveMark(
   }
   for (const folder of folders) parts.push(`${folder}/=${statMark(folder)}`);
   return parts.join('\n');
+}
+
+/** What the next steps of a live session read to its end once look at, instead of everything. */
+interface LiveTodo {
+  /** Its transcripts with a cursor, as the last live look found them. */
+  known: readonly KnownRow[];
+  /** Those that changed since that read. */
+  changed: Set<string>;
 }
 
 export interface IndexRun {
@@ -520,6 +556,11 @@ export class Indexer {
   readonly #liveRead = new Map<string, string>();
   /** The mark of each live session queued, taken before its read began. */
   readonly #liveQueued = new Map<string, string>();
+  /**
+   * Live sessions read to their end by live steps: the next ones look only at the transcripts that
+   * changed since. One not here has all of them looked at.
+   */
+  readonly #todo = new Map<string, LiveTodo>();
   /** The live transcripts as the last live look saw them. */
   #looks = new Map<string, FileLook>();
   #backlog: string[] | null = null;
@@ -655,11 +696,12 @@ export class Indexer {
       .all();
     const ids = new Set(live.map((s) => s.id));
     for (const id of this.#liveRead.keys()) if (!ids.has(id)) this.#liveRead.delete(id);
+    for (const id of this.#todo.keys()) if (!ids.has(id)) this.#todo.delete(id);
     if (live.length === 0) {
       this.#looks.clear();
       return;
     }
-    const paths = new Map<string, MarkRow[]>();
+    const paths = new Map<string, KnownRow[]>();
     for (const row of this.#db
       .select({
         path: t.transcripts.path,
@@ -675,13 +717,22 @@ export class Indexer {
     }
     const looks = new Map<string, FileLook>();
     const now = Date.now();
-    const marks = live.map((s) => ({
-      s,
-      mark: liveMark(s, paths.get(s.id) ?? [], this.#looks, looks, now),
-    }));
+    const before = this.#looks;
+    const marks = live.map((s) => {
+      const rows = paths.get(s.id) ?? [];
+      const mark = liveMark(s, rows, before, looks, now, false);
+      if (this.#liveRead.get(s.id) === mark) return { s, rows, mark };
+      return { s, rows, mark: liveMark(s, rows, before, looks, now, true) };
+    });
     this.#looks = looks;
-    for (const { s, mark } of marks) {
+    for (const { s, rows, mark } of marks) {
       if (this.#liveRead.get(s.id) === mark) continue;
+      const todo = this.#todo.get(s.id);
+      if (todo) {
+        todo.known = rows;
+        for (const { path } of rows)
+          if (before.get(path)?.mark !== looks.get(path)?.mark) todo.changed.add(path);
+      }
       this.#liveQueued.set(s.id, mark);
       this.#finished.delete(s.id);
       this.#discovered.delete(s.id); // new subagent files may have appeared
@@ -747,15 +798,32 @@ export class Indexer {
     );
   }
 
-  /** One step; true when the session has been read to its end. */
-  #step(sessionId: string, cwd: string | null): boolean {
+  /**
+   * Finds the session's transcripts. A live one's new files are found next to those the last look
+   * had, without asking the store again.
+   */
+  #discover(sessionId: string, cwd: string | null, todo: LiveTodo | undefined): void {
+    const main = todo?.known.find((r) => r.agentId === null)?.path;
+    if (todo && main && existsSync(main)) {
+      for (const path of addNew(this.#db, sessionId, main, todo.known)) todo.changed.add(path);
+    } else {
+      if (todo) this.#todo.delete(sessionId);
+      discover(this.#db, sessionId, cwd);
+    }
+    this.#discovered.add(sessionId);
+  }
+
+  /** One step; true when the session has been read to its end. `live`: only what changed. */
+  #step(sessionId: string, cwd: string | null, live = false): boolean {
     this.#steps++;
     try {
-      if (!this.#discovered.has(sessionId)) {
-        discover(this.#db, sessionId, cwd);
-        this.#discovered.add(sessionId);
-      }
-      const result = indexStep(this.#db, sessionId, cwd, this.#limits);
+      if (!this.#discovered.has(sessionId))
+        this.#discover(sessionId, cwd, live ? this.#todo.get(sessionId) : undefined);
+      const only = live ? this.#todo.get(sessionId)?.changed : undefined;
+      const result = indexStep(this.#db, sessionId, cwd, this.#limits, only);
+      if (result.again) this.#todo.delete(sessionId);
+      else if (result.done && live)
+        this.#todo.set(sessionId, { known: [], changed: new Set<string>() });
       if (result.stored) this.#untold.add(sessionId);
       if (result.done && this.#untold.has(sessionId)) this.#finishedUntold.add(sessionId);
       if (result.stored || result.done) this.#plan();
@@ -770,7 +838,9 @@ export class Indexer {
     try {
       for (let next = this.#next(); next && !this.#stopped; next = this.#next()) {
         const [id, priority] = next;
-        const done = timed('indexer step', () => this.#step(id, this.#cwdOf(id)));
+        const done = timed('indexer step', () =>
+          this.#step(id, this.#cwdOf(id), priority === LIVE),
+        );
         if (done) {
           this.#queue.delete(id);
           const mark = this.#liveQueued.get(id);
