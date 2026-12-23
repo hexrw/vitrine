@@ -6,10 +6,12 @@
 // first answer counts. One card for the chat, To do and the Activity panel. The Master page shows
 // it on an answer card with the master's suggestion as a note, and routes the owner's choice
 // through its own press (onAnswer). A request from the Agent SDK (`source`, docs/chat.md) is the
-// same card: only pages answer it, so nothing on it speaks of a terminal (lib/chat-cards.ts).
-import type { ChatAnswer, ChatRequest, ChatRequestEnd } from '@shared/types';
+// same card: only pages answer it, so nothing on it speaks of a terminal (lib/chat-cards.ts). On a
+// phone the chat draws it in a sheet (card-sheet.tsx): its actions (CardActions) stand in the
+// sheet's footer, its options are rows.
+import type { AskedQuestion, ChatAnswer, ChatRequest, ChatRequestEnd } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, CircleSlash } from 'lucide-react';
+import { Check, Circle, CircleDot, CircleSlash, Square, SquareCheck } from 'lucide-react';
 import { createContext, type ReactNode, useContext, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { answerRequest, chatRequestsQuery, keepRequest } from '@/api/chat';
@@ -19,9 +21,10 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { CardFrame } from '@/features/conversation/card-frame';
+import { CardActions, CardFrame, useInCardSheet } from '@/features/conversation/card-frame';
 import { toastFailure } from '@/features/errors/toast-failure';
 import Markdown from '@/features/session/insights/markdown';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import {
   type AnswerDraft,
   answersOf,
@@ -192,6 +195,8 @@ function AutoLine({
 }) {
   const [now, setNow] = useState(() => Date.now());
   const [kept, setKept] = useState(false);
+  // The sheet's head counts down already.
+  const counted = useInCardSheet();
   const counting = Boolean(request.auto);
   useEffect(() => {
     if (!counting) return;
@@ -221,8 +226,13 @@ function AutoLine({
       className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg bg-card px-2.5 py-1.5 text-xs"
     >
       <span className="min-w-0 flex-1">
-        <span className="font-medium tabular-nums">{CARD.auto.in(left)}</span>
-        <span className="text-muted-foreground"> · {CARD.auto.rule[request.auto.rule]}</span>
+        {!counted && (
+          <>
+            <span className="font-medium tabular-nums">{CARD.auto.in(left)}</span>
+            <span className="text-muted-foreground"> · </span>
+          </>
+        )}
+        <span className="text-muted-foreground">{CARD.auto.rule[request.auto.rule]}</span>
       </span>
       <Button size="xs" disabled={pending} onClick={onAccept}>
         {CARD.auto.now}
@@ -236,6 +246,7 @@ function AutoLine({
 
 function PermissionCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
+  const inSheet = useInCardSheet();
   // The Agent SDK asks for a card that leads with Deny.
   const no = request.defaultToNo === true;
   const allow = (
@@ -259,7 +270,13 @@ function PermissionCard({ request }: { request: ChatRequest }) {
     <Frame request={request}>
       <AutoLine request={request} pending={pending} onAccept={() => void send({ kind: 'allow' })} />
       {request.target && (
-        <pre className="max-h-40 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-card px-2.5 py-2 font-mono text-[0.75rem] leading-[1.45] [overflow-wrap:anywhere]">
+        <pre
+          className={cn(
+            'max-h-40 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-card px-2.5 py-2 font-mono text-[0.75rem] leading-[1.45] [overflow-wrap:anywhere]',
+            // The sheet scrolls, not a box inside it.
+            inSheet && 'max-h-none',
+          )}
+        >
           {request.target}
         </pre>
       )}
@@ -268,7 +285,7 @@ function PermissionCard({ request }: { request: ChatRequest }) {
           {request.detail}
         </p>
       )}
-      <div className="flex flex-wrap items-start gap-2">
+      <CardActions className="flex flex-wrap items-start gap-2">
         {no ? (
           <>
             {deny}
@@ -280,7 +297,7 @@ function PermissionCard({ request }: { request: ChatRequest }) {
             {deny}
           </>
         )}
-      </div>
+      </CardActions>
       {request.suggestions.length > 0 && (
         <ul className="grid gap-1.5">
           {request.suggestions.map((s) => {
@@ -291,7 +308,7 @@ function PermissionCard({ request }: { request: ChatRequest }) {
                   variant="secondary"
                   size="sm"
                   disabled={pending}
-                  className="h-auto min-h-8 max-w-full justify-start whitespace-normal py-1.5 text-left"
+                  className="h-auto min-h-8 max-w-full justify-start whitespace-normal py-1.5 text-left phone:w-full"
                   onClick={() => void send({ kind: 'always', suggestion: s.index })}
                 >
                   <span className="grid min-w-0 text-left">
@@ -316,8 +333,39 @@ function PermissionCard({ request }: { request: ChatRequest }) {
 const described = (o: { label: string; description: string | null }) =>
   Boolean(o.description && o.description.trim().toLowerCase() !== o.label.trim().toLowerCase());
 
+/**
+ * An option on a phone: a row the width of the card with its mark, its label and what it means
+ * beneath it, since nothing hovers there.
+ */
+const ROW = 'min-h-11 w-full justify-start gap-2.5 px-3 py-2.5 text-left';
+function OptionRow({
+  option: o,
+  chosen,
+  several,
+}: {
+  option: AskedQuestion['options'][number];
+  chosen: boolean;
+  several: boolean;
+}) {
+  const Mark = several ? (chosen ? SquareCheck : Square) : chosen ? CircleDot : Circle;
+  return (
+    <>
+      <Mark aria-hidden="true" className="mt-0.5 size-4 shrink-0 self-start" />
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="[overflow-wrap:anywhere]">{o.label}</span>
+        {described(o) && (
+          <span className="font-normal text-xs opacity-80 [overflow-wrap:anywhere]">
+            {o.description}
+          </span>
+        )}
+      </span>
+    </>
+  );
+}
+
 function QuestionCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
+  const phone = usePhoneLayout();
   const questions = request.questions ?? [];
   const [drafts, setDrafts] = useState<AnswerDraft[]>(() =>
     questions.map(() => ({ chosen: [], own: '' })),
@@ -350,16 +398,24 @@ function QuestionCard({ request }: { request: ChatRequest }) {
                 onValueChange={(value) =>
                   set(i, { chosen: value.filter((v) => labels.includes(v)) })
                 }
-                className="flex flex-wrap justify-start"
+                className={cn('flex flex-wrap justify-start', phone && 'w-full')}
               >
                 {q.options.map((o) => (
                   <ToggleGroupItem
                     key={o.label}
                     value={o.label}
                     title={o.description ?? undefined}
-                    className={CHOICE}
+                    className={cn(CHOICE, phone && ROW)}
                   >
-                    {o.label}
+                    {phone ? (
+                      <OptionRow
+                        option={o}
+                        chosen={draft.chosen.includes(o.label)}
+                        several={true}
+                      />
+                    ) : (
+                      o.label
+                    )}
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
@@ -372,21 +428,25 @@ function QuestionCard({ request }: { request: ChatRequest }) {
                 aria-label={q.question}
                 value={draft.chosen[0] ?? ''}
                 onValueChange={(value) => set(i, { chosen: value ? [value] : [], own: '' })}
-                className="flex flex-wrap justify-start"
+                className={cn('flex flex-wrap justify-start', phone && 'w-full')}
               >
                 {q.options.map((o) => (
                   <ToggleGroupItem
                     key={o.label}
                     value={o.label}
                     title={o.description ?? undefined}
-                    className={CHOICE}
+                    className={cn(CHOICE, phone && ROW)}
                   >
-                    {o.label}
+                    {phone ? (
+                      <OptionRow option={o} chosen={draft.chosen[0] === o.label} several={false} />
+                    ) : (
+                      o.label
+                    )}
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
             )}
-            {q.options.some((o) => described(o)) && (
+            {!phone && q.options.some((o) => described(o)) && (
               <ul className="grid gap-0.5 text-muted-foreground text-xs">
                 {q.options
                   .filter((o) => described(o))
@@ -412,7 +472,7 @@ function QuestionCard({ request }: { request: ChatRequest }) {
           </fieldset>
         );
       })}
-      <div className="flex flex-wrap items-start gap-2">
+      <CardActions className="flex flex-wrap items-start gap-2">
         <Button
           size="sm"
           disabled={pending || answers === null}
@@ -425,7 +485,7 @@ function QuestionCard({ request }: { request: ChatRequest }) {
           pending={pending}
           onDeny={(message) => void send({ kind: 'deny', message: message || null })}
         />
-      </div>
+      </CardActions>
     </Frame>
   );
 }
@@ -433,14 +493,21 @@ function QuestionCard({ request }: { request: ChatRequest }) {
 function PlanCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
   const [mode, setMode] = useState<(typeof PLAN_MODES)[number]>('auto');
+  const inSheet = useInCardSheet();
   return (
     <Frame request={request}>
       {request.plan && (
-        <div className="max-h-72 min-w-0 overflow-auto rounded-lg bg-card px-3 py-2">
+        <div
+          className={cn(
+            'max-h-72 min-w-0 overflow-auto rounded-lg bg-card px-3 py-2',
+            inSheet && 'max-h-none',
+          )}
+        >
           <Markdown text={request.plan} />
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* With the actions, so what Approve leads to is in view beside it. */}
+      <CardActions className="flex flex-wrap items-center gap-2">
         <span className="text-muted-foreground text-xs">{CARD.thenMode}</span>
         <ToggleGroup
           type="single"
@@ -461,8 +528,8 @@ function PlanCard({ request }: { request: ChatRequest }) {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-      </div>
-      <div className="flex flex-wrap items-start gap-2">
+      </CardActions>
+      <CardActions className="flex flex-wrap items-start gap-2">
         <Button size="sm" disabled={pending} onClick={() => void send({ kind: 'approve', mode })}>
           {pending ? (
             <Spinner className="size-3" aria-hidden="true" />
@@ -479,7 +546,7 @@ function PlanCard({ request }: { request: ChatRequest }) {
           confirm={CARD.sendBack}
           onDeny={(message) => void send({ kind: 'keep-planning', message })}
         />
-      </div>
+      </CardActions>
     </Frame>
   );
 }

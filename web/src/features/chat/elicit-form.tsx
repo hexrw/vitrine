@@ -2,7 +2,8 @@
 // then a field for each thing it asks, a box for a JSON answer when its form cannot be drawn, or
 // the address it asks to have opened. Send (or Done), Decline and Cancel are the Agent SDK's
 // accept, decline and cancel. Where the session daemon declines it by itself (an older one, or one
-// out of the server's reach), the time left shows.
+// out of the server's reach), the time left shows. In a phone's sheet its buttons stand in the
+// footer, outside the form, which Send names.
 import { NO_EXPIRY } from '@shared/elicitation';
 import type { ChatAnswer, ChatElicitation, ChatRequest, ElicitField } from '@shared/types';
 import { ExternalLink } from 'lucide-react';
@@ -20,6 +21,7 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { CardActions } from '@/features/conversation/card-frame';
 import { elicitDraft, elicitForm, elicitJson, elicitSecondsLeft } from '@/lib/elicitation';
 import { CARD } from '@/lib/glossary-chat';
 
@@ -182,13 +184,14 @@ export function ElicitForm({
   const url = asked.mode === 'url';
   const form = asked.fields ? elicitForm(asked.fields, draft) : null;
   const content = form ? form.content : elicitJson(json);
+  const id = useId();
   const send = (event: FormEvent) => {
     event.preventDefault();
     if (pending || content === null) return;
     onAnswer({ kind: 'elicit', action: 'accept', ...(url ? {} : { content }) });
   };
   return (
-    <form noValidate onSubmit={send} className="grid min-w-0 gap-3">
+    <form id={id} noValidate onSubmit={send} className="grid min-w-0 gap-3">
       {asked.message && (
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{asked.message}</p>
       )}
@@ -218,9 +221,9 @@ export function ElicitForm({
         </div>
       )}
       {until !== NO_EXPIRY && <TimeLeft until={until} />}
-      <div className="flex flex-wrap items-start gap-2">
+      <CardActions className="flex flex-wrap items-start gap-2">
         {(!url || asked.url) && (
-          <Button type="submit" size="sm" disabled={pending || content === null}>
+          <Button type="submit" form={id} size="sm" disabled={pending || content === null}>
             {pending && <Spinner className="size-3" aria-hidden="true" />}
             {url ? WORDS.done : WORDS.send}
           </Button>
@@ -245,7 +248,7 @@ export function ElicitForm({
         >
           {WORDS.cancel}
         </Button>
-      </div>
+      </CardActions>
     </form>
   );
 }

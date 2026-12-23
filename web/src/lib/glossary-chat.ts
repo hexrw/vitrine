@@ -570,6 +570,30 @@ export const ASKED = {
   title: (n: number) => (n === 1 ? 'The session asks you' : `The session asks you ${n} questions`),
 } as const;
 
+/**
+ * What waits on the owner, on a phone: the card in a sheet over the conversation, and the line above
+ * the box while it is put away (lib/card-sheet.ts).
+ */
+export const CARD_SHEET = {
+  /** The line, by what waits; any other request goes by its card's heading. */
+  questions: (n: number) => (n === 1 ? 'A question waits' : `${n} questions wait`),
+  plan: 'A plan waits for you',
+  /** A request lost to a restart: only the terminal can answer it. */
+  lost: 'Claude waits in the terminal',
+  andMore: (what: string, n: number) => `${what}, and ${n} more`,
+  /** How long it has waited. */
+  minutes: (n: number) => `${n} min`,
+  hours: (n: number) => `${n} h`,
+  days: (n: number) => `${n} d`,
+  later: 'Later',
+  laterHint: 'Puts this away unanswered. A line above the message box brings it back.',
+  /** The line's hint. */
+  open: 'Opens it again',
+  previous: 'Previous one',
+  next: 'Next one',
+  nth: (i: number, n: number) => `${i} of ${n}`,
+} as const;
+
 export const NEXT = {
   carries: (n: number) => `Your next prompt carries ${plural(n, 'answer', 'answers')}`,
   how: 'Vitrine adds them to what you send next, as context Claude reads once; then they show under your prompt in the conversation.',

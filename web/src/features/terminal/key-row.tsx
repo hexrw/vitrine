@@ -6,10 +6,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { SheetEntries, SheetMenu } from '@/components/sheet-menu';
 import { Button } from '@/components/ui/button';
+import { useKeyboardInset } from '@/hooks/use-visible-page';
 import { KEY_ROW, PHONE_FIT } from '@/lib/glossary-terminal';
 import type { FitState } from '@/lib/phone-fit';
 import {
-  keyboardInset,
   REPEAT_DELAY,
   REPEAT_EVERY,
   ROW_KEYS,
@@ -19,31 +19,6 @@ import {
   type SheetId,
   sheetEntries,
 } from '@/lib/phone-keys';
-
-/** How far the on-screen keyboard covers the page from below, as the visual viewport says. */
-function useKeyboardInset(): number {
-  const [inset, setInset] = useState(0);
-  useEffect(() => {
-    const view = window.visualViewport;
-    if (!view) return;
-    const check = () =>
-      setInset(
-        keyboardInset(
-          document.documentElement.clientHeight,
-          view.height * view.scale,
-          view.offsetTop,
-        ),
-      );
-    check();
-    view.addEventListener('resize', check);
-    view.addEventListener('scroll', check);
-    return () => {
-      view.removeEventListener('resize', check);
-      view.removeEventListener('scroll', check);
-    };
-  }, []);
-  return inset;
-}
 
 const BY_ID = new Map<RowKey, RowEntry>([...ROW_KEYS, ...SHEET_KEYS].map((e) => [e.id, e]));
 

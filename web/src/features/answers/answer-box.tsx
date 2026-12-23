@@ -17,8 +17,10 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { CardActions, useInCardSheet } from '@/features/conversation/card-frame';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
+import { phoneNow } from '@/hooks/use-phone';
 import { loadQuestionRich } from '@/lazy';
 import { type AnswerButton, type AnswerPlan, answerPlan, enterMeans } from '@/lib/answers';
 import { ANSWER, QUESTION_CARD } from '@/lib/glossary-todo';
@@ -56,8 +58,9 @@ export interface AnswerComposerProps {
   explain?: (choice: ChoiceView) => ReactNode;
 }
 
+// On a phone an option is a row the width of the card, its words wrapped.
 const OPTION_BUTTON =
-  'h-auto min-h-8 whitespace-normal py-1 text-left aria-pressed:border-primary aria-pressed:bg-primary/10';
+  'h-auto min-h-8 whitespace-normal py-1 text-left aria-pressed:border-primary aria-pressed:bg-primary/10 phone:w-full phone:shrink phone:justify-start phone:py-2.5 phone:[overflow-wrap:anywhere]';
 
 /** An option with its tooltip (hover and focus), its explanation one press away. */
 function ChoiceRow({
@@ -151,6 +154,12 @@ export function AnswerComposer({
     if (!button || !ready) return;
     onSend(answer, button);
   };
+  // An option goes into the field, which takes the focus to add to it; not on a phone, where that
+  // would bring the keyboard up over the card.
+  const fill = (option: string) => {
+    setText(option);
+    if (!phoneNow()) field.current?.focus();
+  };
   const notes = [plan.note, extraNote].filter(Boolean);
   const rows = choices && choices.length === options.length ? choices : null;
   return (
@@ -168,7 +177,7 @@ export function AnswerComposer({
                 explain={explain}
                 control={(tip) =>
                   multiple ? (
-                    <Label className="min-h-8 w-fit max-w-full cursor-pointer gap-2 font-normal leading-5">
+                    <Label className="min-h-8 w-fit max-w-full cursor-pointer gap-2 font-normal leading-5 phone:min-h-11 phone:w-full phone:rounded-lg phone:border phone:px-3 phone:py-2">
                       <Checkbox
                         checked={picked.includes(choice.label)}
                         disabled={pending}
@@ -194,10 +203,8 @@ export function AnswerComposer({
                       aria-describedby={tip}
                       disabled={pending}
                       onClick={() => {
-                        if (fills) {
-                          setText(choice.label);
-                          field.current?.focus();
-                        } else setPicked([choice.label]);
+                        if (fills) fill(choice.label);
+                        else setPicked([choice.label]);
                       }}
                       className={OPTION_BUTTON}
                     >
@@ -221,10 +228,7 @@ export function AnswerComposer({
               size="sm"
               aria-pressed={text.trim() === option}
               disabled={pending}
-              onClick={() => {
-                setText(option);
-                field.current?.focus();
-              }}
+              onClick={() => fill(option)}
               className={OPTION_BUTTON}
             >
               {option}
@@ -250,7 +254,7 @@ export function AnswerComposer({
           className="max-h-60 min-h-9 resize-none bg-background py-1.5"
         />
       )}
-      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
+      <CardActions className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
         {freeText && (
           <p id={keysId} className="mr-auto text-muted-foreground text-xs pointer-coarse:sr-only">
             {ANSWER.keys}
@@ -271,7 +275,7 @@ export function AnswerComposer({
             <span className="sr-only">. {button.hint}</span>
           </Button>
         ))}
-      </div>
+      </CardActions>
       {notes.length > 0 && (
         <p id={noteId} className="text-waiting-ink text-xs">
           {notes.join(' ')}
@@ -293,10 +297,13 @@ function WaitLine({ until }: { until: number | null | undefined }) {
     return () => clearInterval(timer);
   }, [until]);
   const left = secondsLeft(until, now);
+  // The phone's sheet counts down in its head.
+  const counted = useInCardSheet();
   if (left === null) return null;
   return (
     <p data-question-wait="" className="font-medium text-waiting-ink text-xs">
-      {QUESTION_CARD.waiting} · {QUESTION_CARD.left(clock(left))}
+      {QUESTION_CARD.waiting}
+      {!counted && ` · ${QUESTION_CARD.left(clock(left))}`}
     </p>
   );
 }
