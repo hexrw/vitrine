@@ -3,7 +3,7 @@
 // caller away from the Mac, and the endpoint the dialog and Settings read. A fake daemon on a
 // socket answers hello and create and records what reached it; nothing runs claude.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
@@ -28,6 +28,13 @@ const TOKEN = 'start-options-token';
 const BOARD = 'start-options-board';
 const work = join(root, 'work');
 mkdirSync(work, { recursive: true });
+// A Claude folder of its own, which trusts `work`: a start through the Agent SDK reads that.
+process.env.CLAUDE_CONFIG_DIR = join(root, 'claude');
+mkdirSync(join(root, 'claude'));
+writeFileSync(
+  join(root, 'claude', '.claude.json'),
+  JSON.stringify({ projects: { [realpathSync(work)]: { hasTrustDialogAccepted: true } } }),
+);
 
 let features: string[] = [];
 let created: CreateParams[] = [];
@@ -213,8 +220,10 @@ describe('what a session runs in', () => {
     features = [...features, SDK_FEATURE];
     expect((await create({ backing: 'chat' })).status).toBe(201);
     expect(created.at(-1)).toMatchObject({ backing: 'chat' });
-    // startBacking alone changes no create.
+    // None asked for: startBacking says.
     expect((await create({})).status).toBe(201);
+    expect(created.at(-1)).toMatchObject({ backing: 'chat' });
+    expect((await create({ backing: 'terminal' })).status).toBe(201);
     expect(created.at(-1)).not.toHaveProperty('backing');
   });
 
