@@ -548,7 +548,7 @@ describe('a session through the Agent SDK', () => {
     expect((await call('hello', {})).features).toContain('sdk-switch');
     const cwd = folder('sdk-switch');
     writeFileSync(join(cwd, '.box'), '');
-    const session = await call('create', { cwd, title: 'Switch' });
+    const session = await call('create', { cwd, title: 'Switch', model: 'sonnet' });
     const { id } = session;
     const sid = await reportedId(session);
     const idle = () =>
@@ -574,7 +574,10 @@ describe('a session through the Agent SDK', () => {
     expect(there).toMatchObject({ backing: 'chat', state: 'running', claudeSessionId: sid });
     expect(there.pid !== session.pid && there.pid !== null && isAlive(there.pid)).toBe(true);
     expect(session.pid !== null && isAlive(session.pid)).toBe(false);
-    expect(JSON.parse(read(join(cwd, 'sdk.options.json'))).resume).toBe(sid);
+    expect(JSON.parse(read(join(cwd, 'sdk.options.json')))).toMatchObject({
+      resume: sid,
+      model: 'sonnet',
+    });
 
     const v = await watch(id, { view: 'sdk', since: 0 });
     await until(() => v.messages.some((m) => m.t === 'sdk-state'), 'the state');
@@ -588,7 +591,7 @@ describe('a session through the Agent SDK', () => {
     const back = await call('get', { id });
     expect(back).toMatchObject({ backing: 'terminal', state: 'running', claudeSessionId: sid });
     await until(
-      () => read(join(cwd, 'claude.args')).trim() === `--resume\n${sid}`,
+      () => read(join(cwd, 'claude.args')).trim() === `--resume\n${sid}\n--model\nsonnet`,
       'claude to resume it',
     );
     await idle();

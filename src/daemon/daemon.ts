@@ -361,6 +361,8 @@ export class SessionDaemon {
   readonly #wakeErrors = new Map<string, string>();
   /** The sessions through the Agent SDK. */
   readonly #sdk: SdkSessions;
+  /** The model named for each session's running process; none: Claude Code's own default. */
+  readonly #models = new Map<string, string>();
   /** Moves a session from one kind to the other; what starts or stops one waits for it. */
   readonly #switch: KindSwitch;
   /** The prompt being typed into each terminal, and the rest after it: the next waits for both. */
@@ -424,7 +426,11 @@ export class SessionDaemon {
         this.#wakeErrors.delete(row.id);
         if (!this.#stopping) this.#announce(row);
       },
-      start: (id) => this.#enqueue(id).catch((error: unknown) => this.#wakeFailed(id, error)),
+      // A wake starts with the default model again; the other kind goes on with the one it had.
+      start: (id) =>
+        this.#enqueue(id, { model: this.#models.get(id) ?? null }).catch((error: unknown) =>
+          this.#wakeFailed(id, error),
+        ),
       log: this.#log,
     });
   }
@@ -773,7 +779,14 @@ export class SessionDaemon {
       if (!ref) throw new HostedError('give a session id');
       return findHosted(this.db, ref).id;
     };
-    if (isSdkCall(method)) return this.#sdk.call(method, id(), p);
+    if (isSdkCall(method)) {
+      const to = id();
+      const said = await this.#sdk.call(method, to, p);
+      if (method === 'sdkControl' && p.method === 'setModel' && 'ok' in said && said.ok) {
+        this.#named(to, Array.isArray(p.args) ? p.args[0] : null);
+      }
+      return said;
+    }
     switch (method as Method) {
       case 'hello':
         return this.hello();
@@ -1002,6 +1015,7 @@ export class SessionDaemon {
     }
     rt.shell = plan.how === 'shell' ? { pid, replaced: false, looking: false } : null;
     const now = Date.now();
+    this.#named(row.id, opts.model);
     this.#wakeErrors.delete(row.id);
     this.#watched.delete(row.id);
     this.#asking.delete(row.id);
@@ -1034,6 +1048,7 @@ export class SessionDaemon {
     const startOptions = storedStartOptions(row);
     if (!isDir(row.cwd)) throw new HostedError(`the folder ${row.cwd} is gone`, 409);
     const next = await this.#sdk.start(row, { ...opts, startOptions });
+    this.#named(row.id, opts.model);
     this.#wakeErrors.delete(row.id);
     this.#record();
     this.#announce(next);
@@ -1103,6 +1118,7 @@ export class SessionDaemon {
     rt?.term.dispose();
     this.#sdk.forget(id);
     this.#runtimes.delete(id);
+    this.#models.delete(id);
     this.#watched.delete(id);
     this.#asking.delete(id);
     this.#shellWaits.delete(id);
@@ -1208,6 +1224,12 @@ export class SessionDaemon {
 
   #isSdk(id: string): boolean {
     return getHosted(this.db, id)?.backing === 'chat';
+  }
+
+  /** Keeps the model its process was started with, or set to, by name. */
+  #named(id: string, model: unknown): void {
+    if (typeof model === 'string' && model) this.#models.set(id, model);
+    else this.#models.delete(id);
   }
 
   /** Whether the session runs, in a terminal or through the Agent SDK. */

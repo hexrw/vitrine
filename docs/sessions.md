@@ -279,7 +279,7 @@ A session moves from a terminal to the Agent SDK or back with the same record, t
 | No other process runs the Claude session | Claude's live files |
 | Its folder and start options still pass; to the Agent SDK, they are not `bypassPermissions` and it has a Claude session id | The record |
 
-**The order.** Everything is checked, then once more after the look at the background, with nothing awaited from there to the stop. The process is stopped as a stop does it, its viewers told. One write gives the record the new kind, asleep. If it ran, it starts as the new kind through the wake queue, resuming the same id with the start options it keeps, and the answer comes once it runs. A session that sleeps only gets the new kind. A wake, a prompt, a stop or a removal that arrives meanwhile waits for the switch; a second switch is refused.
+**The order.** Everything is checked, then once more after the look at the background, with nothing awaited from there to the stop. The process is stopped as a stop does it, its viewers told. One write gives the record the new kind, asleep. If it ran, it starts as the new kind through the wake queue, resuming the same id with the start options it keeps and the model it was started with by name or set to (`setModel`), and the answer comes once it runs. A session that sleeps only gets the new kind. A wake, a prompt, a stop or a removal that arrives meanwhile waits for the switch; a second switch is refused.
 
 **What a failure leaves:**
 
@@ -289,7 +289,7 @@ A session moves from a terminal to the Agent SDK or back with the same record, t
 | The daemon ends meanwhile | The kind it was, asleep, or the new kind, asleep, once that was written |
 | The start | The new kind, asleep, with the reason in `wakeError` as after any failed wake: it can be woken, or switched back |
 
-**What a switch loses:** permissions granted for the session only, a mode or model changed since the start, and part of the prompt cache on the first switch, since the two kinds do not start Claude Code with the same prompt. Messages still queued and background work would be lost too, so they refuse it.
+**What a switch loses:** permissions granted for the session only, a permission mode changed since the start, a model chosen with `/model` in a terminal that was started with another by name, and part of the prompt cache on the first switch, since the two kinds do not start Claude Code with the same prompt. Messages still queued and background work would be lost too, so they refuse it.
 
 Tests: `tests/sdk-switch.test.ts` (the rules, the order, each failure, without a process), "moves to the Agent SDK and back" in `tests/session-daemon.test.ts`, the route in `tests/sdk-routes.test.ts`.
 
