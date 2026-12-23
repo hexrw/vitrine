@@ -48,10 +48,12 @@ export async function sendAs<T>(
   return result;
 }
 
-/** The first prompt of a session just started: its record exists only once it runs. */
-export function sentFirst(db: Db, target: HostedRow, text: string): void {
+/**
+ * A session just started: who started it, and its first prompt when it has one. Recorded once it
+ * runs, as of `at` (before it was asked to start), and not told: a session's own children are its own.
+ */
+export function sentFirst(db: Db, target: HostedRow, text: string | null, at: number): void {
   const sender = callerFor(db, target);
-  const sending: Sending = { via: 'new', text };
-  recordSend(db, target, sender, sending);
-  tellOwner(db, target, sender, sending);
+  if (!text && sender.by === 'owner') return;
+  recordSend(db, target, sender, text ? { via: 'new', text } : { via: 'start' }, at);
 }

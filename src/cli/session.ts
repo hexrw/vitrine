@@ -365,6 +365,7 @@ async function newCommand(input: Input): Promise<void> {
     ticket: input.str('ticket')?.trim() || null,
     start: !input.flag('no-start'),
   });
+  const askedAt = Date.now();
   const session = await daemon(() =>
     call('create', {
       cwd: folder,
@@ -378,8 +379,8 @@ async function newCommand(input: Input): Promise<void> {
       sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
     }),
   );
-  const started = prompt ? getHosted(open(), session.id) : null;
-  if (prompt && started) sentFirst(open(), started, prompt);
+  const started = getHosted(open(), session.id);
+  if (started) sentFirst(open(), started, prompt, askedAt);
   const pid = session.pid === null ? '' : ` (pid ${session.pid})`;
   console.log(`started ${session.id}${pid} in ${session.cwd}`);
   if (prompt && prompt !== typed) console.log(`starts on the ticket: ${prompt}`);

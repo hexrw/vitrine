@@ -45,10 +45,8 @@ export interface Sending {
   keys?: readonly string[];
 }
 
-/** How much earlier than its send the transcript may date a prompt (two processes' clocks). */
-export const SEND_SLACK_MS = 5_000;
-/** How long after a send its prompt may come into the transcript: queued, it waits for the turn. */
-export const SEND_WINDOW_MS = 2 * 60 * 60_000;
+/** How long after a send its prompt may come into the transcript. */
+export const SEND_WINDOW_MS = 60_000;
 /** The start of a prompt that is hashed: the chat holds a very long one cut. */
 const HASHED_CHARS = 1_000;
 /** Sends read for one answer, newest first. */
@@ -154,7 +152,7 @@ function keysOf(json: string | null): string[] | null {
   }
 }
 
-const VIAS: readonly SessionSendVia[] = ['prompt', 'keys', 'new', 'answer'];
+const VIAS: readonly SessionSendVia[] = ['prompt', 'keys', 'new', 'start', 'answer'];
 
 /** The sends to a Claude session: by its id, or by the record of the terminal it runs in. */
 const sentTo = (db: Db, sessionId: string) => {
@@ -195,8 +193,9 @@ export interface MatchedSend {
 }
 
 /**
- * Which prompt of the transcript each send is, as item id → send: one found before stays with its
- * item; another, oldest first, takes the first prompt of the same words after it that no send has.
+ * Which prompt of the transcript each send is, as item id → send. A send is one prompt at most: one
+ * found before stays with its item; another, oldest first, takes the nearest prompt of the same
+ * words from its own moment to SEND_WINDOW_MS after it that no send has, never one before it.
  */
 export function matchSends<S extends MatchedSend>(
   sends: readonly S[],
@@ -210,13 +209,14 @@ export function matchSends<S extends MatchedSend>(
   if (open.length === 0) return found;
   const hashed = prompts
     .filter((p) => p.at !== null && !found.has(p.id))
-    .map((p) => ({ id: p.id, at: p.at ?? 0, hash: promptHash(p.text) }));
+    .map((p) => ({ id: p.id, at: p.at ?? 0, hash: promptHash(p.text) }))
+    .sort((a, b) => a.at - b.at);
   for (const send of open) {
     const prompt = hashed.find(
       (p) =>
         !found.has(p.id) &&
         p.hash === send.textHash &&
-        p.at >= send.createdAt - SEND_SLACK_MS &&
+        p.at >= send.createdAt &&
         p.at <= send.createdAt + SEND_WINDOW_MS,
     );
     if (prompt) found.set(prompt.id, send);
@@ -265,16 +265,39 @@ export function withSenders(db: Db, sessionId: string, items: ChatItem[]): ChatI
 /** A title inside the notice's own, which holds two. */
 const short = (title: string) => (title.length > 45 ? `${title.slice(0, 44).trimEnd()}…` : title);
 
-const LATEST: Record<SessionSendVia, string> = {
-  prompt: 'a prompt',
-  keys: 'keys',
-  new: 'the first prompt of a session it started',
-  answer: 'an answer to a question',
-};
+/** Whether the sender started the target (`session new`): a session's own children are its own. */
+function startedIt(db: Db, target: Target, sender: Sender): boolean {
+  const from = [
+    ...(sender.hostedId ? [eq(t.sessionSends.fromHostedId, sender.hostedId)] : []),
+    ...(sender.sessionId ? [eq(t.sessionSends.fromSessionId, sender.sessionId)] : []),
+  ];
+  if (from.length === 0) return false;
+  const rows = db
+    .select({ id: t.sessionSends.id })
+    .from(t.sessionSends)
+    .where(
+      and(
+        eq(t.sessionSends.hostedId, target.id),
+        inArray(t.sessionSends.via, ['new', 'start']),
+        eq(t.sessionSends.sender, 'session'),
+        or(...from),
+      ),
+    )
+    .limit(1)
+    .all();
+  return rows.length > 0;
+}
+
+/** What the notice says of the latest send. */
+function latest(sending: Sending): string {
+  if (sending.via === 'keys') return `keys (${keysWords(sending.keys ?? [])})`;
+  return sending.via === 'answer' ? 'an answer to a question' : 'a prompt';
+}
 
 /**
  * Tells the owner that another session typed into this one: one notice per pair of sessions, which
- * counts them. Nothing for the owner's own commands, nor for a session that sends to itself.
+ * counts them. Nothing for the owner's own commands, for a session that sends to itself, nor for
+ * one that sends to a session it started.
  */
 export function tellOwner(
   db: Db,
@@ -283,17 +306,16 @@ export function tellOwner(
   sending: Sending,
   now = Date.now(),
 ): void {
-  if (sender.by !== 'session') return;
+  if (sender.by !== 'session' || startedIt(db, target, sender)) return;
   const to = titleNow(db, target.claudeSessionId);
   const from = sender.title ?? 'A session';
   const into = to ?? target.title ?? 'another session';
-  const keys = sending.via === 'keys' && sending.keys ? ` (${keysWords(sending.keys)})` : '';
   raiseQuietly(
     db,
     {
       kind: 'session-sent',
       title: `“${short(from)}” typed into “${short(into)}”`,
-      body: `By a command. The latest: ${LATEST[sending.via]}${keys}.`,
+      body: `By a command. The latest: ${latest(sending)}.`,
       about:
         to !== null && target.claudeSessionId
           ? { type: 'session', id: target.claudeSessionId }

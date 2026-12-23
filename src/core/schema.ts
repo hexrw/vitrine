@@ -2068,7 +2068,7 @@ export const sessionSends = sqliteTable(
     /** The session it was sent to: its hosted record, and its Claude session then. */
     hostedId: text('hosted_id').notNull().default(''),
     sessionId: text('session_id'),
-    /** The command: prompt, keys, new (a session's first prompt), answer. */
+    /** The command: prompt, keys, new (a session's first prompt), start (none), answer. */
     via: text('via').notNull().default('prompt'),
     /** owner (a shell outside any session), self (the session itself), session (another one). */
     sender: text('sender').notNull().default('session'),

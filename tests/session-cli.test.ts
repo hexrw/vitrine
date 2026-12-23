@@ -224,6 +224,31 @@ describe('vitrine session', () => {
     expect(sendsOf(db, sid)).toHaveLength(2);
   });
 
+  test('a session types into one it started: recorded, the owner not told', async () => {
+    const from = await started('parent');
+    const env = {
+      VITRINE_TERMINAL: from.id,
+      CLAUDE_CODE_SESSION_ID: from.claudeSessionId ?? '',
+    };
+    const made = await vitrine(box, ['session', 'new', folder('child'), '-t', 'child'], { env });
+    expect(made.code).toBe(0);
+    const id = /started (\S+)/.exec(made.out)?.[1] ?? '';
+    const child = await until(
+      async () =>
+        (await listJson()).sessions.find(
+          (s) => s.id === id && s.status === 'idle' && s.claudeSessionId,
+        ),
+      'the child to be ready',
+    );
+    expect((await vitrine(box, ['session', 'prompt', id, 'quote'], { env })).code).toBe(0);
+    expect(sendsOf(db, child.claudeSessionId ?? '').map((s) => [s.via, s.from.title])).toEqual([
+      ['prompt', 'parent'],
+      ['start', 'parent'],
+    ]);
+    const told = listInbox(db).notifications.filter((n) => n.kind === 'session-sent');
+    expect(told.filter((n) => n.fromSession?.id === from.claudeSessionId)).toEqual([]);
+  });
+
   test('wait follows Claude: waiting on the owner, a timeout, and exited', async () => {
     const s = await started('delta');
     await run('session', 'prompt', s.id, 'ask');

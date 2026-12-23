@@ -60,15 +60,17 @@ describe('the sends in the Activity', () => {
     expect(rows.map((r) => (r.entry ? r.entry.at : r.node?.at))).toEqual([30, 20, 15, 10]);
   });
 
-  test('a first prompt, an answer, the session itself, a sender nobody knows', () => {
+  test('a session started, with a prompt and without, an answer, the session itself, a sender nobody knows', () => {
     const entries = sentEntries([
       sent('a', 4, { via: 'new' }),
+      sent('s', 4, { via: 'start' }),
       sent('b', 3, { via: 'answer' }),
       sent('c', 2, { from: self }),
       sent('d', 1, { from: nobody }),
     ]);
     expect(entries.map((e) => [e.title, e.sender])).toEqual([
       ['“Fix the cart” started it with a prompt', 's-cart'],
+      ['“Fix the cart” started it', 's-cart'],
       ['“Fix the cart” sent an answer to its question', 's-cart'],
       ['This session itself sent a prompt', null],
       ['Another session sent a prompt', null],

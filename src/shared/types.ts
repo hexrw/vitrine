@@ -7741,8 +7741,8 @@ export interface SessionSender {
   title: string | null;
 }
 
-/** The command: session prompt, session keys, session new with a first prompt, answer --now. */
-export type SessionSendVia = 'prompt' | 'keys' | 'new' | 'answer';
+/** The command: session prompt, session keys, session new (start: without a first prompt), answer --now. */
+export type SessionSendVia = 'prompt' | 'keys' | 'new' | 'start' | 'answer';
 
 /** A prompt or keys a session sent to a hosted session by command, in that one's Activity. */
 export interface SessionSendRecord {

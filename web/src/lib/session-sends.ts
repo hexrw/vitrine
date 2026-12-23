@@ -24,6 +24,8 @@ function sentTitle(r: SessionSendRecord): string {
       return SENT.keys(who, keysWords(r.keys ?? []));
     case 'new':
       return SENT.first(who);
+    case 'start':
+      return SENT.started(who);
     case 'answer':
       return SENT.answer(who);
     default:

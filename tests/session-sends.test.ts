@@ -180,6 +180,23 @@ describe('which prompt a send is', () => {
     ]);
   });
 
+  test('the same words typed by the owner two minutes later are the owner’s', () => {
+    const found = matchSends([send('a', 'Go on', T0)], [prompt('owner', 'Go on', T0 + 2 * 60_000)]);
+    expect(found.size).toBe(0);
+  });
+
+  test('a send is one prompt at most, the nearest, never one before it', () => {
+    const found = matchSends(
+      [send('a', 'Go on', T0)],
+      [
+        prompt('far', 'Go on', T0 + 30_000),
+        prompt('near', 'Go on', T0 + 2_000),
+        prompt('before', 'Go on', T0 - 1),
+      ],
+    );
+    expect([...found.keys()]).toEqual(['near']);
+  });
+
   test('one found before stays with its item, and nothing is matched past the window', () => {
     const found = matchSends(
       [send('a', 'Go on', T0, 'one'), send('b', 'Stop', T0)],
@@ -279,6 +296,22 @@ describe('the owner’s notice', () => {
     const back = senderOf(db, cart, { VITRINE_TERMINAL: docs.id, CLAUDE_CODE_SESSION_ID: DOCS });
     tellOwner(db, cart, back, { via: 'prompt', text: 'Done' }, T0 + 20);
     expect(listInbox(db).notifications).toHaveLength(2);
+  });
+
+  test('none for a session it started, with a first prompt or without: the record stays', () => {
+    for (const first of [{ via: 'new', text: 'Start here' }, { via: 'start' }] as const) {
+      db.sqlite.exec('DELETE FROM session_sends;');
+      recordSend(db, docs, fromCart(), first, T0);
+      const later = { via: 'prompt', text: 'Go on' } as const;
+      recordSend(db, docs, fromCart(), later, T0 + 1);
+      tellOwner(db, docs, fromCart(), later, T0 + 1);
+      expect(listInbox(db).notifications).toEqual([]);
+      expect(sendsOf(db, DOCS).map((s) => s.via)).toEqual(['prompt', first.via]);
+    }
+    // Another session that types into the same one is told as ever.
+    const other = senderOf(db, docs, { CLAUDE_CODE_SESSION_ID: 'elsewhere-1' });
+    tellOwner(db, docs, other, { via: 'prompt', text: 'Go on' }, T0 + 2);
+    expect(listInbox(db).notifications).toHaveLength(1);
   });
 
   test('none for the owner’s command, nor for a session that sends to itself', () => {

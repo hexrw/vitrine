@@ -33,7 +33,7 @@ Every action is in the row's menu: right-click, the menu key or Shift+F10, a lon
 
 ## When one session types into another
 
-When a session sends a prompt or keys to another one with a command, the chat says **Sent by the session** and its title above that prompt, the other session's Activity lists it, and the **Inbox** gets one notice for the two of them with a count. Vitrine shows this and stops nothing: a program that wants to hide who it is still can.
+When a session sends a prompt or keys to another one with a command, the chat says **Sent by the session** and its title above that prompt, the other session's Activity lists it, and the **Inbox** gets one notice for the two of them with a count (none when it started that session itself). Vitrine shows this and stops nothing: a program that wants to hide who it is still can.
 
 ## Keys
 
