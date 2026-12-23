@@ -4565,10 +4565,19 @@ export interface SdkState extends HostedSdkState {
   error: string | null;
   /** Messages sent that Claude has not read yet. */
   queued: number;
+  /** Those messages, the next one first; absent from a daemon that only counts them. */
+  queuedMessages?: SdkQueued[];
   /** The Claude session's id; null until Claude Code said it. */
   sessionId: string | null;
   /** The `claude` process; null while none runs. */
   pid: number | null;
+}
+
+/** A message sent to a session through the Agent SDK that Claude has not read yet. */
+export interface SdkQueued {
+  /** Its id, for sdkWithdraw (and in the transcript once read). */
+  uuid: string;
+  text: string;
 }
 
 /** One message of the SDK, as it came. */
@@ -5031,8 +5040,10 @@ export interface HostedSessionCreate {
   /** A Claude session id to resume. */
   resume?: string | null;
   /**
-   * What the session runs in; absent: a terminal. 'chat' is refused (409) while the setting
-   * sdkSessions is off or the session daemon cannot run it; an older server ignores it.
+   * What the session runs in; absent: the setting startBacking, or a terminal where that cannot
+   * run now. 'chat' is refused (409) while the setting sdkSessions is off, the session daemon
+   * cannot run it, the folder is not trusted yet or the permission mode is bypassPermissions; an
+   * older server ignores it.
    */
   backing?: HostedBacking;
   /**
@@ -7550,7 +7561,8 @@ export interface InboxChangeResponse {
 //   GET /api/sessions/:id/conversation/image?at=POS&n=N[&call=ID]   an image a line holds
 //   GET /api/sessions/:id/chat/events                 server-sent `live` events (ChatLive)
 // Writes, on the terminal bridge (the terminal token, src/server/terminals.ts):
-//   POST /api/hosted-sessions/:id/chat/prompt {text, sendId?}  typed into the session as a prompt (ChatPromptRequest)
+//   POST /api/hosted-sessions/:id/chat/prompt {text, sendId?, now?}  typed into the session as a prompt (ChatPromptRequest)
+//   DELETE /api/hosted-sessions/:id/chat/queued/:uuid a queued message taken back, Agent SDK only (ChatWithdrawResponse); 409 when Claude read it already
 //   POST /api/hosted-sessions/:id/chat/stop           Esc
 //   POST /api/hosted-sessions/:id/chat/attachments    a file's bytes (X-Vitrine-Name: its name) -> 201 ChatAttachment; 413 too big, 415 not kept
 //   DELETE /api/hosted-sessions/:id/chat/attachments/:name   taken out of the box before sending
@@ -7906,6 +7918,10 @@ export interface ChatLiveSdk {
   commands: string[];
   /** Requests waiting on the owner, the one in `request` included. */
   pending: number;
+  /** How many messages sent wait to be read; absent while the daemon has not said. */
+  queuedCount?: number;
+  /** Those messages, the next one first; absent when the daemon only counts them. */
+  queued?: SdkQueued[];
 }
 
 /** What a session does now, from its hooks; pushed as `live` events. */
@@ -7995,6 +8011,8 @@ export interface ChatAnswerResponse {
 
 export interface ChatPromptResponse {
   session: HostedSession;
+  /** With `now`: the message's id, in the transcript too. */
+  uuid?: string;
 }
 
 /** The body of POST .../chat/prompt. */
@@ -8006,6 +8024,17 @@ export interface ChatPromptRequest {
    * was. Absent (an older page): typed every time.
    */
   sendId?: string | null;
+  /**
+   * Send now: the message interrupts the running turn instead of waiting for its place in it.
+   * Only a session through the Agent SDK takes it (409 for one in a terminal). An older server
+   * ignores it.
+   */
+  now?: boolean;
+}
+
+/** DELETE /api/hosted-sessions/:id/chat/queued/:uuid: a queued message taken back. */
+export interface ChatWithdrawResponse {
+  withdrawn: true;
 }
 
 export interface ChatDraftResponse {

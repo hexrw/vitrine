@@ -694,6 +694,9 @@ describe('the Mac-only list', () => {
     // ...and never takes it out of the Mac's box: taking it is the Mac's own.
     expect(routeAnswer('POST', '/api/hosted-sessions/:id/chat/draft/take')).toBe('mac-only');
     expect(macOnlyRoute('POST', '/api/hosted-sessions/h1/chat/draft/take')).toBe(true);
+    // Taking a queued message back, as sending one: a device's too.
+    expect(routeAnswer('DELETE', '/api/hosted-sessions/:id/chat/queued/:uuid')).toBe('device');
+    expect(macOnlyRoute('DELETE', '/api/hosted-sessions/h1/chat/queued/u-1')).toBe(false);
     // Saved prompts are the owner's own texts: a device lists, uses, saves, changes and deletes them.
     const saved = '/api/hosted-sessions/chat/saved-prompts';
     expect(routeAnswer('GET', saved)).toBe('device');

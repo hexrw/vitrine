@@ -188,6 +188,13 @@ export const BACKINGS: readonly { value: HostedBacking; label: string }[] = [
 export const SDK_OFF =
   'Sessions through the Agent SDK are off: the setting sdkSessions (Settings, Sessions) turns them on.';
 
+/**
+ * Why a session through the Agent SDK cannot be the first in a folder: the SDK never asks whether
+ * to trust it and runs the folder's own hooks and MCP servers at once (src/core/folder-trust.ts).
+ */
+export const SDK_NOT_TRUSTED =
+  'Claude Code has not been asked to trust this folder yet. Start the first session here in a terminal; after that, sessions here can run through the Agent SDK.';
+
 /** A folder as an option takes it: absolute, without control characters, at most 1024 long. */
 export const FOLDER_PATTERN = '^/[^\\u0000-\\u001f\\u007f]{0,1023}$';
 const FOLDER = new RegExp(FOLDER_PATTERN);

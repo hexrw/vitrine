@@ -105,8 +105,55 @@ function readRecord(path: string): LiveRecord | null {
   };
 }
 
+/** What this process follows itself of a session, beside Claude's live file (followLive). */
+export type FollowedLive = Pick<LiveRecord, 'sessionId' | 'pid' | 'cwd'> & {
+  status: 'busy' | 'waiting' | 'idle';
+  waitingFor: string | null;
+  statusAt: number;
+};
+const followed = new Map<string, FollowedLive>();
+
+/**
+ * A session run through the Agent SDK, as the web server's subscriber knows it (src/server/
+ * sdk-sessions.ts): every reader of the live files then meets it as one in a terminal, waiting on
+ * the owner while a request is held, whatever its file says. `null` when it runs no more.
+ */
+export function followLive(sessionId: string, record: FollowedLive | null): void {
+  if (record) followed.set(sessionId, record);
+  else followed.delete(sessionId);
+}
+
+/** The live files' records with what is followed here; one whose process ended is left out. */
+function withFollowed(live: Map<string, LiveRecord>): Map<string, LiveRecord> {
+  for (const [id, own] of followed) {
+    if (!pidAlive(own.pid)) continue;
+    const { status, waitingFor, statusAt } = own;
+    const file = live.get(id);
+    if (!file) {
+      const times = { startedAt: null, updatedAt: statusAt, statusAt };
+      live.set(id, {
+        sessionId: id,
+        pid: own.pid,
+        name: null,
+        cwd: own.cwd,
+        status,
+        waitingFor,
+        ...times,
+      });
+    } else if (file.pid === own.pid && (status !== 'idle' || file.status === 'waiting')) {
+      // Idle: the file may know of background work, which holds no turn open.
+      live.set(id, { ...file, status, waitingFor, statusAt });
+    }
+  }
+  return live;
+}
+
 /** The newest record per session id among the live session files whose process runs. */
 export function readLive(): Map<string, LiveRecord> {
+  return withFollowed(readLiveFiles());
+}
+
+function readLiveFiles(): Map<string, LiveRecord> {
   const live = new Map<string, LiveRecord>();
   const dir = join(claudeDir(), 'sessions');
   let names: string[];
@@ -131,9 +178,16 @@ const pidsSeen = new Map<string, { stamp: string; pid: number | null }>();
  * A cheap summary of the live session files: which there are, the size and
  * time of each, and whether each one's process still runs. Nothing is
  * parsed but a file that changed. While it stays the same, syncLive would
- * find nothing new in the files.
+ * find nothing new in the files, or in what is followed here.
  */
 export function liveSignature(): string {
+  const own = [...followed].map(
+    ([id, r]) => `${id}:${r.pid}:${r.status}:${r.statusAt}:${pidAlive(r.pid) ? 1 : 0}`,
+  );
+  return [filesSignature(), ...own].join('\n');
+}
+
+function filesSignature(): string {
   const dir = join(claudeDir(), 'sessions');
   let names: string[];
   try {

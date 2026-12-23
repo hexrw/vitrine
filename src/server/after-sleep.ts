@@ -36,7 +36,7 @@ import {
 import { transcriptCache } from '../core/cache.ts';
 import { readContext, tail } from '../core/compact.ts';
 import type { Db } from '../core/db.ts';
-import { getHosted, type HostedRow, listHosted } from '../core/hosted.ts';
+import { getHosted, type HostedRow, hasTerminal, listHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { raiseNotification } from '../core/inbox.ts';
 import { locateTranscript } from '../core/indexer.ts';
@@ -208,7 +208,9 @@ export class AfterSleep {
       const status = view.status && view.status !== 'ended' ? view.status : null;
       let draft: boolean | null = null;
       if (status === 'idle') {
-        draft = !!(await this.#daemon.read(row.id).catch(() => ({ draft: null }))).draft;
+        draft =
+          hasTerminal(row) &&
+          !!(await this.#daemon.read(row.id).catch(() => ({ draft: null }))).draft;
       }
       const ready = status === 'idle' && !draft;
       const reading = ready ? this.#reading(row, now) : null;
@@ -441,7 +443,7 @@ export class AfterSleep {
     try {
       const after = await this.#daemon.prompt(row.id, carryOnPrompt(p.stopAt));
       updateRun(this.#db, run.id, { startedAt: this.#now() });
-      await this.#submitted(row.id);
+      if (hasTerminal(row)) await this.#submitted(row.id);
       return after;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -511,7 +513,7 @@ export class AfterSleep {
     if (seen.state === 'running' && seen.status === 'waiting') {
       return { refused: 'it waits on you: answer it first' };
     }
-    if (seen.state === 'running' && seen.status === 'idle') {
+    if (seen.state === 'running' && seen.status === 'idle' && hasTerminal(row)) {
       const draft = (await this.#daemon.read(row.id).catch(() => ({ draft: null }))).draft;
       if (draft) return { refused: 'its box holds unsent text: send or clear it first' };
     }

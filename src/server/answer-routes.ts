@@ -25,6 +25,7 @@ import {
 } from '../core/ask-dialog.ts';
 import { sessionAsking } from '../core/calls.ts';
 import type { Db } from '../core/db.ts';
+import { hasTerminal } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { unarchive } from '../core/lifecycle.ts';
 import { readLive } from '../core/sessions.ts';
@@ -145,6 +146,8 @@ export function answerRoutes(
     const hosted = hostedFor(db, session);
     const live = readLive().get(session);
     if (hosted?.state !== 'running' || live?.status !== 'waiting') return null;
+    // No screen: what it asks is a held request, answered from its card (chat-routes.ts).
+    if (!hasTerminal(hosted)) return null;
     const screen = readAskDialog((await call('read', { id: hosted.id }, { socket })).text);
     if (!screen) return null;
     const known = sessionAsking(session, locate(session, live.cwd), {

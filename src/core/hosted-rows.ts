@@ -12,6 +12,7 @@ import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { sessionContext } from './compact.ts';
 import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
+import { withSdkStatus } from './hosted.ts';
 import { iconField } from './icon-store.ts';
 import { HOST } from './paths.ts';
 import { type Location, locate, throwawayFolder } from './projects.ts';
@@ -102,10 +103,11 @@ function uniqueKeys(keys: readonly (string | null | undefined)[]): string[] {
  */
 export function withBoardFacts(
   db: Db,
-  sessions: readonly HostedSession[],
+  given: readonly HostedSession[],
   now = Date.now(),
   live: LiveSessions = readLive,
 ): HostedSession[] {
+  const sessions = given.map(withSdkStatus);
   const claudeIds = [
     ...new Set(sessions.map((s) => s.claudeSessionId).filter((id): id is string => !!id)),
   ];

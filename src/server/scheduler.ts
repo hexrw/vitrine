@@ -23,7 +23,15 @@ import { DEFAULT_LIFETIME, transcriptCache } from '../core/cache.ts';
 import { readContext } from '../core/compact.ts';
 import { getRequest } from '../core/compact-store.ts';
 import type { Db } from '../core/db.ts';
-import { getHosted, type HostedRow, listHosted, liveRecordOf, toHosted } from '../core/hosted.ts';
+import {
+  getHosted,
+  type HostedRow,
+  hasTerminal,
+  listHosted,
+  liveRecordOf,
+  toHosted,
+  withSdkStatus,
+} from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { raiseNotification } from '../core/inbox.ts';
 import { locateTranscript } from '../core/indexer.ts';
@@ -76,9 +84,11 @@ import {
   type ReadResult,
 } from '../daemon/protocol.ts';
 import { coldSend } from '../shared/cold-send.ts';
+import { startDefaults } from '../shared/start-options.ts';
 import type { HostedSession } from '../shared/types.ts';
 import type { AfterSleep } from './after-sleep.ts';
 import { RoutineRunner, type RoutineRunnerOptions } from './routine-runner.ts';
+import { startKind } from './start-kind.ts';
 
 /** What the scheduler asks of the session daemon: calls every daemon has. */
 export interface SchedulerDaemon {
@@ -96,7 +106,7 @@ export interface SchedulerDaemon {
 export function daemonCalls(socket?: string): SchedulerDaemon {
   const opts = socket ? { socket } : {};
   return {
-    list: () => call('list', {}, { ...opts, timeoutMs: 10_000 }),
+    list: async () => (await call('list', {}, { ...opts, timeoutMs: 10_000 })).map(withSdkStatus),
     // A sleeping session wakes first, in its turn in the wake queue.
     prompt: (id, text) => call('prompt', { id, text }, { ...opts, timeoutMs: 300_000 }),
     stop: (id) => call('stop', { id }, opts),
@@ -445,8 +455,10 @@ export class Scheduler {
         const request = getRequest(this.#db, p.compactRequest);
         if (request && (request.state === 'waiting' || request.state === 'compacting')) continue;
       }
-      const read = await this.#daemon.read(row.id).catch(() => ({ draft: undefined }));
-      if (read.draft) continue;
+      const read = hasTerminal(row)
+        ? await this.#daemon.read(row.id).catch(() => ({ draft: undefined }))
+        : null;
+      if (read?.draft) continue;
       try {
         await this.#daemon.stop(row.id);
       } catch (error) {
@@ -631,7 +643,8 @@ export class Scheduler {
       const running = view?.state === 'running';
       const status = view?.status ?? null;
       let draft: boolean | null = null;
-      if (running && view?.status === 'idle') {
+      if (running && view?.status === 'idle' && !hasTerminal(view)) draft = false;
+      else if (running && view?.status === 'idle') {
         draft = !!(await this.#daemon.read(view.id).catch(() => ({ draft: null }))).draft;
       }
       const p = wakePayload(entry);
@@ -822,10 +835,16 @@ export class Scheduler {
     try {
       if (fresh) {
         // It starts with the defaults: never through a daemon that would start claude without them.
-        const refused = await defaultsRefusal(getSettings(this.#db), async () =>
-          this.#daemon.hello ? this.#daemon.hello() : null,
-        );
+        const settings = getSettings(this.#db);
+        const ask = async () => (this.#daemon.hello ? this.#daemon.hello() : null);
+        const refused = await defaultsRefusal(settings, ask);
         if (refused) throw new Error(refused);
+        const { backing } = await startKind({
+          cwd: row.cwd,
+          options: startDefaults(settings),
+          settings,
+          hello: ask,
+        });
         const lines = [
           `${marker} ${entry.note ?? ''}`,
           `You start fresh in place of session "${row.title ?? row.cwd}"${sid ? ` (${sid})` : ''}, which asked for this wake-up and stays as it was.`,
@@ -836,13 +855,14 @@ export class Scheduler {
           cwd: row.cwd,
           title: `${row.title ?? 'Session'} (woken fresh)`,
           prompt: lines.join(' '),
+          ...(backing === 'chat' ? { backing } : {}),
         });
         updateRun(this.#db, run.id, { hostedId: made.id, startedAt: this.#now() });
         return made;
       }
       const after = await this.#daemon.prompt(row.id, `${marker} ${entry.note ?? ''}`);
       updateRun(this.#db, run.id, { startedAt: this.#now() });
-      await this.#submitted(row.id, entry.id);
+      if (hasTerminal(row)) await this.#submitted(row.id, entry.id);
       return after;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
