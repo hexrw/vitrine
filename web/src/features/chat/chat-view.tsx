@@ -74,6 +74,7 @@ import { ChatFind } from './chat-find';
 import { ItemRow, SentBubble, SystemLine } from './chat-items';
 import { ChatQuestions } from './chat-questions';
 import { HooksNote } from './hooks-note';
+import { hasMenu, MessageMenu, MessageMore, messageTriggers, useMessageMenu } from './message-menu';
 import { NextPrompt } from './next-prompt';
 import { PhoneCards } from './phone-cards';
 import { QueuedMessages } from './queued-messages';
@@ -132,6 +133,8 @@ const NO_ANCHOR = { key: null, owed: 0 };
 const ROWS = oneTabStop({
   items: ':scope > li > article',
   current: [':scope > li > article[data-chat-current]', ':scope > li:last-child > article'],
+  // → reaches a message's "more" button, as in a list.
+  across: { row: '[data-chat-rows] > li', right: '[data-row-more]' },
   keepTab: '[data-chat-rows] > li',
   itemsTakeFocus: true,
 });
@@ -235,6 +238,7 @@ export default function ChatView({
   // On a phone the subagents' line joins the state line above the box's row (lib/phone-box.ts),
   // and the Working line at the conversation's end gives way to it.
   const phone = usePhoneLayout();
+  const messageMenu = useMessageMenu();
   const shownStrips = phone ? strips.filter((s) => s.kind !== 'subagents') : strips;
 
   // What Claude asks the owner: the held request, one lost to a restart while Claude still waits
@@ -736,10 +740,32 @@ export default function ChatView({
                 <article
                   // The newest message is the way in by Tab, the others are reached by the arrows.
                   tabIndex={i === shown.length - 1 ? 0 : -1}
-                  className="min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-card"
+                  {...(row.kind === 'item' && hasMenu(row.item)
+                    ? messageTriggers(messageMenu, row.item, phone)
+                    : {})}
+                  className={cn(
+                    'group/message relative min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-card',
+                    // A long press opens the message's menu, which copies its text, in place of
+                    // choosing a word.
+                    phone && 'select-none [-webkit-touch-callout:none]',
+                  )}
                 >
                   {row.kind === 'item' && sessionId ? (
-                    <ItemRow item={row.item} sessionId={sessionId} cwd={cwd} now={now} />
+                    <ItemRow
+                      item={row.item}
+                      sessionId={sessionId}
+                      cwd={cwd}
+                      now={now}
+                      more={
+                        hasMenu(row.item) && (
+                          <MessageMore
+                            menu={messageMenu}
+                            item={row.item}
+                            className="size-7 bg-card/90 opacity-0 focus-visible:opacity-100 group-focus-within/message:opacity-100 group-hover/message:opacity-100 data-[state=open]:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100"
+                          />
+                        )
+                      }
+                    />
                   ) : row.kind === 'live' ? (
                     <ReplyBlock
                       text={row.message.text}
@@ -760,6 +786,9 @@ export default function ChatView({
               </li>
             ))}
           </ol>
+          {sessionId && (
+            <MessageMenu menu={messageMenu} sessionId={sessionId} hosted={hosted} daemon={daemon} />
+          )}
           {working && !phone && (
             <p
               role="status"

@@ -129,6 +129,8 @@ export async function startThread(
     writeFileSync(
       file(claude),
       lines(claude, n)
+        // Each line names the one before it, as Claude Code chains them.
+        .map((l, i, all) => ({ parentUuid: all[i - 1]?.uuid ?? null, ...l }))
         .map((l) => `${JSON.stringify(l)}\n`)
         .join(''),
     );
@@ -156,6 +158,15 @@ export async function startThread(
     head,
     branches: rest,
     cleanup: async () => {
+      // Those the test branched from them too.
+      const { sessions } = (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse;
+      for (const s of sessions) {
+        const claude = s.claudeSessionId;
+        if (!claude || s.threadRoot !== head.claude) continue;
+        if (!made.some((m) => m.hosted === s.id)) made.push({ hosted: s.id, claude });
+      }
       for (const s of made) {
         await page.request.delete(`/api/hosted-sessions/${s.hosted}`, { headers });
         rmSync(file(s.claude), { force: true });

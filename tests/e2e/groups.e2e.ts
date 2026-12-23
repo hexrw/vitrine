@@ -322,6 +322,71 @@ test('a thread: branches fold under their session, by click and keys; in another
   }
 });
 
+test('Branch: from the row’s menu the copy opens under its session; from a message it ends there', async ({
+  page,
+}) => {
+  const HEAD = 'Thread delta the checkout';
+  const thread = await startThread(page, 'e2e7b4ed', HEAD, []);
+  const dialog = page.locator('[data-branch-dialog]');
+  const inside = (count: string) =>
+    list(page).getByRole('list', { name: `${count} of ${HEAD}`, exact: true });
+  const original = new RegExp(`/sessions/${thread.head.hosted}`);
+  try {
+    await page.goto('/sessions');
+    await expect(row(page, HEAD)).toBeVisible({ timeout: 30_000 });
+
+    await test.step('the dialog names the copy; the new row is under its session, open', async () => {
+      await row(page, HEAD).locator('[data-session-link]').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Branch', exact: true }).click();
+      await expect(dialog.getByLabel('Name')).toHaveValue(`${HEAD} (branch)`);
+      await expect(dialog).toContainText('Files are not copied');
+      await dialog.getByLabel('First prompt (optional)').fill('Try one column');
+      await dialog.getByRole('button', { name: 'Branch', exact: true }).click();
+      await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+      await expect(page).not.toHaveURL(original);
+      const link = inside('1 branch').locator('[data-session-link]');
+      await expect(link).toHaveCount(1);
+      await expect(link).toContainText(`${HEAD} (branch)`);
+      await expect(link).toHaveAttribute('aria-current', 'page');
+      // The toast leads back to the original.
+      await expect(page.getByText(`Branched from “${HEAD}”`)).toBeVisible();
+      await page.getByRole('button', { name: 'Open original' }).click();
+      await expect(page).toHaveURL(original);
+    });
+
+    await test.step('a message’s menu, by the key and by its button: the copy ends at the message', async () => {
+      await page.goto(`/sessions/${thread.head.hosted}?pane=chat`);
+      const asked = page.locator('[data-chat-view] article', { hasText: 'Lay out the cart' });
+      await expect(asked).toBeVisible({ timeout: 30_000 });
+      await expect(
+        page.locator('[data-chat-view] article', { hasText: 'Laid out.' }),
+      ).toBeVisible();
+      await asked.focus();
+      await page.keyboard.press('Shift+F10');
+      await expect(page.getByRole('menuitem', { name: 'Branch from here' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(asked).toBeFocused();
+      await asked.hover();
+      await asked.getByRole('button', { name: 'Lay out the cart: more' }).click();
+      await page.getByRole('menuitem', { name: 'Branch from here' }).click();
+      await expect(dialog.locator('[data-branch-end]')).toHaveText('Up to: Lay out the cart');
+      await expect(dialog.locator('[data-branch-cost]')).toBeVisible();
+      await dialog.getByLabel('Name').fill('Another layout');
+      await dialog.getByRole('button', { name: 'Branch', exact: true }).click();
+      await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+      await expect(page).not.toHaveURL(original);
+      await expect(inside('2 branches')).toContainText('Another layout');
+      await page.goto(`${new URL(page.url()).pathname}?pane=chat`);
+      await expect(asked).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('[data-chat-view] article', { hasText: 'Laid out.' })).toHaveCount(
+        0,
+      );
+    });
+  } finally {
+    await thread.cleanup();
+  }
+});
+
 /** The shop project's key on the list. */
 async function shopKey(page: Page): Promise<string> {
   const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;

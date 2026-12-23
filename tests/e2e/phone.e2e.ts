@@ -260,6 +260,38 @@ test('a thread folds behind a line a finger can press', async ({ page }) => {
   }
 });
 
+test('Branch from here: a message’s button opens its menu as a sheet, and the dialog is one too', async ({
+  page,
+}) => {
+  const thread = await startThread(page, 'e2e7b4ee', 'Phone thread the checkout', []);
+  try {
+    await page.goto(`/sessions/${thread.head.hosted}?pane=chat`);
+    const reply = page.locator('[data-chat-view] article', { hasText: 'Laid out.' });
+    await expect(reply).toBeVisible({ timeout: 30_000 });
+    const more = reply.getByRole('button', { name: 'Laid out.: more' });
+    expect((await more.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await more.tap();
+    await page.locator('[data-sheet-menu] [data-sheet-entry="branchHere"]').tap();
+    const dialog = page.locator('[data-branch-dialog]');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[data-branch-end]')).toHaveText('Up to: Laid out.');
+    // From the bottom edge, as wide as the screen.
+    const box = await dialog.boundingBox();
+    const size = page.viewportSize();
+    await expect
+      .poll(async () => {
+        const at = await dialog.boundingBox();
+        return Math.round((at?.y ?? 0) + (at?.height ?? 0));
+      })
+      .toBe(size?.height ?? 0);
+    expect(Math.round(box?.width ?? 0)).toBe(size?.width ?? 0);
+    await dialog.getByRole('button', { name: 'Cancel' }).tap();
+    await expect(dialog).toHaveCount(0);
+  } finally {
+    await thread.cleanup();
+  }
+});
+
 test('the header’s menu on a session’s page is a sheet', async ({ page }) => {
   await page.goto(`/s/${SESSIONS.cart.id}`);
   const menu = page.locator('header[data-app-header] [data-session-menu]');
