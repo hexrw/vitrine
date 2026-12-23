@@ -67,6 +67,9 @@ export const CLOSED = {
   stopped: 'The session was stopped',
   restart: 'Cut off by a restart',
 } as const;
+/** The chat's line for an MCP server's question (an elicitation), which has no card yet. */
+export const INPUT_DECLINED =
+  'An MCP server asked for input; Vitrine declined it, since it cannot show that request yet.';
 /** What Claude is told of a call denied with no reason given. */
 export const DENIED = 'The owner denied this.';
 
@@ -703,7 +706,7 @@ export interface SdkRequest
 
 /**
  * The daemon's held request as the card's maker takes it; null for an MCP server's question,
- * which has no card (the daemon declines those).
+ * which has no card (sdk-sessions.ts declines those).
  */
 export function sdkRequestOf(held: SdkHeld): SdkRequest | null {
   if (held.kind !== 'tool') return null;
@@ -909,6 +912,14 @@ export function closeSdkRequest(
   const how = why === 'stopped' || why === 'restart' ? 'lost' : 'elsewhere';
   return over(state, held, { how, answer: null, why: said ? words(said) : CLOSED[why] }, now);
 }
+
+/** An MCP server's question was declined for want of a card: the chat says so. */
+export const sdkInputDeclined = (state: SdkLive, now: number): SdkStep =>
+  step(
+    state,
+    withLine(state, { level: 'info', about: 'message', code: null, text: INPUT_DECLINED }, now),
+    now,
+  );
 
 // ------------------------------------------------------- what the daemon says of it
 

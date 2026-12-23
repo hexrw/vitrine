@@ -67,6 +67,11 @@ const SENT = 1000;
 /** Queued messages named in the state, and characters of each: it must fit in a frame. */
 const QUEUED = 50;
 const QUEUED_CHARS = 4000;
+/**
+ * An MCP server's question is told to the owner once it has waited this long: a server that cannot
+ * show it declines it at once, and then there is nothing to tell.
+ */
+const ELICIT_NOTICE_MS = 3000;
 /** The owner did something in the session this recently: a finished turn is no news. */
 const THERE_MS = 10_000;
 
@@ -122,6 +127,7 @@ export interface SdkSessionsOptions {
   notify(notice: Notice): void;
   /** A turn longer than this raises a notification when it ends. */
   notifyAfterMs: number;
+  elicitNoticeMs?: number;
   log(line: string): void;
   /** `claude --version`'s number; null when it does not say. */
   version?(claude: string): Promise<string | null>;
@@ -153,8 +159,6 @@ interface Entry {
   /** A process of its last run that was not seen to end. */
   left: number | null;
   readonly sent: Set<string>;
-  /** Requests answered here, of which nobody was told. */
-  readonly quiet: Set<string>;
 }
 
 /** `work`'s answer, or null when it takes longer than `ms`. */
@@ -219,6 +223,7 @@ function queuedOf({ uuid, content }: QueuedPrompt): SdkQueued {
 
 /** What the session waits for, in Claude Code's own words where it has them. */
 function waitsFor(request: HeldRequest): string {
+  if (request.kind === 'elicitation') return `what the MCP server ${request.tool} asks for`;
   if (request.tool === 'AskUserQuestion') return 'an answer to its question';
   if (request.tool === 'ExitPlanMode') return 'approval of its plan';
   return `permission to run ${request.tool}`;
@@ -338,7 +343,6 @@ export class SdkSessions {
         endedAt: Date.now(),
         left: null,
         sent: new Set(),
-        quiet: new Set(),
       };
       this.#entries.set(id, entry);
     }
@@ -563,20 +567,21 @@ export class SdkSessions {
   }
 
   #asked(entry: Entry, request: HeldRequest): void {
-    if (request.kind === 'elicitation') {
-      // No card shows an MCP server's question yet: left waiting, the turn would never go on.
-      entry.quiet.add(request.requestId);
-      entry.runtime?.answer(request.requestId, { action: 'decline' });
-      this.#given.log(`${entry.id}: declined a question of the MCP server ${request.tool}`);
+    this.#tell(entry, { t: 'sdk-request', request: heldOf(request) });
+    const notify = (): void => {
+      const row = getHosted(this.#given.db, entry.id);
+      if (row) this.#notify(row, 'needs you', `Claude waits for ${waitsFor(request)}`);
+    };
+    if (request.kind === 'tool') {
+      notify();
       return;
     }
-    this.#tell(entry, { t: 'sdk-request', request: heldOf(request) });
-    const row = getHosted(this.#given.db, entry.id);
-    if (row) this.#notify(row, 'needs you', `Claude waits for ${waitsFor(request)}`);
+    setTimeout(() => {
+      if (this.#held(entry).includes(request)) this.#safely(entry.id, 'a notification', notify);
+    }, this.#given.elicitNoticeMs ?? ELICIT_NOTICE_MS).unref();
   }
 
   #settled(entry: Entry, requestId: string, settled: SdkSettledHow): void {
-    if (entry.quiet.delete(requestId)) return;
     // A stop interrupts the turn first: what waited is lost with the session, not with the turn.
     const how = settled === 'cancelled' && entry.ending ? 'lost' : settled;
     let why = how === 'answered' ? null : SETTLED_WHY[how];
@@ -624,7 +629,6 @@ export class SdkSessions {
     entry.background = 0;
     entry.busySince = null;
     entry.endedAt = Date.now();
-    entry.quiet.clear();
     // What was never read may be sent again.
     for (const prompt of entry.runtime?.queued() ?? []) entry.sent.delete(prompt.uuid);
     if (entry.starting) return;
@@ -704,7 +708,7 @@ export class SdkSessions {
 
   /** The requests a person can answer, oldest first. */
   #held(entry: Entry): HeldRequest[] {
-    return (this.#runtime(entry)?.pending() ?? []).filter((request) => request.kind === 'tool');
+    return this.#runtime(entry)?.pending() ?? [];
   }
 
   #state(entry: Entry): SdkState {
