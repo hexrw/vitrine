@@ -48,6 +48,7 @@ import type {
   SdkState,
 } from '../shared/types.ts';
 import {
+  ChatAnswerError,
   cardOf,
   DETAIL_CHARS,
   decide,
