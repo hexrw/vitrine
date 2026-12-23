@@ -98,6 +98,8 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     await box.fill('hello there');
     await box.press('Enter');
     await expect(chat.locator('[data-chat-rows]')).toContainText('reply: hello there');
+    // It is ahead of the transcript (the fake writes none): the note about an empty chat is gone.
+    await expect(chat.locator('[data-chat-empty]')).toHaveCount(0);
 
     // A permission: the server's heading, nothing about a terminal; what is written meanwhile stays.
     await box.fill('ask ls notes');

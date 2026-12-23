@@ -544,6 +544,8 @@ export default function ChatView({
   // ----------------------------------------------------------------- draw
 
   const drawing = rows.some((r) => r.kind === 'live' && !r.message.final);
+  // No transcript yet. Without a terminal what is said comes ahead of it: with rows to show, no note.
+  const unwritten = held?.missing === true && (kind.terminal || rows.length === 0);
   const working = busy && status === 'busy' && !drawing;
   const spacing = (row: ChatRow, prev: ChatRow | undefined) => {
     const call = (r: ChatRow | undefined) => r?.kind === 'item' && r.item.kind === 'call';
@@ -631,10 +633,10 @@ export default function ChatView({
               onTryAgain={() => void conversation.refetch()}
               retrying={conversation.isFetching}
             />
-          ) : (held?.missing || rows.length === 0) && canType ? (
+          ) : (unwritten || rows.length === 0) && canType ? (
             // A new session: nothing written yet, and where to write.
             <EmptyState data-chat-empty="" text={CHAT.emptyHere} />
-          ) : held?.missing || (!sessionId && (kind.terminal || rows.length === 0)) ? (
+          ) : unwritten || (!sessionId && (kind.terminal || rows.length === 0)) ? (
             <EmptyState text={CHAT.missing} />
           ) : rows.length === 0 ? (
             <EmptyState text={CHAT.empty} />
