@@ -464,13 +464,13 @@ export class SdkSessions {
     }
   }
 
-  /** Its record is gone. */
+  /** Its record is gone. One that still runs is let go of once it ended: closeAll must find it. */
   forget(id: string): void {
     const entry = this.#entries.get(id);
     if (!entry) return;
-    void this.stop(id);
     entry.listeners.clear();
-    this.#entries.delete(id);
+    if (this.#runtime(entry)) void this.stop(id).then(() => this.#entries.delete(id));
+    else this.#entries.delete(id);
   }
 
   /** Frees the messages of sessions that do not run and that nobody watches. */

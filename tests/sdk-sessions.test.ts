@@ -862,6 +862,19 @@ describe('ending', () => {
     await settle();
     expect(getHosted(db, row.id)).toBeNull();
     expect(r.children[0]?.exitCode).toBe(0);
+    expect(r.sessions.pid(row.id)).toBeNull();
+  });
+
+  test('forgotten while it does not end, it still ends with the daemon', async () => {
+    const r = rig([[{ do: 'hang', until: 'close' }]]);
+    const row = make();
+    await r.start(row);
+    deleteHosted(db, row.id);
+    r.sessions.forget(row.id);
+    await settle();
+    expect(r.children[0]?.exitCode).toBeNull();
+    await r.sessions.closeAll(20);
+    expect(r.children[0]?.signals).toContain('SIGKILL');
   });
 });
 
