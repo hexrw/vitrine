@@ -48,9 +48,10 @@ export function codeTries(
   return state.wrongTries > 0 ? { ended: false, words: REMOTE.wrongTries(state.wrongTries) } : null;
 }
 
-/** The switch's line under its name: on, off, or why it cannot go on. */
+/** The switch's line under its name: on, off, or waiting to go on again after a start. */
 export function switchLine(status: RemoteStatusResponse): string {
   if (status.on) return REMOTE.switchOn;
+  if (status.waiting) return REMOTE.switchWaiting(status.way);
   return REMOTE.switchOff;
 }
 

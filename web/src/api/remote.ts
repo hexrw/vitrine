@@ -17,6 +17,8 @@ export const REMOTE_DEVICES_KEY = [...REMOTE_KEY, 'devices'] as const;
 export const remoteQuery = queryOptions({
   queryKey: REMOTE_KEY,
   queryFn: ({ signal }) => bridgeApi<RemoteStatusResponse>('/api/remote', { signal }),
+  // Waiting for the way in after a start: the page hears when it goes on again.
+  refetchInterval: (query) => (query.state.data?.waiting ? 5_000 : false),
 });
 
 /** While a code is shown: how many wrong tries it has seen, read again every few seconds. */

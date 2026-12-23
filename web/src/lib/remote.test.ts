@@ -33,6 +33,9 @@ const OFF: RemoteStatusResponse = {
 describe('the state in words', () => {
   test('off and ready, on, and off with a refusal and what to do', () => {
     expect(switchLine(OFF)).toBe(REMOTE.switchOff);
+    expect(switchLine({ ...OFF, waiting: true })).toBe(
+      'Waiting for Fake way to answer; remote access then goes on again by itself.',
+    );
     expect(wayLine(OFF)).toBe('Fake way: running, HTTPS on');
     const on = { ...OFF, on: true, address: 'https://mac.example.ts.net', since: 1 };
     expect(switchLine(on)).toBe(REMOTE.switchOn);

@@ -162,7 +162,72 @@ describe('the switch', () => {
     expect(readStored(file).on).toBe(false);
   });
 
-  test('a restart with another login, or an answer not understood: off', async () => {
+  test('a restart before the way in answers: it waits, then goes on by itself, or off at last', async () => {
+    const file = freshFile();
+    const options = { port: () => 1, startAgainMs: 5 };
+    await new RemoteAccess({
+      ...options,
+      way: fakeWay().way,
+      gate: new RemoteSwitch(),
+      file,
+    }).turnOn(true);
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 200 && !done(); i++) await Bun.sleep(5);
+      expect(done()).toBe(true);
+    };
+    const later = fakeWay();
+    later.state.serving = { state: 'unknown' };
+    const gate = new RemoteSwitch();
+    const access = new RemoteAccess({ ...options, way: later.way, gate, file });
+    await access.start();
+    expect(gate.on).toBeNull();
+    expect(await access.status()).toMatchObject({ on: false, waiting: true, offReason: null });
+    expect(readStored(file).on).toBe(true);
+    // Served again, but the app is still connecting: it waits on; then it is on.
+    later.state.serving = { state: 'ours', name: NAME };
+    later.state.ready = { ok: false, refusal: refusal('not-running', 'Not connected.') };
+    await Bun.sleep(30);
+    expect(gate.on).toBeNull();
+    later.state.ready = { ok: true, value: { name: NAME, login: LOGIN } };
+    await until(() => gate.on !== null);
+    expect((await access.status()).waiting).toBe(false);
+    // It never answers: off, with the reason, and told.
+    const said: string[] = [];
+    const silent = fakeWay();
+    silent.state.serving = { state: 'unknown' };
+    const last = new RemoteAccess({
+      ...options,
+      way: silent.way,
+      gate: new RemoteSwitch(),
+      file,
+      startWaitMs: 40,
+      wentOff: (reason) => said.push(reason),
+    });
+    await last.start();
+    await until(() => said.length > 0);
+    expect(said[0]).toContain('could not read');
+    expect(readStored(file).on).toBe(false);
+    expect((await last.status()).waiting).toBe(false);
+  });
+
+  test('Off while the start waits: it does not go on again', async () => {
+    const file = freshFile();
+    const options = { port: () => 1, file, startAgainMs: 5 };
+    const first = new RemoteAccess({ ...options, way: fakeWay().way, gate: new RemoteSwitch() });
+    await first.turnOn(true);
+    const later = fakeWay();
+    later.state.serving = { state: 'unknown' };
+    const gate = new RemoteSwitch();
+    const access = new RemoteAccess({ ...options, way: later.way, gate });
+    await access.start();
+    await access.turnOff();
+    later.state.serving = { state: 'ours', name: NAME };
+    await Bun.sleep(30);
+    expect(gate.on).toBeNull();
+    expect(readStored(file).on).toBe(false);
+  });
+
+  test('a restart with another login, or an answer not understood in time: off', async () => {
     for (const [serving, login, offRuns] of [
       [{ state: 'ours', name: NAME }, 'someone@example.com', true],
       [{ state: 'unknown' }, LOGIN, false],
@@ -179,7 +244,13 @@ describe('the switch', () => {
       later.state.serving = serving;
       later.state.ready = { ok: true, value: { name: NAME, login } };
       const gate = new RemoteSwitch();
-      const access = new RemoteAccess({ way: later.way, gate, port: () => 1, file });
+      const access = new RemoteAccess({
+        way: later.way,
+        gate,
+        port: () => 1,
+        file,
+        startWaitMs: 0,
+      });
       await access.start();
       expect(gate.on).toBeNull();
       expect(later.calls.includes('off')).toBe(offRuns);

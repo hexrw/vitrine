@@ -14,6 +14,8 @@ export const REMOTE = {
   switch: 'Remote access',
   switchOn: 'On: paired devices reach this Mac at the address below.',
   switchOff: 'Off: nothing outside this Mac can reach Vitrine.',
+  switchWaiting: (way: string) =>
+    `Waiting for ${way} to answer; remote access then goes on again by itself.`,
   turningOn: 'Turning on…',
   turningOff: 'Turning off…',
   turnedOn: 'Remote access is on',

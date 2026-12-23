@@ -4087,6 +4087,11 @@ export interface RemoteStatusResponse {
   refusal: RemoteRefusal | null;
   /** Why it went off by itself (the server's start found it no longer served); null otherwise. */
   offReason: string | null;
+  /**
+   * Off for now: the server started while it was on, and waits for the way in to answer to put it
+   * on again; absent from an older server.
+   */
+  waiting?: boolean;
   /** The next On must first confirm that the Mac's name enters public certificate logs. */
   warnCertificates: boolean;
   /** How to stop the way in by hand: one command line. */

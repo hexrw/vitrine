@@ -74,6 +74,13 @@ export const CERTIFICATES = refusal(
 /** While on: how often what the way in serves is read again. */
 export const LOOK_EVERY_MS = 3 * 60_000;
 
+/**
+ * At the start, a way in that does not answer yet (the Mac just booted, and its app is still
+ * connecting) is asked again this often, for this long, before a stored On goes off.
+ */
+export const START_AGAIN_MS = 15_000;
+export const START_WAIT_MS = 10 * 60_000;
+
 /** How long a check's answer is reused for the page's reads while off. */
 const CHECK_KEPT_MS = 5_000;
 
@@ -91,6 +98,9 @@ export interface RemoteAccessOptions {
   now?: () => number;
   /** Remote access went on or off (pairing forgets its code; the pages hear). */
   changed?: (on: boolean) => void;
+  /** How long the start waits for a way in that does not answer yet, and how often it asks. */
+  startWaitMs?: number;
+  startAgainMs?: number;
   /** It went off by itself, at the start or while on, and why: the owner's Inbox says it. */
   wentOff?: (reason: string) => void;
 }
@@ -103,7 +113,12 @@ export class RemoteAccess {
   readonly #now: () => number;
   readonly #changed: (on: boolean) => void;
   readonly #wentOff: (reason: string) => void;
+  readonly #startWaitMs: number;
+  readonly #startAgainMs: number;
   #timer: ReturnType<typeof setInterval> | null = null;
+  /** Waiting at the start for the way in to answer: since when, and the next time it is asked. */
+  #waiting: { since: number; timer: ReturnType<typeof setTimeout> | null } | null = null;
+  #stopped = false;
   #stored: Stored;
   #queue: Promise<unknown> = Promise.resolve();
   #checked: { at: number; outcome: Outcome<Ready> } | null = null;
@@ -118,6 +133,8 @@ export class RemoteAccess {
     now = Date.now,
     changed,
     wentOff,
+    startWaitMs = START_WAIT_MS,
+    startAgainMs = START_AGAIN_MS,
   }: RemoteAccessOptions) {
     this.#way = way;
     this.#gate = gate;
@@ -126,6 +143,8 @@ export class RemoteAccess {
     this.#now = now;
     this.#changed = changed ?? (() => {});
     this.#wentOff = wentOff ?? (() => {});
+    this.#startWaitMs = startWaitMs;
+    this.#startAgainMs = startAgainMs;
     this.#stored = readStored(file);
   }
 
@@ -143,15 +162,33 @@ export class RemoteAccess {
 
   /**
    * The server's start: a stored On is kept only when the way in still serves this server under
-   * the same name, for the same login. Remote access stays off until this settles.
+   * the same name, for the same login. Remote access stays off until this settles. A way in that
+   * does not answer yet is asked again for a while before it is taken for off (START_WAIT_MS).
    */
   start(): Promise<void> {
     return this.#serial(async () => {
       const stored = this.#stored;
-      if (!stored.on || !stored.name || !stored.login) return;
+      const since = this.#waiting?.since ?? this.#now();
+      // Turned on or off by the owner while the start waited: settled.
+      if (this.#gate.on || !stored.on || !stored.name || !stored.login) return this.#endWaiting();
       const label = this.#way.label;
       const serving = await this.#way.status(this.#port());
       const ready = serving.state === 'ours' ? await this.#way.check() : null;
+      // The server stopped meanwhile: the next start decides.
+      if (this.#stopped) return;
+      const silent =
+        !serving.forwarded &&
+        (serving.state === 'unknown' ||
+          (ready?.ok === false && ready.refusal.code === 'not-running'));
+      if (silent && this.#now() - since < this.#startWaitMs) {
+        const timer = setTimeout(() => {
+          this.start().catch((error: unknown) => console.error('vitrine: remote access:', error));
+        }, this.#startAgainMs);
+        timer.unref?.();
+        this.#waiting = { since, timer };
+        return;
+      }
+      this.#endWaiting();
       let reason: string | null = null;
       if (serving.forwarded) {
         reason = forwardedReason(serving.forwarded);
@@ -172,6 +209,11 @@ export class RemoteAccess {
       }
       await this.#offByItself(serving, reason ?? 'Not verified.');
     });
+  }
+
+  #endWaiting(): void {
+    if (this.#waiting?.timer) clearTimeout(this.#waiting.timer);
+    this.#waiting = null;
   }
 
   /** Stops what is served under this server's port, its own, and keeps and tells the reason. */
@@ -206,15 +248,21 @@ export class RemoteAccess {
 
   /** Looks every `everyMs` until stop(); a look runs no command while remote access is off. */
   watch(everyMs = LOOK_EVERY_MS): void {
-    this.stop();
+    this.#stopLooking();
     this.#timer = setInterval(() => {
       this.look().catch((error: unknown) => console.error('vitrine: remote access:', error));
     }, everyMs);
     this.#timer.unref?.();
   }
 
-  /** Stops looking (the server is stopping). */
+  /** Stops looking and waiting (the server is stopping). */
   stop(): void {
+    this.#stopped = true;
+    this.#endWaiting();
+    this.#stopLooking();
+  }
+
+  #stopLooking(): void {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;
   }
@@ -236,6 +284,7 @@ export class RemoteAccess {
       warnCertificates: !stored.warned,
       offByHand: this.#way.offByHand,
       offReason: stored.offReason,
+      waiting: this.#waiting !== null,
     };
     if (on) {
       return {
@@ -282,6 +331,7 @@ export class RemoteAccess {
         this.#last = refusal('no-name', `The remote name "${name}" is not one host name.`, null);
         return this.status();
       }
+      this.#endWaiting();
       this.#last = null;
       this.#save({ on: true, name, login, since: this.#now(), warned: true, offReason: null });
       this.#changed(true);
@@ -294,6 +344,7 @@ export class RemoteAccess {
     // Check 10 at once, not after a change in progress: the name is forgotten before any wait.
     this.#gate.off();
     return this.#serial(async () => {
+      this.#endWaiting();
       this.#gate.off();
       const wasOn = this.#stored.on;
       this.#save({ ...this.#stored, on: false, since: null, offReason: null });
