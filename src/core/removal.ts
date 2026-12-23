@@ -90,6 +90,14 @@ export const SESSION_COLUMNS: Readonly<Record<string, ColumnRule>> = {
   'auto_accept_changes.session_id': gone(),
   'auto_accept_changes.hosted_id': gone('hosted'),
   'auto_accept_switches.hosted_id': gone('hosted'),
+  // What was sent to it by command goes; what it sent to another session stays there, by its title.
+  'session_sends.session_id': gone(),
+  'session_sends.hosted_id': gone('hosted'),
+  'session_sends.from_session_id': unlink('what it sent to another session stays with that one'),
+  'session_sends.from_hosted_id': unlink(
+    'what it sent to another session stays with that one',
+    'hosted',
+  ),
   // Project sections and session groups it is in.
   'session_sections.session_id': gone(),
   'session_group_members.hosted_id': gone('hosted'),

@@ -6391,6 +6391,8 @@ export interface SessionCallsResponse {
   autoAcceptSwitches?: AutoAcceptSwitchRecord[];
   /** What the master agent did to it, newest first (docs/master.md). Absent from older servers. */
   masterActions?: MasterActionRecord[];
+  /** What sessions sent to it by command, newest first (docs/sessions.md). Absent from older servers. */
+  sends?: SessionSendRecord[];
 }
 
 /** What a live session does now, as its newest calls say. */
@@ -7722,6 +7724,34 @@ export interface ChatPromptItem extends ChatItemBase {
   queued: boolean;
   /** Images the prompt holds (pasted): served by .../conversation/image?at=pos&n=. */
   images: number;
+  /**
+   * The session that sent it by command (docs/sessions.md, "Sent by command"); absent for the
+   * owner's own, the page's, a wake-up's and the master's, and from an older server.
+   */
+  sentBy?: SessionSender;
+}
+
+/** The session that sent a prompt or keys to a hosted session by command. */
+export interface SessionSender {
+  /** self: the session itself; session: another one. */
+  by: 'self' | 'session';
+  /** Its page (`/s/<id>`); null when the store holds no such session. */
+  sessionId: string | null;
+  /** Its title now, or as it was when it sent; null when never known. */
+  title: string | null;
+}
+
+/** The command: session prompt, session keys, session new with a first prompt, answer --now. */
+export type SessionSendVia = 'prompt' | 'keys' | 'new' | 'answer';
+
+/** A prompt or keys a session sent to a hosted session by command, in that one's Activity. */
+export interface SessionSendRecord {
+  id: string;
+  at: number;
+  via: SessionSendVia;
+  from: SessionSender;
+  /** The names of the keys, an empty one for each typed character; null for a prompt. */
+  keys: string[] | null;
 }
 
 /** A block of Claude's text, as Markdown. */

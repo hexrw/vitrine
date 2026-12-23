@@ -1977,11 +1977,11 @@ describe('upgrading to start options kept with a hosted session', () => {
 });
 
 describe('upgrading to saved prompts', () => {
-  // The last step, schema 49: saved_prompts, a table of its own (src/core/saved-prompts.ts).
-  const STEP = MIGRATIONS.length - 1;
+  // Schema 49: saved_prompts, a table of its own (src/core/saved-prompts.ts).
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('saved_prompts'));
 
-  test('the step is the last one, schema 49, and makes only saved_prompts', () => {
-    expect(SCHEMA_VERSION).toBe(49);
+  test('the step is schema 49 and makes only saved_prompts', () => {
+    expect(STEP + 1).toBe(49);
     const step = String(MIGRATIONS[STEP]);
     expect(step).toContain('CREATE TABLE IF NOT EXISTS saved_prompts');
     expect(step.match(/CREATE TABLE/g)).toHaveLength(1);
@@ -2033,6 +2033,63 @@ describe('upgrading to saved prompts', () => {
       user_version: SCHEMA_VERSION,
     });
     expect(describeDb(again.sqlite, 'saved_prompts')).toEqual(describeSchema(schema.savedPrompts));
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to the sends by command', () => {
+  // session_sends, a table of its own (src/core/session-sends.ts), found by what it makes.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('session_sends'));
+
+  test('the step makes only session_sends', () => {
+    expect(STEP).toBeGreaterThan(0);
+    const step = String(MIGRATIONS[STEP]);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(1);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a fresh store has the empty table, its columns defaulted or nullable', () => {
+    const db = open(join(HOME, 'fresh-session-sends.db'));
+    expect(describeDb(db.sqlite, 'session_sends')).toEqual(describeSchema(schema.sessionSends));
+    db.sqlite.exec("INSERT INTO session_sends (id) VALUES ('sent-bare')");
+    expect(db.sqlite.query("SELECT * FROM session_sends WHERE id = 'sent-bare'").get()).toEqual({
+      id: 'sent-bare',
+      hosted_id: '',
+      session_id: null,
+      via: 'prompt',
+      sender: 'session',
+      from_session_id: null,
+      from_hosted_id: null,
+      from_title: null,
+      text_hash: null,
+      keys: null,
+      item_id: null,
+      created_at: 0,
+    });
+    db.sqlite.close();
+  });
+
+  test('a store from before it gains the empty table, keeps the rest, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-session-sends.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE session_sends;
+       INSERT INTO hosted_sessions (id, title, cwd, state, origin, created_at, updated_at)
+       VALUES ('fx-kept', 'Shop', '/Users/me/shop', 'sleeping', 'new', 5, 6);
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(describeDb(up.sqlite, 'session_sends')).toEqual(describeSchema(schema.sessionSends));
+    expect(up.sqlite.query('SELECT id, title FROM hosted_sessions').all()).toEqual([
+      { id: 'fx-kept', title: 'Shop' },
+    ]);
+    up.sqlite.exec(`INSERT INTO session_sends (id) VALUES ('sent-kept');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id FROM session_sends').all()).toEqual([{ id: 'sent-kept' }]);
     again.sqlite.close();
   });
 });

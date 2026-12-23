@@ -2058,3 +2058,34 @@ export const savedPrompts = sqliteTable(
   },
   (table) => [index('saved_prompts_scope').on(table.scope)],
 );
+
+// What was sent to a hosted session by command, and who sent it (src/core/session-sends.ts;
+// docs/sessions.md, "Sent by command"). Neither the prompt nor a typed character is kept.
+export const sessionSends = sqliteTable(
+  'session_sends',
+  {
+    id: text('id').primaryKey(),
+    /** The session it was sent to: its hosted record, and its Claude session then. */
+    hostedId: text('hosted_id').notNull().default(''),
+    sessionId: text('session_id'),
+    /** The command: prompt, keys, new (a session's first prompt), answer. */
+    via: text('via').notNull().default('prompt'),
+    /** owner (a shell outside any session), self (the session itself), session (another one). */
+    sender: text('sender').notNull().default('session'),
+    fromSessionId: text('from_session_id'),
+    fromHostedId: text('from_hosted_id'),
+    /** The sender's title then, for when its session is gone. */
+    fromTitle: text('from_title'),
+    /** A prompt's hash; null for keys. */
+    textHash: text('text_hash'),
+    /** A JSON array of key names, an empty one for each typed character; null for a prompt. */
+    keys: text('keys'),
+    /** The transcript's item (ChatPromptItem.id) the prompt was found as. */
+    itemId: text('item_id'),
+    createdAt: integer('created_at').notNull().default(0),
+  },
+  (table) => [
+    index('session_sends_hosted').on(table.hostedId, table.createdAt),
+    index('session_sends_session').on(table.sessionId, table.createdAt),
+  ],
+);

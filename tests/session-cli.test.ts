@@ -13,6 +13,8 @@ import {
   statusOf,
   updateHosted,
 } from '../src/core/hosted.ts';
+import { listInbox } from '../src/core/inbox.ts';
+import { sendsOf } from '../src/core/session-sends.ts';
 import { readLive } from '../src/core/sessions.ts';
 import { PROTOCOL, SDK_NO_TERMINAL } from '../src/daemon/protocol.ts';
 import { ticketStartPrompt } from '../src/shared/ticket-start.ts';
@@ -194,6 +196,32 @@ describe('vitrine session', () => {
     const bad = await run('session', 'keys', s.id, 'nosuchkey');
     expect(bad.code).toBe(2);
     expect(bad.err).toContain("unknown key 'nosuchkey'");
+  });
+
+  test('sent from inside another session: recorded with the sender, the owner told once; from a shell, not', async () => {
+    const from = await started('sender');
+    const to = await started('target');
+    const env = {
+      VITRINE_TERMINAL: from.id,
+      CLAUDE_CODE_SESSION_ID: from.claudeSessionId ?? '',
+    };
+    const as = (...args: string[]) => vitrine(box, args, { env });
+    const told = () =>
+      listInbox(db).notifications.filter((n) => n.kind === 'session-sent' && n.count > 0);
+    const sid = to.claudeSessionId ?? '';
+    expect((await run('session', 'prompt', to.id, 'quote')).code).toBe(0);
+    expect(sendsOf(db, sid)).toEqual([]);
+    expect(told()).toEqual([]);
+    expect((await as('session', 'prompt', to.id, 'quote')).code).toBe(0);
+    expect((await as('session', 'keys', to.id, 'x', 'backspace')).code).toBe(0);
+    expect(sendsOf(db, sid).map((s) => [s.via, s.keys, s.from.title])).toEqual([
+      ['keys', ['', 'Backspace'], 'sender'],
+      ['prompt', null, 'sender'],
+    ]);
+    expect(told().map((n) => [n.count, n.fromSession?.id])).toEqual([[2, from.claudeSessionId]]);
+    // A key the command does not know sends nothing, and says nothing.
+    expect((await as('session', 'keys', to.id, 'nosuchkey')).code).toBe(2);
+    expect(sendsOf(db, sid)).toHaveLength(2);
   });
 
   test('wait follows Claude: waiting on the owner, a timeout, and exited', async () => {

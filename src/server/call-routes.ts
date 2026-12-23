@@ -19,6 +19,7 @@ import { selfCompactOf } from '../core/compact-store.ts';
 import type { Db } from '../core/db.ts';
 import { listHosted } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
+import { sendsOf } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import * as store from '../core/store.ts';
 import type { SessionCallsResponse, SessionNow, SessionsNowResponse } from '../shared/types.ts';
@@ -74,6 +75,7 @@ export function callRoutes(app: Hono, db: Db): void {
       autoAccepts: autoAcceptsOf(db, answer.sessionId),
       autoAcceptSwitches: switchesOf(db, answer.sessionId),
       masterActions: actionsOf(db, answer.sessionId, hostedIds),
+      sends: sendsOf(db, answer.sessionId),
     };
     if (answer.missing) return { ...answer, ...accepted };
     let state = answer.state;

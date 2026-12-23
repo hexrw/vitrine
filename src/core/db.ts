@@ -745,6 +745,17 @@ export const MIGRATIONS: readonly Migration[] = [
      scope TEXT NOT NULL DEFAULT 'global', created_at INTEGER NOT NULL DEFAULT 0,
      updated_at INTEGER NOT NULL DEFAULT 0, uses INTEGER NOT NULL DEFAULT 0, used_at INTEGER);
    CREATE INDEX IF NOT EXISTS saved_prompts_scope ON saved_prompts (scope);`,
+  // What was sent to a hosted session by command, and who sent it (src/core/session-sends.ts;
+  // docs/sessions.md, "Sent by command"): the target, the command, the caller its environment
+  // named, a prompt's hash and the transcript's item it was found as, the names of keys. A table of
+  // its own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS session_sends (
+     id TEXT PRIMARY KEY, hosted_id TEXT NOT NULL DEFAULT '', session_id TEXT,
+     via TEXT NOT NULL DEFAULT 'prompt', sender TEXT NOT NULL DEFAULT 'session',
+     from_session_id TEXT, from_hosted_id TEXT, from_title TEXT, text_hash TEXT, keys TEXT,
+     item_id TEXT, created_at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS session_sends_hosted ON session_sends (hosted_id, created_at);
+   CREATE INDEX IF NOT EXISTS session_sends_session ON session_sends (session_id, created_at);`,
 ];
 
 /** removed_sessions' columns of step 47, each added when missing. */
