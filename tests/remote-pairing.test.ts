@@ -500,19 +500,19 @@ describe('pairing through the server, with remote access on (test only)', () => 
       `Tailscale-User-Login: ${LOGIN}`,
       `Origin: https://${NAME}`,
       'Content-Type: application/json',
-      'Connection: close',
     ];
     const body = JSON.stringify({ code });
     let said = '';
-    const closed = Promise.withResolvers<void>();
+    const answered = Promise.withResolvers<void>();
     const socket = await Bun.connect({
       hostname: '127.0.0.1',
       port: Number(running.server.port),
       socket: {
         data: (_, chunk) => {
           said += chunk.toString();
+          answered.resolve();
         },
-        close: () => closed.resolve(),
+        close: () => answered.resolve(),
       },
     });
     // The gate lets the request in by its headers; its body follows after Off.
@@ -520,7 +520,8 @@ describe('pairing through the server, with remote access on (test only)', () => 
     await Bun.sleep(100);
     running.remote.off();
     socket.write(body);
-    await closed.promise;
+    await answered.promise;
+    socket.end();
     expect(said).toStartWith('HTTP/1.1 403');
     expect(await devices()).toBe(before);
     expect(running.remote.turnOn({ name, login })).toBe(true);
