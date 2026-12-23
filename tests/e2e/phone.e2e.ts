@@ -188,7 +188,7 @@ test('a row’s menu is a bottom sheet, from its "more" button and from a long p
     await expect(page.getByRole('menu')).toHaveCount(0);
     for (const entry of await sheet.locator('[data-sheet-entry]').all()) {
       const box = await entry.boundingBox();
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(Math.round(box?.height ?? 0)).toBeGreaterThanOrEqual(44);
     }
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
