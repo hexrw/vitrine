@@ -1904,7 +1904,7 @@ html[data-phone][data-phone-bar="shown"] {
   --phone-bar: calc(3.5rem + env(safe-area-inset-bottom));
 }
 
-/* A session's bar on a phone holds Back, the title (one line) and its one menu; the rest is in that
+/* A session's bar on a phone holds Back, the title and its one menu; the rest is in that
    menu or gives way (features/terminal/terminals-page.tsx marks what stays). */
 html[data-phone] [data-terminal-bar] > :not([data-phone-keep]),
 html[data-phone] [data-terminal-bar] [data-terminal-line] {
@@ -2076,4 +2076,20 @@ html[data-phone][data-phone-landscape="session"] [data-key-row] {
 }
 html[data-phone][data-phone-landscape="session"] [data-chat-input] {
   max-height: 92px;
+}
+
+/* A long session title wraps in the header rather than being cut: two lines, then an ellipsis, as
+   the Sessions list's rows have it at every width. The rows are 48 px tall already, so nothing
+   moves; on its side the header is one low row and the title one line. */
+html[data-phone] :is([data-terminal-title], [data-switcher-title]) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+  text-align: start;
+}
+html[data-phone][data-phone-landscape] :is([data-terminal-title], [data-switcher-title]) {
+  -webkit-line-clamp: 1;
 }

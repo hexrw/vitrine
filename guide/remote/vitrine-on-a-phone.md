@@ -21,7 +21,7 @@ Vitrine opens on **Sessions**: the list at full width, with **All**, **Running**
 
 ## In a session
 
-A session fills the screen. Its header keeps the way back, its title and one menu, **Views and actions**: the views (**Overview**, **Chat**, **Terminal**) above the session's own actions. The message box stays at the bottom, above the keyboard. Permission prompts, questions and plans span the width, with large buttons.
+A session fills the screen. Its header keeps the way back, its title (a long one on two lines) and one menu, **Views and actions**: the views (**Overview**, **Chat**, **Terminal**) above the session's own actions. The message box stays at the bottom, above the keyboard. Permission prompts, questions and plans span the width, with large buttons.
 
 ## On its side
 

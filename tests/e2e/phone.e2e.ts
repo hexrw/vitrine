@@ -490,6 +490,52 @@ test('Sessions asks for the brief board first, the whole one after; another page
   expect(asked[0]).toBe('');
 });
 
+test('a long title takes two lines, then an ellipsis: in the list, the session’s bar and its page’s header', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const long =
+    'Round the totals once per region and say in the export which rate each of the lines was rounded with, for every shop';
+  const made = await s.start(long);
+  /** How many lines a title takes, and whether more of it is cut. */
+  const lines = (title: Locator) =>
+    title.evaluate((el) => {
+      const tall = Number.parseFloat(getComputedStyle(el).lineHeight);
+      return {
+        shown: Math.round(el.clientHeight / tall),
+        cut: el.scrollHeight > el.clientHeight + 1,
+      };
+    });
+  try {
+    await page.goto('/sessions');
+    const row = page.locator('li', {
+      has: page.locator(`[data-session-link][href$="/${made.id}"]`),
+    });
+    expect((await lines(row.locator('[data-row-title]'))).shown).toBe(2);
+
+    await page.goto(`/sessions/${made.id}`);
+    const title = page.locator('[data-terminal-bar] [data-terminal-title]');
+    await expect(title).toBeVisible();
+    expect(await lines(title)).toEqual({ shown: 2, cut: true });
+    // Two lines fit the bar, which is as tall as before.
+    const head = await page.locator('[data-terminal-bar]').boundingBox();
+    const box = await title.boundingBox();
+    expect(Math.round(head?.height ?? 0)).toBe(48);
+    expect(box?.y ?? 0).toBeGreaterThanOrEqual(head?.y ?? 0);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(
+      (head?.y ?? 0) + (head?.height ?? 0),
+    );
+
+    await page.goto(`/s/${SESSIONS.checkout.id}`);
+    const own = page.locator('[data-app-header] [data-switcher-title]');
+    await expect(own).toBeVisible();
+    expect(await own.evaluate((el) => getComputedStyle(el).webkitLineClamp)).toBe('2');
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  } finally {
+    await s.remove(made.id);
+  }
+});
+
 test('fields are 16 px on a phone', async ({ page }) => {
   await page.goto('/search');
   const field = page.locator('#main input').first();
