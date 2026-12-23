@@ -747,7 +747,9 @@ export default function ChatView({
               })}
             </ul>
           )}
-          {card?.kind === 'request' && <RequestCard request={card.request} />}
+          {card?.kind === 'request' && (
+            <RequestCard request={card.request} waiting={live?.sdk?.pending} />
+          )}
           {card?.kind === 'lost' && (
             <CardFrame tone="waiting" role="status" data-request-lost="" className="text-sm">
               <p className="text-waiting-ink">{CARD.lost}</p>

@@ -402,6 +402,14 @@ export const CARD = {
   until: (time: string) => `Answer by ${time}, or in the terminal`,
   failed: 'Could not answer',
   gone: 'Already answered in the terminal.',
+  /** The same for a request of the Agent SDK, which only pages answer. */
+  goneSdk: 'Claude no longer waits on this.',
+  /** More than one request waits: which this is, of how many. */
+  nth: (n: number) => `1 of ${n}: the next one shows once this one is answered.`,
+  /** What the Agent SDK says of a request, under its heading. */
+  because: (reason: string) => `Why it asks: ${reason}`,
+  blockedPath: (path: string) => `For the path ${path}`,
+  askRule: (rule: string) => `Your own rule asks first: ${rule}`,
   /** A request that went without an answer here. */
   ended: {
     auto: 'Accepted by itself',
@@ -409,6 +417,12 @@ export const CARD = {
     elsewhere: 'Answered in the terminal',
     expired: 'No answer in time: the terminal still asks',
     lost: 'Vitrine restarted: answer in the terminal',
+  },
+  /** The same for a request of the Agent SDK, when the server gives no words of its own. */
+  endedSdk: {
+    elsewhere: 'Answered on another page',
+    expired: 'The turn was interrupted',
+    lost: 'Cut off by a restart',
   },
   answer: {
     allow: 'Allowed once',
