@@ -20,6 +20,7 @@ import type {
   RemoteOnRequest,
   RemotePairCodeResponse,
   RemotePairResponse,
+  RemoteStatusResponse,
   RemoteWhoamiResponse,
 } from '../../shared/types.ts';
 import { callerOf, DEVICE_COOKIE, type RemoteSwitch } from '../gate.ts';
@@ -127,7 +128,8 @@ export function remoteRoutes(
 
   app.get(REMOTE_PREFIX, async (c) => {
     if (!fromOwnPage(c)) return refused(c);
-    return c.json(await access.status(), 200, NO_STORE);
+    const status = { ...(await access.status()), code: pairing.state };
+    return c.json(status satisfies RemoteStatusResponse, 200, NO_STORE);
   });
 
   app.post(`${REMOTE_PREFIX}/on`, async (c) => {
@@ -152,7 +154,9 @@ export function remoteRoutes(
 
 export const WRONG_CODE =
   'That code does not work: it is wrong, used, or over 5 minutes old. Ask the Mac for a new one: Settings, Remote access, Pair a device.';
-export const TOO_MANY = 'Too many tries from this device. Wait a few minutes, then try again.';
+/** A caller's next try comes too soon: how long it waits, in whole seconds. */
+export const tooMany = (seconds: number): string =>
+  `Too many tries from this device. Wait ${seconds} ${seconds === 1 ? 'second' : 'seconds'}, then try again.`;
 const NOT_REMOTE = 'Pairing is for a device that reaches this Mac through remote access.';
 
 export interface OpenRemoteOptions {
@@ -207,12 +211,13 @@ export function openRemoteApp({
     const who = `${forwarded}|${on.login}`;
     const body = await smallBody(c);
     let answer: Response;
-    if (!pairing.allowed(who)) {
-      answer = c.json({ error: TOO_MANY }, 429, { ...NO_STORE, 'Retry-After': '600' });
+    const wait = Math.ceil(pairing.waitFor(who) / 1000);
+    if (wait > 0) {
+      answer = c.json({ error: tooMany(wait) }, 429, { ...NO_STORE, 'Retry-After': `${wait}` });
     } else {
       const code = typeof body?.code === 'string' ? body.code : '';
       const typed = typeof body?.name === 'string' ? body.name.trim() : '';
-      if (pairing.redeem(code) === 'ok') {
+      if (pairing.redeem(code, who) === 'ok') {
         const name = typed || deviceName(c.req.header('user-agent'));
         const { device, token } = createDevice(db, { name, login: on.login });
         // The device's first write: its record starts with the pairing (the gate's own record of
@@ -238,8 +243,8 @@ export function openRemoteApp({
       }
     }
     // Right or wrong, limited or not: the answer comes no sooner than answerMs after the request.
-    const wait = started + answerMs - Date.now();
-    if (wait > 0) await Bun.sleep(wait);
+    const rest = started + answerMs - Date.now();
+    if (rest > 0) await Bun.sleep(rest);
     return answer;
   });
 

@@ -1,6 +1,6 @@
 // Remote access's logic for the pages (docs/remote.md): what the switch's state says, the pairing
 // code as shown and its countdown, a typed code tidied, and whether the page asks who it is.
-import type { RemoteDevice, RemoteStatusResponse } from '@shared/types';
+import type { RemoteCodeState, RemoteDevice, RemoteStatusResponse } from '@shared/types';
 import { REMOTE } from './glossary-remote';
 
 /**
@@ -33,6 +33,19 @@ export function countdown(expiresAt: number, now: number): string | null {
   const minutes = Math.floor(left / 60);
   const seconds = left % 60;
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+/**
+ * What a shown code has seen: how many wrong codes were typed while it was live, and whether they
+ * ended it. Nothing for no wrong try, an older server, or another code (one shown on another page).
+ */
+export function codeTries(
+  state: RemoteCodeState | null | undefined,
+  shown: { expiresAt: number },
+): { ended: boolean; words: string } | null {
+  if (!state || state.expiresAt !== shown.expiresAt) return null;
+  if (state.ended) return { ended: true, words: REMOTE.codeEnded(state.wrongTries) };
+  return state.wrongTries > 0 ? { ended: false, words: REMOTE.wrongTries(state.wrongTries) } : null;
 }
 
 /** The switch's line under its name: on, off, or why it cannot go on. */

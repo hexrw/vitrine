@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import {
+  remoteCodeQuery,
   remoteDevicesQuery,
   remoteQuery,
   useForgetDevice,
@@ -38,7 +39,15 @@ import { whenLabel } from '@/lib/format-when';
 import { REMOTE } from '@/lib/glossary-remote';
 import { codeParts } from '@/lib/inline-code';
 import { KEEP_MAC_AWAKE_ANCHOR, KEEP_MAC_AWAKE_LABEL, remoteMacSleeps } from '@/lib/keep-awake';
-import { countdown, deviceLine, needsWarning, shownCode, switchLine, wayLine } from '@/lib/remote';
+import {
+  codeTries,
+  countdown,
+  deviceLine,
+  needsWarning,
+  shownCode,
+  switchLine,
+  wayLine,
+} from '@/lib/remote';
 import { matchesText } from '@/lib/settings-page';
 import { Group, Row } from './settings-group';
 
@@ -224,6 +233,8 @@ function PairRow({ on, match, query }: { on: boolean; match: boolean; query: str
   const [skew, setSkew] = useState(0);
   const now = useNow(code !== null);
   const left = code ? countdown(code.expiresAt, now + skew) : null;
+  const state = useQuery({ ...remoteCodeQuery, enabled: code !== null && left !== null }).data;
+  const tries = code ? codeTries(state?.code, code) : null;
   useEffect(() => {
     if (!on) setCode(null);
   }, [on]);
@@ -242,14 +253,23 @@ function PairRow({ on, match, query }: { on: boolean; match: boolean; query: str
       match={match}
       query={query}
     >
-      {code && left ? (
+      {code && left && !tries?.ended ? (
         <div className="flex items-center gap-3" data-pair-code>
           <code className="font-mono text-lg tracking-widest">{shownCode(code.code)}</code>
           <span className="text-muted-foreground text-sm tabular-nums">{REMOTE.left(left)}</span>
+          {tries && (
+            <span className="text-sm text-waiting-ink" data-pair-tries>
+              {tries.words}
+            </span>
+          )}
         </div>
       ) : (
         <div className="flex items-center gap-3">
-          {code && <span className="text-muted-foreground text-sm">{REMOTE.codeOver}</span>}
+          {code && (
+            <span className="text-muted-foreground text-sm">
+              {tries?.ended ? tries.words : REMOTE.codeOver}
+            </span>
+          )}
           <Button size="sm" disabled={!on || pair.isPending} onClick={issue}>
             {code ? REMOTE.newCode : REMOTE.pair}
           </Button>

@@ -38,7 +38,9 @@ A request `tailscale serve` forwards to this server's port by any other entry (a
 2. On the device: open the address. Without a device cookie the page asks `GET /api/remote/whoami` and shows the pairing screen alone, in its own chunk; nothing of the app's data loads before pairing.
 3. The device sends `POST /api/remote/pair {code, name}`. A name left empty is taken from the browser ("iPhone, Safari").
 
-The rules (`src/server/remote/pairing.ts`): one live code, kept in memory only as its SHA-256; a new code replaces the old one; it works once; five wrong tries burn it; it is forgotten when remote access goes off. Every answer does the same work: the typed code is hashed whole and compared in constant time with the live hash (or a stand-in when none is live), and the route answers no sooner than 400 ms after the request, right or wrong. One caller (the address the way in names and the login) may try 10 times in 10 minutes, then gets 429.
+The rules (`src/server/remote/pairing.ts`): one live code, kept in memory only as its SHA-256; a new code replaces the old one; it works once; it is forgotten when remote access goes off. Every answer does the same work: the typed code is hashed whole and compared in constant time with the live hash (or a stand-in when none is live), and the route answers no sooner than 400 ms after the request, right or wrong.
+
+Tries are counted per caller (the address the way in names, and the login), so one machine's wrong tries cost another nothing. A caller has 5 tries without a wait; then it waits between tries, 5 s at first and twice as long after each, up to a minute (429, with `Retry-After`), whether a code is live or not. 12 wrong tries of one caller at one code, over 4 minutes of them with the waits, end that code for everyone. Settings says under the code how many wrong tries it has seen, and when they ended it (`code` in `GET /api/remote`, `RemoteCodeState`; never the code itself). A process on the Mac can forge the way in's headers and so appear as many callers; no number of callers ends the code.
 
 A right code creates the device (`createDevice`, `src/core/devices.ts`: the store keeps only the token's SHA-256) and sets its cookie: `__Host-vitrine-device=<32 random bytes>; Path=/; Max-Age=7776000; Secure; HttpOnly; SameSite=Strict`. The Inbox says "A device was paired" (kind `remote-device`).
 
@@ -70,14 +72,14 @@ An unpaired remote caller reaches the app's shell (the built UI's files), `GET /
 
 | Route | Who | Answers |
 |---|---|---|
-| `GET /api/remote` | this board's page on this Mac | on or off, the address, the way in's state or refusal |
+| `GET /api/remote` | this board's page on this Mac | on or off, the address, the way in's state or refusal, the last code's wrong tries |
 | `POST /api/remote/on` `{acknowledged?}` | the same | the state after: on, or off with the refusal |
 | `POST /api/remote/off` | the same | the state after |
 | `POST /api/remote/pair-code` | the same | `{code, expiresAt, now}`; 409 while off |
 | `GET /api/remote/devices` | the same | each device, with its latest writes |
 | `POST /api/remote/devices/:id/revoke` | the same | the devices after; 404 for no such live device |
 | `GET /api/remote/whoami` | anyone | who the gate says is asking, the device, the Mac-only settings |
-| `POST /api/remote/pair` `{code, name?}` | an unpaired remote caller | the device and its cookie; 403 wrong code, 409 paired already, 429 too many tries |
+| `POST /api/remote/pair` `{code, name?}` | an unpaired remote caller | the device and its cookie; 403 wrong code, 409 paired already, 429 a wait before this caller's next try |
 | `POST /api/remote/forget` | a paired device | `{ok: true}`, the cookie removed |
 | `GET /api/settings/keep-awake` | anyone the gate lets in, a paired device too | what Keep this Mac awake does now ("While the Mac sleeps") |
 

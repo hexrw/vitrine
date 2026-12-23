@@ -6,7 +6,7 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { ProjectsResponse } from '../../src/shared/types.ts';
+import type { ProjectsResponse, RemoteStatusResponse } from '../../src/shared/types.ts';
 
 test('Remote access in Settings: off, the way in refusal and what to do, nothing to pair', async ({
   page,
@@ -69,6 +69,16 @@ test('On with the way in ready: the warning once, the address, a code and its co
     const code = page.locator('[data-pair-code]');
     await expect(code.locator('code')).toHaveText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
     await expect(code).toContainText(/[0-4]:[0-5][0-9] left/);
+    // Wrong codes typed on another device: the line under the code says how many (the answer is
+    // the server's, with two counted; tests/remote-pairing.test.ts types real ones).
+    await page.route('**/api/remote', async (route) => {
+      const answer = await route.fetch();
+      const status = (await answer.json()) as RemoteStatusResponse;
+      if (status.code) status.code.wrongTries = 2;
+      await route.fulfill({ response: answer, json: status });
+    });
+    await expect(page.locator('[data-pair-tries]')).toHaveText('2 wrong tries');
+    await page.unroute('**/api/remote');
     await toggle.click();
     await expect(toggle).not.toBeChecked();
     await expect(page.locator('[data-pair-code]')).toHaveCount(0);

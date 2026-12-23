@@ -4,6 +4,7 @@ import { REMOTE } from './glossary-remote';
 import {
   addressParts,
   asksWho,
+  codeTries,
   countdown,
   deviceLine,
   firstScreen,
@@ -51,6 +52,23 @@ describe('the state in words', () => {
       refusal: { code: 'certificates', words: 'Confirm.', todo: null },
     } satisfies RemoteStatusResponse;
     expect(wayLine(asked)).toBe('Fake way: running, HTTPS on');
+  });
+
+  test('a shown code: its wrong tries, and that they ended it; nothing for another code', () => {
+    const shown = { expiresAt: 100 };
+    const state = { expiresAt: 100, live: true, wrongTries: 0, ended: false };
+    expect(codeTries(undefined, shown)).toBeNull();
+    expect(codeTries(null, shown)).toBeNull();
+    expect(codeTries(state, shown)).toBeNull();
+    expect(codeTries({ ...state, wrongTries: 1 }, shown)).toEqual({
+      ended: false,
+      words: '1 wrong try',
+    });
+    expect(codeTries({ ...state, wrongTries: 2 }, { expiresAt: 101 })).toBeNull();
+    expect(codeTries({ ...state, live: false, wrongTries: 12, ended: true }, shown)).toEqual({
+      ended: true,
+      words: REMOTE.codeEnded(12),
+    });
   });
 
   test('a device: paired and seen, never seen, revoked, expired', () => {

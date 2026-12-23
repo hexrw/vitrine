@@ -19,6 +19,9 @@ export const remoteQuery = queryOptions({
   queryFn: ({ signal }) => bridgeApi<RemoteStatusResponse>('/api/remote', { signal }),
 });
 
+/** While a code is shown: how many wrong tries it has seen, read again every few seconds. */
+export const remoteCodeQuery = queryOptions({ ...remoteQuery, refetchInterval: 3_000 });
+
 /** The devices, refreshed every half minute while shown: "last seen" moves. */
 export const remoteDevicesQuery = queryOptions({
   queryKey: REMOTE_DEVICES_KEY,
