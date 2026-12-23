@@ -4,9 +4,12 @@ import {
   EFFORT_OPTION,
   PERMISSION_OPTION,
   RESTART_FIRST,
+  SDK_OFF,
 } from '@shared/start-options';
 import type { StartOptionsResponse } from '@shared/types';
 import {
+  backingRequest,
+  backingRow,
   choiceValue,
   sameStart,
   sessionStartBadge,
@@ -48,6 +51,49 @@ describe('the one-line summary', () => {
     expect(startNote({ applies: null, defaults: {} })).toBeNull();
     expect(startNote(null)).toBeNull();
     expect(RESTART_FIRST).toContain('restarted');
+  });
+});
+
+describe('the Runs in row', () => {
+  const cannot: StartOptionsResponse = {
+    ...plain,
+    sdk: { applies: false, why: RESTART_FIRST, startBacking: 'chat' },
+  };
+  const can: StartOptionsResponse = { ...plain, sdk: { applies: true, startBacking: 'chat' } };
+
+  test('no row while the setting is off, or the server says nothing of the Agent SDK', () => {
+    expect(backingRow(null, false, can)).toBeNull();
+    expect(
+      backingRow('chat', false, { ...plain, sdk: { applies: false, why: SDK_OFF } }),
+    ).toBeNull();
+    expect(backingRow(null, true, plain)).toBeNull();
+    expect(backingRow(null, true, null)).toBeNull();
+    expect(backingRow(null, true, undefined)).toBeNull();
+  });
+
+  test('while it does not apply: a terminal, the other choice disabled, and why', () => {
+    for (const chosen of [null, 'chat', 'terminal'] as const) {
+      const row = backingRow(chosen, true, cannot);
+      expect(row).toEqual({
+        value: 'terminal',
+        choices: [
+          { value: 'terminal', label: 'A terminal', disabled: false },
+          { value: 'chat', label: 'The Agent SDK', disabled: true },
+        ],
+        note: RESTART_FIRST,
+      });
+      expect(backingRequest(row)).toEqual({});
+    }
+  });
+
+  test('once it applies: the default, then what is chosen, sent only when not a terminal', () => {
+    const byDefault = backingRow(null, true, can);
+    expect(byDefault).toMatchObject({ value: 'chat', note: null });
+    expect(byDefault?.choices.some((c) => c.disabled)).toBe(false);
+    expect(backingRequest(byDefault)).toEqual({ backing: 'chat' });
+    expect(backingRequest(backingRow('terminal', true, can))).toEqual({});
+    expect(backingRow(null, true, { ...plain, sdk: { applies: true } })?.value).toBe('terminal');
+    expect(backingRequest(null)).toEqual({});
   });
 });
 
