@@ -2325,6 +2325,94 @@ test('prepared and saved prompts: two set aside, the second sent, the first kept
   expect(problems).toEqual([]);
 });
 
+test('the chat in windows of other sizes leaves the session at its size; the Terminal view there sizes it once asked', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const hosted = await hostedWith(page, 'Oat', (base) =>
+    line({
+      ...base,
+      type: 'user',
+      uuid: 'u-1',
+      timestamp: iso(0),
+      promptSource: 'typed',
+      origin: { kind: 'human' },
+      message: { role: 'user', content: 'What is oat?' },
+    }),
+  );
+  /** The session's one size, as the daemon says it. */
+  const size = async () => {
+    const res = await page.request.get('/api/hosted-sessions', { headers: hosted.headers });
+    const { sessions } = (await res.json()) as HostedSessionsResponse;
+    const s = sessions.find((one) => one.id === hosted.session.id);
+    return `${s?.cols}x${s?.rows}`;
+  };
+  const drawnRows = (on: Page) => on.locator('.xterm-rows > div').count();
+  try {
+    // The Terminal view in a window of 1280 takes that window's size.
+    await page.goto(`/sessions/${hosted.session.id}?pane=terminal`);
+    await shows(page, /fake claude \S+ ready/);
+    await expect.poll(size).not.toBe('100x30');
+    await page.waitForTimeout(1000);
+    const desk = await size();
+    const deskRows = Number(desk.split('x')[1]);
+
+    /** The chat shows, its terminal attached under it, and the session keeps its size. */
+    const keeps = async (on: Page) => {
+      await expect(on.locator('[data-chat-view]').getByText('What is oat?')).toBeVisible();
+      await expect(on.locator('[data-terminal]')).toHaveAttribute('data-link', 'live');
+      // Drawn at the session's own size, ready for the Terminal view.
+      await expect.poll(() => drawnRows(on)).toBe(deskRows);
+      expect(await size()).toBe(desk);
+      await on.waitForTimeout(2000);
+      expect(await size()).toBe(desk);
+    };
+    for (const viewport of [
+      { width: 1600, height: 1000 },
+      { width: 390, height: 800 },
+    ]) {
+      const other = await context.newPage();
+      other.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+      await other.setViewportSize(viewport);
+      await other.goto(`/sessions/${hosted.session.id}?pane=chat`);
+      await keeps(other);
+      await other.reload();
+      await keeps(other);
+      // The window changes while the chat shows: nothing is asked for either.
+      await other.setViewportSize({ width: viewport.width, height: viewport.height - 150 });
+      await keeps(other);
+      await other.setViewportSize(viewport);
+
+      if (viewport.width === 390) {
+        // Terminal in this window: the session as it is, and the way to fit it here.
+        const views = other.getByRole('radiogroup', { name: 'Chat or terminal' });
+        await views.getByRole('radio', { name: 'Terminal' }).click();
+        const fit = other.getByRole('button', { name: /Fit to this window/ });
+        await expect(fit).toBeVisible();
+        expect(await size()).toBe(desk);
+        await fit.click();
+        await expect.poll(size).not.toBe(desk);
+        await expect(fit).toHaveCount(0);
+        const here = await size();
+        expect(Number(here.split('x')[0])).toBeLessThan(Number(desk.split('x')[0]));
+        // Back to the chat: the size stays.
+        await views.getByRole('radio', { name: 'Chat' }).click();
+        await expect(other.locator('[data-chat-view]')).toBeVisible();
+        await other.waitForTimeout(1000);
+        expect(await size()).toBe(here);
+      }
+      await other.close();
+    }
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
 test.describe('on a phone', () => {
   test.use({
     viewport: { width: 393, height: 852 },

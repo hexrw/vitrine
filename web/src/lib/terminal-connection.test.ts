@@ -178,6 +178,31 @@ describe('TerminalConnection', () => {
     expect(h.last().sent).toHaveLength(1);
   });
 
+  test('attaches without a size when it may not say one, asked anew at each attach', async () => {
+    let size: TerminalSize | null = null;
+    const h = harness(undefined, { size: () => size });
+    h.conn.start();
+    await h.settle();
+    expect(h.last().url).toBe('ws://x/t?token=tok&cols=undefined&rows=undefined');
+    h.attach({ cols: 141, rows: 48 });
+    expect(h.conn.size).toEqual({ cols: 141, rows: 48 });
+    expect(h.conn.told).toBeNull();
+    // The Terminal view shows: its size goes out, and with the next attach.
+    size = { cols: 100, rows: 30 };
+    expect(h.conn.resize(size)).toBe(true);
+    expect(h.conn.told).toEqual(size);
+    h.last().drop(1006);
+    await h.fire();
+    expect(h.last().url).toBe('ws://x/t?token=tok&cols=100&rows=30');
+    // Hidden again: the attach after another drop has none, and nothing is told on it.
+    size = null;
+    h.attach();
+    h.last().drop(1006);
+    await h.fire();
+    expect(h.last().url).toBe('ws://x/t?token=tok&cols=undefined&rows=undefined');
+    expect(h.conn.told).toBeNull();
+  });
+
   test('Fit to this phone: a paired device asks in so many words, hears the answer, and loses it with the socket', async () => {
     const h = harness(undefined, { holdSize: true });
     h.conn.start();

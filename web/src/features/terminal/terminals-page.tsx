@@ -405,13 +405,16 @@ export function TerminalsPage({
 
   // The list as the owner set it up: filtered, ordered, grouped; folded groups stay folded.
   // A grouping and order this browser has not chosen follow the owner's settings.
-  const settings = useQuery(settingsQuery).data?.settings;
+  const settingsRead = useQuery(settingsQuery);
+  const settings = settingsRead.data?.settings;
   // Chat | Terminal: two views of the open session (features/chat/pane-switch.tsx).
   const chatInput = useRef<HTMLTextAreaElement>(null);
   // On a phone a session opens on its chat unless this browser chose the terminal (docs/web.md,
   // "On a phone"): the default view set at the desk is the desk's.
   const phone = usePhoneLayout();
-  const [storedPane, setStoredPane] = usePaneView(phone ? 'chat' : settings?.sessionDefaultView);
+  const [storedPane, setStoredPane, paneChosen] = usePaneView(
+    phone ? 'chat' : settings?.sessionDefaultView,
+  );
   // A screen of Claude Code's own the chat cannot draw (/model, /login...): the terminal shows for
   // it, not stored, and the chat again once Claude no longer waits on it (docs/chat.md).
   const [screenFor, setScreenFor] = useState<{
@@ -425,8 +428,10 @@ export function TerminalsPage({
     setStoredPane(next);
   };
   const forScreen = screenFor !== null && screenFor.id === id;
-  const paneView: PaneView = forScreen ? 'terminal' : storedPane;
+  // The address's view counts from the first draw: the terminal attaches as the view it is in.
+  const paneView: PaneView = pane ?? (forScreen ? 'terminal' : storedPane);
   const chat = paneView === 'chat';
+  const paneKnown = pane !== null || forScreen || paneChosen || !settingsRead.isPending;
   // Fit to this phone, offered by the terminal on a paired device (phone-fit-store.ts).
   const phoneFit = usePhoneFit(current?.id);
   const screenGone =
@@ -1640,7 +1645,8 @@ export function TerminalsPage({
           )}
           {!chat && <ColdNotice session={current} className="mx-2 mt-2" />}
           <div className="flex min-h-0 min-w-0 flex-1">
-            {/* The terminal stays under the chat with its size, screen and scroll (no resize). */}
+            {/* The terminal stays under the chat with its size, screen and scroll, and says no size
+                of its own there (lib/terminal-size.ts). */}
             <div className="relative flex min-h-0 min-w-0 flex-1">
               <div className={cn('flex min-h-0 min-w-0 flex-1', chat && 'invisible')} inert={chat}>
                 <PartBoundary name={ERRORS.parts.terminal} resetKey={id} className="m-2 flex-1">
@@ -1649,6 +1655,7 @@ export function TerminalsPage({
                     sessionId={id}
                     className="min-w-0"
                     autoFocus={focusOnAttach && !chat}
+                    hidden={paneKnown ? chat : null}
                     onSession={hear}
                     onLeave={leave}
                     onFocusChange={setFocused}
