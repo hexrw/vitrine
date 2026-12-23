@@ -1,0 +1,139 @@
+import { describe, expect, test } from 'bun:test';
+import { CLOSED, KeptStream, retryWait } from './event-stream';
+
+const CONNECTING = 0;
+
+/** A page's stream on a fake source and a fake clock. */
+function setup(letIn: () => Promise<boolean> = () => Promise.resolve(true)) {
+  const sources: {
+    readyState: number;
+    closed: boolean;
+    opened: () => void;
+    failed: () => void;
+  }[] = [];
+  const waits: { ms: number; run: () => void; off: boolean }[] = [];
+  const said: string[] = [];
+  const stream = new KeptStream({
+    connect: (opened, failed) => {
+      const source = {
+        readyState: CONNECTING,
+        closed: false,
+        opened,
+        failed,
+        close() {
+          source.closed = true;
+          source.readyState = CLOSED;
+        },
+      };
+      sources.push(source);
+      return source;
+    },
+    letIn,
+    onOpen: (again) => said.push(again ? 'open again' : 'open'),
+    onLost: () => said.push('lost'),
+    onRefused: () => said.push('refused'),
+    after: (ms, run) => {
+      const wait = { ms, run, off: false };
+      waits.push(wait);
+      return () => {
+        wait.off = true;
+      };
+    },
+  });
+  /** The last source fails: `closed` as after an error status, else as after a dropped line. */
+  const fail = async (closed: boolean) => {
+    const last = sources.at(-1);
+    if (!last) throw new Error('no source');
+    if (closed) last.readyState = CLOSED;
+    last.failed();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const elapse = () => {
+    const last = waits.at(-1);
+    if (last && !last.off) last.run();
+  };
+  return { stream, sources, waits, said, fail, elapse };
+}
+
+describe('retryWait', () => {
+  test('grows from 1 s to 30 s and stays there', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 500].map(retryWait)).toEqual([
+      1000, 2000, 4000, 8000, 16_000, 30_000, 30_000, 30_000,
+    ]);
+  });
+});
+
+describe('KeptStream', () => {
+  test('a dropped connection is left to the browser', async () => {
+    const { stream, sources, waits, said, fail } = setup();
+    stream.open();
+    sources[0]?.opened();
+    await fail(false);
+    expect(waits).toHaveLength(0);
+    sources[0]?.opened();
+    expect(sources).toHaveLength(1);
+    expect(said).toEqual(['open', 'lost', 'open again']);
+  });
+
+  test('closed for good, it opens again after a growing wait, and says it was away', async () => {
+    const { stream, sources, waits, said, fail, elapse } = setup();
+    stream.open();
+    sources[0]?.opened();
+    await fail(true);
+    elapse();
+    await fail(true);
+    elapse();
+    await fail(true);
+    expect(waits.map((w) => w.ms)).toEqual([1000, 2000, 4000]);
+    elapse();
+    expect(sources).toHaveLength(4);
+    sources[3]?.opened();
+    expect(said).toEqual(['open', 'lost', 'lost', 'lost', 'open again']);
+    // Open again: the next gap starts from the shortest wait.
+    await fail(true);
+    expect(waits.at(-1)?.ms).toBe(1000);
+  });
+
+  test('no longer let in, it stops for good', async () => {
+    const { stream, sources, waits, said, fail } = setup(() => Promise.resolve(false));
+    stream.open();
+    await fail(true);
+    expect(waits).toHaveLength(0);
+    expect(said).toEqual(['lost', 'refused']);
+    stream.open();
+    expect(sources).toHaveLength(1);
+  });
+
+  test('a question that fails does not stop it', async () => {
+    const { stream, waits, fail } = setup(() => Promise.reject(new Error('no answer')));
+    stream.open();
+    await fail(true);
+    expect(waits).toHaveLength(1);
+  });
+
+  test('closed while it waits, it does not come back; opened, it starts at once', async () => {
+    const { stream, sources, waits, said, fail } = setup();
+    stream.open();
+    sources[0]?.opened();
+    await fail(true);
+    stream.close();
+    expect(waits[0]?.off).toBe(true);
+    waits[0]?.run();
+    expect(sources).toHaveLength(1);
+    stream.open();
+    expect(sources).toHaveLength(2);
+    // The page asks for what it missed itself after open(): the first open is not "again".
+    sources[1]?.opened();
+    expect(said).toEqual(['open', 'lost', 'open']);
+  });
+
+  test('a late word from a connection let go of is not heard', () => {
+    const { stream, sources, said } = setup();
+    stream.open();
+    stream.close();
+    expect(sources[0]?.closed).toBe(true);
+    sources[0]?.opened();
+    sources[0]?.failed();
+    expect(said).toEqual([]);
+  });
+});
