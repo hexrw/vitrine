@@ -189,7 +189,6 @@ export const TERMINAL = {
   /** A row's second line for that state: what to do about it. */
   elsewhereRow: 'Running elsewhere: close it there first',
   exited: 'Exited',
-  stopped: 'Stopped',
   crashed: (code: number | null) => (code === null ? 'Ended by a signal' : `Crashed, code ${code}`),
   /** Claude Code's folder trust dialog shows and waits on the owner. */
   asksTrust: 'Asks to trust this folder',
@@ -832,7 +831,7 @@ export const LIFECYCLE = {
   sleptArchived: 'Put to sleep when archived',
   sleptWakeUp: 'Sleeps until its wake-up',
   sleptRestart: 'Slept when Vitrine restarted',
-  stoppedByYou: 'Stopped',
+  stoppedByYou: 'Sleeping, stopped by you',
   /** Why it was archived. */
   archivedBy: ARCHIVED.by,
   waking: 'Waking',

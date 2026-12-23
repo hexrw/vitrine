@@ -18,7 +18,7 @@ A session that runs [without a terminal](run-without-a-terminal.md) does not wak
 
 ## Put one to sleep
 
-**Stop** in its menu ends its process now; it shows **Stopped** and sleeps until opened.
+**Stop** in its menu ends its process now: it shows **Sleeping, stopped by you** and sleeps until opened or prompted.
 
 Vitrine also puts a running session to sleep by itself when nobody touched it (typed, prompted, opened) and it wrote nothing for **Sleep when idle for** (`sessionSleepAfterHours`, 6 hours by default). Never while it works, waits on you, has unsent text in its box, runs something in the background, or has **Keep awake** on ([Keep a session awake](keep-awake.md)).
 

@@ -29,7 +29,7 @@ A hosted session is a Claude Code session that Vitrine runs itself, in a termina
 | `sleeping` | `stop` | `exited` |
 | any | `remove` (stops it first) | gone |
 
-- `exited` and `sleeping` are one state for a person: Sleeping, with why (see "Life cycle").
+- `exited` and `sleeping` are one state for a person: Sleeping, with why (see "Life cycle"). `hostedLook` (`web/src/lib/hosted.ts`) names the state for the pages, `sleepReason` (`src/shared/sleep-reason.ts`) decides why, for them and for `vitrine session list`.
 - When the daemon starts, rows still marked `running` become `sleeping`; after a forced stop a few resume by themselves (rule C below).
 - A session whose Claude session id runs in another process (a terminal window, tmux, herdr, an editor's terminal) is never woken; the daemon answers 409. Two processes on one session would corrupt it. The pages call that state Running elsewhere and say where (next section).
 
@@ -72,7 +72,7 @@ stateDiagram-v2
   Archived --> [*]: Remove (owner)
 ```
 
-The rows say why and since when ("Slept after 6 h idle · 3h ago", "Stopped · just now", "Archived after 30 days untouched"); the terminal's bar under a sleeping session says it in full. The rules are plain functions in `src/core/lifecycle.ts` and `src/daemon/restart.ts`, tested in `tests/lifecycle.test.ts`, `tests/restart.test.ts` and `tests/wake-queue.test.ts`; the page's in `web/src/lib/lifecycle.ts`.
+The rows say why and since when ("Slept after 6 h idle · 3h ago", "Sleeping, stopped by you · just now", "Archived after 30 days untouched"); the terminal's bar under a sleeping session says it in full. The rules are plain functions in `src/core/lifecycle.ts` and `src/daemon/restart.ts`, tested in `tests/lifecycle.test.ts`, `tests/restart.test.ts` and `tests/wake-queue.test.ts`; the page's in `web/src/lib/lifecycle.ts`.
 
 ### A: waking on open
 

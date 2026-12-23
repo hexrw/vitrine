@@ -2,6 +2,7 @@
 // session sleeps or was archived and since when, a wake waiting its turn, the resume after a
 // restart, which opens wake a session, what archiving leaves open, and choosing several rows at
 // once. Plain data in, plain data out; loaded with the Sessions page only.
+import { sleepReason } from '@shared/sleep-reason';
 import type { HostedSession, SessionLeftovers } from '@shared/types';
 import { archivedWhyWords } from './archived';
 import { LIFECYCLE, WAKE_UP } from './glossary-terminal';
@@ -52,16 +53,23 @@ export function sleepWhy(
   >,
   limits: LifecycleLimits = DEFAULT_LIMITS,
 ): { words: string; at: number | null } | null {
-  if (s.state === 'running') return null;
-  if (s.sleptWhy === 'idle') {
-    return { words: LIFECYCLE.sleptIdle(limits.sleepAfterHours), at: s.sleptAt ?? null };
+  const reason = sleepReason(s);
+  switch (reason) {
+    case null:
+    // Brought over (from herdr) and never run here: nothing to say of how it stopped.
+    case 'never':
+      return null;
+    case 'idle':
+      return { words: LIFECYCLE.sleptIdle(limits.sleepAfterHours), at: s.sleptAt ?? null };
+    case 'archived':
+      return { words: LIFECYCLE.sleptArchived, at: s.sleptAt ?? null };
+    case 'wake-up':
+      return { words: LIFECYCLE.sleptWakeUp, at: s.sleptAt ?? null };
+    case 'restart':
+      return { words: LIFECYCLE.sleptRestart, at: s.exitedAt };
+    default:
+      return { words: endedLabel(s), at: s.exitedAt };
   }
-  if (s.sleptWhy === 'archived') return { words: LIFECYCLE.sleptArchived, at: s.sleptAt ?? null };
-  if (s.sleptWhy === 'wake-up') return { words: LIFECYCLE.sleptWakeUp, at: s.sleptAt ?? null };
-  if (s.state === 'exited') return { words: endedLabel(s), at: s.exitedAt };
-  // Brought over (from herdr) and never run here: nothing to say of how it stopped.
-  if (s.startedAt === null) return null;
-  return { words: LIFECYCLE.sleptRestart, at: s.exitedAt };
 }
 
 /**

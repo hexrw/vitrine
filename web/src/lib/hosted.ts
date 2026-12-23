@@ -145,9 +145,9 @@ export function waitingWords(
   return !s.status && s.dialog === 'shell' && s.dialogText ? `“${s.dialogText}”` : null;
 }
 
-/** How an exited session ended. */
+/** How an exited session ended. Stopped, it sleeps as any other, by the owner's Stop. */
 export function endedLabel(s: Pick<HostedSession, 'exitReason' | 'exitCode'>): string {
-  if (s.exitReason === 'stopped') return TERMINAL.stopped;
+  if (s.exitReason === 'stopped') return LIFECYCLE.stoppedByYou;
   if (s.exitReason === 'untrusted') return TERMINAL.untrusted;
   if (s.exitReason === 'crashed') return TERMINAL.crashed(s.exitCode);
   return TERMINAL.exited;

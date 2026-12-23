@@ -91,7 +91,7 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
     const rows = nav.locator('[data-session-link]');
     const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
-    await expect(rows.filter({ hasText: 'Gamma notes' })).toContainText('Stopped');
+    await expect(rows.filter({ hasText: 'Gamma notes' })).toContainText('Sleeping, stopped by you');
 
     // j and k move the choice over sleeping rows: each shows its last screen, none wakes.
     const order = await rows.evaluateAll((links) =>

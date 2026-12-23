@@ -970,7 +970,7 @@ function endedNote(
 /** How the last process ended, from the exit message when it came, else from the record. */
 function exitLabel(session: HostedSession, exit: ExitInfo | null): string {
   if (!exit || session.exitReason === 'untrusted') return endedLabel(session);
-  if (exit.stopped) return TERMINAL.stopped;
+  if (exit.stopped) return LIFECYCLE.stoppedByYou;
   if (exit.signal) return TERMINAL.crashed(null);
   return exit.code === 0 ? TERMINAL.exited : TERMINAL.crashed(exit.code);
 }
