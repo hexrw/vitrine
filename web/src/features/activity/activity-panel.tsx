@@ -8,7 +8,16 @@
 // private text and are shown as text only, never as HTML.
 import type { CallAgent, ToolCall } from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { Bot, Check, ChevronRight, CircleSlash, FoldVertical, ShieldCheck, X } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  ChevronRight,
+  CircleSlash,
+  FoldVertical,
+  MessagesSquare,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { imageUrl, useSessionCalls } from '@/api/calls';
 import { OutLink } from '@/components/out-link';
@@ -30,9 +39,10 @@ import {
 import { acceptedEntries, switchEntries } from '@/lib/auto-accept';
 import { isHttpUrl } from '@/lib/files';
 import { formatClock } from '@/lib/format';
-import { CALL_STATE, COMPACT, PANEL } from '@/lib/glossary-activity';
+import { CALL_STATE, COMPACT, PANEL, SENT } from '@/lib/glossary-activity';
 import { masterEntries } from '@/lib/master-activity';
 import { type CompactEntry, compactEntries, interleave } from '@/lib/self-compact';
+import { sentEntries } from '@/lib/session-sends';
 import { cn } from '@/lib/utils';
 import { StateSection } from './state-section';
 
@@ -242,6 +252,8 @@ function CompactRow({ entry }: { entry: CompactEntry }) {
         <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center">
           {entry.kind === 'master' ? (
             <Bot className="size-3.5 text-muted-foreground" />
+          ) : entry.kind === 'sent' ? (
+            <MessagesSquare className="size-3.5 text-muted-foreground" />
           ) : entry.kind === 'accepted' || entry.kind === 'switch' ? (
             <ShieldCheck
               className={cn(
@@ -281,6 +293,15 @@ function CompactRow({ entry }: { entry: CompactEntry }) {
             className="shrink-0 text-xs underline-offset-2 hover:underline"
           >
             {COMPACT.handoff}
+          </Link>
+        )}
+        {entry.sender && (
+          <Link
+            to="/s/$id"
+            params={{ id: entry.sender }}
+            className="shrink-0 text-xs underline-offset-2 hover:underline"
+          >
+            {SENT.open}
           </Link>
         )}
         <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
@@ -509,6 +530,7 @@ export default function ActivityPanel({
             ...acceptedEntries(held?.autoAccepts),
             ...switchEntries(held?.autoAcceptSwitches),
             ...masterEntries(held?.masterActions),
+            ...sentEntries(held?.sends),
           ].sort((a, b) => b.at - a.at)
         : [],
     [sessionId, held],

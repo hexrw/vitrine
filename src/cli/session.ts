@@ -25,6 +25,7 @@ import { dropForRemoved } from '../core/lifecycle.ts';
 import { localUrl } from '../core/paths.ts';
 import { withSelfReasons } from '../core/self-control.ts';
 import { withThreads } from '../core/session-links.ts';
+import { runsInside } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
@@ -45,6 +46,7 @@ import { daemonSdk } from '../daemon/sdk-load.ts';
 import { watchTrust } from '../daemon/trust.ts';
 import { branchSession } from '../server/branch.ts';
 import { startKind, switchRefusal } from '../server/start-kind.ts';
+import { keyName } from '../shared/session-sends.ts';
 import { sleepReason } from '../shared/sleep-reason.ts';
 import {
   ADD_DIRS_OPTION,
@@ -67,6 +69,9 @@ import type {
 import { type CommandSpec, die, type Input } from './args.ts';
 import { lastSaid, sdkSeen } from './hosted-status.ts';
 import { askForSelf, cancelSelf, isOwn, SELF_FLAGS, statusSelf } from './self-control.ts';
+import { sendAs, sentFirst } from './sent-by.ts';
+
+export { runsInside };
 
 const ID_ARG = {
   name: 'id',
@@ -366,6 +371,7 @@ async function newCommand(input: Input): Promise<void> {
     ticket: input.str('ticket')?.trim() || null,
     start: !input.flag('no-start'),
   });
+  const askedAt = Date.now();
   const session = await daemon(() =>
     call('create', {
       cwd: folder,
@@ -379,6 +385,8 @@ async function newCommand(input: Input): Promise<void> {
       sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
     }),
   );
+  const started = getHosted(open(), session.id);
+  if (started) sentFirst(open(), started, prompt, askedAt);
   const pid = session.pid === null ? '' : ` (pid ${session.pid})`;
   console.log(`started ${session.id}${pid} in ${session.cwd}`);
   if (prompt && prompt !== typed) console.log(`starts on the ticket: ${prompt}`);
@@ -632,14 +640,17 @@ export function keyBytes(name: string): string {
 }
 
 async function keysCommand(input: Input): Promise<void> {
-  const row = resolveRow(open(), input.str('id'));
-  const data = input
-    .strs('key')
-    .map((k) => keyBytes(k))
-    .join('');
+  const db = open();
+  const row = resolveRow(db, input.str('id'));
+  const given = input.strs('key');
+  const data = given.map((k) => keyBytes(k)).join('');
   // Without a terminal only a lone Esc means something: it interrupts the turn.
   if (!hasTerminal(row) && data !== '\x1b') die(SDK_NO_TERMINAL, 1);
-  await daemon(() => call('send', { id: row.id, data }));
+  await daemon(() =>
+    sendAs(db, row, { via: 'keys', keys: given.map(keyName) }, () =>
+      call('send', { id: row.id, data }),
+    ),
+  );
 }
 
 /** The daemon presses Enter just before it answers `prompt`: this much earlier at most. */
@@ -656,7 +667,11 @@ async function promptCommand(input: Input): Promise<void> {
   const timeout = timeoutMs(input);
   const acceptMs = Math.max(0, (input.num('accept-timeout') ?? ACCEPT_DEFAULT_S) * 1000);
   const claudeBefore = row.claudeSessionId;
-  await daemon(() => call('prompt', { id: row.id, text, force: input.flag('force') }));
+  await daemon(() =>
+    sendAs(db, row, { via: 'prompt', text }, () =>
+      call('prompt', { id: row.id, text, force: input.flag('force') }),
+    ),
+  );
   // When Enter was pressed: the daemon records it; one that does not is close enough by now.
   const enteredAt = Math.max(Date.now() - ENTER_SLACK_MS, getHosted(db, row.id)?.promptedAt ?? 0);
   updateHosted(db, row.id, { promptedAt: enteredAt });
@@ -849,15 +864,6 @@ async function wakeCommand(input: Input): Promise<void> {
 /** Why a session may not switch itself: the switch ends the process that runs the command. */
 const NOT_ITSELF =
   'A session cannot switch itself: that would stop the Claude Code that runs this command. Ask the owner to do it.';
-
-/** Whether the command runs inside this very session. */
-export function runsInside(
-  row: Pick<HostedRow, 'id' | 'claudeSessionId'>,
-  env: Record<string, string | undefined> = process.env,
-): boolean {
-  if (env[TERMINAL_ENV] === row.id) return true;
-  return row.claudeSessionId !== null && env.CLAUDE_CODE_SESSION_ID === row.claudeSessionId;
-}
 
 async function switchCommand(input: Input): Promise<void> {
   const row = resolveRow(open(), input.str('id'));

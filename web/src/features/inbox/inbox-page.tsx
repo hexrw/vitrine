@@ -63,6 +63,7 @@ import {
   type InboxSearch,
   inboxCounts,
   namedLines,
+  senderOfNotice,
   stepTo,
 } from '@/lib/inbox';
 import { canDismiss, canMute, type InboxAction, inboxMenu } from '@/lib/inbox-menu';
@@ -212,6 +213,7 @@ function Row({
   const Icon = kindIcon(n.kind);
   const path = appPath(n.about?.path);
   const lines = namedLines(n);
+  const sender = senderOfNotice(n);
   const kind = kindLabel(n.kind);
   // On a phone a swipe to the left dismisses it; the toast's Undo brings it back.
   const dismissible = canDismiss(n.kind, isPairedDevice());
@@ -319,11 +321,11 @@ function Row({
                     {INBOX.lastAt(stamp(n.latestAt, now))}
                     {n.count > 1 && `, ${INBOX.firstAt(stamp(n.createdAt, now))}`}
                   </span>
-                  {n.from === 'session' &&
-                    n.fromSession &&
-                    !(n.about?.type === 'session' && n.about.id === n.fromSession.id) && (
-                      <span>{INBOX.from(n.fromSession.label)}</span>
-                    )}
+                  {sender && (
+                    <PageLink path={sender.path} go={() => actions.goTo(n, sender.path)}>
+                      {INBOX.from(sender.label)}
+                    </PageLink>
+                  )}
                   {n.from === 'outside' && <span>{INBOX.fromOutside}</span>}
                 </p>
                 <div className="flex flex-wrap gap-1.5">

@@ -12,14 +12,17 @@ export interface CompactEntry {
   /**
    * accepted: a permission prompt accepted by itself; switch: "Accept prompts by itself" switched
    * on or off, by whom (lib/auto-accept.ts), among the same lines; master: an act of the master
-   * agent's on the session (lib/master.ts).
+   * agent's on the session (lib/master.ts); sent: a prompt or keys a session sent to this one by
+   * command (lib/session-sends.ts).
    */
-  kind: 'compaction' | 'request' | 'reminder' | 'accepted' | 'switch' | 'master';
+  kind: 'compaction' | 'request' | 'reminder' | 'accepted' | 'switch' | 'master' | 'sent';
   title: string;
   /** What follows the title, quieter: the focus, the sizes, why it was not done. */
   detail: string | null;
   /** The handoff on the session's page. */
   link: PageLink | null;
+  /** The session that did it, whose page the line links to; absent or null: none to open. */
+  sender?: string | null;
   /** A request that was not carried out. */
   failed: boolean;
 }

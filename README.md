@@ -462,6 +462,8 @@ vitrine session daemon --stop             # stop the daemon on purpose: nothing 
 vitrine session import-herdr --dry-run    # see below
 ```
 
+When a session runs `prompt` or `keys` on another one, that one's chat and Activity say which session sent it, and the Inbox has one notice for the pair, unless it started that session itself.
+
 A session id is the record's id or a prefix of it, or its Claude session id or a prefix of that; inside a hosted terminal `$VITRINE_TERMINAL` is the session's own id. `wait` and `prompt --wait` follow Claude Code's own status from its live session file, never the screen: `busy`, `waiting` (on you), `idle`, and `exited`.
 
 | Command | Does |

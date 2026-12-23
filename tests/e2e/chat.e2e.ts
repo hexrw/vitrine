@@ -6,6 +6,7 @@
 // Interrupt as Esc; a phone's width. Then a long conversation read back from its top: an older
 // page shows the moment it comes, with the row being read kept where it was; on the session's own
 // page, Show asks for it at once, its newest part only.
+import { execFile } from 'node:child_process';
 import {
   appendFileSync,
   existsSync,
@@ -15,6 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { expect, type Page, type Response, test } from '@playwright/test';
 import type {
   HostedSession,
@@ -2592,4 +2594,77 @@ test.describe('on a phone', () => {
     }
     expect(problems).toEqual([]);
   });
+});
+
+test('a prompt another session sent by command says which one above it, and the owner is told once', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const typed = (base: Record<string, unknown>, uuid: string, content: string, at: string) =>
+    line({
+      ...base,
+      type: 'user',
+      uuid,
+      timestamp: at,
+      promptSource: 'typed',
+      origin: { kind: 'human' },
+      message: { role: 'user', content },
+    });
+  const from = await hostedWith(page, 'Barley', (b) => typed(b, 'u-b1', 'What is barley?', iso(0)));
+  const to = await hostedWith(page, 'Oats', (b) => typed(b, 'u-o1', 'What are oats?', iso(0)));
+  const notices = async () =>
+    ((await (await page.request.get('/api/inbox')).json()) as InboxResponse).notifications.filter(
+      (n) => n.kind === 'session-sent' && n.fromSession?.id === from.sid,
+    );
+  try {
+    // The command as Barley's Bash tool runs it: with that session's environment.
+    const root = dirname(dirname(to.shop));
+    const send = (...args: string[]) =>
+      promisify(execFile)(
+        join(process.cwd(), 'scripts', 'pinned-bun'),
+        [join(process.cwd(), 'src', 'cli', 'main.ts'), 'session', ...args],
+        {
+          cwd: to.shop,
+          env: {
+            PATH: process.env.PATH ?? '',
+            ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+            HOME: root,
+            VITRINE_HOME: join(root, 'vitrine'),
+            CLAUDE_CONFIG_DIR: join(root, 'claude'),
+            VITRINE_PROVIDER_SYNC: 'off',
+            VITRINE_TERMINAL: from.session.id,
+            CLAUDE_CODE_SESSION_ID: from.sid,
+          },
+        },
+      );
+    await send('prompt', to.session.id, 'Compare them with barley');
+    await send('keys', to.session.id, 'esc');
+    // Claude Code writes the prompt it took to its transcript; the fake leaves that to the test.
+    const base = { sessionId: to.sid, cwd: to.shop, isSidechain: false, parentUuid: null };
+    appendFileSync(
+      to.transcript,
+      typed(base, 'u-o2', 'Compare them with barley', new Date().toISOString()),
+    );
+
+    await page.goto(`/sessions/${to.session.id}?pane=chat`);
+    const prompts = page.locator('[data-chat-view] [data-chat-prompt]');
+    const sent = prompts.filter({ hasText: 'Compare them with barley' });
+    await expect(sent.locator('[data-chat-sent-by="session"]')).toContainText(
+      'Sent by the session',
+    );
+    await expect(
+      prompts.filter({ hasText: 'What are oats?' }).locator('[data-chat-sent-by]'),
+    ).toHaveCount(0);
+
+    const told = await notices();
+    expect(told.map((n) => [n.title, n.count])).toEqual([['“Barley” typed into “Oats”', 2]]);
+
+    await sent.getByRole('link', { name: 'Barley' }).click();
+    await expect(page).toHaveURL(new RegExp(`/s/${from.sid}`));
+  } finally {
+    const ids = (await notices()).map((n) => n.id);
+    if (ids.length > 0) await page.request.post('/api/inbox/dismiss', { data: { ids } });
+    await from.remove();
+    await to.remove();
+  }
 });
