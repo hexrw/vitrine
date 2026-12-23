@@ -7879,10 +7879,14 @@ export interface ChatNoteItem extends ChatItemBase {
   kind: 'note';
   /**
    * context: what a UserPromptSubmit hook added to the prompt before it (Vitrine's answers that
-   * waited for this prompt, its reminders, another hook's words), as Claude read it.
+   * waited for this prompt, its reminders, another hook's words), as Claude read it. rewound:
+   * messages the owner went back over (Claude Code's /rewind) were here; they are not sent.
    */
-  note: 'compact' | 'clear' | 'mode' | 'model' | 'interrupt' | 'context';
-  /** compact: tokens after it; mode: the new mode; model: the new model; context: its text. */
+  note: 'compact' | 'clear' | 'mode' | 'model' | 'interrupt' | 'context' | 'rewound';
+  /**
+   * compact: tokens after it; mode: the new mode; model: the new model; context: its text;
+   * rewound: how many messages.
+   */
   value: string | null;
 }
 
