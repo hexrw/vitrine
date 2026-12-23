@@ -9,7 +9,7 @@ import { carryOnView, heldCarryOns } from './after-sleep-store.ts';
 import { waitingCounts } from './answers.ts';
 import { hostedAutoAccept } from './auto-accept.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
-import { sessionContext } from './compact.ts';
+import { hookPointFile, sessionContext } from './compact.ts';
 import type { Db } from './db.ts';
 import { deriveTicket } from './derive.ts';
 import { withSdkStatus } from './hosted.ts';
@@ -96,6 +96,28 @@ function uniqueKeys(keys: readonly (string | null | undefined)[]): string[] {
     out.push(key);
   }
   return out;
+}
+
+/**
+ * The files withBoardFacts reads for these records beside the store and Claude Code's live files:
+ * each Claude session's transcript (its cache, how full its context is) and the window its hooks
+ * found.
+ */
+export function boardFactsFiles(db: Db, sessions: readonly HostedSession[]): string[] {
+  const ids = [
+    ...new Set(sessions.map((s) => s.claudeSessionId).filter((id): id is string => !!id)),
+  ];
+  if (ids.length === 0) return [];
+  const transcripts = db
+    .select({ path: t.transcripts.path })
+    .from(t.transcripts)
+    .where(and(inArray(t.transcripts.sessionId, ids), isNull(t.transcripts.agentId)))
+    .all()
+    .map((r) => r.path);
+  return [
+    ...transcripts,
+    ...ids.map(hookPointFile).filter((path): path is string => path !== null),
+  ];
 }
 
 /**

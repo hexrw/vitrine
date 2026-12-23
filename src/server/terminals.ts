@@ -19,11 +19,11 @@
 import { isAbsolute, resolve } from 'node:path';
 import { type Context, Hono } from 'hono';
 import { CloneError } from '../core/clone.ts';
-import type { Db } from '../core/db.ts';
+import { type Db, storeVersion } from '../core/db.ts';
 import { recordDeviceAction, recordDeviceOpening } from '../core/devices.ts';
 import { LOOPBACK_NAMES } from '../core/host-names.ts';
 import { findHosted, HostedError, hasTerminal, listHosted, toHosted } from '../core/hosted.ts';
-import { withBoardFacts } from '../core/hosted-rows.ts';
+import { boardFactsFiles, withBoardFacts } from '../core/hosted-rows.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
 import type { ImapOptions } from '../core/mail/imap.ts';
 import { repliesOf } from '../core/replies.ts';
@@ -41,6 +41,7 @@ import {
   reorderGroups,
   setMembers,
 } from '../core/session-groups.ts';
+import { liveSignature } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import {
   checkBase,
@@ -59,7 +60,7 @@ import type { FindSession } from '../core/vault/caller.ts';
 import { recordUse } from '../core/vault/uses.ts';
 import { Vault } from '../core/vault/vault.ts';
 import { Warden } from '../core/vault/warden.ts';
-import { whereNow } from '../core/where-running.ts';
+import { whereNow, whereVersion } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import {
   call,
@@ -138,6 +139,7 @@ import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
 import type { Helper } from './helper/service.ts';
 import { IMPROVE_PREFIX, improveRoutes } from './improve/routes.ts';
 import type { Reviewer } from './improve/service.ts';
+import { KeptAnswer } from './kept-answer.ts';
 import { lifecycleRoutes } from './lifecycle.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
@@ -570,27 +572,32 @@ export class TerminalBridge {
     const facts = (session: HostedSession) =>
       withBoardFacts(db, withLifecycle(db, [session]))[0] ?? session;
 
+    // The daemon is asked each time (it alone knows its viewers, its dialogs and what an Agent SDK
+    // session does, and has no counter of them); the rest is built again only when its list, the
+    // store, Claude Code's live files or a transcript changed (kept-answer.ts).
+    const listed = new KeptAnswer();
     app.get(HOSTED_PREFIX, async (c) => {
+      let given: HostedSession[] | null = null;
       try {
-        const sessions = withLifecycle(db, await call('list', {}, opts));
-        this.#startup.saw(sessions, false);
-        return c.json({
-          sessions: withBoardFacts(db, sessions),
-          daemon: true,
-          groups: listGroups(db),
-        } satisfies HostedSessionsResponse);
+        given = await call('list', {}, opts);
+        this.#startup.saw(given, false);
       } catch (error) {
         if (!(error instanceof DaemonUnavailable)) throw error;
-        const sessions = withBoardFacts(
-          db,
-          listHosted(db).map((row) => toHosted(row)),
-        );
-        return c.json({
-          sessions,
-          daemon: false,
-          groups: listGroups(db),
-        } satisfies HostedSessionsResponse);
       }
+      const sessions = () =>
+        given ? withLifecycle(db, given) : listHosted(db).map((row) => toHosted(row));
+      const list = given ? JSON.stringify(given) : 'no daemon';
+      return listed.respond(c, {
+        key: [storeVersion(db), whereVersion(), liveSignature(), list].join('\n'),
+        files: () => boardFactsFiles(db, sessions()),
+        build: () => ({
+          answer: {
+            sessions: withBoardFacts(db, sessions()),
+            daemon: given !== null,
+            groups: listGroups(db),
+          } satisfies HostedSessionsResponse,
+        }),
+      });
     });
 
     app.post(HOSTED_PREFIX, async (c) => {
