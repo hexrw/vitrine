@@ -755,6 +755,7 @@ describe('accepted by itself', () => {
       ['a plan', { tool: 'ExitPlanMode', input: { plan: 'x' } }, null],
       ['the list', { input: { command: 'npm unpublish shop' } }, 'npm unpublish'],
       ['a deliberate answer', { defaultToNo: true }, 'needs a deliberate answer'],
+      ['a person only', { requiresUserInteraction: true }, 'needs a deliberate answer'],
       [
         'an ask rule',
         { matchedAskRule: { source: 'userSettings', toolName: 'Bash' } },

@@ -644,6 +644,11 @@ export interface SdkRequest
   tool: string;
   input: Record<string, unknown>;
   arrivedAt: number;
+  /**
+   * Only a person may answer it, such as a call auto mode's classifier blocked. The SDK passes it
+   * to canUseTool, though its type of the call leaves it out.
+   */
+  requiresUserInteraction?: boolean;
 }
 
 /** What decides whether a request is accepted by itself (src/core/auto-accept.ts). */
@@ -665,7 +670,10 @@ export interface SdkAnswer extends SdkStep {
  * rule of the owner's or Claude Code asks for a person.
  */
 export function sdkVerdict(
-  request: Pick<SdkRequest, 'tool' | 'input' | 'defaultToNo' | 'matchedAskRule'>,
+  request: Pick<
+    SdkRequest,
+    'tool' | 'input' | 'defaultToNo' | 'matchedAskRule' | 'requiresUserInteraction'
+  >,
   auto: SdkAuto,
 ): AutoVerdict {
   const { tool, input } = request;
@@ -674,7 +682,7 @@ export function sdkVerdict(
   if (request.matchedAskRule) {
     return { accept: false, why: 'never', never: 'matches your own rule to ask first' };
   }
-  if (request.defaultToNo) {
+  if (request.defaultToNo || request.requiresUserInteraction) {
     return { accept: false, why: 'never', never: 'needs a deliberate answer' };
   }
   return verdict;
