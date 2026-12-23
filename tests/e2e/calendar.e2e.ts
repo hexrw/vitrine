@@ -266,3 +266,29 @@ test('the four views, Today and the period, a new entry from a slot, layers, the
   }
   expect(problems).toEqual([]);
 });
+
+test('on a phone an agenda row gives its text the width, its actions under it', async ({
+  page,
+}) => {
+  const title = 'Ask the print shop for a second proof of the autumn catalogue cover';
+  const made = await page.request.post('/api/reminders', {
+    data: { kind: 'reminder', title, at: dayAt(new Date(), 1, 10).getTime() },
+  });
+  expect(made.ok()).toBe(true);
+  const id = (await reminders(page)).find((i) => i.title === title)?.reminderId ?? '';
+  try {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto('/calendar?view=agenda');
+    const row = page.locator(`[data-reminder="${id}"]`);
+    await expect(row).toBeVisible();
+    const text = await row.locator('[data-reminder-text]').boundingBox();
+    const button = await row.getByRole('button', { name: 'Done' }).boundingBox();
+    expect(text?.width ?? 0).toBeGreaterThanOrEqual(200);
+    expect(button?.y ?? 0).toBeGreaterThanOrEqual((text?.y ?? 0) + (text?.height ?? 0));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      393,
+    );
+  } finally {
+    await page.request.post(`/api/reminders/${encodeURIComponent(id)}/cancel`);
+  }
+});

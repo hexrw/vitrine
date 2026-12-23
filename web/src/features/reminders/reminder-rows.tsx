@@ -169,7 +169,8 @@ export function ReminderRow({ entry: e, now }: { entry: ReminderEntry; now: numb
           e.state === 'due' ? 'text-destructive' : 'text-muted-foreground',
         )}
       />
-      <div className="min-w-0 flex-1">
+      {/* A basis, so that where the actions do not fit beside it they go under it (a phone). */}
+      <div data-reminder-text="" className="min-w-0 flex-[1_1_15rem]">
         <p className="break-words font-medium">{e.title}</p>
         <p
           className={cn(
