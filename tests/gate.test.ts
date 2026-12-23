@@ -762,6 +762,9 @@ describe('the Mac-only list', () => {
   });
 });
 
+/** A JSON answer over 1 kB on an empty store: every setting with its value. */
+const LONG_ANSWER = '/api/settings';
+
 /**
  * The real server with remote access on (test only): every route meets the gate, a paired device
  * passes but on the Mac-only list, and no answer hands a remote caller a secret. Before 'the
@@ -919,6 +922,30 @@ describe('the server with remote access on (test only)', () => {
     const whole = await device('GET', '/files/gate/clip.txt');
     expect(whole.status).toBe(200);
     expect(await whole.text()).toBe('0123456789');
+  });
+
+  test('a device’s long JSON is sent compressed and its version still answers 304; its event stream is not', async () => {
+    // Bun's fetch asks for gzip by itself and unpacks the answer; Vary and the weak version tell.
+    const board = await device('GET', LONG_ANSWER);
+    expect(board.status).toBe(200);
+    expect(board.headers.get('vary')).toBe('Accept-Encoding');
+    const etag = board.headers.get('etag') ?? '';
+    expect(etag).toStartWith('W/"');
+    expect(await board.json()).toHaveProperty('settings');
+    const again = await device('GET', LONG_ANSWER, { 'If-None-Match': etag });
+    expect(again.status).toBe(304);
+    // At the Mac the same answer goes as it is.
+    const here = await fetch(`${base}${LONG_ANSWER}`);
+    expect(here.headers.get('vary')).toBeNull();
+    expect(here.headers.get('etag')).toBe(etag.slice(2));
+    await here.body?.cancel();
+    const stream = await device('GET', '/api/events');
+    expect(stream.headers.get('content-encoding')).toBeNull();
+    expect(stream.headers.get('content-type')).toStartWith('text/event-stream');
+    const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
+    const piece = await reader.read();
+    expect(new TextDecoder().decode(piece.value)).toContain(': connected');
+    await reader.cancel();
   });
 
   test('the terminal token reaches a device from its own route only', async () => {

@@ -418,7 +418,8 @@ export async function versioned(c: Context): Promise<void> {
   headers.set('ETag', etag);
   headers.delete('Content-Length');
   c.res =
-    c.req.header('If-None-Match') === etag
+    // Compressed on its way, an answer's version comes back marked weak (compress.ts).
+    c.req.header('If-None-Match')?.replace(/^W\//, '') === etag
       ? new Response(null, { status: 304, headers })
       : new Response(text, { status: 200, headers });
 }
