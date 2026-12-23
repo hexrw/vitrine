@@ -23,6 +23,9 @@ export const SELF_KIND = 'self';
 /** How long the session must have been idle, and the asking be past, before it is done. */
 export const SELF_SETTLE_MS = 3000;
 
+/** Not done this long after the turn ended (the Mac slept, unsent text waited): not done at all. */
+export const SELF_LIFE_MS = 3_600_000;
+
 // ------------------------------------------------------------------ the entry
 
 const actionOf = (row: Pick<ScheduleRow, 'action'>): SelfControlAction =>
@@ -244,13 +247,17 @@ export interface SelfFacts {
 
 /**
  * now: do it; wait: look again at the next tick; read: everything else says now, so read its box;
- * done: there is nothing left to do (it sleeps, or is archived, already); drop: a prompt came first.
+ * done: there is nothing left to do (it sleeps, or is archived, already); drop: a prompt came first;
+ * late: its turn ended too long ago, and ending it now would come as a surprise.
  */
-export type SelfVerdict = 'now' | 'wait' | 'read' | 'done' | 'drop';
+export type SelfVerdict = 'now' | 'wait' | 'read' | 'done' | 'drop' | 'late';
 
 export function selfVerdict(f: SelfFacts, now: number): SelfVerdict {
   if (f.archived) return 'done';
-  if (!f.running) return f.action === 'sleep' ? 'done' : 'now';
+  if (!f.running) {
+    if (f.action === 'sleep') return 'done';
+    return now - f.askedAt > SELF_LIFE_MS ? 'late' : 'now';
+  }
   if ((f.promptedAt ?? 0) > f.askedAt) return 'drop';
   // Typed in its terminal with no hook to say so: it was idle since it asked, and works again
   // after something went in. Input alone is not enough: a mouse wheel is input too.
@@ -262,8 +269,10 @@ export function selfVerdict(f: SelfFacts, now: number): SelfVerdict {
   ) {
     return 'drop';
   }
-  if (f.status !== 'idle' || f.compacting) return 'wait';
-  if (now - Math.max(f.statusAt ?? 0, f.askedAt) < SELF_SETTLE_MS) return 'wait';
+  if (f.status !== 'idle') return 'wait';
+  const idleFor = now - Math.max(f.statusAt ?? 0, f.askedAt);
+  if (idleFor > SELF_LIFE_MS) return 'late';
+  if (f.compacting || idleFor < SELF_SETTLE_MS) return 'wait';
   if (f.draft === undefined) return 'read';
   return f.draft ? 'wait' : 'now';
 }

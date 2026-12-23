@@ -76,9 +76,10 @@ export type ScheduleWhy =
   | 'cache-gone'
   | 'carry-ons'
   // what a session asked for itself (src/core/self-control.ts): a prompt came first; something
-  // was left open since
+  // was left open since; its turn ended too long ago
   | 'prompted'
-  | 'left-open';
+  | 'left-open'
+  | 'late';
 
 /** A wake-up's details, kept as the entry's payload. */
 export interface WakePayload {

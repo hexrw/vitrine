@@ -172,6 +172,17 @@ describe('the verdict', () => {
     expect(selfVerdict(facts({ archived: true }), LATER)).toBe('done');
   });
 
+  test('an hour after the turn ended it is too late, whatever held it up; a turn may run longer', () => {
+    const next = T0 + 9 * 3_600_000;
+    expect(selfVerdict(facts(), next)).toBe('late');
+    expect(selfVerdict(facts({ action: 'sleep' }), next)).toBe('late');
+    expect(selfVerdict(facts({ draft: 'and also' }), next)).toBe('late');
+    expect(selfVerdict(facts({ compacting: true }), next)).toBe('late');
+    expect(selfVerdict(facts({ running: false }), next)).toBe('late');
+    expect(selfVerdict(facts({ status: 'busy', statusAt: T0 - 5000 }), next)).toBe('wait');
+    expect(selfVerdict(facts({ statusAt: next - 60_000 }), next)).toBe('now');
+  });
+
   test('which prompts drop it', () => {
     expect(dropsSelf('wait')).toBe(true);
     expect(dropsSelf('/review 412')).toBe(true);
@@ -309,6 +320,17 @@ describe('on the scheduler’s tick', () => {
     failing = false;
     await self.tick(LATER);
     expect(ended).toEqual([`sleep ${s.id}`]);
+  });
+
+  test('looked at again hours later (the Mac slept): dropped, the session stays', async () => {
+    const s = hosted();
+    const entry = ask(s, 'archive', { why: 'Shipped' });
+    status.set(s.id, 'idle');
+    expect(await self.tick(T0 + 9 * 3_600_000)).toBe(true);
+    expect(getSchedule(db, entry.id)).toMatchObject({ state: 'cancelled', why: 'late' });
+    expect(getHosted(db, s.id)?.archivedAt).toBeNull();
+    expect(ended).toEqual([]);
+    expect(notices()).toHaveLength(0);
   });
 
   test('its terminal runs another session now: never ended for it', async () => {

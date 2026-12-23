@@ -101,6 +101,7 @@ const DROPPED: Partial<Record<string, string>> = {
   owner: 'cancelled by the owner',
   prompted: 'dropped: a new prompt came first',
   'left-open': 'not done: a question or a wake-up was left open',
+  late: 'dropped: over an hour had passed since its turn ended',
   off: 'dropped: the setting was turned off',
   gone: 'dropped: its terminal ran another session by then',
 };

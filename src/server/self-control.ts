@@ -115,6 +115,7 @@ export class SelfControl {
     if (verdict === 'drop') {
       return cancelEntry(this.#db, entry.id, 'vitrine', 'prompted', now);
     }
+    if (verdict === 'late') return cancelEntry(this.#db, entry.id, 'vitrine', 'late', now);
     if (verdict === 'done') {
       return moveEntry(this.#db, entry.id, ['active'], 'done', { lastAt: now }, now);
     }
