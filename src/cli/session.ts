@@ -11,6 +11,7 @@ import {
   getHosted,
   HostedError,
   type HostedRow,
+  hasTerminal,
   listHosted,
   liveRecordOf,
   renameHosted,
@@ -18,8 +19,10 @@ import {
   TERMINAL_ENV,
   toHosted,
   updateHosted,
+  withSdkStatus,
 } from '../core/hosted.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
+import { localUrl } from '../core/paths.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
@@ -29,9 +32,15 @@ import { call, DaemonConnection, DaemonError, DaemonUnavailable, hello } from '.
 import { SessionDaemon } from '../daemon/daemon.ts';
 import { herdrPanes, importHerdr } from '../daemon/herdr.ts';
 import { socketPath } from '../daemon/paths.ts';
-import { modelRefusal, PROTOCOL, startOptionsRefusal } from '../daemon/protocol.ts';
+import {
+  modelRefusal,
+  PROTOCOL,
+  SDK_NO_TERMINAL,
+  startOptionsRefusal,
+} from '../daemon/protocol.ts';
 import { writeIntent } from '../daemon/restart.ts';
 import { watchTrust } from '../daemon/trust.ts';
+import { startKind } from '../server/start-kind.ts';
 import {
   ADD_DIRS_OPTION,
   CLAUDE_DEFAULT,
@@ -43,7 +52,12 @@ import {
   StartOptionsError,
   startDefaults,
 } from '../shared/start-options.ts';
-import type { HostedSession, HostedStartOptions, SessionStatus } from '../shared/types.ts';
+import type {
+  HostedBacking,
+  HostedSession,
+  HostedStartOptions,
+  SessionStatus,
+} from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 
 const ID_ARG = {
@@ -188,7 +202,7 @@ async function listCommand(input: Input): Promise<void> {
   let sessions: HostedSession[];
   let up = true;
   try {
-    sessions = withLifecycle(db, await call('list', {}));
+    sessions = withLifecycle(db, await call('list', {})).map(withSdkStatus);
   } catch (error) {
     if (!(error instanceof DaemonUnavailable)) throw error;
     up = false;
@@ -224,15 +238,16 @@ async function listCommand(input: Input): Promise<void> {
   }
   const rows = sessions.map((s) => [
     short(s.id),
+    hasTerminal(s) ? 'terminal' : 'sdk',
     statusLine(s),
     short(s.claudeSessionId),
     s.viewers > 0 ? String(s.viewers) : '',
     `${s.title ?? ''}  ${s.cwd}`,
   ]);
   if (archived > 0 && !input.flag('archived') && !input.flag('all')) {
-    rows.push(['', `${archived} archived (--archived lists them)`, '', '', '']);
+    rows.push(['', '', `${archived} archived (--archived lists them)`, '', '', '']);
   }
-  const head = ['ID', 'STATE', 'CLAUDE', 'VIEW', 'TITLE  FOLDER'];
+  const head = ['ID', 'KIND', 'STATE', 'CLAUDE', 'VIEW', 'TITLE  FOLDER'];
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? '').length)));
   for (const r of [head, ...rows]) {
     console.log(
@@ -274,13 +289,22 @@ async function newCommand(input: Input): Promise<void> {
     const refused = modelRefusal(model, await hello());
     if (refused) die(refused, 1);
   }
-  const defaults = startDefaults(getSettings(open()));
+  const settings = getSettings(open());
+  const defaults = startDefaults(settings);
   const startOptions = startOptionsOf(input, defaults);
   if (!isDefaultStart(startOptions ?? defaults)) {
     // A daemon that would start claude without them is not asked: refused in words instead.
     const refused = startOptionsRefusal(startOptions ?? defaults, await hello());
     if (refused) die(refused, 1);
   }
+  const { backing, refused: notSdk } = await startKind({
+    asked: askedKindOf(input),
+    cwd: folder,
+    options: startOptions ?? defaults,
+    settings,
+    hello: () => hello(),
+  });
+  if (notSdk) die(notSdk, 1);
   // A ticket named and no --prompt: its first prompt, made as the create route makes it.
   const typed = input.str('prompt') ?? null;
   const resume = input.str('resume') ?? null;
@@ -298,14 +322,37 @@ async function newCommand(input: Input): Promise<void> {
       resume,
       ...(model ? { model } : {}),
       ...(startOptions ? { startOptions } : {}),
+      ...(backing === 'chat' ? { backing } : {}),
       ...size,
       sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
     }),
   );
-  console.log(`started ${session.id} (pid ${session.pid}) in ${session.cwd}`);
+  const pid = session.pid === null ? '' : ` (pid ${session.pid})`;
+  console.log(`started ${session.id}${pid} in ${session.cwd}`);
   if (prompt && prompt !== typed) console.log(`starts on the ticket: ${prompt}`);
+  if (backing === 'chat') {
+    // No terminal to attach to, and none that asks about the folder: it was checked before.
+    console.log(`runs through the Agent SDK, without a terminal: open it at ${localUrl()}`);
+    return;
+  }
   console.log(`attach: vitrine session attach ${short(session.id)}`);
   await trustCheck(session.id, input.flag('trust'));
+}
+
+/**
+ * What `--sdk` or `--terminal` asks for; null with neither (the setting startBacking says). The
+ * owner's to choose, as the start options: refused inside a Claude Code session.
+ */
+export function askedKindOf(
+  input: Pick<Input, 'flag'>,
+  env: Record<string, string | undefined> = process.env,
+): HostedBacking | null {
+  const sdk = input.flag('sdk');
+  const terminal = input.flag('terminal');
+  if (!sdk && !terminal) return null;
+  if (sdk && terminal) die('give --sdk or --terminal, not both');
+  if (env[TERMINAL_ENV] || env.CLAUDE_CODE_SESSION_ID) die(OWNER_ONLY, 1);
+  return sdk ? 'chat' : 'terminal';
 }
 
 /**
@@ -406,6 +453,7 @@ async function attachCommand(input: Input): Promise<void> {
   const stdin = process.stdin;
   if (!stdin.isTTY || !process.stdout.isTTY) die('attach needs a terminal (stdin and stdout)', 1);
   const row = resolveRow(open(), input.str('id'));
+  if (!hasTerminal(row)) die(SDK_NO_TERMINAL, 1);
   const detachKey = parseDetachKey(input.str('detach-key') ?? '^\\');
   const readOnly = input.flag('read-only');
   const alt = new AltScreen();
@@ -537,6 +585,8 @@ async function keysCommand(input: Input): Promise<void> {
     .strs('key')
     .map((k) => keyBytes(k))
     .join('');
+  // Without a terminal only a lone Esc means something: it interrupts the turn.
+  if (!hasTerminal(row) && data !== '\x1b') die(SDK_NO_TERMINAL, 1);
   await daemon(() => call('send', { id: row.id, data }));
 }
 
@@ -705,7 +755,9 @@ async function readCommand(input: Input): Promise<void> {
   const row = resolveRow(open(), input.str('id'));
   const lines = input.num('lines');
   const result = await daemon(() => call('read', { id: row.id, ...(lines ? { lines } : {}) }));
-  const text = input.flag('conversation') ? conversationText(result.text) : result.text;
+  // Without a terminal it is Claude's last reply, with no box or status lines to leave out.
+  const text =
+    input.flag('conversation') && hasTerminal(row) ? conversationText(result.text) : result.text;
   if (text) console.log(text);
 }
 
@@ -823,9 +875,9 @@ export const SESSION: CommandSpec[] = [
   {
     name: 'session list',
     group: 'sessions',
-    summary: 'List the sessions Vitrine runs in terminals',
+    summary: 'List the sessions Vitrine runs',
     details: [
-      "Each session's short id, state (running, exited, sleeping) or, while running, Claude's " +
+      "Each session's short id, what it runs in (terminal, or sdk: through the Agent SDK), state (running, exited, sleeping) or, while running, Claude's " +
         'own status (busy, waiting, idle), its Claude session id, attached viewers, title and ' +
         'folder. Without the session daemon, the records alone.',
     ],
@@ -839,7 +891,7 @@ export const SESSION: CommandSpec[] = [
   {
     name: 'session new',
     group: 'sessions',
-    summary: 'Start claude in a new terminal in a folder',
+    summary: 'Start claude in a folder, in a new terminal or through the Agent SDK',
     details: [
       'The terminal runs claude (or claude --resume ID) in the folder, with the environment your ' +
         "login shell's start-up files set up (read without a terminal, so nothing they ask shows " +
@@ -861,6 +913,13 @@ export const SESSION: CommandSpec[] = [
         'owner chooses them: run from inside a Claude Code session, these flags are refused. A ' +
         'session daemon started before start options existed applies none: the start is refused ' +
         'until it has been restarted.',
+      '--sdk runs the session through the Agent SDK, without a terminal: you work with it in ' +
+        'the chat. It needs the setting sdkSessions, a session daemon that can run it, a folder ' +
+        'Claude Code already trusts (start the first session there in a terminal) and any ' +
+        'permission mode but bypassPermissions; otherwise the start is refused and says why. ' +
+        '--terminal starts a terminal whatever the setting startBacking says. With neither, that ' +
+        'setting decides, and a terminal starts where the Agent SDK cannot run. Only the owner ' +
+        'chooses them, as the flags above.',
       '--ticket names the ticket the session is for. With no --prompt (and no --resume, no ' +
         '--no-start) and the setting ticketStartsWork on, the session starts on it at once with ' +
         'the setting ticketStartPrompt, its key, title and link filled in from what Vitrine knows ' +
@@ -909,6 +968,16 @@ export const SESSION: CommandSpec[] = [
         help: `another folder claude may work in, at most ${ADD_DIRS_OPTION.max} (default: the setting startAddDirs)`,
       },
       {
+        name: 'sdk',
+        type: 'boolean',
+        help: 'run it through the Agent SDK, without a terminal (default: the setting startBacking)',
+      },
+      {
+        name: 'terminal',
+        type: 'boolean',
+        help: 'run it in a terminal, whatever the setting startBacking says',
+      },
+      {
         name: 'trust',
         type: 'boolean',
         help: "answer Claude Code's folder trust dialog with Yes when it shows (nothing else)",
@@ -920,6 +989,7 @@ export const SESSION: CommandSpec[] = [
       'vitrine session new ~/Work/shop/.claude/worktrees/prj-123 --ticket PRJ-123',
       'vitrine session new ~/Work/shop -m sonnet -p "Try the checkout on the cheaper model"',
       'vitrine session new ~/Work/sandbox --permission-mode plan --effort high',
+      'vitrine session new ~/Work/shop --sdk -p "Fix the coupon total"',
       'vitrine session new ~/Work/shop --resume 2bbb1491-7803-4411-9eb1-f6966f81b562',
     ],
     run: newCommand,
@@ -1023,6 +1093,7 @@ export const SESSION: CommandSpec[] = [
     name: 'session read',
     group: 'sessions',
     summary: "Print a session's screen as text",
+    details: ['A session through the Agent SDK has no screen: its last reply is printed instead.'],
     args: [ID_ARG],
     options: [
       {

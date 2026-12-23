@@ -434,6 +434,7 @@ vitrine session new ~/Work/shop -t "Coupon fix" -p "Fix the coupon total"
 vitrine session new ~/Work/new-repo --trust -p "Set it up"   # answers the folder trust dialog
 vitrine session new ~/Work/shop -m sonnet                     # this session only; the default model stays
 vitrine session new ~/Work/sandbox --permission-mode plan      # start options, kept with the session
+vitrine session new ~/Work/shop --sdk                         # through the Agent SDK, without a terminal (setting sdkSessions)
 vitrine session new ~/Work/shop --ticket PRJ-123              # starts on the ticket at once; --no-start waits
 vitrine session list                      # --json for scripts
 vitrine session attach 3f2a               # this terminal; Ctrl-\ detaches (--detach-key ^])
