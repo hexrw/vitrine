@@ -1,12 +1,16 @@
 // How often a change that names no session has the page ask again (docs/web.md, "Data"). Any other
 // process's write to the store comes as such a change, up to one a second, and it makes every live
 // answer stale, the board included. So the first is asked for at once and the rest are gathered
-// into one round at the end of ROUND_MS. What this page wrote itself is not made to wait: a change
-// that comes during its write or within OWN_MS of the answer is taken as its own. Pure: api/live.ts
-// runs it on the browser's timers, and api/client.ts tells it of the page's writes.
+// into one round at the end of ROUND_MS. The hosted sessions' list, which holds each session's
+// status (busy, waiting, idle), has rounds of its own, STATUS_ROUND_MS apart. What this page wrote
+// itself is not made to wait: a change that comes during its write or within OWN_MS of the answer is
+// taken as its own. Pure: api/live.ts runs it on the browser's timers, and api/client.ts tells it of
+// the page's writes.
 
 /** The least time between two rounds for changes that name no session. */
 export const ROUND_MS = 10_000;
+/** The same for the sessions' statuses: a small answer, and what a person watches for. */
+export const STATUS_ROUND_MS = 2000;
 
 /**
  * How long after the server answered a write its changes still come: the server tells of its own at
@@ -44,8 +48,10 @@ export class OwnWrites {
 }
 
 export interface ChangeRoundsOptions {
-  /** Asks again for every live answer on screen. */
+  /** Asks again for the round's answers on screen. */
   ask(): void;
+  /** The least time between two rounds. */
+  every: number;
   now(): number;
   /** Runs `then` after `ms`; the returned function calls it off. */
   after(ms: number, then: () => void): () => void;
@@ -60,10 +66,11 @@ export class ChangeRounds {
 
   /** A change that names no session came. `own`: the page's own doing, asked for at once. */
   changed(own = false): void {
-    const wait = own ? 0 : this.askedAt + ROUND_MS - this.options.now();
+    const { every, now, after } = this.options;
+    const wait = own ? 0 : this.askedAt + every - now();
     if (wait <= 0) this.askNow();
     // At most a whole round, should the machine's clock have gone back meanwhile.
-    else this.callOff ??= this.options.after(Math.min(wait, ROUND_MS), () => this.askNow());
+    else this.callOff ??= after(Math.min(wait, every), () => this.askNow());
   }
 
   /** A round now, whatever waits: what it gathered is in this one. */

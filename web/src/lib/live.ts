@@ -44,6 +44,17 @@ export const LIVE_KEYS = [
  */
 const UNNAMED_KEYS: readonly string[] = ['slot'];
 
+/**
+ * Keys that hold the sessions' statuses (busy, waiting, idle). Claude's live files and the session
+ * daemon change them without naming a session, so such changes ask for these in rounds of their own,
+ * shorter than the rest's (lib/change-rounds.ts).
+ */
+const STATUS_KEYS: readonly string[] = ['hosted-sessions'];
+
+/** Whether a cached answer holds the sessions' statuses. */
+export const isStatus = ([kind]: readonly unknown[]): boolean =>
+  typeof kind === 'string' && STATUS_KEYS.includes(kind);
+
 /** Keys of one session's answers: [key, sessionId]. */
 const SESSION_KEYS: readonly string[] = [
   'session',

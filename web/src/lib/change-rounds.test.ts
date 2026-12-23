@@ -1,8 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { ChangeRounds, isWrite, OWN_MS, OwnWrites, ROUND_MS } from './change-rounds';
+import {
+  ChangeRounds,
+  isWrite,
+  OWN_MS,
+  OwnWrites,
+  ROUND_MS,
+  STATUS_ROUND_MS,
+} from './change-rounds';
 
 /** Rounds on a fake clock; `asked` holds the time of each. */
-function make() {
+function make(every = ROUND_MS) {
   let now = 1_000_000;
   const start = now;
   const timers = new Set<{ at: number; run: () => void }>();
@@ -10,6 +17,7 @@ function make() {
   const writes = new OwnWrites(() => now);
   const rounds = new ChangeRounds({
     ask: () => asked.push(now - start),
+    every,
     now: () => now,
     after: (ms, run) => {
       const timer = { at: now + ms, run };
@@ -52,6 +60,23 @@ describe('ChangeRounds', () => {
     pass(ROUND_MS);
     expect(asked.length).toBeLessThanOrEqual(7);
     expect(asked).toEqual([0, 10_000, 20_000, 30_000, 40_000, 50_000, 60_000]);
+  });
+
+  test('the statuses: at most one round every 2 s, the first at once, the last after the last change', () => {
+    const { rounds, asked, pass } = make(STATUS_ROUND_MS);
+    for (let i = 0; i < 60; i++) {
+      rounds.changed();
+      pass(1000);
+    }
+    pass(ROUND_MS);
+    expect(asked).toEqual(Array.from({ length: 31 }, (_, i) => i * STATUS_ROUND_MS));
+    // A status that changes right after a round waits 2 s at most, not the 10 s of the rest.
+    const before = asked.length;
+    rounds.changed();
+    pass(100);
+    rounds.changed();
+    pass(STATUS_ROUND_MS - 100);
+    expect(asked.length).toBe(before + 2);
   });
 
   test('a change right after a round is asked for at the end of the window, never dropped', () => {

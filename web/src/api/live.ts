@@ -1,14 +1,14 @@
 // Live updates: the server's event stream marks cached data stale; nothing polls. What is on screen
 // is asked again: after a change that names sessions the large answers at most every 10 s and the
-// rest at once (lib/live.ts, refetchIn), after changes that name none everything at most every 10 s
-// (lib/change-rounds.ts), nothing while the page is hidden; an unchanged answer comes back as 304
-// with no body (api/client.ts).
+// rest at once (lib/live.ts, refetchIn), after changes that name none the sessions' statuses at most
+// every 2 s and everything else at most every 10 s (lib/change-rounds.ts), nothing while the page is
+// hidden; an unchanged answer comes back as 304 with no body (api/client.ts).
 
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import { notificationsShown } from '@/features/terminal/notify-store';
-import { ChangeRounds } from '@/lib/change-rounds';
-import { isStale, LIVE_KEYS, parseChange, refetchIn } from '@/lib/live';
+import { ChangeRounds, ROUND_MS, STATUS_ROUND_MS } from '@/lib/change-rounds';
+import { isStale, isStatus, LIVE_KEYS, parseChange, refetchIn } from '@/lib/live';
 import { stayHidden } from '@/lib/reconnect';
 import { ApiError, ownWrites } from './client';
 import { after, eventStream } from './event-stream';
@@ -70,14 +70,17 @@ function refreshNamed(
 }
 
 const anything = (key: Keys) => isStale(key, null);
+/** The two rounds' shares of it: the sessions' statuses, and everything else. */
+const statuses = (key: Keys) => anything(key) && isStatus(key);
+const others = (key: Keys) => anything(key) && !isStatus(key);
 
 /**
- * Everything live, asked again now. Marked here too, whatever marked it before: an answer that was
- * under way when the change came has cleared its mark, and may not hold the change.
+ * A round's share of what is live, asked again now. Marked here too, whatever marked it before: an
+ * answer that was under way when the change came has cleared its mark, and may not hold the change.
  */
-function refreshAll(queryClient: QueryClient) {
-  markStale(queryClient, anything);
-  askAgain(queryClient, { urgent: true, concerns: anything });
+function refreshRound(queryClient: QueryClient, concerns: (key: Keys) => boolean) {
+  markStale(queryClient, concerns);
+  askAgain(queryClient, { urgent: true, concerns });
 }
 
 const waiting = new Map<string, ReturnType<typeof setTimeout>>();
@@ -122,11 +125,17 @@ function askAgain(
 export function useLiveUpdates(): void {
   const queryClient = useQueryClient();
   useEffect(() => {
-    const rounds = new ChangeRounds({
-      ask: () => refreshAll(queryClient),
-      now: () => Date.now(),
-      after,
-    });
+    const round = (every: number, concerns: (key: Keys) => boolean) =>
+      new ChangeRounds({
+        ask: () => refreshRound(queryClient, concerns),
+        every,
+        now: () => Date.now(),
+        after,
+      });
+    const rounds = [round(STATUS_ROUND_MS, statuses), round(ROUND_MS, others)];
+    const askAll = () => {
+      for (const each of rounds) each.askNow();
+    };
     /** The connection failed since the stream was last open. */
     let gap = false;
     const stream = eventStream('/api/events', 'change', {
@@ -136,12 +145,13 @@ export function useLiveUpdates(): void {
         if (sessions || only) return refreshNamed(queryClient, sessions, only);
         // Marked at once, so a page opened before the round asks for its own.
         markStale(queryClient, anything);
-        rounds.changed(ownWrites.recent());
+        const own = ownWrites.recent();
+        for (const each of rounds) each.changed(own);
       },
       onOpen: (again) => {
         // After a gap, whatever happened in between is unknown: refresh. A page shown again while
         // the server is away asked in vain, so a failed first try counts as a gap too.
-        if (again || gap) rounds.askNow();
+        if (again || gap) askAll();
         gap = false;
         setConnection('live');
       },
@@ -155,7 +165,7 @@ export function useLiveUpdates(): void {
       close: () => stream.close(),
       // The refetch below asks for what was missed: the reopened stream's first open does not.
       open: () => stream.open(),
-      refetch: () => rounds.askNow(),
+      refetch: askAll,
       // Hidden, nothing was asked again: what went stale meanwhile is asked as the page shows.
       look: () => askAgain(queryClient),
       hurry: () => stream.hurry(),
@@ -164,7 +174,7 @@ export function useLiveUpdates(): void {
     });
     return () => {
       release();
-      rounds.stop();
+      for (const each of rounds) each.stop();
       stream.close();
     };
   }, [queryClient]);
