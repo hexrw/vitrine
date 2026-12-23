@@ -13,6 +13,7 @@ import {
   UNSECTIONED,
   YOUR_DECISIONS,
 } from './glossary';
+import { AT_WIDTH } from './glossary-checks';
 import {
   countItems,
   type GroupCount,
@@ -21,7 +22,7 @@ import {
   groupOf,
   KIND_GROUPS,
 } from './kinds';
-import { groupSections, isAfter, isBefore, orderItems } from './sections';
+import { groupSections, isAfter, isBefore, orderItems, widthGroups } from './sections';
 
 export type KindFilter = GroupKey | 'all';
 
@@ -40,7 +41,7 @@ export interface EvidenceRow {
   /** Other fragments that lead to it (the After of a Before and After pair). */
   aliases: string[];
   label: string;
-  /** One section, or a Before and the After beside it. */
+  /** One section, or parts shown side by side: a Before and its After, one shot at each width. */
   parts: RowPart[];
   /** Every item the filter lets through, parts in order. */
   shown: Item[];
@@ -239,7 +240,11 @@ function evidenceRows(items: readonly Item[], filter: KindFilter, seenAt: number
           anchor,
           [],
           label,
-          [{ name: group.name, label, items: group.items }],
+          widthGroups(group.items)?.map((g) => ({
+            name: group.name,
+            label: AT_WIDTH(g.width),
+            items: g.items,
+          })) ?? [{ name: group.name, label, items: group.items }],
           filter,
           seenAt,
         ),

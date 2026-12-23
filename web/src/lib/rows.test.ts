@@ -99,6 +99,32 @@ describe('sessionRows: evidence', () => {
     expect(rowForAnchor(rows, 'after')?.key).toBe('before');
   });
 
+  test('one shot at several widths is one row, its widths side by side', () => {
+    const at = (width: number, section: string) =>
+      item('image', section, {
+        meta: { viewport: { width, height: 800 }, widths: [1440, 400] },
+      });
+    const parts = (items: Item[]) =>
+      evidence(sessionRows({ items })).map((r) => [
+        r.label,
+        r.parts.map((p) => [p.label, p.items.length]),
+      ]);
+    expect(parts([at(1440, 'Cart'), at(400, 'Cart'), at(1440, 'Cart'), at(400, 'Cart')])).toEqual([
+      [
+        'Cart',
+        [
+          ['1440 px wide', 2],
+          ['400 px wide', 2],
+        ],
+      ],
+    ]);
+    // Anything else in the section, or one width left of it: an ordinary section.
+    expect(parts([at(1440, 'Cart'), at(400, 'Cart'), item('link', 'Cart')])).toEqual([
+      ['Cart', [['Cart', 3]]],
+    ]);
+    expect(parts([at(400, 'Cart')])).toEqual([['Cart', [['Cart', 1]]]]);
+  });
+
   test('the kind filter counts only what it lets through and drops empty rows', () => {
     const items = [item('image', 'A'), item('link', 'A'), item('link', 'B')];
     const rows = evidence(sessionRows({ items, filter: 'image' }));

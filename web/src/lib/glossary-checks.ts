@@ -40,6 +40,8 @@ export const DECISION_GROUP: Record<DecisionGroup, string> = {
   decisions: 'Decisions',
   leftOut: 'Left out',
 };
+/** A shot taken at several widths: the heading over each width. */
+export const AT_WIDTH = (px: number) => `${px} px wide`;
 export const STEPS = 'Steps to reproduce';
 export const EXPECTED = 'Expected';
 export const CHECK_YOURSELF = 'Check it yourself';

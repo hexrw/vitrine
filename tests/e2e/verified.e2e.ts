@@ -3,9 +3,12 @@
 // its command seen running, its steps, a line for the owner that copies), what was not checked;
 // the owner's "Not right" with a note; the board's check state and its "Waiting for your
 // check" filter; the same group on the To do page. Runs after todo.e2e.ts (files run in name
-// order) because it changes what the board shows.
+// order) because it changes what the board shows. Then what the records say of each other: the
+// check that met a criterion, a check watched failing first, findings and what was left out; and
+// one shot at two widths.
 import { expect, type Page, test } from '@playwright/test';
-import { CHECKS, SESSIONS } from './fixture.ts';
+import type { SessionResponse } from '../../src/shared/types.ts';
+import { CART_ITEMS, CHECKS, SESSIONS } from './fixture.ts';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
@@ -118,10 +121,10 @@ async function record(page: Page, sessionId: string, data: Record<string, unknow
   return ((await res.json()) as { record: { id: string } }).record.id;
 }
 
-/** A row of the session page's Work entry, opened. */
-async function workRow(page: Page, name: string) {
+/** A row of the session page under an entry of its index, opened. */
+async function openRow(page: Page, entry: string, name: string) {
   const row = page.getByRole('main').getByRole('region', { name, exact: true });
-  await showEntry(page, 'Work');
+  await showEntry(page, entry);
   const closed = row.getByRole('button', {
     name: new RegExp(`^${literal(name)}`),
     expanded: false,
@@ -149,7 +152,7 @@ test('criteria: each says what will show it met, and the check that did', async 
     meets: [met],
   });
   await page.goto(`/s/${id}`);
-  const criteria = await workRow(page, 'Goal and acceptance criteria');
+  const criteria = await openRow(page, 'Work', 'Goal and acceptance criteria');
   const first = criteria.locator(`[data-record="${met}"]`);
   await expect(first).toContainText('Done when: bun run bench search passes');
   await expect(first).toContainText('Met by: The search benchmark (Ran)');
@@ -193,7 +196,7 @@ test('the session decisions: what it checked, what it chose, what it left out', 
     outOfScope: true,
   });
   await page.goto(`/s/${id}`);
-  const decisions = await workRow(page, 'Session decisions');
+  const decisions = await openRow(page, 'Work', 'Session decisions');
   await expect(decisions.getByRole('heading', { level: 4 })).toHaveText([
     'Findings',
     'Decisions',
@@ -208,4 +211,27 @@ test('the session decisions: what it checked, what it chose, what it left out', 
   await expect(decisions.getByRole('region', { name: 'Decisions', exact: true })).toContainText(
     'Index the names only',
   );
+});
+
+test('one shot at two widths: one titled row, the widths side by side', async ({ page }) => {
+  // The cart's two screenshots, as `vitrine shot --widths 1440,400` would have published them.
+  const { id } = SESSIONS.cart;
+  await page.route(`**/api/sessions/${id}`, async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as SessionResponse;
+    const widths = [1440, 400];
+    const shots: string[] = [CART_ITEMS.before, CART_ITEMS.after];
+    for (const item of json.items) {
+      const width = widths[shots.indexOf(item.title ?? '')];
+      if (!width) continue;
+      item.title = `Cart overview (${width} px)`;
+      item.section = 'Cart overview';
+      item.meta = { viewport: { width, height: 800 }, widths };
+    }
+    await route.fulfill({ response, json });
+  });
+  await page.goto(`/s/${id}`);
+  const pair = await openRow(page, 'Evidence', 'Cart overview');
+  await expect(pair.getByRole('heading', { level: 4 })).toHaveText(['1440 px wide', '400 px wide']);
+  await expect(pair.getByRole('button', { name: 'Enlarge: Cart overview (400 px)' })).toBeVisible();
 });

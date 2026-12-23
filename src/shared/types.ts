@@ -26,6 +26,8 @@ export interface ItemMeta {
   chapters?: Chapter[];
   crop?: { x: number; y: number; w: number; h: number } | null;
   viewport?: { width: number; height: number } | null;
+  /** Every width of one `vitrine shot --widths`, on each of its shots; which one it is: `viewport`. */
+  widths?: number[];
   /** A recording's subtitle band: its height in pixels, above the page (the video is that much taller). */
   band?: number | null;
   url?: string | null;

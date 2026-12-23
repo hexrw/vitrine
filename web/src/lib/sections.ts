@@ -56,6 +56,20 @@ export function groupSections(items: readonly Item[]): SectionGroup[] {
     .map(([name, list]) => ({ name, items: orderItems(list) }));
 }
 
+/**
+ * A section that holds one set of shots taken at several widths (`vitrine shot --widths`): its
+ * items per width, the widths in the order they were taken. Null for any other section.
+ */
+export function widthGroups(items: readonly Item[]): { width: number; items: Item[] }[] | null {
+  const groups = new Map<number, Item[]>();
+  for (const item of items) {
+    const width = item.meta.widths?.length ? item.meta.viewport?.width : null;
+    if (!width) return null;
+    groups.set(width, [...(groups.get(width) ?? []), item]);
+  }
+  return groups.size < 2 ? null : [...groups].map(([width, list]) => ({ width, items: list }));
+}
+
 export const isBefore = (name: string | null) => /^before\s*(?::.*)?$/is.test(name?.trim() ?? '');
 export const isAfter = (name: string | null) => /^after\s*(?::.*)?$/is.test(name?.trim() ?? '');
 

@@ -311,7 +311,8 @@ function StripAndChips({ items, label }: { items: readonly Item[]; label: string
   );
 }
 
-/** An evidence row opened: its exhibits as a strip (or the whole grid); a Before beside its After. */
+/** An evidence row opened: its exhibits as a strip (or the whole grid); a Before beside its After, a
+ * shot's widths beside each other. */
 function EvidenceBody({ row, grid }: { row: EvidenceRow; grid: boolean }) {
   const pair = row.parts.length > 1;
   return (
