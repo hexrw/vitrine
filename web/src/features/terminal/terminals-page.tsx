@@ -111,6 +111,7 @@ import { PartBoundary } from '@/features/errors/error-host';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { IconPickerHost } from '@/features/icons/picker-host';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
+import { isPairedDevice } from '@/features/remote/caller';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { SessionSwitcher, type SwitcherCurrent } from '@/features/switcher/session-switcher';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
@@ -526,8 +527,10 @@ export function TerminalsPage({
     },
     query,
   );
-  // The Archived view's rows shown under the filter: what Remove for good offers to take.
-  const archivedShown = view.filters.quick === 'archived' ? sorted.filter(isArchived) : [];
+  // The Archived view's rows shown under the filter: what Remove for good offers to take, on the
+  // Mac only (src/server/mac-only.ts), so a paired device has none.
+  const archivedShown =
+    view.filters.quick === 'archived' && !isPairedDevice() ? sorted.filter(isArchived) : [];
   const { isUnseen, isNewBranch, markRead } = useSeen(list.data?.sessions, current);
   // The branches of a session fold under its row (lib/threads.ts).
   const threads: ThreadView = {

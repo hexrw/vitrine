@@ -20,6 +20,7 @@ import type {
   SessionRemovalResponse,
   SessionResponse,
 } from '../../src/shared/types.ts';
+import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { SESSIONS } from './fixture.ts';
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
@@ -335,6 +336,7 @@ test('an archived session’s Chat view says it is archived, with Bring back; se
 
 test('Remove for good: an archived throwaway session leaves the list, also after a reload', async ({
   page,
+  baseURL,
 }) => {
   const s = await api(page);
   const made = await s.start(s.shop, 'Throwaway to remove');
@@ -359,6 +361,16 @@ test('Remove for good: an archived throwaway session leaves the list, also after
     const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
     await nav.getByRole('button', { name: /^Archived, \d+$/ }).click();
     await expect(rowOf(made.id)).toHaveCount(1);
+    await expect(nav.locator('[data-remove-for-good-button]')).toBeVisible();
+    // A paired device lists it too, without the step only the Mac may take.
+    const device = await page.context().newPage();
+    await asDevice(device, baseURL);
+    await device.goto(`${DEVICE_ORIGIN}/sessions`);
+    const there = device.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    await there.getByRole('button', { name: /^Archived, \d+$/ }).click();
+    await expect(there.locator(`[data-session-link][href$="/${made.id}"]`)).toHaveCount(1);
+    await expect(there.locator('[data-remove-for-good-button]')).toHaveCount(0);
+    await device.close();
     // Its row's menu: Remove terminal, then behind a separator Delete its records for good…, last;
     // the confirmation with what goes and that it stays on disk.
     await rowOf(made.id).click({ button: 'right' });
