@@ -17,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import { SDK_OFF } from '../../src/shared/start-options.ts';
 import { ticketStartPrompt } from '../../src/shared/ticket-start.ts';
 import type {
   HostedSession,
@@ -815,7 +816,12 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     const info = (await (
       await page.request.get('/api/hosted-sessions/start-options', { headers })
     ).json()) as StartOptionsResponse;
-    expect(info).toEqual({ applies: true, defaults: {} });
+    // None runs through the Agent SDK: the setting sdkSessions is off.
+    expect(info).toEqual({
+      applies: true,
+      defaults: {},
+      sdk: { applies: false, why: SDK_OFF, startBacking: 'terminal' },
+    });
 
     await page.goto(`/sessions?new=1&folder=${encodeURIComponent(folder)}`);
     const dialog = page.getByRole('dialog', { name: 'New session' });
@@ -831,6 +837,7 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     await dialog.getByTestId('start-options').click();
     const permissions = dialog.getByRole('combobox', { name: 'Permissions' });
     await expect(permissions).toContainText('Claude Code’s own default');
+    await expect(dialog.getByTestId('start-runs-in')).toHaveCount(0);
     await expect(dialog.getByRole('combobox', { name: 'Effort' })).toContainText(
       'Claude Code’s own default',
     );

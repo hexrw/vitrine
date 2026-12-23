@@ -7,6 +7,7 @@
 // ends with every setting at its default, so the specs after this one see the seeded store.
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
 import { SETTING_GROUPS } from '../../src/shared/settings-registry.ts';
+import { SDK_OFF } from '../../src/shared/start-options.ts';
 import type {
   HostedSessionResponse,
   KeepAwakeResponse,
@@ -578,6 +579,7 @@ test('new sessions’ start options: their rows, the folders checked here, the d
     expect(info).toEqual({
       applies: true,
       defaults: { permissionMode: 'plan', addDirs: ['/Users/me/shared-docs'] },
+      sdk: { applies: false, why: SDK_OFF, startBacking: 'terminal' },
     });
   } finally {
     await resetAll(page.request);
