@@ -434,7 +434,9 @@ describe('a session through the Agent SDK', () => {
       draft: null,
     });
     const listed = (await call('list', {})).find((s) => s.id === session.id);
-    expect(listed).toMatchObject({ status: 'idle', viewers: 1, sdk: { turn: false, pending: 0 } });
+    expect(listed).toMatchObject({ status: 'idle', sdk: { turn: false, pending: 0 } });
+    // The view is a server's own subscription: as a viewer it would keep the session from sleeping.
+    expect(listed).toMatchObject({ viewers: 0, lastAttachedAt: null });
     expect(claudeId(session.id)).toStartWith('sdk-');
     v.conn.close();
   });

@@ -724,19 +724,21 @@ export class SdkSessions {
     };
   }
 
-  /** What only the daemon knows of it, for toHosted. */
+  /**
+   * What only the daemon knows of it, for toHosted. It names no viewers: what listens is servers'
+   * own subscriptions, there while nobody looks, and a session with a viewer never sleeps idle.
+   */
   look(row: HostedRow): NonNullable<Parameters<typeof toHosted>[1]> {
     const entry = this.#entries.get(row.id);
-    const viewers = entry?.listeners.size ?? 0;
     const inputAt = entry?.inputAt || null;
     if (!entry || row.state !== 'running' || !this.#runtime(entry)) {
-      return { status: null, waitingFor: null, viewers, inputAt, sdk: null };
+      return { status: null, waitingFor: null, inputAt, sdk: null };
     }
     const { turn, pending, mode, model, background, error, queued } = this.#state(entry);
     const [first] = this.#held(entry);
     const status: SessionStatus = first ? 'waiting' : turn || queued > 0 ? 'busy' : 'idle';
     const sdk: HostedSdkState = { turn, pending, mode, model, background, error };
-    return { status, waitingFor: first ? waitsFor(first) : null, viewers, inputAt, sdk };
+    return { status, waitingFor: first ? waitsFor(first) : null, inputAt, sdk };
   }
 
   /** Its last reply; it has no screen and no input box. */

@@ -702,7 +702,10 @@ export class SessionDaemon {
     conn.sdk = sdk;
     conn.session = row.id;
     conn.readOnly = message.readOnly === true;
-    if (!conn.readOnly) row = updateHosted(this.db, row.id, { lastAttachedAt: Date.now() }) ?? row;
+    // The view `sdk` is a server's own subscription, there while nobody looks: no opening of it.
+    if (!conn.readOnly && !sdk) {
+      row = updateHosted(this.db, row.id, { lastAttachedAt: Date.now() }) ?? row;
+    }
     conn.send({ t: 'attached', session: this.#view(row) });
     if (rt) rt.term.attach(conn, cols, rows);
     else this.#sdk.attach(row.id, conn, typeof message.since === 'number' ? message.since : null);

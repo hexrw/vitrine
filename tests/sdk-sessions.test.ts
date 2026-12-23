@@ -2,7 +2,7 @@
 // the scripted query and the fake child of tests/sdk-fake.ts: what each call answers, what the
 // record gets, what attached servers hear, and that one session's failure stays its own. No process
 // and no socket.
-import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +15,7 @@ import {
   getHosted,
   type HostedRow,
   TERMINAL_ENV,
+  toHosted,
   updateHosted,
 } from '../src/core/hosted.ts';
 import { planSdk } from '../src/daemon/launch.ts';
@@ -536,9 +537,14 @@ describe('attached servers', () => {
       expect(listener.last('sdk')).toMatchObject({ seq: 3, message: { type: 'result' } });
       expect(listener.last('sdk-state')?.state).toMatchObject({ turn: false, pending: 0 });
     }
-    expect(r.sessions.look(rowOf(row.id)).viewers).toBe(2);
+    // A server's subscription is no viewer: with one, the session would never sleep idle.
+    expect(toHosted(rowOf(row.id), r.sessions.look(rowOf(row.id))).viewers).toBe(0);
+    const heard = late.got.length;
     r.sessions.detach(row.id, late);
-    expect(r.sessions.look(rowOf(row.id)).viewers).toBe(1);
+    r.sessions.prompt(row.id, 'more', false);
+    await settle();
+    expect(late.got).toHaveLength(heard);
+    expect(fresh.last('sdk-state')?.state.turn).toBe(true);
   });
 
   test('the state says which messages wait, as they come, go back and are read', async () => {
@@ -575,19 +581,17 @@ describe('attached servers', () => {
     const r = rig([turn('fine')]);
     const row = make();
     await r.start(row);
-    const dead: SdkListener = {
-      send: () => {},
-      relay: () => {
-        throw new Error('gone');
-      },
-    };
+    const relay = mock((_frame: Uint8Array) => {
+      throw new Error('gone');
+    });
+    const dead: SdkListener = { send: () => {}, relay };
     const alive = new Listener();
     r.sessions.attach(row.id, dead, null);
     r.sessions.attach(row.id, alive, null);
     r.sessions.prompt(row.id, 'hi', false);
     await settle();
     expect(alive.last('sdk')).toMatchObject({ message: { type: 'result' } });
-    expect(r.sessions.look(rowOf(row.id)).viewers).toBe(1);
+    expect(relay).toHaveBeenCalledTimes(1);
     expect(r.sessions.runs(row.id)).toBe(true);
   });
 
