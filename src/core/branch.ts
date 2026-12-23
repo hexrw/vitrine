@@ -37,9 +37,9 @@ const callsTool = (message: Json): boolean =>
   message.content.some((block: unknown) => record(block)?.type === 'tool_use');
 
 /**
- * The last reply that ended its turn: one whose stop reason says so, or one that Claude Code
- * measured the turn of right after (its older transcripts carry no stop reason). An error in place
- * of a reply (`<synthetic>`) ends none. Null when no turn has finished.
+ * The last reply that ended its turn: one whose stop reason says so, or, in a transcript without
+ * stop reasons, one that Claude Code measured the turn of or that the next prompt follows. An
+ * error in place of a reply (`<synthetic>`) ends none. Null when no turn has finished.
  */
 export function finishedReplyIn(lines: readonly string[]): FinishedReply | null {
   let found: FinishedReply | null = null;
@@ -59,8 +59,10 @@ export function finishedReplyIn(lines: readonly string[]): FinishedReply | null 
     }
     if (rec.type === 'user') {
       if (rec.isMeta === true) continue;
+      // Words with no tool call after them, then the next prompt: they ended their turn.
+      if (reply) found = { uuid: reply, last: false };
+      else if (found) found = { ...found, last: false };
       reply = null;
-      if (found) found = { ...found, last: false };
       continue;
     }
     const message = record(rec.message);

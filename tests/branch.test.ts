@@ -363,13 +363,21 @@ describe('the last finished reply', () => {
     expect(uuids(t)).toEqual({ uuid: two.uuid, last: true });
   });
 
-  test('without a stop reason, the one Claude Code measured the turn of', () => {
+  test('without a stop reason, the one the next prompt follows, or whose turn was measured', () => {
     const t = talk(id('aaaaaaaa'));
     t.asks('One');
     const one = t.says('Done.', null);
     expect(uuids(t)).toBeNull();
+    t.asks('Two');
+    expect(uuids(t)).toEqual({ uuid: one.uuid, last: false });
+    // Words before a tool call end nothing.
+    t.says('Let me look.', null);
+    t.calls();
+    t.result();
+    expect(uuids(t)).toEqual({ uuid: one.uuid, last: false });
+    const two = t.says('Two is done.', null);
     t.measured();
-    expect(uuids(t)).toEqual({ uuid: one.uuid, last: true });
+    expect(uuids(t)).toEqual({ uuid: two.uuid, last: true });
   });
 
   test('is found further back than the end that is read first', () => {
