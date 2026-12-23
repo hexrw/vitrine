@@ -87,14 +87,31 @@ describe('asked for', () => {
     const stopped = await run(['session', 'stop', hostedId]);
     expect(stopped.out).toContain('goes to sleep once this turn has ended');
     expect(openSelfOf(db, SID)?.action).toBe('sleep');
-    const r = await run(['session', 'archive', SID, otherId, '--why', 'Both done']);
+    const r = await run(['session', 'archive', SID, '--why', 'Done']);
     expect(r.out).toContain('is archived once this turn has ended');
-    expect(r.out).toContain(`archived ${otherId.slice(0, 8)}`);
     expect(getHosted(db, hostedId)).toMatchObject({ archivedAt: null, state: 'running' });
+    expect((await run(['session', 'archive', otherId])).out).toContain(
+      `archived ${otherId.slice(0, 8)}`,
+    );
     expect(getHosted(db, otherId)?.archivedWhy).toBe('owner');
-    const only = await run(['session', 'archive', otherId, '--why', 'Not mine']);
-    expect(only.code).toBe(2);
-    expect(only.err).toContain('--why and --anyway are for a session archiving itself');
+    await run(['session', 'unarchive', otherId]);
+  });
+
+  test('what the allow rules let through ends no other session: --why with an id, sleep with one', async () => {
+    const why = '--why is for a session archiving itself; leave the ids out';
+    for (const ids of [[otherId], [SID, otherId]]) {
+      const r = await run(['session', 'archive', '--why', 'Not mine', ...ids]);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain(why);
+    }
+    const anyway = await run(['session', 'archive', otherId, '--anyway']);
+    expect(anyway.err).toContain('--anyway is for a session archiving itself');
+    const both = await run(['session', 'archive', SID, otherId]);
+    expect(both.code).toBe(2);
+    expect(both.err).toContain('it archives itself on its own');
+    expect((await run(['session', 'sleep', otherId])).code).toBe(2);
+    expect(openSelfOf(db, SID)).toBeNull();
+    expect(getHosted(db, otherId)?.archivedAt).toBeNull();
   });
 });
 

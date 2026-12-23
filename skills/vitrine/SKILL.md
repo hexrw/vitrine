@@ -111,7 +111,7 @@ vitrine session archive --why "Coupon form shipped, pull request merged"   # out
 vitrine session sleep                                                      # its process closes; opening it resumes it
 ```
 
-Vitrine does it once your turn has ended; a prompt that comes first cancels it, and so does `--cancel`. Archiving drops your open questions and action items and is refused while a question is open (settle it, or `--anyway`), a wake-up is pending (`vitrine wake --cancel all`) or a compaction is scheduled (`vitrine compact --cancel`). Sleeping keeps all three. In a session Vitrine does not run, or with the setting off, both are refused: tell the user, and stop there.
+Type them as written, `--why` first and no ids: these forms run without a permission prompt. Vitrine does it once your turn has ended; a prompt that comes first cancels it, and so does `--cancel`. Archiving drops your open questions and action items and is refused while a question is open (settle it, or `--anyway`), a wake-up is pending (`vitrine wake --cancel all`) or a compaction is scheduled (`vitrine compact --cancel`). Sleeping keeps all three. In a session Vitrine does not run, or with the setting off, both are refused: tell the user, and stop there.
 
 ## Heavy commands
 

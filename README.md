@@ -107,6 +107,8 @@ Allow rules in `permissions.allow`, so a session does these without a permission
 |---|---|
 | `Bash(vitrine compact *)` | Compact itself with a handoff ([Self-compaction](#self-compaction)) |
 | `Bash(vitrine wake *)` | Ask to be woken later ([Wake-ups](#wake-ups)) |
+| `Bash(vitrine session sleep *)` | Put itself to sleep once its turn has ended; the command takes no other session |
+| `Bash(vitrine session archive --why *)` | Archive itself once its turn has ended; `--why` is refused with another session's id, and `session archive <id>` and `session stop` have no rule |
 | `Bash(vitrine remind *)` | Set a reminder for you |
 | `Bash(vitrine routine *)` | Propose a routine; it runs nothing until you accept it ([Routines](#routines)) |
 | `mcp__vitrine__ask_owner` | Ask you a question on the board |

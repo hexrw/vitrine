@@ -292,13 +292,20 @@ async function archiveCommand(input: Input, archived: boolean): Promise<void> {
   if (input.flag('status')) return statusSelf(db, input);
   const rows = refs.map((ref) => resolveRow(db, ref));
   const others = rows.filter((row) => !isOwn(row));
-  const self = refs.length === 0 || others.length < rows.length;
-  if (!self && (input.str('why') !== undefined || input.flag('anyway'))) {
-    die('--why and --anyway are for a session archiving itself: leave them out for others');
+  if (others.length === 0) return askForSelf(db, input, 'archive');
+  // --why never archives another session: the allow rule for it (src/hooks/settings.ts) lets a
+  // session run that form with no permission prompt.
+  for (const flag of ['why', 'anyway']) {
+    if (input.str(flag) !== undefined || input.flag(flag)) {
+      die(`--${flag} is for a session archiving itself; leave the ids out`);
+    }
   }
-  // Itself first: refused, it refuses the whole command, before anything changed.
-  if (self) askForSelf(db, input, 'archive');
-  if (others.length === 0) return;
+  if (others.length < rows.length) {
+    die(
+      'one of these is the session that runs this: it archives itself on its own, with ' +
+        'vitrine session archive --why "<what was finished>" and no ids',
+    );
+  }
   const ids = others.map((row) => row.id);
   await archiveSessions(db, ids, true);
   for (const id of ids) console.log(`archived ${short(id)}`);
@@ -1269,7 +1276,9 @@ export const SESSION: CommandSpec[] = [
         'wake-ups.',
       'With no id, or its own, a session archives itself, when the person tells it to wrap up and ' +
         'archive, never on its own judgment and not from a subagent: finish and record the work, ' +
-        'run it with --why, end the turn. It is archived once the turn has ended, and the owner ' +
+        'run it with --why first and no ids, end the turn. (That form and session sleep are the ' +
+        'ones the installed allow rules let a session run without a permission prompt.) ' +
+        'It is archived once the turn has ended, and the owner ' +
         'gets one notification with the why. When a new prompt comes before that, it is not ' +
         'archived and the request is dropped: the newer word wins.',
       'Refused for itself while a question waits for the owner (--anyway passes that), a wake-up ' +
@@ -1288,7 +1297,7 @@ export const SESSION: CommandSpec[] = [
         name: 'why',
         type: 'string',
         metavar: 'TEXT',
-        help: 'for itself, required: what was finished, in one line',
+        help: 'for itself, required, refused with other ids: what was finished, in one line',
       },
       { name: 'anyway', type: 'boolean', help: 'for itself: even with questions open' },
       ...SELF_FLAGS,

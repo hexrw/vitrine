@@ -207,7 +207,7 @@ export function archiveBlocks(open: SelfLeftOpen, anyway: boolean): string[] {
             : ''
         }): ` +
         `settle it (vitrine mark ${first.ref} answered --answer "..." or vitrine mark ${first.ref} dropped), ` +
-        'or archive with --anyway, which drops it',
+        'or add --anyway after the --why, which drops it',
     );
   }
   if (open.wakeUps > 0) {

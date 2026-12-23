@@ -105,7 +105,9 @@ export const askHooked = (text: string): boolean => preToolSees(text, ASK_TOOL);
 
 /**
  * Rules Vitrine adds to `permissions.allow`: `vitrine compact` carries the handoff and schedules
- * the compaction, `vitrine wake` sets a wake-up, `vitrine remind` a reminder for the owner,
+ * the compaction, `vitrine wake` sets a wake-up, `vitrine session sleep` and
+ * `vitrine session archive --why` end the session that runs them once its turn has ended (never
+ * another one: neither form takes one), `vitrine remind` sets a reminder for the owner,
  * `vitrine routine` proposes a routine (it runs nothing until the owner accepts it on the Routines
  * page; inside a session the command only lists, shows and proposes), `vitrine suggest` files
  * an improvement, `vitrine vault` uses a login or a 2FA code the owner keeps in the vault (each
@@ -120,6 +122,10 @@ export const askHooked = (text: string): boolean => preToolSees(text, ASK_TOOL);
 export const ALLOW_RULES: readonly string[] = [
   'Bash(vitrine compact *)',
   'Bash(vitrine wake *)',
+  // A session ending itself, and only itself (src/cli/self-control.ts): sleep takes no id, and
+  // --why is refused with another session's. None for archive with ids, nor for session stop.
+  'Bash(vitrine session sleep *)',
+  'Bash(vitrine session archive --why *)',
   'Bash(vitrine remind *)',
   'Bash(vitrine routine *)',
   'mcp__vitrine__ask_owner',
