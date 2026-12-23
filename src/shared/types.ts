@@ -2866,6 +2866,8 @@ export interface DecisionRecord extends RecordBase {
   rejected: RejectedOption[];
   /** A fact checked against the code, the data or the logs, rather than a choice. */
   finding?: boolean;
+  /** Seen on the way and deliberately left: not part of this work. */
+  outOfScope?: boolean;
 }
 
 export interface VerificationRecord extends RecordBase {
@@ -3081,6 +3083,7 @@ export type WorkRecordInput =
       why?: string | null;
       rejected?: RejectedOption[];
       finding?: boolean;
+      outOfScope?: boolean;
     })
   | (InputBase & {
       kind: 'verification';
@@ -3158,6 +3161,7 @@ export interface WorkRecordPatch {
   why?: string | null;
   rejected?: RejectedOption[];
   finding?: boolean;
+  outOfScope?: boolean;
   method?: VerificationMethod;
   notes?: string | null;
   command?: string | null;

@@ -266,6 +266,7 @@ function stateCount(records: readonly WorkRecord[], state: string): number {
 const DECISION_COUNT: Record<DecisionGroup, (n: number) => string> = {
   findings: (n) => plural(n, 'finding', 'findings'),
   decisions: (n) => plural(n, 'decision', 'decisions'),
+  leftOut: (n) => `${n} left out`,
 };
 
 function summarize(

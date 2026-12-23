@@ -20,8 +20,8 @@ import {
   CHECK_YOURSELF,
   COPY_CHECK_YOURSELF,
   DID_NOT_PASS,
+  DOES_NOT_APPLY,
   EXPECTED,
-  LEFT_OUT,
   LOOKS_RIGHT,
   NOT_CHECKED,
   NOT_RIGHT,
@@ -170,7 +170,7 @@ function CheckItem({ row, items }: { row: CheckRow; items: ReadonlyMap<number, I
       {c.checkYourself && <CheckYourself text={c.checkYourself} />}
       {c.na && (
         <p className="text-muted-foreground text-xs">
-          {LEFT_OUT}: {c.na}
+          {DOES_NOT_APPLY}: {c.na}
         </p>
       )}
     </li>

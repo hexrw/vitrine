@@ -83,7 +83,7 @@ export const HUMAN_CATEGORIES: readonly HumanActionCategory[] = [
 const FIELDS: Record<RecordKind, readonly string[]> = {
   goal: [],
   criterion: ['doneWhen', 'na'],
-  decision: ['why', 'rejected', 'finding'],
+  decision: ['why', 'rejected', 'finding', 'outOfScope'],
   verification: [
     'method',
     'notes',
@@ -260,10 +260,6 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
   const d = out.data;
   if (body.why !== undefined) d.why = optionalText(body.why, 'why');
   if (body.rejected !== undefined) d.rejected = rejectedList(body.rejected);
-  if (body.finding !== undefined) {
-    if (typeof body.finding !== 'boolean') throw new RecordError('finding: true or false');
-    d.finding = body.finding;
-  }
   if (body.method !== undefined) d.method = oneOf(body.method, METHODS, 'method');
   if (body.notes !== undefined) d.notes = optionalText(body.notes, 'notes');
   if (body.command !== undefined) d.command = optionalText(body.command, 'command');
@@ -313,7 +309,7 @@ function check(kind: RecordKind, body: Record<string, unknown>, creating: boolea
     // New plain options leave no help behind for answers no longer offered.
     d.choices = null;
   }
-  for (const flag of ['multiple', 'freeText'] as const) {
+  for (const flag of ['multiple', 'freeText', 'finding', 'outOfScope'] as const) {
     if (body[flag] === undefined) continue;
     if (typeof body[flag] !== 'boolean') throw new RecordError(`${flag}: true or false`);
     d[flag] = body[flag];
@@ -532,6 +528,7 @@ function toRecord(row: RecordRow, evidence: number[]): WorkRecord | null {
             })
           : [],
         finding: d.finding === true,
+        outOfScope: d.outOfScope === true,
       };
     case 'verification': {
       const method = METHODS.find((m) => m === d.method) ?? 'other';

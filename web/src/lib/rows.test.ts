@@ -205,7 +205,7 @@ describe('sessionRows: what the transcript and git show', () => {
     expect(made?.label).toBe('Session decisions');
   });
 
-  test('the session decisions row counts its findings apart', () => {
+  test('the session decisions row counts its findings and what was left out apart', () => {
     const summary = (list: WorkRecord[]) =>
       records(sessionRows({ items: [], records: list })).find((r) => r.key === 'decisions')
         ?.summary;
@@ -215,6 +215,7 @@ describe('sessionRows: what the transcript and git show', () => {
     expect(summary([decision(), decision()])).toBe('2 decisions');
     expect(summary([decision(), decision({ finding: true })])).toBe('1 finding, 1 decision');
     expect(summary([decision({ finding: true, state: 'reversed' })])).toBe('1 finding, 1 reversed');
+    expect(summary([decision(), decision({ outOfScope: true })])).toBe('1 decision, 1 left out');
   });
 
   test('the first prompt and the tickets and pull requests have rows of their own, in place', () => {

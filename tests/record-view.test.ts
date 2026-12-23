@@ -113,10 +113,11 @@ describe('the decisions in their groups', () => {
   const texts = (records: Parameters<typeof decisionGroups>[0]) =>
     decisionGroups(records).map((g) => [g.group, g.records.map((r) => r.text)]);
 
-  test('the findings first, each group in its own order, other records left out', () => {
+  test('findings, decisions, left out, each group in its own order; no other records', () => {
     expect(
       texts([
         criterion('The total drops'),
+        decision('The receipt rounds too', { finding: true, outOfScope: true }),
         decision('Recompute on the server'),
         decision('Only percentage coupons fail', { finding: true }),
         decision('Keep the old endpoint'),
@@ -124,6 +125,7 @@ describe('the decisions in their groups', () => {
     ).toEqual([
       ['findings', ['Only percentage coupons fail']],
       ['decisions', ['Recompute on the server', 'Keep the old endpoint']],
+      ['leftOut', ['The receipt rounds too']],
     ]);
   });
 

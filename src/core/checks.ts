@@ -5,7 +5,7 @@
 // does not apply (`--na`), which silences the hint. None of it applies to sessions that
 // started before the store first ran this code (`checksSince`, set by a migration).
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { criterionProof, watchedFailing } from '../shared/record-view.ts';
+import { criterionProof, decisionGroup, watchedFailing } from '../shared/record-view.ts';
 import type {
   CheckBrief,
   CheckLabel,
@@ -256,7 +256,7 @@ function latest(list: readonly VerificationRecord[]): VerificationRecord[] {
 /**
  * The block a reply that reports work done can end with: what was verified and how (Ran,
  * Seen, Read only, watched failing first), what did not pass, what was not checked and why, what the owner can do to
- * check it themselves (shortest first), and the session's page.
+ * check it themselves (shortest first), what was seen and left out, and the session's page.
  */
 export function verifiedText(records: readonly WorkRecord[], view: string): string {
   const checks = ofKind(records, 'verification').sort(byTime);
@@ -312,6 +312,13 @@ export function verifiedText(records: readonly WorkRecord[], view: string): stri
   if (lines.length === 0) {
     lines.push('Verified: nothing recorded yet. Record each check with vitrine verify.');
   }
+  // What was seen on the way and left (--out-of-scope), so the report says it unasked.
+  section(
+    'Left out',
+    ofKind(records, 'decision')
+      .filter((d) => d.state === 'made' && decisionGroup(d) === 'leftOut')
+      .map((d) => `${d.text}${d.why ? `: ${d.why}` : ''}`),
+  );
   lines.push(`view: ${view}`);
   return lines.join('\n');
 }

@@ -245,6 +245,7 @@ describe('decisions, changes, questions and the human', () => {
         { option: 'Cache it', why: null },
       ],
       finding: false,
+      outOfScope: false,
     });
   });
 
@@ -260,6 +261,19 @@ describe('decisions, changes, questions and the human', () => {
     expect((await run(['mark', 'g1', '--finding'])).err).toContain(
       '--finding does not apply to a goal',
     );
+  });
+
+  test('--out-of-scope: left out on the card, and at the end of verified', async () => {
+    await run(['decision', 'The receipt rounds too', '--out-of-scope', '--why', 'another ticket']);
+    expect(byRef('d3')).toMatchObject({ outOfScope: true, finding: false });
+    expect((await run(['card'])).out).toContain(
+      '\nleft out  d3  made      The receipt rounds too  (why: another ticket)\n',
+    );
+    const ending = `\nLeft out:\n- The receipt rounds too: another ticket\nview: ${BASE}/s/${SID}\n`;
+    expect((await run(['verified'])).out).toEndWith(ending);
+    // Fixed after all: no longer left out.
+    await run(['mark', 'd3', 'reversed']);
+    expect((await run(['verified'])).out).not.toContain('Left out');
   });
 
   test('an untracked change: target inferred, undo asked for', async () => {

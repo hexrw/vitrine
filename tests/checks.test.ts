@@ -406,6 +406,34 @@ describe('vitrine verified', () => {
     );
   });
 
+  test('what was seen and left out comes last, with why; one done after all is not there', () => {
+    const left = { kind: 'decision', outOfScope: true };
+    const sid = session('feature', [
+      { kind: 'decision', text: 'Recompute on the server' },
+      { ...left, text: 'The receipt rounds too', why: 'a different template' },
+      { ...left, text: 'The badge wraps', state: 'reversed' },
+      { ...left, text: 'The old endpoint has no test' },
+    ]);
+    const leftOut = [
+      'Left out:',
+      '- The receipt rounds too: a different template',
+      '- The old endpoint has no test',
+      'view: http://x/s/4',
+    ];
+    expect(verifiedText(listRecords(db, sid), 'http://x/s/4').split('\n')).toEqual([
+      'Verified: nothing recorded yet. Record each check with vitrine verify.',
+      ...leftOut,
+    ]);
+    add(sid, check('Cart test'));
+    expect(verifiedText(listRecords(db, sid), 'http://x/s/4').split('\n')).toEqual([
+      'Verified:',
+      '- Ran: Cart test',
+      ...leftOut,
+    ]);
+    const bad = () => createRecord(db, sid, { ...left, text: 'x', outOfScope: 'yes' }, 'agent');
+    expect(bad).toThrow('outOfScope: true or false');
+  });
+
   test('a UI change: seen with a capture, the shortest way to check first', () => {
     const sid = session('feature', [
       check('Removed a coupon in Chrome', {

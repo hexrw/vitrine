@@ -146,6 +146,7 @@ function decision(input: Input): void {
       ? { rejected: input.strs('rejected').map(rejectedOption) }
       : {}),
     ...(input.flag('finding') ? { finding: true } : {}),
+    ...(input.flag('out-of-scope') ? { outOfScope: true } : {}),
   });
   printRecord('recorded', record);
 }
@@ -492,9 +493,13 @@ function mark(input: Input): void {
     if (record.kind !== 'verification') die(`mark: --step does not apply to a ${record.kind}`);
     patch.steps = steps;
   }
-  if (input.flag('finding')) {
-    if (record.kind !== 'decision') die(`mark: --finding does not apply to a ${record.kind}`);
-    patch.finding = true;
+  for (const [option, field] of [
+    ['finding', 'finding'],
+    ['out-of-scope', 'outOfScope'],
+  ] as const) {
+    if (!input.flag(option)) continue;
+    if (record.kind !== 'decision') die(`mark: --${option} does not apply to a ${record.kind}`);
+    patch[field] = true;
   }
   if (evidence.length > 0) patch.evidence = [...new Set([...record.evidence, ...evidence])];
   if (Object.keys(patch).length === 0) die('mark: give a state, -e ID or a field to change');
@@ -535,6 +540,7 @@ const SECTIONS: [RecordKind | DecisionGroup, string][] = [
   ['criterion', 'criteria'],
   ['findings', 'findings'],
   ['decisions', 'decisions'],
+  ['leftOut', 'left out'],
   ['verification', 'checks'],
   ['untracked', 'untracked'],
   ['question', 'needs you'],
@@ -739,6 +745,9 @@ export const RECORDS: CommandSpec[] = [
       '--finding marks a fact checked against the code, the data or the logs, such as what a ' +
         'ticket says against what the code does: the card and the page list those first, under ' +
         'Findings.',
+      '--out-of-scope marks what was seen on the way and deliberately left, with --why: listed ' +
+        'under Left out, and at the end of vitrine verified, until it is marked reversed ' +
+        '(done after all, or no longer true).',
     ],
     session: true,
     args: [TEXT('what was decided or found')],
@@ -756,12 +765,19 @@ export const RECORDS: CommandSpec[] = [
         type: 'boolean',
         help: 'a fact checked against the code, the data or the logs, not a choice',
       },
+      {
+        name: 'out-of-scope',
+        type: 'boolean',
+        help: 'something seen and deliberately left: vitrine verified lists it under Left out',
+      },
     ],
     examples: [
       'vitrine decision "Recompute the total on the server" --why "one source of truth" ' +
         '--rejected "Recompute in the browser: drifts from the invoice"',
       'vitrine decision "The ticket says every coupon fails; only percentage coupons do" --finding ' +
         '--why "src/cart/total.ts rounds before it subtracts"',
+      'vitrine decision "The receipt still rounds to whole numbers" --out-of-scope ' +
+        '--why "a different template, not in this ticket"',
     ],
     run: decision,
   },
@@ -1101,6 +1117,7 @@ export const RECORDS: CommandSpec[] = [
       },
       { name: 'done-when', type: 'string', metavar: 'CHECK', help: "a criterion's done-when" },
       { name: 'finding', type: 'boolean', help: 'a decision that is a fact checked, not a choice' },
+      { name: 'out-of-scope', type: 'boolean', help: 'a decision that is something left out' },
       { name: 'where', type: 'string', help: "an untracked change's place" },
       { name: 'undo', type: 'string', help: 'how to undo an untracked change' },
       { name: 'default', type: 'string', metavar: 'WHAT', help: "a question's default" },
@@ -1142,9 +1159,9 @@ export const RECORDS: CommandSpec[] = [
     details: [
       'Verified (what, and how: Ran, Seen, Read only; watched failing first), what did not ' +
         'pass, what was not checked and why, what the owner can do to check it themselves ' +
-        '(shortest first), and the view line, all from the checks recorded with vitrine ' +
-        'verify. A check run again counts once. End a reply that reports work done with it, ' +
-        'in your own words where that reads better.',
+        '(shortest first), all from the checks recorded with vitrine verify; then Left out ' +
+        '(vitrine decision --out-of-scope) and the view line. A check run again counts once. ' +
+        'End a reply that reports work done with it, in your own words where that reads better.',
     ],
     session: true,
     examples: ['vitrine verified'],

@@ -38,6 +38,7 @@ export const MET_WITHOUT_CHECK = 'Met, without a check';
 export const DECISION_GROUP: Record<DecisionGroup, string> = {
   findings: 'Findings',
   decisions: 'Decisions',
+  leftOut: 'Left out',
 };
 export const STEPS = 'Steps to reproduce';
 export const EXPECTED = 'Expected';
@@ -48,7 +49,7 @@ export const SEEN_IN_SESSION = 'Seen in this session';
 /** The check was seen failing before it passed: an earlier run failed, or the session says how. */
 export const WATCHED_FAILING = 'Watched failing first';
 /** Why a usual field (steps, a capture, a command) does not apply. */
-export const LEFT_OUT = 'Left out';
+export const DOES_NOT_APPLY = 'Does not apply';
 export const NOT_CHECKED = CHECK_LABEL['not-checked'];
 export const DID_NOT_PASS = 'Did not pass';
 /** The owner's two answers on the session's checks, saved as what they did. */

@@ -69,11 +69,12 @@ export function watchedFailing(
 }
 
 /** The groups a session's decisions are shown in, in this order. */
-export const DECISION_GROUPS = ['findings', 'decisions'] as const;
+export const DECISION_GROUPS = ['findings', 'decisions', 'leftOut'] as const;
 export type DecisionGroup = (typeof DECISION_GROUPS)[number];
 
-/** Which group a decision belongs to. */
+/** Which group a decision belongs to: what was left out counts as that, a checked fact or not. */
 export function decisionGroup(d: DecisionRecord): DecisionGroup {
+  if (d.outOfScope) return 'leftOut';
   return d.finding ? 'findings' : 'decisions';
 }
 
