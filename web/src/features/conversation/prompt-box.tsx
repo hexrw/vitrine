@@ -1166,7 +1166,7 @@ export function PromptBox({
       }}
       className={
         phone
-          ? 'max-h-[164px] min-h-11 resize-none rounded-[22px] bg-card py-[9px] pr-11 pl-4 leading-6'
+          ? 'max-h-[164px] min-h-11 resize-none rounded-[22px] bg-card py-[9px] pr-10 pl-4 leading-6'
           : 'max-h-48 min-h-10 resize-none rounded-xl bg-card py-2.5 text-[0.9375rem] md:text-[0.9375rem]'
       }
     />

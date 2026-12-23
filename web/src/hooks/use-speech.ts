@@ -89,8 +89,11 @@ function browserEngine(): Engine | null {
   };
 }
 
+/** A field that can be spoken into. */
+export type SpokenField = HTMLTextAreaElement | HTMLInputElement;
+
 /** Puts a text in as if typed: the page's own onChange hears it, with the caret where it goes. */
-function writeBox(box: HTMLTextAreaElement, text: string, caret: number): void {
+function writeBox(box: SpokenField, text: string, caret: number): void {
   // Not through `value`, which React watches: it would take the change for its own and say nothing.
   box.setRangeText(text, 0, box.value.length, 'end');
   box.setSelectionRange(caret, caret);
@@ -103,7 +106,7 @@ export function useSpeech({
   text,
   onHint,
 }: {
-  field: RefObject<HTMLTextAreaElement | null>;
+  field: RefObject<SpokenField | null>;
   button: RefObject<HTMLButtonElement | null>;
   /** What the box holds, so that a send or a clear ends the run. */
   text: string;
@@ -123,7 +126,13 @@ export function useSpeech({
       languages: () => voiceLanguages(latest.current.languages, navigator.languages),
       box: () => {
         const box = field.current;
-        return box && { text: box.value, start: box.selectionStart, end: box.selectionEnd };
+        if (!box) return null;
+        const last = box.value.length;
+        return {
+          text: box.value,
+          start: box.selectionStart ?? last,
+          end: box.selectionEnd ?? last,
+        };
       },
       write: (words, caret) => {
         if (field.current) writeBox(field.current, words, caret);

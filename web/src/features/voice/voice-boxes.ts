@@ -1,11 +1,12 @@
 import { type RefObject, useEffect, useSyncExternalStore } from 'react';
+import type { SpokenField } from '@/hooks/use-speech';
 
 // The boxes on screen that can be spoken into, for what is pressed away from their button: the key
 // (⌘⇧U or Ctrl+Shift+U, KEYMAP's `speak`) and the palette's Speak. Both run the button's own
 // function on one box: the one with the focus, else the one written in last, else the one drawn last.
 
 interface VoiceBox {
-  field: RefObject<HTMLTextAreaElement | null>;
+  field: RefObject<SpokenField | null>;
   press: () => void;
 }
 
@@ -54,7 +55,7 @@ function set(next: readonly VoiceBox[]) {
 /** Offers a box to the key and the palette while its button shows (`on`). */
 export function useOfferVoice(
   on: boolean,
-  field: RefObject<HTMLTextAreaElement | null>,
+  field: RefObject<SpokenField | null>,
   press: () => void,
 ): void {
   useEffect(() => {

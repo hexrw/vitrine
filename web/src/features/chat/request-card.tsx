@@ -375,6 +375,34 @@ function OptionRow({
   );
 }
 
+/** An answer to one of the questions in the person's own words, typed or spoken. */
+function OwnAnswer({
+  question,
+  text,
+  disabled,
+  onText,
+}: {
+  question: string;
+  text: string;
+  disabled: boolean;
+  onText: (text: string) => void;
+}) {
+  const field = useRef<HTMLInputElement>(null);
+  return (
+    <div className="flex items-center gap-1.5">
+      <Input
+        ref={field}
+        value={text}
+        aria-label={CARD.otherLabel(question)}
+        placeholder={CARD.otherPlaceholder}
+        onChange={(event) => onText(event.target.value)}
+        className="h-8 bg-card"
+      />
+      <VoiceButton field={field} text={text} disabled={disabled} className="size-8" />
+    </div>
+  );
+}
+
 function QuestionCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
   const phone = usePhoneLayout();
@@ -469,17 +497,11 @@ function QuestionCard({ request }: { request: ChatRequest }) {
                   ))}
               </ul>
             )}
-            <Input
-              value={draft.own}
-              aria-label={CARD.otherLabel(q.question)}
-              placeholder={CARD.otherPlaceholder}
-              onChange={(event) =>
-                set(i, {
-                  own: event.target.value,
-                  ...(q.multiSelect ? {} : { chosen: [] }),
-                })
-              }
-              className="h-8 bg-card"
+            <OwnAnswer
+              question={q.question}
+              text={draft.own}
+              disabled={pending}
+              onText={(own) => set(i, { own, ...(q.multiSelect ? {} : { chosen: [] }) })}
             />
           </fieldset>
         );

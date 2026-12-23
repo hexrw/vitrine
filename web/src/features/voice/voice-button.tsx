@@ -6,7 +6,7 @@ import { Mic, Square } from 'lucide-react';
 import { lazy, type RefObject, Suspense, useRef } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { useSpeech } from '@/hooks/use-speech';
+import { type SpokenField, useSpeech } from '@/hooks/use-speech';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { loadVoicePanel } from '@/lazy';
 import { phoneAgent } from '@/lib/device';
@@ -34,7 +34,7 @@ export function VoiceButton({
   disabled = false,
   className,
 }: {
-  field: RefObject<HTMLTextAreaElement | null>;
+  field: RefObject<SpokenField | null>;
   /** What the box holds now. */
   text: string;
   disabled?: boolean;
