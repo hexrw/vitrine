@@ -4,6 +4,7 @@
 // scheduler on the same store; nothing on the tick that saw a gap; a draft waited for; a session
 // Vitrine does not run or that sleeps left alone; each setting; the caps; the fourth in a day
 // held; a plan limit; a held one's Carry on (and its route) typing once; the Inbox notice folding.
+// The same for a session through the Agent SDK, on its fake daemon: never a call for a screen.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,17 +12,24 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { carryOnId, createCarryOn } from '../src/core/after-sleep-store.ts';
 import { type Db, open } from '../src/core/db.ts';
-import { createHosted, getHosted, type HostedRow, toHosted } from '../src/core/hosted.ts';
+import {
+  createHosted,
+  getHosted,
+  type HostedRow,
+  toHosted,
+  updateHosted,
+} from '../src/core/hosted.ts';
 import { MINUTE } from '../src/core/schedule.ts';
-import { addRun, getSchedule } from '../src/core/schedule-store.ts';
+import { addGap, addRun, getSchedule } from '../src/core/schedule-store.ts';
 import { hostedSessions } from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
 import type { CreateParams } from '../src/daemon/protocol.ts';
 import { AfterSleep } from '../src/server/after-sleep.ts';
 import { afterSleepRoutes } from '../src/server/after-sleep-routes.ts';
-import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
+import { daemonCalls, Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
 import type { AppSettings, HostedSession } from '../src/shared/types.ts';
+import { heldRequest, SdkDaemonFake } from './sdk-daemon-fake.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-after-sleep-'));
 process.env.VITRINE_HOME = HOME;
@@ -88,11 +96,11 @@ let daemon: FakeDaemon;
 let paths: Map<string, string>;
 let limitHit = false;
 
-function pair() {
+function pair(on: SchedulerDaemon = daemon) {
   const after = new AfterSleep({
     db,
     notify: () => {},
-    daemon,
+    daemon: on,
     now: () => clock.now,
     spend: () => 1.25,
     live: () => new Map() as never,
@@ -103,7 +111,7 @@ function pair() {
   const scheduler = new Scheduler({
     db,
     notify: () => {},
-    daemon,
+    daemon: on,
     now: () => clock.now,
     spend: () => 1.25,
     live: () => new Map() as never,
@@ -297,6 +305,41 @@ describe('carried on once', () => {
     clock.now += 15_000;
     await tick(p);
     expect(daemon.typed).toHaveLength(1);
+  });
+
+  test('through the Agent SDK: once, when no turn runs and no request is held; no screen asked for', async () => {
+    const sdk = new SdkDaemonFake(join(HOME, 'sdk.sock'));
+    try {
+      const row = updateHosted(db, hosted().id, { backing: 'chat' }) as HostedRow;
+      sdk.add(row, { turn: true });
+      sdk.hold(row.id, heldRequest({ requestId: 'req-1' }));
+      // Another error than the known one, during a recorded sleep.
+      addGap(db, { from: T0 - HOUR, to: T0 - 2 * MINUTE, why: 'asleep' });
+      const path = stopped(row, T0 - MINUTE);
+      writeFileSync(
+        path,
+        lines(reply(T0 - 2 * MINUTE), {
+          ...slept(T0 - MINUTE, 'e-sdk', 'stream_error'),
+          message: { role: 'assistant', content: [{ type: 'text', text: 'API Error: aborted' }] },
+        }),
+      );
+      const p = pair(daemonCalls(sdk.socket));
+      await tick(p);
+      sdk.settle(row.id, 'req-1', 'answered');
+      clock.now += 15_000;
+      await tick(p);
+      expect(sdk.calls('prompt')).toEqual([]);
+      sdk.say(row.id, { turn: false });
+      for (let i = 0; i < 2; i++) {
+        clock.now += 15_000;
+        await tick(p);
+      }
+      expect(sdk.prompts(row.id)).toHaveLength(1);
+      expect(sdk.prompts(row.id)[0]).toMatch(MARKER);
+      expect(sdk.screenCalls()).toEqual([]);
+    } finally {
+      sdk.stop();
+    }
   });
 
   test('a session Vitrine does not run, or one asleep: nothing, and the daemon is not asked', async () => {
