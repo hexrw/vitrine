@@ -771,6 +771,34 @@ test.describe('the chat’s prompt row on a phone', () => {
   });
 });
 
+test('an iPhone’s HEIC photo attached in the chat is kept as a JPEG, with its picture', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const s = await api(page);
+  const made = await s.start('A photo');
+  try {
+    await page.goto(`/sessions/${made.id}?pane=chat`);
+    await started(page, made.id);
+    await expect(page.locator('[data-phone-row]')).toBeVisible({ timeout: 15_000 });
+    await page
+      .locator('input[type="file"]')
+      .first()
+      .setInputFiles({
+        name: 'IMG_0001.HEIC',
+        mimeType: 'image/heic',
+        buffer: Buffer.from('\0\0\0\x14ftypheic\0\0\0\0heicinvented', 'latin1'),
+      });
+    const chip = page.locator('[data-attached="ready"]', { hasText: 'IMG_0001.HEIC' });
+    await expect(chip).toBeVisible();
+    await expect(chip.locator('img')).toHaveAttribute('src', /\/api\/chat\/attachments\/.+\.jpg$/);
+    await chip.getByRole('button', { name: 'Remove IMG_0001.HEIC' }).tap();
+    await expect(chip).toHaveCount(0);
+  } finally {
+    await s.remove(made.id);
+  }
+});
+
 test.describe('a phone on its side', () => {
   test.use({ viewport: { width: 844, height: 390 } });
 

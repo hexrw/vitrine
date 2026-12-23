@@ -6,8 +6,10 @@ import {
   attachRefusal,
   closesMenu,
   goesAsImage,
+  PICKED_IMAGES,
   sizeWords,
   tooBig,
+  turned,
   withAttachments,
   withImages,
 } from './attachments';
@@ -109,6 +111,18 @@ describe('images to a session through the Agent SDK', () => {
     expect(attachRefusal({ type: 'image/png', size: ATTACH_MAX + 1 }, null)).toBe(
       BOX.attach.tooBig,
     );
+    // A photo the server turned into a JPEG goes as one; what was one already was not turned.
+    expect(turned({ type: 'image/heic' }, { type: 'image/jpeg' })).toBe(true);
+    expect(turned({ type: 'image/png' }, { type: 'image/png' })).toBe(false);
+    expect(turned({ type: 'text/plain' }, { type: 'text/plain' })).toBe(false);
+    expect([...PICKED_IMAGES]).toEqual([
+      'image/png',
+      'image/jpeg',
+      'image/gif',
+      'image/webp',
+      'image/heic',
+      'image/heif',
+    ]);
     expect(['image/webp', 'image/heic', 'image/svg+xml', ''].map(goesAsImage)).toEqual([
       true,
       false,

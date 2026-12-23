@@ -2,8 +2,8 @@
 // pasted or dropped file is saved under the data folder, in a folder of the hosted session's own,
 // under a name the server makes, and the prompt names it as `@path`, which Claude Code reads as it
 // reads any file a prompt names. What is kept is checked on its bytes, not on what the page says
-// it is: an image (PNG, JPEG, GIF, WebP), a PDF, or text (UTF-8 without NUL bytes), at most
-// ATTACHMENT_MAX bytes. Images are served back to the page for the conversation's thumbnails, as
+// it is: an image (PNG, JPEG, GIF, WebP; an iPhone's HEIC becomes a JPEG first, heic.ts), a PDF, or
+// text (UTF-8 without NUL bytes), at most ATTACHMENT_MAX bytes. Images are served back to the page for the conversation's thumbnails, as
 // images only, never with a type a browser would run.
 import { randomBytes } from 'node:crypto';
 import {
@@ -89,13 +89,15 @@ const TEXT_EXTENSIONS = new Set([
   'svg',
 ]);
 
+export const isJpeg = (b: Uint8Array): boolean => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+
 const IMAGES: { type: string; ext: string; is: (b: Uint8Array) => boolean }[] = [
   {
     type: 'image/png',
     ext: 'png',
     is: (b) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47,
   },
-  { type: 'image/jpeg', ext: 'jpg', is: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  { type: 'image/jpeg', ext: 'jpg', is: isJpeg },
   {
     type: 'image/gif',
     ext: 'gif',
@@ -139,6 +141,10 @@ export function attachmentsDir(hostedId: string): string {
 
 const stamp = (at: Date) => at.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 
+/** A new name for a file kept (ATTACHMENT_NAME). */
+export const attachmentName = (ext: string, now = new Date()): string =>
+  `${stamp(now)}-${randomBytes(8).toString('hex').slice(0, 8)}.${ext}`;
+
 /** Keeps a file attached in the chat; the name it had is only shown, never part of the path. */
 export function saveAttachment(
   hostedId: string,
@@ -152,12 +158,15 @@ export function saveAttachment(
   }
   const kind = kindOf(bytes, original);
   if (!kind) {
-    throw new AttachmentError('Only images (PNG, JPEG, GIF, WebP), PDFs and text files.', 415);
+    throw new AttachmentError(
+      'Only images (PNG, JPEG, HEIC, GIF, WebP), PDFs and text files.',
+      415,
+    );
   }
   const dir = attachmentsDir(hostedId);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(join(homeDir(), 'attachments'), 0o700);
-  const name = `${stamp(now)}-${randomBytes(8).toString('hex').slice(0, 8)}.${kind.ext}`;
+  const name = attachmentName(kind.ext, now);
   const path = join(dir, name);
   writeFileSync(path, bytes, { mode: 0o600, flag: 'wx' });
   // Shown as text only; control characters left out.
