@@ -384,11 +384,11 @@ function ArchivedMark({ entry, now }: { entry: BoardEntry; now: number }) {
 }
 
 /**
- * The card's facts, the most telling first: last activity (or how long it has waited), the
- * project, open questions, what is new, the pull request and the ticket where they stand, the
- * plan, the owner's decisions. They wrap onto a second row on a comfortable card; what does
- * not fit drops out whole and is counted as "+N", its words in the tooltip. The counts of what
- * the session published stay at the right.
+ * The card's facts, the most telling first: how the work was confirmed (always shown), last
+ * activity (or how long it has waited), the project, open questions, what is new, the pull
+ * request and the ticket where they stand, the plan, the owner's decisions. They wrap onto a
+ * second row on a comfortable card; what does not fit drops out whole and is counted as "+N",
+ * its words in the tooltip. The counts of what the session published stay at the right.
  */
 function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 2 }) {
   'use no memo';
@@ -411,6 +411,8 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
           rows === 2 ? 'h-9' : 'h-[1.125rem]',
         )}
       >
+        {/* First, so a busy card never counts it into its "+N". */}
+        {entry.checks && <CheckMark brief={entry.checks} />}
         {doing.browser && <BrowserBadge />}
         {/* A ticket's card: of its sessions' caches, the one closest to expiring. */}
         <CacheMark
@@ -448,7 +450,6 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
         {entry.answersWaiting > 0 && (
           <span title={ANSWERS_WAITING.hint}>{ANSWERS_WAITING.count(entry.answersWaiting)}</span>
         )}
-        {entry.checks && <CheckMark brief={entry.checks} />}
         {entry.newItems > 0 && (
           <span className="font-medium text-tint-ink">{entry.newItems} new</span>
         )}

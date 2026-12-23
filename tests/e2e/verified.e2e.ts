@@ -81,6 +81,13 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   const main = page.getByRole('main');
   const cart = main.getByRole('link', { name: having(SESSIONS.cart.name) }).first();
   await expect(cart).toContainText('Not right');
+  // The mark comes before everything that may drop into the card's "+N", so it always shows.
+  const mark = cart.locator('p > [data-check-state]:first-child');
+  await expect(mark).toHaveText('Not right');
+  await page.setViewportSize({ width: 800, height: 900 });
+  await mark.scrollIntoViewIfNeeded();
+  await expect(mark).toBeInViewport();
+  await page.setViewportSize({ width: 1280, height: 720 });
   const filter = page.getByRole('button', { name: /^Waiting for your check/ });
   await expect(filter).toContainText('1');
   await filter.click();
