@@ -56,7 +56,7 @@ import { questionToolLine, readMcpEntry } from '../hooks/question-tool.ts';
 import { installedHooks, preToolSees } from '../hooks/settings.ts';
 import { refusalSummary } from '../server/gate.ts';
 import { planLimitsLines } from '../server/limits.ts';
-import { loadSummary } from '../server/load-log.ts';
+import { busiestLines, loadSummary } from '../server/load-log.ts';
 import type { GateResponse, KeepAwakeResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { isFile, missingLine, warn } from './common.ts';
@@ -313,26 +313,37 @@ function hostNameLines(): string[] {
 
 /**
  * What the server's gate refused since it started, and for which names (src/server/gate.ts); and
- * what kept it busy in the last hour (src/server/load-log.ts), from the same answer.
+ * what kept it busy in the last hour and since it started (src/server/load-log.ts), from the same
+ * answer.
  */
-async function gateLines(): Promise<{ gate: string; load: string }> {
+async function gateLines(): Promise<{ gate: string; load: string; busiest: string[] }> {
   try {
     const res = await fetch(`${localUrl()}/api/gate`, { signal: AbortSignal.timeout(3000) });
     if (res.status === 404) {
       const older = 'the server does not count them (an older build)';
-      return { gate: 'the server does not count refusals (an older build)', load: older };
+      const gate = 'the server does not count refusals (an older build)';
+      return { gate, load: older, busiest: [] };
     }
     if (!res.ok) {
       return {
         gate: `cannot read what it refused (${res.status})`,
         load: `cannot read it (${res.status})`,
+        busiest: [],
       };
     }
     const answer = (await res.json()) as GateResponse;
-    return { gate: refusalSummary(answer), load: loadSummary(answer) };
+    return {
+      gate: refusalSummary(answer),
+      load: loadSummary(answer),
+      busiest: busiestLines(answer),
+    };
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
-    return { gate: `cannot read what it refused: ${why}`, load: `cannot read it: ${why}` };
+    return {
+      gate: `cannot read what it refused: ${why}`,
+      load: `cannot read it: ${why}`,
+      busiest: [],
+    };
   }
 }
 
@@ -453,6 +464,9 @@ async function doctor(input: Input): Promise<void> {
     const said = await gateLines();
     line('gate', said.gate);
     line('load', said.load);
+    said.busiest.forEach((text, i) => {
+      line(i === 0 ? 'busiest' : '', text);
+    });
     line('mac awake', await awakeLine());
   }
   hostNameLines().forEach((text, i) => {

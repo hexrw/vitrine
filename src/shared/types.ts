@@ -4209,6 +4209,21 @@ export interface ServerLoad {
   slowTasks: number;
   /** When the server started counting (ms since 1970): the hour is shorter before an hour has passed. */
   since: number;
+  /**
+   * The ten routes and periodic tasks that took the most time since the server started, the most
+   * first. Absent from an older server.
+   */
+  busiest?: ServerBusy[];
+}
+
+/** What the server spent on one route or one periodic task since it started. */
+export interface ServerBusy {
+  /** A method and a route's pattern (`GET /api/sessions/:id`), or a task's name (`indexer step`). */
+  name: string;
+  /** Milliseconds in all; a request's until its answer, what it waited for included. */
+  ms: number;
+  /** How many requests or runs. */
+  runs: number;
 }
 
 // --------------------------------------------------------- storage and backup

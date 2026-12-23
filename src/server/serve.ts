@@ -316,7 +316,8 @@ export function serve({
   // The gate's refusals: a line each in the log, within its caps, and a count for the doctor.
   const gateLog = new GateLog();
   // Slow requests, the event loop running late and slow runs of periodic tasks: lines in the log,
-  // within their caps, and counts for the doctor (src/server/load-log.ts).
+  // within their caps, and counts for the doctor; and what each route and task took in all
+  // (src/server/load-log.ts).
   const loadLog = new LoadLog();
   setTaskSink((name, ms) => loadLog.task(name, ms));
   const stopLoopWatch = loadLog.watchLoop();
@@ -599,6 +600,12 @@ export function serve({
     else return loadLog.request(req.method, path, () => app.fetch(req, srv));
     return app.fetch(req, srv);
   }
+  const routes = [
+    ...app.routes.map(({ method, path }) => ({ method, path })),
+    ...terminals.routes,
+    ...openRemote.routes.map(({ method, path }) => ({ method, path })),
+  ];
+  loadLog.nameRoutes(routes);
   // VITRINE_PROVIDER_SYNC=off: no background refresh (tests, demos); a manual sync still runs.
   const background = process.env.VITRINE_PROVIDER_SYNC !== 'off';
   const stopWatching = watchChanges({
@@ -737,11 +744,7 @@ export function serve({
   return {
     server,
     url,
-    routes: [
-      ...app.routes.map(({ method, path }) => ({ method, path })),
-      ...terminals.routes,
-      ...openRemote.routes.map(({ method, path }) => ({ method, path })),
-    ],
+    routes,
     remote,
     async stop() {
       // First: the hold's child goes whatever fails below (it would go with this process anyway).

@@ -1301,6 +1301,8 @@ describe('the server', () => {
       expect(ran.out).toMatch(
         /load +\d+ slow requests? \(over 1000 ms\), \d+ loop lags? \(over 500 ms\), \d+ slow tasks? \(over 250 ms\) since the server started/,
       );
+      // What each route and task took in all: routes by their pattern, no path of a request.
+      expect(ran.out).toMatch(/busiest +\S.* in \d+ runs?, [\d.]+ ms each/);
     } finally {
       rmSync(cli.home, { recursive: true, force: true });
     }

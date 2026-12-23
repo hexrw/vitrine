@@ -20,6 +20,7 @@ vitrine doctor
 - Vitrine's hooks in Claude Code's settings, naming any that are missing (`vitrine hooks install` puts them back).
 - The project sections' files, the logins for GitHub, GitLab and Jira, Composio, the heavy slot, the mailboxes.
 - How many requests the server refused from a foreign address since it started.
+- What kept the server busy: slow requests in the last hour, and on the `busiest` lines the requests and background tasks that took the most time since it started.
 
 A line with `NOT` in it is something to fix.
 
