@@ -573,6 +573,8 @@ export const RUNS_IN = {
   continueOutside: 'While it sleeps, this command goes on with it in a terminal outside Vitrine:',
   copy: 'Copy',
   close: 'Close',
+  /** Above the box while it sleeps: opening it wakes nothing. */
+  asleep: 'Asleep. Sending a message wakes it.',
   /** The same Claude session goes on in the other kind (lib/kind-switch.ts). */
   withoutTerminal: 'Continue without a terminal',
   inTerminal: 'Continue in a terminal',

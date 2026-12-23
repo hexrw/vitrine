@@ -197,7 +197,7 @@ What a session runs in (`HostedBacking`) decides what its page offers, in one pl
 | T, `?pane=terminal` | The other view | The panel "Runs through the Agent SDK" above the chat (`features/chat/sdk-panel.tsx`); the pane's stored choice stays |
 | Copy the selection as shown, Copy as shown by default | Offered | Disabled, with the same reason |
 | The screen notice, the input box's draft, the take-back after an interrupt, the hooks note | Read | Off: there is no screen, no input box and no `MessageDisplay` |
-| Opening it while it sleeps | Wakes it | Does not: the chat reads the transcript, and a message or Wake wakes it |
+| Opening it while it sleeps | Wakes it | Does not: the chat reads the transcript, a line above the box says "Asleep. Sending a message wakes it." (`asleepLine`), and a message or Wake wakes it |
 | The bar's mode and model | Not shown: they are in the terminal | One button with a menu for both, while it runs |
 | The / menu | Claude Code's known commands, the folder's skills | The commands the session said it has |
 | An image in the box | Sent by its path, as every file | Sent as an image |

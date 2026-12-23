@@ -67,7 +67,7 @@ import { phoneStateLine } from '@/lib/phone-box';
 import { sessionBox } from '@/lib/prompt-box';
 import { commandOf, FROM_HERE_MS, screenNotice } from '@/lib/screen-notice';
 import { InFlight, newSendId, promptSendKey } from '@/lib/send-once';
-import { kindOffer } from '@/lib/session-kind';
+import { asleepLine, kindOffer } from '@/lib/session-kind';
 import { cn } from '@/lib/utils';
 import { ChatFind } from './chat-find';
 import { ItemRow, SentBubble, SystemLine } from './chat-items';
@@ -423,6 +423,7 @@ export default function ChatView({
       enabled: hosted?.archivedAt != null,
     }).data ?? DEFAULT_LIMITS.archiveAfterDays;
   const archived = archivedChat(hosted, { ...DEFAULT_LIMITS, archiveAfterDays });
+  const asleep = asleepLine(hosted, state === 'asleep');
   // Without a terminal its Claude session is known only once the first message went.
   const canType = (Boolean(sessionId) || !kind.terminal) && canSend(state);
   const history = promptHistory(items, sent);
@@ -821,6 +822,11 @@ export default function ChatView({
                   {archived.action}
                 </Button>
               )}
+            </p>
+          )}
+          {asleep && (
+            <p className="px-1 pb-2 text-muted-foreground text-xs" data-chat-asleep="">
+              {asleep}
             </p>
           )}
           <QueuedMessages view={queue} onWithdraw={withdraw} />

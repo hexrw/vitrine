@@ -173,6 +173,9 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     await page.goto(`/sessions/${id}?pane=terminal`);
     await expect(panel.locator('[data-sdk-continue]')).toBeVisible();
     await expect(box).toHaveAttribute('placeholder', 'Sleeping: sending wakes it');
+    const asleep = chat.locator('[data-chat-asleep]');
+    await expect(asleep).toHaveText('Asleep. Sending a message wakes it.');
+    await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
     await page.waitForTimeout(1000);
     expect((await session())?.state).not.toBe('running');
 
@@ -180,6 +183,7 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     await box.fill('good morning');
     await box.press('Enter');
     await expect(chat.locator('[data-chat-rows]')).toContainText('reply: good morning');
+    await expect(asleep).toHaveCount(0);
     await expect(panel.locator('[data-sdk-continue]')).toHaveCount(0);
 
     await expect(page.locator('[data-terminal]')).toHaveCount(0);
