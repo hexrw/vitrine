@@ -175,6 +175,8 @@ const DEFAULT_ROWS = 40;
 const SHELL_WAIT_MS = 3000;
 /** ...and its screen has rested this long: what shows there waits. */
 const SHELL_REST_MS = 1000;
+/** Between a prompt's Enter and the next prompt's text: read together, they are one paste. */
+const ENTER_REST_MS = 150;
 
 const minutes = (ms: number) => {
   const m = Math.round(ms / 60_000);
@@ -343,6 +345,8 @@ export class SessionDaemon {
   readonly #wakeErrors = new Map<string, string>();
   /** The sessions through the Agent SDK. */
   readonly #sdk: SdkSessions;
+  /** The prompt being typed into each terminal, and the rest after it: the next waits for both. */
+  readonly #typing = new Map<string, Promise<void>>();
 
   constructor(options: DaemonOptions = {}) {
     this.#options = options;
@@ -1052,7 +1056,9 @@ export class SessionDaemon {
   /**
    * Types a prompt and presses Enter; one through the Agent SDK gets it as a message. A sleeping
    * session wakes first, and the prompt waits until Claude is ready. Refused while Claude waits on
-   * the owner (it would answer that question) unless forced.
+   * the owner (it would answer that question) unless forced. Prompts to one terminal are typed one
+   * after another, the next also when one failed: the text of one would else land between another's
+   * text and its Enter, and Claude would read both as one.
    */
   async prompt(id: string, text: string, force: boolean): Promise<HostedSession> {
     if (!text.trim()) throw new HostedError('the prompt is empty');
@@ -1061,7 +1067,18 @@ export class SessionDaemon {
       this.#sdk.prompt(id, text, force);
       return this.view(id);
     }
-    return this.#type(id, text, force);
+    const typed = (this.#typing.get(id) ?? Promise.resolve()).then(() =>
+      this.#type(id, text, force),
+    );
+    const rested = typed.then(
+      () => Bun.sleep(ENTER_REST_MS),
+      () => {},
+    );
+    this.#typing.set(id, rested);
+    void rested.then(() => {
+      if (this.#typing.get(id) === rested) this.#typing.delete(id);
+    });
+    return typed;
   }
 
   async #type(id: string, text: string, force: boolean): Promise<HostedSession> {
