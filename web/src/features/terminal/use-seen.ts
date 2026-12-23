@@ -2,7 +2,7 @@
 // marks at the server): a session counts as looked at while its terminal is on screen in a visible
 // page, up to the moment it is left. The marks decide which rows say something happened since
 // (terminal-list.ts, unseen).
-import type { HostedSession } from '@shared/types';
+import type { HostedSession, ReadMarks } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
@@ -17,11 +17,8 @@ function useMarks() {
   const kept = list.data?.readMarks;
   const mine = useSyncExternalStore(onPageMarks, pageMarks);
   // An older server sends none: the marks begin as this page loads, and nothing older is news.
-  const [loadedAt] = useState(() => Date.now());
-  const marks = useMemo(
-    () => mergeMarks(kept ?? { sessions: {}, since: loadedAt, home: null }, mine),
-    [kept, mine, loadedAt],
-  );
+  const [none] = useState((): ReadMarks => ({ sessions: {}, since: Date.now(), home: null }));
+  const marks = useMemo(() => mergeMarks(kept ?? none, mine), [kept, mine, none]);
   return { marks, known: list.data !== undefined || list.isError };
 }
 

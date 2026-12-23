@@ -24,6 +24,13 @@ import type {
 export const READ_MARKS_PATH = '/api/hosted-sessions/read-marks';
 export const KEPT_DRAFT_PATH = '/api/hosted-sessions/:id/chat/kept-draft';
 
+/**
+ * Whether a request marks what was read or saves what is being written: made by itself as one reads
+ * and types, so it is not in a paired device's record of what it changed (serve.ts).
+ */
+export const followsOwner = (path: string): boolean =>
+  /^\/api\/hosted-sessions\/(read-marks|[^/]+\/chat\/kept-draft)$/.test(path);
+
 const PAGE_ID = /^[\w-]{1,64}$/;
 
 const isMarks = (value: unknown): value is Record<string, number> =>
@@ -63,6 +70,7 @@ export function followRoutes(
     try {
       // The lists are checked entry by entry where they are kept (src/shared/kept-draft.ts).
       const { draft, changed } = keepDraft(db, row.id, {
+        page,
         ...(typeof input.text === 'string'
           ? {
               text: input.text,

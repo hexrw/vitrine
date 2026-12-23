@@ -55,6 +55,7 @@ import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
 import { ChatLive } from './chat-live.ts';
 import { isChatStream, longRequest } from './chat-routes.ts';
 import { compressor } from './compress.ts';
+import { followsOwner } from './follow-routes.ts';
 import {
   answerWhileOn,
   endedAnswer,
@@ -558,15 +559,17 @@ export function serve({
         }
       }
       // Recorded also when the route failed or was cut off: the attempt, without a status.
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) {
-        const path = new URL(req.url).pathname;
+      if (
+        !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase()) &&
+        !followsOwner(pathname)
+      ) {
         try {
           recordDeviceAction(db, {
             deviceId: device,
             at: Date.now(),
             method: req.method.toUpperCase().slice(0, 16),
-            path: path.slice(0, 500),
-            sessionId: sessionOfPath(path),
+            path: pathname.slice(0, 500),
+            sessionId: sessionOfPath(pathname),
             status: res?.status ?? null,
           });
         } catch (error) {

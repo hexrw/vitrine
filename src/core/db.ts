@@ -781,7 +781,8 @@ export const MIGRATIONS: readonly Migration[] = [
    CREATE TABLE IF NOT EXISTS chat_drafts (
      hosted_id TEXT PRIMARY KEY, text TEXT NOT NULL DEFAULT '', caret INTEGER NOT NULL DEFAULT 0,
      files TEXT NOT NULL DEFAULT '[]', prepared TEXT NOT NULL DEFAULT '[]',
-     text_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);`,
+     page TEXT NOT NULL DEFAULT '', text_at INTEGER NOT NULL DEFAULT 0,
+     updated_at INTEGER NOT NULL DEFAULT 0);`,
 ];
 
 /** removed_sessions' columns of step 47, each added when missing. */

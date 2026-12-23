@@ -10313,6 +10313,8 @@ export interface KeptDraft {
   prepared: KeptPreparedPrompt[];
   /** The version of the text and its files: when they last changed (ms); 0 for a box left empty. */
   textAt: number;
+  /** The page that last changed the text (KeptDraftInput.page). */
+  page: string;
 }
 
 export interface KeptDraftResponse {
@@ -10322,7 +10324,10 @@ export interface KeptDraftResponse {
 
 /** What a page saves (PUT): the box (`text`, with its caret and files), the prepared prompts, or both. */
 export interface KeptDraftInput {
-  /** The page's own id, told back in the `draft` event, so that it passes over its own saves. */
+  /**
+   * The page's own id, `<browser>-<page load>`: told back in the `draft` event and with the draft, so
+   * that a page tells its own saves from another device's.
+   */
   page: string;
   text?: string;
   caret?: number;

@@ -2200,6 +2200,7 @@ describe('upgrading to what follows the owner', () => {
         caret: 0,
         files: '[]',
         prepared: '[]',
+        page: '',
         text_at: 0,
         updated_at: 0,
       },

@@ -2156,6 +2156,8 @@ export const chatDrafts = sqliteTable('chat_drafts', {
   files: text('files').notNull().default('[]'),
   /** A JSON array of the prepared prompts: id, text, files, at. */
   prepared: text('prepared').notNull().default('[]'),
+  /** The page that last changed the text or its files (KeptDraftInput.page). */
+  page: text('page').notNull().default(''),
   /** When the text or its files last changed (ms): the version a page is level with. */
   textAt: integer('text_at').notNull().default(0),
   updatedAt: integer('updated_at').notNull().default(0),

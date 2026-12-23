@@ -58,7 +58,7 @@ export function keepReadMarks(
   return atomic(db, () => {
     const sent = Object.entries(input.sessions ?? {}).slice(0, MARKS_MAX);
     const ids = sent.map(([id]) => id);
-    const known = new Set(
+    const known = new Set<string>(
       ids.length === 0
         ? []
         : db
@@ -68,7 +68,7 @@ export function keepReadMarks(
             .all()
             .map((r) => r.id),
     );
-    const kept = new Map(
+    const kept = new Map<string, number>(
       known.size === 0
         ? []
         : db

@@ -212,6 +212,15 @@ export const BOX = {
   /** A waiting message taken back with Withdraw (QUEUE): it is here again. */
   withdrawn: 'Taken back before Claude read it: your message is here, to change or send again.',
   sendFailed: 'Could not send',
+  /** Another device changed this session's draft while a text is being written here. */
+  elsewhere: {
+    changed: 'Changed on another device.',
+    use: 'Use that text',
+    /** It was sent or cleared there. */
+    gone: 'Sent or cleared on another device.',
+    empty: 'Clear it here too',
+    keep: 'Keep this text',
+  },
   /** Files attached in the box, sent as @path. */
   attach: {
     action: 'Attach a file',
@@ -308,8 +317,8 @@ export const PREPARED = {
   cannotSend: 'The session cannot take a prompt now.',
   /** Send now failed: the prompt is back in the list. */
   notSent: 'Not sent: it is back in the prepared prompts.',
-  /** Kept in this browser, with the draft. */
-  kept: 'Kept in this browser with the session’s draft; nothing is sent by itself.',
+  /** Kept with the draft, which follows the owner. */
+  kept: 'Kept with the session’s draft, on every device; nothing is sent by itself.',
 } as const;
 
 /** Saved prompts: the owner's own texts, kept by the server, put into any session's box. */

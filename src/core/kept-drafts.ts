@@ -53,6 +53,7 @@ function toDraft(row: Row): KeptDraft {
     files: here(parseFiles(read(row.files))),
     prepared: parsePrepared(read(row.prepared)).map((p) => ({ ...p, files: here(p.files) })),
     textAt: row.textAt,
+    page: row.page,
   };
 }
 
@@ -74,7 +75,7 @@ export function keptDraft(db: Db, hostedId: string): KeptDraft | null {
 export function keepDraft(
   db: Db,
   hostedId: string,
-  input: Omit<KeptDraftInput, 'page'>,
+  input: Omit<KeptDraftInput, 'page'> & { page?: string },
   now = Date.now(),
 ): { draft: KeptDraft | null; changed: boolean } {
   if (input.text === undefined && input.prepared === undefined) {
@@ -89,10 +90,14 @@ export function keepDraft(
     let caret = was?.caret ?? 0;
     let files = was?.files ?? '[]';
     let textAt = was?.textAt ?? 0;
+    let page = was?.page ?? '';
     if (input.text !== undefined) {
       const attached = JSON.stringify(ownFiles(hostedId, parseFiles(input.files)));
       // A version of its own for each change, also for two in one millisecond.
-      if (input.text !== text || attached !== files) textAt = Math.max(now, textAt + 1);
+      if (input.text !== text || attached !== files) {
+        textAt = Math.max(now, textAt + 1);
+        page = input.page ?? '';
+      }
       text = input.text;
       files = attached;
       caret = Number.isInteger(input.caret) ? Number(input.caret) : text.length;
@@ -116,7 +121,7 @@ export function keepDraft(
       if (was) db.delete(t.chatDrafts).where(eq(t.chatDrafts.hostedId, hostedId)).run();
       return { draft: null, changed: was !== undefined };
     }
-    const row = { text, caret, files, prepared, textAt, updatedAt: now };
+    const row = { text, caret, files, prepared, page, textAt, updatedAt: now };
     db.insert(t.chatDrafts)
       .values({ hostedId, ...row })
       .onConflictDoUpdate({ target: t.chatDrafts.hostedId, set: row })

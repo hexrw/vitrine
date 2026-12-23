@@ -21,6 +21,7 @@ import {
 import { terminalToken } from '../src/daemon/paths.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
+import { followsOwner } from '../src/server/follow-routes.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import { DRAFT_TEXT_MAX } from '../src/shared/kept-draft.ts';
 import type {
@@ -176,13 +177,22 @@ describe('read marks', () => {
 
 describe('drafts', () => {
   test('saved, read back, and gone once empty; the version moves only with the text or its files', () => {
-    const first = keepDraft(db, kiln, { text: 'Fire the', caret: 4 }, 5000);
+    const first = keepDraft(db, kiln, { page: 'mac-1', text: 'Fire the', caret: 4 }, 5000);
     expect(first).toEqual({
-      draft: { text: 'Fire the', caret: 4, files: [], prepared: [], textAt: 5000 },
+      draft: {
+        text: 'Fire the',
+        caret: 4,
+        files: [],
+        prepared: [],
+        textAt: 5000,
+        page: 'mac-1',
+      },
       changed: true,
     });
-    const caret = keepDraft(db, kiln, { text: 'Fire the', caret: 8 }, 6000);
+    // The same text saved by another page is still the first one's.
+    const caret = keepDraft(db, kiln, { page: 'phone-1', text: 'Fire the', caret: 8 }, 6000);
     expect([caret.changed, caret.draft?.textAt, caret.draft?.caret]).toEqual([false, 5000, 8]);
+    expect(caret.draft?.page).toBe('mac-1');
     // Two changes in one millisecond are two versions.
     expect(keepDraft(db, kiln, { text: 'Fire the kiln' }, 5000).draft?.textAt).toBe(5001);
     expect(keptDraft(db, glaze)).toBeNull();
@@ -296,6 +306,13 @@ test('the event stream sends them as events of their own beside change', async (
   expect(text).not.toContain('hello');
   expect(text).not.toContain('event: change');
   abort.abort();
+});
+
+test('only marks and drafts are left out of a device’s record', () => {
+  expect(followsOwner('/api/hosted-sessions/read-marks')).toBe(true);
+  expect(followsOwner(`/api/hosted-sessions/${kiln}/chat/kept-draft`)).toBe(true);
+  expect(followsOwner(`/api/hosted-sessions/${kiln}/chat/prompt`)).toBe(false);
+  expect(followsOwner(`/api/hosted-sessions/${kiln}/chat/draft/take`)).toBe(false);
 });
 
 test('a session removed takes its mark and its draft with it', () => {
