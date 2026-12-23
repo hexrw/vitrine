@@ -108,11 +108,12 @@ export const findInConversation = (id: string, q: string, before: number | null)
 export const readAround = (id: string, end: number) =>
   api<ConversationResponse>(`${conversationPath(id)}?before=${end}`);
 
-/** A file attached in the prompt box, kept by the server for the prompt's @path. */
-export const attachFile = (hostedId: string, file: File) =>
+/** A file attached in the prompt box, kept by the server for the prompt's @path; `signal` stops it. */
+export const attachFile = (hostedId: string, file: File, signal: AbortSignal) =>
   hostedApi<ChatAttachment>(`/${enc(hostedId)}/chat/attachments`, {
     method: 'POST',
     body: file,
+    signal,
     headers: { 'X-Vitrine-Name': enc(file.name) },
   });
 

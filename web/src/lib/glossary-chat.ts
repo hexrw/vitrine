@@ -213,6 +213,8 @@ export const BOX = {
     remove: (name: string) => `Remove ${name}`,
     adding: 'Attaching…',
     failed: 'Not attached',
+    again: 'Try again',
+    againFor: (name: string) => `Try again: ${name}`,
     tooBig: 'Larger than 10 MB',
     drop: 'Drop to attach',
     file: (name: string) => `Attached: ${name}`,
