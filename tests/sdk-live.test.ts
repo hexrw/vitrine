@@ -2,7 +2,7 @@
 // sequences in the SDK's own types (text and calls as they stream, results, errors, retries,
 // limits, a type it does not know), and what canUseTool asks held as the chat's requests, each
 // answer as the PermissionResult that goes back. No SDK query and no Claude Code runs.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import type {
   SDKAPIRetryMessage,
   SDKAssistantMessage,
@@ -38,6 +38,7 @@ import {
   sdkLiveState,
 } from '../src/server/sdk-live.ts';
 import type { ChatLiveState } from '../src/shared/types.ts';
+import { type RecordedRow, recorded } from './sdk-fake.ts';
 
 const SID = 'c0ffee00-0000-4000-8000-0000000000d1';
 type Uuid = SDKAssistantMessage['uuid'];
@@ -370,6 +371,23 @@ describe('a tool call', () => {
     expect(sdk.lines).toMatchObject([{ level: 'info', text: CLOSED.interrupted }]);
   });
 
+  test('one the owner denied is not one that ran and failed', () => {
+    const called = whole('msg_1', [{ ...call, input: { command: 'npm publish' } }]);
+    const meta = (decision: string) => ({
+      tool_result_meta: [{ id: 'toolu_1', permission_decision: { decision } }],
+    });
+    // Said with the result, in a field the SDK's type leaves out.
+    const refused: SDKUserMessage = { ...answered('toolu_1', true), ...meta('reject') };
+    expect(run([called, refused, success()]).sdk.calls[0]?.state).toBe('denied');
+    const ran: SDKUserMessage = { ...answered('toolu_1', true), ...meta('accept') };
+    expect(run([called, ran, success()]).sdk.calls[0]?.state).toBe('failed');
+    // Or only at the turn's end.
+    const denial = { tool_name: 'Bash', tool_use_id: 'toolu_1', tool_input: {} };
+    const over = success({ permission_denials: [denial] });
+    expect(run([called, answered('toolu_1', true)]).sdk.calls[0]?.state).toBe('failed');
+    expect(run([called, answered('toolu_1', true), over]).sdk.calls[0]?.state).toBe('denied');
+  });
+
   test('a secret in its input is not shown', () => {
     const token = `ghp_${'a1B2'.repeat(9)}`;
     const { sdk } = run([whole('msg_1', [{ ...call, input: { command: `echo ${token}` } }])]);
@@ -389,7 +407,7 @@ describe('a tool call', () => {
 });
 
 describe('what the session says of itself', () => {
-  test('its start: the id, the mode, the model and the commands', () => {
+  test('this turn’s settings: the id, the mode, the model and the commands', () => {
     const { shown, sdk } = run([init({ session_id: 'c-2', permissionMode: 'plan' })]);
     expect(shown.sessionId).toBe('c-2');
     expect(sdk).toMatchObject({
@@ -397,6 +415,19 @@ describe('what the session says of itself', () => {
       model: 'claude-sonnet-5-6',
       commands: ['compact', 'review'],
     });
+  });
+
+  test('the same settings again, as each turn says them, are no news', () => {
+    const first = run([init(), success()]);
+    expect(run([init()], first.state).events).toEqual([]);
+    expect(run([init({ model: 'claude-opus-5-6' })], first.state).events).toHaveLength(1);
+  });
+
+  test('commands that only work in a terminal are not offered', () => {
+    const { sdk } = run([
+      init({ slash_commands: ['compact', 'exit', 'review'], terminal_slash_commands: ['exit'] }),
+    ]);
+    expect(sdk.commands).toEqual(['compact', 'review']);
   });
 
   test('requesting, compacting and a changed mode', () => {
@@ -470,6 +501,22 @@ describe('what the session says of itself', () => {
     ]);
     expect(lines({ errors: ['no such file'] })).toEqual([
       ['error_during_execution', 'The turn failed: no such file'],
+    ]);
+  });
+
+  test('interrupted while it wrote: a line that says so, not the CLI’s diagnostic', () => {
+    const { sdk } = run([
+      begin('msg_1'),
+      block(0, { type: 'text', text: '' }),
+      text(0, 'One, two'),
+      failure({
+        terminal_reason: 'aborted_streaming',
+        errors: ['[ede_diagnostic] result_type=user'],
+      }),
+    ]);
+    expect(sdk.turn).toBe(false);
+    expect(sdk.lines).toMatchObject([
+      { level: 'info', about: 'result', code: 'aborted_streaming', text: CLOSED.interrupted },
     ]);
   });
 
@@ -584,6 +631,19 @@ describe('a request', () => {
       matchedAskRule: { source: 'userSettings', toolName: 'Bash' },
     });
     expect(Number.isNaN(new Date(NO_EXPIRY).getTime())).toBe(false);
+  });
+
+  test('with no title, as the SDK mostly sends it, the heading is the tool and what it is about', () => {
+    const title = (over: Partial<SdkRequest>) => hold(bash(over)).events[0]?.request?.title;
+    const write = { tool: 'Write', input: { file_path: '/Users/me/shop/denied.txt' } };
+    expect(title({ ...write, displayName: 'Write', description: 'denied.txt' })).toBe(
+      'Write: denied.txt',
+    );
+    expect(title({ displayName: 'Run command' })).toBe('Run command: npm publish');
+    expect(title({})).toBe('Bash: npm publish');
+    expect(title({ tool: 'Checkout', input: {} })).toBe('Checkout');
+    // Their cards have headings of their own.
+    expect(title({ tool: 'ExitPlanMode', input: { plan: '1. Bake' } })).toBeNull();
   });
 
   test('allowed once: the input goes back with it', () => {
@@ -776,5 +836,124 @@ describe('accepted by itself', () => {
     const request = hold(bash({ defaultToNo: true }), off).events[0]?.request;
     expect(request).not.toHaveProperty('auto');
     expect(request).not.toHaveProperty('autoNever');
+  });
+});
+
+// One real run with invented names (tests/fixtures/sdk-recorded.jsonl, tests/sdk-fake.ts): what the
+// SDK sends and in what order, where the tests above only script it.
+describe('a recorded run', () => {
+  const auto: SdkAuto = {
+    policy: { kinds: 'everything', waitSeconds: 20, scope: 'hosted', never: [] },
+    session: { hosted: true, on: false },
+    cwd: '/Users/me/work',
+    home: '/Users/me',
+  };
+  const asked = (row: RecordedRow) =>
+    ({
+      ...row.options,
+      requestId: String(row.options?.requestId),
+      tool: row.tool ?? '',
+      input: row.input ?? {},
+      arrivedAt: row.at,
+    }) as SdkRequest;
+
+  /** Reads the turns up to `last`, each request held as it came and answered at the turn's end. */
+  async function play(last: number) {
+    const rows = await recorded();
+    let state = sdkLive(SID);
+    const sessions = new Set<string>();
+    const events: ChatLiveState[] = [];
+    const requests: ChatLiveState['request'][] = [];
+    for (let turn = 1; turn <= last; turn++) {
+      for (const row of rows.filter((r) => r.turn === turn)) {
+        if (row.message) {
+          const step = readSdkMessage(state, row.message, row.at);
+          state = step.state;
+          events.push(...step.events);
+          if (row.message.type === 'system' && row.message.subtype === 'init') {
+            sessions.add(state.sessionId);
+          }
+        } else if (row.event === 'canUseTool') {
+          const held = holdSdkRequest(state, asked(row), row.at, auto);
+          requests.push(held.events[0]?.request ?? null);
+          state = closeSdkRequest(held.state, asked(row).requestId, 'elsewhere', row.at).state;
+        }
+      }
+      expect(state.turn).toBe(false);
+      expect(state.stream).toBeNull();
+    }
+    const shown = sdkLiveState(state, rows.at(-1)?.at ?? 0);
+    if (!shown.sdk) throw new Error('no sdk state');
+    return { shown, sdk: shown.sdk, events, requests, sessions };
+  }
+
+  test('all six turns are read, each is over at its end, and it stays one session', async () => {
+    const errors = spyOn(console, 'error');
+    try {
+      const { sessions, sdk } = await play(6);
+      expect(errors).not.toHaveBeenCalled();
+      expect(sessions.size).toBe(1);
+      expect(sdk).toMatchObject({ mode: 'default', model: 'claude-haiku-5-5', status: null });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  test('a short answer', async () => {
+    const { shown } = await play(1);
+    expect(shown.working).toBe(false);
+    expect(shown.messages).toMatchObject([{ text: 'hello there', final: true }]);
+  });
+
+  test('a call that was denied, and the request it was asked with', async () => {
+    const { sdk, requests } = await play(3);
+    expect(sdk.calls.map((c) => [c.tool, c.state])).toEqual([
+      ['Bash', 'done'],
+      ['Write', 'denied'],
+    ]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      kind: 'permission',
+      tool: 'Write',
+      title: 'Write: denied.txt',
+      target: '/Users/me/work/denied.txt',
+      suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
+    });
+    // The setting would accept this one; a question it never does.
+    expect(requests[0]?.auto).toMatchObject({ rule: 'edits' });
+  });
+
+  test('a question: its card, and never accepted by itself', async () => {
+    const { sdk, requests } = await play(4);
+    const question = requests[1];
+    expect(question).toMatchObject({
+      kind: 'question',
+      tool: 'AskUserQuestion',
+      title: null,
+      questions: [
+        {
+          question: 'Do you prefer red or blue?',
+          header: 'Color',
+          multiSelect: false,
+          options: [{ label: 'Red' }, { label: 'Blue' }],
+        },
+      ],
+    });
+    expect(question?.auto).toBeUndefined();
+    expect(sdk.calls.at(-1)).toMatchObject({ tool: 'AskUserQuestion', state: 'done' });
+  });
+
+  test('interrupted while it wrote: the partial text once, and a plain line', async () => {
+    const { shown, sdk, events } = await play(5);
+    const partial = shown.messages.filter((m) => m.text.startsWith('1\n2\n3\n'));
+    expect(partial).toHaveLength(1);
+    expect(partial[0]?.final).toBe(true);
+    expect(sdk.lines).toMatchObject([{ level: 'info', text: CLOSED.interrupted }]);
+    expect(JSON.stringify(events)).not.toContain('ede_diagnostic');
+    // Never twice on the way there either.
+    for (const event of events) {
+      const drawn = event.messages.filter((m) => m.text.startsWith('1\n2\n3\n'));
+      expect(drawn.length).toBeLessThan(2);
+    }
   });
 });

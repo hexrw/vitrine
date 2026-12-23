@@ -194,7 +194,7 @@ function read(state: SdkLive, message: SDKMessage, now: number): SdkLive {
     case 'assistant':
       return finished(state, message, now);
     case 'user':
-      return results(state, message.message.content);
+      return results(state, message.message.content, refusedCalls(message));
     case 'tool_progress':
       return progress(state, message, now);
     case 'result':
@@ -214,16 +214,21 @@ function system(
   now: number,
 ): SdkLive {
   switch (message.subtype) {
-    case 'init':
-      return {
-        ...state,
-        sessionId: message.session_id,
-        mode: message.permissionMode,
-        model: message.model,
-        commands: arr(message.slash_commands)
-          .filter((c): c is string => typeof c === 'string')
-          .slice(0, COMMANDS),
-      };
+    case 'init': {
+      // One comes with every turn: the settings this turn runs with, never a start of the session.
+      const { session_id: sessionId, permissionMode: mode, model } = message;
+      const inTerminal = new Set(arr(message.terminal_slash_commands));
+      const commands = arr(message.slash_commands)
+        .filter((c): c is string => typeof c === 'string' && !inTerminal.has(c))
+        .slice(0, COMMANDS);
+      const same =
+        state.sessionId === sessionId &&
+        state.mode === mode &&
+        state.model === model &&
+        state.commands.length === commands.length &&
+        state.commands.every((c, i) => c === commands[i]);
+      return same ? state : { ...state, sessionId, mode, model, commands };
+    }
     case 'status': {
       const next = {
         ...state,
@@ -396,7 +401,8 @@ function withCall(state: SdkLive, call: ChatLiveCall): SdkLive {
   return { ...state, calls };
 }
 
-const isOver = (call: ChatLiveCall): boolean => call.state === 'done' || call.state === 'failed';
+const isOver = ({ state }: ChatLiveCall): boolean =>
+  state === 'done' || state === 'failed' || state === 'denied';
 
 function withInput(state: SdkLive, index: number, block: Block, delta: string): SdkLive {
   const { stream } = state;
@@ -493,8 +499,23 @@ function wholeCall(state: SdkLive, block: Obj, parent: string | null, now: numbe
   });
 }
 
+/**
+ * The calls a message's results are refusals of. Claude Code gives a refused call an error for
+ * its result, as it does one that ran and failed; only this field, which the SDK's type leaves
+ * out, tells them apart.
+ */
+function refusedCalls(message: unknown): Set<string> {
+  return new Set(
+    arr(obj(message)?.tool_result_meta).flatMap((raw) => {
+      const meta = obj(raw);
+      const id = str(meta?.id);
+      return id && obj(meta?.permission_decision)?.decision === 'reject' ? [id] : [];
+    }),
+  );
+}
+
 /** The results of calls, in the message that answers them. */
-function results(state: SdkLive, content: unknown): SdkLive {
+function results(state: SdkLive, content: unknown, refused: ReadonlySet<string>): SdkLive {
   let next = state;
   for (const raw of arr(content)) {
     const block = obj(raw);
@@ -503,7 +524,7 @@ function results(state: SdkLive, content: unknown): SdkLive {
     if (!call || isOver(call)) continue;
     next = withCall(next, {
       ...call,
-      state: block.is_error === true ? 'failed' : 'done',
+      state: refused.has(call.id) ? 'denied' : block.is_error === true ? 'failed' : 'done',
       input: null,
     });
   }
@@ -534,6 +555,8 @@ const RESULTS: Record<Exclude<SDKResultMessage['subtype'], 'success'>, string> =
 
 /** The turn's end: nothing is written or runs any more, and a line when it did not go well. */
 function turnOver(state: SdkLive, message: SDKResultMessage, now: number): SdkLive {
+  // The turn's refused calls, once more: for a result that did not say so.
+  const denials = arr(obj(message)?.permission_denials).map((raw) => obj(raw)?.tool_use_id);
   const next: SdkLive = {
     ...state,
     turn: false,
@@ -543,9 +566,11 @@ function turnOver(state: SdkLive, message: SDKResultMessage, now: number): SdkLi
     thinking: null,
     failed: false,
     messages: state.messages.map((m) => (m.final ? m : { ...m, final: true })),
-    calls: state.calls.map(
-      (c): ChatLiveCall => (isOver(c) ? c : { ...c, state: 'failed', input: null }),
-    ),
+    calls: state.calls.map((c): ChatLiveCall => {
+      if (c.state !== 'done' && denials.includes(c.id))
+        return { ...c, state: 'denied', input: null };
+      return isOver(c) ? c : { ...c, state: 'failed', input: null };
+    }),
   };
   const reason = message.terminal_reason;
   if (reason === 'aborted_streaming' || reason === 'aborted_tools') {
@@ -688,6 +713,18 @@ export function sdkVerdict(
   return verdict;
 }
 
+/**
+ * A permission card's heading when the SDK gives no `title`, which it seldom does: the tool and
+ * what it is about ("Write: denied.txt"), in the SDK's words or else in those of the hook's cards.
+ * None for questions and a plan, whose cards have headings of their own.
+ */
+function headingOf(asked: SdkRequest, card: ReturnType<typeof cardOf>): string | null {
+  if (card.kind !== 'permission') return null;
+  const name = asked.displayName || asked.tool;
+  const what = asked.description || card.target;
+  return words(what ? `${name}: ${what}` : name, TARGET_CHARS);
+}
+
 /** Holds a request until it is answered; one held already (told again) changes nothing. */
 export function holdSdkRequest(
   state: SdkLive,
@@ -699,23 +736,24 @@ export function holdSdkRequest(
   const suggestions = asked.suppressAlwaysAllowRule
     ? []
     : (asked.suggestions ?? []).slice(0, SUGGESTIONS);
-  const card = cardOf(asked.tool, asked.input, suggestions);
+  const made = cardOf(asked.tool, asked.input, suggestions);
+  // Questions that cannot be read: a card to allow or deny. With none the call would wait for good.
+  const card =
+    made.kind === 'question' && !made.questions?.length
+      ? { ...made, kind: 'permission' as const, questions: null }
+      : made;
   const verdict = auto ? sdkVerdict(asked, auto) : null;
   const said = (text: string | undefined) => (text ? words(text, TARGET_CHARS) : null);
   const request: ChatRequest = {
     id: asked.requestId,
     sessionId: state.sessionId,
     ...card,
-    // Questions that cannot be read: a card to allow or deny. With none the call would wait for good.
-    ...(card.kind === 'question' && !card.questions?.length
-      ? { kind: 'permission' as const, questions: null }
-      : {}),
     mode: state.mode,
     at: asked.arrivedAt,
     until: NO_EXPIRY,
     source: 'sdk',
     arrivedAt: asked.arrivedAt,
-    title: said(asked.title),
+    title: said(asked.title) ?? headingOf(asked, card),
     displayName: said(asked.displayName),
     description: said(asked.description),
     blockedPath: said(asked.blockedPath),

@@ -7857,8 +7857,11 @@ export interface ChatLiveCall {
   /** The tool use's id, the same as in the transcript. */
   id: string;
   tool: string;
-  /** writing: its input still comes; running; done and failed: its result came. */
-  state: 'writing' | 'running' | 'done' | 'failed';
+  /**
+   * writing: its input still comes; running; done and failed: its result came; denied: it was
+   * refused (by the owner, or by a rule) and never ran.
+   */
+  state: 'writing' | 'running' | 'done' | 'failed' | 'denied';
   /** writing: the start of its input as it comes, JSON not yet whole; else null. */
   input: string | null;
   /** One line once the input is whole: the command, the file, the address. */
