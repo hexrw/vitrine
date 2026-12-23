@@ -18,6 +18,7 @@ import {
   fileQuery,
   menuCommands,
   menuFor,
+  sdkCommands,
   sessionCommands,
 } from '@/lib/composer';
 import { BOX } from '@/lib/glossary-chat';
@@ -49,8 +50,11 @@ const BUILT_IN = new Set(BUILT_IN_COMMANDS.map((c) => c.name));
 export function useMenuChoices(
   token: ComposerToken | null,
   cwd: string | null,
-  /** False without a terminal: a command that opens a screen of its own there is not offered. */
-  screens = true,
+  /**
+   * A session through the Agent SDK: the commands it said it has (none yet: an empty list). Null
+   * for one in a terminal, whose commands are Claude Code's known ones and its folder's skills.
+   */
+  own: readonly string[] | null = null,
 ): { for: string; choices: MenuChoice[] | null } {
   const query = token?.query ?? '';
   const files = token?.kind === 'file' ? fileQuery(cwd, query) : null;
@@ -74,12 +78,13 @@ export function useMenuChoices(
         }),
       );
     }
-    const list = sessionCommands(
+    const known = sessionCommands(
       skills.data?.skills ?? [],
       skills.data?.sources ?? [],
       cwd,
-      screens ? BUILT_IN_COMMANDS : BUILT_IN_COMMANDS.filter((c) => c.screen !== true),
+      BUILT_IN_COMMANDS,
     );
+    const list = own ? sdkCommands(own, known) : known;
     return menuCommands(list, query, BUILT_IN).map(
       (command): MenuChoice => ({
         key: command.name,

@@ -7,6 +7,7 @@ import type {
   SDKAPIRetryMessage,
   SDKAssistantMessage,
   SDKCompactBoundaryMessage,
+  SDKLocalCommandOutputMessage,
   SDKMessage,
   SDKPartialAssistantMessage,
   SDKRateLimitEvent,
@@ -462,6 +463,20 @@ describe('what the session says of itself', () => {
       ['error', 'Compacting failed: no reply'],
     ]);
     expect(run([compacted()]).sdk.lines[0]?.text).toBe('Compacted from 180,000 tokens');
+  });
+
+  test('what a slash command answers by itself is one quiet line, an empty answer none', () => {
+    const answer = (content: string): SDKLocalCommandOutputMessage => ({
+      type: 'system',
+      subtype: 'local_command_output',
+      content,
+      uuid: uuid(),
+      session_id: SID,
+    });
+    const said = "/theme isn't available in this environment.";
+    const { sdk, shown } = run([answer(`${said}\n`), answer(' ')]);
+    expect(sdk.lines.map((l) => [l.level, l.about, l.text])).toEqual([['info', 'command', said]]);
+    expect(shown.messages).toEqual([]);
   });
 
   test('retries are one line, the newest', () => {

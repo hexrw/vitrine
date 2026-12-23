@@ -7892,8 +7892,11 @@ export interface ChatLiveLine {
   id: string;
   /** error: the turn or a message failed; warning: it goes on; info: it happened. */
   level: 'error' | 'warning' | 'info';
-  /** result, message, retry, limit, compact: what said so. */
-  about: 'result' | 'message' | 'retry' | 'limit' | 'compact';
+  /**
+   * result, message, retry, limit, compact: what said so; command: what a slash command answered
+   * by itself, with no turn of Claude's.
+   */
+  about: 'result' | 'message' | 'retry' | 'limit' | 'compact' | 'command';
   /** Claude Code's own word for it (`error_max_turns`, `rate_limit`); null when it has none. */
   code: string | null;
   text: string;

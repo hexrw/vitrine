@@ -1,7 +1,7 @@
 // What the chat's prompt box offers as it is typed (docs/chat.md, "Writing"): a file after @, a
 // slash command at the start. Plain data only: the box and its menu are in features/chat/.
 import type { SkillSource, SkillSummary } from '@shared/types';
-import type { SlashCommand } from './slash-commands';
+import { SDK_COMMANDS, type SlashCommand } from './slash-commands';
 
 export interface ComposerToken {
   kind: 'command' | 'file';
@@ -186,4 +186,21 @@ export function sessionCommands(
     out.push({ name: skill.invocation, description: skill.description ?? skill.fallback ?? '' });
   }
   return out;
+}
+
+/**
+ * The / menu for a session through the Agent SDK: the commands it said it has (`own`, without the
+ * ones that need a terminal: the server leaves those out), else the few every one takes. `known`
+ * gives each its description and what it takes; a name in none of it shows alone. None opens a
+ * screen: there is no terminal for one.
+ */
+export function sdkCommands(
+  own: readonly string[],
+  known: readonly SlashCommand[],
+): SlashCommand[] {
+  const byName = new Map(known.map((c) => [c.name, c]));
+  return [...new Set(own.length > 0 ? own : SDK_COMMANDS)].map((name) => {
+    const { description = '', hint } = byName.get(name) ?? {};
+    return { name, description, ...(hint ? { hint } : {}) };
+  });
 }

@@ -116,6 +116,8 @@ let sentCounter = 0;
 const RESTORE_MS = 700;
 const LOG_MAX = 10;
 const LOG_MS = 15 * 60_000;
+/** A session through the Agent SDK that has not said its commands. */
+const NO_COMMANDS: readonly string[] = [];
 const NO_ANCHOR = { key: null, owed: 0 };
 
 /**
@@ -860,6 +862,7 @@ export default function ChatView({
                 : null
             }
             cwd={cwd}
+            commands={kind.ownCommands ? (live?.sdk?.commands ?? NO_COMMANDS) : null}
             // Its saved prompts come first in the picker; Save offers "This project".
             project={hosted?.project ?? null}
           />

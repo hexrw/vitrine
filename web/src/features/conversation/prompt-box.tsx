@@ -304,6 +304,7 @@ export function PromptBox({
   fill = null,
   project = null,
   phoneLine = null,
+  commands = null,
 }: {
   /** What this page's box offers (lib/prompt-box.ts). */
   box: BoxConfig;
@@ -351,6 +352,8 @@ export function PromptBox({
   project?: Pick<ProjectRef, 'id' | 'name'> | null;
   /** On a phone: the one state line above the row (what Claude does, its subagents); null: none. */
   phoneLine?: string | null;
+  /** The / menu's commands where the session says them itself (useMenuChoices); null: Claude Code's. */
+  commands?: readonly string[] | null;
 }) {
   // This conversation's draft, as it was left.
   const [initial] = useState(() => (box.draft ? loadDraft(box.draft) : null));
@@ -439,7 +442,7 @@ export function PromptBox({
   const menuToken = token && tokenKey !== closed ? token : null;
   // Worked out for the text as it is: Enter, Tab and a click never take an entry worked out for
   // older text (lib/composer.ts, menuPick; docs/chat.md, "Writing").
-  const menu = useMenuChoices(menuToken, cwd, box.terminal);
+  const menu = useMenuChoices(menuToken, cwd, commands);
   const now = menuToken ? menuFor(menuToken) : '';
   const choices = menu.for === now ? menu.choices : null;
   const offered = menuToken && choices && choices.length > 0 ? choices : null;
