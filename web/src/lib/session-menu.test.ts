@@ -371,9 +371,14 @@ describe('the chat view’s entries', () => {
       const menu = sessionMenu(hosted({ backing: 'chat' }), ctx({ open: true, view }));
       expect(entry(menu, 'showTerminal')?.disabled).toBe(why);
       expect(entry(menu, 'showChat')).toBeUndefined();
-      // The rest of its menu is a terminal's.
+      // Its mode, its model and the way to a terminal stand where a terminal's has the way out of
+      // one; the rest of its menu is a terminal's.
       const terminal = sessionMenu(hosted(), ctx({ open: true, view: 'chat' }));
-      expect(ids(menu)).toEqual(ids(terminal));
+      expect(ids(menu)).toEqual(
+        ids(terminal).flatMap((id) =>
+          id === 'withoutTerminal' ? ['setMode', 'setModel', 'inTerminal'] : [id],
+        ),
+      );
     }
     const fitted = ctx({ open: true, view: 'terminal', phoneFit: { fitted: false } });
     expect(entry(sessionMenu(hosted({ backing: 'chat' }), fitted), 'fitPhone')).toBeUndefined();
