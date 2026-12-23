@@ -226,9 +226,10 @@ function waitsFor(request: HeldRequest): string {
 }
 
 const SETTLED_WHY: Record<Exclude<SdkSettledHow, 'answered'>, string> = {
-  cancelled: 'The turn was interrupted.',
-  lost: 'The session ended before it was answered.',
+  cancelled: 'The turn was interrupted',
+  lost: 'The session ended before it was answered',
 };
+const STOPPED = 'The session was stopped';
 
 const IMAGES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
@@ -412,7 +413,9 @@ export class SdkSessions {
     if (!entry) return;
     const runtime = this.#runtime(entry);
     if (!entry.ending && runtime) {
-      entry.ending = this.#close(runtime)
+      // Closing starts once `ending` is set: what waits is settled at once, and by a stop.
+      entry.ending = Promise.resolve()
+        .then(() => this.#close(runtime))
         .catch((error: unknown) => this.#given.log(`stopping ${id}: ${wordsOf(error)}`))
         .finally(() => {
           entry.ending = null;
@@ -555,12 +558,11 @@ export class SdkSessions {
     if (entry.quiet.delete(requestId)) return;
     // A stop interrupts the turn first: what waited is lost with the session, not with the turn.
     const how = settled === 'cancelled' && entry.ending ? 'lost' : settled;
-    this.#tell(entry, {
-      t: 'sdk-settled',
-      requestId,
-      how,
-      ...(how === 'answered' ? {} : { why: SETTLED_WHY[how] }),
-    });
+    let why = how === 'answered' ? null : SETTLED_WHY[how];
+    // With the daemon it is not the owner's stop: the server has its own words for a restart.
+    if (how === 'lost' && this.#given.stopping()) why = null;
+    else if (how === 'lost' && entry.ending) why = STOPPED;
+    this.#tell(entry, { t: 'sdk-settled', requestId, how, ...(why ? { why } : {}) });
   }
 
   /** Brings the record up to what the runtime says, once the record says it runs. */

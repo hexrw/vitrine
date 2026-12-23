@@ -726,10 +726,39 @@ describe('ending', () => {
     r.sessions.attach(row.id, listener, null);
     await Promise.all([r.sessions.stop(row.id), r.sessions.stop(row.id)]);
     expect(r.sdks[0]?.calls.filter((c) => c.method === 'interrupt')).toHaveLength(1);
-    expect(listener.last('sdk-settled')).toMatchObject({ requestId: 'r1', how: 'lost' });
+    expect(listener.last('sdk-settled')).toEqual({
+      t: 'sdk-settled',
+      requestId: 'r1',
+      how: 'lost',
+      why: 'The session was stopped',
+    });
     expect(listener.last('exit')).toMatchObject({ stopped: true });
     expect(rowOf(row.id)).toMatchObject({ state: 'exited', pid: null, exitReason: 'stopped' });
     expect(r.sessions.runs(row.id)).toBe(false);
+  });
+
+  test('what waited when the daemon or Claude Code ended is lost, but not by a stop', async () => {
+    let stopping = false;
+    const r = rig([asking, asking], { stopping: () => stopping });
+    const rows = [make(), make()];
+    const [forced, died] = await Promise.all(
+      rows.map(async (row) => {
+        await r.start(row, { prompt: 'go' });
+        await settle();
+        const listener = new Listener();
+        r.sessions.attach(row.id, listener, null);
+        return listener;
+      }),
+    );
+    r.children[1]?.exit(3, null);
+    await settle();
+    expect(died?.last('sdk-settled')).toMatchObject({
+      how: 'lost',
+      why: 'The session ended before it was answered',
+    });
+    stopping = true;
+    await r.sessions.closeAll();
+    expect(forced?.last('sdk-settled')).toEqual({ t: 'sdk-settled', requestId: 'r1', how: 'lost' });
   });
 
   test('stopped with the daemon it sleeps; woken, it resumes its Claude session', async () => {
