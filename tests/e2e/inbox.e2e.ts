@@ -211,3 +211,47 @@ test('several folded into one: opened, each it names is a link to its own page',
   await named.getByRole('link', { name: 'Held: the cart' }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.cart.id}$`));
 });
+
+test('one session typed into another: one notice with a count and the way to both', async ({
+  page,
+}) => {
+  // The real path is chat.e2e.ts's; here the notice as the page draws it.
+  const now = Date.now();
+  const typed: InboxResponse['notifications'][number] = {
+    id: 'typed-into',
+    kind: 'session-sent',
+    title: '“Fix the checkout” typed into “Fix the cart”',
+    body: 'By a command. The latest: a prompt.',
+    severity: 'notice',
+    about: {
+      type: 'session',
+      id: SESSIONS.cart.id,
+      label: 'Fix the cart',
+      path: `/s/${SESSIONS.cart.id}`,
+    },
+    sessionId: SESSIONS.cart.id,
+    from: 'session',
+    fromSession: { id: SESSIONS.checkout.id, label: 'Fix the checkout' },
+    count: 10,
+    createdAt: now,
+    latestAt: now,
+    readAt: now,
+  };
+  await page.route('**/api/inbox', (route) =>
+    route.fulfill({ json: { notifications: [typed], unread: 0, now } satisfies InboxResponse }),
+  );
+  await page.goto('/inbox');
+  const one = row(page, 'typed into');
+  await expect(one).toContainText('×10');
+  await expect(one).toContainText('Session to session');
+  await expect(one.getByRole('link', { name: 'Fix the cart' })).toHaveAttribute(
+    'href',
+    `/s/${SESSIONS.cart.id}`,
+  );
+  await one
+    .getByRole('button', { name: /typed into/ })
+    .first()
+    .click();
+  await one.getByRole('link', { name: 'Sent by Fix the checkout' }).click();
+  await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.checkout.id}$`));
+});

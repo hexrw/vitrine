@@ -42,12 +42,12 @@ export function keyName(given: string): string {
   return TYPED;
 }
 
-/** "Down, Enter", "2 typed characters, Enter": characters in a row are counted, never named. */
+/** "Down, Enter", "2 character keys, Enter": characters in a row are counted, never named. */
 export function keysWords(keys: readonly string[]): string {
   const parts: string[] = [];
   let typed = 0;
   const flush = () => {
-    if (typed > 0) parts.push(typed === 1 ? 'a typed character' : `${typed} typed characters`);
+    if (typed > 0) parts.push(typed === 1 ? 'a character key' : `${typed} character keys`);
     typed = 0;
   };
   for (const key of keys) {

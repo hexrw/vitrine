@@ -141,9 +141,7 @@ describe('keys by their names', () => {
 
   test('in words: characters in a row are counted, a long list is cut', () => {
     expect(keysWords(['Enter', 'Escape'])).toBe('Enter, Escape');
-    expect(keysWords(['', '', '', 'Enter', ''])).toBe(
-      '3 typed characters, Enter, a typed character',
-    );
+    expect(keysWords(['', '', '', 'Enter', ''])).toBe('3 character keys, Enter, a character key');
     expect(keysWords(Array.from({ length: 11 }, () => 'Down'))).toBe(
       'Down, Down, Down, Down, Down, Down, Down, Down and 3 more',
     );

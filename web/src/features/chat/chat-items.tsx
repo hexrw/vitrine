@@ -11,9 +11,11 @@ import type {
   ChatLiveLine,
   ChatNoteItem,
   ChatPromptItem,
+  SessionSender,
   ToolCall,
 } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import {
   AlarmClock,
   Check,
@@ -21,6 +23,7 @@ import {
   CircleDot,
   CircleSlash,
   FileText,
+  MessagesSquare,
   MoonStar,
   X,
 } from 'lucide-react';
@@ -47,6 +50,7 @@ import { CALL_STATE } from '@/lib/glossary-activity';
 import { BOX, CHAT, MODE_WORDS, NEXT } from '@/lib/glossary-chat';
 import { hookNotesView } from '@/lib/hook-notes';
 import { contextParts } from '@/lib/next-prompt';
+import { senderLine } from '@/lib/session-sends';
 import { cn } from '@/lib/utils';
 import { wakeUpPrompt, whenWords } from '@/lib/wake-ups';
 
@@ -140,11 +144,38 @@ function Attachments({ files }: { files: ReturnType<typeof attachmentsIn>['files
   );
 }
 
+/** Above a prompt a session sent by command: which one, with the way to its page. */
+function SenderLine({ from }: { from: SessionSender }) {
+  const { words, title, page } = senderLine(from);
+  const shown = title ?? words;
+  return (
+    <p
+      data-chat-sent-by={from.by}
+      className="flex max-w-full items-center gap-1.5 text-muted-foreground text-xs"
+    >
+      <MessagesSquare aria-hidden="true" className="size-3.5 shrink-0" />
+      {title !== null && <span className="shrink-0">{words}</span>}
+      {page !== null ? (
+        <Link
+          to="/s/$id"
+          params={{ id: page }}
+          className="min-w-0 truncate underline-offset-2 hover:underline"
+        >
+          {shown}
+        </Link>
+      ) : (
+        <span className="min-w-0 truncate">{shown}</span>
+      )}
+    </p>
+  );
+}
+
 export function PromptBubble({ item, sessionId }: { item: ChatPromptItem; sessionId: string }) {
   // A prompt Vitrine typed for the session's own wake-up, or to carry on after the Mac slept:
-  // said for what it is, without its marker, never as the owner's.
-  const wakeUp = wakeUpPrompt(item.text);
-  const carryOn = wakeUp ? null : carryOnPrompt(item.text);
+  // said for what it is, without its marker, never as the owner's. One a session sent by command
+  // is that session's, whatever marker its words carry.
+  const wakeUp = item.sentBy ? null : wakeUpPrompt(item.text);
+  const carryOn = wakeUp || item.sentBy ? null : carryOnPrompt(item.text);
   const { text, files } = attachmentsIn(wakeUp?.note ?? carryOn?.note ?? item.text);
   return (
     <OwnerBubble
@@ -154,7 +185,9 @@ export function PromptBubble({ item, sessionId }: { item: ChatPromptItem; sessio
       data-chat-wake-up={wakeUp ? '' : undefined}
       data-chat-carry-on={carryOn ? '' : undefined}
       above={
-        wakeUp ? (
+        item.sentBy ? (
+          <SenderLine from={item.sentBy} />
+        ) : wakeUp ? (
           <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
             <AlarmClock aria-hidden="true" className="size-3.5" />
             {CHAT.wakeUp(wakeUp.asked, wakeUp.due)}
