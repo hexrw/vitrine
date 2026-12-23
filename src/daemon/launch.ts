@@ -159,6 +159,50 @@ export function planLaunch(input: {
   };
 }
 
+/** What a session through the Agent SDK runs: its claude and that one's whole environment. */
+export type SdkPlan =
+  | { ok: true; claude: string; env: Record<string, string>; note: string | null }
+  | { ok: false; why: string };
+
+/**
+ * Plans the start of record `id` through the Agent SDK: the claude and the environment planLaunch
+ * gives a terminal that runs claude straight. There is no shell to fall back on, so without the
+ * login shell's environment it does not start: it would not be the owner's.
+ */
+export function planSdk(input: {
+  id: string;
+  cwd: string;
+  shell: string;
+  command: string;
+  shellEnv: ShellEnv;
+}): SdkPlan {
+  const { id, cwd, shell, command, shellEnv } = input;
+  const name = basename(shell);
+  if (!shellEnv.ok) {
+    return {
+      ok: false,
+      why:
+        `The environment ${name} sets up could not be read (${shellEnv.reason}), and a session ` +
+        'through the Agent SDK needs it: try again, or start one in a terminal.',
+    };
+  }
+  const claude = Bun.which(command, { PATH: shellEnv.env.PATH ?? '', cwd });
+  if (!claude) return { ok: false, why: `${command} is not on the PATH ${name} sets up.` };
+  const env = claudeEnv(id, cwd, shellEnv.env);
+  // $(tty) without a terminal says "not a tty", and here none follows.
+  if (env.GPG_TTY !== undefined && !env.GPG_TTY.startsWith('/dev/')) delete env.GPG_TTY;
+  const kind = shellEnv.claudeIs;
+  return {
+    ok: true,
+    claude,
+    env,
+    note: kind
+      ? `${command} is ${kind === 'alias' ? 'an alias' : 'a function'} in ${name}'s start-up ` +
+        `files; sessions through the Agent SDK run ${claude} without it`
+      : null,
+  };
+}
+
 /** Variables of the daemon's environment a hosted terminal does not inherit. */
 function inherited(key: string): boolean {
   if (key === TERMINAL_ENV || key.startsWith(`${TERMINAL_ENV}_`)) return false;

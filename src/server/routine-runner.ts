@@ -65,9 +65,11 @@ import { getSession } from '../core/store.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { DaemonUnavailable } from '../daemon/client.ts';
 import { defaultsRefusal } from '../daemon/protocol.ts';
+import { startDefaults } from '../shared/start-options.ts';
 import { clockText } from '../shared/time-format.ts';
 import type { AppSettings, HostedSession } from '../shared/types.ts';
 import type { SchedulerDaemon } from './scheduler.ts';
+import { startKind } from './start-kind.ts';
 
 /** A run that never started working within this is ended as failed. */
 const NO_TURN_MS = 10 * MINUTE;
@@ -399,15 +401,22 @@ export class RoutineRunner {
         }
       }
       // It starts with the defaults: never through a daemon that would start claude without them.
-      const refused = await defaultsRefusal(getSettings(this.#db), async () =>
-        this.#daemon.hello ? this.#daemon.hello() : null,
-      );
+      const settings = getSettings(this.#db);
+      const ask = async () => (this.#daemon.hello ? this.#daemon.hello() : null);
+      const refused = await defaultsRefusal(settings, ask);
       if (refused) throw new Error(refused);
+      const { backing } = await startKind({
+        cwd: r.cwd,
+        options: startDefaults(settings),
+        settings,
+        hello: ask,
+      });
       const made = await this.#daemon.create({
         cwd: r.cwd,
         title: runTitle(r, run.dueAt, prefs),
         prompt: text,
         ...(r.model ? { model: r.model } : {}),
+        ...(backing === 'chat' ? { backing } : {}),
       });
       updateRoutineRun(this.#db, run.id, {
         hostedId: made.id,

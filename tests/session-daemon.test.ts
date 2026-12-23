@@ -1,7 +1,8 @@
 // The session daemon as a process, through its socket: sessions with a fake claude, the
 // hook-reported session id, attach, restore after a restart, the resume after a forced restart
 // and none after a stop on purpose, the wake queue, the duplicate-session
-// guard, notifications and a viewer that cannot keep up.
+// guard, notifications and a viewer that cannot keep up; and sessions through the Agent SDK, on
+// the fake SDK of tests/fake-sdk-module.ts.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,6 +11,7 @@ import { getHosted, listHosted } from '../src/core/hosted.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { call, DaemonConnection, DaemonError } from '../src/daemon/client.ts';
 import { screenPath, socketPath } from '../src/daemon/paths.ts';
+import { type CreateParams, SDK_NO_TERMINAL } from '../src/daemon/protocol.ts';
 import { child } from './run-cli.ts';
 import { type Daemon, sandbox, startDaemon, until, vitrine } from './sessions-env.ts';
 
@@ -166,6 +168,30 @@ describe('the session daemon', () => {
     const notes = await until(() => read(join(box.root, 'notify.log')), 'a notification');
     expect(notes).toContain('"title":"Asker needs you"');
     expect(notes).toContain('"body":"permission to run Bash"');
+  });
+
+  test('two prompts sent at once arrive one after the other, each whole', async () => {
+    const session = await call('create', { cwd: folder('two-prompts'), title: 'Two' });
+    await reportedId(session);
+    const { id } = session;
+    const shows = (...lines: string[]) =>
+      until(async () => {
+        const { text } = await call('read', { id, lines: 200 });
+        return lines.every((line) => text.includes(line));
+      }, lines.join(' and '));
+    await Promise.all([
+      call('prompt', { id, text: 'first words' }),
+      call('prompt', { id, text: 'second words' }),
+    ]);
+    await shows('reply: first words', 'reply: second words');
+    // One that is refused does not hold the next one up.
+    await call('prompt', { id, text: 'ask' });
+    await until(async () => (await call('get', { id })).status === 'waiting', 'the question');
+    const refused = call('prompt', { id, text: 'refused' });
+    const forced = call('prompt', { id, text: 'let through', force: true });
+    await expect(refused).rejects.toThrow(/waiting on a question/);
+    await forced;
+    await shows('reply: let through');
   });
 
   test('a turn longer than the threshold notifies when it ends', async () => {
@@ -364,6 +390,177 @@ describe('the session daemon', () => {
     const mode = (await child(['ls', '-l', socketPath()])).out;
     expect(mode.startsWith('srw-------')).toBe(true);
   });
+});
+
+describe('a session through the Agent SDK', () => {
+  const start = (name: string, extra: Partial<CreateParams> = {}) =>
+    call('create', { cwd: folder(name), title: name, backing: 'chat', ...extra });
+
+  /** The SDK messages a viewer got, by type. */
+  const relayed = (v: Watch): string[] =>
+    v.messages
+      .filter((m) => m.t === 'sdk')
+      .map((m) => (m.message as { type: string; subtype?: string }).type);
+
+  const turnEnds = (v: Watch, times = 1) =>
+    until(() => relayed(v).filter((type) => type === 'result').length >= times, 'the result');
+
+  test('runs without a terminal: made, watched, prompted, read and listed', async () => {
+    expect((await call('hello', {})).features).toContain('sdk');
+    const cwd = folder('sdk-new');
+    const session = await start('sdk-new');
+    expect(session).toMatchObject({ backing: 'chat', state: 'running', status: 'idle' });
+    expect(session.pid !== null && isAlive(session.pid)).toBe(true);
+    const opened = JSON.parse(read(join(cwd, 'sdk.options.json')));
+    expect(opened).toMatchObject({
+      resume: null,
+      permissionMode: 'default',
+      claude: box.fakeClaude,
+    });
+    expect(opened.env).toMatchObject({
+      VITRINE_TERMINAL: session.id,
+      FAKE_SHELL_VAR: 'set by the start-up files',
+    });
+
+    const v = await watch(session.id, { view: 'sdk', since: 0 });
+    await until(() => v.messages.some((m) => m.t === 'sdk-state'), 'the state');
+    expect(v.messages.map((m) => m.t)).toEqual(['attached', 'sdk-state']);
+    await call('prompt', { id: session.id, text: 'hello' });
+    await turnEnds(v);
+    expect(relayed(v)).toEqual(['system', 'stream_event', 'stream_event', 'assistant', 'result']);
+    expect(v.screens).toEqual([]);
+    expect(await call('read', { id: session.id })).toMatchObject({
+      text: 'reply: hello',
+      draft: null,
+    });
+    const listed = (await call('list', {})).find((s) => s.id === session.id);
+    expect(listed).toMatchObject({ status: 'idle', sdk: { turn: false, pending: 0 } });
+    // The view is a server's own subscription: as a viewer it would keep the session from sleeping.
+    expect(listed).toMatchObject({ viewers: 0, lastAttachedAt: null });
+    expect(claudeId(session.id)).toStartWith('sdk-');
+    v.conn.close();
+  });
+
+  test('holds a request until it is answered; a lone Esc interrupts', async () => {
+    const session = await start('sdk-ask', { prompt: 'ask ls -l' });
+    const { id } = session;
+    const [request] = await until(async () => {
+      const { requests } = await call('sdkPending', { id });
+      return requests.length > 0 ? requests : null;
+    }, 'the request');
+    expect(request).toMatchObject({ kind: 'tool', tool: 'Bash', input: { command: 'ls -l' } });
+    expect(await call('get', { id })).toMatchObject({ status: 'waiting', sdk: { pending: 1 } });
+    const v = await watch(id, { view: 'sdk' });
+    await until(() => v.messages.some((m) => m.t === 'sdk-request'), 'the request, attached');
+    const requestId = request?.requestId ?? '';
+    const answer = { id, requestId, result: { behavior: 'allow' as const } };
+    expect(await call('sdkAnswer', answer)).toEqual({ ok: true });
+    expect(await call('sdkAnswer', answer)).toMatchObject({ ok: false });
+    await turnEnds(v);
+    expect((await call('read', { id })).text).toBe('answer: allow');
+    expect(v.messages.find((m) => m.t === 'sdk-settled')).toMatchObject({ how: 'answered' });
+
+    await call('prompt', { id, text: 'work' });
+    await until(async () => (await call('get', { id })).status === 'busy', 'the work');
+    await call('send', { id, data: '\x1b' });
+    await turnEnds(v, 2);
+    expect(await call('get', { id })).toMatchObject({ status: 'idle' });
+    v.conn.close();
+  });
+
+  test('refuses what needs a terminal, and permissions bypassed', async () => {
+    const session = await start('sdk-refuses');
+    const said = (v: Watch) => v.messages.filter((m) => m.t === 'error').map((m) => m.message);
+    const terminal = await watch(session.id, { cols: 80, rows: 24 });
+    await until(() => terminal.closed(), 'the refused attach');
+    expect(said(terminal)).toEqual([SDK_NO_TERMINAL]);
+    const sized = await watch(session.id, { view: 'sdk' });
+    await until(() => sized.messages.some((m) => m.t === 'sdk-state'), 'attached');
+    sized.conn.send({ t: 'resize', cols: 80, rows: 24 });
+    await until(() => sized.closed(), 'the refused resize');
+    expect(said(sized)).toEqual([SDK_NO_TERMINAL]);
+    await expect(call('send', { id: session.id, data: 'x' })).rejects.toThrow(SDK_NO_TERMINAL);
+
+    const before = listHosted(db).length;
+    const bypass = start('sdk-bypass', { startOptions: { permissionMode: 'bypassPermissions' } });
+    await expect(bypass).rejects.toThrow('Bypass permissions is not available');
+    expect(listHosted(db)).toHaveLength(before);
+  });
+
+  test('stopped and woken, it goes on with its Claude session', async () => {
+    const cwd = folder('sdk-wake');
+    const session = await start('sdk-wake', { prompt: 'one' });
+    const sid = await reportedId(session);
+    const v = await watch(session.id, { view: 'sdk', since: 0 });
+    await turnEnds(v);
+    const { pid } = session;
+    expect(await call('stop', { id: session.id })).toMatchObject({
+      state: 'exited',
+      exitReason: 'stopped',
+      sdk: null,
+    });
+    await until(() => pid !== null && !isAlive(pid), 'its process to end');
+    // A prompt wakes it; the viewer attached all along hears both runs, numbered on.
+    await call('prompt', { id: session.id, text: 'two' });
+    await turnEnds(v, 2);
+    expect(JSON.parse(read(join(cwd, 'sdk.options.json'))).resume).toBe(sid);
+    const numbers = v.messages.filter((m) => m.t === 'sdk').map((m) => m.seq);
+    expect(numbers).toEqual(numbers.map((_, i) => i + 1));
+    expect(claudeId(session.id)).toBe(sid);
+    v.conn.close();
+  });
+
+  test('one that fails takes neither the daemon nor a terminal with it', async () => {
+    const steady = await call('create', { cwd: folder('sdk-steady'), title: 'Steady' });
+    await reportedId(steady);
+    const ends = async (name: string, prompt: string, words: string) => {
+      const { id } = await start(name, { prompt });
+      await until(() => getHosted(db, id)?.state === 'exited', `${name} to end`, 20_000);
+      expect(getHosted(db, id)?.exitReason).toBe('crashed');
+      expect((await call('sdkPending', { id })).state.error).toContain(words);
+    };
+    await ends('sdk-throw', 'throw', 'the fake SDK threw');
+    await ends('sdk-die', 'die', 'exit code 3');
+
+    writeFileSync(join(folder('sdk-closed'), '.sdk-throws'), '');
+    await expect(start('sdk-closed')).rejects.toThrow('does not open here');
+    expect(listHosted(db).some((r) => r.title === 'sdk-closed')).toBe(false);
+
+    // A rejection inside the SDK that nobody handles.
+    const careless = await start('sdk-reject', { prompt: 'reject' });
+    const line = 'the daemon goes on: left behind by the fake SDK';
+    await until(() => daemon.log().includes(line), 'the log line');
+    await until(
+      async () => (await call('read', { id: careless.id })).text === 'reply: reject',
+      'its reply',
+    );
+
+    expect(daemon.proc.exitCode).toBeNull();
+    await call('prompt', { id: steady.id, text: 'still there' });
+    await until(
+      async () => (await call('read', { id: steady.id })).text.includes('reply: still there'),
+      'the terminal’s reply',
+    );
+    expect(getHosted(db, steady.id)?.pid).toBe(steady.pid);
+  }, 60_000);
+
+  test('no process of one outlives the daemon', async () => {
+    writeFileSync(join(folder('sdk-stubborn'), '.sdk-stubborn'), '');
+    const sessions = [
+      await start('sdk-idle'),
+      await start('sdk-works', { prompt: 'work' }),
+      await start('sdk-asks', { prompt: 'ask rm' }),
+      await start('sdk-stubborn'),
+    ];
+    const pids = sessions.map((s) => s.pid ?? 0);
+    expect(pids.every((pid) => pid > 0 && isAlive(pid))).toBe(true);
+    await daemon.stop();
+    expect(pids.filter(isAlive)).toEqual([]);
+    for (const { id } of sessions) {
+      expect(getHosted(db, id)).toMatchObject({ state: 'sleeping', pid: null });
+    }
+    daemon = await startDaemon(box);
+  }, 60_000);
 });
 
 interface Session {

@@ -174,6 +174,8 @@ A session has three views in one switch: **Overview · Chat · Terminal** (`feat
 - On the Overview the same switch sits in the header's row (`features/session/session-views.tsx`, "The header"); Chat or Terminal opens `/sessions/<hosted id>?pane=chat` or `terminal`, and T (`session.chat`) opens the one this browser showed last. The palette offers Show the chat and Show the terminal.
 - A session Vitrine does not host has only the Overview: no switch, and its Terminal section says where it runs or offers Resume in Vitrine. A hosted session has no Terminal section; the switch's Terminal is its terminal.
 
+A session through the Agent SDK has no Terminal among them (next section).
+
 The Overview, top to bottom:
 
 1. The title with its icon, state and facts (the switch is in the header).
@@ -182,6 +184,26 @@ The Overview, top to bottom:
 4. **The story** with **the index** beside it (`features/session/session-rows.tsx`).
 
 What the session asks of the owner is answered and acted on right there, with To do's own components and functions, never a copy of them. `useSessionTodo` (`features/session/session-todo.tsx`) reads the session's part of To do's open list (`todoQuery('open')`: its items, its dialog, its due reminders), so the page and To do always agree. The answer block shows its open questions and action items as To do's rows (`features/todo/todo-row.tsx`, `place="session"`: no Select, no way to the page it is on): the answer box, Mark done, Drop, the history and the row's menu with Open the link and the copies, all run by one runner (`features/todo/todo-run.ts`, To do's writes and toasts). Claude Code's own dialog shows To do's control (`features/answers/waiting-dialog.tsx`: the chat view's held request, the dialog's answer box) and, for a session Vitrine does not run, the one line saying only its terminal can answer it; where the board has no control it says in full what is asked (the plan, the command). The palette offers each open item's menu entries, named "Mark done: <its text>" (`todoPaletteEntries`). The Work entry's action items and questions carry Mark done or Reopen and the same menu, and an open question's step in the story carries Answer above, which moves focus to its one answer box in the answer block, and says the answer once it is given.
+
+### A session's page by kind
+
+What a session runs in (`HostedBacking`) decides what its page offers, in one place: `kindOffer` and its neighbours in `web/src/lib/session-kind.ts`. The page reads that answer and never the record's `backing`. A record not read yet, or an older server's, counts as one in a terminal.
+
+| | In a terminal | Through the Agent SDK |
+|---|---|---|
+| The pane | Chat and Terminal, the terminal kept under the chat | Chat only; `TerminalView` is never mounted, so no terminal socket is opened |
+| The switch | Overview, Chat, Terminal | Overview, Chat |
+| Show the terminal (menus, palette, a phone's sheet) | Shows it | Disabled: "Runs through the Agent SDK: it has no terminal" |
+| T, `?pane=terminal` | The other view | The panel "Runs through the Agent SDK" above the chat (`features/chat/sdk-panel.tsx`); the pane's stored choice stays |
+| Copy the selection as shown, Copy as shown by default | Offered | Disabled, with the same reason |
+| The screen notice, the input box's draft, the take-back after an interrupt, the hooks note | Read | Off: there is no screen, no input box and no `MessageDisplay` |
+| Opening it while it sleeps | Wakes it | Does not: the chat reads the transcript, and a message or Wake wakes it |
+
+The panel says what that means in a sentence and, only while the session sleeps and runs nowhere else, gives the command that goes on with it in a terminal (`continueCommand`), with Copy. The bar's button beside the switch shows and hides it, as T does.
+
+Where the kind shows: an icon on the session's row and on its board card (`components/kind-mark.tsx`; the card's comes in the chunk that brings the routine mark, so the first load carries none of it), and "Runs in: The Agent SDK" above the start options on the Overview. A session in a terminal has none of these. New session says a refusal for the kind (409) under its Runs in row, in the server's words (`kindRefusal`); any other refusal stays at the dialog's end.
+
+Tests: `web/src/lib/session-kind.test.ts`, the kind's cases in `session-menu.test.ts`, `start-options.test.ts`, and `tests/e2e/sdk-session.e2e.ts`.
 
 ### The story
 

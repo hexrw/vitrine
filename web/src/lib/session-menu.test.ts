@@ -330,6 +330,29 @@ describe('the chat view’s entries', () => {
     expect(keyHint(entry(terminal, 'showChat') ?? { shortcut: undefined })).toBe('T');
   });
 
+  test('through the Agent SDK: Show the terminal disabled with why, whatever the pane shows', () => {
+    const why = 'Runs through the Agent SDK: it has no terminal';
+    for (const view of ['chat', 'terminal'] as const) {
+      const menu = sessionMenu(hosted({ backing: 'chat' }), ctx({ open: true, view }));
+      expect(entry(menu, 'showTerminal')?.disabled).toBe(why);
+      expect(entry(menu, 'showChat')).toBeUndefined();
+      // The rest of its menu is a terminal's.
+      const terminal = sessionMenu(hosted(), ctx({ open: true, view: 'chat' }));
+      expect(ids(menu)).toEqual(ids(terminal));
+    }
+    const fitted = ctx({ open: true, view: 'terminal', phoneFit: { fitted: false } });
+    expect(entry(sessionMenu(hosted({ backing: 'chat' }), fitted), 'fitPhone')).toBeUndefined();
+    const bar = barMenu(hosted({ backing: 'chat' }), {
+      ...ctx({ open: true, view: 'chat' }),
+      selection: true,
+      asShown: false,
+    });
+    for (const id of ['copyShown', 'asShown']) expect(entry(bar, id)?.disabled).toBe(why);
+    // Copying a reply reads the conversation: as for any session.
+    for (const id of ['copyReply', 'copyPlain'])
+      expect(entry(bar, id)?.disabled ?? null).toBeNull();
+  });
+
   test('the third view, Overview, is its session page, with V', () => {
     const open = entry(sessionMenu(hosted(), ctx()), 'openElsewhere');
     const page = open?.sub?.find((e) => e.id === 'sessionPage');

@@ -8,6 +8,7 @@ import { hostedSessionsQuery } from '@/api/hosted';
 import { settingsQuery } from '@/api/queries';
 import { PaneSwitch, type PaneView, usePaneView } from '@/features/chat/pane-switch';
 import { hostedFor } from '@/lib/hosted';
+import { kindOffer, paneOf } from '@/lib/session-kind';
 
 /** The hosted session that runs this Claude session, when Vitrine hosts it; null otherwise. */
 export function useHostedRecord(sessionId: string): HostedSession | null {
@@ -19,7 +20,8 @@ export function useHostedRecord(sessionId: string): HostedSession | null {
 export function useOpenPane(hosted: HostedSession | null) {
   const navigate = useNavigate();
   const settings = useQuery(settingsQuery).data?.settings;
-  const [stored] = usePaneView(settings?.sessionDefaultView);
+  const [chosen] = usePaneView(settings?.sessionDefaultView);
+  const stored = paneOf(hosted, chosen);
   const open = (view: PaneView) => {
     if (!hosted) return false;
     void navigate({ to: '/sessions/{-$id}', params: { id: hosted.id }, search: { pane: view } });
@@ -38,5 +40,13 @@ export function SessionViews({
   const { stored, open } = useOpenPane(hosted);
   if (!hosted) return null;
   // No pane container around it here, so its words always show.
-  return <PaneSwitch view="overview" onView={open} keyView={stored} wordsClass={wordsClass} />;
+  return (
+    <PaneSwitch
+      view="overview"
+      onView={open}
+      keyView={stored}
+      terminal={kindOffer(hosted).terminal}
+      wordsClass={wordsClass}
+    />
+  );
 }

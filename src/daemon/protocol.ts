@@ -15,12 +15,28 @@
 // snapshot; a client that fell behind asks for one) and {t:'detach'} are accepted. The daemon
 // sends {t:'size'} whenever the terminal's size changes, {t:'state'} when the session starts,
 // exits or is removed, and {t:'error'} before closing a connection it refuses.
+//
+// A session run through the Agent SDK (backing 'chat') has no terminal. {t:'attach', view:'sdk'}
+// streams it as JSON frames only (SdkFrame in src/shared/types.ts), in this order: `attached`;
+// with `since`, an `sdk-gap` when some of what was asked is gone, then the `sdk` messages after
+// it; an `sdk-request` for each request held, oldest first; `sdk-state`; then all of them live.
+// An attach without the view, and a DATA frame or a `resize` in it, are refused with an error
+// frame saying SDK_NO_TERMINAL. A viewer that falls behind gets `sdk-gap` in place of what it
+// missed. Daemons with SDK_FEATURE have this.
 import { isDefaultStart, RESTART_FIRST, startDefaults } from '../shared/start-options.ts';
 import type {
   AppSettings,
   HostedBacking,
   HostedSession,
   HostedStartOptions,
+  SdkAnswerResult,
+  SdkContentBlock,
+  SdkControlCall,
+  SdkFrame,
+  SdkHeld,
+  SdkPriority,
+  SdkRelayed,
+  SdkState,
 } from '../shared/types.ts';
 
 /** Bumped when the protocol changes incompatibly; install.sh restarts the daemon only then. */
@@ -155,15 +171,92 @@ export interface Calls {
   remove: { params: { id: string }; result: { removed: true } };
   rename: { params: { id: string; title: string | null }; result: HostedSession };
   reorder: { params: { ids: string[] }; result: HostedSession[] };
-  /** Types raw bytes (as text with escapes) into a running session. */
+  /**
+   * Types raw bytes (as text with escapes) into a running session. One through the Agent SDK
+   * refuses them (409, SDK_NO_TERMINAL), `vitrine session keys` included, except a lone Esc,
+   * which interrupts the turn.
+   */
   send: { params: { id: string; data: string }; result: { sent: number } };
   /**
    * Types a prompt and submits it: wakes a sleeping session first and waits until Claude is
-   * ready; refused while Claude waits on a question unless `force`.
+   * ready; refused while Claude waits on a question unless `force`. The daemon routes it by the
+   * session's backing: one through the Agent SDK gets it as a message with priority `next`.
    */
   prompt: { params: { id: string; text: string; force?: boolean }; result: HostedSession };
-  /** The screen as plain text: the visible rows, or the last `lines` rows with scrollback. */
+  /**
+   * The screen as plain text: the visible rows, or the last `lines` rows with scrollback. A
+   * session through the Agent SDK has none: its last reply's text, with `draft` null.
+   */
   read: { params: { id: string; lines?: number }; result: ReadResult };
+
+  // Sessions through the Agent SDK. An older daemon answers each of these `unknown method`, so ask
+  // hello for SDK_FEATURE first (backingRefusal). Each fails, as any call does, with 400 for
+  // params that do not fit, 404 for no such session and 409 for a session in a terminal. What can
+  // happen in normal use is answered instead: `ok: false`, with `why` in words for the owner.
+
+  /**
+   * What a server that comes later needs: the requests held, oldest first, the newest message's
+   * `seq` (attach with it as `since` to miss none) and the state. For a session that does not
+   * run: no requests, and a state with `pid` null.
+   */
+  sdkPending: {
+    params: { id: string };
+    result: { requests: SdkHeld[]; seq: number; state: SdkState };
+  };
+  /**
+   * Answers a held request; the first answer counts. Refused: the request is not held any more
+   * (answered elsewhere, cancelled, lost), or `result` is of the other kind (a tool's for an
+   * elicitation), which leaves it held.
+   */
+  sdkAnswer: {
+    params: { id: string; requestId: string; result: SdkAnswerResult };
+    result: { ok: true } | { ok: false; why: string };
+  };
+  /**
+   * Calls one method of the running session; `value` is what the SDK answered, absent when
+   * nothing. Refused: the session does not run, Claude Code refused, or a mode this session may
+   * not take (`bypassPermissions`). The daemon does not know who asks: whether a paired device may
+   * is the server's to check.
+   */
+  sdkControl: {
+    params: { id: string } & SdkControlCall;
+    result: { ok: true; value?: unknown } | { ok: false; why: string };
+  };
+  /**
+   * Sends a message made of blocks (images), or one with a priority; plain text goes through
+   * `prompt`. Wakes a sleeping session first, as `prompt` does. `priority` absent: `next`. `uuid`
+   * names the message, in the transcript too: one sent already is answered ok and not sent again;
+   * absent, the daemon makes it. The whole call fits in one frame (MAX_FRAME). Refused: the
+   * session could not start, or no content.
+   */
+  sdkSend: {
+    params: { id: string; content: SdkContentBlock[]; priority?: SdkPriority; uuid?: string };
+    result: { ok: true; uuid: string } | { ok: false; why: string };
+  };
+  /** Takes back a queued message. Refused: Claude has read it already, or there is none such. */
+  sdkWithdraw: {
+    params: { id: string; uuid: string };
+    result: { ok: true } | { ok: false; why: string };
+  };
+  /**
+   * The messages after `seq` that the daemon's ring still holds, oldest first (0: all of them),
+   * and the newest one's `seq`. `gap`: some after `seq` are gone, or `seq` is newer than any (a
+   * restarted daemon counts anew): read the transcript.
+   */
+  sdkSince: {
+    params: { id: string; seq: number };
+    result: { messages: SdkRelayed[]; gap: boolean; seq: number };
+  };
+  /**
+   * Moves a session between a terminal and the Agent SDK, the same Claude session going on. The
+   * one call of these that a session in a terminal takes. Refused: a turn runs, something waits
+   * on the owner, or it is that kind already. Built after the others: until then a daemon with
+   * SDK_FEATURE may answer `unknown method` too.
+   */
+  switchBacking: {
+    params: { id: string; to: HostedBacking };
+    result: { ok: true } | { ok: false; why: string };
+  };
 }
 
 export type Method = keyof Calls;
@@ -223,10 +316,16 @@ export async function defaultsRefusal(
   return isDefaultStart(defaults) ? null : startOptionsRefusal(defaults, await hello());
 }
 
-/** Hello.features of a daemon that runs sessions through the Agent SDK. No build has it yet. */
+/** Hello.features of a daemon that runs sessions through the Agent SDK. */
 export const SDK_FEATURE = 'sdk';
 
-/** Why no session daemon of this build can run a session through the Agent SDK. */
+/**
+ * What a session through the Agent SDK answers to anything that needs a terminal: an attach
+ * without `view: 'sdk'`, keys, `send` (except a lone Esc) and `resize`.
+ */
+export const SDK_NO_TERMINAL = 'This session runs without a terminal.';
+
+/** Why a build whose daemon lacks SDK_FEATURE cannot run a session through the Agent SDK. */
 export const SDK_NOT_YET =
   'This build’s session daemon cannot run sessions through the Agent SDK yet.';
 
@@ -257,7 +356,8 @@ export interface Hello {
   /**
    * What this daemon does beyond protocol 1: wake-queue (queueWake, wakeAhead), restart-resume
    * (rule C, lifecycle.json), draft (ReadResult.draft), model (CreateParams.model),
-   * start-options (CreateParams.startOptions). Absent from older daemons.
+   * start-options (CreateParams.startOptions), sdk (SDK_FEATURE: CreateParams.backing, the sdk
+   * calls and the attach view). Absent from older daemons.
    */
   features?: string[];
 }
@@ -284,7 +384,16 @@ export type ClientMessage =
       wake?: boolean | 'any';
       /** Watch only: the size and keyboard of this client never count. */
       readOnly?: boolean;
+      /**
+       * sdk: a session through the Agent SDK, as SdkFrames; `cols` and `rows` are then not read.
+       * Absent: the terminal. A session of the other kind refuses it with an error frame. An older
+       * daemon ignores it and streams a terminal: ask hello first (backingRefusal).
+       */
+      view?: 'sdk';
+      /** With view sdk: first the messages after this `seq`, as sdkSince; absent: only new ones. */
+      since?: number;
     }
+  /** Refused by a session through the Agent SDK (SDK_NO_TERMINAL). */
   | { t: 'resize'; cols: number; rows: number }
   | { t: 'snapshot' }
   | { t: 'detach' };
@@ -299,4 +408,6 @@ export type ServerMessage =
   /** `stopped`: the stop was asked for (stop, remove, the daemon ending). */
   | { t: 'exit'; code: number | null; signal: string | null; stopped?: boolean }
   | { t: 'removed' }
-  | { t: 'error'; message: string };
+  | { t: 'error'; message: string }
+  /** Only to an attach with `view: 'sdk'`. */
+  | SdkFrame;

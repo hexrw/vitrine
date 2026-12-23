@@ -28,6 +28,7 @@ import type {
 import type { ChatLive } from '../chat-live.ts';
 import { promptSession } from '../chat-routes.ts';
 import { compactSession, openSession } from '../lifecycle.ts';
+import { startKind } from '../start-kind.ts';
 
 export interface StartInput {
   cwd: string;
@@ -111,11 +112,18 @@ export function daemonActs(
       }
       // The defaults only (the master has no say in start options), and never through a daemon
       // that would start claude without them.
-      const defaults = startDefaults(getSettings(db));
+      const settings = getSettings(db);
+      const defaults = startDefaults(settings);
       if (!isDefaultStart(defaults)) {
         const refused = startOptionsRefusal(defaults, await hello(socket));
         if (refused) throw new Error(refused);
       }
+      const { backing } = await startKind({
+        cwd: input.cwd,
+        options: defaults,
+        settings,
+        hello: () => hello(socket),
+      });
       const session = await call(
         'create',
         {
@@ -128,10 +136,11 @@ export function daemonActs(
           }),
           resume: input.resume,
           ...(input.model ? { model: input.model } : {}),
+          ...(backing === 'chat' ? { backing } : {}),
         },
         opts,
       );
-      if (input.trust) {
+      if (input.trust && backing === 'terminal') {
         watchTrust(db, session.id, true, opts).catch((error: unknown) =>
           console.warn(
             `vitrine: trust check of ${session.id}: ${error instanceof Error ? error.message : String(error)}`,
@@ -152,8 +161,8 @@ export function daemonActs(
 export interface MasterAnswers {
   /** The requests held for the owner now (permissions, plans, question dialogs). */
   requests(): ChatRequest[];
-  /** Answers a held request, as To do's card does; throws when the answer does not fit it. */
-  answer(id: string, answer: ChatAnswer): ChatAnswerResponse;
+  /** Answers a held request, as To do's card does; rejects when the answer does not fit it. */
+  answer(id: string, answer: ChatAnswer): ChatAnswerResponse | Promise<ChatAnswerResponse>;
   /** Types a recorded question's answer given now into its session, as To do's box does. */
   deliver(question: string): Promise<void>;
 }
@@ -168,9 +177,9 @@ export function serverAnswers(
   const sender = promptSender(socket);
   return {
     requests: () => chat?.requests() ?? [],
-    answer(id, answer) {
+    async answer(id, answer) {
       if (!chat) throw new Error('the chat view is not running in this server');
-      return chat.answer(id, answer);
+      return chat.respond(id, answer);
     },
     async deliver(question) {
       const record = await deliverNow(db, question, sender, {

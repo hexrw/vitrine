@@ -43,7 +43,14 @@ import {
 } from '../core/conversation.ts';
 import type { Db } from '../core/db.ts';
 import { LOOPBACK_NAMES, parseHost } from '../core/host-names.ts';
-import { findHosted, getHosted, HostedError, liveRecordOf } from '../core/hosted.ts';
+import {
+  findHosted,
+  getHosted,
+  HostedError,
+  type HostedRow,
+  hasTerminal,
+  liveRecordOf,
+} from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { unarchive } from '../core/lifecycle.ts';
 import { claudeDir, listenHost, listenPort } from '../core/paths.ts';
@@ -71,6 +78,7 @@ import type {
   ChatPromptResponse,
   ChatRequest,
   ChatScreenResponse,
+  ChatWithdrawResponse,
   HostedAutoAccept,
   HostedSession,
   ScreenDialog,
@@ -78,12 +86,15 @@ import type {
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
 import { callerOf } from './gate.ts';
 import { savedPromptRoutes } from './saved-prompt-routes.ts';
+import { sdkCall } from './sdk-sessions.ts';
 import { SEND_ID_MAX, SendOnce } from './send-once.ts';
 import { refused } from './skill-routes.ts';
 
 export const HOOKS_PREFIX = '/api/hooks/';
 const SESSION_ID = /^[\w.-]{1,100}$/;
 const CALL_ID = /^[\w-]{1,100}$/;
+/** A held request's id: this server's own for a hook's, the SDK's for one of its sessions. */
+const REQUEST_ID = /^[\w.:-]{1,200}$/;
 const EVENT = /^[A-Za-z]{1,40}$/;
 /** A hook's body at most (a PermissionRequest for a Write carries the file's text). */
 export const HOOK_BODY_MAX = 4 << 20;
@@ -135,6 +146,13 @@ export function screenRefusal(shows: ScreenDialog): string {
   const what = shows.name ? `“${shows.name}”` : 'a screen of its own';
   return `Claude Code shows ${what} in the terminal, so the message was not typed: it would go into that screen. Close it there (Esc) or answer it, then send again.`;
 }
+
+/** Why Send now is refused for a session in a terminal, which reads what is typed in its turn. */
+export const NOW_NEEDS_SDK =
+  'Send now is for sessions through the Agent SDK: in a terminal, stop the turn first, then send.';
+/** Why a message cannot be taken back from a session in a terminal. */
+export const QUEUE_NEEDS_SDK =
+  'Only a session through the Agent SDK can give a queued message back; this one runs in a terminal.';
 
 /** Requests that stay open: the server must not time them out (serve.ts). */
 export const longRequest = (path: string): boolean =>
@@ -416,18 +434,42 @@ export async function promptSession(
   opts: { socket: string },
 ): Promise<HostedSession> {
   const row = findHosted(db, ref);
-  // Running in another terminal (not this daemon's): typing here would start a second one.
-  if (row.state !== 'running' && row.claudeSessionId && readLive().has(row.claudeSessionId)) {
-    throw new HostedError('This session runs in another terminal.', 409);
-  }
+  notElsewhere(row);
   // A screen of Claude Code's own in place of its input box (/config, /login, a question): the
   // text would be typed into it, choosing or searching there. Refused; the page keeps the text.
-  if (row.state === 'running') {
+  if (row.state === 'running' && hasTerminal(row)) {
     const shows = readScreenDialog((await call('read', { id: row.id }, opts)).text);
     if (shows) throw new HostedError(screenRefusal(shows), 409);
   }
   unarchive(db, [row.id]);
   return call('prompt', { id: row.id, text }, opts);
+}
+
+/** Running in another terminal (not this daemon's): a prompt here would start a second one. */
+function notElsewhere(row: HostedRow): void {
+  if (row.state !== 'running' && row.claudeSessionId && readLive().has(row.claudeSessionId)) {
+    throw new HostedError('This session runs in another terminal.', 409);
+  }
+}
+
+/**
+ * Send now: the message interrupts the running turn. Only a session through the Agent SDK takes
+ * one; the daemon wakes a sleeping one first. HostedError in words otherwise.
+ */
+async function sendNow(
+  db: Db,
+  ref: string,
+  text: string,
+  opts: { socket: string },
+): Promise<ChatPromptResponse> {
+  const row = findHosted(db, ref);
+  if (hasTerminal(row)) throw new HostedError(NOW_NEEDS_SDK, 409);
+  notElsewhere(row);
+  unarchive(db, [row.id]);
+  const content = [{ type: 'text' as const, text }];
+  const sent = await sdkCall(call('sdkSend', { id: row.id, content, priority: 'now' }, opts));
+  if (!sent.ok) throw new HostedError(sent.why, 409);
+  return { session: await call('get', { id: row.id }, opts), uuid: sent.uuid };
 }
 
 export interface ChatBridgeOptions {
@@ -446,11 +488,12 @@ export function chatBridgeRoutes(
   body: (req: Request) => Promise<Record<string, unknown>>,
 ): void {
   const opts = { socket };
-  const once = new SendOnce<HostedSession>();
+  const once = new SendOnce<ChatPromptResponse>();
 
   // A prompt, typed into the session and submitted (the daemon's prompt call): a sleeping session
   // wakes first, one that works queues it as typing would. Slash commands go as typed. A press's
   // one-time id is typed once: the same id again gets the first answer (src/server/send-once.ts).
+  // `now`, for a session through the Agent SDK: the message interrupts the turn (Send now).
   app.post('/api/hosted-sessions/:id/chat/prompt', async (c) => {
     const input = await body(c.req.raw);
     const text = typeof input.text === 'string' ? input.text : '';
@@ -462,13 +505,31 @@ export function chatBridgeRoutes(
     if (given !== null && !sendId) {
       return c.json({ error: `expected sendId as text of at most ${SEND_ID_MAX} characters` }, 400);
     }
+    if (input.now !== undefined && typeof input.now !== 'boolean') {
+      return c.json({ error: 'expected now as true or false' }, 400);
+    }
     const row = findHosted(db, c.req.param('id'));
-    const session = await once.run(row.id, sendId, async () => {
-      const typed = await promptSession(db, row.id, text, opts);
-      notify(typed.claudeSessionId ? [typed.claudeSessionId] : []);
+    const sent = await once.run(row.id, sendId, async () => {
+      const typed: ChatPromptResponse =
+        input.now === true
+          ? await sendNow(db, row.id, text, opts)
+          : { session: await promptSession(db, row.id, text, opts) };
+      notify(typed.session.claudeSessionId ? [typed.session.claudeSessionId] : []);
       return typed;
     });
-    return c.json({ session } satisfies ChatPromptResponse);
+    return c.json(sent satisfies ChatPromptResponse);
+  });
+
+  // A queued message taken back before Claude reads it. The Agent SDK reads one almost at once,
+  // so the daemon mostly refuses, in words.
+  app.delete('/api/hosted-sessions/:id/chat/queued/:uuid', async (c) => {
+    const uuid = c.req.param('uuid');
+    if (!REQUEST_ID.test(uuid)) return c.json({ error: 'no such message' }, 404);
+    const row = findHosted(db, c.req.param('id'));
+    if (hasTerminal(row)) return c.json({ error: QUEUE_NEEDS_SDK }, 409);
+    const back = await sdkCall(call('sdkWithdraw', { id: row.id, uuid }, opts));
+    if (!back.ok) return c.json({ error: back.why }, 409);
+    return c.json({ withdrawn: true } satisfies ChatWithdrawResponse);
   });
 
   // A file attached in the box: kept under the data folder, named by the server, checked on its
@@ -506,7 +567,7 @@ export function chatBridgeRoutes(
     return c.json({ removed: removeAttachment(row.id, c.req.param('name')) });
   });
 
-  // Stop: Esc, as in the terminal.
+  // Stop: Esc, as in the terminal; the daemon interrupts the turn of one without.
   app.post('/api/hosted-sessions/:id/chat/stop', async (c) => {
     const row = findHosted(db, c.req.param('id'));
     if (row.state !== 'running') return c.json({ error: 'The session is not running.' }, 409);
@@ -515,10 +576,11 @@ export function chatBridgeRoutes(
   });
 
   // A screen of Claude Code's own that the session shows in place of its input box, which the
-  // chat cannot draw: its name, its keys, whether Esc leaves it (src/core/screen-dialog.ts).
+  // chat cannot draw: its name, its keys, whether Esc leaves it (src/core/screen-dialog.ts). One
+  // without a terminal shows none, and has no box of its own below.
   app.get('/api/hosted-sessions/:id/chat/screen', async (c) => {
     const row = findHosted(db, c.req.param('id'));
-    if (row.state !== 'running') {
+    if (row.state !== 'running' || !hasTerminal(row)) {
       return c.json({ dialog: null, at: Date.now() } satisfies ChatScreenResponse);
     }
     const read = await call('read', { id: row.id }, opts);
@@ -531,7 +593,7 @@ export function chatBridgeRoutes(
   // What is typed in Claude Code's own input box and not sent (the daemon reads its screen).
   app.get('/api/hosted-sessions/:id/chat/draft', async (c) => {
     const row = findHosted(db, c.req.param('id'));
-    if (row.state !== 'running' || !liveRecordOf(row, readLive())) {
+    if (row.state !== 'running' || !hasTerminal(row) || !liveRecordOf(row, readLive())) {
       return c.json({ draft: null } satisfies ChatDraftResponse);
     }
     const read = await call('read', { id: row.id }, opts);
@@ -543,7 +605,7 @@ export function chatBridgeRoutes(
   // there, or the owner moves what they typed in the terminal).
   app.post('/api/hosted-sessions/:id/chat/draft/take', async (c) => {
     const row = findHosted(db, c.req.param('id'));
-    if (row.state !== 'running' || !liveRecordOf(row, readLive())) {
+    if (row.state !== 'running' || !hasTerminal(row) || !liveRecordOf(row, readLive())) {
       return c.json({ draft: null, cleared: true } satisfies ChatDraftTakeResponse);
     }
     const taken = await takeDraft({
@@ -559,7 +621,7 @@ export function chatBridgeRoutes(
   // Not this prompt: it waits for a person, whatever the setting (Don't accept on its card).
   app.post('/api/hosted-sessions/chat/requests/:request/keep', (c) => {
     const id = c.req.param('request');
-    if (!/^r[0-9a-z]{1,40}$/.test(id)) return c.json({ error: 'no such request' }, 404);
+    if (!REQUEST_ID.test(id)) return c.json({ error: 'no such request' }, 404);
     return c.json({ kept: live.keep(id) });
   });
 
@@ -620,11 +682,11 @@ export function chatBridgeRoutes(
     const id = c.req.param('request');
     const input = await body(c.req.raw);
     const answer = input.answer;
-    if (!/^r[0-9a-z]{1,40}$/.test(id) || !answer || typeof answer !== 'object') {
+    if (!REQUEST_ID.test(id) || !answer || typeof answer !== 'object') {
       return c.json({ error: 'expected { answer }' }, 400);
     }
     try {
-      const result = live.answer(id, answer as ChatAnswer);
+      const result = await live.respond(id, answer as ChatAnswer);
       return c.json(result satisfies ChatAnswerResponse);
     } catch (error) {
       if (error instanceof ChatAnswerError) return c.json({ error: error.message }, error.status);

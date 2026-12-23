@@ -89,6 +89,7 @@ export const LINE_FACTS = [
   'answers',
   'wake',
   'routine',
+  'kind',
   'slot',
   'marks',
   'heavy',

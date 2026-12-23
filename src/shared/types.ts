@@ -4549,6 +4549,158 @@ export interface HostedSdkState {
   error?: string | null;
 }
 
+// The contract of a session run through the Agent SDK, between the session daemon, the server and
+// the page (docs/sessions.md, "The contract"). The calls and the attach view that carry these
+// shapes are in src/daemon/protocol.ts. All of it is JSON; what the SDK types itself is `unknown`
+// here, so that the page needs none of the SDK's types.
+
+/**
+ * The whole live state, as the daemon tells an attached server. HostedSession.sdk, the row's
+ * field, is its subset: what a list needs. `mode` is the SDK's own word (`default`, where the
+ * start options say `manual`).
+ */
+export interface SdkState extends HostedSdkState {
+  mode: string | null;
+  model: string | null;
+  error: string | null;
+  /** Messages sent that Claude has not read yet. */
+  queued: number;
+  /** Those messages, the next one first; absent from a daemon that only counts them. */
+  queuedMessages?: SdkQueued[];
+  /** The Claude session's id; null until Claude Code said it. */
+  sessionId: string | null;
+  /** The `claude` process; null while none runs. */
+  pid: number | null;
+}
+
+/** A message sent to a session through the Agent SDK that Claude has not read yet. */
+export interface SdkQueued {
+  /** Its id, for sdkWithdraw (and in the transcript once read). */
+  uuid: string;
+  text: string;
+}
+
+/** One message of the SDK, as it came. */
+export interface SdkRelayed {
+  /**
+   * Counts from 1 for each session, through its sleeps, for as long as the daemon runs. A
+   * restarted daemon starts over: after a reconnect to one (Hello.startedAt differs) ask from 0.
+   */
+  seq: number;
+  /** When the daemon got it. */
+  at: number;
+  /** The SDKMessage, unchanged. */
+  message: unknown;
+}
+
+/**
+ * A request the daemon holds until it is answered: what the SDK's `canUseTool` was asked (tool),
+ * or an MCP server's question (elicitation). A key the SDK left undefined is absent. ChatRequest
+ * is the card the server makes of it.
+ */
+export interface SdkHeld {
+  requestId: string;
+  kind: 'tool' | 'elicitation';
+  /** elicitation: the MCP server's name. */
+  tool: string;
+  /** The tool's input as it came; elicitation: the SDK's ElicitationRequest. */
+  input: Record<string, unknown>;
+  /** When it reached the daemon; the wait before accepting it by itself counts from here. */
+  arrivedAt: number;
+  toolUseID?: string;
+  /** The SDK's PermissionUpdates; an "always" gives them back as they are. */
+  suggestions?: unknown[];
+  title?: string;
+  displayName?: string;
+  description?: string;
+  blockedPath?: string;
+  decisionReason?: string;
+  /** The subagent that asks; absent for the session itself. */
+  agentID?: string;
+  defaultToNo?: boolean;
+  suppressAlwaysAllowRule?: boolean;
+  matchedAskRule?: { source: string; toolName: string; ruleContent?: string };
+  /** Only a person may answer it. The SDK passes it, though its types leave it out. */
+  requiresUserInteraction?: boolean;
+  /** Whatever else the SDK passed (`mcpServer`, a key newer than this build), by its own name. */
+  extra?: Record<string, unknown>;
+}
+
+/**
+ * The answer to a held request: for a tool the SDK's PermissionResult, for an elicitation its
+ * ElicitationResult.
+ */
+export type SdkAnswerResult =
+  | {
+      behavior: 'allow';
+      /**
+       * Send it always, the input unchanged when nothing changed it: older Claude Code refuses an
+       * allow without it. The daemon puts the held input in when it is absent.
+       */
+      updatedInput?: Record<string, unknown>;
+      /** From SdkHeld.suggestions. */
+      updatedPermissions?: unknown[];
+    }
+  | {
+      behavior: 'deny';
+      message: string;
+      /** Stop the turn too. */
+      interrupt?: boolean;
+    }
+  | { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, unknown> };
+
+/**
+ * How a held request ended. answered: by sdkAnswer, from any server; cancelled: the SDK withdrew
+ * it (the turn was interrupted); lost: Claude ended or was stopped with it unanswered.
+ */
+export type SdkSettledHow = 'answered' | 'cancelled' | 'lost';
+
+/** What sdkControl may call on the running session, each with its arguments in the SDK's order. */
+export interface SdkControlArgs {
+  /** Stops the turn; held requests are cancelled, queued messages still run. */
+  interrupt: [];
+  /** The SDK's own word: `default`, not `manual`. */
+  setPermissionMode: [mode: string];
+  /** Null: Claude Code's default. */
+  setModel: [model: string | null];
+  /** A background task's id. */
+  stopTask: [taskId: string];
+  supportedCommands: [];
+  getContextUsage: [];
+}
+
+export type SdkControlMethod = keyof SdkControlArgs;
+
+/** One sdkControl call: a method with its own arguments. */
+export type SdkControlCall = {
+  [M in SdkControlMethod]: { method: M; args: SdkControlArgs[M] };
+}[SdkControlMethod];
+
+/** A part of a message sent to Claude, as the Messages API takes it. */
+export type SdkContentBlock =
+  | { type: 'text'; text: string }
+  | {
+      type: 'image';
+      source: {
+        type: 'base64';
+        media_type: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp';
+        data: string;
+      };
+    };
+
+/** next: read in the running turn, after its tool calls, else in the next; now: interrupts it. */
+export type SdkPriority = 'now' | 'next';
+
+/** What an attach with `view: 'sdk'` streams, beside `attached`, `state`, `exit` and `removed`. */
+export type SdkFrame =
+  | ({ t: 'sdk' } & SdkRelayed)
+  | { t: 'sdk-request'; request: SdkHeld }
+  /** Sent to every viewer, the one that answered included. `why`: in words, when not answered. */
+  | { t: 'sdk-settled'; requestId: string; how: SdkSettledHow; why?: string }
+  | { t: 'sdk-state'; state: SdkState }
+  /** Messages are missing here: the ring no longer holds what was asked. Read the transcript. */
+  | { t: 'sdk-gap' };
+
 /** `claude --permission-mode`'s modes (src/shared/start-options.ts). */
 export type StartPermissionMode =
   | 'manual'
@@ -4888,8 +5040,10 @@ export interface HostedSessionCreate {
   /** A Claude session id to resume. */
   resume?: string | null;
   /**
-   * What the session runs in; absent: a terminal. 'chat' is refused (409) while the setting
-   * sdkSessions is off or the session daemon cannot run it; an older server ignores it.
+   * What the session runs in; absent: the setting startBacking, or a terminal where that cannot
+   * run now. 'chat' is refused (409) while the setting sdkSessions is off, the session daemon
+   * cannot run it, the folder is not trusted yet or the permission mode is bypassPermissions; an
+   * older server ignores it.
    */
   backing?: HostedBacking;
   /**
@@ -7407,7 +7561,8 @@ export interface InboxChangeResponse {
 //   GET /api/sessions/:id/conversation/image?at=POS&n=N[&call=ID]   an image a line holds
 //   GET /api/sessions/:id/chat/events                 server-sent `live` events (ChatLive)
 // Writes, on the terminal bridge (the terminal token, src/server/terminals.ts):
-//   POST /api/hosted-sessions/:id/chat/prompt {text, sendId?}  typed into the session as a prompt (ChatPromptRequest)
+//   POST /api/hosted-sessions/:id/chat/prompt {text, sendId?, now?}  typed into the session as a prompt (ChatPromptRequest)
+//   DELETE /api/hosted-sessions/:id/chat/queued/:uuid a queued message taken back, Agent SDK only (ChatWithdrawResponse); 409 when Claude read it already
 //   POST /api/hosted-sessions/:id/chat/stop           Esc
 //   POST /api/hosted-sessions/:id/chat/attachments    a file's bytes (X-Vitrine-Name: its name) -> 201 ChatAttachment; 413 too big, 415 not kept
 //   DELETE /api/hosted-sessions/:id/chat/attachments/:name   taken out of the box before sending
@@ -7714,8 +7869,11 @@ export interface ChatLiveCall {
   /** The tool use's id, the same as in the transcript. */
   id: string;
   tool: string;
-  /** writing: its input still comes; running; done and failed: its result came. */
-  state: 'writing' | 'running' | 'done' | 'failed';
+  /**
+   * writing: its input still comes; running; done and failed: its result came; denied: it was
+   * refused (by the owner, or by a rule) and never ran.
+   */
+  state: 'writing' | 'running' | 'done' | 'failed' | 'denied';
   /** writing: the start of its input as it comes, JSON not yet whole; else null. */
   input: string | null;
   /** One line once the input is whole: the command, the file, the address. */
@@ -7760,6 +7918,10 @@ export interface ChatLiveSdk {
   commands: string[];
   /** Requests waiting on the owner, the one in `request` included. */
   pending: number;
+  /** How many messages sent wait to be read; absent while the daemon has not said. */
+  queuedCount?: number;
+  /** Those messages, the next one first; absent when the daemon only counts them. */
+  queued?: SdkQueued[];
 }
 
 /** What a session does now, from its hooks; pushed as `live` events. */
@@ -7849,6 +8011,8 @@ export interface ChatAnswerResponse {
 
 export interface ChatPromptResponse {
   session: HostedSession;
+  /** With `now`: the message's id, in the transcript too. */
+  uuid?: string;
 }
 
 /** The body of POST .../chat/prompt. */
@@ -7860,6 +8024,17 @@ export interface ChatPromptRequest {
    * was. Absent (an older page): typed every time.
    */
   sendId?: string | null;
+  /**
+   * Send now: the message interrupts the running turn instead of waiting for its place in it.
+   * Only a session through the Agent SDK takes it (409 for one in a terminal). An older server
+   * ignores it.
+   */
+  now?: boolean;
+}
+
+/** DELETE /api/hosted-sessions/:id/chat/queued/:uuid: a queued message taken back. */
+export interface ChatWithdrawResponse {
+  withdrawn: true;
 }
 
 export interface ChatDraftResponse {

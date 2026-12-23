@@ -6,7 +6,7 @@ order: 210
 keywords: [new session, start session, create session, launch claude, open claude, run claude, ticket, worktree, folder, first prompt, start options, permission mode, effort, trust folder, clone, github]
 ---
 
-Vitrine runs each session in its own terminal, which keeps running when you close the browser.
+Vitrine runs each session in its own terminal, which keeps running when you close the browser. It can also run one [without a terminal](run-without-a-terminal.md).
 
 ## Start one
 
@@ -29,7 +29,7 @@ With a ticket chosen and no first prompt typed, the session starts working on th
 
 **Start options**, closed under the fields, say how Claude Code starts: its permission mode, its effort and other folders it may work in. They come filled with your defaults from Settings, **Sessions** (**New sessions: permissions**, **New sessions: effort**, **New sessions: other folders**); a change here applies to this session only and is kept with it, every time it wakes.
 
-The first row, **Runs in**, shows only while **Sessions through the Agent SDK** is on (Settings, **Sessions**; off by default). **A terminal** is how every session runs now. **The Agent SDK** is greyed out until the session service can run it, and the line under the row says why.
+The first row, **Runs in**, shows only while **Sessions through the Agent SDK** is on (Settings, **Sessions**; off by default). **A terminal** is how sessions run unless you choose otherwise. **The Agent SDK** runs this one [without a terminal](run-without-a-terminal.md); while it is greyed out, the line under the row says why.
 
 ## A folder Claude Code has not seen
 

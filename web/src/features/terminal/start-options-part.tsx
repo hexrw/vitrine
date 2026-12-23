@@ -50,7 +50,7 @@ export function useStartOptions() {
     setBacking,
     /**
      * For the create's body: `startOptions` when the server said what the defaults are, and
-     * `backing` when it is not a terminal.
+     * `backing`, the kind the Runs in row shows, while there is that row.
      */
     request: (): { startOptions?: HostedStartOptions; backing?: HostedBacking } => {
       const record = startRequest(chosen, info);
@@ -62,8 +62,21 @@ export function useStartOptions() {
   };
 }
 
-export function StartOptionsPart({ state }: { state: ReturnType<typeof useStartOptions> }) {
+export function StartOptionsPart({
+  state,
+  refusal = null,
+}: {
+  state: ReturnType<typeof useStartOptions>;
+  /** Why the server refused what the Runs in row chose, in its words (kindRefusal). */
+  refusal?: string | null;
+}) {
   const [open, setOpen] = useState(false);
+  // Refused for the row: the part opens on it, and can be closed again.
+  const [refusedFor, setRefusedFor] = useState<string | null>(null);
+  if (refusal !== refusedFor) {
+    setRefusedFor(refusal);
+    if (refusal) setOpen(true);
+  }
   const base = useId();
   const { info, chosen, setChosen, runsIn, setBacking } = state;
   // An older server says nothing of start options: the part is not offered.
@@ -128,6 +141,15 @@ export function StartOptionsPart({ state }: { state: ReturnType<typeof useStartO
             {runsIn.note && (
               <p className="text-muted-foreground text-xs" data-testid="start-runs-in-note">
                 {runsIn.note}
+              </p>
+            )}
+            {refusal && runsIn.value === 'chat' && (
+              <p
+                role="alert"
+                className="text-destructive text-sm"
+                data-testid="start-runs-in-refused"
+              >
+                {refusal}
               </p>
             )}
           </div>

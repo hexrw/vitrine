@@ -127,7 +127,9 @@ The daemon part (the wake queue and `queueWake`, `draft` in `read`, `inputAt`, `
 
 ## The socket protocol
 
-`src/daemon/protocol.ts` has the frame format, the calls and the messages; the README's "The daemon's protocol" summarises them. A connection either makes calls (`hello`, `list`, `get`, `create`, `wake`, `queueWake`, `stop`, `remove`, `rename`, `reorder`, `send`, `prompt`, `read`) or attaches to one session and streams it. `hello` answers `features` (`wake-queue`, `restart-resume`, `draft`, `model`, `start-options`) from daemons that have them.
+`src/daemon/protocol.ts` has the frame format, the calls and the messages; the README's "The daemon's protocol" summarises them. A connection either makes calls (`hello`, `list`, `get`, `create`, `wake`, `queueWake`, `stop`, `remove`, `rename`, `reorder`, `send`, `prompt`, `read`, and those of [sessions through the Agent SDK](#the-contract)) or attaches to one session and streams it. `hello` answers `features` (`wake-queue`, `restart-resume`, `draft`, `model`, `start-options`, `sdk`) from daemons that have them.
+
+`prompt` writes the text into the terminal, waits 150 ms or more and writes Enter. Prompts to one terminal go one after another, the next also when one was refused (`#typing` in `daemon.ts`): two sent at once would otherwise reach Claude as one.
 
 `create` takes an optional `model`: that start runs `claude --model <name>`, which Claude Code applies to the one process and never writes to its settings; a later wake starts with the default again. Typing `/model` in a session instead saves the choice as the default for every new session on the machine. A daemon without the `model` feature would ignore the field and start the default model, so the callers (`vitrine session new --model`, `model` on `POST /api/hosted-sessions`) ask `hello` first and refuse with words saying the daemon needs a restart (`modelRefusal` in `src/daemon/protocol.ts`, which also refuses a name `claude --model` would not take).
 
@@ -191,18 +193,107 @@ How Claude Code starts for a session, beyond its folder, first prompt and model:
 
 Tests: `tests/start-options.test.ts` (the registry, the arguments, the checks, the rules), `tests/start-options-daemon.test.ts` (the daemon with the fake claude), `tests/start-options-routes.test.ts` (the create route and the endpoint), `tests/session-cli.test.ts` (the flags), `tests/model.test.ts` (migration 48), `web/src/lib/start-options.test.ts`, and a case each in `tests/e2e/new-session.e2e.ts` and `tests/e2e/settings.e2e.ts`.
 
-## Sessions through the Agent SDK (groundwork)
+## Sessions through the Agent SDK
 
-A second kind of hosted session is prepared: Claude Code run through the Agent SDK, with no terminal, worked with in the chat. The session daemon does not run it yet, so no session can be of this kind; what is there is what the rest will use.
+A second kind of hosted session: Claude Code run through the Agent SDK, with no terminal, worked with in the chat. The session daemon runs it ("In the daemon" below).
 
-- **Stored** as `hosted_sessions.backing`: `terminal`, or `chat` for this kind. The column is as old as the table, and nothing writes `chat`. The fields such a session adds to the contract (`HostedSession.sdk`, `CreateParams.backing`, the chat's `source` and `sdk`) are optional and absent today.
-- **Settings**, Sessions: `sdkSessions` (off) offers the kind, and `startBacking` (`terminal`) is what a new session runs in unless chosen otherwise. Both are Mac-only and `helper: 'never'`, as the start options' defaults are. `startBacking` is only told to the dialog; no start reads it.
-- **The refusal.** `POST /api/hosted-sessions` takes `backing`. `chat` is refused (409) in words: that `sdkSessions` is off; that this build's daemon cannot run the kind (its `FEATURES` lack `sdk`, so a restart would not help); or, in a build whose daemon can, the restart words while the running one is older (`backingRefusal` in `src/daemon/protocol.ts`). `GET /api/hosted-sessions/start-options` says the same as `sdk: { applies, why, startBacking }`.
+- **Stored** as `hosted_sessions.backing`: `terminal`, or `chat` for this kind, written by a `create` with `backing: 'chat'`. The fields such a session adds to the contract (`HostedSession.sdk`, `CreateParams.backing`, the chat's `source` and `sdk`) are optional: older daemons and servers leave them out.
+- **Settings**, Sessions: `sdkSessions` (off) offers the kind, and `startBacking` (`terminal`) is what a new session runs in unless chosen otherwise. Both are Mac-only and `helper: 'never'`, as the start options' defaults are. `startBacking` holds for every start that names no kind (below, "The server").
+- **The refusal.** `POST /api/hosted-sessions` takes `backing`. `chat` is refused (409) in words: that `sdkSessions` is off, or, while the running daemon is an older one whose `hello` lacks the feature `sdk`, that it needs a restart (`backingRefusal` in `src/daemon/protocol.ts`; a build whose own `FEATURES` lack it says that instead, since a restart would not help). `GET /api/hosted-sessions/start-options` says the same as `sdk: { applies, why, startBacking }`.
 - **The dialog.** With `sdkSessions` on, the Start options part starts with a row, Runs in: A terminal, or The Agent SDK, disabled with the reason under the row while it does not apply (`backingRow` in `web/src/lib/start-options.ts`). With it off there is no row.
-- **The SDK's options** for such a session come from one pure function, `src/core/agent/session-options.ts`, that nothing calls yet. The session loads what `claude` in a terminal loads (the user's, the project's and the local settings, CLAUDE.md, skills, plugins, MCP servers); the environment is the child's whole environment, `$VITRINE_TERMINAL` included; the permission mode is always named (`manual` is the SDK's `default`), since Claude Code would otherwise pick one that may not ask. `bypassPermissions` is refused.
+- **The SDK's options** for such a session come from one pure function, `src/core/agent/session-options.ts`. The session loads what `claude` in a terminal loads (the user's, the project's and the local settings, CLAUDE.md, skills, plugins, MCP servers); the environment is the child's whole environment, `$VITRINE_TERMINAL` included; the permission mode is always named (`manual` is the SDK's `default`), since Claude Code would otherwise pick one that may not ask. `bypassPermissions` is refused.
 - **The chat's side** is in [chat.md](chat.md#a-session-through-the-agent-sdk).
 
-Tests: `tests/session-options.test.ts`, and cases in `tests/start-options.test.ts` (the refusal, the settings), `tests/start-options-routes.test.ts` (the create, the endpoint) and `web/src/lib/start-options.test.ts` (the row).
+### The contract
+
+Daemons with the feature `sdk` answer these calls and send these frames. The calls are in `src/daemon/protocol.ts`, the shapes in `src/shared/types.ts` (`SdkState`, `SdkHeld`, `SdkRelayed`, `SdkFrame`), where the web app reads them too.
+
+| Call | Does | Refuses, in words |
+|---|---|---|
+| `sdkPending` | The requests held, the newest `seq` and the state, for a server that comes later | |
+| `sdkAnswer` | Answers a held request with the SDK's own result | Not held any more; an answer of the other kind |
+| `sdkControl` | `interrupt`, `setPermissionMode`, `setModel`, `stopTask`, `supportedCommands`, `getContextUsage` | Not running; Claude Code refused; a mode the session may not take |
+| `sdkSend` | Sends blocks (images), or a message with a priority; plain text stays with `prompt` | Could not start; no content |
+| `sdkWithdraw` | Takes back a queued message | Read already |
+| `sdkSince` | The messages after a `seq`, with `gap` when some are gone | |
+| `switchBacking` | Moves a session between the two kinds. Not built: it answers `ok: false` with "Not built yet." | |
+
+| Frame, to an attach with `view: 'sdk'` | Says |
+|---|---|
+| `sdk` | One message of the SDK, unchanged, with its `seq` and time |
+| `sdk-request` | A request is held |
+| `sdk-settled` | It ended: `answered`, `cancelled` (the turn was interrupted) or `lost` (Claude ended) |
+| `sdk-state` | The live state; `HostedSession.sdk` is its subset |
+| `sdk-gap` | Messages are missing: read the transcript |
+
+Who answers what when the builds or the kinds do not match:
+
+| Asked | Answer |
+|---|---|
+| An older daemon, any of these calls | `unknown method`; the server asks `hello` for `sdk` first (`backingRefusal`) |
+| An older daemon, an attach with the view | It ignores the view and streams a terminal, so the server asks `hello` first here too |
+| A session through the SDK: an attach without the view, `resize`, keys, `send` | Refused with `SDK_NO_TERMINAL`; a lone Esc through `send` interrupts the turn |
+| A session in a terminal: the calls (`switchBacking` aside), the view | Refused: 409, or an error frame |
+
+### The server
+
+What the web server does with a daemon that announces `sdk`. With any other it asks nothing more than `hello`, and an `unknown method` for one of the calls is the restart words with a 409.
+
+- **What a new session runs in** is decided in one place, `startKind` (`src/server/start-kind.ts`), for `POST /api/hosted-sessions`, `vitrine session new`, the master's `start_session`, a routine's run and a wake-up "fresh". Asked for by name (`backing: 'chat'`, `--sdk`), the Agent SDK is started or refused in words. Left to the setting `startBacking`, it is started where it can run and a terminal otherwise: the setting refuses nothing. A page that offers the choice sends `backing: 'terminal'` for a terminal.
+- **The trust rule.** The SDK never asks whether to trust a folder and runs the folder's own hooks and MCP servers at once. So a start through it needs a folder Claude Code trusts already: `folderTrusted` (`src/core/folder-trust.ts`) reads `projects["<path>"].hasTrustDialogAccepted` in Claude Code's `.claude.json` and never writes that file. It covers what Claude Code's trust covers: a git repository by its root, a worktree by its main checkout's root (when that checkout lists it: a `.git` file alone proves nothing), and outside a repository the folder and those inside it. A repository inside a trusted folder is not covered. A record that cannot be read counts as not trusted. The first session in a folder starts in a terminal, where Claude Code asks.
+- **One subscription per running session**, however many pages are open (`SdkSessions` in `src/server/sdk-sessions.ts`). The records say which sessions run (read once a second). For each the server asks `hello`, `sdkPending` and `sdkSince` from the last `seq` it read (0 at its own start, and after the daemon restarted), then attaches with the view `sdk`. A connection that ends is made again after a wait that doubles from 0.5 s to 5 s. After a gap it keeps what it has; the transcript has the rest.
+- **What it feeds** is the chat's live state ([chat.md](chat.md#a-session-through-the-agent-sdk)), at most one `live` event per session in 50 ms, the last one always.
+- **Needing the owner.** While a request is held, the session reads as waiting on the owner everywhere a terminal's does: `followLive` lays it over what `readLive` reads from Claude's live files, which To do, the board, the scheduler and the master read, and `withSdkStatus` (`src/core/hosted.ts`) does the same to the daemon's list from its `sdk` field. The sweep for idle sleep leaves a session alone while it works, waits or has background tasks. Its `viewers` are always 0: the daemon could only count the server's own subscription.
+
+What is refused, or answered without a screen:
+
+| Asked of a session through the SDK | Answer |
+|---|---|
+| A start with `sdkSessions` off, or a daemon that cannot | `SDK_OFF`, `SDK_NOT_YET`, `RESTART_FIRST` (409) |
+| A start with `bypassPermissions` | `SDK_NO_BYPASS` (409) |
+| A start in a folder not trusted yet | `SDK_NOT_TRUSTED` (409) |
+| The terminal's WebSocket; `vitrine session attach`; `vitrine session keys`, but for a lone `esc` | `SDK_NO_TERMINAL` (409, or exit status 1) |
+| `chat/screen`, `chat/draft`, `chat/draft/take`, `GET .../dialogs/:session` | Nothing there, and the daemon is not asked |
+| `vitrine session read` | Claude's last reply |
+
+`vitrine session new --sdk` and `--terminal` are the owner's to choose, as the start options: refused inside a Claude Code session. `vitrine session list` shows each session's kind.
+
+Tests: `tests/sdk-sessions-server.test.ts` (the subscription, cards, accepting by itself, To do), `tests/sdk-routes.test.ts` (starts, refusals, Send now, the command's flags, the trust reader), both on the fake daemon of `tests/sdk-daemon-fake.ts`.
+
+### The runtime
+
+`src/daemon/sdk.ts` holds `SdkRuntime`, one for each running session of this kind. It gets everything from outside (the options, the first prompt, the SDK's loader, a clock, callbacks) and touches no store and no socket.
+
+- **It owns** one `query()` in streaming input mode for the session's whole life and the `claude` child under it, whose pid it knows because it starts it itself (`spawnClaudeCodeProcess`). To the options it adds only its own callbacks and abort, `includePartialMessages` and `perTaskStopAffordance` (without the second, an interrupt kills background tasks).
+- **Prompts** are text or content blocks. One pushed while a turn runs goes as `next` (read in the same turn once its tool calls finish, else the next turn); `now` interrupts and goes first. A prompt can be withdrawn until the SDK reads it, and the SDK reads each as soon as it can, so that is a short while: what the CLI holds in its own queue is out of reach.
+- **The ring.** Every message goes out unchanged with a running number, and the last ones are kept, by count and by bytes (`RING_COUNT`, `RING_BYTES`). A server that attaches later asks for what came after a number; `gap` says that some of it is gone, so it reads the transcript.
+- **Held requests.** A `canUseTool` call or an MCP server's elicitation waits, with everything the SDK said of it, until it is answered; there is no time limit, and several can wait at once. An answer is checked for its shape only, and an allow always carries an input. A request Claude Code withdraws (an interrupt) is `cancelled`, one the session's end cuts off is `lost` and its call denied; a late answer is refused with the reason.
+- **Controls** are a whitelist (`CONTROLS`): `interrupt`, `setPermissionMode`, `setModel`, `stopTask`, `supportedCommands`, `getContextUsage`. Any other method of the query is refused, and so is `bypassPermissions`. An interrupt with no turn running does nothing and says so.
+- **State**: whether a turn runs (until a `result` with no prompts left in the CLI's queue), the requests waiting, the mode and model (an `init` comes with every turn, not once a session), the Claude session's id, the last error, the pid, the last finished text.
+- **Stopping** ends the input and waits (`CLOSE_MS`), then aborts (`ABORT_MS`), then sends SIGKILL to its own child (`KILL_MS`). It does not interrupt a running turn first: the SDK would let that turn go on until the deadline, so a caller interrupts before it closes.
+- **What fails stays in it.** An SDK that throws or ends by itself, a child that dies and a callback that throws all end in one `onExit` (`closed`, `failed` or `died`, with the words), never in an unhandled rejection, which would take every other session down with the daemon.
+
+### In the daemon
+
+`src/daemon/sdk-sessions.ts` holds the runtimes and all the daemon does for this kind; `daemon.ts` asks for the record's `backing` first wherever a method needs a terminal, and makes none for such a record.
+
+**Life cycle.** The same as a terminal's, by the same means.
+
+- **A start** goes through the wake queue. The environment and the `claude` are found as for a terminal ("How a terminal starts"), with two differences: when the login shell's environment cannot be read the start is refused, since there is no shell to fall back on, and a `GPG_TTY` that names no terminal is left out (`planSdk` in `launch.ts`). A Claude Code older than `MIN_CLAUDE` is refused; one that does not say its version is let through. With a Claude session id on the record it resumes it. A start that is refused leaves the record as it was.
+- **Running** means its query is open, between turns too. The record's `pid` is the SDK's `claude`, so the check for a session running elsewhere, the SessionStart hook's report and rule B's look at its child processes work as for a terminal. Its `claude_session_id` follows the runtime's (`init`), also after `/clear`.
+- **Stop** interrupts a running turn, then closes the query. The record is written as a terminal's: `exited` with `stopped`, `crashed` for an end nobody asked for, `sleeping` when the daemon itself stops. A turn that runs is `busy` in `lifecycle.json`, a held request included, so rule C, "Interrupted while working" and Continue apply.
+- **The daemon's end** closes every session, 4 s for all of them (`SHUTDOWN_MS`), then kills the child of any that is left: none outlives the daemon.
+- **A restart of the daemon** forgets the messages kept and the requests held; the numbers start over.
+
+**What it does now.** `status` is `waiting` while a request is held, `busy` while a turn runs or a prompt is not read yet, else `idle`; Claude's live file is not asked. Rule B in the server reads that, `draft: null` and the background work as for a terminal; `sdk.background` is what Claude Code last said of its background tasks. A held request raises "needs you", the end of a long turn "finished".
+
+**The calls every session has.** `prompt` pushes the text with priority `next` and is refused while a request is held, unless forced. `read` answers the last reply. `send` takes a lone Esc, which interrupts. Anything else that needs a terminal is refused with `SDK_NO_TERMINAL`: other `send`s, an attach without the view, and in an attach with it a `resize` or typed bytes, which close it.
+
+**Attached servers.** Any number. A message goes to each as one frame; a connection that is behind loses messages and gets `sdk-gap` once it has caught up, and one that cannot be written to is dropped. A message larger than a frame may be is an `sdk-gap` too. An MCP server's question has no card yet, so it is declined at once and nobody is told.
+
+**What fails stays with its session.** A callback that throws is logged; a call that fails is that call's refusal, in words. The SDK itself runs in the daemon's process, so from the first session of this kind on a rejection or an error nobody handles is logged and the daemon goes on (`src/daemon/sdk-load.ts`). The SDK is loaded then too: a daemon that runs no such session never loads it.
+
+Tests: `tests/session-options.test.ts`, `tests/sdk-runtime.test.ts` (on the fake SDK of `tests/sdk-fake.ts`), `tests/sdk-sessions.test.ts` (the daemon's part, without a process), "a session through the Agent SDK" in `tests/session-daemon.test.ts` (a daemon process on `tests/fake-sdk-module.ts`), and cases in `tests/start-options.test.ts` (the refusal, the settings), `tests/start-options-routes.test.ts` (the create, the endpoint) and `web/src/lib/start-options.test.ts` (the row).
 
 ## The folder trust dialog
 

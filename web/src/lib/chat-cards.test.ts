@@ -1,6 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import type { AskedQuestion, ChatRequest, ChatRequestEnd } from '@shared/types';
-import { answersOf, autoSecondsLeft, cardState, endWords, suggestionWords } from './chat-cards';
+import {
+  answersOf,
+  autoSecondsLeft,
+  cardFoot,
+  cardHeading,
+  cardNotes,
+  cardState,
+  endedAnswered,
+  endWords,
+  goneWords,
+  suggestionWords,
+} from './chat-cards';
 
 const q = (question: string, multiSelect: boolean, labels: string[]): AskedQuestion => ({
   question,
@@ -142,5 +153,114 @@ describe('accepted by itself', () => {
     expect(endWords({ ...ended('r1', 'auto'), rule: 'edits', answer: { kind: 'allow' } })).toBe(
       'Accepted by itself: file edits and new files are accepted by themselves',
     );
+  });
+});
+
+describe('a request of the Agent SDK', () => {
+  const sdk = (over: Partial<ChatRequest> = {}): ChatRequest => ({
+    ...request('r1'),
+    source: 'sdk',
+    title: 'Claude wants to delete the build folder',
+    ...over,
+  });
+  const over = (
+    how: ChatRequestEnd['how'],
+    more: Partial<ChatRequestEnd> = {},
+  ): ChatRequestEnd => ({ ...ended('r1', how), source: 'sdk', ...more });
+
+  test('its heading is the server’s; a hook’s is made from the tool', () => {
+    expect(cardHeading(sdk())).toBe('Claude wants to delete the build folder');
+    expect(cardHeading(sdk({ title: null }))).toBe('Claude wants to run a command');
+    expect(cardHeading(request('r1'))).toBe('Claude wants to run a command');
+    expect(cardHeading({ ...request('r1'), kind: 'plan' })).toBe(
+      'Claude has a plan for you to approve',
+    );
+    const asked = { ...request('r1'), kind: 'question' as const, questions: [q('A?', false, [])] };
+    expect(cardHeading(asked)).toBe('Claude asks you');
+  });
+
+  test('what the SDK says of it, once each; nothing for a hook’s', () => {
+    expect(
+      cardNotes(
+        sdk({
+          description: 'Frees 200 MB',
+          decisionReason: 'The path is outside the project',
+          blockedPath: '/Users/me/old',
+          matchedAskRule: { source: 'userSettings', toolName: 'Bash', ruleContent: 'rm *' },
+        }),
+      ),
+    ).toEqual([
+      'Frees 200 MB',
+      'Why it asks: The path is outside the project',
+      'For the path /Users/me/old',
+      'Your own rule asks first: Bash(rm *)',
+    ]);
+    // Said on the card already: the command, or Claude's own description of it.
+    expect(
+      cardNotes(sdk({ detail: 'Clean up', description: 'Clean up', blockedPath: 'rm -rf build' })),
+    ).toEqual([]);
+    expect(cardNotes(sdk({ title: 'Bash: Clean up', description: 'Clean up' }))).toEqual([]);
+    expect(cardNotes(request('r1'))).toEqual([]);
+  });
+
+  test('the last line: 1 of N, never the terminal', () => {
+    expect(cardFoot(sdk(), 3)).toStartWith('1 of 3');
+    for (const pending of [undefined, 0, 1]) expect(cardFoot(sdk(), pending)).toBeNull();
+    expect(cardFoot(request('r1'), 3)).toContain('The terminal shows the same question');
+  });
+
+  test('how it ended, by how and why', () => {
+    const table: [ChatRequestEnd, string][] = [
+      [over('answered'), 'Allowed once'],
+      [
+        over('auto', { rule: 'edits', answer: { kind: 'allow' } }),
+        'Accepted by itself: file edits',
+      ],
+      // The server's words come first.
+      [over('elsewhere', { why: 'The turn was interrupted' }), 'The turn was interrupted'],
+      [over('elsewhere', { why: 'Answered on another page' }), 'Answered on another page'],
+      [over('lost', { why: 'The session was stopped' }), 'The session was stopped'],
+      // Without them, none that names a terminal or a time that ran out.
+      [over('elsewhere'), 'Answered on another page'],
+      [over('expired'), 'The turn was interrupted'],
+      [over('lost'), 'Cut off by a restart'],
+    ];
+    for (const [end, words] of table) {
+      expect(endWords(end)).toStartWith(words);
+      expect(endWords(end)).not.toMatch(/terminal|in time/);
+    }
+    // A hook's keep theirs.
+    expect(endWords(ended('r1', 'expired'))).toContain('the terminal still asks');
+    expect(endWords(ended('r1', 'lost'))).toBe('Vitrine restarted: answer in the terminal');
+  });
+
+  test('a check only for one that was answered', () => {
+    expect(endedAnswered(over('answered'))).toBe(true);
+    expect(endedAnswered(over('auto'))).toBe(true);
+    for (const how of ['elsewhere', 'expired', 'lost'] as const) {
+      expect(endedAnswered(over(how))).toBe(false);
+      expect(endedAnswered(ended('r1', how))).toBe(true);
+    }
+  });
+
+  test('answered too late: how it ended, else that Claude no longer waits', () => {
+    expect(goneWords(sdk(), over('lost'))).toBe('Cut off by a restart');
+    expect(goneWords(sdk(), null)).toBe('Claude no longer waits on this.');
+    expect(goneWords(request('r1'), over('lost'))).toBe('Already answered in the terminal.');
+  });
+
+  test('never lost: gone without a word, no card stays', () => {
+    expect(cardState(sdk(), { request: null, ended: null }, true)).toBeNull();
+    expect(cardState(sdk(), { request: null, ended: over('lost') }, true)).toEqual({
+      kind: 'ended',
+      ended: over('lost'),
+    });
+  });
+
+  test('one kept for a person has no countdown, whatever else it carries', () => {
+    const auto = { at: 10_000, rule: 'everything' as const };
+    expect(autoSecondsLeft(sdk({ auto }), 0)).toBe(10);
+    expect(autoSecondsLeft(sdk({ auto, autoNever: 'needs a deliberate answer' }), 0)).toBeNull();
+    expect(autoSecondsLeft(sdk(), 0)).toBeNull();
   });
 });

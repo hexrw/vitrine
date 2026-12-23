@@ -41,6 +41,7 @@ import { PHONE } from '@/lib/glossary';
 import { menuIn } from '@/lib/modes';
 import { displayTitle, resumeCommand } from '@/lib/names';
 import { keyHint, keyShortcut } from '@/lib/row-menu';
+import { noTerminal } from '@/lib/session-kind';
 import { type PageAction, pageMenu } from '@/lib/session-menu';
 import { type SessionView, viewEntries } from '@/lib/session-views';
 import { onMac } from '../shortcuts/keys-view';
@@ -287,7 +288,7 @@ export function SessionMenu({
           {hosted && (
             <SheetEntries<SessionView>
               heading={PHONE.views}
-              entries={viewEntries('overview', true)}
+              entries={viewEntries('overview', true, noTerminal(hosted))}
               run={(view) => {
                 if (view !== 'overview') panes.open(view);
               }}
