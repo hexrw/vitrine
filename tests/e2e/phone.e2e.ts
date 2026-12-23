@@ -277,6 +277,10 @@ async function middleOf(page: Page): Promise<{ x: number; y: number }> {
 
 /** A wheel turn, then a thumb's swipe up, at a point: whatever scrolls under it scrolls. */
 async function scrollAt(page: Page, at: { x: number; y: number }) {
+  // While a page's view transition runs, what is under the point is the document, not the page.
+  await expect
+    .poll(() => page.evaluate((p) => document.elementFromPoint(p.x, p.y)?.tagName, at))
+    .not.toBe('HTML');
   await page.mouse.move(at.x, at.y);
   await page.mouse.wheel(0, 600);
   const cdp = await page.context().newCDPSession(page);
