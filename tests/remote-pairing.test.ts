@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { createDevice, deviceActions } from '../src/core/devices.ts';
 import { listInbox } from '../src/core/inbox.ts';
+import { listenPort } from '../src/core/paths.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { DEVICE_COOKIE } from '../src/server/gate.ts';
 import {
@@ -353,6 +354,8 @@ describe('pairing through the server, with remote access on (test only)', () => 
     expect(who.caller).toBe('device');
     expect(who.device?.name).toBe('iPhone, Safari');
     expect(who.macOnlySettings).toContain('autoAccept');
+    // The page tells its own `localhost` links from another server's by it.
+    expect(who.port).toBe(listenPort());
     // Used once.
     expect((await remote('POST', '/api/remote/pair', null, { code })).status).toBe(403);
     const listed = (await (

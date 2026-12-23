@@ -2,6 +2,7 @@
 // draws when the page came in over HTTPS (main.tsx). A paired device sees the app in the simple
 // mode at phone width, never sends its terminal's size, and shows Mac-only rows read-only.
 import type { RemoteWhoamiResponse } from '@shared/types';
+import { linkFor, type SeenLink, type Viewer } from '@/lib/files';
 
 let who: RemoteWhoamiResponse | null = null;
 
@@ -34,3 +35,25 @@ export const pairedDevice = (): RemoteWhoamiResponse['device'] => who?.device ??
 /** A setting a device may never change, on a device: shown read-only, "only on the Mac". */
 export const macOnlyHere = (key: string): boolean =>
   isPairedDevice() && (who?.macOnlySettings ?? []).includes(key);
+
+/** Where this page is read, for the links on it (lib/files.ts, linkFor). */
+export const viewer = (): Viewer => ({
+  remote: isPairedDevice(),
+  origin: window.location.origin,
+  port: who?.port ?? (Number(window.location.port) || null),
+});
+
+/** A link as this page's reader can use it; null when it is not http(s). */
+export const linkHere = (url: string | null | undefined): SeenLink | null => linkFor(url, viewer());
+
+/**
+ * Opens a link from code: in a new tab, or in place for a page of this Vitrine on a paired
+ * device. False when it opens only on the Mac (or is no link), and nothing was opened.
+ */
+export function openLink(url: string): boolean {
+  const link = linkHere(url);
+  if (!link?.href) return false;
+  if (link.own && isPairedDevice()) window.location.assign(link.href);
+  else window.open(link.href, '_blank', 'noopener,noreferrer');
+  return true;
+}

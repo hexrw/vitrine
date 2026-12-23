@@ -53,6 +53,10 @@ The terminal shows at the Mac's size, so you may need to scroll it or pinch to z
 - To do and the Inbox show each item the full width; answer in place as at the desk.
 - Swipe a row to the left to settle it: on To do **Mark done**, **Mark answered** or, once its session has ended, **Drop**; in the Inbox **Dismiss**. The strip beside the row says which, and turns to the accent colour when letting go will do it. **Undo** shows for 5 seconds after. While a session waits for a question's answer at that moment, the swipe shows the button and you tap it.
 
+## Links to the Mac
+
+Sessions often write addresses that start with `http://localhost`, which means the Mac. A link to one of Vitrine's own pages opens that page on the phone. Any other such address, such as a development server's, opens only on the Mac: the phone shows it as text, with "on the Mac" after it.
+
 ## Back after the screen was off
 
 When you come back to Vitrine after the phone's screen was off or you used another app, the page reconnects by itself and fetches what it missed; the terminal shows its screen afresh.

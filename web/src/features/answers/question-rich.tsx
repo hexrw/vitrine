@@ -7,6 +7,7 @@
 import type { QuestionAttachment } from '@shared/types';
 import { FileText } from 'lucide-react';
 import { useId, useState } from 'react';
+import { OutLink } from '@/components/out-link';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -26,6 +27,7 @@ import {
 } from '@/components/ui/table';
 import { DiagramDrawing } from '@/features/session/exhibits/diagram-exhibit';
 import Markdown from '@/features/session/insights/markdown';
+import { isHttpUrl } from '@/lib/files';
 import { QUESTION_CARD } from '@/lib/glossary-todo';
 import { type Drawable, drawable, folds } from '@/lib/question-card';
 import { cn } from '@/lib/utils';
@@ -161,6 +163,18 @@ function Attachment({ a }: { a: QuestionAttachment }) {
         </div>
       );
     case 'link':
+      // A session's page or a file of this Vitrine is not a link a session wrote.
+      if (isHttpUrl(d.href)) {
+        return (
+          <OutLink
+            url={d.href}
+            className="inline-flex w-fit min-w-0 max-w-full items-center gap-1.5 text-sm"
+          >
+            <FileText aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="min-w-0 truncate">{d.title}</span>
+          </OutLink>
+        );
+      }
       return (
         <a
           href={d.href}

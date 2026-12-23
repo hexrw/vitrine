@@ -4197,6 +4197,11 @@ export interface RemoteWhoamiResponse {
   device: { id: string; name: string; pairedAt: number } | null;
   /** The settings a device may never change: shown read-only on one, "only on the Mac". */
   macOnlySettings: string[];
+  /**
+   * The port the server listens on, on the Mac, for a paired device alone: a `localhost` link to
+   * it is this Vitrine's own page. Absent from an older server and for any other caller.
+   */
+  port?: number;
 }
 
 /** What kept the server busy in the last hour, as its log says it (src/server/load-log.ts). */

@@ -11,6 +11,7 @@ import { Link } from '@tanstack/react-router';
 import { Bot, Check, ChevronRight, CircleSlash, FoldVertical, ShieldCheck, X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { imageUrl, useSessionCalls } from '@/api/calls';
+import { OutLink } from '@/components/out-link';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
@@ -430,15 +431,9 @@ function Browser({
                 className="flex min-w-0 items-baseline gap-2 px-1 py-1 text-[0.8125rem]"
               >
                 {isHttpUrl(page.url) ? (
-                  <a
-                    href={page.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={page.url}
-                    className="min-w-0 flex-1 truncate"
-                  >
-                    {shortUrl(page.url)}
-                  </a>
+                  <OutLink url={page.url} title={page.url} className="flex min-w-0 flex-1 gap-1">
+                    <span className="truncate">{shortUrl(page.url)}</span>
+                  </OutLink>
                 ) : (
                   <span title={page.url} className="min-w-0 flex-1 truncate">
                     {shortUrl(page.url)}

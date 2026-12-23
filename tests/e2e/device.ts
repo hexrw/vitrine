@@ -1,0 +1,52 @@
+// A page as a paired device sees it. This server is reached over plain HTTP on this machine, never
+// through remote access's way in, so the page is given an HTTPS address of its own: every request
+// to it is answered here from the server under test, "who am I" as a paired device's, and the
+// event streams open and stay silent. The server still counts the caller as at the Mac, so what
+// it refuses a device is its own tests' (tests/gate.test.ts), or a test's own route here.
+import type { Page, Route } from '@playwright/test';
+import type { RemoteWhoamiResponse } from '../../src/shared/types.ts';
+
+export const DEVICE_ORIGIN = 'https://mac.example.ts.net';
+
+/** Every page opened after it on DEVICE_ORIGIN is a paired phone's; `baseURL` is the server's. */
+export async function asDevice(page: Page, baseURL: string | undefined): Promise<void> {
+  const server = new URL(baseURL ?? '').origin;
+  await page.addInitScript(() => {
+    class SilentStream extends EventTarget {
+      readyState = 0;
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      constructor() {
+        super();
+        setTimeout(() => {
+          if (this.readyState === 2) return;
+          this.readyState = 1;
+          this.onopen?.(new Event('open'));
+        });
+      }
+      close() {
+        this.readyState = 2;
+      }
+    }
+    window.EventSource = SilentStream as unknown as typeof EventSource;
+  });
+  await page.route(`${DEVICE_ORIGIN}/**`, async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === '/api/remote/whoami') {
+      return route.fulfill({
+        json: {
+          caller: 'device',
+          device: { id: 'd1', name: 'iPhone, Safari', pairedAt: Date.now() - 86_400_000 },
+          macOnlySettings: [],
+          port: Number(new URL(server).port),
+        } satisfies RemoteWhoamiResponse,
+      });
+    }
+    const response = await route.fetch({
+      url: `${server}${url.pathname}${url.search}`,
+      headers: { ...request.headers(), origin: server, referer: `${server}/` },
+    });
+    return route.fulfill({ response });
+  });
+}

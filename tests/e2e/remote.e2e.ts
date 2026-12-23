@@ -11,7 +11,10 @@ import type {
   ProjectsResponse,
   RemoteDevicesResponse,
   RemoteStatusResponse,
+  TodoResponse,
 } from '../../src/shared/types.ts';
+import { asDevice, DEVICE_ORIGIN } from './device.ts';
+import { ACTIONS, SESSIONS } from './fixture.ts';
 
 test('Remote access in Settings: off, the way in refusal and what to do, nothing to pair', async ({
   page,
@@ -157,4 +160,31 @@ test('A paired device in Settings: the session it opened last, and what it opene
   await expect(
     device.getByRole('listitem').filter({ hasText: 'Search notes (chat)' }),
   ).toBeVisible();
+});
+
+test('On a paired device a link to the Mac’s own Vitrine opens here; a dev server’s is text', async ({
+  page,
+  baseURL,
+}) => {
+  const own = `http://localhost:${new URL(baseURL ?? '').port}/s/${SESSIONS.checkout.id}`;
+  const dev = 'http://localhost:3000/cart';
+  await asDevice(page, baseURL);
+  // The two addresses are put on the seeded items here: the store is shared with other specs.
+  await page.route(`${DEVICE_ORIGIN}/api/todo?*`, async (route) => {
+    const { search } = new URL(route.request().url());
+    const answer = (await (await page.request.get(`/api/todo${search}`)).json()) as TodoResponse;
+    for (const { record } of answer.items) {
+      if (record.text === ACTIONS.cart.title) record.where = own;
+      if (record.text === ACTIONS.checkout.title) record.where = dev;
+    }
+    await route.fulfill({ json: answer });
+  });
+  await page.goto(`${DEVICE_ORIGIN}/todo`);
+  const item = (title: string) => page.locator('li[data-todo]').filter({ hasText: title });
+  await expect(item(ACTIONS.cart.title).getByRole('link', { name: own })).toHaveAttribute(
+    'href',
+    `${DEVICE_ORIGIN}/s/${SESSIONS.checkout.id}`,
+  );
+  await expect(item(ACTIONS.checkout.title)).toContainText(`${dev} (on the Mac)`);
+  await expect(item(ACTIONS.checkout.title).getByRole('link', { name: dev })).toHaveCount(0);
 });

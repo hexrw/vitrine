@@ -3,6 +3,7 @@ import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown'
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { CodeBlock } from '@/components/code-block';
+import { OutLink } from '@/components/out-link';
 import { languageOfTag } from '@/lib/code';
 import { hardBreaks } from '@/lib/conversation';
 import { isHttpUrl } from '@/lib/files';
@@ -36,15 +37,10 @@ function fenceOf(node: MdElement | undefined): { text: string; tag: string | nul
 }
 
 const components: Components = {
-  // Links leave the app in a new tab; anything that is not http(s) stays plain text.
+  // Links leave the app in a new tab, this Vitrine's own and the Mac's as OutLink says; anything
+  // that is not http(s) stays plain text.
   a: ({ href, children }) =>
-    isHttpUrl(href) ? (
-      <a href={href} target="_blank" rel="noopener noreferrer">
-        {children}
-      </a>
-    ) : (
-      <span>{children}</span>
-    ),
+    isHttpUrl(href) ? <OutLink url={href}>{children}</OutLink> : <span>{children}</span>,
   // Wide tables scroll inside their own frame, never the page.
   table: ({ children }) => (
     <div className="prose-table">

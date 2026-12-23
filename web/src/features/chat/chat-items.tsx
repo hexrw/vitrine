@@ -28,6 +28,7 @@ import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { attachmentUrl, conversationImageUrl, useConversation } from '@/api/chat';
 import { settingsQuery } from '@/api/queries';
 import { CodeBlock, CopyButton } from '@/components/code-block';
+import { OutLink } from '@/components/out-link';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { OwnerBubble } from '@/features/conversation/owner-bubble';
@@ -607,15 +608,14 @@ function CallDetails({
     case 'fetch':
       if (item.target && isHttpUrl(item.target)) {
         parts.push(
-          <a
+          <OutLink
             key="url"
-            href={item.target}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="justify-self-start text-[0.8125rem] underline decoration-foreground/30 underline-offset-2 [overflow-wrap:anywhere]"
+            url={item.target}
+            className="justify-self-start text-[0.8125rem] [overflow-wrap:anywhere]"
+            linkClassName="underline decoration-foreground/30 underline-offset-2"
           >
             {item.target}
-          </a>,
+          </OutLink>,
         );
       }
       parts.push(out);

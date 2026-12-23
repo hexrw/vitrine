@@ -1,5 +1,6 @@
 import type { ActivityResponse, LinkedPullRequest, TimelineEntry } from '@shared/types';
 import { type ReactNode, useState } from 'react';
+import { OutLink } from '@/components/out-link';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useNow } from '@/hooks/use-now';
@@ -239,14 +240,13 @@ export function ActivityPanel({
             render={(link) => (
               <li key={link.url} className={ROW}>
                 {isHttpUrl(link.url) ? (
-                  <a
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-w-0 flex-1 truncate no-underline hover:underline"
+                  <OutLink
+                    url={link.url}
+                    className="flex min-w-0 flex-1 gap-1"
+                    linkClassName="no-underline hover:underline"
                   >
-                    {link.url}
-                  </a>
+                    <span className="truncate">{link.url}</span>
+                  </OutLink>
                 ) : (
                   <span className="min-w-0 flex-1 truncate">{link.url}</span>
                 )}

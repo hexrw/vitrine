@@ -172,6 +172,27 @@ describe('a To do row’s menu', () => {
   });
 });
 
+describe('Open the link, by who reads it', () => {
+  const phone = { remote: true, origin: 'https://mac.example.ts.net', port: 4747 };
+  const mac = { remote: false, origin: 'http://localhost:4747', port: 4747 };
+  const offers = (where: string, viewer: typeof phone) =>
+    ids(
+      todoMenu(todo({ where }, 'h1'), {
+        view: 'open',
+        selected: false,
+        history: false,
+        busy: false,
+        viewer,
+      }),
+    ).includes('link');
+  test('a dev server’s address on the Mac is not offered on a paired device', () => {
+    expect(offers('http://localhost:3000/cart', phone)).toBe(false);
+    expect(offers('http://localhost:3000/cart', mac)).toBe(true);
+    expect(offers('http://localhost:4747/s/abc', phone)).toBe(true);
+    expect(offers('https://example.com/pull/7', phone)).toBe(true);
+  });
+});
+
 describe('an action item’s where as a link', () => {
   test('a web address alone, trimmed; words or several things are not one', () => {
     expect(whereLink(' https://example.com/pull/7 ')).toBe('https://example.com/pull/7');

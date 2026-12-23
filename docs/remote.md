@@ -86,7 +86,7 @@ An unpaired remote caller reaches the app's shell (the built UI's files), `GET /
 | `POST /api/remote/pair-code` | the same | `{code, expiresAt, now}`; 409 while off |
 | `GET /api/remote/devices` | the same | each device, with its latest writes |
 | `POST /api/remote/devices/:id/revoke` | the same | the devices after; 404 for no such live device |
-| `GET /api/remote/whoami` | anyone | who the gate says is asking, the device, the Mac-only settings |
+| `GET /api/remote/whoami` | anyone | who the gate says is asking; to a device also itself, the Mac-only settings and the server's port, by which the page knows its own `localhost` links |
 | `POST /api/remote/pair` `{code, name?}` | an unpaired remote caller | the device and its cookie; 403 wrong code, 409 paired already, 429 a wait before this caller's next try |
 | `POST /api/remote/forget` | a paired device | `{ok: true}`, the cookie removed |
 | `GET /api/settings/keep-awake` | anyone the gate lets in, a paired device too | what Keep this Mac awake does now ("While the Mac sleeps") |
