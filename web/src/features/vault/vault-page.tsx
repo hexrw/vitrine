@@ -453,7 +453,7 @@ function VaultOpen({
     <Frame
       actions={
         <div className="flex items-center gap-1.5">
-          <Button size="sm" onClick={openNew}>
+          <Button size="sm" variant="outline" onClick={openNew}>
             <Plus aria-hidden="true" />
             {NEW_ENTRY}
           </Button>

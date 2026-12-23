@@ -823,8 +823,8 @@
     --primary: var(--link);
   }
   /*
-   * A page's actions in the header are quiet buttons of one style (outline), a filled one only for
-   * the page's create action. One that is a link (a page, a project's GitHub) reads in the
+   * A page's actions in the header are quiet buttons of one style (outline), its create action
+   * too: the filled button in view is the column's New session. One that is a link (a page, a project's GitHub) reads in the
    * buttons' ink like its neighbours, not in the links' blue.
    */
   [data-app-header] a[data-variant]:not([data-variant="link"], [data-variant="default"]) {

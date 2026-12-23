@@ -11,6 +11,7 @@
 // from the modules it names.
 
 import type { SettingGroupId, SidebarItem } from '@shared/types';
+import type { ReminderAction } from './agenda';
 import type { MessageAction } from './branch';
 import type { ComposioAppAction } from './composio-apps';
 import type { InboxAction } from './inbox-menu';
@@ -200,6 +201,7 @@ export const MENUS: {
   page: Table<PageAction>;
   todo: Table<TodoAction>;
   inbox: Table<InboxAction>;
+  reminder: Table<ReminderAction>;
   composioApp: Table<ComposioAppAction>;
   prepared: Table<PreparedAction>;
   message: Table<MessageAction>;
@@ -322,6 +324,8 @@ export const MENUS: {
     copyDraft: 'both',
   },
   inbox: { open: 'both', go: 'both', read: 'both', dismiss: 'both', copy: 'both', mute: 'both' },
+  // A reminder's or an event's row: the Calendar's agenda, To do, a session's page.
+  reminder: { done: 'both', snooze: 'both', open: 'both', edit: 'both', cancel: 'both' },
   // A Composio app's row, in Settings' Composio group, which is Advanced mode's.
   composioApp: { reconnect: 'advanced', scope: 'advanced', mode: 'advanced', remove: 'advanced' },
   // A message of the chat.

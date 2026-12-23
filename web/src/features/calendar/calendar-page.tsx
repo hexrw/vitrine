@@ -199,7 +199,7 @@ export function CalendarPage() {
           >
             {REMINDERS.newEvent}
           </Button>
-          <Button size="sm" onClick={() => openRemind()}>
+          <Button size="sm" variant="outline" onClick={() => openRemind()}>
             {REMINDERS.remindMe}
           </Button>
         </div>

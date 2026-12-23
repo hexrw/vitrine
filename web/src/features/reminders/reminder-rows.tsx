@@ -1,11 +1,21 @@
 import { repeatWords, SNOOZE_CHOICES, snoozeUntil } from '@shared/repeat';
 import type { ReminderEntry, ReminderSnooze } from '@shared/types';
-import { Link } from '@tanstack/react-router';
-import { BellRing, CalendarClock } from 'lucide-react';
+import { useNavigate } from '@tanstack/react-router';
+import {
+  AlarmClock,
+  BellRing,
+  CalendarClock,
+  Check,
+  type LucideIcon,
+  Pencil,
+  SquareArrowOutUpRight,
+  X,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useReminderAction } from '@/api/reminders';
 import { DatePicker } from '@/components/date-picker';
+import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -24,10 +34,21 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toastFailure } from '@/features/errors/toast-failure';
-import { clockField, fromFields, reminderActions, toFields } from '@/lib/agenda';
+import { openLink } from '@/features/remote/caller';
+import { useMode } from '@/hooks/use-mode';
+import {
+  clockField,
+  fromFields,
+  type ReminderAction,
+  reminderActions,
+  toFields,
+} from '@/lib/agenda';
 import { clockTime } from '@/lib/format';
 import { whenLabel } from '@/lib/format-when';
+import { ROW_MENU } from '@/lib/glossary-menus';
 import { REMINDERS } from '@/lib/glossary-reminders';
+import { menuIn } from '@/lib/modes';
+import { reminderButtons, reminderMenu, SNOOZE_PICK } from '@/lib/reminder-menu';
 import { cn } from '@/lib/utils';
 import { openRemind } from './remind-store';
 
@@ -115,16 +136,30 @@ function PickTime({ entry, onClose }: { entry: ReminderEntry; onClose: () => voi
   );
 }
 
+const ICONS: Partial<Record<ReminderAction, LucideIcon>> = {
+  done: Check,
+  snooze: AlarmClock,
+  open: SquareArrowOutUpRight,
+  edit: Pencil,
+  cancel: X,
+};
+
 /**
- * One occurrence with its actions as buttons (Done, Snooze, Open, Edit, Cancel) and behind keys
- * on the focused row (D, S, E, Delete).
+ * One occurrence: Snooze as a button, Done beside it once it is due, every action in its menu (a
+ * right-click, the menu key, Shift+F10, a long press or its "more" button) and behind keys on the
+ * focused row (D, S, E, Delete).
  */
 export function ReminderRow({ entry: e, now }: { entry: ReminderEntry; now: number }) {
   const act = useReminderAction();
+  const navigate = useNavigate();
+  const modes = useMode();
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [picking, setPicking] = useState(false);
   const actions = reminderActions(e);
+  const buttons = reminderButtons(e);
   const row = useRef<HTMLLIElement>(null);
+  const menu = useRowMenu<ReminderEntry>((a, b) => a.id === b.id);
+  const triggers = menu.triggers(e);
   const run = (action: 'done' | 'cancel' | 'snooze', snooze?: ReminderSnooze) =>
     act.mutate(
       { id: e.id, action, snooze },
@@ -140,8 +175,26 @@ export function ReminderRow({ entry: e, now }: { entry: ReminderEntry; now: numb
         onError: (error) => toastFailure(REMINDERS.actions[action], error),
       },
     );
-  const onKey = (event: React.KeyboardEvent) => {
-    if (event.target !== row.current || event.metaKey || event.ctrlKey || event.altKey) return;
+  const open = () => {
+    const { hostedId, sessionId, url } = e.links;
+    if (hostedId) void navigate({ to: '/sessions/{-$id}', params: { id: hostedId } });
+    else if (sessionId) void navigate({ to: '/s/$id', params: { id: sessionId } });
+    else if (url) openLink(url);
+  };
+  const choose = (id: ReminderAction, arg?: string) => {
+    if (id === 'open') open();
+    else if (id === 'edit') openRemind({ edit: e });
+    else if (id !== 'snooze') run(id);
+    else if (arg === SNOOZE_PICK) setPicking(true);
+    else {
+      const choice = SNOOZE_CHOICES.find((c) => c === arg);
+      if (choice) run('snooze', { choice });
+    }
+  };
+  const onKey = (event: React.KeyboardEvent<HTMLElement>) => {
+    triggers.onKeyDown(event);
+    if (event.defaultPrevented || event.target !== row.current) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
     const key = event.key.toLowerCase();
     if (key === 'd' && actions.includes('done')) run('done');
     else if (key === 's' && actions.includes('snooze')) setSnoozeOpen(true);
@@ -152,105 +205,91 @@ export function ReminderRow({ entry: e, now }: { entry: ReminderEntry; now: numb
   };
   const Icon = e.kind === 'event' ? CalendarClock : BellRing;
   return (
-    <li
-      ref={row}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a row takes the focus for its keys (D, S, E, Delete)
-      tabIndex={0}
-      onKeyDown={onKey}
-      aria-keyshortcuts="D S E Delete"
-      data-reminder={e.reminderId}
-      data-reminder-state={e.state}
-      className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-5"
-    >
-      <Icon
-        aria-hidden
-        className={cn(
-          'size-4 shrink-0',
-          e.state === 'due' ? 'text-destructive' : 'text-muted-foreground',
-        )}
-      />
-      {/* A basis, so that where the actions do not fit beside it they go under it (a phone). */}
-      <div data-reminder-text="" className="min-w-0 flex-[1_1_15rem]">
-        <p className="break-words font-medium">{e.title}</p>
-        <p
+    <>
+      <li
+        ref={row}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a row takes the focus for its keys (D, S, E, Delete)
+        tabIndex={0}
+        {...triggers}
+        onKeyDown={onKey}
+        aria-keyshortcuts="D S E Delete"
+        data-reminder={e.reminderId}
+        data-reminder-state={e.state}
+        className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-5"
+      >
+        <Icon
+          aria-hidden
           className={cn(
-            'text-sm',
+            'size-4 shrink-0',
             e.state === 'due' ? 'text-destructive' : 'text-muted-foreground',
           )}
-        >
-          {facts(e, now)}
-        </p>
-        {e.notes && <p className="mt-1 break-words text-muted-foreground text-sm">{e.notes}</p>}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {actions.includes('done') && (
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={act.isPending}
-            onClick={() => run('done')}
+        />
+        {/* A basis, so that where the actions do not fit beside it they go under it (a phone). */}
+        <div data-reminder-text="" className="min-w-0 flex-[1_1_15rem]">
+          <p className="break-words font-medium">{e.title}</p>
+          <p
+            className={cn(
+              'text-sm',
+              e.state === 'due' ? 'text-destructive' : 'text-muted-foreground',
+            )}
           >
-            {REMINDERS.actions.done}
-          </Button>
+            {facts(e, now)}
+          </p>
+          {e.notes && <p className="mt-1 break-words text-muted-foreground text-sm">{e.notes}</p>}
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {buttons.includes('done') && (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={act.isPending}
+              onClick={() => run('done')}
+            >
+              {REMINDERS.actions.done}
+            </Button>
+          )}
+          {buttons.includes('snooze') && (
+            <DropdownMenu open={snoozeOpen} onOpenChange={setSnoozeOpen}>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="outline" disabled={act.isPending}>
+                  {REMINDERS.actions.snooze}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {SNOOZE_CHOICES.map((choice) =>
+                  snoozeUntil(choice, Date.now()) === null ? null : (
+                    <DropdownMenuItem key={choice} onSelect={() => run('snooze', { choice })}>
+                      {REMINDERS.snooze[choice]}
+                    </DropdownMenuItem>
+                  ),
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => setPicking(true)}>
+                  {REMINDERS.snooze.pick}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          <MoreButton
+            name={e.title}
+            expanded={menu.isOpenFor(e)}
+            onOpen={(button) => menu.openAt(e, button, 'button')}
+            className="pointer-coarse:size-11"
+          />
+        </div>
+      </li>
+      {/* Beside the row, not in it: their own clicks and keys are not the row's. */}
+      <RowMenu menu={menu} label={() => ROW_MENU.menuFor(e.title)}>
+        {() => (
+          <MenuEntries<ReminderAction>
+            entries={menuIn(reminderMenu(e, Date.now()), 'reminder', modes.ctx)}
+            run={choose}
+            icons={ICONS}
+          />
         )}
-        {actions.includes('snooze') && (
-          <DropdownMenu open={snoozeOpen} onOpenChange={setSnoozeOpen}>
-            <DropdownMenuTrigger asChild>
-              <Button size="sm" variant="outline" disabled={act.isPending}>
-                {REMINDERS.actions.snooze}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {SNOOZE_CHOICES.map((choice) =>
-                snoozeUntil(choice, Date.now()) === null ? null : (
-                  <DropdownMenuItem key={choice} onSelect={() => run('snooze', { choice })}>
-                    {REMINDERS.snooze[choice]}
-                  </DropdownMenuItem>
-                ),
-              )}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => setPicking(true)}>
-                {REMINDERS.snooze.pick}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-        {actions.includes('open') &&
-          (e.links.hostedId ? (
-            <Button size="sm" variant="ghost" asChild>
-              <Link to="/sessions/{-$id}" params={{ id: e.links.hostedId }}>
-                {REMINDERS.actions.open}
-              </Link>
-            </Button>
-          ) : e.links.sessionId ? (
-            <Button size="sm" variant="ghost" asChild>
-              <Link to="/s/$id" params={{ id: e.links.sessionId }}>
-                {REMINDERS.actions.open}
-              </Link>
-            </Button>
-          ) : e.links.url ? (
-            <Button size="sm" variant="ghost" asChild>
-              <a href={e.links.url} target="_blank" rel="noreferrer noopener">
-                {REMINDERS.actions.open}
-              </a>
-            </Button>
-          ) : null)}
-        <Button size="sm" variant="ghost" onClick={() => openRemind({ edit: e })}>
-          {REMINDERS.actions.edit}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-label={REMINDERS.cancelWhat(e)}
-          title={REMINDERS.cancelWhat(e)}
-          disabled={act.isPending}
-          onClick={() => run('cancel')}
-        >
-          {REMINDERS.actions.cancel}
-        </Button>
-      </div>
+      </RowMenu>
       {picking && <PickTime entry={e} onClose={() => setPicking(false)} />}
-    </li>
+    </>
   );
 }
 

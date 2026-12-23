@@ -41,6 +41,7 @@ import {
 } from './modes';
 import { moreEntries } from './phone';
 import { preparedMenu } from './prepared-prompts';
+import { reminderMenu } from './reminder-menu';
 import type { MenuEntry } from './row-menu';
 import { savedMenu } from './saved-prompts';
 import {
@@ -90,6 +91,7 @@ const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   pageMenu: 'page',
   todoMenu: 'todo',
   inboxMenu: 'inbox',
+  reminderMenu: 'reminder',
   cardMenu: 'card',
   skillMenu: 'skill',
   routineMenu: 'routine',
@@ -212,6 +214,17 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
         } as unknown as Parameters<typeof todoMenu>[0],
         { view, selected: false, history: false, busy: false } as Parameters<typeof todoMenu>[1],
       ),
+    ),
+  ),
+  reminder: withSubs(
+    reminderMenu(
+      {
+        kind: 'reminder',
+        state: 'due',
+        repeat: null,
+        links: { hostedId: 'h1', sessionId: 'c1', url: null },
+      } as unknown as Parameters<typeof reminderMenu>[0],
+      1,
     ),
   ),
   inbox: withSubs(

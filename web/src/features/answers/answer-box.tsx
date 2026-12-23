@@ -265,7 +265,9 @@ export function AnswerComposer({
             key={button.action}
             type="button"
             size="sm"
-            variant={button.primary ? 'default' : 'outline'}
+            // Filled once there is an answer to send, so a list of questions holds one filled
+            // button at most: the one being answered.
+            variant={button.primary && answer !== '' ? 'default' : 'outline'}
             title={button.hint}
             disabled={!ready}
             onClick={() => send(button)}

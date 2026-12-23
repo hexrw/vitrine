@@ -330,21 +330,21 @@ function Row({
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {path && n.about && (
-                    <Button size="sm" onClick={() => actions.go(n)}>
+                    <Button size="sm" variant="secondary" onClick={() => actions.go(n)}>
                       <SquareArrowOutUpRight aria-hidden="true" />
                       <span className="max-w-[16rem] truncate">{INBOX.goTo(n.about.label)}</span>
                     </Button>
                   )}
                   <Button
                     size="sm"
-                    variant="secondary"
+                    variant="ghost"
                     onClick={() => actions.read(n, n.readAt === null)}
                   >
                     {n.readAt ? <Mail aria-hidden="true" /> : <MailOpen aria-hidden="true" />}
                     {n.readAt ? INBOX.markUnread : INBOX.markRead}
                   </Button>
                   {dismissible && (
-                    <Button size="sm" variant="secondary" onClick={() => actions.dismiss(n)}>
+                    <Button size="sm" variant="ghost" onClick={() => actions.dismiss(n)}>
                       <X aria-hidden="true" />
                       {INBOX.dismiss}
                     </Button>

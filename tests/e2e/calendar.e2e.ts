@@ -282,7 +282,9 @@ test('on a phone an agenda row gives its text the width, its actions under it', 
     const row = page.locator(`[data-reminder="${id}"]`);
     await expect(row).toBeVisible();
     const text = await row.locator('[data-reminder-text]').boundingBox();
-    const button = await row.getByRole('button', { name: 'Done' }).boundingBox();
+    const button = await row.getByRole('button', { name: 'Snooze' }).boundingBox();
+    // The page's own actions are quiet: the one filled button in view is New session's.
+    await expect(page.locator('[data-app-header] [data-variant="default"]')).toHaveCount(0);
     expect(text?.width ?? 0).toBeGreaterThanOrEqual(200);
     expect(button?.y ?? 0).toBeGreaterThanOrEqual((text?.y ?? 0) + (text?.height ?? 0));
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
