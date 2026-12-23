@@ -3,7 +3,7 @@ title: The Sessions page
 summary: The list of the sessions Vitrine runs, how to group, order and filter it, and what each row shows.
 section: Sessions
 order: 230
-keywords: [sessions page, session list, list, rows, group, order, filter, needs you, cache ring, context, menu, right click, keys, terminals page]
+keywords: [sessions page, session list, list, rows, group, order, filter, needs you, cache ring, context, menu, right click, keys, terminals page, thread, branch, branches, fork, forked session]
 ---
 
 The Sessions page lists the sessions Vitrine runs on the left and shows the open one beside it. It is the page Vitrine opens on (the setting **Opens on**).
@@ -26,6 +26,15 @@ The Sessions page lists the sessions Vitrine runs on the left and shows the open
 - A ring for its prompt cache: blue while alive, orange in its last ten minutes, red in its last three, dashed grey once expired. While it is alive the next prompt is cheap; after, the whole conversation is read again at full price. Hover it for the time left.
 - How full its context is, and a dot for what happened since you last looked.
 - **Running elsewhere: close it there first** when its Claude Code runs in another terminal.
+
+## Threads: a session and its branches
+
+A branch is a copy of a session's conversation that goes on as a session of its own; the original stays as it was. Claude Code makes one with `/branch`, or when started with `--fork-session`. A session and its branches together are a thread.
+
+- The branches fold under their session, behind a line that counts them ("2 branches"). Press the line, or Enter or Space on it, to open or fold them. Folded, it also says how many work or need you.
+- A thread is folded unless you have one of its sessions open, or a branch was made since you last looked. What you fold or open by hand stays so in this browser.
+- A branch you put in another group stays there, with "branch of" and its session's title under it. Moving a session into a group takes the branches under it along.
+- On a branch's page and in its bar, **Branched from** leads to the session it came from; that session lists its **Branches**. A session made on another computer, or removed, shows as "a session Vitrine does not have".
 
 ## Actions
 
