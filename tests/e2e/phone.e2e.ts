@@ -481,6 +481,27 @@ test('Settings: a list of groups, one group on a page of its own, Back and All g
   );
 });
 
+test('links in rows a finger can press: a To do item’s session, a Usage session and its sort heads', async ({
+  page,
+}) => {
+  const tall = async (link: Locator) => {
+    await expect(link).toBeVisible();
+    return (await link.boundingBox())?.height ?? 0;
+  };
+  await page.goto('/todo');
+  const item = page.getByRole('main').locator('li[data-todo]').first();
+  expect(await tall(item.locator('a[href^="/s/"]').first())).toBeGreaterThanOrEqual(44);
+  // Its terminal is in the row's menu, not a 14 px icon beside the link.
+  await expect(item.locator('a[href^="/sessions/"]').filter({ visible: true })).toHaveCount(0);
+
+  await page.goto('/usage');
+  const top = page
+    .getByRole('region', { name: /^(Most expensive sessions|Sessions using the most)$/ })
+    .getByRole('link');
+  expect(await tall(top.first())).toBeGreaterThanOrEqual(44);
+  expect(await tall(page.locator('th[aria-sort] button').first())).toBeGreaterThanOrEqual(44);
+});
+
 test('scrolling: a long page scrolls in its region; the header and the bar stay put; it ends at the bar', async ({
   page,
 }) => {

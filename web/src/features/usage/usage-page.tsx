@@ -256,7 +256,7 @@ function TopSessions({ rows, cost }: { rows: readonly TopSession[]; cost: boolea
                       from="/usage"
                       to="/usage"
                       search={(prev) => ({ ...prev, session: s.id })}
-                      className="block truncate text-foreground no-underline hover:underline"
+                      className="block truncate text-foreground no-underline hover:underline phone:py-3"
                     >
                       {named.text}
                     </Link>
@@ -312,7 +312,7 @@ function TopAgents({ rows, cost }: { rows: readonly TopAgent[]; cost: boolean })
                       from="/usage"
                       to="/usage"
                       search={(prev) => ({ ...prev, session: a.sessionId })}
-                      className="block truncate text-muted-foreground text-xs no-underline hover:underline"
+                      className="block truncate text-muted-foreground text-xs no-underline hover:underline phone:py-3.5"
                     >
                       {USAGE.ofSession(session.text)}
                     </Link>

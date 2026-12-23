@@ -37,7 +37,7 @@ export function InboxMark({
       data-inbox-mark={mark.warning ? 'warning' : 'unread'}
       className={cn(
         'inline-flex shrink-0 items-center gap-0.5 font-medium text-xs tabular-nums',
-        mark.warning ? 'text-destructive' : 'text-primary',
+        mark.warning ? 'text-destructive' : 'text-link',
         className,
       )}
     >

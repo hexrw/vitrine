@@ -215,6 +215,8 @@ export const CHECK_STATE = {
   wrong: 'Not right',
 } as const;
 /** Sessions reported done that the owner has not looked at: a board filter and a To do group. */
+/** Everything's summary while no session waits on an answer; To do's count is its own. */
+export const NO_SESSION_ASKS = 'No session is asking';
 export const WAITING_FOR_CHECK = 'Waiting for your check';
 /** A page's filters behind one button (components/filter-menu.tsx), and how many are on. */
 export const FILTERS = {

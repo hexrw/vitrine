@@ -62,7 +62,6 @@ export const REMINDERS = {
   madeByHelper: 'made by the helper',
   about: (title: string) => `about ${title}`,
   allDay: 'all day',
-  keys: 'D done, S snooze, E edit, Delete cancel',
   toast: {
     made: (kind: 'reminder' | 'event', when: string) =>
       `${kind === 'event' ? 'Event' : 'Reminder'} set for ${when}`,
@@ -155,5 +154,4 @@ export const CALENDAR = {
   newOn: (day: string) => `New entry on ${day}`,
   newAllDay: (day: string) => `New all-day event on ${day}`,
   entries: (n: number) => (n === 1 ? '1 entry' : `${n} entries`),
-  keys: 'Arrow keys move, Enter opens, T today, P and N the period, A, M, W and D the views, C a new entry',
 } as const;

@@ -1359,7 +1359,9 @@ function ProjectRow({
         <Label htmlFor={id} className="font-medium">
           {name}
         </Label>
-        <p className="truncate text-muted-foreground text-xs">{detail}</p>
+        <p title={detail} className="line-clamp-2 break-words text-muted-foreground text-xs">
+          {detail}
+        </p>
       </div>
       <Switch
         id={id}

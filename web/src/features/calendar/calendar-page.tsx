@@ -325,7 +325,6 @@ export function CalendarPage() {
           />
         )}
       </div>
-      {grid && <p className="mt-4 text-muted-foreground text-xs">{CALENDAR.keys}</p>}
     </PageFrame>
   );
 }

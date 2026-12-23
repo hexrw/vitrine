@@ -64,7 +64,9 @@ const COLUMNS: { sort: UsageSort; label: string; numeric: boolean }[] = [
   { sort: 'cache', label: 'From cache', numeric: true },
 ];
 
-const ROW_LINK = 'text-foreground no-underline hover:underline';
+/** A row's link; on a phone it fills the row's height, 44 px. */
+const ROW_LINK =
+  'text-foreground no-underline hover:underline phone:-my-2.5 phone:inline-block phone:py-3';
 
 function rowName(row: UsageRow, by: UsageGroupBy): ReactNode {
   if (by === 'day') {
@@ -78,11 +80,7 @@ function rowName(row: UsageRow, by: UsageGroupBy): ReactNode {
     return row.key === 'none' ? (
       <span className="text-muted-foreground">No project</span>
     ) : (
-      <Link
-        to="/p/$id"
-        params={{ id: row.key }}
-        className="text-foreground no-underline hover:underline"
-      >
+      <Link to="/p/$id" params={{ id: row.key }} className={ROW_LINK}>
         {row.label ?? row.key}
       </Link>
     );
@@ -90,11 +88,7 @@ function rowName(row: UsageRow, by: UsageGroupBy): ReactNode {
   return row.key === 'none' ? (
     <span className="text-muted-foreground">No ticket</span>
   ) : (
-    <Link
-      to="/w/$id"
-      params={{ id: row.key }}
-      className="text-foreground no-underline hover:underline"
-    >
+    <Link to="/w/$id" params={{ id: row.key }} className={ROW_LINK}>
       {row.label ?? row.key}
     </Link>
   );
@@ -127,7 +121,7 @@ function SortHeader({
         type="button"
         onClick={() => onSort(column.sort)}
         className={cn(
-          'inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
+          'inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground phone:min-h-11 phone:min-w-11 focus-visible:ring-[3px] focus-visible:ring-ring/50',
           active && 'text-foreground',
         )}
       >

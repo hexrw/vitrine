@@ -222,7 +222,7 @@ function Row({
       data-notification={n.id}
       data-unread={unread ? '' : undefined}
       aria-labelledby={titleId}
-      className={cn('group/row relative', unread && 'bg-tint/30')}
+      className="group/row relative"
       {...swipe.row}
     >
       {swipe.strip}

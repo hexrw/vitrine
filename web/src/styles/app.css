@@ -1021,6 +1021,11 @@
   --tw-ring-offset-width: 2px;
   --tw-ring-offset-shadow: 0 0 0 2px var(--card);
 }
+/* A tab not chosen holds 4.5:1 on its list in light: the registry's ink at 60% read 4.2:1. */
+[data-slot="tabs-list"][data-variant="default"]
+  [data-slot="tabs-trigger"][data-state="inactive"]:not(:hover) {
+  color: var(--muted-foreground);
+}
 [data-slot="tabs-content"]:focus-visible,
 [data-slot="resizable-handle"]:focus-visible {
   outline: 2px solid var(--ring);

@@ -8,7 +8,8 @@ import { SETTINGS, TERMINAL_SAMPLE } from '@/lib/glossary-settings';
 import { terminalOptions } from '@/lib/terminal-settings';
 import { cn } from '@/lib/utils';
 
-const ROW_ICONS = [LayoutGrid, SquareTerminal, ListChecks] as const;
+/** Of SETTINGS.previewRows, as the column draws them: Sessions, To do, Everything. */
+const ROW_ICONS = [SquareTerminal, ListChecks, LayoutGrid] as const;
 
 /** Beside the settings on a wide screen; on a narrower one the page itself is the preview. */
 export function AppearancePreview() {
