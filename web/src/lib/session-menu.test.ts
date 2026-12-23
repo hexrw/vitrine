@@ -63,6 +63,7 @@ describe('a row’s menu, by state', () => {
       'stop',
       'compact',
       'keepAwake',
+      'withoutTerminal',
       'rename',
       'changeIcon',
       'remind',
@@ -130,6 +131,40 @@ describe('a row’s menu, by state', () => {
       ctx(),
     );
     expect(entry(menu, 'wake')?.disabled).toBe('Running elsewhere: close it there first');
+  });
+
+  test('through the Agent SDK: its mode and model, each a submenu, then the way to a terminal', () => {
+    const sdk = { turn: false, pending: 0, mode: 'plan', model: 'claude-opus-5-5' };
+    const menu = sessionMenu(hosted({ backing: 'chat', sdk }), ctx({ sdkOn: true }));
+    const from = ids(menu).indexOf('keepAwake') + 1;
+    expect(ids(menu).slice(from, from + 4)).toEqual([
+      'setMode',
+      'setModel',
+      'inTerminal',
+      'rename',
+    ]);
+    // In the palette each choice stands alone, under the one name.
+    const flat = flatEntries(menu).filter((e) => e.id === 'setMode');
+    expect(flat.map((e) => [e.label, e.arg, e.checked])).toContainEqual([
+      'Permission mode: Plan only',
+      'plan',
+      true,
+    ]);
+    expect(flat.some((e) => e.arg === 'bypassPermissions')).toBe(false);
+    // Asleep, both stay and say why.
+    const asleep = sessionMenu(hosted({ backing: 'chat', state: 'sleeping', status: null }), ctx());
+    expect(asleep.find((e) => e.id === 'setModel')?.disabled).toBeTruthy();
+  });
+
+  test('in a terminal: no mode or model of its own, and the way out of it, off with why', () => {
+    const menu = sessionMenu(hosted(), ctx());
+    for (const id of ['setMode', 'setModel', 'inTerminal']) expect(ids(menu)).not.toContain(id);
+    expect(entry(menu, 'withoutTerminal')?.disabled).toBeTruthy();
+    expect(
+      entry(sessionMenu(hosted(), ctx({ sdkOn: true })), 'withoutTerminal')?.disabled,
+    ).toBeNull();
+    const done = sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx({ sdkOn: true }));
+    expect(ids(done)).not.toContain('withoutTerminal');
   });
 
   test('a wake-up pending: Wake now with its note and Cancel at its time, after Compact; disabled with the reason while it works', () => {

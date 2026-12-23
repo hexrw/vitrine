@@ -33,6 +33,7 @@ import {
   type LucideIcon,
   Maximize2,
   MessageSquare,
+  MessageSquareCode,
   MessageSquareReply,
   MoonStar,
   PanelLeftClose,
@@ -54,6 +55,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { answersQuery } from '@/api/answers';
+import { settingsQuery } from '@/api/queries';
 import { MenuEntries, RowMenu, type RowMenuControl } from '@/components/row-menu';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
@@ -61,6 +63,7 @@ import { sendNowPlan } from '@/lib/answers';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { LIFECYCLE } from '@/lib/glossary-terminal';
 import { hostedTitle } from '@/lib/hosted';
+import { SWITCH_TO } from '@/lib/kind-switch';
 import { menuIn } from '@/lib/modes';
 import { resumeCommand } from '@/lib/names';
 import { keyHint } from '@/lib/row-menu';
@@ -115,6 +118,8 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   autoAccept: ShieldCheck,
   setMode: ShieldQuestion,
   setModel: Cpu,
+  withoutTerminal: MessageSquareCode,
+  inTerminal: SquareTerminal,
   rename: Pencil,
   changeIcon: Shapes,
   newHere: Plus,
@@ -260,6 +265,10 @@ export function useSessionRunner(
       case 'setModel':
         if (arg) control(s, 'model', arg);
         return;
+      case 'withoutTerminal':
+      case 'inTerminal':
+        actions.continueIn(s, SWITCH_TO[id]);
+        return;
       case 'rename':
         startRename(s);
         return;
@@ -351,11 +360,12 @@ function useSendNow(s: HostedSession): true | string | null {
   return sendNowPlan(target, now) ? true : ROW_MENU.notHere;
 }
 
-/** What the entries of a session through the Agent SDK go by, beside its record. */
+/** What a session's entries go by for its kind, beside its record. */
 function useKindContext(
   session: HostedSession | null,
-): Pick<SessionMenuContext, 'away' | 'chosenControls'> {
-  return { away: isPairedDevice(), chosenControls: useChosenControls(session?.id) };
+): Pick<SessionMenuContext, 'away' | 'chosenControls' | 'sdkOn'> {
+  const sdkOn = useQuery(settingsQuery).data?.settings.sdkSessions === true;
+  return { away: isPairedDevice(), chosenControls: useChosenControls(session?.id), sdkOn };
 }
 
 /** One session's entries, as its row's menu or the bar's shows them. */

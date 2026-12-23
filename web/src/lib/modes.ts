@@ -232,6 +232,9 @@ export const MENUS: {
     // What an Agent SDK session runs with, which its header shows in both modes.
     setMode: 'both',
     setModel: 'both',
+    // Between a terminal and the Agent SDK, as New session's Runs in is in both modes.
+    withoutTerminal: 'both',
+    inTerminal: 'both',
     rename: 'both',
     changeIcon: 'both',
     newHere: 'both',

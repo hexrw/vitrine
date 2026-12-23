@@ -1,25 +1,32 @@
 // In place of the terminal, for a session that has none (docs/web.md, "A session's page by kind"):
-// what it runs in, and while it sleeps the command that goes on with it in a terminal outside
-// Vitrine. Shown above its chat when its terminal is asked for (the bar's button, T, a link).
+// what it runs in, Continue in a terminal, and while it sleeps the command that goes on with it in a
+// terminal outside Vitrine. Shown above its chat when its terminal is asked for (the bar's button, T, a link).
 import type { HostedSession } from '@shared/types';
-import { Copy, MessageSquareCode, X } from 'lucide-react';
+import { Copy, MessageSquareCode, SquareTerminal, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { copyText } from '@/features/terminal/clipboard';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { RUNS_IN } from '@/lib/glossary-terminal';
+import { switchEntry } from '@/lib/kind-switch';
 import { continueCommand } from '@/lib/session-kind';
 import { cn } from '@/lib/utils';
 
 export function SdkPanel({
   session,
+  daemon,
+  onContinue,
   onClose,
   className,
 }: {
   session: HostedSession;
+  daemon: boolean;
+  /** Goes on with it in a terminal here (the menus' entry). */
+  onContinue: () => void;
   onClose: () => void;
   className?: string;
 }) {
   const command = continueCommand(session);
+  const here = switchEntry(session, { daemon });
   return (
     <section
       aria-label={RUNS_IN.sdk}
@@ -36,6 +43,19 @@ export function SdkPanel({
       <div className="grid min-w-0 flex-1 gap-1">
         <p className="font-medium">{RUNS_IN.sdk}</p>
         <p className="text-muted-foreground">{RUNS_IN.about}</p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Button
+            variant="outline"
+            size="xs"
+            className="pointer-coarse:h-11"
+            data-sdk-in-terminal=""
+            disabled={Boolean(here.disabled)}
+            onClick={onContinue}
+          >
+            <SquareTerminal aria-hidden="true" /> {here.label}
+          </Button>
+          {here.disabled && <span className="text-muted-foreground text-xs">{here.disabled}</span>}
+        </div>
         {command && (
           <div className="mt-1 grid gap-1.5" data-sdk-continue="">
             <p className="text-muted-foreground">{RUNS_IN.continueOutside}</p>

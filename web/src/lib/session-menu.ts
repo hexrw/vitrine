@@ -22,6 +22,7 @@ import {
   WAKE_UP,
 } from './glossary-terminal';
 import { hostedLook } from './hosted';
+import { type SwitchAction, switchEntry } from './kind-switch';
 import { isArchived } from './lifecycle';
 import type { MenuEntry } from './row-menu';
 import { type ChosenControls, sdkControls } from './sdk-controls';
@@ -57,6 +58,7 @@ export type SessionAction =
   | 'autoAccept'
   | 'setMode'
   | 'setModel'
+  | SwitchAction
   | 'rename'
   | 'changeIcon'
   | 'newHere'
@@ -113,6 +115,8 @@ export interface SessionMenuContext {
   phoneFit?: { fitted: boolean } | null;
   /** This page is a paired device's: what is chosen only at the Mac says so. */
   away?: boolean;
+  /** Sessions can run through the Agent SDK (the setting sdkSessions). */
+  sdkOn?: boolean;
   /** The mode and model chosen here that the session has not said yet (lib/sdk-controls.ts). */
   chosenControls?: ChosenControls;
 }
@@ -248,6 +252,8 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
       : sdkControls(s, { daemon: ctx.daemon, away: ctx.away, chosen: ctx.chosenControls }).map(
           (c) => c.entry,
         )),
+    // The same Claude session, in the other kind.
+    archived ? null : switchEntry(s, ctx),
     // organise
     { id: 'rename', label: TERMINAL.rename, group: 'organise', shortcut: 'terminals.rename' },
     // Its icon belongs to its Claude session, which a record not started yet does not have.

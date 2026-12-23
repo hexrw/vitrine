@@ -573,6 +573,15 @@ export const RUNS_IN = {
   continueOutside: 'While it sleeps, this command goes on with it in a terminal outside Vitrine:',
   copy: 'Copy',
   close: 'Close',
+  /** The same Claude session goes on in the other kind (lib/kind-switch.ts). */
+  withoutTerminal: 'Continue without a terminal',
+  inTerminal: 'Continue in a terminal',
+  /** Why the first cannot be chosen while the setting sdkSessions is off. */
+  off: 'Off: turn on Sessions through the Agent SDK in Settings, Sessions',
+  /** A server without the route. */
+  cannotSwitch: 'This Vitrine cannot switch a session’s kind yet.',
+  /** Closes the line that says why a session stayed as it was. */
+  closeRefusal: 'Close this line',
   /** Why an entry for its terminal cannot run. */
   noTerminal: 'Runs through the Agent SDK: it has no terminal',
   /** Interrupt's tooltip, where there is no terminal to do as. */
