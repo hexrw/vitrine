@@ -179,7 +179,8 @@ describe('the size', () => {
     expect(sheetMax(852)).toBe(724);
     // The keyboard up.
     expect(sheetMax(516)).toBe(439);
-    // On its side with the keyboard up.
+    // On its side, then with the keyboard up too.
+    expect(sheetMax(390)).toBe(332);
     expect(sheetMax(190)).toBe(182);
   });
 

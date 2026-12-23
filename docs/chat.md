@@ -182,6 +182,8 @@ Its subscriber (`src/server/sdk-sessions.ts`, [sessions.md](sessions.md#the-serv
 
 **On the page** the same card shows them, worded by `lib/chat-cards.ts`: the heading is the server's (`title`), then what the SDK says of the request (its description, why it asks, the path, the owner's own ask rule), each once; Always only where there is a suggestion; Deny first when the SDK asks for that (`defaultToNo`); "1 of N" from `sdk.pending` in place of the line about the terminal. An end shows the server's `why`, else words that name no terminal and no time limit, and such a request is never "lost". The state's `lines` (an error, a retry, a limit, a command's own answer, "The turn was interrupted") show as quiet lines among the rows, by time (`lib/chat-lines.ts`); one the transcript notes itself, an interrupt or a compaction, is not said twice.
 
+**On a phone** the chat draws the same card, whichever kind waits, in a sheet over the conversation that can be put away to one line above the box; what the card says and what each button does are unchanged ([web.md](web.md#on-a-phone)). A new kind of card is drawn there with nothing more to do, as long as its buttons are in `CardActions` (`features/conversation/card-frame.tsx`), which puts them in the sheet's footer.
+
 **The box** (`boxOffer` in `lib/prompt-box.ts`):
 
 | State | Send | Beside it |
@@ -358,6 +360,7 @@ Once, after a release, `/status` sent from the chat left the page "Idle" with no
 | `web/src/lib/session-kind.ts`, `chat-queue.ts`, `chat-lines.ts`, `features/chat/sdk-panel.tsx`, `queued-messages.tsx` | A session through the Agent SDK: what its page offers, the messages that wait, its lines, the panel in place of the terminal |
 | `web/src/lib/session-menu.ts` | The chat's entries among a session's menu entries (`showChat`/`showTerminal` with `terminals.view` T, `interrupt` with `terminals.interrupt` Esc, `autoAccept`), drawn by every session menu and the palette; `features/terminal/session-menu.tsx` runs each one's function (`view`, `interrupt`, `autoAccept` of the Sessions page's actions) |
 | `web/src/lib/conversation.ts`, `chat-cards.ts`, `glossary-chat.ts`, `web/src/api/chat.ts` | The page's logic, words and calls |
+| `web/src/lib/card-sheet.ts`, `features/chat/card-sheet.tsx`, `phone-cards.tsx` | On a phone: the sheet and the line for what waits, their rules, and which cards they are given |
 | `web/src/lib/prepared-prompts.ts`, `features/conversation/prepared-list.tsx`, `box-actions.ts` | Prepared prompts: the list's operations and menu, the list at the box, the box's palette entries |
 | `src/core/saved-prompts.ts`, `src/server/saved-prompt-routes.ts`, `src/shared/saved-prompts.ts`, `web/src/lib/saved-prompts.ts`, `web/src/api/saved-prompts.ts`, `features/conversation/saved-prompts.tsx` | Saved prompts: the store's rules, the routes, the limits, the picker's order and search, the calls, the picker and the save dialog |
 | `web/src/lib/code.ts`, `web/src/components/code-block.tsx`, `code-colours.ts`, `code-colours.worker.ts` | Code: languages, a read's numbers, Copy, the size limit and the theme; the block; the worker and its client |

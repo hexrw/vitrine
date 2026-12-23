@@ -163,7 +163,7 @@ export function sheetAfter(s: SheetState, event: SheetEvent): SheetState {
 /** The most of the visible page the sheet takes, so the conversation shows above it. */
 export const SHEET_SHARE = 0.85;
 /** Visible heights (px) under this (a phone on its side with its keyboard up) are too low to share. */
-export const SHEET_LOW = 420;
+export const SHEET_LOW = 360;
 /** Under this (px) the sheet's buttons stand side by side: the keyboard is up, or the phone on its side. */
 export const SHEET_TIGHT = 560;
 
