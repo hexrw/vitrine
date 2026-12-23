@@ -18,6 +18,7 @@ import {
   ClipboardCopy,
   Ellipsis,
   Maximize2,
+  MessageSquareCode,
   Minimize2,
   Play,
   Plus,
@@ -100,6 +101,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { AnswersMark, sendWaitingNow } from '@/features/answers/waiting-answers';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import { PaneSwitch, type PaneView, usePaneView } from '@/features/chat/pane-switch';
+import { SdkPanel } from '@/features/chat/sdk-panel';
 import { PartBoundary } from '@/features/errors/error-host';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { IconPickerHost } from '@/features/icons/picker-host';
@@ -125,6 +127,7 @@ import {
   COPY,
   GROUPS,
   LIFECYCLE,
+  RUNS_IN,
   TERMINAL,
   WAKE_UP,
 } from '@/lib/glossary-terminal';
@@ -156,6 +159,7 @@ import { type CopyFormat, plainText } from '@/lib/reply-pieces';
 import { takeFocus } from '@/lib/return-focus';
 import { focusAfter } from '@/lib/row-menu';
 import { groupChoices, innerKey, keysAround, moveGroup, newGroupName } from '@/lib/session-groups';
+import { kindOffer, noTerminal, paneOf } from '@/lib/session-kind';
 import { LIST_VIEW_KEY, listShown } from '@/lib/session-switcher';
 import { type SessionView, viewEntries } from '@/lib/session-views';
 import { slotRole } from '@/lib/slot';
@@ -428,8 +432,17 @@ export function TerminalsPage({
     setStoredPane(next);
   };
   const forScreen = screenFor !== null && screenFor.id === id;
+  // What the session runs in decides what its page offers (lib/session-kind.ts): one through the
+  // Agent SDK has its chat, and no terminal is mounted for it. Asked for its terminal (T, the
+  // bar's button, a link), a panel says so above the chat (`sdkPanel`: the session it shows for).
+  const kind = kindOffer(current);
+  const [sdkPanel, setSdkPanel] = useState<string | null>(null);
+  const showView = (s: HostedSession, next: PaneView) => {
+    if (kindOffer(s).terminal) setPaneView(next);
+    else setSdkPanel(next === 'terminal' ? s.id : null);
+  };
   // The address's view counts from the first draw: the terminal attaches as the view it is in.
-  const paneView: PaneView = pane ?? (forScreen ? 'terminal' : storedPane);
+  const paneView: PaneView = paneOf(current, pane ?? (forScreen ? 'terminal' : storedPane));
   const chat = paneView === 'chat';
   const paneKnown = pane !== null || forScreen || paneChosen || !settingsRead.isPending;
   // Fit to this phone, offered by the terminal on a paired device (phone-fit-store.ts).
@@ -523,7 +536,9 @@ export function TerminalsPage({
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per address that asks
   useEffect(() => {
     if (!pane) return;
-    setPaneView(pane);
+    // Known to have no terminal, its panel shows and the pane's stored choice stays.
+    if (pane === 'terminal') setSdkPanel(id);
+    if (kind.terminal) setPaneView(pane);
     void navigate({
       to: '/sessions/{-$id}',
       params: { id: id ?? undefined },
@@ -583,7 +598,7 @@ export function TerminalsPage({
   // it; after the choice rests for j and k (none while rows are being chosen).
   const wakeOnOpen = useWakeOnOpen(
     id,
-    current,
+    kind.wakeOnOpen ? current : undefined,
     (s) =>
       openHosted.mutate({ id: s.id }, { onError: fail(`${TERMINAL.wake}: ${hostedTitle(s)}`) }),
     chosen.length > 0,
@@ -675,7 +690,7 @@ export function TerminalsPage({
     autoAccept: (s, on, via) =>
       on ? setAccepting({ session: s, via }) : switchAccept(s, false, via),
     view: (s, view) => {
-      setPaneView(view);
+      showView(s, view);
       if (s.id === id) return;
       wakeOnOpen.mark('click');
       go(s.id, true);
@@ -713,7 +728,7 @@ export function TerminalsPage({
       // The chat's find: the chat shows, its field takes the focus.
       if (then === 'find') {
         if (!here) go(s.id, false);
-        setPaneView('chat');
+        showView(s, 'chat');
         setFindAsk((n) => n + 1);
         return;
       }
@@ -957,11 +972,12 @@ export function TerminalsPage({
     'terminals.copyReply': onTarget((s) => copyReply('markdown', s.id)),
     'terminals.copyPieces': onTarget((s) => actions.show(s, 'copy')),
     'terminals.activity': onTarget((s) => actions.show(s, 'activity')),
-    'terminals.view': onTarget((s) =>
-      s.id === id
-        ? setPaneView(chat ? 'terminal' : 'chat')
-        : actions.view(s, chat ? 'terminal' : 'chat'),
-    ),
+    'terminals.view': onTarget((s) => {
+      // Without a terminal, T shows and closes the panel that stands in its place.
+      const inPlace = !kindOffer(s).terminal && sdkPanel === s.id;
+      const next = chat && !inPlace ? 'terminal' : 'chat';
+      return s.id === id ? showView(s, next) : actions.view(s, next);
+    }),
     'terminals.overview': () => {
       const s = keyTarget();
       return s ? openOverview(s) : false;
@@ -1368,7 +1384,7 @@ export function TerminalsPage({
                     )}
                   >
                     {`${look.label} · `}
-                    {focused && !screenless ? (
+                    {focused && !screenless && kind.terminal ? (
                       <>
                         <span className="pointer-coarse:hidden">
                           <Keys keys={['Control+\\']} mac={mac} /> {TERMINAL.leaveKey}
@@ -1501,10 +1517,31 @@ export function TerminalsPage({
                 <SlotIndicator view={slot.data} now={now} />
               </span>
             )}
+            {!kind.terminal && (
+              // Where the terminal would be offered: what it runs in instead.
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    data-sdk-panel-toggle=""
+                    aria-expanded={sdkPanel === current.id}
+                    aria-keyshortcuts="t"
+                    className="pointer-coarse:size-11 max-sm:hidden"
+                    aria-label={RUNS_IN.sdk}
+                    onClick={() => showView(current, sdkPanel === current.id ? 'chat' : 'terminal')}
+                  >
+                    <MessageSquareCode aria-hidden="true" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{RUNS_IN.sdk} (T)</TooltipContent>
+              </Tooltip>
+            )}
             <PaneSwitch
               view={paneView}
               onView={setPaneView}
               onOverview={current.claudeSessionId ? () => openOverview(current) : null}
+              terminal={kind.terminal}
             />
             {activityShown && (
               <Tooltip>
@@ -1570,9 +1607,13 @@ export function TerminalsPage({
                 >
                   <SheetEntries<SessionView>
                     heading={PHONE.views}
-                    entries={viewEntries(paneView, Boolean(current.claudeSessionId))}
+                    entries={viewEntries(
+                      paneView,
+                      Boolean(current.claudeSessionId),
+                      noTerminal(current),
+                    )}
                     run={(view) =>
-                      view === 'overview' ? openOverview(current) : setPaneView(view)
+                      view === 'overview' ? openOverview(current) : showView(current, view)
                     }
                   />
                   {barMenuBody(current)}
@@ -1643,32 +1684,47 @@ export function TerminalsPage({
               </Button>
             </div>
           )}
+          {!kind.terminal && sdkPanel === current.id && (
+            <SdkPanel
+              session={current}
+              onClose={() => {
+                setSdkPanel(null);
+                chatInput.current?.focus();
+              }}
+              className="mx-2 mt-2"
+            />
+          )}
           {!chat && <ColdNotice session={current} className="mx-2 mt-2" />}
           <div className="flex min-h-0 min-w-0 flex-1">
             {/* The terminal stays under the chat with its size, screen and scroll, and says no size
-                of its own there (lib/terminal-size.ts). */}
+                of its own there (lib/terminal-size.ts). A session without one mounts none. */}
             <div className="relative flex min-h-0 min-w-0 flex-1">
-              <div className={cn('flex min-h-0 min-w-0 flex-1', chat && 'invisible')} inert={chat}>
-                <PartBoundary name={ERRORS.parts.terminal} resetKey={id} className="m-2 flex-1">
-                  <TerminalView
-                    ref={terminal}
-                    sessionId={id}
-                    className="min-w-0"
-                    autoFocus={focusOnAttach && !chat}
-                    hidden={paneKnown ? chat : null}
-                    onSession={hear}
-                    onLeave={leave}
-                    onFocusChange={setFocused}
-                    elsewhere={current.liveElsewhere === true}
-                    where={current.liveWhere}
-                    replies={() => replies.data?.replies.map((r) => r.text) ?? []}
-                    copyPrefs={() => ({ mode: asShown ? 'shown' : 'clean', format: copyFormat })}
-                    onCopyKey={copyKey}
-                    asleep={current.state === 'running' ? null : sleepFacts(current, now, limits)}
-                    bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
-                  />
-                </PartBoundary>
-              </div>
+              {kind.terminal && (
+                <div
+                  className={cn('flex min-h-0 min-w-0 flex-1', chat && 'invisible')}
+                  inert={chat}
+                >
+                  <PartBoundary name={ERRORS.parts.terminal} resetKey={id} className="m-2 flex-1">
+                    <TerminalView
+                      ref={terminal}
+                      sessionId={id}
+                      className="min-w-0"
+                      autoFocus={focusOnAttach && !chat}
+                      hidden={paneKnown ? chat : null}
+                      onSession={hear}
+                      onLeave={leave}
+                      onFocusChange={setFocused}
+                      elsewhere={current.liveElsewhere === true}
+                      where={current.liveWhere}
+                      replies={() => replies.data?.replies.map((r) => r.text) ?? []}
+                      copyPrefs={() => ({ mode: asShown ? 'shown' : 'clean', format: copyFormat })}
+                      onCopyKey={copyKey}
+                      asleep={current.state === 'running' ? null : sleepFacts(current, now, limits)}
+                      bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
+                    />
+                  </PartBoundary>
+                </div>
+              )}
               {chat && (
                 <PartBoundary
                   name={ERRORS.parts.chat}
@@ -1687,7 +1743,7 @@ export function TerminalsPage({
                       cwd={current.cwd}
                       doing={doing?.words ?? null}
                       inputRef={chatInput}
-                      onTerminal={showForScreen}
+                      onTerminal={kind.terminal ? showForScreen : undefined}
                       find={findAsk}
                       bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
                     />

@@ -18,6 +18,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedFor, hostedLook, shortPath } from '@/lib/hosted';
 import { titleText } from '@/lib/names';
+import { kindOffer } from '@/lib/session-kind';
 import { cn } from '@/lib/utils';
 import { whereFull } from '@/lib/where-running';
 
@@ -58,6 +59,8 @@ export function SessionTerminal({
   const look = record ? hostedLook(record) : null;
   // Vitrine has a record but does not run it: its Claude session runs in another process.
   const away = record && record.state !== 'running' && record.liveElsewhere;
+  // Through the Agent SDK it has no terminal to show here (lib/session-kind.ts).
+  const terminal = kindOffer(record).terminal;
   return (
     <section aria-labelledby="session-terminal" className="card mt-6 overflow-hidden">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
@@ -91,18 +94,20 @@ export function SessionTerminal({
         <div className="flex flex-wrap items-center gap-2">
           {record ? (
             <>
-              <Button
-                variant="outline"
-                size="sm"
-                aria-expanded={shown}
-                onClick={() => setShown((on) => !on)}
-              >
-                <ChevronDown
-                  aria-hidden="true"
-                  className={cn('transition-transform', shown && 'rotate-180')}
-                />
-                {shown ? TERMINAL.hideHere : TERMINAL.showHere}
-              </Button>
+              {terminal && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-expanded={shown}
+                  onClick={() => setShown((on) => !on)}
+                >
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={cn('transition-transform', shown && 'rotate-180')}
+                  />
+                  {shown ? TERMINAL.hideHere : TERMINAL.showHere}
+                </Button>
+              )}
               <Button asChild size="sm">
                 <Link to="/sessions/{-$id}" params={{ id: record.id }}>
                   {TERMINAL.openInSessions}
@@ -117,7 +122,7 @@ export function SessionTerminal({
           ) : null}
         </div>
       </div>
-      {record && shown && (
+      {record && shown && terminal && (
         <div className="flex h-[min(34rem,70dvh)] flex-col border-t">
           <Suspense
             fallback={

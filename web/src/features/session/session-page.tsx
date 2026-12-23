@@ -22,6 +22,7 @@ import { TERMINAL } from '@/lib/glossary-terminal';
 import { foldClass } from '@/lib/header';
 import { displayTitle, titleText } from '@/lib/names';
 import { keyHint } from '@/lib/row-menu';
+import { noTerminal } from '@/lib/session-kind';
 import { todoPaletteEntries } from '@/lib/todo-menu';
 import { PageSkeleton } from '@/routes/root';
 import { rememberVisit } from '../board/last-search';
@@ -85,7 +86,7 @@ export function SessionPage({ id }: { id: string }) {
                   id: `view-${view}`,
                   label: view === 'chat' ? CHAT.showChat : CHAT.showTerminal,
                   hint: view === stored ? keyHint({ shortcut: 'session.chat' }, onMac()) : null,
-                  disabled: null,
+                  disabled: view === 'terminal' ? noTerminal(hosted) : null,
                   run: () => openPane(view),
                 }))
               : []),

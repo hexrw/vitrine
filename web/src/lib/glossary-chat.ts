@@ -16,6 +16,8 @@ export const CHAT = {
   overviewKey: 'V',
   /** The bar's switch between the three, by its accessible name ("chat or terminal" stays in it). */
   allViews: 'Overview, chat or terminal',
+  /** The same switch for a session that has no terminal (it runs through the Agent SDK). */
+  viewsNoTerminal: 'Overview or chat',
   /** The same switch in a session's menus (its row's and its bar's). */
   showChat: 'Show the chat',
   showTerminal: 'Show the terminal',

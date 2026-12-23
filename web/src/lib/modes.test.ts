@@ -143,6 +143,7 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
     ...sessionMenu(hosted(), ctx()),
     ...sessionMenu(hosted(), ctx({ open: true, list: 'shown' })),
     ...sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, view: 'terminal' })),
+    ...sessionMenu(hosted({ backing: 'chat' }), ctx({ open: true, view: 'chat' })),
     ...sessionMenu(hosted({ state: 'sleeping', status: null }), ctx()),
     ...sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx()),
     // A carry-on held after the Mac slept: Carry on.

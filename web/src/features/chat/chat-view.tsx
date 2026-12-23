@@ -62,6 +62,7 @@ import { phoneStateLine } from '@/lib/phone-box';
 import { sessionBox } from '@/lib/prompt-box';
 import { commandOf, FROM_HERE_MS, screenNotice } from '@/lib/screen-notice';
 import { InFlight, newSendId, promptSendKey } from '@/lib/send-once';
+import { kindOffer } from '@/lib/session-kind';
 import { cn } from '@/lib/utils';
 import { ChatFind } from './chat-find';
 import { ItemRow, SentBubble } from './chat-items';
@@ -143,6 +144,9 @@ export default function ChatView({
 }: ChatViewProps) {
   const client = useQueryClient();
   const busy = status === 'busy' || status === 'waiting';
+  // What it runs in: through the Agent SDK no hook brings its replies and there is no terminal to
+  // read a screen or an input box from (lib/session-kind.ts).
+  const kind = kindOffer(hosted);
   const conversation = useConversation(sessionId, { busy, enabled: active });
   const live = useChatLive(sessionId, active);
   const [sent, setSent] = useState<SentPrompt[]>([]);
@@ -177,11 +181,11 @@ export default function ChatView({
 
   // Why replies would come a block at a time, from what the server knows of the hooks
   // (lib/hooks-note.ts); nothing until both it and the session's live state are read.
-  const hooksRead = useQuery({ ...chatHooksQuery, enabled: active }).data;
+  const hooksRead = useQuery({ ...chatHooksQuery, enabled: active && kind.hooks }).data;
   const textAt = lastTextAt(items);
   const heardAt = live?.heardAt ?? null;
   const hookNote = hooksNote({
-    hooks: live ? hooksRead : undefined,
+    hooks: live && kind.hooks ? hooksRead : undefined,
     heardAt,
     lastTextAt: textAt,
     busy,
@@ -230,23 +234,24 @@ export default function ChatView({
   const [sentCommand, setSentCommand] = useState<{ command: string; at: number } | null>(null);
   const running = hosted?.state === 'running' ? hosted : null;
   const cardHolds = card?.kind === 'request' || card?.kind === 'lost';
-  const screen = useTerminalScreen(active ? (running?.id ?? null) : null, {
+  const screen = useTerminalScreen(active && kind.screen ? (running?.id ?? null) : null, {
     // A card answers what Claude waits on: the screen is not read for it.
     waiting: status === 'waiting' && !cardHolds,
     sentAt: sentCommand?.at ?? null,
     now,
   });
-  const notice = running
-    ? screenNotice({
-        status,
-        waitingFor: running.waitingFor ?? null,
-        statusAt: running.statusAt ?? null,
-        card: cardHolds,
-        dialog: screen,
-        sent: sentCommand,
-        now,
-      })
-    : null;
+  const notice =
+    running && kind.screen
+      ? screenNotice({
+          status,
+          waitingFor: running.waitingFor ?? null,
+          statusAt: running.statusAt ?? null,
+          card: cardHolds,
+          dialog: screen,
+          sent: sentCommand,
+          now,
+        })
+      : null;
   // A command sent from this box opened it: the Sessions page shows the terminal by itself, and
   // the chat again once it closes.
   const autoShown = useRef<number | null>(null);
@@ -448,7 +453,7 @@ export default function ChatView({
   const takeBack = () => {
     const id = hosted?.id;
     const recent = sentLog.current.filter((s) => s.at > Date.now() - LOG_MS);
-    if (!id || taking.current || recent.length === 0) return;
+    if (!id || !kind.screen || taking.current || recent.length === 0) return;
     taking.current = true;
     readDraft(id)
       .then(async ({ draft }) => {

@@ -1,0 +1,103 @@
+import { describe, expect, test } from 'bun:test';
+import { BACKINGS } from '@shared/start-options';
+import type { HostedSession } from '@shared/types';
+import { TERMINAL } from './glossary-terminal';
+import {
+  anyThroughSdk,
+  continueCommand,
+  kindMark,
+  kindOffer,
+  noTerminal,
+  paneOf,
+  runsInLine,
+  throughSdk,
+} from './session-kind';
+import { viewEntries } from './session-views';
+
+const session = (over: Partial<HostedSession> = {}) => ({
+  backing: 'chat' as HostedSession['backing'],
+  state: 'sleeping' as HostedSession['state'],
+  claudeSessionId: 'c1',
+  cwd: '/Users/me/Work/shop',
+  ...over,
+});
+
+describe('what a session’s page offers by its kind', () => {
+  test('in a terminal: both views, its screen, its hooks, woken when opened, no Send now', () => {
+    const all = { terminal: true, screen: true, hooks: true, wakeOnOpen: true, sendNow: false };
+    expect(kindOffer({ backing: 'terminal' })).toEqual(all);
+    // No record yet, or one from a server that says nothing of it: as every session was.
+    for (const s of [null, undefined, {}]) expect(kindOffer(s)).toEqual(all);
+  });
+
+  test('through the Agent SDK: the chat, nothing that needs a terminal, and Send now', () => {
+    expect(kindOffer({ backing: 'chat' })).toEqual({
+      terminal: false,
+      screen: false,
+      hooks: false,
+      wakeOnOpen: false,
+      sendNow: true,
+    });
+  });
+
+  test('the pane shows the view asked for, or the chat where there is no terminal', () => {
+    for (const asked of ['chat', 'terminal'] as const) {
+      expect(paneOf({ backing: 'terminal' }, asked)).toBe(asked);
+      expect(paneOf(undefined, asked)).toBe(asked);
+      expect(paneOf({ backing: 'chat' }, asked)).toBe('chat');
+    }
+  });
+
+  test('its views on a phone: Terminal stays listed, disabled with why', () => {
+    const why = noTerminal({ backing: 'chat' });
+    expect(why).toContain('no terminal');
+    expect(viewEntries('chat', true, why).find((e) => e.id === 'terminal')?.disabled).toBe(why);
+    expect(noTerminal({ backing: 'terminal' })).toBeNull();
+    expect(viewEntries('chat', true, null)).toEqual(viewEntries('chat', true));
+    expect(viewEntries('chat', true).some((e) => 'disabled' in e)).toBe(false);
+  });
+});
+
+describe('going on in a terminal outside Vitrine', () => {
+  test('the command, only while it sleeps here', () => {
+    expect(continueCommand(session())).toBe('cd /Users/me/Work/shop && claude --resume c1');
+    expect(continueCommand(session({ state: 'exited' }))).toContain('claude --resume c1');
+    expect(continueCommand(session({ state: 'running' }))).toBeNull();
+  });
+
+  test('none while its Claude session is not known, it runs elsewhere, or it has a terminal', () => {
+    expect(continueCommand(session({ claudeSessionId: null }))).toBeNull();
+    expect(continueCommand(session({ liveElsewhere: true }))).toBeNull();
+    expect(continueCommand(session({ backing: 'terminal' }))).toBeNull();
+  });
+});
+
+describe('where the kind shows', () => {
+  test('a mark and a line for the Agent SDK, nothing for a terminal', () => {
+    expect(kindMark({ backing: 'chat' })).toBe('Runs through the Agent SDK');
+    expect(runsInLine({ backing: 'chat' })).toBe('Runs in: The Agent SDK');
+    for (const s of [{ backing: 'terminal' as const }, {}, null]) {
+      expect(kindMark(s)).toBeNull();
+      expect(runsInLine(s)).toBeNull();
+      expect(throughSdk(s)).toBe(false);
+    }
+  });
+
+  test('in the words New session chose it by', () => {
+    const line = runsInLine({ backing: 'chat' }) ?? '';
+    expect(line.startsWith(TERMINAL.startRunsIn)).toBe(true);
+    expect(line).toContain(BACKINGS.find((b) => b.value === 'chat')?.label ?? '?');
+  });
+
+  test('a card has the mark when one of its sessions runs through it', () => {
+    const all = [
+      session({ claudeSessionId: 'c1' }),
+      session({ claudeSessionId: 'c2', backing: 'terminal' }),
+      session({ claudeSessionId: null }),
+    ];
+    expect(anyThroughSdk(all, ['c2', 'c1'])).toBe(true);
+    expect(anyThroughSdk(all, ['c2'])).toBe(false);
+    expect(anyThroughSdk(all, [])).toBe(false);
+    expect(anyThroughSdk([], ['c1'])).toBe(false);
+  });
+});
