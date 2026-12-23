@@ -10,7 +10,7 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 
 | Command | Does |
 |---|---|
-| `vitrine session list` | The sessions Vitrine runs (`--archived`, `--all`, `--json`) |
+| `vitrine session list` | The sessions Vitrine runs (`--archived`, `--all`, `--sdk`, `--terminal`, `--json`) |
 | `vitrine session new <folder>` | Starts one: `-t` title, `-p` first prompt, `-m` model, `--ticket PRJ-123`, `--trust` answers the folder trust dialog, `--permission-mode`, `--effort`, `--add-dir` |
 | `vitrine session attach <id>` | Shows it in this terminal; Ctrl+\ detaches |
 | `vitrine session prompt <id> "<text>"` | Types a prompt and submits it (`--wait` until the turn ends) |

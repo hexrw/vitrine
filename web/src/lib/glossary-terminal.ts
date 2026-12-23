@@ -141,6 +141,8 @@ export const TERMINAL = {
   states: 'States',
   cache: CACHE.word,
   cacheAlive: CACHE.aliveFilter,
+  /** The filter for sessions through the Agent SDK, under "Runs in". */
+  noTerminalFilter: 'Without a terminal',
   clearFilters: 'Clear filters',
   removeFilter: (label: string) => `Remove the filter ${label}`,
   noMatch: 'No session matches the filters.',

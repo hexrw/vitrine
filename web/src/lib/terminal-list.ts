@@ -16,6 +16,7 @@ import {
   wakeWords,
 } from './lifecycle';
 import type { SessionFolder } from './session-groups';
+import { throughSdk } from './session-kind';
 import { whereShort } from './where-running';
 
 /**
@@ -75,6 +76,8 @@ export interface TerminalFilters {
   quick: QuickFilter;
   /** Only the sessions whose cache is alive. Optional: views stored before it have none. */
   cache?: boolean;
+  /** Only those that run through the Agent SDK. Optional likewise. */
+  noTerminal?: boolean;
 }
 
 export interface TerminalView {
@@ -91,6 +94,7 @@ export const NO_FILTERS: TerminalFilters = {
   query: '',
   quick: 'all',
   cache: false,
+  noTerminal: false,
 };
 export const DEFAULT_VIEW: TerminalView = {
   group: 'project',
@@ -155,11 +159,26 @@ export const hasFilters = (f: TerminalFilters): boolean =>
   f.states.length > 0 ||
   f.query.trim() !== '' ||
   f.quick !== 'all' ||
-  f.cache === true;
+  f.cache === true ||
+  f.noTerminal === true;
 
 /** How many sessions' caches are alive at `now`. */
 export const aliveCount = (sessions: readonly HostedSession[], now = Date.now()): number =>
   sessions.filter((s) => cacheAlive(s.cache, now)).length;
+
+/**
+ * The Filters menu's entry for sessions without a terminal: how many there are, or null for no
+ * entry. It is there while one exists, a new one could be made (`on`, the setting sdkSessions), or
+ * it is ticked, so that it can always be taken off.
+ */
+export function noTerminalChoice(
+  sessions: readonly HostedSession[],
+  filters: TerminalFilters,
+  on: boolean,
+): number | null {
+  const count = sessions.filter(throughSdk).length;
+  return count > 0 || on || filters.noTerminal === true ? count : null;
+}
 
 /** Whether a session passes the quick filter: archived ones pass only Archived, which passes nothing else. */
 export function inQuick(s: HostedSession, quick: QuickFilter): boolean {
@@ -202,6 +221,7 @@ export function filterSessions(
       (projects.size === 0 || projects.has(projectKey(s))) &&
       (states.size === 0 || states.has(stateOf(s))) &&
       (!filters.cache || cacheAlive(s.cache, now)) &&
+      (!filters.noTerminal || throughSdk(s)) &&
       (words.length === 0 || words.every((w) => rowText(s).includes(w))),
   );
 }
@@ -537,6 +557,7 @@ export function parseView(raw: string | null, defaults: ListDefaults = DEFAULT_V
       query: typeof filters.query === 'string' ? filters.query : '',
       quick: pick(QUICK_FILTERS, filters.quick) ?? 'all',
       cache: filters.cache === true,
+      noTerminal: filters.noTerminal === true,
     },
     collapsed: strings(data.collapsed),
   };

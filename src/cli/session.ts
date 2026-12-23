@@ -201,6 +201,9 @@ function statusLine(s: HostedSession): string {
 }
 
 async function listCommand(input: Input): Promise<void> {
+  const sdk = input.flag('sdk');
+  const terminal = input.flag('terminal');
+  if (sdk && terminal) die('give --sdk or --terminal, not both');
   const db = open();
   let sessions: HostedSession[];
   let up = true;
@@ -220,6 +223,8 @@ async function listCommand(input: Input): Promise<void> {
     const rec = elsewhere(s);
     return { ...s, liveElsewhere: !!rec, liveWhere: rec ? whereOf(rec) : null };
   });
+  // By what they run in; the archived ones are then counted among those.
+  if (sdk || terminal) sessions = sessions.filter((s) => hasTerminal(s) === terminal);
   // Archived sessions are out of the list unless asked for.
   const archived = sessions.filter((s) => s.archivedAt != null).length;
   if (input.flag('archived')) sessions = sessions.filter((s) => s.archivedAt != null);
@@ -233,7 +238,9 @@ async function listCommand(input: Input): Promise<void> {
     console.log(
       input.flag('archived')
         ? 'no archived sessions'
-        : 'no sessions (vitrine session new <folder>, or vitrine session import-herdr)',
+        : sdk
+          ? 'no sessions through the Agent SDK'
+          : 'no sessions (vitrine session new <folder>, or vitrine session import-herdr)',
     );
     if (archived > 0 && !input.flag('archived'))
       console.log(`${archived} archived: --archived lists them`);
@@ -922,6 +929,8 @@ export const SESSION: CommandSpec[] = [
       { name: 'json', type: 'boolean', help: 'print { daemon, sessions: HostedSession[] }' },
       { name: 'archived', type: 'boolean', help: 'list the archived sessions only' },
       { name: 'all', type: 'boolean', help: 'list archived sessions too' },
+      { name: 'sdk', type: 'boolean', help: 'only those that run through the Agent SDK' },
+      { name: 'terminal', type: 'boolean', help: 'only those that run in a terminal' },
     ],
     run: listCommand,
   },

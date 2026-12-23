@@ -447,6 +447,7 @@ vitrine session stop 3f2a                 # wake resumes it; rm forgets it
 vitrine session switch 3f2a --to sdk      # goes on without a terminal; --to terminal brings it back
 vitrine session archive 3f2a 9c1d         # out of the list and the board, asleep; unarchive brings back
 vitrine session list --archived           # list hides archived sessions; --all shows both
+vitrine session list --sdk                # only those without a terminal; --terminal the others
 vitrine session daemon --stop             # stop the daemon on purpose: nothing resumes by itself
 vitrine session import-herdr --dry-run    # see below
 ```

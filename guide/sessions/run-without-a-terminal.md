@@ -29,7 +29,7 @@ If it cannot start, the line under **Runs in** says why:
 
 The other start options are the same as for a terminal. Bypass permissions is greyed out.
 
-An icon named "Runs through the Agent SDK" marks it in the list and on the board, and its page says "Runs in: The Agent SDK" under its folder.
+An icon named "Runs through the Agent SDK" marks it in the list and on the board, and its page says "Runs in: The Agent SDK" under its folder. To list only these sessions, press **Filters** and choose **Without a terminal**.
 
 ## What is different
 

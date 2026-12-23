@@ -317,6 +317,32 @@ test('an image attached goes with the message as an image', async ({ page }) => 
   });
 });
 
+test('the list’s Filters keep the sessions without a terminal', async ({ page }) => {
+  await onOwnSession(page, 'sdk-filter', async ({ id, headers }) => {
+    const { projects } = (await (
+      await page.request.get('/api/projects')
+    ).json()) as ProjectsResponse;
+    const cwd = projects.find((p) => p.name === 'shop')?.roots[0]?.path ?? '';
+    const made = await page.request.post('/api/hosted-sessions', {
+      headers,
+      data: { cwd, title: 'with a terminal', backing: 'terminal' } satisfies HostedSessionCreate,
+    });
+    const other = ((await made.json()) as HostedSessionResponse).session.id;
+    try {
+      await expect(page.locator(`[data-session-row="${other}"]`)).toBeVisible();
+      await page.getByRole('button', { name: 'Filters', exact: true }).click();
+      await page.getByRole('menuitemcheckbox', { name: /^Without a terminal/ }).click();
+      await page.keyboard.press('Escape');
+      await expect(page.locator(`[data-session-row="${other}"]`)).toHaveCount(0);
+      await expect(page.locator(`[data-session-row="${id}"]`)).toBeVisible();
+      await page.getByRole('button', { name: 'Remove the filter Without a terminal' }).click();
+      await expect(page.locator(`[data-session-row="${other}"]`)).toBeVisible();
+    } finally {
+      await page.request.delete(`/api/hosted-sessions/${other}`, { headers });
+    }
+  });
+});
+
 test('an MCP server’s question is a card: its form, the time left, an address', async ({
   page,
 }) => {
