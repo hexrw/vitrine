@@ -107,6 +107,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   // Sessions: the board, a session's pages, its chat, terminal, answers, life cycle, New session.
   // Branch (POST .../:id/branch) starts a session as New session does, for a device never looser than
   // the defaults (src/server/branch.ts).
+  // Ask (POST .../:id/ask, its Stop and GET .../:id/asks) puts a question to a session as a prompt
+  // does, for a device too: its cost is capped by the owner's setting (src/server/ask.ts).
   // Changing a running session's permission mode (POST .../:id/sdk/control) is a device's only
   // toward asking more; the route refuses the rest (remoteModeRefusal, src/shared/sdk-control.ts).
   ['all', '/api/sessions'],

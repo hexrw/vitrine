@@ -413,6 +413,36 @@ describe('post-tool', () => {
     ).toBe('');
   });
 
+  test('a copy of a session that answers an Ask is recorded nowhere, whatever its hooks say', async () => {
+    const asked = { VITRINE_ASK: '1' };
+    const tables = () =>
+      (
+        store$()
+          .sqlite.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+          .all() as { name: string }[]
+      ).map(({ name }) => [name, store$().sqlite.query(`SELECT * FROM "${name}"`).all()]);
+    const before = JSON.stringify(tables());
+    const copy = { session_id: 'ask-copy-1', cwd: cli.home, transcript_path: '' };
+    const events: [string, Record<string, unknown>][] = [
+      ['session-start', { ...copy, source: 'resume' }],
+      ['prompt', { ...copy, prompt: 'What is left to do on the cart?' }],
+      ['post-tool', bash('ask-copy-1', "ssh web-9 'sudo reboot'")],
+      ['pre-tool', { ...copy, tool_name: 'Bash', tool_input: { command: 'bun run build' } }],
+      ['stop', copy],
+      ['session-end', { ...copy, reason: 'other' }],
+    ];
+    for (const [event, input] of events) {
+      expect(await hook(event, input, asked)).toMatchObject({ code: 0, out: '' });
+    }
+    expect(JSON.stringify(tables())).toBe(before);
+    expect(existsSync(join(cli.home, 'hooks', 'ask-copy-1'))).toBe(false);
+    // Nor does a vitrine command that it runs change anything.
+    const goal = await cli.run(['goal', 'Finish the cart'], { env: asked });
+    expect(goal.code).toBe(2);
+    expect(goal.err).toContain('a copy of a session');
+    expect(JSON.stringify(tables())).toBe(before);
+  });
+
   test("the classifier's and the helper's own runs, and bad input, get nothing and fail nothing", async () => {
     const write = bash('guarded', "ssh web-9 'sudo reboot'");
     expect(await hook('post-tool', write, { VITRINE_CLASSIFIER: '1' })).toMatchObject({

@@ -767,6 +767,17 @@ export const MIGRATIONS: readonly Migration[] = [
      item_id TEXT, created_at INTEGER NOT NULL DEFAULT 0);
    CREATE INDEX IF NOT EXISTS session_sends_hosted ON session_sends (hosted_id, created_at);
    CREATE INDEX IF NOT EXISTS session_sends_session ON session_sends (session_id, created_at);`,
+  // Ask (src/core/asks.ts; docs/sessions.md, "Ask"): the questions put to a session without waking
+  // it, the newest 20 of each, with the answer, its cost and its tokens; a running one names the
+  // process that runs it. A table of its own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS session_asks (
+     id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', question TEXT NOT NULL DEFAULT '',
+     state TEXT NOT NULL DEFAULT 'running', answer TEXT, error TEXT, model TEXT, cost_usd REAL,
+     input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER,
+     cache_write_tokens INTEGER, cache_read INTEGER, runner_pid INTEGER,
+     created_at INTEGER NOT NULL DEFAULT 0, ended_at INTEGER);
+   CREATE INDEX IF NOT EXISTS session_asks_session ON session_asks (session_id, created_at);
+   CREATE INDEX IF NOT EXISTS session_asks_state ON session_asks (state);`,
 ];
 
 /** removed_sessions' columns of step 47, each added when missing. */

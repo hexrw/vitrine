@@ -2125,3 +2125,38 @@ export const sessionSends = sqliteTable(
     index('session_sends_session').on(table.sessionId, table.createdAt),
   ],
 );
+
+// Ask (src/core/asks.ts; docs/sessions.md, "Ask"): the questions put to a session without waking
+// it, answered by a copy of it that is never saved. The newest 20 of each session are kept.
+export const sessionAsks = sqliteTable(
+  'session_asks',
+  {
+    /** The copy's own session id too, so that its process is never taken for a session. */
+    id: text('id').primaryKey(),
+    /** The Claude session asked. */
+    sessionId: text('session_id').notNull().default(''),
+    question: text('question').notNull().default(''),
+    /** SessionAskState: running, answered, stopped, timeout, failed. */
+    state: text('state').notNull().default('running'),
+    answer: text('answer'),
+    /** Why there is no answer, in words. */
+    error: text('error'),
+    model: text('model'),
+    /** At list price (src/core/prices.ts). */
+    costUsd: real('cost_usd'),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    cacheReadTokens: integer('cache_read_tokens'),
+    cacheWriteTokens: integer('cache_write_tokens'),
+    /** 1: the conversation came from the prompt cache; 0: it was read again. */
+    cacheRead: integer('cache_read'),
+    /** The Vitrine process that runs it; null once it is over. */
+    runnerPid: integer('runner_pid'),
+    createdAt: integer('created_at').notNull().default(0),
+    endedAt: integer('ended_at'),
+  },
+  (table) => [
+    index('session_asks_session').on(table.sessionId, table.createdAt),
+    index('session_asks_state').on(table.state),
+  ],
+);

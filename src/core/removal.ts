@@ -98,6 +98,8 @@ export const SESSION_COLUMNS: Readonly<Record<string, ColumnRule>> = {
     'what it sent to another session stays with that one',
     'hosted',
   ),
+  // What it was asked, with the answers (src/core/asks.ts).
+  'session_asks.session_id': gone(),
   // Project sections and session groups it is in.
   'session_sections.session_id': gone(),
   'session_group_members.hosted_id': gone('hosted'),

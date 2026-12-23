@@ -61,6 +61,7 @@ import { promptAnswers, takeForPrompt } from '../core/answers.ts';
 import { briefCard, buildCard, type Card, refOf } from '../core/card.ts';
 import { ownerVerdicts } from '../core/checks.ts';
 import {
+  ASK_ENV,
   CLASSIFIER_ENV,
   classifierOff,
   classifySession,
@@ -771,6 +772,8 @@ const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string
 };
 
 async function hook(input: Input): Promise<void> {
+  // The copy of a session that answers an Ask (src/server/ask.ts): nothing of it is recorded.
+  if (process.env[ASK_ENV]) return;
   const event = input.str('event') ?? '';
   // The classifier's or the helper's own claude run, or anything it starts: never.
   if (process.env[CLASSIFIER_ENV] || process.env[HELPER_ENV]) return;

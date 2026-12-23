@@ -107,6 +107,8 @@ import type {
   HostedTicketsResponse,
   HostedTokenResponse,
   HostedWorktreeResponse,
+  SessionAskResponse,
+  SessionAsksResponse,
   SessionGroupRemoved,
   SessionGroupResponse,
   SessionGroupsResponse,
@@ -116,6 +118,7 @@ import { ACCESS_PREFIX, accessRoutes } from './access-routes.ts';
 import type { AfterSleep } from './after-sleep.ts';
 import { afterSleepRoutes } from './after-sleep-routes.ts';
 import { answerRoutes } from './answer-routes.ts';
+import { listAsks, startAsk, stopAsk, stopAsks } from './ask.ts';
 import { branchSession } from './branch.ts';
 import type { ChatLive } from './chat-live.ts';
 import { chatBridgeRoutes } from './chat-routes.ts';
@@ -495,6 +498,7 @@ export class TerminalBridge {
   /** Closes every terminal WebSocket (the server is stopping). */
   close(): void {
     this.#startup.stop();
+    void stopAsks();
     this.#github.clones.cancelAll();
     this.#vault.lock('stop');
     this.#fits.close();
@@ -1077,6 +1081,21 @@ export class TerminalBridge {
       this.#options.hub?.notify([done.parentId]);
       return c.json({ ...done, session: facts(done.session) } satisfies HostedBranchResponse, 201);
     });
+
+    // A question answered by a copy of the session that is never saved (ask.ts; docs/sessions.md,
+    // "Ask"). It may take minutes: the answer is read from the list, never waited for here.
+    app.post(`${HOSTED_PREFIX}/:id/ask`, async (c) => {
+      const { question } = await jsonBody(c.req.raw);
+      if (typeof question !== 'string') throw new HostedError('question: text', 400);
+      const { ask } = startAsk({ db }, { ref: c.req.param('id'), question });
+      return c.json({ ask } satisfies SessionAskResponse, 202);
+    });
+    app.post(`${HOSTED_PREFIX}/:id/ask/stop`, async (c) =>
+      c.json({ ask: await stopAsk(db, c.req.param('id')) } satisfies SessionAskResponse),
+    );
+    app.get(`${HOSTED_PREFIX}/:id/asks`, (c) =>
+      c.json(listAsks(db, c.req.param('id')) satisfies SessionAsksResponse),
+    );
 
     app.delete(`${HOSTED_PREFIX}/:id`, async (c) => {
       const claude = listHosted(db).find((r) => r.id === c.req.param('id'))?.claudeSessionId;

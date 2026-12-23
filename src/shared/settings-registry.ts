@@ -730,6 +730,19 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     step: 10_000,
     unit: 'tokens',
   },
+  askSpendUsd: {
+    group: 'sessions',
+    type: 'number',
+    label: 'Spend per question',
+    description:
+      'The most one question to a session (Ask) may cost, at list price; past it Claude ends without an answer. While the session’s prompt cache is alive a question costs cents; once it is gone the whole conversation is read again, and a question that would cost more than this just for that is refused.',
+    default: 1,
+    min: 0.1,
+    max: 50,
+    step: 0.1,
+    unit: 'USD',
+    helper: 'never',
+  },
   sessionArchiveAfterDays: {
     group: 'sessions',
     type: 'number',

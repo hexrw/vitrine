@@ -15,6 +15,7 @@
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import { withAskLine } from '../core/access-ask.ts';
+import { ASK_ENV } from '../core/classify.ts';
 import { type Db, open } from '../core/db.ts';
 import { RICH_LIMITS as L } from '../core/question-rich.ts';
 import {
@@ -568,6 +569,11 @@ export async function serveMcp(io: McpIo): Promise<void> {
       }
       case 'tools/call': {
         if (!isRequest) return;
+        // The copy of a session that answers an Ask (src/server/ask.ts): it asks and calls nothing.
+        if (process.env[ASK_ENV]) {
+          failure(id, -32603, 'not available while a question is asked of a copy of a session');
+          return;
+        }
         const done = call(id, params)
           .catch((error) =>
             failure(id, -32603, error instanceof Error ? error.message : String(error)),

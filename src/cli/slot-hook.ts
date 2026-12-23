@@ -15,6 +15,8 @@ type Data = Record<string, unknown>;
 /** Set in the classifier's own claude run (src/core/classify.ts): no hook acts there. */
 const CLASSIFIER_ENV = 'VITRINE_CLASSIFIER';
 const HELPER_ENV = 'VITRINE_HELPER';
+/** Set for the copy of a session that answers an Ask (src/server/ask.ts). */
+const ASK_ENV = 'VITRINE_ASK';
 
 const usableId = (sid: unknown): sid is string =>
   typeof sid === 'string' && /^[\w.-]+$/.test(sid) && !/^\.+$/.test(sid);
@@ -70,7 +72,7 @@ export async function sessionEnd(data: Data): Promise<void> {
 
 /** `vitrine hook pre-tool|session-end`: reads the event's JSON on stdin; never fails the command. */
 export async function runSlotHook(event: string): Promise<void> {
-  if (process.env[CLASSIFIER_ENV] || process.env[HELPER_ENV]) return;
+  if (process.env[ASK_ENV] || process.env[CLASSIFIER_ENV] || process.env[HELPER_ENV]) return;
   try {
     const raw = await Bun.stdin.text();
     const data: unknown = raw.trim() ? JSON.parse(raw) : {};
