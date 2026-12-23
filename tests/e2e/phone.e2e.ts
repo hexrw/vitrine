@@ -7,6 +7,7 @@
 // by tests/terminal-bridge.test.ts). A row's swipe on To do and in the Inbox, with its Undo. Last, the chat's prompt row at 393x852 (web/src/lib/phone-box.ts):
 // three controls, a one-line box that grows to six lines, the + sheet, Interrupt at the right or on
 // the state line as Claude works; and the desk's row unchanged at 1440x900.
+// A phone on its side (844x390) gives a session the whole screen.
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   HostedSessionResponse,
@@ -764,6 +765,64 @@ test.describe('the chat’s prompt row on a phone', () => {
       await expect.poll(() => statusOf(page, made.id), { timeout: 15_000 }).not.toBe('busy');
       await expect(page.locator('[data-phone-state]')).toHaveCount(0);
       expect(await sideways(page)).toBeLessThanOrEqual(0);
+    } finally {
+      await s.remove(made.id);
+    }
+  });
+});
+
+test.describe('a phone on its side', () => {
+  test.use({ viewport: { width: 844, height: 390 } });
+
+  test('a session fills the screen: no bar, one low header row, the key row on one line; the chat’s row in view; upright as before', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const s = await api(page);
+    const made = await s.start('On its side');
+    const html = page.locator('html');
+    try {
+      await page.goto(`/sessions/${made.id}?pane=terminal`);
+      await shows(page, /fake claude \S+ ready/);
+      await expect(html).toHaveAttribute('data-phone', '');
+      await expect(html).toHaveAttribute('data-phone-landscape', 'session');
+      await expect(bar(page)).toBeHidden();
+      const head = page.locator('[data-terminal-bar]');
+      expect((await head.boundingBox())?.height ?? 99).toBeLessThanOrEqual(41);
+      const keys = page.locator('[data-key-row]');
+      const tops = await keys
+        .locator('[data-key]')
+        .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+      expect(new Set(tops).size).toBe(1);
+      const row = await keys.boundingBox();
+      expect((row?.y ?? 0) + (row?.height ?? 0)).toBeLessThanOrEqual(390);
+      // The terminal takes the rest.
+      const screen = await page.locator('.terminal-screen').first().boundingBox();
+      expect(screen?.height ?? 0).toBeGreaterThan(270);
+
+      await page.goto(`/sessions/${made.id}?pane=chat`);
+      const input = page.locator('[data-phone-row] [data-chat-input]');
+      await expect(input).toBeVisible({ timeout: 15_000 });
+      await input.fill('one\ntwo\nthree\nfour\nfive');
+      const box = await input.boundingBox();
+      expect(box?.height ?? 999).toBeLessThanOrEqual(93);
+      expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(390);
+      await input.fill('');
+
+      // Back is in the header; the list has the bar again.
+      await head.getByRole('button', { name: 'Sessions', exact: true }).tap();
+      await expect(html).toHaveAttribute('data-phone-landscape', 'page');
+      await expect(
+        page.getByRole('navigation', { name: 'Sessions running in Vitrine' }),
+      ).toBeVisible();
+      await expect(bar(page)).toBeVisible();
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`/sessions/${made.id}?pane=terminal`);
+      await expect(head).toBeVisible();
+      await expect(html).not.toHaveAttribute('data-phone-landscape');
+      await expect(bar(page)).toBeVisible();
+      expect((await head.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(48);
     } finally {
       await s.remove(made.id);
     }

@@ -1,10 +1,11 @@
 // Whether this page has the phone layout (lib/phone.ts isPhoneLayout), read from the browser: a
-// paired device, or a touch screen narrower than 640 px. Read again as the window's width crosses
-// 640 px or the pointer changes. The shell marks <html> with `data-phone` while it holds, so CSS
-// hangs on it too (the `phone:` variant in app.css).
+// paired device, or a touch screen narrower than 640 px or of a phone's size. Read again as the
+// window's width crosses 640 px or the pointer changes; whether it is on its side, as the window
+// resizes. The shell marks <html> with `data-phone` while it holds, so CSS hangs on it too (the
+// `phone:` variant in app.css).
 import { useSyncExternalStore } from 'react';
 import { isPairedDevice } from '@/features/remote/caller';
-import { isPhoneLayout, PHONE_WIDTH } from '@/lib/phone';
+import { isPhoneLandscape, isPhoneLayout, PHONE_WIDTH } from '@/lib/phone';
 
 const COARSE = '(pointer: coarse)';
 const NARROW = `(max-width: ${PHONE_WIDTH - 0.02}px)`;
@@ -17,6 +18,7 @@ export function phoneNow(): boolean {
     paired: isPairedDevice(),
     coarse: matches(COARSE),
     width: window.innerWidth,
+    short: Math.min(window.screen.width, window.screen.height),
   });
 }
 
@@ -32,4 +34,17 @@ function subscribe(listener: () => void): () => void {
 
 export function usePhoneLayout(): boolean {
   return useSyncExternalStore(subscribe, phoneNow);
+}
+
+const landscapeNow = (): boolean =>
+  isPhoneLandscape({ phone: phoneNow(), width: window.innerWidth, height: window.innerHeight });
+
+function onResize(listener: () => void): () => void {
+  window.addEventListener('resize', listener);
+  return () => window.removeEventListener('resize', listener);
+}
+
+/** Whether the phone layout is on its side now (lib/phone.ts isPhoneLandscape). */
+export function usePhoneLandscape(): boolean {
+  return useSyncExternalStore(onResize, landscapeNow);
 }

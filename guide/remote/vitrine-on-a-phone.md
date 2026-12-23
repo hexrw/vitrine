@@ -3,11 +3,11 @@ title: Vitrine on a phone
 summary: How Vitrine looks and works on a paired phone: the bar at the bottom, Sessions as home, menus as sheets, and the terminal's keys.
 section: Remote access
 order: 825
-keywords: [phone, on my phone, use vitrine on my phone, mobile, phone layout, bottom bar, mobile view, iphone, android, more, menu, sheet, refresh, pull to refresh, swipe, undo, small screen, terminal keys, esc, tab, ctrl, arrows, key row, fit to this phone, terminal too small, resize terminal on phone]
+keywords: [phone, on my phone, use vitrine on my phone, mobile, phone layout, bottom bar, mobile view, iphone, android, more, menu, sheet, refresh, pull to refresh, swipe, undo, small screen, landscape, sideways, rotate, terminal keys, esc, tab, ctrl, arrows, key row, fit to this phone, terminal too small, resize terminal on phone]
 since: 2026-12
 ---
 
-A paired device, and any touch screen less than 640 pixels wide, shows Vitrine in a layout made for one hand. On a phone it is always the simple view. A desk, a tablet and a phone on its side keep the desk's layout, unless paired. To pair a phone first: [Pair a phone or another device](pair-a-device.md).
+A paired device, and any phone or touch screen less than 640 pixels wide, shows Vitrine in a layout made for one hand. On a phone it is always the simple view. A desk and a tablet keep the desk's layout, unless paired. To pair a phone first: [Pair a phone or another device](pair-a-device.md).
 
 ## The bar at the bottom
 
@@ -22,6 +22,10 @@ Vitrine opens on **Sessions**: the list at full width, with **All**, **Running**
 ## In a session
 
 A session fills the screen. Its header keeps the way back, its title and one menu, **Views and actions**: the views (**Overview**, **Chat**, **Terminal**) above the session's own actions. The message box stays at the bottom, above the keyboard. Permission prompts, questions and plans span the width, with large buttons.
+
+## On its side
+
+Turn the phone and an open session takes the whole screen: the bar goes, the header is one low row with the way back, and the terminal or the chat has the rest. Go back to the list, or turn the phone upright, and the bar returns.
 
 ## The terminal
 
@@ -44,9 +48,5 @@ The terminal shows at the Mac's size, so you may need to scroll it or pinch to z
 ## Back after the screen was off
 
 When you come back to Vitrine after the phone's screen was off or you used another app, the page reconnects by itself and fetches what it missed; the terminal shows its screen afresh.
-
-## Not there yet
-
-The layout is made for a phone held upright.
 
 Related: [What a paired device can and cannot do](what-a-paired-device-can-do.md), [The iPhone app](../iphone/the-iphone-app.md).

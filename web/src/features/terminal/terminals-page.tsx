@@ -1030,7 +1030,8 @@ export function TerminalsPage({
 
   // The split: the list's width as the owner left it (else the window's default), kept in px as
   // the window changes; the terminal takes the rest.
-  const wide = useWide();
+  // A phone on its side is as wide, and still shows one at a time.
+  const wide = useWide() && !phone;
   // The list is in the app's column: hidden with it (⌘B, L), a drawer on a phone (lib/column.ts).
   const listState = listView(sidebar.isMobile, sidebar.open);
   // The Activity panel sits beside the terminal while the terminal keeps a usable width.
@@ -1356,7 +1357,7 @@ export function TerminalsPage({
             <Button
               variant="ghost"
               size="icon-sm"
-              className={cn('md:hidden pointer-coarse:size-11', full && 'hidden')}
+              className={cn(!phone && 'md:hidden', 'pointer-coarse:size-11', full && 'hidden')}
               data-phone-keep=""
               aria-label={TERMINAL.back}
               onClick={() => go(null, false)}

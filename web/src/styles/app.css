@@ -2045,3 +2045,35 @@ html[data-phone] :is([data-swipe="past"], [data-swipe="gone"]) > [data-swipe-str
   color: var(--primary-foreground);
   background: var(--primary);
 }
+
+/* On its side (lib/phone.ts isPhoneLandscape; phone-bar.tsx marks it): the page keeps clear of the
+   notch at either end. While a session is open the bar is hidden, the session's header is one low
+   row, and the terminal or the chat takes the whole height, its pane without a frame; the home
+   indicator's room goes while the keyboard covers it. The message box grows to three lines, so the
+   row stays in view above the keyboard. */
+html[data-phone][data-phone-landscape] :is([data-slot="sidebar-inset"], [data-phone-bar]) {
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
+}
+html[data-phone][data-phone-landscape="session"] #main {
+  padding: 0;
+}
+html[data-phone][data-phone-landscape="session"]:not([data-phone-keyboard]) #main {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+html[data-phone][data-phone-landscape="session"] #main > section {
+  border-width: 0;
+  border-radius: 0;
+}
+html[data-phone][data-phone-landscape="session"] [data-terminal-bar] {
+  height: 2.5rem;
+}
+html[data-phone][data-phone-landscape="session"] [data-terminal-bar] button {
+  max-height: 2.5rem;
+}
+html[data-phone][data-phone-landscape="session"] [data-key-row] {
+  padding-block: 0.125rem;
+}
+html[data-phone][data-phone-landscape="session"] [data-chat-input] {
+  max-height: 92px;
+}

@@ -12,6 +12,12 @@ import { columnShows, type ModeContext } from './modes';
 /** The window's width, in px, below which a touch screen gets the phone layout (Tailwind's sm). */
 export const PHONE_WIDTH = 640;
 
+/**
+ * A screen whose shorter side is under this (px) is a phone's: the widest phones have about 480,
+ * the smallest tablets 600. The screen's, not the window's: a keyboard never changes it.
+ */
+export const PHONE_SHORT = 500;
+
 export interface PhoneSignals {
   /** This page is a paired device's, through remote access (features/remote/caller.ts). */
   paired: boolean;
@@ -19,16 +25,27 @@ export interface PhoneSignals {
   coarse: boolean;
   /** The window's width in px. */
   width: number;
+  /** The screen's shorter side in px, the same whichever way it is held. */
+  short: number;
 }
 
 /**
  * Whether the page takes the phone layout: a paired device always (it reaches the Mac from a
- * phone, and the simple mode is all it has), or a touch screen narrower than 640 px. A narrow
- * desktop window (a fine pointer) keeps the desk's layout, and so does a tablet or a phone turned
- * on its side, which have the room for it.
+ * phone, and the simple mode is all it has), or a touch screen narrower than 640 px or of a phone's
+ * size, so a phone turned on its side stays one (isPhoneLandscape). A narrow desktop window (a fine
+ * pointer) keeps the desk's layout, and so does a tablet, which has the room for it.
  */
 export function isPhoneLayout(s: PhoneSignals): boolean {
-  return s.paired || (s.coarse && s.width < PHONE_WIDTH);
+  return s.paired || (s.coarse && (s.width < PHONE_WIDTH || s.short < PHONE_SHORT));
+}
+
+/** The least width (px) of a phone on its side: more than any has upright, so a keyboard that
+ * shortens the window never makes it one. */
+export const LANDSCAPE_WIDTH = 560;
+
+/** Whether the phone layout is on its side: wide enough, and no taller than a phone is wide. */
+export function isPhoneLandscape(s: { phone: boolean; width: number; height: number }): boolean {
+  return s.phone && s.width >= LANDSCAPE_WIDTH && s.height < PHONE_SHORT;
 }
 
 /** Where the bar's entries lead; More opens a sheet in place. */
@@ -60,6 +77,10 @@ export function barPlace(pathname: string): BarPlace {
   if (/^\/inbox(\/|$)/.test(pathname)) return 'inbox';
   return 'more';
 }
+
+/** Whether a session is open on the Sessions page: its chat or its terminal fills the screen. */
+export const sessionOpen = (pathname: string): boolean =>
+  /^\/(sessions|terminals)\/[^/]+/.test(pathname);
 
 /** The pages the bar itself holds; More lists the others. */
 export const BAR_PAGES: readonly SidebarItem[] = ['sessions', 'todo', 'inbox'];
@@ -132,9 +153,16 @@ export function keyboardUp(layoutHeight: number, visualHeight: number): boolean 
   return layoutHeight - visualHeight > KEYBOARD_MIN;
 }
 
-/** Whether the bar hides: while the keyboard is up, and while a chat's message box has the focus. */
-export function barHidden(s: { keyboard: boolean; boxFocused: boolean }): boolean {
-  return s.keyboard || s.boxFocused;
+/**
+ * Whether the bar hides: while the keyboard is up, while a chat's message box has the focus, and on
+ * a phone on its side while a session is open, whose header has the way back.
+ */
+export function barHidden(s: {
+  keyboard: boolean;
+  boxFocused: boolean;
+  landscapeSession?: boolean;
+}): boolean {
+  return s.keyboard || s.boxFocused || s.landscapeSession === true;
 }
 
 export interface ShellParts {
