@@ -280,7 +280,11 @@ export function CardSheet({
   return (
     <>
       {cards.length > 0 && (
-        <div role="status" className={cn('grid', open && 'invisible')}>
+        <div className={cn('relative grid', open && 'invisible')}>
+          {/* Said once as it comes, without the countdown, which would be read out every second. */}
+          <span role="status" className="sr-only">
+            {lineWhat(cards, state.shown)}
+          </span>
           <Button
             // Drawn anew for each request only the line told of, so it pulses once.
             key={state.told}
