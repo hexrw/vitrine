@@ -13,7 +13,7 @@ import { existsSync, type FSWatcher, watch } from 'node:fs';
 import { join } from 'node:path';
 import { watchTurns } from '../core/agent/driver.ts';
 import { sweepAttachments } from '../core/attachments.ts';
-import { tellAccepted, verdictFor } from '../core/auto-accept.ts';
+import { policyOf, switchedOn, tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { sweepTemporary } from '../core/backup.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
 import { deviceBook, recordDeviceAction, sessionOfPath } from '../core/devices.ts';
@@ -70,6 +70,7 @@ import { tailscale } from './remote/tailscale.ts';
 import type { WayIn } from './remote/way-in.ts';
 import { WhenReader } from './routine-when.ts';
 import { Scheduler } from './scheduler.ts';
+import { SdkSessions } from './sdk-sessions.ts';
 import { ServerSlot } from './slot-routes.ts';
 import { type BridgeSocket, TerminalBridge } from './terminals.ts';
 
@@ -282,6 +283,19 @@ export function serve({
     auto: (input) => verdictFor(db, input),
     onAuto: (input, rule) => tellAccepted(db, input, rule, (ids) => hub.notify(ids)),
   });
+  // The sessions the daemon runs through the Agent SDK, read into the same live state.
+  const sdkSessions = new SdkSessions({
+    db,
+    chat,
+    notify: (ids) => hub.notify(ids),
+    auto: ({ id, cwd }) => ({
+      policy: policyOf(db),
+      session: { hosted: true, on: switchedOn(db, [id]).has(id) },
+      cwd,
+    }),
+    onAuto: (input, rule) => tellAccepted(db, input, rule, (ids) => hub.notify(ids)),
+  });
+  sdkSessions.start();
   // The gate's refusals: a line each in the log, within its caps, and a count for the doctor.
   const gateLog = new GateLog();
   // Slow requests, the event loop running late and slow runs of periodic tasks: lines in the log,
@@ -692,6 +706,7 @@ export function serve({
       stopLoopWatch();
       setTaskSink(null);
       chat.close();
+      sdkSessions.close();
       await helper.close();
       await master.close();
       clearInterval(lifecycling);

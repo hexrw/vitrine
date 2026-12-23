@@ -6,6 +6,10 @@
 // in its live session file, as everywhere else in Vitrine. Nothing is stored; a restart forgets it all, and the
 // terminal's own dialog is still there to answer.
 //
+// A session run through the Agent SDK is not read here: its subscriber (sdk-sessions.ts) keeps what
+// it does and is asked for it (SdkSource), so that the pages, To do and the master meet one place
+// whichever kind a session is.
+//
 // Bounded: at most MAX_SESSIONS sessions (the longest quiet first, never one holding a request),
 // MESSAGES messages per session, MESSAGE_CHARS characters per message (its end kept).
 
@@ -55,6 +59,17 @@ export class ChatAnswerError extends Error {
   ) {
     super(message);
   }
+}
+
+/** A session run through the Agent SDK, as its subscriber answers for it. */
+export interface SdkSource {
+  state(): ChatLiveState;
+  /** Every request it holds, oldest first. */
+  requests(): readonly ChatRequest[];
+  /** ChatAnswerError when the answer does not fit, or the daemon refuses it in words. */
+  answer(requestId: string, given: ChatAnswer): Promise<ChatAnswerResponse>;
+  /** Not this one: it waits for a person, whatever the setting. */
+  keep(requestId: string): boolean;
 }
 
 interface Held {
@@ -272,6 +287,8 @@ export class ChatLive {
   readonly #sessions = new Map<string, Live>();
   readonly #listeners = new Map<string, Set<(state: ChatLiveState) => void>>();
   readonly #pending = new Set<string>();
+  /** The sessions run through the Agent SDK, by their Claude session's id. */
+  readonly #sdk = new Map<string, SdkSource>();
   readonly #options: Required<Omit<ChatLiveOptions, 'notify' | 'status' | 'auto' | 'onAuto'>> &
     Pick<ChatLiveOptions, 'notify' | 'status' | 'auto' | 'onAuto'>;
   #poll: ReturnType<typeof setInterval> | null = null;
@@ -441,8 +458,42 @@ export class ChatLive {
     }
   }
 
+  // --------------------------------------------- sessions through the Agent SDK
+
+  /** From now on `source` answers for this Claude session, in place of the hooks. */
+  adopt(sessionId: string, source: SdkSource): void {
+    if (!this.#closed) this.#sdk.set(sessionId, source);
+  }
+
+  /** `source` answers for it no more; its pages are told what is left. */
+  release(sessionId: string, source: SdkSource): void {
+    if (this.#sdk.get(sessionId) !== source) return;
+    this.#sdk.delete(sessionId);
+    this.tell(sessionId);
+  }
+
+  /** Something changed that the session's pages show: one `live` event to each. */
+  tell(sessionId: string): void {
+    const listeners = this.#listeners.get(sessionId);
+    if (!listeners || listeners.size === 0) return;
+    const state = this.state(sessionId);
+    for (const fn of listeners) fn(state);
+  }
+
+  #sdkHolding(requestId: string): SdkSource | undefined {
+    return [...this.#sdk.values()].find((s) => s.requests().some((r) => r.id === requestId));
+  }
+
+  /** The owner's answer to a held request of either kind of session. */
+  async respond(requestId: string, given: ChatAnswer): Promise<ChatAnswerResponse> {
+    const source = this.#sdkHolding(requestId);
+    return source ? source.answer(requestId, given) : this.answer(requestId, given);
+  }
+
   /** Not this prompt: it waits for a person, whatever the setting. */
   keep(requestId: string): boolean {
+    const source = this.#sdkHolding(requestId);
+    if (source) return source.keep(requestId);
     const live = [...this.#sessions.values()].find((l) => l.held?.request.id === requestId);
     const held = live?.held;
     if (!live || !held) return false;
@@ -500,7 +551,8 @@ export class ChatLive {
   // ----------------------------------------------------------- the answers
 
   /**
-   * The owner's answer to a held request, as the hook's decision. The "always" choice is one of
+   * The owner's answer to a hook's held request, as its decision (`respond` takes either kind's).
+   * The "always" choice is one of
    * Claude Code's own suggestions, by index, echoed as it came; answers go to the questions asked.
    */
   answer(requestId: string, given: ChatAnswer): ChatAnswerResponse {
@@ -515,6 +567,10 @@ export class ChatLive {
   #endedFor(requestId: string): ChatRequestEnd | null {
     for (const live of this.#sessions.values()) {
       if (live.ended?.id === requestId) return live.ended;
+    }
+    for (const source of this.#sdk.values()) {
+      const { ended } = source.state();
+      if (ended?.id === requestId) return ended;
     }
     return null;
   }
@@ -536,6 +592,8 @@ export class ChatLive {
   // ------------------------------------------------------------ the pages
 
   state(sessionId: string): ChatLiveState {
+    const source = this.#sdk.get(sessionId);
+    if (source) return source.state();
     const live = this.#sessions.get(sessionId);
     return {
       sessionId,
@@ -556,6 +614,7 @@ export class ChatLive {
         const request = this.#sessions.get(id)?.held?.request;
         return request ? [request] : [];
       })
+      .concat([...this.#sdk.values()].flatMap((s) => s.requests()))
       .sort((a, b) => a.at - b.at);
   }
 
@@ -580,6 +639,7 @@ export class ChatLive {
       if (live.held) this.#end(live, 'lost', null);
       if (live.endedTimer) clearTimeout(live.endedTimer);
     }
+    this.#sdk.clear();
     this.#listeners.clear();
   }
 
@@ -619,10 +679,7 @@ export class ChatLive {
 
   #changed(live: Live): void {
     live.version++;
-    const listeners = this.#listeners.get(live.id);
-    if (!listeners || listeners.size === 0) return;
-    const state = this.state(live.id);
-    for (const fn of listeners) fn(state);
+    this.tell(live.id);
   }
 
   #startPoll(): void {
