@@ -181,9 +181,12 @@ export function PromptBubble({
       <Attachments files={files} />
       {item.images > 0 && <Images sessionId={sessionId} at={item.pos} count={item.images} />}
       {(more || item.at !== null) && (
-        <span className="flex items-center gap-1 text-muted-foreground text-xs tabular-nums">
-          {/* Taller than the time beside it, and taking no more room than it. */}
-          {more && <span className="-my-2 flex pointer-coarse:-my-3.5">{more}</span>}
+        <span className="flex items-center gap-1 text-muted-foreground text-xs tabular-nums pointer-coarse:items-start">
+          {/* Taller than the time beside it. On a touch screen it reaches up over the bubble's
+              edge, not its text, and has its room below: the row clips what leaves it. */}
+          {more && (
+            <span className="-my-2 flex pointer-coarse:-mt-3.5 pointer-coarse:mb-0">{more}</span>
+          )}
           {item.at !== null && clock(item.at)}
         </span>
       )}
@@ -800,13 +803,13 @@ export function ItemRow({
             text={item.text}
             speaker={CHAT.claude}
             data-chat-text=""
-            // On a touch screen the button is always there: room for it beside the text.
-            className={more ? 'pointer-coarse:pr-10' : undefined}
+            // On a touch screen the button is always there: room for all of it beside the text.
+            className={more ? 'pointer-coarse:min-h-11 pointer-coarse:pr-12' : undefined}
           >
             {item.cut && <EndNote text={CHAT.cut} className="mt-1" />}
           </ReplyBlock>
           {more && (
-            <span className="absolute -top-0.5 right-0 flex rounded-lg pointer-coarse:-top-2 pointer-coarse:-right-2">
+            <span className="absolute -top-0.5 right-0 flex rounded-lg pointer-coarse:top-0">
               {more}
             </span>
           )}

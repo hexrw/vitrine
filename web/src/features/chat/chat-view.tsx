@@ -741,14 +741,9 @@ export default function ChatView({
                   // The newest message is the way in by Tab, the others are reached by the arrows.
                   tabIndex={i === shown.length - 1 ? 0 : -1}
                   {...(row.kind === 'item' && hasMenu(row.item)
-                    ? messageTriggers(messageMenu, row.item, phone)
+                    ? messageTriggers(messageMenu, row.item)
                     : {})}
-                  className={cn(
-                    'group/message relative min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-card',
-                    // A long press opens the message's menu, which copies its text, in place of
-                    // choosing a word.
-                    phone && 'select-none [-webkit-touch-callout:none]',
-                  )}
+                  className="group/message relative min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-card"
                 >
                   {row.kind === 'item' && sessionId ? (
                     <ItemRow

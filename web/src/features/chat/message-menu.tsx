@@ -1,8 +1,8 @@
 // A message's menu in the chat (lib/branch.ts, messageMenu): Branch from here, and its text. It
-// opens as a row's does (docs/web.md, "Where an action lives"): a right-click, the menu key or
-// Shift+F10 on the message, a long press on a phone (as a sheet) and its "more" button. One menu
-// for the whole conversation. A right-click on chosen text, a link or a picture stays the browser's,
-// so copying a part of a reply works as anywhere.
+// opens by a right-click, the menu key or Shift+F10 on the message, and its "more" button (on a phone
+// as a sheet). One menu for the whole conversation. Unlike a row's (docs/web.md, "Where an action
+// lives") it never opens by a long press: that chooses text, as people copy a part of an answer. A
+// right-click on chosen text, a link or a picture stays the browser's for the same reason.
 import type { ChatItem, HostedSession } from '@shared/types';
 import { Copy, type LucideIcon, Split } from 'lucide-react';
 import type { HTMLAttributes } from 'react';
@@ -43,24 +43,30 @@ function browsersOwn(target: EventTarget): boolean {
   return chosen !== null && !chosen.isCollapsed && chosen.toString().trim() !== '';
 }
 
-/** What a message's article takes so that every way of asking opens its menu. */
+/**
+ * Whether a finger pressed last: the contextmenu a browser fires then is its long press, not a
+ * right-click. The width of the window does not say it: a paired computer has a mouse.
+ */
+let finger = false;
+
+/** What a message's article takes to open its menu by a right-click and by the keys. */
 export function messageTriggers(
   menu: MessageMenuControl,
   item: ChatItem,
-  phone: boolean,
 ): HTMLAttributes<HTMLElement> {
-  const all = menu.triggers(item);
-  const keys: HTMLAttributes<HTMLElement> = {
-    onKeyDown: all.onKeyDown,
+  const { onKeyDown, onContextMenu } = menu.triggers(item);
+  return {
+    onKeyDown,
+    onPointerDown: (event) => {
+      finger = event.pointerType === 'touch';
+    },
     onContextMenu: (event) => {
       // The menu key fires it with no pointer: that is the message's whatever is chosen.
       const pointer = event.clientX !== 0 || event.clientY !== 0;
-      if (!phone && pointer && browsersOwn(event.target)) return;
-      all.onContextMenu(event);
+      if (pointer && (finger || browsersOwn(event.target))) return;
+      onContextMenu(event);
     },
   };
-  // A long press is a phone's: on a larger touch screen it chooses text, and the button is there.
-  return phone ? { ...all, ...keys } : keys;
 }
 
 /** The message's "more" button: quiet until the message is hovered or has the focus. */

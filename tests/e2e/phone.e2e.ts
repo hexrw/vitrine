@@ -260,7 +260,7 @@ test('a thread folds behind a line a finger can press', async ({ page }) => {
   }
 });
 
-test('Branch from here: a message’s button opens its menu as a sheet, and the dialog is one too', async ({
+test('Branch from here: a message’s button opens its menu as a sheet, a long press chooses text', async ({
   page,
 }) => {
   const thread = await startThread(page, 'e2e7b4ee', 'Phone thread the checkout', []);
@@ -268,10 +268,42 @@ test('Branch from here: a message’s button opens its menu as a sheet, and the 
     await page.goto(`/sessions/${thread.head.hosted}?pane=chat`);
     const reply = page.locator('[data-chat-view] article', { hasText: 'Laid out.' });
     await expect(reply).toBeVisible({ timeout: 30_000 });
+    const text = reply.getByText('Laid out.', { exact: true });
+    const sheet = page.locator('[data-sheet-menu]');
+
+    // A long press is the browser's, for choosing text: no menu, and nothing holds it back.
+    const at = await text.boundingBox();
+    if (!at) throw new Error('no text');
+    const finger = {
+      pointerType: 'touch',
+      isPrimary: true,
+      clientX: at.x + 10,
+      clientY: at.y + at.height / 2,
+    };
+    await text.dispatchEvent('pointerdown', finger);
+    // Longer than a row's long press takes (LONG_PRESS_MS).
+    await page.waitForTimeout(900);
+    const kept = await text.evaluate((el, init) => {
+      const press = new PointerEvent('contextmenu', { bubbles: true, cancelable: true, ...init });
+      return el.dispatchEvent(press) && getComputedStyle(el).userSelect !== 'none';
+    }, finger);
+    await text.dispatchEvent('pointerup', finger);
+    expect(kept).toBe(true);
+    await expect(sheet).toHaveCount(0);
+
+    // The button: always there, a finger's size, whole inside its row and beside the text.
     const more = reply.getByRole('button', { name: 'Laid out.: more' });
-    expect((await more.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await expect(more).toHaveCSS('opacity', '1');
+    const button = await more.boundingBox();
+    const row = await reply.boundingBox();
+    if (!button || !row) throw new Error('no button');
+    expect(Math.round(button.height)).toBeGreaterThanOrEqual(44);
+    expect(Math.round(button.width)).toBeGreaterThanOrEqual(44);
+    expect(button.x).toBeGreaterThanOrEqual(at.x + at.width - 1);
+    expect(button.y).toBeGreaterThanOrEqual(row.y - 1);
+    expect(button.y + button.height).toBeLessThanOrEqual(row.y + row.height + 1);
     await more.tap();
-    await page.locator('[data-sheet-menu] [data-sheet-entry="branchHere"]').tap();
+    await sheet.locator('[data-sheet-entry="branchHere"]').tap();
     const dialog = page.locator('[data-branch-dialog]');
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('[data-branch-end]')).toHaveText('Up to: Laid out.');

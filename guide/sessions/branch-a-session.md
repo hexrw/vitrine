@@ -21,7 +21,7 @@ If the session is in the middle of a turn, the copy ends at its last finished re
 
 ## Branch from an earlier message
 
-1. In the Chat, right-click the message the copy should end at, or press its "more" button; on a phone, hold the message. With the keyboard, move to the message and press the menu key or Shift+F10.
+1. In the Chat, right-click the message the copy should end at, or press its "more" button (on a phone, always the button). With the keyboard, move to the message and press the menu key or Shift+F10.
 2. Choose **Branch from here**. The dialog says which message the copy ends at.
 3. Press **Branch**.
 

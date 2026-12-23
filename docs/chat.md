@@ -79,7 +79,7 @@ The browser's own find sees only the rows drawn (80 to 400 of them, and none of 
 
 ### A message's menu
 
-A prompt and a reply each have a menu (`features/chat/message-menu.tsx`, the entries in `messageMenu`, `web/src/lib/branch.ts`): Branch from here ([sessions.md](sessions.md#branch)) and Copy the text. It opens by a right-click, the menu key or Shift+F10 on the message, its "more" button (→ from the message reaches it) and, on a phone, a long press, as a sheet. A right-click on chosen text, a link or a picture stays the browser's. On a phone a message's text is not chosen by a long press; Copy the text takes its place. A line without an id of its own (known by its place in the file) offers no Branch from here.
+A prompt and a reply each have a menu (`features/chat/message-menu.tsx`, the entries in `messageMenu`, `web/src/lib/branch.ts`): Branch from here ([sessions.md](sessions.md#branch)) and Copy the text. It opens by a right-click, the menu key or Shift+F10 on the message, and its "more" button (→ from the message reaches it), on a phone as a sheet. A long press never opens it, on any touch screen: it chooses text, so that a part of an answer can be copied; the button is always there instead, 44 px, beside the text. A right-click on chosen text, a link or a picture stays the browser's. A line without an id of its own (known by its place in the file) offers no Branch from here.
 
 ### Attachments
 
