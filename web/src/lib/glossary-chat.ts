@@ -219,7 +219,10 @@ export const BOX = {
     imageHint: 'PNG, JPEG, HEIC, GIF or WebP, up to 3.75 MB each and 10 to a message',
     fileHint: 'PDFs and text files up to 10 MB: Claude reads them by their path',
     remove: (name: string) => `Remove ${name}`,
-    adding: 'Attaching…',
+    /** The bar of a file on its way, and the share sent beside it; all sent, the server keeps it. */
+    sending: (name: string) => `Attaching ${name}`,
+    share: (percent: number, size: string) =>
+      percent < 100 ? `${percent}% of ${size}` : 'Attaching…',
     failed: 'Not attached',
     again: 'Try again',
     againFor: (name: string) => `Try again: ${name}`,

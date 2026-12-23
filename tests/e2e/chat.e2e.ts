@@ -1803,6 +1803,43 @@ test('an upload that fails offers Try again; Remove stops one that is still goin
   }
 });
 
+test('an upload on a slow line shows the share sent', async ({ page }) => {
+  test.setTimeout(90_000);
+  const hosted = await hostedWith(page, 'Millet', (base) => commands(base, 'millet', 2));
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const attached = chat.getByRole('list', { name: 'Attached to this message' });
+    // 8 MB at 400 kB a second: about twenty seconds, long enough to look at it.
+    const cdp = await page.context().newCDPSession(page);
+    const line = (uploadThroughput: number) =>
+      cdp.send('Network.emulateNetworkConditions', {
+        offline: false,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput,
+      });
+    await cdp.send('Network.enable');
+    await line(400_000);
+    const chooser = page.waitForEvent('filechooser');
+    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await (await chooser).setFiles([
+      { name: 'long.md', mimeType: 'text/markdown', buffer: Buffer.alloc(8 * 1024 * 1024, 'a') },
+    ]);
+    const bar = attached.getByRole('progressbar', { name: 'Attaching long.md' });
+    await expect(bar).toHaveAttribute('aria-valuetext', /^[1-9]\d?% of 8\.0 MB$/);
+    await expect(attached).toContainText('% of 8.0 MB');
+    // The line is quick again: it arrives, and the bar goes.
+    await line(-1);
+    await expect(attached.locator('[data-attached="ready"]')).toHaveCount(1, { timeout: 40_000 });
+    await expect(bar).toHaveCount(0);
+    await expect(attached).toContainText('8.0 MB');
+  } finally {
+    await hosted.remove();
+  }
+});
+
 test('a draft stays: its text, caret and files kept per session through Terminal, another session, the sidebar hidden and a reload; gone once sent or cleared', async ({
   page,
 }) => {

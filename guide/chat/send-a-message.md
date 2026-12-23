@@ -25,7 +25,7 @@ On a phone the row under the conversation holds three things: **More for this me
 
 ## Attach a file
 
-Press **Attach a file**, or paste or drop it on the box: images, PDFs and text files up to 10 MB each. They go with the next message. A file that did not get through, because the connection dropped, keeps its place above the box with **Try again**. To stop one that is still on its way, remove it. An iPhone's photo (HEIC) is turned into a JPEG for Claude when Vitrine runs on a Mac.
+Press **Attach a file**, or paste or drop it on the box: images, PDFs and text files up to 10 MB each. They go with the next message. While a file is on its way, it shows how much of it was sent. A file that did not get through, because the connection dropped, keeps its place above the box with **Try again**. To stop one that is still on its way, remove it. An iPhone's photo (HEIC) is turned into a JPEG for Claude when Vitrine runs on a Mac.
 
 ## The terminal's own box
 
