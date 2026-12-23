@@ -72,7 +72,10 @@ export interface ConnectionDeps {
   token(fresh: boolean): Promise<string>;
   url(token: string, size: TerminalSize | null): string;
   socket(url: string): SocketLike;
-  /** This viewer's own size, sent when attaching; null before it can be measured. */
+  /**
+   * The size to attach with, asked at each attach; null attaches without one, which leaves the
+   * terminal at the size it has (it may not be said now, lib/terminal-size.ts, or not measured).
+   */
   size(): TerminalSize | null;
   probe(): Promise<Probe>;
   setTimer(fn: () => void, ms: number): unknown;
@@ -95,6 +98,7 @@ export class TerminalConnection {
   #attempt = 0;
   #state: LinkState | null = null;
   #lastSize: TerminalSize | null = null;
+  #told: TerminalSize | null = null;
   #stopped = false;
   /** Let go while the page is hidden (pause), until it shows again (resume). */
   #paused = false;
@@ -116,6 +120,14 @@ export class TerminalConnection {
   /** The terminal's size as the server last said it. */
   get size(): TerminalSize | null {
     return this.#lastSize;
+  }
+
+  /**
+   * The size this viewer last told on the present attach, which the daemon draws the terminal at
+   * again whenever this viewer types; null when it told none.
+   */
+  get told(): TerminalSize | null {
+    return this.#told;
   }
 
   start(): void {
@@ -178,7 +190,9 @@ export class TerminalConnection {
   /** Asks for this size; returns whether it went out. */
   resize(size: TerminalSize): boolean {
     if (this.#deps.holdSize) return false;
-    return this.#sendRaw(encodeMessage({ t: 'resize', cols: size.cols, rows: size.rows }));
+    const sent = this.#sendRaw(encodeMessage({ t: 'resize', cols: size.cols, rows: size.rows }));
+    if (sent) this.#told = size;
+    return sent;
   }
 
   /**
@@ -264,6 +278,7 @@ export class TerminalConnection {
     if (generation !== this.#generation || this.#stopped) return;
     this.#freshToken = false;
     const size = this.#deps.holdSize ? null : this.#deps.size();
+    this.#told = size;
     const socket = this.#deps.socket(this.#deps.url(token, size));
     this.#socket = socket;
     socket.binaryType = 'arraybuffer';
