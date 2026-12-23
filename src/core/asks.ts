@@ -4,8 +4,7 @@
 // whether it read the session's prompt cache, and the asks kept per session (session_asks). It is
 // run by src/server/ask.ts, for the route and for `vitrine session ask`.
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { startArgs } from '../shared/start-options.ts';
-import type { HostedStartOptions, SessionAsk, SessionAskState } from '../shared/types.ts';
+import type { SessionAsk, SessionAskState } from '../shared/types.ts';
 import { FIVE_MINUTES } from './cache.ts';
 import { atomic, type Db } from './db.ts';
 import { HostedError } from './hosted.ts';
@@ -28,6 +27,8 @@ const STALE_MS = 60_000;
 
 export const NO_QUESTION = 'Type a question first.';
 export const QUESTION_TOO_LONG = `A question may have at most ${QUESTION_CHARS.toLocaleString('en-US')} characters.`;
+/** Claude Code would run it, and what a command runs meets no guard. */
+export const NO_COMMAND = 'A question cannot be a command: write it without the / it starts with.';
 export const ASKED_ALREADY =
   'This session is being asked something already: wait for the answer, or stop it.';
 export const TOO_MANY_ASKS =
@@ -52,18 +53,17 @@ export interface AskLine {
   claude: string;
   /** The Claude session asked. */
   sessionId: string;
-  /** The copy's session id: the ask's own, so nothing takes the copy for a session. */
+  /** The copy's session id: the ask's own, known before it starts, so nothing takes it for a session. */
   copyId: string;
-  /** The model the session runs: another one could not read its prompt cache. */
-  model: string | null;
-  /** What the session was started with; its permission mode is never the copy's. */
-  options: HostedStartOptions | null;
   capUsd: number;
+  /** The settings that guard it (guardSettings in src/hooks/ask-guard.ts). */
+  settings: string;
 }
 
 /**
  * The command, its question on standard input. Nothing here may change the prompt the session's
  * own requests begin with (tools, a system prompt, plan mode), or its prompt cache is not read.
+ * No model is named: a resumed session keeps the one it was saved on.
  */
 export function askArgv(line: AskLine): string[] {
   return [
@@ -81,8 +81,8 @@ export function askArgv(line: AskLine): string[] {
     'dontAsk',
     '--max-budget-usd',
     String(line.capUsd),
-    ...(line.model ? ['--model', line.model] : []),
-    ...startArgs({ effort: line.options?.effort, addDirs: line.options?.addDirs }),
+    '--settings',
+    line.settings,
   ];
 }
 
@@ -317,7 +317,7 @@ export function askOf(db: Db, id: string): SessionAsk | null {
  */
 export function beginAsk(
   db: Db,
-  ask: { id: string; sessionId: string; question: string; model: string | null },
+  ask: { id: string; sessionId: string; question: string },
   now = Date.now(),
 ): SessionAsk {
   return atomic(db, () => {

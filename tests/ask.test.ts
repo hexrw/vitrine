@@ -26,6 +26,7 @@ import {
   CUT_OFF,
   coldCostUsd,
   endAsk,
+  NO_COMMAND,
   NO_QUESTION,
   NOT_ASKED,
   noOutcome,
@@ -41,6 +42,13 @@ import { encodeCwd } from '../src/core/indexer.ts';
 import { syncLive } from '../src/core/sessions.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession, getSession } from '../src/core/store.ts';
+import {
+  ASK_GUARD,
+  askGuard,
+  guardRefusal,
+  guardSettings,
+  UNGUARDED,
+} from '../src/hooks/ask-guard.ts';
 import { ASK_TRANSCRIPT_GONE, NOTHING_TO_ASK, startAsk, stopAsks } from '../src/server/ask.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
 import { startOptionsRecord } from '../src/shared/start-options.ts';
@@ -252,35 +260,87 @@ beforeEach(() => {
 });
 
 describe('the command line', () => {
-  test('a copy that is never saved, capped, with nothing that changes the prompt', () => {
+  test('a copy that is never saved, capped and guarded, with nothing that changes the prompt', () => {
+    const settings = guardSettings(['/opt/vitrine']);
     expect(
-      askArgv({
-        claude: 'claude',
-        sessionId: 's-1',
-        copyId: 'c-1',
-        model: 'claude-opus-5-5',
-        options: {
-          permissionMode: 'bypassPermissions',
-          effort: 'high',
-          addDirs: ['/Users/me/lib'],
-        },
-        capUsd: 1,
-      }),
+      askArgv({ claude: 'claude', sessionId: 's-1', copyId: 'c-1', capUsd: 0.5, settings }),
     ).toEqual([
       ...['claude', '-p', '--resume', 's-1', '--fork-session', '--session-id', 'c-1'],
       ...['--no-session-persistence', '--output-format', 'json', '--permission-mode', 'dontAsk'],
-      ...['--max-budget-usd', '1', '--model', 'claude-opus-5-5'],
-      ...['--effort', 'high', '--add-dir=/Users/me/lib'],
+      ...['--max-budget-usd', '0.5', '--settings', settings],
     ]);
-    const bare = askArgv({
-      claude: 'claude',
-      sessionId: 's-1',
-      copyId: 'c-1',
-      model: null,
-      options: null,
-      capUsd: 0.5,
-    });
-    expect(bare.slice(-2)).toEqual(['--max-budget-usd', '0.5']);
+  });
+});
+
+describe('the guard: a question changes nothing', () => {
+  const refusal = (tool_name: unknown) => askGuard({ tool_name, tool_input: {} });
+
+  test('the tools that read go on to the usual permission check', () => {
+    for (const tool of ['Read', 'Grep', 'Glob', 'LS']) expect(refusal(tool)).toBeNull();
+  });
+
+  test('every other is refused, one it does not know too, with a reason the model reads', () => {
+    for (const tool of [
+      ...['Bash', 'BashOutput', 'KillShell', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit'],
+      ...['WebFetch', 'WebSearch', 'Task', 'Agent', 'Skill', 'SlashCommand', 'TodoWrite'],
+      ...['mcp__vitrine__ask_owner', 'mcp__mail__send_message', 'mcp__files__Read'],
+      ...['SomeToolOfNextYear', 'read', 'Read ', '', undefined, 7],
+    ]) {
+      expect([tool, JSON.parse(refusal(tool) ?? 'null')]).toEqual([
+        tool,
+        {
+          hookSpecificOutput: {
+            hookEventName: 'PreToolUse',
+            permissionDecision: 'deny',
+            permissionDecisionReason: ASK_GUARD,
+          },
+        },
+      ]);
+    }
+    for (const input of [null, undefined, 'Read', []]) expect(askGuard(input)).toBeTruthy();
+  });
+
+  test('the hook it is started with sees every tool, and refuses when it cannot run', async () => {
+    const hookOf = (self: string[]) => {
+      const set = JSON.parse(guardSettings(self)) as {
+        disableAllHooks: boolean;
+        hooks: { PreToolUse: { matcher: string; hooks: Record<string, unknown>[] }[] };
+      };
+      expect(set.disableAllHooks).toBe(false);
+      const [group] = set.hooks.PreToolUse;
+      expect(group?.matcher).toBe('*');
+      expect(group?.hooks[0]).toMatchObject({ type: 'command', onFailure: 'block' });
+      return String(group?.hooks[0]?.command);
+    };
+    const run = (command: string, tool_name: string) =>
+      child(['/bin/sh', '-c', command], {
+        env: { ...process.env, VITRINE_ASK: '1' },
+        stdin: new TextEncoder().encode(JSON.stringify({ tool_name, tool_input: {} })),
+      });
+    const guard = hookOf([process.execPath, MAIN]);
+    expect(await run(guard, 'Read')).toMatchObject({ code: 0, out: '' });
+    const refused = await run(guard, 'Edit');
+    expect(refused.code).toBe(0);
+    expect(refused.out).toContain('"permissionDecision":"deny"');
+    // Exit 2 refuses the call; a path with a space and a quote in it stays one word.
+    expect((await run(hookOf([join(root, "it's not here")]), 'Read')).code).toBe(2);
+  });
+
+  test('not asked at all where managed settings turn the guard off, or cannot be read', () => {
+    expect(guardRefusal(null)).toBeNull();
+    expect(guardRefusal('{"permissions":{}}')).toBeNull();
+    for (const managed of [
+      '{"disableAllHooks":true}',
+      '{"allowManagedHooksOnly":true}',
+      '{"disableAllHooks":',
+    ]) {
+      expect(guardRefusal(managed)).toBe(UNGUARDED);
+      const s = session();
+      expect(() =>
+        startAsk({ db, managed: () => managed }, { ref: s.id, question: 'What is left?' }),
+      ).toThrow(UNGUARDED);
+      expect(asksOf(db, s.claude)).toEqual([]);
+    }
   });
 });
 
@@ -368,10 +428,11 @@ describe('asking', () => {
     expect(args.slice(0, 6)).toEqual([
       ...['-p', '--resume', s.claude, '--fork-session', '--session-id', over.id],
     ]);
-    // The session's own permission mode is never the copy's.
-    expect(args).not.toContain('bypassPermissions');
+    // Guarded; none of the session's own start options, its permission mode least of all.
+    expect(args[args.indexOf('--settings') + 1]).toContain('hook pre-tool || exit 2');
+    for (const none of ['bypassPermissions', '--model', '--effort'])
+      expect(args).not.toContain(none);
     expect(args[args.indexOf('--max-budget-usd') + 1]).toBe('1');
-    expect(args.slice(-3)).toEqual(['--effort', 'high', `--add-dir=${root}`]);
 
     expect(everythingElse()).toBe(rows);
     expect(Bun.hash(readFileSync(fileOf(s.claude)))).toBe(file);
@@ -390,6 +451,14 @@ describe('asking', () => {
   test('refused in words before anything runs', async () => {
     const s = session();
     expect(await ask(s.id, '   ')).toMatchObject({ status: 400, body: { error: NO_QUESTION } });
+    // A command would run, and its own shell lines meet no guard; a path is no command.
+    expect(await ask(s.id, '/deploy now')).toMatchObject({
+      status: 400,
+      body: { error: NO_COMMAND },
+    });
+    expect((await ask(s.id, '/Users/me/shop/cart.ts: what is it for?')).status).toBe(202);
+    await answered(s.id);
+    db.sqlite.exec('DELETE FROM session_asks');
     expect((await ask('no-such-session', 'What?')).status).toBe(404);
     rmSync(fileOf(s.claude));
     expect((await ask(s.id, 'What?')).body.error).toBe(ASK_TRANSCRIPT_GONE);
@@ -459,7 +528,7 @@ describe('asking', () => {
 
 describe('the asks kept', () => {
   const put = (sessionId: string, at: number) => {
-    const one = beginAsk(db, { id: newId(), sessionId, question: `Asked ${at}`, model: null }, at);
+    const one = beginAsk(db, { id: newId(), sessionId, question: `Asked ${at}` }, at);
     endAsk(db, one.id, noOutcome('stopped', null), at + 1);
     return one.id;
   };
@@ -477,7 +546,7 @@ describe('the asks kept', () => {
   test('one whose Vitrine is gone, or far past its limit, is over and holds no place', async () => {
     const s = session();
     const begun = (sessionId: string, at = Date.now()) =>
-      beginAsk(db, { id: newId(), sessionId, question: 'Left', model: null }, at);
+      beginAsk(db, { id: newId(), sessionId, question: 'Left' }, at);
     const orphan = begun(s.claude);
     db.sqlite.query('UPDATE session_asks SET runner_pid = 2147483646 WHERE id = ?').run(orphan.id);
     expect(asksOf(db, s.claude)[0]).toMatchObject({ state: 'failed', error: CUT_OFF });
@@ -489,7 +558,7 @@ describe('the asks kept', () => {
   });
 
   test('the copy’s process is never taken for a session', () => {
-    const copy = beginAsk(db, { id: newId(), sessionId: 's', question: 'What?', model: null });
+    const copy = beginAsk(db, { id: newId(), sessionId: 's', question: 'What?' });
     const real = newId();
     // Two live files of processes that run: this test's own, and its parent's.
     for (const [sessionId, pid] of [

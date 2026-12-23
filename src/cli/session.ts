@@ -1380,8 +1380,8 @@ export const SESSION: CommandSpec[] = [
       'Claude Code answers from a copy of the conversation that is never saved: the session, its ' +
         'transcript and its state stay as they are, whether it runs, sleeps or is archived. The ' +
         'answer goes to standard output, what it cost to standard error.',
-      'It answers with the tools your Claude Code settings allow without asking; any other is ' +
-        'refused to it. It has five minutes, and costs at most askSpendUsd (vitrine settings).',
+      'It may read files and change nothing: every tool but Read, Grep, Glob and LS is refused to ' +
+        'it. It has five minutes, and costs at most askSpendUsd (vitrine settings).',
       'One question per session at a time, and two at once on this machine. Ctrl-C ends it.',
       'Only the owner asks: refused inside a Claude Code session.',
     ],

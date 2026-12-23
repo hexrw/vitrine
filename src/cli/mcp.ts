@@ -15,7 +15,6 @@
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import { withAskLine } from '../core/access-ask.ts';
-import { ASK_ENV } from '../core/classify.ts';
 import { type Db, open } from '../core/db.ts';
 import { RICH_LIMITS as L } from '../core/question-rich.ts';
 import {
@@ -32,6 +31,7 @@ import {
 import { getSettings } from '../core/settings.ts';
 import { ensureSession } from '../core/store.ts';
 import { terminalToken } from '../daemon/paths.ts';
+import { ASK_ENV } from '../hooks/ask-guard.ts';
 import type {
   ComposioAgentCallResponse,
   ComposioAgentTool,

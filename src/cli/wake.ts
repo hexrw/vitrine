@@ -39,13 +39,13 @@ import {
   wakePayload,
   wakeView,
 } from '../core/schedule-store.ts';
+import { selfCommand } from '../core/self-command.ts';
 import { getSettings } from '../core/settings.ts';
 import { addItem, ensureSession, getSession } from '../core/store.ts';
 import { parseDuration, parseWhen } from '../shared/when.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { sessionId } from './common.ts';
 import { readStdin } from './compact.ts';
-import { selfCommand } from './hook.ts';
 
 const EXIT_REFUSED = 2;
 const EXIT_NOT_HOSTED = 3;

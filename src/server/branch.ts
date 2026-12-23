@@ -152,7 +152,7 @@ async function parentOf(db: Db, ref: string, socket: string | undefined): Promis
 }
 
 /** The model the parent's newest reply came from, with the long window when its context needs it. */
-export function modelOf(path: string): string | null {
+function modelOf(path: string): string | null {
   const now = readContext(path);
   if (!now?.model || !MODEL_NAME.test(now.model)) return null;
   const long = now.tokens > modelWindow(now.model) && !/\[1m\]$/i.test(now.model);

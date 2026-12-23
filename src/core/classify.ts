@@ -31,9 +31,6 @@ export const CLASSIFIER_ENV = 'VITRINE_CLASSIFIER';
 /** Set in the helper's environment (src/core/agent/): the hooks return at once on it too. */
 export const HELPER_ENV = 'VITRINE_HELPER';
 
-/** Set for the copy of a session that answers an Ask (src/server/ask.ts): nothing records it. */
-export const ASK_ENV = 'VITRINE_ASK';
-
 const DEFAULT_MODEL = 'haiku';
 const PROMPT_MAX = 2000;
 const TIMEOUT_MS = 90_000;

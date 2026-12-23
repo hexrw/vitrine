@@ -19,6 +19,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { Context, Hono } from 'hono';
 import { hostedFor } from '../core/answers.ts';
+import { askOf } from '../core/asks.ts';
 import {
   ATTACHMENT_MAX,
   AttachmentError,
@@ -424,6 +425,8 @@ export function chatRoutes(
       return c.body(null, 200);
     }
     if (SDK_SAYS.has(event) && runsThroughSdk(db, input)) return c.body(null, 200);
+    // The copy of a session that answers an Ask (ask.ts): nothing of it is shown or held.
+    if (askOf(db, String(input.session_id))) return c.body(null, 200);
     const reply = await live.hook(event, input, c.req.raw.signal);
     return reply
       ? new Response(JSON.stringify(reply), { headers: { 'Content-Type': 'application/json' } })

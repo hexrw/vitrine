@@ -1061,7 +1061,7 @@ export const BRANCH = {
 export const ASK = {
   action: 'Ask',
   title: (name: string | null) => (name ? `Ask “${name}”` : 'Ask this session'),
-  body: 'A copy of the conversation answers and is not saved. This session is not woken, and nothing is written to it.',
+  body: 'A copy of the conversation answers and is not saved: it can read files, never change anything. This session is not woken, and nothing is written to it.',
   question: 'Question',
   placeholder: 'What is left to do?',
   /** While the session is in the middle of a turn. */

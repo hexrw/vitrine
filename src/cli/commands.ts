@@ -1,6 +1,6 @@
 // The vitrine command: every command but the heavy slot's hooks (main.ts loads this module).
 import { versionLine } from '../core/bun-version.ts';
-import { ASK_ENV } from '../core/classify.ts';
+import { ASK_ENV } from '../hooks/ask-guard.ts';
 import { accessCommands } from './access.ts';
 import { ACTIONS } from './actions.ts';
 import { ADMIN } from './admin.ts';

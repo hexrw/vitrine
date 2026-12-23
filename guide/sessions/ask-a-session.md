@@ -25,15 +25,17 @@ While the session was used within about the last hour, a question costs little: 
 
 One question may cost at most what **Spend per question** says in Settings, Sessions: 1 US dollar unless you change it. A question that would cost more than that only to read the conversation again is refused before anything is spent.
 
-## What the copy may do
+## It can read, never change
 
-It answers with the tools your Claude Code settings allow without asking; every other tool is refused to it, whatever the session itself may do. It works in the session's folder, so a tool you allow everywhere can change files there. Ask for facts, not for work: for work, write to the session, or [branch it](branch-a-session.md).
+The copy may read, search and list files, and nothing else. It cannot run a command, edit or write a file, open a web page, use a connected app or start another agent, whatever the session itself may do and whatever your Claude Code settings allow. If its answer says something was refused to it, that is why. For work, write to the session, or [branch it](branch-a-session.md).
 
 ## If it does not work
 
 - "This session is being asked something already": one question at a time for each session, and two at once on the Mac.
 - "No answer within 5 minutes": it was ended. Ask something narrower.
 - "This session cannot be asked: its transcript is gone from this machine": Claude Code has deleted the conversation.
+- "A question cannot be a command": a question that starts with a slash command is not asked, as that would run it.
+- "Not asked: this machine’s managed Claude Code settings turn off the hook": your organization's settings allow only its own hooks, and without Vitrine's the copy could change things.
 - **Ask** is grey until the session's conversation is known.
 
 In a terminal on the Mac: `vitrine session ask <id> "<question>"` prints the answer and its cost. Only you can ask this way: the command refuses to run inside a session.

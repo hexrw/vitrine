@@ -61,7 +61,6 @@ import { promptAnswers, takeForPrompt } from '../core/answers.ts';
 import { briefCard, buildCard, type Card, refOf } from '../core/card.ts';
 import { ownerVerdicts } from '../core/checks.ts';
 import {
-  ASK_ENV,
   CLASSIFIER_ENV,
   classifierOff,
   classifySession,
@@ -76,6 +75,7 @@ import { MASTER_CLAIMED_NOTE, MASTER_NOTE, matchSend } from '../core/master-send
 import { claudeDir, dbPath, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { listRecords } from '../core/records.ts';
 import * as t from '../core/schema.ts';
+import { selfCommand } from '../core/self-command.ts';
 import { dropSelf, dropsSelf, openSelfOf } from '../core/self-control.ts';
 import { linkFromHook } from '../core/session-links.ts';
 import { getSettings } from '../core/settings.ts';
@@ -93,6 +93,7 @@ import {
   type TodoRecord,
   todoTimes,
 } from '../core/todo.ts';
+import { ASK_ENV } from '../hooks/ask-guard.ts';
 import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
 import { compactNote } from '../hooks/compact.ts';
 import { correctionNote, failureNote } from '../hooks/improve.ts';
@@ -138,12 +139,6 @@ function logError(event: string, error: unknown): void {
   } catch {
     // nowhere to say it
   }
-}
-
-/** The command that runs this same vitrine: the binary, or bun with the script. */
-export function selfCommand(): string[] {
-  const compiled = Bun.main.startsWith('/$bunfs') || Bun.main.startsWith('B:\\~BUN');
-  return compiled ? [process.execPath] : [process.execPath, Bun.main];
 }
 
 // --------------------------------------------------------------- the events
@@ -772,9 +767,10 @@ const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string
 };
 
 async function hook(input: Input): Promise<void> {
-  // The copy of a session that answers an Ask (src/server/ask.ts): nothing of it is recorded.
-  if (process.env[ASK_ENV]) return;
   const event = input.str('event') ?? '';
+  // The copy of a session that answers an Ask (src/server/ask.ts): nothing of it is recorded, and
+  // its tools meet the guard (src/hooks/ask-guard.ts).
+  if (process.env[ASK_ENV]) return event === 'pre-tool' ? runSlotHook(event) : undefined;
   // The classifier's or the helper's own claude run, or anything it starts: never.
   if (process.env[CLASSIFIER_ENV] || process.env[HELPER_ENV]) return;
   if (event === 'pre-tool' || event === 'session-end') return runSlotHook(event);
