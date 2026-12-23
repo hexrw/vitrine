@@ -2116,11 +2116,6 @@ html[data-phone] [data-card-actions] > :is(button, a) {
 html[data-phone] [data-card-sheet][data-tight] [data-card-actions] > :is(button, a) {
   flex: 1 1 auto;
 }
-html[data-phone]
-  [data-card-scroll]
-  button:not([role="radio"], [role="checkbox"], [role="switch"], [aria-pressed][data-state]) {
-  min-height: 44px;
-}
 /* The line above the message box, told of something while the owner was busy: one pulse. */
 html[data-phone] [data-card-line][data-told] {
   animation: card-told 900ms ease-out 1;
@@ -2182,4 +2177,11 @@ html[data-phone] :is([data-terminal-title], [data-switcher-title]) {
 }
 html[data-phone][data-phone-landscape] :is([data-terminal-title], [data-switcher-title]) {
   -webkit-line-clamp: 1;
+}
+
+/* Every button of a card in the phone's sheet, its footer included, is at least 44 px tall. */
+html[data-phone]
+  [data-card-scroll]
+  button:not([role="radio"], [role="checkbox"], [role="switch"], [aria-pressed][data-state]) {
+  min-height: 44px;
 }
