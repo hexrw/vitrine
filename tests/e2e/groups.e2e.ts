@@ -80,6 +80,11 @@ test('groups inside a project: made, filled by menu and drag, folded, walked, re
     await test.step('a group made from a row’s menu, named in place', async () => {
       // Grouped by project, a row's menu has Move to group from the start, New group… in it.
       await alpha.click({ button: 'right' });
+      // The menu grows in from its corner: hovered while it still does, the entry slides out from
+      // under a still pointer and its submenu closes.
+      await page
+        .getByRole('menu')
+        .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => {}));
       await page.getByRole('menuitem', { name: 'Move to group' }).hover();
       await page.getByRole('menuitem', { name: 'New group…' }).click();
       const name = list(page).getByRole('textbox', { name: 'Rename group' });
