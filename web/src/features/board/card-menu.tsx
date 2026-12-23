@@ -10,6 +10,7 @@ import {
   Eye,
   FolderKanban,
   FolderOpen,
+  History,
   type LucideIcon,
   MessageSquareReply,
   PanelTop,
@@ -27,7 +28,9 @@ import type { BoardEntry } from '@/lib/board';
 import { answerOnCard } from '@/lib/board-answer';
 import { type CardAction, cardMenu } from '@/lib/board-menu';
 import { ROW_MENU } from '@/lib/glossary-menus';
+import { hostedFor } from '@/lib/hosted';
 import { resumeCommand } from '@/lib/names';
+import { useContinueHere, useSessionCan } from '../session/use-continue-here';
 import { copyText } from '../terminal/clipboard';
 import {
   type CardMenuState,
@@ -69,9 +72,13 @@ export default function CardMenu({
     isOpenFor: (entry) => entry.key === state.target.key,
   };
   const hostedOf = (entry: BoardEntry) =>
-    entry.kind === 'session'
-      ? (hosted.find((h) => h.claudeSessionId === entry.session.id)?.id ?? null)
-      : null;
+    entry.kind === 'session' ? (hostedFor(hosted, entry.session.id)?.id ?? null) : null;
+
+  // The card whose menu is open: whether it can go on in Vitrine, and what that costs.
+  const { can, cost } = useSessionCan(
+    state.target.kind === 'session' ? state.target.session : null,
+  );
+  const goOn = useContinueHere();
 
   const run = (entry: BoardEntry, id: CardAction) => {
     const session = entry.kind === 'session' ? entry.session : null;
@@ -99,6 +106,9 @@ export default function CardMenu({
         if (to) void navigate({ to: '/sessions/{-$id}', params: { id: to } });
         return;
       }
+      case 'continueHere':
+        if (session) goOn.run(session);
+        return;
       case 'project':
         if (session?.projectId) void navigate({ to: '/p/$id', params: { id: session.projectId } });
         return;
@@ -133,7 +143,7 @@ export default function CardMenu({
     <RowMenu menu={control} label={(entry) => ROW_MENU.menuFor(nameOf(entry))}>
       {(entry) => (
         <MenuEntries<CardAction>
-          entries={cardMenu(entry, { hostedId: hostedOf(entry) })}
+          entries={cardMenu(entry, { hostedId: hostedOf(entry), can, cost })}
           run={(id) => run(entry, id)}
           icons={
             {
@@ -142,6 +152,7 @@ export default function CardMenu({
               openInSessions: SquareTerminal,
               project: FolderKanban,
               answer: MessageSquareReply,
+              continueHere: History,
               pin: entry.pinned ? PinOff : Pin,
               markRead: Eye,
               archive: entry.archived ? ArchiveRestore : Archive,

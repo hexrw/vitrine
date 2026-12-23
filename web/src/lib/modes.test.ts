@@ -43,6 +43,7 @@ import { moreEntries } from './phone';
 import { preparedMenu } from './prepared-prompts';
 import type { MenuEntry } from './row-menu';
 import { savedMenu } from './saved-prompts';
+import { sessionCan } from './session-can';
 import {
   barMenu,
   choiceMenu,
@@ -202,6 +203,17 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
     ),
     ...pageMenu({ archived: true, prUrl: null }, { rename: false, resume: false }),
     ...pageMenu({ archived: false, prUrl: null }, { rename: false, resume: false, carryOn: true }),
+    // Continue in Vitrine: an ended session that is not in Vitrine.
+    ...pageMenu(
+      { archived: false, prUrl: null },
+      {
+        rename: false,
+        resume: false,
+        can: sessionCan({
+          session: { status: 'ended', cwd: '/Users/me/Work/shop', host: null, archived: false },
+        }),
+      },
+    ),
   ]),
   todo: (['open', 'closed'] as const).flatMap((view) =>
     withSubs(

@@ -739,10 +739,12 @@ export function PromptBox({
       : null,
   );
 
-  if (state === 'not-hosted' || state === 'no-daemon') {
+  // Not in Vitrine: the chat says why in the box's place (features/chat/cannot-type.tsx).
+  if (state === 'not-hosted') return null;
+  if (state === 'no-daemon') {
     return (
       <p role="status" className="px-1 text-muted-foreground text-xs leading-5">
-        {state === 'not-hosted' ? BOX.notHosted : BOX.noDaemon}
+        {BOX.noDaemon}
       </p>
     );
   }

@@ -306,6 +306,7 @@ export const MENUS: {
     changeIcon: 'both',
     remind: 'advanced',
     carryOn: 'both',
+    continueHere: 'both',
     archive: 'both',
     bringBack: 'both',
   },

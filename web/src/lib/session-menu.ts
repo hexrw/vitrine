@@ -28,6 +28,7 @@ import { type SwitchAction, switchEntry } from './kind-switch';
 import { isArchived } from './lifecycle';
 import type { MenuEntry } from './row-menu';
 import { type ChosenControls, sdkControls } from './sdk-controls';
+import { continueEntry, type SessionCan, sessionCan } from './session-can';
 import type { GroupChoices } from './session-groups';
 import { noTerminal, paneOf, removeWords } from './session-kind';
 import { nextWakeUp, whenWords } from './wake-ups';
@@ -145,6 +146,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
   const noScreen = screenless(s);
   const look = hostedLook(s);
   const removal = removeWords(s);
+  const can = sessionCan({ hosted: s, daemon: ctx.daemon });
   const entries: (MenuEntry<SessionAction> | null)[] = [
     // open and view
     ctx.open && running
@@ -210,18 +212,9 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           group: 'state',
           disabled: ctx.daemon ? null : ROW_MENU.noDaemon,
         }
-      : archived
-        ? null
-        : {
-            id: 'wake',
-            label: TERMINAL.wake,
-            group: 'state',
-            disabled: !ctx.daemon
-              ? ROW_MENU.noDaemon
-              : s.liveElsewhere
-                ? TERMINAL.elsewhereRow
-                : null,
-          },
+      : can.wake
+        ? { id: 'wake', label: TERMINAL.wake, group: 'state', disabled: can.wake.disabled }
+        : null,
     // Only while Claude works: Esc, as the chat's box's Interrupt.
     running && s.status === 'busy'
       ? {
@@ -764,6 +757,7 @@ export type PageAction =
   | 'changeIcon'
   | 'remind'
   | 'carryOn'
+  | 'continueHere'
   | 'archive'
   | 'bringBack';
 
@@ -771,12 +765,20 @@ export type PageAction =
  * The session page's menu (/s/$id, its "more" button), in the order it shows: Rename where the
  * page renames the title in place (its R), the resume command where no button beside the menu
  * copies it, its link, its pull request, Change icon…, the row's Remind me…, Carry on while a
- * carry-on is held after the Mac slept (its Scheduled block's button), then Archive or Bring back.
+ * carry-on is held after the Mac slept (its Scheduled block's button), Continue in Vitrine for one
+ * not in Vitrine (disabled, saying why, while it runs elsewhere), then Archive or Bring back.
  * features/session/session-actions.tsx runs them.
  */
 export function pageMenu(
   s: Pick<Session, 'archived' | 'prUrl'>,
-  offer: { rename: boolean; resume: boolean; carryOn?: boolean },
+  offer: {
+    rename: boolean;
+    resume: boolean;
+    carryOn?: boolean;
+    /** What can be done with it (session-can.ts), and what continuing it here costs. */
+    can?: SessionCan | null;
+    cost?: string | null;
+  },
 ): MenuEntry<PageAction>[] {
   const entries: (MenuEntry<PageAction> | null)[] = [
     offer.rename
@@ -790,6 +792,7 @@ export function pageMenu(
     offer.carryOn
       ? { id: 'carryOn', label: AFTER_SLEEP.carryOn, group: 'state', note: AFTER_SLEEP.carryOnNote }
       : null,
+    continueEntry(offer.can, offer.cost),
     // No Remove for good here: an archived session's page offers Bring back (its archived line
     // and this menu); the Sessions page's Archived view and the board's offer Remove for good.
     s.archived

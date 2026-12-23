@@ -541,11 +541,6 @@ export const TERMINAL = {
   },
   // the session page
   hostedHere: 'Runs in a Vitrine terminal',
-  resumeInVitrine: 'Resume in Vitrine',
-  resumeInVitrineNote:
-    'This session has ended. Resuming it starts claude --resume in its folder, in a terminal Vitrine keeps.',
-  liveElsewhere: (where: string) =>
-    `${where}. Close it there to open it in Vitrine; ${TWO_PROCESSES}`,
   otherHost: (host: string) =>
     `This session ran on ${host}; Vitrine can resume only this machine’s.`,
   // notifications
@@ -1212,6 +1207,37 @@ export const KEY_ROW = {
   paste: { label: 'Paste', name: 'Paste from the clipboard' },
   /** The browser gave nothing to paste, or refused. */
   pasteRefused: 'Nothing to paste: the browser gave no text from the clipboard',
+} as const;
+
+/**
+ * What can be done with a session by where it runs, and why not the rest (session-can.ts): the
+ * same words in the chat's box, the list's row, the open session's bar, its page and the menus.
+ */
+export const CAN = {
+  /** Starts an ended session again in Vitrine, with its conversation. */
+  continueHere: 'Continue in Vitrine',
+  continuing: 'Continuing in Vitrine…',
+  continueNote: 'Starts it again here, in its folder, with its conversation',
+  /** Not started: what failed, and the way to choose its folder and options. */
+  continueFailed: 'Could not continue it in Vitrine',
+  chooseHow: 'Choose how',
+  /** Over the owner's threshold (Settings, Sessions): what the first message costs. */
+  cost: (tokens: string) => `Its first message here reads all ${tokens} tokens again.`,
+  /** The whole line: where it runs (whereFull), then what can be done here. */
+  elsewhere: (where: string) =>
+    `${where}. Here you can read it and answer its questions; write to it in its own terminal, or close it there to go on in Vitrine.`,
+  /** A row's and a bar's: where (wherePhrase), when known, then the same in short. */
+  elsewhereShort: (where: string | null) =>
+    `${ELSEWHERE}${where ? `: ${where}` : ''} · read and answer here`,
+  sleepingShort: 'Sleeping: a message wakes it',
+  archivedShort: 'Archived: a message brings it back',
+  ended: 'This session has ended. Continue in Vitrine starts it again here, to write to it.',
+  endedOnly: 'This session has ended.',
+  endedShort: 'Ended',
+  archived: 'This session has ended and is archived: bring it back to continue it in Vitrine.',
+  archivedFirst: 'Archived: bring it back first',
+  noFolder: 'Its folder is not known, so it cannot start again here.',
+  otherMachineShort: 'On another machine',
 } as const;
 
 /**

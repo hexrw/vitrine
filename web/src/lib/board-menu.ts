@@ -6,6 +6,7 @@ import { ARCHIVED, PIN } from './glossary';
 import { ROW_MENU } from './glossary-menus';
 import { TERMINAL } from './glossary-terminal';
 import type { MenuEntry } from './row-menu';
+import { continueEntry, type SessionCan } from './session-can';
 
 export type CardAction =
   | 'open'
@@ -13,6 +14,7 @@ export type CardAction =
   | 'openInSessions'
   | 'project'
   | 'answer'
+  | 'continueHere'
   | 'pin'
   | 'markRead'
   | 'archive'
@@ -24,6 +26,9 @@ export type CardAction =
 export interface CardMenuContext {
   /** The Sessions page's record of the session, when Vitrine runs it. */
   hostedId: string | null;
+  /** What can be done with it (session-can.ts), once known, and what continuing it here costs. */
+  can?: SessionCan | null;
+  cost?: string | null;
 }
 
 /** The card's menu: open and view, what it waits on, organise, copy. Nothing on it deletes. */
@@ -40,6 +45,7 @@ export function cardMenu(entry: BoardEntry, ctx: CardMenuContext): MenuEntry<Car
       : entry.status === 'waiting'
         ? { id: 'answer', label: ROW_MENU.answer, group: 'answer', note: ROW_MENU.answerOnPage }
         : null,
+    continueEntry(ctx.can, ctx.cost),
     {
       id: 'pin',
       label: entry.pinned ? PIN.unpin : PIN.pin,

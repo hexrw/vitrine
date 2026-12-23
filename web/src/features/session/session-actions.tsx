@@ -1,4 +1,4 @@
-import type { CarryOnView, HostedSession, Session } from '@shared/types';
+import type { CarryOnView, HostedSession, LiveWhere, Session } from '@shared/types';
 import {
   Archive,
   ArchiveRestore,
@@ -7,6 +7,7 @@ import {
   Copy,
   Ellipsis,
   GitPullRequest,
+  History,
   Link as LinkIcon,
   type LucideIcon,
   MoonStar,
@@ -47,6 +48,7 @@ import { type SessionView, viewEntries } from '@/lib/session-views';
 import { onMac } from '../shortcuts/keys-view';
 import { useOpenPane } from './session-views';
 import { useCarryOnAction } from './use-carry-on';
+import { useContinueHere, useSessionCan } from './use-continue-here';
 
 type CopyState = 'idle' | 'copied' | 'failed';
 
@@ -58,6 +60,7 @@ const PAGE_ICONS: Record<PageAction, LucideIcon> = {
   changeIcon: Shapes,
   remind: BellPlus,
   carryOn: MoonStar,
+  continueHere: History,
   archive: Archive,
   bringBack: ArchiveRestore,
 };
@@ -190,8 +193,8 @@ export function useHideSession(session: Session) {
 
 /**
  * A session's other actions, in a menu (lib/session-menu.ts, pageMenu): rename it, copy its link
- * or resume command, open its pull request, change its icon, set a reminder linked to it, archive
- * it or bring it back.
+ * or resume command, open its pull request, change its icon, set a reminder linked to it, continue
+ * it in Vitrine, archive it or bring it back.
  */
 export function SessionMenu({
   session,
@@ -199,6 +202,7 @@ export function SessionMenu({
   resume = false,
   onRename,
   carryOn = null,
+  liveWhere = null,
 }: {
   session: Session;
   /** The hosted session that runs it: on a phone the menu offers its Chat and Terminal views. */
@@ -209,6 +213,8 @@ export function SessionMenu({
   onRename?: () => void;
   /** Its carry-on held after the Mac slept: Carry on, as its Scheduled block's button. */
   carryOn?: CarryOnView | null;
+  /** Where its Claude session runs outside Vitrine, when the page knows (SessionResponse.liveWhere). */
+  liveWhere?: LiveWhere | null;
 }) {
   const modes = useMode();
   const hide = useHideSession(session);
@@ -217,6 +223,8 @@ export function SessionMenu({
   const panes = useOpenPane(hosted);
   const patch = usePatchSession(session.id);
   const carry = useCarryOnAction();
+  const { can, cost } = useSessionCan(session, liveWhere);
+  const goOn = useContinueHere();
   // Rename closes the menu itself, in the same render that draws the field (an entry's select
   // renders at once): the menu's focus trap is gone before the field takes the focus.
   const [open, setOpen] = useState(false);
@@ -247,6 +255,9 @@ export function SessionMenu({
       case 'carryOn':
         if (carryOn) carry.run(carryOn.id);
         return;
+      case 'continueHere':
+        goOn.run(session);
+        return;
       case 'archive':
       case 'bringBack':
         hide.toggle();
@@ -264,6 +275,8 @@ export function SessionMenu({
       rename: onRename !== undefined,
       resume,
       carryOn: carryOn?.state === 'held',
+      can,
+      cost,
     }),
     'page',
     modes.ctx,
@@ -351,16 +364,32 @@ export function SessionMenu({
             );
           }
           const hiding = entry.id === 'archive' || entry.id === 'bringBack';
+          // Dimmed, still reached by a screen reader, saying why (as components/row-menu.tsx).
+          const off = Boolean(entry.disabled);
+          const below = entry.disabled ?? (entry.id === 'continueHere' ? entry.note : null);
           return (
             <Fragment key={entry.id}>
               {hiding && <DropdownMenuSeparator />}
               <DropdownMenuItem
                 disabled={hiding && hide.pending}
+                aria-disabled={off || undefined}
+                {...(off ? { 'data-disabled': '' } : {})}
+                className={below ? 'items-start' : undefined}
                 aria-keyshortcuts={entry.shortcut ? keyShortcut(entry, onMac()) : undefined}
-                onSelect={() => run(entry.id)}
+                onSelect={(event) => {
+                  if (off) event.preventDefault();
+                  else run(entry.id);
+                }}
               >
                 <Icon aria-hidden="true" />
-                {entry.label}
+                {below ? (
+                  <span className="grid min-w-0 max-w-64 flex-1">
+                    <span className="truncate">{entry.label}</span>
+                    <span className="text-muted-foreground text-xs leading-4">{below}</span>
+                  </span>
+                ) : (
+                  entry.label
+                )}
                 {entry.shortcut && (
                   <DropdownMenuShortcut
                     aria-hidden="true"

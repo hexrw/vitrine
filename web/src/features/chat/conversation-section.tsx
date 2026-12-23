@@ -1,12 +1,13 @@
 // The Conversation section of a session's page (docs/chat.md): its conversation as a chat, from
 // its transcript, shown on request. For a session Vitrine runs, the prompt box types into it;
-// for any other the view reads and answers what Claude asks, but cannot type.
+// for any other the view reads and answers what Claude asks, and says in the box's place why it
+// cannot type, with Continue in Vitrine (cannot-type.tsx).
 //
 // Show asks for the conversation at once and loads the view's code beside it. The view is
 // imported by hand and drawn once its code is in, rather than through lazy() and Suspense: React
 // holds a Suspense boundary's content back until 300 ms after its fallback showed, and the
 // conversation was asked for only once the view was drawn.
-import type { Session } from '@shared/types';
+import type { LiveWhere, Session } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, MessageSquare, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -28,7 +29,14 @@ const load = () =>
     return m;
   });
 
-export function ConversationSection({ session }: { session: Session }) {
+export function ConversationSection({
+  session,
+  liveWhere = null,
+}: {
+  session: Session;
+  /** Where its Claude session runs, outside Vitrine (SessionResponse.liveWhere). */
+  liveWhere?: LiveWhere | null;
+}) {
   const client = useQueryClient();
   const [shown, setShown] = useState(false);
   const [find, setFind] = useState(0);
@@ -102,6 +110,8 @@ export function ConversationSection({ session }: { session: Session }) {
               labelled={false}
               find={find}
               bringBack={session.archived ? hide.bringBack : null}
+              session={session}
+              liveWhere={liveWhere}
             />
           ) : (
             <p className="m-auto flex items-center gap-2 text-muted-foreground text-sm">

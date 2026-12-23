@@ -193,8 +193,6 @@ export const BOX = {
   failed: 'Not sent',
   retry: 'Send again',
   dismiss: 'Dismiss',
-  notHosted:
-    'Vitrine does not run this session, so it cannot type into it. Write in its own terminal; questions and permissions can be answered here.',
   noDaemon: 'The session daemon is not running: nothing can be sent.',
   waiting: 'Claude waits on a dialog: answer it first.',
   /** Claude Code's folder trust dialog (CHAT.trust): the box is off until it is answered. */

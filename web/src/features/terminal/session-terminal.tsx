@@ -1,12 +1,11 @@
 // The Terminal section of a session's page: when Vitrine hosts the session, its terminal (shown
-// here on request, or opened on the Sessions page); when the session has ended and nothing
-// hosts it, a way to resume it in Vitrine (the Sessions page's new session dialog, on Resume,
-// with this session chosen); when it runs somewhere else, where (when its process shows it) and
-// why it cannot be.
+// here on request, or opened on the Sessions page); when nothing hosts it, what can be done with
+// it here and why not the rest (lib/session-can.ts), with Continue in Vitrine: one that ended goes
+// on in a hosted session, one that runs somewhere else shows it disabled.
 import type { LiveWhere, Session } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
-import { ChevronDown, History, SquareTerminal } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { ChevronDown, SquareTerminal } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import { hostedSessionsQuery } from '@/api/hosted';
 import { boardQuery } from '@/api/queries';
@@ -17,10 +16,11 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { hostedFor, hostedLook, shortPath } from '@/lib/hosted';
-import { titleText } from '@/lib/names';
 import { kindOffer } from '@/lib/session-kind';
 import { cn } from '@/lib/utils';
 import { whereFull } from '@/lib/where-running';
+import { ContinueButton } from '../session/continue-button';
+import { useSessionCan } from '../session/use-continue-here';
 
 const TerminalView = lazy(() => import('./terminal-view'));
 
@@ -32,29 +32,16 @@ export function SessionTerminal({
   /** Where its Claude session runs, when it runs on this machine (SessionResponse.liveWhere). */
   liveWhere?: LiveWhere | null;
 }) {
-  const navigate = useNavigate();
   const list = useQuery({ ...hostedSessionsQuery, retry: false });
   const host = useQuery({ ...boardQuery, select: (b) => b.host }).data;
   const [shown, setShown] = useState(false);
+  const { can, cost } = useSessionCan(session, liveWhere);
 
   // Sessions are off on this server, or it cannot be asked: the page says nothing of them.
   if (!list.data) return null;
   const record = hostedFor(list.data.sessions, session.id);
   const elsewhere = session.host && host && session.host !== host;
   if (!record && elsewhere) return null;
-
-  const resume = () =>
-    void navigate({
-      to: '/sessions/{-$id}',
-      params: { id: undefined },
-      search: {
-        new: true,
-        resume: session.id,
-        title: titleText(session),
-        ...(session.cwd ? { folder: session.cwd } : {}),
-        ...(session.projectId ? { project: session.projectId } : {}),
-      },
-    });
 
   const look = record ? hostedLook(record) : null;
   // Vitrine has a record but does not run it: its Claude session runs in another process.
@@ -77,11 +64,10 @@ export function SessionTerminal({
                 {shortPath(record.cwd)}
               </span>
             </p>
-          ) : session.status === 'ended' ? (
-            <p className="text-muted-foreground text-sm">{TERMINAL.resumeInVitrineNote}</p>
           ) : (
             <p className="text-muted-foreground text-sm">
-              {TERMINAL.liveElsewhere(whereFull(liveWhere))}
+              {can?.type}
+              {cost && <span className="text-waiting-ink"> {cost}</span>}
             </p>
           )}
           <StartOptionsLine options={record?.startOptions} />
@@ -114,12 +100,9 @@ export function SessionTerminal({
                 </Link>
               </Button>
             </>
-          ) : session.status === 'ended' && session.cwd ? (
-            <Button size="sm" disabled={!list.data.daemon} onClick={resume}>
-              <History aria-hidden="true" />
-              {TERMINAL.resumeInVitrine}
-            </Button>
-          ) : null}
+          ) : (
+            can && <ContinueButton session={session} can={can} />
+          )}
         </div>
       </div>
       {record && shown && terminal && (
