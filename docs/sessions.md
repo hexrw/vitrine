@@ -233,7 +233,20 @@ Who answers what when the builds or the kinds do not match:
 | A session through the SDK: an attach without the view, `resize`, keys, `send` | Refused with `SDK_NO_TERMINAL`; a lone Esc through `send` interrupts the turn |
 | A session in a terminal: the calls (`switchBacking` aside), the view | Refused: 409, or an error frame |
 
-Tests: `tests/session-options.test.ts`, and cases in `tests/start-options.test.ts` (the refusal, the settings), `tests/start-options-routes.test.ts` (the create, the endpoint) and `web/src/lib/start-options.test.ts` (the row).
+### The runtime
+
+`src/daemon/sdk.ts` holds `SdkRuntime`, one for each running session of this kind. The daemon does not use it yet and announces no `sdk` feature. It gets everything from outside (the options, the first prompt, the SDK's loader, a clock, callbacks) and touches no store and no socket.
+
+- **It owns** one `query()` in streaming input mode for the session's whole life and the `claude` child under it, whose pid it knows because it starts it itself (`spawnClaudeCodeProcess`). To the options it adds only its own callbacks and abort, `includePartialMessages` and `perTaskStopAffordance` (without the second, an interrupt kills background tasks).
+- **Prompts** are text or content blocks. One pushed while a turn runs goes as `next` (read in the same turn once its tool calls finish, else the next turn); `now` interrupts and goes first. A prompt can be withdrawn until the SDK reads it, and the SDK reads each as soon as it can, so that is a short while: what the CLI holds in its own queue is out of reach.
+- **The ring.** Every message goes out unchanged with a running number, and the last ones are kept, by count and by bytes (`RING_COUNT`, `RING_BYTES`). A server that attaches later asks for what came after a number; `gap` says that some of it is gone, so it reads the transcript.
+- **Held requests.** A `canUseTool` call or an MCP server's elicitation waits, with everything the SDK said of it, until it is answered; there is no time limit, and several can wait at once. An answer is checked for its shape only, and an allow always carries an input. A request Claude Code withdraws (an interrupt) is `cancelled`, one the session's end cuts off is `lost` and its call denied; a late answer is refused with the reason.
+- **Controls** are a whitelist (`CONTROLS`): `interrupt`, `setPermissionMode`, `setModel`, `stopTask`, `supportedCommands`, `getContextUsage`. Any other method of the query is refused, and so is `bypassPermissions`. An interrupt with no turn running does nothing and says so.
+- **State**: whether a turn runs (until a `result` with no prompts left in the CLI's queue), the requests waiting, the mode and model (an `init` comes with every turn, not once a session), the Claude session's id, the last error, the pid, the last finished text.
+- **Stopping** ends the input and waits (`CLOSE_MS`), then aborts (`ABORT_MS`), then sends SIGKILL to its own child (`KILL_MS`). It does not interrupt a running turn first: the SDK would let that turn go on until the deadline, so a caller interrupts before it closes.
+- **What fails stays in it.** An SDK that throws or ends by itself, a child that dies and a callback that throws all end in one `onExit` (`closed`, `failed` or `died`, with the words), never in an unhandled rejection, which would take every other session down with the daemon.
+
+Tests: `tests/session-options.test.ts`, `tests/sdk-runtime.test.ts` (on the fake SDK of `tests/sdk-fake.ts`), and cases in `tests/start-options.test.ts` (the refusal, the settings), `tests/start-options-routes.test.ts` (the create, the endpoint) and `web/src/lib/start-options.test.ts` (the row).
 
 ## The folder trust dialog
 
