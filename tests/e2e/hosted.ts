@@ -1,8 +1,16 @@
 // Hosted sessions through the API the app uses, for the specs that count what the Sessions list
 // shows. All specs share one server (docs/testing.md, "The e2e server and seed"), so a session
 // another spec or a routine left would change those counts.
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
-import type { HostedSession, HostedSessionsResponse } from '../../src/shared/types.ts';
+import type {
+  HostedSession,
+  HostedSessionResponse,
+  HostedSessionsResponse,
+  ProjectsResponse,
+  SessionResponse,
+} from '../../src/shared/types.ts';
 
 /** The header the hosted-session and routine routes ask for. */
 export async function hostedHeaders(page: Page): Promise<Record<string, string>> {
@@ -52,4 +60,117 @@ export function eachTestFromNoSessions(): void {
       })
       .toEqual([]);
   });
+}
+
+/** A session of a thread: its record's id, and its Claude session's. */
+export interface ThreadMember {
+  hosted: string;
+  claude: string;
+}
+
+/**
+ * A session and its branches in the shop project, resumed from invented transcripts: a branch's
+ * starts with the reply it copied, marked with the session that made it, as Claude Code's
+ * --fork-session writes it. Back once a page listening had the server read whose branches they
+ * are. `key` (8 characters of 0-9a-f) keeps a spec's ids apart from another's.
+ */
+export async function startThread(
+  page: Page,
+  key: string,
+  title: string,
+  branches: readonly string[],
+): Promise<{ head: ThreadMember; branches: ThreadMember[]; cleanup: () => Promise<void> }> {
+  const headers = await hostedHeaders(page);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const folder = join(
+    dirname(dirname(shop)),
+    'claude',
+    'projects',
+    shop.replace(/[^A-Za-z0-9-]/g, '-'),
+  );
+  mkdirSync(folder, { recursive: true });
+  const idOf = (n: number) => `${key}-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const file = (id: string) => join(folder, `${id}.jsonl`);
+  const hour = 3_600_000;
+  const lines = (id: string, n: number) => {
+    const at = (ago: number) => new Date(Date.now() - ago).toISOString();
+    const common = { sessionId: id, cwd: shop, isSidechain: false };
+    const said = (uuid: string, ago: number, text: string, more: object = {}) => ({
+      ...common,
+      type: 'assistant',
+      uuid,
+      timestamp: at(ago),
+      message: { id: uuid, type: 'message', role: 'assistant', content: [{ type: 'text', text }] },
+      ...more,
+    });
+    const typed = (uuid: string, ago: number, content: string) => ({
+      ...common,
+      type: 'user',
+      uuid,
+      timestamp: at(ago),
+      promptSource: 'typed',
+      origin: { kind: 'human' },
+      message: { role: 'user', content },
+    });
+    const first = typed('u-1', 9 * hour, 'Lay out the cart');
+    if (n === 0) return [first, said('a-1', 9 * hour, 'Laid out.')];
+    return [
+      first,
+      said('a-1', 9 * hour, 'Laid out.', { requestSessionId: idOf(0) }),
+      typed('u-2', (6 - n) * hour, 'Try another way'),
+      said('a-2', (6 - n) * hour, 'Trying.'),
+    ];
+  };
+  const made: ThreadMember[] = [];
+  for (const [n, name] of [title, ...branches].entries()) {
+    const claude = idOf(n);
+    writeFileSync(
+      file(claude),
+      lines(claude, n)
+        // Each line names the one before it, as Claude Code chains them.
+        .map((l, i, all) => ({ parentUuid: all[i - 1]?.uuid ?? null, ...l }))
+        .map((l) => `${JSON.stringify(l)}\n`)
+        .join(''),
+    );
+    const res = await page.request.post('/api/hosted-sessions', {
+      headers,
+      data: { cwd: shop, title: name, resume: claude, cols: 100, rows: 30 },
+    });
+    expect(res.status()).toBe(201);
+    made.push({ hosted: ((await res.json()) as HostedSessionResponse).session.id, claude });
+  }
+  const [head, ...rest] = made;
+  if (!head) throw new Error('no session made');
+  await page.goto('/sessions');
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get(`/api/sessions/${head.claude}`);
+        if (!res.ok()) return [];
+        return ((await res.json()) as SessionResponse).branches?.map((b) => b.id) ?? [];
+      },
+      { timeout: 30_000 },
+    )
+    .toEqual(rest.map((b) => b.claude));
+  return {
+    head,
+    branches: rest,
+    cleanup: async () => {
+      // Those the test branched from them too.
+      const { sessions } = (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse;
+      for (const s of sessions) {
+        const claude = s.claudeSessionId;
+        if (!claude || s.threadRoot !== head.claude) continue;
+        if (!made.some((m) => m.hosted === s.id)) made.push({ hosted: s.id, claude });
+      }
+      for (const s of made) {
+        await page.request.delete(`/api/hosted-sessions/${s.hosted}`, { headers });
+        rmSync(file(s.claude), { force: true });
+      }
+    },
+  };
 }

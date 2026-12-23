@@ -20,6 +20,8 @@ A session that runs through the Agent SDK has no Terminal view ([Run a session w
 
 A session Vitrine does not run has only its Overview, with **Resume in Vitrine** to run it here.
 
+Under the facts at the top of the Overview, a branch says **Branched from** and the session it was copied from, and a session with branches lists them under **Branches** ([Threads](the-sessions-page.md)).
+
 ## How its work was confirmed
 
 On the Overview, pick an entry of the index beside the story:

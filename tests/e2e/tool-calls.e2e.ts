@@ -21,6 +21,7 @@ import type {
   HostedSessionResponse,
   HostedSessionsResponse,
   ProjectsResponse,
+  SessionCallsResponse,
 } from '../../src/shared/types.ts';
 import { CART_AGENT, SESSIONS } from './fixture.ts';
 
@@ -294,6 +295,40 @@ test("a session page's Activity: the calls, a subagent's browser steps under its
   await browser.locator('[data-capture]').first().click();
   const large = page.getByRole('dialog').getByRole('img');
   await expect.poll(() => loaded(large)).toBe(true);
+});
+
+test('what another session sent by command is a line of the Activity, keys by their names, with the way to it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Sent for real in chat.e2e.ts; here the answer's own sends, among the seeded session's calls.
+  const from = {
+    by: 'session' as const,
+    sessionId: SESSIONS.checkout.id,
+    title: 'Fix the checkout',
+  };
+  const at = Date.now();
+  const sends = [
+    { id: 'sent-2', at, via: 'keys', from, keys: ['', 'Enter', 'Escape'] },
+    { id: 'sent-1', at: at - 1000, via: 'prompt', from, keys: null },
+  ] satisfies SessionCallsResponse['sends'];
+  await page.route(`**/api/sessions/${SESSIONS.cart.id}/calls?*`, async (route) => {
+    const answer = (await (await route.fetch()).json()) as SessionCallsResponse;
+    await route.fulfill({ json: { ...answer, sends } satisfies SessionCallsResponse });
+  });
+  await page.goto(`/s/${SESSIONS.cart.id}`);
+  await showEntry(page, 'Activity');
+  const region = page.getByRole('main').getByRole('region', { name: 'Activity', exact: true });
+  const toggle = region.getByRole('button', { name: /^Activity/ }).first();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  const lines = region.locator('[data-compact-entry="sent"]');
+  await expect(lines).toHaveCount(2);
+  await expect(lines.first()).toContainText(
+    '“Fix the checkout” pressed a character key, Enter, Escape',
+  );
+  await expect(lines.last()).toContainText('“Fix the checkout” sent a prompt');
+  await lines.last().getByRole('link', { name: 'Sender' }).click();
+  await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.checkout.id}`));
 });
 
 test('self-compaction: its settings; Claude compacts its session, the panel and the page show it', async ({

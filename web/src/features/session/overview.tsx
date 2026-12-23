@@ -6,6 +6,7 @@ import type {
   Session,
   SessionCard,
   SessionWork,
+  ThreadSession,
   WorkRecord,
 } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
@@ -42,6 +43,7 @@ import { NeedsBadge, NeedsDetail } from './needs-panel';
 import { useHideSession } from './session-actions';
 import { SessionHeading } from './session-heading';
 import { type SessionTodo, SessionTodoRows } from './session-todo';
+import { ThreadLine } from './thread-line';
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -250,8 +252,13 @@ export function Overview({
   onRenaming,
   views = null,
   todo = null,
+  branchOf = null,
+  branches = [],
 }: {
   session: Session;
+  /** Its thread: what it was branched from, and its branches (SessionResponse). */
+  branchOf?: ThreadSession | null;
+  branches?: readonly ThreadSession[];
   /**
    * What it asks of the owner as To do has it (useSessionTodo): its rows answered and acted on
    * here. Null shows the request alone.
@@ -335,10 +342,13 @@ export function Overview({
         {branch && (
           <span className="inline-flex min-w-0 items-center gap-1 break-all">
             <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />
+            {/* Not to be taken for a branch of the session, under this line. */}
+            <span className="sr-only">Git branch </span>
             {branch}
           </span>
         )}
       </div>
+      <ThreadLine branchOf={branchOf} branches={branches} />
       {archived && (
         <p
           data-archived-line

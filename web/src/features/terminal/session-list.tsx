@@ -10,8 +10,9 @@
 // menu (session-menu.tsx: a right-click, the menu key, Shift+F10, a long press or the row's "more"
 // button). Cmd or Ctrl click chooses a row, Shift click the rows from the last one chosen, for Done
 // on several at once. In the owner's own order (By hand) a row drags to a new place within its
-// group (Space on the handle, then the arrows, from the keyboard). On a touch screen every control
-// is 44px tall.
+// group (Space on the handle, then the arrows, from the keyboard). The sessions branched from one
+// come under its row (lib/threads.ts), folded behind a line of their own that counts them; the
+// rows themselves are the same. On a touch screen every control is 44px tall.
 import {
   closestCenter,
   DndContext,
@@ -32,9 +33,15 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { AutoAcceptVia, HostedBacking, HostedSession, SessionGroup } from '@shared/types';
+import type {
+  AutoAcceptVia,
+  HostedBacking,
+  HostedSession,
+  SessionGroup,
+  ThreadSession,
+} from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { Check, ChevronRight, Folder, FolderOpen, GripVertical, Plus } from 'lucide-react';
+import { Check, ChevronRight, Folder, FolderOpen, GripVertical, Plus, Split } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Doing } from '@/api/now';
@@ -55,7 +62,7 @@ import type { PaneView } from '@/features/chat/pane-switch';
 import { openIconPicker } from '@/features/icons/picker-host';
 import { SessionInboxMark } from '@/features/inbox/inbox-mark';
 import { stamp } from '@/lib/format';
-import { GROUPS, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
+import { GROUPS, LIFECYCLE, TERMINAL, THREADS } from '@/lib/glossary-terminal';
 import { automaticTitle, hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
 import { projectMark } from '@/lib/icons';
 import { keepAwakeMark, type LifecycleLimits } from '@/lib/lifecycle';
@@ -80,6 +87,14 @@ import {
   shortAgo,
   type TerminalGroup,
 } from '@/lib/terminal-list';
+import {
+  headAround,
+  type ThreadRow,
+  type ThreadView,
+  threadCounts,
+  threadRows,
+  withBranches,
+} from '@/lib/threads';
 import { cn } from '@/lib/utils';
 import { elsewhereNote } from '@/lib/where-running';
 import { pullRequestSentence } from '@/lib/work-status';
@@ -194,6 +209,9 @@ export interface SessionListProps {
   now: number;
   isUnseen: (session: HostedSession) => boolean;
   onToggleGroup: (key: string) => void;
+  /** What decides how threads show, and folding or opening one by hand (its first session's id). */
+  threads: ThreadView;
+  onToggleThread: (head: string, folded: boolean) => void;
   /** Whether a session holds the heavy slot or waits for it. */
   slotRoleOf?: (session: HostedSession) => SlotRole;
   /** What a running session does now and whether it uses a browser (api/now.ts). */
@@ -230,7 +248,7 @@ export interface GroupActions {
 
 /** The list is one Tab stop: Tab enters at the open session's row, ↑ ↓ move, → its menu button. */
 const LIST_KEYS = oneTabStop({
-  items: '[data-session-link], [data-group-heading]',
+  items: '[data-session-link], [data-group-heading], [data-thread-fold]',
   current: ['[data-session-link][data-active="true"]', '[data-session-link]'],
   across: {
     row: '[data-session-row], [data-group-row]',
@@ -293,8 +311,11 @@ export function SessionList({ groups, ...props }: SessionListProps) {
     }
     // Within its own place, in the owner's own order: a new place among its neighbours.
     if (props.dragOff !== null || id === target) return;
+    // A branch keeps its place under its session; a row dropped on one goes by that session.
+    const at = headAround(groups, target, props.threads);
+    if (headAround(groups, id, props.threads) !== id || at === id) return;
     const run = runOf(groups, id);
-    if (run.includes(target)) actions.reorder(reorderRun(props.allIds, moveId(run, id, target)));
+    if (run.includes(at)) actions.reorder(reorderRun(props.allIds, moveId(run, id, at)));
   };
   const from = drag ? placeOf(groups, drag.active) : null;
   const overAt = drag?.over ? placeOfTarget(groups, drag.over) : null;
@@ -447,7 +468,9 @@ export function SessionList({ groups, ...props }: SessionListProps) {
           {drag ? (
             <DragGhost
               session={shown.find((x) => x.id === drag.active)}
-              more={dragged(drag.active).length - 1}
+              more={
+                withBranches(groups, sessionsOf(dragged(drag.active)), props.threads).length - 1
+              }
             />
           ) : null}
         </DragOverlay>,
@@ -731,6 +754,8 @@ function Rows({
   doingOf,
   chosen,
   limits,
+  threads,
+  onToggleThread,
   menu,
 }: Omit<
   SessionListProps,
@@ -751,35 +776,152 @@ function Rows({
   menu: RowMenuControl<HostedSession>;
 }) {
   if (sessions.length === 0) return null;
-  const ids = sessions.map((s) => s.id);
+  const isNews = (s: HostedSession) => s.id !== selected && isUnseen(s);
+  const row = (s: HostedSession, off: string | null, below?: ReactNode) => (
+    <Row
+      key={s.id}
+      session={s}
+      active={s.id === selected}
+      renaming={renaming === s.id}
+      setRenaming={(on) => onRenaming(on ? s.id : null)}
+      actions={actions}
+      dragOff={off}
+      movable={movable}
+      byProject={byProject}
+      now={now}
+      unseen={isNews(s)}
+      slot={slotRoleOf?.(s) ?? null}
+      doing={doingOf?.(s) ?? null}
+      chosen={chosen?.includes(s.id) ?? false}
+      limits={limits}
+      menu={menu}
+    >
+      {below}
+    </Row>
+  );
+  const shown = threadRows(sessions, threads);
   return (
     <SortableContext
-      items={ids}
+      items={shown.map((r) => r.session.id)}
       strategy={dragOff === null ? verticalListSortingStrategy : stayPut}
     >
       <ul aria-label={label} className="grid gap-(--list-gap)">
-        {sessions.map((s) => (
-          <Row
-            key={s.id}
-            session={s}
-            active={s.id === selected}
-            renaming={renaming === s.id}
-            setRenaming={(on) => onRenaming(on ? s.id : null)}
-            actions={actions}
-            dragOff={dragOff}
-            movable={movable}
-            byProject={byProject}
-            now={now}
-            unseen={s.id !== selected && isUnseen(s)}
-            slot={slotRoleOf?.(s) ?? null}
-            doing={doingOf?.(s) ?? null}
-            chosen={chosen?.includes(s.id) ?? false}
-            limits={limits}
-            menu={menu}
-          />
-        ))}
+        {shown.map((r) =>
+          row(
+            r.session,
+            dragOff,
+            <>
+              {r.strayOf && <BranchLine of={r.strayOf} />}
+              {r.branches.length > 0 && (
+                <ThreadBranches
+                  row={r}
+                  holdsSelected={r.branches.some((s) => s.id === selected)}
+                  unseen={r.branches.some(isNews)}
+                  onToggle={() => onToggleThread(r.session.id, r.folded)}
+                >
+                  {r.branches.map((s) => row(s, THREADS.dragOff))}
+                </ThreadBranches>
+              )}
+            </>,
+          ),
+        )}
       </ul>
     </SortableContext>
+  );
+}
+
+/** Under the row of a branch whose thread is not here (another group, gone): what it came from. */
+function BranchLine({ of }: { of: ThreadSession }) {
+  const text = THREADS.branchOf(of.title);
+  return (
+    <p
+      data-branch-of={of.id}
+      title={text}
+      className="flex min-w-0 items-center gap-1 pr-2 pb-1 pl-(--list-indent) text-(length:--list-line-size) text-muted-foreground"
+    >
+      <Split aria-hidden="true" className="size-3 shrink-0" />
+      <span className="truncate">{text}</span>
+    </p>
+  );
+}
+
+/**
+ * The branches of a session under its row: the line that counts and folds them (one of the list's
+ * stops: the arrows reach it, Enter or Space turns it), then their rows, set in by a faint rule.
+ * Folded, it says what they ask for, as a folded group does.
+ */
+function ThreadBranches({
+  row,
+  holdsSelected,
+  unseen,
+  onToggle,
+  children,
+}: {
+  row: ThreadRow;
+  /** The open session is one of them. */
+  holdsSelected: boolean;
+  unseen: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  const { session, branches, folded } = row;
+  const title = hostedTitle(session);
+  const { needs, working } = threadCounts(branches);
+  const name = `${THREADS.count(branches.length)} ${THREADS.of(title)}`;
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={!folded}
+        data-thread-fold={session.id}
+        onClick={onToggle}
+        className="flex h-6 w-full min-w-0 items-center gap-1.5 rounded-lg pr-2 pl-(--list-indent) text-left text-(length:--list-line-size) text-muted-foreground outline-none hover:bg-fill/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+      >
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            'size-3 shrink-0 transition-transform duration-200 ease-out-soft',
+            !folded && 'rotate-90',
+          )}
+        />
+        <span className="shrink-0 tabular-nums">
+          {THREADS.count(branches.length)}
+          <span className="sr-only"> {THREADS.of(title)}</span>
+        </span>
+        {folded && (unseen || holdsSelected) && (
+          <span className="size-1.5 shrink-0 rounded-full bg-primary">
+            {unseen && <span className="sr-only">, {TERMINAL.unseen}</span>}
+          </span>
+        )}
+        {folded && (needs > 0 || working > 0) && (
+          <span className="ml-auto flex shrink-0 items-center gap-1.5">
+            {working > 0 && (
+              <span className="inline-flex items-center gap-1 text-xs tabular-nums">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-mark-busy" />
+                <span className="sr-only">, </span>
+                {GROUPS.working(working)}
+              </span>
+            )}
+            {needs > 0 && (
+              <span className="inline-flex h-5 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-xs text-waiting-ink tabular-nums">
+                <span className="sr-only">, </span>
+                {TERMINAL.needCount(needs)}
+              </span>
+            )}
+          </span>
+        )}
+      </button>
+      {!folded && (
+        <SortableContext items={branches.map((s) => s.id)} strategy={stayPut}>
+          <ul
+            aria-label={name}
+            className="ml-3.5 grid gap-(--list-gap) border-foreground/10 border-l pl-1"
+          >
+            {children}
+          </ul>
+        </SortableContext>
+      )}
+    </>
   );
 }
 
@@ -799,6 +941,7 @@ function Row({
   chosen,
   limits,
   menu,
+  children,
 }: {
   session: HostedSession;
   active: boolean;
@@ -816,6 +959,8 @@ function Row({
   chosen: boolean;
   limits?: LifecycleLimits;
   menu: RowMenuControl<HostedSession>;
+  /** Under the row: its branches, or what it was branched from. */
+  children?: ReactNode;
 }) {
   // It drags in the owner's own order (a new place) or, in a project with groups, into a group.
   const drags = dragOff === null || movable;
@@ -1047,6 +1192,7 @@ function Row({
           />
         )}
       </div>
+      {children}
     </li>
   );
 }

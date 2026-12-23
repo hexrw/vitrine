@@ -67,6 +67,7 @@ describe('a row’s menu, by state', () => {
       'changeIcon',
       'remind',
       'newHere',
+      'branch',
       'choose',
       'done',
       'copy',
@@ -96,6 +97,20 @@ describe('a row’s menu, by state', () => {
     expect(
       entry(sessionMenu(hosted({ claudeSessionId: null }), ctx()), 'changeIcon')?.disabled,
     ).toBe('Its Claude session is not known yet');
+  });
+
+  test('Branch beside New session here in every state, disabled with why when it cannot run', () => {
+    for (const s of [hosted(), hosted({ status: 'busy' }), hosted({ archivedAt: 1 })]) {
+      const menu = sessionMenu(s, ctx());
+      expect(ids(menu)[ids(menu).indexOf('newHere') + 1]).toBe('branch');
+      expect(entry(menu, 'branch')).toMatchObject({ label: 'Branch', disabled: null });
+    }
+    const why = (s: HostedSession, over: Partial<SessionMenuContext> = {}) =>
+      entry(sessionMenu(s, ctx(over)), 'branch')?.disabled;
+    expect(why(hosted(), { daemon: false })).toBe('The session daemon is not running');
+    expect(why(hosted({ claudeSessionId: null }))).toBe('Its Claude session is not known yet');
+    // A paired device may branch, as it may start a session.
+    expect(why(hosted(), { away: true })).toBeNull();
   });
 
   test('waiting on the owner: Answer comes right after the ways to open it', () => {
@@ -617,7 +632,7 @@ describe('moving rows between their project’s groups', () => {
   test('Move to group: a submenu of the groups it may go to, then New group…', () => {
     const menu = sessionMenu(hosted(), ctx({ groups: choices() }));
     const at = ids(menu).indexOf('newHere');
-    expect(ids(menu).slice(at, at + 3)).toEqual(['newHere', 'moveToGroup', 'choose']);
+    expect(ids(menu).slice(at, at + 4)).toEqual(['newHere', 'branch', 'moveToGroup', 'choose']);
     const move = entry(menu, 'moveToGroup');
     expect(move?.group).toBe('organise');
     expect(move?.sub?.map((e) => [e.id, e.arg ?? null, e.label])).toEqual([

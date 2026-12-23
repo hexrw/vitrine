@@ -304,3 +304,19 @@ export const ACCEPTED = {
     everything: 'everything',
   } as Record<string, string>,
 } as const;
+
+/** What a session sent to this one by command (docs/sessions.md, "Sent by command"). */
+export const SENT = {
+  self: 'This session itself',
+  /** A session whose title is not known. */
+  another: 'Another session',
+  prompt: (who: string) => `${who} sent a prompt`,
+  first: (who: string) => `${who} started it with a prompt`,
+  started: (who: string) => `${who} started it`,
+  answer: (who: string) => `${who} sent an answer to its question`,
+  /** The names of the keys; a typed character is counted, never named. */
+  keys: (who: string, keys: string) => `${who} pressed ${keys}`,
+  byCommand: 'by a command',
+  /** The link to the page of the session that sent it. */
+  open: 'Sender',
+} as const;

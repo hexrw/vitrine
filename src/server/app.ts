@@ -49,6 +49,7 @@ import { openWakesOf, wakeForecast, wakeView } from '../core/schedule-store.ts';
 import { searchEngine } from '../core/search.ts';
 import { secret } from '../core/secrets.ts';
 import { openSelfOf, selfView } from '../core/self-control.ts';
+import { threadFacts } from '../core/session-links.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import type { SkillPlaces } from '../core/skills.ts';
@@ -562,6 +563,7 @@ export function createApp({
       })),
       selfControl: asked ? selfView(asked) : null,
       carryOns: carryOnViews(db, id, Date.now()),
+      ...threadFacts(db, id),
     } satisfies SessionResponse);
   });
 

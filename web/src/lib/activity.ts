@@ -9,6 +9,7 @@ import type {
   MasterActionRecord,
   SessionCallsResponse,
   SessionSelfCompact,
+  SessionSendRecord,
   SessionState,
   ToolCall,
 } from '@shared/types';
@@ -38,6 +39,8 @@ export interface HeldCalls {
   autoAcceptSwitches?: AutoAcceptSwitchRecord[];
   /** What the master agent did to it, newest first; absent from an older server. */
   masterActions?: MasterActionRecord[];
+  /** What sessions sent to it by command, newest first; absent from an older server. */
+  sends?: SessionSendRecord[];
 }
 
 /** What was held, with an answer of `GET /api/sessions/:id/calls?after=<held.seq>` folded in. */
@@ -72,6 +75,7 @@ export function mergeCalls(
     autoAccepts: answer.autoAccepts ?? [],
     autoAcceptSwitches: answer.autoAcceptSwitches ?? [],
     masterActions: answer.masterActions ?? [],
+    sends: answer.sends ?? [],
   };
 }
 

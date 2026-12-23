@@ -103,6 +103,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnswersMark, sendWaitingNow } from '@/features/answers/waiting-answers';
+import { onBranched } from '@/features/branch/branch-store';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import { PaneSwitch, type PaneView, usePaneView } from '@/features/chat/pane-switch';
 import { SdkPanel } from '@/features/chat/sdk-panel';
@@ -188,6 +189,13 @@ import {
   viewWord,
   visibleIds,
 } from '@/lib/terminal-list';
+import {
+  type ThreadView,
+  threadIds,
+  toggleThread,
+  unfoldAround,
+  withBranches,
+} from '@/lib/threads';
 import { cn } from '@/lib/utils';
 import { nextWakeUp } from '@/lib/wake-ups';
 import { RemoveForGoodDialog } from '../session/remove-for-good-dialog';
@@ -213,6 +221,7 @@ import { SlotIndicator } from './slot-indicator';
 import { StateMark } from './state-mark';
 import { StateMarks } from './state-marks';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
+import { ThreadMark } from './thread-mark';
 import { useSeen } from './use-seen';
 import { useWakeOnOpen } from './use-wake-on-open';
 import { WakeUpMark } from './wake-up-mark';
@@ -518,9 +527,17 @@ export function TerminalsPage({
   );
   // The Archived view's rows shown under the filter: what Remove for good offers to take.
   const archivedShown = view.filters.quick === 'archived' ? sorted.filter(isArchived) : [];
-  const shownIds = visibleIds(groups);
+  const { isUnseen, isNewBranch, markRead } = useSeen(list.data?.sessions, current);
+  // The branches of a session fold under its row (lib/threads.ts).
+  const threads: ThreadView = {
+    collapsed: view.collapsed,
+    order: view.order,
+    open: current?.id ?? null,
+    filtering,
+    isNew: isNewBranch,
+  };
+  const shownIds = visibleIds(groups, (run) => threadIds(run, threads));
   const needs = needsYouCount(sessions);
-  const { isUnseen, markRead } = useSeen(list.data?.sessions, current);
   const now = useNow();
   const filterInput = useRef<HTMLInputElement>(null);
   const setFilters = (filters: ListView['filters']) => setView({ ...view, filters });
@@ -829,7 +846,7 @@ export function TerminalsPage({
     },
     clearChoice: () => setChosen([]),
     moveToGroup: (list, group) => {
-      const sessions = list.map((s) => s.id);
+      const sessions = withBranches(groups, list, threads).map((s) => s.id);
       if (sessions.length === 0) return;
       const name = group ? (sessionGroups?.find((g) => g.id === group)?.name ?? null) : null;
       groupWrites.move.mutate(
@@ -847,7 +864,11 @@ export function TerminalsPage({
         .filter((g) => g.projectKey === project)
         .map((g) => g.name);
       groupWrites.create.mutate(
-        { projectKey: project, name: newGroupName(taken), sessions: list.map((s) => s.id) },
+        {
+          projectKey: project,
+          name: newGroupName(taken),
+          sessions: withBranches(groups, list, threads).map((s) => s.id),
+        },
         {
           // Shown where it was made, its name ready to be typed over.
           onSuccess: ({ group }) => {
@@ -944,12 +965,25 @@ export function TerminalsPage({
     // Its heading, and its group's when it is in one, unfold so its row shows.
     const around = keysAround(groups, next.id);
     const keys = around.length > 0 ? around : [groupKeyOf(next, view.group)];
-    if (keys.some((k) => view.collapsed.includes(k))) {
-      setView({ ...view, collapsed: view.collapsed.filter((k) => !keys.includes(k)) });
+    const unfolded = unfoldAround(groups, next.id, threads);
+    if (unfolded.length !== view.collapsed.length || keys.some((k) => unfolded.includes(k))) {
+      setView({ ...view, collapsed: unfolded.filter((k) => !keys.includes(k)) });
     }
     wakeOnOpen.mark('step');
     chooseSession(next.id, inList());
   };
+  // A branch made here: its thread unfolds, with its heading and group, so its new row shows.
+  useEffect(() =>
+    onBranched((_made, { session }) => {
+      setFocusOnAttach(true);
+      if (!session) return;
+      const unfolded = unfoldAround(groups, session.id, threads);
+      const keys = keysAround(groups, session.id);
+      if (unfolded.length !== view.collapsed.length || keys.some((k) => unfolded.includes(k))) {
+        setView({ ...view, collapsed: unfolded.filter((k) => !keys.includes(k)) });
+      }
+    }),
+  );
   // o: folds the group of the heading in focus, else the chosen session's.
   const foldGroup = () => {
     if (view.group === 'none') return false;
@@ -1236,6 +1270,10 @@ export function TerminalsPage({
             now={now}
             isUnseen={isUnseen}
             onToggleGroup={toggleGroup}
+            threads={threads}
+            onToggleThread={(head, folded) =>
+              setView({ ...view, collapsed: toggleThread(view.collapsed, head, folded) })
+            }
             slotRoleOf={(s) => slotRole(slot.data, s)}
             doingOf={doingOf}
             chosen={chosen}
@@ -1469,6 +1507,7 @@ export function TerminalsPage({
             </div>
             {/* Kept: a button (it opens the answers waiting), then the cache and the context. */}
             <AnswersMark count={current.answersWaiting} sessionId={current.claudeSessionId} />
+            <ThreadMark session={current} sessions={sessions} />
             <CacheMark cache={current.cache} minutes="alive" focusable className="px-1" />
             <ContextMeter
               context={current.context}

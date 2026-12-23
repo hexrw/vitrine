@@ -21,6 +21,7 @@ import { SkipLinks } from '@/components/skip-links';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { BranchHost } from '@/features/branch/branch-host';
 import { ErrorHosts } from '@/features/errors/error-host';
 import { HelperHost } from '@/features/helper/helper-host';
 import { InboxHost } from '@/features/inbox/inbox-host';
@@ -186,6 +187,7 @@ export function RootLayout(): ReactNode {
           <PaletteHost />
           <HelperHost />
           <RemindHost />
+          <BranchHost />
           <NotifyHost />
           <InboxHost />
           <ErrorHosts />
