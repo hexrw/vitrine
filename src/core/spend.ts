@@ -304,6 +304,23 @@ function rangeTotal(
   return { total, sessions: old ? null : sessions.size };
 }
 
+/** What each day of a range cost: the days usageHistory gives, without its other sums. */
+export function dayCosts(db: Db, from: string, to: string, now = Date.now()): Map<string, number> {
+  const cutoff = sessionCutoff(db, now);
+  const days = new Map<string, SpendTotals>();
+  const add = (row: HistoryRow | DailyRow) => {
+    const total = days.get(row.day) ?? noSpendTotals();
+    days.set(row.day, total);
+    addRow(total, row);
+  };
+  for (const row of historyRows(db, from < cutoff ? cutoff : from, to)) add(row);
+  if (from < cutoff) {
+    const before = daysBefore(cutoff, 1);
+    for (const row of dailyRows(db, from, before < to ? before : to)) add(row);
+  }
+  return new Map([...days].map(([day, total]) => [day, total.cost]));
+}
+
 /** The most expensive sessions and subagents listed. */
 const TOP = 10;
 

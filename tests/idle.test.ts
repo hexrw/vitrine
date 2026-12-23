@@ -1,6 +1,14 @@
 // What the always-on server does while nothing changes: as little as possible.
-import { afterAll, describe, expect, test } from 'bun:test';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { afterAll, describe, expect, spyOn, test } from 'bun:test';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
@@ -38,6 +46,14 @@ const transcripts = (id: string) =>
       n: number;
     }
   ).n;
+
+/** Whether this transcript has been read to its end. */
+const isRead = (path: string) =>
+  (
+    db.sqlite.query('SELECT byte_offset AS n FROM transcripts WHERE path = ?').get(path) as {
+      n: number;
+    } | null
+  )?.n === statSync(path).size;
 
 /** Waits for `check` to hold, up to a second. */
 async function until(check: () => boolean): Promise<void> {
@@ -89,6 +105,90 @@ describe('the live refresh while a browser is connected', () => {
       expect(transcripts(sid)).toBe(2);
       expect(await settled(indexer)).toBeGreaterThan(again);
     } finally {
+      indexer.setClients(0);
+      indexer.stop();
+    }
+  });
+
+  test('a step asks the store for the transcripts that changed alone', async () => {
+    const sid = 'bbbbbbbb-6666-4000-8000-000000000002';
+    const L = lines({ sessionId: sid, cwd: CWD });
+    const main = join(DIR, `${sid}.jsonl`);
+    writeFileSync(main, jsonl([L.typed(0, 'Fix the cart')]));
+    const subagents = join(DIR, sid, 'subagents');
+    mkdirSync(subagents, { recursive: true });
+    const agent = (name: string) => join(subagents, `agent-${name}.jsonl`);
+    const finished = ['a1', 'a2', 'a3'].map(agent);
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    for (const file of finished) {
+      writeFileSync(file, jsonl([L.typed(1, 'look at the tax code')]));
+      utimesSync(file, hourAgo, hourAgo);
+    }
+    store.ensureSession(db, sid, { cwd: CWD });
+    db.sqlite.query("UPDATE sessions SET status = 'busy', host = ? WHERE id = ?").run(HOST, sid);
+    // Claude Code says something new about the session; no transcript changes with it.
+    let moves = 0;
+    const move = () =>
+      db.sqlite
+        .query('UPDATE sessions SET updated_at = ? WHERE id = ?')
+        .run(Date.now() + ++moves * 1000, sid);
+
+    const prepared = spyOn(db.sqlite, 'prepare');
+    /** What was asked of the transcripts table since the last call: cursors, and saved states. */
+    const asked = () => {
+      const all = prepared.mock.calls
+        .map(([sql]) => String(sql))
+        .filter((sql) => /^select .* from "transcripts"/.test(sql));
+      prepared.mockClear();
+      return {
+        cursors: all.filter((sql) => sql.includes('"byte_offset"')),
+        states: all.filter((sql) => sql.includes('"state"')),
+      };
+    };
+    const indexer = new Indexer({ db, liveMs: 20, pauseMs: 0, backfillPauseMs: 0, debounceMs: 5 });
+    try {
+      indexer.setClients(1);
+      await until(() => [main, ...finished].every(isRead));
+      const read = await settled(indexer);
+      expect([main, ...finished].map(isRead)).toEqual([true, true, true, true]);
+      // One saved state for each file read; none with the cursors.
+      const first = asked();
+      expect(first.states.length).toBeGreaterThanOrEqual(4);
+      expect(first.cursors.length).toBeGreaterThan(0);
+      expect(first.cursors.some((sql) => sql.includes('"state"'))).toBe(false);
+
+      // A step with no transcript changed asks for none.
+      move();
+      await until(() => indexer.steps > read);
+      const moved = await settled(indexer);
+      expect(moved).toBeGreaterThan(read);
+      expect(asked()).toEqual({ cursors: [], states: [] });
+
+      // One transcript changed: its cursor alone, and its state once.
+      const typed = prompts(sid);
+      appendFileSync(main, jsonl([L.typed(5, 'And the tax')]));
+      await until(() => isRead(main) && indexer.steps > moved);
+      await settled(indexer);
+      expect(prompts(sid)).toBe(typed + 1);
+      const grown = asked();
+      expect(grown.states).toHaveLength(1);
+      expect(grown.cursors.length).toBeGreaterThan(0);
+      for (const sql of grown.cursors) expect(sql).toEndWith('"path" in (?)');
+
+      // A finished subagent that goes on is read with the session's next change.
+      const resumed = agent('a2');
+      appendFileSync(resumed, jsonl([L.typed(6, 'and the shipping')]));
+      move();
+      await until(() => isRead(resumed));
+      expect(isRead(resumed)).toBe(true);
+
+      // A new one is found and read.
+      const fresh = agent('a4');
+      writeFileSync(fresh, jsonl([L.typed(7, 'look at the coupons')]));
+      await until(() => isRead(fresh));
+      expect(isRead(fresh)).toBe(true);
+    } finally {
+      prepared.mockRestore();
       indexer.setClients(0);
       indexer.stop();
     }

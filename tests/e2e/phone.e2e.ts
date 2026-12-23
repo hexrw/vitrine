@@ -669,7 +669,7 @@ test('the reconnect after a hide and show: a page on the Mac keeps its streams a
   });
   await page.waitForTimeout(300);
   const after = await streams();
-  // A page on the Mac (not a paired device) neither closed nor opened a stream.
+  // A page on the Mac (not a paired device), hidden for a moment, neither closed nor opened one.
   expect(after.length).toBe(before.length);
   expect(after.filter((state) => state === 2)).toHaveLength(before.filter((s) => s === 2).length);
 });

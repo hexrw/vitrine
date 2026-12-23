@@ -35,7 +35,7 @@ The first row, **Runs in**, shows only while **Sessions through the Agent SDK** 
 
 ## A folder Claude Code has not seen
 
-Claude Code asks whether to trust a new folder. Tick **Trust this folder** to answer yes for you; otherwise the session waits, its row saying **Asks to trust this folder**, until you answer in its terminal.
+Claude Code asks whether to trust a new folder. Tick **Trust this folder** to answer yes for you; otherwise the session waits, its row saying **Asks to trust this folder**, until you answer in its terminal. Its chat says the same, with **Show the terminal**; nothing can be sent before you have answered.
 
 ## From a terminal
 

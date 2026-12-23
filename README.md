@@ -366,7 +366,7 @@ A recording shows what the script does without help from it. The script's `step(
 
 | Upkeep | Does |
 |---|---|
-| `vitrine doctor` | Checks folders, store, server, built UI, Bun, Node, ffmpeg and Playwright, Vitrine's hooks (what `vitrine hooks install` writes, naming any that are missing), the project sections' files (missing, too long, or of no section), and what this session's page lacks; says how many requests the server refused under a foreign Host or Origin since it started, and for which names |
+| `vitrine doctor` | Checks folders, store, server, built UI, Bun, Node, ffmpeg and Playwright, Vitrine's hooks (what `vitrine hooks install` writes, naming any that are missing), the project sections' files (missing, too long, or of no section), and what this session's page lacks; says how many requests the server refused under a foreign Host or Origin since it started, and for which names, and which routes and background tasks took it the most time |
 | `vitrine reindex` | Gives images stored before thumbnails existed their thumbnail and size |
 | `vitrine sync` | Reads Claude Code's live session files once |
 | `vitrine sync --providers` | Reads pull requests and tickets from GitHub, GitLab and Jira once (`--all`: every one, not only what is due) |

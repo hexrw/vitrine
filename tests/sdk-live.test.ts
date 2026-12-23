@@ -435,6 +435,26 @@ describe('what the session says of itself', () => {
     expect(sdk.commands).toEqual(['compact', 'review']);
   });
 
+  // Claude Code offers some of these without a terminal; the page has another way, or none.
+  test.each([
+    'model',
+    'config',
+    'login',
+    'logout',
+    'terminal-setup',
+    'vim',
+    'theme',
+    'exit',
+    'quit',
+    'resume',
+    'permissions',
+    'hooks',
+    'ide',
+  ])('/%s is not offered, whatever Claude Code says of it', (name) => {
+    const { sdk } = run([init({ slash_commands: ['compact', name, `${name}-notes`] })]);
+    expect(sdk.commands).toEqual(['compact', `${name}-notes`]);
+  });
+
   test('requesting, compacting and a changed mode', () => {
     expect(run([status({ status: 'requesting' })]).sdk).toMatchObject({
       turn: true,

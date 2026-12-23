@@ -1,5 +1,9 @@
 // Talking to the Vitrine server.
 import type { ErrorResponse } from '@shared/types';
+import { isWrite, OwnWrites } from '@/lib/change-rounds';
+
+/** This page's own writes: the changes they bring are shown at once (api/live.ts). */
+export const ownWrites = new OwnWrites(() => Date.now());
 
 /** The request that failed, for an error's details (lib/errors.ts reads these fields). */
 export interface RequestFacts {
@@ -69,12 +73,15 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const get = request.method === 'GET';
   const held = get ? known.get(path) : undefined;
   if (held) headers.set('If-None-Match', held.etag);
+  const answered = isWrite(request.method ?? 'GET') ? ownWrites.begin() : null;
   let res: Response;
   try {
     res = await fetch(path, { ...init, headers });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError(0, 'The Vitrine server did not answer.', request);
+  } finally {
+    answered?.();
   }
   if (res.status === 304 && held) return held.body as T;
   if (!res.ok) {

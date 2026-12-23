@@ -3,12 +3,24 @@
 // periodic task (src/core/timed.ts) over SLOW_TASK_MS. Each is counted; its lines are capped so a
 // stall that lasts does not flood the log: a request's path at most once per 10 s, the loop's lag
 // once per 10 s, a task once per minute, the ones held back named on the next line.
-import type { GateResponse, ServerLoad } from '../shared/types.ts';
+//
+// Many short runs cost more than a few long ones and leave no such line, so every request and task
+// also adds to a total, in memory only: how long and how many times, by the route's pattern
+// (src/server/route-names.ts) or the task's name. `vitrine doctor` prints the ten largest since the
+// start; every BUSY_EVERY_MS those of the time since the last look are one line in the log, when
+// they come to over BUSY_FLOOR_MS together. A request's time is until its answer, what it waited
+// for included; a task inside another (the sessions mirror, in the sessions sweep) counts in both.
+import type { GateResponse, ServerBusy, ServerLoad } from '../shared/types.ts';
 import { clip } from './gate.ts';
+import { RouteNames } from './route-names.ts';
 
 export const SLOW_REQUEST_MS = 1000;
 export const LAG_MS = 500;
 export const SLOW_TASK_MS = 250;
+/** How often the busiest routes and tasks are a line in the log, and the least they come to: 1% of the time. */
+export const BUSY_EVERY_MS = 10 * 60_000;
+export const BUSY_FLOOR_MS = 6000;
+const BUSIEST = 10;
 const LAG_TICK_MS = 1000;
 const REQUEST_LINE_MS = 10_000;
 const LAG_LINE_MS = 10_000;
@@ -27,28 +39,51 @@ interface Cap {
   held: number;
 }
 
+/** A route's or a task's total since the start, and how much of it the last look for the log saw. */
+interface Total extends ServerBusy {
+  seenMs: number;
+  seenRuns: number;
+}
+
+const most = (entries: ServerBusy[]): ServerBusy[] =>
+  entries.sort((a, b) => b.ms - a.ms).slice(0, BUSIEST);
+
 export class LoadLog {
   readonly since: number;
   readonly #write: (line: string) => void;
   readonly #now: () => number;
+  /** What durations are read from: finer than `#now`, as most runs take under a millisecond. */
+  readonly #clock: () => number;
+  /** By route and by task: a route's name starts with its method, a task's never does. */
+  readonly #totals = new Map<string, Total>();
+  #names = new RouteNames([]);
+  /** When the busiest were last looked at for the log. */
+  #busyFrom: number;
   /** Per kind, how many in each minute of the last hour (by minute since 1970). */
   readonly #minutes = new Map<Kind, Map<number, number>>();
   readonly #caps = new Map<string, Cap>();
 
   constructor({
     write = (line: string) => console.warn(line),
-    now = Date.now,
+    now,
   }: { write?: (line: string) => void; now?: () => number } = {}) {
     this.#write = write;
-    this.#now = now;
-    this.since = now();
+    this.#now = now ?? Date.now;
+    this.#clock = now ?? (() => performance.now());
+    this.since = this.#now();
+    this.#busyFrom = this.since;
+  }
+
+  /** The server's routes, as registered: a request counts under the one it reaches. */
+  nameRoutes(routes: Iterable<{ path: string }>): void {
+    this.#names = new RouteNames(routes);
   }
 
   /** Times a request until its answer (not its body's streaming); the answer goes through as is. */
   request<T>(method: string, path: string, answer: () => T): T {
-    const start = this.#now();
+    const start = this.#clock();
     const out = answer();
-    const done = () => this.requestDone(method, path, this.#now() - start);
+    const done = () => this.requestDone(method, path, this.#clock() - start);
     // The same answer goes back, its type untouched; a failed one is timed too, and still fails.
     if (out instanceof Promise) void out.then(done, done);
     else done();
@@ -57,6 +92,7 @@ export class LoadLog {
 
   /** A request was answered in `ms`; `path` has no query. */
   requestDone(method: string, path: string, ms: number): void {
+    this.#add(this.#names.nameOf(method, path), ms);
     if (ms <= SLOW_REQUEST_MS) return;
     const what = `${clip(method, 16)} ${clip(path, 120)}`;
     this.#record('request', `request ${what}`, REQUEST_LINE_MS, `slow request ${what}`, ms);
@@ -64,6 +100,7 @@ export class LoadLog {
 
   /** A run of a periodic task took `ms`. */
   task(name: string, ms: number): void {
+    this.#add(name, ms);
     if (ms <= SLOW_TASK_MS) return;
     const what = clip(name, 80);
     this.#record('task', `task ${what}`, TASK_LINE_MS, `slow task ${what}`, ms);
@@ -75,19 +112,46 @@ export class LoadLog {
     this.#record('lag', 'lag', LAG_LINE_MS, 'loop lag', ms);
   }
 
-  /** A timer every second that says how late it fired; returns what stops it. */
+  /** The busiest since the last look as one line, when they come to more than the floor. */
+  tellBusiest(): void {
+    const now = this.#now();
+    const minutes = Math.max(1, Math.round((now - this.#busyFrom) / MINUTE));
+    this.#busyFrom = now;
+    let all = 0;
+    const ran: ServerBusy[] = [];
+    for (const total of this.#totals.values()) {
+      const ms = total.ms - total.seenMs;
+      const runs = total.runs - total.seenRuns;
+      total.seenMs = total.ms;
+      total.seenRuns = total.runs;
+      if (runs === 0) continue;
+      all += ms;
+      ran.push({ name: total.name, ms, runs });
+    }
+    if (all <= BUSY_FLOOR_MS) return;
+    const said = most(ran).map((b) => `${b.name} ${Math.round(b.ms)} ms (${b.runs})`);
+    this.#write(
+      `vitrine: busiest in ${minutes} min, ${Math.round(all)} ms in all: ${said.join(', ')}`,
+    );
+  }
+
+  /**
+   * A timer every second that says how late it fired, and has the busiest told when that is due;
+   * returns what stops it.
+   */
   watchLoop(): () => void {
     let due = this.#now() + LAG_TICK_MS;
     const timer = setInterval(() => {
       const now = this.#now();
       this.lag(now - due);
       due = now + LAG_TICK_MS;
+      if (now - this.#busyFrom >= BUSY_EVERY_MS) this.tellBusiest();
     }, LAG_TICK_MS);
     timer.unref?.();
     return () => clearInterval(timer);
   }
 
-  /** How many of each in the last hour. */
+  /** How many of each in the last hour, and the busiest since the start. */
   summary(): ServerLoad {
     const minute = Math.floor(this.#now() / MINUTE);
     return {
@@ -95,7 +159,16 @@ export class LoadLog {
       loopLags: this.#count('lag', minute),
       slowTasks: this.#count('task', minute),
       since: this.since,
+      busiest: most([...this.#totals.values()].map(({ name, ms, runs }) => ({ name, ms, runs }))),
     };
+  }
+
+  #add(name: string, ms: number): void {
+    const total = this.#totals.get(name);
+    if (total) {
+      total.ms += ms;
+      total.runs++;
+    } else this.#totals.set(name, { name, ms, runs: 1, seenMs: 0, seenRuns: 0 });
   }
 
   #count(kind: Kind, minute: number): number {
@@ -147,5 +220,19 @@ export function loadSummary(answer: GateResponse): string {
     `${counted(load.loopLags, 'loop lag', 'loop lags')} (over ${LAG_MS} ms), ` +
     `${counted(load.slowTasks, 'slow task', 'slow tasks')} (over ${SLOW_TASK_MS} ms) ${span}` +
     "; each in the server's log"
+  );
+}
+
+/** `vitrine doctor`'s table: what took the server the most time since it started, a line each. */
+export function busiestLines(answer: GateResponse): string[] {
+  const busiest = answer.load?.busiest ?? [];
+  if (busiest.length === 0) return [];
+  const time = (ms: number) =>
+    ms < 10_000 ? `${Math.round(ms)} ms` : `${Math.round(ms / 1000)} s`;
+  const wide = Math.max(...busiest.map((b) => b.name.length));
+  return busiest.map(
+    (b) =>
+      `${b.name.padEnd(wide)}  ${time(b.ms).padStart(7)} in ${counted(b.runs, 'run', 'runs')}, ` +
+      `${(b.ms / b.runs).toFixed(1)} ms each`,
   );
 }

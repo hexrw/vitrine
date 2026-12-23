@@ -18,6 +18,12 @@ const whoSoon = (): ReturnType<typeof askWho> =>
     new Promise<null>((resolve) => window.setTimeout(() => resolve(null), WHO_MS)),
   ]);
 
+/** Runs `then` after `ms`; the returned function calls it off. */
+export const after = (ms: number, then: () => void): (() => void) => {
+  const timer = window.setTimeout(then, ms);
+  return () => window.clearTimeout(timer);
+};
+
 /** A stream of `name` events at `path`, not open yet: open() and close() are the caller's. */
 export function eventStream(path: string, name: string, handlers: StreamHandlers): KeptStream {
   return new KeptStream({
@@ -34,9 +40,6 @@ export function eventStream(path: string, name: string, handlers: StreamHandlers
     onLost: handlers.onLost,
     // Loaded again, the page draws the pairing screen (main.tsx).
     onRefused: () => window.location.reload(),
-    after: (ms, then) => {
-      const timer = window.setTimeout(then, ms);
-      return () => window.clearTimeout(timer);
-    },
+    after,
   });
 }

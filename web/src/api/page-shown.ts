@@ -1,61 +1,34 @@
-// The one place a remote client's page lets go of its streams while hidden and takes them back
-// when it shows (docs/web.md, "On a phone"; the rule in lib/reconnect.ts). Every stream the page
-// holds open registers here: the live updates (api/live.ts, which also asks again for what was
+// The one place a page lets go of its streams while hidden and takes them back when it shows
+// (docs/web.md, "Back after the page was hidden"; the rule in lib/reconnect.ts). Every stream the
+// page holds open registers here: the live updates (api/live.ts, which also asks again for what was
 // missed), a chat's live state (api/chat.ts) and a terminal's WebSocket (features/terminal/
-// terminal-view.tsx). A desk's page registers the same and keeps its streams.
+// terminal-view.tsx). A remote client's page closes them all as it is hidden; a desk's closes the
+// first two after a while, and keeps its terminals.
 import { isPairedDevice } from '@/features/remote/caller';
-import { type PageSight, type ReconnectState, reconnectStep, STREAMS_OPEN } from '@/lib/reconnect';
+import { type HeldStream, StreamKeeper } from '@/lib/reconnect';
+import { after } from './event-stream';
 
-export interface HeldStream {
-  /** Lets go of the connection: the page is hidden. */
-  close(): void;
-  /** Opens it again at once: the page shows. */
-  open(): void;
-  /** Asks once for what was missed while closed. */
-  refetch?(): void;
-  /** Tries now if it waits between two tries. */
-  hurry?(): void;
-}
-
-const held = new Set<HeldStream>();
-let state: ReconnectState = STREAMS_OPEN;
+const keeper = new StreamKeeper({ remote: isPairedDevice, now: () => Date.now(), after });
 let listening = false;
-
-function sight(next: PageSight): void {
-  const step = reconnectStep(state, next, isPairedDevice());
-  state = step.state;
-  for (const action of step.actions) {
-    for (const stream of [...held]) {
-      if (action === 'close') stream.close();
-      else if (action === 'reopen') stream.open();
-      else if (action === 'refetch') stream.refetch?.();
-      else stream.hurry?.();
-    }
-  }
-}
 
 function listen(): void {
   if (listening) return;
   listening = true;
+  // A tab opened in the background is hidden from the start, and no event says so.
+  if (document.hidden) keeper.sight('hidden');
   document.addEventListener('visibilitychange', () =>
-    sight(document.visibilityState === 'hidden' ? 'hidden' : 'shown'),
+    keeper.sight(document.visibilityState === 'hidden' ? 'hidden' : 'shown'),
   );
-  window.addEventListener('pagehide', () => sight('hidden'));
-  window.addEventListener('pageshow', () => sight('shown'));
-  window.addEventListener('online', () => sight('online'));
+  window.addEventListener('pagehide', () => keeper.sight('hidden'));
+  // Said by a page loaded in a background tab too, which is not in sight yet.
+  window.addEventListener('pageshow', () => {
+    if (!document.hidden) keeper.sight('shown');
+  });
+  window.addEventListener('online', () => keeper.sight('online'));
 }
 
 /** Holds a stream to the rule until the returned function lets it go. */
 export function holdStream(stream: HeldStream): () => void {
   listen();
-  held.add(stream);
-  return () => {
-    held.delete(stream);
-  };
+  return keeper.hold(stream);
 }
-
-/** Whether this page's streams are closed for its being hidden (a remote client only). */
-export const streamsClosed = (): boolean => state.closed;
-
-/** Whether this page lets go of its streams while hidden: a paired device's. */
-export const holdsWhileShown = (): boolean => isPairedDevice();

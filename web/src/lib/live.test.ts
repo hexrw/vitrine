@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { isStale, LARGE_MS, LIVE_KEYS, parseChange, refetchIn } from './live';
+import { isStale, isStatus, LARGE_MS, LIVE_KEYS, parseChange, refetchIn } from './live';
 
 describe('parseChange', () => {
   test('reads the sessions a change names', () => {
@@ -72,6 +72,11 @@ describe('isStale', () => {
   });
 });
 
+test('isStatus: the hosted sessions’ list alone, not what else is live', () => {
+  expect(LIVE_KEYS.filter((key) => isStatus([key]))).toEqual(['hosted-sessions']);
+  expect(isStatus([])).toBe(false);
+});
+
 describe('refetchIn', () => {
   const NOW = 1_000_000;
   test('a large stale answer waits out its interval since it came; a small one does not', () => {
@@ -83,7 +88,7 @@ describe('refetchIn', () => {
       expect(refetchIn(key, NOW - 1000, NOW, { hidden: false })).toBe(LARGE_MS - 1000);
       expect(refetchIn(key, NOW - LARGE_MS, NOW, { hidden: false })).toBe(0);
     }
-    // Never read yet, or a change that named no session (a status): at once.
+    // Never read yet, or in a round for changes that named no session: at once.
     expect(refetchIn(['board'], 0, NOW, { hidden: false })).toBe(0);
     expect(refetchIn(['board'], NOW - 1000, NOW, { hidden: false, urgent: true })).toBe(0);
   });

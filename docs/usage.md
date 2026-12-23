@@ -94,7 +94,7 @@ Claude Code reads the usage endpoint with its own login. Vitrine never reads a t
 
 - **After a turn Vitrine runs anyway.** The driver's watcher hears of each turn's open Query once its claude starts, and the service asks it, at most once per 5 minutes (the usage endpoint is itself rate-limited). A turn on an API key is not asked: it has no plan, and its answer would hide the login's.
 - **Every rate-limit event** of any turn updates its window at once.
-- **By itself**, with `planLimitsRefresh` on and only while a page is connected to the event stream: every 10 minutes, a Query of its own that sends no prompt, with no tools, no MCP servers, no setting sources and no transcript kept, closed as soon as it answers. It is off by default until a real run confirms it costs no model turn.
+- **By itself**, with `planLimitsRefresh` on and only while a page is connected to the event stream (one hidden for over 30 s is not): every 10 minutes, a Query of its own that sends no prompt, with no tools, no MCP servers, no setting sources and no transcript kept, closed as soon as it answers. It is off by default until a real run confirms it costs no model turn.
 - **The owner's Refresh** on the Usage page: the same Query of its own, at most once per 5 minutes.
 
 The latest read of each account is kept in memory and in one row of `settings` (`planLimitsSeen`, not a setting), so a restart shows the last figures with their age. A failed read keeps the figures it had and says the last read failed.

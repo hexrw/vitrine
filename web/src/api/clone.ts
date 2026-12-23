@@ -11,7 +11,7 @@ import type {
   HostedRepositoryResponse,
 } from '@shared/types';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
-import { ApiError } from './client';
+import { ApiError, ownWrites } from './client';
 import { hostedApi, terminalToken } from './hosted';
 
 const enc = encodeURIComponent;
@@ -113,6 +113,8 @@ export async function cloneRepository(
       if (line.trim()) onEvent(JSON.parse(line) as HostedCloneEvent);
     }
   }
+  // The clone is done: what it changed is shown at once, as any write's of this page.
+  ownWrites.begin()();
   if (rest.trim()) onEvent(JSON.parse(rest) as HostedCloneEvent);
 }
 

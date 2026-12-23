@@ -23,11 +23,19 @@ export interface Chosen {
 }
 export type ChosenControls = Partial<Record<SdkControl, Chosen>>;
 
-type OfSession = Pick<HostedSession, 'backing' | 'state' | 'sdk'>;
+type OfSession = Pick<HostedSession, 'backing' | 'state' | 'sdk' | 'startOptions'>;
 
 /** What the session says now, before any choice made here. */
 export const saidNow = (s: Pick<HostedSession, 'sdk'>, what: SdkControl): string | null =>
   s.sdk?.[what] ?? null;
+
+/**
+ * The mode its process was started with (src/core/agent/session-options.ts names one always): in
+ * effect until the session says another. Every start goes back to it, after a switch from a
+ * terminal too, so a mode it was in before that is not the one it runs in.
+ */
+const startedMode = (s: Pick<HostedSession, 'startOptions'>): string =>
+  s.startOptions?.permissionMode ?? 'manual';
 
 /** The choices the session has not answered yet; the same object when all still wait. */
 export function stillChosen(s: OfSession, chosen: ChosenControls): ChosenControls {
@@ -41,9 +49,8 @@ export function stillChosen(s: OfSession, chosen: ChosenControls): ChosenControl
   return still;
 }
 
-/** A mode as the page names it; null while not known. */
-function modeWords(said: string | null): string | null {
-  if (said === null) return null;
+/** A mode as the page names it. */
+function modeWords(said: string): string {
   const mode = fromSdkMode(said);
   return PERMISSION_MODES.find((m) => m.value === mode)?.label ?? mode;
 }
@@ -63,19 +70,24 @@ export interface ControlsContext {
   away?: boolean;
   /** Chosen here, not said by the session yet. */
   chosen?: ChosenControls;
+  /**
+   * The model of its newest reply, in either kind (its transcript's): shown until the session says
+   * one, which it does with its first turn after a start or a switch from a terminal.
+   */
+  lastModel?: string | null;
 }
 
 export interface ControlView {
   what: SdkControl;
-  /** Its value in words; null while the session has not said. */
+  /** Its value in words; null for a model while none is known. */
   value: string | null;
   /** Its menu: one entry with a choice each in its submenu. */
   entry: MenuEntry<ControlAction>;
 }
 
 /**
- * The header's one button for both: the values it names, the mode's first (none while the session
- * has said neither), and its whole name for a screen reader and its tooltip.
+ * The header's one button for both: the values it names, the mode's first (alone while no reply
+ * named a model yet), and its whole name for a screen reader and its tooltip.
  */
 export function controlsButton(controls: readonly ControlView[]): {
   values: { what: SdkControl; value: string }[];
@@ -98,14 +110,14 @@ export function controlsButton(controls: readonly ControlView[]): {
 export function sdkControls(s: OfSession, ctx: ControlsContext): ControlView[] {
   if (!throughSdk(s)) return [];
   const chosen = stillChosen(s, ctx.chosen ?? {});
-  const mode = chosen.mode?.value ?? saidNow(s, 'mode');
-  const model = chosen.model?.value ?? saidNow(s, 'model');
+  const mode = chosen.mode?.value ?? saidNow(s, 'mode') ?? startedMode(s);
+  const model = chosen.model?.value ?? saidNow(s, 'model') ?? ctx.lastModel ?? null;
   const disabled = !ctx.daemon
     ? ROW_MENU.noDaemon
     : s.state === 'running'
       ? null
       : SDK_CONTROLS.asleep;
-  const current = mode === null ? null : fromSdkMode(mode);
+  const current = fromSdkMode(mode);
   const modes = SESSION_MODES.map(
     (m): MenuEntry<ControlAction> => ({
       id: 'setMode',
@@ -118,11 +130,11 @@ export function sdkControls(s: OfSession, ctx: ControlsContext): ControlView[] {
     }),
   );
   // One it was started with, which a running session cannot be put in from here.
-  if (current !== null && !SESSION_MODES.some((m) => m.value === current)) {
+  if (!SESSION_MODES.some((m) => m.value === current)) {
     modes.push({
       id: 'setMode',
       arg: current,
-      label: modeWords(current) ?? current,
+      label: modeWords(current),
       group: 'state',
       checked: true,
       disabled: SDK_CONTROLS.fromTheStart,

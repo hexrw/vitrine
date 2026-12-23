@@ -79,6 +79,7 @@ import { PhoneCards } from './phone-cards';
 import { QueuedMessages } from './queued-messages';
 import { EndedNote, RequestCard } from './request-card';
 import { ScreenNoticeCard } from './screen-notice';
+import { TrustNote } from './trust-note';
 
 export interface ChatViewProps {
   /** The Claude session whose conversation shows. */
@@ -158,7 +159,7 @@ export default function ChatView({
   // read a screen or an input box from (lib/session-kind.ts).
   const kind = kindOffer(hosted);
   const conversation = useConversation(sessionId, { busy, enabled: active });
-  const live = useChatLive(sessionId, active);
+  const live = useChatLive(sessionId, active, busy);
   const [sent, setSent] = useState<SentPrompt[]>([]);
   const flights = useRef(new InFlight<boolean>());
   /** The prompts sent from here lately, for what an interrupt puts back (the prompt box's part). */
@@ -588,6 +589,10 @@ export default function ChatView({
       )}
     </CardFrame>
   );
+  // Claude Code's folder trust dialog: nothing is said before it is answered, in the terminal.
+  const trustNote = state === 'trust' && hosted && (
+    <TrustNote hostedId={hosted.id} onTerminal={onTerminal ? () => onTerminal() : undefined} />
+  );
   const noticeCard = notice && (
     <ScreenNoticeCard
       notice={notice}
@@ -690,6 +695,8 @@ export default function ChatView({
               onTryAgain={() => void conversation.refetch()}
               retrying={conversation.isFetching}
             />
+          ) : trustNote && rows.length === 0 ? (
+            trustNote
           ) : (unwritten || rows.length === 0) && canType ? (
             // A new session: nothing written yet, and where to write.
             <EmptyState data-chat-empty="" text={CHAT.emptyHere} />
@@ -820,6 +827,7 @@ export default function ChatView({
           {!inSheet && lostCard}
           {card?.kind === 'ended' && <EndedNote ended={card.ended} />}
           {!(inSheet && notice?.question) && noticeCard}
+          {rows.length > 0 && trustNote}
           {sessionId && !inSheet && <ChatQuestions sessionId={sessionId} />}
           {sessionId && <NextPrompt sessionId={sessionId} />}
           {archived && (

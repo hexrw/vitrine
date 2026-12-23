@@ -4,7 +4,7 @@
 // place the page asks: it reads the answer, never the record's `backing`. Plain data.
 import { BACKINGS } from '@shared/start-options';
 import type { HostedBacking, HostedSession, SessionDefaultView } from '@shared/types';
-import { RUNS_IN } from './glossary-terminal';
+import { RUNS_IN, TERMINAL } from './glossary-terminal';
 import { resumeCommand } from './names';
 
 export interface KindOffer {
@@ -57,6 +57,12 @@ export const throughSdk = (s: OfKind): boolean => s?.backing === 'chat';
 
 export const kindOffer = (s: OfKind): KindOffer =>
   throughSdk(s) ? THROUGH_THE_SDK : IN_A_TERMINAL;
+
+/** Remove, by what it takes away: its menu entry, the line under it and the question it asks. */
+export const removeWords = (s: OfKind): { entry: string; note: string; body: string } => {
+  const words = throughSdk(s) ? RUNS_IN : TERMINAL;
+  return { entry: words.removeEntry, note: words.removeNote, body: words.removeBody };
+};
 
 /** Why an action on its terminal cannot run, as its entry says it; null for one in a terminal. */
 export const noTerminal = (s: OfKind): string | null => (throughSdk(s) ? RUNS_IN.noTerminal : null);

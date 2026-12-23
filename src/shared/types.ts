@@ -4218,6 +4218,21 @@ export interface ServerLoad {
   slowTasks: number;
   /** When the server started counting (ms since 1970): the hour is shorter before an hour has passed. */
   since: number;
+  /**
+   * The ten routes and periodic tasks that took the most time since the server started, the most
+   * first. Absent from an older server.
+   */
+  busiest?: ServerBusy[];
+}
+
+/** What the server spent on one route or one periodic task since it started. */
+export interface ServerBusy {
+  /** A method and a route's pattern (`GET /api/sessions/:id`), or a task's name (`indexer step`). */
+  name: string;
+  /** Milliseconds in all; a request's until its answer, what it waited for included. */
+  ms: number;
+  /** How many requests or runs. */
+  runs: number;
 }
 
 // --------------------------------------------------------- storage and backup
@@ -5183,9 +5198,11 @@ export interface StartOptionsResponse {
   defaults: HostedStartOptions;
   /**
    * Whether a new session can run through the Agent SDK now; `why` says in words why not, and
-   * `startBacking` is that setting. Absent from an older server: it cannot.
+   * `startBacking` is that setting. Absent from an older server: it cannot. `folderWhy`, asked for
+   * with a folder (`?cwd=`), says in the start's own words why one cannot start in it (Claude Code
+   * was never asked to trust it); absent when one can, or when `applies` is false.
    */
-  sdk?: { applies: boolean; why?: string; startBacking?: HostedBacking };
+  sdk?: { applies: boolean; why?: string; startBacking?: HostedBacking; folderWhy?: string };
 }
 
 /** What importing a herdr pane does: adds a sleeping session, or why it does not. */

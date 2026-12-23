@@ -221,7 +221,7 @@ describe('vitrine session', () => {
     // Claude Code ends with 129 when hung up: asked for, that is a stop, not an exit code.
     expect(stop.out.trim()).toBe(`${s.id.slice(0, 8)} stopped`);
     expect(getHosted(db, s.id)).toMatchObject({ state: 'exited', exitReason: 'stopped' });
-    expect((await run('session', 'list')).out).toContain('exited (stopped)');
+    expect((await run('session', 'list')).out).toContain('sleeping (stopped by you)');
     const wake = await run('session', 'wake', s.id);
     expect(wake.code).toBe(0);
     expect(wake.out).toContain(`resuming ${s.claudeSessionId}`);
@@ -241,7 +241,7 @@ describe('vitrine session', () => {
     await until(() => getHosted(db, s.id)?.state === 'exited', 'the crash');
     expect(getHosted(db, s.id)).toMatchObject({ exitCode: 3, exitReason: 'crashed' });
     expect((await run('session', 'stop', s.id)).out.trim()).toBe(
-      `${s.id.slice(0, 8)} was not running: exited (code 3)`,
+      `${s.id.slice(0, 8)} was not running: sleeping (crashed, code 3)`,
     );
   });
 
@@ -366,7 +366,7 @@ describe('vitrine session', () => {
     );
     expect(ended.exitReason).toBe('untrusted');
     expect(ended.exitCode).toBe(1);
-    expect((await run('session', 'list')).out).toMatch(/exited \(folder not trusted\)/);
+    expect((await run('session', 'list')).out).toMatch(/sleeping \(folder not trusted\)/);
   });
 
   test('--trust moves to Yes, sees it chosen, then presses Enter; the first prompt follows', async () => {
@@ -694,7 +694,7 @@ describe('vitrine session', () => {
       true,
     );
     expect(table).toMatch(/ sleeping /);
-    expect(table).not.toContain('sleeping (stopped)');
+    expect(table).not.toContain('sleeping (stopped by you)');
     const herdr = listed.sessions.find((x) => x.origin === 'herdr');
     if (!herdr) throw new Error('no imported session');
     expect((await run('session', 'rm', herdr.id)).code).toBe(0);
