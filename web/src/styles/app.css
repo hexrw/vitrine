@@ -2074,6 +2074,11 @@ html[data-phone][data-phone-landscape="session"] [data-terminal-bar] button {
 html[data-phone][data-phone-landscape="session"] [data-key-row] {
   padding-block: 0.125rem;
 }
+/* Every key fits this width: More keys lies over none of them. */
+html[data-phone][data-phone-landscape="session"] [data-key-row] [data-key="more"] {
+  position: static;
+  box-shadow: none;
+}
 html[data-phone][data-phone-landscape="session"] [data-chat-input] {
   max-height: 92px;
 }

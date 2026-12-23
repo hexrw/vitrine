@@ -1054,7 +1054,7 @@ export function PromptBox({
   const blocked = state === 'waiting' && !held;
   const hasFiles = (types: readonly string[]) => types.includes('Files');
   const keysLine = (
-    <p id={hint} className="px-1 text-xs text-muted-foreground max-sm:sr-only">
+    <p id={hint} className="px-1 text-xs text-muted-foreground max-sm:sr-only phone:sr-only">
       {words?.keys ?? BOX.keys}
     </p>
   );

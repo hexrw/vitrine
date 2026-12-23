@@ -911,6 +911,9 @@ test.describe('a phone on its side', () => {
       await input.fill('one\ntwo\nthree\nfour\nfive');
       const box = await input.boundingBox();
       expect(box?.height ?? 999).toBeLessThanOrEqual(93);
+      // The line of a keyboard's keys takes no room, as upright.
+      const keysLine = await page.getByText(/^Enter sends/).boundingBox();
+      expect(keysLine?.height ?? 99).toBeLessThanOrEqual(1);
       expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(390);
       await input.fill('');
 
