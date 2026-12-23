@@ -6,12 +6,13 @@ import type { AnswerTarget } from '@shared/answers';
 import type { TodoItem } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, MessageSquareReply, Pencil, Send, Undo2 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { answersQuery, useEditAnswer, useSendAnswer, useWithdrawAnswer } from '@/api/answers';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { VoiceButton } from '@/features/voice/voice-button';
 import { useNow } from '@/hooks/use-now';
 import { type AnswerButton, canChange, deliveryWord, sendNowPlan } from '@/lib/answers';
 import { enterMeans, escapes } from '@/lib/composing';
@@ -66,6 +67,7 @@ function Line({
 }) {
   const r = item.record;
   const [editing, setEditing] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(r.kind === 'question' ? (r.answer ?? '') : '');
   const edit = useEditAnswer();
   const withdraw = useWithdrawAnswer();
@@ -104,6 +106,7 @@ function Line({
       {editing ? (
         <div className="grid gap-1.5">
           <Textarea
+            ref={field}
             value={text}
             rows={2}
             autoFocus
@@ -121,6 +124,7 @@ function Line({
             className="max-h-40 min-h-9 resize-none bg-background py-1.5"
           />
           <div className="flex justify-end gap-1.5">
+            <VoiceButton field={field} text={text} className="size-8" />
             <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
               {ANSWER.cancel}
             </Button>

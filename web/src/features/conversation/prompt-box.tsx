@@ -70,6 +70,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useColdConfirm } from '@/features/chat/cold-confirm';
 import { ComposerMenu, type MenuChoice, useMenuChoices } from '@/features/chat/composer-menu';
+import { VoiceButton } from '@/features/voice/voice-button';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { loadSavedPrompts } from '@/lazy';
@@ -1165,9 +1166,18 @@ export function PromptBox({
       }}
       className={
         phone
-          ? 'max-h-[164px] min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-card px-4 py-[9px] leading-6'
+          ? 'max-h-[164px] min-h-11 resize-none rounded-[22px] bg-card py-[9px] pr-11 pl-4 leading-6'
           : 'max-h-48 min-h-10 resize-none rounded-xl bg-card py-2.5 text-[0.9375rem] md:text-[0.9375rem]'
       }
+    />
+  );
+  // Speak into the box: beside it at a desk, at its end inside it on a phone.
+  const voice = (
+    <VoiceButton
+      field={own}
+      text={text}
+      disabled={state === 'trust'}
+      className={phone ? 'absolute right-0 bottom-0 size-11 rounded-full' : 'size-10 rounded-xl'}
     />
   );
   const fileInput = [
@@ -1299,7 +1309,10 @@ export function PromptBox({
           <Plus aria-hidden="true" className="size-5" />
         </Button>
       )}
-      {input}
+      <div className="relative min-w-0 flex-1">
+        {input}
+        {voice}
+      </div>
       {rightControl(row) === 'stop' ? (
         <Button
           size="icon"
@@ -1432,6 +1445,7 @@ export function PromptBox({
           )}
           {sessions && <PickButton label={sessions.words.pick} onPress={pressAt} />}
           {input}
+          {voice}
           {state === 'busy' && (
             <Button
               variant="outline"

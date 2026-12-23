@@ -48,6 +48,7 @@ const LABEL: Record<ShortcutId, string> = {
   palette: PALETTE_NAME,
   helper: 'Ask the helper: find a session, open a page, change a setting',
   sidebar: 'Show or hide the sidebar',
+  speak: 'Speak: say the text for the box instead of typing it; again stops listening',
   switcher:
     'Switch session: the Sessions list in a popover from the header, to find a session and open it',
   goBoard: 'Go to Everything, the full history of what sessions produced',

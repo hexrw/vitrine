@@ -6,13 +6,14 @@ import type { AnswerTarget } from '@shared/answers';
 import type { AnswerGone, TodoItem } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { MessageSquareReply, Pencil, Send, Undo2 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { answersQuery, useEditAnswer, useSendAnswer, useWithdrawAnswer } from '@/api/answers';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Textarea } from '@/components/ui/textarea';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { VoiceButton } from '@/features/voice/voice-button';
 import { useNow } from '@/hooks/use-now';
 import { canChange, deliveryWord, sendNowPlan } from '@/lib/answers';
 import { enterMeans, escapes } from '@/lib/composing';
@@ -21,6 +22,7 @@ import { cn } from '@/lib/utils';
 
 function AnswerLine({ item, gone = false }: { item: TodoItem; gone?: boolean }) {
   const [editing, setEditing] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
   const r = item.record;
   const [text, setText] = useState(r.kind === 'question' ? (r.answer ?? '') : '');
   const edit = useEditAnswer();
@@ -42,6 +44,7 @@ function AnswerLine({ item, gone = false }: { item: TodoItem; gone?: boolean }) 
       {editing ? (
         <div className="grid gap-1.5">
           <Textarea
+            ref={field}
             value={text}
             rows={1}
             autoFocus
@@ -56,6 +59,7 @@ function AnswerLine({ item, gone = false }: { item: TodoItem; gone?: boolean }) 
             className="max-h-48 min-h-9 resize-none bg-background py-1.5"
           />
           <div className="flex justify-end gap-1.5">
+            <VoiceButton field={field} text={text} className="size-8" />
             <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
               {ANSWER.cancel}
             </Button>

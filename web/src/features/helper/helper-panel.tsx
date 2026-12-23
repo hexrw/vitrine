@@ -39,6 +39,7 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { VoiceButton } from '@/features/voice/voice-button';
 import { useNow } from '@/hooks/use-now';
 import { loadNewSessionDialog } from '@/lazy';
 import { enterMeans, escapes } from '@/lib/composing';
@@ -411,6 +412,7 @@ export function HelperPanel({
             onKeyDown={onInputKey}
             className="max-h-40 min-h-9 resize-none bg-card py-2"
           />
+          <VoiceButton field={input} text={text} className="size-9" />
           {answering ? (
             <Button
               size="icon"

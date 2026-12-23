@@ -27,6 +27,16 @@ export const SETTINGS = {
   wordsFull: (max: number) => `At most ${max}: remove one to add another.`,
   wordRemove: (word: string) => `Remove “${word}”`,
   wordsNone: 'None yet.',
+  /** Where the audio goes, for the Voice input chosen. */
+  voiceWhere: {
+    device:
+      'Now: Vitrine’s button listens only where the browser recognises speech on this device. Elsewhere it puts you in the box for this device’s dictation, whose own settings say where that audio goes.',
+    browser:
+      'Now: a browser that cannot recognise speech on this device may send what you say to its maker.',
+    off: 'Now: no button. This device’s dictation still works in every box.',
+  },
+  languagePlaceholder: 'Such as en-US',
+  languageRefused: (word: string) => `“${word}” is not a language tag: write it as en or en-US.`,
   wordAdded: (word: string) => `“${word}” added`,
   wordRemoved: (word: string) => `“${word}” removed`,
   lead: 'Saved for every browser that opens this Vitrine; a change shows in every open tab.',

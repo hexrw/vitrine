@@ -12,7 +12,15 @@
 import type { AskedQuestion, ChatAnswer, ChatRequest, ChatRequestEnd } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, Circle, CircleDot, CircleSlash, Square, SquareCheck } from 'lucide-react';
-import { createContext, type ReactNode, useContext, useEffect, useId, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { toast } from 'sonner';
 import { answerRequest, chatRequestsQuery, keepRequest } from '@/api/chat';
 import { Button } from '@/components/ui/button';
@@ -24,6 +32,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { CardActions, CardFrame, useInCardSheet } from '@/features/conversation/card-frame';
 import { toastFailure } from '@/features/errors/toast-failure';
 import Markdown from '@/features/session/insights/markdown';
+import { VoiceButton } from '@/features/voice/voice-button';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import {
   type AnswerDraft,
@@ -142,6 +151,7 @@ function DenyBox({
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const field = useId();
+  const box = useRef<HTMLTextAreaElement>(null);
   if (!open) {
     return (
       <Button variant="outline" size="sm" disabled={pending} onClick={() => setOpen(true)}>
@@ -155,6 +165,7 @@ function DenyBox({
         {required ? CARD.change : CARD.reasonLabel}
       </Label>
       <Textarea
+        ref={box}
         id={field}
         autoFocus
         rows={2}
@@ -175,6 +186,7 @@ function DenyBox({
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
           {CARD.cancel}
         </Button>
+        <VoiceButton field={box} text={text} disabled={pending} className="ml-auto size-8" />
       </div>
     </div>
   );

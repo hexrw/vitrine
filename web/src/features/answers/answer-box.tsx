@@ -19,6 +19,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CardActions, useInCardSheet } from '@/features/conversation/card-frame';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { VoiceButton } from '@/features/voice/voice-button';
 import { useNow } from '@/hooks/use-now';
 import { phoneNow } from '@/hooks/use-phone';
 import { loadQuestionRich } from '@/lazy';
@@ -260,6 +261,14 @@ export function AnswerComposer({
           <p id={keysId} className="mr-auto text-muted-foreground text-xs pointer-coarse:sr-only">
             {ANSWER.keys}
           </p>
+        )}
+        {freeText && (
+          <VoiceButton
+            field={field}
+            text={text}
+            disabled={pending}
+            className="size-8 phone:size-11"
+          />
         )}
         {plan.buttons.map((button) => (
           <Button
