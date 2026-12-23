@@ -6,6 +6,7 @@ import {
   lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router';
+import { prefetchBoard } from '@/api/first-board';
 import {
   boardQuery,
   dataTablesQuery,
@@ -55,9 +56,9 @@ export interface RouterContext {
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   // The sidebar shows what waits on the owner on every page: its data comes with the first paint.
-  loader: ({ context }) =>
+  loader: ({ context, location }) =>
     Promise.all([
-      context.queryClient.prefetchQuery(boardQuery),
+      prefetchBoard(context.queryClient, location.pathname),
       context.queryClient.prefetchQuery(settingsQuery),
     ]),
   component: RootLayout,

@@ -470,6 +470,26 @@ test('a swipe to the left: the main action on To do, Dismiss in the Inbox, each 
   }
 });
 
+test('Sessions asks for the brief board first, the whole one after; another page for the whole one', async ({
+  page,
+}) => {
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/sessions') asked.push(url.search);
+  });
+  await page.goto('/sessions');
+  await expect(bar(page)).toBeVisible();
+  // The bar's count is the brief board's.
+  await expect(bar(page).locator('[data-bar-entry="todo"]')).toContainText(/\d+/);
+  expect(asked[0]).toBe('?brief=1');
+  await expect.poll(() => asked.includes('')).toBe(true);
+  asked.length = 0;
+  await page.goto('/todo');
+  await expect(bar(page)).toBeVisible();
+  expect(asked[0]).toBe('');
+});
+
 test('fields are 16 px on a phone', async ({ page }) => {
   await page.goto('/search');
   const field = page.locator('#main input').first();

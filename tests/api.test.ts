@@ -116,6 +116,30 @@ const card = async () =>
   (await get<BoardResponse>('/api/sessions')).body.sessions.find((s) => s.id === SID)!;
 
 describe('the board and the session page', () => {
+  test('?brief=1: every card with its name, state and what the bar counts, the rest left out', async () => {
+    const full = (await get<BoardResponse>('/api/sessions')).body;
+    const brief = (await get<BoardResponse>('/api/sessions?brief=1')).body;
+    expect(brief.sessions.map((s) => s.id)).toEqual(full.sessions.map((s) => s.id));
+    expect(brief.projects).toEqual(full.projects);
+    expect(brief.inbox).toEqual(full.inbox);
+    const whole = full.sessions.find((s) => s.id === SID)!;
+    const c = brief.sessions.find((s) => s.id === SID)!;
+    for (const key of ['name', 'status', 'archived', 'unread', 'openQuestions'] as const) {
+      expect(c[key]).toEqual(whole[key]);
+    }
+    expect(c).toMatchObject({ counts: {}, covers: [] });
+    for (const key of ['activity', 'workItems', 'pullRequests', 'checks', 'coverKey', 'cache']) {
+      expect(whole).toHaveProperty(key);
+      expect(c).not.toHaveProperty(key);
+    }
+    expect(JSON.stringify(brief.sessions).length).toBeLessThan(
+      JSON.stringify(full.sessions).length,
+    );
+    // Any other value is the whole board.
+    const other = (await get<BoardResponse>('/api/sessions?brief=0')).body;
+    expect(other.sessions.find((s) => s.id === SID)).toHaveProperty('workItems');
+  });
+
   test('cards carry the project, links and owner state; the board names the projects', async () => {
     const { body } = await get<BoardResponse>('/api/sessions');
     expect(body.projects).toEqual([

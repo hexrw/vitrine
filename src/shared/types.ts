@@ -1473,6 +1473,10 @@ export interface SearchResponse {
 export interface BoardResponse {
   host: string;
   now: number;
+  /**
+   * Every session's card. With `?brief=1` (a phone's first request) without what its first screen
+   * does not show: no pictures or counts, and most optional fields absent.
+   */
   sessions: SessionCard[];
   /** Every project, to name and group cards by `projectId`. Always sent; optional for old fixtures. */
   projects?: ProjectRef[];
