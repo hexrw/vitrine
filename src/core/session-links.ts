@@ -106,6 +106,11 @@ export function recordLink(db: Db, link: NewLink): boolean {
   });
 }
 
+/** Forgets what a session was branched from: a copy that never started. */
+export function dropLink(db: Db, sessionId: string): void {
+  db.delete(t.sessionLinks).where(eq(t.sessionLinks.sessionId, sessionId)).run();
+}
+
 /** What the session was branched from; null for one that is no branch. */
 export function parentOf(db: Db, sessionId: string): SessionLink | null {
   const link = linkOf(db, sessionId);

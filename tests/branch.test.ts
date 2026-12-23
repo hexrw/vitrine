@@ -19,7 +19,7 @@ import { finishedReply, finishedReplyIn, messageAt } from '../src/core/branch.ts
 import { open } from '../src/core/db.ts';
 import { createHosted, HostedError, type HostedRow, updateHosted } from '../src/core/hosted.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
-import { branchesOf, parentOf } from '../src/core/session-links.ts';
+import { branchesOf, learnLineage, parentOf } from '../src/core/session-links.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
 import { SDK_FEATURE } from '../src/daemon/protocol.ts';
@@ -352,16 +352,19 @@ describe('POST /api/hosted-sessions/:id/branch', () => {
     expect(await refused(parent.id)).toEqual([409, SDK_OFF]);
   });
 
-  test('a copy that did not start is named, to be started by hand', async () => {
+  test('a copy that did not start is named, to be started by hand, and leaves no link', async () => {
     daemon.creates = () => {
       throw new HostedError('too many sessions', 409);
     };
     const { status, body } = await branch(parent.id);
     expect(status).toBe(409);
-    const copy = branchesOf(db, sid)[0]?.sessionId ?? '';
-    expect(existsSync(fileOf(copy))).toBe(true);
     expect(body.error).toContain('too many sessions');
-    expect(body.error).toContain(`--resume ${copy}`);
+    const copy = /--resume ([\w-]+)$/.exec(String(body.error))?.[1] ?? '';
+    expect(existsSync(fileOf(copy))).toBe(true);
+    expect(branchesOf(db, sid)).toHaveLength(0);
+    // Its transcript names the original, for when it is started by hand.
+    expect(learnLineage(db, copy, fileOf(copy)).changed).toBe(true);
+    expect(parentOf(db, copy)?.parentId).toBe(sid);
   });
 
   test('from away from the Mac it starts no looser than a new session would', async () => {

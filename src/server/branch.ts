@@ -24,7 +24,7 @@ import {
   withSdkStatus,
 } from '../core/hosted.ts';
 import { encodeCwd, locateTranscript } from '../core/indexer.ts';
-import { recordLink } from '../core/session-links.ts';
+import { dropLink, recordLink } from '../core/session-links.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { getSession } from '../core/store.ts';
@@ -258,7 +258,9 @@ export async function branchSession(
       { socket },
     );
   } catch (error) {
-    // The copy is a session on disk already: say which, so that it is not made twice.
+    // The copy is a session on disk already: say which, so that it is not made twice. It names its
+    // original itself, which gives it its place in the thread once it runs (core/lineage.ts).
+    dropLink(db, copy);
     const why = error instanceof Error ? error.message : String(error);
     throw new DaemonError(
       `The copy was made but did not start: ${why}. ` +
