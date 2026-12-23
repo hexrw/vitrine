@@ -21,6 +21,7 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 | `vitrine session wake <id>` | Resumes a sleeping or exited session |
 | `vitrine session rename <id> "<title>"` | Changes its title |
 | `vitrine session archive <id>`, `unarchive <id>` | Archives it or brings it back |
+| `vitrine session sleep`, `vitrine session archive --why "<text>"` | Run by a session on itself, when you tell it to: asleep or archived once its turn has ended (`--cancel`, `--status`) |
 | `vitrine session rm <id>` | Ends it and forgets its record and screen |
 
 Inside a session Vitrine runs, `$VITRINE_TERMINAL` is that session's own id.

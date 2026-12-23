@@ -108,7 +108,7 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `answer` | Answer not sent | warning | yes | `sendFailed` in `src/core/answers.ts`: an answer sent now could not be typed into its session; folded per question |
 | `resumed` | Resumed after a restart | notice; warning when a turn was cut off | yes | `noteResumed`: hosted sessions the daemon resumed by itself in the last day (`restart_resumed_at`), once each; at server start and after every life cycle sweep |
 | `slept` | Slept when idle | info | no | `noteLifecycle`: one per sweep that put sessions to sleep |
-| `archived` | Archived | info | yes | `noteLifecycle`: one per sweep that archived sessions, untouched or with their folder gone |
+| `archived` | Archived | info | yes | `noteLifecycle`: one per sweep that archived sessions, untouched or with their folder gone; `noteSelfArchived`: one per session that archived itself, about that session, with its why |
 | `helper-limit` | Helper limit | notice | yes | The helper (`#noteCap`): the day's `helperDailyBudgetUsd` used up, once a day |
 | `master-checkin` | Check-in | info | yes | The master (`#checkInEnd` in `src/server/master/service.ts`): a check-in was posted in its chat; one key (`master-checkin`), so a newer one replaces it ([master.md](master.md), "Check-ins") |
 | `plugin-update` | Plugin update | info | yes | `notePluginUpdates`: an installed plugin behind its marketplace, once per plugin and version, several new ones as one; at start and hourly |

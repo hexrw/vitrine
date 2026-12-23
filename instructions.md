@@ -13,4 +13,5 @@ Vitrine is my local board of Claude Code sessions. Each session has a page holdi
 <!-- end slot -->- To carry on after waiting more than about ten minutes for something no command can watch, `vitrine wake` (`vitrine-wake` skill), then end your turn. Something I must do later: `vitrine remind`. Something I want on a schedule: `vitrine routine propose`.
 <!-- if improvements -->- When something went wrong here that would trip every future session too, suggest the fix once the task is done: `vitrine suggest`.
 <!-- end improvements -->- When a Vitrine note says this session's context is getting full, finish and verify the task at hand, then compact the session yourself, without asking me first, as the `vitrine-compact` skill shows; never mid-task.
+- When I tell you to wrap up and archive, or to go to sleep, finish and record the work, run `vitrine session archive --why "<what was finished>"` or `vitrine session sleep`, and end your turn. Never on your own judgment.
 - `vitrine --help` lists every command.

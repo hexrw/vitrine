@@ -6,7 +6,7 @@ order: 520
 keywords: [inbox, notifications, alerts, warnings, messages, unread, dismiss, mute, toast, system notification, bell, what happened]
 ---
 
-The **Inbox** (G N, its unread count in the sidebar) holds what happened and is worth knowing: an answer that could not be sent, a session resumed after a restart, sessions archived by themselves, a device paired, a plugin update, a session using far more than usual, a cache about to run out while answers wait, what sessions and scripts send. Nothing in it waits on you: that is To do.
+The **Inbox** (G N, its unread count in the sidebar) holds what happened and is worth knowing: an answer that could not be sent, a session resumed after a restart, sessions archived by themselves (or by their own command, with what they finished), a device paired, a plugin update, a session using far more than usual, a cache about to run out while answers wait, what sessions and scripts send. Nothing in it waits on you: that is To do.
 
 ## Read and tidy
 
