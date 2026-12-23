@@ -51,6 +51,16 @@ export function percentSent(loaded: number, total: number): number {
   return Math.min(99, Math.max(0, Math.floor((loaded / total) * 100)));
 }
 
+/** Tells only a share larger than any told before: a request sent again (a new token) starts at 0. */
+export function onlyRising(onPercent: (percent: number) => void): (percent: number) => void {
+  let most = -1;
+  return (percent) => {
+    if (percent <= most) return;
+    most = percent;
+    onPercent(percent);
+  };
+}
+
 /**
  * Sends it and gives the answer, whatever its status. `onPercent`: the share sent, told once per
  * whole percent, 0 as it starts (a request sent again starts again). Rejects as `fetch` does: with

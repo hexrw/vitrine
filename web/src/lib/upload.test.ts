@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { percentSent, sendUpload, type UploadProgress, type UploadRequest } from './upload';
+import {
+  onlyRising,
+  percentSent,
+  sendUpload,
+  type UploadProgress,
+  type UploadRequest,
+} from './upload';
 
 /** An XMLHttpRequest that a test answers by hand. */
 class FakeRequest implements UploadRequest {
@@ -49,6 +55,26 @@ describe('percentSent', () => {
     expect(percentSent(999, 1000)).toBe(99);
     expect(percentSent(1000, 1000)).toBe(100);
     expect(percentSent(0, 0)).toBe(100);
+  });
+});
+
+describe('onlyRising', () => {
+  test('sent again with a new token, the share waits where it was until more went', async () => {
+    const told: number[] = [];
+    const rising = onlyRising((percent) => told.push(percent));
+    const first = new FakeRequest();
+    const refused = sendUpload(first, file, rising);
+    first.progress(700, 1000);
+    first.answer(403, 'Forbidden', '{"error":"no terminal token"}');
+    await refused;
+    const second = new FakeRequest();
+    const kept = sendUpload(second, file, rising);
+    second.progress(300, 1000);
+    second.progress(900, 1000);
+    second.progress(1000, 1000);
+    second.answer(201, 'Created', '{}');
+    await kept;
+    expect(told).toEqual([0, 70, 90, 100]);
   });
 });
 
