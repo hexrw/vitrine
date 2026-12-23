@@ -358,7 +358,7 @@ describe('the routes', () => {
     expect(zoned.status).toBe(200);
     const zonedId = (zoned.json.reminder as ReminderEntry).reminderId;
     expect(getReminder(db, zonedId)?.tz).toBe('America/New_York');
-    const nowhere = { title: 'x', at: T0 + HOUR, tz: 'Nowhere/Town' };
+    const nowhere = { title: 'x', at: Date.now() + HOUR, tz: 'Nowhere/Town' };
     expect((await call('POST', '/api/reminders', nowhere)).json).toEqual({
       error: 'no time zone Nowhere/Town',
     });
