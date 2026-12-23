@@ -1,8 +1,8 @@
 // One session run through the Agent SDK: owns its one long-lived query() and the `claude` child
 // under it, the prompts not read yet, the last messages and the requests that wait for an answer.
 //
-// The daemon does not use it yet (docs/sessions.md, "The runtime"). Everything outside comes in by
-// the constructor: no store, no socket, no process-wide handler. What goes wrong here (the SDK
+// sdk-sessions.ts holds one for each such session that runs. Everything outside comes in by the
+// constructor: no store, no socket, no process-wide handler. What goes wrong here (the SDK
 // rejects or ends by itself, the child dies, a callback throws) ends in one onExit and in the
 // state's `error`, and never reaches the daemon's other sessions as an unhandled rejection.
 import { spawn } from 'node:child_process';
@@ -382,7 +382,8 @@ interface ChildExit {
   error?: Error;
 }
 
-function wordsOf(error: unknown): string {
+/** An error's words, redacted and short: fit for the owner and the log. */
+export function wordsOf(error: unknown): string {
   let words: string;
   try {
     words = error instanceof Error ? error.message : String(error);

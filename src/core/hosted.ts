@@ -8,9 +8,11 @@ import { asc, eq } from 'drizzle-orm';
 import { isDefaultStart, readStartOptions } from '../shared/start-options.ts';
 import type {
   ArchivedWhy,
+  HostedBacking,
   HostedDialog,
   HostedExitReason,
   HostedOrigin,
+  HostedSdkState,
   HostedSession,
   HostedSleptWhy,
   HostedStartOptions,
@@ -56,6 +58,7 @@ export function toHosted(
     wakeAhead?: number | null;
     wakeError?: string | null;
     inputAt?: number | null;
+    sdk?: HostedSdkState | null;
   } = {},
 ): HostedSession {
   return {
@@ -89,6 +92,7 @@ export function toHosted(
     ...(live.wakeAhead !== undefined ? { wakeAhead: live.wakeAhead } : {}),
     ...(live.wakeError !== undefined ? { wakeError: live.wakeError } : {}),
     ...(live.inputAt !== undefined ? { inputAt: live.inputAt } : {}),
+    ...(live.sdk !== undefined ? { sdk: live.sdk } : {}),
   };
 }
 
@@ -180,6 +184,8 @@ export interface NewHosted {
   state: HostedState;
   origin: HostedOrigin;
   originRef?: string | null;
+  /** What it runs in; absent: a terminal. */
+  backing?: HostedBacking;
   cols?: number | null;
   rows?: number | null;
   /** Its start options' record (startOptionsRecord); null or absent when none. */
@@ -202,7 +208,7 @@ export function createHosted(db: Db, input: NewHosted, now = Date.now()): Hosted
       title: input.title?.trim() || null,
       cwd: input.cwd,
       claudeSessionId: input.claudeSessionId ?? null,
-      backing: 'terminal',
+      backing: input.backing ?? 'terminal',
       state: input.state,
       position: (last?.position ?? -1) + 1,
       origin: input.origin,

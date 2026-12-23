@@ -31,6 +31,7 @@ import { herdrPanes, importHerdr } from '../daemon/herdr.ts';
 import { socketPath } from '../daemon/paths.ts';
 import { modelRefusal, PROTOCOL, startOptionsRefusal } from '../daemon/protocol.ts';
 import { writeIntent } from '../daemon/restart.ts';
+import { daemonSdk } from '../daemon/sdk-load.ts';
 import { watchTrust } from '../daemon/trust.ts';
 import {
   ADD_DIRS_OPTION,
@@ -108,6 +109,7 @@ async function daemonCommand(input: Input): Promise<void> {
     notifyAfterMs: ms('VITRINE_NOTIFY_AFTER_MS'),
     scanMs: ms('VITRINE_SESSIONS_SCAN_MS'),
     envTimeoutMs: ms('VITRINE_SESSIONS_ENV_MS'),
+    sdk: daemonSdk,
   });
   try {
     await d.start();

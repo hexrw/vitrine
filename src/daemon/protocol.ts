@@ -22,7 +22,7 @@
 // it; an `sdk-request` for each request held, oldest first; `sdk-state`; then all of them live.
 // An attach without the view, and a DATA frame or a `resize` in it, are refused with an error
 // frame saying SDK_NO_TERMINAL. A viewer that falls behind gets `sdk-gap` in place of what it
-// missed. No build has this yet (SDK_FEATURE).
+// missed. Daemons with SDK_FEATURE have this.
 import { isDefaultStart, RESTART_FIRST, startDefaults } from '../shared/start-options.ts';
 import type {
   AppSettings,
@@ -316,7 +316,7 @@ export async function defaultsRefusal(
   return isDefaultStart(defaults) ? null : startOptionsRefusal(defaults, await hello());
 }
 
-/** Hello.features of a daemon that runs sessions through the Agent SDK. No build has it yet. */
+/** Hello.features of a daemon that runs sessions through the Agent SDK. */
 export const SDK_FEATURE = 'sdk';
 
 /**
@@ -325,7 +325,7 @@ export const SDK_FEATURE = 'sdk';
  */
 export const SDK_NO_TERMINAL = 'This session runs without a terminal.';
 
-/** Why no session daemon of this build can run a session through the Agent SDK. */
+/** Why a build whose daemon lacks SDK_FEATURE cannot run a session through the Agent SDK. */
 export const SDK_NOT_YET =
   'This build’s session daemon cannot run sessions through the Agent SDK yet.';
 
@@ -356,7 +356,8 @@ export interface Hello {
   /**
    * What this daemon does beyond protocol 1: wake-queue (queueWake, wakeAhead), restart-resume
    * (rule C, lifecycle.json), draft (ReadResult.draft), model (CreateParams.model),
-   * start-options (CreateParams.startOptions). Absent from older daemons.
+   * start-options (CreateParams.startOptions), sdk (SDK_FEATURE: CreateParams.backing, the sdk
+   * calls and the attach view). Absent from older daemons.
    */
   features?: string[];
 }
