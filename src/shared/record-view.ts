@@ -1,5 +1,6 @@
 // What a session's records say together, one way for the card (`vitrine card`), the block
-// `vitrine verified` prints and the session's page: what showed that a criterion is met.
+// `vitrine verified` prints and the session's page: what showed that a criterion is met, and how
+// a check was watched failing before it passed.
 // Nothing here refuses or requires anything: it only says what the records hold.
 import type {
   CriterionRecord,
@@ -43,4 +44,25 @@ export function criterionProof(
   );
   if (record) return { by: 'owner', record };
   return criterion.na ? { by: 'reason', why: criterion.na } : { by: 'none' };
+}
+
+/**
+ * How a check was watched failing first: in the session's words (`--red`, on the check or on an
+ * earlier run of it), or with none (`red` null) when an earlier run of it was recorded as
+ * failed. Null when nothing says so. `earlier` are the runs of the same check before this one.
+ */
+export function watchedFailing(
+  check: VerificationRecord,
+  earlier: readonly VerificationRecord[],
+): { red: string | null } | null {
+  const red =
+    check.red ??
+    [...earlier]
+      .sort(byTime)
+      .reverse()
+      .find((c) => c.red)?.red;
+  if (red) return { red };
+  return check.state === 'passed' && earlier.some((c) => c.state === 'failed')
+    ? { red: null }
+    : null;
 }

@@ -39,8 +39,8 @@ export const CHECK_YOURSELF = 'Check it yourself';
 export const COPY_CHECK_YOURSELF = 'Copy how to check it';
 /** A check's command that the transcript also shows running. */
 export const SEEN_IN_SESSION = 'Seen in this session';
-/** An earlier run of the same check failed: the bug was reproduced. */
-export const FAILED_FIRST = 'Failed first';
+/** The check was seen failing before it passed: an earlier run failed, or the session says how. */
+export const WATCHED_FAILING = 'Watched failing first';
 /** Why a usual field (steps, a capture, a command) does not apply. */
 export const LEFT_OUT = 'Left out';
 export const NOT_CHECKED = CHECK_LABEL['not-checked'];

@@ -160,6 +160,7 @@ function checkFields(input: Input): Record<string, unknown> {
     ['na', 'na'],
     ['notes', 'notes'],
     ['why', 'why'],
+    ['red', 'red'],
   ];
   for (const [option, field] of options) {
     const value = input.str(option);
@@ -188,6 +189,7 @@ function verify(input: Input): void {
     if (result !== undefined) die('verify: --not-verified has no --result');
     if (!input.str('why')) die('verify: --not-verified needs --why "why it was not checked"');
     if (meets.length > 0) die('verify: a check that was not verified meets no criteria');
+    if (input.str('red')) die('verify: --red goes with a check that ran, not --not-verified');
   } else {
     if (!how) die(`verify: say how it was checked with --how (${METHODS.join(', ')})`);
     if (!result) die(`verify: give its --result (${RESULTS.join(', ')})`);
@@ -443,6 +445,7 @@ const FIELD_OPTIONS: [string, string, readonly RecordKind[]][] = [
   ['cmd', 'command', ['verification']],
   ['at', 'at', ['verification']],
   ['expect', 'expect', ['verification']],
+  ['red', 'red', ['verification']],
   ['check-yourself', 'checkYourself', ['verification']],
   ['na', 'na', ['verification', 'criterion']],
   ['done-when', 'doneWhen', ['criterion']],
@@ -573,6 +576,7 @@ function detail(r: WorkRecord, byId: Map<string, WorkRecord>, c: Card): string {
         r.at ? `at ${r.at}` : '',
         r.steps && r.steps.length > 0 ? `${r.steps.length} steps` : '',
         r.checkYourself ? 'check it yourself' : '',
+        r.red ? `watched failing first: ${r.red}` : '',
         r.na ? `n/a: ${r.na}` : '',
         r.notes ?? '',
       ]
@@ -751,7 +755,8 @@ export const RECORDS: CommandSpec[] = [
         '(Ran), browser or screen (Seen: in a browser, or in an app, a simulator, a terminal), ' +
         'code (Read only: reasoned from the code, nothing ran), other. --result is passed, ' +
         'failed, partial or blocked. For a bugfix, record the failing check that reproduces the ' +
-        'bug before the fix, then the same check passing after it.',
+        'bug before the fix, then the same check passing after it; or give --red on the passing ' +
+        'one, with how it was seen failing.',
       'Say how, with what fits the work and nothing more: --cmd for the exact command; --at ' +
         'for where (a URL, a path, a host); --step for each step to reproduce it, in order, ' +
         'with --expect for what should happen; --check-yourself for what the owner can do in a ' +
@@ -797,6 +802,12 @@ export const RECORDS: CommandSpec[] = [
         help: 'it was not checked: say why with --why (no --how or --result needed)',
       },
       { name: 'why', type: 'string', help: 'why it was not verified' },
+      {
+        name: 'red',
+        type: 'string',
+        metavar: 'HOW',
+        help: 'how it was seen failing before the fix; shown as "watched failing first"',
+      },
       NOTES,
       EVIDENCE,
       {
@@ -814,6 +825,8 @@ export const RECORDS: CommandSpec[] = [
         '--cmd "bun test tests/cart.test.ts" --notes "expected 35.70, got 42.00"',
       'vitrine verify "Cart test" --how test --result passed --cmd "bun test tests/cart.test.ts" ' +
         '--meets c1 --na "no screen changed: the total is computed on the server"',
+      'vitrine verify "Coupon test" --how test --result passed --cmd "bun test tests/coupon.test.ts" ' +
+        '--red "without the fix: expected 35.70, got 42.00"',
       'vitrine verify "Removed a coupon in Chrome" --how browser --result passed ' +
         '--at http://localhost:3000/cart/42 --step "Open the cart with SAVE15 applied" ' +
         '--step "Remove SAVE15" --expect "The total drops from 42.00 to 35.70" -e 12 ' +
@@ -1054,6 +1067,7 @@ export const RECORDS: CommandSpec[] = [
         help: "a check's steps to reproduce, in order (replaces them)",
       },
       { name: 'expect', type: 'string', help: 'what should happen after the steps' },
+      { name: 'red', type: 'string', metavar: 'HOW', help: 'how a check was seen failing first' },
       {
         name: 'check-yourself',
         type: 'string',
@@ -1106,7 +1120,7 @@ export const RECORDS: CommandSpec[] = [
     group: 'records',
     summary: 'Print how the work was confirmed, as a block to end a reply with',
     details: [
-      'Verified (what, and how: Ran, Seen, Read only), what did not pass, what was not ' +
+      'Verified (what, and how: Ran, Seen, Read only; watched failing first), what did not pass, what was not ' +
         'checked and why, what the owner can do to check it themselves (shortest first), and ' +
         'the view line, all from the checks recorded with vitrine verify. A check run again ' +
         'counts once. End a reply that reports work done with it, in your own words where ' +

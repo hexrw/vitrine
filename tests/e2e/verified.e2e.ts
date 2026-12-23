@@ -47,7 +47,7 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   const testCheck = verified.getByRole('listitem').filter({ hasText: CHECKS.command });
   await expect(testCheck).toHaveCount(1);
   await expect(testCheck).toContainText('Ran');
-  await expect(testCheck).toContainText('Failed first');
+  await expect(testCheck).toContainText('Watched failing first');
   await expect(testCheck).toContainText('Seen in this session');
 
   const browser = verified.getByRole('listitem').filter({ hasText: CHECKS.browser });
@@ -158,4 +158,20 @@ test('criteria: each says what will show it met, and the check that did', async 
   // Its check is one press away, in the Verified block.
   await first.getByRole('link', { name: 'The search benchmark' }).click();
   await expect(block(page)).toContainText('bun run bench search');
+});
+
+test('a check says how it was watched failing first', async ({ page }) => {
+  const { id } = SESSIONS.search;
+  await record(page, id, {
+    kind: 'verification',
+    text: 'The search ranking test',
+    state: 'passed',
+    method: 'test',
+    red: 'without the fix the exact match came third',
+  });
+  await page.goto(`/s/${id}#verified`);
+  const item = block(page).getByRole('listitem').filter({ hasText: 'The search ranking test' });
+  await expect(item).toContainText(
+    'Watched failing first: without the fix the exact match came third',
+  );
 });

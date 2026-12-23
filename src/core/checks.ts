@@ -5,7 +5,7 @@
 // does not apply (`--na`), which silences the hint. None of it applies to sessions that
 // started before the store first ran this code (`checksSince`, set by a migration).
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { criterionProof } from '../shared/record-view.ts';
+import { criterionProof, watchedFailing } from '../shared/record-view.ts';
 import type {
   CheckBrief,
   CheckLabel,
@@ -142,7 +142,8 @@ export function checkHints({
       passing.some((p) => p.createdAt >= f.createdAt && sameCheck(f, p)),
     );
     const first = failing[0];
-    if (first && passing.length > 0 && !repeated) {
+    // A passing check that says how it was seen failing has shown it already.
+    if (first && passing.length > 0 && !repeated && !passing.some((p) => p.red)) {
       hints.push({
         text: `no passing check repeats the failing one (${ref('v', first)})`,
         fix: 'run the same command or steps again and record it, or --na "why not"',
@@ -254,7 +255,7 @@ function latest(list: readonly VerificationRecord[]): VerificationRecord[] {
 
 /**
  * The block a reply that reports work done can end with: what was verified and how (Ran,
- * Seen, Read only), what did not pass, what was not checked and why, what the owner can do to
+ * Seen, Read only, watched failing first), what did not pass, what was not checked and why, what the owner can do to
  * check it themselves (shortest first), and the session's page.
  */
 export function verifiedText(records: readonly WorkRecord[], view: string): string {
@@ -266,15 +267,19 @@ export function verifiedText(records: readonly WorkRecord[], view: string): stri
   };
   const newest = latest(done);
   const passed = newest.filter((c) => c.state === 'passed');
-  const failedFirst = (c: VerificationRecord) =>
-    done.some(
-      (f) => f.createdAt <= c.createdAt && f.id !== c.id && f.state === 'failed' && sameCheck(f, c),
+  const red = (c: VerificationRecord) => {
+    const watched = watchedFailing(
+      c,
+      done.filter((f) => f.createdAt <= c.createdAt && f.id !== c.id && sameCheck(f, c)),
     );
+    if (!watched) return '';
+    return ` (watched failing first${watched.red ? `: ${watched.red}` : ''})`;
+  };
   section(
     'Verified',
     passed.map(
       (c) =>
-        `${LABEL_WORD[label(c)]}${how(c)}: ${c.text}${failedFirst(c) ? ' (failed before the fix)' : ''}` +
+        `${LABEL_WORD[label(c)]}${how(c)}: ${c.text}${red(c)}` +
         `${c.expect ? `. Expected: ${c.expect}` : ''}${evidenceOf(c)}`,
     ),
   );

@@ -2896,6 +2896,8 @@ export interface VerificationRecord extends RecordBase {
   na?: string | null;
   /** Ids of the criteria this check meets. */
   meets?: string[];
+  /** How it was seen failing before the fix, in a sentence. */
+  red?: string | null;
 }
 
 export interface UntrackedChangeRecord extends RecordBase {
@@ -3096,6 +3098,7 @@ export type WorkRecordInput =
       na?: string | null;
       /** Criterion ids of the same session. */
       meets?: string[];
+      red?: string | null;
     })
   | (InputBase & {
       kind: 'untracked';
@@ -3161,6 +3164,7 @@ export interface WorkRecordPatch {
   notVerified?: boolean;
   na?: string | null;
   meets?: string[];
+  red?: string | null;
   doneWhen?: string | null;
   target?: UntrackedTarget;
   /** An untracked change's place (text required); an action's (null clears it). */

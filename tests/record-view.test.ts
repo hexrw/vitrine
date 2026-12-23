@@ -1,7 +1,7 @@
 // What a session's records say together (src/shared/record-view.ts), for the card, `vitrine
-// verified` and the session's page: what showed a criterion met.
+// verified` and the session's page: what showed a criterion met, how a check was watched failing.
 import { describe, expect, test } from 'bun:test';
-import { criterionProof } from '../src/shared/record-view.ts';
+import { criterionProof, watchedFailing } from '../src/shared/record-view.ts';
 import type {
   CriterionRecord,
   HumanActionRecord,
@@ -79,5 +79,22 @@ describe('what showed a criterion met', () => {
   test('nothing is said of a criterion that is not met', () => {
     const open = criterion('Later', { state: 'open' });
     expect(criterionProof(open, [open, check('Cart test', { meets: [open.id] })])).toBeNull();
+  });
+});
+
+describe('watched failing first', () => {
+  test("the session's words, on the check or on an earlier run of it", () => {
+    const first = check('Cart test', { red: 'expected 35.70, got 42.00' });
+    const again = check('Cart test');
+    expect(watchedFailing(first, [])).toEqual({ red: 'expected 35.70, got 42.00' });
+    expect(watchedFailing(again, [first])).toEqual({ red: 'expected 35.70, got 42.00' });
+  });
+
+  test('an earlier failed run says it without words; nothing says it otherwise', () => {
+    const failed = check('Cart test', { state: 'failed' });
+    expect(watchedFailing(check('Cart test'), [failed])).toEqual({ red: null });
+    expect(watchedFailing(check('Cart test'), [check('Cart test')])).toBeNull();
+    // Still failing: it was not fixed, so nothing failed "first".
+    expect(watchedFailing(check('Cart test', { state: 'failed' }), [failed])).toBeNull();
   });
 });

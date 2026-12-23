@@ -2,6 +2,7 @@
 // run of the same command, place or words), how it was confirmed in one word, whether the
 // transcript shows its command running, what was not checked and why, the lines for the owner
 // to check it themselves, the one line its header shows, and the owner's word on it.
+import { watchedFailing } from '@shared/record-view';
 import type {
   CheckLabel,
   CheckRun,
@@ -45,8 +46,10 @@ export function seenRun(command: string | null | undefined, runs: readonly Check
 export interface CheckRow {
   record: VerificationRecord;
   label: CheckLabel;
-  /** An earlier run of the same check failed: it reproduced the problem first. */
+  /** It was seen failing first: an earlier run of it failed, or the session says how (`red`). */
   failedFirst: boolean;
+  /** How it was seen failing, in the session's words; null when only an earlier run says so. */
+  red: string | null;
   /** The transcript's run of its command, when it shows one. */
   run: CheckRun | null;
 }
@@ -100,15 +103,15 @@ export function verifiedView(
   const rows: CheckRow[] = [];
   for (const c of [...done].reverse()) {
     if (rows.some((r) => sameCheck(r.record, c))) continue;
+    const watched = watchedFailing(
+      c,
+      done.filter((f) => f.id !== c.id && f.createdAt <= c.createdAt && sameCheck(f, c)),
+    );
     rows.push({
       record: c,
       label: labelOf(c),
-      failedFirst:
-        c.state === 'passed' &&
-        done.some(
-          (f) =>
-            f.id !== c.id && f.createdAt <= c.createdAt && f.state === 'failed' && sameCheck(f, c),
-        ),
+      failedFirst: watched !== null,
+      red: watched?.red ?? null,
       run: seenRun(c.command, runs),
     });
   }

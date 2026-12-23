@@ -261,6 +261,11 @@ describe('hints', () => {
       check('Whole suite', { command: 'bun test' }),
     ]);
     expect(hints(sid)).toEqual(['no passing check repeats the failing one (v1)']);
+    // A passing check that says how it was seen failing answers it too.
+    const v2 = listRecords(db, sid).find((r) => r.text === 'Whole suite')?.id ?? '';
+    updateRecord(db, v2, { red: 'expected 35.70, got 42.00' }, 'agent');
+    expect(hints(sid)).toEqual([]);
+    updateRecord(db, v2, { red: null }, 'agent');
     add(sid, check('Cart test again', { command: '  bun test   tests/cart.test.ts' }));
     expect(hints(sid)).toEqual([]);
     // Steps at the same place count as the same check.
@@ -375,12 +380,28 @@ describe('vitrine verified', () => {
     expect(verifiedText(listRecords(db, sid), 'http://x/s/1')).toBe(
       [
         'Verified:',
-        '- Ran `bun test tests/cart.test.ts`: Cart test (failed before the fix)',
+        '- Ran `bun test tests/cart.test.ts`: Cart test (watched failing first)',
         'Not checked:',
         '- Receipt email shows the new total: no mail provider here',
         'Check it yourself:',
         '- After the deploy, buy with a test card: the receipt says 35.70',
         'view: http://x/s/1',
+      ].join('\n'),
+    );
+  });
+
+  test('a check that says how it was seen failing', () => {
+    const sid = session('bugfix', [
+      check('Coupon test', { command: 'bun test tests/coupon.test.ts', red: 'got 42.00' }),
+      check('Coupon test', { command: 'bun test tests/coupon.test.ts' }),
+      check('Lint', { method: 'command' }),
+    ]);
+    expect(verifiedText(listRecords(db, sid), 'http://x/s/3')).toBe(
+      [
+        'Verified:',
+        '- Ran: Lint',
+        '- Ran `bun test tests/coupon.test.ts`: Coupon test (watched failing first: got 42.00)',
+        'view: http://x/s/3',
       ].join('\n'),
     );
   });
