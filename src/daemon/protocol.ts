@@ -213,6 +213,19 @@ export interface Calls {
     result: { ok: true } | { ok: false; why: string };
   };
   /**
+   * Says that this connection's server shows a held elicitation to a person: the daemon then no
+   * longer declines it after its time. It waits until it is answered, cancelled or lost; once the
+   * last connection that holds it has closed, its time runs again from the start. So make the call
+   * on the connection that is attached: one made for the call alone lets go of it at once. Any
+   * number of connections may hold one request, and one may say so twice. Refused: the request is
+   * not held any more, or is a tool's, which has no time limit. Ask hello for SDK_HOLD_FEATURE
+   * first.
+   */
+  sdkHold: {
+    params: { id: string; requestId: string };
+    result: { ok: true } | { ok: false; why: string };
+  };
+  /**
    * Calls one method of the running session; `value` is what the SDK answered, absent when
    * nothing. Refused: the session does not run, Claude Code refused, or a mode this session may
    * not take (`bypassPermissions`). The daemon does not know who asks: whether a paired device may
@@ -325,6 +338,9 @@ export const SDK_FEATURE = 'sdk';
 /** Hello.features of a daemon that moves a session between the kinds (switchBacking). */
 export const SDK_SWITCH_FEATURE = 'sdk-switch';
 
+/** Hello.features of a daemon that lets a server hold an MCP server's question (sdkHold). */
+export const SDK_HOLD_FEATURE = 'sdk-hold';
+
 /**
  * What a session through the Agent SDK answers to anything that needs a terminal: an attach
  * without `view: 'sdk'`, keys, `send` (except a lone Esc) and `resize`.
@@ -363,7 +379,8 @@ export interface Hello {
    * What this daemon does beyond protocol 1: wake-queue (queueWake, wakeAhead), restart-resume
    * (rule C, lifecycle.json), draft (ReadResult.draft), model (CreateParams.model),
    * start-options (CreateParams.startOptions), sdk (SDK_FEATURE: CreateParams.backing, the sdk
-   * calls and the attach view). Absent from older daemons.
+   * calls and the attach view), sdk-switch (switchBacking), sdk-hold (sdkHold). Absent from older
+   * daemons.
    */
   features?: string[];
 }
