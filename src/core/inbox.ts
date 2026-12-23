@@ -366,7 +366,7 @@ export function isMuted(db: Db, kind: string): boolean {
 /** What a notice that stands for several names at most, a line each; the rest are counted. */
 const TOGETHER_NAMED = 8;
 /** Kinds that always stand alone: each is something the owner must see by itself. */
-const ALONE: ReadonlySet<string> = new Set(['remote-device', 'vault']);
+const ALONE: ReadonlySet<string> = new Set([...OWNER_KINDS, 'remote-device', 'vault']);
 
 interface Together {
   key: string;

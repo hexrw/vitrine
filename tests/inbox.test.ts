@@ -162,14 +162,18 @@ describe('raising', () => {
     // Told once each, though they are folded away.
     expect(raise('wake-held', 'Wake-up held: Cart', T0 + 3).outcome).toBe('kept');
     expect(shown()).toEqual(['3 wake-ups held x3', 'The store moved x1']);
-    // A paired device always stands alone; what comes after the window does too.
-    raise('remote-device', 'Phone paired', T0 + 4);
-    raise('remote-device', 'Tablet paired', T0 + 5);
+    // Remote access's notices always stand alone; what comes after the window does too.
+    raise('remote-access', 'Phone paired', T0 + 4);
+    raise('remote-access', 'Tablet paired', T0 + 5);
+    raise('remote-device', 'Phone revoked', T0 + 6);
+    raise('remote-device', 'Tablet revoked', T0 + 7);
     raise('wake-held', 'Wake-up held: Later', T0 + 61_000);
     expect(shown()).toEqual([
       '3 wake-ups held x3',
       'Phone paired x1',
+      'Phone revoked x1',
       'Tablet paired x1',
+      'Tablet revoked x1',
       'The store moved x1',
       'Wake-up held: Later x1',
     ]);
