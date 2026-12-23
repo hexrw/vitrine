@@ -248,12 +248,17 @@ async function say(page: Page, text: string): Promise<void> {
 test('its header names the permission mode and the model, and changes them', async ({ page }) => {
   await onOwnSession(page, 'sdk-modes', async ({ id }) => {
     await say(page, 'hello');
-    const mode = page.locator('[data-sdk-control="mode"]');
+    // One button for both, whose menu holds the choices of each.
+    const both = page.locator('[data-sdk-controls]');
+    await expect(both).toHaveCount(1);
+    await expect(both).toHaveAccessibleName('Permission mode: Ask first, Model: Haiku 5.5');
+    const mode = both.locator('[data-sdk-control="mode"]');
     await expect(mode).toHaveText('Ask first');
-    await expect(page.locator('[data-sdk-control="model"]')).toHaveText('Haiku 5.5');
-    await mode.click();
+    await expect(both.locator('[data-sdk-control="model"]')).toContainText('Haiku 5.5');
+    await both.click();
     const menu = page.getByRole('menu');
     await expect(menu.getByRole('menuitemcheckbox', { name: /^Ask first/ })).toBeChecked();
+    await expect(menu.getByRole('menuitemcheckbox', { name: 'Haiku' })).toBeChecked();
     await expect(menu.getByText('Bypass permissions', { exact: true })).toHaveCount(0);
     await menu.getByRole('menuitemcheckbox', { name: /^Plan only/ }).click();
     await expect(mode).toHaveText('Plan only');

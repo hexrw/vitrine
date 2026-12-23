@@ -53,7 +53,7 @@ Answer within 30 seconds: the card shows the time left. After that the question 
 
 ## Change its permission mode or model
 
-While the session runs, its bar shows both. Press one and choose another. They are also in the session's menu, as **Permission mode** and **Model**; on a phone, look there.
+While the session runs, one button in its bar names both. Press it and choose another mode or model. They are also in the session's menu, as **Permission mode** and **Model**; on a phone, look there.
 
 - A new mode counts at once. A new model answers from your next message.
 - Bypass permissions is never offered for a session that runs.
