@@ -151,7 +151,8 @@ import type { WhenReader } from './routine-when.ts';
 import { scheduleRoutes } from './schedule-routes.ts';
 import type { Scheduler } from './scheduler.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
-import { sdkRefusal, startKind } from './start-kind.ts';
+import { sdkCall } from './sdk-sessions.ts';
+import { sdkRefusal, startKind, switchRefusal } from './start-kind.ts';
 import { vaultAgentRoutes } from './vault-agent-routes.ts';
 import { VAULT_PREFIX, vaultRoutes } from './vault-routes.ts';
 
@@ -1004,6 +1005,26 @@ export class TerminalBridge {
 
     app.post(`${HOSTED_PREFIX}/:id/wake`, async (c) => {
       const session = await call('wake', { id: c.req.param('id') }, opts);
+      return c.json({ session: facts(session) } satisfies HostedSessionResponse);
+    });
+
+    // Between a terminal and the Agent SDK (docs/sessions.md, "Switching between the kinds").
+    app.post(`${HOSTED_PREFIX}/:id/backing`, async (c) => {
+      const { to } = await jsonBody(c.req.raw);
+      if (to !== 'terminal' && to !== 'chat') {
+        return c.json({ error: 'to: terminal or chat' }, 400);
+      }
+      const { id, cwd } = findHosted(db, c.req.param('id'));
+      const refused = await switchRefusal({
+        to,
+        cwd,
+        settings: getSettings(db),
+        hello: () => hello(socket),
+      });
+      if (refused) return c.json({ error: refused }, 409);
+      const done = await sdkCall(call('switchBacking', { id, to }, opts));
+      if (!done.ok) return c.json({ error: done.why }, 409);
+      const session = await call('get', { id }, opts);
       return c.json({ session: facts(session) } satisfies HostedSessionResponse);
     });
 

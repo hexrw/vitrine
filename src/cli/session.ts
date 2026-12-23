@@ -41,7 +41,7 @@ import {
 import { writeIntent } from '../daemon/restart.ts';
 import { daemonSdk } from '../daemon/sdk-load.ts';
 import { watchTrust } from '../daemon/trust.ts';
-import { startKind } from '../server/start-kind.ts';
+import { startKind, switchRefusal } from '../server/start-kind.ts';
 import {
   ADD_DIRS_OPTION,
   CLAUDE_DEFAULT,
@@ -788,6 +788,30 @@ async function wakeCommand(input: Input): Promise<void> {
   );
 }
 
+/** Why a session may not switch itself: the switch ends the process that runs the command. */
+const NOT_ITSELF =
+  'A session cannot switch itself: that would stop the Claude Code that runs this command. Ask the owner to do it.';
+
+async function switchCommand(input: Input): Promise<void> {
+  const row = resolveRow(open(), input.str('id'));
+  const to: HostedBacking = input.str('to') === 'sdk' ? 'chat' : 'terminal';
+  const { env } = process;
+  const own = [env[TERMINAL_ENV], env.CLAUDE_CODE_SESSION_ID];
+  if (own.includes(row.id) || (row.claudeSessionId && own.includes(row.claudeSessionId))) {
+    die(NOT_ITSELF, 1);
+  }
+  const settings = getSettings(open());
+  const refused = await switchRefusal({ to, cwd: row.cwd, settings, hello: () => hello() });
+  if (refused) die(refused, 1);
+  const done = await daemon(() => call('switchBacking', { id: row.id, to }));
+  if (!done.ok) die(done.why, 1);
+  const { state } = await daemon(() => call('get', { id: row.id }));
+  console.log(
+    `${short(row.id)} ${state === 'running' ? 'runs' : 'sleeps; it wakes'} ` +
+      (to === 'chat' ? 'through the Agent SDK, without a terminal' : 'in a terminal'),
+  );
+}
+
 async function rmCommand(input: Input): Promise<void> {
   const db = open();
   const row = resolveRow(db, input.str('id'));
@@ -1122,6 +1146,31 @@ export const SESSION: CommandSpec[] = [
     ],
     args: [ID_ARG],
     run: stopCommand,
+  },
+  {
+    name: 'session switch',
+    group: 'sessions',
+    summary: 'Move a session between a terminal and the Agent SDK',
+    details: [
+      'The conversation goes on: its Claude Code ends and resumes as the other kind, or, when it ' +
+        'sleeps, wakes as that kind. Refused while Claude works or waits for an answer, with ' +
+        'text in the input box, or with something running in the background; a session cannot ' +
+        'switch itself. It needs the setting sdkSessions.',
+      'Permissions granted for the session only are asked for again.',
+    ],
+    args: [ID_ARG],
+    options: [
+      {
+        name: 'to',
+        type: 'string',
+        metavar: 'KIND',
+        choices: ['terminal', 'sdk'],
+        required: true,
+        help: 'terminal, or sdk (the Agent SDK, no terminal: used in the chat)',
+      },
+    ],
+    examples: ['vitrine session switch 3f2a --to sdk'],
+    run: switchCommand,
   },
   {
     name: 'session wake',

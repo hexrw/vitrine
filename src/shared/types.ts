@@ -4274,6 +4274,9 @@ export interface BackupManifest {
 //   PUT    /api/hosted-sessions/order        { ids }             -> HostedSessionsResponse
 //   POST   /api/hosted-sessions/:id/stop                         -> HostedSessionResponse
 //   POST   /api/hosted-sessions/:id/wake                         -> HostedSessionResponse
+//   POST   /api/hosted-sessions/:id/backing HostedSwitchRequest  -> HostedSessionResponse
+//            (between a terminal and the Agent SDK, once the new process runs; 409 with why when
+//            it cannot be now, or how a switch that failed left it; on this machine only)
 //   POST   /api/hosted-sessions/:id/compact HostedCompactRequest -> HostedSessionResponse
 //            (`/compact <focus>` typed now; 409 unless it runs and Claude is idle)
 //   DELETE /api/hosted-sessions/:id                              -> { ok: true }
@@ -4894,6 +4897,11 @@ export type ArchivedWhy = 'owner' | 'untouched' | 'gone';
 export interface HostedCompactRequest {
   /** One line the summary should keep in view, at most 500 characters; empty for none. */
   focus?: string | null;
+}
+
+/** POST /api/hosted-sessions/:id/backing: the kind to move the session to. */
+export interface HostedSwitchRequest {
+  to: HostedBacking;
 }
 
 /** POST /api/hosted-sessions/archive: archive (or bring back) hosted sessions by id. */

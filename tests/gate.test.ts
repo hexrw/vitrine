@@ -546,6 +546,7 @@ describe('the ten checks, one request each', () => {
       ['GET', '/api/%62ackup'],
       ['POST', '/api/data/query'],
       ['PUT', '/api/hosted-sessions/x/auto-accept'],
+      ['POST', '/api/hosted-sessions/x/backing'],
       ['POST', '/api/hosted-sessions/chat/hooks/install'],
       ['POST', '/api/skills/x/switch'],
       ['PATCH', '/api/slot/config'],
