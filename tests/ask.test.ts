@@ -43,6 +43,7 @@ import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession, getSession } from '../src/core/store.ts';
 import { ASK_TRANSCRIPT_GONE, NOTHING_TO_ASK, startAsk, stopAsks } from '../src/server/ask.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
+import { startOptionsRecord } from '../src/shared/start-options.ts';
 import type { SessionAsk, SessionAsksResponse } from '../src/shared/types.ts';
 import { child, MAIN } from './run-cli.ts';
 import { SdkDaemonFake } from './sdk-daemon-fake.ts';
@@ -196,7 +197,11 @@ function session(talk: Parameters<typeof converse>[1] = {}): HostedRow & { claud
     claudeSessionId: claude,
     state: 'sleeping',
     origin: 'new',
-    startOptions: { permissionMode: 'bypassPermissions', effort: 'high', addDirs: [root] },
+    startOptions: startOptionsRecord({
+      permissionMode: 'bypassPermissions',
+      effort: 'high',
+      addDirs: [root],
+    }),
   });
   return { ...row, claude };
 }
@@ -366,6 +371,7 @@ describe('asking', () => {
     // The session's own permission mode is never the copy's.
     expect(args).not.toContain('bypassPermissions');
     expect(args[args.indexOf('--max-budget-usd') + 1]).toBe('1');
+    expect(args.slice(-3)).toEqual(['--effort', 'high', `--add-dir=${root}`]);
 
     expect(everythingElse()).toBe(rows);
     expect(Bun.hash(readFileSync(fileOf(s.claude)))).toBe(file);
