@@ -3,6 +3,7 @@
 // and the project sections it filled. Neighbours of one kind (checks, commits, items, criteria,
 // decisions, changes outside version control) fold into one step; each step reads as one line.
 // Pure, so the web tests run it without a DOM.
+import { type DecisionGroup, decisionGroup } from '@shared/record-view';
 import type { CommitInfo, Item, WorkRecord } from '@shared/types';
 import { STORY } from './glossary-story';
 
@@ -34,7 +35,10 @@ export interface StoryEvent {
   /** A question's answer, in the owner's words; null otherwise. */
   answer: string | null;
   tone: StoryTone;
-  /** What it says that is not its kind alone: a check's result, the owner's category, open. */
+  /**
+   * What it says that is not its kind alone: a check's result, the owner's category, open, which
+   * of its groups a decision is in (a choice, a finding, something left out).
+   */
   state: string | null;
   /** The items shown with it: a record's evidence, a section's items, the item itself. */
   itemIds: number[];
@@ -95,7 +99,7 @@ function recordEvent(r: WorkRecord): StoryEvent | null {
     case 'criterion':
       return event({ ...base, kind: 'criterion' });
     case 'decision':
-      return event({ ...base, kind: 'decision', state: r.state });
+      return event({ ...base, kind: 'decision', state: decisionGroup(r) });
     case 'verification':
       return event({
         ...base,
@@ -264,6 +268,20 @@ export interface StepLine {
 const CHECK_STATES = ['passed', 'failed', 'partial', 'blocked'] as const;
 const OWNER_CATEGORIES = Object.keys(STORY.owner) as (keyof typeof STORY.owner)[];
 
+/** The order a step of decisions counts its groups in: the choices first. */
+const DECISIONS_TOLD: readonly DecisionGroup[] = ['decisions', 'findings', 'leftOut'];
+
+/** "Made 3 decisions", or with findings or things left out among them "3 decisions, 2 findings". */
+function decisionsLead(events: readonly StoryEvent[]): string {
+  const told = DECISIONS_TOLD.map((group) => ({
+    group,
+    n: events.filter((e) => e.state === group).length,
+  })).filter(({ n }) => n > 0);
+  const [only, ...others] = told;
+  if (only && others.length === 0) return STORY[only.group](only.n);
+  return told.map(({ group, n }) => STORY.mixed[group](n)).join(', ');
+}
+
 function leadOf(step: StoryStep): string {
   const first = step.events[0];
   const n = step.events.length;
@@ -276,7 +294,7 @@ function leadOf(step: StoryStep): string {
     case 'criterion':
       return STORY.criteria(n);
     case 'decision':
-      return STORY.decisions(n);
+      return decisionsLead(step.events);
     case 'owner': {
       const category = OWNER_CATEGORIES.find((c) => c === state) ?? 'other';
       return STORY.owner[category];

@@ -231,7 +231,7 @@ What the session did in time order, one line per step with its pictures inline (
 - Events are ordered by time; events at the same moment keep the order of their sources.
 - An item a record or a filled section cites shows with that step, not as a step of its own.
 - Neighbours of one kind fold into one step for checks, commits, items, criteria, decisions and changes outside version control; a question, an action item, the owner's word, a pull request and a section stay one step each.
-- A step reads "lead: first line" ("Made 3 commits: Recompute the total"), the other lines of a folded step beneath it (four, then "and N more"), a question with the owner's answer.
+- A step reads "lead: first line" ("Made 3 commits: Recompute the total"; decisions, findings and things left out are counted apart, "3 decisions, 2 findings, 1 thing left out"), the other lines of a folded step beneath it (four, then "and N more"), a question with the owner's answer.
 - A step is marked by its worst event: a failed check, then something waiting on the owner, then a pass; the owner's own steps have their own mark. What the owner took back is left out.
 
 ### The index
