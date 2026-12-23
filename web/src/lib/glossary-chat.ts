@@ -213,6 +213,8 @@ export const BOX = {
     remove: (name: string) => `Remove ${name}`,
     adding: 'Attaching…',
     failed: 'Not attached',
+    again: 'Try again',
+    againFor: (name: string) => `Try again: ${name}`,
     tooBig: 'Larger than 10 MB',
     drop: 'Drop to attach',
     file: (name: string) => `Attached: ${name}`,
@@ -409,7 +411,7 @@ export const CARD = {
   terminalToo: 'The terminal shows the same question; the first answer counts.',
   until: (time: string) => `Answer by ${time}, or in the terminal`,
   failed: 'Could not answer',
-  gone: 'Already answered in the terminal.',
+  gone: 'Already answered.',
   /** The same for a request of the Agent SDK, which only pages answer. */
   goneSdk: 'Claude no longer waits on this.',
   /** More than one request waits: which this is, of how many. */
@@ -441,8 +443,9 @@ export const CARD = {
     done: 'Done',
     decline: 'Decline',
     declineHint: 'Tells the server no',
-    cancel: 'Cancel',
-    cancelHint: 'Closes it without a yes or a no',
+    /** It answers the question; putting the card away is Later (on a phone, the sheet's). */
+    cancel: 'Cancel the request',
+    cancelHint: 'The tool is told you gave no answer',
     left: (seconds: number) =>
       seconds > 0
         ? `${seconds} s left to answer, then it is declined by itself.`

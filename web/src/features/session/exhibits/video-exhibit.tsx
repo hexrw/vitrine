@@ -1,5 +1,6 @@
 import type { Item } from '@shared/types';
 import { useState } from 'react';
+import { OutLink } from '@/components/out-link';
 import { fileUrl, isHttpUrl } from '@/lib/files';
 import { clock } from '@/lib/format';
 import { Placard } from '../placard';
@@ -55,9 +56,9 @@ export function VideoExhibit({ item, hidden }: { item: Item; hidden: boolean }) 
           <>
             <span>{duration ? `Video, ${clock(duration)}` : 'Video'}</span>
             {isHttpUrl(source) && (
-              <a href={source} target="_blank" rel="noopener noreferrer" className="break-all">
+              <OutLink url={source} className="break-all">
                 {source}
-              </a>
+              </OutLink>
             )}
             {src && (
               <a href={src} target="_blank" rel="noopener">

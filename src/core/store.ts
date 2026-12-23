@@ -101,7 +101,7 @@ const STATUSES: readonly SessionStatus[] = ['busy', 'waiting', 'idle', 'ended'];
 const SETTERS: readonly TaskTypeSetter[] = ['classifier', 'agent', 'owner'];
 
 /** Why a session was archived (ArchivedWhy); one archived before the reason was kept was the owner's. */
-const ARCHIVED_WHY: readonly ArchivedWhy[] = ['owner', 'untouched', 'gone'];
+const ARCHIVED_WHY: readonly ArchivedWhy[] = ['owner', 'untouched', 'gone', 'self'];
 
 export function toSession(row: SessionRow): Session {
   const status = STATUSES.find((s) => s === row.status) ?? 'idle';

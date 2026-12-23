@@ -193,6 +193,11 @@ function shownIn(scope: ShortcutScope): MenuEntry[] {
           }),
           ctx(),
         ),
+        // What it asked for itself: its Cancel (docs/sessions.md, "A session ends itself").
+        ...sessionMenu(
+          hosted({ selfControl: { id: 's1', action: 'archive', why: 'Shipped', at: 1 } }),
+          ctx(),
+        ),
         ...barMenu(hosted(), { ...ctx({ open: true }), selection: true, asShown: false }),
         ...choiceMenu([hosted(), hosted({ id: 'h2', archivedAt: 1 })], { daemon: true }),
         ...headingMenu({
@@ -822,5 +827,39 @@ describe('Carry on after the Mac slept, where a person looks', () => {
         (e) => e.id === 'carryOn',
       ),
     ).toBe(false);
+  });
+});
+
+describe('what only the Mac may do, on a paired device', () => {
+  const at = (over: Partial<HostedSession>, away: boolean) =>
+    sessionMenu(hosted(over), {
+      daemon: true,
+      open: false,
+      chosen: false,
+      unseen: false,
+      sdkOn: true,
+      away,
+    })
+      .flatMap((e) => (e.sub ? [e, ...e.sub] : [e]))
+      .map((e) => e.id);
+  const archived = { state: 'sleeping', status: null, archivedAt: 5 } as const;
+
+  test('a session is not offered the other kind it can run in', () => {
+    expect(at({}, false)).toContain('withoutTerminal');
+    expect(at({}, true)).not.toContain('withoutTerminal');
+    expect(at({ backing: 'chat' }, false)).toContain('inTerminal');
+    expect(at({ backing: 'chat' }, true)).not.toContain('inTerminal');
+  });
+
+  test('Remove for good is left out, for one and for several; Remove terminal stays', () => {
+    expect(at(archived, false)).toContain('removeForGood');
+    expect(at(archived, true)).not.toContain('removeForGood');
+    expect(at(archived, true)).toContain('remove');
+    const many = (away: boolean) =>
+      choiceMenu([hosted(archived), hosted({ ...archived, id: 'h2' })], { daemon: true, away }).map(
+        (e) => e.id,
+      );
+    expect(many(false)).toContain('removeForGoodAll');
+    expect(many(true)).not.toContain('removeForGoodAll');
   });
 });

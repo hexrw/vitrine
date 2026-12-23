@@ -3,7 +3,7 @@ title: Sleep and wake
 summary: Why a session sleeps, how opening it wakes it, and what happens to sessions after a restart.
 section: Sessions
 order: 250
-keywords: [sleep, sleeping, wake, wake up, resume, stop, idle, asleep, restart, resumed after a restart, interrupted while working, continue, reboot, crash]
+keywords: [sleep, sleeping, go to sleep, put itself to sleep, wake, wake up, resume, stop, idle, asleep, restart, resumed after a restart, interrupted while working, continue, reboot, crash]
 ---
 
 A sleeping session's Claude Code process is closed, so it costs nothing and holds no memory. Its conversation is kept: waking it resumes it where it was.
@@ -21,6 +21,10 @@ A session that runs [without a terminal](run-without-a-terminal.md) does not wak
 **Stop** in its menu ends its process now; it shows **Stopped** and sleeps until opened.
 
 Vitrine also puts a running session to sleep by itself when nobody touched it (typed, prompted, opened) and it wrote nothing for **Sleep when idle for** (`sessionSleepAfterHours`, 6 hours by default). Never while it works, waits on you, has unsent text in its box, runs something in the background, or has **Keep awake** on ([Keep a session awake](keep-awake.md)).
+
+## Tell a session to go to sleep
+
+Tell it so in the chat: "commit, then go to sleep". It finishes, and Vitrine puts it to sleep once its turn has ended; its questions stay open and its wake-ups still wake it. Until then its row says "Sleeps after this turn". To take it back, send it another prompt, or choose **Cancel going to sleep** in its menu or on its page. A session does this only when you tell it to; **Sessions may put themselves to sleep and archive themselves** (`sessionSelfControl`) turns it off.
 
 ## After a restart
 

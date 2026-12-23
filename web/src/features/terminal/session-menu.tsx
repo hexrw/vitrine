@@ -53,6 +53,7 @@ import {
   SquareTerminal,
   TextQuote,
   Trash2,
+  Undo2,
 } from 'lucide-react';
 import { answersQuery } from '@/api/answers';
 import { settingsQuery } from '@/api/queries';
@@ -114,6 +115,7 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   compact: FoldVertical,
   wakeUpNow: AlarmClockCheck,
   cancelWakeUp: AlarmClockOff,
+  cancelSelf: Undo2,
   carryOn: MoonStar,
   autoAccept: ShieldCheck,
   setMode: ShieldQuestion,
@@ -246,6 +248,9 @@ export function useSessionRunner(
         return;
       case 'cancelWakeUp':
         actions.wakeUp(s, 'cancel');
+        return;
+      case 'cancelSelf':
+        actions.cancelSelf(s);
         return;
       case 'carryOn':
         if (s.carryOn?.state === 'held') carryOn.run(s.carryOn.id);
@@ -453,7 +458,7 @@ export function SessionRowMenu({
             <MenuEntries<ChoiceAction>
               heading={LIFECYCLE.selected(many.length)}
               entries={menuIn(
-                choiceMenu(many, { daemon, groups: groupsFor?.(many) }),
+                choiceMenu(many, { daemon, groups: groupsFor?.(many), away: isPairedDevice() }),
                 'choice',
                 modes.ctx,
               )}

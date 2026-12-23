@@ -16,6 +16,7 @@ import { PageFrame, PageTitle } from '@/components/page-frame';
 import { SkipTarget } from '@/components/skip-links';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { isPairedDevice } from '@/features/remote/caller';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { useStored } from '@/hooks/use-stored';
@@ -315,7 +316,7 @@ export function BoardPage({
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <PageTitle>{EVERYTHING}</PageTitle>
         {data ? <Tally tally={tally} /> : !error && <Skeleton className="h-4 w-64 self-center" />}
-        {archivedShown.length > 0 && (
+        {archivedShown.length > 0 && !isPairedDevice() && (
           <Button
             variant="ghost"
             size="sm"

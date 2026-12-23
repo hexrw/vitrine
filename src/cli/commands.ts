@@ -46,7 +46,7 @@ const ORDER = [
   'mail boxes', 'mail folders', 'mail list', 'mail search', 'mail read', 'mail code', 'mail link',
   'master status', 'master on', 'master off',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
-  'session wait', 'session read', 'session stop', 'session switch', 'session wake', 'session rename', 'session rm',
+  'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session wake', 'session rename', 'session rm',
   'session import-herdr', 'session daemon',
 ];
 // biome-ignore format: a list

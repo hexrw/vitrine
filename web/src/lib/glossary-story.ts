@@ -23,6 +23,16 @@ export const STORY = {
   goal: 'Set the goal',
   criteria: (n: number) => (n === 1 ? 'Added a criterion' : `Added ${n} criteria`),
   decisions: (n: number) => (n === 1 ? 'Decided' : `Made ${n} decisions`),
+  /** A decision recorded with --finding: a fact checked, not a choice. */
+  findings: (n: number) => (n === 1 ? 'Found' : `Recorded ${n} findings`),
+  /** One recorded with --out-of-scope: seen on the way and not done. */
+  leftOut: (n: number) => (n === 1 ? 'Left out' : `Left ${n} things out`),
+  /** A step holding more than one of the three: each counted by its own name. */
+  mixed: {
+    decisions: (n: number) => (n === 1 ? '1 decision' : `${n} decisions`),
+    findings: (n: number) => (n === 1 ? '1 finding' : `${n} findings`),
+    leftOut: (n: number) => (n === 1 ? '1 thing left out' : `${n} things left out`),
+  },
   /** What the owner did or decided, as the session recorded it, by its category. */
   owner: {
     approved: 'You approved',

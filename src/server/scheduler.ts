@@ -89,6 +89,7 @@ import { clockText } from '../shared/time-format.ts';
 import type { HostedSession } from '../shared/types.ts';
 import type { AfterSleep } from './after-sleep.ts';
 import { RoutineRunner, type RoutineRunnerOptions } from './routine-runner.ts';
+import type { SelfControl } from './self-control.ts';
 import { startKind } from './start-kind.ts';
 
 /** What the scheduler asks of the session daemon: calls every daemon has. */
@@ -144,6 +145,8 @@ export interface SchedulerOptions {
   routines?: Pick<RoutineRunnerOptions, 'run' | 'env' | 'minuteMs' | 'graceMs'>;
   /** Carrying on a session the Mac's sleep stopped mid-response (src/server/after-sleep.ts). */
   afterSleep?: Pick<AfterSleep, 'tick'>;
+  /** Sessions that asked to sleep or be archived once their turn ends (src/server/self-control.ts). */
+  selfControl?: Pick<SelfControl, 'tick'>;
   /**
    * The master's check-ins on the same clock (Master.checkInTick): true when one was decided.
    * Called on every tick with whether it is settled; it starts a turn and never waits for it.
@@ -239,11 +242,13 @@ export class Scheduler {
   #inflight = new Map<string, Promise<void>>();
   readonly #routines: RoutineRunner;
   readonly #afterSleep: SchedulerOptions['afterSleep'];
+  readonly #selfControl: SchedulerOptions['selfControl'];
   readonly #everyTick: () => void;
   readonly #checkIns: SchedulerOptions['checkIns'];
 
   constructor(options: SchedulerOptions) {
     this.#afterSleep = options.afterSleep;
+    this.#selfControl = options.selfControl;
     this.#everyTick = options.everyTick ?? (() => {});
     this.#db = options.db;
     this.#notify = options.notify;
@@ -369,6 +374,12 @@ export class Scheduler {
         return false;
       });
       if (carried) this.#notify();
+      // Sessions that asked to end themselves, before the wake-ups: one due now wakes what sleeps.
+      const ended = await this.#selfControl?.tick(now).catch((error: unknown) => {
+        console.error(error);
+        return false;
+      });
+      if (ended) this.#notify();
       // The master's check-ins (src/server/master/service.ts): a failure never stops the clock.
       if (this.#checkIns) {
         try {

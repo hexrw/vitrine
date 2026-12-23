@@ -23,6 +23,7 @@ import {
   type MenuName,
   type ModeContext,
   menuIn,
+  modeContext,
   modeOf,
   ownChoice,
   PAGE_MENUS,
@@ -492,5 +493,19 @@ describe("a phone's bar and its More sheet", () => {
         expect(pageShows(path, ctx)).toBe(true);
       }
     }
+  });
+});
+
+describe('on a paired device', () => {
+  test('the vault, which opens only on the Mac, is in no list, on or off', () => {
+    const ctx = modeContext('simple', true, true);
+    expect(columnShows('vault', ctx)).toBe(false);
+    expect(pageShows('/vault', ctx)).toBe(false);
+    const listed = moreEntries(ctx, { master: true, helper: true });
+    expect(listed.some((e) => e.kind === 'page' && e.page === 'vault')).toBe(false);
+  });
+  test('at the Mac the simple mode lists it while it is on', () => {
+    expect(columnShows('vault', modeContext('simple', true, false))).toBe(true);
+    expect(columnShows('vault', modeContext('simple', false, false))).toBe(false);
   });
 });

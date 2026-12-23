@@ -11,7 +11,10 @@ import type {
   ProjectsResponse,
   RemoteDevicesResponse,
   RemoteStatusResponse,
+  TodoResponse,
 } from '../../src/shared/types.ts';
+import { asDevice, DEVICE_ORIGIN } from './device.ts';
+import { ACTIONS, SESSIONS } from './fixture.ts';
 
 test('Remote access in Settings: off, the way in refusal and what to do, nothing to pair', async ({
   page,
@@ -157,4 +160,71 @@ test('A paired device in Settings: the session it opened last, and what it opene
   await expect(
     device.getByRole('listitem').filter({ hasText: 'Search notes (chat)' }),
   ).toBeVisible();
+});
+
+test('On a paired device a link to the Mac’s own Vitrine opens here; a dev server’s is text', async ({
+  page,
+  baseURL,
+}) => {
+  const own = `http://localhost:${new URL(baseURL ?? '').port}/s/${SESSIONS.checkout.id}`;
+  const dev = 'http://localhost:3000/cart';
+  await asDevice(page, baseURL);
+  // The two addresses are put on the seeded items here: the store is shared with other specs.
+  await page.route(`${DEVICE_ORIGIN}/api/todo?*`, async (route) => {
+    const { search } = new URL(route.request().url());
+    const answer = (await (await page.request.get(`/api/todo${search}`)).json()) as TodoResponse;
+    for (const { record } of answer.items) {
+      if (record.text === ACTIONS.cart.title) record.where = own;
+      if (record.text === ACTIONS.checkout.title) record.where = dev;
+    }
+    await route.fulfill({ json: answer });
+  });
+  await page.goto(`${DEVICE_ORIGIN}/todo`);
+  const item = (title: string) => page.locator('li[data-todo]').filter({ hasText: title });
+  await expect(item(ACTIONS.cart.title).getByRole('link', { name: own })).toHaveAttribute(
+    'href',
+    `${DEVICE_ORIGIN}/s/${SESSIONS.checkout.id}`,
+  );
+  await expect(item(ACTIONS.checkout.title)).toContainText(`${dev} (on the Mac)`);
+  await expect(item(ACTIONS.checkout.title).getByRole('link', { name: dev })).toHaveCount(0);
+});
+
+test('On a paired device the vault’s page says that it opens only on the Mac, and More leaves it out', async ({
+  page,
+  baseURL,
+}) => {
+  await asDevice(page, baseURL);
+  await page.goto(`${DEVICE_ORIGIN}/vault`);
+  await expect(page.getByText('The vault opens only on the Mac.')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  const more = page.getByRole('dialog', { name: 'More pages and actions' });
+  await expect(more.getByText('Usage')).toBeVisible();
+  await expect(more.getByText('Vault')).toHaveCount(0);
+});
+
+test('On a paired device Settings says that notifications show on the Mac', async ({
+  page,
+  baseURL,
+}) => {
+  await asDevice(page, baseURL);
+  await page.goto(`${DEVICE_ORIGIN}/settings`);
+  await page
+    .getByRole('searchbox', { name: 'Search the settings by name or description' })
+    .fill('browser notifications');
+  await expect(page.getByText('notifications show on the Mac.')).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Browser notifications' })).toBeDisabled();
+});
+
+test('On a paired device the network coming back opens the event stream anew', async ({
+  page,
+  baseURL,
+}) => {
+  await asDevice(page, baseURL);
+  await page.goto(`${DEVICE_ORIGIN}/todo`);
+  const streams = () => page.evaluate(() => (window as unknown as { __streams: number }).__streams);
+  await expect.poll(streams).toBeGreaterThan(0);
+  const before = await streams();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(streams).toBe(before + 1);
 });

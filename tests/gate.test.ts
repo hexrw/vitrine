@@ -27,6 +27,7 @@ import {
   isProxied,
   LINES_IN_ALL,
   LINES_PER_VALUE,
+  ONLY_ON_MAC,
   RemoteSwitch,
   refusalSummary,
   type Verdict,
@@ -740,6 +741,10 @@ describe('the Mac-only list', () => {
     // Taking a queued message back, as sending one: a device's too.
     expect(routeAnswer('DELETE', '/api/hosted-sessions/:id/chat/queued/:uuid')).toBe('device');
     expect(macOnlyRoute('DELETE', '/api/hosted-sessions/h1/chat/queued/u-1')).toBe(false);
+    // The owner's Cancel of a sleep or an archive a session asked for itself: a device's too, as a
+    // wake-up's Cancel. Asking for one is no route at all: only the session's own command does.
+    expect(routeAnswer('POST', '/api/hosted-sessions/self-control/:id/cancel')).toBe('device');
+    expect(macOnlyRoute('POST', '/api/hosted-sessions/self-control/s-1/cancel')).toBe(false);
     // An Agent SDK session's mode and model, and a prompt with images: a device's too. The route
     // itself refuses it a mode that asks less (tests/sdk-control-routes.test.ts).
     for (const what of ['control', 'send']) {
@@ -760,6 +765,9 @@ describe('the Mac-only list', () => {
     }
   });
 });
+
+/** A JSON answer over 1 kB on an empty store: every setting with its value. */
+const LONG_ANSWER = '/api/settings';
 
 /**
  * The real server with remote access on (test only): every route meets the gate, a paired device
@@ -896,7 +904,7 @@ describe('the server with remote access on (test only)', () => {
     for (const { method, path } of inventory().filter((r) => r.path !== '/api/remote/forget')) {
       const res = await device(method, path);
       const text = await peek(res);
-      const refused = res.status === 403 && text.endsWith('Forbidden.\n');
+      const refused = res.status === 403 && text.endsWith(JSON.stringify({ error: ONLY_ON_MAC }));
       if (macOnlyRoute(method, path) !== refused) wrong.push(`${method} ${path} ${res.status}`);
       for (const [name, value] of Object.entries(secrets)) {
         // The terminal token's own route hands it to a paired device's page, by design.
@@ -918,6 +926,30 @@ describe('the server with remote access on (test only)', () => {
     const whole = await device('GET', '/files/gate/clip.txt');
     expect(whole.status).toBe(200);
     expect(await whole.text()).toBe('0123456789');
+  });
+
+  test('a device’s long JSON is sent compressed and its version still answers 304; its event stream is not', async () => {
+    // Bun's fetch asks for gzip by itself and unpacks the answer; Vary and the weak version tell.
+    const board = await device('GET', LONG_ANSWER);
+    expect(board.status).toBe(200);
+    expect(board.headers.get('vary')).toBe('Accept-Encoding');
+    const etag = board.headers.get('etag') ?? '';
+    expect(etag).toStartWith('W/"');
+    expect(await board.json()).toHaveProperty('settings');
+    const again = await device('GET', LONG_ANSWER, { 'If-None-Match': etag });
+    expect(again.status).toBe(304);
+    // At the Mac the same answer goes as it is.
+    const here = await fetch(`${base}${LONG_ANSWER}`);
+    expect(here.headers.get('vary')).toBeNull();
+    expect(here.headers.get('etag')).toBe(etag.slice(2));
+    await here.body?.cancel();
+    const stream = await device('GET', '/api/events');
+    expect(stream.headers.get('content-encoding')).toBeNull();
+    expect(stream.headers.get('content-type')).toStartWith('text/event-stream');
+    const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
+    const piece = await reader.read();
+    expect(new TextDecoder().decode(piece.value)).toContain(': connected');
+    await reader.cancel();
   });
 
   test('the terminal token reaches a device from its own route only', async () => {

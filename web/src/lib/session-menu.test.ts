@@ -202,6 +202,22 @@ describe('a row’s menu, by state', () => {
     expect(ids(sessionMenu(hosted(), ctx()))).not.toContain('cancelWakeUp');
   });
 
+  test('a sleep or an archive it asked for itself: Cancel, named for which; else no entry', () => {
+    const asked = { id: 's1', at: 1, why: 'Coupon form shipped' };
+    const archives = sessionMenu(
+      hosted({ status: 'busy', selfControl: { ...asked, action: 'archive' } }),
+      ctx(),
+    );
+    expect(entry(archives, 'cancelSelf')).toMatchObject({
+      label: 'Cancel archiving itself',
+      note: 'Coupon form shipped',
+      group: 'state',
+    });
+    const sleeps = sessionMenu(hosted({ selfControl: { ...asked, action: 'sleep' } }), ctx());
+    expect(entry(sleeps, 'cancelSelf')?.label).toBe('Cancel going to sleep');
+    expect(ids(sessionMenu(hosted({ selfControl: null }), ctx()))).not.toContain('cancelSelf');
+  });
+
   test('a held carry-on: Carry on, after the wake-ups, refused where the route refuses', () => {
     const carryOn = {
       id: 'c-0123456789abcdef',

@@ -19,12 +19,14 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { DraftBlock } from '@/components/draft-block';
+import { OutLink } from '@/components/out-link';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
 import { useRowSwipe } from '@/components/row-swipe';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { QuestionAnswerBox } from '@/features/answers/answer-box';
+import { viewer } from '@/features/remote/caller';
 import { useMode } from '@/hooks/use-mode';
 import { deliveryWord } from '@/lib/answers';
 import { ago } from '@/lib/format';
@@ -105,15 +107,14 @@ export function Source({ session }: { session: TodoSession }) {
 function Where({ where }: { where: string }) {
   const url = whereLink(where);
   return url ? (
-    <a
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex min-w-0 max-w-full items-center gap-1 text-link no-underline hover:underline"
+    <OutLink
+      url={url}
+      className="inline-flex min-w-0 max-w-full items-center gap-1"
+      linkClassName="text-link no-underline hover:underline"
+      icon={<ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />}
     >
       <span className="truncate">{url}</span>
-      <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
-    </a>
+    </OutLink>
   ) : (
     <span className="break-words">{where}</span>
   );
@@ -367,7 +368,7 @@ export function TodoRow({
         {() => (
           <MenuEntries<TodoAction>
             entries={menuIn(
-              todoMenu(item, { view, selected, history, busy, place }),
+              todoMenu(item, { view, selected, history, busy, place, viewer: viewer() }),
               'todo',
               modes.ctx,
             )}

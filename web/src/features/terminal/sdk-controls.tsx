@@ -1,7 +1,8 @@
 // The permission mode and the model in effect, in the header of a session through the Agent SDK
 // (docs/web.md, "A session's page by kind"): one button naming both, so that the title keeps its
 // room, and a menu with the choices of each, the entries of the session's menu. Only while it
-// runs; as the pane narrows the model leaves the button first, then the button goes, and both
+// runs; as the pane narrows (a 1440 px window with the sidebar open is narrow already) the model
+// leaves the button first, its name and tooltip still saying it, then the button goes, and both
 // stay in the "more" menu (on a phone, its sheet).
 import type { HostedSession } from '@shared/types';
 import { ChevronDown } from 'lucide-react';
@@ -48,7 +49,7 @@ export function SdkControls({ session, daemon }: { session: HostedSession; daemo
             <span
               key={what}
               data-sdk-control={what}
-              className={cn('max-w-28 truncate', i > 0 && '@max-3xl/pane:hidden')}
+              className={cn('max-w-28 truncate', i > 0 && '@max-6xl/pane:hidden')}
             >
               {i > 0 && <span aria-hidden="true">· </span>}
               {value}

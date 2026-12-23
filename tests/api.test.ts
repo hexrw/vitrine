@@ -199,6 +199,8 @@ describe('the board and the session page', () => {
       expect(again.status).toBe(304);
       expect(await again.text()).toBe('');
       expect(again.headers.get('ETag')).toBe(etag);
+      // The mark a compressed answer's version carries (src/server/compress.ts) changes nothing.
+      expect((await ask(path, `W/${etag}`)).status).toBe(304);
     }
     // A change: the whole answer again, with a new version.
     const before = (await ask(`/api/sessions/${SID}`)).headers.get('ETag') ?? '';

@@ -79,7 +79,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     kind: 'archived',
     label: 'Archived',
     description:
-      'Sessions nobody touched for the archive limit, or whose folder is gone, were archived.',
+      'Sessions nobody touched for the archive limit, or whose folder is gone, were archived, or one archived itself.',
     severity: 'info',
     on: true,
     from: 'vitrine',

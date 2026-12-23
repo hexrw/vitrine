@@ -86,6 +86,7 @@ import { pullRequestSentence } from '@/lib/work-status';
 import { ContextMeter } from './context-meter';
 import { KeepAwakeMark } from './keep-awake-mark';
 import { RenameField } from './rename-field';
+import { SelfControlMark } from './self-control-mark';
 import { HeadingRowMenu, SessionRowMenu } from './session-menu';
 import { SlotRowMark } from './slot-indicator';
 import { StateMarks } from './state-marks';
@@ -141,6 +142,8 @@ export interface SessionListActions {
   compact(session: HostedSession): void;
   /** Its next wake-up: typed now with its note, or cancelled (docs/scheduling.md). */
   wakeUp(session: HostedSession, action: 'now' | 'cancel'): void;
+  /** Takes back the sleep or the archive it asked for itself. */
+  cancelSelf(session: HostedSession): void;
   /**
    * The same Claude session goes on in a terminal, or through the Agent SDK; the page then shows
    * it in its new kind, or the line that says why not.
@@ -1000,6 +1003,7 @@ function Row({
               >
                 <StartBadge options={session.startOptions} />
                 <AnswersMark count={session.answersWaiting} />
+                <SelfControlMark session={session} />
                 <WakeUpMark session={session} now={now} />
                 <RoutineMark routine={session.routine} />
                 <KindMark session={session} className="phone:hidden" />

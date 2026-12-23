@@ -742,6 +742,14 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     step: 1,
     unit: 'days',
   },
+  sessionSelfControl: {
+    group: 'sessions',
+    type: 'boolean',
+    label: 'Sessions may put themselves to sleep and archive themselves',
+    description:
+      'They do it when you tell them to (“wrap up and archive”, “go to sleep when you are done”), once their turn has ended. A prompt you send first cancels it; Bring back brings an archived one back. Off: only you do.',
+    default: true,
+  },
 
   // ------------------------------------------------------------------- retention
   trashRetentionDays: days(

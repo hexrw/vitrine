@@ -54,6 +54,34 @@ async function api(page: Page) {
 }
 
 /**
+ * Waits until nothing on the page moves: a page's cross-fade (a view transition of 200 to 350 ms
+ * after a load covers it, and takes what is scrolled or pressed), a sheet sliding in or out. Still
+ * for five frames in a row, since a fade starts a frame or two after the page it shows is drawn.
+ * What never ends (a spinner) and what follows a scroll is not waited for.
+ */
+const settled = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let still = 0;
+        const look = () => {
+          const moving = document
+            .getAnimations()
+            .some(
+              (a) =>
+                a.playState === 'running' &&
+                a.timeline === document.timeline &&
+                a.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY,
+            );
+          still = moving ? 0 : still + 1;
+          if (still >= 5) resolve();
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
+
+/**
  * How far the page reaches past the window's width (0: no sideways scroll): the document, and the
  * page's scrolling region, which holds the page on a phone and hides a sideways overflow.
  */
@@ -181,9 +209,12 @@ test('a row’s menu is a bottom sheet, from its "more" button and from a long p
     const item = nav.locator('li', {
       has: page.locator(`[data-session-link][href$="/${made.id}"]`),
     });
+    await expect(item).toBeVisible();
+    await settled(page);
     await item.getByRole('button', { name: 'Sheet row: more' }).tap();
     const sheet = page.locator('[data-sheet-menu]');
     await expect(sheet).toBeVisible();
+    await settled(page);
     await expect(sheet).toHaveAttribute('role', 'dialog');
     await expect(page.getByRole('menu')).toHaveCount(0);
     for (const entry of await sheet.locator('[data-sheet-entry]').all()) {
@@ -192,14 +223,16 @@ test('a row’s menu is a bottom sheet, from its "more" button and from a long p
     }
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
+    await settled(page);
 
-    // A long press on the row opens the same sheet.
+    // A long press on the row opens the same sheet, while the finger is still down: lifted sooner,
+    // it is no long press.
     const link = item.locator('[data-session-link]');
     const at = await link.boundingBox();
     if (!at) throw new Error('no row');
     const point = { clientX: at.x + 20, clientY: at.y + at.height / 2 };
     await link.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, ...point });
-    await page.waitForTimeout(700);
+    await expect(sheet).toBeVisible();
     await link.dispatchEvent('pointerup', { pointerType: 'touch', isPrimary: true, ...point });
     await expect(sheet).toBeVisible();
   } finally {
@@ -282,6 +315,7 @@ async function middleOf(page: Page): Promise<{ x: number; y: number }> {
 /** A wheel turn, then a thumb's swipe up, at a point: whatever scrolls under it scrolls. */
 async function scrollAt(page: Page, at: { x: number; y: number }) {
   // While a page's view transition runs, what is under the point is the document, not the page.
+  await settled(page);
   await expect
     .poll(() => page.evaluate((p) => document.elementFromPoint(p.x, p.y)?.tagName, at))
     .not.toBe('HTML');
@@ -382,6 +416,7 @@ test('scrolling: on Sessions the list scrolls; the header, the filter and the ba
     }
     const fit = () =>
       list.evaluate((el) => ({ over: el.scrollHeight - el.clientHeight, top: el.scrollTop }));
+    await settled(page);
     expect((await fit()).over).toBeGreaterThan(0);
     const held = [
       page.locator('header[data-app-header]').first(),
@@ -391,7 +426,7 @@ test('scrolling: on Sessions the list scrolls; the header, the filter and the ba
     const tops = () => Promise.all(held.map(async (l) => (await l.boundingBox())?.y ?? -1));
     const was = await tops();
     await scrollAt(page, await middleOf(page));
-    expect((await fit()).top).toBeGreaterThan(0);
+    await expect.poll(async () => (await fit()).top).toBeGreaterThan(0);
     expect(await tops()).toEqual(was);
     expect((await frameFit(page)).y).toBe(0);
   } finally {

@@ -3,7 +3,7 @@ title: Archive and bring back
 summary: Put finished sessions away with Done, find them again, and bring one back.
 section: Sessions
 order: 260
-keywords: [archive, done, finish session, close session, hide session, clean up, bring back, unarchive, restore session, archived, old sessions]
+keywords: [archive, wrap up and archive, archive itself, done, finish session, close session, hide session, clean up, bring back, unarchive, restore session, archived, old sessions]
 ---
 
 Archiving takes a session out of the list, the board and the counts. Nothing is deleted.
@@ -16,9 +16,15 @@ Archiving takes a session out of the list, the board and the counts. Nothing is 
 
 A running session is put to sleep first, and its pending wake-ups are cancelled. The toast has **Undo** and **Show archived**.
 
+## Tell a session to archive itself
+
+Tell it so in the chat: "wrap up and archive". It finishes and records its work, and Vitrine archives it once its turn has ended. Until then its row says "Archives after this turn", and its page says it under **Scheduled**. To keep it, send it another prompt, or choose **Cancel archiving itself** in its menu or on its page. When Vitrine cannot do it within an hour of the turn's end, because the Mac slept or text waits in its box, it drops it and the session stays.
+
+The [Inbox](../todo/the-inbox.md) then tells you which session archived itself and what it finished; **Bring back** is on its page. A session does not archive itself while it has a question open for you, a wake-up pending or a compaction scheduled, and it does it only when you tell it to. **Sessions may put themselves to sleep and archive themselves** (`sessionSelfControl`) turns it off. A routine's prompt may tell its session to archive itself when it is done.
+
 ## Find archived sessions
 
-On the Sessions page, press **Archived** beside the filter: each archived session shows with why and when ("Archived by you", "Archived after 30 days untouched", "Archived: its temporary folder is gone").
+On the Sessions page, press **Archived** beside the filter: each archived session shows with why and when ("Archived by you", "Archived itself", "Archived after 30 days untouched", "Archived: its temporary folder is gone").
 
 ## Bring one back
 

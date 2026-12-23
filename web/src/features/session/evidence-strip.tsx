@@ -5,8 +5,10 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 
 import { textHeadQuery } from '@/api/page-queries';
 import { KindIcon } from '@/components/kind-icon';
 import { Button } from '@/components/ui/button';
-import { fileUrl, hostOf, isHttpUrl } from '@/lib/files';
+import { linkHere } from '@/features/remote/caller';
+import { fileUrl, hostOf } from '@/lib/files';
 import { bytes, clock } from '@/lib/format';
+import { REMOTE } from '@/lib/glossary-remote';
 import { groupOf, KIND_LABEL } from '@/lib/kinds';
 import { shotSources, type TileFit, tileView } from '@/lib/shots';
 import { cn } from '@/lib/utils';
@@ -141,10 +143,12 @@ export function Tile({ item }: { item: Item }) {
   const name = item.title || KIND_LABEL[item.kind];
   const face = <TileFace item={item} />;
   let frame: ReactNode;
-  if (item.kind === 'link' && isHttpUrl(item.url)) {
+  // A link only the Mac can open (a paired device) opens the viewer, which says so.
+  const link = item.kind === 'link' ? linkHere(item.url) : null;
+  if (link?.href) {
     frame = (
       <a
-        href={item.url}
+        href={link.href}
         target="_blank"
         rel="noopener noreferrer"
         aria-label={`Open the link: ${name}`}
@@ -294,16 +298,22 @@ export const isChip = (item: Item) => item.kind === 'link' || item.kind === 'fil
 /** A link or a file as one line: its icon, its name (the link itself), where it goes, its menu. */
 export function ItemChip({ item }: { item: Item }) {
   const name = item.title || item.url || KIND_LABEL[item.kind];
+  const link = item.kind === 'link' ? linkHere(item.url) : null;
   const href =
     item.kind === 'link'
-      ? isHttpUrl(item.url)
-        ? item.url
-        : null
+      ? (link?.href ?? null)
       : item.objectKey
         ? fileUrl(item.objectKey, { download: true })
         : null;
+  const host = hostOf(item.url ?? '');
   const fine =
-    item.kind === 'link' ? hostOf(item.url ?? '') : item.size !== null ? bytes(item.size) : 'File';
+    item.kind === 'link'
+      ? link && !link.href
+        ? `${host}, ${REMOTE.onTheMac}`
+        : host
+      : item.size !== null
+        ? bytes(item.size)
+        : 'File';
   return (
     <figure
       data-item={item.id}

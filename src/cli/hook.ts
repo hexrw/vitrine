@@ -75,6 +75,7 @@ import { MASTER_CLAIMED_NOTE, MASTER_NOTE, matchSend } from '../core/master-send
 import { claudeDir, dbPath, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { listRecords } from '../core/records.ts';
 import * as t from '../core/schema.ts';
+import { dropSelf, dropsSelf, openSelfOf } from '../core/self-control.ts';
 import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { getSession } from '../core/store.ts';
@@ -292,6 +293,47 @@ function wakeNews(sid: string, text: string): string | null {
     return wakePromptNote(open(), sid, text);
   } catch (error) {
     logError('wake', error);
+    return null;
+  }
+}
+
+/**
+ * A prompt came before the sleep or the archive the session asked for itself was done: dropped,
+ * and the session told so (src/core/self-control.ts). Never fails the prompt.
+ */
+function selfDropped(sid: string, text: string): string | null {
+  try {
+    if (!dropsSelf(text)) return null;
+    const dropped = dropSelf(open(), sid, 'vitrine', 'prompted');
+    if (!dropped) return null;
+    const what = dropped.action === 'archive' ? 'archive itself' : 'go to sleep';
+    return (
+      `Vitrine: this session had asked to ${what} once its turn ended; this prompt came first, ` +
+      'so that is dropped. Ask again only when the person says so again.'
+    );
+  } catch (error) {
+    logError('self-control', error);
+    return null;
+  }
+}
+
+/** The command by which a session ends itself, and how fresh an entry is a subagent's own. */
+const SELF_ASKED = /(^|[\s;&|(])vitrine\s+session\s+(sleep|archive|stop)\b/;
+const SELF_FRESH_MS = 60_000;
+
+/** A subagent asked for its session's end, which only the main conversation does: taken back. */
+function selfFromSubagent(sid: string, data: Data): string | null {
+  if (data.tool_name !== 'Bash' || !str(data.agent_id)) return null;
+  const input = data.tool_input;
+  const command = input && typeof input === 'object' ? (input as Data).command : null;
+  if (typeof command !== 'string' || !SELF_ASKED.test(command)) return null;
+  try {
+    const entry = openSelfOf(open(), sid);
+    if (!entry || Date.now() - entry.createdAt > SELF_FRESH_MS) return null;
+    if (!dropSelf(open(), sid, 'vitrine', 'session')) return null;
+    return 'Vitrine: taken back. A subagent does not put its session to sleep or archive it; only the main conversation asks for that.';
+  } catch (error) {
+    logError('self-control', error);
     return null;
   }
 }
@@ -584,6 +626,7 @@ async function prompt(data: Data): Promise<string | null> {
     todoNews(sid),
     iconNews(sid, { prompt: str(data.prompt) ?? '' }),
     wakeNews(sid, str(data.prompt) ?? ''),
+    selfDropped(sid, str(data.prompt) ?? ''),
     await correctionNews(sid, str(data.prompt) ?? '', said),
     await settleNews(sid, str(data.prompt) ?? '', said),
   );
@@ -653,6 +696,7 @@ async function postTool(data: Data): Promise<string | null> {
     fresh.length > 0 ? reminder(fresh) : null,
     pullRequestSaid(sid, data),
     sectionsAfterPullRequest(sid, data),
+    selfFromSubagent(sid, data),
     str(data.agent_id) ? null : iconNews(sid, goalSet(data) ? 'goal' : 'tool'),
     str(data.agent_id) ? null : wakeSpend(sid),
   ]

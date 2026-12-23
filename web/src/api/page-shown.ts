@@ -2,7 +2,7 @@
 // when it shows (docs/web.md, "On a phone"; the rule in lib/reconnect.ts). Every stream the page
 // holds open registers here: the live updates (api/live.ts, which also asks again for what was
 // missed), a chat's live state (api/chat.ts) and a terminal's WebSocket (features/terminal/
-// terminal-view.tsx). A desk's page registers the same and nothing ever happens to it.
+// terminal-view.tsx). A desk's page registers the same and keeps its streams.
 import { isPairedDevice } from '@/features/remote/caller';
 import { type PageSight, type ReconnectState, reconnectStep, STREAMS_OPEN } from '@/lib/reconnect';
 
@@ -13,6 +13,8 @@ export interface HeldStream {
   open(): void;
   /** Asks once for what was missed while closed. */
   refetch?(): void;
+  /** Tries now if it waits between two tries. */
+  hurry?(): void;
 }
 
 const held = new Set<HeldStream>();
@@ -26,7 +28,8 @@ function sight(next: PageSight): void {
     for (const stream of [...held]) {
       if (action === 'close') stream.close();
       else if (action === 'reopen') stream.open();
-      else stream.refetch?.();
+      else if (action === 'refetch') stream.refetch?.();
+      else stream.hurry?.();
     }
   }
 }
@@ -39,6 +42,7 @@ function listen(): void {
   );
   window.addEventListener('pagehide', () => sight('hidden'));
   window.addEventListener('pageshow', () => sight('shown'));
+  window.addEventListener('online', () => sight('online'));
 }
 
 /** Holds a stream to the rule until the returned function lets it go. */

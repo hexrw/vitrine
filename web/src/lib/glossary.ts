@@ -113,6 +113,7 @@ export const ARCHIVED = {
     untouched: (days: number) => `Archived after ${days} days untouched`,
     untouchedLong: 'Archived after a long time untouched',
     gone: 'Archived: its temporary folder is gone',
+    self: 'Archived itself',
   },
   /** Why, then when: "Archived by you, 3 Dec, 1:20 PM". */
   when: (why: string, at: string) => `${why}, ${at}`,

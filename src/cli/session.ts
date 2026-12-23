@@ -23,6 +23,7 @@ import {
 } from '../core/hosted.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
 import { localUrl } from '../core/paths.ts';
+import { withSelfReasons } from '../core/self-control.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
@@ -61,6 +62,7 @@ import type {
 } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { lastSaid, sdkSeen } from './hosted-status.ts';
+import { askForSelf, cancelSelf, isOwn, SELF_FLAGS, statusSelf } from './self-control.ts';
 
 const ID_ARG = {
   name: 'id',
@@ -177,6 +179,7 @@ function endedLine(s: HostedSession): string {
   if (s.state === 'sleeping') {
     if (s.sleptWhy === 'idle') return 'sleeping (idle)';
     if (s.sleptWhy === 'archived') return 'sleeping (archived)';
+    if (s.sleptWhy === 'asked') return 'sleeping (asked for it)';
     return s.state;
   }
   if (s.exitReason === 'stopped') return `${s.state} (stopped)`;
@@ -208,7 +211,7 @@ async function listCommand(input: Input): Promise<void> {
   let sessions: HostedSession[];
   let up = true;
   try {
-    sessions = withLifecycle(db, await call('list', {})).map(withSdkStatus);
+    sessions = withSelfReasons(db, withLifecycle(db, await call('list', {})).map(withSdkStatus));
   } catch (error) {
     if (!(error instanceof DaemonUnavailable)) throw error;
     up = false;
@@ -273,14 +276,47 @@ async function listCommand(input: Input): Promise<void> {
 
 /**
  * Archives sessions (stopping those that run, gently: they sleep) or brings them back. Works on
- * the records alone when no daemon runs, since then nothing runs.
+ * the records alone when no daemon runs, since then nothing runs. The session that runs the
+ * command, named or with no id, is archived once its turn has ended (self-control.ts).
  */
 async function archiveCommand(input: Input, archived: boolean): Promise<void> {
   const db = open();
   const refs = input.strs('id');
-  const ids = refs.map((ref) => resolveRow(db, ref).id);
-  await archiveSessions(db, ids, archived);
-  for (const id of ids) console.log(`${archived ? 'archived' : 'brought back'} ${short(id)}`);
+  if (!archived) {
+    const ids = refs.map((ref) => resolveRow(db, ref).id);
+    await archiveSessions(db, ids, false);
+    for (const id of ids) console.log(`brought back ${short(id)}`);
+    return;
+  }
+  if (input.flag('cancel')) return cancelSelf(db, input);
+  if (input.flag('status')) return statusSelf(db, input);
+  const rows = refs.map((ref) => resolveRow(db, ref));
+  const others = rows.filter((row) => !isOwn(row));
+  if (others.length === 0) return askForSelf(db, input, 'archive');
+  // --why never archives another session: the allow rule for it (src/hooks/settings.ts) lets a
+  // session run that form with no permission prompt.
+  for (const flag of ['why', 'anyway']) {
+    if (input.str(flag) !== undefined || input.flag(flag)) {
+      die(`--${flag} is for a session archiving itself; leave the ids out`);
+    }
+  }
+  if (others.length < rows.length) {
+    die(
+      'one of these is the session that runs this: it archives itself on its own, with ' +
+        'vitrine session archive --why "<what was finished>" and no ids',
+    );
+  }
+  const ids = others.map((row) => row.id);
+  await archiveSessions(db, ids, true);
+  for (const id of ids) console.log(`archived ${short(id)}`);
+}
+
+/** The session that runs it goes to sleep once its turn has ended (self-control.ts). */
+function sleepCommand(input: Input): void {
+  const db = open();
+  if (input.flag('cancel')) cancelSelf(db, input);
+  else if (input.flag('status')) statusSelf(db, input);
+  else askForSelf(db, input, 'sleep');
 }
 
 // --------------------------------------------------------------------- new
@@ -777,7 +813,10 @@ async function readCommand(input: Input): Promise<void> {
 }
 
 async function stopCommand(input: Input): Promise<void> {
-  const row = resolveRow(open(), input.str('id'));
+  const db = open();
+  const row = resolveRow(db, input.str('id'));
+  // Its own terminal: stopped now, the command would end with it in the middle of its turn.
+  if (isOwn(row)) return askForSelf(db, input, 'sleep');
   const running = row.state === 'running';
   const session = await daemon(() => call('stop', { id: row.id }));
   // Asked to stop, it stopped: the code Claude Code ends with when hung up (129) is no news.
@@ -1163,9 +1202,31 @@ export const SESSION: CommandSpec[] = [
     details: [
       'Prints "stopped" once it has ended. The record keeps how its last process ended: ' +
         'stopped when asked to, or the exit code of one that ended on its own (session list).',
+      'Given its own id, a session goes to sleep once its turn has ended, as with session sleep.',
     ],
     args: [ID_ARG],
     run: stopCommand,
+  },
+  {
+    name: 'session sleep',
+    group: 'sessions',
+    summary: 'Put this session itself to sleep once its turn has ended; opening it resumes it',
+    details: [
+      'For a session Vitrine runs, when the person tells it to go to sleep, never on its own ' +
+        'judgment and not from a subagent. Nothing happens at once: end the turn, and Vitrine ' +
+        'then closes its terminal (or its Agent SDK process) and what it runs in the background. ' +
+        'Its questions stay open and its wake-ups still wake it; a scheduled compaction goes first. ' +
+        'When a new prompt comes before that, the session is not put to sleep and the request is ' +
+        'dropped: the newer word wins.',
+      'Another session: vitrine session stop ID. The setting sessionSelfControl turns it off.',
+      'Exit status: 0 scheduled, 2 the setting is off, 3 not a session Vitrine runs, 1 anything else.',
+    ],
+    options: [
+      { name: 'why', type: 'string', metavar: 'TEXT', help: 'one line on why (optional)' },
+      ...SELF_FLAGS,
+    ],
+    examples: ['vitrine session sleep', 'vitrine session sleep --cancel'],
+    run: sleepCommand,
   },
   {
     name: 'session switch',
@@ -1206,12 +1267,45 @@ export const SESSION: CommandSpec[] = [
   {
     name: 'session archive',
     group: 'sessions',
-    summary: 'Archive sessions: out of the list and the board, put to sleep when running',
+    summary:
+      'Archive sessions, or with no id this one: out of the list and the board, put to sleep',
     details: [
-      'Nothing is deleted. Opening one in the browser, or session unarchive, brings it back. ' +
-        'session list --archived lists them.',
+      'Nothing is deleted. Bring back in the browser, or session unarchive, brings one back. ' +
+        'session list --archived lists them. Archiving drops the open questions and action items ' +
+        'the session has for the owner (they stay readable, and can be reopened) and cancels its ' +
+        'wake-ups.',
+      'With no id, or its own, a session archives itself, when the person tells it to wrap up and ' +
+        'archive, never on its own judgment and not from a subagent: finish and record the work, ' +
+        'run it with --why first and no ids, end the turn. (That form and session sleep are the ' +
+        'ones the installed allow rules let a session run without a permission prompt.) ' +
+        'It is archived once the turn has ended, and the owner ' +
+        'gets one notification with the why. When a new prompt comes before that, it is not ' +
+        'archived and the request is dropped: the newer word wins.',
+      'Refused for itself while a question waits for the owner (--anyway passes that), a wake-up ' +
+        'is pending or a compaction is scheduled, and while the setting sessionSelfControl is off. ' +
+        'Exit status then: 2 the setting is off, 3 not a session Vitrine runs, 1 anything else.',
     ],
-    args: [{ name: 'id', count: '+', help: 'session ids (or their first characters)' }],
+    args: [
+      {
+        name: 'id',
+        count: '*',
+        help: 'session ids (or their first characters); none: this session itself',
+      },
+    ],
+    options: [
+      {
+        name: 'why',
+        type: 'string',
+        metavar: 'TEXT',
+        help: 'for itself, required, refused with other ids: what was finished, in one line',
+      },
+      { name: 'anyway', type: 'boolean', help: 'for itself: even with questions open' },
+      ...SELF_FLAGS,
+    ],
+    examples: [
+      'vitrine session archive --why "Coupon form shipped, pull request merged"',
+      'vitrine session archive 3f2a 9c1d',
+    ],
     run: (input) => archiveCommand(input, true),
   },
   {

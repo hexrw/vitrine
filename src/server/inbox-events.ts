@@ -295,6 +295,28 @@ export function noteLifecycle(
   return n;
 }
 
+/** A session archived itself (src/server/self-control.ts): one notification, with its why. */
+export function noteSelfArchived(
+  db: Db,
+  hostedId: string,
+  sessionId: string,
+  why: string | null,
+  now = Date.now(),
+): boolean {
+  return raised(
+    raise(
+      db,
+      {
+        kind: 'archived',
+        title: `${namesOf(db, [hostedId])[0] ?? 'A session'} archived itself`,
+        body: `${why ? `${why}\n` : ''}Nothing is deleted: Bring back is on its page.`,
+        about: { type: 'session', id: sessionId },
+      },
+      { now },
+    ),
+  );
+}
+
 type PluginFacts = Pick<
   PluginSummary,
   'id' | 'name' | 'displayName' | 'version' | 'update' | 'installs'

@@ -252,3 +252,44 @@ describe('oneLine', () => {
     expect(oneLine('abcdefghij', 5)).toBe('abcd…');
   });
 });
+
+describe('decisions, findings and what was left out', () => {
+  const lead = (...marks: ('choice' | 'finding' | 'left' | 'finding-left')[]) => {
+    const [step, ...others] = storyOf({
+      records: marks.map((mark, i) =>
+        record({
+          kind: 'decision',
+          state: 'made',
+          createdAt: i + 1,
+          ...(mark.startsWith('finding') ? { finding: true } : {}),
+          ...(mark.endsWith('left') ? { outOfScope: true } : {}),
+        }),
+      ),
+    });
+    // One step, however they are mixed.
+    expect(others).toEqual([]);
+    return step && stepLine(step).lead;
+  };
+
+  test('one alone is named by what it is', () => {
+    expect(lead('choice')).toBe('Decided');
+    expect(lead('finding')).toBe('Found');
+    expect(lead('left')).toBe('Left out');
+    // Left out counts as that, a checked fact or not.
+    expect(lead('finding-left')).toBe('Left out');
+  });
+
+  test('several of one kind are counted by its name', () => {
+    expect(lead('choice', 'choice')).toBe('Made 2 decisions');
+    expect(lead('finding', 'finding', 'finding')).toBe('Recorded 3 findings');
+    expect(lead('left', 'left')).toBe('Left 2 things out');
+  });
+
+  test('mixed, each is counted apart, the decisions first, singular and plural', () => {
+    expect(lead('finding', 'choice', 'choice', 'left', 'choice', 'finding')).toBe(
+      '3 decisions, 2 findings, 1 thing left out',
+    );
+    expect(lead('left', 'finding')).toBe('1 finding, 1 thing left out');
+    expect(lead('choice', 'left', 'left')).toBe('1 decision, 2 things left out');
+  });
+});

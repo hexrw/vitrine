@@ -35,6 +35,7 @@ import {
 import { useEffect, useState } from 'react';
 import { addOlder, type HeldConversation, mergeConversation } from '@/lib/conversation';
 import { api, jsonBody } from './client';
+import { eventStream } from './event-stream';
 import { hostedApi } from './hosted';
 import { holdStream } from './page-shown';
 
@@ -107,11 +108,12 @@ export const findInConversation = (id: string, q: string, before: number | null)
 export const readAround = (id: string, end: number) =>
   api<ConversationResponse>(`${conversationPath(id)}?before=${end}`);
 
-/** A file attached in the prompt box, kept by the server for the prompt's @path. */
-export const attachFile = (hostedId: string, file: File) =>
+/** A file attached in the prompt box, kept by the server for the prompt's @path; `signal` stops it. */
+export const attachFile = (hostedId: string, file: File, signal: AbortSignal) =>
   hostedApi<ChatAttachment>(`/${enc(hostedId)}/chat/attachments`, {
     method: 'POST',
     body: file,
+    signal,
     headers: { 'X-Vitrine-Name': enc(file.name) },
   });
 
@@ -138,30 +140,26 @@ export function useChatLive(id: string | null, on = true): ChatLiveState | null 
   const [state, setState] = useState<ChatLiveState | null>(null);
   useEffect(() => {
     if (!id || !on) return;
-    let source: EventSource | null = null;
-    const onLive = (event: MessageEvent) => {
-      try {
-        setState(JSON.parse(String(event.data)) as ChatLiveState);
-      } catch {
-        // a broken event: the next one says it all again
-      }
-    };
-    const connect = () => {
-      if (source) return;
-      source = new EventSource(`/api/sessions/${enc(id)}/chat/events`);
-      source.addEventListener('live', onLive);
-    };
-    const disconnect = () => {
-      source?.removeEventListener('live', onLive);
-      source?.close();
-      source = null;
-    };
-    connect();
+    // Each open of the stream sends the state now, so nothing is missed after a gap.
+    const stream = eventStream(`/api/sessions/${enc(id)}/chat/events`, 'live', {
+      onEvent: (event) => {
+        try {
+          setState(JSON.parse(String(event.data)) as ChatLiveState);
+        } catch {
+          // a broken event: the next one says it all again
+        }
+      },
+    });
+    stream.open();
     // A remote client's page lets it go while hidden and opens it again as it shows (page-shown.ts).
-    const release = holdStream({ close: disconnect, open: connect });
+    const release = holdStream({
+      close: () => stream.close(),
+      open: () => stream.open(),
+      hurry: () => stream.hurry(),
+    });
     return () => {
       release();
-      disconnect();
+      stream.close();
     };
   }, [id, on]);
   return state?.sessionId === id ? state : null;

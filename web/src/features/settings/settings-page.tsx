@@ -442,6 +442,7 @@ const PLACED = new Set<string>([
   'sessionRestartWithinHours',
   'sessionContinueAfterRestart',
   'sessionArchiveAfterDays',
+  'sessionSelfControl',
   'trashRetentionDays',
   'videoRetentionDays',
   'todoExpiryDays',
@@ -1068,6 +1069,7 @@ function Groups({
         )}
         <Setting ctx={ctx} setting="sessionSleepAfterHours" />
         <Setting ctx={ctx} setting="sessionArchiveAfterDays" />
+        <Setting ctx={ctx} setting="sessionSelfControl" />
         <Setting ctx={ctx} setting="sessionEagerResume" />
         <Setting ctx={ctx} setting="sessionRestartWithinHours" />
         <Setting ctx={ctx} setting="sessionContinueAfterRestart" />
