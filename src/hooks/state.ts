@@ -47,6 +47,10 @@ export function claim(sid: string, name: string, content = ''): boolean {
   }
 }
 
+/** Where a session's state of that name is kept; null for an id that names no folder. */
+export const stateFile = (sid: string, name: string): string | null =>
+  usable(sid) ? join(sessionDir(sid), name) : null;
+
 export function readState(sid: string, name: string): string | null {
   if (!usable(sid)) return null;
   try {

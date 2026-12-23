@@ -1,23 +1,50 @@
 // What every live session is doing now (GET /api/calls/now), for the now line and the browser
-// mark. One page-level poller asks every few seconds while the page shows a live session; rows,
-// cards and bars only read what it holds. Loads with the board: keep it small.
+// mark. One page-level poller asks: every few seconds while a session the page shows works, seldom
+// while they only stand open (lib/now.ts); rows, cards and bars only read what it holds. Loads with
+// the board: keep it small.
 import type { SessionNow, SessionsNowResponse } from '@shared/types';
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import { nowWords, usingBrowser } from '@/lib/now';
+import { useEffect, useRef } from 'react';
+import {
+  NOW_MS,
+  nowPeriod,
+  nowStamp,
+  nowWords,
+  type RunningSession,
+  usingBrowser,
+} from '@/lib/now';
 import { api } from './client';
-
-const POLL_MS = 3000;
 
 export const nowQuery = queryOptions({
   queryKey: ['calls-now'],
   queryFn: ({ signal }) => api<SessionsNowResponse>('/api/calls/now', { signal }),
-  staleTime: POLL_MS - 500,
+  staleTime: NOW_MS - 500,
   retry: false,
 });
 
-/** Asks every few seconds while `on` (the page shows a live session) and the tab is in view. */
+/** Asks every few seconds while `on` (a session the page shows works) and the tab is in view. */
 export function useNowPoller(on: boolean): void {
-  useQuery({ ...nowQuery, enabled: on, refetchInterval: on ? POLL_MS : false });
+  useQuery({ ...nowQuery, enabled: on, refetchInterval: on ? NOW_MS : false });
+}
+
+/**
+ * The same for the sessions that run here, working or not: as often while one works, seldom while
+ * none does, and at once when one's status or an idle one's transcript changed.
+ */
+export function useRunningPoller(running: readonly RunningSession[]): void {
+  const on = running.length > 0;
+  const { refetch } = useQuery({
+    ...nowQuery,
+    enabled: on,
+    refetchInterval: (query) => (on ? nowPeriod(running, query.state.data) : false),
+  });
+  const stamp = nowStamp(running);
+  const asked = useRef(stamp);
+  useEffect(() => {
+    if (asked.current === stamp) return;
+    asked.current = stamp;
+    if (on) void refetch({ cancelRefetch: false });
+  }, [stamp, on, refetch]);
 }
 
 export interface Doing {

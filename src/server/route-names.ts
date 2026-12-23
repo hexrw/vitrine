@@ -1,11 +1,25 @@
 // A request's route by its registered pattern (`GET /api/sessions/:id`), for the server's own
 // measuring (src/server/load-log.ts). A name is only ever a pattern of the list it was made from:
-// what a path holds (an id, a title, a folder) is never in one, nor is a query.
+// what a path holds (an id, a title, a folder) is never in one, nor is a query. What the app's three
+// catch-alls answer goes by what it is, in the fixed words below: one name for all of them said
+// nothing about who asks.
 
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 
 /** A path no registered pattern matches, or a request before the routes were given. */
 export const UNNAMED = 'other';
+
+/** A file of the built UI: its scripts, styles and icons, a hundred or so for a page's first load. */
+const ASSET = 'static asset';
+/** Any other address outside the API: the UI's one page (`sendUi`, src/server/app.ts). */
+const PAGE = 'page';
+/** What the catch-alls answer, but the UI's own. */
+const CATCH_ALLS: Readonly<Record<string, string>> = {
+  '/api/*': 'unmatched /api',
+  '/files/*': 'attachment',
+};
+/** The build's folder, and the few files beside it: the icons and the manifest. */
+const ASSET_PATH = /^\/(assets\/|[^/]+\.(css|ico|js|json|png|svg|txt|webmanifest)$)/;
 
 export class RouteNames {
   /** The patterns without a parameter. */
@@ -42,6 +56,9 @@ export class RouteNames {
       );
       if (fits) return pattern;
     }
-    return this.#below.find(({ start }) => path.startsWith(start))?.pattern ?? UNNAMED;
+    const pattern = this.#below.find(({ start }) => path.startsWith(start))?.pattern;
+    if (pattern === undefined) return UNNAMED;
+    if (pattern === '/*') return ASSET_PATH.test(path) ? ASSET : PAGE;
+    return CATCH_ALLS[pattern] ?? pattern;
   }
 }

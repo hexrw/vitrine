@@ -31,6 +31,7 @@ import {
   isNull,
   lt,
   max,
+  ne,
   or,
 } from 'drizzle-orm';
 import {
@@ -995,6 +996,29 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
       };
     })
     .sort((a, b) => activity(b) - activity(a));
+}
+
+/**
+ * The files listSessions reads beside the store: the transcripts of the sessions that run or ran
+ * lately, whose unread end may hold a newer cache mark.
+ */
+export function listSessionsFiles(db: Db, now = Date.now()): string[] {
+  return db
+    .select({ path: t.transcripts.path })
+    .from(t.transcripts)
+    .innerJoin(t.sessions, eq(t.sessions.id, t.transcripts.sessionId))
+    .where(
+      and(
+        isNull(t.transcripts.agentId),
+        or(
+          isNull(t.sessions.status),
+          ne(t.sessions.status, 'ended'),
+          gt(t.sessions.updatedAt, now - FRESH_WINDOW_MS),
+        ),
+      ),
+    )
+    .all()
+    .map((r) => r.path);
 }
 
 // ------------------------------------------------------------------ backfill

@@ -23,13 +23,13 @@ import {
 } from '../core/data.ts';
 import { SqliteData } from '../core/data-sqlite.ts';
 import { dayView, MAX_RANGE_DAYS } from '../core/days.ts';
-import { atomic, type Db } from '../core/db.ts';
+import { atomic, type Db, storeVersion } from '../core/db.ts';
 import { needsYou, sessionDecisions } from '../core/decisions.ts';
 import { waitingDialogs } from '../core/dialogs.ts';
 import { sessionDiff, sessionFileDiff } from '../core/diff.ts';
 import { getHosted } from '../core/hosted.ts';
 import { IconSource } from '../core/icon-source.ts';
-import { inboxSummary } from '../core/inbox.ts';
+import { inboxSummary, TOAST_WINDOW_MS } from '../core/inbox.ts';
 import { Indexer, locateTranscript } from '../core/indexer.ts';
 import { claudeDir, HOST, homeDir, webDir } from '../core/paths.ts';
 import { sessionPlan } from '../core/plan.ts';
@@ -131,6 +131,7 @@ import { GateLog, sameOrigin } from './gate.ts';
 import { releaseHeadBody } from './head.ts';
 import { iconRoutes } from './icon-routes.ts';
 import { inboxRoutes } from './inbox-routes.ts';
+import { KeptAnswer } from './kept-answer.ts';
 import type { PlanLimitsService } from './limits.ts';
 import type { LoadLog } from './load-log.ts';
 import { reminderRoutes } from './reminder-routes.ts';
@@ -414,6 +415,8 @@ const NOW_FIELD = /"now":\d+/g;
 export async function versioned(c: Context): Promise<void> {
   if (c.req.method !== 'GET' || c.res.status !== 200 || READS_NOW.test(c.req.path)) return;
   if (!(c.res.headers.get('Content-Type') ?? '').startsWith('application/json')) return;
+  // One kept in memory came with its version (kept-answer.ts).
+  if (c.res.headers.has('ETag')) return;
   const text = await c.res.text();
   const etag = `"${Bun.hash(text.replace(NOW_FIELD, '')).toString(36)}"`;
   const headers = new Headers(c.res.headers);
@@ -521,15 +524,29 @@ export function createApp({
   });
 
   // `?brief=1`: the cards cut to what a phone shows first (src/core/board-brief.ts).
+  // Every change event has each page ask again: unchanged, it comes from memory (kept-answer.ts).
+  const boards = { whole: new KeptAnswer(), brief: new KeptAnswer() };
   app.get('/api/sessions', (c) => {
-    const cards = store.listSessions(db);
-    return c.json({
-      host: HOST,
-      now: Date.now(),
-      sessions: c.req.query('brief') === '1' ? cards.map(briefCard) : cards,
-      projects: allProjectRefs(db),
-      inbox: inboxSummary(db),
-    } satisfies BoardResponse);
+    const brief = c.req.query('brief') === '1';
+    return (brief ? boards.brief : boards.whole).respond(c, {
+      key: storeVersion(db),
+      files: () => store.listSessionsFiles(db),
+      clock: true,
+      build: () => {
+        const cards = store.listSessions(db);
+        const inbox = inboxSummary(db);
+        return {
+          answer: {
+            host: HOST,
+            sessions: brief ? cards.map(briefCard) : cards,
+            projects: allProjectRefs(db),
+            inbox,
+          } satisfies Omit<BoardResponse, 'now'>,
+          // A notification leaves the recent ones with time alone.
+          until: Math.min(...inbox.recent.map((n) => n.latestAt + TOAST_WINDOW_MS)),
+        };
+      },
+    });
   });
 
   app.get('/api/events', (c) => events(c, hub, heartbeatMs));

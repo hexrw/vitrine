@@ -1,7 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 import type { SessionNow } from '@shared/types';
 import { DOING } from './glossary';
-import { BROWSER_QUIET_MS, doingOf, JUST_FINISHED_MS, nowWords, usingBrowser } from './now';
+import {
+  BROWSER_QUIET_MS,
+  doingOf,
+  JUST_FINISHED_MS,
+  NOW_MS,
+  NOW_QUIET_MS,
+  nowPeriod,
+  nowStamp,
+  nowWords,
+  type RunningSession,
+  usingBrowser,
+} from './now';
 
 const T = 1_000_000;
 const now = (over: Partial<SessionNow> = {}, call: Partial<NonNullable<SessionNow['call']>> = {}) =>
@@ -61,5 +72,57 @@ describe('the browser mark', () => {
   test('never without a browser call', () => {
     expect(usingBrowser(now(), T)).toBe(false);
     expect(usingBrowser(undefined, T)).toBe(false);
+  });
+});
+
+describe('how often what the running sessions do is asked', () => {
+  const session = (over: Partial<RunningSession> = {}): RunningSession => ({
+    claudeSessionId: 'one',
+    status: 'idle',
+    context: { at: T },
+    ...over,
+  });
+  const held = (one: SessionNow, at = T) => ({ now: at, sessions: { one } });
+  const over = now({}, { state: 'done', endAt: T - JUST_FINISHED_MS - 1 });
+
+  test('often while one works, and before anything is known', () => {
+    expect(nowPeriod([session()], undefined)).toBe(NOW_MS);
+    expect(nowPeriod([session(), session({ status: 'busy' })], held(over))).toBe(NOW_MS);
+  });
+
+  test('seldom while they only stand open or wait on the owner', () => {
+    expect(nowPeriod([session()], held(over))).toBe(NOW_QUIET_MS);
+    expect(nowPeriod([session({ claudeSessionId: null, status: null })], held(over))).toBe(
+      NOW_QUIET_MS,
+    );
+    // Its open call says "running" for as long as the owner does not answer.
+    expect(nowPeriod([session({ status: 'waiting' })], held(now()))).toBe(NOW_QUIET_MS);
+  });
+
+  test('often until what is shown has faded, and while a subagent goes on', () => {
+    const done = now({}, { state: 'done', endAt: T });
+    expect(nowPeriod([session()], held(done, T + JUST_FINISHED_MS))).toBe(NOW_MS);
+    expect(nowPeriod([session()], held(done, T + JUST_FINISHED_MS + 1))).toBe(NOW_QUIET_MS);
+    const drove = { ...over, browserAt: T };
+    expect(nowPeriod([session()], held(drove, T + BROWSER_QUIET_MS))).toBe(NOW_MS);
+    expect(nowPeriod([session()], held(drove, T + BROWSER_QUIET_MS + 1))).toBe(NOW_QUIET_MS);
+    expect(nowPeriod([session()], held(now({}, { name: 'Agent' })))).toBe(NOW_MS);
+  });
+
+  test("another session's doing, not shown here, does not count", () => {
+    expect(nowPeriod([session({ claudeSessionId: 'two' })], held(now()))).toBe(NOW_QUIET_MS);
+  });
+
+  test("a status, a new session and an idle one's transcript are asked at once; a working one's is not", () => {
+    const stamp = nowStamp([session()]);
+    expect(nowStamp([session()])).toBe(stamp);
+    expect(nowStamp([session({ status: 'busy' })])).not.toBe(stamp);
+    expect(nowStamp([session({ context: { at: T + 1 } })])).not.toBe(stamp);
+    expect(nowStamp([session(), session({ claudeSessionId: 'two' })])).not.toBe(stamp);
+    expect(nowStamp([session({ status: 'busy', context: { at: T + 1 } })])).toBe(
+      nowStamp([session({ status: 'busy' })]),
+    );
+    const two = session({ claudeSessionId: 'two' });
+    expect(nowStamp([session(), two])).toBe(nowStamp([two, session()]));
   });
 });
