@@ -20,7 +20,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { type Context, Hono } from 'hono';
 import { CloneError } from '../core/clone.ts';
 import type { Db } from '../core/db.ts';
-import { recordDeviceAction } from '../core/devices.ts';
+import { recordDeviceAction, recordDeviceOpening } from '../core/devices.ts';
 import { LOOPBACK_NAMES } from '../core/host-names.ts';
 import { findHosted, HostedError, hasTerminal, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
@@ -233,7 +233,10 @@ export interface TerminalBridgeOptions {
   vault?: Vault;
   /** The vault's Vaultwarden accesses (src/core/vault/warden.ts); one on `vault` when not given. */
   warden?: Warden;
-  /** How `vitrine vault`'s routes find the session behind a connection (tests hand their own). */
+  /**
+   * How `vitrine vault`'s routes and remote access's find the session behind a connection (tests
+   * hand their own).
+   */
   vaultFindSession?: FindSession;
   /** What this build's session daemon announces (FEATURES in daemon.ts); tests hand their own. */
   ownFeatures?: readonly string[];
@@ -846,6 +849,7 @@ export class TerminalBridge {
         db,
         gate: remote,
         pairing,
+        findSession: this.#options.vaultFindSession,
         notify: () => this.#options.hub?.notify(),
       });
     }
@@ -1060,13 +1064,10 @@ export class TerminalBridge {
       // A device's terminal, its most powerful write, is in its record as it opens (serve.ts
       // records its other writes, which answer there; an upgrade answers nothing).
       try {
-        recordDeviceAction(this.#options.db, {
+        recordDeviceOpening(this.#options.db, {
           deviceId: device,
-          at: Date.now(),
-          method: 'WS',
-          path: `${HOSTED_PREFIX}/${ws.data.session}/terminal`,
           sessionId: ws.data.session,
-          status: 101,
+          view: 'terminal',
         });
       } catch (error) {
         console.error(error);

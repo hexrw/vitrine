@@ -249,10 +249,12 @@ async function runSessionChanges(ctx: MasterContext, args: { id: string }) {
 
 // ------------------------------------------------------------ waiting_on_me
 
-const REQUEST_CARD: Record<ChatRequest['kind'], MasterCardKind> = {
+const REQUEST_CARD: Record<ChatRequest['kind'], MasterCardKind | null> = {
   permission: 'answer_permission',
   plan: 'answer_plan',
   question: 'answer_question',
+  // An MCP server's question: the owner answers it on its own card.
+  elicitation: null,
 };
 
 /** What a held request asks, as the session put it. */
@@ -260,6 +262,9 @@ function asksOf(r: ChatRequest): string {
   if (r.kind === 'plan') return clip(redact((r.plan ?? '').trim()), ASKS_CHARS);
   if (r.kind === 'question') {
     return clip(redact((r.questions ?? []).map((q) => q.question).join(' / ')), ASKS_CHARS);
+  }
+  if (r.kind === 'elicitation') {
+    return clip(redact(oneLine(`${r.tool}: ${r.elicitation?.message ?? ''}`)), ASKS_CHARS);
   }
   return clip(
     redact(oneLine(`${r.tool}: ${r.target ?? ''}${r.detail ? ` (${r.detail})` : ''}`)),

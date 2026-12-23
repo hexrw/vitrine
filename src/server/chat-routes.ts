@@ -155,10 +155,13 @@ export const NOW_NEEDS_SDK =
 export const QUEUE_NEEDS_SDK =
   'Only a session through the Agent SDK can give a queued message back; this one runs in a terminal.';
 
+/** The chat's event stream of a session, by its path. */
+export const isChatStream = (path: string): boolean =>
+  /^\/api\/sessions\/[^/]+\/chat\/events$/.test(path);
+
 /** Requests that stay open: the server must not time them out (serve.ts). */
 export const longRequest = (path: string): boolean =>
-  path === `${HOOKS_PREFIX}PermissionRequest` ||
-  /^\/api\/sessions\/[^/]+\/chat\/events$/.test(path);
+  path === `${HOOKS_PREFIX}PermissionRequest` || isChatStream(path);
 
 /** The session's transcript: its folder from Claude's live file, else the board's, else any. */
 const locator = (db: Db, id: string) => () =>

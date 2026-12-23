@@ -12,12 +12,25 @@
 // title, capped, without control characters, and never rendered as HTML or Markdown. What a
 // notification is about is stored as a type and an id the server looked up; its link is built
 // here when it is read, never taken from the request.
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notInArray,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import {
   INBOX_PAGES,
   INBOX_SEVERITIES,
   inboxKind,
   isInboxPage,
+  OWNER_KINDS,
   SENT_KINDS,
   togetherTitle,
 } from '../shared/inbox-kinds.ts';
@@ -342,8 +355,9 @@ export interface RaiseResult {
   sessionId: string | null;
 }
 
-/** Whether the owner muted the kind. */
+/** Whether the owner muted the kind; one only the owner clears never is. */
 export function isMuted(db: Db, kind: string): boolean {
+  if (OWNER_KINDS.includes(kind)) return false;
   return (getSettings(db).inboxMuted ?? []).includes(kind);
 }
 
@@ -352,7 +366,7 @@ export function isMuted(db: Db, kind: string): boolean {
 /** What a notice that stands for several names at most, a line each; the rest are counted. */
 const TOGETHER_NAMED = 8;
 /** Kinds that always stand alone: each is something the owner must see by itself. */
-const ALONE: ReadonlySet<string> = new Set(['remote-device', 'vault']);
+const ALONE: ReadonlySet<string> = new Set([...OWNER_KINDS, 'remote-device', 'vault']);
 
 interface Together {
   key: string;
@@ -749,12 +763,31 @@ export interface InboxChange {
   sessions: string[];
 }
 
-/** Marks these read (or unread again). */
+/** What a mark not made by the owner on the page leaves alone (InboxKindInfo.ownerOnly). */
+const markable = (byOwner: boolean) =>
+  byOwner ? undefined : notInArray(t.notifications.kind, [...OWNER_KINDS]);
+
+/** Whether any of these is of a kind only the owner clears. */
+export function anyOwnerOnly(db: Db, ids: readonly string[]): boolean {
+  return (
+    ids.length > 0 &&
+    db
+      .select({ id: t.notifications.id })
+      .from(t.notifications)
+      .where(
+        and(inArray(t.notifications.id, [...ids]), inArray(t.notifications.kind, [...OWNER_KINDS])),
+      )
+      .get() !== undefined
+  );
+}
+
+/** Marks these read (or unread again). `byOwner`: on the page, which the owner-only kinds take. */
 export function markRead(
   db: Db,
   ids: readonly string[],
   read: boolean,
   now = Date.now(),
+  byOwner = false,
 ): InboxChange {
   if (ids.length === 0) return { changed: 0, sessions: [] };
   return atomic(db, () => {
@@ -764,6 +797,7 @@ export function markRead(
       .where(
         and(
           inArray(t.notifications.id, [...ids]),
+          markable(byOwner),
           read ? isNull(t.notifications.readAt) : isNotNull(t.notifications.readAt),
         ),
       )
@@ -773,8 +807,16 @@ export function markRead(
   });
 }
 
-/** Dismisses these, or (`ids` null) every read one; a dismissed one is read too. */
-export function dismiss(db: Db, ids: readonly string[] | null, now = Date.now()): InboxChange {
+/**
+ * Dismisses these, or (`ids` null) every read one; a dismissed one is read too. `byOwner`: on the
+ * page, which the owner-only kinds take.
+ */
+export function dismiss(
+  db: Db,
+  ids: readonly string[] | null,
+  now = Date.now(),
+  byOwner = false,
+): InboxChange {
   return atomic(db, () => {
     const which =
       ids === null
@@ -783,7 +825,7 @@ export function dismiss(db: Db, ids: readonly string[] | null, now = Date.now())
     const chosen = db
       .select({ id: t.notifications.id })
       .from(t.notifications)
-      .where(which)
+      .where(and(which, markable(byOwner)))
       .all()
       .map((r) => r.id);
     if (chosen.length === 0) return { changed: 0, sessions: [] };
@@ -834,14 +876,14 @@ export function marksOf(db: Db, ids: readonly string[]): InboxMarks[] {
 }
 
 /** Puts marks back as they were (the helper's Undo); those of notifications gone stay gone. */
-export function restoreMarks(db: Db, marks: readonly InboxMarks[]): InboxChange {
+export function restoreMarks(db: Db, marks: readonly InboxMarks[], byOwner = false): InboxChange {
   return atomic(db, () => {
     let changed = 0;
     for (const m of marks) {
       changed += db
         .update(t.notifications)
         .set({ readAt: m.readAt, dismissedAt: m.dismissedAt })
-        .where(eq(t.notifications.id, m.id))
+        .where(and(eq(t.notifications.id, m.id), markable(byOwner)))
         .returning({ id: t.notifications.id })
         .all().length;
     }

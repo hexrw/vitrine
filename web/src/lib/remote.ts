@@ -1,6 +1,6 @@
 // Remote access's logic for the pages (docs/remote.md): what the switch's state says, the pairing
 // code as shown and its countdown, a typed code tidied, and whether the page asks who it is.
-import type { RemoteDevice, RemoteStatusResponse } from '@shared/types';
+import type { RemoteCodeState, RemoteDevice, RemoteStatusResponse } from '@shared/types';
 import { REMOTE } from './glossary-remote';
 
 /**
@@ -35,9 +35,22 @@ export function countdown(expiresAt: number, now: number): string | null {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-/** The switch's line under its name: on, off, or why it cannot go on. */
+/**
+ * What a shown code has seen: how many wrong codes were typed while it was live. Nothing for no
+ * wrong try, an older server, or another code (one shown on another page).
+ */
+export function codeTries(
+  state: RemoteCodeState | null | undefined,
+  shown: { expiresAt: number },
+): string | null {
+  if (!state || state.expiresAt !== shown.expiresAt || state.wrongTries === 0) return null;
+  return REMOTE.wrongTries(state.wrongTries);
+}
+
+/** The switch's line under its name: on, off, or waiting to go on again after a start. */
 export function switchLine(status: RemoteStatusResponse): string {
   if (status.on) return REMOTE.switchOn;
+  if (status.waiting) return REMOTE.switchWaiting(status.way);
   return REMOTE.switchOff;
 }
 
@@ -54,7 +67,10 @@ export function wayLine(status: RemoteStatusResponse): string {
 export const needsWarning = (status: RemoteStatusResponse): boolean =>
   !status.on && status.warnCertificates;
 
-/** A device's state in a few words: revoked, expired, or when it was seen. */
+/** A device unused this long is let in no more (DEVICE_IDLE_DAYS, src/core/devices.ts). */
+const IDLE_MS = 30 * 86_400_000;
+
+/** A device's state in a few words: revoked, expired, or when it was seen and until when it is let in. */
 export function deviceLine(
   device: RemoteDevice,
   now: number,
@@ -62,9 +78,23 @@ export function deviceLine(
 ): string {
   const paired = REMOTE.pairedOn(when(device.pairedAt));
   if (device.revokedAt !== null) return `${paired}, ${REMOTE.revoked(when(device.revokedAt))}`;
-  if (now >= device.expiresAt) return `${paired}, ${REMOTE.expired}`;
+  // Which of the two limits comes first: 30 days unused, or 90 days since it was paired.
+  const unused = device.expiresAt - (device.lastSeenAt ?? device.pairedAt) >= IDLE_MS;
+  if (now >= device.expiresAt) {
+    return `${paired}, ${unused ? REMOTE.expired : REMOTE.tooOld}`;
+  }
   const seen = device.lastSeenAt === null ? REMOTE.neverSeen : REMOTE.seen(when(device.lastSeenAt));
-  return `${paired}, ${seen}`;
+  const ends = when(device.expiresAt);
+  return `${paired}, ${seen}, ${unused ? REMOTE.untilUnused(ends) : REMOTE.until(ends)}`;
+}
+
+/** The session a device opened last, and when; null when none, or from an older server. */
+export function openedLine(
+  device: Pick<RemoteDevice, 'opened'>,
+  when: (ms: number) => string,
+): string | null {
+  const last = device.opened?.[0];
+  return last ? REMOTE.lastOpened(last.title, when(last.at)) : null;
 }
 
 /**

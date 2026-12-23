@@ -13,6 +13,7 @@ import type {
   ChatPromptRequest,
   HostedSessionCreate,
   HostedSessionResponse,
+  HostedSessionsResponse,
   ProjectsResponse,
   SdkSendRequest,
   StartOptionsResponse,
@@ -173,6 +174,20 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     await page.goto(`/sessions/${id}?pane=terminal`);
     await expect(panel.locator('[data-sdk-continue]')).toBeVisible();
     await expect(box).toHaveAttribute('placeholder', 'Sleeping: sending wakes it');
+    // The owner stopped it: it has ended, and the line is for one Vitrine put to sleep, as this one
+    // then is by the list the page reads (tests/lifecycle.test.ts puts one to sleep).
+    const asleep = chat.locator('[data-chat-asleep]');
+    await expect(asleep).toHaveCount(0);
+    await page.route('**/api/hosted-sessions', async (route) => {
+      const asked = { ...route.request().headers(), 'sec-fetch-site': 'same-origin' };
+      const answer = await route.fetch({ headers: asked });
+      const list = (await answer.json()) as HostedSessionsResponse;
+      for (const s of list.sessions) if (s.id === id && s.state === 'exited') s.state = 'sleeping';
+      await route.fulfill({ response: answer, json: list });
+    });
+    await page.reload();
+    await expect(asleep).toHaveText('Asleep. Sending a message wakes it.');
+    await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
     await page.waitForTimeout(1000);
     expect((await session())?.state).not.toBe('running');
 
@@ -180,6 +195,7 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     await box.fill('good morning');
     await box.press('Enter');
     await expect(chat.locator('[data-chat-rows]')).toContainText('reply: good morning');
+    await expect(asleep).toHaveCount(0);
     await expect(panel.locator('[data-sdk-continue]')).toHaveCount(0);
 
     await expect(page.locator('[data-terminal]')).toHaveCount(0);
@@ -248,12 +264,17 @@ async function say(page: Page, text: string): Promise<void> {
 test('its header names the permission mode and the model, and changes them', async ({ page }) => {
   await onOwnSession(page, 'sdk-modes', async ({ id }) => {
     await say(page, 'hello');
-    const mode = page.locator('[data-sdk-control="mode"]');
+    // One button for both, whose menu holds the choices of each.
+    const both = page.locator('[data-sdk-controls]');
+    await expect(both).toHaveCount(1);
+    await expect(both).toHaveAccessibleName('Permission mode: Ask first, Model: Haiku 5.5');
+    const mode = both.locator('[data-sdk-control="mode"]');
     await expect(mode).toHaveText('Ask first');
-    await expect(page.locator('[data-sdk-control="model"]')).toHaveText('Haiku 5.5');
-    await mode.click();
+    await expect(both.locator('[data-sdk-control="model"]')).toContainText('Haiku 5.5');
+    await both.click();
     const menu = page.getByRole('menu');
     await expect(menu.getByRole('menuitemcheckbox', { name: /^Ask first/ })).toBeChecked();
+    await expect(menu.getByRole('menuitemcheckbox', { name: 'Haiku' })).toBeChecked();
     await expect(menu.getByText('Bypass permissions', { exact: true })).toHaveCount(0);
     await menu.getByRole('menuitemcheckbox', { name: /^Plan only/ }).click();
     await expect(mode).toHaveText('Plan only');
@@ -305,6 +326,110 @@ test('an image attached goes with the message as an image', async ({ page }) => 
     await expect(chat.locator('[data-chat-rows]')).toContainText(
       'reply: What colour is it? [image]',
     );
+  });
+});
+
+test('the list’s Filters keep the sessions without a terminal', async ({ page }) => {
+  await onOwnSession(page, 'sdk-filter', async ({ id, headers }) => {
+    const { projects } = (await (
+      await page.request.get('/api/projects')
+    ).json()) as ProjectsResponse;
+    const cwd = projects.find((p) => p.name === 'shop')?.roots[0]?.path ?? '';
+    const made = await page.request.post('/api/hosted-sessions', {
+      headers,
+      data: { cwd, title: 'with a terminal', backing: 'terminal' } satisfies HostedSessionCreate,
+    });
+    const other = ((await made.json()) as HostedSessionResponse).session.id;
+    try {
+      await expect(page.locator(`[data-session-row="${other}"]`)).toBeVisible();
+      await page.getByRole('button', { name: 'Filters', exact: true }).click();
+      await page.getByRole('menuitemcheckbox', { name: /^Without a terminal/ }).click();
+      await page.keyboard.press('Escape');
+      await expect(page.locator(`[data-session-row="${other}"]`)).toHaveCount(0);
+      await expect(page.locator(`[data-session-row="${id}"]`)).toBeVisible();
+      await page.getByRole('button', { name: 'Remove the filter Without a terminal' }).click();
+      await expect(page.locator(`[data-session-row="${other}"]`)).toBeVisible();
+    } finally {
+      await page.request.delete(`/api/hosted-sessions/${other}`, { headers });
+    }
+  });
+});
+
+test('an MCP server’s question is a card: its form, no time limit, an address', async ({
+  page,
+}) => {
+  await onOwnSession(page, 'sdk-elicit', async () => {
+    const chat = page.locator('[data-chat-view]');
+    const box = chat.locator('[data-chat-input]');
+    const card = chat.locator('[data-request-card="elicitation"]');
+    const rows = chat.locator('[data-chat-rows]');
+    await box.fill('elicit');
+    await box.press('Enter');
+    await expect(card).toContainText('shop asks you for input');
+    await expect(card).toContainText('Which one goes in the parcel?');
+    // The daemon holds it for the card, so no seconds are counted down.
+    await expect(card.locator('[data-elicit-left]')).toHaveCount(0);
+    const send = card.getByRole('button', { name: 'Send', exact: true });
+    await expect(send).toBeDisabled();
+    await card.getByRole('combobox', { name: 'Size' }).click();
+    await page.getByRole('option', { name: 'Large' }).click();
+    await card.getByRole('textbox', { name: 'How many' }).fill('0');
+    await expect(card).toContainText('At least 1.');
+    await expect(send).toBeDisabled();
+    await card.getByRole('textbox', { name: 'How many' }).fill('2');
+    await send.click();
+    await expect(rows).toContainText(
+      'elicited: {"action":"accept","content":{"size":"Large","count":2}}',
+    );
+    await expect(card).toHaveCount(0);
+
+    await box.fill('elicit url');
+    await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+    await box.press('Enter');
+    await expect(card.getByRole('link')).toHaveAttribute(
+      'href',
+      'https://shop.example.com/sign-in',
+    );
+    await card.getByRole('button', { name: 'Decline' }).click();
+    await expect(rows).toContainText('elicited: {"action":"decline"}');
+  });
+});
+
+test.describe('on a phone', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('an MCP server’s question is a sheet: Later keeps what was written, Send in its footer sends the form', async ({
+    page,
+  }) => {
+    await onOwnSession(page, 'sdk-elicit-phone', async () => {
+      await page.setViewportSize({ width: 393, height: 852 });
+      const chat = page.locator('[data-chat-view]');
+      const line = chat.locator('[data-card-line]');
+      const sheet = page.locator('[data-card-sheet="open"]');
+      await chat.locator('[data-chat-input]').fill('elicit');
+      await chat.getByRole('button', { name: 'Send', exact: true }).tap();
+      // The box keeps the focus, so only the line tells of it.
+      await expect(line).toContainText('shop asks you for input');
+      await line.tap();
+      await expect(sheet).toContainText('Which one goes in the parcel?');
+      await expect(chat.locator('[data-request-card]')).toHaveCount(0);
+      await expect(sheet.locator('[data-elicit-left]')).toHaveCount(0);
+      await sheet.getByRole('combobox', { name: 'Size' }).tap();
+      await page.getByRole('option', { name: 'Small' }).tap();
+      await sheet.getByRole('textbox', { name: 'How many' }).fill('3');
+      await sheet.getByRole('button', { name: 'Later' }).tap();
+      await expect(sheet).toHaveCount(0);
+      await line.tap();
+      await expect(sheet.getByRole('textbox', { name: 'How many' })).toHaveValue('3');
+      const send = sheet.locator('[data-card-footer]').getByRole('button', { name: 'Send' });
+      await expect(send).toBeInViewport();
+      await send.tap();
+      await expect(chat.locator('[data-chat-rows]')).toContainText(
+        'elicited: {"action":"accept","content":{"size":"Small","count":3}}',
+      );
+      await expect(line).toHaveCount(0);
+      await expect(sheet).toHaveCount(0);
+    });
   });
 });
 

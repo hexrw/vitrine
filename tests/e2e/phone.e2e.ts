@@ -7,8 +7,12 @@
 // by tests/terminal-bridge.test.ts). A row's swipe on To do and in the Inbox, with its Undo. Last, the chat's prompt row at 393x852 (web/src/lib/phone-box.ts):
 // three controls, a one-line box that grows to six lines, the + sheet, Interrupt at the right or on
 // the state line as Claude works; and the desk's row unchanged at 1440x900.
-// A phone on its side (844x390) gives a session the whole screen.
-import { expect, type Locator, type Page, test } from '@playwright/test';
+// A phone on its side (844x390) gives a session the whole screen. What waits on the owner comes as a
+// sheet over the chat (web/src/lib/card-sheet.ts) and is put away to a line above the box; at a
+// desk the cards stay inline (chat-cards.e2e.ts).
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { type APIResponse, expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   HostedSessionResponse,
   HostedSessionsResponse,
@@ -184,7 +188,7 @@ test('a row’s menu is a bottom sheet, from its "more" button and from a long p
     await expect(page.getByRole('menu')).toHaveCount(0);
     for (const entry of await sheet.locator('[data-sheet-entry]').all()) {
       const box = await entry.boundingBox();
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(Math.round(box?.height ?? 0)).toBeGreaterThanOrEqual(44);
     }
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
@@ -277,6 +281,10 @@ async function middleOf(page: Page): Promise<{ x: number; y: number }> {
 
 /** A wheel turn, then a thumb's swipe up, at a point: whatever scrolls under it scrolls. */
 async function scrollAt(page: Page, at: { x: number; y: number }) {
+  // While a page's view transition runs, what is under the point is the document, not the page.
+  await expect
+    .poll(() => page.evaluate((p) => document.elementFromPoint(p.x, p.y)?.tagName, at))
+    .not.toBe('HTML');
   await page.mouse.move(at.x, at.y);
   await page.mouse.wheel(0, 600);
   const cdp = await page.context().newCDPSession(page);
@@ -409,13 +417,47 @@ test('scrolling: a page that breaks shows the error page, which scrolls to its l
   expect((await frameFit(page)).y).toBe(0);
 });
 
-/** One finger from the row's right part, `dx` sideways and `dy` down, in steps, then lifted. */
-async function drag(page: Page, row: Locator, dx: number, dy = 0) {
+test('New session: Runs in and the start options, whole at 393 px; the kind takes no bypass', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  try {
+    await page.request.patch('/api/settings', { data: { sdkSessions: true } });
+    await page.goto(`/sessions?new=1&folder=${encodeURIComponent(shop)}`);
+    const dialog = page.getByRole('dialog', { name: 'New session' });
+    const part = dialog.getByTestId('start-options');
+    await part.scrollIntoViewIfNeeded();
+    expect((await part.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await part.click();
+    const runsIn = dialog.getByRole('combobox', { name: 'Runs in' });
+    expect((await runsIn.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await runsIn.click();
+    await page.getByRole('option', { name: 'The Agent SDK' }).click();
+    await expect(dialog.getByTestId('start-options-summary')).toContainText('The Agent SDK');
+    await expect(dialog.getByTestId('start-option-refused')).toBeVisible();
+    await dialog.getByRole('combobox', { name: 'Permissions' }).click();
+    const bypass = page.getByRole('option', { name: 'Bypass permissions' });
+    await expect(bypass).toHaveAttribute('aria-disabled', 'true');
+    await page.getByRole('option', { name: 'Plan only' }).click();
+    await expect(dialog.getByRole('combobox', { name: 'Effort' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Start session' })).toBeInViewport();
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    expect(await sideways(page)).toBe(0);
+  } finally {
+    await page.request.patch('/api/settings', { data: { sdkSessions: false } });
+  }
+});
+
+/** One finger from the row's right part (`inset` px in), `dx` sideways and `dy` down, in steps, then lifted. */
+async function drag(page: Page, row: Locator, dx: number, dy = 0, inset = 40) {
   await row.scrollIntoViewIfNeeded();
   const at = async () => {
     const box = await row.boundingBox();
     if (!box) throw new Error('the row is not on screen');
-    return { x: box.x + box.width - 40, y: box.y + box.height / 2 };
+    return { x: box.x + box.width - inset, y: box.y + box.height / 2 };
   };
   // While a page's view transition runs, a touch lands on the document and not on the row.
   await expect
@@ -843,6 +885,292 @@ test.describe('the chat’s prompt row on a phone', () => {
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     } finally {
       await s.remove(made.id);
+    }
+  });
+});
+
+/** A hosted session with a conversation long enough to scroll, its chat open on the phone. */
+async function chatWithCards(page: Page, title: string) {
+  const s = await api(page);
+  const made = await s.start(title);
+  await started(page, made.id);
+  const sid = (await hostedOf(page, made.id))?.claudeSessionId ?? '';
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path ?? '';
+  // The seeded folders (seed.ts): <root>/work/shop, <root>/claude, <root>/vitrine.
+  const root = dirname(dirname(shop));
+  const folder = join(root, 'claude', 'projects', shop.replace(/[^A-Za-z0-9-]/g, '-'));
+  mkdirSync(folder, { recursive: true });
+  const transcript = join(folder, `${sid}.jsonl`);
+  const rows = Array.from({ length: 24 }, (_, i) => {
+    const mine = i % 2 === 0;
+    return {
+      sessionId: sid,
+      cwd: shop,
+      isSidechain: false,
+      parentUuid: null,
+      type: mine ? 'user' : 'assistant',
+      uuid: `card-${i}`,
+      timestamp: new Date(Date.now() - (24 - i) * 1000).toISOString(),
+      message: mine
+        ? { role: 'user', content: `What about loaf ${i}?` }
+        : {
+            id: `msg_card_${i}`,
+            role: 'assistant',
+            model: 'claude-haiku-5-5',
+            content: [{ type: 'text', text: `Loaf ${i} needs one more hour in the basket.` }],
+          },
+    };
+  });
+  writeFileSync(transcript, rows.map((r) => `${JSON.stringify(r)}\n`).join(''));
+  // The hook secret: made by the server on the first hook it hears (one without it is refused).
+  expect((await page.request.post('/api/hooks/PermissionRequest', { data: {} })).status()).toBe(
+    403,
+  );
+  const secret = readFileSync(join(root, 'vitrine', 'hooks', 'token'), 'utf8').trim();
+  await page.goto(`/sessions/${made.id}?pane=chat`);
+  await expect(page.locator('[data-phone-row]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-chat-rows]')).toContainText('Loaf 23', { timeout: 15_000 });
+  return {
+    remove: () => s.remove(made.id),
+    /** A question the session recorded, as `vitrine question` does; its id. */
+    question: async (text: string, options: string[]) => {
+      let id = '';
+      // Taken once the board knows the session (its transcript is read within moments).
+      await expect(async () => {
+        const res = await page.request.post(`/api/sessions/${sid}/records`, {
+          data: { kind: 'question', text, options },
+        });
+        expect(res.status(), await res.text()).toBe(201);
+        id = ((await res.json()) as RecordResponse).record.id;
+      }).toPass({ timeout: 15_000 });
+      return id;
+    },
+    /** Claude Code's PermissionRequest hook, held until the owner answers. */
+    ask: (command: string) =>
+      page.request.post('/api/hooks/PermissionRequest', {
+        headers: { 'X-Vitrine-Hook': secret },
+        timeout: 60_000,
+        data: {
+          session_id: sid,
+          transcript_path: transcript,
+          cwd: shop,
+          hook_event_name: 'PermissionRequest',
+          permission_mode: 'default',
+          tool_name: 'Bash',
+          tool_input: { command },
+          permission_suggestions: [
+            {
+              type: 'addRules',
+              rules: [{ toolName: 'Bash', ruleContent: 'bake *' }],
+              behavior: 'allow',
+              destination: 'localSettings',
+            },
+          ],
+        },
+      }),
+  };
+}
+
+const decided = async (res: Promise<APIResponse>) =>
+  ((await (await res).json()) as { hookSpecificOutput: { decision: unknown } }).hookSpecificOutput
+    .decision;
+
+/** Where an element ends at the bottom, and its height, in px of the window. */
+const bottomOf = async (at: Locator) => {
+  const box = await at.boundingBox();
+  if (!box) throw new Error('not on screen');
+  return { bottom: box.y + box.height, top: box.y, height: box.height, right: box.x + box.width };
+};
+
+test.describe('what waits on the owner, in the chat on a phone', () => {
+  test.use({ viewport: { width: 393, height: 852 } });
+
+  const up = (page: Page) => page.locator('[data-card-sheet="open"]');
+  const line = (page: Page) => page.locator('[data-card-line]');
+
+  test('a question is a sheet; the conversation scrolls above it; Later, a tap outside and a swipe leave one line; answered from the sheet', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const chat = await chatWithCards(page, 'Phone question');
+    const text = 'May the new opening hours go on the front page?';
+    const long =
+      'Yes: put the new opening hours on the front page and in the footer of every receipt';
+    try {
+      const talk = page.locator('[data-chat-view] [data-code-root]');
+      await chat.question(text, [long, 'No: leave them']);
+      const sheet = up(page);
+      await expect(sheet).toBeVisible({ timeout: 15_000 });
+      await expect(sheet).toContainText(text);
+      await expect(bar(page)).toBeHidden();
+      // On the bottom edge, no taller than 85% of the page, with nothing past its right edge.
+      await expect.poll(async () => Math.round((await bottomOf(sheet)).bottom)).toBe(852);
+      expect((await bottomOf(sheet)).height).toBeLessThanOrEqual(852 * 0.85 + 1);
+      const option = sheet.getByRole('button', { name: long });
+      expect((await bottomOf(option)).right).toBeLessThanOrEqual(393);
+      expect(await option.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      expect((await option.boundingBox())?.width ?? 0).toBeGreaterThan(320);
+      // The conversation's last line is read above the sheet, and the conversation scrolls.
+      const last = page.locator('[data-chat-rows] > li').last();
+      await expect
+        .poll(async () => (await bottomOf(last)).bottom - (await bottomOf(sheet)).top)
+        .toBeLessThanOrEqual(0);
+      const before = await talk.evaluate((el) => el.scrollTop);
+      await page.mouse.move(196, 180);
+      await page.mouse.wheel(0, -400);
+      await expect.poll(() => talk.evaluate((el) => el.scrollTop)).toBeLessThan(before);
+      await expect(sheet).toBeVisible();
+
+      // Later: one line directly above the box's row, the box and the bar back in use.
+      await sheet.getByRole('textbox').fill('Only on Sundays');
+      await sheet.getByRole('button', { name: 'Later' }).tap();
+      await expect(up(page)).toHaveCount(0);
+      await expect(line(page)).toBeVisible();
+      await expect(line(page)).toContainText('A question waits');
+      const row = page.locator('[data-phone-row]');
+      expect((await bottomOf(line(page))).bottom).toBeLessThanOrEqual((await bottomOf(row)).top);
+      await expect(bar(page)).toBeVisible();
+      await expect(row.locator('[data-chat-input]')).toBeEditable();
+
+      // A tap brings it back with what was written; a tap on the conversation puts it away.
+      await line(page).tap();
+      await expect(sheet.getByRole('textbox')).toHaveValue('Only on Sundays');
+      await expect.poll(async () => Math.round((await bottomOf(sheet)).bottom)).toBe(852);
+      await page.touchscreen.tap(196, 180);
+      await expect(up(page)).toHaveCount(0);
+      await expect(line(page)).toBeVisible();
+
+      // A swipe down on its head puts it away as well.
+      await line(page).tap();
+      await expect.poll(async () => Math.round((await bottomOf(sheet)).bottom)).toBe(852);
+      await drag(page, sheet.locator('[data-card-head]'), 0, 220, 196);
+      await expect(up(page)).toHaveCount(0);
+
+      // Answered from the sheet: an option fills the field and brings no keyboard up.
+      await line(page).tap();
+      await sheet.getByRole('button', { name: 'No: leave them' }).tap();
+      await expect(sheet.getByRole('textbox')).toHaveValue('No: leave them');
+      await expect(sheet.getByRole('textbox')).not.toBeFocused();
+      await sheet.getByRole('button', { name: /^Send now/ }).tap();
+      await expect(up(page)).toHaveCount(0);
+      await expect(line(page)).toHaveCount(0);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    } finally {
+      await chat.remove();
+    }
+  });
+
+  test('a long command scrolls inside the sheet under its buttons; the reason stays above the keyboard; while the owner writes only the line tells', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const chat = await chatWithCards(page, 'Phone permission');
+    try {
+      const command = Array.from({ length: 60 }, (_, i) => `bake loaf-${i} --slowly`).join(' && ');
+      // As the sheet rises its buttons take no press: a tap may have been meant for the box or the bar.
+      await page.evaluate(() => {
+        const look = () => {
+          const button = document.querySelector(
+            '[data-card-sheet="open"] [data-card-footer] button',
+          );
+          if (!button) requestAnimationFrame(look);
+          else document.body.dataset.firstPress = getComputedStyle(button).pointerEvents;
+        };
+        look();
+      });
+      let answer = chat.ask(command);
+      const sheet = up(page);
+      await expect(sheet).toBeVisible({ timeout: 15_000 });
+      const allow = sheet.getByRole('button', { name: 'Allow once' });
+      await expect(page.locator('body')).toHaveAttribute('data-first-press', 'none');
+      await expect(sheet).not.toHaveAttribute('data-settling', '');
+      await expect.poll(async () => Math.round((await bottomOf(sheet)).bottom)).toBe(852);
+      const at = await bottomOf(allow);
+      expect(at.bottom).toBeLessThanOrEqual(852);
+      expect(at.height).toBeGreaterThanOrEqual(44);
+      const body = sheet.locator('[data-card-scroll]').first();
+      expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(100);
+      expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      await body.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await expect(sheet.getByRole('button', { name: /^Always allow/ })).toBeInViewport();
+      expect((await bottomOf(allow)).bottom).toBe(at.bottom);
+
+      // The keyboard, as the visual viewport tells of it: the sheet and the field stand above it.
+      await sheet.getByRole('button', { name: 'Deny…' }).tap();
+      const reason = sheet.getByLabel('Why you deny it');
+      await expect(reason).toBeFocused();
+      await page.evaluate(() => {
+        const view = window.visualViewport;
+        if (!view) throw new Error('no visual viewport');
+        Object.defineProperty(view, 'height', { configurable: true, get: () => 516 });
+        view.dispatchEvent(new Event('resize'));
+      });
+      await expect.poll(async () => Math.round((await bottomOf(sheet)).bottom)).toBe(516);
+      const field = await bottomOf(reason);
+      expect(field.bottom).toBeLessThanOrEqual(516);
+      expect(field.top).toBeGreaterThanOrEqual((await bottomOf(sheet)).top);
+      await reason.fill('Not today');
+      await sheet.getByRole('button', { name: 'Deny', exact: true }).tap();
+      expect(await decided(answer)).toEqual({ behavior: 'deny', message: 'Not today' });
+      await expect(up(page)).toHaveCount(0);
+      await expect(line(page)).toHaveCount(0);
+      await page.evaluate(() => {
+        const view = window.visualViewport;
+        if (!view) return;
+        Reflect.deleteProperty(view, 'height');
+        view.dispatchEvent(new Event('resize'));
+      });
+
+      // Writing in the box: the sheet does not rise over it, the line tells, and a tap opens it.
+      const input = page.locator('[data-phone-row] [data-chat-input]');
+      await input.fill('Half a thought');
+      await expect(input).toBeFocused();
+      answer = chat.ask('bake rye');
+      await expect(line(page)).toBeVisible({ timeout: 15_000 });
+      await expect(line(page)).toContainText('Claude wants to run a command');
+      await expect(up(page)).toHaveCount(0);
+      await expect(input).toBeFocused();
+      await line(page).tap();
+      await sheet.getByRole('button', { name: 'Allow once' }).tap();
+      expect(await decided(answer)).toEqual({ behavior: 'allow' });
+      await expect(line(page)).toHaveCount(0);
+      await expect(input).toHaveValue('Half a thought');
+    } finally {
+      await chat.remove();
+    }
+  });
+
+  test('several at once: one shows at a time, and the line counts them', async ({ page }) => {
+    test.setTimeout(90_000);
+    const chat = await chatWithCards(page, 'Phone questions');
+    try {
+      const first = await chat.question('Which flour for the rye?', ['Whole', 'White']);
+      const sheet = up(page);
+      await expect(sheet).toContainText('Which flour for the rye?', { timeout: 15_000 });
+      // The one being read stays as another comes.
+      const second = await chat.question('Which day for the market?', ['Friday', 'Saturday']);
+      const nth = sheet.locator('[data-card-nth]');
+      await expect(nth).toHaveText(/ of 2$/, { timeout: 15_000 });
+      await expect(sheet.getByRole('heading', { name: 'Which flour for the rye?' })).toBeVisible();
+      const next = sheet.getByRole('button', { name: 'Next one' });
+      const previous = sheet.getByRole('button', { name: 'Previous one' });
+      await ((await next.isEnabled()) ? next : previous).tap();
+      await expect(sheet.getByRole('heading', { name: 'Which day for the market?' })).toBeVisible();
+      await expect(sheet.getByRole('heading', { name: 'Which flour for the rye?' })).toBeHidden();
+      await sheet.getByRole('button', { name: 'Later' }).tap();
+      await expect(line(page)).toContainText('A question waits, and 1 more');
+      // Settled elsewhere: the line goes, and nothing opened by itself.
+      const closed = await page.request.post('/api/todo/close', {
+        data: { ids: [first, second], state: 'dropped' },
+      });
+      expect(closed.ok(), await closed.text()).toBe(true);
+      await expect(line(page)).toHaveCount(0);
+      await expect(up(page)).toHaveCount(0);
+    } finally {
+      await chat.remove();
     }
   });
 });

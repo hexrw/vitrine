@@ -3,7 +3,7 @@ title: Vitrine on a phone
 summary: How Vitrine looks and works on a paired phone: the bar at the bottom, Sessions as home, menus as sheets, and the terminal's keys.
 section: Remote access
 order: 825
-keywords: [phone, on my phone, use vitrine on my phone, mobile, phone layout, bottom bar, mobile view, iphone, android, more, menu, sheet, refresh, pull to refresh, swipe, undo, small screen, landscape, sideways, rotate, terminal keys, esc, tab, ctrl, arrows, key row, fit to this phone, terminal too small, resize terminal on phone]
+keywords: [answer on my phone, question on phone, permission on phone, later, put away, phone, on my phone, use vitrine on my phone, mobile, phone layout, bottom bar, mobile view, iphone, android, more, menu, sheet, refresh, pull to refresh, swipe, undo, small screen, landscape, sideways, rotate, terminal keys, esc, tab, ctrl, arrows, key row, fit to this phone, terminal too small, resize terminal on phone]
 since: 2026-12
 ---
 
@@ -21,7 +21,15 @@ Vitrine opens on **Sessions**: the list at full width, with **All**, **Running**
 
 ## In a session
 
-A session fills the screen. Its header keeps the way back, its title (a long one on two lines) and one menu, **Views and actions**: the views (**Overview**, **Chat**, **Terminal**) above the session's own actions. The message box stays at the bottom, above the keyboard. Permission prompts, questions and plans span the width, with large buttons.
+A session fills the screen. Its header keeps the way back, its title (a long one on two lines) and one menu, **Views and actions**: the views (**Overview**, **Chat**, **Terminal**) above the session's own actions. The message box stays at the bottom, above the keyboard.
+
+## When a session waits on you
+
+In the chat, a permission prompt, a question or a plan rises from the bottom as a sheet, with its buttons always in view. The conversation stays readable above it, and still scrolls.
+
+- To read or write first, press **Later**, swipe the sheet down or tap the conversation. Nothing is answered: one line stays above the message box, such as "A question waits · 2 min". Tap it to bring the sheet back, with what you had chosen or written.
+- When several wait, the sheet shows one at a time, "1 of 3", with arrows to the others.
+- While you write in the message box, the sheet does not open by itself: only the line appears.
 
 ## On its side
 

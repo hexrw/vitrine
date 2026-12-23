@@ -1,5 +1,6 @@
 // What the Inbox offers for a notification (docs/inbox.md, "The page"), as plain data: the same
 // entries in its row's context menu and its "more" button, each with its key.
+import { OWNER_KINDS } from '@shared/inbox-kinds';
 import type { InboxNotification } from '@shared/types';
 import { INBOX } from './glossary-inbox';
 import { ROW_MENU } from './glossary-menus';
@@ -16,8 +17,11 @@ export interface InboxMenuContext {
   kind: string;
 }
 
+/** Whether a kind can be muted: not one only the owner clears (remote access's own notices). */
+export const canMute = (kind: string): boolean => !OWNER_KINDS.includes(kind);
+
 export function inboxMenu(
-  n: Pick<InboxNotification, 'readAt' | 'about'>,
+  n: Pick<InboxNotification, 'readAt' | 'about' | 'kind'>,
   ctx: InboxMenuContext,
 ): MenuEntry<InboxAction>[] {
   const entries: (MenuEntry<InboxAction> | null)[] = [
@@ -46,14 +50,16 @@ export function inboxMenu(
     },
     { id: 'dismiss', label: INBOX.dismiss, group: 'organise', shortcut: 'inbox.dismiss' },
     { id: 'copy', label: ROW_MENU.copyText, group: 'copy' },
-    {
-      id: 'mute',
-      label: INBOX.mute(ctx.kind),
-      name: INBOX.muteName,
-      note: INBOX.muteHint,
-      group: 'other',
-      shortcut: 'inbox.mute',
-    },
+    canMute(n.kind)
+      ? {
+          id: 'mute',
+          label: INBOX.mute(ctx.kind),
+          name: INBOX.muteName,
+          note: INBOX.muteHint,
+          group: 'other',
+          shortcut: 'inbox.mute',
+        }
+      : null,
   ];
   return entries.filter((e): e is MenuEntry<InboxAction> => e !== null);
 }

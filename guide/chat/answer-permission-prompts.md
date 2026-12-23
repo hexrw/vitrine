@@ -20,6 +20,8 @@ The terminal shows the same question at the same time; the first answer counts. 
 
 If the card says "Vitrine restarted while this waited: answer it in the terminal.", press **Open the terminal** and answer there.
 
+On a phone the card is a sheet you can put away with **Later** and bring back from the line above the message box ([Vitrine on a phone](../remote/vitrine-on-a-phone.md#when-a-session-waits-on-you)).
+
 ## From To do
 
 To do lists every permission prompt a session waits on, with a link to its session ([To do and questions](../todo/to-do-and-questions.md)).

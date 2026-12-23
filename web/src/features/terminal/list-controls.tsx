@@ -1,11 +1,9 @@
 // The Sessions list's controls: the quick filter over the top (All, Running, Needs you, with their
 // counts, each segment as wide as its words), the text filter (how many it shows, inside it) with
 // Archived beside it (named, with its count, shown even when empty: the one way to list archived
-// sessions), the
-// Filters menu (states, sessions whose
-// cache is alive, and projects, several of each at once, with their counts), the View menu (group
-// and order), and a chip for
-// each filter on, each removable, all of them cleared in one go. One notice and one Clear filters
+// sessions), the Filters menu (states, sessions whose cache is alive, those without a terminal, and
+// projects, several of each at once, with their counts), the View menu (group and order), and a
+// chip for each filter on, each removable, all of them cleared in one go. One notice and one Clear filters
 // at a time: beside the chips, or with the notice that the open session is hidden, or (nothing
 // matching) in the list itself. What is chosen is remembered (the page keeps it in this browser,
 // as the board keeps its own). On a touch screen every control is 44px tall.
@@ -36,6 +34,7 @@ import {
   GROUPINGS,
   hasFilters,
   NO_FILTERS,
+  noTerminalChoice,
   ORDERINGS,
   projectChoices,
   QUICK_FILTERS,
@@ -58,6 +57,7 @@ export function ListControls({
   view,
   onView,
   sessions,
+  sdkOn,
   groupKeys,
   inputRef,
   openHidden,
@@ -70,6 +70,8 @@ export function ListControls({
   onView: (view: TerminalView) => void;
   /** Every session, filters aside: the menus count from them. */
   sessions: readonly HostedSession[];
+  /** The setting sdkSessions: sessions without a terminal can be made. */
+  sdkOn: boolean;
   /** The groups shown, for folding them all. */
   groupKeys: readonly string[];
   inputRef: RefObject<HTMLInputElement | null>;
@@ -90,8 +92,13 @@ export function ListControls({
     onView({ ...view, filters: { ...filters, ...patch } });
   const projects = projectChoices(sessions);
   const states = stateChoices(sessions, TERMINAL.state);
-  const on = filters.projects.length + filters.states.length + (filters.cache ? 1 : 0);
+  const on =
+    filters.projects.length +
+    filters.states.length +
+    (filters.cache ? 1 : 0) +
+    (filters.noTerminal ? 1 : 0);
   const alive = aliveCount(sessions);
+  const screenless = noTerminalChoice(sessions, filters, sdkOn);
   const folded = groupKeys.length > 0 && groupKeys.every((k) => view.collapsed.includes(k));
   const counts = quickCounts(sessions);
   const filtering = hasFilters(filters);
@@ -111,6 +118,15 @@ export function ListControls({
       })),
     ...(filters.cache
       ? [{ key: 'cache', label: TERMINAL.cacheAlive, remove: () => setFilters({ cache: false }) }]
+      : []),
+    ...(filters.noTerminal
+      ? [
+          {
+            key: 'no-terminal',
+            label: TERMINAL.noTerminalFilter,
+            remove: () => setFilters({ noTerminal: false }),
+          },
+        ]
       : []),
     ...filters.projects.map((key) => ({
       key,
@@ -278,6 +294,24 @@ export function ListControls({
               <span className="min-w-0 flex-1 truncate">{TERMINAL.cacheAlive}</span>
               <Count n={alive} needs={false} />
             </DropdownMenuCheckboxItem>
+            {screenless !== null && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-muted-foreground text-xs">
+                  {TERMINAL.startRunsIn}
+                </DropdownMenuLabel>
+                <DropdownMenuCheckboxItem
+                  className={TOUCH_ITEM}
+                  checked={filters.noTerminal === true}
+                  disabled={screenless === 0 && !filters.noTerminal}
+                  onSelect={keepOpen}
+                  onCheckedChange={(checked) => setFilters({ noTerminal: checked === true })}
+                >
+                  <span className="min-w-0 flex-1 truncate">{TERMINAL.noTerminalFilter}</span>
+                  <Count n={screenless} needs={false} />
+                </DropdownMenuCheckboxItem>
+              </>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-muted-foreground text-xs">
               {TERMINAL.projects}

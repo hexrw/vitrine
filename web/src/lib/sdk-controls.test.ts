@@ -7,6 +7,7 @@ import { SDK_CONTROLS } from './glossary-terminal';
 import {
   type ChosenControls,
   type ControlsContext,
+  controlsButton,
   sdkControls,
   stillChosen,
 } from './sdk-controls';
@@ -49,6 +50,28 @@ describe('the mode and the model in effect', () => {
     const { mode, model } = view(sdk({ mode: null, model: null }));
     expect([mode.value, model.value, picked(mode), picked(model)]).toEqual([null, null, [], []]);
     expect(mode.entry.disabled).toBeNull();
+  });
+});
+
+describe('the header’s one button', () => {
+  const button = (s: Session) => controlsButton(sdkControls(s, { daemon: true }));
+
+  test('names the mode, then the model, and says what each is', () => {
+    expect(button(sdk())).toEqual({
+      values: [
+        { what: 'mode', value: 'Ask first' },
+        { what: 'model', value: 'Opus 5.5' },
+      ],
+      name: 'Permission mode: Ask first, Model: Opus 5.5',
+    });
+  });
+
+  test('leaves out what the session has not said', () => {
+    expect(button(sdk({ model: null }))).toEqual({
+      values: [{ what: 'mode', value: 'Ask first' }],
+      name: 'Permission mode: Ask first, Model',
+    });
+    expect(button(sdk({ mode: null, model: null })).values).toEqual([]);
   });
 });
 

@@ -14,9 +14,11 @@ import { allowedNames, extraHostNames, parseHost } from '../src/core/host-names.
 import { terminalToken } from '../src/daemon/paths.ts';
 import { HOOK_HEADER, hookSecret } from '../src/hooks/chat-hooks.ts';
 import {
+  answerWhileOn,
   clip,
   DEVICE_COOKIE,
   decide,
+  endedAnswer,
   type GateContext,
   GateLog,
   type GateStep,
@@ -511,6 +513,16 @@ describe('the ten checks, one request each', () => {
     expect(
       by(remote('/sessions', { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate' })),
     ).toBe('device');
+    for (const site of ['same-site', 'cross-site']) {
+      const link = { 'Sec-Fetch-Site': site, 'Sec-Fetch-Mode': 'navigate' };
+      expect(by(remote('/sessions', link))).toBe('device');
+      for (const path of ['/api/sessions', '/API/sessions', '/files/a/b.png']) {
+        expect(`${site} ${path} ${by(remote(path, link))}`).toBe(`${site} ${path} 403 origin`);
+      }
+    }
+    // Typed into the address bar, or the page's own link: goes on.
+    const typed = { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'navigate' };
+    expect(by(remote('/files/a/b.png', typed))).toBe('device');
     // From this machine a write needs no Origin (the hooks, the vault command), as before.
     expect(by(local('/api/sessions', {}, 'POST'))).toBe('local');
     expect(by(remote('/api/sessions', {}, 'POST'))).toBe('device');
@@ -624,6 +636,36 @@ describe('the ten checks, one request each', () => {
       by(decide(new Request('http://localhost/x', { headers: { Host: 'localhost' } }), off)),
     ).toBe('outside');
     expect(isProxied(new Headers({ 'Tailscale-Headers-Info': 'x' }))).toBe(true);
+  });
+
+  test('10 off: a route still at work for a device is not waited for after Off or its Revoke', async () => {
+    const remote = new RemoteSwitch({ name: TAILNET, login: OWNER }, { keepOpen: SKIP.has('off') });
+    const slow = () => {
+      const answer = Promise.withResolvers<Response | undefined>();
+      return { ...answer, late: Bun.sleep(1000).then(() => 'waiting' as const) };
+    };
+    const [revoked, other, off] = [slow(), slow(), slow()];
+    const first = answerWhileOn(remote, 'phone-1', revoked.promise);
+    const second = answerWhileOn(remote, 'phone-2', other.promise);
+    remote.endDevice('phone-1');
+    expect(await Promise.race([first, revoked.late])).toBeNull();
+    // Another device's goes on to its own answer.
+    other.resolve(new Response('hello'));
+    expect(await (await second)?.text()).toBe('hello');
+    const third = answerWhileOn(remote, 'phone-2', off.promise);
+    remote.off();
+    expect(await Promise.race([third, off.late])).toBeNull();
+    // What the route answers later is let go of, so a stream behind it stops.
+    const cancelled: string[] = [];
+    const late = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled.push('late');
+      },
+    });
+    off.resolve(new Response(late));
+    await Bun.sleep(0);
+    expect(cancelled).toEqual(['late']);
+    expect(endedAnswer().status).toBe(401);
   });
 
   test("a device's answer ends when remote access goes off", async () => {

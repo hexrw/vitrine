@@ -39,11 +39,13 @@ Stored in `notifications` (migration 19):
 
 **Folding.** A raise with a key that is stored already updates that row: the count grows, `latest_at` moves on, the title, body, severity and what it is about become the new raise's, and it is unread and not dismissed again. So a repeated event is one row however often it happens. `once: true` instead leaves a row with the key as it is (an event that stays true, such as a plugin behind its marketplace, is raised once per version, not every hour). A session's keys are stored as `s:<session>:<key>` and those sent from outside as `o:<key>`, so a sender folds only into its own notifications and never into Vitrine's.
 
-**Many at once.** What a restart finds to tell is at most one notification per kind: for the first minute after the server starts (`foldTogether`), the second one Vitrine raises of a kind turns the first into one with a count, a title for all of them (`togetherTitle`), the loudest one's severity and their titles as its body (eight, the rest counted); it points at their page. Sessions resumed by one daemon and plugin updates found by one check fold the same way whenever they are found (`raiseTogether`). Each one folded away is kept under its own key, dismissed, so what is raised once stays told. A paired device and the vault's notices always stand alone, as does what sessions and the API send.
+**Many at once.** What a restart finds to tell is at most one notification per kind: for the first minute after the server starts (`foldTogether`), the second one Vitrine raises of a kind turns the first into one with a count, a title for all of them (`togetherTitle`), the loudest one's severity and their titles as its body (eight, the rest counted); it points at their page. Sessions resumed by one daemon and plugin updates found by one check fold the same way whenever they are found (`raiseTogether`). Each one folded away is kept under its own key, dismissed, so what is raised once stays told. Remote access's notices, a paired device's and the vault's always stand alone, as does what sessions and the API send.
 
 **Expiry.** The hourly sweep (`sweepInbox`, at start and every hour) removes notifications last raised longer ago than `inboxKeepDays` (default 30), dismissed or not, and the rate limit's old raises.
 
 **Muted kinds** (`inboxMuted`) are not stored at all: a raise returns `muted`. The setting lists the muted kinds, so a kind a later build adds comes in until the owner mutes it; its default is the kinds marked off.
+
+**Kinds only the owner clears** (`ownerOnly`: `remote-access`, a warning raised when remote access is turned on, goes off by itself, or a device is paired) cannot be muted. Marking one read, dismissing it or restoring its marks takes a request from the Inbox page on this Mac that no Claude Code session made (`src/server/remote/own-page.ts`); any other gets 403, `{ read: true }` leaves them, and the helper refuses them. A paired device may mark one read, never dismiss it. They expire with `inboxKeepDays` like the rest.
 
 **Untrusted text.** What a session or a script sends is kept as plain text: control characters and the marks that turn or hide text (bidirectional overrides, zero-width characters) removed, the title on one line, both capped. The page renders it as text, never as HTML or Markdown. Links are built by the server from the type and id it stored (`/s/<id>`, `/p/<id>`, `/settings?q=<label>`, `/skills/plugins/<id>`, `/todo`), never taken from a request, and the page follows only paths inside the app.
 
@@ -120,6 +122,8 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `wake-owner` | Wake-up for you | notice | yes | The scheduler: a session Vitrine does not run asked with `vitrine wake --remind-owner`; its note at the time (`wake-owner:<id>`) |
 | `reminder-due` | Reminder | notice | yes | The scheduler (`fireReminders` in `src/core/reminders.ts`): a reminder came due; it waits in To do; once per occurrence (`reminder-due:<entry>`), pointing at To do ([scheduling.md](scheduling.md), "Reminders and events") |
 | `event-start` | Event | notice | yes | The scheduler: an event starts, or its notice ahead came; once per occurrence (`event-start:<entry>`), pointing at its session or the agenda |
+| `remote-access` | Remote access | warning | always | `warnOwner` in `src/server/remote/routes.ts`: remote access was turned on, a device was paired, or it went off by itself; only the owner clears it |
+| `remote-device` | Paired devices | notice | yes | `tell` in `src/server/remote/routes.ts`: a device was revoked, from Settings or by itself |
 | `heavy-use` | Heavy use | notice at the first step, warning above | yes | `checkHeavy` in `src/core/heavy.ts`: a session working now, or one of its subagents, reached a step of its usual cost ([usage.md](usage.md)); one per session and day (`heavy-use:<session>:<day>`), raised again on each sweep that passes a step and rewritten from every flag of the session, its own first; only while a page is open, every minute. Its test is in `tests/heavy.test.ts` |
 | `plan-limit` | Plan limit | warning | yes | `src/server/limits.ts`: a window of the plan's limits reached `planLimitsWarnAt`, or Claude Code warned or refused on a run Vitrine made ([usage.md](usage.md), "Plan limits"); once per account, window and reset (`plan-limit:<account>:<window>:<reset>`); a refusal after the warning folds into it. Its test is in `tests/limits.test.ts` |
 
@@ -165,7 +169,7 @@ A system notification through the browser's Notification permission is worth off
 
 ## The helper
 
-`list_inbox` lists and sums up the Inbox (unread, kind, severity, a limit), its text passed back as data; `mark_inbox` marks the ids the owner means read or dismisses them (or every read one), and records the marks so `undo_last_change` puts them back. `open_page` knows the Inbox.
+`list_inbox` lists and sums up the Inbox (unread, kind, severity, a limit), its text passed back as data; `mark_inbox` marks the ids the owner means read or dismisses them (or every read one), and records the marks so `undo_last_change` puts them back; it refuses the kinds only the owner clears. `open_page` knows the Inbox.
 
 ## Tests
 

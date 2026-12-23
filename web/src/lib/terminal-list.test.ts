@@ -13,6 +13,7 @@ import {
   NO_TICKET,
   nextNeedingYou,
   noneShown,
+  noTerminalChoice,
   oneLine,
   parseSeen,
   parseView,
@@ -356,6 +357,29 @@ describe('the cache', () => {
     expect(parseView(viewWord(view))).toEqual(view);
     // A view stored before the filter existed has it off.
     expect(parseView('{"filters":{"quick":"all"}}').filters.cache).toBe(false);
+  });
+});
+
+describe('sessions without a terminal', () => {
+  const list = [
+    hosted('chat', { backing: 'chat' }),
+    hosted('term', { backing: 'terminal' }),
+    hosted('older'),
+  ];
+
+  test('the filter keeps those through the Agent SDK; a view stored before it has it off', () => {
+    const filters = { ...NO_FILTERS, noTerminal: true };
+    expect(hasFilters(filters)).toBe(true);
+    expect(ids(filterSessions(list, filters))).toEqual(['chat']);
+    expect(parseView('{"filters":{"cache":true}}').filters.noTerminal).toBe(false);
+  });
+
+  test('it is offered while there is one, one can be made, or it is on', () => {
+    const terminals = list.slice(1);
+    expect(noTerminalChoice(list, NO_FILTERS, false)).toBe(1);
+    expect(noTerminalChoice(terminals, NO_FILTERS, false)).toBeNull();
+    expect(noTerminalChoice(terminals, NO_FILTERS, true)).toBe(0);
+    expect(noTerminalChoice(terminals, { ...NO_FILTERS, noTerminal: true }, false)).toBe(0);
   });
 });
 
@@ -756,6 +780,7 @@ describe('remembering the view', () => {
         query: 'coupon',
         quick: 'running',
         cache: true,
+        noTerminal: true,
       },
       collapsed: ['p:p-catalog'],
     };

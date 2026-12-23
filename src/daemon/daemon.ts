@@ -116,6 +116,7 @@ import {
   parseMessage,
   type ReadResult,
   SDK_FEATURE,
+  SDK_HOLD_FEATURE,
   SDK_NO_TERMINAL,
   SDK_SWITCH_FEATURE,
   type ServerMessage,
@@ -146,6 +147,7 @@ export const FEATURES = [
   START_OPTIONS_FEATURE,
   SDK_FEATURE,
   SDK_SWITCH_FEATURE,
+  SDK_HOLD_FEATURE,
 ];
 
 export interface DaemonOptions {
@@ -651,6 +653,7 @@ export class SessionDaemon {
     conn.closedBySocket();
     this.#conns.delete(conn);
     this.#sockets.delete(socket);
+    this.#sdk.closed(conn);
     if (conn.session && conn.sdk) this.#sdk.detach(conn.session, conn);
     else if (conn.session) {
       const rt = this.#runtimes.get(conn.session);
@@ -684,7 +687,7 @@ export class SessionDaemon {
       case 'call': {
         const id = typeof message.id === 'number' ? message.id : -1;
         const method = typeof message.method === 'string' ? message.method : '';
-        this.#call(method, message.params).then(
+        this.#call(method, message.params, conn).then(
           (value) => conn.send({ t: 'result', id, ok: true, value }),
           (error: unknown) =>
             conn.send({
@@ -767,7 +770,7 @@ export class SessionDaemon {
 
   // ---------------------------------------------------------------- calls
 
-  async #call(method: string, raw: unknown): Promise<unknown> {
+  async #call(method: string, raw: unknown, conn: Conn): Promise<unknown> {
     const p: Record<string, unknown> =
       raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
     const str = (key: string): string | undefined =>
@@ -781,7 +784,7 @@ export class SessionDaemon {
     };
     if (isSdkCall(method)) {
       const to = id();
-      const said = await this.#sdk.call(method, to, p);
+      const said = await this.#sdk.call(method, to, p, conn);
       if (method === 'sdkControl' && p.method === 'setModel' && 'ok' in said && said.ok) {
         this.#named(to, Array.isArray(p.args) ? p.args[0] : null);
       }

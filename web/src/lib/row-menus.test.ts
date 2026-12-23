@@ -69,7 +69,10 @@ describe('an Inbox row’s menu', () => {
   const about = { type: 'session' as const, id: 'c1', label: 'Notes', path: '/s/c1' };
 
   test('unread, about something still there: read here, open it, mark read, dismiss, mute last', () => {
-    const menu = inboxMenu({ readAt: null, about }, { open: false, path: '/s/c1', kind: 'Note' });
+    const menu = inboxMenu(
+      { kind: 'note', readAt: null, about },
+      { open: false, path: '/s/c1', kind: 'Note' },
+    );
     expect(ids(menu)).toEqual(['open', 'go', 'read', 'dismiss', 'copy', 'mute']);
     expect(find(menu, 'go')?.label).toBe('Open Notes');
     expect(find(menu, 'read')?.label).toBe('Mark read');
@@ -80,8 +83,17 @@ describe('an Inbox row’s menu', () => {
     ).toEqual(['mute']);
   });
 
+  test('remote access’s own notices cannot be muted', () => {
+    const n = { kind: 'remote-access', readAt: null, about };
+    const menu = inboxMenu(n, { open: false, path: '/s/c1', kind: 'Remote access' });
+    expect(ids(menu)).toEqual(['open', 'go', 'read', 'dismiss', 'copy']);
+  });
+
   test('read and open, about something gone: Mark unread, Close it, no way there', () => {
-    const menu = inboxMenu({ readAt: 5, about }, { open: true, path: null, kind: 'Note' });
+    const menu = inboxMenu(
+      { kind: 'note', readAt: 5, about },
+      { open: true, path: null, kind: 'Note' },
+    );
     expect(ids(menu)).not.toContain('go');
     expect(find(menu, 'read')?.label).toBe('Mark unread');
     expect(find(menu, 'open')?.label).toBe('Close it');

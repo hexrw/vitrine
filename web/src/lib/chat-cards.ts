@@ -53,6 +53,7 @@ const fromSdk = (r: Pick<ChatRequest, 'source'>): boolean => r.source === 'sdk';
 /** The card's heading: the server's whole question when it gives one, else made from the tool. */
 export function cardHeading(r: ChatRequest): string {
   if (r.title) return r.title;
+  if (r.kind === 'elicitation') return CARD.elicit.asks(r.tool);
   if (r.kind === 'question') return CARD.questions(r.questions?.length ?? 0);
   return r.kind === 'plan' ? CARD.plan : CARD.asks(r.tool);
 }
@@ -61,6 +62,8 @@ export function cardHeading(r: ChatRequest): string {
 export function cardNotes(r: ChatRequest): string[] {
   const out: string[] = [];
   const said = new Set([r.title, r.detail, r.target].map((t) => t?.trim()));
+  // Its heading is then the server's own words: who asks stands under it.
+  if (r.kind === 'elicitation' && r.title) out.push(CARD.elicit.from(r.tool));
   const description = r.description?.trim();
   // The server's own heading ("Read file: notes.txt") may hold it already.
   if (description && !said.has(description) && !r.title?.includes(description)) {
@@ -121,6 +124,8 @@ export function endWords(ended: ChatRequestEnd): string {
       return CARD.answer.approve(answer.mode);
     case 'keep-planning':
       return CARD.answer.keepPlanning;
+    case 'elicit':
+      return CARD.elicit.answered[answer.action];
   }
 }
 

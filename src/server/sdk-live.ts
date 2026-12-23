@@ -23,9 +23,18 @@ import { limitInfoOf, windowName } from '../core/agent/limits.ts';
 import { type AutoAcceptPolicy, type AutoVerdict, autoVerdict } from '../core/auto-accept.ts';
 import { clip, redact } from '../core/redact.ts';
 import { toolAction } from '../core/transcript.ts';
+import {
+  ELICIT_ANSWER_MS,
+  ELICIT_CONTENT_CHARS,
+  elicitFields,
+  elicitMisfit,
+  elicitUrl,
+  NO_EXPIRY,
+} from '../shared/elicitation.ts';
 import type {
   AutoAcceptRule,
   ChatAnswer,
+  ChatElicitation,
   ChatLiveCall,
   ChatLiveLine,
   ChatLiveMessage,
@@ -33,11 +42,13 @@ import type {
   ChatLiveState,
   ChatRequest,
   ChatRequestEnd,
+  SdkAnswerResult,
   SdkHeld,
   SdkQueued,
   SdkState,
 } from '../shared/types.ts';
 import {
+  ChatAnswerError,
   cardOf,
   DETAIL_CHARS,
   decide,
@@ -59,8 +70,10 @@ const QUEUED = 50;
 const QUEUED_CHARS = 4000;
 /** A call's input is kept this far while it is written; the finished message has it whole. */
 const INPUT_CHARS = DETAIL_CHARS * 2;
-/** ChatRequest.until of a request nothing ends by time: the latest date there is. */
-export const NO_EXPIRY = 8_640_000_000_000_000;
+/** An MCP server's question, and the schema of a form the card cannot draw. */
+const ELICIT_CHARS = 4000;
+/** An elicitation gone this shortly before its time, or after it, was declined for want of an answer. */
+const ELICIT_SLACK_MS = 1000;
 
 /** Why a request's card closed with no answer here. */
 export const CLOSED = {
@@ -68,10 +81,12 @@ export const CLOSED = {
   elsewhere: 'Answered on another page',
   stopped: 'The session was stopped',
   restart: 'Cut off by a restart',
+  /** An MCP server's question only: the session daemon declined it. */
+  timeout: `Nobody answered within ${ELICIT_ANSWER_MS / 1000} seconds: declined`,
 } as const;
-/** The chat's line for an MCP server's question (an elicitation), which has no card yet. */
-export const INPUT_DECLINED =
-  'An MCP server asked for input; Vitrine declined it, since it cannot show that request yet.';
+/** The chat's line for an MCP server's question nobody answered in time. */
+export const inputDeclined = (server: string): string =>
+  `The MCP server ${server} asked for input. Nobody answered within ${ELICIT_ANSWER_MS / 1000} seconds, so it was declined.`;
 /** What Claude is told of a call denied with no reason given. */
 export const DENIED = 'The owner denied this.';
 
@@ -715,7 +730,7 @@ export interface SdkRequest
 
 /**
  * The daemon's held request as the card's maker takes it; null for an MCP server's question,
- * which has no card (sdk-sessions.ts declines those).
+ * whose card holdSdkElicitation makes.
  */
 export function sdkRequestOf(held: SdkHeld): SdkRequest | null {
   if (held.kind !== 'tool') return null;
@@ -825,6 +840,77 @@ export function holdSdkRequest(
   return step(state, { ...state, held }, now);
 }
 
+/** What an MCP server asks, read from the SDK's ElicitationRequest: nothing of it is trusted. */
+function elicitationOf(input: Obj): ChatElicitation {
+  const message = clip(redact(str(input.message)?.trim() ?? ''), ELICIT_CHARS);
+  if (input.mode === 'url' || (input.mode !== 'form' && str(input.url))) {
+    return { mode: 'url', message, url: elicitUrl(input.url), fields: [], schema: null };
+  }
+  const fields = elicitFields(input.requestedSchema);
+  const schema = fields ? null : clip(JSON.stringify(input.requestedSchema, null, 2), ELICIT_CHARS);
+  return { mode: 'form', message, url: null, fields, schema };
+}
+
+/**
+ * Holds an MCP server's question (kind `elicitation`) as a card. Only a person answers it: the
+ * setting that accepts prompts by itself never sees it. The daemon declines it at `until`:
+ * NO_EXPIRY for one it holds for the card (sdkHold). One held already only takes the new time.
+ */
+export function holdSdkElicitation(
+  state: SdkLive,
+  asked: SdkHeld,
+  now: number,
+  until = asked.arrivedAt + ELICIT_ANSWER_MS,
+): SdkStep {
+  if (state.held.some((h) => h.request.id === asked.requestId)) {
+    return timeSdkElicitation(state, asked.requestId, until, now);
+  }
+  const { input } = asked;
+  const said = (given: unknown) => {
+    const text = str(given);
+    return text ? words(text, TARGET_CHARS) : null;
+  };
+  const request: ChatRequest = {
+    id: asked.requestId,
+    sessionId: state.sessionId,
+    kind: 'elicitation',
+    tool: words(asked.tool, TARGET_CHARS),
+    target: null,
+    detail: null,
+    suggestions: [],
+    questions: null,
+    plan: null,
+    mode: state.mode,
+    at: asked.arrivedAt,
+    until,
+    source: 'sdk',
+    arrivedAt: asked.arrivedAt,
+    title: said(input.title),
+    displayName: said(input.displayName),
+    description: said(input.description),
+    elicitation: elicitationOf(input),
+  };
+  const held = [...state.held, { request, input, suggestions: [] }].sort(
+    (a, b) => a.request.at - b.request.at,
+  );
+  return step(state, { ...state, held }, now);
+}
+
+/** An MCP server's question has this time from now on. */
+export function timeSdkElicitation(
+  state: SdkLive,
+  requestId: string,
+  until: number,
+  now: number,
+): SdkStep {
+  const known = state.held.find((h) => h.request.id === requestId)?.request;
+  if (known?.kind !== 'elicitation' || known.until === until) return { state, events: [] };
+  const held = state.held.map((h) =>
+    h.request === known ? { ...h, request: { ...known, until } } : h,
+  );
+  return step(state, { ...state, held }, now);
+}
+
 /** The state without a held request, which ended so. */
 function over(
   state: SdkLive,
@@ -878,6 +964,43 @@ export function answerSdkRequest(
   return { ...over(state, held, { how: 'answered', answer: given }, now), result };
 }
 
+/** The SDK's own answer to an MCP server's question. */
+export type SdkElicitResult = Extract<SdkAnswerResult, { action: unknown }>;
+
+/**
+ * The owner's answer to an MCP server's question, as the SDK's ElicitationResult. ChatAnswerError,
+ * in words, when it does not fit what was asked, which then stays held. What was filled in is not
+ * kept with the card that ended.
+ */
+export function answerSdkElicitation(
+  state: SdkLive,
+  requestId: string,
+  given: ChatAnswer,
+  now: number,
+): SdkStep & { result: SdkElicitResult | null } {
+  const held = state.held.find((h) => h.request.id === requestId);
+  const asked = held?.request.elicitation;
+  if (!held || !asked) return { state, events: [], result: null };
+  // An older page draws it as a permission: its Deny declines.
+  const action = given.kind === 'deny' ? 'decline' : given.kind === 'elicit' ? given.action : null;
+  if (action !== 'accept' && action !== 'decline' && action !== 'cancel') {
+    throw new ChatAnswerError('this request takes Send, Decline or Cancel: reload the page');
+  }
+  const result: SdkElicitResult = { action };
+  if (action === 'accept' && asked.mode === 'form') {
+    const content = given.kind === 'elicit' ? obj(given.content ?? {}) : null;
+    if (!content) throw new ChatAnswerError('the answer must be a JSON object');
+    if (JSON.stringify(content).length > ELICIT_CONTENT_CHARS) {
+      throw new ChatAnswerError('the answer is too long');
+    }
+    const misfit = asked.fields && elicitMisfit(asked.fields, content);
+    if (misfit) throw new ChatAnswerError(`"${misfit.label}" does not fit what was asked`);
+    result.content = content;
+  }
+  const answer: ChatAnswer = { kind: 'elicit', action };
+  return { ...over(state, held, { how: 'answered', answer }, now), result };
+}
+
 /** The wait is over and nobody answered: accepted once, by the setting's rule. */
 export function acceptSdkRequest(
   state: SdkLive,
@@ -907,7 +1030,9 @@ export function keepSdkRequest(state: SdkLive, requestId: string, now: number): 
 
 /**
  * A request that needs no answer from here any more: its card closes and says why, in the
- * daemon's own words (`said`) when it gave some.
+ * daemon's own words (`said`) when it gave some. An MCP server's question the daemon answered
+ * itself at the end of its time is told as any answer is, so its age tells it; a line stays in the
+ * chat then, since the card goes after its while.
  */
 export function closeSdkRequest(
   state: SdkLive,
@@ -918,17 +1043,20 @@ export function closeSdkRequest(
 ): SdkStep {
   const held = state.held.find((h) => h.request.id === requestId);
   if (!held) return { state, events: [] };
+  const { kind, tool, until } = held.request;
+  if (why === 'elsewhere' && kind === 'elicitation' && now >= until - ELICIT_SLACK_MS) {
+    const line = {
+      level: 'info',
+      about: 'message',
+      code: null,
+      text: inputDeclined(tool),
+    } as const;
+    const told = withLine(state, line, now);
+    return over(told, held, { how: 'expired', answer: null, why: CLOSED.timeout }, now);
+  }
   const how = why === 'stopped' || why === 'restart' ? 'lost' : 'elsewhere';
   return over(state, held, { how, answer: null, why: said ? words(said) : CLOSED[why] }, now);
 }
-
-/** An MCP server's question was declined for want of a card: the chat says so. */
-export const sdkInputDeclined = (state: SdkLive, now: number): SdkStep =>
-  step(
-    state,
-    withLine(state, { level: 'info', about: 'message', code: null, text: INPUT_DECLINED }, now),
-    now,
-  );
 
 // ------------------------------------------------------- what the daemon says of it
 

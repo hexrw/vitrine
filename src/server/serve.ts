@@ -16,7 +16,12 @@ import { sweepAttachments } from '../core/attachments.ts';
 import { policyOf, switchedOn, tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { sweepTemporary } from '../core/backup.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
-import { deviceBook, recordDeviceAction, sessionOfPath } from '../core/devices.ts';
+import {
+  deviceBook,
+  recordDeviceAction,
+  recordDeviceOpening,
+  sessionOfPath,
+} from '../core/devices.ts';
 import { pruneHistory } from '../core/history.ts';
 import { allowedNames, serverNames } from '../core/host-names.ts';
 import { getHosted, listHosted, toHosted } from '../core/hosted.ts';
@@ -37,6 +42,7 @@ import { ProviderSync } from '../core/sync.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
 import { setTaskSink, timed } from '../core/timed.ts';
 import { sweepTodo } from '../core/todo.ts';
+import type { FindSession } from '../core/vault/caller.ts';
 import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
@@ -45,8 +51,10 @@ import { AfterSleep } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
 import { ChatLive } from './chat-live.ts';
-import { longRequest } from './chat-routes.ts';
+import { isChatStream, longRequest } from './chat-routes.ts';
 import {
+  answerWhileOn,
+  endedAnswer,
   GateLog,
   type GateStep,
   gate,
@@ -64,7 +72,7 @@ import { LoadLog } from './load-log.ts';
 import { serverAnswers } from './master/acts.ts';
 import { Master, type MasterOptions, masterFolder } from './master/service.ts';
 import { Pairing } from './remote/pairing.ts';
-import { isOpenRemotePath, openRemoteApp, REMOTE_PREFIX } from './remote/routes.ts';
+import { isOpenRemotePath, openRemoteApp, REMOTE_PREFIX, warnOwner } from './remote/routes.ts';
 import { RemoteAccess } from './remote/switch.ts';
 import { tailscale } from './remote/tailscale.ts';
 import type { WayIn } from './remote/way-in.ts';
@@ -234,6 +242,8 @@ export interface ServeOptions {
   gateSkip?: ReadonlySet<GateStep>;
   /** The way in remote access's switch uses (src/server/remote/); tests hand a fake. */
   way?: WayIn;
+  /** How the Claude Code session behind a connection is found; tests hand their own. */
+  findSession?: FindSession;
   /** Keep this Mac awake's hold, power source and working sessions (tests hand fakes). */
   awake?: Pick<MacAwakeOptions, 'hold' | 'power' | 'working'>;
 }
@@ -258,6 +268,7 @@ export function serve({
   remote: remoteOn,
   gateSkip,
   way,
+  findSession,
   awake: awakeOptions,
 }: ServeOptions = {}): Running {
   const db = open();
@@ -329,6 +340,7 @@ export function serve({
     gateLog,
     loadLog,
     planLimits,
+    findSession,
     awake: { state: () => awake.state(), changed: () => void awake.evaluate() },
     ...(github?.credentials ? { credentials: github.credentials } : {}),
   });
@@ -447,17 +459,26 @@ export function serve({
   // Pairing's code lives in memory only, and goes when remote access goes off.
   const pairing = new Pairing();
   // remoteAccess reads the server's port and the server's bridge holds remoteAccess: typed.
+  const wayIn = way ?? tailscale();
   const remoteAccess: RemoteAccess = new RemoteAccess({
-    way: way ?? tailscale(),
+    way: wayIn,
     gate: remote,
     port: () => Number(server.port ?? port),
     changed: (on) => {
       if (!on) pairing.forget();
       void awake.evaluate();
     },
+    wentOff: (reason) =>
+      warnOwner(db, 'Remote access went off by itself', reason, () => hub.notify()),
   });
   // Pairing, "who am I" and forgetting itself: a remote caller's, past the bridge (routes.ts).
-  const openRemote = openRemoteApp({ db, gate: remote, pairing, notify: () => hub.notify() });
+  const openRemote = openRemoteApp({
+    db,
+    gate: remote,
+    pairing,
+    way: wayIn.label,
+    notify: () => hub.notify(),
+  });
   const terminals: TerminalBridge = new TerminalBridge({
     db,
     host,
@@ -476,6 +497,7 @@ export function serve({
     remote,
     remoteAccess,
     pairing,
+    vaultFindSession: findSession,
   });
   // The names Host may give, read once as the server starts: a change to config.json or the
   // environment takes a restart, as the address and port do.
@@ -492,8 +514,10 @@ export function serve({
     skip: gateSkip,
   };
   /**
-   * A paired device's answer: each write recorded with the device and its status, and the body
-   * held, so that turning remote access off or revoking the device ends it (check 10).
+   * A paired device's answer: each write recorded with the device and its status, a chat it opens
+   * too (a terminal's is recorded as its socket opens, terminals.ts), and the body
+   * held, so that turning remote access off or revoking the device ends it (check 10); one still
+   * waited for is answered 401 then.
    */
   const forDevice = async (
     device: string,
@@ -502,14 +526,27 @@ export function serve({
   ) => {
     let res: Response | undefined;
     try {
-      res = await answer;
       // Forget this device ends the device before it answers; that answer, which removes the
       // cookie, is the one a device gets afterwards (a revoked device's later ones end at once).
-      const forgot =
-        req.method === 'POST' && new URL(req.url).pathname === `${REMOTE_PREFIX}/forget`;
-      return res && !forgot ? heldAnswer(remote, device, res) : res;
+      if (req.method === 'POST' && new URL(req.url).pathname === `${REMOTE_PREFIX}/forget`) {
+        res = await answer;
+        return res;
+      }
+      const first = await answerWhileOn(remote, device, answer);
+      if (first === null) return endedAnswer();
+      res = first;
+      return res && heldAnswer(remote, device, res);
     } finally {
-      // Recorded also when the route failed: the attempt, without a status.
+      const { pathname } = new URL(req.url);
+      const opened = isChatStream(pathname) && res?.ok ? sessionOfPath(pathname) : null;
+      if (opened !== null && req.method === 'GET') {
+        try {
+          recordDeviceOpening(db, { deviceId: device, sessionId: opened, view: 'chat' });
+        } catch (error) {
+          console.error(error);
+        }
+      }
+      // Recorded also when the route failed or was cut off: the attempt, without a status.
       if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) {
         const path = new URL(req.url).pathname;
         try {
@@ -694,6 +731,7 @@ export function serve({
   );
   scheduler.start();
   remoteAccess.start().catch((error: unknown) => console.error('vitrine: remote access:', error));
+  remoteAccess.watch();
   const url = `http://${host}:${server.port}`;
   console.log(`vitrine on ${url}  data: ${homeDir()}`);
   return {
@@ -708,6 +746,7 @@ export function serve({
     async stop() {
       // First: the hold's child goes whatever fails below (it would go with this process anyway).
       awake.stop();
+      remoteAccess.stop();
       clearInterval(purging);
       stopLoopWatch();
       setTaskSink(null);

@@ -89,11 +89,12 @@ export function WordsEditor({
             event.preventDefault();
             add();
           }}
-          className="max-w-md"
+          className="max-w-md pointer-coarse:h-11"
         />
         <Button
           type="button"
           variant="outline"
+          className="pointer-coarse:h-11"
           disabled={!word || words.includes(word)}
           onClick={add}
         >

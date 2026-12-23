@@ -468,6 +468,24 @@ describe('a session through the Agent SDK', () => {
     v.conn.close();
   });
 
+  test('an attached server holds an MCP server’s question, on its own connection', async () => {
+    expect((await call('hello', {})).features).toContain('sdk-hold');
+    const { id } = await start('sdk-hold', { prompt: 'elicit' });
+    const v = await watch(id, { view: 'sdk' });
+    const requestId = await until(
+      () => v.messages.flatMap((m) => (m.t === 'sdk-request' ? [m.request.requestId] : []))[0],
+      'the question',
+    );
+    v.conn.send({ t: 'call', id: 7, method: 'sdkHold', params: { id, requestId } });
+    const said = await until(() => v.messages.find((m) => m.t === 'result'), 'the hold');
+    expect(said).toEqual({ t: 'result', id: 7, ok: true, value: { ok: true } });
+    const result = { action: 'decline' as const };
+    expect(await call('sdkAnswer', { id, requestId, result })).toEqual({ ok: true });
+    expect(await call('sdkHold', { id, requestId })).toMatchObject({ ok: false });
+    await turnEnds(v);
+    v.conn.close();
+  });
+
   test('refuses what needs a terminal, and permissions bypassed', async () => {
     const session = await start('sdk-refuses');
     const said = (v: Watch) => v.messages.filter((m) => m.t === 'error').map((m) => m.message);
@@ -618,6 +636,36 @@ describe('a session through the Agent SDK', () => {
     for (const { id } of sessions) {
       expect(getHosted(db, id)).toMatchObject({ state: 'sleeping', pid: null });
     }
+    daemon = await startDaemon(box);
+  }, 60_000);
+
+  test('a question’s time runs again once the connection that held it closes', async () => {
+    await daemon.stop();
+    daemon = await startDaemon(box, { FAKE_SDK_DECLINE_MS: '1000' });
+    const { id } = await start('sdk-let-go', { prompt: 'elicit' });
+    const v = await watch(id, { view: 'sdk', since: 0 });
+    const requestId = await until(
+      () => v.messages.flatMap((m) => (m.t === 'sdk-request' ? [m.request.requestId] : []))[0],
+      'the question',
+    );
+    v.conn.send({ t: 'call', id: 1, method: 'sdkHold', params: { id, requestId } });
+    const said = await until(() => v.messages.find((m) => m.t === 'result'), 'the hold');
+    expect(said).toMatchObject({ ok: true, value: { ok: true } });
+    const pending = async () => (await call('sdkPending', { id })).requests.length;
+    // Past its time, the connection open: still held.
+    await Bun.sleep(1500);
+    expect(await pending()).toBe(1);
+    v.conn.close();
+    await Bun.sleep(300);
+    expect(await pending()).toBe(1);
+    await until(async () => (await pending()) === 0, 'the question to be declined');
+    await until(
+      async () => (await call('read', { id })).text.includes('elicited:'),
+      'the turn to go on',
+    );
+    expect((await call('read', { id })).text).toContain('decline');
+    expect(daemon.log()).toContain('nobody answered it');
+    await daemon.stop();
     daemon = await startDaemon(box);
   }, 60_000);
 });

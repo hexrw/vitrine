@@ -29,6 +29,9 @@ export type FindSession = (peer: PeerAddress) => Promise<ProcessSession | null>;
 
 const MAX_DEPTH = 16;
 const LSOF_MS = 3000;
+const PS_MS = 3000;
+/** ps counts whole seconds, and a file's times are Claude Code's own. */
+const START_SLACK_MS = 5000;
 
 /**
  * The process whose socket's local port is the peer's port, from `lsof -F pn` output: a `p<pid>`
@@ -61,11 +64,44 @@ export async function peerPid(peer: PeerAddress): Promise<number | null> {
   return pidFromLsof(ran.out, peer.port);
 }
 
+/** How long a process has run (ms), from ps's `[[days-]hours:]minutes:seconds`; null when unknown. */
+export function elapsedMs(text: string): number | null {
+  const at = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(text.trim());
+  if (!at) return null;
+  const [days, hours, minutes, seconds] = at.slice(1).map((part) => Number(part ?? 0));
+  return (((days ?? 0) * 24 + (hours ?? 0)) * 60 + (minutes ?? 0)) * 60_000 + (seconds ?? 0) * 1000;
+}
+
+async function ranFor(pid: number): Promise<number | null> {
+  const ran = await runCommand(['ps', '-o', 'etime=', '-p', String(pid)], {
+    timeoutMs: PS_MS,
+    stderr: 'ignore',
+  });
+  return ran.code === 0 ? elapsedMs(ran.out) : null;
+}
+
+/**
+ * Whether the process a live file names is another one by now: Claude Code ended without removing
+ * the file (a crash, a restart of the Mac), and its number went to a process that started after
+ * the file was last written. False when it cannot be told.
+ */
+export async function isAnother(
+  rec: Pick<LiveRecord, 'pid' | 'startedAt' | 'updatedAt'>,
+  runs: (pid: number) => Promise<number | null> = ranFor,
+  now = Date.now(),
+): Promise<boolean> {
+  const written = Math.max(rec.startedAt ?? 0, rec.updatedAt ?? 0);
+  if (written === 0) return false;
+  const ran = await runs(rec.pid);
+  return ran !== null && now - ran > written + START_SLACK_MS;
+}
+
 /** The nearest process at or above `pid` that Claude Code's live files name a session for. */
 export async function sessionAbove(
   pid: number,
   parentOf: ParentOf = parentPid,
   live: Map<string, LiveRecord> = readLive(),
+  another: (rec: LiveRecord) => Promise<boolean> = isAnother,
 ): Promise<ProcessSession | null> {
   const byPid = new Map<number, LiveRecord>();
   for (const rec of live.values()) byPid.set(rec.pid, rec);
@@ -73,7 +109,8 @@ export async function sessionAbove(
   let at: number | null = pid;
   for (let depth = 0; at !== null && at > 1 && depth < MAX_DEPTH; depth++) {
     const rec = byPid.get(at);
-    if (rec) return { sessionId: rec.sessionId, cwd: rec.cwd ?? null, pid: at };
+    if (rec && !(await another(rec)))
+      return { sessionId: rec.sessionId, cwd: rec.cwd ?? null, pid: at };
     at = await parentOf(at);
   }
   return null;
