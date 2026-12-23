@@ -412,9 +412,19 @@ test('scrolling: a page that breaks shows the error page, which scrolls to its l
 /** One finger from the row's right part, `dx` sideways and `dy` down, in steps, then lifted. */
 async function drag(page: Page, row: Locator, dx: number, dy = 0) {
   await row.scrollIntoViewIfNeeded();
-  const box = await row.boundingBox();
-  if (!box) throw new Error('the row is not on screen');
-  const from = { x: box.x + box.width - 40, y: box.y + box.height / 2 };
+  const at = async () => {
+    const box = await row.boundingBox();
+    if (!box) throw new Error('the row is not on screen');
+    return { x: box.x + box.width - 40, y: box.y + box.height / 2 };
+  };
+  // While a page's view transition runs, a touch lands on the document and not on the row.
+  await expect
+    .poll(async () => {
+      const point = await at();
+      return row.evaluate((el, p) => el.contains(document.elementFromPoint(p.x, p.y)), point);
+    })
+    .toBe(true);
+  const from = await at();
   const cdp = await page.context().newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove', x: number, y: number) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y }] });
@@ -866,7 +876,8 @@ test('an iPhone’s HEIC photo attached in the chat is kept as a JPEG, with its 
 });
 
 test.describe('a phone on its side', () => {
-  test.use({ viewport: { width: 844, height: 390 } });
+  // The screen too: the phone rule reads its shorter side, and the project's is a desktop's.
+  test.use({ viewport: { width: 844, height: 390 }, screen: { width: 844, height: 390 } });
 
   test('a session fills the screen: no bar, one low header row, the key row on one line; the chat’s row in view; upright as before', async ({
     page,
