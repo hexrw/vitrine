@@ -9,6 +9,7 @@ import {
   kindOffer,
   noTerminal,
   paneOf,
+  removeWords,
   runsInLine,
   sdkSessionIds,
   throughSdk,
@@ -81,6 +82,14 @@ describe('going on in a terminal outside Vitrine', () => {
     expect(continueCommand(session({ liveElsewhere: true }))).toBeNull();
     expect(continueCommand(session({ backing: 'terminal' }))).toBeNull();
   });
+});
+
+test('Remove is named for what it takes away: no terminal where there is none', () => {
+  expect(removeWords({ backing: 'terminal' }).entry).toBe('Remove terminal');
+  expect(removeWords(null).entry).toBe('Remove terminal');
+  const sdk = removeWords({ backing: 'chat' });
+  expect(sdk.entry).toBe('End and take off the list');
+  for (const words of Object.values(sdk)) expect(words).not.toMatch(/terminal/i);
 });
 
 describe('asleep, with opening waking nothing', () => {

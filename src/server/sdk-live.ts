@@ -61,6 +61,27 @@ import {
 export const CALLS = 20;
 export const LINES = 20;
 const COMMANDS = 500;
+/**
+ * Left out of the / menu besides the ones Claude Code itself says need a terminal
+ * (`terminal_slash_commands`, which lacks some: 2.1.357 offers /model without one). The model has
+ * its menu in the header; the others open a screen of their own, or are about the terminal, the
+ * sign-in or the owner's settings, not this conversation. Typed by hand, each is still sent.
+ */
+export const NOT_OFFERED: ReadonlySet<string> = new Set([
+  'model',
+  'config',
+  'login',
+  'logout',
+  'terminal-setup',
+  'vim',
+  'theme',
+  'exit',
+  'quit',
+  'resume',
+  'permissions',
+  'hooks',
+  'ide',
+]);
 const SUGGESTIONS = 20;
 const WORDS_CHARS = 500;
 /** What a slash command answers can be a whole report (/context). */
@@ -255,7 +276,9 @@ function system(
       const { session_id: sessionId, permissionMode: mode, model } = message;
       const inTerminal = new Set(arr(message.terminal_slash_commands));
       const commands = arr(message.slash_commands)
-        .filter((c): c is string => typeof c === 'string' && !inTerminal.has(c))
+        .filter(
+          (c): c is string => typeof c === 'string' && !inTerminal.has(c) && !NOT_OFFERED.has(c),
+        )
         .slice(0, COMMANDS);
       const same =
         state.sessionId === sessionId &&

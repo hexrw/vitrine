@@ -97,6 +97,10 @@ describe('rowLine: the state in words first, so no state rests on the shade alon
       'Slept after 6 h idle · 7h ago · shop-coupon',
     );
     expect(line({ state: 'sleeping' })).toBe('Sleeping · shop-coupon');
+    // Stopped, it is as asleep as any other: the word its page and its box use.
+    expect(line({ state: 'exited', exitReason: 'stopped', exitedAt: NOW })).toBe(
+      'Sleeping, stopped by you · just now · shop-coupon',
+    );
     expect(line({ state: 'sleeping', archivedAt: NOW - HOUR, archivedWhy: 'owner' })).toMatch(
       /^Archived/,
     );

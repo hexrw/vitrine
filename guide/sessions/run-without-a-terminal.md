@@ -22,7 +22,7 @@ Claude Code can run a session through its Agent SDK instead of in a terminal. Yo
 3. Under **Runs in**, choose **The Agent SDK**.
 4. Press **Start session**.
 
-If it cannot start, the line under **Runs in** says why:
+If it cannot start, the line under **Runs in** says why, for the folder before you press **Start session**:
 
 - Claude Code has not been asked to trust the folder. Start the first session there in a terminal; later ones can run without one.
 - The permission mode is Bypass permissions, which these sessions do not take. Choose another mode, or start it in a terminal.
@@ -34,12 +34,13 @@ An icon named "Runs through the Agent SDK" marks it in the list and on the board
 ## What is different
 
 - There is no **Terminal** view. **Show the terminal** is greyed out in the menus, and T shows what the session runs in instead.
+- **Remove terminal** in its menu is **End and take off the list**: it ends the session and deletes its record in Vitrine. Claude's transcript stays.
 - While Claude works, **Send** has your message wait its turn. **Send now** (⌥Enter; on a phone, under the + button) interrupts Claude, which reads the message at once.
 - Messages that wait show above the box. **Withdraw** takes one back into the box, unless Claude has read it already. Sometimes only their number shows.
 - Cards wait for you without a time limit, except an MCP server's question (below). When several wait, the card says "1 of 3" and the next one follows your answer.
 - Errors, retries and plan limits show as lines in the conversation.
 - Opening a sleeping session does not wake it, and a line above the box says so. Sending a message wakes it, and so does **Wake** in its menu.
-- The / menu lists the commands the session has. Commands that need a terminal are not in it. Before the first message, and while the session sleeps, it lists only /compact, /clear and /context.
+- The / menu lists the commands the session has. Commands that need a terminal are not in it, nor is /model: the model has its button in the bar. Before the first message, and while the session sleeps, it lists only /compact, /clear and /context.
 
 ## Answer an MCP server's question
 

@@ -165,7 +165,7 @@ import { type CopyFormat, plainText } from '@/lib/reply-pieces';
 import { takeFocus } from '@/lib/return-focus';
 import { focusAfter } from '@/lib/row-menu';
 import { groupChoices, innerKey, keysAround, moveGroup, newGroupName } from '@/lib/session-groups';
-import { kindOffer, noTerminal, paneOf } from '@/lib/session-kind';
+import { kindOffer, noTerminal, paneOf, removeWords } from '@/lib/session-kind';
 import { LIST_VIEW_KEY, listShown } from '@/lib/session-switcher';
 import { type SessionView, viewEntries } from '@/lib/session-views';
 import { slotRole } from '@/lib/slot';
@@ -1967,7 +1967,7 @@ export function TerminalsPage({
               {removing ? TERMINAL.removeTitle(hostedTitle(removing)) : ''}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {TERMINAL.removeBody}
+              {removeWords(removing).body}
               {removing?.state === 'running' && <> {TERMINAL.removeRunning}</>}
             </AlertDialogDescription>
           </AlertDialogHeader>

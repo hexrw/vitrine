@@ -5,10 +5,12 @@ import type { HostedSession } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
+import { useSessionCalls } from '@/api/calls';
 import { HOSTED_KEY } from '@/api/hosted';
 import { setSdkControl } from '@/api/sdk';
 import { SDK_CONTROLS } from '@/lib/glossary-terminal';
 import { type ChosenControls, type SdkControl, saidNow, stillChosen } from '@/lib/sdk-controls';
+import { throughSdk } from '@/lib/session-kind';
 
 const NONE: ChosenControls = {};
 const chosen = new Map<string, ChosenControls>();
@@ -30,6 +32,15 @@ function subscribe(listener: () => void) {
 /** What was chosen here for the session and it has not said yet. */
 export const useChosenControls = (session: string | null | undefined): ChosenControls =>
   useSyncExternalStore(subscribe, () => (session ? (chosen.get(session) ?? NONE) : NONE));
+
+/**
+ * The model of its newest reply, for a running session through the Agent SDK that has not said one
+ * itself: from what Claude Code keeps for it, which its chat reads too (the same query).
+ */
+export function useLastModel(s: HostedSession | null | undefined): string | null {
+  const asks = s?.state === 'running' && throughSdk(s) && saidNow(s, 'model') === null;
+  return useSessionCalls(asks ? s.claudeSessionId : null).data?.state?.modes.model ?? null;
+}
 
 /** The session's record came again: a choice it answered is forgotten, whatever it answered. */
 export function controlsHeard(s: HostedSession): void {

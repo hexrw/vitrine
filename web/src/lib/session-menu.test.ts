@@ -291,6 +291,12 @@ describe('a row’s menu, by state', () => {
       group: 'danger',
       note: 'Ends it and takes its terminal off the list; Claude’s transcript stays. No undo',
     });
+    // Through the Agent SDK it has no terminal: named for what the same act does there.
+    expect(entry(sessionMenu(hosted({ backing: 'chat' }), ctx()), 'remove')).toMatchObject({
+      label: 'End and take off the list',
+      group: 'danger',
+      note: 'Its record here goes too; Claude’s transcript stays. No undo',
+    });
     const many = choiceMenu([hosted({ id: 'a' }), hosted({ id: 'b' })], { daemon: true });
     expect(many.find((e) => e.id === 'doneAll')?.note).toBe(
       'Archives them: out of the list, nothing deleted. Bring back undoes it',

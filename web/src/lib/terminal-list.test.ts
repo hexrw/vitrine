@@ -739,7 +739,7 @@ describe('titles and times', () => {
     );
     expect(row({ exitedAt: now - 60_000 })).toBe('Slept when Vitrine restarted · 1m ago · coupon');
     expect(row({ state: 'exited', exitReason: 'stopped', exitedAt: now - 5000 })).toBe(
-      'Stopped · just now · coupon',
+      'Sleeping, stopped by you · just now · coupon',
     );
     expect(row({ archivedAt: now - 2 * 86_400_000, archivedWhy: 'untouched' })).toBe(
       'Archived after 30 days untouched · 2d ago · coupon',

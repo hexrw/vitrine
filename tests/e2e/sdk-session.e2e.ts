@@ -64,11 +64,17 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     await dialog.getByTestId('start-options').click();
     await dialog.getByRole('combobox', { name: 'Runs in' }).click();
     await page.getByRole('option', { name: 'The Agent SDK' }).click();
+    // Said once the kind and the folder are chosen, before Start; Start then refuses in the same words.
+    const refused = dialog.getByTestId('start-runs-in-refused');
+    await expect(refused).toContainText('has not been asked to trust this folder yet');
     const start = dialog.getByRole('button', { name: 'Start session' });
-    await start.click();
-    await expect(dialog.getByTestId('start-runs-in-refused')).toContainText(
-      'has not been asked to trust this folder yet',
+    const answered = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/hosted-sessions',
     );
+    await start.click();
+    expect((await answered).status()).toBe(409);
+    await expect(refused).toContainText('has not been asked to trust this folder yet');
     await expect(dialog.getByRole('alert')).toHaveCount(1);
 
     const known = before ? (JSON.parse(before) as { projects?: Record<string, unknown> }) : {};
@@ -159,6 +165,9 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
       'aria-disabled',
       'true',
     );
+    // Nothing in it takes a terminal it does not have.
+    await expect(page.getByRole('menuitem', { name: /^End and take off the list/ })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /Remove terminal/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
 
     // In place of the terminal: what it runs in; the command only once it sleeps.
@@ -263,9 +272,11 @@ async function say(page: Page, text: string): Promise<void> {
 
 test('its header names the permission mode and the model, and changes them', async ({ page }) => {
   await onOwnSession(page, 'sdk-modes', async ({ id }) => {
+    // Before its first turn it has said neither: the mode it was started with.
+    const both = page.locator('[data-sdk-controls]');
+    await expect(both).toHaveAccessibleName('Permission mode: Ask first, Model');
     await say(page, 'hello');
     // One button for both, whose menu holds the choices of each.
-    const both = page.locator('[data-sdk-controls]');
     await expect(both).toHaveCount(1);
     await expect(both).toHaveAccessibleName('Permission mode: Ask first, Model: Haiku 5.5');
     const mode = both.locator('[data-sdk-control="mode"]');

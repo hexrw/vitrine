@@ -14,6 +14,7 @@ import {
   backingRequest,
   backingRow,
   choiceValue,
+  folderToAsk,
   kindRefusal,
   modelRequest,
   optionRefusal,
@@ -102,6 +103,16 @@ describe('the Runs in row', () => {
     expect(backingRow(null, true, { ...plain, sdk: { applies: true } })?.value).toBe('terminal');
     // No row: the setting is off, or an older server that may not know the word.
     expect(backingRequest(null)).toEqual({});
+  });
+
+  test('the folder asked about before a start: only for the Agent SDK, a new worktree by its repository', () => {
+    const sdk = backingRow('chat', true, can);
+    const shop = '/Users/me/Work/shop';
+    expect(folderToAsk(sdk, shop)).toBe(shop);
+    expect(folderToAsk(sdk, `${shop}-coupon`, shop)).toBe(shop);
+    expect(folderToAsk(sdk, null)).toBeNull();
+    expect(folderToAsk(backingRow('terminal', true, can), shop)).toBeNull();
+    expect(folderToAsk(null, shop)).toBeNull();
   });
 });
 

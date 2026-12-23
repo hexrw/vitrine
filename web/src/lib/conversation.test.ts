@@ -309,6 +309,12 @@ describe('the prompt box', () => {
     expect(boxState({ state: 'running', status: 'busy' }, true)).toBe('busy');
     expect(boxState({ state: 'running', status: 'waiting' }, true)).toBe('waiting');
     expect(boxState({ state: 'running', status: 'idle' }, true)).toBe('ready');
+    // The folder trust dialog, before Claude has a status: only the terminal answers it.
+    expect(boxState({ state: 'running', status: null, dialog: 'trust' }, true)).toBe('trust');
+    expect(boxState({ state: 'running', status: null, dialog: 'shell' }, true)).toBe('ready');
+    expect(boxState({ state: 'sleeping', status: null, dialog: 'trust' }, true)).toBe('asleep');
+    expect(boxState({ state: 'running', status: null, dialog: 'trust' }, false)).toBe('no-daemon');
+    expect(canSend('trust')).toBe(false);
     expect(
       ['ready', 'busy', 'asleep', 'waiting', 'not-hosted', 'no-daemon'].map((s) =>
         canSend(s as never),

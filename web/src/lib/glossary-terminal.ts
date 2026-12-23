@@ -189,7 +189,6 @@ export const TERMINAL = {
   /** A row's second line for that state: what to do about it. */
   elsewhereRow: 'Running elsewhere: close it there first',
   exited: 'Exited',
-  stopped: 'Stopped',
   crashed: (code: number | null) => (code === null ? 'Ended by a signal' : `Crashed, code ${code}`),
   /** Claude Code's folder trust dialog shows and waits on the owner. */
   asksTrust: 'Asks to trust this folder',
@@ -597,6 +596,11 @@ export const RUNS_IN = {
   closeRefusal: 'Close this line',
   /** Why an entry for its terminal cannot run. */
   noTerminal: 'Runs through the Agent SDK: it has no terminal',
+  /** Remove in its menu (TERMINAL.removeEntry is a terminal's): it has none to take. */
+  removeEntry: 'End and take off the list',
+  removeNote: 'Its record here goes too; Claude’s transcript stays. No undo',
+  removeBody:
+    'Ends it when it runs and deletes its record here, for good. Claude’s own transcript stays, so claude --resume still finds it. To put a finished session away instead, use Done: it archives it.',
   /** Interrupt's tooltip, where there is no terminal to do as. */
   interruptHint: 'Esc in the box does the same',
 } as const;
@@ -608,9 +612,7 @@ export const RUNS_IN = {
 export const SDK_CONTROLS = {
   mode: 'Permission mode',
   model: 'Model',
-  /** The header's one button for both, while the session has said neither. */
-  both: 'Mode and model',
-  /** That button for a screen reader, each of the two: what it is, then what is in effect. */
+  /** The header's one button for both, for a screen reader, each of the two: what it is, then what is in effect. */
   inEffect: (name: string, value: string) => `${name}: ${value}`,
   asleep: 'It sleeps: wake it, or send a message, to change this',
   /** On a paired device: a mode that asks less. */
@@ -836,7 +838,7 @@ export const LIFECYCLE = {
   sleptWakeUp: 'Sleeps until its wake-up',
   sleptAsked: 'Put itself to sleep',
   sleptRestart: 'Slept when Vitrine restarted',
-  stoppedByYou: 'Stopped',
+  stoppedByYou: 'Sleeping, stopped by you',
   /** Why it was archived. */
   archivedBy: ARCHIVED.by,
   waking: 'Waking',
