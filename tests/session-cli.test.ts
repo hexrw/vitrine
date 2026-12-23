@@ -673,6 +673,23 @@ describe('vitrine session', () => {
     expect(listed.some((s) => s.id !== row.id && s.parentId)).toBe(false);
   });
 
+  test('session branch is the owner’s, says why it cannot, and is in the help', async () => {
+    const row = createHosted(db, {
+      cwd: folder('to-branch'),
+      state: 'sleeping',
+      origin: 'new',
+    });
+    const refused = await run('session', 'branch', row.id);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain('Nothing to branch yet');
+    const inside = await vitrine(box, ['session', 'branch', row.id], {
+      env: { CLAUDE_CODE_SESSION_ID: 'x' },
+    });
+    expect(inside.code).toBe(2);
+    expect(inside.err).toContain('only the owner branches a session');
+    expect((await run('--help')).out).toContain('session branch');
+  });
+
   test('archive puts a running session to sleep and out of the list; unarchive brings it back', async () => {
     const s = await started('archived-one');
     const archived = await run('session', 'archive', s.id.slice(0, 8));

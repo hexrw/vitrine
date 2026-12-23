@@ -105,6 +105,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   ['GET', '/api/remote/whoami'],
   ['POST', '/api/remote/forget'],
   // Sessions: the board, a session's pages, its chat, terminal, answers, life cycle, New session.
+  // Branch (POST .../:id/branch) starts a session as New session does, for a device never looser than
+  // the defaults (src/server/branch.ts).
   // Changing a running session's permission mode (POST .../:id/sdk/control) is a device's only
   // toward asking more; the route refuses the rest (remoteModeRefusal, src/shared/sdk-control.ts).
   ['all', '/api/sessions'],

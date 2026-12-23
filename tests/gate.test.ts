@@ -751,6 +751,9 @@ describe('the Mac-only list', () => {
       expect(routeAnswer('POST', `/api/hosted-sessions/:id/sdk/${what}`)).toBe('device');
       expect(macOnlyRoute('POST', `/api/hosted-sessions/h1/sdk/${what}`)).toBe(false);
     }
+    // Branch starts a session, as New session does: a device may, never looser than the defaults.
+    expect(routeAnswer('POST', '/api/hosted-sessions/:id/branch')).toBe('device');
+    expect(macOnlyRoute('POST', '/api/hosted-sessions/h1/branch')).toBe(false);
     // Saved prompts are the owner's own texts: a device lists, uses, saves, changes and deletes them.
     const saved = '/api/hosted-sessions/chat/saved-prompts';
     expect(routeAnswer('GET', saved)).toBe('device');

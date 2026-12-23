@@ -4338,6 +4338,7 @@ export interface BackupManifest {
 //   POST   /api/hosted-sessions/:id/stop                         -> HostedSessionResponse
 //   POST   /api/hosted-sessions/:id/wake                         -> HostedSessionResponse
 //   POST   /api/hosted-sessions/:id/backing HostedSwitchRequest  -> HostedSessionResponse
+//   POST   /api/hosted-sessions/:id/branch  HostedBranchRequest  -> HostedBranchResponse (201)
 //            (between a terminal and the Agent SDK, once the new process runs; 409 with why when
 //            it cannot be now, or how a switch that failed left it; on this machine only)
 //   POST   /api/hosted-sessions/:id/compact HostedCompactRequest -> HostedSessionResponse
@@ -5012,6 +5013,32 @@ export interface HostedCompactRequest {
 /** POST /api/hosted-sessions/:id/backing: the kind to move the session to. */
 export interface HostedSwitchRequest {
   to: HostedBacking;
+}
+
+/**
+ * POST /api/hosted-sessions/:id/branch: copies the session's conversation into a session of its
+ * own and starts it in the same folder, as the same kind, with the same model; the original is
+ * only read. `:id` is a hosted session's id or a Claude session's, one Vitrine does not run
+ * included. Refused in words (409): no conversation yet, a transcript that is gone, a first reply
+ * not finished, what a new session of its kind is refused for.
+ */
+export interface HostedBranchRequest {
+  /** The message the copy ends at, included: a transcript line's id. Absent: its end. */
+  at?: string | null;
+  /** The new session's title; absent: the original's with "(branch)". */
+  name?: string | null;
+  /** The first prompt; absent: the copy waits for one. */
+  prompt?: string | null;
+}
+
+export interface HostedBranchResponse {
+  session: HostedSession;
+  /** The Claude session it was copied from. */
+  parentId: string;
+  /** The message the copy ends at; null: the whole conversation. */
+  at: string | null;
+  /** The original was in the middle of a turn, so the copy ends at its last finished reply. */
+  cut: boolean;
 }
 
 /** POST /api/hosted-sessions/archive: archive (or bring back) hosted sessions by id. */
