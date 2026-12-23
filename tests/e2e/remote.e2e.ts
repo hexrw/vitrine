@@ -216,6 +216,29 @@ test('On a paired device Settings says that notifications show on the Mac', asyn
   await expect(page.getByRole('switch', { name: 'Browser notifications' })).toBeDisabled();
 });
 
+test('On a paired device a stream whose heartbeats stop is opened again', async ({
+  page,
+  baseURL,
+}) => {
+  await asDevice(page, baseURL);
+  // The first stream says its next heartbeat is due in 200 ms, and then nothing more.
+  await page.addInitScript(() => {
+    const Silent = window.EventSource;
+    let first = true;
+    window.EventSource = class extends Silent {
+      constructor(url: string | URL) {
+        super(url);
+        if (!first || !String(url).endsWith('/api/events')) return;
+        first = false;
+        setTimeout(() => this.dispatchEvent(new MessageEvent('beat', { data: '200' })), 50);
+      }
+    };
+  });
+  await page.goto(`${DEVICE_ORIGIN}/todo`);
+  const streams = () => page.evaluate(() => (window as unknown as { __streams: number }).__streams);
+  await expect.poll(streams).toBe(2);
+});
+
 test('On a paired device the network coming back opens the event stream anew', async ({
   page,
   baseURL,
