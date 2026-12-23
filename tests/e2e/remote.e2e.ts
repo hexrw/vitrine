@@ -202,3 +202,16 @@ test('On a paired device the vault’s page says that it opens only on the Mac, 
   await expect(more.getByText('Usage')).toBeVisible();
   await expect(more.getByText('Vault')).toHaveCount(0);
 });
+
+test('On a paired device Settings says that notifications show on the Mac', async ({
+  page,
+  baseURL,
+}) => {
+  await asDevice(page, baseURL);
+  await page.goto(`${DEVICE_ORIGIN}/settings`);
+  await page
+    .getByRole('searchbox', { name: 'Search the settings by name or description' })
+    .fill('browser notifications');
+  await expect(page.getByText('notifications show on the Mac.')).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Browser notifications' })).toBeDisabled();
+});

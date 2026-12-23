@@ -554,6 +554,9 @@ export const TERMINAL = {
   browserNotifications: 'Browser notifications',
   browserNotificationsHint:
     'In this browser only: when a session running in Vitrine needs you, or finishes a turn, while this page is in the background.',
+  /** The same on a paired device, which hears nothing while its page is in the background. */
+  browserNotificationsOnDevice:
+    'On a paired device they never come: notifications show on the Mac.',
   browserBlocked:
     'The browser blocks notifications for this page: allow them in its site settings.',
   browserUnsupported: 'This browser cannot show notifications.',

@@ -246,7 +246,7 @@ describe('a request of the Agent SDK', () => {
   test('answered too late: how it ended, else that Claude no longer waits', () => {
     expect(goneWords(sdk(), over('lost'))).toBe('Cut off by a restart');
     expect(goneWords(sdk(), null)).toBe('Claude no longer waits on this.');
-    expect(goneWords(request('r1'), over('lost'))).toBe('Already answered in the terminal.');
+    expect(goneWords(request('r1'), over('lost'))).toBe('Already answered.');
   });
 
   test('never lost: gone without a word, no card stays', () => {

@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { Switch } from '@/components/ui/switch';
+import { isPairedDevice } from '@/features/remote/caller';
 import { setBrowserNotifications, useBrowserNotifications } from '@/features/terminal/notify-store';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { Row } from './settings-group';
@@ -18,7 +19,8 @@ export function BrowserNotificationsRow({ match, query }: { match?: boolean; que
   const id = useId();
   const on = useBrowserNotifications();
   const [blocked, setBlocked] = useState(supported() && Notification.permission === 'denied');
-  const allowed = on && supported() && Notification.permission === 'granted';
+  const onDevice = isPairedDevice();
+  const allowed = !onDevice && on && supported() && Notification.permission === 'granted';
 
   const toggle = async (next: boolean) => {
     if (!next) {
@@ -43,9 +45,11 @@ export function BrowserNotificationsRow({ match, query }: { match?: boolean; que
       query={query}
       description={
         <>
-          {TERMINAL.browserNotificationsHint}
-          {!supported() && <span className="block">{TERMINAL.browserUnsupported}</span>}
-          {supported() && blocked && (
+          {onDevice ? TERMINAL.browserNotificationsOnDevice : TERMINAL.browserNotificationsHint}
+          {!onDevice && !supported() && (
+            <span className="block">{TERMINAL.browserUnsupported}</span>
+          )}
+          {!onDevice && supported() && blocked && (
             <span className="block text-waiting-ink">{TERMINAL.browserBlocked}</span>
           )}
         </>
@@ -54,7 +58,7 @@ export function BrowserNotificationsRow({ match, query }: { match?: boolean; que
       <Switch
         id={id}
         checked={allowed}
-        disabled={!supported()}
+        disabled={onDevice || !supported()}
         onCheckedChange={(next) => void toggle(next)}
       />
     </Row>
