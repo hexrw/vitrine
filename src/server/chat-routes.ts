@@ -8,7 +8,8 @@
 // machine (a loopback peer, no proxy headers, a loopback name in Host), never from a page (no
 // Origin, no Sec-Fetch-* headers, which browsers always send), with the per-install hook secret
 // in X-Vitrine-Hook (src/hooks/chat-hooks.ts), for a session whose transcript would be in Claude
-// Code's projects folder. It answers at once, except a PermissionRequest (src/server/chat-live.ts).
+// Code's projects folder. It answers at once, except a PermissionRequest (src/server/chat-live.ts);
+// a session run through the Agent SDK has neither its requests nor its text taken from here.
 //
 // Writes (a prompt typed, Esc, the input box's draft read, a held request answered) are on the
 // terminal bridge (chatBridgeRoutes): its checks, the terminal token; they take only ids the
@@ -17,6 +18,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { Context, Hono } from 'hono';
+import { hostedFor } from '../core/answers.ts';
 import {
   ATTACHMENT_MAX,
   AttachmentError,
@@ -87,6 +89,17 @@ const EVENT = /^[A-Za-z]{1,40}$/;
 export const HOOK_BODY_MAX = 4 << 20;
 const PROMPT_MAX = 100_000;
 const HEARTBEAT_MS = 25_000;
+
+/**
+ * What a session run through the Agent SDK says there already: its hooks fire all the same, but
+ * its requests come to canUseTool, which a decision from here would race, and its text streams.
+ */
+const SDK_SAYS: ReadonlySet<string> = new Set(['PermissionRequest', 'MessageDisplay']);
+
+function runsThroughSdk(db: Db, input: Record<string, unknown>): boolean {
+  const id = input.session_id;
+  return typeof id === 'string' && hostedFor(db, id)?.backing === 'chat';
+}
 
 /** Ctrl+U: Claude Code's input box drops the line the cursor is on, or the break before it. */
 const KILL_LINE = '\x15';
@@ -382,6 +395,7 @@ export function chatRoutes(
     if (!input || input.hook_event_name !== event || !knownSession(input)) {
       return c.body(null, 200);
     }
+    if (SDK_SAYS.has(event) && runsThroughSdk(db, input)) return c.body(null, 200);
     const reply = await live.hook(event, input, c.req.raw.signal);
     return reply
       ? new Response(JSON.stringify(reply), { headers: { 'Content-Type': 'application/json' } })
