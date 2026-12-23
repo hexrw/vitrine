@@ -182,7 +182,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
       shortcut: 'terminals.activity',
       checked: ctx.open ? ctx.activityOpen === true : false,
     },
-    openElsewhere(s),
+    openElsewhere(s, ctx),
     // what it waits on
     look.needsYou
       ? { id: 'answer', label: ROW_MENU.answer, group: 'answer', note: ROW_MENU.answerNote }
@@ -252,8 +252,8 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
       : sdkControls(s, { daemon: ctx.daemon, away: ctx.away, chosen: ctx.chosenControls }).map(
           (c) => c.entry,
         )),
-    // The same Claude session, in the other kind.
-    archived ? null : switchEntry(s, ctx),
+    // The same Claude session back in a terminal; the way out of one is in Open elsewhere.
+    archived || !noTerminal(s) ? null : switchEntry(s, ctx),
     // organise
     { id: 'rename', label: TERMINAL.rename, group: 'organise', shortcut: 'terminals.rename' },
     // Its icon belongs to its Claude session, which a record not started yet does not have.
@@ -379,9 +379,10 @@ export function flatEntries<Id extends string>(entries: readonly MenuEntry<Id>[]
 
 /**
  * The places a session opens in other than here, in one submenu (the menu is near the window's
- * height): a new tab, its session page (once its Claude session is known), its project's page.
+ * height): a new tab, its session page (once its Claude session is known), its project's page and,
+ * for one in a terminal, the same Claude session without it (lib/kind-switch.ts).
  */
-function openElsewhere(s: HostedSession): MenuEntry<SessionAction> {
+function openElsewhere(s: HostedSession, ctx: SessionMenuContext): MenuEntry<SessionAction> {
   const sub: (MenuEntry<SessionAction> | null)[] = [
     { id: 'openTab', label: ROW_MENU.openIn.tab, name: ROW_MENU.openTab, group: 'open' },
     s.claudeSessionId
@@ -397,6 +398,7 @@ function openElsewhere(s: HostedSession): MenuEntry<SessionAction> {
     s.project
       ? { id: 'project', label: ROW_MENU.openIn.project, name: ROW_MENU.openProject, group: 'open' }
       : null,
+    isArchived(s) || noTerminal(s) ? null : switchEntry(s, ctx),
   ];
   return {
     id: 'openElsewhere',

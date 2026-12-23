@@ -63,7 +63,6 @@ describe('a row’s menu, by state', () => {
       'stop',
       'compact',
       'keepAwake',
-      'withoutTerminal',
       'rename',
       'changeIcon',
       'remind',
@@ -159,12 +158,15 @@ describe('a row’s menu, by state', () => {
   test('in a terminal: no mode or model of its own, and the way out of it, off with why', () => {
     const menu = sessionMenu(hosted(), ctx());
     for (const id of ['setMode', 'setModel', 'inTerminal']) expect(ids(menu)).not.toContain(id);
+    // In Open elsewhere: a line of its own, with its reason, would take the menu past its height.
+    expect(ids(menu)).not.toContain('withoutTerminal');
+    expect(entry(menu, 'openElsewhere')?.sub?.at(-1)?.id).toBe('withoutTerminal');
     expect(entry(menu, 'withoutTerminal')?.disabled).toBeTruthy();
     expect(
       entry(sessionMenu(hosted(), ctx({ sdkOn: true })), 'withoutTerminal')?.disabled,
     ).toBeNull();
     const done = sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx({ sdkOn: true }));
-    expect(ids(done)).not.toContain('withoutTerminal');
+    expect(entry(done, 'withoutTerminal')).toBeUndefined();
   });
 
   test('a wake-up pending: Wake now with its note and Cancel at its time, after Compact; disabled with the reason while it works', () => {
@@ -289,7 +291,10 @@ describe('a row’s menu, by state', () => {
     const menu = sessionMenu(hosted({ claudeSessionId: null, project: null }), ctx());
     expect(entry(menu, 'sessionPage')).toBeUndefined();
     expect(entry(menu, 'project')).toBeUndefined();
-    expect(entry(menu, 'openElsewhere')?.sub?.map((e) => e.id)).toEqual(['openTab']);
+    expect(entry(menu, 'openElsewhere')?.sub?.map((e) => e.id)).toEqual([
+      'openTab',
+      'withoutTerminal',
+    ]);
     expect(entry(menu, 'copyResume')?.disabled).toBe('Its Claude session is not known yet');
   });
 
@@ -371,12 +376,12 @@ describe('the chat view’s entries', () => {
       const menu = sessionMenu(hosted({ backing: 'chat' }), ctx({ open: true, view }));
       expect(entry(menu, 'showTerminal')?.disabled).toBe(why);
       expect(entry(menu, 'showChat')).toBeUndefined();
-      // Its mode, its model and the way to a terminal stand where a terminal's has the way out of
-      // one; the rest of its menu is a terminal's.
+      // Its mode, its model and the way to a terminal come after Keep awake; the rest of its menu
+      // is a terminal's.
       const terminal = sessionMenu(hosted(), ctx({ open: true, view: 'chat' }));
       expect(ids(menu)).toEqual(
         ids(terminal).flatMap((id) =>
-          id === 'withoutTerminal' ? ['setMode', 'setModel', 'inTerminal'] : [id],
+          id === 'keepAwake' ? [id, 'setMode', 'setModel', 'inTerminal'] : [id],
         ),
       );
     }
@@ -502,13 +507,14 @@ describe('several rows chosen', () => {
 });
 
 describe('Open elsewhere: one entry for the places it opens in that are not here', () => {
-  test('a new tab, its session page, its project, each named in full for the palette', () => {
+  test('a new tab, its session page, its project, each named in full for the palette; then the way out of its terminal', () => {
     const open = entry(sessionMenu(hosted(), ctx()), 'openElsewhere');
     expect(open).toMatchObject({ label: 'Open elsewhere', group: 'open' });
     expect(open?.sub?.map((e) => [e.id, e.label, e.name])).toEqual([
       ['openTab', 'In a new tab', 'Open in a new tab'],
       ['sessionPage', 'Its session page', 'Open the session page'],
       ['project', 'Its project', 'Open the project'],
+      ['withoutTerminal', 'Continue without a terminal', undefined],
     ]);
     expect(
       flatEntries(sessionMenu(hosted(), ctx()))
@@ -518,6 +524,7 @@ describe('Open elsewhere: one entry for the places it opens in that are not here
       'Open elsewhere: In a new tab',
       'Open elsewhere: Its session page',
       'Open elsewhere: Its project',
+      'Open elsewhere: Continue without a terminal',
     ]);
   });
 });
