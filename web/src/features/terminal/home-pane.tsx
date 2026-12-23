@@ -154,7 +154,7 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
             so both are in the first screen; in a narrow pane under it. */}
         <div
           className={cn(
-            'grid items-start gap-6 max-sm:order-first',
+            'grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-6 max-sm:order-first',
             busy.length + stopped.length > 0 && '@3xl/pane:grid-cols-[minmax(0,1fr)_17rem]',
           )}
         >
@@ -166,7 +166,7 @@ export default function HomePane({ intro }: { intro?: ReactNode }) {
             now={now}
           />
           {busy.length + stopped.length > 0 && (
-            <div className="grid min-w-0 gap-6">
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
               <WorkingNow sessions={busy} hosted={run} />
               <StoppedOrDue lines={stopped} now={now} />
             </div>
@@ -412,6 +412,8 @@ function BlockTitle({
 }
 
 const TITLE_LINK = 'min-w-0 truncate text-foreground no-underline hover:underline';
+/** The same over its whole row, so a finger has all of it (44 px at least). */
+const ROW_LINK = `${TITLE_LINK} after:absolute after:inset-0`;
 
 /**
  * One line: what it waits for, since when, and its one action, which unfolds the card under it
@@ -536,16 +538,16 @@ function BesideRow({
   return (
     <li
       data-home-now=""
-      className="flex min-w-0 items-start gap-2 px-4 py-2.5 pointer-coarse:min-h-11"
+      className="relative flex min-w-0 items-start gap-2 px-4 py-2.5 pointer-coarse:min-h-11"
     >
       <IconMark icon={icon ?? null} label={name} seed={seed} size="sm" className="shrink-0" />
       <div className="grid min-w-0 flex-1 gap-0.5 text-sm">
         {'hosted' in to ? (
-          <Link to="/sessions/{-$id}" params={{ id: to.hosted }} className={TITLE_LINK}>
+          <Link to="/sessions/{-$id}" params={{ id: to.hosted }} className={ROW_LINK}>
             {name}
           </Link>
         ) : (
-          <Link to="/s/$id" params={{ id: to.session }} className={TITLE_LINK}>
+          <Link to="/s/$id" params={{ id: to.session }} className={ROW_LINK}>
             {name}
           </Link>
         )}
