@@ -19,6 +19,7 @@ In the column on the left (the sidebar); on a phone, in the bar at the bottom an
 | **Inbox** | What happened and is worth knowing ([The Inbox](../todo/the-inbox.md)) |
 | **Search** | Every session's words, titles and tickets |
 | **Usage** | What your sessions used and cost, and your plan's limits ([Usage and cost](../usage/usage-and-cost.md)) |
+| **Guide** | How to do something in Vitrine: every page of this guide, with a search |
 | **Settings** | At the foot of the sidebar ([Settings](../settings/mode.md)) |
 
 Two agents are always at hand: the helper, a quick chat on every page (⌘J; [The helper](../agents/the-helper.md)), and the master, which knows and manages every session ([The master](../agents/the-master.md)).

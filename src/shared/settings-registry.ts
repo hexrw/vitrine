@@ -133,6 +133,7 @@ const SIDEBAR_OPTIONS: SettingOption[] = [
   { value: 'data', label: 'Data' },
   { value: 'storage', label: 'Storage and backup' },
   { value: 'trash', label: 'Trash' },
+  { value: 'guide', label: 'Guide' },
   { value: 'settings', label: 'Settings' },
 ];
 

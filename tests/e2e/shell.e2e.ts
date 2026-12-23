@@ -169,6 +169,37 @@ test('every page icon goes to its page, by a click and by its key', async ({ pag
   await expect.poll(() => path(page)).toBe('/search');
 });
 
+test('the Guide: its pages, a search, a result opened, a link to another page', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  await choosePage(page, 'Guide');
+  await expect.poll(() => path(page)).toBe('/guide');
+  await expect(page.getByRole('heading', { level: 1, name: 'Guide' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Remote access' })).toBeVisible();
+
+  // The search `vitrine guide` runs; the words stay in the address.
+  await page.getByRole('searchbox', { name: 'Search the guide' }).fill('how to pair a device');
+  const found = page.getByRole('region', { name: 'Pages found' });
+  const first = found.getByRole('link').first();
+  await expect(first).toHaveText('Pair a phone or another device');
+  await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('how to pair a device');
+  await first.click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Pair a phone or another device' }),
+  ).toBeVisible();
+
+  // A link in the text opens the page it names, here, and Back returns to what was found.
+  const article = page.locator('[data-guide-page="remote/pair-a-device"]');
+  await article.getByRole('link', { name: 'Turn on remote access' }).first().click();
+  await expect(page.locator('[data-guide-page="remote/turn-on-remote-access"]')).toBeVisible();
+  await page.goBack();
+  await expect(article).toBeVisible();
+  await page.goBack();
+  await expect(first).toBeVisible();
+});
+
 test('⌘B and L fold the column to its strip of icons and back; the pane takes the room', async ({
   page,
 }) => {

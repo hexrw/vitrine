@@ -99,6 +99,7 @@ const PAGE_PATH: Partial<Record<SidebarItem, string>> = {
   data: '/data',
   storage: '/storage',
   trash: '/trash',
+  guide: '/guide',
 };
 
 export type MoreAction =

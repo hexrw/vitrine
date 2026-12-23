@@ -128,6 +128,7 @@ import { ChatLive } from './chat-live.ts';
 import { chatRoutes } from './chat-routes.ts';
 import { internalError } from './errors.ts';
 import { GateLog, sameOrigin } from './gate.ts';
+import { guideRoutes } from './guide-routes.ts';
 import { releaseHeadBody } from './head.ts';
 import { iconRoutes } from './icon-routes.ts';
 import { inboxRoutes } from './inbox-routes.ts';
@@ -1282,6 +1283,7 @@ export function createApp({
   // ------------------------------------------------------------ tool calls
 
   callRoutes(app, db);
+  guideRoutes(app); // the Guide page
   chatRoutes(app, db, chat, { secret: hookSecret }); // the chat view and its hooks (chat-routes.ts)
 
   // ------------------------------------------------------------------ skills

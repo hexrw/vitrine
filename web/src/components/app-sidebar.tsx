@@ -2,6 +2,7 @@ import type { Theme } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from '@tanstack/react-router';
 import {
+  BookOpen,
   Bot,
   CalendarDays,
   CalendarRange,
@@ -129,6 +130,7 @@ export const ICON: Record<Page, LucideIcon> = {
   data: Database,
   storage: HardDrive,
   trash: Trash2,
+  guide: BookOpen,
   settings: Settings,
   search: Search,
   master: Bot,
@@ -152,6 +154,7 @@ export const NAME: Record<Page, string> = {
   data: COLUMN.data,
   storage: COLUMN.storage,
   trash: COLUMN.trash,
+  guide: COLUMN.guide,
   settings: COLUMN.settings,
   search: COLUMN.search,
   master: MASTER,
@@ -243,6 +246,8 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
       return <Link to="/storage" {...bits} />;
     case 'trash':
       return <Link to="/trash" {...bits} />;
+    case 'guide':
+      return <Link to="/guide" {...bits} />;
     case 'settings':
       return <Link to="/settings" {...bits} />;
     case 'search':
@@ -471,6 +476,7 @@ export function AppSidebar({
     data: path === '/data',
     storage: path === '/storage',
     trash: path === '/trash',
+    guide: path === '/guide',
     settings: path === '/settings',
     search: path === '/search',
     master: path === '/master',
@@ -492,7 +498,8 @@ export function AppSidebar({
   const improvements = settings?.improvements !== false;
   // The vault's page shows in the column only while its setting is on (docs/vault.md).
   const vault = settings?.vault === true;
-  // The simple mode's column (lib/modes.ts): Sessions, To do, the Inbox, Usage, Search, Settings.
+  // The simple mode's column (lib/modes.ts): Sessions, To do, the Inbox, Usage, Search, the Guide,
+  // Settings.
   const modes = useMode();
   const icons = columnIcons(
     layout.main.filter(
