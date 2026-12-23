@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { selfControlLine, selfControlMark } from './self-control';
+import { selfControlCancel, selfControlLine, selfControlMark } from './self-control';
 
 describe('what a session asked for itself', () => {
   const asked = { id: 's1', at: 1 };
@@ -23,6 +23,16 @@ describe('what a session asked for itself', () => {
   test('nothing asked for, or an older server that does not say: no mark', () => {
     expect(selfControlMark({ selfControl: null })).toBeNull();
     expect(selfControlMark({})).toBeNull();
+  });
+
+  test('the button beside the mark says what it cancels, in the list of which session', () => {
+    const archive = { selfControl: { ...asked, action: 'archive' as const, why: null } };
+    expect(selfControlCancel(archive)).toBe('Cancel archiving itself');
+    expect(selfControlCancel(archive, 'Coupon form')).toBe('Cancel archiving itself: Coupon form');
+    expect(selfControlCancel({ selfControl: { ...asked, action: 'sleep', why: null } })).toBe(
+      'Cancel going to sleep',
+    );
+    expect(selfControlCancel({ selfControl: null })).toBeNull();
   });
 
   test('the page’s line, with no why', () => {
