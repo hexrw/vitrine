@@ -837,11 +837,14 @@ test('code in the chat: colours by language, Copy by mouse and keys, markup kept
     const set = (chatWidth: string) => page.request.patch('/api/settings', { data: { chatWidth } });
     expect((await set('narrow')).ok()).toBe(true);
     await expect.poll(column).toBe(688);
+    // Changed outside the page, one right after another: the page asks for the later ones in one
+    // round 10 s after the first (lib/change-rounds.ts).
+    const round = { timeout: 15_000 };
     expect((await set('wide')).ok()).toBe(true);
-    await expect.poll(column).toBeGreaterThan(900);
+    await expect.poll(column, round).toBeGreaterThan(900);
     const wide = await column();
     expect((await set('full')).ok()).toBe(true);
-    await expect.poll(column).toBeGreaterThan(wide);
+    await expect.poll(column, round).toBeGreaterThan(wide);
     const prose = await chat
       .locator('[data-chat-text] .prose-report > p')
       .first()

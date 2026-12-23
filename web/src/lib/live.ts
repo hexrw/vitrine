@@ -101,9 +101,9 @@ export function isStale(
 /**
  * Answers large enough to be asked again at most every LARGE_MS when the server names the sessions
  * that changed: the board, a session with its items and records, its activity and spend, the usage
- * pages, To do. A busy session's transcript changes every second or two. The small answers (a
- * session's status among them) and a change that names no session are asked at once; an unchanged
- * answer costs a 304 with no body.
+ * pages, To do. A busy session's transcript changes every second or two. The small answers are
+ * asked at once; an unchanged answer costs a 304 with no body. Changes that name no session are
+ * gathered into rounds that ask for everything (lib/change-rounds.ts).
  */
 const LARGE_KEYS: readonly string[] = [
   'board',
@@ -120,8 +120,8 @@ export const LARGE_MS = 10_000;
 
 /**
  * How long a stale answer waits before it is asked again: a large one, until LARGE_MS have passed
- * since it came (at once when they have, when it was never read, or after a change that named no
- * session); a small one, not at all. Null while the page is hidden, which asks again as it shows.
+ * since it came (at once when they have, when it was never read, or when `urgent`: a round for
+ * changes that named no session); a small one, not at all. Null while the page is hidden, which asks again as it shows.
  */
 export function refetchIn(
   queryKey: readonly unknown[],
