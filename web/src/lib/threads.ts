@@ -80,7 +80,14 @@ function isFolded(
 /** The rows of one place, its threads put together. Without a branch here: the rows as given. */
 export function threadRows(run: readonly HostedSession[], view: ThreadView): ThreadRow[] {
   const here = byClaudeId(run);
-  const heads = new Map(run.map((s) => [s.id, headOf(s, here)]));
+  const found = new Map(run.map((s) => [s.id, headOf(s, here)]));
+  // A head is under nothing itself: links that lead back to each other (a damaged store) hide no row.
+  const heads = new Map(
+    run.map((s) => {
+      const head = found.get(s.id);
+      return [s.id, head && !found.get(head.id) ? head : null];
+    }),
+  );
   const under = new Map<string, HostedSession[]>();
   for (const s of run) {
     const head = heads.get(s.id);

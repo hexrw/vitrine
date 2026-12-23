@@ -15,6 +15,7 @@ import { readLineage } from '../src/core/lineage.ts';
 import { removeSessions } from '../src/core/removal.ts';
 import {
   branchesOf,
+  learnLineage,
   linkFromHook,
   parentOf,
   recordLink,
@@ -209,6 +210,20 @@ describe('the links kept', () => {
     link(c, b);
     expect(link(a, c)).toBe(false);
     expect(parentOf(db, a)).toBeNull();
+  });
+
+  test('two transcripts that name each other make one link, and the thread is read to its end', () => {
+    const [a, b] = [sid(), sid()];
+    const heads = [
+      [a, b],
+      [b, a],
+    ] as const;
+    for (const [id, other] of heads) {
+      write(id, [cliCopy(lines({ sessionId: id, cwd: CWD }).said(1, 'm1', 'Rounded.'), other)]);
+    }
+    expect(heads.map(([id]) => learnLineage(db, id, pathOf(id)).changed)).toEqual([true, false]);
+    expect(threadOf(db, a)).toMatchObject({ rootId: b, branches: [{ sessionId: a }] });
+    expect(threadFacts(db, b).branchOf).toBeNull();
   });
 
   test('going on after /clear makes no thread', () => {

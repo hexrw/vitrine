@@ -156,6 +156,14 @@ describe('folding', () => {
     ]);
   });
 
+  test('links that lead back to each other hide no row', () => {
+    const one = branch('one', 'two', 1, 'two');
+    const two = branch('two', 'one', 2, 'one');
+    for (const order of ['attention', 'created'] as const) {
+      expect(drawn([one, two], view({ order }))).toHaveLength(2);
+    }
+  });
+
   test('a folded thread says how many of its branches need the owner and work', () => {
     const asks = branch('asks', 'cart', 1, 'cart', { state: 'running', status: 'waiting' });
     const works = branch('works', 'cart', 2, 'cart', { state: 'running', status: 'busy' });
