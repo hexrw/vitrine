@@ -49,7 +49,7 @@ An MCP server can ask you for something itself, such as a choice or a sign-in. I
 - If it asks you to open an address, open the link, finish there, then press **Done**.
 - **Decline** tells the server no. **Cancel** closes the question without a yes or a no.
 
-Answer within 30 seconds: the card shows the time left. After that the question is declined by itself, and a line in the conversation says so.
+The question waits until you answer it. If the card counts seconds down, answer before they run out: after that the question is declined by itself, and a line in the conversation says so.
 
 ## Change its permission mode or model
 
