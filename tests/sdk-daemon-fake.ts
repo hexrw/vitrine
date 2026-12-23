@@ -14,9 +14,11 @@ import {
   jsonFrame,
   parseMessage,
   SDK_FEATURE,
+  SDK_SWITCH_FEATURE,
   type ServerMessage,
 } from '../src/daemon/protocol.ts';
 import type {
+  HostedBacking,
   HostedSession,
   SdkAnswerResult,
   SdkHeld,
@@ -83,7 +85,7 @@ export const heldRequest = (over: Partial<SdkHeld> & { requestId: string }): Sdk
 });
 
 export class SdkDaemonFake {
-  features: string[] = ['wake-queue', 'model', 'start-options', SDK_FEATURE];
+  features: string[] = ['wake-queue', 'model', 'start-options', SDK_FEATURE, SDK_SWITCH_FEATURE];
   startedAt = 1;
   /** Methods answered as an older daemon does. */
   readonly unknown = new Set<string>();
@@ -300,6 +302,11 @@ export class SdkDaemonFake {
         return why ? { ok: false, why } : { ok: true, uuid: String(params.uuid ?? 'uuid-made') };
       case 'sdkWithdraw':
         return why ? { ok: false, why } : { ok: true };
+      case 'switchBacking':
+        if (why) return { ok: false, why };
+        if (s.session.backing === 'chat') this.exit(s.session.id);
+        s.session = { ...s.session, backing: params.to as HostedBacking };
+        return { ok: true };
       default:
         throw new Error(`unknown method ${method}`);
     }

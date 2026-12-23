@@ -792,14 +792,19 @@ async function wakeCommand(input: Input): Promise<void> {
 const NOT_ITSELF =
   'A session cannot switch itself: that would stop the Claude Code that runs this command. Ask the owner to do it.';
 
+/** Whether the command runs inside this very session. */
+export function runsInside(
+  row: Pick<HostedRow, 'id' | 'claudeSessionId'>,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (env[TERMINAL_ENV] === row.id) return true;
+  return row.claudeSessionId !== null && env.CLAUDE_CODE_SESSION_ID === row.claudeSessionId;
+}
+
 async function switchCommand(input: Input): Promise<void> {
   const row = resolveRow(open(), input.str('id'));
   const to: HostedBacking = input.str('to') === 'sdk' ? 'chat' : 'terminal';
-  const { env } = process;
-  const own = [env[TERMINAL_ENV], env.CLAUDE_CODE_SESSION_ID];
-  if (own.includes(row.id) || (row.claudeSessionId && own.includes(row.claudeSessionId))) {
-    die(NOT_ITSELF, 1);
-  }
+  if (runsInside(row)) die(NOT_ITSELF, 1);
   const settings = getSettings(open());
   const refused = await switchRefusal({ to, cwd: row.cwd, settings, hello: () => hello() });
   if (refused) die(refused, 1);

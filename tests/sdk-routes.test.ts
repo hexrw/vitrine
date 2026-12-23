@@ -8,13 +8,18 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CliError } from '../src/cli/args.ts';
-import { askedKindOf } from '../src/cli/session.ts';
+import { askedKindOf, runsInside } from '../src/cli/session.ts';
 import { SDK_NO_BYPASS } from '../src/core/agent/session-options.ts';
 import { open } from '../src/core/db.ts';
 import { folderTrusted } from '../src/core/folder-trust.ts';
 import { createHosted, deleteHosted, type HostedRow, updateHosted } from '../src/core/hosted.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
-import { SDK_FEATURE, SDK_NO_TERMINAL, SDK_NOT_YET } from '../src/daemon/protocol.ts';
+import {
+  SDK_FEATURE,
+  SDK_NO_TERMINAL,
+  SDK_NOT_YET,
+  SDK_SWITCH_FEATURE,
+} from '../src/daemon/protocol.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { NOW_NEEDS_SDK, QUEUE_NEEDS_SDK } from '../src/server/chat-routes.ts';
 import { SdkSessions } from '../src/server/sdk-sessions.ts';
@@ -117,7 +122,7 @@ const created = () => daemon.calls('create').at(-1)?.params;
 
 beforeEach(() => {
   resetSettings(db, null);
-  daemon.features = ['wake-queue', 'model', 'start-options', SDK_FEATURE];
+  daemon.features = ['wake-queue', 'model', 'start-options', SDK_FEATURE, SDK_SWITCH_FEATURE];
   daemon.unknown.clear();
   daemon.refuses.clear();
   daemon.answers.length = 0;
@@ -341,6 +346,61 @@ describe('vitrine session new --sdk and --terminal', () => {
     expect(() => askedKindOf(input('sdk'), { VITRINE_TERMINAL: 'h1' })).toThrow(CliError);
     expect(() => askedKindOf(input('terminal'), { CLAUDE_CODE_SESSION_ID: SID })).toThrow(CliError);
     expect(askedKindOf(input(), { VITRINE_TERMINAL: 'h1' })).toBeNull();
+  });
+});
+
+describe('switching a session between the kinds', () => {
+  const move = (id: string, to: unknown) => ask('POST', `/${id}/backing`, { to });
+  const asked = () => daemon.calls('switchBacking').map((call) => call.params);
+
+  test('passed to the daemon, and answered with the session as it is then', async () => {
+    setSettings(db, { sdkSessions: true });
+    const there = await move(terminal.id, 'chat');
+    expect(there).toMatchObject({ status: 200, body: { session: { backing: 'chat' } } });
+    const back = await move(row.id, 'terminal');
+    expect(back).toMatchObject({ status: 200, body: { session: { backing: 'terminal' } } });
+    expect(asked()).toEqual([
+      { id: terminal.id, to: 'chat' },
+      { id: row.id, to: 'terminal' },
+    ]);
+  });
+
+  test('refused before the daemon is asked: the setting, an older daemon, the trust, the kind', async () => {
+    const refused = async (id: string, to: unknown, status: number, error: string) =>
+      expect(await move(id, to)).toMatchObject({ status, body: { error } });
+    await refused(row.id, 'terminal', 409, SDK_OFF);
+    setSettings(db, { sdkSessions: true });
+    await refused(row.id, 'screen', 400, 'to: terminal or chat');
+    updateHosted(db, terminal.id, { cwd: strange });
+    await refused(terminal.id, 'chat', 409, SDK_NOT_TRUSTED);
+    daemon.features = ['wake-queue', 'model', 'start-options', SDK_FEATURE];
+    await refused(row.id, 'terminal', 409, RESTART_FIRST);
+    expect(asked()).toEqual([]);
+    expect((await move('nobody-here', 'chat')).status).toBe(404);
+  });
+
+  test('a terminal needs no trust; the daemon’s own refusals pass through', async () => {
+    setSettings(db, { sdkSessions: true });
+    updateHosted(db, row.id, { cwd: strange });
+    expect((await move(row.id, 'terminal')).status).toBe(200);
+    daemon.refuses.set('switchBacking', 'Claude works in this session.');
+    expect(await move(terminal.id, 'chat')).toMatchObject({
+      status: 409,
+      body: { error: 'Claude works in this session.' },
+    });
+    daemon.unknown.add('switchBacking');
+    expect(await move(terminal.id, 'chat')).toMatchObject({
+      status: 409,
+      body: { error: RESTART_FIRST },
+    });
+  });
+
+  test('the command knows the session it runs in, by either id', () => {
+    const own = { id: 'h1', claudeSessionId: SID };
+    expect(runsInside(own, { VITRINE_TERMINAL: 'h1' })).toBe(true);
+    expect(runsInside(own, { CLAUDE_CODE_SESSION_ID: SID })).toBe(true);
+    expect(runsInside(own, { VITRINE_TERMINAL: 'h2', CLAUDE_CODE_SESSION_ID: 'c-2' })).toBe(false);
+    expect(runsInside({ id: 'h1', claudeSessionId: null }, {})).toBe(false);
   });
 });
 

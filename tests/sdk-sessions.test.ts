@@ -475,12 +475,6 @@ describe('the calls of the contract', () => {
     await expect(sessions.call('sdkSince', terminal.id, { seq: 0 })).rejects.toThrow(
       SDK_IN_TERMINAL,
     );
-    for (const one of [id, terminal.id]) {
-      expect(await sessions.call('switchBacking', one, { to: 'chat' })).toEqual({
-        ok: false,
-        why: 'Not built yet.',
-      });
-    }
   });
 
   test('a runtime that throws is that call’s refusal', async () => {
@@ -630,20 +624,138 @@ describe('attached servers', () => {
     expect(await since(8)).toEqual({ messages: [], gap: false, seq: 8 });
     expect(await since(0)).toEqual({ messages: [], gap: true, seq: 8 });
   });
+});
 
-  test('an MCP server’s question is declined at once, and nobody hears of it', async () => {
-    const request = { serverName: 'maps', message: 'Which city?' };
-    const r = rig([[read, { do: 'elicit', request, options: {} }, ...say(said('ok'), result())]]);
-    const row = make();
-    await r.start(row);
+describe('an MCP server’s question', () => {
+  const request = { serverName: 'maps', message: 'Which city?' };
+  const elicit = (signal?: AbortSignal): Step[] => [
+    read,
+    { do: 'elicit', request, options: {}, signal },
+    ...say(said('ok'), result()),
+  ];
+  /** One held, with a server attached. */
+  async function asked(signal?: AbortSignal, given: Partial<SdkSessionsOptions> = {}) {
+    const r = rig([elicit(signal)], given);
+    const { id } = make();
+    await r.start(rowOf(id));
     const listener = new Listener();
-    r.sessions.attach(row.id, listener, null);
-    r.sessions.prompt(row.id, 'hi', false);
+    r.sessions.attach(id, listener, null);
+    r.sessions.prompt(id, 'hi', false);
     await settle();
-    expect(r.sdks[0]?.answers.get('r1')).toEqual({ action: 'decline' });
-    expect(listener.kinds()).not.toContain('sdk-request');
-    expect(listener.kinds()).not.toContain('sdk-settled');
-    expect(r.notices).toEqual([expect.objectContaining({ title: 'Tide finished' })]);
+    const answer = (said: unknown) =>
+      r.sessions.call('sdkAnswer', id, { requestId: 'r1', result: said });
+    return { r, id, listener, answer };
+  }
+
+  test('is held, relayed and listed as a tool’s is, and the session waits', async () => {
+    const { r, id, listener } = await asked();
+    const held = { requestId: 'r1', kind: 'elicitation', tool: 'maps', input: request };
+    expect(r.sdks[0]?.answers.has('r1')).toBe(false);
+    expect(listener.last('sdk-request')?.request).toMatchObject(held);
+    expect(await r.sessions.call('sdkPending', id, {})).toMatchObject({
+      requests: [held],
+      state: { pending: 1 },
+    });
+    expect(r.sessions.look(rowOf(id))).toMatchObject({
+      status: 'waiting',
+      waitingFor: expect.stringContaining('maps'),
+    });
+    expect(r.sessions.facts(id)).toMatchObject({ waits: true, works: true });
+    expect(() => r.sessions.prompt(id, 'more', false)).toThrow(/waiting on a question/);
+    // One that attaches later gets it too.
+    const later = new Listener();
+    r.sessions.attach(id, later, null);
+    expect(later.kinds()).toEqual(['sdk-request', 'sdk-state']);
+  });
+
+  test('takes an answer of its own kind only, once', async () => {
+    const { r, listener, answer } = await asked();
+    for (const wrong of [{ behavior: 'allow' }, { action: 'maybe' }, null, { content: {} }]) {
+      expect(await answer(wrong)).toEqual({ ok: false, why: expect.stringContaining('action') });
+    }
+    const accept = { action: 'accept', content: { city: 'Lisbon' } };
+    expect(await answer(accept)).toEqual({ ok: true });
+    expect(await answer(accept)).toMatchObject({ ok: false });
+    await settle();
+    expect(r.sdks[0]?.answers.get('r1')).toEqual(accept);
+    expect(listener.last('sdk-settled')).toMatchObject({ requestId: 'r1', how: 'answered' });
+  });
+
+  test('ends as a tool’s does: withdrawn, or lost with the session', async () => {
+    const withdrawn = new AbortController();
+    const one = await asked(withdrawn.signal);
+    withdrawn.abort();
+    await settle();
+    expect(one.listener.last('sdk-settled')).toMatchObject({ how: 'cancelled' });
+    const two = await asked();
+    await two.r.sessions.stop(two.id);
+    expect(two.listener.last('sdk-settled')).toMatchObject({ how: 'lost' });
+  });
+
+  test('raises a notification only once it has waited', async () => {
+    const quick = await asked(undefined, { elicitNoticeMs: 100 });
+    await quick.answer({ action: 'decline' });
+    const slow = await asked(undefined, { elicitNoticeMs: 100 });
+    await Bun.sleep(200);
+    const needs = ({ r }: typeof quick) => r.notices.filter((n) => n.title === 'Tide needs you');
+    expect(needs(quick)).toEqual([]);
+    expect(needs(slow)).toEqual([
+      expect.objectContaining({ body: expect.stringContaining('MCP server maps') }),
+    ]);
+    await slow.answer({ action: 'cancel' });
+  });
+});
+
+describe('what a switch to a terminal asks', () => {
+  const NOTHING = {
+    starting: false,
+    ending: false,
+    waits: false,
+    works: false,
+    queued: false,
+    left: null,
+    background: 0,
+  };
+
+  test('nothing of one that idles, sleeps or never ran; a turn; a stop under way', async () => {
+    const r = rig([[read, ...say(init()), { do: 'interrupted' }, ...say(result())]]);
+    const { id } = make();
+    expect(r.sessions.facts(id)).toEqual(NOTHING);
+    await r.start(rowOf(id));
+    expect(r.sessions.facts(id)).toEqual(NOTHING);
+    r.sessions.prompt(id, 'write', false);
+    await settle();
+    expect(r.sessions.facts(id)).toMatchObject({ works: true, ending: false });
+    const stopped = r.sessions.stop(id);
+    expect(r.sessions.facts(id).ending).toBe(true);
+    await stopped;
+    expect(r.sessions.facts(id)).toEqual(NOTHING);
+    expect(r.sessions.left(id)).toBeNull();
+  });
+
+  test('its viewers hear the turn’s end, then the session’s', async () => {
+    const r = rig([turn('hello')]);
+    const { id } = make();
+    await r.start(rowOf(id), { prompt: 'hi' });
+    await settle();
+    const listener = new Listener();
+    r.sessions.attach(id, listener, null);
+    await r.sessions.stop(id);
+    expect(listener.kinds().slice(-2)).toEqual(['sdk-state', 'exit']);
+    expect(listener.last('sdk-state')?.state).toMatchObject({ turn: false, pid: null });
+    expect(listener.last('exit')).toMatchObject({ stopped: true });
+  });
+
+  test('a message for one that became a session in a terminal while it woke: refused', async () => {
+    const r = rig([], {
+      wake: async (id) => updateHosted(db, id, { backing: 'terminal', state: 'running' }),
+    });
+    const { id } = make();
+    const content = [{ type: 'text', text: 'hi' }];
+    expect(await r.sessions.call('sdkSend', id, { content })).toEqual({
+      ok: false,
+      why: SDK_IN_TERMINAL,
+    });
   });
 });
 
