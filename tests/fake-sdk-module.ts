@@ -49,6 +49,12 @@ export function query({
   );
   const fields = { session_id: options.resume ?? `sdk-${crypto.randomUUID()}` };
 
+  /** What every turn's `init` says beside: its commands, and the mode and model once changed. */
+  const says: { permissionMode?: string; model?: string; [key: string]: unknown } = {
+    slash_commands: ['compact', 'context', 'notes-tidy', 'theme'],
+    terminal_slash_commands: ['theme'],
+  };
+
   const ended = Promise.withResolvers<never>();
   ended.promise.catch(() => {});
   const child = options.spawnClaudeCodeProcess?.({
@@ -70,7 +76,7 @@ export function query({
   let asked = 0;
 
   async function* turn(text: string): AsyncGenerator<SDKMessage, void> {
-    yield init({ ...fields, cwd });
+    yield init({ ...fields, ...says, cwd });
     if (text === 'throw') throw new Error('the fake SDK threw');
     if (text === 'reject') void Promise.reject(new Error('left behind by the fake SDK'));
     if (text === 'die') {
@@ -127,8 +133,13 @@ export function query({
       interrupted.resolve();
       return { still_queued: [] };
     },
-    setPermissionMode: nothing,
-    setModel: nothing,
+    setPermissionMode: async (mode: string) => {
+      says.permissionMode = mode;
+    },
+    setModel: async (model?: string) => {
+      if (model === undefined) delete says.model;
+      else says.model = model;
+    },
     stopTask: nothing,
     supportedCommands: async () => [{ name: 'fake', description: 'a command', argumentHint: '' }],
     getContextUsage: nothing,

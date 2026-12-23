@@ -9,6 +9,7 @@ describe('one prompt box, configured per page', () => {
       at: 'files',
       slash: true,
       attach: true,
+      images: false,
       draft: 'h1',
       history: true,
       terminal: true,
@@ -19,11 +20,12 @@ describe('one prompt box, configured per page', () => {
     });
   });
 
-  test('through the Agent SDK: the same box, no terminal’s input read, and Send now', () => {
+  test('through the Agent SDK: the same box, no terminal’s input read, images as such, and Send now', () => {
     const terminal = sessionBox('h1', kindOffer({ backing: 'terminal' }));
     expect(terminal).toEqual(sessionBox('h1'));
     expect(sessionBox('h1', kindOffer({ backing: 'chat' }))).toEqual({
       ...terminal,
+      images: true,
       terminal: false,
       now: true,
     });
@@ -38,6 +40,7 @@ describe('one prompt box, configured per page', () => {
       at: 'sessions',
       slash: false,
       attach: false,
+      images: false,
       draft: MASTER_DRAFT,
       history: false,
       terminal: false,

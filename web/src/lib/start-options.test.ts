@@ -4,8 +4,10 @@ import {
   EFFORT_OPTION,
   PERMISSION_OPTION,
   RESTART_FIRST,
+  SDK_NO_BYPASS,
   SDK_NOT_TRUSTED,
   SDK_OFF,
+  START_OPTIONS,
 } from '@shared/start-options';
 import type { StartOptionsResponse } from '@shared/types';
 import {
@@ -13,6 +15,7 @@ import {
   backingRow,
   choiceValue,
   kindRefusal,
+  optionRefusal,
   sameStart,
   sessionStartBadge,
   startNote,
@@ -157,5 +160,38 @@ describe('the badge', () => {
     }
     expect(sessionStartBadge({ startOptions: null })).toBeNull();
     expect(sessionStartBadge({})).toBeNull();
+  });
+});
+
+describe('the options of a session through the Agent SDK', () => {
+  const can: StartOptionsResponse = {
+    applies: true,
+    defaults: { permissionMode: 'plan' },
+    sdk: { applies: true, startBacking: 'terminal' },
+  };
+  const sdk = backingRow('chat', true, can);
+  const terminal = backingRow('terminal', true, can);
+
+  test('the one line names the kind first; a terminal’s is as it was', () => {
+    expect(startPart(null, can, sdk).summary).toBe(
+      'Runs in: The Agent SDK · Permissions: Plan only · Effort: default',
+    );
+    for (const row of [terminal, null]) {
+      expect(startPart(null, can, row).summary).toBe('Permissions: Plan only · Effort: default');
+    }
+  });
+
+  test('every value of every option as for a terminal, but Bypass permissions, with why', () => {
+    const refused = START_OPTIONS.flatMap((option) =>
+      option.kind === 'choice'
+        ? option.choices.flatMap((c) => {
+            expect(optionRefusal(option, c.value, terminal)).toBeNull();
+            expect(optionRefusal(option, c.value, null)).toBeNull();
+            const why = optionRefusal(option, c.value, sdk);
+            return why ? [[option.key, c.value, why]] : [];
+          })
+        : [],
+    );
+    expect(refused).toEqual([['permissionMode', 'bypassPermissions', SDK_NO_BYPASS]]);
   });
 });

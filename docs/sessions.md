@@ -246,12 +246,17 @@ What the web server does with a daemon that announces `sdk`. With any other it a
 - **An MCP server's question** has no card: the server declines it the moment it hears of it (`#decline`, tried again while the daemon cannot be reached) and puts one line in the chat (`INPUT_DECLINED`).
 - **Needing the owner.** While a request is held, the session reads as waiting on the owner everywhere a terminal's does: `followLive` lays it over what `readLive` reads from Claude's live files, which To do, the board, the scheduler and the master read, and `withSdkStatus` (`src/core/hosted.ts`) does the same to the daemon's list from its `sdk` field. The sweep for idle sleep leaves a session alone while it works, waits or has background tasks. Its `viewers` are always 0: the daemon could only count the server's own subscription.
 
+- **Changing a running session** (`src/server/sdk-control-routes.ts`). `POST /api/hosted-sessions/:id/sdk/control` with `{ method, value }` calls the daemon's `sdkControl`: `setPermissionMode` with `manual`, `plan`, `acceptEdits` or `auto` (`manual` goes as the SDK's `default`), `setModel` with a model's name or `default`. It answers `{ ok: true }`. A paired device, and any caller beyond this machine, may put a session only in a mode that asks more (`remoteModeRefusal` in `src/shared/sdk-control.ts`, by the rule of the start options' `remoteStartRefusal`): 403 otherwise. The model is anyone's to choose, as at a start.
+- **A prompt with images.** `POST /api/hosted-sessions/:id/sdk/send` with `{ text, images, sendId?, now? }`: `images` are the names of images attached before (`chat/attachments`), the text may be empty beside one. It reads them, checks their bytes and the limits (`imagesRefusal`: 400 in words), and calls `sdkSend` with the text and then the images as base64 blocks, `priority: 'next'`, or `'now'` for Send now. It wakes a sleeping session and answers as `chat/prompt` does, with the message's `uuid`; a press's `sendId` is sent once. A paired device may use it.
+
 What is refused, or answered without a screen:
 
 | Asked of a session through the SDK | Answer |
 |---|---|
 | A start with `sdkSessions` off, or a daemon that cannot | `SDK_OFF`, `SDK_NOT_YET`, `RESTART_FIRST` (409) |
-| A start with `bypassPermissions` | `SDK_NO_BYPASS` (409) |
+| A start with `bypassPermissions`, or a running session put in it | `SDK_NO_BYPASS` (409) |
+| `sdk/control`, `sdk/send` for a session in a terminal | `CONTROL_NEEDS_SDK`, `IMAGES_NEED_SDK` (409) |
+| An image that is not kept here, or is none | `NO_SUCH_IMAGE` (409) |
 | A start in a folder not trusted yet | `SDK_NOT_TRUSTED` (409) |
 | The terminal's WebSocket; `vitrine session attach`; `vitrine session keys`, but for a lone `esc` | `SDK_NO_TERMINAL` (409, or exit status 1) |
 | `chat/screen`, `chat/draft`, `chat/draft/take`, `GET .../dialogs/:session` | Nothing there, and the daemon is not asked |
@@ -259,7 +264,7 @@ What is refused, or answered without a screen:
 
 `vitrine session new --sdk` and `--terminal` are the owner's to choose, as the start options: refused inside a Claude Code session. `vitrine session list` shows each session's kind.
 
-Tests: `tests/sdk-sessions-server.test.ts` (the subscription, cards, accepting by itself, To do), `tests/sdk-routes.test.ts` (starts, refusals, Send now, the command's flags, the trust reader), both on the fake daemon of `tests/sdk-daemon-fake.ts`.
+Tests: `tests/sdk-sessions-server.test.ts` (the subscription, cards, accepting by itself, To do), `tests/sdk-routes.test.ts` (starts, refusals, Send now, the command's flags, the trust reader), `tests/sdk-control-routes.test.ts` (the mode, the model, images), all on the fake daemon of `tests/sdk-daemon-fake.ts`.
 
 ### Switching between the kinds
 

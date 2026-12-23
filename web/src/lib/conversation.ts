@@ -191,7 +191,14 @@ export interface SentPrompt {
   error?: string;
   /** The press's one-time id (src/lib/send-once.ts), kept for Send again. */
   sendId?: string;
+  /** What the transcript will hold in place of `text`, when its images went as images. */
+  says?: string;
+  /** Its id in the transcript, when the server said one (a session through the Agent SDK). */
+  uuid?: string;
 }
+
+/** A sent prompt's words, as the transcript and the queue hold them. */
+export const sentWords = (s: Pick<SentPrompt, 'text' | 'says'>): string => s.says ?? s.text;
 
 const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -208,12 +215,13 @@ export function waitingPrompts(
   const used = new Set<string>();
   return sent.filter((s) => {
     if (s.state === 'failed') return true;
-    const text = flat(withoutPasteMarks(s.text));
+    const text = flat(withoutPasteMarks(sentWords(s)));
     const seen = prompts.find(
       (p) =>
         !used.has(p.id) &&
         (p.at === null || p.at >= s.at - 5000) &&
-        flat(withoutPasteMarks(p.text)) === text,
+        ((s.uuid !== undefined && p.id.startsWith(`${s.uuid}:`)) ||
+          flat(withoutPasteMarks(p.text)) === text),
     );
     if (!seen) return true;
     used.add(seen.id);

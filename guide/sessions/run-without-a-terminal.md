@@ -3,7 +3,7 @@ title: Run a session without a terminal
 summary: Start a session that runs through the Agent SDK, work with it in the chat, and go on with it in a terminal later.
 section: Sessions
 order: 215
-keywords: [agent sdk, sdk, no terminal, without terminal, chat only, runs in, send now, withdraw, queued message, claude --resume, continue in terminal]
+keywords: [agent sdk, sdk, no terminal, without terminal, chat only, runs in, send now, withdraw, queued message, claude --resume, continue in terminal, continue without terminal, permission mode, plan mode, model, image, screenshot, slash command]
 since: 2026-12
 ---
 
@@ -27,7 +27,9 @@ If it cannot start, the line under **Runs in** says why:
 - Claude Code has not been asked to trust the folder. Start the first session there in a terminal; later ones can run without one.
 - The permission mode is Bypass permissions, which these sessions do not take. Choose another mode, or start it in a terminal.
 
-A session keeps what it runs in. An icon named "Runs through the Agent SDK" marks it in the list and on the board, and its page says "Runs in: The Agent SDK" under its folder.
+The other start options are the same as for a terminal. Bypass permissions is greyed out.
+
+An icon named "Runs through the Agent SDK" marks it in the list and on the board, and its page says "Runs in: The Agent SDK" under its folder.
 
 ## What is different
 
@@ -38,9 +40,32 @@ A session keeps what it runs in. An icon named "Runs through the Agent SDK" mark
 - Errors, retries and plan limits show as lines in the conversation.
 - An MCP server that asks you for input gets no card yet: Vitrine declines it, and a line in the conversation says so.
 - Opening a sleeping session does not wake it. Sending a message does, and so does **Wake** in its menu.
-- Commands that open a screen of their own in a terminal, such as /config, are not in the / menu.
+- The / menu lists the commands the session has. Commands that need a terminal are not in it. Before the first message, and while the session sleeps, it lists only /compact, /clear and /context.
 
-## Go on with it in a terminal
+## Change its permission mode or model
+
+While the session runs, its bar shows both. Press one and choose another. They are also in the session's menu, as **Permission mode** and **Model**; on a phone, look there.
+
+- A new mode counts at once. A new model answers from your next message.
+- Bypass permissions is never offered for a session that runs.
+- On a paired phone you can choose only the modes that ask you more: Ask first and Plan only. The others are chosen at the Mac.
+
+## Send an image
+
+Paste an image into the box, drop it there, or press **Attach a file**. On a phone, press + and choose **Attach an image**. Claude gets the picture itself with your message.
+
+PNG, JPEG, GIF and WebP work, up to 3.75 MB each and 10 images or 10 MB to a message. PDFs and text files go by their path, up to 10 MB each.
+
+## Switch between the two
+
+The same conversation goes on, in the other kind.
+
+- In a session that runs without a terminal, choose **Continue in a terminal** in its menu.
+- In a session in a terminal, choose **Continue without a terminal** in its menu. It is greyed out while **Sessions through the Agent SDK** is off.
+
+When it cannot switch now, for example while Claude works or waits for your answer, a line above the session says why.
+
+## Go on with it in a terminal outside Vitrine
 
 1. Let the session sleep, or press **Stop** in its bar.
 2. Press the **Runs through the Agent SDK** button in the bar, or T.

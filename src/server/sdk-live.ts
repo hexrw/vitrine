@@ -52,6 +52,8 @@ export const LINES = 20;
 const COMMANDS = 500;
 const SUGGESTIONS = 20;
 const WORDS_CHARS = 500;
+/** What a slash command answers can be a whole report (/context). */
+const COMMAND_CHARS = 4000;
 /** Queued messages shown, and characters of each. */
 const QUEUED = 50;
 const QUEUED_CHARS = 4000;
@@ -279,6 +281,13 @@ function system(
         { level: 'info', about: 'compact', code: message.compact_metadata.trigger, text },
         now,
       );
+    }
+    // What a slash command answers by itself ("/theme isn't available in this environment"): the
+    // transcript shows none of it, so a quiet line does.
+    case 'local_command_output': {
+      const text = words(message.content.trim(), COMMAND_CHARS);
+      if (!text) return state;
+      return withLine(state, { level: 'info', about: 'command', code: null, text }, now);
     }
     case 'api_retry': {
       const seconds = Math.max(1, Math.round(message.retry_delay_ms / 1000));

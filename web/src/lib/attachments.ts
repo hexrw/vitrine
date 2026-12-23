@@ -1,6 +1,9 @@
 // Files attached in the chat's prompt box (docs/chat.md, "Attachments"): the server keeps each
 // under the data folder by a name it makes (src/core/attachments.ts) and the prompt names it as
-// `@path`; a prompt read back from the transcript shows them again as attachments. Plain data.
+// `@path`; a prompt read back from the transcript shows them again as attachments. To a session
+// through the Agent SDK an image goes as an image instead (withImages). Plain data.
+import { imagesRefusal, PROMPT_IMAGE_TYPES } from '@shared/sdk-control';
+import { BOX } from './glossary-chat';
 
 /** The server's limit (src/core/attachments.ts ATTACHMENT_MAX), checked before a file is sent. */
 export const ATTACH_MAX = 10 * 1024 * 1024;
@@ -53,4 +56,35 @@ export function attachmentsIn(text: string): {
     return '';
   });
   return files.length === 0 ? { text, files } : { text: rest.trim(), files };
+}
+
+/** A file's type is one that goes to Claude as an image. */
+export const goesAsImage = (type: string): boolean =>
+  PROMPT_IMAGE_TYPES.some((image) => image === type);
+
+/**
+ * Why a file cannot be attached, before it is sent to the server; null when it can. `images`: the
+ * sizes of the images attached already, where images go as such (null: every file goes by its path).
+ */
+export function attachRefusal(
+  file: { type: string; size: number },
+  images: readonly number[] | null,
+): string | null {
+  if (images && goesAsImage(file.type)) return imagesRefusal([...images, file.size]);
+  return tooBig(file.size) ? BOX.attach.tooBig : null;
+}
+
+/**
+ * A prompt as a session through the Agent SDK takes it: the images attached in its box (`hosted`)
+ * out of the text, by the names the server gave them, in their order. Any other file stays in the
+ * text as @path, as does an image of another session's.
+ */
+export function withImages(text: string, hosted: string): { text: string; images: string[] } {
+  const images: string[] = [];
+  const rest = text.replace(KEPT, (all, _q, qHosted, qName, qExt, _p, pHosted, pName, pExt) => {
+    if ((qHosted ?? pHosted) !== hosted || !IMAGES.has(qExt ?? pExt)) return all;
+    images.push(qName ?? pName);
+    return '';
+  });
+  return images.length === 0 ? { text, images } : { text: rest.trim(), images };
 }

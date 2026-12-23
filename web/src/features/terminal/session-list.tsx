@@ -32,7 +32,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { AutoAcceptVia, HostedSession, SessionGroup } from '@shared/types';
+import type { AutoAcceptVia, HostedBacking, HostedSession, SessionGroup } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import { Check, ChevronRight, Folder, FolderOpen, GripVertical, Plus } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -141,6 +141,11 @@ export interface SessionListActions {
   compact(session: HostedSession): void;
   /** Its next wake-up: typed now with its note, or cancelled (docs/scheduling.md). */
   wakeUp(session: HostedSession, action: 'now' | 'cancel'): void;
+  /**
+   * The same Claude session goes on in a terminal, or through the Agent SDK; the page then shows
+   * it in its new kind, or the line that says why not.
+   */
+  continueIn(session: HostedSession, to: HostedBacking): void;
   /** Its row's "new since you last looked" mark goes. */
   markRead(session: HostedSession): void;
   /** Done on several: the dialog, then archive. */
@@ -997,7 +1002,7 @@ function Row({
                 <AnswersMark count={session.answersWaiting} />
                 <WakeUpMark session={session} now={now} />
                 <RoutineMark routine={session.routine} />
-                <KindMark session={session} />
+                <KindMark session={session} className="phone:hidden" />
                 <SlotRowMark role={slot} />
                 <StateMarks sessionId={running ? session.claudeSessionId : null} />
                 <HeavyMark heavy={session.heavy} />
@@ -1005,6 +1010,8 @@ function Row({
                 <KeepAwakeMark label={keepAwakeMark(session, limits)} />
                 <SessionInboxMark sessionId={session.claudeSessionId} />
               </span>
+              {/* On a phone the facts before may all be cut: what it runs in is not one of them. */}
+              <KindMark session={session} className="hidden phone:inline-flex" />
               <span className="flex shrink-0 items-center gap-2">
                 {/* The cache's ring, the context's bar and its figure read as one group, each the
                     same gap from the next; the time stands apart at the right edge. */}

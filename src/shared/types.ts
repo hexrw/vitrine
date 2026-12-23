@@ -7570,6 +7570,8 @@ export interface InboxChangeResponse {
 //   GET /api/sessions/:id/chat/events                 server-sent `live` events (ChatLive)
 // Writes, on the terminal bridge (the terminal token, src/server/terminals.ts):
 //   POST /api/hosted-sessions/:id/chat/prompt {text, sendId?, now?}  typed into the session as a prompt (ChatPromptRequest)
+//   POST /api/hosted-sessions/:id/sdk/control {method, value}  the mode or model of a running session, Agent SDK only (SdkControlRequest)
+//   POST /api/hosted-sessions/:id/sdk/send {text, images, sendId?, now?}  a prompt with images, Agent SDK only (SdkSendRequest)
 //   DELETE /api/hosted-sessions/:id/chat/queued/:uuid a queued message taken back, Agent SDK only (ChatWithdrawResponse); 409 when Claude read it already
 //   POST /api/hosted-sessions/:id/chat/stop           Esc
 //   POST /api/hosted-sessions/:id/chat/attachments    a file's bytes (X-Vitrine-Name: its name) -> 201 ChatAttachment; 413 too big, 415 not kept
@@ -7898,8 +7900,11 @@ export interface ChatLiveLine {
   id: string;
   /** error: the turn or a message failed; warning: it goes on; info: it happened. */
   level: 'error' | 'warning' | 'info';
-  /** result, message, retry, limit, compact: what said so. */
-  about: 'result' | 'message' | 'retry' | 'limit' | 'compact';
+  /**
+   * result, message, retry, limit, compact: what said so; command: what a slash command answered
+   * by itself, with no turn of Claude's.
+   */
+  about: 'result' | 'message' | 'retry' | 'limit' | 'compact' | 'command';
   /** Claude Code's own word for it (`error_max_turns`, `rate_limit`); null when it has none. */
   code: string | null;
   text: string;
@@ -8019,7 +8024,7 @@ export interface ChatAnswerResponse {
 
 export interface ChatPromptResponse {
   session: HostedSession;
-  /** With `now`: the message's id, in the transcript too. */
+  /** With `now`, and from POST .../sdk/send: the message's id, in the transcript too. */
   uuid?: string;
 }
 
@@ -8038,6 +8043,26 @@ export interface ChatPromptRequest {
    * ignores it.
    */
   now?: boolean;
+}
+
+/** The body of POST .../sdk/send, answered as POST .../chat/prompt is: the text, then the images. */
+export interface SdkSendRequest extends ChatPromptRequest {
+  /** Images attached in the box (ChatAttachment.name), in their order; the text may be empty. */
+  images: string[];
+}
+
+/**
+ * The body of POST .../sdk/control: what to change in a running session through the Agent SDK.
+ * `value`: a permission mode of src/shared/sdk-control.ts; a model's name, or `default` for Claude
+ * Code's own.
+ */
+export interface SdkControlRequest {
+  method: 'setPermissionMode' | 'setModel';
+  value: string;
+}
+
+export interface SdkControlResponse {
+  ok: true;
 }
 
 /** DELETE /api/hosted-sessions/:id/chat/queued/:uuid: a queued message taken back. */

@@ -150,6 +150,7 @@ import { ROUTINES_PREFIX, routineRoutes } from './routine-routes.ts';
 import type { WhenReader } from './routine-when.ts';
 import { scheduleRoutes } from './schedule-routes.ts';
 import type { Scheduler } from './scheduler.ts';
+import { sdkControlRoutes } from './sdk-control-routes.ts';
 import { sdkCall } from './sdk-sessions.ts';
 import { type ServerSlot, slotRoutes } from './slot-routes.ts';
 import { sdkRefusal, startKind, switchRefusal } from './start-kind.ts';
@@ -818,6 +819,12 @@ export class TerminalBridge {
         { socket, notify: (ids) => this.#options.hub?.notify(ids) },
         jsonBody,
       );
+    sdkControlRoutes(
+      app,
+      db,
+      { socket, notify: (ids) => this.#options.hub?.notify(ids) },
+      jsonBody,
+    );
     if (this.#options.slot) {
       slotRoutes(app, db, this.#options.slot, jsonBody, () =>
         this.#options.hub?.notify(undefined, ['slot']),

@@ -10,10 +10,11 @@ import {
   menuCommands,
   menuFor,
   menuPick,
+  sdkCommands,
   sessionCommands,
   tokenAt,
 } from './composer';
-import type { SlashCommand } from './slash-commands';
+import { SDK_COMMANDS, type SlashCommand } from './slash-commands';
 
 describe('what is being typed at the caret', () => {
   test('a slash command only at the very start, a file after @ anywhere a word starts', () => {
@@ -295,5 +296,44 @@ describe('everything the / menu reaches', () => {
       (c) => c.name,
     );
     expect(names).toEqual(['commit', 'my-context', 'compact', 'context']);
+  });
+});
+
+describe('the / menu of a session through the Agent SDK', () => {
+  const known: SlashCommand[] = [
+    { name: 'compact', description: 'Free up context', hint: '[focus]' },
+    { name: 'usage', description: 'Show usage', screen: true },
+    { name: 'theme', description: 'Change the theme', screen: true },
+    { name: 'tidy', description: 'A skill of the folder' },
+  ];
+
+  test('what the session said, described where it is known; nothing it did not say', () => {
+    expect(sdkCommands(['tidy', 'usage', 'compact', 'deploy', 'tidy'], known)).toEqual([
+      { name: 'tidy', description: 'A skill of the folder' },
+      // There is no terminal for a screen of its own to open in.
+      { name: 'usage', description: 'Show usage' },
+      { name: 'compact', description: 'Free up context', hint: '[focus]' },
+      { name: 'deploy', description: '' },
+    ]);
+  });
+
+  test('nothing said yet: the few every such session takes', () => {
+    expect(sdkCommands([], known).map((c) => c.name)).toEqual([...SDK_COMMANDS]);
+    expect(SDK_COMMANDS).toEqual(['compact', 'clear', 'context']);
+  });
+
+  test('chosen, it is put in with a space for what it takes', () => {
+    const [command] = sdkCommands([], known);
+    if (!command) throw new Error('expected a command');
+    expect(
+      insertToken(
+        '/com',
+        { kind: 'command', start: 0, end: 4, query: 'com' },
+        commandInsert(command),
+      ),
+    ).toEqual({
+      text: '/compact ',
+      caret: 9,
+    });
   });
 });

@@ -24,7 +24,15 @@ const session = (over: Partial<HostedSession> = {}) => ({
 
 describe('what a session’s page offers by its kind', () => {
   test('in a terminal: both views, its screen, its hooks, woken when opened, no Send now', () => {
-    const all = { terminal: true, screen: true, hooks: true, wakeOnOpen: true, sendNow: false };
+    const all = {
+      terminal: true,
+      screen: true,
+      hooks: true,
+      wakeOnOpen: true,
+      sendNow: false,
+      ownCommands: false,
+      images: false,
+    };
     expect(kindOffer({ backing: 'terminal' })).toEqual(all);
     // No record yet, or one from a server that says nothing of it: as every session was.
     for (const s of [null, undefined, {}]) expect(kindOffer(s)).toEqual(all);
@@ -37,6 +45,8 @@ describe('what a session’s page offers by its kind', () => {
       hooks: false,
       wakeOnOpen: false,
       sendNow: true,
+      ownCommands: true,
+      images: true,
     });
   });
 

@@ -20,6 +20,7 @@ import {
   ClipboardCopy,
   ClipboardType,
   Copy,
+  Cpu,
   Eye,
   FolderInput,
   FolderKanban,
@@ -32,6 +33,7 @@ import {
   type LucideIcon,
   Maximize2,
   MessageSquare,
+  MessageSquareCode,
   MessageSquareReply,
   MoonStar,
   PanelLeftClose,
@@ -43,6 +45,7 @@ import {
   Send,
   Shapes,
   ShieldCheck,
+  ShieldQuestion,
   Smartphone,
   Square,
   SquareArrowOutUpRight,
@@ -52,6 +55,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { answersQuery } from '@/api/answers';
+import { settingsQuery } from '@/api/queries';
 import { MenuEntries, RowMenu, type RowMenuControl } from '@/components/row-menu';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
@@ -59,6 +63,7 @@ import { sendNowPlan } from '@/lib/answers';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { LIFECYCLE } from '@/lib/glossary-terminal';
 import { hostedTitle } from '@/lib/hosted';
+import { SWITCH_TO } from '@/lib/kind-switch';
 import { menuIn } from '@/lib/modes';
 import { resumeCommand } from '@/lib/names';
 import { keyHint } from '@/lib/row-menu';
@@ -79,11 +84,13 @@ import {
 import { openIconPicker } from '../icons/picker-host';
 import { useOfferActions } from '../palette/page-actions';
 import { openRemind } from '../reminders/remind-store';
+import { isPairedDevice } from '../remote/caller';
 import { useCarryOnAction } from '../session/use-carry-on';
 import { onMac } from '../shortcuts/keys-view';
 import { copyText } from './clipboard';
 import { toggleFit } from './phone-fit-store';
 import type { SessionListActions } from './session-list';
+import { useChosenControls, useSdkControl } from './use-sdk-control';
 
 export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   open: SquareTerminal,
@@ -109,6 +116,10 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   cancelWakeUp: AlarmClockOff,
   carryOn: MoonStar,
   autoAccept: ShieldCheck,
+  setMode: ShieldQuestion,
+  setModel: Cpu,
+  withoutTerminal: MessageSquareCode,
+  inTerminal: SquareTerminal,
   rename: Pencil,
   changeIcon: Shapes,
   newHere: Plus,
@@ -167,6 +178,7 @@ export function useSessionRunner(
 ) {
   const navigate = useNavigate();
   const carryOn = useCarryOnAction();
+  const control = useSdkControl();
   return (s: HostedSession, id: SessionAction | BarAction, arg?: string): void => {
     switch (id) {
       case 'open':
@@ -246,6 +258,16 @@ export function useSessionRunner(
         if (s.autoAccept?.kinds === 'nothing') {
           void navigate({ to: '/settings', search: { q: settingOf('autoAccept')?.label ?? '' } });
         } else actions.autoAccept(s, s.autoAccept?.switch !== true, via);
+        return;
+      case 'setMode':
+        if (arg) control(s, 'mode', arg);
+        return;
+      case 'setModel':
+        if (arg) control(s, 'model', arg);
+        return;
+      case 'withoutTerminal':
+      case 'inTerminal':
+        actions.continueIn(s, SWITCH_TO[id]);
         return;
       case 'rename':
         startRename(s);
@@ -338,6 +360,14 @@ function useSendNow(s: HostedSession): true | string | null {
   return sendNowPlan(target, now) ? true : ROW_MENU.notHere;
 }
 
+/** What a session's entries go by for its kind, beside its record. */
+function useKindContext(
+  session: HostedSession | null,
+): Pick<SessionMenuContext, 'away' | 'chosenControls' | 'sdkOn'> {
+  const sdkOn = useQuery(settingsQuery).data?.settings.sdkSessions === true;
+  return { away: isPairedDevice(), chosenControls: useChosenControls(session?.id), sdkOn };
+}
+
 /** One session's entries, as its row's menu or the bar's shows them. */
 function SingleEntries({
   session,
@@ -352,7 +382,7 @@ function SingleEntries({
 }) {
   const sendNow = useSendNow(session);
   const modes = useMode();
-  const full = { ...ctx, sendNow };
+  const full = { ...ctx, ...useKindContext(session), sendNow };
   // The simple mode leaves some out (lib/modes.ts MENUS).
   const entries = menuIn(
     bar ? barMenu(session, { ...full, ...bar }) : sessionMenu(session, full),
@@ -538,6 +568,7 @@ export function OfferSessionActions({
   startRename: (s: HostedSession) => void;
 }) {
   const run = useSessionRunner(actions, startRename, 'palette');
+  const kind = useKindContext(session);
   const modes = useMode();
   const mac = onMac();
   useOfferActions(
@@ -545,17 +576,17 @@ export function OfferSessionActions({
       ? {
           title: hostedTitle(session),
           // A submenu's entries each on their own ("Copy: Last reply", "Move to group: Release").
-          actions: flatEntries(menuIn(sessionMenu(session, ctx), 'session', modes.ctx)).map(
-            (entry) => ({
-              id: entry.arg ? `${entry.id}:${entry.arg}` : entry.id,
-              label: entry.label,
-              hint: keyHint(entry, mac),
-              disabled: entry.disabled ?? null,
-              checked: entry.checked,
-              note: entry.note ?? null,
-              run: () => run(session, entry.id, entry.arg),
-            }),
-          ),
+          actions: flatEntries(
+            menuIn(sessionMenu(session, { ...ctx, ...kind }), 'session', modes.ctx),
+          ).map((entry) => ({
+            id: entry.arg ? `${entry.id}:${entry.arg}` : entry.id,
+            label: entry.label,
+            hint: keyHint(entry, mac),
+            disabled: entry.disabled ?? null,
+            checked: entry.checked,
+            note: entry.note ?? null,
+            run: () => run(session, entry.id, entry.arg),
+          })),
         }
       : null,
   );
