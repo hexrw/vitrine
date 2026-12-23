@@ -16,10 +16,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { finishedReply, finishedReplyIn, messageAt } from '../src/core/branch.ts';
+import { conversation } from '../src/core/conversation.ts';
 import { open } from '../src/core/db.ts';
 import { createHosted, HostedError, type HostedRow, updateHosted } from '../src/core/hosted.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
 import { branchesOf, learnLineage, parentOf } from '../src/core/session-links.ts';
+import { recordSend, sendsOf, withSenders } from '../src/core/session-sends.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
 import { SDK_FEATURE } from '../src/daemon/protocol.ts';
@@ -253,6 +255,41 @@ describe('POST /api/hosted-sessions/:id/branch', () => {
     expect(created()?.title).toBe('The other layout');
     expect(created()?.prompt).toBeNull();
     expect(parentOf(db, copy)?.atUuid).toBe(at ?? '');
+  });
+
+  test('a prompt another session sent keeps its sender in the copy, up to where it ends', async () => {
+    const docs = {
+      by: 'session' as const,
+      sessionId: null,
+      hostedId: null,
+      title: 'Write the docs',
+    };
+    const sent = (text: string, minute: number) =>
+      recordSend(db, parent, docs, { via: 'prompt', text }, START + minute * 60_000 - 1000);
+    const senders = (sessionId: string) =>
+      withSenders(
+        db,
+        sessionId,
+        conversation(sessionId, 0, { locate: () => fileOf(sessionId) }).items,
+      ).flatMap((i) => (i.kind === 'prompt' ? [[i.text, i.sentBy?.title ?? null]] : []));
+    // Never opened in the chat: the send is not tied to its prompt yet.
+    sent('And the total', 2);
+    const { body } = await branch(parent.id);
+    const copy = body.session?.claudeSessionId ?? '';
+    expect(senders(copy)).toEqual([
+      ['Make the cart round prices', null],
+      ['And the total', 'Write the docs'],
+    ]);
+    expect(senders(sid)).toEqual(senders(copy));
+    // It was sent to the original, so only its Activity lists it.
+    expect(sendsOf(db, copy)).toEqual([]);
+    expect(sendsOf(db, sid)).toHaveLength(1);
+    // A branch of the branch has it from there; a copy that ends before it has nothing of it.
+    const again = (await branch(body.session?.id ?? '')).body.session?.claudeSessionId ?? '';
+    expect(senders(again)).toEqual(senders(copy));
+    const early = await branch(parent.id, { at: said.all[1]?.uuid });
+    const short = early.body.session?.claudeSessionId ?? '';
+    expect(senders(short)).toEqual([['Make the cart round prices', null]]);
   });
 
   test('a session in the middle of a turn is copied to its last finished reply, and says so', async () => {
