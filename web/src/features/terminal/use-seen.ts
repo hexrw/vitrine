@@ -5,6 +5,7 @@ import type { HostedSession } from '@shared/types';
 import { useEffect, useRef, useState } from 'react';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { markSeen, parseSeen, unseen } from '@/lib/terminal-list';
+import { newBranch } from '@/lib/threads';
 
 const KEY = 'vitrine.terminals.seen';
 /** When this browser began keeping marks: nothing older is news on a first visit. */
@@ -37,6 +38,8 @@ export function useSeen(
   current: HostedSession | undefined,
 ): {
   isUnseen: (session: HostedSession) => boolean;
+  /** Whether it was branched from another session since the owner last looked at it. */
+  isNewBranch: (session: HostedSession) => boolean;
   markRead: (session: HostedSession) => void;
 } {
   const [seen, setSeen] = useState(() => parseSeen(readStored(KEY)));
@@ -75,6 +78,7 @@ export function useSeen(
 
   return {
     isUnseen: (session) => unseen(session, seen[session.id], since),
+    isNewBranch: (session) => newBranch(session, seen[session.id], since),
     markRead: (session) => mark(session.id),
   };
 }

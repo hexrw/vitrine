@@ -188,6 +188,13 @@ import {
   viewWord,
   visibleIds,
 } from '@/lib/terminal-list';
+import {
+  type ThreadView,
+  threadIds,
+  toggleThread,
+  unfoldAround,
+  withBranches,
+} from '@/lib/threads';
 import { cn } from '@/lib/utils';
 import { nextWakeUp } from '@/lib/wake-ups';
 import { RemoveForGoodDialog } from '../session/remove-for-good-dialog';
@@ -518,9 +525,17 @@ export function TerminalsPage({
   );
   // The Archived view's rows shown under the filter: what Remove for good offers to take.
   const archivedShown = view.filters.quick === 'archived' ? sorted.filter(isArchived) : [];
-  const shownIds = visibleIds(groups);
+  const { isUnseen, isNewBranch, markRead } = useSeen(list.data?.sessions, current);
+  // The branches of a session fold under its row (lib/threads.ts).
+  const threads: ThreadView = {
+    collapsed: view.collapsed,
+    order: view.order,
+    open: current?.id ?? null,
+    filtering,
+    isNew: isNewBranch,
+  };
+  const shownIds = visibleIds(groups, (run) => threadIds(run, threads));
   const needs = needsYouCount(sessions);
-  const { isUnseen, markRead } = useSeen(list.data?.sessions, current);
   const now = useNow();
   const filterInput = useRef<HTMLInputElement>(null);
   const setFilters = (filters: ListView['filters']) => setView({ ...view, filters });
@@ -829,7 +844,7 @@ export function TerminalsPage({
     },
     clearChoice: () => setChosen([]),
     moveToGroup: (list, group) => {
-      const sessions = list.map((s) => s.id);
+      const sessions = withBranches(groups, list, threads).map((s) => s.id);
       if (sessions.length === 0) return;
       const name = group ? (sessionGroups?.find((g) => g.id === group)?.name ?? null) : null;
       groupWrites.move.mutate(
@@ -847,7 +862,11 @@ export function TerminalsPage({
         .filter((g) => g.projectKey === project)
         .map((g) => g.name);
       groupWrites.create.mutate(
-        { projectKey: project, name: newGroupName(taken), sessions: list.map((s) => s.id) },
+        {
+          projectKey: project,
+          name: newGroupName(taken),
+          sessions: withBranches(groups, list, threads).map((s) => s.id),
+        },
         {
           // Shown where it was made, its name ready to be typed over.
           onSuccess: ({ group }) => {
@@ -944,8 +963,9 @@ export function TerminalsPage({
     // Its heading, and its group's when it is in one, unfold so its row shows.
     const around = keysAround(groups, next.id);
     const keys = around.length > 0 ? around : [groupKeyOf(next, view.group)];
-    if (keys.some((k) => view.collapsed.includes(k))) {
-      setView({ ...view, collapsed: view.collapsed.filter((k) => !keys.includes(k)) });
+    const unfolded = unfoldAround(groups, next.id, threads);
+    if (unfolded.length !== view.collapsed.length || keys.some((k) => unfolded.includes(k))) {
+      setView({ ...view, collapsed: unfolded.filter((k) => !keys.includes(k)) });
     }
     wakeOnOpen.mark('step');
     chooseSession(next.id, inList());
@@ -1236,6 +1256,10 @@ export function TerminalsPage({
             now={now}
             isUnseen={isUnseen}
             onToggleGroup={toggleGroup}
+            threads={threads}
+            onToggleThread={(head, folded) =>
+              setView({ ...view, collapsed: toggleThread(view.collapsed, head, folded) })
+            }
             slotRoleOf={(s) => slotRole(slot.data, s)}
             doingOf={doingOf}
             chosen={chosen}
