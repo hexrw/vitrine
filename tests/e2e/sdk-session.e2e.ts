@@ -343,7 +343,7 @@ test('the list’s Filters keep the sessions without a terminal', async ({ page 
   });
 });
 
-test('an MCP server’s question is a card: its form, the time left, an address', async ({
+test('an MCP server’s question is a card: its form, no time limit, an address', async ({
   page,
 }) => {
   await onOwnSession(page, 'sdk-elicit', async () => {
@@ -355,7 +355,8 @@ test('an MCP server’s question is a card: its form, the time left, an address'
     await box.press('Enter');
     await expect(card).toContainText('shop asks you for input');
     await expect(card).toContainText('Which one goes in the parcel?');
-    await expect(card.locator('[data-elicit-left]')).toContainText('s left to answer');
+    // The daemon holds it for the card, so no seconds are counted down.
+    await expect(card.locator('[data-elicit-left]')).toHaveCount(0);
     const send = card.getByRole('button', { name: 'Send', exact: true });
     await expect(send).toBeDisabled();
     await card.getByRole('combobox', { name: 'Size' }).click();

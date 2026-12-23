@@ -7864,8 +7864,8 @@ export interface ChatRequest {
   mode: string | null;
   at: number;
   /**
-   * When the hook gives up (its timeout). With source 'sdk' nothing does: the latest date there is,
-   * but for an elicitation, which the session daemon declines then.
+   * When the hook gives up (its timeout). With source 'sdk' nothing does: the latest date there is
+   * (NO_EXPIRY), but for an elicitation the session daemon does not hold for its card: declined then.
    */
   until: number;
   /** Accepted by itself at `at` unless answered first (the setting), and by which rule. */

@@ -11,9 +11,11 @@ import type { ElicitField } from './types.ts';
 /**
  * How long the session daemon holds an MCP server's question before it declines it by itself
  * (ELICIT_DECLINE_MS in src/daemon/sdk-sessions.ts: the two must agree). It counts from the
- * request's `arrivedAt`, and the protocol has no way to ask for more.
+ * request's `arrivedAt`, and only while no server says that it shows the question (sdkHold).
  */
 export const ELICIT_ANSWER_MS = 30_000;
+/** ChatRequest.until of a request nothing ends by time: the latest date there is. */
+export const NO_EXPIRY = 8_640_000_000_000_000;
 /** An answer with more characters of JSON than this is refused. */
 export const ELICIT_CONTENT_CHARS = 100_000;
 const FIELDS = 30;

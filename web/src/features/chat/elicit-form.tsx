@@ -1,7 +1,9 @@
 // The body of the card for an MCP server's question (an elicitation, docs/chat.md): its message,
 // then a field for each thing it asks, a box for a JSON answer when its form cannot be drawn, or
 // the address it asks to have opened. Send (or Done), Decline and Cancel are the Agent SDK's
-// accept, decline and cancel. The session daemon declines it by itself, so the time left shows.
+// accept, decline and cancel. Where the session daemon declines it by itself (an older one, or one
+// out of the server's reach), the time left shows.
+import { NO_EXPIRY } from '@shared/elicitation';
 import type { ChatAnswer, ChatElicitation, ChatRequest, ElicitField } from '@shared/types';
 import { ExternalLink } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useState } from 'react';
@@ -215,7 +217,7 @@ export function ElicitForm({
           </a>
         </div>
       )}
-      <TimeLeft until={until} />
+      {until !== NO_EXPIRY && <TimeLeft until={until} />}
       <div className="flex flex-wrap items-start gap-2">
         {(!url || asked.url) && (
           <Button type="submit" size="sm" disabled={pending || content === null}>

@@ -33,15 +33,15 @@ import {
   holdSdkRequest,
   inputDeclined,
   keepSdkRequest,
-  NO_EXPIRY,
   readSdkMessage,
   type SdkAuto,
   type SdkLive,
   type SdkRequest,
   sdkLive,
   sdkLiveState,
+  timeSdkElicitation,
 } from '../src/server/sdk-live.ts';
-import { ELICIT_ANSWER_MS } from '../src/shared/elicitation.ts';
+import { ELICIT_ANSWER_MS, NO_EXPIRY } from '../src/shared/elicitation.ts';
 import type { ChatAnswer, ChatLiveState, SdkHeld } from '../src/shared/types.ts';
 import { type RecordedRow, recorded } from './sdk-fake.ts';
 
@@ -895,6 +895,22 @@ describe('an MCP server’s question', () => {
     });
     const other = held({ mode: 'url', url: 'javascript:alert(1)' }).state;
     expect(other.held[0]?.request.elicitation?.url).toBeNull();
+  });
+
+  test('held for its card it has no time limit, until it has one again', () => {
+    const asked = asks({});
+    const { state, events } = holdSdkElicitation(held().state, asked, 5002, NO_EXPIRY);
+    expect(events).not.toEqual([]);
+    expect(state.held.map((h) => h.request.until)).toEqual([NO_EXPIRY]);
+    expect(holdSdkElicitation(state, asked, 5003, NO_EXPIRY).events).toEqual([]);
+    const over = closeSdkRequest(state, 'ask-1', 'elsewhere', 5000 + 10 * ELICIT_ANSWER_MS);
+    expect(over.state.ended).toMatchObject({ how: 'elsewhere' });
+    const timed = timeSdkElicitation(state, 'ask-1', 90_000, 60_000).state;
+    expect(timed.held[0]?.request.until).toBe(90_000);
+    expect(closeSdkRequest(timed, 'ask-1', 'elsewhere', 90_000).state.ended).toMatchObject({
+      how: 'expired',
+    });
+    expect(timeSdkElicitation(state, 'ask-2', 90_000, 60_000)).toEqual({ state, events: [] });
   });
 
   test('declined by the daemon at the end of its time: said so, on the card and in the chat', () => {

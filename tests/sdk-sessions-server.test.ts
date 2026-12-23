@@ -20,7 +20,7 @@ import { readLive, syncLive } from '../src/core/sessions.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { inputDeclined } from '../src/server/sdk-live.ts';
 import { SdkSessions, type SdkSessionsOptions } from '../src/server/sdk-sessions.ts';
-import { ELICIT_ANSWER_MS } from '../src/shared/elicitation.ts';
+import { ELICIT_ANSWER_MS, NO_EXPIRY } from '../src/shared/elicitation.ts';
 import { RESTART_FIRST } from '../src/shared/start-options.ts';
 import type { ChatLiveState, SdkHeld } from '../src/shared/types.ts';
 import { heldRequest, SdkDaemonFake } from './sdk-daemon-fake.ts';
@@ -453,12 +453,51 @@ describe('held requests', () => {
     expect(live().request?.auto ?? null).toBeNull();
   });
 
-  test('one held before the server came is a card too; one the daemon declined closes with a line', async () => {
+  test('the daemon holds it for the card, which has no time limit then; a new server says so again', async () => {
+    daemon.hold(row.id, mcp());
+    await until('the card', () => held() === 'mcp');
+    expect(live().request?.until).toBe(NO_EXPIRY);
+    await until('the hold', () => daemon.holds.length === 1);
+    daemon.hold(row.id, heldRequest({ requestId: 'tool' }));
+    await until('both', () => chat.requests().length === 2);
+    await serverRestart();
+    await until('the hold again', () => daemon.holds.length === 2);
+    expect(live().request).toMatchObject({ id: 'mcp', until: NO_EXPIRY });
+    // On the attached connection, which it lasts as long as; never for a tool's request.
+    const own = { requestId: 'mcp', attached: true };
+    expect(daemon.holds).toEqual([own, own]);
+    expect(daemon.calls('sdkHold')).toHaveLength(2);
+  });
+
+  test('one the daemon refuses to hold keeps its time', async () => {
+    daemon.refuses.set('sdkHold', 'Not now.');
+    const asked = mcp();
+    daemon.hold(row.id, asked);
+    const time = asked.arrivedAt + ELICIT_ANSWER_MS;
+    await until('its time', () => live().request?.until === time);
+    expect(daemon.calls('sdkHold')).toHaveLength(1);
+  });
+
+  test('the connection lost, its time runs again until it is held again', async () => {
+    daemon.hold(row.id, mcp());
+    await until('the hold', () => daemon.holds.length === 1);
+    const from = Date.now();
+    daemon.stop();
+    await until('its time', () => live().request?.until !== NO_EXPIRY);
+    expect(live().request?.until).toBeGreaterThanOrEqual(from + ELICIT_ANSWER_MS);
+    daemon.start();
+    await until('the hold again', () => daemon.holds.length === 2);
+    expect(live().request?.until).toBe(NO_EXPIRY);
+  });
+
+  test('with an older daemon, one held before the server came keeps its time; declined, it closes with a line', async () => {
+    daemon.features = daemon.features.filter((feature) => feature !== 'sdk-hold');
     const arrivedAt = Date.now() - ELICIT_ANSWER_MS;
     daemon.hold(row.id, mcp({ arrivedAt }));
     await serverRestart();
     await until('the card', () => held() === 'mcp');
     expect(live().request?.until).toBe(arrivedAt + ELICIT_ANSWER_MS);
+    expect(daemon.calls('sdkHold')).toEqual([]);
     daemon.settle(row.id, 'mcp', 'answered');
     await until('closed', () => held() === null);
     expect(live().ended).toMatchObject({ how: 'expired', kind: 'elicitation' });

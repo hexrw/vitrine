@@ -29,6 +29,7 @@ import {
   elicitFields,
   elicitMisfit,
   elicitUrl,
+  NO_EXPIRY,
 } from '../shared/elicitation.ts';
 import type {
   AutoAcceptRule,
@@ -72,8 +73,6 @@ const INPUT_CHARS = DETAIL_CHARS * 2;
 const ELICIT_CHARS = 4000;
 /** An elicitation gone this shortly before its time, or after it, was declined for want of an answer. */
 const ELICIT_SLACK_MS = 1000;
-/** ChatRequest.until of a request nothing ends by time: the latest date there is. */
-export const NO_EXPIRY = 8_640_000_000_000_000;
 
 /** Why a request's card closed with no answer here. */
 export const CLOSED = {
@@ -853,10 +852,18 @@ function elicitationOf(input: Obj): ChatElicitation {
 
 /**
  * Holds an MCP server's question (kind `elicitation`) as a card. Only a person answers it: the
- * setting that accepts prompts by itself never sees it. The daemon declines it at `until`.
+ * setting that accepts prompts by itself never sees it. The daemon declines it at `until`:
+ * NO_EXPIRY for one it holds for the card (sdkHold). One held already only takes the new time.
  */
-export function holdSdkElicitation(state: SdkLive, asked: SdkHeld, now: number): SdkStep {
-  if (state.held.some((h) => h.request.id === asked.requestId)) return { state, events: [] };
+export function holdSdkElicitation(
+  state: SdkLive,
+  asked: SdkHeld,
+  now: number,
+  until = asked.arrivedAt + ELICIT_ANSWER_MS,
+): SdkStep {
+  if (state.held.some((h) => h.request.id === asked.requestId)) {
+    return timeSdkElicitation(state, asked.requestId, until, now);
+  }
   const { input } = asked;
   const said = (given: unknown) => {
     const text = str(given);
@@ -874,7 +881,7 @@ export function holdSdkElicitation(state: SdkLive, asked: SdkHeld, now: number):
     plan: null,
     mode: state.mode,
     at: asked.arrivedAt,
-    until: asked.arrivedAt + ELICIT_ANSWER_MS,
+    until,
     source: 'sdk',
     arrivedAt: asked.arrivedAt,
     title: said(input.title),
@@ -884,6 +891,21 @@ export function holdSdkElicitation(state: SdkLive, asked: SdkHeld, now: number):
   };
   const held = [...state.held, { request, input, suggestions: [] }].sort(
     (a, b) => a.request.at - b.request.at,
+  );
+  return step(state, { ...state, held }, now);
+}
+
+/** An MCP server's question has this time from now on. */
+export function timeSdkElicitation(
+  state: SdkLive,
+  requestId: string,
+  until: number,
+  now: number,
+): SdkStep {
+  const known = state.held.find((h) => h.request.id === requestId)?.request;
+  if (known?.kind !== 'elicitation' || known.until === until) return { state, events: [] };
+  const held = state.held.map((h) =>
+    h.request === known ? { ...h, request: { ...known, until } } : h,
   );
   return step(state, { ...state, held }, now);
 }

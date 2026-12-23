@@ -14,6 +14,7 @@ import {
   jsonFrame,
   parseMessage,
   SDK_FEATURE,
+  SDK_HOLD_FEATURE,
   SDK_NO_TERMINAL,
   SDK_SWITCH_FEATURE,
   type ServerMessage,
@@ -90,7 +91,14 @@ export const heldRequest = (over: Partial<SdkHeld> & { requestId: string }): Sdk
 });
 
 export class SdkDaemonFake {
-  features: string[] = ['wake-queue', 'model', 'start-options', SDK_FEATURE, SDK_SWITCH_FEATURE];
+  features: string[] = [
+    'wake-queue',
+    'model',
+    'start-options',
+    SDK_FEATURE,
+    SDK_SWITCH_FEATURE,
+    SDK_HOLD_FEATURE,
+  ];
   startedAt = 1;
   /** What `read` answers: the last reply it still knows. */
   said = 'Its last reply.';
@@ -106,6 +114,8 @@ export class SdkDaemonFake {
   readonly attaches: { session: string; view: unknown; since: unknown }[] = [];
   /** Every answer given to a held request. */
   readonly answers: { requestId: string; result: SdkAnswerResult }[] = [];
+  /** Every sdkHold it took, and whether the connection it came on is attached to the session. */
+  readonly holds: { requestId: string; attached: boolean }[] = [];
   readonly sessions = new Map<string, FakeSdkSession>();
   readonly #peers = new Set<Socket>();
   #listener: Bun.UnixSocketListener<Peer> | null = null;
@@ -249,7 +259,7 @@ export class SdkDaemonFake {
       const params = (m.params ?? {}) as Record<string, unknown>;
       this.asked.push({ method, params });
       try {
-        write(s, { t: 'result', id, ok: true, value: this.#answer(method, params) });
+        write(s, { t: 'result', id, ok: true, value: this.#answer(method, params, s) });
       } catch (error) {
         const said = error instanceof Error ? error.message : String(error);
         const own = error instanceof HostedError ? error.status : 400;
@@ -279,7 +289,7 @@ export class SdkDaemonFake {
     write(s, { t: 'sdk-state', state });
   }
 
-  #answer(method: string, params: Record<string, unknown>): unknown {
+  #answer(method: string, params: Record<string, unknown>, from: Socket): unknown {
     if (this.unknown.has(method)) throw new Error(`unknown method ${method}`);
     if (method === 'hello') {
       const { socket, startedAt, features } = this;
@@ -338,6 +348,16 @@ export class SdkDaemonFake {
         }
         this.answers.push({ requestId, result: params.result as SdkAnswerResult });
         this.settle(s.session.id, requestId, 'answered');
+        return { ok: true };
+      }
+      // It declines nothing by itself: a test settles what a hold did not keep.
+      case 'sdkHold': {
+        if (why) return { ok: false, why };
+        const requestId = String(params.requestId);
+        if (!s.held.some((r) => r.requestId === requestId && r.kind === 'elicitation')) {
+          return { ok: false, why: 'This request is not held any more.' };
+        }
+        this.holds.push({ requestId, attached: from.data.session === s.session.id });
         return { ok: true };
       }
       case 'sdkSend':
