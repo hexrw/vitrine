@@ -37,7 +37,6 @@ Pairing lets one device reach this Mac's Vitrine at its remote address. You open
 | "The code ran out. Pair a device again for a new one." (on the Mac) | The 5 minutes passed. Press **New code** |
 | "Too many tries from this device. Wait 10 seconds, then try again." | After five tries a device waits between tries, up to a minute. Wait as long as it says, check the code and try again |
 | "2 wrong tries" beside the code (on the Mac) | Wrong codes were typed on a device while this one was live. If it was not you, see which machines are signed in to your Tailscale account; the code still works for your device |
-| "The code ended after 12 wrong tries. Pair a device again for a new one." (on the Mac) | One device kept typing wrong codes. Press **New code** |
 | "The Mac did not answer. Check that it is awake and on your network, then try again." | Wake the Mac, check that Tailscale is connected on both, then press **Pair** again |
 | The address does not open at all, or the iPhone app shows **Cannot reach your Mac** | See [When the Mac cannot be reached](when-the-mac-cannot-be-reached.md) |
 | **Pair a device** says "Turn remote access on first." | [Turn on remote access](turn-on-remote-access.md), then pair |

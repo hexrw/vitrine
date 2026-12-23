@@ -255,23 +255,19 @@ function PairRow({ on, match, query }: { on: boolean; match: boolean; query: str
       match={match}
       query={query}
     >
-      {code && left && !tries?.ended ? (
+      {code && left ? (
         <div className="flex items-center gap-3" data-pair-code>
           <code className="font-mono text-lg tracking-widest">{shownCode(code.code)}</code>
           <span className="text-muted-foreground text-sm tabular-nums">{REMOTE.left(left)}</span>
           {tries && (
             <span className="text-sm text-waiting-ink" data-pair-tries>
-              {tries.words}
+              {tries}
             </span>
           )}
         </div>
       ) : (
         <div className="flex items-center gap-3">
-          {code && (
-            <span className="text-muted-foreground text-sm">
-              {tries?.ended ? tries.words : REMOTE.codeOver}
-            </span>
-          )}
+          {code && <span className="text-muted-foreground text-sm">{REMOTE.codeOver}</span>}
           <Button size="sm" disabled={!on || pair.isPending} onClick={issue}>
             {code ? REMOTE.newCode : REMOTE.pair}
           </Button>

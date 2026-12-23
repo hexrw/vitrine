@@ -58,21 +58,15 @@ describe('the state in words', () => {
     expect(wayLine(asked)).toBe('Fake way: running, HTTPS on');
   });
 
-  test('a shown code: its wrong tries, and that they ended it; nothing for another code', () => {
+  test('a shown code: its wrong tries; nothing for another code', () => {
     const shown = { expiresAt: 100 };
-    const state = { expiresAt: 100, live: true, wrongTries: 0, ended: false };
+    const state = { expiresAt: 100, live: true, wrongTries: 0 };
     expect(codeTries(undefined, shown)).toBeNull();
     expect(codeTries(null, shown)).toBeNull();
     expect(codeTries(state, shown)).toBeNull();
-    expect(codeTries({ ...state, wrongTries: 1 }, shown)).toEqual({
-      ended: false,
-      words: '1 wrong try',
-    });
+    expect(codeTries({ ...state, wrongTries: 1 }, shown)).toBe('1 wrong try');
     expect(codeTries({ ...state, wrongTries: 2 }, { expiresAt: 101 })).toBeNull();
-    expect(codeTries({ ...state, live: false, wrongTries: 12, ended: true }, shown)).toEqual({
-      ended: true,
-      words: REMOTE.codeEnded(12),
-    });
+    expect(codeTries({ ...state, live: false, wrongTries: 12 }, shown)).toBe('12 wrong tries');
   });
 
   test('a device: paired and seen, never seen, revoked, expired', () => {

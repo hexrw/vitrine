@@ -47,8 +47,6 @@ export const REMOTE = {
   codeOver: 'The code ran out. Pair a device again for a new one.',
   newCode: 'New code',
   wrongTries: (n: number) => (n === 1 ? '1 wrong try' : `${n} wrong tries`),
-  codeEnded: (n: number) =>
-    `The code ended after ${n} wrong tries. Pair a device again for a new one.`,
   devices: 'Paired devices',
   devicesHint:
     'Each paired device, when it was paired and last seen. A device unused for 30 days, or paired 90 days ago, is let in no more.',

@@ -36,16 +36,15 @@ export function countdown(expiresAt: number, now: number): string | null {
 }
 
 /**
- * What a shown code has seen: how many wrong codes were typed while it was live, and whether they
- * ended it. Nothing for no wrong try, an older server, or another code (one shown on another page).
+ * What a shown code has seen: how many wrong codes were typed while it was live. Nothing for no
+ * wrong try, an older server, or another code (one shown on another page).
  */
 export function codeTries(
   state: RemoteCodeState | null | undefined,
   shown: { expiresAt: number },
-): { ended: boolean; words: string } | null {
-  if (!state || state.expiresAt !== shown.expiresAt) return null;
-  if (state.ended) return { ended: true, words: REMOTE.codeEnded(state.wrongTries) };
-  return state.wrongTries > 0 ? { ended: false, words: REMOTE.wrongTries(state.wrongTries) } : null;
+): string | null {
+  if (!state || state.expiresAt !== shown.expiresAt || state.wrongTries === 0) return null;
+  return REMOTE.wrongTries(state.wrongTries);
 }
 
 /** The switch's line under its name: on, off, or waiting to go on again after a start. */

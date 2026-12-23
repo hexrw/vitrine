@@ -95,16 +95,15 @@ describe('the code', () => {
   test("one caller's wrong tries never spend the code for another; a new code replaces it", () => {
     const pairing = new Pairing();
     pairing.issue('K7MPQ4RW');
-    // Many callers, each short of the end: the code still works.
+    // Many callers, each with every try it has at a code: the code still works.
     for (let caller = 0; caller < 20; caller++) {
-      for (let i = 0; i < WRONG_TRIES - 1; i++) {
+      for (let i = 0; i < WRONG_TRIES; i++) {
         expect(pairing.redeem('K7MPQ4RX', `other-${caller}`)).toBe('wrong');
       }
     }
     expect(pairing.state).toMatchObject({
       live: true,
-      ended: false,
-      wrongTries: 20 * (WRONG_TRIES - 1),
+      wrongTries: 20 * WRONG_TRIES,
     });
     expect(pairing.redeem('K7MPQ4RW', 'phone')).toBe('ok');
     expect(pairing.state?.live).toBe(false);
@@ -117,16 +116,18 @@ describe('the code', () => {
     expect(pairing.state).toBeNull();
   });
 
-  test('one caller alone, far past a person’s mistakes, ends the code', () => {
+  test('one caller, far past a person’s mistakes, spends the code for itself alone', () => {
     const pairing = new Pairing();
     pairing.issue('K7MPQ4RW');
     // Seven right characters do not end the comparison early or count differently.
-    for (let i = 0; i < WRONG_TRIES - 1; i++) pairing.redeem('K7MPQ4RX', 'a');
-    expect(pairing.live).toBe(true);
-    pairing.redeem('', 'a');
-    expect(pairing.live).toBe(false);
-    expect(pairing.state).toMatchObject({ live: false, ended: true, wrongTries: WRONG_TRIES });
-    expect(pairing.redeem('K7MPQ4RW', 'phone')).toBe('wrong');
+    for (let i = 0; i < WRONG_TRIES; i++) expect(pairing.redeem('K7MPQ4RX', 'a')).toBe('wrong');
+    // The right code is one more wrong try from it, and still works for another device.
+    expect(pairing.redeem('K7MPQ4RW', 'a')).toBe('wrong');
+    expect(pairing.state).toMatchObject({ live: true, wrongTries: WRONG_TRIES + 1 });
+    expect(pairing.redeem('K7MPQ4RW', 'phone')).toBe('ok');
+    // A new code counts anew.
+    pairing.issue('CCCCCCCC');
+    expect(pairing.redeem('CCCCCCCC', 'a')).toBe('ok');
   });
 
   test('a caller waits longer after each try past the free ones; another does not wait', () => {
@@ -150,18 +151,31 @@ describe('the code', () => {
     for (let i = 0; i < FREE_TRIES; i++) expect(pairing.waitFor('a')).toBe(0);
   });
 
-  test('with the waits, one caller ends a code no sooner than 4 of its 5 minutes', () => {
+  test('with the waits, a right code works after wrong ones, and one caller gets few tries at a code', () => {
     const c = clock();
     const pairing = new Pairing({ now: c.now });
-    pairing.issue('K7MPQ4RW');
     const from = c.now();
-    while (pairing.live) {
+    const typed = (code: string) => {
       const wait = pairing.waitFor('a');
-      if (wait > 0) c.pass(wait);
-      else pairing.redeem('AAAAAAAA', 'a');
+      if (wait > 0) {
+        c.pass(wait);
+        expect(pairing.waitFor('a')).toBe(0);
+      }
+      return pairing.redeem(code, 'a');
+    };
+    pairing.issue('K7MPQ4RW');
+    for (let i = 0; i < FREE_TRIES + 2; i++) expect(typed('AAAAAAAA')).toBe('wrong');
+    expect(typed('K7MPQ4RW')).toBe('ok');
+    c.pass(TRIES_KEPT_MS);
+    const { expiresAt } = pairing.issue('CCCCCCCC');
+    let tries = 0;
+    while (pairing.live) {
+      typed('AAAAAAAA');
+      tries++;
     }
-    expect(pairing.state?.ended).toBe(true);
-    expect(c.now() - from).toBeGreaterThan(4 * 60_000);
+    expect(c.now()).toBeGreaterThanOrEqual(expiresAt);
+    expect(tries).toBeLessThanOrEqual(WRONG_TRIES + 2);
+    expect(c.now() - from).toBeGreaterThan(TRIES_KEPT_MS);
   });
 
   test('only so many of one caller are answered at once, and only so many in all', () => {
@@ -442,7 +456,7 @@ describe('pairing through the server, with remote access on (test only)', () => 
     expect(refused).toHaveLength(1);
     expect(Number(refused[0]?.headers.get('retry-after'))).toBeGreaterThan(0);
     const state = (await (await page('GET', '/api/remote')).json()) as RemoteStatusResponse;
-    expect(state.code).toEqual({ expiresAt, live: true, wrongTries: FREE_TRIES, ended: false });
+    expect(state.code).toEqual({ expiresAt, live: true, wrongTries: FREE_TRIES });
     expect(JSON.stringify(state)).not.toContain(code);
     expect((await from('100.64.0.67', code)).status).toBe(200);
   });

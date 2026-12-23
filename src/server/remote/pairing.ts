@@ -12,7 +12,8 @@
 //   each caller's tries are its own: after FREE_TRIES it waits between      Pairing.waitFor
 //   tries, longer each time, whether a code is live or not; no try of one
 //   caller costs another anything
-//   WRONG_TRIES wrong ones from one caller at one code end the code        Pairing.redeem
+//   after WRONG_TRIES wrong ones at one code no try of that caller is      Pairing.redeem
+//   right for it any more; the code goes on for every other caller
 //   each answer of the route takes at least ANSWER_MS                      routes.ts
 //
 // Turning remote access off forgets the code.
@@ -30,7 +31,7 @@ export const WAIT_FIRST_MS = 5_000;
 export const WAIT_MOST_MS = 60_000;
 /** How long a caller's try counts towards its wait. */
 export const TRIES_KEPT_MS = 10 * 60_000;
-/** Wrong tries of one caller at one code that end it: with the waits, over 4 minutes of them. */
+/** Wrong tries at one code after which it no longer works for that caller: with the waits, over 4 minutes. */
 export const WRONG_TRIES = 12;
 /** The least time an answer to POST /api/remote/pair takes, right or wrong. */
 export const ANSWER_MS = 400;
@@ -95,7 +96,7 @@ export class Pairing {
   issue(code: string = makeCode()): { code: string; expiresAt: number } {
     const expiresAt = this.#now() + CODE_MS;
     this.#live = { hash: hash(code), expiresAt, wrong: new Map() };
-    this.#last = { expiresAt, wrongTries: 0, ended: false };
+    this.#last = { expiresAt, wrongTries: 0 };
     return { code, expiresAt };
   }
 
@@ -110,32 +111,29 @@ export class Pairing {
     return this.#live !== null && this.#now() < this.#live.expiresAt;
   }
 
-  /** The last code's state for Settings, without the code: its wrong tries, and whether they ended it. */
+  /** The last code's state for Settings, without the code: whether it is live, and its wrong tries. */
   get state(): RemoteCodeState | null {
     return this.#last && { ...this.#last, live: this.live };
   }
 
   /**
    * A typed code: 'ok' once for the live code, which is then used up; 'wrong' for anything else,
-   * a wrong try counted for that caller alone. The same work whatever the answer.
+   * a wrong try counted for that caller alone, and for the live code from one that had WRONG_TRIES
+   * at it. The same work whatever the answer.
    */
   redeem(given: string, caller: string): Redeemed {
     const typed = hash(normalCode(given));
     const live = this.#live;
     const current = live !== null && this.#now() < live.expiresAt;
     const same = timingSafeEqual(typed, live?.hash ?? this.#standIn);
-    if (current && same) {
+    const wrong = live?.wrong.get(caller) ?? 0;
+    if (current && same && wrong < WRONG_TRIES) {
       this.#live = null;
       return 'ok';
     }
     if (live && current) {
-      const wrong = (live.wrong.get(caller) ?? 0) + 1;
-      keep(live.wrong, caller, wrong);
+      keep(live.wrong, caller, wrong + 1);
       if (this.#last) this.#last.wrongTries++;
-      if (wrong >= WRONG_TRIES) {
-        this.#live = null;
-        if (this.#last) this.#last.ended = true;
-      }
     } else this.#live = null;
     return 'wrong';
   }

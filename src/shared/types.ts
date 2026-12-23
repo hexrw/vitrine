@@ -4061,7 +4061,7 @@ export interface GateResponse {
 // From a remote caller through the way in (the gate lets an unpaired one reach these two only):
 //   GET  /api/remote/whoami                -> RemoteWhoamiResponse (from this machine too)
 //   POST /api/remote/pair  RemotePairRequest -> RemotePairResponse and the device's cookie;
-//                                             403 for a wrong, used, ended or expired code, 429
+//                                             403 for a wrong, used or expired code, 429
 //                                             while one caller must wait before its next try
 // From a paired device only:
 //   POST /api/remote/forget                -> { ok: true }: the device revokes itself
@@ -4126,12 +4126,10 @@ export interface RemoteStatusResponse {
 /** A pairing code as Settings tells it after it was issued, never the code itself. */
 export interface RemoteCodeState {
   expiresAt: number;
-  /** It still pairs a device: not used, not over, not ended. */
+  /** It still pairs a device: not used, not over. */
   live: boolean;
   /** Wrong codes typed while it was live, by any device. */
   wrongTries: number;
-  /** One device typed so many wrong ones that the code ended before its time. */
-  ended: boolean;
 }
 
 export interface RemoteOnRequest {
