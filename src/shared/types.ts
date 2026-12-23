@@ -1691,6 +1691,13 @@ export interface AppSettings {
   startEffort?: 'default' | StartEffort;
   startAddDirs?: string[];
   /**
+   * Whether New session offers sessions through the Agent SDK (HostedBacking 'chat'). Off by
+   * default; on, the choice still waits for a session daemon that can run them.
+   */
+  sdkSessions?: boolean;
+  /** What a new session runs in unless chosen otherwise. Default 'terminal'. */
+  startBacking?: HostedBacking;
+  /**
    * Days an open action item or open question is kept after its last change, 1 to 3650; then it
    * expires (state 'expired', out of the To do list) and goes for good after the trash's
    * retention. Default 30. Always sent; optional only so older fixtures compile.
@@ -4302,6 +4309,7 @@ export interface BackupManifest {
 // every viewer is told each change with `size`. A browser that falls behind
 // gets no output until it drains, then a fresh snapshot.
 
+/** terminal: Claude Code in a terminal; chat: Claude Code through the Agent SDK, with no terminal. */
 export type HostedBacking = 'terminal' | 'chat';
 /** running: a process runs; exited: Claude ended or was stopped; sleeping: to resume when opened. */
 export type HostedState = 'running' | 'exited' | 'sleeping';
@@ -4518,6 +4526,27 @@ export interface HostedSession {
    * from daemons without the 'start-options' feature, which apply none).
    */
   startOptions?: HostedStartOptions | null;
+  /**
+   * What the daemon knows of a session it runs through the Agent SDK (backing 'chat'). Null or
+   * absent for one in a terminal, for one that does not run, and from daemons without the 'sdk'
+   * feature.
+   */
+  sdk?: HostedSdkState | null;
+}
+
+/** The live state of a session run through the Agent SDK. */
+export interface HostedSdkState {
+  /** A turn runs. */
+  turn: boolean;
+  /** Requests waiting on the owner. */
+  pending: number;
+  /** The permission mode and model in effect; null or absent while not known. */
+  mode?: string | null;
+  model?: string | null;
+  /** Background tasks still running. */
+  background?: number;
+  /** Why it last failed, in words; null or absent when it did not. */
+  error?: string | null;
 }
 
 /** `claude --permission-mode`'s modes (src/shared/start-options.ts). */
@@ -4859,6 +4888,11 @@ export interface HostedSessionCreate {
   /** A Claude session id to resume. */
   resume?: string | null;
   /**
+   * What the session runs in; absent: a terminal. 'chat' is refused (409) while the setting
+   * sdkSessions is off or the session daemon cannot run it; an older server ignores it.
+   */
+  backing?: HostedBacking;
+  /**
    * The model for this session's start only (`claude --model`, as `vitrine session new --model`):
    * Claude Code's settings keep their default. Refused (409) by a server whose session daemon
    * runs a build that would ignore it; an older server ignores it.
@@ -4897,6 +4931,11 @@ export interface HostedSessionCreate {
 export interface StartOptionsResponse {
   applies: boolean | null;
   defaults: HostedStartOptions;
+  /**
+   * Whether a new session can run through the Agent SDK now; `why` says in words why not, and
+   * `startBacking` is that setting. Absent from an older server: it cannot.
+   */
+  sdk?: { applies: boolean; why?: string; startBacking?: HostedBacking };
 }
 
 /** What importing a herdr pane does: adds a sleeping session, or why it does not. */
@@ -7577,7 +7616,14 @@ export interface ChatLiveMessage {
   cut?: boolean;
   /** With cut: the text from this character on came whole (after the last batch missed). */
   tail?: number;
+  /** What it was read from; absent: a hook. */
+  source?: ChatSource;
+  /** sdk: the finished message's uuid, the same as its transcript entry's. */
+  uuid?: string | null;
 }
+
+/** Where a live event or a held request comes from: Claude Code's hooks, or the Agent SDK. */
+export type ChatSource = 'hook' | 'sdk';
 
 /**
  * A permission's "always" choice: one of Claude Code's own suggestions (its permission_suggestions),
@@ -7615,12 +7661,33 @@ export interface ChatRequest {
   /** The permission mode when asked. */
   mode: string | null;
   at: number;
-  /** When the hook gives up (its timeout). */
+  /** When the hook gives up (its timeout). With source 'sdk' nothing does: the latest date there is. */
   until: number;
   /** Accepted by itself at `at` unless answered first (the setting), and by which rule. */
   auto?: { at: number; rule: AutoAcceptRule } | null;
   /** Never accepted by itself: what the prompt does that the setting keeps for a person. */
   autoNever?: string | null;
+  /** What asks; absent: a hook. */
+  source?: ChatSource;
+  // With source 'sdk', what the Agent SDK says of the request; absent when it says nothing.
+  /** The whole question in words, to show in place of one made from the tool and its input. */
+  title?: string | null;
+  /** The action in a few words ("Read file"). */
+  displayName?: string | null;
+  /** A line under the title. */
+  description?: string | null;
+  /** The path that made Claude Code ask. */
+  blockedPath?: string | null;
+  /** Why it asks. */
+  decisionReason?: string | null;
+  /** The card opens on Deny, with no one-key approval. */
+  defaultToNo?: boolean;
+  /** No "always" choice: `suggestions` is then empty. */
+  suppressAlwaysAllowRule?: boolean;
+  /** The owner's own ask rule that made it ask. */
+  matchedAskRule?: { source: string; toolName: string; ruleContent?: string } | null;
+  /** When the request reached the session daemon; the wait before accepting it counts from here. */
+  arrivedAt?: number;
 }
 
 /** What became of a held request, shown on its card for a while. */
@@ -7637,6 +7704,62 @@ export interface ChatRequestEnd {
   /** What was answered here. */
   answer: ChatAnswer | null;
   at: number;
+  source?: ChatSource;
+  /** Why it ended with no answer here, in words, to show in place of those for `how`. */
+  why?: string | null;
+}
+
+/** A tool call of a session run through the Agent SDK, from the moment Claude starts writing it. */
+export interface ChatLiveCall {
+  /** The tool use's id, the same as in the transcript. */
+  id: string;
+  tool: string;
+  /** writing: its input still comes; running; done and failed: its result came. */
+  state: 'writing' | 'running' | 'done' | 'failed';
+  /** writing: the start of its input as it comes, JSON not yet whole; else null. */
+  input: string | null;
+  /** One line once the input is whole: the command, the file, the address. */
+  target: string | null;
+  /** How long it has run, in seconds, as Claude Code last said; null when it said nothing. */
+  elapsed: number | null;
+  /** The call of the subagent that makes it; null for the session's own. */
+  parent: string | null;
+  at: number;
+}
+
+/** What a session run through the Agent SDK says beside its messages: one line of the chat. */
+export interface ChatLiveLine {
+  id: string;
+  /** error: the turn or a message failed; warning: it goes on; info: it happened. */
+  level: 'error' | 'warning' | 'info';
+  /** result, message, retry, limit, compact: what said so. */
+  about: 'result' | 'message' | 'retry' | 'limit' | 'compact';
+  /** Claude Code's own word for it (`error_max_turns`, `rate_limit`); null when it has none. */
+  code: string | null;
+  text: string;
+  /** limit: when the limit resets, in ms; null or absent when not said. */
+  resetsAt?: number | null;
+  at: number;
+}
+
+/** What only a session run through the Agent SDK says of itself. */
+export interface ChatLiveSdk {
+  /** A turn runs. */
+  turn: boolean;
+  /** compacting, or requesting (waiting for the model); null when neither. */
+  status: 'compacting' | 'requesting' | null;
+  /** Claude thinks: since when, and the tokens so far when said. */
+  thinking: { since: number; tokens: number | null } | null;
+  /** The newest calls, oldest first. */
+  calls: ChatLiveCall[];
+  /** The newest lines, oldest first. */
+  lines: ChatLiveLine[];
+  mode: string | null;
+  model: string | null;
+  /** Its slash commands, without the slash. */
+  commands: string[];
+  /** Requests waiting on the owner, the one in `request` included. */
+  pending: number;
 }
 
 /** What a session does now, from its hooks; pushed as `live` events. */
@@ -7659,6 +7782,10 @@ export interface ChatLiveState {
   heardAt: number | null;
   /** Bumped on each change. */
   version: number;
+  /** What it was read from; absent: hooks. */
+  source?: ChatSource;
+  /** With source 'sdk'; absent otherwise. */
+  sdk?: ChatLiveSdk;
 }
 
 /**

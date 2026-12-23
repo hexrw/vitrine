@@ -195,6 +195,9 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'startPermissionMode',
   'startEffort',
   'startAddDirs',
+  // What a new session runs in: a terminal, or the Agent SDK.
+  'sdkSessions',
+  'startBacking',
   // Keep this Mac awake: holds this machine's idle sleep off, and on battery costs its charge.
   'keepMacAwake',
   'keepAwakeOnBattery',

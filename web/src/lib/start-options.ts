@@ -2,6 +2,7 @@
 // part shows, what it sends and the badge's rule. The options' own words and checks are in
 // src/shared/start-options.ts.
 import {
+  BACKINGS,
   CLAUDE_DEFAULT,
   RESTART_FIRST,
   START_OPTIONS,
@@ -9,7 +10,12 @@ import {
   startBadge,
   startSummary,
 } from '@shared/start-options';
-import type { HostedSession, HostedStartOptions, StartOptionsResponse } from '@shared/types';
+import type {
+  HostedBacking,
+  HostedSession,
+  HostedStartOptions,
+  StartOptionsResponse,
+} from '@shared/types';
 
 /**
  * What the part shows: the record chosen for this session, else the defaults (prefilled), and
@@ -43,6 +49,40 @@ export function startRequest(
   if (!info) return undefined;
   return chosen ?? info.defaults;
 }
+
+/** The part's first row, Runs in: its choices, the one that applies and why the other cannot. */
+export interface BackingRow {
+  value: HostedBacking;
+  choices: { value: HostedBacking; label: string; disabled: boolean }[];
+  note: string | null;
+}
+
+/**
+ * What the row shows, or null for no row: the setting sdkSessions is off (`on`), or the server
+ * says nothing of the Agent SDK. While it cannot be used the row stands at a terminal, whatever
+ * was chosen and whatever the default says; else at what is chosen, prefilled with the default.
+ */
+export function backingRow(
+  chosen: HostedBacking | null,
+  on: boolean,
+  info: StartOptionsResponse | null | undefined,
+): BackingRow | null {
+  const sdk = info?.sdk;
+  if (!on || !sdk) return null;
+  return {
+    value: sdk.applies ? (chosen ?? sdk.startBacking ?? 'terminal') : 'terminal',
+    choices: BACKINGS.map(({ value, label }) => ({
+      value,
+      label,
+      disabled: value === 'chat' && !sdk.applies,
+    })),
+    note: sdk.applies ? null : (sdk.why ?? null),
+  };
+}
+
+/** What a create sends of the row: nothing for a terminal, which every server starts. */
+export const backingRequest = (row: BackingRow | null): { backing?: HostedBacking } =>
+  row?.value === 'chat' ? { backing: 'chat' } : {};
 
 /** The record with one option set; Claude Code's own default (or no folder) leaves it out. */
 export function withStartOption(

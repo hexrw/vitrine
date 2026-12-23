@@ -69,11 +69,16 @@ import {
   hello,
   promptSender,
 } from '../daemon/client.ts';
+import { FEATURES } from '../daemon/daemon.ts';
 import { herdrInstalled, herdrPanes, importHerdr, importRowView } from '../daemon/herdr.ts';
 import { sameToken, socketPath, terminalToken } from '../daemon/paths.ts';
 import {
+  backingRefusal,
+  type Hello,
   MODEL_NAME,
   modelRefusal,
+  SDK_FEATURE,
+  SDK_NOT_YET,
   START_OPTIONS_FEATURE,
   startOptionsRefusal,
 } from '../daemon/protocol.ts';
@@ -83,10 +88,12 @@ import {
   checkStartOptions,
   isDefaultStart,
   remoteStartRefusal,
+  SDK_OFF,
   StartOptionsError,
   startDefaults,
 } from '../shared/start-options.ts';
 import type {
+  AppSettings,
   HerdrImportResponse,
   HerdrStatusResponse,
   HostedBaseResponse,
@@ -311,6 +318,20 @@ function statusOf(error: unknown): 400 | 403 | 404 | 409 | 500 | 503 {
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Why no session can run through the Agent SDK now, in words, or null when one can: the setting
+ * is off, this build does not run the kind (whatever a newer daemon says), or the running daemon
+ * needs a restart first.
+ */
+function sdkRefusal(
+  settings: Partial<AppSettings>,
+  said: Pick<Hello, 'features'> | null,
+): string | null {
+  if (settings.sdkSessions !== true) return SDK_OFF;
+  if (!FEATURES.includes(SDK_FEATURE)) return SDK_NOT_YET;
+  return backingRefusal('chat', said, FEATURES);
+}
 
 function positive(text: string | null | undefined): number | undefined {
   const n = Number(text);
@@ -583,6 +604,15 @@ export class TerminalBridge {
       const text = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : null);
       const size = (key: string) =>
         typeof body[key] === 'number' ? (body[key] as number) : undefined;
+      // What it runs in: a terminal, or the Agent SDK where the setting and the daemon allow it.
+      const { backing } = body;
+      if (backing !== undefined && backing !== 'terminal' && backing !== 'chat') {
+        return c.json({ error: 'backing: terminal or chat' }, 400);
+      }
+      if (backing === 'chat') {
+        const refused = sdkRefusal(getSettings(db), await hello(socket));
+        if (refused) return c.json({ error: refused }, 409);
+      }
       const model = text('model')?.trim() || null;
       if (model) {
         // An older daemon ignores the model and would start the default one: asked first.
@@ -628,6 +658,7 @@ export class TerminalBridge {
           resume,
           ...(model ? { model } : {}),
           ...(asked !== undefined ? { startOptions: asked } : {}),
+          ...(backing === 'chat' ? { backing } : {}),
           cols: size('cols'),
           rows: size('rows'),
         },
@@ -644,13 +675,21 @@ export class TerminalBridge {
       return c.json({ session: facts(session) } satisfies HostedSessionResponse, 201);
     });
 
-    // Whether the running daemon applies start options (null: none answers), and the defaults a
-    // new session gets: for the New session dialog's Start options and the Settings rows.
+    // Whether the running daemon applies start options (null: none answers), the defaults a new
+    // session gets, and whether one can run through the Agent SDK: for the New session dialog's
+    // Start options and the Settings rows.
     app.get(`${HOSTED_PREFIX}/start-options`, async (c) => {
       const said = await hello(socket);
+      const settings = getSettings(db);
+      const why = sdkRefusal(settings, said);
       return c.json({
         applies: said ? (said.features ?? []).includes(START_OPTIONS_FEATURE) : null,
-        defaults: startDefaults(getSettings(db)),
+        defaults: startDefaults(settings),
+        sdk: {
+          applies: why === null,
+          ...(why === null ? {} : { why }),
+          startBacking: settings.startBacking ?? 'terminal',
+        },
       } satisfies StartOptionsResponse);
     });
 

@@ -1,13 +1,15 @@
 // The New session dialog's Start options: closed by default, one line of what will apply
 // (prefilled with the defaults in Settings, Sessions), changeable for this one session. The
 // options and their words come from src/shared/start-options.ts; what it sends is the whole
-// record (web/src/lib/start-options.ts), checked again by the server and the daemon.
+// record (web/src/lib/start-options.ts), checked again by the server and the daemon. While the
+// setting sdkSessions is on, its first row says what the session runs in.
 import { CLAUDE_DEFAULT, FOLDER_PATTERN, START_OPTIONS } from '@shared/start-options';
-import type { HostedStartOptions } from '@shared/types';
+import type { HostedBacking, HostedStartOptions } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 import { useId, useState } from 'react';
 import { startOptionsQuery } from '@/api/hosted';
+import { settingsQuery } from '@/api/queries';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
@@ -20,22 +22,42 @@ import {
 } from '@/components/ui/select';
 import { WordsEditor } from '@/features/settings/words-editor';
 import { TERMINAL } from '@/lib/glossary-terminal';
-import { choiceValue, startPart, startRequest, withStartOption } from '@/lib/start-options';
+import {
+  backingRequest,
+  backingRow,
+  choiceValue,
+  startPart,
+  startRequest,
+  withStartOption,
+} from '@/lib/start-options';
 
 const FOLDER = new RegExp(FOLDER_PATTERN);
 
 /** The part's state: what is chosen for this session, and the record a create sends. */
 export function useStartOptions() {
-  const info = useQuery(startOptionsQuery).data;
+  const sdkOn = useQuery(settingsQuery).data?.settings.sdkSessions === true;
+  // With the setting on, asked each time the dialog opens: an answer from before says it is off.
+  const staleTime = sdkOn ? 0 : startOptionsQuery.staleTime;
+  const info = useQuery({ ...startOptionsQuery, staleTime }).data;
   const [chosen, setChosen] = useState<HostedStartOptions | null>(null);
+  const [backing, setBacking] = useState<HostedBacking | null>(null);
+  const runsIn = backingRow(backing, sdkOn, info);
   return {
     info,
     chosen,
     setChosen,
-    /** For the create's body: `startOptions` when the server said what the defaults are. */
-    request: (): { startOptions?: HostedStartOptions } => {
+    runsIn,
+    setBacking,
+    /**
+     * For the create's body: `startOptions` when the server said what the defaults are, and
+     * `backing` when it is not a terminal.
+     */
+    request: (): { startOptions?: HostedStartOptions; backing?: HostedBacking } => {
       const record = startRequest(chosen, info);
-      return record === undefined ? {} : { startOptions: record };
+      return {
+        ...(record === undefined ? {} : { startOptions: record }),
+        ...backingRequest(runsIn),
+      };
     },
   };
 }
@@ -43,7 +65,7 @@ export function useStartOptions() {
 export function StartOptionsPart({ state }: { state: ReturnType<typeof useStartOptions> }) {
   const [open, setOpen] = useState(false);
   const base = useId();
-  const { info, chosen, setChosen } = state;
+  const { info, chosen, setChosen, runsIn, setBacking } = state;
   // An older server says nothing of start options: the part is not offered.
   if (info === null) return null;
   const part = startPart(chosen, info);
@@ -79,6 +101,37 @@ export function StartOptionsPart({ state }: { state: ReturnType<typeof useStartO
         </p>
       )}
       <CollapsibleContent className="grid min-w-0 gap-3 ps-6">
+        {runsIn && (
+          <div className="grid min-w-0 gap-1.5" data-testid="start-runs-in">
+            <Label htmlFor={`${base}-backing`}>{TERMINAL.startRunsIn}</Label>
+            <Select
+              value={runsIn.value}
+              onValueChange={(next) =>
+                setBacking(runsIn.choices.find((c) => c.value === next)?.value ?? null)
+              }
+            >
+              <SelectTrigger
+                id={`${base}-backing`}
+                aria-label={TERMINAL.startRunsIn}
+                className="w-full min-w-0"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {runsIn.choices.map((c) => (
+                  <SelectItem key={c.value} value={c.value} disabled={c.disabled}>
+                    {c.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {runsIn.note && (
+              <p className="text-muted-foreground text-xs" data-testid="start-runs-in-note">
+                {runsIn.note}
+              </p>
+            )}
+          </div>
+        )}
         {START_OPTIONS.map((option) => {
           const id = `${base}-${option.key}`;
           if (option.kind === 'folders') {

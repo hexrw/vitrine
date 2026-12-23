@@ -442,6 +442,8 @@ export const TERMINAL = {
   // option's own words)
   startOptions: 'Start options',
   startOptionsAbout: 'Change how Claude Code starts for this session',
+  /** The part's first row, while the setting sdkSessions is on: a terminal or the Agent SDK. */
+  startRunsIn: 'Runs in',
   startOptionsFolder: '/Users/me/other-folder',
   startOptionsFolderRefused: (folder: string) => `Not an absolute folder path: ${folder}`,
   startOptionsKept:

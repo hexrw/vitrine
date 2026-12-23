@@ -8,6 +8,7 @@ import { INBOX_KINDS, MUTED_BY_DEFAULT } from './inbox-kinds.ts';
 import { SIDEBAR_ITEMS } from './sidebar-items.ts';
 import {
   ADD_DIRS_OPTION,
+  BACKINGS,
   type ChoiceStartOption,
   CLAUDE_DEFAULT,
   EFFORT_OPTION,
@@ -662,6 +663,25 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     pattern: FOLDER_PATTERN,
     itemWords: 'absolute folder paths',
     maxItems: ADD_DIRS_OPTION.max,
+    helper: 'never',
+  },
+  sdkSessions: {
+    group: 'sessions',
+    type: 'boolean',
+    label: 'Sessions through the Agent SDK',
+    description:
+      'A second kind of session: Claude Code runs without a terminal and you work with it in the chat. The choice shows in New session, and can be made only when the session daemon can run it.',
+    default: false,
+    helper: 'never',
+  },
+  startBacking: {
+    group: 'sessions',
+    type: 'choice',
+    label: 'New sessions: runs in',
+    description:
+      'What a new session runs in unless you choose otherwise for it in New session. Has no effect while sessions through the Agent SDK are off or cannot run.',
+    default: 'terminal',
+    options: BACKINGS.map(({ value, label }) => ({ value, label })),
     helper: 'never',
   },
   coldSendWarn: {
