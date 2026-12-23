@@ -4,7 +4,7 @@
 // taken back, cards answered by the route, the list; then the command's flags and the reader of
 // Claude Code's record of trusted folders. Nothing runs claude.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CliError } from '../src/cli/args.ts';
@@ -24,7 +24,8 @@ import { RESTART_FIRST, SDK_NOT_TRUSTED, SDK_OFF } from '../src/shared/start-opt
 import type { HostedSession } from '../src/shared/types.ts';
 import { heldRequest, SdkDaemonFake } from './sdk-daemon-fake.ts';
 
-const root = mkdtempSync(join(tmpdir(), 'vitrine-sdk-routes-'));
+// Its real path, as Claude Code records a folder (macOS links its temporary folder).
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-sdk-routes-')));
 const before = { home: process.env.VITRINE_HOME, claude: process.env.CLAUDE_CONFIG_DIR };
 process.env.VITRINE_HOME = join(root, 'data');
 process.env.CLAUDE_CONFIG_DIR = join(root, 'claude');

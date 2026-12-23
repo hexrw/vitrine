@@ -301,11 +301,14 @@ class Subscription implements SdkSource {
       if (held.has(request.id)) continue;
       this.#settle(request.id, restarted ? 'restart' : 'elsewhere', null);
     }
+    // The state first: it is older than the messages asked for after it, and a turn that began
+    // in between must not be ended by it. The attach says the newest one last.
+    this.#state(pending.state);
     // Some may be gone (`gap`): the transcript has them, and what is here stays as it is.
     for (const relayed of since.messages) this.#read(relayed);
-    this.#seq = Math.max(this.#seq, since.seq);
+    // Lower than what was read when the daemon counts anew: its next message is not an old one.
+    this.#seq = since.seq;
     for (const request of pending.requests) this.#hold(request);
-    this.#state(pending.state);
     this.#armAll();
   }
 

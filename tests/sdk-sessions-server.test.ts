@@ -201,6 +201,7 @@ describe('the subscription', () => {
   });
 
   test('the daemon drops the connection: attached again from the last message', async () => {
+    daemon.say(row.id, { turn: true });
     for (const message of begin('m3')) daemon.relay(row.id, message);
     daemon.relay(row.id, delta('one '));
     await until('the text', () => live().messages[0]?.text === 'one ');
