@@ -40,6 +40,9 @@ import { coldSend } from '../shared/cold-send.ts';
 import type { HostedStartOptions, SessionAsk, SessionAsksResponse } from '../shared/types.ts';
 import { hostedOf, isDir, modelOf } from './branch.ts';
 
+/** The claude hosted sessions run ($VITRINE_SESSION_CLAUDE, src/daemon/launch.ts), else the machine's. */
+const sessionClaude = (): string | null => process.env.VITRINE_SESSION_CLAUDE || findClaude();
+
 export const NOTHING_TO_ASK =
   'Nothing to ask yet: this session has no conversation Vitrine can read.';
 export const ASK_TRANSCRIPT_GONE =
@@ -48,7 +51,7 @@ export const NO_CLAUDE = 'The claude command was not found on this machine.';
 
 export interface AskDeps {
   db: Db;
-  /** Where claude is; tests point it at a stand-in ($VITRINE_CLAUDE_BIN). */
+  /** Where claude is: the one hosted sessions run; tests hand their own. */
   claude?: () => string | null;
   /** How long an ask may take; tests hand less. */
   limitMs?: number;
@@ -87,7 +90,7 @@ const capOf = (db: Db): number => getSettings(db).askSpendUsd ?? DEFAULT_ASK_USD
 
 /** Starts an ask; every refusal comes before anything runs. */
 export function startAsk(
-  { db, claude = findClaude, limitMs = ASK_LIMIT_MS }: AskDeps,
+  { db, claude = sessionClaude, limitMs = ASK_LIMIT_MS }: AskDeps,
   asked: { ref: string; question: string },
 ): StartedAsk {
   const question = asked.question.trim();

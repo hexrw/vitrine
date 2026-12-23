@@ -23,6 +23,8 @@ import type {
   HostedTokenResponse,
   HostedWorktreeCreate,
   HostedWorktreeResponse,
+  SessionAskResponse,
+  SessionAsksResponse,
   StartOptionsResponse,
   TicketSourceName,
 } from '@shared/types';
@@ -288,6 +290,37 @@ export function useBranchHosted() {
       hostedApi<HostedBranchResponse>(`/${encodeURIComponent(ref)}/branch`, post(input)),
     onSuccess: (made) => patchList(client, made.session),
     onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+const asksKey = (ref: string) => ['session-asks', ref];
+
+/** What a session was asked (Ask), the newest first; read each second while one is answered. */
+export const asksQuery = (ref: string) =>
+  queryOptions({
+    queryKey: asksKey(ref),
+    queryFn: ({ signal }) =>
+      hostedApi<SessionAsksResponse>(`/${encodeURIComponent(ref)}/asks`, { signal }),
+    refetchInterval: (query) =>
+      query.state.data?.asks.some((ask) => ask.state === 'running') ? 1000 : false,
+  });
+
+/** Puts a question to a session without waking it; its answer comes in the list (asksQuery). */
+export function useAskSession(ref: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (question: string) =>
+      hostedApi<SessionAskResponse>(`/${encodeURIComponent(ref)}/ask`, post({ question })),
+    onSettled: () => client.invalidateQueries({ queryKey: asksKey(ref) }),
+  });
+}
+
+/** Ends the question being answered, its process with it. */
+export function useStopAsk(ref: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => hostedApi<SessionAskResponse>(`/${encodeURIComponent(ref)}/ask/stop`, post()),
+    onSettled: () => client.invalidateQueries({ queryKey: asksKey(ref) }),
   });
 }
 

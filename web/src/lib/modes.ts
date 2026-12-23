@@ -23,10 +23,11 @@ import type { TodoAction } from './todo-menu';
 export type Mode = 'simple' | 'advanced';
 
 /**
- * Where something belongs: in both modes, in Advanced mode only, or in Advanced mode and, while
- * the vault is on (its setting), in the simple mode too.
+ * Where something belongs: in both modes, in Advanced mode only, in Advanced mode and, while the
+ * vault is on (its setting), in the simple mode too, or in Advanced mode and on a phone or a paired
+ * device, which is always in the simple mode.
  */
-export type Belongs = 'both' | 'advanced' | 'vault';
+export type Belongs = 'both' | 'advanced' | 'vault' | 'device';
 
 type Table<K extends string> = Readonly<Record<K, Belongs>>;
 
@@ -34,12 +35,20 @@ type Table<K extends string> = Readonly<Record<K, Belongs>>;
 export interface ModeContext {
   mode: Mode;
   vault: boolean;
+  /** This is a phone or a paired device; absent: neither. */
+  device?: boolean;
 }
 
 /** The vault opens only on the Mac, so on a paired device it counts as off whatever its setting. */
-export const modeContext = (mode: Mode, vaultOn: boolean, paired: boolean): ModeContext => ({
+export const modeContext = (
+  mode: Mode,
+  vaultOn: boolean,
+  paired: boolean,
+  phone = false,
+): ModeContext => ({
   mode,
   vault: vaultOn && !paired,
+  device: paired || phone,
 });
 
 /** Every route of web/src/router.tsx, by its path. */
@@ -251,6 +260,8 @@ export const MENUS: {
     newHere: 'both',
     // A copy of the conversation as a session of its own.
     branch: 'both',
+    // A question answered by a copy that is never saved: a phone asks too, always simple as it is.
+    ask: 'device',
     // Grouping the list.
     moveToGroup: 'advanced',
     newGroup: 'advanced',
@@ -457,7 +468,10 @@ export const PARTS: Table<'activity' | 'slot' | 'listView' | 'herdr'> = {
 
 /** Whether something that belongs where it does shows; one with no answer shows in Advanced mode only. */
 export const shows = (belongs: Belongs | undefined, ctx: ModeContext): boolean =>
-  ctx.mode === 'advanced' || belongs === 'both' || (belongs === 'vault' && ctx.vault);
+  ctx.mode === 'advanced' ||
+  belongs === 'both' ||
+  (belongs === 'vault' && ctx.vault) ||
+  (belongs === 'device' && ctx.device === true);
 
 /** Whether a route (its path, as router.tsx names it) shows; the root and not found always do. */
 export function pageShows(path: string | undefined, ctx: ModeContext): boolean {

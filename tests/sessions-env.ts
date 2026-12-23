@@ -54,6 +54,7 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
  * hook and goes to the transcript with what the hook added and its reply
  * (tests/fake-claude-prompt.ts); in one holding .transcript each line typed goes first to the
  * transcript as a typed prompt, as Claude Code writes one. Times are in ms. `claude plugin ...` goes to tests/fake-claude-plugin.ts.
+ * `claude -p` with VITRINE_ASK set answers a question put to a session (Ask).
  * `claude --version` says 99.0.0, new enough for a session through the Agent SDK, which runs on
  * tests/fake-sdk-module.ts in place of the SDK and starts a child of its own, not this one.
  */
@@ -83,6 +84,13 @@ hook() {
   printf '{"session_id":"%s","source":"%s","cwd":"%s"}' "$sid" "$1" "$PWD" |
     "$FAKE_BUN" "$FAKE_MAIN" hook session-start >/dev/null 2>&1
 }
+if [ "\${1:-}" = "-p" ] && [ -n "\${VITRINE_ASK:-}" ]; then
+  # A copy of a session that answers an Ask (src/server/ask.ts), its question on standard input:
+  # "slowly" in it, never; else at once, its conversation read from the prompt cache.
+  case "$(cat)" in *slowly*) sleep 600 ;; esac
+  echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"The **discount** line is left.","total_cost_usd":0.02,"usage":{"input_tokens":10,"output_tokens":100,"cache_read_input_tokens":100000,"cache_creation_input_tokens":0}}'
+  exit 0
+fi
 if [ "\${1:-}" = "-p" ]; then
   # A claude -p run from inside a session: a session of its own, with its own SessionStart.
   sid="fake-nested-$$"

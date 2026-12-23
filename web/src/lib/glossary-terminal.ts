@@ -1055,6 +1055,38 @@ export const BRANCH = {
 } as const;
 
 /**
+ * Ask: a question to a session, answered by a copy of it that is never saved (docs/sessions.md).
+ * A session's own questions for the owner are answered, never asked (To do).
+ */
+export const ASK = {
+  action: 'Ask',
+  title: (name: string | null) => (name ? `Ask “${name}”` : 'Ask this session'),
+  body: 'A copy of the conversation answers and is not saved. This session is not woken, and nothing is written to it.',
+  question: 'Question',
+  placeholder: 'What is left to do?',
+  /** While the session is in the middle of a turn. */
+  working: 'It is in the middle of a turn: the answer knows what its transcript holds so far.',
+  cap: (most: string) => `At most ${most}.`,
+  send: 'Ask',
+  running: (seconds: string) => `Answering… ${seconds}`,
+  stop: 'Stop',
+  stopped: 'Stopped before the answer came.',
+  noAnswer: 'No answer',
+  /** What Copy copied, after "Copied". */
+  answer: 'the answer',
+  /** Said to a screen reader as the answer comes. */
+  answered: 'Answered',
+  copy: 'Copy',
+  cost: (amount: string) => `${amount} at list price`,
+  cacheRead: 'read from its prompt cache',
+  cacheGone: 'read the whole conversation again',
+  earlier: 'Asked before',
+  failed: 'Could not ask the session',
+  stopFailed: 'Could not stop it',
+  listFailed: 'Could not read what it was asked before',
+} as const;
+
+/**
  * A session's wake-ups (docs/scheduling.md): the times it asked to be woken with a note to itself
  * (vitrine wake). The mark on its row and bar, the Scheduled block on its page, its menus' entries,
  * the Done dialog's line.

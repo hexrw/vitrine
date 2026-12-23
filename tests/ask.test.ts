@@ -52,7 +52,7 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-ask-')));
 const SET = {
   VITRINE_HOME: join(root, 'data'),
   CLAUDE_CONFIG_DIR: join(root, 'claude'),
-  VITRINE_CLAUDE_BIN: join(root, 'claude-stand-in'),
+  VITRINE_SESSION_CLAUDE: join(root, 'claude-stand-in'),
   ASK_STAND_IN: join(root, 'said'),
 };
 const before = Object.fromEntries(Object.keys(SET).map((key) => [key, process.env[key]]));
@@ -67,7 +67,7 @@ for (const folder of [shop, transcripts, live, SET.ASK_STAND_IN]) {
 // Saves what it was started with, then answers with answer.json; "slowly" in the question: never;
 // "logged out": as a claude without a login ends.
 writeFileSync(
-  SET.VITRINE_CLAUDE_BIN,
+  SET.VITRINE_SESSION_CLAUDE,
   `#!/bin/sh
 printf '%s\\n' "$@" > "$ASK_STAND_IN/args"
 env > "$ASK_STAND_IN/env"
@@ -81,7 +81,7 @@ esac
 cat "$ASK_STAND_IN/answer.json"
 `,
 );
-chmodSync(SET.VITRINE_CLAUDE_BIN, 0o755);
+chmodSync(SET.VITRINE_SESSION_CLAUDE, 0o755);
 const given = (name: string) => readFileSync(join(SET.ASK_STAND_IN, name), 'utf8');
 
 /** What Claude Code prints for an answer that read the cache: 100,000 tokens of it. */

@@ -43,7 +43,7 @@ export function useMode(): ModeState {
   const setting = settings?.advancedMode;
   const mode = modeOf({ setting, own, phone });
   return {
-    ctx: modeContext(mode, settings?.vault === true, isPairedDevice()),
+    ctx: modeContext(mode, settings?.vault === true, isPairedDevice(), phone),
     mode,
     setting,
     own,
