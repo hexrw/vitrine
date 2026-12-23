@@ -97,7 +97,8 @@ export function reminderRoutes(
       end,
       allDay: b.allDay === true,
       repeat,
-      tz: localZone(),
+      // A page in another zone than the Mac's says its own: "every day at 9" is its nine.
+      tz: str(b.tz, 64) ?? localZone(),
       notifyBeforeMs: num(b.notifyBeforeMs),
       hostedId: hosted?.id ?? null,
       sessionId: hosted?.claudeSessionId ?? str(b.sessionId, 100),

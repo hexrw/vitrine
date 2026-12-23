@@ -12,7 +12,7 @@ export const PANEL = {
   browser: 'Browser',
   loading: 'Reading the transcript',
   none: 'No tool calls yet.',
-  missing: 'No transcript of this session on this machine.',
+  missing: 'No transcript of this session on the Mac.',
   noSession: 'This session has not started Claude yet.',
   cut: 'Earlier calls are left out.',
   ended: 'The session is not running.',

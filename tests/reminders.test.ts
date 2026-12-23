@@ -17,6 +17,7 @@ import {
   doneReminder,
   dueReminders,
   editReminder,
+  getReminder,
   type NewReminder,
   reminderRefusal,
   snoozeReminder,
@@ -347,6 +348,20 @@ describe('the routes', () => {
       notifyBeforeMs: 15 * MIN,
     });
     expect(ev.json.reminder).toMatchObject({ kind: 'event', notifyBeforeMs: 15 * MIN });
+    // Made in another zone, a repeat keeps that zone; one that is none is refused.
+    const zoned = await call('POST', '/api/reminders', {
+      title: 'Stretch',
+      at: T0 + HOUR,
+      repeat: { unit: 'day', n: 1 },
+      tz: 'America/New_York',
+    });
+    expect(zoned.status).toBe(200);
+    const zonedId = (zoned.json.reminder as ReminderEntry).reminderId;
+    expect(getReminder(db, zonedId)?.tz).toBe('America/New_York');
+    const nowhere = { title: 'x', at: T0 + HOUR, tz: 'Nowhere/Town' };
+    expect((await call('POST', '/api/reminders', nowhere)).json).toEqual({
+      error: 'no time zone Nowhere/Town',
+    });
     const linked = await call('POST', '/api/reminders', {
       title: 'Answer the review',
       when: 'in 1h',

@@ -9,6 +9,8 @@ import type {
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
 
+const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 export const remindersQuery = queryOptions({
   queryKey: ['reminders'],
   queryFn: ({ signal }) => api<RemindersResponse>('/api/reminders', { signal }),
@@ -30,7 +32,11 @@ export function useCreateReminder() {
   const refresh = useRefresh();
   return useMutation({
     mutationFn: (body: ReminderCreate) =>
-      api<ReminderSaved>('/api/reminders', { method: 'POST', body: jsonBody(body) }),
+      api<ReminderSaved>('/api/reminders', {
+        method: 'POST',
+        // The page's own zone: a paired device's reader may be in another than the Mac.
+        body: jsonBody({ tz: zone(), ...body } satisfies ReminderCreate),
+      }),
     onSuccess: refresh,
   });
 }

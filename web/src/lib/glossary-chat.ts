@@ -561,7 +561,7 @@ export const HOOKS = {
   notHeard: (since: string) => `No session has called them since this server started (${since}).`,
   refused: (when: string) => `A call with another install’s secret was refused ${when}.`,
   /** From a terminal: every hook of Vitrine's, these two among them. */
-  terminal: 'Or, in a terminal on this machine (installs all of Vitrine’s hooks):',
+  terminal: 'Or, in a terminal on the Mac (installs all of Vitrine’s hooks):',
   copy: 'Copy the command',
   /** When a reply still comes whole although they are in place. */
   stillWhole: 'If a reply still comes a block at a time',

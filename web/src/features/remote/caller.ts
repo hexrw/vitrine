@@ -29,6 +29,9 @@ export async function askWho(): Promise<RemoteWhoamiResponse | null> {
 /** This page is a paired device's, through remote access. */
 export const isPairedDevice = (): boolean => who?.caller === 'device';
 
+/** The Mac's time zone, on a paired device; undefined at the Mac, whose zone is the page's own. */
+export const macZone = (): string | undefined => who?.zone;
+
 /** The paired device this page is, for Settings' This device. */
 export const pairedDevice = (): RemoteWhoamiResponse['device'] => who?.device ?? null;
 

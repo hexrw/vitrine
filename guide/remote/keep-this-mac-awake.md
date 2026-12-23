@@ -19,7 +19,7 @@ An idle Mac goes to sleep, and then working sessions stand still and a paired ph
    - **Always**.
 3. On a laptop, it holds only while the Mac is plugged in. To hold on battery too, turn on **Keep this Mac awake on battery too**; it costs charge.
 
-The line under the two settings says what it does now, such as "Keeping this Mac awake: 2 sessions working.", "Not holding: on battery." or "Not holding: nothing is working.". **Off** turns it off again: "Off: Vitrine does not keep this Mac awake."
+The line under the two settings says what it does now, such as "Keeping the Mac awake: 2 sessions working.", "Not holding: on battery." or "Not holding: nothing is working.". **Off** turns it off again: "Off: Vitrine does not keep the Mac awake."
 
 ## What it does not stop
 

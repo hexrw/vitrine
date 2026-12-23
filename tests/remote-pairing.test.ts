@@ -28,6 +28,7 @@ import {
   WRONG_TRIES,
 } from '../src/server/remote/pairing.ts';
 import { type Running, serve } from '../src/server/serve.ts';
+import { localZone } from '../src/shared/repeat.ts';
 import type {
   RemoteDevicesResponse,
   RemotePairCodeResponse,
@@ -356,6 +357,7 @@ describe('pairing through the server, with remote access on (test only)', () => 
     expect(who.macOnlySettings).toContain('autoAccept');
     // The page tells its own `localhost` links from another server's by it.
     expect(who.port).toBe(listenPort());
+    expect(who.zone).toBe(localZone());
     // Used once.
     expect((await remote('POST', '/api/remote/pair', null, { code })).status).toBe(403);
     const listed = (await (

@@ -4206,6 +4206,11 @@ export interface RemoteWhoamiResponse {
    * it is this Vitrine's own page. Absent from an older server and for any other caller.
    */
   port?: number;
+  /**
+   * The Mac's time zone (IANA), for a paired device alone: the clock times written into a prompt's
+   * marker are in it. Absent from an older server and for any other caller.
+   */
+  zone?: string;
 }
 
 /** What kept the server busy in the last hour, as its log says it (src/server/load-log.ts). */
@@ -8430,6 +8435,8 @@ export interface ReminderCreate {
   projectId?: string | null;
   url?: string | null;
   via?: 'page' | 'palette' | 'menu' | 'api';
+  /** The zone its later times and its day follow (IANA); the Mac's when absent. */
+  tz?: string;
 }
 
 /** What Edit changes; absent fields stay. A new time moves the occurrence still to come. */

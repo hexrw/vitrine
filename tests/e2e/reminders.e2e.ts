@@ -48,7 +48,13 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     await expect(dialog.getByLabel('What and when')).toBeFocused();
     await page.keyboard.type('in 2h Check the deploy');
     await expect(dialog.locator('[data-remind-understood]')).toContainText('Check the deploy');
+    // It goes with the page's own zone, which a repeat then follows.
+    const sent = page.waitForRequest(
+      (r) => r.method() === 'POST' && r.url().endsWith('/api/reminders'),
+    );
     await page.keyboard.press('Enter');
+    const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect((await sent).postDataJSON()).toMatchObject({ tz: zone });
     await expect(dialog).toHaveCount(0);
     const [made] = await agenda(page);
     expect(made).toMatchObject({ title: 'Check the deploy', state: 'upcoming' });
