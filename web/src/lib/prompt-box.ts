@@ -1,6 +1,8 @@
 // What the one prompt box offers on each page (docs/chat.md, "Writing"; docs/master.md): a
 // session's chat and the Master page draw the same box, with what differs turned on or off here.
 // Plain data.
+import { type BoxState, canSend } from './conversation';
+import type { KindOffer } from './session-kind';
 
 export interface BoxConfig {
   /** What @ picks: a file of the session's folder (put in the text) or a session (a chip). */
@@ -13,8 +15,13 @@ export interface BoxConfig {
   draft: string | null;
   /** The up arrow steps through earlier prompts. */
   history: boolean;
-  /** The terminal's own input is read while the box has the focus, to say it holds unsent text. */
+  /**
+   * What is sent is typed into a terminal: its own input is read while the box has the focus, to
+   * say it holds unsent text, and commands that open a screen of their own there are offered.
+   */
   terminal: boolean;
+  /** Send now beside Send while Claude works: the message interrupts the turn (the Agent SDK). */
+  now: boolean;
   /**
    * Which send asks first when it would read a large context again (src/shared/cold-send.ts):
    * the box's own send (it types into the session), the extra action (Send as mine), or none.
@@ -32,14 +39,19 @@ export interface BoxConfig {
 /** The key of the Master page's draft: its one conversation, kept as a session's is. */
 export const MASTER_DRAFT = 'master';
 
-export function sessionBox(hostedId: string | null): BoxConfig {
+/** A session's chat; `kind`: what it runs in offers (lib/session-kind.ts), a terminal's by default. */
+export function sessionBox(
+  hostedId: string | null,
+  kind: Pick<KindOffer, 'screen' | 'sendNow'> = { screen: true, sendNow: false },
+): BoxConfig {
   return {
     at: 'files',
     slash: true,
     attach: true,
     draft: hostedId,
     history: true,
-    terminal: true,
+    terminal: kind.screen,
+    now: kind.sendNow,
     cold: 'send',
     prepare: true,
     saved: true,
@@ -54,9 +66,40 @@ export function masterBox(): BoxConfig {
     draft: MASTER_DRAFT,
     history: false,
     terminal: false,
+    now: false,
     cold: 'extra',
     prepare: false,
     saved: false,
+  };
+}
+
+/** What the box's buttons and keys do in its state. */
+export interface BoxOffer {
+  /**
+   * Send: `sends` (Claude reads it next), `waits` (a turn runs: its turn comes after), `wakes`
+   * (the session sleeps); null when it cannot send, and the box keeps the text.
+   */
+  send: 'sends' | 'waits' | 'wakes' | null;
+  /** Send now: `empty` shows it disabled, null not at all. */
+  now: 'ready' | 'empty' | null;
+  /** The Interrupt button, and Esc in the box. */
+  interrupt: boolean;
+}
+
+/**
+ * The box's actions (docs/chat.md, "Writing"). A card or a screen waits on the owner ('waiting',
+ * `held`): neither send goes, whatever is written.
+ */
+export function boxOffer(
+  box: Pick<BoxConfig, 'now'>,
+  s: { state: BoxState; held: boolean; empty: boolean },
+): BoxOffer {
+  const interrupt = s.state === 'busy';
+  if (s.held || !canSend(s.state)) return { send: null, now: null, interrupt };
+  return {
+    send: s.state === 'busy' ? 'waits' : s.state === 'asleep' ? 'wakes' : 'sends',
+    now: box.now && s.state === 'busy' ? (s.empty ? 'empty' : 'ready') : null,
+    interrupt,
   };
 }
 

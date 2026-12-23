@@ -167,6 +167,10 @@ export const BOX = {
   placeholderBusy: 'Claude works: a message now waits its turn',
   placeholderAsleep: 'Sleeping: sending wakes it',
   send: 'Send',
+  /** While Claude works, for a session through the Agent SDK: beside Send, which waits its turn. */
+  sendNow: 'Send now',
+  sendNowHint: 'Interrupts what Claude does: it reads this at once',
+  sendNowEmpty: 'Nothing to send: write a message first.',
   /** Esc, as in the terminal: stops what Claude is doing. "Stop" is the session's own. */
   interrupt: 'Interrupt',
   interruptHint: 'Esc, as in the terminal',
@@ -191,6 +195,8 @@ export const BOX = {
   /** An interrupt before Claude answered: the message is back, as the terminal puts it back. */
   restored:
     'Interrupted before Claude answered: your message is back here, to change or send again.',
+  /** A waiting message taken back with Withdraw (QUEUE): it is here again. */
+  withdrawn: 'Taken back before Claude read it: your message is here, to change or send again.',
   sendFailed: 'Could not send',
   /** Files attached in the box, sent as @path. */
   attach: {
@@ -230,6 +236,14 @@ export const BOX = {
     placeholderBusy: 'Write the next message…',
     placeholderHeld: 'Waits here: screen open',
   },
+} as const;
+
+/** Messages sent through the Agent SDK that Claude has not read yet, above the box. */
+export const QUEUE = {
+  list: 'Messages waiting their turn',
+  count: (n: number) => (n === 1 ? '1 message waits its turn' : `${n} messages wait their turn`),
+  withdraw: 'Withdraw',
+  withdrawHint: 'Take it back before Claude reads it; it goes into the box',
 } as const;
 
 /**

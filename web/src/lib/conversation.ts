@@ -182,6 +182,8 @@ export interface SentPrompt {
   at: number;
   /** Sent while Claude worked: Claude Code queues it. */
   queued: boolean;
+  /** Sent with Send now, so Send again is too. */
+  now?: boolean;
   state: 'sending' | 'sent' | 'failed';
   error?: string;
   /** The press's one-time id (src/lib/send-once.ts), kept for Send again. */

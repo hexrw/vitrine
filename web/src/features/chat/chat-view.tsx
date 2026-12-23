@@ -6,7 +6,7 @@
 // Long conversations stay smooth: a window of rows is drawn (anchored on a row's key, so pages read
 // from further back slip in above without moving it), and more come in as the top is reached.
 // The view follows the end while it is there.
-import type { ChatRequest, HostedSession } from '@shared/types';
+import type { ChatRequest, HostedSession, SdkQueued } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, Hourglass, SquareTerminal, Target } from 'lucide-react';
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -23,6 +23,7 @@ import {
   useChatLive,
   useConversation,
   useTerminalScreen,
+  withdrawQueued,
 } from '@/api/chat';
 import { ApiError } from '@/api/client';
 import { settingsQuery } from '@/api/queries';
@@ -40,6 +41,7 @@ import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { cardState } from '@/lib/chat-cards';
+import { outsideQueue, queueView, type Withdrawal, withoutWithdrawn } from '@/lib/chat-queue';
 import { chatStrips } from '@/lib/chat-strips';
 import {
   boxState,
@@ -55,7 +57,7 @@ import {
   windowStart,
 } from '@/lib/conversation';
 import { BOX, CARD, CHAT } from '@/lib/glossary-chat';
-import { LIFECYCLE } from '@/lib/glossary-terminal';
+import { LIFECYCLE, RUNS_IN } from '@/lib/glossary-terminal';
 import { hooksNote, lastTextAt, SILENT_AFTER_MS } from '@/lib/hooks-note';
 import { archivedChat, DEFAULT_LIMITS } from '@/lib/lifecycle';
 import { phoneStateLine } from '@/lib/phone-box';
@@ -69,6 +71,7 @@ import { ItemRow, SentBubble } from './chat-items';
 import { ChatQuestions } from './chat-questions';
 import { HooksNote } from './hooks-note';
 import { NextPrompt } from './next-prompt';
+import { QueuedMessages } from './queued-messages';
 import { EndedNote, RequestCard } from './request-card';
 import { ScreenNoticeCard } from './screen-notice';
 
@@ -212,7 +215,10 @@ export default function ChatView({
     }
   }, [sent, items]);
 
-  const rows = chatRows(held, live?.messages ?? [], sent, { now, busy });
+  // Through the Agent SDK, what waits for Claude to read it: above the box, not here too.
+  const [withdrawals, setWithdrawals] = useState<Record<string, Withdrawal>>({});
+  const queue = kind.sendNow && hosted ? queueView(live?.sdk, withdrawals) : null;
+  const rows = chatRows(held, live?.messages ?? [], outsideQueue(sent, queue), { now, busy });
   // What runs for the session now (the Activity panel's State, the same query): above the box.
   const calls = useSessionCalls(active ? sessionId : null);
   const strips = chatStrips(calls.data?.state ?? null);
@@ -311,12 +317,17 @@ export default function ChatView({
     if (startKey !== anchor.key || owed !== anchor.owed) setAnchor({ key: startKey, owed });
   }
 
-  // A new session: start again at its end.
+  // A new session: start again at its end. Without a terminal, the first message is what names
+  // its Claude session: what was sent before that stays.
+  const wasUnnamed = useRef(sessionId === null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the session changes
   useEffect(() => {
     setAnchor(NO_ANCHOR);
-    setSent([]);
-    sentLog.current = [];
+    if (kind.terminal || !wasUnnamed.current) {
+      setSent([]);
+      sentLog.current = [];
+    }
+    wasUnnamed.current = sessionId === null;
     atEnd.current = true;
     reading.current = null;
     setOlder('idle');
@@ -404,7 +415,8 @@ export default function ChatView({
       enabled: hosted?.archivedAt != null,
     }).data ?? DEFAULT_LIMITS.archiveAfterDays;
   const archived = archivedChat(hosted, { ...DEFAULT_LIMITS, archiveAfterDays });
-  const canType = Boolean(sessionId) && canSend(state);
+  // Without a terminal its Claude session is known only once the first message went.
+  const canType = (Boolean(sessionId) || !kind.terminal) && canSend(state);
   const history = promptHistory(items, sent);
   /**
    * Sends a prompt (a failed one shows with Send again). Says false only when the server answered
@@ -413,22 +425,40 @@ export default function ChatView({
    * Each press has a one-time id; Send again keeps the failed one's, so a prompt that went with
    * its answer lost is not typed twice.
    */
-  const send = (text: string, again?: SentPrompt): Promise<boolean> => {
+  const send = (
+    text: string,
+    again?: SentPrompt,
+    asNow = again?.now === true,
+  ): Promise<boolean> => {
     if (!hosted) return Promise.resolve(false);
     const hostedId = hosted.id;
-    return flights.current.run(promptSendKey(hostedId, text), () =>
-      sendOnce(hostedId, text, again),
+    const key = promptSendKey(hostedId, text);
+    return flights.current.run(asNow ? `${key}:now` : key, () =>
+      sendOnce(hostedId, text, asNow, again),
     );
   };
-  const sendOnce = (hostedId: string, text: string, again?: SentPrompt): Promise<boolean> => {
+  const sendOnce = (
+    hostedId: string,
+    text: string,
+    asNow: boolean,
+    again?: SentPrompt,
+  ): Promise<boolean> => {
     const command = commandOf(text);
     if (command) setSentCommand({ command, at: Date.now() });
     const id = again?.id ?? ++sentCounter;
     const sendId = again?.sendId ?? newSendId();
-    const entry: SentPrompt = { id, text, at: Date.now(), queued: busy, state: 'sending', sendId };
+    const entry: SentPrompt = {
+      id,
+      text,
+      at: Date.now(),
+      queued: busy && !asNow,
+      state: 'sending',
+      sendId,
+      ...(asNow ? { now: true } : {}),
+    };
     setSent((list) => [...list.filter((s) => s.id !== id), entry]);
     atEnd.current = true;
-    return sendPrompt(hostedId, text, sendId).then(
+    return sendPrompt(hostedId, text, sendId, asNow).then(
       () => {
         setSent((list) => list.map((s) => (s.id === id ? { ...s, state: 'sent' } : s)));
         sentLog.current = [...sentLog.current.slice(-(LOG_MAX - 1)), { ...entry, state: 'sent' }];
@@ -448,7 +478,7 @@ export default function ChatView({
   // the next one sent would be added to it: the prompts sent from here come back to this box, as
   // they do in the terminal. After an Interrupt here, and when Claude stops working (an interrupt
   // from a menu or the terminal).
-  const [restore, setRestore] = useState<{ text: string; key: number } | null>(null);
+  const [restore, setRestore] = useState<{ text: string; key: number; note?: string } | null>(null);
   const taking = useRef(false);
   const takeBack = () => {
     const id = hosted?.id;
@@ -471,6 +501,20 @@ export default function ChatView({
       .finally(() => {
         taking.current = false;
       });
+  };
+  /** A message that waits its turn, taken back into the box; too late, its row says so. */
+  const withdraw = ({ uuid, text }: SdkQueued) => {
+    if (!hosted) return;
+    const say = (said: Withdrawal) => setWithdrawals((all) => ({ ...all, [uuid]: said }));
+    say({ state: 'asking' });
+    withdrawQueued(hosted.id, uuid).then(
+      () => {
+        say({ state: 'withdrawn' });
+        setSent((list) => withoutWithdrawn(list, text));
+        setRestore({ text, key: Date.now(), note: BOX.withdrawn });
+      },
+      (error: Error) => say({ state: 'refused', why: error.message }),
+    );
   };
   const takeBackNow = useRef(takeBack);
   takeBackNow.current = takeBack;
@@ -586,7 +630,7 @@ export default function ChatView({
           ) : (held?.missing || rows.length === 0) && canType ? (
             // A new session: nothing written yet, and where to write.
             <EmptyState data-chat-empty="" text={CHAT.emptyHere} />
-          ) : held?.missing || !sessionId ? (
+          ) : held?.missing || (!sessionId && (kind.terminal || rows.length === 0)) ? (
             <EmptyState text={CHAT.missing} />
           ) : rows.length === 0 ? (
             <EmptyState text={CHAT.empty} />
@@ -756,18 +800,24 @@ export default function ChatView({
               )}
             </p>
           )}
+          <QueuedMessages view={queue} onWithdraw={withdraw} />
           <PromptBox
             // Its draft is the hosted session's (read as it is drawn).
             key={hosted?.id ?? ''}
-            box={sessionBox(hosted?.id ?? null)}
+            box={sessionBox(hosted?.id ?? null, kind)}
             held={notice !== null}
             onCloseScreen={notice?.escCloses ? closeScreen : null}
             state={state}
             words={
-              archived?.placeholder
+              archived?.placeholder || !kind.terminal
                 ? {
-                    placeholder: archived.placeholder,
-                    phonePlaceholder: LIFECYCLE.archivedSendShort,
+                    ...(archived?.placeholder
+                      ? {
+                          placeholder: archived.placeholder,
+                          phonePlaceholder: LIFECYCLE.archivedSendShort,
+                        }
+                      : {}),
+                    ...(kind.terminal ? {} : { stopHint: RUNS_IN.interruptHint }),
                   }
                 : undefined
             }
@@ -776,6 +826,13 @@ export default function ChatView({
             onSend={(text) => {
               void send(text);
             }}
+            onSendNow={
+              kind.sendNow
+                ? (text) => {
+                    void send(text, undefined, true);
+                  }
+                : null
+            }
             onSendPrepared={(text) => send(text)}
             onInterrupt={interrupt}
             inputRef={inputRef}

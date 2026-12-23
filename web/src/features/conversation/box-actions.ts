@@ -15,6 +15,8 @@ export interface BoxAction {
 }
 
 export interface BoxActions {
+  /** Send now, while a turn of a session through the Agent SDK runs; null else. */
+  sendNow: BoxAction | null;
   /** Set aside what the box holds. */
   setAside: BoxAction | null;
   /** Shows the prepared prompts and moves the focus to them; null while there are none. */
@@ -53,6 +55,9 @@ export function useOfferBoxActions(offer: BoxActions | null): void {
   useEffect(() => {
     if (!on) return;
     const proxy: BoxActions = {
+      get sendNow() {
+        return latest.current?.sendNow ?? null;
+      },
       get setAside() {
         return latest.current?.setAside ?? null;
       },
