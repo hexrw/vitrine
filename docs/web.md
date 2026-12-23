@@ -262,6 +262,8 @@ The owner's settings (Settings; every one is described in `src/shared/settings-r
 
 `hooks/use-appearance.ts` sets them from the settings query (so a change in any tab reaches every tab through the change event) and keeps a copy in `localStorage` (`vitrine.appearance`, `lib/appearance.ts`), which the script in `web/index.html` applies before first paint; the theme keeps its own copy (`vitrine.theme`). The terminal's font, size, line height, cursor and scrollback are xterm options, not tokens: `lib/terminal-settings.ts` makes them from the settings and `features/terminal/terminal-look.ts` applies a change to open terminals. A setting's value is never put into a style: the attributes hold words from the registry's lists, and the only free text, a custom terminal font name, is checked against the registry's pattern before xterm sees it.
 
+Clock and Date format (`timeFormat`, `dateFormat`) sit in the same group but set no attribute: every time and date goes through `lib/format.ts` (`clockTime`, `formatDate`, `formatDateTime`, `stamp`), which reads them, and the server's own texts through `src/shared/time-format.ts`.
+
 A new component follows them with nothing extra when it:
 
 - takes its colour of action from the tokens (`bg-primary`, `text-link`, `ring`, `bg-tint text-tint-ink` for a chosen row), never a literal blue; a link-style button (`<Button variant="link">`) reads `--link` with nothing added: on it `app.css` sets `--primary` (the stock variant's `text-primary`) to `--link`, which holds 4.5:1 on the page, a card, a tint over a card and the glass, in light and dark and every accent (`lib/appearance.test.ts`); `--primary` itself is a filled button's colour and read 3.7:1 on a card and 2.8:1 on a tint in dark;
