@@ -47,6 +47,7 @@ import {
   ShieldCheck,
   ShieldQuestion,
   Smartphone,
+  Split,
   Square,
   SquareArrowOutUpRight,
   SquareCheck,
@@ -82,6 +83,7 @@ import {
   type SessionMenuContext,
   sessionMenu,
 } from '@/lib/session-menu';
+import { openBranch } from '../branch/branch-store';
 import { openIconPicker } from '../icons/picker-host';
 import { useOfferActions } from '../palette/page-actions';
 import { openRemind } from '../reminders/remind-store';
@@ -125,6 +127,7 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   rename: Pencil,
   changeIcon: Shapes,
   newHere: Plus,
+  branch: Split,
   remind: BellPlus,
   moveToGroup: FolderInput,
   newGroup: FolderPlus,
@@ -290,6 +293,9 @@ export function useSessionRunner(
         return;
       case 'newHere':
         actions.newSession({ project: s.project?.id ?? null, folder: s.cwd });
+        return;
+      case 'branch':
+        openBranch({ ref: s.id, title: hostedTitle(s), session: s, point: null });
         return;
       case 'remind':
         openRemind({ hostedId: s.id, sessionTitle: hostedTitle(s) });

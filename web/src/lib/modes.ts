@@ -9,7 +9,9 @@
 // Advanced mode is the `advancedMode` setting (src/shared/settings-registry.ts); a browser may
 // keep its own choice, and a phone is always simple (lib/device.ts). Loads with the column: types only
 // from the modules it names.
+
 import type { SettingGroupId, SidebarItem } from '@shared/types';
+import type { MessageAction } from './branch';
 import type { ComposioAppAction } from './composio-apps';
 import type { InboxAction } from './inbox-menu';
 import type { ShortcutId, ShortcutScope } from './keymap';
@@ -200,6 +202,7 @@ export const MENUS: {
   inbox: Table<InboxAction>;
   composioApp: Table<ComposioAppAction>;
   prepared: Table<PreparedAction>;
+  message: Table<MessageAction>;
   saved: Table<SavedAction>;
 } = {
   // The Sessions list's rows and the open session's bar.
@@ -246,6 +249,8 @@ export const MENUS: {
     rename: 'both',
     changeIcon: 'both',
     newHere: 'both',
+    // A copy of the conversation as a session of its own.
+    branch: 'both',
     // Grouping the list.
     moveToGroup: 'advanced',
     newGroup: 'advanced',
@@ -319,6 +324,8 @@ export const MENUS: {
   inbox: { open: 'both', go: 'both', read: 'both', dismiss: 'both', copy: 'both', mute: 'both' },
   // A Composio app's row, in Settings' Composio group, which is Advanced mode's.
   composioApp: { reconnect: 'advanced', scope: 'advanced', mode: 'advanced', remove: 'advanced' },
+  // A message of the chat.
+  message: { branchHere: 'both', copyText: 'both' },
   // A prepared prompt's menu and a saved prompt's, at the chat's box: basic chat.
   prepared: {
     sendNow: 'both',

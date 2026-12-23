@@ -103,6 +103,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnswersMark, sendWaitingNow } from '@/features/answers/waiting-answers';
+import { onBranched } from '@/features/branch/branch-store';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import { PaneSwitch, type PaneView, usePaneView } from '@/features/chat/pane-switch';
 import { SdkPanel } from '@/features/chat/sdk-panel';
@@ -971,6 +972,18 @@ export function TerminalsPage({
     wakeOnOpen.mark('step');
     chooseSession(next.id, inList());
   };
+  // A branch made here: its thread unfolds, with its heading and group, so its new row shows.
+  useEffect(() =>
+    onBranched((_made, { session }) => {
+      setFocusOnAttach(true);
+      if (!session) return;
+      const unfolded = unfoldAround(groups, session.id, threads);
+      const keys = keysAround(groups, session.id);
+      if (unfolded.length !== view.collapsed.length || keys.some((k) => unfolded.includes(k))) {
+        setView({ ...view, collapsed: unfolded.filter((k) => !keys.includes(k)) });
+      }
+    }),
+  );
   // o: folds the group of the heading in focus, else the chosen session's.
   const foldGroup = () => {
     if (view.group === 'none') return false;

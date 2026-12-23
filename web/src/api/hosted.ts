@@ -5,6 +5,8 @@ import type {
   HerdrImportResponse,
   HerdrStatusResponse,
   HostedBaseResponse,
+  HostedBranchRequest,
+  HostedBranchResponse,
   HostedFoldersResponse,
   HostedPlaceResponse,
   HostedRecentFoldersResponse,
@@ -264,6 +266,17 @@ export function useCreateHosted() {
     mutationFn: (input: HostedSessionCreate) =>
       hostedApi<HostedSessionResponse>('', post(input)).then((r) => r.session),
     onSuccess: (session) => patchList(client, session),
+    onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+/** Copies a session's conversation, whole or up to a message, and starts the copy (Branch). */
+export function useBranchHosted() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ref, ...input }: HostedBranchRequest & { ref: string }) =>
+      hostedApi<HostedBranchResponse>(`/${encodeURIComponent(ref)}/branch`, post(input)),
+    onSuccess: (made) => patchList(client, made.session),
     onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
   });
 }

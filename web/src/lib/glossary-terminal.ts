@@ -1021,6 +1021,38 @@ export const THREADS = {
 } as const;
 
 /**
+ * Branch: a copy of a session's conversation as a session of its own (docs/sessions.md). A git
+ * branch is always called that; this word alone is the session's.
+ */
+export const BRANCH = {
+  action: 'Branch',
+  /** On a message of the chat: the copy ends there. */
+  fromHere: 'Branch from here',
+  title: (name: string | null) => (name ? `Branch “${name}”` : 'Branch this session'),
+  body: 'A copy of the conversation starts as a session of its own. This one stays as it is. Files are not copied: both work in the same folder.',
+  name: 'Name',
+  /** While the original's title is not known here: the server names it after it. */
+  namePlaceholder: 'The original’s title, with (branch)',
+  prompt: 'First prompt (optional)',
+  promptPlaceholder: 'What this one does differently',
+  upTo: (words: string) => `Up to: ${words}`,
+  /** A message that is images alone, in place of its first words. */
+  noWords: 'a message with images',
+  cut: 'It is in the middle of a turn: the copy ends at its last finished reply.',
+  /** An earlier message may have no prompt cache of its own. */
+  earlierCost:
+    'From an earlier message, the first turn may read the whole conversation up to it again.',
+  start: 'Branch',
+  cancel: 'Cancel',
+  made: (title: string | null) =>
+    title ? `Branched from “${title}”` : 'Branched into a new session',
+  /** In the toast, when the original was in the middle of a turn. */
+  madeCut: 'It was in the middle of a turn: the copy ends at its last finished reply.',
+  openOriginal: 'Open original',
+  failed: 'Could not branch the session',
+} as const;
+
+/**
  * A session's wake-ups (docs/scheduling.md): the times it asked to be woken with a note to itself
  * (vitrine wake). The mark on its row and bar, the Scheduled block on its page, its menus' entries,
  * the Done dialog's line.
