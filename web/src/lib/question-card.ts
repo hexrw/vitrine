@@ -88,7 +88,7 @@ export type Drawable =
       width: number | null;
       height: number | null;
     }
-  | { kind: 'video'; src: string; poster: string | null; title: string | null }
+  | { kind: 'video'; src: string; file: string; poster: string | null; title: string | null }
   | { kind: 'mermaid'; source: string; title: string | null }
   | { kind: 'table'; columns: string[]; rows: string[][]; title: string | null }
   | { kind: 'link'; href: string; title: string; external: boolean }
@@ -115,6 +115,7 @@ export function drawable(a: QuestionAttachment): Drawable {
         ? {
             kind: 'video',
             src: fileUrl(file),
+            file: fileUrl(file, { download: true }),
             poster: item.posterKey ? fileUrl(item.posterKey) : null,
             title,
           }

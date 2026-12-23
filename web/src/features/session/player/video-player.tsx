@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { CannotPlay } from '@/components/cannot-play';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { fileUrl } from '@/lib/files';
@@ -374,7 +375,7 @@ export function VideoPlayer({
             onClick={toggle}
             onDoubleClick={canFullscreen ? toggleFullscreen : undefined}
           />
-          {!state.started && !playing && (
+          {!state.started && !playing && !state.failed && (
             <Button
               variant="ghost"
               size="icon-lg"
@@ -398,9 +399,10 @@ export function VideoPlayer({
             </p>
           )}
           {state.failed && (
-            <p className="glass-media absolute inset-x-3 bottom-3 rounded-xl px-3 py-2 text-center text-sm">
-              This video could not be played. Open the file from the placard below.
-            </p>
+            <CannotPlay
+              file={item.objectKey ? fileUrl(item.objectKey, { download: true }) : null}
+              className="glass-media absolute inset-x-3 bottom-3 rounded-xl px-3 py-2"
+            />
           )}
         </div>
         {/* w-0 min-w-full: the bar takes the video's width and never widens the case. */}
