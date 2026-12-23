@@ -46,6 +46,7 @@ import {
 } from '@/lib/terminal-connection';
 import { terminalKey } from '@/lib/terminal-keys';
 import { sameSize, type TerminalSize, terminalUrl } from '@/lib/terminal-protocol';
+import { holdsInput, mayClaimSize, type SizeAsk } from '@/lib/terminal-size';
 import { cn } from '@/lib/utils';
 import { elsewhereNote } from '@/lib/where-running';
 import { isPairedDevice } from '../remote/caller';
@@ -165,6 +166,12 @@ export interface TerminalViewProps {
   sessionId: string;
   /** Focus the terminal once it is attached. */
   autoFocus?: boolean;
+  /**
+   * Kept under the Chat view: it draws the session at the size it has and never says one
+   * (lib/terminal-size.ts). Null while the page does not know yet which view it shows: it attaches
+   * once it does.
+   */
+  hidden?: boolean | null;
   /** The session as the terminal last heard of it (attached, state). */
   onSession?: (session: HostedSession) => void;
   /** Ctrl+\ was pressed in the terminal: the page takes the keys back. */
@@ -207,6 +214,7 @@ export interface TerminalViewProps {
 export function TerminalView({
   sessionId,
   autoFocus = false,
+  hidden = false,
   onSession,
   onLeave,
   onFocusChange,
@@ -230,6 +238,7 @@ export function TerminalView({
     onLeave,
     onFocusChange,
     autoFocus,
+    hidden,
     replies,
     copyPrefs,
     onCopyKey,
@@ -240,6 +249,7 @@ export function TerminalView({
       onLeave,
       onFocusChange,
       autoFocus,
+      hidden,
       replies,
       copyPrefs,
       onCopyKey,
@@ -326,26 +336,40 @@ export function TerminalView({
     return { cols: dims.cols, rows: dims.rows };
   };
 
-  /** Whether the terminal is drawn at this box's size; asks for it when `claim`. */
-  const checkSize = (claim: boolean) => {
+  /** Whether this view may say its size now: asked before every size it sends. */
+  const mayClaim = (ask: SizeAsk) =>
+    mayClaimSize(
+      {
+        hidden: callbacks.current.hidden !== false,
+        device: isPairedDevice(),
+        focused: focusedRef.current,
+        told: (connRef.current?.told ?? null) !== null,
+      },
+      ask,
+    );
+
+  /** Whether the terminal is drawn at this box's size; asks for it when this view may. */
+  const checkSize = (ask: SizeAsk) => {
+    const conn = connRef.current;
     const want = fitSize();
-    const have = connRef.current?.size ?? null;
+    const have = conn?.size ?? null;
+    // Attached under the chat, it told no size: told now even when the terminal has it already, so
+    // that typing here brings it back, as after an attach with it.
+    const news = !sameSize(want, have) || (conn?.told ?? null) === null;
     // Asked for: it fits once the server says the new size (no pill in between).
-    const asked = claim && want && !sameSize(want, have) && connRef.current?.resize(want) === true;
+    const asked = want && news && mayClaim(ask) && conn?.resize(want) === true;
     setFits(asked || !want || !have || sameSize(want, have));
   };
 
   // A change of font or size measures the box again, as a resize does.
-  const look = useTerminalLook(termRef, () =>
-    requestAnimationFrame(() => checkSize(focusedRef.current)),
-  );
+  const look = useTerminalLook(termRef, () => requestAnimationFrame(() => checkSize('box')));
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: checkSize reads refs only
   useImperativeHandle(
     ref,
     () => ({
       focus: () => termRef.current?.focus(),
-      fit: () => requestAnimationFrame(() => checkSize(true)),
+      fit: () => requestAnimationFrame(() => checkSize('pressed')),
       hasSelection: () => termRef.current?.hasSelection() ?? false,
       copySelection,
       say,
@@ -506,7 +530,7 @@ export function TerminalView({
     const onFocus = (event: FocusEvent) => {
       focusedRef.current = true;
       callbacks.current.onFocusChange?.(true);
-      checkSize(true);
+      checkSize('focus');
       if (tabAt > 0 && event.timeStamp - tabAt < 1000) {
         tabAt = 0;
         setNotice({ text: TERMINAL.keysHint, error: false, at: Date.now(), hint: true });
@@ -519,7 +543,13 @@ export function TerminalView({
     textarea?.addEventListener('focus', onFocus);
     textarea?.addEventListener('blur', onBlur);
 
+    // Under the chat nobody types here: what comes is xterm's own answers to the program.
+    const held = () => {
+      const conn = connRef.current;
+      return holdsInput(callbacks.current.hidden !== false, conn?.told ?? null, conn?.size ?? null);
+    };
     const data = term.onData((d) => {
+      if (held()) return;
       // The key row's sticky Ctrl: the next key typed goes with it (lib/phone-keys.ts). A mouse
       // report (a tap while the program takes the mouse) passes and leaves it on.
       if (ctrlRef.current && !d.startsWith('\x1b[<') && !d.startsWith('\x1b[M')) {
@@ -531,7 +561,9 @@ export function TerminalView({
       }
       connRef.current?.input(d);
     });
-    const binary = term.onBinary((d) => connRef.current?.binary(d));
+    const binary = term.onBinary((d) => {
+      if (!held()) connRef.current?.binary(d);
+    });
 
     // A phone: a tap on the terminal takes the focus, which brings the keyboard up; the box keeps
     // its end in view as the keyboard makes it shorter, unless it was scrolled up.
@@ -544,12 +576,12 @@ export function TerminalView({
     screen.addEventListener('click', onTap);
     screen.addEventListener('scroll', onScroll, { passive: true });
 
-    // The box changed: claimed only while this viewer is the one typing.
+    // The box changed: its size is asked for only while this viewer is the one typing.
     let timer = 0;
     const observer = new ResizeObserver(() => {
       keepBottom();
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => checkSize(focusedRef.current), 120);
+      timer = window.setTimeout(() => checkSize('box'), 120);
     });
     observer.observe(screen);
 
@@ -583,11 +615,12 @@ export function TerminalView({
     };
   }, []);
 
-  // The connection: one per session shown.
+  // The connection: one per session shown, once the page knows which view it shows.
+  const viewKnown = hidden !== null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: one connection per session; the rest are refs
   useEffect(() => {
     const term = termRef.current;
-    if (!term) return;
+    if (!term || !viewKnown) return;
     let focusedOnce = false;
     term.reset();
     setPainted(false);
@@ -612,7 +645,7 @@ export function TerminalView({
         size: (size) => {
           if (term.cols !== size.cols || term.rows !== size.rows) term.resize(size.cols, size.rows);
           setShown(size);
-          checkSize(false);
+          checkSize('heard');
         },
         output: (bytes) => term.write(bytes),
         snapshot: (bytes, size) => {
@@ -637,7 +670,7 @@ export function TerminalView({
         token: (fresh) => terminalToken(fresh),
         url: (token, size) => terminalUrl(window.location, sessionId, token, size),
         socket: (url) => new WebSocket(url),
-        size: fitSize,
+        size: () => (mayClaim('attach') ? fitSize() : null),
         probe: () => probeSession(sessionId),
         setTimer: (fn, ms) => window.setTimeout(fn, ms),
         clearTimer: (handle) => window.clearTimeout(handle as number),
@@ -649,7 +682,7 @@ export function TerminalView({
     const unoffer = isPairedDevice()
       ? offerFit(sessionId, (want) => {
           if (!want) return conn.fit(null);
-          const size = fitSize();
+          const size = mayClaim('phone') ? fitSize() : null;
           return size !== null && conn.fit(size);
         })
       : null;
@@ -663,7 +696,7 @@ export function TerminalView({
       conn.close();
       if (connRef.current === conn) connRef.current = null;
     };
-  }, [sessionId]);
+  }, [sessionId, viewKnown]);
 
   /** A key of the phone's key row or its sheet: the bytes the desk's key sends. */
   const sendKey = (entry: RowEntry) => {
@@ -838,7 +871,7 @@ export function TerminalView({
           <button
             type="button"
             onClick={() => {
-              checkSize(true);
+              checkSize('pressed');
               termRef.current?.focus();
             }}
             className="glass absolute right-3 bottom-3 z-10 rounded-full px-3 py-1.5 text-xs hover:text-foreground"

@@ -19,14 +19,20 @@ export type PaneView = SessionDefaultView;
 
 const isView = (raw: string | null): raw is PaneView => raw === 'chat' || raw === 'terminal';
 
-/** The view the pane shows, as this browser chose it, else the owner's default. */
-export function usePaneView(fallback: PaneView | undefined): [PaneView, (view: PaneView) => void] {
+/**
+ * The view the pane shows, as this browser chose it, else the owner's default; last, whether that
+ * is known (false while neither is, before the settings are read).
+ */
+export function usePaneView(
+  fallback: PaneView | undefined,
+): [PaneView, (view: PaneView) => void, boolean] {
   const [stored, setStored] = useStored<PaneView | null>(
     'vitrine.sessions.pane',
     (raw) => (isView(raw) ? raw : null),
     (view) => view ?? '',
   );
-  return [stored ?? fallback ?? 'chat', setStored];
+  const view = stored ?? fallback;
+  return [view ?? 'chat', setStored, view !== undefined];
 }
 
 /**
