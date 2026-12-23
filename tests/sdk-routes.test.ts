@@ -351,17 +351,58 @@ describe('Claude Code’s record of trusted folders', () => {
     return file;
   };
 
-  test('the folder itself or one above it, by either of its paths', () => {
-    const inside = join(trusted, 'packages', 'web');
-    mkdirSync(inside, { recursive: true });
+  const folder = (...parts: string[]) => {
+    const path = join(root, ...parts);
+    mkdirSync(path, { recursive: true });
+    return path;
+  };
+  const trusts = (...paths: string[]) =>
+    record(
+      'some.json',
+      JSON.stringify({
+        projects: Object.fromEntries(paths.map((p) => [p, { hasTrustDialogAccepted: true }])),
+      }),
+    );
+
+  test('outside a repository: the folder and those inside it, by its real path', () => {
+    const inside = folder('shop', 'packages', 'web');
     const link = join(root, 'linked');
     symlinkSync(trusted, link);
     expect(folderTrusted(trusted)).toBe(true);
     expect(folderTrusted(inside)).toBe(true);
     expect(folderTrusted(link)).toBe(true);
     expect(folderTrusted(strange)).toBe(false);
-    // A longer name is another folder.
-    expect(folderTrusted(`${trusted}-old`)).toBe(false);
+    // A longer name is another folder, and a link inside a trusted one leads out of it.
+    expect(folderTrusted(folder('shop-old'))).toBe(false);
+    const out = join(trusted, 'out');
+    symlinkSync(strange, out);
+    expect(folderTrusted(out)).toBe(false);
+    expect(folderTrusted(join(root, 'not-there'))).toBe(false);
+  });
+
+  test('in a repository: by its root, and never by a trusted folder around it', () => {
+    const repo = folder('code', 'api');
+    folder('code', 'api', '.git');
+    const inside = folder('code', 'api', 'src');
+    expect(folderTrusted(inside, trusts(repo))).toBe(true);
+    expect(folderTrusted(repo, trusts(join(root, 'code')))).toBe(false);
+    expect(folderTrusted(inside, trusts(join(root, 'code')))).toBe(false);
+  });
+
+  test('a worktree: by its main checkout, which must list it', () => {
+    const repo = folder('code', 'web');
+    const listed = folder('code', 'web', '.git', 'worktrees', 'fix');
+    const worktree = folder('code', 'web-fix');
+    writeFileSync(join(worktree, '.git'), `gitdir: ${listed}\n`);
+    writeFileSync(join(listed, 'commondir'), '../..\n');
+    writeFileSync(join(listed, 'gitdir'), `${join(worktree, '.git')}\n`);
+    expect(folderTrusted(worktree, trusts(repo))).toBe(true);
+    expect(folderTrusted(worktree, trusts(strange))).toBe(false);
+    // A download whose own .git file names the trusted repository is not one of its worktrees.
+    const forged = folder('code', 'download');
+    writeFileSync(join(forged, '.git'), `gitdir: ${listed}\n`);
+    expect(folderTrusted(forged, trusts(repo))).toBe(false);
+    expect(folderTrusted(forged, trusts(forged))).toBe(true);
   });
 
   test('not trusted when asked and declined, not recorded, or the record cannot be read', () => {
