@@ -6,7 +6,7 @@ import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
 import { useCloseOlder } from '@/api/todo';
-import { EmptyState } from '@/components/empty-state';
+import { EmptyLine } from '@/components/empty-state';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { SkipTarget } from '@/components/skip-links';
@@ -37,7 +37,15 @@ import { waitingBySession } from '@/lib/answers';
 import { ago } from '@/lib/format';
 import { CHECK_STATE, TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { REMINDERS } from '@/lib/glossary-reminders';
-import { ANSWER, DROP, IMPROVE_TODO, MARK_DONE, OPEN_CHECKS, TODO_VIEW } from '@/lib/glossary-todo';
+import {
+  ANSWER,
+  DROP,
+  IMPROVE_TODO,
+  MARK_DONE,
+  OPEN_CHECKS,
+  TODO_EMPTY,
+  TODO_VIEW,
+} from '@/lib/glossary-todo';
 import { displayTitle } from '@/lib/names';
 import {
   FILTER_LABEL,
@@ -591,16 +599,9 @@ export function TodoPage() {
           ))}
         </div>
       ) : items.length === 0 && showChecks ? null : items.length === 0 ? (
-        <EmptyState
-          icon={ListChecks}
-          title={view === 'open' ? 'Nothing waits on you' : 'Nothing closed recently'}
-        >
-          <p>
-            {view === 'open'
-              ? 'When a session asks you to post a comment, send a message or do something by hand, it shows here with the text to use.'
-              : 'Items you or a session closed, and those that expired, stay here until they go for good.'}
-          </p>
-        </EmptyState>
+        <EmptyLine icon={ListChecks} className="mt-6">
+          {TODO_EMPTY[view]}
+        </EmptyLine>
       ) : (
         <div className="mt-3 grid gap-6" data-page-list="" {...TODO_KEYS}>
           <SkipTarget />

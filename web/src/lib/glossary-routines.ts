@@ -44,17 +44,7 @@ export const ROUTINES = {
   newRoutineWords: ROUTINE_PALETTE_WORDS.newRoutine,
   description:
     'Saved tasks Vitrine runs at their times or on Run now: a Claude Code session started with a prompt, or a command.',
-  empty: {
-    title: 'No routines yet',
-    body:
-      'A routine is a saved task that runs on a schedule: a session started with a prompt, or a script. ' +
-      'Make one here with New routine, or from your own terminal:',
-    /** The two examples of `vitrine routine --help`. */
-    examples: [
-      'vitrine routine add "Daily review" --at "every weekday 9" --cwd ~/Work/shop --prompt-file review.md',
-      'vitrine routine add "Nightly backup" --at "every day 2:00" --cwd ~/Work/shop --command "./scripts/backup.sh"',
-    ],
-  },
+  empty: 'No routines yet.',
   today: (runs: number, runsMax: number, spend: string, spendMax: string) =>
     `Today: ${runs} of ${runsMax} runs, ${spend} of ${spendMax} spent`,
   /** Shown when the scheduler's switch is off; the switch's own name comes from the settings. */

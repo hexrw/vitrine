@@ -41,6 +41,7 @@ import {
   vaultStatusQuery,
   vaultsQuery,
 } from '@/api/vault';
+import { EmptyLine } from '@/components/empty-state';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { MenuEntries, MoreButton, RowMenu, useRowMenu } from '@/components/row-menu';
 import {
@@ -581,9 +582,9 @@ function VaultOpen({
           {VAULT.failed.load}: {entriesAnswer.error.message}
         </p>
       ) : entriesAnswer.isPending ? null : inVault.length === 0 ? (
-        <p className="mt-6 text-muted-foreground text-sm">{VAULT.list.empty}</p>
+        <EmptyLine className="mt-6">{VAULT.list.empty}</EmptyLine>
       ) : shown.length === 0 ? (
-        <p className="mt-6 text-muted-foreground text-sm">{VAULT.list.noMatch(q.trim())}</p>
+        <EmptyLine className="mt-6">{VAULT.list.noMatch(q.trim())}</EmptyLine>
       ) : (
         <>
           <p className="mt-3 text-muted-foreground text-xs" data-vault-count="">
