@@ -10,7 +10,7 @@ Vitrine is an app on your own Mac (or Linux machine) for your Claude Code sessio
 
 ## The pages
 
-In the column on the left (the sidebar); on a phone, in the bar at the bottom and its **More** ([Vitrine on a phone](../remote/vitrine-on-a-phone.md)). The simple view shows the ones you need first:
+In the column on the left (the sidebar): the main pages by name, the others as icons or by name in **More pages** (the three dots); on a phone, in the bar at the bottom and its **More** ([Vitrine on a phone](../remote/vitrine-on-a-phone.md)). The simple view shows the ones you need first:
 
 | Page | For |
 |---|---|

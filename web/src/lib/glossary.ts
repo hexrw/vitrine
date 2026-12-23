@@ -91,6 +91,8 @@ export const COLUMN = {
   foot: 'Settings and help',
   more: 'More pages',
   search: 'Search everything',
+  /** The word beside Search's icon, short for its name. */
+  searchWord: 'Search',
   days: 'Day by day',
   projects: 'Projects',
   usage: 'Usage',

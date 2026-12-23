@@ -1,5 +1,6 @@
 // The app's one column (components/app-sidebar.tsx): how wide it is, which page icons its top row
-// shows (what does not fit goes in its More menu; Search always stays), and how its state reads for
+// shows and which of them with their word (what does not fit goes in its More menu; the main pages
+// and Search always stay), and how its state reads for
 // the open session's menu. Pure, so the web tests run it without a DOM.
 import type { SidebarItem, Theme } from '@shared/types';
 
@@ -76,6 +77,43 @@ export function topRow(
   if (pages.length === icons.length) return iconRow(icons, width, size, gap);
   const row = iconRow(pages, width - (size + gap), size, gap);
   return { shown: [...row.shown, 'search'], more: row.more };
+}
+
+/**
+ * The main pages: their word stands beside their icon while the column is wide enough. The words
+ * go from the end of this list as it narrows; the row itself keeps the owner's order.
+ */
+export const WORDED: readonly ColumnIcon[] = ['sessions', 'todo', 'inbox', 'search'];
+
+/**
+ * The top row with words: the main pages (`WORDED`) always show, as many of them with their word
+ * as fit, then the other pages' icons in what is left; More holds the rest. `words`: how much
+ * wider an icon is with its word, in px; null before it is measured. Where not even one word fits
+ * it is the row of icons alone (`topRow`).
+ */
+export function wordRow(
+  icons: readonly ColumnIcon[],
+  words: Partial<Record<ColumnIcon, number>> | null,
+  width: number,
+  size: number,
+  gap: number,
+): { shown: ColumnIcon[]; more: ColumnIcon[]; worded: ColumnIcon[] } {
+  const main = WORDED.filter((page) => icons.includes(page));
+  const rest = icons.filter((page) => !main.includes(page));
+  for (let n = words ? main.length : 0; n > 0; n--) {
+    const worded = main.slice(0, n);
+    const taken =
+      main.length * (size + gap) + worded.reduce((sum, page) => sum + (words?.[page] ?? 0), 0);
+    const fit = iconsAcross(width - taken, size, gap);
+    if (rest.length === 0 ? taken - gap > width : fit < 1) continue;
+    const kept = rest.length <= fit ? rest : rest.slice(0, fit - 1);
+    return {
+      shown: icons.filter((page) => main.includes(page) || kept.includes(page)),
+      more: rest.slice(kept.length),
+      worded,
+    };
+  }
+  return { ...topRow(icons, width, size, gap), worded: [] };
 }
 
 /**

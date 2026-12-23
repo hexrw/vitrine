@@ -268,13 +268,14 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings');
-  // The sidebar's top row of page icons, by their names.
+  // The sidebar's top row, by its icons' names: the main pages, in the owner's order.
   const pages = () =>
     page
       .locator('[data-slot="sidebar-header"] [data-column-icon]')
       .evaluateAll((icons) => icons.map((icon) => icon.getAttribute('aria-label') ?? ''));
-  const firstThree = async () => (await pages()).slice(0, 3);
-  await expect.poll(firstThree).toEqual(['Everything', 'Inbox', 'To do']);
+  const firstThree = async () =>
+    (await pages()).filter((name) => name !== 'Everything').slice(0, 3);
+  await expect.poll(firstThree).toEqual(['Inbox', 'To do', 'Sessions']);
 
   // To do one place up, from the keyboard, on its handle.
   const handle = page.getByRole('button', { name: 'Move To do' });
@@ -296,7 +297,7 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
   await frames();
   await page.keyboard.press('Space');
   await saved;
-  await expect.poll(firstThree).toEqual(['Everything', 'To do', 'Inbox']);
+  await expect.poll(firstThree).toEqual(['To do', 'Inbox', 'Sessions']);
 
   // Day by day hidden; Settings cannot be: it is not in the lists, it stays at the sidebar's foot.
   await page.getByRole('switch', { name: 'Show Day by day in the sidebar' }).click();
