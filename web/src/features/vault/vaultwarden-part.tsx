@@ -145,16 +145,12 @@ export function VaultwardenPart({
       ) : accesses.length === 0 && !answer.isPending ? (
         <p className="mt-3 text-muted-foreground text-sm">{VAULTWARDEN.none}</p>
       ) : (
-        <ul className="mt-3 grid gap-2" aria-label={VAULTWARDEN.title}>
+        <ul className="card mt-3 divide-y overflow-hidden" aria-label={VAULTWARDEN.title}>
           {accesses.map((a) => {
             const failed = failureText(a.failure, a.message);
             const counts = countsText(a);
             return (
-              <li
-                key={a.id}
-                className="rounded-lg border bg-card px-3 py-2.5 sm:px-4"
-                data-vaultwarden-access={a.name}
-              >
+              <li key={a.id} className="px-4 py-3 sm:px-5" data-vaultwarden-access={a.name}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <div className="min-w-0 grow basis-64">
                     <p className="flex items-center gap-2 font-medium">
@@ -275,11 +271,11 @@ function AccessEntries({ accessId, onClosed }: { accessId: string; onClosed: () 
   return (
     <>
       <p className="mt-2 text-muted-foreground text-xs">{VAULTWARDEN.readOnly}</p>
-      <ul className="mt-1 grid gap-1" data-vaultwarden-entries="">
+      <ul className="card mt-2 divide-y overflow-hidden" data-vaultwarden-entries="">
         {entries.map((e) => (
           <li
             key={e.id}
-            className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5"
             data-vaultwarden-entry={e.name}
           >
             <div className="min-w-0 flex-1">

@@ -1017,7 +1017,7 @@ function Groups({
             <p className="text-muted-foreground">{SETTINGS.projectsNone}</p>
           ) : (
             // Two columns on a wide screen; the lines between are the gaps over the border colour.
-            <div className="grid gap-px overflow-hidden rounded-xl border bg-border xl:grid-cols-2 xl:[&>*:last-child:nth-child(odd)]:col-span-2">
+            <div className="card grid gap-px overflow-hidden bg-border! xl:grid-cols-2 xl:[&>*:last-child:nth-child(odd)]:col-span-2">
               {projects.map((p) => (
                 <ProjectRow
                   key={p.id}
