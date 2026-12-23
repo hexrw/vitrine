@@ -158,7 +158,7 @@ export default function ChatView({
   // read a screen or an input box from (lib/session-kind.ts).
   const kind = kindOffer(hosted);
   const conversation = useConversation(sessionId, { busy, enabled: active });
-  const live = useChatLive(sessionId, active);
+  const live = useChatLive(sessionId, active, busy);
   const [sent, setSent] = useState<SentPrompt[]>([]);
   const flights = useRef(new InFlight<boolean>());
   /** The prompts sent from here lately, for what an interrupt puts back (the prompt box's part). */

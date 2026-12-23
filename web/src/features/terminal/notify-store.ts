@@ -23,3 +23,7 @@ function subscribe(listener: () => void) {
 export function useBrowserNotifications(): boolean {
   return useSyncExternalStore(subscribe, () => on);
 }
+
+/** Whether this browser would show one now: turned on here, and allowed by the browser. */
+export const notificationsShown = (): boolean =>
+  on && typeof Notification !== 'undefined' && Notification.permission === 'granted';

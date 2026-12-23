@@ -3,8 +3,9 @@
 // each way out working); a failed request names the server's error id; a part that breaks stays
 // in its part; the server going away and coming back shows a calm note that clears by itself,
 // and says Reload when it came back with a newer build; a page an update left behind offers
-// Reload; 390 px. Requests are changed in the browser only: the e2e server and its data stay as
-// they are for the specs after this one.
+// Reload; a page hidden for long lets go of the live updates and catches up as it shows; 390 px.
+// Requests are changed in the browser only: the e2e server and its data stay as they are for the
+// specs after this one (a title given here is taken back).
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { SESSIONS } from './fixture.ts';
 
@@ -230,6 +231,74 @@ test('a proxy answers for the stopped server with 502: the page comes back in to
   await expect.poll(() => asked, { timeout: 10_000 }).toBeGreaterThan(1);
   stopped = false;
   await expect(note).toHaveAttribute('data-away', 'none', { timeout: 20_000 });
+});
+
+test('hidden for long, a page lets go of the live updates; shown again, it takes them back and catches up once', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const Real = window.EventSource;
+    const made: EventSource[] = [];
+    (window as unknown as { __live: EventSource[] }).__live = made;
+    window.EventSource = class extends Real {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        if (String(url).endsWith('/api/events')) made.push(this);
+      }
+    };
+  });
+  /** Each stream of live updates the page opened: 1 open, 2 closed. */
+  const streams = () =>
+    page.evaluate(() =>
+      (window as unknown as { __live: EventSource[] }).__live.map((s) => s.readyState),
+    );
+  const say = (state: 'hidden' | 'visible') =>
+    page.evaluate((now) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => now });
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        get: () => now === 'hidden',
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  let boards = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/sessions') boards++;
+  });
+  const { search } = SESSIONS;
+  const rename = async (title: string | null) =>
+    expect(
+      (await page.request.put(`/api/sessions/${search.id}/title`, { data: { title } })).ok(),
+    ).toBe(true);
+  // The page's own clock, so half a minute hidden passes at once.
+  await page.clock.install();
+  try {
+    await page.goto('/everything?group=sessions');
+    const card = page.locator(`main a[data-entry="s:${search.id}"]`);
+    await expect(card).toContainText(search.name);
+    await expect.poll(streams).toEqual([1]);
+
+    // A short look elsewhere closes nothing.
+    await say('hidden');
+    await page.clock.fastForward(25_000);
+    expect(await streams()).toEqual([1]);
+    // Past 30 s the stream is let go, and a change made meanwhile does not reach the page.
+    await page.clock.fastForward(6000);
+    await expect.poll(streams).toEqual([2]);
+    await rename('Search, renamed while the page was hidden');
+    await page.waitForTimeout(500);
+    await expect(card).toContainText(search.name);
+    expect(await streams()).toEqual([2]);
+
+    // Shown again: a new stream, and the change on the page, the board asked for once.
+    boards = 0;
+    await say('visible');
+    await expect.poll(streams).toEqual([2, 1]);
+    await expect(card).toContainText('Search, renamed while the page was hidden');
+    expect(boards).toBe(1);
+  } finally {
+    await rename(null);
+  }
 });
 
 test('the error page at 390 px: nothing wider than the screen, every way out in reach', async ({

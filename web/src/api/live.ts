@@ -6,11 +6,13 @@
 
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
+import { notificationsShown } from '@/features/terminal/notify-store';
 import { ChangeRounds } from '@/lib/change-rounds';
 import { isStale, LIVE_KEYS, parseChange, refetchIn } from '@/lib/live';
+import { stayHidden } from '@/lib/reconnect';
 import { ApiError, ownWrites } from './client';
 import { after, eventStream } from './event-stream';
-import { holdStream, holdsWhileShown } from './page-shown';
+import { holdStream } from './page-shown';
 
 type Connection = 'connecting' | 'live' | 'lost';
 
@@ -113,8 +115,9 @@ function askAgain(
 }
 
 /**
- * Opens the event stream for as long as the app is mounted. A remote client's page closes it while
- * hidden and reopens it when it shows, asking once for what it missed (api/page-shown.ts).
+ * Opens the event stream for as long as the app is mounted. A page hidden for a while (a remote
+ * client's: at once) closes it and reopens it when it shows, asking once for what it missed
+ * (api/page-shown.ts).
  */
 export function useLiveUpdates(): void {
   const queryClient = useQueryClient();
@@ -124,6 +127,8 @@ export function useLiveUpdates(): void {
       now: () => Date.now(),
       after,
     });
+    /** The connection failed since the stream was last open. */
+    let gap = false;
     const stream = eventStream('/api/events', 'change', {
       // The event names the sessions that changed: theirs and the lists reload, other sessions' stay.
       onEvent: (event) => {
@@ -134,29 +139,31 @@ export function useLiveUpdates(): void {
         rounds.changed(ownWrites.recent());
       },
       onOpen: (again) => {
-        // After a gap, whatever happened in between is unknown: refresh.
-        if (again) rounds.askNow();
+        // After a gap, whatever happened in between is unknown: refresh. A page shown again while
+        // the server is away asked in vain, so a failed first try counts as a gap too.
+        if (again || gap) rounds.askNow();
+        gap = false;
         setConnection('live');
       },
-      onLost: () => setConnection('lost'),
+      onLost: () => {
+        gap = true;
+        setConnection('lost');
+      },
     });
     stream.open();
-    // Hidden, nothing was asked again: what went stale meanwhile is asked as the page shows. A
-    // remote client's page asks through its reopened stream's refetch instead, once.
-    const onShow = () => {
-      if (!document.hidden && !holdsWhileShown()) askAgain(queryClient);
-    };
-    document.addEventListener('visibilitychange', onShow);
     const release = holdStream({
       close: () => stream.close(),
       // The refetch below asks for what was missed: the reopened stream's first open does not.
       open: () => stream.open(),
       refetch: () => rounds.askNow(),
+      // Hidden, nothing was asked again: what went stale meanwhile is asked as the page shows.
+      look: () => askAgain(queryClient),
       hurry: () => stream.hurry(),
+      // The browser's notifications (features/terminal/notifier.tsx) are raised from its changes.
+      hiddenFor: () => stayHidden({ notifies: notificationsShown() }),
     });
     return () => {
       release();
-      document.removeEventListener('visibilitychange', onShow);
       rounds.stop();
       stream.close();
     };

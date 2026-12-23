@@ -32,8 +32,9 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { addOlder, type HeldConversation, mergeConversation } from '@/lib/conversation';
+import { stayHidden } from '@/lib/reconnect';
 import { api, jsonBody } from './client';
 import { eventStream } from './event-stream';
 import { hostedApi } from './hosted';
@@ -135,9 +136,17 @@ export const rereadConversation = (client: QueryClient, id: string) =>
 export const conversationImageUrl = (id: string, at: number, n: number, call?: string | null) =>
   `${conversationPath(id)}/image?at=${at}&n=${n}${call ? `&call=${enc(call)}` : ''}`;
 
-/** What the session does now, from its event stream: open while `on`. */
-export function useChatLive(id: string | null, on = true): ChatLiveState | null {
+/**
+ * What the session does now, from its event stream: open while `on`. `turn`: its turn runs, so a
+ * hidden page keeps the stream for longer (lib/reconnect.ts, stayHidden).
+ */
+export function useChatLive(id: string | null, on = true, turn = false): ChatLiveState | null {
+  const client = useQueryClient();
   const [state, setState] = useState<ChatLiveState | null>(null);
+  const running = useRef(false);
+  useEffect(() => {
+    running.current = turn || (state?.sessionId === id && state?.working === true);
+  });
   useEffect(() => {
     if (!id || !on) return;
     // Each open of the stream sends the state now, so nothing is missed after a gap.
@@ -151,17 +160,19 @@ export function useChatLive(id: string | null, on = true): ChatLiveState | null 
       },
     });
     stream.open();
-    // A remote client's page lets it go while hidden and opens it again as it shows (page-shown.ts).
+    // A hidden page lets it go and opens it again as it shows (page-shown.ts).
     const release = holdStream({
       close: () => stream.close(),
       open: () => stream.open(),
+      refetch: () => void rereadConversation(client, id),
       hurry: () => stream.hurry(),
+      hiddenFor: () => stayHidden({ turn: running.current }),
     });
     return () => {
       release();
       stream.close();
     };
-  }, [id, on]);
+  }, [id, on, client]);
   return state?.sessionId === id ? state : null;
 }
 
