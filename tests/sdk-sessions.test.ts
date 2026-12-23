@@ -704,6 +704,21 @@ describe('an MCP server’s question', () => {
     ]);
     await slow.answer({ action: 'cancel' });
   });
+
+  test('is declined once nobody answered it in time, so its turn goes on', async () => {
+    const { r, id, listener, answer } = await asked(undefined, { elicitDeclineMs: 100 });
+    expect(r.sessions.facts(id).waits).toBe(true);
+    await Bun.sleep(200);
+    expect(r.sdks[0]?.answers.get('r1')).toEqual({ action: 'decline' });
+    expect(listener.last('sdk-settled')).toMatchObject({ requestId: 'r1', how: 'answered' });
+    expect(r.sessions.facts(id)).toMatchObject({ waits: false, works: false });
+    expect(await answer({ action: 'accept' })).toMatchObject({ ok: false });
+    // One answered in time keeps its answer.
+    const quick = await asked(undefined, { elicitDeclineMs: 100 });
+    await quick.answer({ action: 'cancel' });
+    await Bun.sleep(200);
+    expect(quick.r.sdks[0]?.answers.get('r1')).toEqual({ action: 'cancel' });
+  });
 });
 
 describe('what a switch to a terminal asks', () => {

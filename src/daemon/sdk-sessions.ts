@@ -72,6 +72,11 @@ const QUEUED_CHARS = 4000;
  * show it declines it at once, and then there is nothing to tell.
  */
 const ELICIT_NOTICE_MS = 3000;
+/**
+ * ...and one that nobody answered by then is declined here: an attached server that knows no such
+ * request, or none at all, would leave its turn waiting for good.
+ */
+const ELICIT_DECLINE_MS = 30_000;
 /** The owner did something in the session this recently: a finished turn is no news. */
 const THERE_MS = 10_000;
 
@@ -128,6 +133,7 @@ export interface SdkSessionsOptions {
   /** A turn longer than this raises a notification when it ends. */
   notifyAfterMs: number;
   elicitNoticeMs?: number;
+  elicitDeclineMs?: number;
   log(line: string): void;
   /** `claude --version`'s number; null when it does not say. */
   version?(claude: string): Promise<string | null>;
@@ -576,9 +582,18 @@ export class SdkSessions {
       notify();
       return;
     }
-    setTimeout(() => {
-      if (this.#held(entry).includes(request)) this.#safely(entry.id, 'a notification', notify);
-    }, this.#given.elicitNoticeMs ?? ELICIT_NOTICE_MS).unref();
+    const stillHeld = (ms: number, what: string, act: () => void): void => {
+      setTimeout(() => {
+        if (this.#held(entry).includes(request)) this.#safely(entry.id, what, act);
+      }, ms).unref();
+    };
+    stillHeld(this.#given.elicitNoticeMs ?? ELICIT_NOTICE_MS, 'a notification', notify);
+    stillHeld(this.#given.elicitDeclineMs ?? ELICIT_DECLINE_MS, 'an unanswered question', () => {
+      this.#given.log(
+        `${entry.id}: declined a question of the MCP server ${request.tool}: nobody answered it`,
+      );
+      entry.runtime?.answer(request.requestId, { action: 'decline' });
+    });
   }
 
   #settled(entry: Entry, requestId: string, settled: SdkSettledHow): void {
