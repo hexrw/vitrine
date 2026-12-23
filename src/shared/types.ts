@@ -1512,6 +1512,10 @@ export interface SessionResponse {
    * and those of the last week, newest first, for the Scheduled block; absent from older servers.
    */
   carryOns?: CarryOnView[];
+  /** What it was branched from; null for a session that is no branch. Absent from older servers. */
+  branchOf?: ThreadSession | null;
+  /** The sessions branched from it that Vitrine has, in the order they were made. */
+  branches?: ThreadSession[];
 }
 
 /**
@@ -4349,6 +4353,7 @@ export interface BackupManifest {
 //   POST   /api/hosted-sessions/:id/stop                         -> HostedSessionResponse
 //   POST   /api/hosted-sessions/:id/wake                         -> HostedSessionResponse
 //   POST   /api/hosted-sessions/:id/backing HostedSwitchRequest  -> HostedSessionResponse
+//   POST   /api/hosted-sessions/:id/branch  HostedBranchRequest  -> HostedBranchResponse (201)
 //            (between a terminal and the Agent SDK, once the new process runs; 409 with why when
 //            it cannot be now, or how a switch that failed left it; on this machine only)
 //   POST   /api/hosted-sessions/:id/compact HostedCompactRequest -> HostedSessionResponse
@@ -4445,6 +4450,14 @@ export interface LiveWhere {
   pid: number;
   /** When that process started (Claude Code's live session file), ms; null when not said. */
   since: number | null;
+}
+
+/** A session of a thread as another one's row or page names it (docs/sessions.md, "Threads"). */
+export interface ThreadSession {
+  /** Its Claude session's id. */
+  id: string;
+  /** Its title; null when Vitrine does not have the session. */
+  title: string | null;
 }
 
 export interface HostedSession {
@@ -4602,6 +4615,16 @@ export interface HostedSession {
    * the web server; absent from older ones and for a session no routine ran.
    */
   routine?: HostedRoutineMark | null;
+  // Its thread (docs/sessions.md, "Threads"), added by the web server for a session branched from
+  // another one; absent for every other session and from older servers.
+  /** The Claude session it was branched from, kept when Vitrine does not have that one. */
+  parentId?: string | null;
+  /** The same, with its title (null when Vitrine does not have it). */
+  branchOf?: ThreadSession | null;
+  /** The thread's first session, by its Claude session id: `parentId` unless that is a branch too. */
+  threadRoot?: string | null;
+  /** When it was branched, as near as is known. */
+  branchedAt?: number | null;
   /**
    * The start options it was made with (src/shared/start-options.ts), applied at each start of
    * its terminal: only those other than Claude Code's own default; null or absent when none (and
@@ -5005,6 +5028,32 @@ export interface HostedCompactRequest {
 /** POST /api/hosted-sessions/:id/backing: the kind to move the session to. */
 export interface HostedSwitchRequest {
   to: HostedBacking;
+}
+
+/**
+ * POST /api/hosted-sessions/:id/branch: copies the session's conversation into a session of its
+ * own and starts it in the same folder, as the same kind, with the same model; the original is
+ * only read. `:id` is a hosted session's id or a Claude session's, one Vitrine does not run
+ * included. Refused in words (409): no conversation yet, a transcript that is gone, a first reply
+ * not finished, what a new session of its kind is refused for.
+ */
+export interface HostedBranchRequest {
+  /** The message the copy ends at, included: a transcript line's id. Absent: its end. */
+  at?: string | null;
+  /** The new session's title; absent: the original's with "(branch)". */
+  name?: string | null;
+  /** The first prompt; absent: the copy waits for one. */
+  prompt?: string | null;
+}
+
+export interface HostedBranchResponse {
+  session: HostedSession;
+  /** The Claude session it was copied from. */
+  parentId: string;
+  /** The message the copy ends at; null: the whole conversation. */
+  at: string | null;
+  /** The original was in the middle of a turn, so the copy ends at its last finished reply. */
+  cut: boolean;
 }
 
 /** POST /api/hosted-sessions/archive: archive (or bring back) hosted sessions by id. */

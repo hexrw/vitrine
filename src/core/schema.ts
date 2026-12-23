@@ -2058,3 +2058,39 @@ export const savedPrompts = sqliteTable(
   },
   (table) => [index('saved_prompts_scope').on(table.scope)],
 );
+
+// Threads (src/core/session-links.ts; docs/sessions.md, "Threads"): a session made by copying
+// another's conversation (a branch, a fork in Claude Code's words) and what it was copied from.
+export const sessionLinks = sqliteTable(
+  'session_links',
+  {
+    /** The branch: a Claude session's id (sessions.id; not a foreign key, it may not be known yet). */
+    sessionId: text('session_id').primaryKey(),
+    /** The Claude session it was copied from; kept when Vitrine does not have that session. */
+    parentId: text('parent_id').notNull(),
+    /** The thread's first session: the parent's root, or the parent. Rewritten as links arrive. */
+    rootId: text('root_id').notNull(),
+    /** The last message copied; null when not known. */
+    atUuid: text('at_uuid'),
+    /** LinkKind (src/core/session-links.ts). */
+    kind: text('kind').notNull().default('branch'),
+    /** LinkSource: how it was learned. */
+    learned: text('learned').notNull().default('transcript'),
+    /** Who made it (owner, routine, wake, session); null when it was not made by Vitrine. */
+    madeBy: text('made_by'),
+    /** The routine or the schedule entry that made it. */
+    madeByRef: text('made_by_ref'),
+    /** When it was branched, as near as is known. */
+    createdAt: integer('created_at').notNull().default(0),
+  },
+  (table) => [
+    index('session_links_parent').on(table.parentId),
+    index('session_links_root').on(table.rootId),
+  ],
+);
+
+/** The sessions whose transcript's head was read for a link to its end (src/core/lineage.ts). */
+export const lineageReads = sqliteTable('lineage_reads', {
+  sessionId: text('session_id').primaryKey(),
+  readAt: integer('read_at').notNull().default(0),
+});

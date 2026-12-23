@@ -2,13 +2,15 @@
 // group made from a row's menu and named in place, rows moved into it by the menu (mouse and
 // keys) and by a drag onto its heading, which shows where the row goes; folded and unfolded by a
 // click and by keys, saying what it holds; the arrows walking through it; removed, its rows back
-// under the project, and Undo; the list at 390 px.
+// under the project, and Undo; the list at 390 px. A thread: a session's branches folded under it,
+// and one of them in another group.
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type {
   HostedSessionResponse,
   HostedSessionsResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { startThread } from './hosted.ts';
 
 const TITLES = ['Group alpha: the cart', 'Group bravo: the search', 'Group charlie: the tax'];
 const MORE = 'Group delta: the invoices';
@@ -252,6 +254,136 @@ test('by hand: a row dragged to a new place shows there at once and keeps it aft
     expect(problems).toEqual([]);
   } finally {
     await s.cleanup();
+  }
+});
+
+test('a thread: branches fold under their session, by click and keys; in another group one says what it came from', async ({
+  page,
+}) => {
+  const HEAD = 'Thread alpha the cart layout';
+  const [WIDE, NARROW] = ['Thread bravo the wide one', 'Thread charlie the narrow one'];
+  const groups = await setup(page, []);
+  const thread = await startThread(page, 'e2e7b4ea', HEAD, [WIDE, NARROW]);
+  const fold = (n: string) =>
+    list(page).getByRole('button', { name: new RegExp(`^${n} of ${HEAD}`) });
+  try {
+    await page.goto('/sessions');
+    await expect(row(page, HEAD)).toBeVisible({ timeout: 30_000 });
+
+    await test.step('folded by default, counted; opened and folded by click and by keys', async () => {
+      await expect(fold('2 branches')).toHaveAttribute('aria-expanded', 'false');
+      await expect(row(page, WIDE)).toHaveCount(0);
+      await fold('2 branches').click();
+      await expect(fold('2 branches')).toHaveAttribute('aria-expanded', 'true');
+      const inside = list(page).getByRole('list', { name: `2 branches of ${HEAD}` });
+      const titles = inside.locator('[data-row-title]');
+      await expect(titles).toHaveCount(2);
+      // In the order they were made.
+      await expect(titles.first()).toContainText(WIDE);
+      await row(page, HEAD).locator('[data-session-link]').focus();
+      await page.keyboard.press('ArrowDown');
+      await expect(fold('2 branches')).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(row(page, WIDE)).toHaveCount(0);
+      await page.keyboard.press('Space');
+      await expect(row(page, WIDE)).toBeVisible();
+    });
+
+    await test.step('the open session’s bar leads to the session it was branched from', async () => {
+      await row(page, WIDE).locator('[data-session-link]').click();
+      await expect(page).toHaveURL(new RegExp(`/sessions/${thread.branches[0]?.hosted}`));
+      const bar = page.getByRole('toolbar', { name: 'Session bar' });
+      await bar.getByRole('button', { name: `Branched from ${HEAD}` }).click();
+      await page.getByRole('menuitem', { name: HEAD }).click();
+      await expect(page).toHaveURL(new RegExp(`/sessions/${thread.head.hosted}`));
+      await bar.getByRole('button', { name: '2 branches' }).click();
+      await expect(page.getByRole('menuitem', { name: NARROW })).toBeVisible();
+      await page.keyboard.press('Escape');
+    });
+
+    await test.step('a branch in another group stays there and says what it came from', async () => {
+      const res = await page.request.post('/api/hosted-sessions/groups', {
+        headers: groups.headers,
+        data: {
+          projectKey: await shopKey(page),
+          name: GROUP,
+          sessions: [thread.branches[1]?.hosted],
+        },
+      });
+      expect(res.status()).toBe(201);
+      await page.reload();
+      await expect(group(page).locator('[data-session-row]')).toHaveCount(1, { timeout: 15_000 });
+      await expect(group(page).getByText(`branch of ${HEAD}`)).toBeVisible();
+      await expect(fold('1 branch')).toBeVisible();
+    });
+  } finally {
+    await thread.cleanup();
+    await groups.cleanup();
+  }
+});
+
+test('Branch: from the row’s menu the copy opens under its session; from a message it ends there', async ({
+  page,
+}) => {
+  const HEAD = 'Thread delta the checkout';
+  const thread = await startThread(page, 'e2e7b4ed', HEAD, []);
+  const dialog = page.locator('[data-branch-dialog]');
+  const inside = (count: string) =>
+    list(page).getByRole('list', { name: `${count} of ${HEAD}`, exact: true });
+  const original = new RegExp(`/sessions/${thread.head.hosted}`);
+  try {
+    await page.goto('/sessions');
+    await expect(row(page, HEAD)).toBeVisible({ timeout: 30_000 });
+
+    await test.step('the dialog names the copy; the new row is under its session, open', async () => {
+      await row(page, HEAD).locator('[data-session-link]').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Branch', exact: true }).click();
+      await expect(dialog.getByLabel('Name')).toHaveValue(`${HEAD} (branch)`);
+      await expect(dialog).toContainText('Files are not copied');
+      await dialog.getByLabel('First prompt (optional)').fill('Try one column');
+      await dialog.getByRole('button', { name: 'Branch', exact: true }).click();
+      await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+      await expect(page).not.toHaveURL(original);
+      const link = inside('1 branch').locator('[data-session-link]');
+      await expect(link).toHaveCount(1);
+      await expect(link).toContainText(`${HEAD} (branch)`);
+      await expect(link).toHaveAttribute('aria-current', 'page');
+      // The toast leads back to the original.
+      await expect(page.getByText(`Branched from “${HEAD}”`)).toBeVisible();
+      await page.getByRole('button', { name: 'Open original' }).click();
+      await expect(page).toHaveURL(original);
+    });
+
+    await test.step('a message’s menu, by the key and by its button: the copy ends at the message', async () => {
+      await page.goto(`/sessions/${thread.head.hosted}?pane=chat`);
+      const asked = page.locator('[data-chat-view] article', { hasText: 'Lay out the cart' });
+      await expect(asked).toBeVisible({ timeout: 30_000 });
+      await expect(
+        page.locator('[data-chat-view] article', { hasText: 'Laid out.' }),
+      ).toBeVisible();
+      await asked.focus();
+      await page.keyboard.press('Shift+F10');
+      await expect(page.getByRole('menuitem', { name: 'Branch from here' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(asked).toBeFocused();
+      await asked.hover();
+      await asked.getByRole('button', { name: 'Lay out the cart: more' }).click();
+      await page.getByRole('menuitem', { name: 'Branch from here' }).click();
+      await expect(dialog.locator('[data-branch-end]')).toHaveText('Up to: Lay out the cart');
+      await expect(dialog.locator('[data-branch-cost]')).toBeVisible();
+      await dialog.getByLabel('Name').fill('Another layout');
+      await dialog.getByRole('button', { name: 'Branch', exact: true }).click();
+      await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+      await expect(page).not.toHaveURL(original);
+      await expect(inside('2 branches')).toContainText('Another layout');
+      await page.goto(`${new URL(page.url()).pathname}?pane=chat`);
+      await expect(asked).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('[data-chat-view] article', { hasText: 'Laid out.' })).toHaveCount(
+        0,
+      );
+    });
+  } finally {
+    await thread.cleanup();
   }
 });
 

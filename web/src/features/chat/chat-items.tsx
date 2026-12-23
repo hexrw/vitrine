@@ -140,7 +140,16 @@ function Attachments({ files }: { files: ReturnType<typeof attachmentsIn>['files
   );
 }
 
-export function PromptBubble({ item, sessionId }: { item: ChatPromptItem; sessionId: string }) {
+export function PromptBubble({
+  item,
+  sessionId,
+  more = null,
+}: {
+  item: ChatPromptItem;
+  sessionId: string;
+  /** Its menu's button, beside its time. */
+  more?: ReactNode;
+}) {
   // A prompt Vitrine typed for the session's own wake-up, or to carry on after the Mac slept:
   // said for what it is, without its marker, never as the owner's.
   const wakeUp = wakeUpPrompt(item.text);
@@ -171,8 +180,15 @@ export function PromptBubble({ item, sessionId }: { item: ChatPromptItem; sessio
     >
       <Attachments files={files} />
       {item.images > 0 && <Images sessionId={sessionId} at={item.pos} count={item.images} />}
-      {item.at !== null && (
-        <span className="text-muted-foreground text-xs tabular-nums">{clock(item.at)}</span>
+      {(more || item.at !== null) && (
+        <span className="flex items-center gap-1 text-muted-foreground text-xs tabular-nums pointer-coarse:items-start">
+          {/* Taller than the time beside it. On a touch screen it reaches up over the bubble's
+              edge, not its text, and has its room below: the row clips what leaves it. */}
+          {more && (
+            <span className="-my-2 flex pointer-coarse:-mt-3.5 pointer-coarse:mb-0">{more}</span>
+          )}
+          {item.at !== null && clock(item.at)}
+        </span>
       )}
     </OwnerBubble>
   );
@@ -766,22 +782,38 @@ export function ItemRow({
   now,
   open,
   onToggle,
+  more = null,
 }: {
   item: ChatItem;
   sessionId: string;
   cwd: string | null;
   now: number;
+  /** A prompt's or a reply's menu button. */
+  more?: ReactNode;
   open?: boolean;
   onToggle?: (open: boolean) => void;
 }) {
   switch (item.kind) {
     case 'prompt':
-      return <PromptBubble item={item} sessionId={sessionId} />;
+      return <PromptBubble item={item} sessionId={sessionId} more={more} />;
     case 'text':
       return (
-        <ReplyBlock text={item.text} speaker={CHAT.claude} data-chat-text="">
-          {item.cut && <EndNote text={CHAT.cut} className="mt-1" />}
-        </ReplyBlock>
+        <>
+          <ReplyBlock
+            text={item.text}
+            speaker={CHAT.claude}
+            data-chat-text=""
+            // On a touch screen the button is always there: room for all of it beside the text.
+            className={more ? 'pointer-coarse:min-h-11 pointer-coarse:pr-12' : undefined}
+          >
+            {item.cut && <EndNote text={CHAT.cut} className="mt-1" />}
+          </ReplyBlock>
+          {more && (
+            <span className="absolute -top-0.5 right-0 flex rounded-lg pointer-coarse:top-0">
+              {more}
+            </span>
+          )}
+        </>
       );
     case 'call':
       return (

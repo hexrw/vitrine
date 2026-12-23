@@ -25,6 +25,7 @@ Most of what the board shows is read from somewhere else: Claude Code's own file
 - `extract.ts` is pure: it turns transcript lines into a delta (prompts, last message, files changed, commits, pull requests, test runs, a timeline, reports, the task list, decisions, usage, working time, the skills and slash commands used). `activity.ts` stores the delta.
 - `PARSER_VERSION` in `src/core/activity.ts` is bumped whenever extraction changes; activity stored by an older version is read again. The usage history goes and is read again with it only while the session's transcript exists; a session whose transcript is gone keeps it.
 - Each piece read also adds what the transcript spent to the usage history (`src/core/history.ts`: `usage_history`, `usage_agents`, `usage_daily`), in the same transaction. What is kept and how it is priced: [usage.md](usage.md).
+- As it first reads a session it also reads what the session was branched from, once, from the head of its transcript (`src/core/lineage.ts`; [sessions.md](sessions.md), "Threads").
 - What it stored is reported by session, so open pages reload only the sessions that changed.
 
 ## A session's prompt cache

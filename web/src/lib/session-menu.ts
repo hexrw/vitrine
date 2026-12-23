@@ -13,6 +13,7 @@ import { ROW_MENU } from './glossary-menus';
 import {
   AFTER_SLEEP,
   AUTO,
+  BRANCH,
   COMPACT_NOW,
   COPY,
   GROUPS,
@@ -64,6 +65,7 @@ export type SessionAction =
   | 'rename'
   | 'changeIcon'
   | 'newHere'
+  | 'branch'
   | 'moveToGroup'
   | 'newGroup'
   | 'leaveGroup'
@@ -274,6 +276,17 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
     },
     REMIND_ENTRY,
     { id: 'newHere', label: TERMINAL.newHere, group: 'organise' },
+    // A copy of its conversation as a session of its own; the dialog asks for its name.
+    {
+      id: 'branch',
+      label: BRANCH.action,
+      group: 'organise',
+      disabled: !ctx.daemon
+        ? ROW_MENU.noDaemon
+        : s.claudeSessionId
+          ? null
+          : ROW_MENU.noClaudeSession,
+    },
     ...groupEntries(ctx.groups),
     ctx.unseen ? { id: 'markRead', label: ROW_MENU.markRead, group: 'organise' } : null,
     {

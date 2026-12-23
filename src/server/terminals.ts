@@ -91,6 +91,7 @@ import type {
   HerdrImportResponse,
   HerdrStatusResponse,
   HostedBaseResponse,
+  HostedBranchResponse,
   HostedFoldersResponse,
   HostedPlaceResponse,
   HostedRecentFoldersResponse,
@@ -115,6 +116,7 @@ import { ACCESS_PREFIX, accessRoutes } from './access-routes.ts';
 import type { AfterSleep } from './after-sleep.ts';
 import { afterSleepRoutes } from './after-sleep-routes.ts';
 import { answerRoutes } from './answer-routes.ts';
+import { branchSession } from './branch.ts';
 import type { ChatLive } from './chat-live.ts';
 import { chatBridgeRoutes } from './chat-routes.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
@@ -1046,6 +1048,34 @@ export class TerminalBridge {
       if (!done.ok) return c.json({ error: done.why }, 409);
       const session = await call('get', { id }, opts);
       return c.json({ session: facts(session) } satisfies HostedSessionResponse);
+    });
+
+    // A copy of the conversation as a session of its own (branch.ts; docs/sessions.md, "Branch").
+    app.post(`${HOSTED_PREFIX}/:id/branch`, async (c) => {
+      const body = await jsonBody(c.req.raw);
+      const text = (key: string): string | null => {
+        const value = body[key];
+        if (value === undefined || value === null) return null;
+        if (typeof value !== 'string') throw new HostedError(`${key}: text`, 400);
+        return value;
+      };
+      const done = await branchSession(
+        {
+          db,
+          socket,
+          remote: callerOf(c).kind !== 'local',
+          own: this.#options.ownFeatures,
+        },
+        {
+          ref: c.req.param('id'),
+          at: text('at'),
+          name: text('name'),
+          prompt: text('prompt'),
+        },
+      );
+      // The original's page and row say it has a branch now.
+      this.#options.hub?.notify([done.parentId]);
+      return c.json({ ...done, session: facts(done.session) } satisfies HostedBranchResponse, 201);
     });
 
     app.delete(`${HOSTED_PREFIX}/:id`, async (c) => {
