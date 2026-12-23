@@ -47,7 +47,7 @@ An MCP server can ask you for something itself, such as a choice or a sign-in. I
 
 - Fill in the fields and press **Send**. A form Vitrine cannot show as fields takes the answer as JSON.
 - If it asks you to open an address, open the link, finish there, then press **Done**.
-- **Decline** tells the server no. **Cancel** closes the question without a yes or a no.
+- **Decline** tells the server no. **Cancel the request** closes the question: the tool is told you gave no answer. On a phone, **Later** only puts the card away; the question keeps waiting.
 
 The question waits until you answer it. If the card counts seconds down, answer before they run out: after that the question is declined by itself, and a line in the conversation says so.
 

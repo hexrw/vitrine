@@ -417,6 +417,9 @@ test('an MCP server’s question is a card: its form, no time limit, an address'
       'href',
       'https://shop.example.com/sign-in',
     );
+    await expect(
+      card.getByRole('button', { name: 'Cancel the request' }),
+    ).toHaveAccessibleDescription('The tool is told you gave no answer');
     await card.getByRole('button', { name: 'Decline' }).click();
     await expect(rows).toContainText('elicited: {"action":"decline"}');
   });
@@ -448,7 +451,13 @@ test.describe('on a phone', () => {
       await expect(sheet).toHaveCount(0);
       await line.tap();
       await expect(sheet.getByRole('textbox', { name: 'How many' })).toHaveValue('3');
-      const send = sheet.locator('[data-card-footer]').getByRole('button', { name: 'Send' });
+      const footer = sheet.locator('[data-card-footer]');
+      // Beside Later, which puts the sheet away, the button that answers says so.
+      await expect(footer.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
+      await expect(
+        footer.getByRole('button', { name: 'Cancel the request' }),
+      ).toHaveAccessibleDescription('The tool is told you gave no answer');
+      const send = footer.getByRole('button', { name: 'Send' });
       await expect(send).toBeInViewport();
       await send.tap();
       await expect(chat.locator('[data-chat-rows]')).toContainText(
