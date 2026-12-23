@@ -163,6 +163,10 @@ Checked with the real Claude Code: allow once ran the command ("Allowed by Permi
 
 In `auto` mode most calls never reach `PermissionRequest`: the classifier decides (a harmless command and `rm -rf` of a project folder both ran unasked; its refusals are `PermissionDenied` events, not installed). Questions and plan approval still come as cards.
 
+### A session through the Agent SDK
+
+For a hosted session with no terminal ([sessions.md](sessions.md#sessions-through-the-agent-sdk-groundwork)), `src/server/sdk-live.ts` makes the same live state and held requests from the SDK's messages: text as it streams, then the finished message in its place with the transcript's `uuid`; each tool call from the moment Claude starts writing it; thinking, compacting, retries, plan limits and errors. A request of `canUseTool` has no time limit, and several can wait at once (the oldest shows), since each holds its call until answered. Its Always offers only what the SDK suggests, and every allow sends the call's input back. The module is pure and nothing uses it yet. The hooks of such a session fire too, so the intake answers its `PermissionRequest` at once with an empty body (a decision there would race `canUseTool`) and ignores its `MessageDisplay`. Tests: `tests/sdk-live.test.ts`.
+
 ## Accepting prompts by itself
 
 So a session nobody watches does not stand still, the server can answer a held permission request itself with Allow once (`{ behavior: "allow" }`, never an Always rule). Off by default: Settings, Permission prompts (`src/core/auto-accept.ts`, `src/shared/never-accept.ts`).
@@ -314,6 +318,7 @@ Once, after a release, `/status` sent from the chat left the page "Idle" with no
 |---|---|
 | `src/core/conversation.ts` | The transcript as items, the cursor, older pages, a subagent's items, images |
 | `src/server/chat-live.ts` | Lines as drawn, the held requests and their decisions |
+| `src/server/sdk-live.ts` | The same from the Agent SDK's messages, for a session with no terminal; not used yet |
 | `src/server/chat-routes.ts` | The reads, the hooks' intake, the bridge's writes |
 | `src/hooks/chat-hooks.ts` | The `http` hooks in `settings.json`, the hook secret |
 | `src/shared/chat.ts` | Which drawn messages the transcript does not hold yet |

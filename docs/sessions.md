@@ -191,6 +191,19 @@ How Claude Code starts for a session, beyond its folder, first prompt and model:
 
 Tests: `tests/start-options.test.ts` (the registry, the arguments, the checks, the rules), `tests/start-options-daemon.test.ts` (the daemon with the fake claude), `tests/start-options-routes.test.ts` (the create route and the endpoint), `tests/session-cli.test.ts` (the flags), `tests/model.test.ts` (migration 48), `web/src/lib/start-options.test.ts`, and a case each in `tests/e2e/new-session.e2e.ts` and `tests/e2e/settings.e2e.ts`.
 
+## Sessions through the Agent SDK (groundwork)
+
+A second kind of hosted session is prepared: Claude Code run through the Agent SDK, with no terminal, worked with in the chat. The session daemon does not run it yet, so no session can be of this kind; what is there is what the rest will use.
+
+- **Stored** as `hosted_sessions.backing`: `terminal`, or `chat` for this kind. The column is as old as the table, and nothing writes `chat`. The fields such a session adds to the contract (`HostedSession.sdk`, `CreateParams.backing`, the chat's `source` and `sdk`) are optional and absent today.
+- **Settings**, Sessions: `sdkSessions` (off) offers the kind, and `startBacking` (`terminal`) is what a new session runs in unless chosen otherwise. Both are Mac-only and `helper: 'never'`, as the start options' defaults are. `startBacking` is only told to the dialog; no start reads it.
+- **The refusal.** `POST /api/hosted-sessions` takes `backing`. `chat` is refused (409) in words: that `sdkSessions` is off; that this build's daemon cannot run the kind (its `FEATURES` lack `sdk`, so a restart would not help); or, in a build whose daemon can, the restart words while the running one is older (`backingRefusal` in `src/daemon/protocol.ts`). `GET /api/hosted-sessions/start-options` says the same as `sdk: { applies, why, startBacking }`.
+- **The dialog.** With `sdkSessions` on, the Start options part starts with a row, Runs in: A terminal, or The Agent SDK, disabled with the reason under the row while it does not apply (`backingRow` in `web/src/lib/start-options.ts`). With it off there is no row.
+- **The SDK's options** for such a session come from one pure function, `src/core/agent/session-options.ts`, that nothing calls yet. The session loads what `claude` in a terminal loads (the user's, the project's and the local settings, CLAUDE.md, skills, plugins, MCP servers); the environment is the child's whole environment, `$VITRINE_TERMINAL` included; the permission mode is always named (`manual` is the SDK's `default`), since Claude Code would otherwise pick one that may not ask. `bypassPermissions` is refused.
+- **The chat's side** is in [chat.md](chat.md#a-session-through-the-agent-sdk).
+
+Tests: `tests/session-options.test.ts`, and cases in `tests/start-options.test.ts` (the refusal, the settings), `tests/start-options-routes.test.ts` (the create, the endpoint) and `web/src/lib/start-options.test.ts` (the row).
+
 ## The folder trust dialog
 
 Claude Code asks whether to trust a folder it has not seen. Claude Code 2.1 lists "No, exit" first and chooses it, without numbers; older versions listed "1. Yes, proceed" first. The question's words change between versions: "Do you trust the files in this folder?", then 2.1's "Is this a project you created or one you trust?", then 2.1.353's "Trust this folder?" (options "No, exit" and "Yes, I trust this folder", No chosen). `readTrustDialog` (`src/core/hosted.ts`) recognises the dialog only by its own words and options: one of the known questions, or a line of its own that starts with a letter, ends with its question mark and speaks of trusting a folder, project or files; below it exactly one pointer, exactly one Yes and exactly one No. A prompt or a reply in a conversation (`>`, `●`) never counts as the question. It is read only while Claude has no status of its own, because Claude writes none while the dialog shows.
