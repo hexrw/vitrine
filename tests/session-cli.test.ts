@@ -753,6 +753,7 @@ describe('vitrine session on one through the Agent SDK, on its fake daemon', () 
     const made = createHosted(db, {
       cwd: folder('kinds-term'),
       title: 'kinds-term',
+      state: 'exited',
       origin: 'new',
     });
     // From the records, which hold both kinds: the fake daemon knows its own sessions only.
