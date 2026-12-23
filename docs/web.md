@@ -184,7 +184,7 @@ A session has three views in one switch: **Overview · Chat · Terminal** (`feat
 
 - On the Sessions page the switch offers Overview once the hosted session's Claude session is known; picking it, or V (`terminals.overview`, also on the menu's Open elsewhere: Its session page), opens `/s/<id>`.
 - On the Overview the same switch sits in the header's row (`features/session/session-views.tsx`, "The header"); Chat or Terminal opens `/sessions/<hosted id>?pane=chat` or `terminal`, and T (`session.chat`) opens the one this browser showed last. The palette offers Show the chat and Show the terminal.
-- A session Vitrine does not host has only the Overview: no switch, and its Terminal section says where it runs or offers Resume in Vitrine. A hosted session has no Terminal section; the switch's Terminal is its terminal.
+- A session Vitrine does not host has only the Overview: no switch, and its Terminal section says where it runs and what can be done with it, with Continue in Vitrine ([sessions.md](sessions.md#running-elsewhere)). A hosted session has no Terminal section; the switch's Terminal is its terminal.
 
 A session through the Agent SDK has no Terminal among them (next section).
 

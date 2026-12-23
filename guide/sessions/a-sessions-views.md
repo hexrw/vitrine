@@ -18,7 +18,7 @@ Chat and Terminal are two views of the same running Claude Code: switching never
 
 A session that runs through the Agent SDK has no Terminal view ([Run a session without a terminal](run-without-a-terminal.md)).
 
-A session Vitrine does not run has only its Overview, with **Resume in Vitrine** to run it here.
+A session Vitrine does not run has only its Overview, with **Continue in Vitrine** to go on with it here once it has ended where it ran ([What you can do with a session, by where it runs](resume-a-session.md)).
 
 Under the facts at the top of the Overview, a branch says **Branched from** and the session it was copied from, and a session with branches lists them under **Branches** ([Threads](the-sessions-page.md)).
 

@@ -26,6 +26,7 @@ The Sessions page lists the sessions Vitrine runs on the left and shows the open
 - A ring for its prompt cache: blue while alive, orange in its last ten minutes, red in its last three, dashed grey once expired. While it is alive the next prompt is cheap; after, the whole conversation is read again at full price. Hover it for the time left.
 - How full its context is, and a dot for what happened since you last looked.
 - **Running elsewhere: close it there first** when its Claude Code runs in another terminal.
+- On a phone, what you can do with a session that is not running here: a message wakes it or brings it back, or you can read and answer it ([by where it runs](resume-a-session.md)).
 
 ## Threads: a session and its branches
 

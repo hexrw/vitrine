@@ -355,7 +355,7 @@ Once, after a release, `/status` sent from the chat left the page "Idle" with no
 ## What this route cannot do
 
 - Token by token text: lines come as Claude Code draws them, often a paragraph at a time. Thinking is not shown while it runs.
-- Start a turn in a session Vitrine does not run: its chat reads, streams and answers cards, but cannot type. Run it in Vitrine (New session, Resume) to write to it.
+- Start a turn in a session Vitrine does not run: its chat reads, streams and answers cards, but cannot type; the box's place says why (`features/chat/cannot-type.tsx`). Once it has ended there, Continue in Vitrine runs it here to write to it.
 - After `/clear` the view follows the session's new transcript; what came before is in the previous one.
 
 ## Files and tests
