@@ -3,13 +3,13 @@ import { BACKINGS } from '@shared/start-options';
 import type { HostedSession } from '@shared/types';
 import { TERMINAL } from './glossary-terminal';
 import {
-  anyThroughSdk,
   continueCommand,
   kindMark,
   kindOffer,
   noTerminal,
   paneOf,
   runsInLine,
+  sdkSessionIds,
   throughSdk,
 } from './session-kind';
 import { viewEntries } from './session-views';
@@ -89,15 +89,14 @@ describe('where the kind shows', () => {
     expect(line).toContain(BACKINGS.find((b) => b.value === 'chat')?.label ?? '?');
   });
 
-  test('a card has the mark when one of its sessions runs through it', () => {
-    const all = [
-      session({ claudeSessionId: 'c1' }),
-      session({ claudeSessionId: 'c2', backing: 'terminal' }),
-      session({ claudeSessionId: null }),
-    ];
-    expect(anyThroughSdk(all, ['c2', 'c1'])).toBe(true);
-    expect(anyThroughSdk(all, ['c2'])).toBe(false);
-    expect(anyThroughSdk(all, [])).toBe(false);
-    expect(anyThroughSdk([], ['c1'])).toBe(false);
+  test('the board’s cards find theirs by its Claude session, once that is known', () => {
+    expect(
+      sdkSessionIds([
+        session({ claudeSessionId: 'c1' }),
+        session({ claudeSessionId: 'c2', backing: 'terminal' }),
+        session({ claudeSessionId: null }),
+      ]),
+    ).toEqual(['c1']);
+    expect(sdkSessionIds([])).toEqual([]);
   });
 });

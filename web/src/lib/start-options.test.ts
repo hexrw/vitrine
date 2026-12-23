@@ -4,6 +4,7 @@ import {
   EFFORT_OPTION,
   PERMISSION_OPTION,
   RESTART_FIRST,
+  SDK_NOT_TRUSTED,
   SDK_OFF,
 } from '@shared/start-options';
 import type { StartOptionsResponse } from '@shared/types';
@@ -11,6 +12,7 @@ import {
   backingRequest,
   backingRow,
   choiceValue,
+  kindRefusal,
   sameStart,
   sessionStartBadge,
   startNote,
@@ -96,6 +98,20 @@ describe('the Runs in row', () => {
     expect(backingRow(null, true, { ...plain, sdk: { applies: true } })?.value).toBe('terminal');
     // No row: the setting is off, or an older server that may not know the word.
     expect(backingRequest(null)).toEqual({});
+  });
+});
+
+describe('a create refused for its kind', () => {
+  test('the server’s words, for the row; any other refusal is the dialog’s', () => {
+    for (const message of [SDK_NOT_TRUSTED, SDK_OFF]) {
+      expect(kindRefusal({ status: 409, message })).toBe(message);
+      expect(kindRefusal({ status: 500, message })).toBeNull();
+    }
+    expect(kindRefusal({ status: 409, message: RESTART_FIRST })).toBeNull();
+    expect(kindRefusal({ status: 409, message: 'It runs in another terminal.' })).toBeNull();
+    // No answer at all: an error without a status.
+    expect(kindRefusal(new Error(SDK_OFF))).toBeNull();
+    expect(kindRefusal(null)).toBeNull();
   });
 });
 

@@ -42,6 +42,7 @@ import { BrowserBadge } from '@/components/browser-badge';
 import { CacheMark } from '@/components/cache-mark';
 import { HeavyMark } from '@/components/heavy-mark';
 import { IconMark } from '@/components/icon-mark';
+import { KindMark } from '@/components/kind-mark';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { RoutineMark } from '@/components/routine-mark';
 import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-menu';
@@ -996,6 +997,7 @@ function Row({
                 <AnswersMark count={session.answersWaiting} />
                 <WakeUpMark session={session} now={now} />
                 <RoutineMark routine={session.routine} />
+                <KindMark session={session} />
                 <SlotRowMark role={slot} />
                 <StateMarks sessionId={running ? session.claudeSessionId : null} />
                 <HeavyMark heavy={session.heavy} />

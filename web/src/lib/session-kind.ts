@@ -78,12 +78,11 @@ export function continueCommand(
   return s.claudeSessionId ? resumeCommand({ id: s.claudeSessionId, cwd: s.cwd }) : null;
 }
 
-/** Of a card's sessions, whether one runs through the Agent SDK (the board's cards). */
-export const anyThroughSdk = (
+/**
+ * The Claude sessions that run through the Agent SDK, for the board's cards, which are Claude
+ * sessions. A list, so the same one read again draws no card again.
+ */
+export const sdkSessionIds = (
   sessions: readonly Pick<HostedSession, 'backing' | 'claudeSessionId'>[],
-  claudeSessionIds: readonly string[],
-): boolean =>
-  sessions.some(
-    (s) =>
-      throughSdk(s) && s.claudeSessionId !== null && claudeSessionIds.includes(s.claudeSessionId),
-  );
+): string[] =>
+  sessions.flatMap((s) => (throughSdk(s) && s.claudeSessionId ? [s.claudeSessionId] : []));

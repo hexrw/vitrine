@@ -88,6 +88,14 @@ export function backingRow(
 export const backingRequest = (row: BackingRow | null): { backing?: HostedBacking } =>
   row ? { backing: row.value } : {};
 
+/**
+ * The server's words when it refused a create for its kind (an untrusted folder, Bypass
+ * permissions), to show under the Runs in row; null for any other refusal, which the dialog says
+ * at its end. Every one of those names the Agent SDK, and none of the others does.
+ */
+export const kindRefusal = (error: { status?: number; message: string } | null): string | null =>
+  error?.status === 409 && error.message.includes('Agent SDK') ? error.message : null;
+
 /** The record with one option set; Claude Code's own default (or no folder) leaves it out. */
 export function withStartOption(
   record: HostedStartOptions,

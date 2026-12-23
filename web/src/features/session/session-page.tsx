@@ -4,6 +4,7 @@ import { ApiError } from '@/api/client';
 import { useMarkViewed } from '@/api/item-mutations';
 import { activityQuery } from '@/api/page-queries';
 import { boardQuery, sessionQuery } from '@/api/queries';
+import { KindLine } from '@/components/kind-mark';
 import { PageFrame } from '@/components/page-frame';
 import { StartOptionsLine } from '@/components/start-badge';
 import { StatusDot } from '@/components/status-dot';
@@ -195,6 +196,7 @@ export function SessionPage({ id }: { id: string }) {
               todo={todo}
             />
             {/* How Vitrine started it (its start options), under its folder. */}
+            {hosted && <KindLine session={hosted} className="mt-3 px-1" />}
             {hosted && <StartOptionsLine options={hosted.startOptions} className="mt-3 px-1" />}
             {/* Hosted, its terminal is the bar's Terminal view; otherwise where it runs, or Resume. */}
             {!hosted && <SessionTerminal session={session} liveWhere={data.liveWhere} />}
