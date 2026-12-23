@@ -117,6 +117,8 @@ export const CHAT = {
     mode: (mode: string) => `Mode: ${mode}`,
     model: (model: string) => `Model: ${model}`,
     interrupt: 'Interrupted',
+    /** After a limit's line of a session through the Agent SDK. */
+    resets: (when: string) => `resets ${when}`,
   },
   /** A tool call, opened. */
   call: {

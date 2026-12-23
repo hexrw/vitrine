@@ -6,6 +6,7 @@ import { unlanded, withoutPasteMarks } from '@shared/chat';
 import type {
   ChatCallItem,
   ChatItem,
+  ChatLiveLine,
   ChatLiveMessage,
   ChatPromptItem,
   ChatResultItem,
@@ -110,7 +111,9 @@ export function addOlder(held: HeldConversation, older: ConversationResponse): H
 export type ChatRow =
   | { kind: 'item'; key: string; item: ChatItem }
   | { kind: 'live'; key: string; message: ChatLiveMessage }
-  | { kind: 'sent'; key: string; sent: SentPrompt };
+  | { kind: 'sent'; key: string; sent: SentPrompt }
+  /** What a session through the Agent SDK says beside its messages (lib/chat-lines.ts). */
+  | { kind: 'line'; key: string; line: ChatLiveLine };
 
 /**
  * What the view draws, in order: the transcript's items, then the prompts sent from here that it

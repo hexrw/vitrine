@@ -41,6 +41,7 @@ import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { cardState } from '@/lib/chat-cards';
+import { withLines } from '@/lib/chat-lines';
 import { outsideQueue, queueView, type Withdrawal, withoutWithdrawn } from '@/lib/chat-queue';
 import { chatStrips } from '@/lib/chat-strips';
 import {
@@ -67,7 +68,7 @@ import { InFlight, newSendId, promptSendKey } from '@/lib/send-once';
 import { kindOffer } from '@/lib/session-kind';
 import { cn } from '@/lib/utils';
 import { ChatFind } from './chat-find';
-import { ItemRow, SentBubble } from './chat-items';
+import { ItemRow, SentBubble, SystemLine } from './chat-items';
 import { ChatQuestions } from './chat-questions';
 import { HooksNote } from './hooks-note';
 import { NextPrompt } from './next-prompt';
@@ -218,7 +219,10 @@ export default function ChatView({
   // Through the Agent SDK, what waits for Claude to read it: above the box, not here too.
   const [withdrawals, setWithdrawals] = useState<Record<string, Withdrawal>>({});
   const queue = kind.sendNow && hosted ? queueView(live?.sdk, withdrawals) : null;
-  const rows = chatRows(held, live?.messages ?? [], outsideQueue(sent, queue), { now, busy });
+  const rows = withLines(
+    chatRows(held, live?.messages ?? [], outsideQueue(sent, queue), { now, busy }),
+    live?.sdk?.lines,
+  );
   // What runs for the session now (the Activity panel's State, the same query): above the box.
   const calls = useSessionCalls(active ? sessionId : null);
   const strips = chatStrips(calls.data?.state ?? null);
@@ -690,6 +694,8 @@ export default function ChatView({
                       onRetry={() => send(row.sent.text, row.sent)}
                       onDismiss={() => setSent((list) => list.filter((s) => s.id !== row.sent.id))}
                     />
+                  ) : row.kind === 'line' ? (
+                    <SystemLine line={row.line} now={now} />
                   ) : null}
                 </article>
               </li>
