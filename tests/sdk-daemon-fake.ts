@@ -102,6 +102,8 @@ export class SdkDaemonFake {
   startedAt = 1;
   /** What `read` answers: the last reply it still knows. */
   said = 'Its last reply.';
+  /** What `read` says a terminal's input box holds unsent. */
+  draft: string | null = null;
   /** Methods answered as an older daemon does. */
   readonly unknown = new Set<string>();
   /** Why a call is answered `ok: false` (`prompt`: refused with 409), by method. */
@@ -328,7 +330,7 @@ export class SdkDaemonFake {
         }
         return { sent: 1 };
       case 'read':
-        return { text: this.said, cols: 80, rows: 24, state: s.session.state, draft: null };
+        return { text: this.said, cols: 80, rows: 24, state: s.session.state, draft: this.draft };
       case 'sdkPending':
         return { requests: s.held, seq: s.seq, state: s.state };
       case 'sdkSince': {

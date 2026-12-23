@@ -7,7 +7,7 @@
 
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import { sessionTitle } from '../shared/session-title.ts';
-import type { HostedSession, ThreadSession } from '../shared/types.ts';
+import type { HostedSession, RewoundSession, ThreadSession } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import { givenTitles } from './given-titles.ts';
 import { readLineage } from './lineage.ts';
@@ -146,6 +146,56 @@ export function threadOf(db: Db, sessionId: string): Thread | null {
   return branches.length > 0 ? { rootId, branches } : null;
 }
 
+// ----------------------------------------------------------------------------- rewinds
+
+/** Which sessions a rewind left behind, and which went on in their place. */
+interface Rewinds {
+  /**
+   * The rewinds that led to this session, the newest first, and the session they began from: this
+   * one when it was never rewound.
+   */
+  before: (id: string) => { links: SessionLink[]; first: string };
+  /** The session that goes on in this one's place now: itself when none does. */
+  now: (id: string) => string;
+}
+
+/** Read whole: there are few, and every list of sessions asks. */
+function rewinds(db: Db): Rewinds {
+  const made = new Map<string, SessionLink>();
+  const next = new Map<string, string>();
+  for (const link of db
+    .select()
+    .from(t.sessionLinks)
+    .where(eq(t.sessionLinks.kind, 'rewind'))
+    .orderBy(asc(t.sessionLinks.createdAt), asc(t.sessionLinks.sessionId))
+    .all()) {
+    made.set(link.sessionId, link);
+    next.set(link.parentId, link.sessionId);
+  }
+  return {
+    before: (id) => {
+      const links: SessionLink[] = [];
+      const seen = new Set([id]);
+      let first = id;
+      for (let link = made.get(id); link && !seen.has(link.parentId); link = made.get(first)) {
+        links.push(link);
+        first = link.parentId;
+        seen.add(first);
+      }
+      return { links, first };
+    },
+    now: (id) => {
+      const seen = new Set([id]);
+      let at = id;
+      for (let on = next.get(at); on && !seen.has(on); on = next.get(at)) {
+        seen.add(on);
+        at = on;
+      }
+      return at;
+    },
+  };
+}
+
 // ------------------------------------------------------------- reading a transcript's head
 
 /** Whether the session's transcript was read for a link to the end of what it can say. */
@@ -238,50 +288,84 @@ function named(db: Db, ids: readonly string[]): Map<string, ThreadSession> {
   return out;
 }
 
-/** What a session's page says of its thread: what it was branched from, and its branches. */
+/** What a session's page says of its thread: what it was branched from, its branches, its rewinds. */
 export function threadFacts(
   db: Db,
   sessionId: string,
-): { branchOf: ThreadSession | null; branches: ThreadSession[] } {
-  const link = parentOf(db, sessionId);
-  const branches = branchesOf(db, sessionId);
+): {
+  branchOf: ThreadSession | null;
+  branches: ThreadSession[];
+  rewoundFrom?: RewoundSession[];
+  rewoundTo?: RewoundSession;
+} {
+  const own = parentOf(db, sessionId);
+  const link = own?.kind === 'rewind' ? null : own;
+  const made = branchesOf(db, sessionId);
+  const branches = made.filter((branch) => branch.kind !== 'rewind');
+  const on = made.findLast((branch) => branch.kind === 'rewind');
+  const before = own?.kind === 'rewind' ? rewinds(db).before(sessionId).links : [];
   const known = named(db, [
     ...(link ? [link.parentId] : []),
+    ...(on ? [on.sessionId] : []),
+    ...before.map((r) => r.parentId),
     ...branches.map((branch) => branch.sessionId),
   ]);
+  const session = (id: string): ThreadSession => known.get(id) ?? { id, title: null };
   return {
-    branchOf: link ? (known.get(link.parentId) ?? { id: link.parentId, title: null }) : null,
+    branchOf: link ? session(link.parentId) : null,
     branches: branches.flatMap((branch) => known.get(branch.sessionId) ?? []),
+    ...(before.length > 0
+      ? { rewoundFrom: before.map((r) => ({ ...session(r.parentId), at: r.createdAt })) }
+      : {}),
+    ...(on ? { rewoundTo: { ...session(on.sessionId), at: on.createdAt } } : {}),
   };
 }
 
-/** The sessions with the link of those that are branches (HostedSession.parentId and after). */
+/**
+ * The sessions with the link of those that are branches (HostedSession.parentId and after). One
+ * that goes on after a rewind stands in the place of the session it left behind: it is branched
+ * from what that one was, and that one's branches are its own.
+ */
 export function withThreads<S extends HostedSession>(db: Db, sessions: readonly S[]): S[] {
   const ids = sessions.map((s) => s.claudeSessionId).filter((id): id is string => !!id);
+  if (ids.length === 0) return [...sessions];
+  const rewound = rewinds(db);
+  const past = new Map(ids.map((id) => [id, rewound.before(id)]));
+  const firsts = [...past.values()].map((p) => p.first);
   const links = new Map(
-    (ids.length === 0
-      ? []
-      : db
-          .select()
-          .from(t.sessionLinks)
-          .where(and(inArray(t.sessionLinks.sessionId, ids), copied))
-          .all()
-    ).map((link) => [link.sessionId, link]),
+    db
+      .select()
+      .from(t.sessionLinks)
+      .where(and(inArray(t.sessionLinks.sessionId, firsts), copied))
+      .all()
+      .map((link) => [link.sessionId, link]),
   );
-  if (links.size === 0) return [...sessions];
-  const known = named(
-    db,
-    [...links.values()].map((link) => link.parentId),
-  );
+  const before = [...past.values()].flatMap((p) => p.links.map((link) => link.parentId));
+  if (links.size === 0 && before.length === 0) return [...sessions];
+  const known = named(db, [
+    ...[...links.values()].map((link) => rewound.now(link.parentId)),
+    ...before,
+  ]);
+  const session = (id: string): ThreadSession => known.get(id) ?? { id, title: null };
   return sessions.map((s) => {
-    const link = s.claudeSessionId ? links.get(s.claudeSessionId) : undefined;
-    if (!link) return s;
+    const was = s.claudeSessionId ? past.get(s.claudeSessionId) : undefined;
+    if (!was) return s;
+    const link = links.get(was.first);
+    if (!link && was.links.length === 0) return s;
+    const parentId = link ? rewound.now(link.parentId) : null;
     return {
       ...s,
-      parentId: link.parentId,
-      branchOf: known.get(link.parentId) ?? { id: link.parentId, title: null },
-      threadRoot: link.rootId,
-      branchedAt: link.createdAt,
+      ...(link && parentId
+        ? {
+            parentId,
+            branchOf: session(parentId),
+            threadRoot: rewound.now(link.rootId),
+            branchedAt: link.createdAt,
+          }
+        : {}),
+      ...(was.links.length > 0
+        ? { rewoundFrom: was.links.map((r) => ({ ...session(r.parentId), at: r.createdAt })) }
+        : {}),
     };
   });
 }

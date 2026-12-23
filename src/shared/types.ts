@@ -1516,6 +1516,10 @@ export interface SessionResponse {
   branchOf?: ThreadSession | null;
   /** The sessions branched from it that Vitrine has, in the order they were made. */
   branches?: ThreadSession[];
+  /** The sessions it went on from by Rewind to here, the newest first; absent when there is none. */
+  rewoundFrom?: RewoundSession[];
+  /** The session that went on in its place after a rewind; absent when none did. */
+  rewoundTo?: RewoundSession;
 }
 
 /**
@@ -4460,6 +4464,11 @@ export interface ThreadSession {
   title: string | null;
 }
 
+/** A session of a rewind (docs/sessions.md, "Rewind to here"), and when it was. */
+export interface RewoundSession extends ThreadSession {
+  at: number;
+}
+
 export interface HostedSession {
   id: string;
   title: string | null;
@@ -4625,6 +4634,8 @@ export interface HostedSession {
   threadRoot?: string | null;
   /** When it was branched, as near as is known. */
   branchedAt?: number | null;
+  /** The sessions it went on from by Rewind to here, kept as they were, the newest first. */
+  rewoundFrom?: RewoundSession[];
   /**
    * The start options it was made with (src/shared/start-options.ts), applied at each start of
    * its terminal: only those other than Claude Code's own default; null or absent when none (and
@@ -5055,6 +5066,34 @@ export interface HostedBranchResponse {
   /** The original was in the middle of a turn, so the copy ends at its last finished reply. */
   cut: boolean;
 }
+
+/**
+ * POST /api/hosted-sessions/:id/rewind: the session goes on from just before one of the owner's
+ * prompts, in a copy of its conversation that ends there; the conversation as it was is kept as a
+ * session of its own. Files stay as they are. Refused in words (409) while Claude works or waits
+ * on the owner, while the terminal's input box holds unsent text, and for a first prompt.
+ */
+export interface HostedRewindRequest {
+  /** The prompt: its transcript line's id. */
+  at: string;
+}
+
+export interface HostedRewindResponse {
+  session: HostedSession;
+  /** The Claude session as it was before. */
+  parentId: string;
+  /** The message the copy ends at. */
+  at: string;
+  /** The prompt as it was typed, for the box. */
+  prompt: string;
+  /** Images it held: they stay in the session before. */
+  images: number;
+}
+
+/**
+ * POST /api/hosted-sessions/:id/restore-files: types /rewind into a running session's terminal,
+ * where Claude Code's own menu restores files; refused as a rewind is. Answers HostedSessionResponse.
+ */
 
 /** POST /api/hosted-sessions/archive: archive (or bring back) hosted sessions by id. */
 export interface HostedArchiveRequest {

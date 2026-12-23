@@ -368,6 +368,78 @@ describe('what pages show', () => {
     });
   });
 
+  test('after a rewind the copy stands in the place of the session before it', async () => {
+    const [root, was, first, now, branch] = [sid(), sid(), sid(), sid(), sid()];
+    for (const [id, name] of [
+      [root, 'Cart'],
+      [was, 'Cart prices'],
+      [first, 'Cart prices'],
+      [now, 'Cart prices'],
+      [branch, 'The other layout'],
+    ] as const) {
+      store.ensureSession(db, id, { cwd: CWD, name });
+    }
+    const link = { learned: 'vitrine', kind: 'rewind' } as const;
+    recordLink(db, { sessionId: was, parentId: root, learned: 'vitrine', createdAt: 1 });
+    recordLink(db, { sessionId: branch, parentId: was, learned: 'vitrine', createdAt: 2 });
+    recordLink(db, { ...link, sessionId: first, parentId: was, createdAt: 3 });
+    recordLink(db, { ...link, sessionId: now, parentId: first, createdAt: 4 });
+    const rows = [hosted(now, 'Cart prices'), hosted(branch, 'The other layout')];
+    const [a, b] = withBoardFacts(
+      db,
+      rows.map((r) => toHosted(r)),
+      1000,
+      () => new Map(),
+    );
+    // It is a branch of what the session before it was, and that one's branches are its own.
+    expect(a).toMatchObject({
+      parentId: root,
+      branchedAt: 1,
+      rewoundFrom: [
+        { id: first, title: 'Cart prices', at: 4 },
+        { id: was, title: 'Cart prices', at: 3 },
+      ],
+    });
+    expect(b).toMatchObject({ parentId: now, branchOf: { id: now, title: 'Cart prices' } });
+    expect(b).not.toHaveProperty('rewoundFrom');
+
+    // On the pages: where it went on, and what it was before.
+    expect(threadFacts(db, was)).toEqual({
+      branchOf: { id: root, title: 'Cart' },
+      branches: [{ id: branch, title: 'The other layout' }],
+      rewoundTo: { id: first, title: 'Cart prices', at: 3 },
+    });
+    expect(threadFacts(db, now)).toEqual({
+      branchOf: null,
+      branches: [],
+      rewoundFrom: [
+        { id: first, title: 'Cart prices', at: 4 },
+        { id: was, title: 'Cart prices', at: 3 },
+      ],
+    });
+  });
+
+  test('a session rewound from the first of its thread heads the thread', () => {
+    const [head, branch, now] = [sid(), sid(), sid()];
+    recordLink(db, { sessionId: branch, parentId: head, learned: 'vitrine', createdAt: 1 });
+    recordLink(db, {
+      sessionId: now,
+      parentId: head,
+      kind: 'rewind',
+      learned: 'vitrine',
+      createdAt: 2,
+    });
+    const rows = [hosted(now, 'Cart prices'), hosted(branch, 'The other layout')];
+    const [a, b] = withBoardFacts(
+      db,
+      rows.map((r) => toHosted(r)),
+      1000,
+      () => new Map(),
+    );
+    expect(a).not.toHaveProperty('parentId');
+    expect(b).toMatchObject({ parentId: now, threadRoot: now });
+  });
+
   test('a parent removed for good stays named by its id, a removed branch is gone', () => {
     const [head, branch] = [sid(), sid()];
     for (const id of [head, branch]) {
