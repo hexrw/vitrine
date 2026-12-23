@@ -140,8 +140,12 @@ function withFollowed(live: Map<string, LiveRecord>): Map<string, LiveRecord> {
         waitingFor,
         ...times,
       });
-    } else if (file.pid === own.pid && (status !== 'idle' || file.status === 'waiting')) {
-      // Idle: the file may know of background work, which holds no turn open.
+    } else if (
+      file.pid === own.pid &&
+      (status !== 'idle' || file.status === 'waiting' || file.status === null)
+    ) {
+      // Idle: the file may know of background work, which holds no turn open. One that names no
+      // status would read as busy for as long as the session runs.
       live.set(id, { ...file, status, waitingFor, statusAt });
     }
   }

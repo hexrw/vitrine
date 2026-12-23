@@ -4,12 +4,19 @@
 // the caps (at once, per 10 minutes, the day's and the wake-up's spend), a gap after the Mac slept
 // or the server was down, many due at once, a restart keeping its entries, the owner's touch ending a
 // run and the chain, sleeping a session for its wake-up, fresh, the owner's Wake now and Cancel.
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+// The same for a session through the Agent SDK, on its fake daemon: never a call for a screen.
+import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
-import { createHosted, getHosted, type HostedRow, toHosted } from '../src/core/hosted.ts';
+import {
+  createHosted,
+  getHosted,
+  type HostedRow,
+  toHosted,
+  updateHosted,
+} from '../src/core/hosted.ts';
 import { archive } from '../src/core/lifecycle.ts';
 import { MINUTE, type WakePayload } from '../src/core/schedule.ts';
 import {
@@ -24,9 +31,10 @@ import {
 import { setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
 import type { CreateParams } from '../src/daemon/protocol.ts';
-import { Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
+import { daemonCalls, Scheduler, type SchedulerDaemon } from '../src/server/scheduler.ts';
 import { RESTART_FIRST } from '../src/shared/start-options.ts';
-import type { HostedSession } from '../src/shared/types.ts';
+import type { HostedSession, SdkState } from '../src/shared/types.ts';
+import { FAKE_WAITS, heldRequest, SdkDaemonFake } from './sdk-daemon-fake.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-scheduler-'));
 process.env.VITRINE_HOME = HOME;
@@ -129,7 +137,7 @@ let live: Map<
 let notified = 0;
 
 let indexed: string[] = [];
-const scheduler = () =>
+const scheduler = (on: SchedulerDaemon = daemon) =>
   new Scheduler({
     index: (sid) => {
       indexed.push(sid);
@@ -138,7 +146,7 @@ const scheduler = () =>
     notify: () => {
       notified++;
     },
-    daemon,
+    daemon: on,
     now: () => clock.now,
     spend: (sid) => spend.get(sid) ?? 0,
     live: () => live as never,
@@ -625,6 +633,114 @@ describe('sleeping for a wake-up, the owner’s touch, fresh, notify', () => {
       cancelledBy: 'owner',
     });
     expect(await s.wakeNow(w.id)).toEqual({ refused: 'no such wake-up pending' });
+  });
+});
+
+describe('a session through the Agent SDK, on its fake daemon', () => {
+  let sdk: SdkDaemonFake;
+  let made = 0;
+  beforeEach(() => {
+    sdk = new SdkDaemonFake(join(HOME, `sdk-${++made}.sock`));
+  });
+  afterEach(() => {
+    sdk.stop();
+    expect(sdk.screenCalls()).toEqual([]);
+  });
+  const onSdk = () => scheduler(daemonCalls(sdk.socket));
+
+  function sdkHosted(
+    state: 'running' | 'sleeping' = 'running',
+    now: Partial<SdkState> = {},
+  ): HostedRow {
+    const row = updateHosted(db, hosted(state).id, { backing: 'chat' }) as HostedRow;
+    sdk.add(row, now);
+    return row;
+  }
+
+  test('idle: its note as one message, marked, its run recorded', async () => {
+    const row = sdkHosted();
+    const w = wake(row, T0 + 1000);
+    clock.now = T0 + 15_000;
+    const s = onSdk();
+    expect((await tick(s)).fired).toEqual([w.id]);
+    clock.now += 15_000;
+    await tick(s);
+    expect(sdk.prompts(row.id)).toHaveLength(1);
+    expect(sdk.prompts(row.id)[0]).toStartWith(`[Vitrine wake-up ${w.id} · asked by this session`);
+    expect(getSchedule(db, w.id)).toMatchObject({ state: 'done' });
+    expect(openRuns(db)).toHaveLength(1);
+  });
+
+  test('asleep: woken by the prompt itself', async () => {
+    const row = sdkHosted('sleeping');
+    const w = wake(row, T0 + 1000);
+    clock.now = T0 + 15_000;
+    expect((await tick(onSdk())).fired).toEqual([w.id]);
+    expect(sdk.prompts(row.id)).toHaveLength(1);
+    expect(sdk.sessions.get(row.id)?.session.state).toBe('running');
+  });
+
+  test('a turn runs: waited for; a request held: queued at once, never prompted, no notice', async () => {
+    const working = sdkHosted('running', { turn: true });
+    const asking = sdkHosted('running', { turn: true });
+    sdk.hold(asking.id, heldRequest({ requestId: 'req-1' }));
+    const a = wake(working, T0 + 1000);
+    const b = wake(asking, T0 + 1000);
+    clock.now = T0 + 15_000;
+    const s = onSdk();
+    await tick(s);
+    expect(getSchedule(db, a.id)).toMatchObject({ state: 'active', why: 'working' });
+    expect(getSchedule(db, b.id)).toMatchObject({ state: 'queued', why: 'waits-on-you' });
+    expect(await s.wakeNow(b.id)).toEqual({ refused: 'it waits on you: answer it first' });
+    expect(sdk.calls('prompt')).toEqual([]);
+    expect(inbox('wake-held')).toEqual([]);
+    // Answered, and both turns over.
+    sdk.settle(asking.id, 'req-1', 'answered');
+    sdk.say(asking.id, { turn: false });
+    sdk.say(working.id, { turn: false });
+    clock.now += 15_000;
+    expect(new Set((await tick(s)).fired)).toEqual(new Set([a.id, b.id]));
+    expect(sdk.calls('prompt')).toHaveLength(2);
+  });
+
+  test('a request that comes as it is prompted: held in the daemon’s words, the Inbox told', async () => {
+    const row = sdkHosted();
+    const w = wake(row, T0 + 1000);
+    sdk.refuses.set('prompt', FAKE_WAITS);
+    clock.now = T0 + 15_000;
+    await tick(onSdk());
+    expect(getSchedule(db, w.id)).toMatchObject({ state: 'held', why: 'failed' });
+    expect(inbox('wake-held')).toHaveLength(1);
+    expect(inbox('wake-held')[0]?.body).toContain('Claude is waiting on a question');
+  });
+
+  test('past the cache’s life: put to sleep once its turn ends, not before', async () => {
+    const row = sdkHosted('running', { turn: true });
+    wake(row, T0 + 3 * HOUR, { sleeps: true });
+    const s = onSdk();
+    clock.now = T0 + 15_000;
+    expect((await tick(s)).slept).toEqual([]);
+    sdk.say(row.id, { turn: false });
+    clock.now += 15_000;
+    expect((await tick(s)).slept).toEqual([row.id]);
+    expect(sdk.calls('stop')).toHaveLength(1);
+  });
+
+  test('fresh: in the kind the setting names, a terminal when the Agent SDK is off', async () => {
+    setSettings(db, { sdkSessions: true, startBacking: 'chat' });
+    const row = sdkHosted('sleeping');
+    wake(row, T0 + 1000, { as: 'fresh' });
+    clock.now = T0 + 15_000;
+    const s = onSdk();
+    await tick(s);
+    expect(sdk.calls('create')[0]?.params).toMatchObject({ cwd: row.cwd, backing: 'chat' });
+    setSettings(db, { sdkSessions: false });
+    wake(row, clock.now + 1000, { as: 'fresh' });
+    clock.now += 15_000;
+    await tick(s);
+    expect(sdk.calls('create')).toHaveLength(2);
+    expect(sdk.calls('create')[1]?.params).not.toHaveProperty('backing');
+    expect(sdk.calls('prompt')).toEqual([]);
   });
 });
 

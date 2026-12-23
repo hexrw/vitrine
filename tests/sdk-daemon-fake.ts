@@ -6,7 +6,7 @@
 // `features` and `unknown` make it an older daemon; `restart` a new one that counts anew.
 import { rmSync } from 'node:fs';
 import type { HostedRow } from '../src/core/hosted.ts';
-import { toHosted } from '../src/core/hosted.ts';
+import { HostedError, toHosted } from '../src/core/hosted.ts';
 import {
   type CreateParams,
   FRAME_JSON,
@@ -14,6 +14,7 @@ import {
   jsonFrame,
   parseMessage,
   SDK_FEATURE,
+  SDK_NO_TERMINAL,
   type ServerMessage,
 } from '../src/daemon/protocol.ts';
 import type {
@@ -35,6 +36,10 @@ interface Peer {
 type Socket = Bun.Socket<Peer>;
 
 const NOTHING = new Uint8Array(0);
+const ESC = '\x1b';
+/** The daemon's own words for a prompt while a request is held (src/daemon/sdk-sessions.ts). */
+export const FAKE_WAITS =
+  'Claude is waiting on a question in this session: answer it there, or force the prompt';
 
 /** Writes what the socket takes; the rest goes out as it drains. */
 function flush(s: Socket): void {
@@ -87,7 +92,7 @@ export class SdkDaemonFake {
   startedAt = 1;
   /** Methods answered as an older daemon does. */
   readonly unknown = new Set<string>();
-  /** Why a call is answered `ok: false`, by method. */
+  /** Why a call is answered `ok: false` (`prompt`: refused with 409), by method. */
   readonly refuses = new Map<string, string>();
   /** Every call, in order. */
   readonly asked: Asked[] = [];
@@ -151,7 +156,24 @@ export class SdkDaemonFake {
     return this.asked.filter((a) => a.method === method);
   }
 
-  /** A session it runs, from its record. */
+  /**
+   * The calls that ask for a screen or type keys: `read`, and `send` of anything but a lone Esc.
+   * What acts on a session without a terminal by itself makes none.
+   */
+  screenCalls(): Asked[] {
+    return this.asked.filter(
+      ({ method, params }) => method === 'read' || (method === 'send' && params.data !== ESC),
+    );
+  }
+
+  /** The prompts it was given, in order. */
+  prompts(id: string): string[] {
+    return this.calls('prompt')
+      .filter((a) => a.params.id === id)
+      .map((a) => String(a.params.text));
+  }
+
+  /** A session it runs, or one asleep, from its record. */
   add(row: HostedRow, state: Partial<SdkState> = {}): FakeSdkSession {
     const made: FakeSdkSession = {
       session: toHosted(row),
@@ -224,7 +246,8 @@ export class SdkDaemonFake {
         write(s, { t: 'result', id, ok: true, value: this.#answer(method, params) });
       } catch (error) {
         const said = error instanceof Error ? error.message : String(error);
-        const status = said.startsWith('no session') ? 404 : 400;
+        const own = error instanceof HostedError ? error.status : 400;
+        const status = said.startsWith('no session') ? 404 : own;
         write(s, { t: 'result', id, ok: false, error: said, status });
       }
     }
@@ -263,15 +286,30 @@ export class SdkDaemonFake {
     const why = this.refuses.get(method);
     switch (method) {
       case 'get':
+        return this.#listed(s);
       case 'wake':
       case 'queueWake':
+        this.#woken(s);
+        return this.#listed(s);
       case 'prompt':
+        if (why) throw new HostedError(why, 409);
+        if (s.held.length > 0 && params.force !== true) throw new HostedError(FAKE_WAITS, 409);
+        this.#woken(s);
+        // As the real one: a turn runs from the prompt on, or the message waits for the one there.
+        if (s.session.backing === 'chat') {
+          const { turn, queued } = s.state;
+          this.say(s.session.id, turn ? { queued: queued + 1 } : { turn: true });
+        }
         return this.#listed(s);
       case 'stop':
         this.exit(s.session.id);
         s.session = { ...s.session, state: 'sleeping', pid: null };
         return this.#listed(s);
       case 'send':
+        if (s.session.backing === 'chat') {
+          if (params.data !== ESC) throw new HostedError(SDK_NO_TERMINAL, 409);
+          this.say(s.session.id, { turn: false });
+        }
         return { sent: 1 };
       case 'read':
         return { text: 'Its last reply.', cols: 80, rows: 24, state: s.session.state, draft: null };
@@ -303,6 +341,12 @@ export class SdkDaemonFake {
       default:
         throw new Error(`unknown method ${method}`);
     }
+  }
+
+  #woken(s: FakeSdkSession): void {
+    if (s.session.state === 'running') return;
+    s.session = { ...s.session, state: 'running', pid: process.pid };
+    s.state = { ...s.state, turn: false, pending: 0, queued: 0, pid: process.pid };
   }
 
   #listed({ session, state }: FakeSdkSession): HostedSession {
