@@ -70,6 +70,15 @@ export class KeptStream {
     this.source = null;
   }
 
+  /** Ends a wait between two tries: it tries now. */
+  hurry(): void {
+    if (!this.callOff) return;
+    this.callOff();
+    this.callOff = null;
+    this.tries = 0;
+    this.connect();
+  }
+
   private connect(): void {
     const turn = ++this.turn;
     this.source = this.options.connect(

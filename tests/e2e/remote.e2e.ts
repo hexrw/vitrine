@@ -215,3 +215,16 @@ test('On a paired device Settings says that notifications show on the Mac', asyn
   await expect(page.getByText('notifications show on the Mac.')).toBeVisible();
   await expect(page.getByRole('switch', { name: 'Browser notifications' })).toBeDisabled();
 });
+
+test('On a paired device the network coming back opens the event stream anew', async ({
+  page,
+  baseURL,
+}) => {
+  await asDevice(page, baseURL);
+  await page.goto(`${DEVICE_ORIGIN}/todo`);
+  const streams = () => page.evaluate(() => (window as unknown as { __streams: number }).__streams);
+  await expect.poll(streams).toBeGreaterThan(0);
+  const before = await streams();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(streams).toBe(before + 1);
+});

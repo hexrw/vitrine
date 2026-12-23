@@ -119,6 +119,7 @@ export function useLiveUpdates(): void {
       // The refetch below asks for what was missed: the reopened stream's first open does not.
       open: () => stream.open(),
       refetch: () => void refreshLive(queryClient),
+      hurry: () => stream.hurry(),
     });
     return () => {
       release();

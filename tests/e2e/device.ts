@@ -1,8 +1,9 @@
 // A page as a paired device sees it. This server is reached over plain HTTP on this machine, never
 // through remote access's way in, so the page is given an HTTPS address of its own: every request
 // to it is answered here from the server under test, "who am I" as a paired device's, and the
-// event streams open and stay silent. The server still counts the caller as at the Mac, so what
-// it refuses a device is its own tests' (tests/gate.test.ts), or a test's own route here.
+// event streams open and stay silent, counted in `window.__streams`. The server still counts the
+// caller as at the Mac, so what it refuses a device is its own tests' (tests/gate.test.ts), or a
+// test's own route here.
 import type { Page, Route } from '@playwright/test';
 import type { RemoteWhoamiResponse } from '../../src/shared/types.ts';
 
@@ -18,6 +19,8 @@ export async function asDevice(page: Page, baseURL: string | undefined): Promise
       onerror: ((event: Event) => void) | null = null;
       constructor() {
         super();
+        const page = window as unknown as { __streams?: number };
+        page.__streams = (page.__streams ?? 0) + 1;
         setTimeout(() => {
           if (this.readyState === 2) return;
           this.readyState = 1;

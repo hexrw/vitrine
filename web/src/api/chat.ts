@@ -152,7 +152,11 @@ export function useChatLive(id: string | null, on = true): ChatLiveState | null 
     });
     stream.open();
     // A remote client's page lets it go while hidden and opens it again as it shows (page-shown.ts).
-    const release = holdStream({ close: () => stream.close(), open: () => stream.open() });
+    const release = holdStream({
+      close: () => stream.close(),
+      open: () => stream.open(),
+      hurry: () => stream.hurry(),
+    });
     return () => {
       release();
       stream.close();

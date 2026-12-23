@@ -3,11 +3,20 @@
 import { askWho, isPairedDevice } from '@/features/remote/caller';
 import { KeptStream } from '@/lib/event-stream';
 
+const WHO_MS = 5000;
+
 interface StreamHandlers {
   onEvent(event: MessageEvent): void;
   onOpen?(again: boolean): void;
   onLost?(): void;
 }
+
+/** Who the server says this page is; null when it does not say so soon (a dead network). */
+const whoSoon = (): ReturnType<typeof askWho> =>
+  Promise.race([
+    askWho(),
+    new Promise<null>((resolve) => window.setTimeout(() => resolve(null), WHO_MS)),
+  ]);
 
 /** A stream of `name` events at `path`, not open yet: open() and close() are the caller's. */
 export function eventStream(path: string, name: string, handlers: StreamHandlers): KeptStream {
@@ -20,7 +29,7 @@ export function eventStream(path: string, name: string, handlers: StreamHandlers
       return source;
     },
     // Only a paired device can stop being let in (revoked, expired): the gate answers it 401.
-    letIn: async () => !isPairedDevice() || (await askWho())?.caller !== 'unpaired',
+    letIn: async () => !isPairedDevice() || (await whoSoon())?.caller !== 'unpaired',
     onOpen: handlers.onOpen,
     onLost: handlers.onLost,
     // Loaded again, the page draws the pairing screen (main.tsx).

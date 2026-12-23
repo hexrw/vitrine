@@ -127,6 +127,21 @@ describe('KeptStream', () => {
     expect(said).toEqual(['open', 'lost', 'open']);
   });
 
+  test('hurried while it waits, it tries at once; otherwise nothing changes', async () => {
+    const { stream, sources, waits, fail } = setup();
+    stream.hurry();
+    stream.open();
+    stream.hurry();
+    expect(sources).toHaveLength(1);
+    await fail(true);
+    stream.hurry();
+    expect(waits[0]?.off).toBe(true);
+    expect(sources).toHaveLength(2);
+    // The wait called off opens nothing of its own.
+    waits[0]?.run();
+    expect(sources).toHaveLength(2);
+  });
+
   test('a late word from a connection let go of is not heard', () => {
     const { stream, sources, said } = setup();
     stream.open();

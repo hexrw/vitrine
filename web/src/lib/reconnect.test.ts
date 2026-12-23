@@ -40,7 +40,14 @@ describe('reconnectStep', () => {
       'refetch',
     ]);
   });
-  test('a desk does nothing', () => {
-    expect(run(['hidden', 'shown', 'hidden', 'shown'], false)).toEqual([]);
+  test('the network back while it shows: every stream anew, and what was missed', () => {
+    expect(run(['online'], true)).toEqual(['close', 'reopen', 'refetch']);
+  });
+  test('the network back while hidden waits for the page to show', () => {
+    expect(run(['hidden', 'online'], true)).toEqual(['close']);
+    expect(run(['hidden', 'online', 'shown'], true)).toEqual(['close', 'reopen', 'refetch']);
+  });
+  test('a desk closes nothing; a stream that waits to try again tries as the page shows', () => {
+    expect(run(['hidden', 'shown', 'online'], false)).toEqual(['hurry', 'hurry']);
   });
 });
