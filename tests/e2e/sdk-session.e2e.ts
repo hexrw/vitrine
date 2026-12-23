@@ -287,6 +287,33 @@ test('its header names the permission mode and the model, and changes them', asy
   });
 });
 
+test('at 1440 with the sidebar open, its header shows a title of 40 characters whole', async ({
+  page,
+}) => {
+  const title = 'Round the totals once at the end of cart';
+  expect(title).toHaveLength(40);
+  await onOwnSession(page, title, async () => {
+    await say(page, 'hello');
+    const bar = page.locator('[data-terminal-bar]');
+    // The sidebar is open: the bar has no switcher, and is narrower than the window by the list.
+    await expect(page.locator('[data-terminal-bar] [data-switcher-title]')).toHaveCount(0);
+    await expect(bar.locator('[data-sdk-control="mode"]')).toBeVisible();
+    // Folded, the model is still in the button's name and tooltip.
+    await expect(bar.locator('[data-sdk-control="model"]')).toBeHidden();
+    await expect(bar.locator('[data-sdk-controls]')).toHaveAttribute(
+      'title',
+      'Permission mode: Ask first, Model: Haiku 5.5',
+    );
+    const shown = bar.locator('[data-terminal-title]');
+    await expect(shown).toHaveText(title);
+    await expect
+      .poll(() => shown.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(0);
+    // One row: nothing in the bar is taller than it, and nothing pushes it sideways.
+    expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  });
+});
+
 test('its / menu lists the commands it said it has, without a terminal’s', async ({ page }) => {
   await onOwnSession(page, 'sdk-commands', async () => {
     const box = page.locator('[data-chat-view] [data-chat-input]');

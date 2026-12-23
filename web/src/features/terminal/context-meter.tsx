@@ -59,20 +59,26 @@ export function ContextMeter({
       data-context-meter={figure.step}
       className={cn(
         'inline-flex shrink-0 items-center gap-1 font-medium text-xs tabular-nums leading-none',
+        // The bar's: the parts after the tokens wrap out of sight before the title is cut.
+        wide && 'h-4 min-w-14 shrink-[9999] flex-wrap overflow-hidden whitespace-nowrap',
         CONTEXT_INK[figure.step],
         className,
       )}
     >
-      <svg aria-hidden="true" viewBox="0 0 14 4" className="h-1 w-3.5 shrink-0">
-        <rect width="14" height="4" rx="2" fill="currentColor" fillOpacity="0.22" />
-        {share > 0 && (
-          <rect width={Math.max(2, (14 * share) / 100)} height="4" rx="2" fill="currentColor" />
-        )}
-      </svg>
-      <span aria-hidden="true">
-        {figure.short}
-        {windowed && <span className={parts?.window}>{windowed}</span>}
+      <span aria-hidden="true" className={cn('inline-flex items-center gap-1', wide && 'h-4')}>
+        <svg aria-hidden="true" viewBox="0 0 14 4" className="h-1 w-3.5 shrink-0">
+          <rect width="14" height="4" rx="2" fill="currentColor" fillOpacity="0.22" />
+          {share > 0 && (
+            <rect width={Math.max(2, (14 * share) / 100)} height="4" rx="2" fill="currentColor" />
+          )}
+        </svg>
+        <span>{figure.short}</span>
       </span>
+      {windowed && (
+        <span aria-hidden="true" className={parts?.window}>
+          {windowed}
+        </span>
+      )}
       {ago && (
         <span aria-hidden="true" className={cn('font-normal text-muted-foreground', parts?.ago)}>
           {ago}
