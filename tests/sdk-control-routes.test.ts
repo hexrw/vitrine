@@ -199,6 +199,9 @@ describe('a prompt with images', () => {
       400,
       `${imagesRefusal([PROMPT_IMAGES.each + 1])}.`,
     ]);
+    // By its size alone, before its bytes say whether it is an image.
+    const log = saveAttachment(row.id, new Uint8Array(PROMPT_IMAGES.each + 1).fill(97), 'log.txt');
+    expect((await send([log.name]))[0]).toBe(400);
     const large = image(PROMPT_IMAGES.each).name;
     expect((await send([large, large, large]))[1]).toContain('together');
     const { name } = image();
