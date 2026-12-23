@@ -13,6 +13,7 @@ import type {
   ChatPromptRequest,
   HostedSessionCreate,
   HostedSessionResponse,
+  HostedSessionsResponse,
   ProjectsResponse,
   SdkSendRequest,
   StartOptionsResponse,
@@ -173,7 +174,18 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     await page.goto(`/sessions/${id}?pane=terminal`);
     await expect(panel.locator('[data-sdk-continue]')).toBeVisible();
     await expect(box).toHaveAttribute('placeholder', 'Sleeping: sending wakes it');
+    // The owner stopped it: it has ended, and the line is for one Vitrine put to sleep, as this one
+    // then is by the list the page reads (tests/lifecycle.test.ts puts one to sleep).
     const asleep = chat.locator('[data-chat-asleep]');
+    await expect(asleep).toHaveCount(0);
+    await page.route('**/api/hosted-sessions', async (route) => {
+      const asked = { ...route.request().headers(), 'sec-fetch-site': 'same-origin' };
+      const answer = await route.fetch({ headers: asked });
+      const list = (await answer.json()) as HostedSessionsResponse;
+      for (const s of list.sessions) if (s.id === id && s.state === 'exited') s.state = 'sleeping';
+      await route.fulfill({ response: answer, json: list });
+    });
+    await page.reload();
     await expect(asleep).toHaveText('Asleep. Sending a message wakes it.');
     await expect(chat.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
     await page.waitForTimeout(1000);
