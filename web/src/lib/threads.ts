@@ -70,8 +70,10 @@ function isFolded(
   view: ThreadView,
 ): boolean {
   if (branches.length === 0) return false;
+  // What a filter matched shows, also in a thread folded by hand.
+  if (view.filtering) return false;
   if (view.collapsed.includes(foldedKey(head.id))) return true;
-  if (view.collapsed.includes(openKey(head.id)) || view.filtering) return false;
+  if (view.collapsed.includes(openKey(head.id))) return false;
   return ![head, ...branches].some((s) => s.id === view.open) && !branches.some(view.isNew);
 }
 

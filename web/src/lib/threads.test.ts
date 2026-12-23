@@ -150,6 +150,10 @@ describe('folding', () => {
     expect(drawn(run, view({ collapsed: folded, open: 'cache' }))).toEqual([
       'cart -[cache layout]',
     ]);
+    // A filter shows what it matched, folded by hand or not.
+    expect(drawn(run, view({ collapsed: folded, filtering: true }))).toEqual([
+      'cart [cache layout]',
+    ]);
   });
 
   test('a folded thread says how many of its branches need the owner and work', () => {
