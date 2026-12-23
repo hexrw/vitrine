@@ -693,10 +693,10 @@ describe('an MCP server’s question', () => {
   });
 
   test('raises a notification only once it has waited', async () => {
-    const quick = await asked(undefined, { elicitNoticeMs: 100 });
+    const quick = await asked();
     await quick.answer({ action: 'decline' });
-    const slow = await asked(undefined, { elicitNoticeMs: 100 });
-    await Bun.sleep(200);
+    const slow = await asked();
+    for (const { r } of [quick, slow]) await r.clock.advance(3000);
     const needs = ({ r }: typeof quick) => r.notices.filter((n) => n.title === 'Tide needs you');
     expect(needs(quick)).toEqual([]);
     expect(needs(slow)).toEqual([
@@ -706,18 +706,146 @@ describe('an MCP server’s question', () => {
   });
 
   test('is declined once nobody answered it in time, so its turn goes on', async () => {
-    const { r, id, listener, answer } = await asked(undefined, { elicitDeclineMs: 100 });
+    const { r, id, listener, answer } = await asked();
+    await r.clock.advance(29_999);
     expect(r.sessions.facts(id).waits).toBe(true);
-    await Bun.sleep(200);
+    await r.clock.advance(1);
     expect(r.sdks[0]?.answers.get('r1')).toEqual({ action: 'decline' });
     expect(listener.last('sdk-settled')).toMatchObject({ requestId: 'r1', how: 'answered' });
     expect(r.sessions.facts(id)).toMatchObject({ waits: false, works: false });
     expect(await answer({ action: 'accept' })).toMatchObject({ ok: false });
     // One answered in time keeps its answer.
-    const quick = await asked(undefined, { elicitDeclineMs: 100 });
+    const quick = await asked();
     await quick.answer({ action: 'cancel' });
-    await Bun.sleep(200);
+    await quick.r.clock.advance(60_000);
     expect(quick.r.sdks[0]?.answers.get('r1')).toEqual({ action: 'cancel' });
+  });
+
+  describe('held by a server that shows it (sdkHold)', () => {
+    const DECLINED = { action: 'decline' };
+    const refused = (words: string) => ({ ok: false, why: expect.stringContaining(words) });
+    /** One held; `hold` as a connection makes the call, `given` what the MCP server was answered. */
+    async function shown(signal?: AbortSignal) {
+      const one = await asked(signal);
+      const { sessions, sdks, logs, clock } = one.r;
+      return {
+        ...one,
+        sessions,
+        clock,
+        hold: (conn?: object, requestId = 'r1') =>
+          sessions.call('sdkHold', one.id, { requestId }, conn),
+        given: () => sdks[0]?.answers.get('r1'),
+        declines: () => logs.filter((line) => line.includes('declined a question')).length,
+      };
+    }
+
+    test('it is not declined in its time, and is answered as any', async () => {
+      const { sessions, clock, id, hold, given, answer } = await shown();
+      await clock.advance(20_000);
+      const conn = {};
+      expect(await hold(conn)).toEqual({ ok: true });
+      expect(await hold(conn)).toEqual({ ok: true });
+      await clock.advance(11_000);
+      expect(given()).toBeUndefined();
+      await clock.advance(600_000);
+      expect(given()).toBeUndefined();
+      expect(sessions.facts(id).waits).toBe(true);
+      expect(await answer({ action: 'accept', content: {} })).toEqual({ ok: true });
+      await settle();
+      expect(given()).toEqual({ action: 'accept', content: {} });
+      // Its connection closes later: nothing is left to decline.
+      sessions.closed(conn);
+      await clock.advance(60_000);
+      expect(given()).toEqual({ action: 'accept', content: {} });
+    });
+
+    test('its connection closes: declined after the whole time again', async () => {
+      const { sessions, clock, hold, given, declines } = await shown();
+      const conn = {};
+      await hold(conn);
+      await clock.advance(600_000);
+      sessions.closed({});
+      sessions.closed(conn);
+      await clock.advance(29_999);
+      expect(given()).toBeUndefined();
+      await clock.advance(1);
+      expect(given()).toEqual(DECLINED);
+      expect(declines()).toBe(1);
+    });
+
+    test('held again in time by a new connection, it waits on', async () => {
+      const { sessions, clock, hold, given } = await shown();
+      const [old, next] = [{}, {}];
+      await hold(old);
+      sessions.closed(old);
+      await clock.advance(20_000);
+      expect(await hold(next)).toEqual({ ok: true });
+      await clock.advance(600_000);
+      expect(given()).toBeUndefined();
+      sessions.closed(next);
+      await clock.advance(30_000);
+      expect(given()).toEqual(DECLINED);
+    });
+
+    test('two hold it: it waits until the last of them closed', async () => {
+      const { sessions, clock, hold, given } = await shown();
+      const [one, two] = [{}, {}];
+      await hold(one);
+      await hold(two);
+      sessions.closed(one);
+      await clock.advance(600_000);
+      expect(given()).toBeUndefined();
+      sessions.closed(two);
+      await clock.advance(30_000);
+      expect(given()).toEqual(DECLINED);
+    });
+
+    test('refused in words: a tool’s request, one that is over, no such one, no session of the kind', async () => {
+      const { sessions, id, hold, answer } = await shown();
+      expect(await hold({}, 'r9')).toEqual(refused('not held any more'));
+      expect(await hold()).toEqual(refused('connection'));
+      await answer({ action: 'cancel' });
+      expect(await hold({})).toEqual(refused('not held any more'));
+      const fails = (call: Promise<unknown>, status: number) =>
+        expect(call).rejects.toMatchObject({ status });
+      await fails(sessions.call('sdkHold', id, {}, {}), 400);
+      await sessions.stop(id);
+      expect(await hold({})).toEqual(refused('not running'));
+      const terminal = make({ backing: 'terminal' });
+      await fails(sessions.call('sdkHold', terminal.id, { requestId: 'r1' }, {}), 409);
+
+      const r = rig([asking]);
+      const row = make();
+      await r.start(rowOf(row.id), { prompt: 'list' });
+      await settle();
+      const said = await r.sessions.call('sdkHold', row.id, { requestId: 'r1' }, {});
+      expect(said).toEqual(refused('no time limit'));
+      await r.clock.advance(600_000);
+      expect(r.sessions.facts(row.id).waits).toBe(true);
+    });
+
+    test('no timer outlives it: a stop, a withdrawal, a connection that closes after', async () => {
+      const unheld = await shown();
+      await unheld.sessions.stop(unheld.id);
+      const withdrawn = new AbortController();
+      const cancelled = await shown(withdrawn.signal);
+      const conn = {};
+      await cancelled.hold(conn);
+      cancelled.sessions.closed(conn);
+      withdrawn.abort();
+      await settle();
+      const held = await shown();
+      await held.hold(conn);
+      await held.sessions.stop(held.id);
+      held.sessions.closed(conn);
+      for (const { clock, declines, listener } of [unheld, cancelled, held]) {
+        await clock.advance(600_000);
+        expect(declines()).toBe(0);
+        expect(listener.got.filter((m) => m.t === 'sdk-settled')).toHaveLength(1);
+      }
+      expect(unheld.clock.waiting).toBe(0);
+      expect(held.clock.waiting).toBe(0);
+    });
   });
 });
 
