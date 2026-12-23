@@ -94,6 +94,9 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   const group = page.getByRole('main').getByRole('region', { name: 'Waiting for your check' });
   await expect(group.getByRole('listitem')).toHaveCount(1);
   await expect(group).toContainText(SESSIONS.invoices.name);
+  const badge = page.locator('[data-sidebar="menu-badge"]', { hasText: 'Open in To do' });
+  await expect(badge).toHaveText(/^Open in To do: \d+$/);
+  const open = Number(((await badge.textContent()) ?? '').replace(/\D/g, ''));
   await group.getByRole('link', { name: 'Look at the checks' }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.invoices.id}#verified$`));
   const theirs = block(page);
@@ -107,6 +110,9 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   );
   await theirs.getByRole('button', { name: 'Looks right' }).click();
   await expect(theirs).toContainText('You checked it: looks right');
+  // It no longer waits, so the sidebar's count is one lower.
+  if (open > 1) await expect(badge).toHaveText(`Open in To do: ${open - 1}`);
+  else await expect(badge).toHaveCount(0);
 
   expect(errors, 'console errors').toEqual([]);
 });
