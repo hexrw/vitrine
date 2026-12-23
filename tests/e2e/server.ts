@@ -19,7 +19,7 @@ import { startFakeComposio } from '../composio-stub.ts';
 import { fakeIconCdn } from '../fake-icon-cdn.ts';
 import { bareRepository, stubCredentials, stubGitHub, writeFakeGh } from '../github-stub.ts';
 import { startFakeJira } from '../jira-stub.ts';
-import { MAIN, writeFakeClaude } from '../sessions-env.ts';
+import { FAKE_SDK, MAIN, writeFakeClaude } from '../sessions-env.ts';
 import { COMPOSIO_KEY, GITHUB, TICKET_SEARCH } from './fixture.ts';
 import { seed } from './seed.ts';
 
@@ -107,6 +107,7 @@ for (const key of Object.keys(process.env)) {
 Object.assign(process.env, {
   VITRINE_SESSION_SHELL: '/bin/sh',
   VITRINE_SESSION_CLAUDE: fakeClaude,
+  VITRINE_SESSION_SDK: FAKE_SDK,
   VITRINE_NOTIFY_LOG: join(root, 'notify.log'),
   VITRINE_HERDR_BIN: join(root, 'no-herdr'),
   VITRINE_TAILSCALE_BIN: join(root, 'fake-tailscale'),

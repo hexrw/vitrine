@@ -45,7 +45,6 @@ import {
 } from './protocol.ts';
 import {
   type HeldRequest,
-  type RuntimeClock,
   type RuntimeExit,
   type RuntimeHost,
   type RuntimeState,
@@ -121,8 +120,8 @@ export interface SdkSessionsOptions {
   log(line: string): void;
   /** `claude --version`'s number; null when it does not say. */
   version?(claude: string): Promise<string | null>;
-  /** The runtimes' clock, in tests. */
-  clock?: RuntimeClock;
+  /** The runtimes' clock and children, in tests. */
+  runtime?: Pick<RuntimeHost, 'clock' | 'spawn'>;
 }
 
 interface Entry {
@@ -388,7 +387,7 @@ export class SdkSessions {
         (row.claudeSessionId ? `, resuming ${row.claudeSessionId}` : ''),
     );
     // What the runtime said while the record did not say `running` yet.
-    this.#follow(entry, runtime.state());
+    this.#safely(row.id, 'its state', () => this.#follow(entry, runtime.state()));
     return getHosted(db, row.id) ?? next;
   }
 
@@ -428,12 +427,8 @@ export class SdkSessions {
     if (late.length === 0) return;
     for (const { entry, runtime } of late) {
       const { pid } = runtime.state();
-      this.#given.log(`${entry.id} did not end in ${ms} ms${pid ? `: killing ${pid}` : ''}`);
-      try {
-        if (pid !== null) process.kill(pid, 'SIGKILL');
-      } catch {
-        // gone in the meantime
-      }
+      this.#given.log(`${entry.id} did not end in ${ms} ms: killing ${pid ?? 'it'}`);
+      this.#safely(entry.id, 'its kill', () => runtime.kill());
     }
     await within(Promise.all(late.map(({ runtime }) => runtime.close())), KILLED_MS);
     for (const { entry, runtime } of late) {
@@ -507,7 +502,7 @@ export class SdkSessions {
           this.#follow(entry, state);
         }),
       onExit: (exit) => safely('its end', () => this.#ended(entry, exit)),
-      ...(this.#given.clock ? { clock: this.#given.clock } : {}),
+      ...this.#given.runtime,
     };
   }
 

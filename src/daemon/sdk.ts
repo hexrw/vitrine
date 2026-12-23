@@ -785,6 +785,13 @@ export class SdkRuntime {
     return this.#over;
   }
 
+  /** Ends its child at once, for a caller that cannot wait for close() to get there. */
+  kill(): void {
+    this.#forced = 'signal';
+    this.#end({ by: 'asked' });
+    this.#kill();
+  }
+
   #queryEnded(words: string | null): void {
     this.#queryOver = true;
     this.#end({ by: 'query', words });
