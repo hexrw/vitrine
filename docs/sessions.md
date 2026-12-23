@@ -196,7 +196,7 @@ Tests: `tests/start-options.test.ts` (the registry, the arguments, the checks, t
 A second kind of hosted session is prepared: Claude Code run through the Agent SDK, with no terminal, worked with in the chat. The session daemon does not run it yet, so no session can be of this kind; what is there is what the rest will use.
 
 - **Stored** as `hosted_sessions.backing`: `terminal`, or `chat` for this kind. The column is as old as the table, and nothing writes `chat`. The fields such a session adds to the contract (`HostedSession.sdk`, `CreateParams.backing`, the chat's `source` and `sdk`) are optional and absent today.
-- **Settings**, Sessions: `sdkSessions` (off) offers the kind, and `startBacking` (`terminal`) is what a new session runs in unless chosen otherwise. Both are Mac-only and `helper: 'never'`, as the start options' defaults are. `startBacking` is only told to the dialog; no start reads it.
+- **Settings**, Sessions: `sdkSessions` (off) offers the kind, and `startBacking` (`terminal`) is what a new session runs in unless chosen otherwise. Both are Mac-only and `helper: 'never'`, as the start options' defaults are. `startBacking` holds for every start that names no kind (below, "The server").
 - **The refusal.** `POST /api/hosted-sessions` takes `backing`. `chat` is refused (409) in words: that `sdkSessions` is off; that this build's daemon cannot run the kind (its `FEATURES` lack `sdk`, so a restart would not help); or, in a build whose daemon can, the restart words while the running one is older (`backingRefusal` in `src/daemon/protocol.ts`). `GET /api/hosted-sessions/start-options` says the same as `sdk: { applies, why, startBacking }`.
 - **The dialog.** With `sdkSessions` on, the Start options part starts with a row, Runs in: A terminal, or The Agent SDK, disabled with the reason under the row while it does not apply (`backingRow` in `web/src/lib/start-options.ts`). With it off there is no row.
 - **The SDK's options** for such a session come from one pure function, `src/core/agent/session-options.ts`, that nothing calls yet. The session loads what `claude` in a terminal loads (the user's, the project's and the local settings, CLAUDE.md, skills, plugins, MCP servers); the environment is the child's whole environment, `$VITRINE_TERMINAL` included; the permission mode is always named (`manual` is the SDK's `default`), since Claude Code would otherwise pick one that may not ask. `bypassPermissions` is refused.
@@ -232,6 +232,31 @@ Who answers what when the builds or the kinds do not match:
 | An older daemon, an attach with the view | It ignores the view and streams a terminal, so the server asks `hello` first here too |
 | A session through the SDK: an attach without the view, `resize`, keys, `send` | Refused with `SDK_NO_TERMINAL`; a lone Esc through `send` interrupts the turn |
 | A session in a terminal: the calls (`switchBacking` aside), the view | Refused: 409, or an error frame |
+
+### The server
+
+What the web server does with a daemon that announces `sdk`. With any other it asks nothing more than `hello`, and an `unknown method` for one of the calls is the restart words with a 409.
+
+- **What a new session runs in** is decided in one place, `startKind` (`src/server/start-kind.ts`), for `POST /api/hosted-sessions`, `vitrine session new`, the master's `start_session`, a routine's run and a wake-up "fresh". Asked for by name (`backing: 'chat'`, `--sdk`), the Agent SDK is started or refused in words. Left to the setting `startBacking`, it is started where it can run and a terminal otherwise: the setting refuses nothing. A page that offers the choice sends `backing: 'terminal'` for a terminal.
+- **The trust rule.** The SDK never asks whether to trust a folder and runs the folder's own hooks and MCP servers at once. So a start through it needs a folder Claude Code trusts already: `folderTrusted` (`src/core/folder-trust.ts`) reads `projects["<path>"].hasTrustDialogAccepted` in Claude Code's `.claude.json`, for the folder and those above it, and never writes that file. A record that cannot be read counts as not trusted. The first session in a folder starts in a terminal, where Claude Code asks.
+- **One subscription per running session**, however many pages are open (`SdkSessions` in `src/server/sdk-sessions.ts`). The records say which sessions run (read once a second). For each the server asks `hello`, `sdkPending` and `sdkSince` from the last `seq` it read (0 at its own start, and after the daemon restarted), then attaches with the view `sdk`. A connection that ends is made again after a wait that doubles from 0.5 s to 5 s. After a gap it keeps what it has; the transcript has the rest.
+- **What it feeds** is the chat's live state ([chat.md](chat.md#a-session-through-the-agent-sdk)), at most one `live` event per session in 50 ms, the last one always.
+- **Needing the owner.** While a request is held, the session reads as waiting on the owner everywhere a terminal's does: `followLive` lays it over what `readLive` reads from Claude's live files, which To do, the board, the scheduler and the master read, and `withSdkStatus` (`src/core/hosted.ts`) does the same to the daemon's list from its `sdk` field. The sweep for idle sleep leaves a session alone while it works, waits or has background tasks. Its `viewers` are always 0: the daemon could only count the server's own subscription.
+
+What is refused, or answered without a screen:
+
+| Asked of a session through the SDK | Answer |
+|---|---|
+| A start with `sdkSessions` off, or a daemon that cannot | `SDK_OFF`, `SDK_NOT_YET`, `RESTART_FIRST` (409) |
+| A start with `bypassPermissions` | `SDK_NO_BYPASS` (409) |
+| A start in a folder not trusted yet | `SDK_NOT_TRUSTED` (409) |
+| The terminal's WebSocket; `vitrine session attach`; `vitrine session keys`, but for a lone `esc` | `SDK_NO_TERMINAL` (409, or exit status 1) |
+| `chat/screen`, `chat/draft`, `chat/draft/take`, `GET .../dialogs/:session` | Nothing there, and the daemon is not asked |
+| `vitrine session read` | Claude's last reply |
+
+`vitrine session new --sdk` and `--terminal` are the owner's to choose, as the start options: refused inside a Claude Code session. `vitrine session list` shows each session's kind.
+
+Tests: `tests/sdk-sessions-server.test.ts` (the subscription, cards, accepting by itself, To do), `tests/sdk-routes.test.ts` (starts, refusals, Send now, the command's flags, the trust reader), both on the fake daemon of `tests/sdk-daemon-fake.ts`.
 
 ### The runtime
 

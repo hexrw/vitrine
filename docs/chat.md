@@ -165,7 +165,17 @@ In `auto` mode most calls never reach `PermissionRequest`: the classifier decide
 
 ### A session through the Agent SDK
 
-For a hosted session with no terminal ([sessions.md](sessions.md#sessions-through-the-agent-sdk-groundwork)), `src/server/sdk-live.ts` makes the same live state and held requests from the SDK's messages: text as it streams, then the finished message in its place with the transcript's `uuid`; each tool call from the moment Claude starts writing it, one that was refused marked denied rather than failed; thinking, compacting, retries, plan limits and errors. A request of `canUseTool` has no time limit, and several can wait at once (the oldest shows), since each holds its call until answered. The SDK seldom gives a request a title, so the card's heading is then the tool and what it is about ("Write: denied.txt"). Its Always offers only what the SDK suggests, and every allow sends the call's input back. The module is pure and nothing uses it yet. The hooks of such a session fire too, so the intake answers its `PermissionRequest` at once with an empty body (a decision there would race `canUseTool`) and ignores its `MessageDisplay`. Tests: `tests/sdk-live.test.ts`.
+For a hosted session with no terminal ([sessions.md](sessions.md#sessions-through-the-agent-sdk-groundwork)), `src/server/sdk-live.ts` makes the same live state and held requests from the SDK's messages: text as it streams, then the finished message in its place with the transcript's `uuid`; each tool call from the moment Claude starts writing it, one that was refused marked denied rather than failed; thinking, compacting, retries, plan limits and errors. A request of `canUseTool` has no time limit, and several can wait at once (the oldest shows), since each holds its call until answered. The SDK seldom gives a request a title, so the card's heading is then the tool and what it is about ("Write: denied.txt"). Its Always offers only what the SDK suggests, and every allow sends the call's input back. The module is pure. The hooks of such a session fire too, so the intake answers its `PermissionRequest` at once with an empty body (a decision there would race `canUseTool`) and ignores its `MessageDisplay`. Tests: `tests/sdk-live.test.ts`.
+
+Its subscriber (`src/server/sdk-sessions.ts`, [sessions.md](sessions.md#the-server)) keeps that state and answers for the session in `ChatLive`, so the pages get the same `live` events, `GET /api/chat/requests` lists its requests and the same routes answer them. What differs from a hook's request:
+
+- **No time limit.** There is no dialog in a terminal to fall back on, so the card stays until it is answered, the turn is interrupted ("The turn was interrupted"), another server answered ("Answered on another page") or Claude ended (the daemon's words, else "Cut off by a restart").
+- **Several at once.** The oldest shows; `sdk.pending` counts them.
+- **The answer** goes to the daemon (`sdkAnswer`) before the card closes. Refused, the route answers 409 with the daemon's words and the card stays; with no daemon, 503.
+- **Accepting by itself** counts from when the request reached the daemon, so it goes on over a restart of the server. A request the owner kept for a person (Don't accept), or whose answer failed, is remembered in `sdk-kept.json` in the data folder and never accepted by itself. It never accepts what matches the owner's own ask rule or needs a deliberate answer.
+- **After a restart of the server** the cards come back from the daemon with their age.
+
+**Queued messages and Send now.** A prompt sent while a turn runs goes through the daemon's `prompt` as always, which queues it. `now: true` in the body of `POST .../chat/prompt` interrupts the turn with it instead (`sdkSend`, answered with the message's `uuid`); a session in a terminal refuses it (409). The live state's `sdk.queuedCount` says how many wait, and `sdk.queued` which (`uuid`, `text`) when the daemon lists them. `DELETE /api/hosted-sessions/:id/chat/queued/:uuid` takes one back; Claude Code reads a queued message almost at once, so the daemon mostly refuses, and its words are the 409's.
 
 ## Accepting prompts by itself
 
@@ -318,7 +328,8 @@ Once, after a release, `/status` sent from the chat left the page "Idle" with no
 |---|---|
 | `src/core/conversation.ts` | The transcript as items, the cursor, older pages, a subagent's items, images |
 | `src/server/chat-live.ts` | Lines as drawn, the held requests and their decisions |
-| `src/server/sdk-live.ts` | The same from the Agent SDK's messages, for a session with no terminal; not used yet |
+| `src/server/sdk-live.ts` | The same from the Agent SDK's messages, for a session with no terminal |
+| `src/server/sdk-sessions.ts` | The subscription to each such session, and its answers |
 | `src/server/chat-routes.ts` | The reads, the hooks' intake, the bridge's writes |
 | `src/hooks/chat-hooks.ts` | The `http` hooks in `settings.json`, the hook secret |
 | `src/shared/chat.ts` | Which drawn messages the transcript does not hold yet |
