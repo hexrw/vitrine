@@ -68,6 +68,9 @@ export function wayLine(status: RemoteStatusResponse): string {
 export const needsWarning = (status: RemoteStatusResponse): boolean =>
   !status.on && status.warnCertificates;
 
+/** A device unused this long is let in no more (DEVICE_IDLE_DAYS, src/core/devices.ts). */
+const IDLE_MS = 30 * 86_400_000;
+
 /** A device's state in a few words: revoked, expired, or when it was seen. */
 export function deviceLine(
   device: RemoteDevice,
@@ -76,7 +79,10 @@ export function deviceLine(
 ): string {
   const paired = REMOTE.pairedOn(when(device.pairedAt));
   if (device.revokedAt !== null) return `${paired}, ${REMOTE.revoked(when(device.revokedAt))}`;
-  if (now >= device.expiresAt) return `${paired}, ${REMOTE.expired}`;
+  if (now >= device.expiresAt) {
+    const unused = device.expiresAt - (device.lastSeenAt ?? device.pairedAt) >= IDLE_MS;
+    return `${paired}, ${unused ? REMOTE.expired : REMOTE.tooOld}`;
+  }
   const seen = device.lastSeenAt === null ? REMOTE.neverSeen : REMOTE.seen(when(device.lastSeenAt));
   return `${paired}, ${seen}`;
 }

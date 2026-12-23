@@ -51,13 +51,14 @@ export const REMOTE = {
     `The code ended after ${n} wrong tries. Pair a device again for a new one.`,
   devices: 'Paired devices',
   devicesHint:
-    'Each paired device, when it was paired and last seen. A device unused for 30 days is let in no more.',
+    'Each paired device, when it was paired and last seen. A device unused for 30 days, or paired 90 days ago, is let in no more.',
   noDevices: 'No device is paired.',
   pairedOn: (when: string) => `paired ${when}`,
   seen: (when: string) => `seen ${when}`,
   neverSeen: 'not seen yet',
   revoked: (when: string) => `revoked ${when}`,
   expired: 'unused for 30 days: no longer let in',
+  tooOld: 'paired over 90 days ago: no longer let in, pair it again',
   revoke: 'Revoke',
   revokeTitle: (name: string) => `Revoke ${name}?`,
   revokeBody:

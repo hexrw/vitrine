@@ -4137,7 +4137,7 @@ export interface RemoteDevice {
   pairedAt: number;
   lastSeenAt: number | null;
   revokedAt: number | null;
-  /** When it stops being let in unless seen again (unused for 30 days). */
+  /** When it stops being let in: unused for 30 days, or 90 days after it was paired. */
   expiresAt: number;
   /** Its latest writes, newest first. */
   actions: RemoteDeviceAction[];

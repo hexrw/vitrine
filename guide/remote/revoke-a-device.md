@@ -25,7 +25,9 @@ A paired device can drop its own pairing: open **Settings** on the device, find 
 
 ## Devices nobody uses
 
-A device unused for 30 days is let in no more; its row says "unused for 30 days: no longer let in". Pair it again to use it.
+A device unused for 30 days is let in no more; its row says "unused for 30 days: no longer let in". So is any device 90 days after it was paired: "paired over 90 days ago: no longer let in, pair it again". Pair it again to use it.
+
+Turning remote access off revokes nothing: a paired device works again once it is back on. Revoke a lost one even while remote access is off.
 
 ## Every device at once
 

@@ -13,6 +13,8 @@ import * as t from './schema.ts';
 
 /** A device unused this long is no longer let in; it pairs again at the Mac. */
 export const DEVICE_IDLE_DAYS = 30;
+/** A device is let in this long after it was paired, however much it is used: its cookie's life. */
+export const DEVICE_DAYS = 90;
 /** "Last seen" is written at most this often for one device. */
 export const SEEN_EVERY_MS = 60_000;
 const DAY = 86_400_000;
@@ -59,8 +61,8 @@ export function createDevice(
 }
 
 /**
- * The device a token belongs to, when it is paired, not revoked and was used in the last
- * DEVICE_IDLE_DAYS; null otherwise. Every live device's hash is compared, in constant time and to
+ * The device a token belongs to, when it was paired in the last DEVICE_DAYS, is not revoked and
+ * was used in the last DEVICE_IDLE_DAYS; null otherwise. Every live device's hash is compared, in constant time and to
  * the end, so the time taken says nothing about which hash, or how much of one, matched.
  */
 export function findDevice(db: Db, token: string, now = Date.now()): Device | null {
@@ -73,9 +75,12 @@ export function findDevice(db: Db, token: string, now = Date.now()): Device | nu
     if (same && found === null) found = row;
   }
   if (!found) return null;
-  const used = found.lastSeenAt ?? found.pairedAt;
-  return now - used > DEVICE_IDLE_DAYS * DAY ? null : toDevice(found);
+  return now > deviceExpiresAt(found) ? null : toDevice(found);
 }
+
+/** When a device is let in no more unless it is seen again: unused too long, or paired too long ago. */
+export const deviceExpiresAt = (d: Pick<Device, 'pairedAt' | 'lastSeenAt'>): number =>
+  Math.min((d.lastSeenAt ?? d.pairedAt) + DEVICE_IDLE_DAYS * DAY, d.pairedAt + DEVICE_DAYS * DAY);
 
 /** Notes a device was seen now: written at most once a minute. */
 export function touchDevice(db: Db, id: string, now = Date.now()): void {

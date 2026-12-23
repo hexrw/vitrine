@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import {
   createDevice,
+  DEVICE_DAYS,
   DEVICE_IDLE_DAYS,
   deviceActions,
   deviceBook,
@@ -92,6 +93,17 @@ describe('paired devices', () => {
     expect(findDevice(db, token, later)).toBeNull();
     touchDevice(db, device.id, NOW + 20 * DAY);
     expect(findDevice(db, token, later)?.id).toBe(device.id);
+  });
+
+  test(`paired ${DEVICE_DAYS} days ago: no longer found, however much it is used`, () => {
+    const { device, token } = createDevice(db, {
+      name: 'Daily phone',
+      login: 'owner@example.com',
+      now: NOW,
+    });
+    touchDevice(db, device.id, NOW + (DEVICE_DAYS - 1) * DAY);
+    expect(findDevice(db, token, NOW + DEVICE_DAYS * DAY)?.id).toBe(device.id);
+    expect(findDevice(db, token, NOW + DEVICE_DAYS * DAY + 1)).toBeNull();
   });
 
   test('last seen is written at most once a minute', () => {

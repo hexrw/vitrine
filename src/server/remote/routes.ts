@@ -9,8 +9,8 @@ import { type Context, Hono } from 'hono';
 import type { Db } from '../../core/db.ts';
 import {
   createDevice,
-  DEVICE_IDLE_DAYS,
   deviceActions,
+  deviceExpiresAt,
   deviceOpenings,
   listDevices,
   recordDeviceAction,
@@ -84,8 +84,6 @@ export async function smallBody(c: Context): Promise<Record<string, unknown> | n
   }
 }
 
-const DAY = 86_400_000;
-
 export interface RemoteRoutesOptions {
   access: RemoteAccess;
   db: Db;
@@ -103,7 +101,7 @@ export function devicesResponse(db: Db, now = Date.now()): RemoteDevicesResponse
   return {
     devices: listDevices(db).map((d) => ({
       ...d,
-      expiresAt: (d.lastSeenAt ?? d.pairedAt) + DEVICE_IDLE_DAYS * DAY,
+      expiresAt: deviceExpiresAt(d),
       actions: deviceActions(db, d.id, 20).map(({ deviceId: _, ...action }) => action),
       opened: deviceOpenings(db, d.id),
     })),

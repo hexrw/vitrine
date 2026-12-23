@@ -89,7 +89,12 @@ describe('the state in words', () => {
     expect(deviceLine(device, 50, when)).toBe('paired t1, seen t2');
     expect(deviceLine({ ...device, lastSeenAt: null }, 50, when)).toBe('paired t1, not seen yet');
     expect(deviceLine({ ...device, revokedAt: 3 }, 50, when)).toBe('paired t1, revoked t3');
-    expect(deviceLine(device, 100, when)).toBe(`paired t1, ${REMOTE.expired}`);
+    const day = 86_400_000;
+    const unused = { ...device, expiresAt: 2 + 30 * day };
+    expect(deviceLine(unused, 31 * day, when)).toBe(`paired t1, ${REMOTE.expired}`);
+    // Used until its 90 days since pairing were over.
+    const old = { ...device, lastSeenAt: 89 * day, expiresAt: 1 + 90 * day };
+    expect(deviceLine(old, 91 * day, when)).toBe(`paired t1, ${REMOTE.tooOld}`);
     // The session it opened last; nothing before the first, or from an older server.
     expect(openedLine(device, when)).toBeNull();
     expect(openedLine({ opened: [] }, when)).toBeNull();

@@ -17,6 +17,7 @@
 //
 // Turning remote access off forgets the code.
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { DEVICE_DAYS } from '../../core/devices.ts';
 import type { RemoteCodeState } from '../../shared/types.ts';
 
 export const CODE_ALPHABET = 'ACDEFGHJKMNPQRTVWXY34679';
@@ -199,7 +200,7 @@ export function deviceName(userAgent: string | null | undefined): string {
 }
 
 /** The device's cookie as pairing sets it: 90 days, HttpOnly, Secure, SameSite=Strict, `__Host-`. */
-export const COOKIE_DAYS = 90;
+export const COOKIE_DAYS = DEVICE_DAYS;
 export function deviceCookie(name: string, token: string): string {
   return `${name}=${token}; Path=/; Max-Age=${COOKIE_DAYS * 86_400}; Secure; HttpOnly; SameSite=Strict`;
 }
