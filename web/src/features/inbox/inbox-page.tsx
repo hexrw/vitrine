@@ -650,9 +650,10 @@ export function InboxPage() {
     });
   };
 
-  /** Marks read every notification that is not, with Undo in the toast. */
+  /** Marks read every unread notification the filters list, with Undo in the toast. */
+  const unreadShown = shown.filter((n) => n.readAt === null);
   const readAll = () => {
-    const fresh = all.filter((n) => n.readAt === null);
+    const fresh = unreadShown;
     if (fresh.length === 0) {
       toast(INBOX.nothingUnread, { id: 'inbox' });
       return;
@@ -806,7 +807,7 @@ export function InboxPage() {
               },
             ]}
           />
-          {counts.unread > 0 && (
+          {unreadShown.length > 0 && (
             <Button
               variant="ghost"
               size="sm"

@@ -11,7 +11,7 @@ The **Inbox** (G N, its unread count in the sidebar) holds what happened and is 
 ## Read and tidy
 
 - Newest first, by day. Open a row to read it; it links to what it is about.
-- **Dismiss** one, or **Dismiss read** for every read one. **Mark all read** marks the rest read.
+- **Dismiss** one, or **Dismiss read** for every read one. **Mark all read** marks read every one the filters list, with **Undo**.
 - On a phone, swipe a row to the left to dismiss it, or use its menu.
 - **Mute** a kind so it no longer comes in; **Muted kinds** in Settings, **Inbox** brings it back.
 - Show **All** or **Unread**; **Filters** holds **Kind** and **Severity** and counts what is on.
