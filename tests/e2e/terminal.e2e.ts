@@ -117,6 +117,7 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect(
     dialog.getByRole('group', { name: 'Where' }).getByText(/\/work\/shop$/),
   ).toBeVisible();
+  await dialog.getByTestId('start-options').click();
   await dialog.getByRole('textbox', { name: 'Title' }).fill('Coupon fix in a terminal');
   await dialog.getByRole('textbox', { name: 'First prompt' }).fill('look at the cart');
   await dialog.getByRole('button', { name: 'Start session' }).click();

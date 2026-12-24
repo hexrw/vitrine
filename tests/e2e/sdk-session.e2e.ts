@@ -61,8 +61,8 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     const dialog = page.getByRole('dialog', { name: 'New session' });
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('Another folder');
     await dialog.getByRole('textbox', { name: 'Folder' }).fill(folder);
-    await dialog.getByRole('textbox', { name: 'Title' }).fill(NAME);
     await dialog.getByTestId('start-options').click();
+    await dialog.getByRole('textbox', { name: 'Title' }).fill(NAME);
     await dialog.getByRole('combobox', { name: 'Runs in' }).click();
     await page.getByRole('option', { name: 'The Agent SDK' }).click();
     // Said once the kind and the folder are chosen, before Start; Start then refuses in the same words.

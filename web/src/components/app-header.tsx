@@ -12,6 +12,7 @@ import { usePhoneLayout } from '@/hooks/use-phone';
 import { SESSIONS_PAGE } from '@/lib/glossary';
 import { switcherShown } from '@/lib/header';
 import { shellParts } from '@/lib/phone';
+import { cn } from '@/lib/utils';
 
 /** The sidebar's toggle, first in the header's row (and in the Sessions page's bar that is its header). */
 export function HeaderToggle({ className }: { className?: string }) {
@@ -52,11 +53,14 @@ export function AppHeader({
   children,
   actions,
   session = null,
+  unnamed = false,
 }: {
   children?: React.ReactNode;
   actions?: React.ReactNode;
   /** The session the page shows: with the switcher shown, the switcher's button is its title. */
   session?: SwitcherCurrent | null;
+  /** Nothing of `children` shows now (page-frame.tsx): the line before them goes with them. */
+  unnamed?: boolean;
 }) {
   const switcher = useSwitcherShown();
   // On a phone no sidebar, so no toggle (lib/phone.ts shellParts).
@@ -70,7 +74,10 @@ export function AppHeader({
               <HeaderToggle />
               <Separator
                 orientation="vertical"
-                className="bg-glass-ink/15 data-[orientation=vertical]:h-5"
+                className={cn(
+                  'bg-glass-ink/15 data-[orientation=vertical]:h-5',
+                  unnamed && !switcher && 'invisible',
+                )}
               />
             </>
           )}

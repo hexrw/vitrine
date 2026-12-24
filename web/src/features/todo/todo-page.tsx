@@ -521,6 +521,13 @@ export function TodoPage() {
         />
       </div>
 
+      {/* First: each of these sessions stands still until its dialog is answered. */}
+      {view === 'open' && (data?.dialogs?.length ?? 0) > 0 && (
+        <div className="mt-4">
+          <NativeDialogs dialogs={data?.dialogs ?? []} />
+        </div>
+      )}
+
       {showChecks && (
         <div className="mt-4">
           <WaitingForCheck
@@ -553,12 +560,6 @@ export function TodoPage() {
       {view === 'open' && (data?.improvements?.length ?? 0) > 0 && (
         <div className="mt-4">
           <ImprovementsWaiting entries={data?.improvements ?? []} now={now} />
-        </div>
-      )}
-
-      {view === 'open' && (data?.dialogs?.length ?? 0) > 0 && (
-        <div className="mt-4">
-          <NativeDialogs dialogs={data?.dialogs ?? []} />
         </div>
       )}
 

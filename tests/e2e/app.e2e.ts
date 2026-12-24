@@ -223,6 +223,49 @@ test('the board shows each session in its group, with the unread ones marked', a
   await expect(card(page.getByRole('main'), SESSIONS.search.name)).toHaveCount(0);
 });
 
+test('Everything: the toolbar’s controls share a height, the filters one menu; no frame without words', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/everything');
+  const bar = page.getByRole('main').getByRole('search');
+  const filters = bar.getByRole('button', { name: /^Filters/ });
+  await expect(filters).toBeVisible();
+  const controls = [
+    bar.getByRole('radiogroup', { name: 'Layout' }),
+    bar.getByRole('searchbox', { name: 'Find a session' }),
+    bar.getByRole('combobox', { name: /^Project/ }),
+    bar.getByRole('button', { name: /^Unread/ }),
+    filters,
+  ];
+  for (const one of controls) expect((await one.boundingBox())?.height).toBe(32);
+
+  // On in the menu, counted on the button, kept in the address as before.
+  await filters.click();
+  await page.getByRole('menuitemcheckbox', { name: 'With something to show' }).click();
+  await expect(page).toHaveURL(/evidence=true/);
+  await page.keyboard.press('Escape');
+  await expect(bar.getByRole('button', { name: 'Filters, 1 on' })).toBeVisible();
+  await bar.getByRole('button', { name: 'Filters, 1 on' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'With something to show' }).click();
+  await page.keyboard.press('Escape');
+  await expect(filters).toHaveAccessibleName('Filters');
+
+  // Every frame drawn holds a picture, words or a ticket's sessions.
+  const empty = await page
+    .locator('[data-card-frame]')
+    .evaluateAll(
+      (frames) =>
+        frames.filter(
+          (f) =>
+            !f.querySelector('img') &&
+            !f.textContent?.trim() &&
+            !f.closest('.card')?.querySelector('ul'),
+        ).length,
+    );
+  expect(empty).toBe(0);
+});
+
 test('a session opens on its overview with every row collapsed', async ({ page }) => {
   await openSession(page, SESSIONS.cart.id);
   const main = page.getByRole('main');

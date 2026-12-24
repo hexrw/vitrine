@@ -93,3 +93,14 @@ export function foldClass(part: HeaderPart): string {
 export function switcherShown(column: { mobile: boolean; open: boolean }): boolean {
   return column.mobile || !column.open;
 }
+
+/** Where the page's own title is: not on the page (loading, a failure), in view, or scrolled off. */
+export type TitlePlace = 'none' | 'in-view' | 'away';
+
+/**
+ * Whether the bar says the page's name. A session's page always does: there the bar's title is the
+ * page's. Any other page has its title at its top, so the bar says it only while that is out of
+ * sight, and never the same name twice.
+ */
+export const nameInBar = (page: { session: boolean; title: TitlePlace }): boolean =>
+  page.session || page.title !== 'in-view';
