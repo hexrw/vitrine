@@ -703,6 +703,12 @@ export function chatBridgeRoutes(
     if (!REQUEST_ID.test(id) || !answer || typeof answer !== 'object') {
       return c.json({ error: 'expected { answer }' }, 400);
     }
+    // A mode that asks less is the owner's to choose at the Mac, by a card too (sdk/control's rule).
+    if (callerOf(c).kind !== 'local') {
+      const asked = live.requests().find((r) => r.id === id);
+      const refused = remoteAnswerRefusal(answer as ChatAnswer, asked?.suggestions);
+      if (refused) return c.json({ error: refused }, 403);
+    }
     try {
       const result = await live.respond(id, answer as ChatAnswer);
       return c.json(result satisfies ChatAnswerResponse);

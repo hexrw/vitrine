@@ -170,7 +170,7 @@ The decision for each answer (`ChatAnswer`, `POST /api/hosted-sessions/chat/requ
 | Always | `{ behavior: "allow", updatedPermissions: [<suggestion n>] }`: exactly the suggestion Claude Code sent, chosen by index, never a rule built from the request. The card says what it does and where it is saved (`localSettings` is `.claude/settings.local.json`) |
 | Deny | `{ behavior: "deny", message? }`: the reason is what Claude reads |
 | Questions | `{ behavior: "allow", updatedInput: { ...tool_input, answers } }`, keyed by each question as asked; a multi-select's labels joined by ", " |
-| Approve a plan | `{ behavior: "allow", updatedInput: tool_input, updatedPermissions: [{ type: "setMode", mode, destination: "session" }] }`, mode `auto`, `acceptEdits` or `default` |
+| Approve a plan | `{ behavior: "allow", updatedInput: tool_input, updatedPermissions: [{ type: "setMode", mode, destination: "session" }] }`, mode `auto`, `acceptEdits` or `default`; from anywhere but this Mac only `default`, and no "always" choice that switches to a mode asking less (`remoteAnswerRefusal`, 403), on the Master page's card too |
 | Keep planning | `{ behavior: "deny", message }`: Claude reads what to change |
 
 Checked with the real Claude Code: allow once ran the command ("Allowed by PermissionRequest hook"); always wrote `Bash(python3 -c 'print\(8*8\)')` to `.claude/settings.local.json` and the same call next was not asked; a denial's reason was quoted back by Claude; two questions, one multi-select, gave the dialog's own result (`toolUseResult` `questions`, `answers`); a plan approved into accept edits switched the mode and its edit ran unasked; a plan sent back with what to change got it as the tool's result.

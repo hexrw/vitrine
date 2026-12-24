@@ -31,6 +31,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { CardActions, CardFrame, useInCardSheet } from '@/features/conversation/card-frame';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { isPairedDevice } from '@/features/remote/caller';
 import Markdown from '@/features/session/insights/markdown';
 import { VoiceButton } from '@/features/voice/voice-button';
 import { usePhoneLayout } from '@/hooks/use-phone';
@@ -44,13 +45,15 @@ import {
   endedAnswered,
   endWords,
   goneWords,
+  offeredSuggestions,
+  type PlanMode,
+  planModes,
   suggestionWords,
 } from '@/lib/chat-cards';
 import { CARD } from '@/lib/glossary-chat';
 import { cn } from '@/lib/utils';
 import { ElicitForm } from './elicit-form';
 
-const PLAN_MODES = ['auto', 'acceptEdits', 'default'] as const;
 /** A choice on a card: the one taken stands out as the action does. */
 const CHOICE =
   'h-auto min-h-8 whitespace-normal bg-card px-2.5 py-1 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground';
@@ -258,6 +261,7 @@ function AutoLine({
 
 function PermissionCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
+  const suggestions = offeredSuggestions(request.suggestions, isPairedDevice());
   const inSheet = useInCardSheet();
   // The Agent SDK asks for a card that leads with Deny.
   const no = request.defaultToNo === true;
@@ -310,9 +314,9 @@ function PermissionCard({ request }: { request: ChatRequest }) {
           </>
         )}
       </CardActions>
-      {request.suggestions.length > 0 && (
+      {suggestions.length > 0 && (
         <ul className="grid gap-1.5">
-          {request.suggestions.map((s) => {
+          {suggestions.map((s) => {
             const words = suggestionWords(s);
             return (
               <li key={s.index}>
@@ -526,7 +530,9 @@ function QuestionCard({ request }: { request: ChatRequest }) {
 
 function PlanCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
-  const [mode, setMode] = useState<(typeof PLAN_MODES)[number]>('auto');
+  const away = isPairedDevice();
+  const modes = planModes(away);
+  const [mode, setMode] = useState<PlanMode>(modes[0] ?? 'default');
   const inSheet = useInCardSheet();
   return (
     <Frame request={request}>
@@ -551,17 +557,18 @@ function PlanCard({ request }: { request: ChatRequest }) {
           aria-label={CARD.thenMode}
           value={mode}
           onValueChange={(value) => {
-            const next = PLAN_MODES.find((m) => m === value);
+            const next = modes.find((m) => m === value);
             if (next) setMode(next);
           }}
           className="flex flex-wrap justify-start"
         >
-          {PLAN_MODES.map((m) => (
+          {modes.map((m) => (
             <ToggleGroupItem key={m} value={m} className={cn(CHOICE, 'h-8')}>
               {CARD.approveInto(m).replace(/^Approve, then /, '')}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        {away && <span className="text-muted-foreground text-xs">{CARD.modesAtMac}</span>}
       </CardActions>
       <CardActions className="flex flex-wrap items-start gap-2">
         <Button size="sm" disabled={pending} onClick={() => void send({ kind: 'approve', mode })}>
