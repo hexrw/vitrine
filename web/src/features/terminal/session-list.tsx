@@ -89,7 +89,7 @@ import {
   type SessionFolder,
 } from '@/lib/session-groups';
 import type { HeadingAction } from '@/lib/session-menu';
-import { type RowFact, rowLook, rowShade } from '@/lib/session-row';
+import { factTone, type RowFact, rowLook, rowShade } from '@/lib/session-row';
 import type { SlotRole } from '@/lib/slot';
 import {
   activeAtOf,
@@ -1013,13 +1013,15 @@ function FactMark({
   slot: SlotRole;
   limits?: LifecycleLimits;
 }) {
+  // The numbers keep the warning colours for a session that runs or is about to wake.
+  const quiet = factTone(session) === 'quiet';
   switch (fact) {
     case 'cache':
-      return <CacheMark cache={session.cache} />;
+      return <CacheMark cache={session.cache} quiet={quiet} />;
     case 'context':
-      return <ContextMeter context={session.context} />;
+      return <ContextMeter context={session.context} quiet={quiet} />;
     case 'heavy':
-      return <HeavyMark heavy={session.heavy} />;
+      return <HeavyMark heavy={session.heavy} quiet={quiet} />;
     case 'slot':
       return <SlotRowMark role={slot} />;
     case 'answers':

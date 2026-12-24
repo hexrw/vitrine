@@ -12,6 +12,9 @@ export const CONTEXT = {
   longNoWindow: (tokens: string) => `Context ${tokens} tokens`,
   /** What the bar's figure adds to the tokens ("571k of 1M · 57%"); a narrow bar leaves it out. */
   windowShare: (window: string, percent: number) => ` of ${window} · ${percent}%`,
+  /** What its warning colours mean, in the tooltip: past the first compaction reminder, near the end. */
+  pastReminder: 'Past the first compaction reminder',
+  nearlyFull: 'Nearly full: Claude Code will soon compact it by itself',
   /** How fresh it is: the transcript's last write. */
   asOf: (ago: string) => `as of ${ago} ago`,
   asOfNow: 'as of now',

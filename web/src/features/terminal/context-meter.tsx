@@ -6,7 +6,7 @@
 import type { HostedSession } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { settingsQuery } from '@/api/queries';
-import { CONTEXT_INK, contextFigure } from '@/lib/context';
+import { CONTEXT_INK, contextFigure, contextMeaning } from '@/lib/context';
 import { tokensWords } from '@/lib/format';
 import { CONTEXT } from '@/lib/glossary-context';
 import { shortAgo } from '@/lib/terminal-list';
@@ -20,6 +20,7 @@ export function useRemindAt(): number {
 export function ContextMeter({
   context,
   wide = false,
+  quiet = false,
   now,
   className,
   parts,
@@ -27,6 +28,8 @@ export function ContextMeter({
   context: HostedSession['context'];
   /** The bar's form: the window, the share and how fresh it is beside the tokens. */
   wide?: boolean;
+  /** Muted whatever its step: the row of a session that sleeps (session-row.ts factTone). */
+  quiet?: boolean;
   /** For how fresh it is (the bar). */
   now?: number;
   className?: string;
@@ -55,13 +58,13 @@ export function ContextMeter({
     <span
       role="img"
       aria-label={label}
-      title={`${label}\n${CONTEXT.why}`}
+      title={[label, contextMeaning(figure.step), CONTEXT.why].filter(Boolean).join('\n')}
       data-context-meter={figure.step}
       className={cn(
         'inline-flex shrink-0 items-center gap-1 font-medium text-xs tabular-nums leading-none',
         // The bar's: the parts after the tokens wrap out of sight before the title is cut.
         wide && 'h-4 min-w-14 shrink-[9999] flex-wrap overflow-hidden whitespace-nowrap',
-        CONTEXT_INK[figure.step],
+        CONTEXT_INK[quiet ? 'calm' : figure.step],
         className,
       )}
     >
