@@ -1033,15 +1033,16 @@
 }
 /*
  * A field's edge in dark holds 3:1 on the page, a card and a card inside a card (the registry's
- * read 1.5:1). Its fill stays the registry's; focused or refused, the edge is that state's. A
+ * read 1.5:1). Only a field that keeps the registry's edge (`border-input`): one given another, or
+ * none, has lost that class (cn). Its fill stays the registry's; focused or refused, the edge is
+ * that state's. A
  * select's arrow, at half strength in the registry, holds 3:1 in both themes
  * (lib/contrast.test.ts).
  */
 .dark
-  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):not(
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]).border-input:not(
     :focus-visible,
-    [aria-invalid="true"],
-    .border-transparent
+    [aria-invalid="true"]
   ) {
   border-color: color-mix(in srgb, var(--mark-quiet) 75%, transparent);
 }

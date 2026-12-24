@@ -91,6 +91,8 @@ describe('a control’s edge and its icon: 3:1', () => {
         APP_CSS,
       )?.[1];
     expect(share).toBeDefined();
+    // Only where the registry's own edge stands: a field given another border keeps that.
+    expect(APP_CSS).toMatch(/\[data-slot="select-trigger"\]\)\.border-input:not\(/);
     for (const surface of SURFACES) {
       const under = at(DARK, surface);
       const edge = over(at(DARK, '--mark-quiet'), Number(share) / 100, under);
