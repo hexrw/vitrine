@@ -252,6 +252,9 @@ test('no row’s status is cut: the facts give way, and a long one goes on in a 
     });
     expect(await cut()).toEqual([]);
     expect((await row.boundingBox())?.height ?? 0).toBeGreaterThan(before + 8);
+    // The age stays on the first line.
+    const top = async (one: typeof state) => (await one.boundingBox())?.y ?? 0;
+    expect(Math.abs((await top(row.locator('time'))) - (await top(state)))).toBeLessThanOrEqual(1);
     expect(
       await facts.evaluate((box) => {
         const fact = box.lastElementChild?.getBoundingClientRect();

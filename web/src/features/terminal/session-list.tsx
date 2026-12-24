@@ -1256,7 +1256,7 @@ function Row({
             <span
               data-row-line=""
               title={details.join('\n')}
-              className="flex h-(--list-line-h) min-w-0 items-center gap-2 text-(length:--list-line-size) leading-(--list-line-lh) phone:h-auto phone:min-h-(--list-line-h)"
+              className="flex h-(--list-line-h) min-w-0 items-center gap-2 text-(length:--list-line-size) leading-(--list-line-lh) phone:h-auto phone:min-h-(--list-line-h) phone:items-start"
             >
               {chosen ? (
                 <Check
@@ -1266,7 +1266,7 @@ function Row({
                 />
               ) : (
                 unseen && (
-                  <span className="size-1.5 shrink-0 rounded-full bg-primary">
+                  <span className="size-1.5 shrink-0 rounded-full bg-primary phone:mt-[calc((var(--list-line-lh)-0.375rem)/2)]">
                     <span className="sr-only">{TERMINAL.unseen}</span>
                   </span>
                 )
