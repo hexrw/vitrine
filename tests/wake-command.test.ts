@@ -2,7 +2,7 @@
 // the context and the cache (the context rule as the session hears it), --as compacted and fresh,
 // each cap's refusal and its words, a session Vitrine does not run, --list, --cancel; and the
 // Scheduling settings refused from inside a session.
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
@@ -17,6 +17,9 @@ import {
 } from '../src/core/schedule-store.ts';
 import { ensureSession } from '../src/core/store.ts';
 import { makeCli } from './run-cli.ts';
+
+// Up to eight runs of the command per test, 0.6 s or more each on CI: more than the default 5 s.
+setDefaultTimeout(30_000);
 
 const SID = 'wake-session-0001';
 const cli = makeCli('vitrine-wake-', SID);
