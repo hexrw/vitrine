@@ -139,7 +139,7 @@ export function Group({
       className="grid scroll-mt-32 grid-cols-[minmax(0,1fr)] gap-3 xl:scroll-mt-20"
     >
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
-        <div className="min-w-0 max-w-[70ch] flex-[1_1_18rem]">
+        <div className="min-w-0 max-w-[70ch] flex-[1_1_18rem] lg:flex-[1_1_12rem]">
           <h2
             id={id}
             tabIndex={-1}
@@ -149,7 +149,7 @@ export function Group({
           </h2>
           {description && <p className="mt-1 text-muted-foreground text-sm">{description}</p>}
         </div>
-        {aside && <div className="grid gap-3 empty:hidden lg:w-64">{aside}</div>}
+        {aside && <div className="grid gap-3 empty:hidden">{aside}</div>}
       </div>
       <div className="card min-w-0 divide-y overflow-hidden">{children}</div>
     </section>
