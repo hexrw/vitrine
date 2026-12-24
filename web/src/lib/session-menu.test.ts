@@ -68,6 +68,7 @@ describe('a row’s menu, by state', () => {
       'remind',
       'newHere',
       'branch',
+      'ask',
       'choose',
       'done',
       'copy',
@@ -111,6 +112,17 @@ describe('a row’s menu, by state', () => {
     expect(why(hosted({ claudeSessionId: null }))).toBe('Its Claude session is not known yet');
     // A paired device may branch, as it may start a session.
     expect(why(hosted(), { away: true })).toBeNull();
+  });
+
+  test('Ask beside Branch in every state, the daemon down included; not without a Claude session', () => {
+    for (const s of [hosted(), hosted({ status: 'busy' }), hosted({ archivedAt: 1 })]) {
+      const menu = sessionMenu(s, ctx({ daemon: false, away: true }));
+      expect(ids(menu)[ids(menu).indexOf('branch') + 1]).toBe('ask');
+      expect(entry(menu, 'ask')).toMatchObject({ label: 'Ask', disabled: null });
+    }
+    expect(entry(sessionMenu(hosted({ claudeSessionId: null }), ctx()), 'ask')?.disabled).toBe(
+      'Its Claude session is not known yet',
+    );
   });
 
   test('waiting on the owner: Answer comes right after the ways to open it', () => {
@@ -632,7 +644,13 @@ describe('moving rows between their project’s groups', () => {
   test('Move to group: a submenu of the groups it may go to, then New group…', () => {
     const menu = sessionMenu(hosted(), ctx({ groups: choices() }));
     const at = ids(menu).indexOf('newHere');
-    expect(ids(menu).slice(at, at + 4)).toEqual(['newHere', 'branch', 'moveToGroup', 'choose']);
+    expect(ids(menu).slice(at, at + 5)).toEqual([
+      'newHere',
+      'branch',
+      'ask',
+      'moveToGroup',
+      'choose',
+    ]);
     const move = entry(menu, 'moveToGroup');
     expect(move?.group).toBe('organise');
     expect(move?.sub?.map((e) => [e.id, e.arg ?? null, e.label])).toEqual([

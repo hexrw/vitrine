@@ -17,6 +17,7 @@ import { parentOf } from '../src/core/session-links.ts';
 import { setSettings } from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
 import { DAY_MS, openOf } from '../src/core/todo.ts';
+import { ASK_GUARD } from '../src/hooks/ask-guard.ts';
 import {
   OPEN_NOTE_EVERY_PROMPTS,
   openNote,
@@ -411,6 +412,55 @@ describe('post-tool', () => {
     expect(
       (await hook('post-tool', mcp('mcp__claude_ai_Gmail__send_message', 'Error: denied'))).out,
     ).toBe('');
+  });
+
+  test('a copy of a session that answers an Ask is recorded nowhere, whatever its hooks say', async () => {
+    const asked = { VITRINE_ASK: '1' };
+    const tables = () =>
+      (
+        store$()
+          .sqlite.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+          .all() as { name: string }[]
+      ).map(({ name }) => [name, store$().sqlite.query(`SELECT * FROM "${name}"`).all()]);
+    const before = JSON.stringify(tables());
+    const slotBefore = existsSync(join(cli.home, 'slot', 'slot.db'));
+    const copy = { session_id: 'ask-copy-1', cwd: cli.home, transcript_path: '' };
+    const events: [string, Record<string, unknown>][] = [
+      ['session-start', { ...copy, source: 'resume' }],
+      ['prompt', { ...copy, prompt: 'What is left to do on the cart?' }],
+      ['post-tool', bash('ask-copy-1', "ssh web-9 'sudo reboot'")],
+      ['stop', copy],
+      ['session-end', { ...copy, reason: 'other' }],
+    ];
+    for (const [event, input] of events) {
+      expect(await hook(event, input, asked)).toMatchObject({ code: 0, out: '' });
+    }
+    // Its tools meet the guard: those that read go on, the others are refused, as is what cannot
+    // be read; a heavy command among them takes no slot.
+    const preTool = (stdin: string) => cli.run(['hook', 'pre-tool'], { stdin, env: asked });
+    const calls = (tool_name: string, tool_input: object) =>
+      preTool(JSON.stringify({ ...copy, tool_name, tool_input }));
+    expect(await calls('Read', { file_path: '/Users/me/shop/cart.ts' })).toMatchObject({
+      code: 0,
+      out: '',
+    });
+    for (const refused of [
+      await calls('Bash', { command: 'bun run build' }),
+      await preTool('{not json'),
+    ]) {
+      expect(refused.code).toBe(0);
+      expect(JSON.parse(refused.out)).toMatchObject({
+        hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: ASK_GUARD },
+      });
+    }
+    expect(existsSync(join(cli.home, 'slot', 'slot.db'))).toBe(slotBefore);
+    expect(JSON.stringify(tables())).toBe(before);
+    expect(existsSync(join(cli.home, 'hooks', 'ask-copy-1'))).toBe(false);
+    // Nor does a vitrine command that it runs change anything.
+    const goal = await cli.run(['goal', 'Finish the cart'], { env: asked });
+    expect(goal.code).toBe(2);
+    expect(goal.err).toContain('a copy of a session');
+    expect(JSON.stringify(tables())).toBe(before);
   });
 
   test("the classifier's and the helper's own runs, and bad input, get nothing and fail nothing", async () => {

@@ -616,3 +616,197 @@ describe('a subagent', () => {
     expect(conversation(SID, 0, { locate, call: '../x' }).missing).toBe(true);
   });
 });
+
+describe('a rewound conversation', () => {
+  let n = 0;
+  const uuid = () => `beef0000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
+  /** Lines each naming the one it goes on from, as Claude Code chains them. */
+  const says = (parent: Line | null, words: string, size = 0) =>
+    link(L.said(++n, `msg_${n}`, words + 'x'.repeat(size)), parent);
+  const asks = (parent: Line | null, words: string) => link(L.typed(++n, words), parent);
+  type Line = Record<string, unknown> & { uuid: string };
+  const link = (line: Record<string, unknown>, parent: Line | null): Line => ({
+    ...line,
+    uuid: uuid(),
+    parentUuid: parent?.uuid ?? null,
+  });
+  const leaf = (line: Line) => ({
+    type: 'last-prompt',
+    lastPrompt: 'say it',
+    leafUuid: line.uuid,
+    sessionId: SID,
+  });
+  const words = (items: ChatItem[]) =>
+    items.map((i) =>
+      i.kind === 'prompt' || i.kind === 'text'
+        ? i.text.replace(/x{2,}$/, '')
+        : i.kind === 'note'
+          ? `${i.note} ${i.value}`
+          : i.kind,
+    );
+  /** ALPHA, then GAMMA in the place of BETA, as `/rewind` leaves the file. */
+  const rewound = (size = 0) => {
+    const alpha = asks(null, 'say ALPHA');
+    const first = says(alpha, 'ALPHA');
+    const measured = link({ ...L.apiRequest(1), type: 'system', subtype: 'turn_duration' }, first);
+    const beta = asks(measured, 'say BETA');
+    const second = says(beta, 'BETA', size);
+    // The next prompt may name the reply, or the turn's measured time after it.
+    const gamma = asks(first, 'say GAMMA');
+    const third = says(gamma, 'GAMMA');
+    return { alpha, first, measured, beta, second, gamma, third };
+  };
+
+  test('the chat follows the live path, with one note where the rest was', () => {
+    const r = rewound();
+    write([...Object.values(r), leaf(r.third)]);
+    const got = read();
+    expect(words(got.items)).toEqual(['say ALPHA', 'ALPHA', 'rewound 2', 'say GAMMA', 'GAMMA']);
+    expect(got.from).toBeNull();
+    // Words that were rewound are not found either.
+    const find = (q: string) => findInConversation(SID, q, undefined, { locate }).found.length;
+    expect(find('BETA')).toBe(0);
+    expect(find('GAMMA')).toBe(2);
+  });
+
+  test('a rewind while the chat is open: every page starts over without the abandoned part', () => {
+    const r = rewound();
+    write([r.alpha, r.first, r.measured, r.beta, r.second, leaf(r.second)]);
+    const before = read();
+    expect(words(before.items)).toEqual(['say ALPHA', 'ALPHA', 'say BETA', 'BETA']);
+    append([r.gamma]);
+    const after = read(before.seq);
+    expect(after.reset).toBe(true);
+    expect(words(after.items)).toEqual(['say ALPHA', 'ALPHA', 'rewound 2', 'say GAMMA']);
+    append([r.third, leaf(r.third)]);
+    const next = read(after.seq);
+    expect(next.reset).toBe(false);
+    expect(words(next.items)).toEqual(['GAMMA']);
+    // Back once more, to the same place: one stretch, counted whole.
+    append([asks(r.first, 'say DELTA')]);
+    expect(words(read(next.seq).items)).toEqual(['say ALPHA', 'ALPHA', 'rewound 4', 'say DELTA']);
+  });
+
+  test('results of calls made at once, a compaction and a stale leaf hide nothing', () => {
+    const go = asks(null, 'go');
+    const one = link(L.tool(++n, 't_one', 'Bash', { command: 'ls' }), go);
+    const two = link(L.tool(++n, 't_two', 'Bash', { command: 'pwd' }), one);
+    const oneDone = link(L.result(++n, 't_one', 'a'), one);
+    const twoDone = link(L.result(++n, 't_two', 'b'), two);
+    const done = says(twoDone, 'done');
+    const more = asks(done, 'more');
+    const compact = {
+      ...link({ ...L.apiRequest(1), type: 'system', subtype: 'compact_boundary' }, null),
+      logicalParentUuid: go.uuid,
+      compactMetadata: { trigger: 'manual', postTokens: 900 },
+    };
+    const next = asks(compact, 'and on');
+    write([go, one, two, oneDone, twoDone, done, more, compact, next, leaf(compact)]);
+    const got = read();
+    expect(kinds(got.items)).toEqual([
+      'prompt',
+      'call',
+      'call',
+      'text',
+      'prompt',
+      'note:compact',
+      'prompt',
+    ]);
+    expect(calls(got).map((c) => c.state)).toEqual(['done', 'done']);
+  });
+
+  test('a path that cannot be followed reads in the order of the file, and ends', () => {
+    const gone = { uuid: 'beef0000-0000-4000-8000-ffffffffffff' } as Line;
+    const all = ['one', 'reply', 'two', 'reply two'];
+    const chat = (from: Line | null) => {
+      const one = asks(from, 'one');
+      const reply = says(one, 'reply');
+      const two = asks(reply, 'two');
+      return { one, reply, two, last: says(two, 'reply two') };
+    };
+    const shown = (lines: Record<string, unknown>[]) => {
+      write(lines);
+      return words(read().items);
+    };
+    // A leaf the file does not hold, and none at all.
+    const plain = Object.values(chat(null));
+    expect(shown([...plain, leaf(gone)])).toEqual(all);
+    expect(shown([...plain, { type: 'last-prompt', lastPrompt: 'two', sessionId: SID }])).toEqual(
+      all,
+    );
+    // A parent the file does not hold: at the start, and in the middle.
+    expect(shown(Object.values(chat(gone)))).toEqual(all);
+    const cut = chat(null);
+    expect(shown(Object.values({ ...cut, two: { ...cut.two, parentUuid: gone.uuid } }))).toEqual(
+      all,
+    );
+    // Parents that go round, one that is its own, and one further on in the file.
+    const round = chat(null);
+    round.one.parentUuid = round.last.uuid;
+    expect(shown([...Object.values(round), leaf(round.two)])).toEqual(all);
+    const self = chat(null);
+    self.two.parentUuid = self.two.uuid;
+    expect(shown(Object.values(self))).toEqual(all);
+    const ahead = chat(null);
+    ahead.reply.parentUuid = ahead.last.uuid;
+    expect(shown(Object.values(ahead))).toEqual(all);
+    // No ids at all, as an older transcript.
+    const bare = Object.values(chat(null)).map(({ uuid: _, parentUuid: __, ...line }) => line);
+    expect(shown(bare)).toEqual(all);
+  });
+
+  test('the leaf Claude Code names wins over a line written late on the old path', () => {
+    const r = rewound();
+    const late = link({ ...L.apiRequest(1), type: 'system', subtype: 'turn_duration' }, r.second);
+    write([...Object.values(r), late, leaf(r.third)]);
+    expect(words(read().items)).toEqual(['say ALPHA', 'ALPHA', 'rewound 2', 'say GAMMA', 'GAMMA']);
+  });
+
+  test('a long abandoned part is passed over whole: the page before it comes with the first read', () => {
+    const start = Array.from({ length: 5 }).reduce<Line[]>((all) => {
+      const q = asks(all.at(-1) ?? null, `early ${all.length}`);
+      return [...all, q, says(q, `answer ${all.length}`)];
+    }, []);
+    const kept = start.at(-1) as Line;
+    const left: Line[] = [];
+    for (let i = 0; i < 200; i++) {
+      const q = asks(left.at(-1) ?? kept, `left ${i}`);
+      left.push(q, says(q, `left too ${i} `, 9000));
+    }
+    const back = asks(kept, 'again');
+    write([...start, ...left, back, says(back, 'better')]);
+    const got = read();
+    expect(got.from).toBeNull();
+    expect(words(got.items).slice(-4)).toEqual(['answer 8', 'rewound 400', 'again', 'better']);
+    expect(got.items.length).toBe(13);
+    // A page asked for in the middle of it begins before it.
+    const [prompt] = got.items.slice(-2);
+    const older = olderConversation(SID, (prompt?.pos ?? 0) - 1, { locate });
+    expect(words(older.items).at(-1)).toBe('rewound 400');
+    expect(words(older.items).some((w) => w.startsWith('left'))).toBe(false);
+  });
+
+  test('an abandoned part in an older page is left out of that page', () => {
+    const r = rewound();
+    const all: Line[] = [...Object.values(r)];
+    for (let i = 0; i < 300; i++) {
+      const q = asks(all.at(-1) as Line, `later ${i}`);
+      all.push(q, says(q, `reply ${i} `, 4000));
+    }
+    write(all);
+    let got = read();
+    const seen = [...got.items];
+    while (got.from !== null) {
+      got = olderConversation(SID, got.from, { locate });
+      seen.unshift(...got.items);
+    }
+    expect(words(seen).slice(0, 5)).toEqual([
+      'say ALPHA',
+      'ALPHA',
+      'rewound 2',
+      'say GAMMA',
+      'GAMMA',
+    ]);
+    expect(seen.length).toBe(605);
+  });
+});

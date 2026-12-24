@@ -15,6 +15,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { beginAsk } from '../src/core/asks.ts';
 import { ATTACHMENT_MAX } from '../src/core/attachments.ts';
 import { switchesOf } from '../src/core/auto-accept.ts';
 import { open } from '../src/core/db.ts';
@@ -234,6 +235,25 @@ describe('a session run through the Agent SDK', () => {
     expect(live.state(SDK_SID).messages[0]?.text).toBe('Bread.\n');
     updateHosted(db, hosted, { backing: 'chat' });
   });
+});
+
+test('the copy of a session that answers an Ask: nothing it sends is shown or held', async () => {
+  const id = 'a5c0a5c0-0000-4000-8000-000000000001';
+  beginAsk(db, { id, sessionId: SID, question: 'What is left?' });
+  const asCopy = (body: ReturnType<typeof event>) => ({
+    ...body,
+    session_id: id,
+    transcript_path: body.transcript_path.replace(SID, id),
+  });
+  for (const [name, body] of [
+    ['MessageDisplay', line(0, 'Bread.\n')],
+    ['PermissionRequest', event('PermissionRequest', { tool_name: 'Bash', tool_input: {} })],
+  ] as const) {
+    const res = await hook(name, asCopy(body));
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('');
+  }
+  expect(live.state(id)).toMatchObject({ messages: [], request: null, heardAt: null });
 });
 
 describe('a held PermissionRequest', () => {

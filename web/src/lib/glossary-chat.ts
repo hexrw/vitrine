@@ -126,6 +126,13 @@ export const CHAT = {
     mode: (mode: string) => `Mode: ${mode}`,
     model: (model: string) => `Model: ${model}`,
     interrupt: 'Interrupted',
+    /** Where messages were that the owner went back over with Claude Code's /rewind. */
+    rewound: (count: string | null) =>
+      count === '1'
+        ? '1 earlier message was rewound'
+        : count
+          ? `${Number(count).toLocaleString()} earlier messages were rewound`
+          : 'Earlier messages were rewound',
     /** After a limit's line of a session through the Agent SDK. */
     resets: (when: string) => `resets ${when}`,
   },

@@ -3,6 +3,8 @@
 // original's, up to and including a message when one is named. The original's file is only read.
 // Here: how the SDK is loaded for that, and where a session in the middle of a turn is cut.
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { withoutPasteMarks } from '../shared/chat.ts';
+import { lineOf } from './transcript.ts';
 
 type SdkModule = typeof import('@anthropic-ai/claude-agent-sdk');
 export type ForkSession = SdkModule['forkSession'];
@@ -134,6 +136,63 @@ export function messageAt(path: string, uuid: string): 'message' | 'other' | 'no
     return toolIds(message, 'tool_result').length > 0 ? 'other' : 'message';
   }
   return 'none';
+}
+
+export interface BeforePrompt {
+  /** The last message before the prompt: where a copy that leaves it out ends. */
+  at: string;
+  /** The prompt as it was typed, whole. */
+  text: string;
+  /** Images it held, which stay in the original. */
+  images: number;
+}
+
+/**
+ * What comes before one of the owner's prompts, for a copy that ends there: its parents followed
+ * back to the last message. `none`: the transcript has no such line; `other`: it is no prompt that
+ * began a turn; `first`: Claude had said nothing before it.
+ */
+export function beforePrompt(
+  path: string,
+  uuid: string,
+): BeforePrompt | 'none' | 'other' | 'first' {
+  const lines = lastLines(path, Number.POSITIVE_INFINITY)?.lines ?? [];
+  let want = uuid;
+  let prompt: Pick<BeforePrompt, 'text' | 'images'> | null = null;
+  let at: string | null = null;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i] as string;
+    if (!line.includes(want)) continue;
+    let rec: Json | null = null;
+    try {
+      rec = record(JSON.parse(line));
+    } catch {
+      continue;
+    }
+    if (rec?.uuid !== want) continue;
+    const message = record(rec.message);
+    if (prompt === null) {
+      if (rec.type !== 'user' || rec.isSidechain === true || rec.isMeta === true) return 'other';
+      const records = lineOf(rec)?.records ?? [];
+      const said = records.find((r) => r.kind === 'prompt');
+      const command = records.find((r) => r.kind === 'command');
+      const content = Array.isArray(message?.content) ? message.content : [];
+      const images = content.filter((b: unknown) => record(b)?.type === 'image').length;
+      if (!said && !command && images === 0) return 'other';
+      const typed = said ? withoutPasteMarks(said.text) : command ? `/${command.name}` : '';
+      prompt = { text: typed, images };
+    } else {
+      if (at === null && (rec.type === 'user' || rec.type === 'assistant')) at = want;
+      if (at !== null && rec.type === 'assistant' && message?.model !== '<synthetic>') {
+        return { at, ...prompt };
+      }
+    }
+    // Over a compaction: its line names what came before it in the other field.
+    const parent = text(rec.parentUuid) ?? text(rec.logicalParentUuid);
+    if (!parent) break;
+    want = parent;
+  }
+  return prompt === null ? 'none' : 'first';
 }
 
 /** The transcript's last lines, at most `bytes` of it; `whole` when that is all of it. */

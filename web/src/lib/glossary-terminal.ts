@@ -4,6 +4,7 @@
 // only pages loaded on demand show them (the Sessions page, the palette, a session's terminal,
 // the settings), so the board's first load does not carry them. The same rule holds: one label
 // per concept, taken from here.
+import type { RewindBlock } from '@shared/rewind-now';
 import type { HostedResumableHeld, HostedResumableSource, HostedState } from '@shared/types';
 import {
   ARCHIVED,
@@ -1013,6 +1014,13 @@ export const THREADS = {
   /** On a session's page and bar: those copied from it. */
   branches: 'Branches',
   unknown: NO_PARENT,
+  /** After Rewind to here: the conversation as it was, under the session that went on. */
+  before: 'before rewind',
+  beforeCount: (n: number) => `${n} before rewind`,
+  /** The same on a page and in the bar, before its title. */
+  rewoundFrom: 'Before rewind',
+  /** On the page of the one left as it was, before the title of the session that went on. */
+  rewoundTo: (when: string) => `Rewound at ${when}: continued in`,
   /** A branch's handle in the owner's own order. */
   dragOff: 'Branches stay under their session, in the order they were made',
 } as const;
@@ -1047,6 +1055,75 @@ export const BRANCH = {
   madeCut: 'It was in the middle of a turn: the copy ends at its last finished reply.',
   openOriginal: 'Open original',
   failed: 'Could not branch the session',
+} as const;
+
+/**
+ * Ask: a question to a session, answered by a copy of it that is never saved (docs/sessions.md).
+ * A session's own questions for the owner are answered, never asked (To do).
+ */
+export const ASK = {
+  action: 'Ask',
+  title: (name: string | null) => (name ? `Ask “${name}”` : 'Ask this session'),
+  body: 'A copy of the conversation answers and is not saved: it can read files, never change anything. This session is not woken, and nothing is written to it.',
+  question: 'Question',
+  placeholder: 'What is left to do?',
+  /** While the session is in the middle of a turn. */
+  working: 'It is in the middle of a turn: the answer knows what its transcript holds so far.',
+  cap: (most: string) => `At most ${most}.`,
+  send: 'Ask',
+  running: (seconds: string) => `Answering… ${seconds}`,
+  stop: 'Stop',
+  stopped: 'Stopped before the answer came.',
+  noAnswer: 'No answer',
+  /** What Copy copied, after "Copied". */
+  answer: 'the answer',
+  /** Said to a screen reader as the answer comes. */
+  answered: 'Answered',
+  copy: 'Copy',
+  cost: (amount: string) => `${amount} at list price`,
+  cacheRead: 'read from its prompt cache',
+  cacheGone: 'read the whole conversation again',
+  earlier: 'Asked before',
+  failed: 'Could not ask the session',
+  stopFailed: 'Could not stop it',
+  listFailed: 'Could not read what it was asked before',
+} as const;
+
+/**
+ * Rewind to here (docs/sessions.md): a session goes on from just before one of the owner's prompts,
+ * in a copy. Restore files is Claude Code's own menu, in the terminal.
+ */
+export const REWIND = {
+  action: 'Rewind to here',
+  title: 'Rewind to before this prompt?',
+  body: (words: string) =>
+    `The session goes on in a copy of the conversation that ends just before “${words}”, and the prompt comes back to the box to change and send again. The conversation as it is now stays under the session as “${THREADS.before}”, and files are not changed.`,
+  /** While the prompt cache is gone. */
+  cost: 'Its prompt cache is gone: the next prompt has Claude read the conversation up to there again.',
+  go: 'Rewind',
+  cancel: 'Cancel',
+  failed: 'Could not rewind the session',
+  /** Under the box, over the prompt that came back. */
+  back: 'The prompt you rewound to: change it and send it again.',
+  backImages:
+    'The prompt you rewound to. Its images stay in the session before: attach them again.',
+  done: 'Rewound. The conversation as it was is kept.',
+  openBefore: 'Open it',
+  /** Why not now. */
+  blocked: {
+    starting: 'Claude is still starting',
+    working: 'Claude is working: once it has finished',
+    waits: 'Claude waits on a question: answer it first',
+    draft: 'The terminal’s input box holds unsent text',
+  } satisfies Record<RewindBlock, string>,
+  restore: 'Restore files…',
+  restoreTitle: 'Restore files in Claude Code’s menu?',
+  restoreBody:
+    'This types /rewind in the terminal and shows it: Claude Code’s own menu there offers to restore the files it edited since a prompt. Vitrine does not change files itself.',
+  restoreGo: 'Open the menu',
+  restoreFailed: 'Could not open Claude Code’s menu',
+  noTerminal: 'Only in a session that runs in a terminal',
+  asleep: 'The session is asleep: wake it first',
 } as const;
 
 /**

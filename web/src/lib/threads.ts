@@ -2,7 +2,7 @@
 // that share its place (a heading's rows, a group's) come as one, the branches folded under the
 // session. Which rows head a thread, in which order they come, what is folded, what a stray branch
 // says, and the keys kept for a thread folded or opened by hand. Plain data in, plain data out.
-import type { HostedSession, ThreadSession } from '@shared/types';
+import type { HostedSession, RewoundSession, ThreadSession } from '@shared/types';
 import { type Ordering, stateOf, type TerminalGroup } from './terminal-list';
 
 /** What decides how threads show, beside the rows themselves. */
@@ -23,6 +23,8 @@ export interface ThreadRow {
   session: HostedSession;
   /** In the order they were made; a branch's own branches come under the same session. */
   branches: HostedSession[];
+  /** The conversations as they were before a rewind, its own and its branches': folded with them. */
+  before: readonly RewoundSession[];
   folded: boolean;
   /** What it was branched from, for a branch whose thread is not here (another group, gone). */
   strayOf: ThreadSession | null;
@@ -69,7 +71,7 @@ function isFolded(
   branches: readonly HostedSession[],
   view: ThreadView,
 ): boolean {
-  if (branches.length === 0) return false;
+  if (branches.length === 0 && !head.rewoundFrom?.length) return false;
   // What a filter matched shows, also in a thread folded by hand.
   if (view.filtering) return false;
   if (view.collapsed.includes(foldedKey(head.id))) return true;
@@ -106,6 +108,7 @@ export function threadRows(run: readonly HostedSession[], view: ThreadView): Thr
     out.push({
       session,
       branches,
+      before: [session, ...branches].flatMap((s) => s.rewoundFrom ?? []),
       folded: isFolded(session, branches, view),
       strayOf: session.parentId
         ? (session.branchOf ?? { id: session.parentId, title: null })

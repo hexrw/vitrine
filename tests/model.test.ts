@@ -2085,9 +2085,8 @@ describe('upgrading to the sends by command', () => {
   // session_sends, a table of its own (src/core/session-sends.ts), found by what it makes.
   const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('session_sends'));
 
-  test('the step is the last one, schema 51, and makes only session_sends', () => {
-    expect(STEP).toBe(MIGRATIONS.length - 1);
-    expect(SCHEMA_VERSION).toBe(51);
+  test('the step is schema 51, and makes only session_sends', () => {
+    expect(STEP).toBe(50);
     const step = String(MIGRATIONS[STEP]);
     expect(step.match(/CREATE TABLE/g)).toHaveLength(1);
     expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
@@ -2118,7 +2117,7 @@ describe('upgrading to the sends by command', () => {
     const path = join(HOME, 'before-session-sends.db');
     const before = open(path);
     before.sqlite.exec(
-      `DROP TABLE session_sends;
+      `DROP TABLE session_sends; DROP TABLE session_asks;
        INSERT INTO hosted_sessions (id, title, cwd, state, origin, created_at, updated_at)
        VALUES ('fx-kept', 'Shop', '/Users/me/shop', 'sleeping', 'new', 5, 6);
        PRAGMA user_version = ${STEP};`,
@@ -2135,6 +2134,46 @@ describe('upgrading to the sends by command', () => {
     up.sqlite.close();
     const again = open(path);
     expect(again.sqlite.query('SELECT id FROM session_sends').all()).toEqual([{ id: 'sent-kept' }]);
+    again.sqlite.close();
+  });
+});
+
+describe('upgrading to the asks', () => {
+  // session_asks, a table of its own (src/core/asks.ts), found by what it makes.
+  const STEP = MIGRATIONS.findIndex((m) => typeof m === 'string' && m.includes('session_asks'));
+
+  test('the step is the last one, schema 52, and makes only session_asks', () => {
+    expect(STEP).toBe(MIGRATIONS.length - 1);
+    expect(SCHEMA_VERSION).toBe(52);
+    const step = String(MIGRATIONS[STEP]);
+    expect(step.match(/CREATE TABLE/g)).toHaveLength(1);
+    expect(step).not.toMatch(/ALTER|DROP|RENAME|hosted_sessions/);
+  });
+
+  test('a store from before it gains the empty table, keeps the rest, and a second run changes nothing', () => {
+    const path = join(HOME, 'before-session-asks.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `DROP TABLE session_asks;
+       INSERT INTO hosted_sessions (id, title, cwd, state, origin, created_at, updated_at)
+       VALUES ('fx-kept', 'Shop', '/Users/me/shop', 'sleeping', 'new', 5, 6);
+       PRAGMA user_version = ${STEP};`,
+    );
+    before.sqlite.close();
+    const up = open(path);
+    expect(up.sqlite.query('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(describeDb(up.sqlite, 'session_asks')).toEqual(describeSchema(schema.sessionAsks));
+    expect(up.sqlite.query('SELECT id, title FROM hosted_sessions').all()).toEqual([
+      { id: 'fx-kept', title: 'Shop' },
+    ]);
+    // Every column but the id is defaulted or nullable.
+    up.sqlite.exec(`INSERT INTO session_asks (id) VALUES ('ask-kept');
+       PRAGMA user_version = ${STEP};`);
+    up.sqlite.close();
+    const again = open(path);
+    expect(again.sqlite.query('SELECT id, state FROM session_asks').all()).toEqual([
+      { id: 'ask-kept', state: 'running' },
+    ]);
     again.sqlite.close();
   });
 });

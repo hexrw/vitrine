@@ -361,12 +361,24 @@ function mirrorDiffers(db: Db, live: ReadonlyMap<string, LiveRecord>): boolean {
   return [...folders, ...roots].some(({ path }) => isVitrineFolder(path));
 }
 
+/** The live sessions without the copies that answer an Ask (src/core/asks.ts): never the board's. */
+function withoutAsks(db: Db, live: Map<string, LiveRecord>): Map<string, LiveRecord> {
+  if (live.size === 0) return live;
+  const asks = db
+    .select({ id: t.sessionAsks.id })
+    .from(t.sessionAsks)
+    .where(inArray(t.sessionAsks.id, [...live.keys()]))
+    .all();
+  for (const { id } of asks) live.delete(id);
+  return live;
+}
+
 /**
  * Brings the store in line with the live session files. Writes only what
  * differs and returns whether anything changed.
  */
 export function syncLive(db: Db): boolean {
-  const live = readLive();
+  const live = withoutAsks(db, readLive());
   // The server asks after every write of another process, and nearly always nothing differs:
   // found out without the write lock, which would hold up the other writers, or wait for one.
   if (!mirrorDiffers(db, live)) return false;

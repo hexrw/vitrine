@@ -260,6 +260,40 @@ test('a thread folds behind a line a finger can press', async ({ page }) => {
   }
 });
 
+test('Ask: in a row’s menu on a phone, a sheet from the bottom with the answer', async ({
+  page,
+}) => {
+  const thread = await startThread(page, 'e2e7a5c2', 'Phone asks the checkout', []);
+  try {
+    await page.goto('/sessions');
+    await page.getByRole('button', { name: 'Phone asks the checkout: more' }).tap();
+    await page.locator('[data-sheet-menu] [data-sheet-entry="ask"]').tap();
+    const panel = page.locator('[data-ask-panel]');
+    await panel.getByLabel('Question').fill('What is left to do?');
+    await panel.getByRole('button', { name: 'Ask', exact: true }).click();
+    await expect(panel.locator('[data-ask="answered"] strong')).toHaveText('discount', {
+      timeout: 15_000,
+    });
+    // At rest, on the bottom edge and as wide as the screen.
+    await expect
+      .poll(async () => {
+        const box = await panel.boundingBox();
+        const size = page.viewportSize();
+        if (!box || !size) return null;
+        return {
+          x: box.x,
+          width: size.width - box.width,
+          foot: Math.round(size.height - box.y - box.height),
+        };
+      })
+      .toEqual({ x: 0, width: 0, foot: 0 });
+    const ask = await panel.getByRole('button', { name: 'Ask', exact: true }).boundingBox();
+    expect(Math.round(ask?.height ?? 0)).toBeGreaterThanOrEqual(44);
+  } finally {
+    await thread.cleanup();
+  }
+});
+
 test('Branch from here: a message’s button opens its menu as a sheet, a long press chooses text', async ({
   page,
 }) => {

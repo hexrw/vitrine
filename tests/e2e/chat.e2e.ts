@@ -370,8 +370,11 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     await views.getByRole('radio', { name: 'Terminal' }).click();
     await shows(page, 'reply: and rye', 20_000);
 
-    // Interrupt sends Esc: the turn stops as in the terminal.
+    // Interrupt sends Esc: the turn stops as in the terminal. The page learns a moment late that the
+    // turn before has ended: until then the button is that turn's, and its Esc would reach the
+    // terminal between the next prompt's text and its Enter.
     await views.getByRole('radio', { name: 'Chat' }).click();
+    await expect(interrupt).toHaveCount(0, { timeout: 15_000 });
     await box.fill('work 20');
     await box.press('Enter');
     await expect(interrupt).toBeVisible({ timeout: 15_000 });

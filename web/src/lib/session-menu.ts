@@ -12,6 +12,7 @@ import { BOX, CHAT } from './glossary-chat';
 import { ROW_MENU } from './glossary-menus';
 import {
   AFTER_SLEEP,
+  ASK,
   AUTO,
   BRANCH,
   COMPACT_NOW,
@@ -67,6 +68,7 @@ export type SessionAction =
   | 'changeIcon'
   | 'newHere'
   | 'branch'
+  | 'ask'
   | 'moveToGroup'
   | 'newGroup'
   | 'leaveGroup'
@@ -280,6 +282,13 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
         : s.claudeSessionId
           ? null
           : ROW_MENU.noClaudeSession,
+    },
+    // A question answered by a copy that is never saved; it needs no session daemon.
+    {
+      id: 'ask',
+      label: ASK.action,
+      group: 'organise',
+      disabled: s.claudeSessionId ? null : ROW_MENU.noClaudeSession,
     },
     ...groupEntries(ctx.groups),
     ctx.unseen ? { id: 'markRead', label: ROW_MENU.markRead, group: 'organise' } : null,

@@ -14,6 +14,9 @@
 // for an edit's structuredPatch, a subagent's agentId, the answers to questions. A subagent's
 // items come from its own transcript (<session>/subagents/agent-<id>.jsonl), found by its Agent
 // call's id in the meta file beside it. Lines longer than CHUNK are glanced at, never parsed.
+//
+// The conversation shown is the live path (live-path.ts): what Claude Code's own rewind left behind
+// stays in the transcript, and one note says how many messages it was where they were.
 import {
   closeSync,
   fstatSync,
@@ -38,6 +41,7 @@ import type {
   ConversationResponse,
   ToolCallState,
 } from '../shared/types.ts';
+import { LivePath, type PathLine, pathLine, type Rewound } from './live-path.ts';
 import { claudeDir } from './paths.ts';
 import { clip, redact } from './redact.ts';
 import {
@@ -67,6 +71,8 @@ const FORWARD = 2 << 20;
 /** Items kept per session (the oldest go first, the page pages them in again). */
 export const MAX_ITEMS = 600;
 const MAX_BYTES = 6 << 20;
+/** How far back the live path is followed at once, and the line it goes on from looked for. */
+const LOOK = 32 << 20;
 const MAX_ORPHANS = 50;
 const MAX_SESSIONS = 8;
 const IDLE_MS = 5 * 60_000;
@@ -520,6 +526,8 @@ class Builder {
     readonly agent: boolean,
     /** Results whose call is not held become result items (live reading). */
     readonly keepOrphans: boolean,
+    /** The live path of the session read as it grows: told of every line that may be on it. */
+    readonly path: LivePath | null = null,
   ) {}
 
   put(item: ChatItem): void {
@@ -541,6 +549,11 @@ class Builder {
       if (mode) this.setMode(mode, offset);
       return;
     }
+    if (head === 'last-prompt') {
+      const leaf = /"leafUuid":"([\w-]{1,100})"/.exec(line.toString('latin1'))?.[1];
+      if (leaf) this.path?.name(leaf, offset);
+      return;
+    }
     // Claude Code's bookkeeping (api-request, file-history, titles...): none of it is the chat.
     if (
       head &&
@@ -559,6 +572,10 @@ class Builder {
     }
     const rec = obj(raw);
     if (!rec) return;
+    if (this.path) {
+      const on = pathLine(rec, offset);
+      if (on) this.path.see(on);
+    }
     if (rec.type === 'attachment' && obj(rec.attachment)?.type !== 'queued_command') {
       this.context(rec, offset);
       return;
@@ -699,6 +716,24 @@ class Builder {
     where: { pos: number; sub: number; at: number | null },
   ): void {
     this.put({ kind: 'note', id, ...where, note, value });
+  }
+
+  /** A stretch the owner went back over: one note where it began, in place of what it held. */
+  rewound({ from, to, by, count }: Rewound): void {
+    for (const held of [...this.items.values()]) {
+      if (held.item.pos >= from && held.item.pos < to) this.drop(held.item.id);
+    }
+    this.note('rewound', String(count), `rewound:${by}`, { pos: from, sub: 0, at: null });
+  }
+
+  /** The items of a part read by another builder, older than those held here. */
+  adopt(older: Builder): void {
+    for (const [id, held] of older.items) {
+      if (this.items.has(id)) continue;
+      this.items.set(id, held);
+      this.bytes += held.bytes;
+      if (held.item.kind === 'call') this.calls.set(id, held.item);
+    }
   }
 
   orphan(callId: string, facts: ResultFacts): void {
@@ -844,17 +879,23 @@ interface Cursor extends Scan {
 }
 
 class Reading {
-  readonly base = next();
+  /** Cursors from before it start over. */
+  base = next();
   readonly builder: Builder;
+  /** The live path through the lines read; null for a subagent, which nobody rewinds. */
+  readonly path: LivePath | null;
+  /** The rewound stretches already left out of the items. */
+  hidden: readonly Rewound[] = [];
   cursor: Cursor;
   /** Where the items held start (a line start); 0 at the file's beginning. */
   from: number;
   askedAt = Date.now();
 
-  constructor(path: string, agent: boolean) {
-    this.builder = new Builder(agent, true);
-    this.cursor = { path, size: 0, head: '', offset: 0, skipping: false };
-    this.from = 0;
+  constructor(path: string, agent: boolean, start: number) {
+    this.path = agent ? null : new LivePath(start);
+    this.builder = new Builder(agent, true, this.path);
+    this.cursor = { path, size: 0, head: '', offset: start, skipping: false };
+    this.from = start;
   }
 
   get seq(): number {
@@ -877,6 +918,130 @@ function forgetIdle(now: number): void {
   }
 }
 
+// ----------------------------------------------------------- the live path
+
+/** The lines in [start, end) as the live path sees them. */
+function pathLines(fd: number, start: number, end: number): PathLine[] {
+  const out: PathLine[] = [];
+  scanLines(fd, { offset: start, skipping: false }, end, (line, offset, giant) => {
+    if (giant || !line.includes('"uuid":"')) return;
+    try {
+      const rec = obj(JSON.parse(line.toString('utf8')));
+      const on = rec ? pathLine(rec, offset) : null;
+      if (on) out.push(on);
+    } catch {}
+  });
+  return out;
+}
+
+/** Hands the path the lines back to `to` (a line start), a part at a time. */
+function walkBack(fd: number, path: LivePath, to: number): void {
+  while (path.at > to) {
+    const end = path.at;
+    const { start } = lineStart(fd, Math.max(to, end - STEP));
+    path.back(pathLines(fd, start, end), start);
+  }
+}
+
+/** Where the line with this id starts, looked for back from `before`; null when it is not there. */
+function lineBefore(fd: number, uuid: string, before: number): number | null {
+  const needle = Buffer.from(`"uuid":${JSON.stringify(uuid)}`);
+  let end = before;
+  while (end > 0 && before - end < LOOK) {
+    const from = Math.max(0, end - FIND_STEP);
+    const buffer = Buffer.alloc(end - from);
+    const at = buffer.subarray(0, readAt(fd, buffer, from)).lastIndexOf(needle);
+    if (at >= 0) {
+      const { start, partial } = lineStart(fd, from + at);
+      return partial ? null : start;
+    }
+    if (from === 0) return null;
+    // A match may lie across two parts.
+    end = from + needle.length;
+  }
+  return null;
+}
+
+/**
+ * Follows the live path back to `to`, and on to where it passes a stretch that begins before `to`:
+ * whether the lines from `to` on were rewound is known after it. A part further back than LOOK
+ * is not followed: it reads in the order of the file.
+ */
+function follow(fd: number, path: LivePath, to: number): void {
+  if (path.at - to > LOOK) return;
+  walkBack(fd, path, to);
+  for (let owed = path.owed; owed && path.at > 0; owed = path.owed) {
+    const start = lineBefore(fd, owed, path.at);
+    if (start === null || start >= path.at) {
+      path.stop();
+      return;
+    }
+    walkBack(fd, path, start);
+  }
+}
+
+/**
+ * Leaves what was rewound out of a reading's items; every cursor starts over when that changed
+ * them. False when something left out is on the path again: the file must be read anew.
+ */
+function leaveOut(fd: number, reading: Reading): boolean {
+  const { path, builder, hidden } = reading;
+  if (!path) return true;
+  path.turn();
+  follow(fd, path, reading.from);
+  const { ranges } = path;
+  if (hidden.some((h) => !ranges.some((r) => r.from <= h.from && r.to >= h.to))) return false;
+  const fresh = ranges.filter((r) => !hidden.some((h) => h.from === r.from && h.to === r.to));
+  if (fresh.length === 0) return true;
+  reading.hidden = [...ranges];
+  for (const range of fresh) {
+    // One wholly before the items held belongs to an older page.
+    if (range.to <= reading.from) continue;
+    builder.rewound(range);
+    if (range.from < reading.from) reading.from = range.from;
+    reading.base = next();
+  }
+  return true;
+}
+
+/**
+ * The items before byte `before`, about PAGE_ITEMS of them, and where they start. What was rewound
+ * is passed over, however long.
+ */
+function pageBefore(
+  fd: number,
+  path: LivePath | null,
+  before: number,
+): { builder: Builder; from: number; partial: boolean } {
+  const builder = new Builder(false, false);
+  let end = before;
+  for (;;) {
+    if (path) {
+      follow(fd, path, end);
+      // Taken up in the middle of a stretch, or right after one: on from where it began.
+      const over = path.over(end - 1);
+      if (over) {
+        builder.rewound(over);
+        end = over.from;
+      }
+    }
+    if (end <= 0) return { builder, from: 0, partial: false };
+    const { start, partial } = lineStart(fd, startFor(fd, end, PAGE_ITEMS, 0));
+    if (path) follow(fd, path, start);
+    scanLines(fd, { offset: start, skipping: partial }, end, (line, offset, giant) => {
+      if (!path?.over(offset)) builder.line(line, offset, giant);
+    });
+    const from = path?.over(start)?.from ?? start;
+    for (const range of path?.ranges ?? []) {
+      if (range.to > start && range.to < end) builder.rewound(range);
+    }
+    // All of it rewound: a page of nothing would read as the end.
+    const empty = ![...builder.items.values()].some((held) => held.item.kind !== 'note');
+    if (from === 0 || partial || !empty || !path?.ranges.length) return { builder, from, partial };
+    end = from;
+  }
+}
+
 /** A reading of a file from about MIN_ITEMS back; null when the file cannot be opened. */
 function open(path: string, agent: boolean): Reading | null {
   let fd: number;
@@ -887,9 +1052,8 @@ function open(path: string, agent: boolean): Reading | null {
   }
   try {
     const size = fstatSync(fd).size;
-    const reading = new Reading(path, agent);
     const { start, partial } = lineStart(fd, startFor(fd, size, MIN_ITEMS, TAIL));
-    reading.from = start;
+    const reading = new Reading(path, agent, start);
     const head = headOf(fd, Math.min(512, size));
     reading.cursor = { path, size, head, offset: start, skipping: partial };
     scanLines(fd, reading.cursor, size, (line, offset, giant) =>
@@ -897,6 +1061,14 @@ function open(path: string, agent: boolean): Reading | null {
     );
     const from = reading.builder.trim();
     if (from !== null) reading.from = from;
+    leaveOut(fd, reading);
+    // Most of what was read may have been rewound: enough of what is before it for a page.
+    if (reading.hidden.length > 0 && reading.from > 0 && reading.builder.items.size < MIN_ITEMS) {
+      const older = pageBefore(fd, reading.path, reading.from);
+      reading.builder.adopt(older.builder);
+      reading.from = older.from;
+      reading.hidden = [...(reading.path?.ranges ?? [])];
+    }
     return reading;
   } finally {
     closeSync(fd);
@@ -924,7 +1096,7 @@ function refresh(reading: Reading): boolean {
     );
     const from = reading.builder.trim();
     if (from !== null) reading.from = from;
-    return true;
+    return leaveOut(fd, reading);
   } finally {
     closeSync(fd);
   }
@@ -1016,6 +1188,8 @@ export function olderConversation(
 ): ConversationResponse {
   const path = SESSION_ID.test(sessionId) ? locate() : null;
   if (!path || !Number.isInteger(before) || before <= 0) return missing(sessionId);
+  // The live path comes down from the newest lines: the session's own reading follows it.
+  const live = readingOf(sessionId, () => path, false)?.path ?? null;
   let fd: number;
   try {
     fd = openSync(path, 'r');
@@ -1025,10 +1199,7 @@ export function olderConversation(
   try {
     const size = fstatSync(fd).size;
     const end = Math.min(before, size);
-    const { start, partial } = lineStart(fd, startFor(fd, end, PAGE_ITEMS, 0));
-    const builder = new Builder(false, false);
-    const scan: Scan = { offset: start, skipping: partial };
-    scanLines(fd, scan, end, (line, offset, giant) => builder.line(line, offset, giant));
+    const { builder, from } = pageBefore(fd, live, end);
     // Calls still without a result: theirs may come a little later in the file.
     const pending = [...builder.calls.values()].filter((c) => c.state === 'running');
     if (pending.length > 0 && end < size) {
@@ -1054,7 +1225,7 @@ export function olderConversation(
       seq: 0,
       reset: false,
       items,
-      from: start > 0 ? start : null,
+      from: from > 0 ? from : null,
       missing: false,
     };
   } finally {
@@ -1135,6 +1306,7 @@ export function findInConversation(
   const none: ConversationFindResponse = { sessionId, query: q, found: [], next: null, scanned: 0 };
   const path = SESSION_ID.test(sessionId) && q.length >= 2 && q.length <= 200 ? locate() : null;
   if (!path) return none;
+  const live = readingOf(sessionId, () => path, false)?.path ?? null;
   let fd: number;
   try {
     fd = openSync(path, 'r');
@@ -1165,7 +1337,10 @@ export function findInConversation(
         at = from > 0 ? low.lastIndexOf(needle, from - 1) : -1;
       }
       let cut: number | null = null;
+      if (live && starts.length > 0) follow(fd, live, start);
       for (const from of starts) {
+        // Words the owner went back over are not in the chat.
+        if (live?.over(start + from)) continue;
         // The tail of a line too long to have its start found: left out.
         if (partial && from === 0) continue;
         const to = low.indexOf(10, from);
