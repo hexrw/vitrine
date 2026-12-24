@@ -17,11 +17,12 @@ import {
 import { sessionWindow } from '../core/compact.ts';
 import { selfCompactOf } from '../core/compact-store.ts';
 import type { Db } from '../core/db.ts';
-import { listHosted } from '../core/hosted.ts';
+import { hostedIdsOf } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { sendsOf } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import * as store from '../core/store.ts';
+import { inParts, part } from '../core/timed.ts';
 import type { SessionCallsResponse, SessionNow, SessionsNowResponse } from '../shared/types.ts';
 import { actionsOf } from './master/store.ts';
 import { refused } from './skill-routes.ts';
@@ -46,14 +47,21 @@ export function callRoutes(app: Hono, db: Db): void {
     const id = c.req.param('id');
     if (!SESSION_ID.test(id)) return c.json({ error: 'no such session' }, 404);
     const after = Number(c.req.query('after') ?? 0);
-    const live = readLive().get(id);
-    const answer = sessionCalls(id, Number.isFinite(after) ? after : 0, {
-      locate: locator(id, live?.cwd ?? null),
-      live: live !== undefined,
-      waitingFor: live?.status === 'waiting' ? live.waitingFor : null,
-      cwd: live?.cwd ?? null,
+    return inParts('session calls', () => {
+      const live = part('live files', readLive).get(id);
+      const locate = locator(id, live?.cwd ?? null);
+      const answer = part('calls', () =>
+        sessionCalls(id, Number.isFinite(after) ? after : 0, {
+          locate,
+          live: live !== undefined,
+          waitingFor: live?.status === 'waiting' ? live.waitingFor : null,
+          cwd: live?.cwd ?? null,
+        }),
+      );
+      return c.json(
+        part('from the store', () => withSelfCompact(answer, live?.cwd ?? null, locate)),
+      );
     });
-    return c.json(withSelfCompact(answer, live?.cwd ?? null, locator(id, live?.cwd ?? null)));
   });
 
   /**
@@ -68,9 +76,7 @@ export function callRoutes(app: Hono, db: Db): void {
     // A session's switch and the prompts it accepted are kept by Vitrine, not read from the
     // transcript: they show before its first prompt has written one.
     // So are the master agent's acts on it, by its Claude session or its terminal's record.
-    const hostedIds = listHosted(db)
-      .filter((r) => r.claudeSessionId === answer.sessionId)
-      .map((r) => r.id);
+    const hostedIds = hostedIdsOf(db, answer.sessionId);
     const accepted = {
       autoAccepts: autoAcceptsOf(db, answer.sessionId),
       autoAcceptSwitches: switchesOf(db, answer.sessionId),
@@ -125,14 +131,16 @@ export function callRoutes(app: Hono, db: Db): void {
   app.get('/api/calls/now', (c) => {
     const now = Date.now();
     const sessions: Record<string, SessionNow> = {};
-    for (const [id, live] of readLive()) {
-      if (!SESSION_ID.test(id)) continue;
-      const found = sessionNow(id, locator(id, live.cwd), {
-        waitingFor: live.status === 'waiting' ? live.waitingFor : null,
-        cwd: live.cwd,
-      });
-      if (found) sessions[id] = found;
-    }
+    inParts('calls/now', () => {
+      for (const [id, live] of part('live files', readLive)) {
+        if (!SESSION_ID.test(id)) continue;
+        const found = sessionNow(id, locator(id, live.cwd), {
+          waitingFor: live.status === 'waiting' ? live.waitingFor : null,
+          cwd: live.cwd,
+        });
+        if (found) sessions[id] = found;
+      }
+    });
     return c.json({ now, sessions } satisfies SessionsNowResponse);
   });
 }

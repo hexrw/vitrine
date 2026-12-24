@@ -32,6 +32,7 @@ export function LazyPopover({
   align = 'center',
   className,
   onWarm,
+  modal,
   children,
 }: {
   open: boolean;
@@ -42,6 +43,8 @@ export function LazyPopover({
   className?: string;
   /** Also called as the pointer or focus comes, to load what the popover shows. */
   onWarm?: () => void;
+  /** Inside a sheet or a dialog, whose scroll lock would keep the popover's list from scrolling. */
+  modal?: boolean;
   children: ReactNode;
 }) {
   const anchor = useRef<HTMLButtonElement | null>(null);
@@ -70,6 +73,7 @@ export function LazyPopover({
       })}
       {Direct ? (
         <Direct
+          modal={modal}
           open={open}
           anchor={anchor}
           onOpenChange={onOpenChange}
@@ -82,6 +86,7 @@ export function LazyPopover({
         mode === 'lazy' && (
           <Suspense fallback={null}>
             <Body
+              modal={modal}
               open={open}
               anchor={anchor}
               onOpenChange={onOpenChange}

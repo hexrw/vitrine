@@ -19,6 +19,10 @@ export interface BoardSearch {
   group?: BoardGroup;
 }
 
+/** How many of the board's filters are on, its search aside: what a phone's one Filters button counts. */
+export const boardFiltersOn = (s: BoardSearch): number =>
+  [s.project, s.unread, s.evidence, s.check, s.hidden].filter(Boolean).length;
+
 /** Loose input: what a caller may pass before defaults are dropped. */
 export interface BoardSearchInput {
   q?: string | undefined;

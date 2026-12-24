@@ -1,5 +1,13 @@
 import type { Density } from '@shared/types';
-import { CircleDot, Columns3, LayoutGrid, List, Search, SlidersHorizontal } from 'lucide-react';
+import {
+  CircleDot,
+  Columns3,
+  LayoutGrid,
+  List,
+  ListFilter,
+  Search,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { FilterMenu } from '@/components/filter-menu';
 import { LazyPopover } from '@/components/lazy-popover';
@@ -8,15 +16,25 @@ import { Input } from '@/components/ui/input';
 import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { type BoardSort, type ProjectCount, SORT_LABEL } from '@/lib/board';
+import type { FilterSwitch } from '@/lib/filter-menu';
 import {
   BOARD_FILTER,
+  FILTERS,
   GROUP_BY,
   GROUP_LABEL,
   LAYOUT_LABEL,
   WAITING_FOR_CHECK,
 } from '@/lib/glossary';
-import { type BoardSearch, type BoardSearchInput, type BoardView, layoutOf } from '@/lib/search';
+import {
+  type BoardSearch,
+  type BoardSearchInput,
+  type BoardView,
+  boardFiltersOn,
+  layoutOf,
+} from '@/lib/search';
+import { cn } from '@/lib/utils';
 import { useShortcuts } from '../shortcuts/registry';
 import { ProjectPicker } from './project-picker';
 
@@ -29,6 +47,10 @@ const SEGMENTED = 'segmented grid auto-cols-fr grid-flow-col';
 // The form inside loads when the pointer or focus comes to the button, not with the board.
 const loadForm = () => import('./view-options');
 const ViewOptionsForm = lazy(loadForm);
+
+// A phone's controls, behind its Filters button: loaded as it is first pressed.
+const loadSheet = () => import('./board-filters-sheet');
+const BoardFiltersSheet = lazy(loadSheet);
 
 /** How the cards are ordered and how dense they are: preferences, not filters. */
 function ViewOptions({
@@ -118,7 +140,112 @@ export function BoardToolbar({
     },
   });
 
+  const phone = usePhoneLayout();
+  // The phone's sheet, once it was opened: kept, so it closes the way the stock one does.
+  const [sheet, setSheet] = useState<'open' | 'closed' | null>(null);
   const tickets = view.group === 'tickets';
+
+  const find = (
+    <div className={cn('relative', phone ? 'min-w-0 flex-1' : 'w-full max-sm:order-first sm:w-64')}>
+      <Search
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+      />
+      <Input
+        ref={inputRef}
+        type="search"
+        aria-label="Find a session"
+        placeholder="Find a session"
+        aria-keyshortcuts="/"
+        className="h-8 rounded-full border-transparent bg-fill pl-10 focus-visible:bg-card phone:h-11"
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+          onChange({ q: event.target.value });
+        }}
+      />
+    </div>
+  );
+  const switches: FilterSwitch[] = [
+    {
+      label: BOARD_FILTER.evidence,
+      on: search.evidence ?? false,
+      onChange: (evidence) => onChange({ evidence }),
+    },
+    ...(toCheck > 0 || search.check
+      ? [
+          {
+            label: WAITING_FOR_CHECK,
+            on: search.check ?? false,
+            count: toCheck,
+            onChange: (check: boolean) => onChange({ check }),
+          },
+        ]
+      : []),
+    ...(showHiddenToggle
+      ? [
+          {
+            label: BOARD_FILTER.archived,
+            on: search.hidden ?? false,
+            onChange: (hidden: boolean) => onChange({ hidden }),
+          },
+        ]
+      : []),
+  ];
+
+  // On a phone one row: the search field and Filters, whose sheet holds every other control.
+  if (phone) {
+    const on = boardFiltersOn(search);
+    return (
+      <search className="mt-3 mb-4 block">
+        <div className="flex items-center gap-2">
+          {find}
+          <Button
+            variant="secondary"
+            aria-label={FILTERS.count(on)}
+            aria-haspopup="dialog"
+            aria-expanded={sheet === 'open'}
+            className={cn('h-11 shrink-0 bg-fill px-4', on > 0 && 'bg-tint text-tint-ink')}
+            onPointerDown={() => void loadSheet()}
+            onClick={() => setSheet('open')}
+          >
+            <ListFilter aria-hidden="true" />
+            {FILTERS.name}
+            {on > 0 && <span className="tabular-nums">{on}</span>}
+          </Button>
+        </div>
+        <span className="sr-only" aria-live="polite">
+          {shown}
+        </span>
+        {sheet !== null && (
+          <Suspense fallback={null}>
+            <BoardFiltersSheet
+              open={sheet === 'open'}
+              onOpenChange={(open) => setSheet(open ? 'open' : 'closed')}
+              shown={shown}
+              view={view}
+              project={search.project ?? ''}
+              projects={projects}
+              switches={[
+                {
+                  label: BOARD_FILTER.unread,
+                  on: search.unread ?? false,
+                  count: unread,
+                  onChange: (next) => onChange({ unread: next }),
+                },
+                ...switches,
+              ]}
+              sort={sort}
+              density={density}
+              onSort={onSort}
+              onDensity={onDensity}
+              onChange={onChange}
+            />
+          </Suspense>
+        )}
+      </search>
+    );
+  }
 
   return (
     <search className="mt-4 mb-5 block">
@@ -142,25 +269,7 @@ export function BoardToolbar({
             {GROUP_LABEL.sessions}
           </ToggleGroupItem>
         </ToggleGroup>
-        <div className="relative w-full max-sm:order-first sm:w-64">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            ref={inputRef}
-            type="search"
-            aria-label="Find a session"
-            placeholder="Find a session"
-            aria-keyshortcuts="/"
-            className="h-8 rounded-full border-transparent bg-fill pl-10 focus-visible:bg-card"
-            value={text}
-            onChange={(event) => {
-              setText(event.target.value);
-              onChange({ q: event.target.value });
-            }}
-          />
-        </div>
+        {find}
         <ProjectPicker
           projects={projects}
           value={search.project ?? ''}
@@ -172,39 +281,10 @@ export function BoardToolbar({
           className="chip h-8 bg-fill px-3"
         >
           <CircleDot aria-hidden="true" />
-          Unread
+          {BOARD_FILTER.unread}
           {unread > 0 && <span className="font-normal tabular-nums opacity-75">{unread}</span>}
         </Toggle>
-        <FilterMenu
-          className="h-8"
-          groups={[]}
-          switches={[
-            {
-              label: BOARD_FILTER.evidence,
-              on: search.evidence ?? false,
-              onChange: (evidence) => onChange({ evidence }),
-            },
-            ...(toCheck > 0 || search.check
-              ? [
-                  {
-                    label: WAITING_FOR_CHECK,
-                    on: search.check ?? false,
-                    count: toCheck,
-                    onChange: (check: boolean) => onChange({ check }),
-                  },
-                ]
-              : []),
-            ...(showHiddenToggle
-              ? [
-                  {
-                    label: BOARD_FILTER.archived,
-                    on: search.hidden ?? false,
-                    onChange: (hidden: boolean) => onChange({ hidden }),
-                  },
-                ]
-              : []),
-          ]}
-        />
+        <FilterMenu className="h-8" groups={[]} switches={switches} />
         <div className="ml-auto flex items-center gap-3">
           <span className="text-muted-foreground max-sm:sr-only" aria-live="polite">
             {shown}
@@ -212,7 +292,7 @@ export function BoardToolbar({
           <ViewOptions sort={sort} density={density} onSort={onSort} onDensity={onDensity} />
           <ToggleGroup
             type="single"
-            aria-label="Layout"
+            aria-label={BOARD_FILTER.layout}
             variant="default"
             size="sm"
             spacing={0.5}

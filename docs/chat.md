@@ -137,15 +137,15 @@ No call from a session says nothing by itself: what the server heard lives in it
 - Each hook as Claude Code's `settings.json` holds it, read on each ask (`chatHooksState` in `src/hooks/chat-hooks.ts`): `here` (posting to this server's address, `hookBase(listenHost(), listenPort())`, with this install's secret), `missing`, `elsewhere` (another address: a port changed since the install) or `secret` (another install's secret); the file's problem when it is not settings.
 - When the server started, the last hook call from any session, and the last call from this machine refused for its secret (`ChatLive.heard`).
 
-The page decides with that and the session's own `heardAt` (`lib/hooks-note.ts`); the note sits under the conversation (`features/chat/hooks-note.tsx`):
+The page decides with that, the session's own `heardAt` and when it began here (`ownSince`: its process starting, a branch made, a rewind; the text a copy came with is older and says nothing of its hook) (`lib/hooks-note.ts`); the note sits under the conversation (`features/chat/hooks-note.tsx`):
 
 | Case | The chat says | Shown |
 |---|---|---|
-| All well, or Claude has not written since the server started | Nothing | |
+| All well, or Claude has not written since the server started, or not here yet (a new branch, a rewind's copy, a session continued in Vitrine) | Nothing | |
 | `MessageDisplay` not in the settings | "…Vitrine's chat hooks are not in Claude Code's settings." with Install the chat hooks | While Claude works |
 | It posts elsewhere, or carries another secret | The address, or that this server refuses it, with Install the chat hooks | While Claude works |
 | The settings cannot be read; the server listens beyond this machine | Why | While Claude works |
-| In place, yet Claude's text written since the server started (5 s or more ago) came without any call from the session | "Claude wrote its last reply without calling Vitrine's hook…" | Until a call comes |
+| In place, yet Claude's text written here since the server started (5 s or more ago) came without any call from the session | "Claude wrote its last reply without calling Vitrine's hook…" | Until a call comes |
 
 Every note links to Settings, Chat hooks (`/settings?q=Chat hooks`, `features/settings/chat-hooks-section.tsx`): each hook's state and the file, Install the chat hooks, the command for a terminal (`vitrine hooks install`, with Copy), what the server heard since it started, and what else keeps a reply whole (an older Claude Code, `disableAllHooks` or managed hooks only, another settings folder). Install the chat hooks (`POST /api/hosted-sessions/chat/hooks/install`, the bridge's checks and the terminal token) writes only these two hooks, as `vitrine hooks install` writes them, through the same settings edit (a backup before the first change); it refuses for a server that listens beyond this machine. A session already running calls them from its next reply on: checked with Claude Code 2.1.346, a `MessageDisplay` hook added to the settings while a session ran was called on its next reply, so "restart the session" is never the step. Not knowable from here: a hook that times out (2 s) or fails in Claude Code shows only in its debug log.
 

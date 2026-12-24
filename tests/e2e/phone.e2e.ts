@@ -18,8 +18,9 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
   RecordResponse,
+  RemoteDevicesResponse,
 } from '../../src/shared/types.ts';
-import { SESSIONS, WORK_ITEMS } from './fixture.ts';
+import { ACTIONS, OPEN_QUESTION, SESSIONS, WORK_ITEMS } from './fixture.ts';
 import { startThread } from './hosted.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
@@ -139,6 +140,19 @@ test('the bar replaces the sidebar: Sessions, To do and the Inbox with their cou
   for (const id of ['newSession', 'search', 'settings', 'refresh']) {
     await expect(more.locator(`[data-more-entry="${id}"]`)).toBeVisible();
   }
+  // Pages first, then actions; Settings in the first screen; Close takes a finger 14 px off it.
+  await expect(more.getByRole('list', { name: 'Pages' })).toBeVisible();
+  await expect(more.getByRole('list', { name: 'Actions' })).toBeVisible();
+  await expect(more.locator('[data-more-entry]').nth(1)).toHaveAttribute(
+    'data-more-entry',
+    'settings',
+  );
+  await settled(page);
+  const cross = await more.getByRole('button', { name: 'Close' }).boundingBox();
+  if (!cross) throw new Error('the sheet has no Close');
+  await page.touchscreen.tap(cross.x - 12, cross.y + cross.height + 12);
+  await expect(more).toHaveCount(0);
+  await bar(page).locator('[data-bar-entry="more"]').tap();
   await more.locator('[data-more-entry="settings"]').tap();
   await expect(page).toHaveURL(/\/settings/);
   await expect(more).toHaveCount(0);
@@ -200,14 +214,91 @@ test('Sessions is home: the list full width with its filter and New session; a r
   }
 });
 
-test('Everything: the project’s name keeps its room in the toolbar', async ({ page }) => {
+test('Everything: a card’s one button stands beside its words, 44 px, with Pin in its sheet', async ({
+  page,
+}) => {
+  await page.goto('/everything?group=sessions');
+  const card = page.locator('main a[data-entry^="s:"]').first();
+  await expect(card).toBeVisible();
+  await settled(page);
+  // No button lies on a card's picture, words, title or facts, and the pin's button is not drawn.
+  const faults = await page.evaluate(() => {
+    const out: string[] = [];
+    for (const more of document.querySelectorAll('main [data-card-more]')) {
+      const frame = more.parentElement;
+      if (!frame) continue;
+      const buttons = [more, frame.querySelector('[data-card-answer]')].filter(
+        (b): b is Element => b !== null,
+      );
+      const words = frame.querySelectorAll('[data-card-frame], h3, h3 ~ div');
+      for (const button of buttons) {
+        const b = button.getBoundingClientRect();
+        if (b.height < 44) out.push(`a button ${b.width} x ${b.height}`);
+        for (const word of words) {
+          const w = word.getBoundingClientRect();
+          const over =
+            Math.min(b.right, w.right) - Math.max(b.left, w.left) > 1 &&
+            Math.min(b.bottom, w.bottom) - Math.max(b.top, w.top) > 1;
+          if (over) out.push(`over ${word.tagName} "${word.textContent?.slice(0, 40)}"`);
+        }
+      }
+    }
+    return out;
+  });
+  expect(faults).toEqual([]);
+  await expect(page.getByRole('main').getByRole('button', { name: /^(Pin|Unpin)/ })).toHaveCount(0);
+
+  // Pin is in the card's sheet; a pinned card says so in its title.
+  const id = await card.getAttribute('data-entry');
+  const frame = page.locator(`main a[data-entry="${id}"]`).first().locator('xpath=..');
+  await frame.locator('[data-card-more]').tap();
+  const sheet = page.locator('[data-sheet-menu]');
+  await sheet.getByRole('button', { name: 'Pin to the top' }).tap();
+  await expect(frame.locator('[data-card-pinned]')).toBeVisible();
+  await settled(page);
+  await frame.locator('[data-card-more]').tap();
+  await sheet.getByRole('button', { name: 'Unpin' }).tap();
+  await expect(frame.locator('[data-card-pinned]')).toHaveCount(0);
+});
+
+test('Everything: one row of controls, search and Filters; the sheet holds the rest', async ({
+  page,
+}) => {
   await page.goto('/everything');
-  const project = page.getByRole('main').getByRole('combobox', { name: /^Project/ });
-  await expect(project).toBeVisible();
+  const row = page.getByRole('main').getByRole('search');
+  const find = row.getByRole('searchbox', { name: 'Find a session' });
+  const filters = row.getByRole('button', { name: /^Filters/ });
+  await expect(filters).toBeVisible();
+  await settled(page);
+  const height = (await row.boundingBox())?.height ?? 0;
+  expect(height).toBeLessThanOrEqual(48);
+  expect((await find.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  expect((await filters.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+  await filters.tap();
+  const sheet = page.locator('[data-board-filters]');
+  await expect(sheet).toBeVisible();
+  await settled(page);
+  for (const name of ['Group by', 'Layout', 'Order cards by', 'Card density']) {
+    await expect(sheet.getByRole('radiogroup', { name })).toBeVisible();
+  }
+  // The project's name keeps its room, and its list opens over the sheet.
+  const project = sheet.getByRole('combobox', { name: /^Project/ });
   expect(
     await project.locator('.truncate').evaluate((words) => words.scrollWidth - words.clientWidth),
   ).toBe(0);
-  expect(await sideways(page)).toBeLessThanOrEqual(0);
+  await project.tap();
+  await page.getByRole('option', { name: /^shop/ }).tap();
+  await expect(project).toHaveAccessibleName('Project: shop');
+  await sheet.getByRole('button', { name: 'With something to show' }).tap();
+  await sheet.getByRole('radio', { name: 'List' }).tap();
+  await expect(page).toHaveURL(/project=shop/);
+  await expect(page).toHaveURL(/evidence=true/);
+  await expect(page).toHaveURL(/layout=list/);
+  await sheet.getByRole('button', { name: 'Close' }).tap();
+  await expect(sheet).toHaveCount(0);
+  await expect(row.getByRole('button', { name: 'Filters, 2 on' })).toBeVisible();
 });
 
 test('no row’s status is cut: the facts give way, and a long one goes on in a second line', async ({
@@ -588,6 +679,64 @@ test('Settings: a list of groups, one group on a page of its own, Back and All g
   );
 });
 
+test('Settings on a phone: fields 44 px tall; Remote access, each record opens by its own tap', async ({
+  page,
+}) => {
+  const now = Date.now();
+  await page.route('**/api/remote/devices', (route) =>
+    route.fulfill({
+      json: {
+        now,
+        devices: [
+          {
+            id: 'd1',
+            name: 'My phone',
+            pairedAt: now - 86_400_000,
+            lastSeenAt: now,
+            revokedAt: null,
+            expiresAt: now + 86_400_000,
+            actions: [],
+            opened: [{ at: now - 60_000, view: 'chat', sessionId: 's1', title: 'Cart total' }],
+          },
+        ],
+      } satisfies RemoteDevicesResponse,
+    }),
+  );
+  await page.goto(`/settings?q=${encodeURIComponent('Remote access')}`);
+  const device = page.locator('[data-device="d1"]');
+  await expect(device).toBeVisible();
+  const [opened, did] = [
+    device.locator('[data-device-records]').first(),
+    device.locator('[data-device-records]').last(),
+  ];
+  await opened.scrollIntoViewIfNeeded();
+  await settled(page);
+  for (const one of [opened, did]) {
+    const box = await one.boundingBox();
+    if (!box) throw new Error('a record has no box');
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    // The middle of each is its own.
+    const own = await one.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return hit !== null && el.contains(hit);
+    });
+    expect(own).toBe(true);
+  }
+  await opened.tap();
+  await expect(opened).toHaveAttribute('aria-expanded', 'true');
+  await expect(did).toHaveAttribute('aria-expanded', 'false');
+
+  await page.goto('/settings?group=retention');
+  // The other groups are on the page too, hidden, their fields without a height.
+  const fields = page.locator('[data-settings] [data-slot="input"]').filter({ visible: true });
+  await expect(fields.first()).toBeVisible();
+  const heights = await fields.evaluateAll((all) =>
+    all.map((el) => el.getBoundingClientRect().height),
+  );
+  expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+});
+
 test('links in rows a finger can press: a To do item’s session, a Usage session and its sort heads', async ({
   page,
 }) => {
@@ -596,10 +745,11 @@ test('links in rows a finger can press: a To do item’s session, a Usage sessio
     return (await link.boundingBox())?.height ?? 0;
   };
   await page.goto('/todo');
-  const item = page.getByRole('main').locator('li[data-todo]').first();
-  expect(await tall(item.locator('a[href^="/s/"]').first())).toBeGreaterThanOrEqual(44);
+  // An item's session is the heading over it, said once.
+  const list = page.getByRole('main').locator('[data-page-list]');
+  expect(await tall(list.locator('h2 a[href^="/s/"]').first())).toBeGreaterThanOrEqual(44);
   // Its terminal is in the row's menu, not a 14 px icon beside the link.
-  await expect(item.locator('a[href^="/sessions/"]').filter({ visible: true })).toHaveCount(0);
+  await expect(list.locator('a[href^="/sessions/"]').filter({ visible: true })).toHaveCount(0);
 
   await page.goto('/usage');
   const top = page
@@ -607,6 +757,101 @@ test('links in rows a finger can press: a To do item’s session, a Usage sessio
     .getByRole('link');
   expect(await tall(top.first())).toBeGreaterThanOrEqual(44);
   expect(await tall(page.locator('th[aria-sort] button').first())).toBeGreaterThanOrEqual(44);
+});
+
+test('To do: an open item comes in short, and unfolds with every button; a closed one is a line', async ({
+  page,
+}) => {
+  await page.goto('/todo');
+  const main = page.getByRole('main');
+  const row = (text: string) => main.locator('li[data-todo]').filter({ hasText: text });
+  const action = row(ACTIONS.cart.title);
+  await expect(action).toBeVisible();
+  await settled(page);
+  const heights = await main
+    .locator('li[data-todo]')
+    .evaluateAll((all) => all.map((li) => li.getBoundingClientRect().height));
+  expect(Math.max(...heights)).toBeLessThanOrEqual(230);
+
+  // An action item: Mark done and the rest behind Show more; its draft is not drawn yet.
+  await expect(action.getByRole('button', { name: 'Mark done' })).toBeVisible();
+  await expect(action.getByRole('button', { name: 'Drop' })).toHaveCount(0);
+  await expect(action.getByRole('button', { name: 'Copy the draft' })).toHaveCount(0);
+  const fold = action.locator('[data-todo-fold]');
+  await expect(fold).toHaveAccessibleName('Show more');
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await fold.tap();
+  await expect(action.getByRole('button', { name: 'Copy the draft' })).toBeVisible();
+  await expect(action.getByRole('button', { name: 'Drop' })).toBeVisible();
+  await expect(fold).toHaveAccessibleName('Show less');
+  await fold.tap();
+  await expect(action.getByRole('button', { name: 'Copy the draft' })).toBeHidden();
+
+  // A question: Answer opens its box; what is written stays when it folds.
+  const question = row(OPEN_QUESTION);
+  await question.getByRole('button', { name: 'Answer', exact: true }).first().tap();
+  const box = question.getByRole('textbox').first();
+  await box.fill('Yes, for one release');
+  await question.locator('[data-todo-fold]').tap();
+  await expect(box).toBeHidden();
+  await question.locator('[data-todo-fold]').tap();
+  await expect(box).toHaveValue('Yes, for one release');
+  await box.fill('');
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+  // Closed: a line each, at least a finger tall; Reopen is in its menu.
+  await page.goto('/todo?view=closed');
+  const line = main.locator('[data-todo-closed]').first();
+  await expect(line).toBeVisible();
+  const height = (await main.locator('li[data-todo]').first().boundingBox())?.height ?? 0;
+  expect(height).toBeGreaterThanOrEqual(44);
+  expect(height).toBeLessThanOrEqual(68);
+  await main
+    .locator('li[data-todo]')
+    .first()
+    .getByRole('button', { name: /: more$/ })
+    .tap();
+  await expect(
+    page.locator('[data-sheet-menu]').getByRole('button', { name: 'Reopen' }),
+  ).toBeVisible();
+});
+
+test('the Guide: sections that open, a page, and Back to the list with its section open', async ({
+  page,
+}) => {
+  await page.goto('/guide');
+  const main = page.getByRole('main');
+  const remote = main.getByRole('button', { name: /^Remote access/ });
+  await expect(remote).toHaveAttribute('aria-expanded', 'false');
+  await settled(page);
+  expect((await remote.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  const tall = () =>
+    page.locator('[data-page-scroll="page"]').evaluate((el) => el.scrollHeight / el.clientHeight);
+  expect(await tall()).toBeLessThan(3);
+
+  await remote.tap();
+  const pair = main.getByRole('link', { name: 'Pair a phone or another device' });
+  await pair.tap();
+  await expect(page.locator('[data-guide-page="remote/pair-a-device"]')).toBeVisible();
+  const back = page.locator('header[data-app-header] [data-guide-back]');
+  await expect(back).toBeVisible();
+  await expect(back).toHaveAccessibleName('Guide');
+  // Its title is in the bar, beside Back, once it has scrolled away.
+  await settled(page);
+  await scrollAt(page, await middleOf(page));
+  await expect(page.locator('header[data-app-header] [data-page-name]')).toBeVisible();
+  await expect(page.locator('header[data-app-header] [data-page-name]')).toHaveText(
+    'Pair a phone or another device',
+  );
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+  await back.tap();
+  await expect(remote).toHaveAttribute('aria-expanded', 'true');
+  await expect(pair).toBeVisible();
+  await expect(main.getByRole('button', { name: /^Settings/ })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
 });
 
 test('the Inbox: what a notice is about can be pressed, 44 px of it', async ({ page }) => {
@@ -639,6 +884,11 @@ test('the Inbox: what a notice is about can be pressed, 44 px of it', async ({ p
   await page.goto('/inbox');
   const link = page.getByRole('main').getByRole('link', { name: about.label });
   await expect(link).toBeVisible();
+  // The row's right holds its menu alone: Dismiss is a swipe and in the menu.
+  const note = page.locator('li[data-notification="about-one"]');
+  await expect(note.getByRole('button', { name: /^Dismiss/ })).toHaveCount(0);
+  // Its title's 44 px, two lines of small text and the row's padding.
+  expect((await note.boundingBox())?.height ?? 999).toBeLessThanOrEqual(110);
   // The words stay a line of small text; the area a finger hits, above and under them, is not.
   const hit = await link.evaluate((a) => {
     const { height } = a.getBoundingClientRect();
@@ -752,9 +1002,18 @@ test('New session: Runs in and the start options, whole at 393 px; the kind take
     await page.request.patch('/api/settings', { data: { sdkSessions: true } });
     await page.goto(`/sessions?new=1&folder=${encodeURIComponent(shop)}`);
     const dialog = page.getByRole('dialog', { name: 'New session' });
-    // A phone's keyboard has no ⌘, so nothing there is said of ⌘Enter.
-    await expect(dialog.getByText('Enter starts it.')).toBeVisible();
+    // A phone starts it with the button, so nothing there is said of Enter; the prompt has room.
+    await expect(dialog.getByText('that Vitrine keeps running.')).toBeVisible();
+    await expect(dialog.getByText('Enter starts it.')).toBeHidden();
     await expect(dialog.getByText('⌘Enter')).toBeHidden();
+    // Measured once the dialog has opened: it grows to its size.
+    await settled(page);
+    const words = await dialog
+      .getByRole('textbox', { name: /prompt/i })
+      .first()
+      .boundingBox();
+    expect(words?.height ?? 0).toBeGreaterThanOrEqual(110);
+    expect(await dialog.getByRole('button', { name: /^Use the prompt: / }).count()).toBeLessThan(2);
     const part = dialog.getByTestId('start-options');
     await part.scrollIntoViewIfNeeded();
     expect((await part.boundingBox())?.height).toBeGreaterThanOrEqual(44);

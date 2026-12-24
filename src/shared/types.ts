@@ -2172,6 +2172,11 @@ export interface SettingOption {
 interface SettingBase {
   key: keyof AppSettings;
   group: SettingGroupId;
+  /**
+   * The titled section of its group it sits in, in plain words: every setting of a long group has
+   * one, none of a short group. Sections come in the order the registry first names them.
+   */
+  section?: string;
   label: string;
   /** One line: what it changes. */
   description: string;
@@ -4248,11 +4253,20 @@ export interface ServerLoad {
    * first. Absent from an older server.
    */
   busiest?: ServerBusy[];
+  /**
+   * The ten parts of the answers asked for most (`sessions: checks`) that took the most time since
+   * the server started, the most first; their time is in their routes' too. Absent from an older
+   * server.
+   */
+  parts?: ServerBusy[];
 }
 
 /** What the server spent on one route or one periodic task since it started. */
 export interface ServerBusy {
-  /** A method and a route's pattern (`GET /api/sessions/:id`), or a task's name (`indexer step`). */
+  /**
+   * A method and a route's pattern (`GET /api/sessions/:id`), a task's name (`indexer step`), or a
+   * part's (`sessions: checks`).
+   */
   name: string;
   /** Milliseconds in all; a request's until its answer, what it waited for included. */
   ms: number;
@@ -5183,6 +5197,8 @@ export interface HostedArchiveResponse {
  */
 export interface SessionRemovalRequest {
   ids: string[];
+  /** Leave the conversations before a rewind (`before` of the answer) where they are. */
+  keepBefore?: boolean;
 }
 
 /** Why a session cannot be removed for good. */
@@ -5213,6 +5229,12 @@ export interface SessionRemovalResponse {
   workItems: number;
   /** True for the removal, false for the preview. */
   removed: boolean;
+  /**
+   * The conversations these sessions went on from by Rewind to here, kept as they were. They go
+   * too and are counted above (in `sessions`, `rows`, `files`), unless the request keeps them.
+   * Absent when there are none, and from older servers.
+   */
+  before?: RewoundSession[];
 }
 
 /** DELETE /api/work-items/:id (Mac-only): a work item removed for good. */

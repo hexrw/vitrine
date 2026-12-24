@@ -3,10 +3,14 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
+import { listProjects } from '../src/core/browse.ts';
 import { type Db, open } from '../src/core/db.ts';
+import { createHosted } from '../src/core/hosted.ts';
 import { projectHolding } from '../src/core/hosted-rows.ts';
+import { archive } from '../src/core/lifecycle.ts';
 import { HOST } from '../src/core/paths.ts';
-import { throwawayFolder } from '../src/core/projects.ts';
+import { projectForFolder, throwawayFolder } from '../src/core/projects.ts';
+import { removeSessions } from '../src/core/removal.ts';
 import * as t from '../src/core/schema.ts';
 import { syncSession } from '../src/core/work.ts';
 
@@ -89,5 +93,83 @@ describe('projects for sessions', () => {
     expect(row?.projectId).toBeTruthy();
     expect(projects().map((p) => p.name)).toContain('shop');
     expect(projectHolding(db, shop)?.name).toBe('shop');
+  });
+});
+
+describe('a project whose sessions were all removed for good', () => {
+  const listed = (id: string) => listProjects(db).some((p) => p.id === id);
+
+  /** A project with one session, which is then archived and removed for good. */
+  function emptied(name: string): { id: string; cwd: string } {
+    const cwd = join(HOME, 'work', name);
+    mkdirSync(cwd, { recursive: true });
+    const run = (sid: string) => {
+      db.insert(t.sessions)
+        .values({ id: sid, cwd, status: 'ended', host: HOST, project: name })
+        .run();
+      syncSession(db, sid);
+    };
+    run(`in-${name}`);
+    const id = projectHolding(db, cwd)?.id ?? '';
+    expect(listed(id)).toBe(true);
+    archive(db, [`in-${name}`], 'owner');
+    expect(listed(id)).toBe(true);
+    expect(removeSessions(db, [`in-${name}`]).sessions).toEqual([`in-${name}`]);
+    return { id, cwd };
+  }
+
+  test('is left out of the lists, not deleted, and comes back with a session in its folder', () => {
+    const { id, cwd } = emptied('try-out');
+    expect(listed(id)).toBe(false);
+    expect(db.select().from(t.projects).where(eq(t.projects.id, id)).get()?.name).toBe('try-out');
+
+    db.insert(t.sessions).values({ id: 'again', cwd, status: 'ended', host: HOST }).run();
+    syncSession(db, 'again');
+    expect(projectHolding(db, cwd)?.id).toBe(id);
+    expect(listed(id)).toBe(true);
+  });
+
+  test('a session Vitrine runs in a folder of it lists it before the board has seen it', () => {
+    const { id, cwd } = emptied('starting');
+    expect(listed(id)).toBe(false);
+    createHosted(db, { cwd: join(cwd, 'web'), state: 'running', origin: 'new' });
+    expect(listed(id)).toBe(true);
+  });
+
+  test('stays listed with something set on it or kept for it', () => {
+    const icon = emptied('with-icon').id;
+    const choice = JSON.stringify({ owner: { name: 'lucide:bug', color: 'blue' } });
+    db.update(t.projects).set({ icon: choice }).where(eq(t.projects.id, icon)).run();
+    expect(listed(icon)).toBe(true);
+
+    const key = emptied('with-key').id;
+    const setKey = (by: string) =>
+      db
+        .update(t.projects)
+        .set({ issueKeyPrefix: 'WEB', issueKeyBy: by })
+        .where(eq(t.projects.id, key))
+        .run();
+    setKey('inferred');
+    expect(listed(key)).toBe(false);
+    setKey('owner');
+    expect(listed(key)).toBe(true);
+
+    const kept = emptied('with-folder').id;
+    db.insert(t.projectFolders)
+      .values({ projectId: kept, folder: 'with-folder', createdAt: 1 })
+      .run();
+    expect(listed(kept)).toBe(true);
+
+    const group = emptied('with-group').id;
+    db.insert(t.sessionGroups)
+      .values({ id: 'g-1', projectKey: `p:${group}`, name: 'Release', createdAt: 1, updatedAt: 1 })
+      .run();
+    expect(listed(group)).toBe(true);
+  });
+
+  test('one no session was ever removed from is listed, empty or not', () => {
+    const cwd = join(HOME, 'work', 'fresh-clone');
+    mkdirSync(cwd, { recursive: true });
+    expect(listed(projectForFolder(db, cwd).id)).toBe(true);
   });
 });

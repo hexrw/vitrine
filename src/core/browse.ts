@@ -21,6 +21,7 @@ import type {
 } from '../shared/types.ts';
 import { checksSince, isGated } from './checks.ts';
 import type { Db } from './db.ts';
+import { emptiedProjects } from './projects.ts';
 import { listRecords } from './records.ts';
 import {
   pullRequestCounts,
@@ -138,12 +139,15 @@ const byActivity = <T extends { lastActiveAt: number | null; updatedAt: number }
 
 // ------------------------------------------------------------------ projects
 
+/** Every project but those only sessions removed for good ran in (emptiedProjects). */
 export function listProjects(db: Db): ProjectSummary[] {
   const g = graph(db);
+  const emptied = emptiedProjects(db);
   return db
     .select()
     .from(t.projects)
     .all()
+    .filter((row) => !emptied.has(row.id))
     .map((row): ProjectSummary => {
       const sessions = g.projectSessions.get(row.id) ?? new Set<string>();
       return {

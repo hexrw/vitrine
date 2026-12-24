@@ -105,13 +105,20 @@ export function useArchiveHosted() {
 
 /**
  * What removing these sessions for good would take, and which may not go and why (hosted ids or
- * Claude session ids). Changes nothing; asked afresh each time the dialog opens.
+ * Claude session ids; `keepBefore`: the conversations before a rewind stay). Changes nothing;
+ * asked afresh each time the dialog opens. The answer for the same sessions stays shown while the
+ * other choice is worked out.
  */
-export const removalPreviewQuery = (ids: readonly string[]) =>
+export const removalPreviewQuery = (ids: readonly string[], keepBefore = false) =>
   queryOptions({
-    queryKey: ['hosted-removal', ...ids],
+    queryKey: ['hosted-removal', { ids, keepBefore }] as const,
     queryFn: ({ signal }) =>
-      hostedApi<SessionRemovalResponse>('/remove-preview', { ...post({ ids }), signal }),
+      hostedApi<SessionRemovalResponse>('/remove-preview', {
+        ...post({ ids, keepBefore }),
+        signal,
+      }),
+    placeholderData: (shown, query) =>
+      query && query.queryKey[1].ids.join() === ids.join() ? shown : undefined,
     staleTime: 0,
     gcTime: 0,
   });
@@ -120,8 +127,8 @@ export const removalPreviewQuery = (ids: readonly string[]) =>
 export function useRemoveForGood() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (ids: readonly string[]) =>
-      hostedApi<SessionRemovalResponse>('/remove', post({ ids })),
+    mutationFn: (what: { ids: readonly string[]; keepBefore: boolean }) =>
+      hostedApi<SessionRemovalResponse>('/remove', post(what)),
     onSettled: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: HOSTED_KEY }),

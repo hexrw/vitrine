@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { SessionRemovalResponse } from '@shared/types';
 import {
+  beforeLines,
   canRemove,
   needsTypedCount,
   previewLines,
@@ -68,6 +69,21 @@ describe('the refused ones and what goes', () => {
       '2 tickets made only from a mention, left with nothing, go too',
     ]);
     expect(previewLines(answer({ rows: {}, files: 0, bytes: 0 }))).toEqual([]);
+  });
+
+  test('the conversations before a rewind, each by its title (else its id) and when', () => {
+    const now = Date.now();
+    expect(beforeLines(undefined, now)).toEqual([]);
+    const lines = beforeLines(
+      [
+        { id: 'was-2', title: 'The checkout', at: now - 60_000 },
+        { id: 'was-1', title: null, at: now - 120_000 },
+      ],
+      now,
+    );
+    expect(lines.map((l) => l.id)).toEqual(['was-2', 'was-1']);
+    expect(lines[0]?.line).toStartWith('The checkout, rewound ');
+    expect(lines[1]?.line).toStartWith('was-1, rewound ');
   });
 
   test('how many go: the rows named, less the refused', () => {

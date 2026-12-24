@@ -35,6 +35,7 @@ import {
   findWake,
   openWakes,
   openWakesOf,
+  pendingInFamily,
   type ScheduleRow,
   setSince,
   wakePayload,
@@ -241,8 +242,9 @@ async function set(input: Input): Promise<void> {
         EXIT_NOT_HOSTED,
       );
     }
-    const pending = hosted ? openWakes(db, [hosted.id]).length : openWakesOf(db, sid).length;
-    const today = setSince(db, startOfDay(now), { hostedId: hosted?.id ?? null, sessionId: sid });
+    const mine = { hostedId: hosted?.id ?? null, sessionId: sid };
+    const pending = pendingInFamily(db, mine);
+    const today = setSince(db, startOfDay(now), mine);
     const chain = chainFor(db, hosted?.id ?? null);
     const refused = newWakeRefusal(
       {
@@ -391,7 +393,7 @@ async function set(input: Input): Promise<void> {
           ...(plan.as === 'branch' ? { place: branchPlace(db, sid) } : {}),
         }),
         ...lines,
-        `Pending for this session: ${pending + 1} of ${limits.pendingPerSession}. Chain: ${chain} of ${limits.chainMax}. vitrine wake --cancel ${id} takes it back.`,
+        `Pending for this session${today.shared ? ' and those joined to it by a wake-up in a branch' : ''}: ${pending + 1} of ${limits.pendingPerSession}. Chain: ${chain} of ${limits.chainMax}. vitrine wake --cancel ${id} takes it back.`,
       ].join('\n'),
     );
   } finally {

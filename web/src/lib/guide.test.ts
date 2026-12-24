@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { guideLink, parseGuideSearch, partOf } from './guide';
+import { guideLink, parseGuideSearch, partOf, sectionOf } from './guide';
 
 describe('a link in a guide page', () => {
   const from = 'sessions/branch-a-session';
@@ -33,6 +33,17 @@ describe('a link in a guide page', () => {
       expect(guideLink(from, href)).toBeNull();
     }
   });
+});
+
+test('the section a page is in, which a phone’s list opens on the way back from it', () => {
+  const sections = [
+    { section: 'Start here', pages: [{ id: 'start/start-here' }] },
+    { section: 'Remote access', pages: [{ id: 'remote/pair-a-device' }, { id: 'remote/off' }] },
+  ];
+  expect(sectionOf(sections, 'remote/off')).toBe('Remote access');
+  expect(sectionOf(sections, 'remote/gone')).toBeNull();
+  expect(sectionOf(sections, null)).toBeNull();
+  expect(sectionOf([], 'remote/off')).toBeNull();
 });
 
 test('a heading as a link names it', () => {

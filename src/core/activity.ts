@@ -946,6 +946,7 @@ export function activityBriefs(db: Db, sessionIds?: string[]): Map<string, Activ
     db
       .select({ sessionId: t.activityFiles.sessionId, n: count() })
       .from(t.activityFiles)
+      .where(sessionIds ? inArray(t.activityFiles.sessionId, sessionIds) : undefined)
       .groupBy(t.activityFiles.sessionId)
       .all()
       .map((r) => [r.sessionId, r.n]),
@@ -954,7 +955,17 @@ export function activityBriefs(db: Db, sessionIds?: string[]): Map<string, Activ
   for (const r of db
     .select({ sessionId: t.activityRefs.sessionId, url: t.activityRefs.value })
     .from(t.activityRefs)
-    .where(and(eq(t.activityRefs.kind, 'pr'), eq(t.activityRefs.created, 1)))
+    .where(
+      and(
+        // By session and kind, the key's first two: the kind alone reads every ref there is.
+        inArray(
+          t.activityRefs.sessionId,
+          sessionIds ?? db.select({ id: t.activity.sessionId }).from(t.activity),
+        ),
+        eq(t.activityRefs.kind, 'pr'),
+        eq(t.activityRefs.created, 1),
+      ),
+    )
     .all()) {
     created.set(r.sessionId, [...(created.get(r.sessionId) ?? []), r.url]);
   }

@@ -25,6 +25,7 @@ import { groupMembership } from './session-groups.ts';
 import { withThreads } from './session-links.ts';
 import { readLive } from './sessions.ts';
 import { heavyMarks } from './spend.ts';
+import { part } from './timed.ts';
 import { type LiveProcess, whereSoon } from './where-running.ts';
 
 /** The Claude sessions whose process runs now, from Claude Code's live session files. */
@@ -131,7 +132,9 @@ export function withBoardFacts(
   now = Date.now(),
   live: LiveSessions = readLive,
 ): HostedSession[] {
-  const sessions = withThreads(db, withSelfReasons(db, given.map(withSdkStatus)));
+  const sessions = part('threads', () =>
+    withThreads(db, withSelfReasons(db, given.map(withSdkStatus))),
+  );
   const claudeIds = [
     ...new Set(sessions.map((s) => s.claudeSessionId).filter((id): id is string => !!id)),
   ];
@@ -165,33 +168,37 @@ export function withBoardFacts(
     ).map((r) => [r.id, r.at]),
   );
   const elsewhere = sessions.some((s) => s.state !== 'running' && s.claudeSessionId)
-    ? live()
+    ? part('live files', live)
     : new Map<string, unknown>();
   const refs: Map<string, SessionRefs> =
-    claudeIds.length === 0 ? new Map() : sessionRefs(db, claudeIds, true);
-  const heavy = heavyMarks(db, claudeIds);
+    claudeIds.length === 0
+      ? new Map()
+      : part('tickets and pull requests', () => sessionRefs(db, claudeIds, true));
+  const heavy = part('heavy marks', () => heavyMarks(db, claudeIds));
   // Caches: brought up to date from the transcript of what runs, here or elsewhere, or ran lately.
-  const caches = sessionCaches(
-    db,
-    claudeIds,
-    sessions.flatMap((s) =>
-      s.claudeSessionId &&
-      (s.state === 'running' ||
-        elsewhere.has(s.claudeSessionId) ||
-        (transcriptAt.get(s.claudeSessionId) ?? 0) > now - FRESH_WINDOW_MS ||
-        (boardRow.get(s.claudeSessionId)?.updatedAt ?? 0) > now - FRESH_WINDOW_MS)
-        ? [s.claudeSessionId]
-        : [],
+  const caches = part('caches', () =>
+    sessionCaches(
+      db,
+      claudeIds,
+      sessions.flatMap((s) =>
+        s.claudeSessionId &&
+        (s.state === 'running' ||
+          elsewhere.has(s.claudeSessionId) ||
+          (transcriptAt.get(s.claudeSessionId) ?? 0) > now - FRESH_WINDOW_MS ||
+          (boardRow.get(s.claudeSessionId)?.updatedAt ?? 0) > now - FRESH_WINDOW_MS)
+          ? [s.claudeSessionId]
+          : [],
+      ),
+      now,
     ),
-    now,
   );
-  const waiting = waitingCounts(db, claudeIds);
+  const waiting = part('waiting answers', () => waitingCounts(db, claudeIds));
   // The group the owner put each in on the Sessions list.
   const groupOf = groupMembership(
     db,
     sessions.map((s) => s.id),
   );
-  const accepting = hostedAutoAccept(db, sessions);
+  const accepting = part('auto accept', () => hostedAutoAccept(db, sessions));
   // Each Claude session's own transcript, for how full its context is (read again when it changed).
   const transcriptOf = new Map(
     (claudeIds.length === 0
@@ -202,6 +209,24 @@ export function withBoardFacts(
           .where(and(inArray(t.transcripts.sessionId, claudeIds), isNull(t.transcripts.agentId)))
           .all()
     ).map((r) => [r.id, r.path]),
+  );
+  // By record: two of one Claude session may run in different folders, whose settings differ.
+  const contexts = part(
+    'contexts',
+    () =>
+      new Map(
+        sessions.map((s) => [
+          s.id,
+          s.claudeSessionId
+            ? sessionContext(
+                s.claudeSessionId,
+                transcriptOf.get(s.claudeSessionId) ?? null,
+                s.cwd,
+                now,
+              )
+            : null,
+        ]),
+      ),
   );
   const projectIds = [...new Set(rows.map((r) => r.projectId).filter((id): id is string => !!id))];
   const projects = new Map<string, ProjectRef>(
@@ -214,7 +239,7 @@ export function withBoardFacts(
   const byFolder = new Map<string, ProjectRef | null>();
   const holding = (cwd: string): ProjectRef | null => {
     if (!byFolder.has(cwd)) {
-      const found = projectHolding(db, cwd, now);
+      const found = part('folders', () => projectHolding(db, cwd, now));
       byFolder.set(cwd, found ? toProjectRef(found) : null);
     }
     return byFolder.get(cwd) ?? null;
@@ -273,9 +298,7 @@ export function withBoardFacts(
     // The daemon stopping puts what ran to sleep: that end says nothing of the work.
     const ended = s.state === 'exited' ? s.exitedAt : null;
     const cache = s.claudeSessionId ? (caches.get(s.claudeSessionId) ?? null) : null;
-    const context = s.claudeSessionId
-      ? sessionContext(s.claudeSessionId, transcriptOf.get(s.claudeSessionId) ?? null, s.cwd, now)
-      : null;
+    const context = contexts.get(s.id) ?? null;
     const activeAt =
       Math.max(
         transcript ?? 0,

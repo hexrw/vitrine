@@ -57,7 +57,7 @@ import {
 } from '../core/start.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
-import { timed } from '../core/timed.ts';
+import { inParts, part, timed } from '../core/timed.ts';
 import type { FindSession } from '../core/vault/caller.ts';
 import { recordUse } from '../core/vault/uses.ts';
 import { Vault } from '../core/vault/vault.ts';
@@ -591,7 +591,9 @@ export class TerminalBridge {
     app.get(HOSTED_PREFIX, async (c) => {
       let given: HostedSession[] | null = null;
       try {
-        given = await call('list', {}, opts);
+        given = await inParts('hosted-sessions', () =>
+          part("the daemon's list", () => call('list', {}, opts)),
+        );
         this.#startup.saw(given, false);
       } catch (error) {
         if (!(error instanceof DaemonUnavailable)) throw error;
@@ -599,18 +601,25 @@ export class TerminalBridge {
       const sessions = () =>
         given ? withLifecycle(db, given) : listHosted(db).map((row) => toHosted(row));
       const list = given ? JSON.stringify(given) : 'no daemon';
-      return listed.respond(c, {
-        key: [storeVersion(db), whereVersion(), liveSignature(), list].join('\n'),
-        files: () => boardFactsFiles(db, sessions()),
-        build: () => ({
-          answer: {
-            sessions: withBoardFacts(db, sessions()),
-            daemon: given !== null,
-            groups: listGroups(db),
-            readMarks: listReadMarks(db),
-          } satisfies HostedSessionsResponse,
+      return inParts('hosted-sessions', () =>
+        listed.respond(c, {
+          key: [
+            storeVersion(db),
+            whereVersion(),
+            part('live files looked at', liveSignature),
+            list,
+          ].join('\n'),
+          files: () => boardFactsFiles(db, sessions()),
+          build: () => ({
+            answer: {
+              sessions: part('rows', () => withBoardFacts(db, sessions())),
+              daemon: given !== null,
+              groups: listGroups(db),
+              readMarks: listReadMarks(db),
+            } satisfies HostedSessionsResponse,
+          }),
         }),
-      });
+      );
     });
 
     app.post(HOSTED_PREFIX, async (c) => {

@@ -2,8 +2,9 @@ import { Fragment, type ReactNode, useId } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { SETTINGS } from '@/lib/glossary-settings';
-import { markWords } from '@/lib/settings-page';
+import { groupHref, markWords, sectionAnchor } from '@/lib/settings-page';
 import { cn } from '@/lib/utils';
+import { jumpToSection } from './group-index';
 
 /** Text with the search's words marked in it. */
 export function Marked({ text, query }: { text: string; query?: string }): ReactNode {
@@ -32,6 +33,8 @@ export interface RowReset {
   setting: string;
   /** The default, in words. */
   to: string;
+  /** The setting is a list: the button says so in short, its items in the tooltip. */
+  list?: boolean;
   onReset: () => void;
 }
 
@@ -96,9 +99,10 @@ export function Row({
             size="sm"
             onClick={reset.onReset}
             aria-label={SETTINGS.resetLabel(reset.setting, reset.to)}
+            title={reset.list ? SETTINGS.resetTo(reset.to) : undefined}
             className="mt-0.5 h-auto p-0 text-link text-sm"
           >
-            {SETTINGS.resetTo(reset.to)}
+            {reset.list ? SETTINGS.resetToDefaults : SETTINGS.resetTo(reset.to)}
           </Button>
         )}
       </div>
@@ -107,10 +111,94 @@ export function Row({
   );
 }
 
+/** A long group's section as the page draws it; a null title: rows no section names. */
+export interface GroupSection {
+  title: string | null;
+  rows: ReactNode;
+}
+
+/** A long group's sections in one line at its top, on a wide screen: each jumps to its heading. */
+function SectionLinks({
+  group,
+  label,
+  sections,
+}: {
+  group: string;
+  label: string;
+  sections: readonly GroupSection[];
+}): ReactNode {
+  return (
+    <nav
+      aria-label={SETTINGS.sectionsLabel(label)}
+      data-section-links=""
+      className="hidden flex-wrap gap-2 xl:flex"
+    >
+      {sections.map(({ title }) => {
+        if (title === null) return null;
+        const anchor = sectionAnchor(group, title);
+        return (
+          <Button key={anchor} asChild variant="outline" size="sm">
+            <a
+              href={`${groupHref(group)}#${anchor}`}
+              onClick={(event) => {
+                // A new tab or window opens the group; a plain press jumps here.
+                if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                event.preventDefault();
+                jumpToSection(anchor);
+              }}
+            >
+              {title}
+            </a>
+          </Button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** A long group's settings: a titled card per section, their list over them unless `plain`. */
+export function GroupSections({
+  group,
+  label,
+  sections,
+  plain = false,
+}: {
+  /** The group's id and its name. */
+  group: string;
+  label: string;
+  sections: readonly GroupSection[];
+  /** Without the list of sections: while a search shows several groups. */
+  plain?: boolean;
+}): ReactNode {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+      {!plain && <SectionLinks group={group} label={label} sections={sections} />}
+      {sections.map(({ title, rows }) => (
+        <div
+          key={title ?? ''}
+          id={title === null ? undefined : sectionAnchor(group, title)}
+          data-group-section={title ?? ''}
+          className="grid scroll-mt-32 grid-cols-[minmax(0,1fr)] gap-2 xl:scroll-mt-20"
+        >
+          {title !== null && (
+            <h3
+              tabIndex={-1}
+              className="w-fit font-medium text-muted-foreground text-sm outline-none focus-visible:rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              {title}
+            </h3>
+          )}
+          <div className="card min-w-0 divide-y overflow-hidden">{rows}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * A group of settings: its name and what it is about (with `aside` beside them: a preview, a way
  * to reset the group; under them on a narrow screen), then the settings on a panel of the page's
- * whole width.
+ * whole width, or on a panel per section (`sections`, a GroupSections) before what is left.
  */
 export function Group({
   title,
@@ -118,16 +206,19 @@ export function Group({
   aside,
   hidden,
   anchor,
+  sections,
   children,
 }: {
   title: string;
   description?: ReactNode;
   aside?: ReactNode;
+  /** The settings of a long group, in its sections. */
+  sections?: ReactNode;
   /** Left out by the search. */
   hidden?: boolean;
   /** Its id, for the page's group index to jump to (its heading takes the focus). */
   anchor?: string;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const id = useId();
   return (
@@ -151,7 +242,13 @@ export function Group({
         </div>
         {aside && <div className="grid gap-3 empty:hidden">{aside}</div>}
       </div>
-      <div className="card min-w-0 divide-y overflow-hidden">{children}</div>
+      {sections}
+      {/* With sections it holds only what follows them, often nothing. */}
+      <div
+        className={cn('card min-w-0 divide-y overflow-hidden', !!sections && 'mt-3 empty:hidden')}
+      >
+        {children}
+      </div>
     </section>
   );
 }

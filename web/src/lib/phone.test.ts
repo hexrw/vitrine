@@ -9,6 +9,7 @@ import {
   KEYBOARD_MIN,
   keyboardUp,
   moreEntries,
+  moreGroups,
   PHONE_WIDTH,
   sessionOpen,
   shellParts,
@@ -64,15 +65,17 @@ describe('the bar', () => {
 describe("More's sheet", () => {
   const ids = (ctx: ModeContext, on = { master: true, helper: true }): string[] =>
     moreEntries(ctx, on).map((e) => (e.kind === 'action' ? e.id : e.page));
-  test('the simple mode: New session, Search, the palette, its pages, the helper, Settings, the theme and Refresh', () => {
+  test('the simple mode: pages first, Search and Settings before the rest, then what it does', () => {
+    const groups = moreGroups(SIMPLE, { master: true, helper: true });
+    expect(groups.map((g) => g.id)).toEqual(['pages', 'actions']);
     expect(ids(SIMPLE)).toEqual([
-      'newSession',
       'search',
-      'palette',
+      'settings',
       'usage',
       'guide',
+      'newSession',
       'helper',
-      'settings',
+      'palette',
       'theme',
       'refresh',
     ]);
