@@ -15,17 +15,7 @@ import {
 import { getSession } from '../core/store.ts';
 import { missingText, namesSection, needsText, rangeText } from '../shared/project-sections.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
-import { openSession, printView, sessionId, textOrStdin } from './common.ts';
-
-/** The session filled or read: the caller's own, inside a Claude Code session. */
-export function ownSession(input: Input, what = 'section'): string {
-  const sid = sessionId(input);
-  const own = process.env.CLAUDE_CODE_SESSION_ID;
-  if (own && sid !== own) {
-    die(`${what}: a session reads and fills only its own project sections (not session ${sid}'s)`);
-  }
-  return sid;
-}
+import { openSession, printView, textOrStdin } from './common.ts';
 
 const STATE_WORD: Record<SectionForSession['state'], string> = {
   empty: 'empty',
@@ -97,8 +87,7 @@ function show(s: SectionForSession): void {
 }
 
 async function section(input: Input): Promise<void> {
-  const sid = ownSession(input);
-  const { db } = openSession(input);
+  const { db, sid } = openSession(input);
   const list = sectionsOf(db, sid);
   const title = input.str('title');
   // Reading them is being told about them: from now on they apply to this session.

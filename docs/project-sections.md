@@ -9,7 +9,7 @@ A session's page already groups items in sections (`--section "Before"`, a free 
 | The rules every side applies (limits, a summary's range, where a session stands) | `src/shared/project-sections.ts` |
 | Definitions, folders, a session's part, doctor, the files the backup takes | `src/core/project-sections.ts` |
 | What a session is told, and the end-of-work note | `src/hooks/sections.ts`, called from `src/cli/hook.ts` and `vitrine summary` |
-| `vitrine section`, and the guard on `--section` | `src/cli/sections.ts`, `guardSections` in `src/cli/common.ts` |
+| `vitrine section`, and the rule that a session writes only to itself | `src/cli/sections.ts`, `namedSession` in `src/cli/common.ts` |
 | The project page's endpoints | `src/server/section-routes.ts`; a session's page gets its sections with `GET /api/sessions/:id` (`sections`) |
 | The project page's Sections part | `web/src/features/projects/project-sections.tsx`, `web/src/api/sections.ts` |
 | A section on a session's page | `web/src/features/session/project-section-block.tsx`, placed by `session-rows.tsx` |
@@ -88,7 +88,7 @@ The instructions are data the owner wrote for agents: every session of the proje
 - The project's page: the changes take the Skills page's change check (`sectionChangeRefused`): this machine directly (a loopback peer, no proxy headers), this server's own page (`Sec-Fetch-Site` same-origin or none) and the per-install terminal token. Reads take the Skills page's read check.
 - The helper, only through a card: `propose_section_change` checks the change by the same rules and shows it, instructions whole, with Apply; nothing changes until the owner presses it, which calls the same endpoints.
 
-A session has no command that changes a definition. `vitrine section` reads and fills only its own project's sections: inside a Claude Code session, `--session` naming another session is refused, and so is `--section` naming a project section of another session (on `add`, `shot`, `record`, `diagram`, `link`, `note`, `batch` and `edit`). A session runs as the owner's user, so these checks keep sessions from doing it by mistake or by a planted instruction through Vitrine's own commands; a process that writes the data folder directly is outside what Vitrine can stop.
+A session has no command that changes a definition. `vitrine section` reads and fills only its own project's sections: inside a Claude Code session, `--session` naming another session is refused, as for every command that writes (`add`, `shot`, `record`, `diagram`, `link`, `note`, `batch` and `edit` among them: [architecture.md](architecture.md), "What a session's commands may not do"). A session runs as the owner's user, so these checks keep sessions from doing it by mistake or by a planted instruction through Vitrine's own commands; a process that writes the data folder directly is outside what Vitrine can stop.
 
 ## Tests
 

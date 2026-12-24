@@ -302,7 +302,7 @@ function cancel(input: Input): void {
 }
 
 function status(input: Input): void {
-  const sid = sessionId(input);
+  const sid = sessionId(input, 'compact --status');
   const rows = listRequests(open(), sid, 5);
   if (rows.length === 0) {
     console.log('no compaction asked for in this session');

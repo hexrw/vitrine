@@ -85,7 +85,7 @@ vitrine notify "Backup finished" --kind done        # outside a session: from ou
 | `--body TEXT` | A few lines; `-` reads standard input |
 | `--key KEY` | Letters, digits and `. _ : -`, at most 80: a later send with it from this session folds into the same one |
 | `--about WHAT` | `session` (default in a session), `project` (the session's), `none`, `todo:a1` (an action item or question of this session), `setting:KEY`, `plugin:NAME@MARKETPLACE`, `page:NAME` |
-| `--session ID` | As every command: default `$VITRINE_SESSION`, then `$CLAUDE_CODE_SESSION_ID`; without one it is sent from outside |
+| `--session ID` | As every command: default `$VITRINE_SESSION`, then `$CLAUDE_CODE_SESSION_ID`; without one it is sent from outside. Inside a session, another session's id is refused |
 
 A session sends at most 10 in 10 minutes (folds count); everything from outside shares one such allowance. Past it the command exits 1 and says so; bad input exits 2; a muted kind prints `muted` and exits 0. The command writes the store directly, as `vitrine action` does.
 

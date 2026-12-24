@@ -262,7 +262,7 @@ function answerLine(db: Db, q: QuestionRecord, withSession: boolean, travels = t
 }
 
 function list(input: Input): void {
-  const { db, sid } = openSession(input);
+  const { db, sid } = openSession(input, 'action list');
   const all = input.flag('all');
   const now = Date.now();
   const open = all ? allOpen(db) : openOf(db, sid);

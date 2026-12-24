@@ -51,8 +51,9 @@ export interface Cli {
   home: string;
   claude: string;
   /**
-   * Runs `vitrine <args>` as session `sid` unless env says otherwise, as an awaited child (see
-   * child). Throws when the command has not exited within the deadline, naming it.
+   * Runs `vitrine <args>` as session `sid`, or as the one `--session` names (sessionNamed), unless
+   * env says otherwise, as an awaited child (see child). Throws when the command has not exited
+   * within the deadline, naming it.
    */
   run(args: string[], opts?: CliOptions): Promise<Run>;
 }
@@ -91,6 +92,15 @@ export function stubClaude(dir: string, answer: string, code = 0): string {
   return path;
 }
 
+/**
+ * The session a command line is run as: the one its `--session` names, since inside a session a
+ * command that writes is about that session alone (namedSession in src/cli/common.ts); else `sid`.
+ */
+export function sessionNamed(args: readonly string[], sid: string): string {
+  const at = args.indexOf('--session');
+  return (at < 0 ? undefined : args[at + 1]) ?? sid;
+}
+
 export function makeCli(prefix: string, sid: string): Cli {
   const home = mkdtempSync(join(tmpdir(), prefix));
   const claude = join(home, 'claude');
@@ -113,7 +123,7 @@ export function makeCli(prefix: string, sid: string): Cli {
         VITRINE_HOME: home,
         CLAUDE_CONFIG_DIR: claude,
         VITRINE_URL: BASE,
-        CLAUDE_CODE_SESSION_ID: sid,
+        CLAUDE_CODE_SESSION_ID: sessionNamed(args, sid),
         VITRINE_CLASSIFIER_MODEL: 'off',
         // No test reads the owner's gh or glab login.
         VITRINE_TOKEN_HELPERS: 'off',
