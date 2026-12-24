@@ -97,6 +97,9 @@ test('new session from GitHub: a repository cloned into the folder confirmed, th
     await expect(dialog.getByRole('checkbox', { name: 'Trust this folder' })).toBeChecked();
     expect(readFileSync(join(pantry, 'README.md'), 'utf8')).toBe('# pantry\n');
     expect(hidden()).toEqual([]);
+    // Cloned, the focus goes to what Claude starts on.
+    await expect(dialog.getByRole('textbox', { name: 'First prompt' })).toBeFocused();
+    await dialog.getByTestId('start-options').click();
     await dialog.getByRole('textbox', { name: 'Title' }).fill('Pantry setup');
     await dialog.getByRole('button', { name: 'Start session' }).click();
     await expect(dialog).toHaveCount(0);
@@ -136,7 +139,7 @@ test('new session from GitHub: a repository cloned into the folder confirmed, th
     await expect(dialog.getByText('example/shop is on this machine already.')).toBeVisible();
     await dialog.getByRole('button', { name: 'Use this folder' }).click();
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('shop');
-    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: 'First prompt' })).toBeVisible();
 
     // Someone else's repository, pasted as owner/name: once cloned, Claude Code's own question shows.
     await dialog.getByRole('combobox', { name: 'Project' }).click();

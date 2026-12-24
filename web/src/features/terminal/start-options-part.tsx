@@ -9,7 +9,7 @@ import { CLAUDE_DEFAULT, FOLDER_PATTERN, START_OPTIONS } from '@shared/start-opt
 import type { HostedBacking, HostedStartOptions } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { folderStartQuery, startOptionsQuery } from '@/api/hosted';
 import { settingsQuery } from '@/api/queries';
 import { Button } from '@/components/ui/button';
@@ -97,6 +97,10 @@ export function useFolderWhy(
 export function StartOptionsPart({
   state,
   refusal = null,
+  startOpen = false,
+  filled = null,
+  fieldsOnly = false,
+  children,
 }: {
   state: ReturnType<typeof useStartOptions>;
   /**
@@ -104,8 +108,16 @@ export function StartOptionsPart({
    * (useFolderWhy).
    */
   refusal?: string | null;
+  /** Open from the start: what stands in it was filled in for the person. */
+  startOpen?: boolean;
+  /** What the fields before the options hold, for the closed part's line. */
+  filled?: string | null;
+  /** Only those fields: the session is opened, not started. */
+  fieldsOnly?: boolean;
+  /** The dialog's own fields, before the options. */
+  children?: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   // Refused for the row: the part opens on it, and can be closed again.
   const [refusedFor, setRefusedFor] = useState<string | null>(null);
   if (refusal !== refusedFor) {
@@ -115,7 +127,7 @@ export function StartOptionsPart({
   const base = useId();
   const { info, chosen, setChosen, runsIn, setBacking, model, setModel } = state;
   // An older server says nothing of start options: the part is not offered.
-  if (info === null) return null;
+  if (info === null) return children ?? null;
   const part = startPart(chosen, info, runsIn, model);
   const change = (next: HostedStartOptions) => setChosen(next);
   return (
@@ -140,152 +152,162 @@ export function StartOptionsPart({
             className="min-w-0 text-muted-foreground max-sm:line-clamp-2 max-sm:whitespace-normal sm:truncate"
             data-testid="start-options-summary"
           >
-            {part.summary}
+            {[filled, fieldsOnly ? null : part.summary].filter(Boolean).join(' · ')}
           </span>
         </Button>
       </CollapsibleTrigger>
-      {part.note && (
+      {part.note && !fieldsOnly && (
         <p className="text-muted-foreground text-xs" data-testid="start-options-note">
           {part.note}
         </p>
       )}
       <CollapsibleContent className="grid min-w-0 gap-3 sm:ps-6">
-        {runsIn && (
-          <div className="grid min-w-0 gap-1.5" data-testid="start-runs-in">
-            <Label htmlFor={`${base}-backing`}>{TERMINAL.startRunsIn}</Label>
-            <Select
-              value={runsIn.value}
-              onValueChange={(next) =>
-                setBacking(runsIn.choices.find((c) => c.value === next)?.value ?? null)
-              }
-            >
-              <SelectTrigger
-                id={`${base}-backing`}
-                aria-label={TERMINAL.startRunsIn}
-                className={`w-full min-w-0 ${TOUCH}`}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {runsIn.choices.map((c) => (
-                  <SelectItem key={c.value} value={c.value} disabled={c.disabled} className={TOUCH}>
-                    {c.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {runsIn.note && (
-              <p className="text-muted-foreground text-xs" data-testid="start-runs-in-note">
-                {runsIn.note}
-              </p>
-            )}
-            {refusal && runsIn.value === 'chat' && (
-              <p
-                role="alert"
-                className="text-destructive text-sm"
-                data-testid="start-runs-in-refused"
-              >
-                {refusal}
-              </p>
-            )}
-          </div>
-        )}
-        <div className="grid min-w-0 gap-1.5" data-testid="start-model">
-          <Label htmlFor={`${base}-model`}>{TERMINAL.startModel}</Label>
-          <Select value={model} onValueChange={setModel}>
-            <SelectTrigger
-              id={`${base}-model`}
-              aria-label={TERMINAL.startModel}
-              className="w-full min-w-0"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {SESSION_MODELS.map((m) => (
-                <SelectItem key={m.value} value={m.value}>
-                  {m.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-muted-foreground text-xs">{TERMINAL.startModelAbout}</p>
-        </div>
-        {START_OPTIONS.map((option) => {
-          const id = `${base}-${option.key}`;
-          if (option.kind === 'folders') {
-            const folders = part.value.addDirs ?? [];
-            return (
-              <div key={option.key} className="grid min-w-0 gap-1.5">
-                <Label htmlFor={id}>{option.label}</Label>
-                <WordsEditor
-                  id={id}
-                  label={option.label}
-                  words={folders}
-                  max={option.max}
-                  placeholder={TERMINAL.startOptionsFolder}
-                  check={(word) =>
-                    FOLDER.test(word) ? null : TERMINAL.startOptionsFolderRefused(word)
+        {children}
+        {!fieldsOnly && (
+          <>
+            {runsIn && (
+              <div className="grid min-w-0 gap-1.5" data-testid="start-runs-in">
+                <Label htmlFor={`${base}-backing`}>{TERMINAL.startRunsIn}</Label>
+                <Select
+                  value={runsIn.value}
+                  onValueChange={(next) =>
+                    setBacking(runsIn.choices.find((c) => c.value === next)?.value ?? null)
                   }
-                  onChange={(next) => change(withStartOption(part.value, option, next))}
-                />
-                <p className="text-muted-foreground text-xs">{option.description}</p>
+                >
+                  <SelectTrigger
+                    id={`${base}-backing`}
+                    aria-label={TERMINAL.startRunsIn}
+                    className={`w-full min-w-0 ${TOUCH}`}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {runsIn.choices.map((c) => (
+                      <SelectItem
+                        key={c.value}
+                        value={c.value}
+                        disabled={c.disabled}
+                        className={TOUCH}
+                      >
+                        {c.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {runsIn.note && (
+                  <p className="text-muted-foreground text-xs" data-testid="start-runs-in-note">
+                    {runsIn.note}
+                  </p>
+                )}
+                {refusal && runsIn.value === 'chat' && (
+                  <p
+                    role="alert"
+                    className="text-destructive text-sm"
+                    data-testid="start-runs-in-refused"
+                  >
+                    {refusal}
+                  </p>
+                )}
               </div>
-            );
-          }
-          const value = choiceValue(part.value, option);
-          const picked = option.choices.find((c) => c.value === value);
-          // What the kind does not take: still listed, disabled, with why beneath the row.
-          const refused = option.choices.flatMap(
-            (c) => optionRefusal(option, c.value, runsIn) ?? [],
-          );
-          return (
-            <div key={option.key} className="grid min-w-0 gap-1.5">
-              <Label htmlFor={id}>{option.label}</Label>
-              <Select
-                value={value}
-                onValueChange={(next) => change(withStartOption(part.value, option, next))}
-              >
+            )}
+            <div className="grid min-w-0 gap-1.5" data-testid="start-model">
+              <Label htmlFor={`${base}-model`}>{TERMINAL.startModel}</Label>
+              <Select value={model} onValueChange={setModel}>
                 <SelectTrigger
-                  id={id}
-                  aria-label={option.label}
-                  className={`w-full min-w-0 ${TOUCH}`}
+                  id={`${base}-model`}
+                  aria-label={TERMINAL.startModel}
+                  className="w-full min-w-0"
                 >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={CLAUDE_DEFAULT} className={TOUCH}>
-                    {option.defaultLabel}
-                  </SelectItem>
-                  {option.choices.map((c) => (
-                    <SelectItem
-                      key={c.value}
-                      value={c.value}
-                      disabled={optionRefusal(option, c.value, runsIn) !== null}
-                      className={TOUCH}
-                    >
-                      {c.label}
+                  {SESSION_MODELS.map((m) => (
+                    <SelectItem key={m.value} value={m.value}>
+                      {m.label}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <p
-                className={`text-xs ${picked?.warn ? 'text-destructive' : 'text-muted-foreground'}`}
-              >
-                {picked ? picked.description : option.defaultDescription}
-              </p>
-              {refused.map((why) => (
-                <p
-                  key={why}
-                  className={`text-xs ${optionRefusal(option, value, runsIn) ? 'text-destructive' : 'text-muted-foreground'}`}
-                  data-testid="start-option-refused"
-                >
-                  {why}
-                </p>
-              ))}
+              <p className="text-muted-foreground text-xs">{TERMINAL.startModelAbout}</p>
             </div>
-          );
-        })}
-        <p className="text-muted-foreground text-xs">{TERMINAL.startOptionsKept}</p>
+            {START_OPTIONS.map((option) => {
+              const id = `${base}-${option.key}`;
+              if (option.kind === 'folders') {
+                const folders = part.value.addDirs ?? [];
+                return (
+                  <div key={option.key} className="grid min-w-0 gap-1.5">
+                    <Label htmlFor={id}>{option.label}</Label>
+                    <WordsEditor
+                      id={id}
+                      label={option.label}
+                      words={folders}
+                      max={option.max}
+                      placeholder={TERMINAL.startOptionsFolder}
+                      check={(word) =>
+                        FOLDER.test(word) ? null : TERMINAL.startOptionsFolderRefused(word)
+                      }
+                      onChange={(next) => change(withStartOption(part.value, option, next))}
+                    />
+                    <p className="text-muted-foreground text-xs">{option.description}</p>
+                  </div>
+                );
+              }
+              const value = choiceValue(part.value, option);
+              const picked = option.choices.find((c) => c.value === value);
+              // What the kind does not take: still listed, disabled, with why beneath the row.
+              const refused = option.choices.flatMap(
+                (c) => optionRefusal(option, c.value, runsIn) ?? [],
+              );
+              return (
+                <div key={option.key} className="grid min-w-0 gap-1.5">
+                  <Label htmlFor={id}>{option.label}</Label>
+                  <Select
+                    value={value}
+                    onValueChange={(next) => change(withStartOption(part.value, option, next))}
+                  >
+                    <SelectTrigger
+                      id={id}
+                      aria-label={option.label}
+                      className={`w-full min-w-0 ${TOUCH}`}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={CLAUDE_DEFAULT} className={TOUCH}>
+                        {option.defaultLabel}
+                      </SelectItem>
+                      {option.choices.map((c) => (
+                        <SelectItem
+                          key={c.value}
+                          value={c.value}
+                          disabled={optionRefusal(option, c.value, runsIn) !== null}
+                          className={TOUCH}
+                        >
+                          {c.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p
+                    className={`text-xs ${picked?.warn ? 'text-destructive' : 'text-muted-foreground'}`}
+                  >
+                    {picked ? picked.description : option.defaultDescription}
+                  </p>
+                  {refused.map((why) => (
+                    <p
+                      key={why}
+                      className={`text-xs ${optionRefusal(option, value, runsIn) ? 'text-destructive' : 'text-muted-foreground'}`}
+                      data-testid="start-option-refused"
+                    >
+                      {why}
+                    </p>
+                  ))}
+                </div>
+              );
+            })}
+            <p className="text-muted-foreground text-xs">{TERMINAL.startOptionsKept}</p>
+          </>
+        )}
       </CollapsibleContent>
     </Collapsible>
   );

@@ -21,6 +21,7 @@ import type {
 } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 import { startThread } from './hosted.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 const IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
@@ -195,6 +196,74 @@ test('Sessions is home: the list full width with its filter and New session; a r
     }
     expect(await sideways(page)).toBeLessThanOrEqual(0);
   } finally {
+    await s.remove(made.id);
+  }
+});
+
+test('Everything: the project’s name keeps its room in the toolbar', async ({ page }) => {
+  await page.goto('/everything');
+  const project = page.getByRole('main').getByRole('combobox', { name: /^Project/ });
+  await expect(project).toBeVisible();
+  expect(
+    await project.locator('.truncate').evaluate((words) => words.scrollWidth - words.clientWidth),
+  ).toBe(0);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+});
+
+test('no row’s status is cut: the facts give way, and a long one goes on in a second line', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const made = await s.start('Status in full');
+  // Answers kept for its next prompt: a fact beside its status.
+  await page.route('**/api/hosted-sessions', async (route) => {
+    const res = await wholeAnswer(route);
+    const body = (await res.json()) as HostedSessionsResponse;
+    for (const one of body.sessions) if (one.id === made.id) one.answersWaiting = 3;
+    await route.fulfill({ response: res, json: body });
+  });
+  try {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto('/sessions');
+    const row = page.locator('li', {
+      has: page.locator(`[data-session-link][href$="/${made.id}"]`),
+    });
+    const state = row.locator('[data-row-state]');
+    const facts = row.locator('[data-row-facts]');
+    await expect(state).toBeVisible();
+    await expect(facts.locator('> *')).toHaveCount(1);
+    /** The words of the rows whose status is wider or taller than its box. */
+    const cut = () =>
+      page
+        .locator('[data-row-state]')
+        .evaluateAll((els) =>
+          els
+            .filter(
+              (el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1,
+            )
+            .map((el) => el.textContent),
+        );
+    expect(await cut()).toEqual([]);
+
+    // Longer than the row: a second line, the row grows with it, and the fact is out of sight whole.
+    const before = (await row.boundingBox())?.height ?? 0;
+    await state.evaluate((el) => {
+      el.textContent = 'Rounding the totals of the export per region, one rate for every line';
+    });
+    expect(await cut()).toEqual([]);
+    expect((await row.boundingBox())?.height ?? 0).toBeGreaterThan(before + 8);
+    // The age stays on the first line.
+    const top = async (one: typeof state) => (await one.boundingBox())?.y ?? 0;
+    expect(Math.abs((await top(row.locator('time'))) - (await top(state)))).toBeLessThanOrEqual(1);
+    expect(
+      await facts.evaluate((box) => {
+        const fact = box.lastElementChild?.getBoundingClientRect();
+        return fact ? fact.top >= box.getBoundingClientRect().bottom - 1 : false;
+      }),
+    ).toBe(true);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  } finally {
+    await page.unroute('**/api/hosted-sessions');
     await s.remove(made.id);
   }
 });
@@ -540,6 +609,50 @@ test('links in rows a finger can press: a To do item’s session, a Usage sessio
   expect(await tall(page.locator('th[aria-sort] button').first())).toBeGreaterThanOrEqual(44);
 });
 
+test('the Inbox: what a notice is about can be pressed, 44 px of it', async ({ page }) => {
+  const now = Date.now();
+  const about = { label: 'Fix the cart total', path: `/s/${SESSIONS.cart.id}` };
+  await page.route('**/api/inbox', async (route) => {
+    const list = {
+      notifications: [
+        {
+          id: 'about-one',
+          kind: 'done',
+          title: 'Totals rounded',
+          body: null,
+          severity: 'info',
+          about,
+          sessionId: SESSIONS.cart.id,
+          from: 'session',
+          fromSession: null,
+          count: 1,
+          createdAt: now,
+          latestAt: now,
+          readAt: now,
+        },
+      ],
+      unread: 0,
+      now,
+    };
+    await route.fulfill({ json: list });
+  });
+  await page.goto('/inbox');
+  const link = page.getByRole('main').getByRole('link', { name: about.label });
+  await expect(link).toBeVisible();
+  // The words stay a line of small text; the area a finger hits, above and under them, is not.
+  const hit = await link.evaluate((a) => {
+    const { height } = a.getBoundingClientRect();
+    const area = getComputedStyle(a, '::after');
+    return height - Number.parseFloat(area.top) - Number.parseFloat(area.bottom);
+  });
+  expect(hit).toBeGreaterThanOrEqual(44);
+  await settled(page);
+  const box = await link.boundingBox();
+  if (!box) throw new Error('the link has no box');
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height + 10);
+  await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.cart.id}$`));
+});
+
 test('scrolling: a long page scrolls in its region; the header and the bar stay put; it ends at the bar', async ({
   page,
 }) => {
@@ -553,8 +666,12 @@ test('scrolling: a long page scrolls in its region; the header and the bar stay 
   const held = [page.locator('header[data-app-header]').first(), bar(page)];
   const tops = () => Promise.all(held.map(async (l) => (await l.boundingBox())?.y ?? -1));
   const was = await tops();
+  // The bar says the page's name only while the page's own title is out of sight.
+  const name = page.locator('header[data-app-header] [data-page-name]');
+  await expect(name).toBeHidden();
   await scrollAt(page, await middleOf(page));
   expect((await fit()).top).toBeGreaterThan(0);
+  await expect(name).toBeVisible();
   expect(await tops()).toEqual(was);
   expect((await frameFit(page)).y).toBe(0);
   // At the end: the last item and the usual gap, then the bar; nothing behind it, no band for it.
@@ -635,6 +752,9 @@ test('New session: Runs in and the start options, whole at 393 px; the kind take
     await page.request.patch('/api/settings', { data: { sdkSessions: true } });
     await page.goto(`/sessions?new=1&folder=${encodeURIComponent(shop)}`);
     const dialog = page.getByRole('dialog', { name: 'New session' });
+    // A phone's keyboard has no ⌘, so nothing there is said of ⌘Enter.
+    await expect(dialog.getByText('Enter starts it.')).toBeVisible();
+    await expect(dialog.getByText('⌘Enter')).toBeHidden();
     const part = dialog.getByTestId('start-options');
     await part.scrollIntoViewIfNeeded();
     expect((await part.boundingBox())?.height).toBeGreaterThanOrEqual(44);

@@ -1,16 +1,7 @@
 import type { Density } from '@shared/types';
-import {
-  Archive,
-  CircleCheck,
-  CircleDot,
-  Columns3,
-  Images,
-  LayoutGrid,
-  List,
-  Search,
-  SlidersHorizontal,
-} from 'lucide-react';
+import { CircleDot, Columns3, LayoutGrid, List, Search, SlidersHorizontal } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { FilterMenu } from '@/components/filter-menu';
 import { LazyPopover } from '@/components/lazy-popover';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,12 +9,21 @@ import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { type BoardSort, type ProjectCount, SORT_LABEL } from '@/lib/board';
-import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL, WAITING_FOR_CHECK } from '@/lib/glossary';
+import {
+  BOARD_FILTER,
+  GROUP_BY,
+  GROUP_LABEL,
+  LAYOUT_LABEL,
+  WAITING_FOR_CHECK,
+} from '@/lib/glossary';
 import { type BoardSearch, type BoardSearchInput, type BoardView, layoutOf } from '@/lib/search';
 import { useShortcuts } from '../shortcuts/registry';
 import { ProjectPicker } from './project-picker';
 
-/** A segmented control: equal segments in a grey track, the chosen one under a sliding thumb (app.css). */
+/**
+ * A segmented control: equal segments in a grey track, the chosen one under a sliding thumb
+ * (app.css). Its segments are 26 px in the track's 3 px, so it is 32 px as every control here.
+ */
 const SEGMENTED = 'segmented grid auto-cols-fr grid-flow-col';
 
 // The form inside loads when the pointer or focus comes to the button, not with the board.
@@ -92,7 +92,7 @@ export function BoardToolbar({
   showHiddenToggle: boolean;
   /** Sessions with something new, for the Unread chip. */
   unread: number;
-  /** Sessions reported done that wait for the owner's check; the chip shows while there are any. */
+  /** Sessions reported done that wait for the owner's check; Filters offers them while there are any. */
   toCheck?: number;
   sort: BoardSort;
   density: Density;
@@ -135,10 +135,10 @@ export function BoardToolbar({
           }}
           className={SEGMENTED}
         >
-          <ToggleGroupItem value="tickets" className="h-7.5 px-3.5">
+          <ToggleGroupItem value="tickets" className="h-6.5 px-3.5">
             {GROUP_LABEL.tickets}
           </ToggleGroupItem>
-          <ToggleGroupItem value="sessions" className="h-7.5 px-3.5">
+          <ToggleGroupItem value="sessions" className="h-6.5 px-3.5">
             {GROUP_LABEL.sessions}
           </ToggleGroupItem>
         </ToggleGroup>
@@ -167,43 +167,44 @@ export function BoardToolbar({
           onChange={(project) => onChange({ project })}
         />
         <Toggle
-          pressed={search.evidence ?? false}
-          onPressedChange={(pressed) => onChange({ evidence: pressed })}
-          className="chip h-7 bg-fill px-3"
-        >
-          <Images aria-hidden="true" />
-          With something to show
-        </Toggle>
-        <Toggle
           pressed={search.unread ?? false}
           onPressedChange={(pressed) => onChange({ unread: pressed })}
-          className="chip h-7 bg-fill px-3"
+          className="chip h-8 bg-fill px-3"
         >
           <CircleDot aria-hidden="true" />
           Unread
           {unread > 0 && <span className="font-normal tabular-nums opacity-75">{unread}</span>}
         </Toggle>
-        {(toCheck > 0 || search.check) && (
-          <Toggle
-            pressed={search.check ?? false}
-            onPressedChange={(pressed) => onChange({ check: pressed })}
-            className="chip h-7 bg-fill px-3"
-          >
-            <CircleCheck aria-hidden="true" />
-            {WAITING_FOR_CHECK}
-            <span className="font-normal tabular-nums opacity-75">{toCheck}</span>
-          </Toggle>
-        )}
-        {showHiddenToggle && (
-          <Toggle
-            pressed={search.hidden ?? false}
-            onPressedChange={(pressed) => onChange({ hidden: pressed })}
-            className="chip h-7 bg-fill px-3"
-          >
-            <Archive aria-hidden="true" />
-            Archived
-          </Toggle>
-        )}
+        <FilterMenu
+          className="h-8"
+          groups={[]}
+          switches={[
+            {
+              label: BOARD_FILTER.evidence,
+              on: search.evidence ?? false,
+              onChange: (evidence) => onChange({ evidence }),
+            },
+            ...(toCheck > 0 || search.check
+              ? [
+                  {
+                    label: WAITING_FOR_CHECK,
+                    on: search.check ?? false,
+                    count: toCheck,
+                    onChange: (check: boolean) => onChange({ check }),
+                  },
+                ]
+              : []),
+            ...(showHiddenToggle
+              ? [
+                  {
+                    label: BOARD_FILTER.archived,
+                    on: search.hidden ?? false,
+                    onChange: (hidden: boolean) => onChange({ hidden }),
+                  },
+                ]
+              : []),
+          ]}
+        />
         <div className="ml-auto flex items-center gap-3">
           <span className="text-muted-foreground max-sm:sr-only" aria-live="polite">
             {shown}
@@ -227,7 +228,7 @@ export function BoardToolbar({
                 <ToggleGroupItem
                   value="board"
                   aria-label={LAYOUT_LABEL.board}
-                  className="h-7.5 px-3"
+                  className="h-6.5 px-3"
                 >
                   <LayoutGrid aria-hidden="true" />
                 </ToggleGroupItem>
@@ -239,7 +240,7 @@ export function BoardToolbar({
                 <ToggleGroupItem
                   value="columns"
                   aria-label={LAYOUT_LABEL.columns}
-                  className="h-7.5 px-3"
+                  className="h-6.5 px-3"
                 >
                   <Columns3 aria-hidden="true" />
                 </ToggleGroupItem>
@@ -248,7 +249,7 @@ export function BoardToolbar({
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
-                <ToggleGroupItem value="list" aria-label={LAYOUT_LABEL.list} className="h-7.5 px-3">
+                <ToggleGroupItem value="list" aria-label={LAYOUT_LABEL.list} className="h-6.5 px-3">
                   <List aria-hidden="true" />
                 </ToggleGroupItem>
               </TooltipTrigger>

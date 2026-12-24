@@ -58,6 +58,63 @@ export interface InboxDay {
   items: InboxNotification[];
 }
 
+/**
+ * What Vitrine tells of its own housekeeping: nothing waits on it and one is much like the next, so
+ * a day's of one kind show as one row. Its warnings (a turn cut off by a restart) never do.
+ */
+const HOUSEKEEPING: readonly string[] = [
+  'archived',
+  'slept',
+  'resumed',
+  'plugin-update',
+  'store',
+  'daemon',
+  'auto-accepted',
+];
+
+/** A row of a day's list: a notice, or several of one kind of housekeeping as one. */
+export type InboxLine =
+  | { fold: null; item: InboxNotification }
+  | { fold: string; kind: string; items: InboxNotification[]; count: number };
+
+/**
+ * A day's list as it is drawn: two or more notices of one kind of housekeeping stand as one row,
+ * where the newest of them stood, with how often it happened (a notice folded by its key counts as
+ * many as it holds). For the page alone: what is stored, its read marks and counts stay as they
+ * are. `fold` names the row, one for each day and kind.
+ */
+export function foldDay(day: Pick<InboxDay, 'day' | 'items'>): InboxLine[] {
+  const folds = (n: InboxNotification) => HOUSEKEEPING.includes(n.kind) && n.severity !== 'warning';
+  const lines: InboxLine[] = [];
+  const seen = new Set<string>();
+  for (const item of day.items) {
+    if (!folds(item)) {
+      lines.push({ fold: null, item });
+      continue;
+    }
+    if (seen.has(item.kind)) continue;
+    seen.add(item.kind);
+    const items = day.items.filter((n) => n.kind === item.kind && folds(n));
+    if (items.length < 2) lines.push({ fold: null, item });
+    else
+      lines.push({
+        fold: `fold:${day.day}:${item.kind}`,
+        kind: item.kind,
+        items,
+        count: items.reduce((sum, n) => sum + n.count, 0),
+      });
+  }
+  return lines;
+}
+
+/** The rows on screen, in order, for the keys: a folded row, and the notices in it while open. */
+export const lineIds = (lines: readonly InboxLine[], open: ReadonlySet<string>): string[] =>
+  lines.flatMap((line) =>
+    line.fold === null
+      ? [line.item.id]
+      : [line.fold, ...(open.has(line.fold) ? line.items.map((n) => n.id) : [])],
+  );
+
 /** The list by the day each was last raised, newest day first, order kept within a day. */
 export function groupByDay(
   list: readonly InboxNotification[],

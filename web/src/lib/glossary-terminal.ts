@@ -292,6 +292,11 @@ export const TERMINAL = {
   /** What Enter does, as the dialog stands (the New tab's action, or resuming). */
   newDescription: (does: NewAction | 'resume' | 'reopen' | 'clone') =>
     `A Claude Code session that Vitrine keeps running. ${ENTER_DOES[does]}`,
+  /** Said after it where the first prompt shows, whose own Enter is a new line. */
+  newFromPrompt: (does: NewAction | 'resume' | 'reopen' | 'clone') =>
+    does === 'start' || does === 'new-worktree' || does === 'another'
+      ? 'In the first prompt ⌘Enter does.'
+      : null,
   newTab: 'New',
   resumeTab: 'Resume',
   newIn: (project: string) => `${NEW_SESSION} in ${project}`,
@@ -342,7 +347,6 @@ export const TERMINAL = {
     prefix ? `e.g. ${prefix.toLowerCase()}-123` : 'e.g. fix-login',
   worktreeBase: 'From',
   worktreeWhere: (path: string, branch: string) => `${path}, on a new branch ${branch}`,
-  what: 'What',
   ticket: 'Ticket',
   noTicket: 'No ticket',
   findTicket: 'A key or words',

@@ -3,8 +3,10 @@ import type { InboxNotification, InboxToast } from '@shared/types';
 import {
   appPath,
   filterInbox,
+  foldDay,
   groupByDay,
   inboxCounts,
+  lineIds,
   namedLines,
   parseInboxSearch,
   senderOfNotice,
@@ -91,6 +93,40 @@ describe('by day', () => {
       ['Yesterday', ['c', 'd']],
       ['Tuesday 1 December', ['e']],
     ]);
+  });
+});
+
+describe('foldDay: a day’s housekeeping of one kind as one row', () => {
+  const day = {
+    day: '2026-12-10',
+    items: [
+      note('a1', at(10, 12), { kind: 'archived' }),
+      note('n1', at(10, 11)),
+      note('a2', at(10, 10), { kind: 'archived', count: 3 }),
+      note('n2', at(10, 9)),
+      note('p1', at(10, 8), { kind: 'plugin-update' }),
+      note('r1', at(10, 7), { kind: 'resumed', severity: 'warning' }),
+      note('r2', at(10, 6), { kind: 'resumed', severity: 'warning' }),
+    ],
+  };
+  const lines = foldDay(day);
+  const drawn = lines.map((l) => (l.fold === null ? l.item.id : [l.kind, l.count]));
+
+  test('two or more stand where the newest stood, counting what each holds; the rest as they were', () => {
+    expect(drawn).toEqual([['archived', 4], 'n1', 'n2', 'p1', 'r1', 'r2']);
+  });
+
+  test('notes, one of a kind and warnings never fold', () => {
+    expect(foldDay({ day: day.day, items: day.items.filter((n) => n.id !== 'a2') })).toHaveLength(
+      6,
+    );
+    expect(foldDay({ day: day.day, items: [] })).toEqual([]);
+  });
+
+  test('the keys step over a closed fold and into an open one', () => {
+    const fold = 'fold:2026-12-10:archived';
+    expect(lineIds(lines, new Set())).toEqual([fold, 'n1', 'n2', 'p1', 'r1', 'r2']);
+    expect(lineIds(lines, new Set([fold])).slice(0, 4)).toEqual([fold, 'a1', 'a2', 'n1']);
   });
 });
 

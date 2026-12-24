@@ -76,7 +76,10 @@ export const HOSTED_KEY = ['hosted-sessions'] as const;
 
 export const hostedSessionsQuery = queryOptions({
   queryKey: HOSTED_KEY,
-  queryFn: ({ signal }) => hostedApi<HostedSessionsResponse>('', { signal }),
+  // No signal: on a slow first load the pending page's column asks for it, and that column is
+  // swapped for the app's own while the answer is on its way. With a signal the request would be
+  // cancelled with the last component that shows it, and asked again by the next.
+  queryFn: () => hostedApi<HostedSessionsResponse>(''),
   // The server's change events say when a record or Claude's status changed. Without the
   // daemon nothing changes them, so ask now and then until it is back.
   refetchInterval: (query) => (query.state.data?.daemon === false ? 5000 : false),
