@@ -109,7 +109,7 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   // the defaults (src/server/branch.ts). Rewind to here (.../:id/rewind) starts none looser than it
   // ran, and .../:id/restore-files types a command: both as a prompt sent from there.
   // Ask (POST .../:id/ask, its Stop and GET .../:id/asks) puts a question to a session as a prompt
-  // does, for a device too: its cost is capped by the owner's setting (src/server/ask.ts).
+  // does, for a device too: its cost is capped by the owner's settings, each and per day (src/server/ask.ts).
   // Changing a running session's permission mode (POST .../:id/sdk/control) is a device's only
   // toward asking more; the route refuses the rest (remoteModeRefusal, src/shared/sdk-control.ts).
   ['all', '/api/sessions'],
@@ -175,9 +175,10 @@ export const DEVICE_MAY: readonly RouteRule[] = [
 
 /**
  * Settings a remote device may never change (PATCH /api/settings, its reset, the helper's
- * tools): accepting prompts by itself, the vault, Composio, the question tool the hooks install
- * into Claude Code. Each is also one the helper never changes (`helper: 'never'`, checked by
- * tests/gate.test.ts), so a local agent cannot either.
+ * tools): what loosens a check on what agents do, and what bounds or starts spending. Each is also
+ * one the helper never changes (`helper: 'never'`), but sessionSelfControl, which the helper may
+ * change for the owner at the Mac. tests/gate.test.ts holds every setting the helper never changes
+ * to one of two answers: here, or in DEVICE_MAY_SETTINGS with why.
  */
 export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof AppSettings>([
   'autoAccept',
@@ -212,6 +213,85 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   // Keep this Mac awake: holds this machine's idle sleep off, and on battery costs its charge.
   'keepMacAwake',
   'keepAwakeOnBattery',
+  // Sessions read whole mailboxes, and Claude Code's allow rule for it is written here.
+  'mailboxes',
+  // A session ends or archives itself with nobody at the Mac.
+  'sessionSelfControl',
+  // Ask: a device may ask, held by these two.
+  'askSpendUsd',
+  'askSpendDayUsd',
+  // A model reads each session's first prompts, with no cap of its own.
+  'classifier',
+  // The helper's and the master's: whether the master acts on events, and what holds both.
+  'helperDailyBudgetUsd',
+  'masterActs',
+  'masterDailyBudgetUsd',
+  'masterEventsPerHour',
+  'masterEventsPerDay',
+  'masterSendsPerSessionHour',
+  // Work with nobody typing: wake-ups, routines, carrying on after a sleep, sessions' reminders.
+  'afterSleep',
+  'wakePendingPerSession',
+  'wakePerSessionDay',
+  'wakePerDay',
+  'wakeMinMinutes',
+  'wakeMaxDays',
+  'wakeChainMax',
+  'wakeSpendUsd',
+  'scheduledSpendDayUsd',
+  'scheduledAtOnce',
+  'scheduledStartsPer10Min',
+  'routineRunsPerDay',
+  'routineMaxWorkMinutes',
+  'routineSpendUsd',
+  'routineScriptMinutes',
+  'routineWhenReads',
+  'reminderPerSessionDay',
+  'reminderPerDay',
+  // The improvements' reviewer: it runs by itself, at this pace, with this model, up to these.
+  'improveReviewer',
+  'improveModel',
+  'improveBatchMin',
+  'improveMaxWaitDays',
+  'improveMinHours',
+  'improveRunsPerWeek',
+  'improveRunUsd',
+  'improveBudgetWeekUsd',
+  'improveRunAt',
+  // Calls of the owner's connected apps.
+  'composioCallsPerHour',
+  'composioCallsPerDay',
+]);
+
+/**
+ * The settings the helper never changes and a paired device may, each with why: none loosens a
+ * check or lifts a cap. A new setting with `helper: 'never'` needs an answer here or above.
+ */
+export const DEVICE_MAY_SETTINGS: ReadonlyMap<keyof AppSettings, string> = new Map<
+  keyof AppSettings,
+  string
+>([
+  ['voiceInput', 'Who speaks into a device chooses where its browser turns speech into text.'],
+  ['sessionEagerResume', 'Sessions that ran are resumed idle: a resume alone asks no model.'],
+  ['questionWaitSeconds', 'How long a question waits for its answer in the chat.'],
+  ['improvements', 'A suggestion changes nothing: the owner decides, and only the Mac applies.'],
+  ['helper', 'Its switch: what it spends stays under a daily limit only the Mac changes.'],
+  ['helperModel', 'Its cost stays under the same daily limit.'],
+  ['master', 'Its switch, wanted when away: its limits and Master acts are the Mac’s.'],
+  ['masterModel', 'Its cost stays under the master’s daily limit.'],
+  ['masterMemory', 'What the master remembers: a device edits it on the Master page too.'],
+  ['masterMemoryNotes', 'A note as a conversation closes, under the master’s daily limit.'],
+  ['schedulerRuns', 'The stop for all scheduled work, wanted when away: its caps are the Mac’s.'],
+  ['inboxMuted', 'Mute in the Inbox’s menu; the kinds that warn the owner cannot be muted.'],
+  ['trashRetentionDays', 'How long things are kept; a device may empty the trash as it is.'],
+  ['videoRetentionDays', 'Old videos go to the trash, where they can be restored.'],
+  ['skillsTrashDays', 'How long deleted skills are kept.'],
+  ['todoExpiryDays', 'When open items expire.'],
+  ['helperKeepDays', 'How long the helper’s conversations are kept.'],
+  ['masterKeepDays', 'How long earlier conversations are kept.'],
+  ['inboxKeepDays', 'How long notifications are kept.'],
+  ['usageSessionKeepDays', 'How long usage is kept.'],
+  ['usageDayKeepDays', 'How long daily totals are kept.'],
 ]);
 
 /**

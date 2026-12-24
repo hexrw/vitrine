@@ -34,6 +34,7 @@ import {
 } from '../src/server/gate.ts';
 import {
   DEVICE_MAY,
+  DEVICE_MAY_SETTINGS,
   MAC_ONLY,
   MAC_ONLY_SETTINGS,
   macOnlyRoute,
@@ -694,8 +695,29 @@ describe('the ten checks, one request each', () => {
 });
 
 describe('the Mac-only list', () => {
-  test('every Mac-only setting is one the helper never changes either', () => {
+  test('every setting the helper never changes is Mac-only or says why a device may change it', () => {
+    const never = SETTINGS.filter((s) => s.helper === 'never').map((s) => s.key);
+    expect(never.filter((k) => !MAC_ONLY_SETTINGS.has(k) && !DEVICE_MAY_SETTINGS.has(k))).toEqual(
+      [],
+    );
+    for (const [key, why] of DEVICE_MAY_SETTINGS) {
+      expect(`${key} ${never.includes(key)} ${MAC_ONLY_SETTINGS.has(key)}`).toBe(
+        `${key} true false`,
+      );
+      expect(why.length).toBeGreaterThan(20);
+    }
+    // What loosens or spends, by name: a change of mind here is a change of this test.
+    for (const key of ['mailboxes', 'sessionSelfControl', 'askSpendUsd', 'askSpendDayUsd'] as const)
+      expect(`${key} ${MAC_ONLY_SETTINGS.has(key)}`).toBe(`${key} true`);
+    const caps = SETTINGS.filter((s) => s.type === 'number' && s.unit === 'USD' && s.helper);
+    expect(caps.length).toBeGreaterThan(7);
+    expect(caps.filter((s) => !MAC_ONLY_SETTINGS.has(s.key)).map((s) => s.key)).toEqual([]);
+  });
+
+  test('every Mac-only setting is one the helper never changes either, but one', () => {
     for (const key of MAC_ONLY_SETTINGS) {
+      // The helper turns it off or on for the owner at the Mac; a device's words it refuses.
+      if (key === 'sessionSelfControl') continue;
       expect(`${key} ${SETTINGS.find((s) => s.key === key)?.helper}`).toBe(`${key} never`);
     }
   });
@@ -1032,6 +1054,11 @@ describe('the server with remote access on (test only)', () => {
     const refused = await patch({ autoAccept: 'everything', theme: 'dark' });
     expect(refused.status).toBe(403);
     expect(((await refused.json()) as { error: string }).error).toContain('autoAccept');
+    const loose = await patch({ mailboxes: true, askSpendUsd: 50 });
+    expect(loose.status).toBe(403);
+    expect(((await loose.json()) as { error: string }).error).toBe(
+      'mailboxes, askSpendUsd change only on this machine',
+    );
     expect((await patch({ theme: 'dark' })).status).toBe(200);
     const db = open();
     const rows = db.sqlite

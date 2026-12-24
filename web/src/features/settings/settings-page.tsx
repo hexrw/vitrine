@@ -355,7 +355,8 @@ function GroupReset({
   group: string;
   defs: readonly SettingDefinition[];
 }) {
-  const changed = changedOf(defs, ctx.settings);
+  // A paired device resets what it may change: a Mac-only one among them would refuse them all.
+  const changed = changedOf(defs, ctx.settings).filter((def) => !macOnlyHere(def.key));
   if (changed.length === 0) return null;
   return (
     <AlertDialog>

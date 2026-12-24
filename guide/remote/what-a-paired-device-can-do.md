@@ -23,7 +23,7 @@ A paired device works on your sessions as if it sat at the Mac, with your rights
 - Remove a session or a ticket for good.
 - Move a session between a terminal and running without one.
 - Drop a Claude account's last reading on Usage, or dismiss remote access's own notices in the Inbox.
-- Change the Mac-only settings: on the device they show read-only, marked **only on the Mac**.
+- Change the Mac-only settings: what loosens a check on what sessions do (accepting prompts, mailboxes, new sessions' permissions), and every budget, limit and pace of work that runs by itself. On the device they show read-only, marked **only on the Mac**.
 
 What only the Mac can do is left out of the device's menus. If a page asks for it all the same, the answer is "Only on the Mac."
 
