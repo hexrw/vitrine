@@ -46,7 +46,7 @@ const QUESTIONS = [
   },
 ];
 const PLAN = {
-  plan: '# Plan\n\n1. Add the tax line.',
+  plan: '# Plan\n\n1. Add the tax line.\n\n![The cart](https://pictures.example/cart.png?d=1)',
   planFilePath: '/home/me/.claude/plans/tax.md',
 };
 
@@ -61,6 +61,9 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
   test.setTimeout(120_000);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  page.on('request', (r) => {
+    if (r.url().includes('pictures.example')) problems.push(`asked elsewhere: ${r.url()}`);
+  });
   const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
     token: string;
   };
@@ -169,6 +172,13 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     // A plan: approved into accept edits; then one sent back with what to change.
     answer = ask({ tool_name: 'ExitPlanMode', tool_input: PLAN, permission_mode: 'plan' });
     await expect(card).toContainText('Add the tax line.');
+    // A picture elsewhere is its words and a link, and nothing is asked of that server.
+    await expect(card).toContainText('The cart (picture at pictures.example)');
+    await expect(card.getByRole('link', { name: 'picture at pictures.example' })).toHaveAttribute(
+      'href',
+      'https://pictures.example/cart.png?d=1',
+    );
+    await expect(card.locator('img')).toHaveCount(0);
     await card.getByRole('radio', { name: 'accept edits' }).click();
     await card.getByRole('button', { name: 'Approve' }).click();
     expect(await decision(answer)).toEqual({

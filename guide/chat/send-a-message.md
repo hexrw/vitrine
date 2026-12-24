@@ -55,6 +55,10 @@ A session's prompt cache lives a short while. Past it, the next message reads th
 
 Answers you gave from To do "with the next prompt" go with your next message; the box lists them above it ([To do and questions](../todo/to-do-and-questions.md)).
 
+## Pictures in an answer
+
+A picture Claude names in its answer, a plan or a report shows when Vitrine keeps the file. One that is elsewhere on the web shows as its words with a link, such as "picture at example.com": nothing is fetched from there until you open it.
+
 ## Notes under your prompt
 
 Vitrine's hooks add short notes for the session to some prompts (reminders Claude reads, such as the session's open questions and action items). The chat folds them into one line under your prompt, such as "Vitrine added 2 notes for the session"; press it to read them. Your answers that went with the prompt always show. **Show the notes Vitrine’s hooks add** (Settings, **Sessions**) chooses **Folded**, **Always open** or **Hidden**.

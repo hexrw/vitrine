@@ -394,6 +394,16 @@ function isFile(path: string): boolean {
   }
 }
 
+/**
+ * What the page may load and who may frame it. Pictures: this server's own (stored files, chat
+ * attachments, the icons), `blob:` (a picture just attached, before it is sent) and `data:` (the
+ * icons drawn as masks); so nothing a session wrote is fetched from elsewhere as its words are
+ * read. Frames: no other site puts the page in one and lures a click onto Allow. Scripts, styles,
+ * workers and connections are not named: the page's inline theme script, the terminal's own style
+ * elements and the colours' worker would each need an exception.
+ */
+export const PAGE_POLICY = "img-src 'self' data: blob:; frame-ancestors 'self'";
+
 /** A file of the built UI; extension-less paths fall back to index.html. */
 function sendUi(c: Context, webRoot: string): Response {
   if (!existsSync(webRoot)) {
@@ -412,9 +422,11 @@ function sendUi(c: Context, webRoot: string): Response {
   }
   if (!realpathSync(target).startsWith(root + sep)) return notFound();
   const immutable = path.startsWith('/assets/') && target !== resolve(root, 'index.html');
+  const type = contentType(target);
   return new Response(Bun.file(target), {
     headers: {
-      'Content-Type': contentType(target),
+      ...(type.startsWith('text/html') ? { 'Content-Security-Policy': PAGE_POLICY } : {}),
+      'Content-Type': type,
       'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
       'X-Content-Type-Options': 'nosniff',
     },

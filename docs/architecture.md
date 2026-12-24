@@ -116,6 +116,8 @@ Behind the gate each area keeps its own checks; the gate only comes first:
 
 A new route needs nothing for the gate: it sits in front of the app and the bridge, and `tests/gate.test.ts` requests every route the server registers (`Running.routes`) with a foreign name, expecting 421, and with this server's, expecting the route's own answer. A new check goes into `CHECKS` in its place, with its case in that file.
 
+**What the page may load, and who may frame it.** The built page is sent with `Content-Security-Policy: img-src 'self' data: blob:; frame-ancestors 'self'` (`PAGE_POLICY` in `src/server/app.ts`). Text a session wrote cannot make the owner's browser ask another server for a picture, which would carry whatever its address holds, and no other site can put the page in a frame. The Markdown renderer keeps the same rule first (`ownPicture` in `web/src/lib/files.ts`): a picture this server stores is drawn, one from elsewhere is its words and a link the reader may open. The policy names neither scripts, styles, workers nor connections: the inline theme script, the terminal's style elements and the colours' worker would each need an exception.
+
 ## Data folder
 
 `VITRINE_HOME`, by default `data/` in the checkout, mode 0700. Paths are built in `src/core/paths.ts`, `src/daemon/paths.ts` and `src/hooks/state.ts`.

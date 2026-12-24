@@ -76,3 +76,26 @@ export function thumbSize(width: number | null, height: number | null): Size | n
   const w = Math.min(800, width);
   return { width: w, height: Math.round((cut * w) / width) };
 }
+
+/** Where this server keeps pictures: items' stored files, and what was attached in a chat. */
+const OWN_PICTURE = /^\/(files|api\/chat\/attachments)\/./;
+
+/**
+ * A picture named in Markdown, as this page may load it by itself: its path when this Vitrine
+ * keeps the file, else null. The words are a session's, and may be another's through it: an
+ * address elsewhere would be asked for as the page draws, with whatever it carries, so the page
+ * shows its text and leaves opening it to the person.
+ */
+export function ownPicture(src: string | null | undefined, viewer: Viewer): string | null {
+  if (!src) return null;
+  const link = linkFor(src, viewer);
+  if (link && !link.href) return null;
+  // Not a web address: only a path from this server's root, never `//elsewhere`.
+  if (!link && !/^\/(?![/\\])/.test(src)) return null;
+  try {
+    const at = new URL(link?.href ?? src, viewer.origin);
+    return at.origin === viewer.origin && OWN_PICTURE.test(at.pathname) ? at.pathname : null;
+  } catch {
+    return null;
+  }
+}
