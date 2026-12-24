@@ -15,19 +15,16 @@ export function AgendaView({ now }: { now: number }) {
   const { data, isPending } = useQuery(remindersQuery);
   const groups = groupAgenda(data?.items ?? [], now, weekStart());
   return (
-    <>
-      <div className="grid gap-4" data-page-list="">
-        {isPending ? (
-          <Skeleton className="h-24 rounded-2xl" />
-        ) : groups.length === 0 ? (
-          <EmptyLine>{REMINDERS.empty}</EmptyLine>
-        ) : (
-          groups.map((g) => (
-            <ReminderList key={g.key} items={g.items} now={now} label={REMINDERS.groups[g.key]} />
-          ))
-        )}
-      </div>
-      <p className="mt-4 text-muted-foreground text-xs">{REMINDERS.keys}</p>
-    </>
+    <div className="grid gap-4" data-page-list="">
+      {isPending ? (
+        <Skeleton className="h-24 rounded-2xl" />
+      ) : groups.length === 0 ? (
+        <EmptyLine>{REMINDERS.empty}</EmptyLine>
+      ) : (
+        groups.map((g) => (
+          <ReminderList key={g.key} items={g.items} now={now} label={REMINDERS.groups[g.key]} />
+        ))
+      )}
+    </div>
   );
 }

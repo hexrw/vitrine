@@ -8,14 +8,18 @@ import {
   accountRows,
   accountsOf,
   combinedWeekly,
+  foldedLimits,
+  isStale,
   limitRows,
   limitsState,
   limitsSummary,
   readText,
   resetText,
+  STALE_AFTER,
   severalAccounts,
   timeLeft,
   toneOf,
+  weeklyLine,
   windowLabel,
 } from './plan-limits';
 
@@ -258,5 +262,61 @@ describe('several accounts', () => {
       ['five_hour', 0, 'normal', USAGE.limits.resetPassed],
       ['seven_day', 50, 'normal', resetText(TUESDAY, AT_TWO + MINUTE)],
     ]);
+  });
+});
+
+describe('the block folded to one line', () => {
+  const old = NOW - 2 * DAY;
+  const calm = [
+    win({ usedPercent: 10 }),
+    win({ key: 'seven_day', kind: 'weekly', label: 'Weekly', usedPercent: 41, resetsAt: TUESDAY }),
+  ];
+  const one = (readAt: number, windows = calm) =>
+    response({ limits: { readAt, windows }, now: NOW });
+
+  test('a reading is stale once a whole 5-hour window has passed since it', () => {
+    expect(isStale(NOW - STALE_AFTER + 1, NOW)).toBe(false);
+    expect(isStale(NOW - STALE_AFTER, NOW)).toBe(true);
+  });
+
+  test('a fresh reading starts open, a stale one folded, with its age and the weekly share', () => {
+    expect(foldedLimits(one(NOW - 3 * MINUTE))?.folded).toBe(false);
+    expect(foldedLimits(one(old))).toEqual({
+      folded: true,
+      readAt: old,
+      text: 'Weekly, all models: 41% used',
+    });
+  });
+
+  test('a limit near its end stays open however old the read; no reading and off fold nothing', () => {
+    const near = calm.map((w) => (w.kind === 'weekly' ? { ...w, usedPercent: 97 } : w));
+    expect(foldedLimits(one(old, near))?.folded).toBe(false);
+    expect(foldedLimits(response({ limits: null }))).toBeNull();
+    expect(foldedLimits({ ...one(old), reason: 'off' })).toBeNull();
+  });
+
+  test('with several accounts the newest reading decides, and the share is theirs together', () => {
+    const account = (key: string, readAt: number, usedPercent: number): PlanLimitsAccount => ({
+      key,
+      label: key,
+      active: key === 'ada@example.com',
+      readAt,
+      plan: 'max',
+      windows: calm.map((w) => (w.kind === 'weekly' ? { ...w, usedPercent } : w)),
+      source: 'sdk',
+    });
+    const both = (first: number) => ({
+      ...one(first),
+      accounts: [account('ada@example.com', first, 40), account('ben@example.com', old, 60)],
+    });
+    expect(foldedLimits(both(NOW - MINUTE))?.folded).toBe(false);
+    expect(foldedLimits(both(old))).toMatchObject({
+      folded: true,
+      text: 'Weekly, across 2 accounts: 50% used',
+    });
+  });
+
+  test('an account with no weekly window has no line', () => {
+    expect(weeklyLine({ windows: [win({})] }, NOW)).toBeNull();
   });
 });

@@ -217,3 +217,34 @@ export function combinedWeekly(
     text: USAGE.limits.accounts.combined(shares.length, percent),
   };
 }
+
+// ------------------------------------------------------------ folded to one line
+
+/** A reading this old folds: the 5-hour window it read has ended since, whatever it said. */
+export const STALE_AFTER = 5 * HOUR;
+
+export const isStale = (readAt: number, now: number): boolean => now - readAt >= STALE_AFTER;
+
+/** An account's weekly share in a few words; null when it has no weekly window. */
+export function weeklyLine(a: Pick<PlanLimitsAccount, 'windows'>, now: number): string | null {
+  const w = a.windows.find((one) => one.kind === 'weekly');
+  return w ? USAGE.limits.line(windowLabel(w), Math.round(usedNow(w, now))) : null;
+}
+
+/**
+ * The block's one line and whether the block starts folded to it: every reading is stale and no
+ * limit is near. Null without a reading: the block then says why in words.
+ */
+export function foldedLimits(
+  r: PlanLimitsResponse,
+): { folded: boolean; readAt: number; text: string | null } | null {
+  const accounts = accountsOf(r);
+  const [first] = accounts;
+  if (!first || r.reason === 'off') return null;
+  const readAt = Math.max(...accounts.map((a) => a.readAt));
+  return {
+    folded: isStale(readAt, r.now) && limitsSummary(r) === null,
+    readAt,
+    text: combinedWeekly(r)?.text ?? weeklyLine(first, r.now),
+  };
+}

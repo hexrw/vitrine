@@ -24,6 +24,33 @@ const badge = (page: Page) =>
 const item = (page: Page, title: string): Locator =>
   page.getByRole('main').locator('li[data-todo]').filter({ hasText: title });
 
+test('the first item stands in the first screen, the filters in one row with a count of those on', async ({
+  page,
+}) => {
+  const first = page.getByRole('main').locator('li[data-todo]').first();
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 393, height: 852 },
+  ]) {
+    await page.setViewportSize(size);
+    await page.goto('/todo');
+    await expect(first).toBeVisible();
+    expect((await first.boundingBox())?.y ?? size.height).toBeLessThan(size.height - 100);
+    const view = await page.getByRole('radiogroup', { name: 'Open or closed' }).boundingBox();
+    const more = await page.getByRole('button', { name: /^Filters/ }).boundingBox();
+    expect(Math.abs((view?.y ?? 0) - (more?.y ?? 99))).toBeLessThan(6);
+  }
+
+  // The kind and the grouping are behind Filters, which counts them.
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: /^Questions/ }).click();
+  await expect(page).toHaveURL(/kind=question/);
+  await page.getByRole('menuitemradio', { name: 'By project' }).click();
+  await expect(page).toHaveURL(/group=project/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Filters, 2 on' })).toBeVisible();
+});
+
 test('to do: items from two sessions, a draft copied, its history, done, and the closed view', async ({
   page,
 }) => {
@@ -37,6 +64,9 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
   await expect(page.getByRole('heading', { level: 1, name: 'To do' })).toBeVisible();
   // Two open action items, the open question and the invoices waiting for a check: four.
   await expect(badge(page)).toHaveText('Open in To do: 4');
+  // The check is one folded line above the items.
+  await expect(page.locator('[data-check-session]')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Waiting for your check/ }).click();
   await expect(page.locator('[data-check-session]')).toHaveCount(1);
   const reply = item(page, ACTIONS.cart.title);
   const message = item(page, ACTIONS.checkout.title);
@@ -69,7 +99,7 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
   await expect(badge(page)).toHaveText('Open in To do: 3');
 
   // The closed view: the item just done, and the one nobody touched, expired.
-  await page.getByRole('tab', { name: 'Closed' }).click();
+  await page.getByRole('radio', { name: 'Closed' }).click();
   await expect(page).toHaveURL(/view=closed/);
   await expect(item(page, ACTIONS.cart.title)).toContainText(/Done in Vitrine /);
   await expect(item(page, ACTIONS.expired.title)).toContainText('Expired');

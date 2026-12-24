@@ -823,8 +823,8 @@
     --primary: var(--link);
   }
   /*
-   * A page's actions in the header are quiet buttons of one style (outline), a filled one only for
-   * the page's create action. One that is a link (a page, a project's GitHub) reads in the
+   * A page's actions in the header are quiet buttons of one style (outline), its create action
+   * too: the filled button in view is the column's New session. One that is a link (a page, a project's GitHub) reads in the
    * buttons' ink like its neighbours, not in the links' blue.
    */
   [data-app-header] a[data-variant]:not([data-variant="link"], [data-variant="default"]) {
@@ -1020,6 +1020,11 @@
 [data-state="checked"]:focus-visible:not([data-slot^="toggle"], [role="radio"]) {
   --tw-ring-offset-width: 2px;
   --tw-ring-offset-shadow: 0 0 0 2px var(--card);
+}
+/* A tab not chosen holds 4.5:1 on its list in light: the registry's ink at 60% read 4.2:1. */
+[data-slot="tabs-list"][data-variant="default"]
+  [data-slot="tabs-trigger"][data-state="inactive"]:not(:hover) {
+  color: var(--muted-foreground);
 }
 [data-slot="tabs-content"]:focus-visible,
 [data-slot="resizable-handle"]:focus-visible {

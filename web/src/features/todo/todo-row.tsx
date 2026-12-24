@@ -75,15 +75,21 @@ export const sessionLabel = (session: TodoSession) =>
     ticket: session.ticket,
   });
 
-/** Where the item comes from: its session's page and, when Vitrine runs it, its terminal. */
-export function Source({ session }: { session: TodoSession }) {
+/**
+ * Where the item comes from: its session's page and, when Vitrine runs it, its terminal. With the
+ * terminal in the row's menu too (`inMenu`), a phone shows the one link, tall enough for a finger.
+ */
+export function Source({ session, inMenu = false }: { session: TodoSession; inMenu?: boolean }) {
   const title = sessionLabel(session);
   return (
     <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
       <Link
         to="/s/$id"
         params={{ id: session.id }}
-        className="min-w-0 truncate text-foreground no-underline hover:underline"
+        className={cn(
+          'min-w-0 truncate text-foreground no-underline hover:underline',
+          inMenu && 'phone:leading-11',
+        )}
       >
         {title.ticket && <span className="mr-1 font-medium">{title.ticket}</span>}
         {title.name}
@@ -94,7 +100,10 @@ export function Source({ session }: { session: TodoSession }) {
           params={{ id: session.hostedId }}
           aria-label={`Open its terminal in ${SESSIONS_PAGE}`}
           title={`Open its terminal in ${SESSIONS_PAGE}`}
-          className="inline-flex shrink-0 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className={cn(
+            'inline-flex shrink-0 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
+            inMenu && 'phone:hidden',
+          )}
         >
           <SquareTerminal aria-hidden="true" className="size-3.5" />
         </Link>
@@ -332,7 +341,7 @@ export function TodoRow({
             <p className="text-muted-foreground text-xs">{deliveryWord(r.delivery)}</p>
           )}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
-            {onTodo && <Source session={item.session} />}
+            {onTodo && <Source session={item.session} inMenu />}
             <span>
               {AUTHOR[r.updatedBy]}, {ago(r.updatedAt, now)}
             </span>

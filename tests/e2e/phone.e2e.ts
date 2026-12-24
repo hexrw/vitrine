@@ -486,11 +486,61 @@ test('scrolling: no page a phone shows scrolls the document; one region at most,
   }
 });
 
+test('Settings: a list of groups, one group on a page of its own, Back and All groups to the list', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  const list = page.getByRole('navigation', { name: 'Groups of settings' });
+  const rows = list.getByRole('link');
+  await expect(rows.first()).toBeVisible();
+  const shown = page.getByRole('main').locator('section[data-group]').filter({ visible: true });
+  await expect(shown).toHaveCount(0);
+  expect((await rows.first().boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+  await list.getByRole('link', { name: 'Appearance', exact: true }).click();
+  await expect(shown).toHaveCount(1);
+  await expect(shown.getByRole('heading', { level: 2, name: 'Appearance' })).toBeFocused();
+  await expect(list).toHaveCount(0);
+  await page.goBack();
+  await expect(rows.first()).toBeVisible();
+
+  await list.getByRole('link', { name: 'Appearance', exact: true }).click();
+  await page.getByRole('button', { name: 'All groups' }).click();
+  await expect(list.getByRole('link', { name: 'Appearance', exact: true })).toBeFocused();
+  // The search finds a setting in any group from the list.
+  await page.getByRole('searchbox').fill('date format');
+  await expect(shown.getByText('Date format', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    await page.evaluate(() => window.innerWidth),
+  );
+});
+
+test('links in rows a finger can press: a To do item’s session, a Usage session and its sort heads', async ({
+  page,
+}) => {
+  const tall = async (link: Locator) => {
+    await expect(link).toBeVisible();
+    return (await link.boundingBox())?.height ?? 0;
+  };
+  await page.goto('/todo');
+  const item = page.getByRole('main').locator('li[data-todo]').first();
+  expect(await tall(item.locator('a[href^="/s/"]').first())).toBeGreaterThanOrEqual(44);
+  // Its terminal is in the row's menu, not a 14 px icon beside the link.
+  await expect(item.locator('a[href^="/sessions/"]').filter({ visible: true })).toHaveCount(0);
+
+  await page.goto('/usage');
+  const top = page
+    .getByRole('region', { name: /^(Most expensive sessions|Sessions using the most)$/ })
+    .getByRole('link');
+  expect(await tall(top.first())).toBeGreaterThanOrEqual(44);
+  expect(await tall(page.locator('th[aria-sort] button').first())).toBeGreaterThanOrEqual(44);
+});
+
 test('scrolling: a long page scrolls in its region; the header and the bar stay put; it ends at the bar', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 500 });
-  await page.goto('/settings');
+  await page.goto('/settings?group=sessions');
   await expect(page.locator('#main')).toBeVisible();
   const region = page.locator('[data-page-scroll="page"]');
   const fit = () =>
@@ -918,7 +968,7 @@ test.describe('at a desk', () => {
   test('scrolling: the document scrolls as on main; no phone frame, no region', async ({
     page,
   }) => {
-    await page.goto('/settings');
+    await page.goto('/settings?group=sessions');
     await expect(page.locator('#main')).toBeVisible();
     const state = () =>
       page.evaluate(() => ({

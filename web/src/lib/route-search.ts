@@ -57,6 +57,8 @@ export function parseInboxSearch(search: Record<string, unknown>): InboxSearch {
 export interface SettingsSearch {
   /** Words for the Settings page's search: a link to one setting (the helper's). */
   q?: string;
+  /** The group it shows (its id: "sessions", "providers"); the search, while there is one, wins. */
+  group?: string;
   /**
    * What of the page to open at once, then forgotten (the palette's): the herdr import; the
    * Connections row's Add buttons; Composio's Connect an app.
@@ -69,6 +71,9 @@ export function parseSettingsSearch(raw: Record<string, unknown>): SettingsSearc
   const q = typeof raw.q === 'string' ? raw.q.slice(0, 100) : '';
   return {
     ...(q.trim() ? { q } : {}),
+    ...(typeof raw.group === 'string' && /^[a-z-]{1,40}$/.test(raw.group)
+      ? { group: raw.group }
+      : {}),
     ...(raw.open === 'herdr' || raw.open === 'connection' || raw.open === 'composio-connect'
       ? { open: raw.open }
       : {}),

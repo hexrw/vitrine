@@ -245,6 +245,51 @@ test('Forget on another account asks first: Cancel keeps its reading, Forget dro
   expect(problems).toEqual([]);
 });
 
+test('the spend comes first; stale plan limits are one line that says how old they are and opens', async ({
+  page,
+}) => {
+  const problems = guard(page);
+  const now = Date.now();
+  const readAt = now - 2 * 86_400_000;
+  const windows = [
+    {
+      key: 'seven_day',
+      kind: 'weekly',
+      label: 'Weekly, all models',
+      usedPercent: 30,
+      resetsAt: now + 86_400_000,
+    },
+  ];
+  await page.route(
+    (url) => url.pathname === '/api/usage/limits',
+    (route) =>
+      route.fulfill({
+        json: {
+          limits: { readAt, plan: 'max', windows },
+          reason: null,
+          checkedAt: readAt,
+          nextReadAt: null,
+          warnAt: 80,
+          now,
+        },
+      }),
+  );
+  await page.goto('/usage');
+  const spend = page.getByText('Cost at list price', { exact: true }).first();
+  await expect(spend).toBeVisible();
+  const limits = page.locator('[data-plan-limits="known"]');
+  await expect(limits).toContainText(/read 2 d/);
+  await expect(limits).toContainText('Weekly, all models: 30% used');
+  await expect(limits.locator('[data-limit-window]')).toHaveCount(0);
+  const [top, block] = [await spend.boundingBox(), await limits.boundingBox()];
+  expect(top?.y ?? 999).toBeLessThan(block?.y ?? 0);
+  expect(top?.y ?? 999).toBeLessThan(500);
+  expect(block?.height ?? 999).toBeLessThan(90);
+  await limits.getByRole('button', { name: 'Plan limits' }).click();
+  await expect(limits.locator('[data-limit-window="seven_day"]')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('a session removed for good: its short id with no link, and its part in one plain line', async ({
   page,
 }) => {

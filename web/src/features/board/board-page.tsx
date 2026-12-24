@@ -41,7 +41,7 @@ import {
   sortEntries,
   toEntries,
 } from '@/lib/board';
-import { EVERYTHING, REMOVE_FOR_GOOD } from '@/lib/glossary';
+import { EVERYTHING, NO_SESSION_ASKS, REMOVE_FOR_GOOD } from '@/lib/glossary';
 import {
   type BoardSearch,
   type BoardSearchInput,
@@ -364,13 +364,15 @@ function Tally({ tally }: { tally: BoardTally }) {
   return (
     <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
       <span className="inline-flex items-center gap-1.5">
-        <span aria-hidden="true" className="size-2 rounded-full bg-waiting" />
         {tally.waiting === 0 ? (
-          'Nothing needs you'
+          NO_SESSION_ASKS
         ) : (
-          <span className="font-medium text-foreground">
-            {tally.waiting} {tally.waiting === 1 ? 'needs' : 'need'} you
-          </span>
+          <>
+            <span aria-hidden="true" className="size-2 rounded-full bg-waiting" />
+            <span className="font-medium text-foreground">
+              {tally.waiting} {tally.waiting === 1 ? 'needs' : 'need'} you
+            </span>
+          </>
         )}
       </span>
       <span className="inline-flex items-center gap-1.5">

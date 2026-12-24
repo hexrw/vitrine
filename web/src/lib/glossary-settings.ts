@@ -37,6 +37,8 @@ export const SETTINGS = {
   /** The group index: the groups beside the page (a chooser at its top on a narrow screen). */
   groups: 'Groups',
   groupsLabel: 'Groups of settings',
+  /** On a phone, over one group: back to the list of them. */
+  allGroups: 'All groups',
   goToGroup: (group: string) => `Go to ${group}`,
   nextGroup: 'Next group',
   prevGroup: 'Previous group',
