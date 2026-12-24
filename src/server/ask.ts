@@ -35,6 +35,8 @@ import { transcriptCache } from '../core/cache.ts';
 import { claudeChildEnv } from '../core/claude-env.ts';
 import { readContext } from '../core/compact.ts';
 import type { Db } from '../core/db.ts';
+import { folderTrusted } from '../core/folder-trust.ts';
+import { hooksOffIn } from '../core/hooks-off.ts';
 import { HostedError, liveRecordOf } from '../core/hosted.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { runCommand } from '../core/run.ts';
@@ -55,6 +57,11 @@ export const NOTHING_TO_ASK =
   'Nothing to ask yet: this session has no conversation Vitrine can read.';
 export const ASK_TRANSCRIPT_GONE =
   'This session cannot be asked: its transcript is gone from this machine.';
+/** What `claude -p` does in a folder nobody was asked about: a terminal asks, and it never does. */
+export const ASK_NOT_TRUSTED =
+  'Not asked: Claude Code has not been told to trust this session’s folder, and answering there would run the folder’s own hooks and servers. Start a session there in a terminal and answer its question first.';
+export const hooksAreOff = (file: string): string =>
+  `Not asked: Claude Code’s hooks are turned off (disableAllHooks in ${file}), and a hook is what keeps a question from changing anything. Turning it on for a question would run your other hooks too.`;
 export const NO_CLAUDE = 'The claude command was not found on this machine.';
 
 export interface AskDeps {
@@ -65,6 +72,10 @@ export interface AskDeps {
   limitMs?: number;
   /** The managed settings' text, null without any: they may turn the guard off. Tests hand their own. */
   managed?: () => string | null;
+  /** Whether Claude Code trusts the folder, as a start through the Agent SDK asks. */
+  trusted?: (cwd: string) => boolean;
+  /** The settings file that turns hooks off there, or null. */
+  hooksOff?: (cwd: string) => string | null;
 }
 
 export interface StartedAsk {
@@ -110,7 +121,14 @@ const capOf = (db: Db): number => getSettings(db).askSpendUsd ?? DEFAULT_ASK_USD
 
 /** Starts an ask; every refusal comes before anything runs. */
 export function startAsk(
-  { db, claude = sessionClaude, limitMs = ASK_LIMIT_MS, managed = managedText }: AskDeps,
+  {
+    db,
+    claude = sessionClaude,
+    limitMs = ASK_LIMIT_MS,
+    managed = managedText,
+    trusted = folderTrusted,
+    hooksOff = hooksOffIn,
+  }: AskDeps,
   asked: { ref: string; question: string },
 ): StartedAsk {
   const question = asked.question.trim();
@@ -122,10 +140,13 @@ export function startAsk(
   if (!path) throw new HostedError(ASK_TRANSCRIPT_GONE, 409);
   if (!cwd) throw new HostedError(NOTHING_TO_ASK, 409);
   if (!isDir(cwd)) throw new HostedError(`no such folder: ${cwd}`, 409);
+  if (!trusted(cwd)) throw new HostedError(ASK_NOT_TRUSTED, 409);
   const binary = claude();
   if (!binary) throw new HostedError(NO_CLAUDE, 409);
   const unguarded = guardRefusal(managed());
   if (unguarded) throw new HostedError(unguarded, 409);
+  const off = hooksOff(cwd);
+  if (off) throw new HostedError(hooksAreOff(off), 409);
 
   const capUsd = capOf(db);
   // Whoever asks, in a loop too: once the day's cap is reached nothing more is asked that day.

@@ -39,6 +39,7 @@ import {
   TOOK_TOO_LONG,
 } from '../src/core/asks.ts';
 import { open } from '../src/core/db.ts';
+import { hooksOffIn } from '../src/core/hooks-off.ts';
 import { createHosted, type HostedRow } from '../src/core/hosted.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
 import { syncLive } from '../src/core/sessions.ts';
@@ -51,7 +52,14 @@ import {
   guardSettings,
   UNGUARDED,
 } from '../src/hooks/ask-guard.ts';
-import { ASK_TRANSCRIPT_GONE, NOTHING_TO_ASK, startAsk, stopAsks } from '../src/server/ask.ts';
+import {
+  ASK_NOT_TRUSTED,
+  ASK_TRANSCRIPT_GONE,
+  hooksAreOff,
+  NOTHING_TO_ASK,
+  startAsk,
+  stopAsks,
+} from '../src/server/ask.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
 import { startOptionsRecord } from '../src/shared/start-options.ts';
 import type { SessionAsk, SessionAsksResponse } from '../src/shared/types.ts';
@@ -74,6 +82,16 @@ const live = join(root, 'claude', 'sessions');
 for (const folder of [shop, transcripts, live, SET.ASK_STAND_IN]) {
   mkdirSync(folder, { recursive: true });
 }
+
+// Where Claude Code keeps which folders it was told to trust.
+const TRUST = join(root, 'claude', '.claude.json');
+const trust = (...folders: string[]) =>
+  writeFileSync(
+    TRUST,
+    JSON.stringify({
+      projects: Object.fromEntries(folders.map((f) => [f, { hasTrustDialogAccepted: true }])),
+    }),
+  );
 
 // Saves what it was started with, then answers with answer.json; "slowly" in the question: never;
 // "logged out": as a claude without a login ends.
@@ -258,7 +276,65 @@ beforeEach(() => {
   resetSettings(db, null);
   db.sqlite.exec('DELETE FROM session_asks');
   daemon.asked.length = 0;
+  trust(shop);
   writeFileSync(join(SET.ASK_STAND_IN, 'answer.json'), JSON.stringify(ANSWER));
+});
+
+describe('the folder it runs in', () => {
+  const started = () => readdirSync(SET.ASK_STAND_IN).includes('args');
+  const put = (file: string, set: object | string) => {
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, typeof set === 'string' ? set : JSON.stringify(set));
+  };
+
+  test('not asked where Claude Code was not told to trust it, by the command too', async () => {
+    const s = session();
+    trust();
+    rmSync(join(SET.ASK_STAND_IN, 'args'), { force: true });
+    expect(await ask(s.id, 'What is left?')).toMatchObject({
+      status: 409,
+      body: { error: ASK_NOT_TRUSTED },
+    });
+    expect(() => startAsk({ db }, { ref: s.id, question: 'What is left?' })).toThrow(
+      ASK_NOT_TRUSTED,
+    );
+    expect(started()).toBe(false);
+    expect(asksOf(db, s.claude)).toEqual([]);
+    trust(shop);
+    expect((await ask(s.id, 'What is left?')).status).toBe(202);
+    expect((await answered(s.id)).state).toBe('answered');
+  });
+
+  test('not asked where the owner turned hooks off: the nearest file that says decides', async () => {
+    const s = session();
+    const user = join(SET.CLAUDE_CONFIG_DIR, 'settings.json');
+    const shared = join(shop, '.claude', 'settings.json');
+    const local = join(shop, '.claude', 'settings.local.json');
+    try {
+      expect(hooksOffIn(shop)).toBeNull();
+      put(user, { disableAllHooks: true });
+      expect(hooksOffIn(shop)).toBe(user);
+      expect(await ask(s.id, 'What is left?')).toMatchObject({
+        status: 409,
+        body: { error: hooksAreOff(user) },
+      });
+      expect(asksOf(db, s.claude)).toEqual([]);
+      put(shared, { disableAllHooks: false });
+      expect(hooksOffIn(shop)).toBeNull();
+      put(local, { disableAllHooks: true });
+      expect(hooksOffIn(shop)).toBe(local);
+      // Files that say nothing of it, or cannot be read, leave it to the next.
+      put(local, { hooks: {} });
+      put(shared, '{"disableAllHooks":');
+      expect(hooksOffIn(shop)).toBe(user);
+      put(user, { hooks: {} });
+      expect((await ask(s.id, 'What is left?')).status).toBe(202);
+      await answered(s.id);
+    } finally {
+      rmSync(user, { force: true });
+      rmSync(join(shop, '.claude'), { recursive: true, force: true });
+    }
+  });
 });
 
 describe('the command line', () => {
