@@ -10,6 +10,9 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
 import type { ProjectsResponse } from '../../src/shared/types.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>

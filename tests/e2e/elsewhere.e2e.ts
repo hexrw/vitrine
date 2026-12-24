@@ -13,6 +13,9 @@ import type {
   SessionResponse,
 } from '../../src/shared/types.ts';
 import { hostedHeaders, hostedSessions } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test('a herdr record whose session runs in a terminal window: where it runs, not herdr', async ({
   page,

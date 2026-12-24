@@ -16,6 +16,9 @@ import type {
 } from '../../src/shared/types.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { ACTIONS, SESSIONS, SKILLS_SEED } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test('Remote access in Settings: off, the way in refusal and what to do, nothing to pair', async ({
   page,

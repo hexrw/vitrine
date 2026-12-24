@@ -15,6 +15,9 @@ import type {
   KeptDraftResponse,
 } from '@shared/types';
 import { CHECK_IN_TEXT } from './master-sdk.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message the master' });
 const chat = (page: Page) => page.getByRole('list', { name: 'Master' });

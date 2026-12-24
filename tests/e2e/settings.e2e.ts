@@ -15,6 +15,9 @@ import type {
   SettingsResponse,
 } from '../../src/shared/types.ts';
 import { SEEDED_SETTINGS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 

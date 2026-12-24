@@ -8,6 +8,9 @@
 // 390 px wide, list then plugin then the dialog, with nothing wider than the screen.
 import { expect, type Page, test } from '@playwright/test';
 import { PLUGINS_SEED } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const { market, marketDescription, installed, offer } = PLUGINS_SEED;
 

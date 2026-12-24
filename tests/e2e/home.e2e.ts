@@ -14,6 +14,9 @@ import type {
 } from '../../src/shared/types.ts';
 import { ACTIONS, CART_ITEMS, SESSIONS } from './fixture.ts';
 import { hostedHeaders } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const QUESTION = 'Show the gift message on the receipt as well?';
 

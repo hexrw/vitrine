@@ -17,7 +17,10 @@ import type {
   ProjectsResponse,
 } from '../../src/shared/types.ts';
 import { eachTestFromNoSessions } from './hosted.ts';
+import { resetState } from './reset.ts';
 import { pillOnChosen } from './segmented.ts';
+
+test.beforeAll(resetState);
 
 test.use({
   launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] },

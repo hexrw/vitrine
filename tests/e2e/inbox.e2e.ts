@@ -7,6 +7,9 @@
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
 import type { InboxResponse, InboxSend } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const send = async (request: APIRequestContext, body: InboxSend) => {
   const res = await request.post('/api/inbox', { data: body });

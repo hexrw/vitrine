@@ -7,6 +7,9 @@
 // the same server finds it set up (Locked, not First time).
 import { expect, type Page, test } from '@playwright/test';
 import { BW_SECRETS } from '../bw-stub.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 // RFC 6238's test secret, the ASCII "12345678901234567890", as base32.
 const RFC_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';

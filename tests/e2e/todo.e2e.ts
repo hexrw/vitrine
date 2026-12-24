@@ -4,6 +4,9 @@
 // after app.e2e.ts (files run in name order) because it changes what the board shows.
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { ACTIONS, OPEN_QUESTION, SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>

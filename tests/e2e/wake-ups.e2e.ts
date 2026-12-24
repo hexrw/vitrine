@@ -19,6 +19,9 @@ import type {
   ProjectsResponse,
 } from '../../src/shared/types.ts';
 import { startThread } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 

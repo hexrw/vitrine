@@ -13,7 +13,10 @@ import type {
   WakeUpView,
 } from '../../src/shared/types.ts';
 import { ROUTINES_SEED } from './fixture';
+import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 

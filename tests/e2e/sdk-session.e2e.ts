@@ -27,7 +27,10 @@ import type {
   StartOptionsResponse,
 } from '../../src/shared/types.ts';
 import { hostedHeaders, hostedSessions } from './hosted.ts';
+import { resetState } from './reset.ts';
 import { wholeAnswer } from './whole-answer.ts';
+
+test.beforeAll(resetState);
 
 const NAME = 'Notes without a terminal';
 const KIND = 'Runs through the Agent SDK';
