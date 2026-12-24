@@ -19,7 +19,7 @@ import type {
   ProjectsResponse,
   RecordResponse,
 } from '../../src/shared/types.ts';
-import { SESSIONS } from './fixture.ts';
+import { ACTIONS, OPEN_QUESTION, SESSIONS } from './fixture.ts';
 import { startThread } from './hosted.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
@@ -673,10 +673,11 @@ test('links in rows a finger can press: a To do item’s session, a Usage sessio
     return (await link.boundingBox())?.height ?? 0;
   };
   await page.goto('/todo');
-  const item = page.getByRole('main').locator('li[data-todo]').first();
-  expect(await tall(item.locator('a[href^="/s/"]').first())).toBeGreaterThanOrEqual(44);
+  // An item's session is the heading over it, said once.
+  const list = page.getByRole('main').locator('[data-page-list]');
+  expect(await tall(list.locator('h2 a[href^="/s/"]').first())).toBeGreaterThanOrEqual(44);
   // Its terminal is in the row's menu, not a 14 px icon beside the link.
-  await expect(item.locator('a[href^="/sessions/"]').filter({ visible: true })).toHaveCount(0);
+  await expect(list.locator('a[href^="/sessions/"]').filter({ visible: true })).toHaveCount(0);
 
   await page.goto('/usage');
   const top = page
@@ -684,6 +685,63 @@ test('links in rows a finger can press: a To do item’s session, a Usage sessio
     .getByRole('link');
   expect(await tall(top.first())).toBeGreaterThanOrEqual(44);
   expect(await tall(page.locator('th[aria-sort] button').first())).toBeGreaterThanOrEqual(44);
+});
+
+test('To do: an open item comes in short, and unfolds with every button; a closed one is a line', async ({
+  page,
+}) => {
+  await page.goto('/todo');
+  const main = page.getByRole('main');
+  const row = (text: string) => main.locator('li[data-todo]').filter({ hasText: text });
+  const action = row(ACTIONS.cart.title);
+  await expect(action).toBeVisible();
+  await settled(page);
+  const heights = await main
+    .locator('li[data-todo]')
+    .evaluateAll((all) => all.map((li) => li.getBoundingClientRect().height));
+  expect(Math.max(...heights)).toBeLessThanOrEqual(230);
+
+  // An action item: Mark done and the rest behind Show more; its draft is not drawn yet.
+  await expect(action.getByRole('button', { name: 'Mark done' })).toBeVisible();
+  await expect(action.getByRole('button', { name: 'Drop' })).toHaveCount(0);
+  await expect(action.getByRole('button', { name: 'Copy the draft' })).toHaveCount(0);
+  const fold = action.locator('[data-todo-fold]');
+  await expect(fold).toHaveAccessibleName('Show more');
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await fold.tap();
+  await expect(action.getByRole('button', { name: 'Copy the draft' })).toBeVisible();
+  await expect(action.getByRole('button', { name: 'Drop' })).toBeVisible();
+  await expect(fold).toHaveAccessibleName('Show less');
+  await fold.tap();
+  await expect(action.getByRole('button', { name: 'Copy the draft' })).toBeHidden();
+
+  // A question: Answer opens its box; what is written stays when it folds.
+  const question = row(OPEN_QUESTION);
+  await question.getByRole('button', { name: 'Answer', exact: true }).first().tap();
+  const box = question.getByRole('textbox').first();
+  await box.fill('Yes, for one release');
+  await question.locator('[data-todo-fold]').tap();
+  await expect(box).toBeHidden();
+  await question.locator('[data-todo-fold]').tap();
+  await expect(box).toHaveValue('Yes, for one release');
+  await box.fill('');
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+  // Closed: a line each, at least a finger tall; Reopen is in its menu.
+  await page.goto('/todo?view=closed');
+  const line = main.locator('[data-todo-closed]').first();
+  await expect(line).toBeVisible();
+  const height = (await main.locator('li[data-todo]').first().boundingBox())?.height ?? 0;
+  expect(height).toBeGreaterThanOrEqual(44);
+  expect(height).toBeLessThanOrEqual(68);
+  await main
+    .locator('li[data-todo]')
+    .first()
+    .getByRole('button', { name: /: more$/ })
+    .tap();
+  await expect(
+    page.locator('[data-sheet-menu]').getByRole('button', { name: 'Reopen' }),
+  ).toBeVisible();
 });
 
 test('the Inbox: what a notice is about can be pressed, 44 px of it', async ({ page }) => {

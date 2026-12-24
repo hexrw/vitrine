@@ -6,7 +6,9 @@ order: 510
 keywords: [to do, todo, questions, answer question, action items, tasks for me, waiting on me, what needs me, needs you, drafts, reminder due, open items]
 ---
 
-The **To do** page (G I, the count beside it in the sidebar: what Claude Code asks now, questions, action items and sessions waiting for your check) lists what sessions wait on you for, newest change first. **Filters** shows one **Kind**, or groups them **By project** or **By ticket**, and counts what is on.
+The **To do** page (G I, the count beside it in the sidebar: what Claude Code asks now, questions, action items and sessions waiting for your check) lists what sessions wait on you for, newest change first, each item under the title of its session. **Filters** shows one **Kind**, or lists them **Newest first**, **By project** or **By ticket**, and counts what is on.
+
+On a phone an item is short: its title, why, and its main button. **Show more** (**Answer** on a question) unfolds the rest of it.
 
 ## What it lists
 
@@ -27,7 +29,7 @@ An answer kept for the next prompt shows on To do, the session's page, its row a
 
 ## Close an action item
 
-**Mark done** or **Drop**. Several chosen rows close together. The closed view lists them with **Reopen**.
+**Mark done** or **Drop**. Several chosen rows close together. The closed view lists them newest first, a line each, with **Reopen** (on a phone, in the item's menu); press a line to read the whole item.
 
 Open items expire after **Expire open items after** (`todoExpiryDays`, 30 days) unchanged.
 

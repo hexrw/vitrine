@@ -15,6 +15,7 @@ import {
   groupTodo,
   historyOf,
   keepSelected,
+  parseGroupBy,
   purgeText,
   sessionEnded,
   sessionsToCheck,
@@ -124,6 +125,27 @@ describe('grouping', () => {
   test('one list, newest first, as it comes', () => {
     expect(groupTodo(ITEMS, 'none')).toEqual([{ key: 'all', label: null, items: ITEMS }]);
     expect(groupTodo([], 'none')).toEqual([]);
+  });
+
+  test('by session, its title said once, in the order of each session’s newest item', () => {
+    const cart = session('s-cart', { givenTitle: 'Fix the cart total', ticket: 'SHOP-42' });
+    const search = session('s-search', { givenTitle: 'Search the menu' });
+    const items = [item(action('a'), cart), item(action('b'), search), item(question('c'), cart)];
+    const groups = groupTodo(items, 'session');
+    expect(groups.map((g) => [g.label, g.items.map((i) => i.record.id)])).toEqual([
+      ['SHOP-42 Fix the cart total', ['a', 'c']],
+      ['Search the menu', ['b']],
+    ]);
+    expect(groups.map((g) => g.session?.id)).toEqual(['s-cart', 's-search']);
+    expect(groupTodo([], 'session')).toEqual([]);
+  });
+
+  test('open items start under their session, closed ones newest first; a choice wins', () => {
+    expect(parseGroupBy(undefined, 'open')).toBe('session');
+    expect(parseGroupBy(undefined, 'closed')).toBe('none');
+    expect(parseGroupBy('none', 'open')).toBe('none');
+    expect(parseGroupBy('ticket', 'closed')).toBe('ticket');
+    expect(parseGroupBy('person', 'open')).toBe('session');
   });
 
   test('by project, in the order of each group’s newest item, the rest last', () => {

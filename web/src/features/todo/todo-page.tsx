@@ -9,6 +9,7 @@ import {
   CircleCheck,
   Lightbulb,
   ListChecks,
+  RotateCcw,
   X,
 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
@@ -53,12 +54,16 @@ import {
   IMPROVE_TODO,
   MARK_DONE,
   OPEN_CHECKS,
+  REOPEN,
+  SHOW_MORE_CLOSED,
   TODO_EMPTY,
   TODO_FILTER,
   TODO_VIEW,
 } from '@/lib/glossary-todo';
 import { displayTitle } from '@/lib/names';
 import {
+  CLOSED_STEP,
+  defaultGroup,
   FILTER_LABEL,
   filterCounts,
   filterTodo,
@@ -68,6 +73,8 @@ import {
   parseFilter,
   parseGroupBy,
   sessionsToCheck,
+  settledText,
+  TODO_GROUPS,
   type TodoGroupBy,
 } from '@/lib/todo';
 import { cn } from '@/lib/utils';
@@ -75,7 +82,7 @@ import { WaitingDialogBox } from '../answers/waiting-dialog';
 import { openRemind } from '../reminders/remind-store';
 import { ReminderList } from '../reminders/reminder-rows';
 import { Source, TodoRow } from './todo-row';
-import { focusNextTodo, useTodoChange, useTodoRun } from './todo-run';
+import { focusNextTodo, type TodoRunner, useTodoChange, useTodoRun } from './todo-run';
 
 const DAY = 86_400_000;
 
@@ -376,16 +383,83 @@ function CloseOlder({ items, now }: { items: readonly TodoItem[]; now: number })
   );
 }
 
+/**
+ * A closed item: one line, its title and how it was settled, with Reopen at a desk (in its menu on
+ * a phone); the line opens the whole item under it.
+ */
+function ClosedTodo({
+  item,
+  now,
+  named,
+  run,
+  busy,
+}: {
+  item: TodoItem;
+  now: number;
+  named: boolean;
+  run: TodoRunner;
+  busy: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const { text, closedAt } = item.record;
+  const settled = settledText(item.record);
+  return (
+    <TodoRow
+      item={item}
+      view="closed"
+      now={now}
+      named={named}
+      run={run}
+      busy={busy}
+      open={open}
+      line={
+        <>
+          <button
+            type="button"
+            aria-expanded={open}
+            data-todo-closed=""
+            onClick={() => setOpen(!open)}
+            className="flex min-h-8 min-w-0 flex-1 items-center gap-3 rounded-lg text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring phone:min-h-11 phone:flex-col phone:items-start phone:justify-center phone:gap-0"
+          >
+            <span className="line-clamp-1 min-w-0 max-w-full flex-1 break-words phone:flex-none">
+              {text}
+            </span>
+            {settled && closedAt !== null && (
+              <span className="line-clamp-1 max-w-full shrink-0 text-muted-foreground text-xs">
+                {settled.label} {ago(closedAt, now)}
+              </span>
+            )}
+          </button>
+          {!open && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              className="phone:hidden"
+              onClick={() => run(item, 'reopen')}
+            >
+              <RotateCcw aria-hidden="true" />
+              {REOPEN}
+            </Button>
+          )}
+        </>
+      }
+    />
+  );
+}
+
 /** The items are one Tab stop: ↑ ↓ move between them, Tab walks the one in focus, then out. */
 const TODO_KEYS = oneTabStop({
-  items: '[data-todo]',
-  keepTab: '[data-todo]',
+  // A session's heading, a link to it, is on the arrows' way; Tab enters the list at an item.
+  items: '[data-todo], [data-todo-session]',
+  current: '[data-todo]',
+  keepTab: '[data-todo], [data-todo-session]',
 });
 
 /**
  * What every session needs the owner to do outside the chat (post a comment, send a message,
- * do something by hand), and the questions they asked: newest change first, grouped by project
- * or ticket, filtered by kind. Each item's draft copies in one click; marking it done here is
+ * do something by hand), and the questions they asked: newest change first, under the session that
+ * asks (or in one list, or by project or ticket), filtered by kind. Each item's draft copies in one click; marking it done here is
  * the owner's doing, and its session is told. The closed view holds what was done, dropped or
  * expired until it goes for good.
  */
@@ -396,7 +470,7 @@ export function TodoPage() {
   const navigate = useNavigate({ from: '/todo' });
   const view: TodoView = search.view ?? 'open';
   const filter = parseFilter(search.kind);
-  const groupBy = parseGroupBy(search.group);
+  const groupBy = parseGroupBy(search.group, view);
   const { data } = useQuery(todoQuery(view));
   const expiryDays = useQuery(settingsQuery).data?.settings.todoExpiryDays ?? data?.expiryDays;
   // Sessions reported done that wait for the owner's look, newest first, from the board's cards.
@@ -409,7 +483,11 @@ export function TodoPage() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 
   const all = data?.items ?? [];
-  const items = filterTodo(all, filter);
+  // The closed list comes twenty lines at a time.
+  const [limit, setLimit] = useState(CLOSED_STEP);
+  const kept = filterTodo(all, filter);
+  const items = view === 'closed' ? kept.slice(0, limit) : kept;
+  const left = kept.length - items.length;
   const groups = groupTodo(items, groupBy);
   const chosen = keepSelected(selected, items);
   // A selection drops what left the list (closed here or by a session) and resets with the view.
@@ -421,10 +499,11 @@ export function TodoPage() {
     void navigate({
       search: (prev) => {
         const next = { ...prev, ...patch };
+        const to: TodoView = next.view === 'closed' ? 'closed' : 'open';
         return {
-          view: next.view === 'closed' ? 'closed' : undefined,
+          view: to === 'closed' ? to : undefined,
           kind: next.kind === 'all' ? undefined : next.kind,
-          group: next.group === 'none' ? undefined : next.group,
+          group: next.group === defaultGroup(to) ? undefined : next.group,
         };
       },
       replace: true,
@@ -510,12 +589,12 @@ export function TodoPage() {
             {
               label: TODO_FILTER.group,
               value: groupBy,
-              none: 'none',
-              options: (['none', 'project', 'ticket'] as const).map((g) => ({
+              none: defaultGroup(view),
+              options: TODO_GROUPS.map((g) => ({
                 value: g,
                 label: GROUP_BY_LABEL[g],
               })),
-              onChange: (group) => set({ group: parseGroupBy(group) }),
+              onChange: (group) => set({ group: parseGroupBy(group, view) }),
             },
           ]}
         />
@@ -643,33 +722,73 @@ export function TodoPage() {
           {TODO_EMPTY[view]}
         </EmptyLine>
       ) : (
-        <div className="mt-3 grid gap-6" data-page-list="" {...TODO_KEYS}>
+        <div
+          className="mt-3 grid gap-6 phone:gap-3"
+          data-page-list="[data-todo] :is(button, a[href])"
+          {...TODO_KEYS}
+        >
           <SkipTarget />
           {groups.map((group) => (
-            <section key={group.key} aria-label={group.label ?? TODO_PAGE} className="grid gap-2">
-              {group.label && (
-                <h2 className="text-muted-foreground type-section">
-                  {group.label}{' '}
-                  <span className="font-normal tabular-nums">{group.items.length}</span>
+            <section
+              key={group.key}
+              aria-label={group.label ?? TODO_PAGE}
+              className="grid gap-2 phone:gap-0.5"
+            >
+              {group.session ? (
+                <h2
+                  data-todo-session={group.session.id}
+                  className="flex min-w-0 items-center gap-2 type-section"
+                >
+                  <Source session={group.session} inMenu />
+                  {group.items.length > 1 && (
+                    <span className="font-normal text-muted-foreground tabular-nums">
+                      {group.items.length}
+                    </span>
+                  )}
                 </h2>
+              ) : (
+                group.label && (
+                  <h2 className="text-muted-foreground type-section">
+                    {group.label}{' '}
+                    <span className="font-normal tabular-nums">{group.items.length}</span>
+                  </h2>
+                )
               )}
               <ul className="card divide-y overflow-hidden">
-                {group.items.map((item) => (
-                  <TodoRow
-                    key={item.record.id}
-                    item={item}
-                    view={view}
-                    now={now}
-                    selected={selected.has(item.record.id)}
-                    onSelect={(on) => toggle(item.record.id, on)}
-                    run={run}
-                    busy={busy === item.record.id}
-                  />
-                ))}
+                {group.items.map((item) =>
+                  view === 'closed' ? (
+                    <ClosedTodo
+                      key={item.record.id}
+                      item={item}
+                      now={now}
+                      named={!group.session}
+                      run={run}
+                      busy={busy === item.record.id}
+                    />
+                  ) : (
+                    <TodoRow
+                      key={item.record.id}
+                      item={item}
+                      view={view}
+                      now={now}
+                      named={!group.session}
+                      selected={selected.has(item.record.id)}
+                      onSelect={(on) => toggle(item.record.id, on)}
+                      run={run}
+                      busy={busy === item.record.id}
+                    />
+                  ),
+                )}
               </ul>
             </section>
           ))}
         </div>
+      )}
+      {/* After the list, not in it: the list is one Tab stop. */}
+      {left > 0 && (
+        <Button variant="outline" className="mt-3" onClick={() => setLimit(limit + CLOSED_STEP)}>
+          {SHOW_MORE_CLOSED(Math.min(left, CLOSED_STEP))}
+        </Button>
       )}
     </PageFrame>
   );
