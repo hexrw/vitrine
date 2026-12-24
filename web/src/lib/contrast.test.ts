@@ -78,6 +78,10 @@ describe('the muted ink on a grey fill: 4.5:1', () => {
 describe('a control’s edge and its icon: 3:1', () => {
   test('an empty checkbox, in both themes', () => {
     expect(APP_CSS).toMatch(/\[data-slot="checkbox"\] \{\s*--input: var\(--mark-quiet\);/);
+    // Its fill is made from the same token, and would read as a mark.
+    expect(APP_CSS).toMatch(
+      /\.dark \[data-slot="checkbox"\]\[data-state="unchecked"\] \{\s*background-color: transparent;/,
+    );
     for (const t of [LIGHT, DARK]) {
       for (const surface of SURFACES) {
         expect(contrast(at(t, '--mark-quiet'), at(t, surface))).toBeGreaterThanOrEqual(3);
