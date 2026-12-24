@@ -102,6 +102,8 @@ describe('following a draft', () => {
       offered: null as KeptDraft | null,
       saves: [] as Omit<KeptDraftInput, 'page'>[],
       leaving: [] as boolean[],
+      /** A save on a slow line: it reaches the server once this is over. */
+      slow: null as Promise<void> | null,
       level: null as DraftLevel | null,
     };
     const sync: DraftSync = new DraftSync({
@@ -125,6 +127,7 @@ describe('following a draft', () => {
         if (state.away) throw new Error('away');
         state.saves.push(input);
         state.leaving.push(leaving);
+        if (state.slow && !leaving) await state.slow;
         const was = state.server ?? NONE;
         const known = new Set(input.known ?? []);
         const next: KeptDraft = {
@@ -218,6 +221,32 @@ describe('following a draft', () => {
     await pass(0);
     expect(state.server).toBeNull();
     expect(state.level).toEqual({ from: 0, unsent: false });
+  });
+
+  test('sent while a save of the text is still on its way: nothing puts the text back', async () => {
+    for (const leaves of [false, true]) {
+      const { state, sync, write, pass, settled } = bench();
+      await sync.look();
+      let arrives = () => {};
+      state.slow = new Promise((over) => {
+        arrives = over;
+      });
+      write({ text: 'Fire' });
+      await pass(SAVE_MS);
+      write({ text: '' });
+      // The phone locked at once: the emptied box goes ahead of the text that is still on its way.
+      if (leaves) void sync.save(true);
+      await pass(0);
+      state.slow = null;
+      arrives();
+      await settled();
+      await pass(0);
+      expect(state.server).toBeNull();
+      await sync.look();
+      expect(state.box.text).toBe('');
+      expect(state.offered).toBeNull();
+      expect(state.level).toEqual({ from: 0, unsent: false });
+    }
   });
 
   test('a session opened shows the saved text; the browser’s own copy goes up once', async () => {

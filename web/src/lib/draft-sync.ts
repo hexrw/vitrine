@@ -274,7 +274,10 @@ export class DraftSync {
   private saved(sent: BoxNow, kept: KeptDraft, what: { text: boolean; prepared: boolean }): void {
     if (what.text) {
       this.from = kept.textAt;
-      if (sameText(this.box, sent)) this.unsent = false;
+      // Not what the box holds by now: written on meanwhile, or an earlier save that arrived after
+      // the one sent as the page was hidden. What the box holds goes again, an emptied one too.
+      this.unsent = !sameText(this.box, sent);
+      if (this.unsent && !this.callOff && !this.next) this.soon(0);
     }
     if (what.prepared && samePrepared(this.box.prepared, sent.prepared)) {
       this.preparedUnsent = false;
