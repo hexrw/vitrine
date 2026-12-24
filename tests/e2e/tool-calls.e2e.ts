@@ -337,7 +337,7 @@ test('self-compaction: its settings; Claude compacts its session, the panel and 
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/settings');
+  await page.goto('/settings?group=compaction');
   const settings = page.getByRole('main').getByRole('region', { name: 'Compaction' });
   for (const label of ['Self-compaction', 'Remind from', 'Continue after compacting']) {
     await expect(settings.getByText(label, { exact: true })).toBeVisible();

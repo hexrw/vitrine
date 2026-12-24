@@ -9,6 +9,7 @@ import type { CacheStatus } from '@shared/types';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useNow } from '@/hooks/use-now';
 import { type CacheState, cacheShare, cacheShort, cacheState, cacheWords } from '@/lib/cache';
+import { CACHE } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
 
 const R = 5.5;
@@ -140,12 +141,15 @@ export function CacheMark({
             {left}
           </span>
         </TooltipTrigger>
-        <TooltipContent>{sentence}</TooltipContent>
+        <TooltipContent className="max-w-72">
+          <p>{sentence}</p>
+          <p>{CACHE.why}</p>
+        </TooltipContent>
       </Tooltip>
     );
   }
   return (
-    <span data-cache-mark={state} title={sentence} className={look}>
+    <span data-cache-mark={state} title={`${sentence}\n${CACHE.why}`} className={look}>
       {ring}
       {left}
       <span className="sr-only">{sentence}</span>

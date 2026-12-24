@@ -164,7 +164,7 @@ const baseURL = () => String(test.info().project.use.baseURL);
 
 test('the board shows each session in its group, with the unread ones marked', async ({ page }) => {
   await board(page);
-  const waiting = await group(page, 'Needs you');
+  const waiting = await group(page, 'Asking now');
   await expect(card(waiting, SESSIONS.checkout.name)).toContainText(OPEN_QUESTION);
   const working = await group(page, 'Working');
   await expect(card(working, SESSIONS.cart.name)).toBeVisible();
@@ -487,7 +487,7 @@ test('the day view, usage, projects and a work item', async ({ page }) => {
 });
 
 test('settings: theme and density are kept', async ({ page, browser, guard }) => {
-  await page.goto('/settings');
+  await page.goto('/settings?group=appearance');
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   const main = page.getByRole('main');
   /** Picks a setting and waits for the server to keep it. */
@@ -503,18 +503,20 @@ test('settings: theme and density are kept', async ({ page, browser, guard }) =>
   };
   await choose('Theme', 'Dark');
   await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+  await page.goto('/settings?group=board');
   await choose('Card density', 'Compact');
 
   // Kept by the server: a browser that never saw the change opens with them.
   const context = await browser.newContext({ baseURL: baseURL() });
   guard.watch(context);
   const fresh = await context.newPage();
-  await fresh.goto('/settings');
+  await fresh.goto('/settings?group=appearance');
   const freshMain = fresh.getByRole('main');
   await expect(
     freshMain.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }),
   ).toBeChecked();
   await expect(fresh.locator('html')).toHaveClass(/\bdark\b/);
+  await fresh.goto('/settings?group=board');
   await expect(
     freshMain
       .getByRole('radiogroup', { name: 'Card density' })
@@ -522,8 +524,9 @@ test('settings: theme and density are kept', async ({ page, browser, guard }) =>
   ).toBeChecked();
   await context.close();
 
-  await choose('Theme', 'System');
   await choose('Card density', 'Comfortable');
+  await page.goto('/settings?group=appearance');
+  await choose('Theme', 'System');
   await page.reload();
   await expect(
     page

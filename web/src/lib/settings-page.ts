@@ -120,6 +120,33 @@ export function currentGroup(
   return at;
 }
 
+/** A group's id in the page, and the hash of a link to it (`/settings#settings-providers`). */
+export const anchorOf = (id: string): string => `settings-${id}`;
+
+/** The address of one group. */
+export const groupHref = (id: string): string => `/settings?group=${encodeURIComponent(id)}`;
+
+/** The group an address asks for: `?group=<id>`, or the hash of a link made before that. */
+export function groupAsked(search: string | undefined, hash: string): string | null {
+  if (search) return search;
+  const id = hash.replace(/^#/, '');
+  const prefix = anchorOf('');
+  return id.startsWith(prefix) && id.length > prefix.length ? id.slice(prefix.length) : null;
+}
+
+/**
+ * The one group the page shows while nothing is searched: the one asked for while the page has it,
+ * else the first; on a phone none, which is the list of groups.
+ */
+export function groupOn(
+  groups: readonly PageGroup[],
+  asked: string | null,
+  phone: boolean,
+): string | null {
+  if (asked !== null && groups.some((g) => g.id === asked)) return asked;
+  return phone ? null : (groups[0]?.id ?? null);
+}
+
 /** The group `step` places after `id` (before, when negative), staying at the ends. */
 export function stepGroup(ids: readonly string[], id: string | null, step: number): string | null {
   if (ids.length === 0) return null;

@@ -1,6 +1,7 @@
 // The helper's panel: its words, loaded with the panel. Its name and the button that opens it
 // are in glossary.ts (HELPER, ASK_HELPER), since they show on every page.
 import type { HelperSessionState } from '@shared/types';
+import { ASKING } from './glossary';
 
 export const HELPER_TEXT = {
   title: 'Helper',
@@ -110,7 +111,7 @@ export const HELPER_TEXT = {
 /** A session's state, as the rows show it. */
 export const HELPER_STATE: Record<HelperSessionState, string> = {
   running: 'Running',
-  'needs-you': 'Needs you',
+  'needs-you': ASKING,
   sleeping: 'Sleeping',
   ended: 'Ended',
 };

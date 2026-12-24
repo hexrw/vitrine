@@ -9,7 +9,7 @@ keywords: [sessions, settings, preferences, options, sleep, archive, notificatio
 Open **Settings** (at the foot of the sidebar), choose **Sessions**, or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
 - **Group by** (`sessionsGroup`): The Sessions list’s grouping in a browser that has not chosen its own. Default: "Project". Takes "Project", "State", "Ticket", "None".
-- **Order** (`sessionsOrder`): The Sessions list’s order in a browser that has not chosen its own. Default: "Needs you first". Takes "Needs you first", "Latest activity", "Cache: soonest to expire", "Name", "Created", "By hand".
+- **Order** (`sessionsOrder`): The Sessions list’s order in a browser that has not chosen its own. Default: "Asking first". Takes "Asking first", "Latest activity", "Cache: soonest to expire", "Name", "Created", "By hand".
 - **List density** (`sessionsDensity`): The size of the Sessions list’s rows, headings and text, wherever the list shows. Compact fits more sessions on a screen. Default: "Compact". Takes "Compact", "Comfortable".
 - **Open a session on** (`sessionDefaultView`): The view a session opens on in a browser that has not chosen its own: its chat or its terminal. Either way the other is one key (T) away, the same session. Default: "Chat". Takes "Chat", "Terminal".
 - **Show the notes Vitrine’s hooks add** (`chatHookNotes`): Under a prompt in the chat, the notes Vitrine’s hooks added for the session (reminders Claude reads): folded in one line that opens in place, always open, or hidden. Your answers that went with a prompt show either way. Default: "Folded". Takes "Folded", "Always open", "Hidden".

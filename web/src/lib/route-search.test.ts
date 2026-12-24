@@ -78,6 +78,16 @@ describe('the Settings page’s address', () => {
     expect(parseSettingsSearch({ q: 'x'.repeat(300) }).q?.length).toBe(100);
   });
 
+  test('the group it shows: a group’s id; anything else is dropped', () => {
+    expect(parseSettingsSearch({ group: 'chat-hooks' })).toEqual({ group: 'chat-hooks' });
+    expect(parseSettingsSearch({ q: 'Text size', group: 'appearance' })).toEqual({
+      q: 'Text size',
+      group: 'appearance',
+    });
+    for (const group of ['', 'A b', '../x', 3, null])
+      expect(parseSettingsSearch({ group })).toEqual({});
+  });
+
   test('the dialog it opens with: the herdr import (the palette’s entry), nothing else', () => {
     expect(parseSettingsSearch({ q: 'herdr', open: 'herdr' })).toEqual({
       q: 'herdr',

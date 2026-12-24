@@ -2,8 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import { SETTING_GROUPS, SETTINGS } from '@shared/settings-registry';
 import type { AppSettings, SettingDefinition } from '@shared/types';
 import {
+  anchorOf,
   changedOf,
   currentGroup,
+  groupAsked,
+  groupHref,
+  groupOn,
   isChanged,
   markWords,
   matches,
@@ -166,5 +170,35 @@ describe('a search’s words marked in a setting', () => {
     ]);
     expect(markWords('Wait first', 'permission')).toEqual([{ text: 'Wait first', hit: false }]);
     expect(markWords('Theme', '')).toEqual([{ text: 'Theme', hit: false }]);
+  });
+});
+
+describe('one group at a time', () => {
+  const groups = [
+    { id: 'mode', label: 'Mode' },
+    { id: 'providers', label: 'Pull requests and tickets' },
+  ];
+
+  test('the group an address asks for: its search, or the hash of an older link', () => {
+    expect(groupAsked('providers', '')).toBe('providers');
+    expect(groupAsked('mode', '#settings-providers')).toBe('mode');
+    expect(groupAsked(undefined, '#settings-providers')).toBe('providers');
+    expect(groupAsked(undefined, 'settings-chat-hooks')).toBe('chat-hooks');
+    for (const hash of ['', '#', '#main', '#settings-']) {
+      expect(groupAsked(undefined, hash)).toBeNull();
+    }
+    expect(groupHref('chat-hooks')).toBe('/settings?group=chat-hooks');
+    expect(anchorOf('mode')).toBe('settings-mode');
+  });
+
+  test('the group shown: the one asked for; else the first, and on a phone the list', () => {
+    expect(groupOn(groups, 'providers', false)).toBe('providers');
+    expect(groupOn(groups, 'providers', true)).toBe('providers');
+    // One the mode hides, or one that is gone.
+    expect(groupOn(groups, 'master', false)).toBe('mode');
+    expect(groupOn(groups, 'master', true)).toBeNull();
+    expect(groupOn(groups, null, false)).toBe('mode');
+    expect(groupOn(groups, null, true)).toBeNull();
+    expect(groupOn([], null, false)).toBeNull();
   });
 });

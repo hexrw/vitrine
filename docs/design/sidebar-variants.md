@@ -73,7 +73,7 @@ At 280 px:
 
 Folded: unchanged.
 
-**Changes.** Tokens: `--list-heading-size` 0.6875rem in the column. Markup: none; CSS on `[data-slot="sidebar-header"]`, `[data-column-icon]`, `[data-group-row]`, `[data-group-heading]` and the row's `data-shade` and `data-active`. For real, `ROW_LOOK` in `lib/session-row.ts` would swap the washes for the edges, and the heading's classes would move into `GroupHeading`.
+**Changes.** Tokens: `--list-heading-size` 0.75rem in the column. Markup: none; CSS on `[data-slot="sidebar-header"]`, `[data-column-icon]`, `[data-group-row]`, `[data-group-heading]` and the row's `data-shade` and `data-active`. For real, `ROW_LOOK` in `lib/session-row.ts` would swap the washes for the edges, and the heading's classes would move into `GroupHeading`.
 
 **Cost.** About 45 lines of CSS for the flag; for real about 30 lines in `session-row.ts`, `session-list.tsx` and `app.css`. Low risk: no layout change, the rows keep their height. Contrast: the edges are the state marks' colours, which meet 3:1 on the sidebar in both themes.
 

@@ -37,7 +37,7 @@ export function InboxMark({
       data-inbox-mark={mark.warning ? 'warning' : 'unread'}
       className={cn(
         'inline-flex shrink-0 items-center gap-0.5 font-medium text-xs tabular-nums',
-        mark.warning ? 'text-destructive' : 'text-primary',
+        mark.warning ? 'text-destructive' : 'text-link',
         className,
       )}
     >
@@ -45,6 +45,15 @@ export function InboxMark({
       {mark.unread > 1 && mark.unread}
     </span>
   );
+}
+
+/** What the Inbox holds unread about a session the board knows, by its Claude session id. */
+export function useSessionInbox(sessionId: string | null | undefined): Mark | null | undefined {
+  return useQuery({
+    ...boardQuery,
+    select: (board) =>
+      sessionId ? (board.sessions.find((s) => s.id === sessionId)?.inbox ?? null) : null,
+  }).data;
 }
 
 /** The mark of a session the board knows, by its Claude session id (a hosted session's row). */
@@ -55,10 +64,5 @@ export function SessionInboxMark({
   sessionId: string | null | undefined;
   className?: string;
 }) {
-  const mark = useQuery({
-    ...boardQuery,
-    select: (board) =>
-      sessionId ? (board.sessions.find((s) => s.id === sessionId)?.inbox ?? null) : null,
-  }).data;
-  return <InboxMark mark={mark} className={className} />;
+  return <InboxMark mark={useSessionInbox(sessionId)} className={className} />;
 }

@@ -102,10 +102,15 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   // To do: the same session, in its own group; it opens the checks, ready to answer.
   await page.goto('/todo');
   const group = page.getByRole('main').getByRole('region', { name: 'Waiting for your check' });
+  // One folded line while there are items to do; open by itself when the checks are all there is.
+  await expect(group.getByRole('button', { name: /^Waiting for your check/ })).toBeVisible();
+  if ((await group.getByRole('listitem').count()) === 0) {
+    await group.getByRole('button', { name: /^Waiting for your check/ }).click();
+  }
   await expect(group.getByRole('listitem')).toHaveCount(1);
   await expect(group).toContainText(SESSIONS.invoices.name);
-  const badge = page.locator('[data-sidebar="menu-badge"]', { hasText: 'Open in To do' });
-  await expect(badge).toHaveText(/^Open in To do: \d+$/);
+  const badge = page.locator('[data-sidebar="menu-badge"]', { hasText: 'Needs you' });
+  await expect(badge).toHaveText(/^Needs you: \d+$/);
   const open = Number(((await badge.textContent()) ?? '').replace(/\D/g, ''));
   await group.getByRole('link', { name: 'Look at the checks' }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.invoices.id}#verified$`));
@@ -121,7 +126,7 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   await theirs.getByRole('button', { name: 'Looks right' }).click();
   await expect(theirs).toContainText('You checked it: looks right');
   // It no longer waits, so the sidebar's count is one lower.
-  if (open > 1) await expect(badge).toHaveText(`Open in To do: ${open - 1}`);
+  if (open > 1) await expect(badge).toHaveText(`Needs you: ${open - 1}`);
   else await expect(badge).toHaveCount(0);
 
   expect(errors, 'console errors').toEqual([]);

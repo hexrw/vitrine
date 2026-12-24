@@ -1,12 +1,22 @@
 import type { SessionCard, TodoDialog, TodoImprovements, TodoItem, TodoView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { BellPlus, CalendarDays, Check, CircleCheck, Lightbulb, ListChecks, X } from 'lucide-react';
+import {
+  BellPlus,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  CircleCheck,
+  Lightbulb,
+  ListChecks,
+  X,
+} from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
 import { useCloseOlder } from '@/api/todo';
 import { EmptyLine } from '@/components/empty-state';
+import { FilterMenu } from '@/components/filter-menu';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { SkipTarget } from '@/components/skip-links';
@@ -24,10 +34,10 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { WaitingAnswers } from '@/features/answers/waiting-answers';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { Chips } from '@/features/session/insights/parts';
@@ -44,6 +54,7 @@ import {
   MARK_DONE,
   OPEN_CHECKS,
   TODO_EMPTY,
+  TODO_FILTER,
   TODO_VIEW,
 } from '@/lib/glossary-todo';
 import { displayTitle } from '@/lib/names';
@@ -59,6 +70,7 @@ import {
   sessionsToCheck,
   type TodoGroupBy,
 } from '@/lib/todo';
+import { cn } from '@/lib/utils';
 import { WaitingDialogBox } from '../answers/waiting-dialog';
 import { openRemind } from '../reminders/remind-store';
 import { ReminderList } from '../reminders/reminder-rows';
@@ -84,59 +96,83 @@ function checkCounts(s: SessionCard): string {
 
 /**
  * Sessions that reported their work done and that the owner has not looked at: each opens its
- * Verified block, where "Looks right" and "Not right" are.
+ * Verified block, where "Looks right" and "Not right" are. One line that opens, so a long list of
+ * them does not push the items below the first screen.
  */
-function WaitingForCheck({ sessions, now }: { sessions: readonly SessionCard[]; now: number }) {
+function WaitingForCheck({
+  sessions,
+  now,
+  startOpen,
+}: {
+  sessions: readonly SessionCard[];
+  now: number;
+  /** Nothing else is listed: the checks are what there is to do. */
+  startOpen: boolean;
+}) {
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? startOpen;
   return (
-    <section aria-label={WAITING_FOR_CHECK} className="grid gap-2">
-      <h2 className="px-1 text-muted-foreground type-section">
-        {WAITING_FOR_CHECK} <span className="font-normal tabular-nums">{sessions.length}</span>
-      </h2>
-      <ul className="card divide-y overflow-hidden">
-        {sessions.map((s) => {
-          const title = displayTitle(s);
-          return (
-            <li
-              key={s.id}
-              data-check-session={s.id}
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5"
-            >
-              <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
-                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
-                  <Badge variant="secondary" className="gap-1">
-                    <CircleCheck aria-hidden="true" className="size-3" />
-                    {s.checks ? CHECK_STATE[s.checks.state] : ''}
-                  </Badge>
-                  <span>{checkCounts(s)}</span>
-                </p>
-                <h3 className="break-words type-card-title leading-6">
-                  <Link
-                    to="/s/$id"
-                    params={{ id: s.id }}
-                    hash="verified"
-                    className="text-foreground no-underline hover:underline"
-                  >
-                    {title.ticket && (
-                      <span className="mr-1.5 text-muted-foreground">{title.ticket}</span>
-                    )}
-                    {title.name}
-                  </Link>
-                </h3>
-                <p className="flex flex-wrap gap-x-3 text-muted-foreground text-xs">
-                  {s.project && <span>{s.project}</span>}
-                  {s.checks && <span>{ago(s.checks.at, now)}</span>}
-                </p>
-              </div>
-              <Button asChild size="sm" variant="secondary" className="sm:ml-auto">
-                <Link to="/s/$id" params={{ id: s.id }} hash="verified">
-                  {OPEN_CHECKS}
-                </Link>
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <Collapsible open={open} onOpenChange={setChosen} asChild>
+      <section aria-label={WAITING_FOR_CHECK} className="card overflow-hidden">
+        <h2 className="text-muted-foreground type-section">
+          <CollapsibleTrigger className="flex min-h-11 w-full items-center gap-2 px-4 text-left outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-5">
+            <CircleCheck aria-hidden="true" className="size-4 shrink-0" />
+            <span>{WAITING_FOR_CHECK}</span>{' '}
+            <span className="font-normal tabular-nums">{sessions.length}</span>
+            <ChevronDown
+              aria-hidden="true"
+              className={cn('ml-auto size-4 shrink-0 transition-transform', open && 'rotate-180')}
+            />
+          </CollapsibleTrigger>
+        </h2>
+        <CollapsibleContent asChild>
+          <ul className="divide-y border-t">
+            {sessions.map((s) => {
+              const title = displayTitle(s);
+              return (
+                <li
+                  key={s.id}
+                  data-check-session={s.id}
+                  className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5"
+                >
+                  <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+                      <Badge variant="secondary" className="gap-1">
+                        <CircleCheck aria-hidden="true" className="size-3" />
+                        {s.checks ? CHECK_STATE[s.checks.state] : ''}
+                      </Badge>
+                      <span>{checkCounts(s)}</span>
+                    </p>
+                    <h3 className="break-words type-card-title leading-6">
+                      <Link
+                        to="/s/$id"
+                        params={{ id: s.id }}
+                        hash="verified"
+                        className="text-foreground no-underline hover:underline"
+                      >
+                        {title.ticket && (
+                          <span className="mr-1.5 text-muted-foreground">{title.ticket}</span>
+                        )}
+                        {title.name}
+                      </Link>
+                    </h3>
+                    <p className="flex flex-wrap gap-x-3 text-muted-foreground text-xs">
+                      {s.project && <span>{s.project}</span>}
+                      {s.checks && <span>{ago(s.checks.at, now)}</span>}
+                    </p>
+                  </div>
+                  <Button asChild size="sm" variant="secondary" className="sm:ml-auto">
+                    <Link to="/s/$id" params={{ id: s.id }} hash="verified">
+                      {OPEN_CHECKS}
+                    </Link>
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
   );
 }
 
@@ -147,7 +183,7 @@ function AnswersOnTheirWay({ items }: { items: readonly TodoItem[] }) {
   const total = groups.reduce((n, g) => n + g.items.length, 0);
   return (
     <section aria-label={ANSWER.waitingShort(total)} className="grid gap-2">
-      <h2 className="px-1 text-muted-foreground type-section">{ANSWER.waitingShort(total)}</h2>
+      <h2 className="text-muted-foreground type-section">{ANSWER.waitingShort(total)}</h2>
       <ul className="card divide-y overflow-hidden">
         {groups.map((group) => {
           const first = group.items[0];
@@ -176,8 +212,8 @@ function AnswersLeftBehind({ items }: { items: readonly TodoItem[] }) {
   const total = groups.reduce((n, g) => n + g.items.length, 0);
   return (
     <section aria-label={ANSWER.left(total)} data-answers-left="" className="grid gap-2">
-      <h2 className="px-1 text-muted-foreground type-section">{ANSWER.left(total)}</h2>
-      <p className="px-1 text-muted-foreground text-xs">{ANSWER.leftNote}</p>
+      <h2 className="text-muted-foreground type-section">{ANSWER.left(total)}</h2>
+      <p className="text-muted-foreground text-xs">{ANSWER.leftNote}</p>
       <ul className="card divide-y overflow-hidden">
         {groups.map((group) => {
           const first = group.items[0];
@@ -208,7 +244,7 @@ function AnswersLeftBehind({ items }: { items: readonly TodoItem[] }) {
 function NativeDialogs({ dialogs }: { dialogs: readonly TodoDialog[] }) {
   return (
     <section aria-label={ANSWER.dialogs} className="grid gap-2">
-      <h2 className="px-1 text-muted-foreground type-section">
+      <h2 className="text-muted-foreground type-section">
         {ANSWER.dialogs} <span className="font-normal tabular-nums">{dialogs.length}</span>
       </h2>
       <ul className="card divide-y overflow-hidden">
@@ -243,7 +279,7 @@ function ImprovementsWaiting({
 }) {
   return (
     <section aria-label={IMPROVE_TODO.section} className="grid gap-2">
-      <h2 className="px-1 text-muted-foreground type-section">
+      <h2 className="text-muted-foreground type-section">
         {IMPROVE_TODO.section} <span className="font-normal tabular-nums">{entries.length}</span>
       </h2>
       <ul className="card divide-y overflow-hidden">
@@ -441,52 +477,57 @@ export function TodoPage() {
         {expiryDays
           ? `An open item nobody changes for ${expiryDays} days expires.`
           : 'An open item nobody changes for a while expires.'}{' '}
-        <Link to="/settings" className="no-underline hover:underline">
+        <Link
+          to="/settings"
+          search={{ group: 'retention' }}
+          className="no-underline hover:underline"
+        >
           Change how long
         </Link>
       </p>
 
-      <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
-        <Tabs
-          value={view}
-          onValueChange={(next) => set({ view: next === 'closed' ? 'closed' : 'open' })}
-        >
-          <TabsList aria-label="Open or closed">
-            <TabsTrigger value="open">{TODO_VIEW.open}</TabsTrigger>
-            <TabsTrigger value="closed">{TODO_VIEW.closed}</TabsTrigger>
-          </TabsList>
-        </Tabs>
+      {/* One row: open or closed, and the rest behind Filters, so the items come first. */}
+      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
         <Chips
-          label="Group"
-          value={groupBy}
-          options={(['none', 'project', 'ticket'] as const).map((g) => ({
-            value: g,
-            label: GROUP_BY_LABEL[g],
-          }))}
-          onChange={(group) => set({ group })}
+          label={TODO_FILTER.view}
+          value={view}
+          options={(['open', 'closed'] as const).map((v) => ({ value: v, label: TODO_VIEW[v] }))}
+          onChange={(next) => set({ view: next })}
+        />
+        <FilterMenu
+          groups={[
+            {
+              label: TODO_FILTER.kind,
+              value: filter,
+              none: 'all',
+              options: filterCounts(all).map((f) => ({
+                value: f.filter,
+                label: FILTER_LABEL[f.filter],
+                count: f.count,
+              })),
+              onChange: (kind) => set({ kind }),
+            },
+            {
+              label: TODO_FILTER.group,
+              value: groupBy,
+              none: 'none',
+              options: (['none', 'project', 'ticket'] as const).map((g) => ({
+                value: g,
+                label: GROUP_BY_LABEL[g],
+              })),
+              onChange: (group) => set({ group: parseGroupBy(group) }),
+            },
+          ]}
         />
       </div>
-      {all.length > 0 && (
-        <Chips
-          label="Kind"
-          value={filter}
-          options={filterCounts(all).map((f) => ({
-            value: f.filter,
-            label: (
-              <>
-                {FILTER_LABEL[f.filter]}{' '}
-                <span className="text-muted-foreground tabular-nums">{f.count}</span>
-              </>
-            ),
-          }))}
-          onChange={(kind) => set({ kind })}
-          className="mt-3"
-        />
-      )}
 
       {showChecks && (
         <div className="mt-4">
-          <WaitingForCheck sessions={toCheck} now={now} />
+          <WaitingForCheck
+            sessions={toCheck}
+            now={now}
+            startOpen={data !== undefined && items.length === 0}
+          />
         </div>
       )}
 
@@ -606,7 +647,7 @@ export function TodoPage() {
           {groups.map((group) => (
             <section key={group.key} aria-label={group.label ?? TODO_PAGE} className="grid gap-2">
               {group.label && (
-                <h2 className="px-1 text-muted-foreground type-section">
+                <h2 className="text-muted-foreground type-section">
                   {group.label}{' '}
                   <span className="font-normal tabular-nums">{group.items.length}</span>
                 </h2>

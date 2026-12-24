@@ -256,7 +256,7 @@ function TopSessions({ rows, cost }: { rows: readonly TopSession[]; cost: boolea
                       from="/usage"
                       to="/usage"
                       search={(prev) => ({ ...prev, session: s.id })}
-                      className="block truncate text-foreground no-underline hover:underline"
+                      className="block truncate text-foreground no-underline hover:underline phone:py-3"
                     >
                       {named.text}
                     </Link>
@@ -312,7 +312,7 @@ function TopAgents({ rows, cost }: { rows: readonly TopAgent[]; cost: boolean })
                       from="/usage"
                       to="/usage"
                       search={(prev) => ({ ...prev, session: a.sessionId })}
-                      className="block truncate text-muted-foreground text-xs no-underline hover:underline"
+                      className="block truncate text-muted-foreground text-xs no-underline hover:underline phone:py-3.5"
                     >
                       {USAGE.ofSession(session.text)}
                     </Link>
@@ -426,7 +426,6 @@ export function UsagePage() {
     <PageFrame crumb={USAGE.title} underBoard={false}>
       <PageTitle>{USAGE.title}</PageTitle>
       <p className="mt-1 max-w-3xl text-muted-foreground">{USAGE.intro}</p>
-      <PlanLimits className="mt-4" />
       <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3">
         <Chips
           label={USAGE.range}
@@ -493,7 +492,14 @@ export function UsagePage() {
               </Suspense>
             )}
           </section>
+        </>
+      )}
 
+      {/* The spend first; how much of the plan is left under it, whether the spend could be read or not. */}
+      <PlanLimits className="mt-6" />
+
+      {data && (
+        <>
           <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
             {cost && (
               <section aria-labelledby="usage-drivers" className={cn(CARD, 'card-pad-compact')}>

@@ -13,7 +13,7 @@ The **Inbox** (G N, its unread count in the sidebar) holds what happened and is 
 - Newest first, by day. Open a row to read it; it links to what it is about.
 - **Dismiss** one, or **Dismiss read** for every read one.
 - **Mute** a kind so it no longer comes in; **Muted kinds** in Settings, **Inbox** brings it back.
-- Filters: **Unread**, **Kind**, **Severity**.
+- Show **All** or **Unread**; **Filters** holds **Kind** and **Severity** and counts what is on.
 
 | Key | Does |
 |---|---|

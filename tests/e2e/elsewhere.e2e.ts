@@ -113,9 +113,11 @@ test('a herdr record whose session runs in a terminal window: where it runs, not
     // Never ran here: what to do first, where it runs, and, apart, where the record came from.
     await expect(page.getByText('Close it where it runs first')).toBeVisible();
     await expect(
-      page.getByText(
-        /^Running elsewhere: in kitty, since .*\(pid \d+, ttys003\)\. It has not run in Vitrine yet/,
-      ),
+      page
+        .getByRole('main')
+        .getByText(
+          /^Running elsewhere: in kitty, since .*\(pid \d+, ttys003\)\. It has not run in Vitrine yet/,
+        ),
     ).toBeVisible();
     await expect(page.getByText('Imported from herdr')).toBeVisible();
     await expect(page.getByText(/herdr or another terminal|in a herdr pane/)).toHaveCount(0);

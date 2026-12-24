@@ -19,7 +19,7 @@ Or ask the helper: "remind me at 5 to check the deploy".
 
 ## When it comes due
 
-A reminder shows in To do under **Reminders**: press **Done**, **Snooze** (**This evening**, **Tomorrow morning**, **Pick a time…**), **Edit** or **Cancel**. Keys: D done, S snooze, E edit, Delete cancel.
+A reminder shows in To do under **Reminders**: press **Done** or **Snooze** (**This evening**, **Tomorrow morning**, **Pick a time…**). **Edit**, **Cancel** and, while it is not due yet, **Done** are in the row's menu (its "more" button, or a right-click). Keys: D done, S snooze, E edit, Delete cancel.
 
 One that came due while the Mac was asleep or Vitrine was not running still comes, late, saying why ("came late: the Mac was asleep").
 
