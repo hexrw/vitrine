@@ -74,7 +74,7 @@ import type {
 import { type CommandSpec, die, type Input } from './args.ts';
 import { lastSaid, sdkSeen } from './hosted-status.ts';
 import { askForSelf, cancelSelf, isOwn, SELF_FLAGS, statusSelf } from './self-control.ts';
-import { sendAs, sentFirst } from './sent-by.ts';
+import { archiveAs, sendAs, sentFirst } from './sent-by.ts';
 
 export { runsInside };
 
@@ -323,7 +323,9 @@ async function archiveCommand(input: Input, archived: boolean): Promise<void> {
     );
   }
   const ids = others.map((row) => row.id);
-  await archiveSessions(db, ids, true);
+  // One archived already is archived by nobody now.
+  const fresh = others.filter((row) => row.archivedAt == null);
+  await archiveAs(db, fresh, () => archiveSessions(db, ids, true));
   for (const id of ids) console.log(`archived ${short(id)}`);
 }
 
@@ -854,7 +856,9 @@ async function stopCommand(input: Input): Promise<void> {
   // Its own terminal: stopped now, the command would end with it in the middle of its turn.
   if (isOwn(row)) return askForSelf(db, input, 'sleep');
   const running = row.state === 'running';
-  const session = await daemon(() => call('stop', { id: row.id }));
+  const stop = () => call('stop', { id: row.id });
+  // One that does not run is not stopped by this: no record of who.
+  const session = await daemon(() => (running ? sendAs(db, row, { via: 'stop' }, stop) : stop()));
   // Asked to stop, it stopped: the code Claude Code ends with when hung up (129) is no news.
   if (running && session.state !== 'running') console.log(`${short(session.id)} stopped`);
   else if (running) console.log(`${short(session.id)} still running`);
@@ -880,10 +884,15 @@ async function wakeCommand(input: Input): Promise<void> {
 const NOT_ITSELF =
   'A session cannot switch itself: that would stop the Claude Code that runs this command. Ask the owner to do it.';
 
+/** Why it switches no other: what a session runs in is the owner's choice, as --sdk is. */
+const OWNER_SWITCHES =
+  'only the owner moves a session between a terminal and the Agent SDK: with vitrine session switch outside a Claude Code session';
+
 async function switchCommand(input: Input): Promise<void> {
   const row = resolveRow(open(), input.str('id'));
   const to: HostedBacking = input.str('to') === 'sdk' ? 'chat' : 'terminal';
   if (runsInside(row)) die(NOT_ITSELF, 1);
+  if (insideSession()) die(OWNER_SWITCHES, 1);
   const settings = getSettings(open());
   const refused = await switchRefusal({ to, cwd: row.cwd, settings, hello: () => hello() });
   if (refused) die(refused, 1);
@@ -1310,7 +1319,8 @@ export const SESSION: CommandSpec[] = [
     details: [
       'Prints "stopped" once it has ended. The record keeps how its last process ended: ' +
         'stopped when asked to, or the exit code of one that ended on its own (session list).',
-      'Given its own id, a session goes to sleep once its turn has ended, as with session sleep.',
+      'Given its own id, a session goes to sleep once its turn has ended, as with session sleep. ' +
+        'Given another one’s, from inside a session, who stopped it is recorded and the owner told.',
     ],
     args: [ID_ARG],
     run: stopCommand,
@@ -1357,8 +1367,8 @@ export const SESSION: CommandSpec[] = [
     details: [
       'The conversation goes on: its Claude Code ends and resumes as the other kind, or, when it ' +
         'sleeps, wakes as that kind. Refused while Claude works or waits for an answer, with ' +
-        'text in the input box, or with something running in the background; a session cannot ' +
-        'switch itself. --to sdk needs the setting sdkSessions; --to terminal never does.',
+        'text in the input box, or with something running in the background; refused inside a ' +
+        'Claude Code session, for itself and for any other. --to sdk needs the setting sdkSessions; --to terminal never does.',
       'Permissions granted for the session only are asked for again.',
     ],
     args: [ID_ARG],
@@ -1438,7 +1448,7 @@ export const SESSION: CommandSpec[] = [
       'Nothing is deleted. Bring back in the browser, or session unarchive, brings one back. ' +
         'session list --archived lists them. Archiving drops the open questions and action items ' +
         'the session has for the owner (they stay readable, and can be reopened) and cancels its ' +
-        'wake-ups.',
+        'wake-ups. A session that archives another one is recorded with it and the owner told.',
       'With no id, or its own, a session archives itself, when the person tells it to wrap up and ' +
         'archive, never on its own judgment and not from a subagent: finish and record the work, ' +
         'run it with --why first and no ids, end the turn. (That form and session sleep are the ' +

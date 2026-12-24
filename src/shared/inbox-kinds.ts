@@ -288,7 +288,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     kind: 'session-sent',
     label: 'Session to session',
     description:
-      'A session sent a prompt or keys to another session, one it did not start, with a command; one per pair of sessions, counting them.',
+      'A session sent a prompt or keys to another session, one it did not start, or stopped or archived it, with a command; one of each per pair of sessions, counting them.',
     severity: 'notice',
     on: true,
     from: 'vitrine',

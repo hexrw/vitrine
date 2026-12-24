@@ -1,5 +1,6 @@
 // Who sent a prompt or keys to a hosted session by command (docs/sessions.md, "Sent by command"):
-// `vitrine session prompt`, `session keys`, `session new --prompt` and `answer --now`. The command
+// `vitrine session prompt`, `session keys`, `session new --prompt` and `answer --now`; and who
+// stopped or archived one (`session stop`, `session archive`), kept the same way. The command
 // (src/cli/sent-by.ts) works out its caller from its environment, as `vitrine wake` does, and
 // writes a `session_sends` row before anything is typed; the chat's prompt says its sender, the
 // session's Activity lists the sends, and the owner gets one notice per pair of sessions.
@@ -8,7 +9,7 @@
 // another one; it stops nothing, and a process that wants to hide can (another environment, the
 // daemon's socket, `session attach`). Of a prompt only a hash is kept, of keys only their names.
 import { readFileSync } from 'node:fs';
-import { and, asc, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, notInArray, or } from 'drizzle-orm';
 import { withoutPasteMarks } from '../shared/chat.ts';
 import { keysWords } from '../shared/session-sends.ts';
 import { sessionTitle } from '../shared/session-title.ts';
@@ -39,7 +40,7 @@ export interface Sender {
   title: string | null;
 }
 
-/** What a command sends. */
+/** What a command sends; a stop and an archive send nothing, and are kept as what was done. */
 export interface Sending {
   via: SessionSendVia;
   /** A prompt's words: only their hash is kept. */
@@ -155,7 +156,17 @@ function keysOf(json: string | null): string[] | null {
   }
 }
 
-const VIAS: readonly SessionSendVia[] = ['prompt', 'keys', 'new', 'start', 'answer'];
+const VIAS: readonly SessionSendVia[] = [
+  'prompt',
+  'keys',
+  'new',
+  'start',
+  'answer',
+  'stop',
+  'archive',
+];
+/** Those that are no prompt, so never looked for in a transcript. */
+const NO_PROMPT: SessionSendVia[] = ['keys', 'stop', 'archive'];
 
 /** The sends to a Claude session: by its id, or by the record of the terminal it runs in. */
 const sentTo = (db: Db, sessionId: string) => {
@@ -250,7 +261,7 @@ export function withSenders(db: Db, sessionId: string, items: ChatItem[]): ChatI
     .where(
       and(
         sentTo(db, sessionId),
-        ne(t.sessionSends.via, 'keys'),
+        notInArray(t.sessionSends.via, NO_PROMPT),
         or(isNull(t.sessionSends.itemId), inArray(t.sessionSends.itemId, ids)),
       ),
     )
@@ -319,7 +330,7 @@ export function carrySends(db: Db, from: CopiedConversation): number {
   const sends = db
     .select()
     .from(t.sessionSends)
-    .where(and(sentTo(db, from.parentId), ne(t.sessionSends.via, 'keys')))
+    .where(and(sentTo(db, from.parentId), notInArray(t.sessionSends.via, NO_PROMPT)))
     .orderBy(asc(t.sessionSends.createdAt), asc(t.sessionSends.id))
     .all();
   if (!sends.some((s) => s.sender !== 'owner')) return 0;
@@ -379,10 +390,24 @@ function latest(sending: Sending): string {
   return sending.via === 'answer' ? 'an answer to a question' : 'a prompt';
 }
 
+/** What the notice says was done, and what follows from it, for a command that types nothing. */
+const DONE: Partial<Record<SessionSendVia, { did: string; body: string }>> = {
+  stop: {
+    did: 'stopped',
+    body: 'By a command. It sleeps, with its conversation kept: open it to wake it.',
+  },
+  archive: {
+    did: 'archived',
+    body:
+      'By a command. Nothing is deleted: Bring back returns it to the list. Its open questions ' +
+      'and action items for you were dropped and its wake-ups cancelled.',
+  },
+};
+
 /**
- * Tells the owner that another session typed into this one: one notice per pair of sessions, which
- * counts them. Nothing for the owner's own commands, for a session that sends to itself, nor for
- * one that sends to a session it started.
+ * Tells the owner that another session typed into this one, stopped it or archived it: one notice
+ * for each of the three per pair of sessions, which counts them. Nothing for the owner's own
+ * commands, for a session that sends to itself, nor for one that sends to a session it started.
  */
 export function tellOwner(
   db: Db,
@@ -395,17 +420,18 @@ export function tellOwner(
   const to = titleNow(db, target.claudeSessionId);
   const from = sender.title ?? 'A session';
   const into = to ?? target.title ?? 'another session';
+  const done = DONE[sending.via];
   raiseQuietly(
     db,
     {
       kind: 'session-sent',
-      title: `“${short(from)}” typed into “${short(into)}”`,
-      body: `By a command. The latest: ${latest(sending)}.`,
+      title: `“${short(from)}” ${done?.did ?? 'typed into'} “${short(into)}”`,
+      body: done?.body ?? `By a command. The latest: ${latest(sending)}.`,
       about:
         to !== null && target.claudeSessionId
           ? { type: 'session', id: target.claudeSessionId }
           : { type: 'page', id: 'sessions' },
-      key: `session-sent:${sender.hostedId ?? sender.sessionId ?? 'unknown'}:${target.id}`,
+      key: `session-sent:${sender.hostedId ?? sender.sessionId ?? 'unknown'}:${target.id}${done ? `:${sending.via}` : ''}`,
     },
     {
       now,
