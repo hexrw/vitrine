@@ -32,7 +32,9 @@ The helper is a quick chat on every page (⌘J; [The helper](../agents/the-helpe
 - Under **More pages**: **Calendar**, **Routines**, **Improvements**, **Skills**, **Day by day**, **Projects** and **Usage**. In a wider sidebar the first of them stand as icons too.
 - At the foot, as icons or in the **More pages** there: **Master**, **Storage and backup**, **Trash** and **Data** (every table of Vitrine's store, read-only).
 
-It also shows more groups in Settings and more in a session's menu, such as **Compact** and the **Activity** panel.
+The **Vault** page shows in both views once the vault is on ([The vault and 2FA codes](../vault/the-vault.md)).
+
+Advanced mode also shows more groups in Settings and more in a session's menu, such as **Compact** and the **Activity** panel.
 
 To turn it on, do one of these:
 
