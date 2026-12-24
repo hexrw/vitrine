@@ -272,7 +272,11 @@ export function NewSessionDialog({
         >
           <DialogHeader>
             <DialogTitle>{TERMINAL.newSession}</DialogTitle>
-            <DialogDescription>{TERMINAL.newDescription(does)}</DialogDescription>
+            <DialogDescription>
+              {TERMINAL.newDescription(does)}
+              {/* A phone's keyboard has no ⌘. */}
+              <span className="phone:hidden"> {TERMINAL.newFromPrompt(does)}</span>
+            </DialogDescription>
           </DialogHeader>
           {/* A new form per opening: nothing typed carries over. */}
           {open && (

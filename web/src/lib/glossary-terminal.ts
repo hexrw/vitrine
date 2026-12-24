@@ -291,11 +291,12 @@ export const TERMINAL = {
   // the new session dialog
   /** What Enter does, as the dialog stands (the New tab's action, or resuming). */
   newDescription: (does: NewAction | 'resume' | 'reopen' | 'clone') =>
-    `A Claude Code session that Vitrine keeps running. ${ENTER_DOES[does]}${
-      does === 'start' || does === 'new-worktree' || does === 'another'
-        ? ' In the first prompt ⌘Enter does.'
-        : ''
-    }`,
+    `A Claude Code session that Vitrine keeps running. ${ENTER_DOES[does]}`,
+  /** Said after it where the first prompt shows, whose own Enter is a new line. */
+  newFromPrompt: (does: NewAction | 'resume' | 'reopen' | 'clone') =>
+    does === 'start' || does === 'new-worktree' || does === 'another'
+      ? 'In the first prompt ⌘Enter does.'
+      : null,
   newTab: 'New',
   resumeTab: 'Resume',
   newIn: (project: string) => `${NEW_SESSION} in ${project}`,

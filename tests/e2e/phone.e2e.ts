@@ -749,6 +749,9 @@ test('New session: Runs in and the start options, whole at 393 px; the kind take
     await page.request.patch('/api/settings', { data: { sdkSessions: true } });
     await page.goto(`/sessions?new=1&folder=${encodeURIComponent(shop)}`);
     const dialog = page.getByRole('dialog', { name: 'New session' });
+    // A phone's keyboard has no ⌘, so nothing there is said of ⌘Enter.
+    await expect(dialog.getByText('Enter starts it.')).toBeVisible();
+    await expect(dialog.getByText('⌘Enter')).toBeHidden();
     const part = dialog.getByTestId('start-options');
     await part.scrollIntoViewIfNeeded();
     expect((await part.boundingBox())?.height).toBeGreaterThanOrEqual(44);
