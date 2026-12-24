@@ -1355,7 +1355,8 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     group: 'scheduling',
     type: 'number',
     label: 'Wake-ups per session per day',
-    description: 'How many wake-ups one session may set in a day.',
+    description:
+      'How many wake-ups one session may set in a day. A branch its own wake-up made counts with it.',
     default: 12,
     min: 1,
     max: 100,

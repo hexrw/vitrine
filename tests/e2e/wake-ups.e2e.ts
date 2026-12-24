@@ -3,7 +3,8 @@
 // pending wake-up shows on its row and in its bar with its time and what it will re-read at list
 // price; Cancel from the row's menu with the mouse and with the keys; and a due wake-up wakes the
 // session and types its note, marked as its own, the server's clock moved forward through its test
-// clock (clock-skew) rather than waited for. And a session that archives itself
+// clock (clock-skew) rather than waited for. One asked for in a branch starts the branch, and the
+// pages of both say so. And a session that archives itself
 // (`vitrine session archive`, docs/sessions.md, "A session ends itself"): shown while its turn runs,
 // taken back from the row's menu and on its page, then done once the turn has ended, with one
 // notification in the Inbox.
@@ -17,6 +18,7 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { startThread } from './hosted.ts';
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -52,6 +54,28 @@ async function api(page: Page) {
       page.request.post(`/api/hosted-sessions/${id}/keep-awake`, { headers, data: { on: true } }),
     find: async (id: string) => (await list()).find((x) => x.id === id),
   };
+}
+
+/** `vitrine wake` as the session's Bash tool runs it: in its folder, with its environment. */
+function wakeIn(shop: string, hosted: string, claudeId: string, args: string[]) {
+  const root = dirname(dirname(shop));
+  return run(
+    join(process.cwd(), 'scripts', 'pinned-bun'),
+    [join(process.cwd(), 'src', 'cli', 'main.ts'), 'wake', ...args],
+    {
+      cwd: shop,
+      env: {
+        PATH: process.env.PATH ?? '',
+        ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+        HOME: root,
+        VITRINE_HOME: join(root, 'vitrine'),
+        CLAUDE_CONFIG_DIR: join(root, 'claude'),
+        VITRINE_PROVIDER_SYNC: 'off',
+        VITRINE_TERMINAL: hosted,
+        CLAUDE_CODE_SESSION_ID: claudeId,
+      },
+    },
+  );
 }
 
 test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due one wakes the session', async ({
@@ -132,25 +156,7 @@ test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due o
   // clock would put it to sleep for its wake-up at the next tick, under the open menu.
   await s.keepAwake(made.id);
 
-  // `vitrine wake` as the session's Bash tool runs it: in its folder, with its environment.
-  const wake = (args: string[]) =>
-    run(
-      join(process.cwd(), 'scripts', 'pinned-bun'),
-      [join(process.cwd(), 'src', 'cli', 'main.ts'), 'wake', ...args],
-      {
-        cwd: s.shop,
-        env: {
-          PATH: process.env.PATH ?? '',
-          ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
-          HOME: root,
-          VITRINE_HOME: join(root, 'vitrine'),
-          CLAUDE_CONFIG_DIR: join(root, 'claude'),
-          VITRINE_PROVIDER_SYNC: 'off',
-          VITRINE_TERMINAL: made.id,
-          CLAUDE_CODE_SESSION_ID: claudeId,
-        },
-      },
-    );
+  const wake = (args: string[]) => wakeIn(s.shop, made.id, claudeId, args);
 
   try {
     const first = await wake(['--in', '2h', 'Check the deploy of PR 412']);
@@ -243,6 +249,47 @@ test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due o
   } finally {
     writeFileSync(skew, '0');
     await s.remove(made.id);
+  }
+});
+
+test('a wake-up in a branch: Wake now starts the branch with the note, and each page says how it came', async ({
+  page,
+}) => {
+  const HEAD = 'Nightly import watch';
+  const s = await api(page);
+  const thread = await startThread(page, 'e2e3a4eb', HEAD, []);
+  try {
+    // Without it the clock would put it to sleep for its wake-up, under the open menu.
+    await s.keepAwake(thread.head.hosted);
+    const set = await wakeIn(s.shop, thread.head.hosted, thread.head.claude, [
+      '--in',
+      '3h',
+      '--as',
+      'branch',
+      'Check the nightly import',
+    ]);
+    expect(set.stdout).toContain('as a branch');
+    await page.goto('/sessions');
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const row = nav.locator(`[data-session-link][href$="/${thread.head.hosted}"]`);
+    await expect(row.locator('[data-wake-up-mark]')).toHaveAccessibleName(
+      /^Wakes .+, as a branch, with its own note: “Check the nightly import”\. A branch gets the note; the session itself is not woken\./,
+    );
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Wake now with its note' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'A branch started with its note' }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(row.locator('[data-wake-up-mark]')).toHaveCount(0);
+
+    // The original's page names the branch, the branch's the original.
+    await page.goto(`/s/${thread.head.claude}`);
+    const line = page.locator('[data-thread-line]');
+    await expect(line).toContainText(`${HEAD} (branch) (woken as a branch)`, { timeout: 15_000 });
+    await line.getByRole('link', { name: `${HEAD} (branch)` }).click();
+    await expect(line).toContainText(`Woken as a branch of ${HEAD}`);
+  } finally {
+    await thread.cleanup();
   }
 });
 

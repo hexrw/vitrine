@@ -200,7 +200,7 @@ import {
   withBranches,
 } from '@/lib/threads';
 import { cn } from '@/lib/utils';
-import { nextWakeUp } from '@/lib/wake-ups';
+import { nextWakeUp, wokenWords } from '@/lib/wake-ups';
 import { RemoveForGoodDialog } from '../session/remove-for-good-dialog';
 import { Keys, onMac } from '../shortcuts/keys-view';
 import { ACTIVITY_KEY, ActivityDock, DOCK_WIDTH, TERMINAL_MIN, useWidth } from './activity-dock';
@@ -808,7 +808,7 @@ export function TerminalsPage({
       wakeUpAction.mutate(
         { id: next.id, action: what },
         {
-          onSuccess: () => toast.success(what === 'now' ? WAKE_UP.woken : WAKE_UP.cancelled),
+          onSuccess: () => toast.success(what === 'now' ? wokenWords(next) : WAKE_UP.cancelled),
           onError: fail(`${WAKE_UP.failed}: ${hostedTitle(s)}`),
         },
       );

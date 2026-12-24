@@ -4479,6 +4479,12 @@ export interface ThreadSession {
   id: string;
   /** Its title; null when Vitrine does not have the session. */
   title: string | null;
+  /**
+   * What made the branch between the two, when it was not the owner: wake, a wake-up of the
+   * original's own (`vitrine wake --as branch`). Absent for every other branch, for a session of a
+   * rewind and from older servers.
+   */
+  by?: 'wake';
 }
 
 /** A session of a rewind (docs/sessions.md, "Rewind to here"), and when it was. */
@@ -4870,7 +4876,8 @@ export interface WakeUpView {
   note: string;
   /**
    * How the session will be woken: same (as it is), compacted (compacted before it sleeps), fresh
-   * (a new session in the same folder). A later build may send another word: show it as same.
+   * (a new session in the same folder), branch (a branch of it, itself left as it is). A later build
+   * may send another word: show it as same.
    */
   as: string;
   /** Who chose how: the session with --as, or the context rule. */

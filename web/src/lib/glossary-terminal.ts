@@ -1014,8 +1014,13 @@ export const THREADS = {
   of: (title: string) => `of ${title}`,
   /** Under the row of a branch whose thread is not in its place. */
   branchOf: (title: string | null) => `branch of ${title ?? NO_PARENT}`,
+  /** The same for one its original's own wake-up made (`vitrine wake --as branch`). */
+  wokenOf: (title: string | null) => `woken as a branch of ${title ?? NO_PARENT}`,
   /** On a branch's page and bar, before the session it was copied from. */
   from: 'Branched from',
+  wokenFrom: 'Woken as a branch of',
+  /** On the original's page, after the title of a branch its own wake-up made. */
+  woken: 'woken as a branch',
   /** On a session's page and bar: those copied from it. */
   branches: 'Branches',
   unknown: NO_PARENT,
@@ -1164,11 +1169,14 @@ export const WAKE_UP = {
     'wake-spend': 're-reading it would cost more than a wake-up may',
     failed: 'the note could not be typed',
   } as Record<string, string>,
+  /** The same for one in a branch. */
+  branchFailed: 'the branch could not be made',
   /** How it wakes. */
   as: {
     same: 'as it is',
     compacted: 'compacted first',
     fresh: 'as a fresh session',
+    branch: 'as a branch',
   } as Record<string, string>,
   /** What the wake will read again. */
   rereads: (tokens: string) => `re-reads ${tokens}`,
@@ -1186,6 +1194,7 @@ export const WAKE_UP = {
   warmCost: 'The cache will still be alive then: the wake is cheap.',
   compactCost: 'It is compacted first, so the wake reads little.',
   freshCost: 'A fresh session starts in its folder with the note and its handoff.',
+  branchCost: 'A branch gets the note; the session itself is not woken.',
   more: (n: number) => (n === 1 ? '1 more wake-up' : `${n} more wake-ups`),
   setBy: (who: string, when: string) =>
     `Set by ${who === 'session' ? 'this session' : who} ${when}`,
@@ -1193,10 +1202,12 @@ export const WAKE_UP = {
   /** The menus' entries. */
   wakeNow: 'Wake now with its note',
   wakeNowNote: 'Types its note into the session now, whatever the caps',
+  wakeBranchNote: 'Starts a branch of the session with its note now, whatever the caps',
   cancel: (when: string) => `Cancel the wake-up at ${when}`,
   cancelName: 'Cancel the wake-up',
   cancelled: 'Wake-up cancelled',
   woken: 'Woken with its note',
+  wokenBranch: 'A branch started with its note',
   failed: 'Could not do it',
   /** The Done dialog: archiving cancels them. */
   leftover: (n: number) =>

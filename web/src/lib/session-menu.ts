@@ -500,8 +500,8 @@ function cancelSelfEntry(s: HostedSession): MenuEntry<SessionAction> | null {
 }
 
 /**
- * Its next wake-up (docs/scheduling.md): Wake now types its note at once, whatever the caps;
- * Cancel takes it back. None when it has none.
+ * Its next wake-up (docs/scheduling.md): Wake now types its note at once, whatever the caps, or
+ * starts its branch, whatever the session does; Cancel takes it back. None when it has none.
  */
 function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<SessionAction>[] {
   const w = nextWakeUp(s);
@@ -509,21 +509,24 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
   const running = s.state === 'running';
   const busy = running && s.status === 'busy';
   const waits = running && s.status === 'waiting';
+  const branch = w.as === 'branch';
   return [
     {
       id: 'wakeUpNow',
       label: WAKE_UP.wakeNow,
       group: 'state',
-      note: WAKE_UP.wakeNowNote,
+      note: branch ? WAKE_UP.wakeBranchNote : WAKE_UP.wakeNowNote,
       disabled: !ctx.daemon
         ? ROW_MENU.noDaemon
-        : s.liveElsewhere
-          ? TERMINAL.elsewhereRow
-          : busy
-            ? (WAKE_UP.why.working ?? null)
-            : waits
-              ? (WAKE_UP.why['waits-on-you'] ?? null)
-              : null,
+        : branch
+          ? null
+          : s.liveElsewhere
+            ? TERMINAL.elsewhereRow
+            : busy
+              ? (WAKE_UP.why.working ?? null)
+              : waits
+                ? (WAKE_UP.why['waits-on-you'] ?? null)
+                : null,
     },
     {
       id: 'cancelWakeUp',

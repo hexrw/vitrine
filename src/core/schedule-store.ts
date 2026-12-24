@@ -7,6 +7,7 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte } from 'drizzl
 import type { WakeForecast, WakeUpView } from '../shared/types.ts';
 import { DEFAULT_LIFETIME } from './cache.ts';
 import { atomic, type Db, newId } from './db.ts';
+import type { HostedRow } from './hosted.ts';
 import {
   coldCost,
   type Gap,
@@ -25,6 +26,8 @@ export type RunRow = typeof t.scheduleRuns.$inferSelect;
 
 /** Pending, due or held: what still shows and counts toward a session's pending cap. */
 export const OPEN_STATES: readonly ScheduleState[] = ['active', 'queued', 'held'];
+/** The outcome of a run that woke a branch of the session: the run's hosted session is the branch. */
+export const BRANCHED = 'branch';
 
 /** The note as kept: one paragraph of plain text, control characters out, capped. */
 export function cleanNote(text: string): string {
@@ -157,12 +160,44 @@ export function openWakesOf(db: Db, sessionId: string): ScheduleRow[] {
     .all();
 }
 
-/** Wake-ups set since `since`: by this hosted session (or Claude session), and by all. */
+/**
+ * The hosted sessions whose wake-ups count as one session's: the first, which no wake-up made, and
+ * every branch its wake-ups made, and theirs. Read from the runs that made the branches, which
+ * name both by their records: a Claude session's id, which a link keeps, changes with /clear and a
+ * rewind.
+ */
+export function wakeFamily(db: Db, hostedId: string): Set<string> {
+  const made = db
+    .select({ branch: t.scheduleRuns.hostedId, of: t.schedules.targetId })
+    .from(t.scheduleRuns)
+    .innerJoin(t.schedules, eq(t.schedules.id, t.scheduleRuns.scheduleId))
+    .where(and(eq(t.scheduleRuns.outcome, BRANCHED), isNotNull(t.scheduleRuns.startedAt)))
+    .all();
+  const original = new Map(made.map((m) => [m.branch, m.of]));
+  let first = hostedId;
+  const passed = new Set([first]);
+  for (let up = original.get(first); up && !passed.has(up); up = original.get(up)) {
+    first = up;
+    passed.add(up);
+  }
+  // The set grows while it is walked: a branch's own branches come after it.
+  const family = new Set([first]);
+  for (const at of family) {
+    for (const m of made) if (m.of === at && m.branch) family.add(m.branch);
+  }
+  return family;
+}
+
+/**
+ * Wake-ups set since `since`: by this hosted session (or Claude session), with those its wake-ups
+ * joined to it as branches (`shared`: there are such), and by all.
+ */
 export function setSince(
   db: Db,
   since: number,
   mine: { hostedId: string | null; sessionId: string },
-): { mine: number; all: number } {
+): { mine: number; all: number; shared: boolean } {
+  const family = mine.hostedId ? wakeFamily(db, mine.hostedId) : null;
   const rows = db
     .select({ targetId: t.schedules.targetId, ref: t.schedules.createdByRef })
     .from(t.schedules)
@@ -170,26 +205,86 @@ export function setSince(
     .all();
   return {
     mine: rows.filter((r) =>
-      mine.hostedId ? r.targetId === mine.hostedId : r.ref === mine.sessionId,
+      family ? r.targetId !== null && family.has(r.targetId) : r.ref === mine.sessionId,
     ).length,
     all: rows.length,
+    shared: (family?.size ?? 0) > 1,
   };
+}
+
+/** A prompt this soon after a compaction Vitrine typed is that compaction, not the owner. */
+const AUTOMATED_SLACK_MS = 10_000;
+
+/**
+ * When the owner last touched the session after `since` (a prompt of theirs, opening it, typing in
+ * its terminal: `typedAt`, which only the daemon knows), or null.
+ */
+export function ownerTouch(
+  db: Db,
+  row: Pick<HostedRow, 'lastAttachedAt' | 'promptedAt' | 'claudeSessionId'>,
+  since: number,
+  typedAt = 0,
+): number | null {
+  let prompted = row.promptedAt ?? 0;
+  // A /compact Vitrine typed for the session (vitrine compact, a compacted wake-up) is not the owner.
+  if (prompted > since && row.claudeSessionId) {
+    const sent = db
+      .select({ sentAt: t.compactRequests.sentAt })
+      .from(t.compactRequests)
+      .where(
+        and(
+          eq(t.compactRequests.sessionId, row.claudeSessionId),
+          isNotNull(t.compactRequests.sentAt),
+        ),
+      )
+      .orderBy(desc(t.compactRequests.sentAt))
+      .get()?.sentAt;
+    if (sent && Math.abs(prompted - sent) < AUTOMATED_SLACK_MS) prompted = 0;
+  }
+  const at = Math.max(row.lastAttachedAt ?? 0, typedAt, prompted);
+  return at > since ? at : null;
+}
+
+/**
+ * The last link of the chain among the branches a session's wake-ups made since the owner last
+ * touched it: each counts as a wake-up of the session that asked, though its run is the branch's.
+ */
+function branchChain(db: Db, hostedId: string): number {
+  const row = db.select().from(t.hostedSessions).where(eq(t.hostedSessions.id, hostedId)).get();
+  if (!row) return 0;
+  return db
+    .select({ chain: t.scheduleRuns.chain, startedAt: t.scheduleRuns.startedAt })
+    .from(t.scheduleRuns)
+    .innerJoin(t.schedules, eq(t.schedules.id, t.scheduleRuns.scheduleId))
+    .where(
+      and(
+        eq(t.schedules.targetId, hostedId),
+        eq(t.scheduleRuns.outcome, BRANCHED),
+        isNotNull(t.scheduleRuns.startedAt),
+      ),
+    )
+    .all()
+    .filter((run) => ownerTouch(db, row, run.startedAt ?? 0) === null)
+    .reduce((most, run) => Math.max(most, run.chain), 0);
 }
 
 /**
  * The chain number a new wake-up of this hosted session has: one more than the last wake-up
- * delivered to it, while the owner has not touched it since (its run still open); else 1.
+ * delivered to it, while the owner has not touched it since (its run still open), or than a branch
+ * one of its wake-ups made meanwhile; else 1. A branch carries its original's chain on: the run
+ * that made it is its own.
  */
 export function chainFor(db: Db, hostedId: string | null): number {
   if (!hostedId) return 1;
+  const branched = branchChain(db, hostedId);
   const last = db
     .select()
     .from(t.scheduleRuns)
     .where(and(eq(t.scheduleRuns.hostedId, hostedId), isNotNull(t.scheduleRuns.startedAt)))
     .orderBy(desc(t.scheduleRuns.startedAt))
     .get();
-  if (!last || last.endedAt !== null) return 1;
-  return Math.max(1, last.chain) + 1;
+  const own = !last || last.endedAt !== null ? 0 : Math.max(1, last.chain);
+  return Math.max(own, branched) + 1;
 }
 
 /**
@@ -340,8 +435,9 @@ export function endRuns(
 }
 
 /**
- * Delivers a due entry in one transaction: moves it to done, ends the session's open runs and
- * writes the run. Null when something else delivered or cancelled it first.
+ * Delivers a due entry in one transaction: moves it to done, ends the session's open runs (not for
+ * a branch, which leaves the session as it is) and writes the run. Null when something else
+ * delivered or cancelled it first.
  */
 export function deliver(
   db: Db,
@@ -352,7 +448,9 @@ export function deliver(
 ): RunRow | null {
   return atomic(db, () => {
     if (!moveEntry(db, entry.id, from, 'done', { lastAt: now, why: null }, now)) return null;
-    if (entry.targetId) endRuns(db, entry.targetId, now, 'next wake-up', run.spendBase ?? null);
+    if (entry.targetId && run.outcome !== BRANCHED) {
+      endRuns(db, entry.targetId, now, 'next wake-up', run.spendBase ?? null);
+    }
     return addRun(db, { ...run, scheduleId: entry.id, dueAt: entry.nextAt ?? now });
   });
 }
@@ -427,7 +525,8 @@ export function wakeForecast(
   if (p.as === 'fresh') return { tokens: 0, warm: false, usd: 0 };
   const at = row.nextAt ?? Number(row.rule);
   const tokens = s.context?.tokens ?? null;
-  const staysUp = s.state === 'running' && !(p.sleeps && !p.slept);
+  // A branch reads the session's living cache whether the session itself sleeps or not.
+  const staysUp = p.as === 'branch' || (s.state === 'running' && !(p.sleeps && !p.slept));
   const warm = staysUp && !!s.cache && s.cache.lifetimeMs > 0 && s.cache.expiresAt > at;
   if (p.as === 'compacted' && !p.slept) return { tokens: null, warm, usd: null };
   if (tokens === null) return null;

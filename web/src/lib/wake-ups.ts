@@ -47,6 +47,13 @@ export function costShort(w: WakeUpView): string | null {
 /** The same in a sentence, for the tooltip and the page. */
 export function costSentence(w: WakeUpView): string | null {
   if (w.as === 'fresh') return WAKE_UP.freshCost;
+  if (w.as === 'branch') {
+    return [WAKE_UP.branchCost, rereadSentence(w)].filter(Boolean).join(' ');
+  }
+  return rereadSentence(w);
+}
+
+function rereadSentence(w: WakeUpView): string | null {
   const f = w.forecast;
   if (w.as === 'compacted' && (!f || f.tokens === null)) return WAKE_UP.compactCost;
   if (!f || f.tokens === null) return null;
@@ -57,13 +64,20 @@ export function costSentence(w: WakeUpView): string | null {
 
 /** Its state when it is not simply pending: due and waiting, riding on the next prompt, held. */
 export function stateWords(w: WakeUpView, now: number, schedulerOn = true): string | null {
-  const why = (w.why && WAKE_UP.why[w.why]) || w.why || '';
+  const why =
+    w.as === 'branch' && w.why === 'failed'
+      ? WAKE_UP.branchFailed
+      : (w.why && WAKE_UP.why[w.why]) || w.why || '';
   if (w.state === 'held') return WAKE_UP.held(why);
   if (w.state === 'queued') return w.why === 'working' ? WAKE_UP.dueWorking : WAKE_UP.dueWaiting;
   if (w.at <= now) return w.why ? WAKE_UP.dueWaits(why) : WAKE_UP.due;
   if (!schedulerOn) return WAKE_UP.paused;
   return null;
 }
+
+/** What Wake now did. */
+export const wokenWords = (w: Pick<WakeUpView, 'as'>): string =>
+  w.as === 'branch' ? WAKE_UP.wokenBranch : WAKE_UP.woken;
 
 export interface WakeUpMark {
   /** Shown on the row: the time, short. */
