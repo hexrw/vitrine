@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { VAULT } from '../src/cli/vault.ts';
 import { followSettings } from '../src/hooks/follow-settings.ts';
 import { installCheck } from '../src/hooks/install-check.ts';
 import {
@@ -33,10 +34,11 @@ import {
   installHooks,
   isVitrineCommand,
   MAIL_RULE,
+  RETIRED_RULES,
   removeAt,
   ruleEdit,
   uninstallHooks,
-  VAULT_RULE,
+  VAULT_RULES,
   vaultRuleEdit,
 } from '../src/hooks/settings.ts';
 import { makeCli } from './run-cli.ts';
@@ -155,7 +157,11 @@ describe('the text edits', () => {
       'Bash(vitrine routine *)',
       'mcp__vitrine__ask_owner',
       'Bash(vitrine suggest *)',
-      'Bash(vitrine vault *)',
+      'Bash(vitrine vault code *)',
+      'Bash(vitrine vault find *)',
+      'Bash(vitrine vault list *)',
+      'Bash(vitrine vault get *)',
+      'Bash(vitrine vault add *)',
       'Bash(vitrine access *)',
       'Bash(vitrine mail *)',
       'mcp__vitrine__app_read_*',
@@ -177,7 +183,7 @@ describe('the text edits', () => {
         'Bash(vitrine routine *)',
         'mcp__vitrine__ask_owner',
         'Bash(vitrine suggest *)',
-        'Bash(vitrine vault *)',
+        ...VAULT_RULES,
         'Bash(vitrine access *)',
       ],
     });
@@ -196,7 +202,7 @@ describe('the text edits', () => {
 `;
     const mixed = installHooks(own, BIN, ON);
     expect(mixed).toContain(
-      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine session sleep *)",\n      "Bash(vitrine session archive --why *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)",\n      "Bash(vitrine vault *)",\n      "Bash(vitrine access *)"\n    ],',
+      '"allow": [\n      "Bash(npm test)",\n      "Bash(vitrine compact *)",\n      "Bash(vitrine wake *)",\n      "Bash(vitrine session sleep *)",\n      "Bash(vitrine session archive --why *)",\n      "Bash(vitrine remind *)",\n      "Bash(vitrine routine *)",\n      "mcp__vitrine__ask_owner",\n      "Bash(vitrine suggest *)",\n      "Bash(vitrine vault code *)",\n      "Bash(vitrine vault find *)",\n      "Bash(vitrine vault list *)",\n      "Bash(vitrine vault get *)",\n      "Bash(vitrine vault add *)",\n      "Bash(vitrine access *)"\n    ],',
     );
     expect(parsed(mixed).permissions).toEqual({
       allow: [
@@ -209,7 +215,7 @@ describe('the text edits', () => {
         'Bash(vitrine routine *)',
         'mcp__vitrine__ask_owner',
         'Bash(vitrine suggest *)',
-        'Bash(vitrine vault *)',
+        ...VAULT_RULES,
         'Bash(vitrine access *)',
       ],
       deny: ['Bash(vitrine compact --run *)'],
@@ -228,7 +234,7 @@ describe('the text edits', () => {
         'Bash(vitrine routine *)',
         'mcp__vitrine__ask_owner',
         'Bash(vitrine suggest *)',
-        'Bash(vitrine vault *)',
+        ...VAULT_RULES,
         'Bash(vitrine access *)',
       ],
     });
@@ -242,7 +248,7 @@ describe('the text edits', () => {
 
   test("the vault's rule only while the vault is on: an install with it off takes it out, a switch adds or removes it", () => {
     const noMail = ALLOW_RULES.filter((rule) => rule !== MAIL_RULE && rule !== COMPOSIO_RULE);
-    expect(allowRules()).toEqual(noMail.filter((rule) => rule !== VAULT_RULE));
+    expect(allowRules()).toEqual(noMail.filter((rule) => !VAULT_RULES.includes(rule)));
     expect(allowRules({ vault: true })).toEqual(noMail);
     expect(allowRules({ vault: true, mail: true, composio: true })).toEqual([...ALLOW_RULES]);
     const bare = '{\n  "model": "opus"\n}\n';
@@ -259,9 +265,48 @@ describe('the text edits', () => {
     expect(vaultRuleEdit(false)(on)).toBe(off);
     expect(vaultRuleEdit(false)(off)).toBe(off);
     // A file without Vitrine's hooks (an install with --no-hooks) is left as it is.
-    const theirs = '{"permissions":{"allow":["Bash(vitrine vault *)"]}}';
+    const theirs =
+      '{"permissions":{"allow":["Bash(vitrine vault *)","Bash(vitrine vault get *)"]}}';
     expect(vaultRuleEdit(false)(theirs)).toBe(theirs);
     expect(vaultRuleEdit(true)(bare)).toBe(bare);
+  });
+
+  test('no allow rule covers vitrine vault run, which starts any command; every other vault command has one', () => {
+    /** Whether Claude Code's rule covers a command line: the words before ` *`, then anything. */
+    const covers = (rule: string, line: string) => {
+      const start = /^Bash\((.*) \*\)$/.exec(rule)?.[1];
+      return start !== undefined && (line === start || line.startsWith(`${start} `));
+    };
+    const free = (line: string) => ALLOW_RULES.some((rule) => covers(rule, line));
+    expect(free('vitrine vault run --env A="staging.password" -- sh -c "echo hi"')).toBe(false);
+    expect(free('vitrine vault run')).toBe(false);
+    // A command added to `vitrine vault` is decided here before a session runs it unasked.
+    const names = VAULT.map((spec) => spec.name);
+    expect(names).toContain('vault run');
+    expect(names.filter((name) => !free(`vitrine ${name} "staging admin"`))).toEqual(['vault run']);
+  });
+
+  test("the vault's old rule, which covered vault run, goes at an install, a switch and an uninstall", () => {
+    const old = 'Bash(vitrine vault *)';
+    expect(RETIRED_RULES).toEqual([old]);
+    const bare = '{\n  "model": "opus"\n}\n';
+    const now = installHooks(bare, BIN, { vault: true });
+    // As an earlier version left the file: the one broad rule where the five are now.
+    const five = VAULT_RULES.map((rule) => `      ${JSON.stringify(rule)}`).join(',\n');
+    const before = now.replace(five, `      ${JSON.stringify(old)}`);
+    expect(installedRules(before, RETIRED_RULES)).toEqual([old]);
+    const allowed = (text: string) => installedRules(text, [...ALLOW_RULES, ...RETIRED_RULES]);
+    for (const on of [installHooks(before, BIN, { vault: true }), vaultRuleEdit(true)(before)]) {
+      expect(allowed(on)).not.toContain(old);
+      for (const rule of VAULT_RULES) expect(allowed(on)).toContain(rule);
+    }
+    for (const off of [installHooks(before, BIN), vaultRuleEdit(false)(before)]) {
+      expect(off).toBe(installHooks(bare, BIN));
+    }
+    // The switch of another setting with a rule takes it out as well.
+    expect(allowed(ruleEdit([MAIL_RULE], true)(before))).not.toContain(old);
+    expect(uninstallHooks(before)).toBe(bare);
+    expect(uninstallHooks(now)).toBe(bare);
   });
 
   test("the mailboxes' rule only while reading them is on, as the vault's follows the vault", () => {
@@ -271,19 +316,19 @@ describe('the text edits', () => {
     const on = installHooks(off, BIN, { mail: true });
     expect(installedRules(on)).toEqual(allowRules({ mail: true }));
     expect(installedRules(on)).toContain(MAIL_RULE);
-    expect(installedRules(on)).not.toContain(VAULT_RULE);
+    for (const rule of VAULT_RULES) expect(installedRules(on)).not.toContain(rule);
     // Run again with the setting off: the rule goes; with both on: both are in.
     expect(installHooks(on, BIN)).toBe(off);
     expect(installedRules(installHooks(on, BIN, { vault: true, mail: true }))).toEqual(
       ALLOW_RULES.filter((rule) => rule !== COMPOSIO_RULE),
     );
     expect(uninstallHooks(on)).toBe(bare);
-    expect(ruleEdit(MAIL_RULE, true)(off)).toBe(on);
-    expect(ruleEdit(MAIL_RULE, true)(on)).toBe(on);
-    expect(ruleEdit(MAIL_RULE, false)(on)).toBe(off);
+    expect(ruleEdit([MAIL_RULE], true)(off)).toBe(on);
+    expect(ruleEdit([MAIL_RULE], true)(on)).toBe(on);
+    expect(ruleEdit([MAIL_RULE], false)(on)).toBe(off);
     const theirs = '{"permissions":{"allow":["Bash(vitrine mail *)"]}}';
-    expect(ruleEdit(MAIL_RULE, false)(theirs)).toBe(theirs);
-    expect(ruleEdit(MAIL_RULE, true)(bare)).toBe(bare);
+    expect(ruleEdit([MAIL_RULE], false)(theirs)).toBe(theirs);
+    expect(ruleEdit([MAIL_RULE], true)(bare)).toBe(bare);
   });
 
   test("the relayed reading tools' rule only while Composio is on, as the mailboxes' follows theirs", () => {
@@ -296,8 +341,8 @@ describe('the text edits', () => {
     expect(installedRules(on)).not.toContain('mcp__vitrine__app_write_*');
     expect(installHooks(on, BIN)).toBe(off);
     expect(uninstallHooks(on)).toBe(bare);
-    expect(ruleEdit(COMPOSIO_RULE, true)(off)).toBe(on);
-    expect(ruleEdit(COMPOSIO_RULE, false)(on)).toBe(off);
+    expect(ruleEdit([COMPOSIO_RULE], true)(off)).toBe(on);
+    expect(ruleEdit([COMPOSIO_RULE], false)(on)).toBe(off);
     expect(ruleEdit(COMPOSIO_RULE, true)(bare)).toBe(bare);
   });
 
@@ -539,9 +584,10 @@ describe('vitrine doctor expects what an install writes', () => {
     const on = installHooks(off, BIN, { vault: true });
     // Only the hooks installHooks writes: the chat view's and the question tool's are left out.
     const only = { chat: false, ask: false };
-    expect(installCheck(off, only).expected).not.toContain(`allow ${VAULT_RULE}`);
+    const named = VAULT_RULES.map((rule) => `allow ${rule}`);
+    for (const part of named) expect(installCheck(off, only).expected).not.toContain(part);
     expect(installCheck(off, only).missing).toEqual([]);
-    expect(installCheck(off, { ...only, vault: true }).missing).toEqual([`allow ${VAULT_RULE}`]);
+    expect(installCheck(off, { ...only, vault: true }).missing).toEqual(named);
     expect(installCheck(on, { ...only, vault: true }).missing).toEqual([]);
   });
 
@@ -623,7 +669,9 @@ describe('the vault setting, switched: its allow rule and its sentences in the i
     expect(readFileSync(settings, 'utf8')).toBe(offSettings);
     const said = follow(false, true);
     expect(said).toHaveLength(2);
-    expect(installedRules(readFileSync(settings, 'utf8'))).toContain(VAULT_RULE);
+    for (const rule of VAULT_RULES) {
+      expect(installedRules(readFileSync(settings, 'utf8'))).toContain(rule);
+    }
     expect(readFileSync(memory, 'utf8')).toBe(block(true));
     follow(true, false);
     expect(readFileSync(settings, 'utf8')).toBe(offSettings);
