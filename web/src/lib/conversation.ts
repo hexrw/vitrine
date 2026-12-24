@@ -273,7 +273,7 @@ export function historyStep(at: number | null, by: 1 | -1, length: number): numb
 }
 
 export type BoxState =
-  /** Vitrine does not run the session: nothing can be typed into it. */
+  /** Vitrine does not run the session, or it runs elsewhere: nothing can be typed into it here. */
   | 'not-hosted'
   /** No session daemon answers. */
   | 'no-daemon'
@@ -288,10 +288,17 @@ export type BoxState =
   | 'ready';
 
 export function boxState(
-  hosted: { state: string; status: string | null; dialog?: string | null } | null,
+  hosted: {
+    state: string;
+    status: string | null;
+    dialog?: string | null;
+    liveElsewhere?: boolean;
+  } | null,
   daemon: boolean,
 ): BoxState {
   if (!hosted) return 'not-hosted';
+  // Asleep here while its Claude session runs elsewhere: a wake would be refused.
+  if (hosted.state !== 'running' && hosted.liveElsewhere) return 'not-hosted';
   if (!daemon) return 'no-daemon';
   if (hosted.state !== 'running') return 'asleep';
   if (hosted.status === 'busy') return 'busy';

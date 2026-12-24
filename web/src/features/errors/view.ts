@@ -4,9 +4,10 @@
 // serves a newer build than this page's.
 import { serverAnswers } from '@/api/live';
 import { BUILD } from '@/build';
+import { isPairedDevice } from '@/features/remote/caller';
 import { describeError, type ErrorContext, type ErrorView } from '@/lib/errors';
 
-export type ViewContext = Omit<ErrorContext, 'at' | 'build' | 'userAgent' | 'online'> & {
+export type ViewContext = Omit<ErrorContext, 'at' | 'build' | 'userAgent' | 'online' | 'away'> & {
   at?: number;
 };
 
@@ -19,6 +20,7 @@ export function errorView(thrown: unknown, ctx: ViewContext): ErrorView {
     build: BUILD,
     userAgent: navigator.userAgent,
     online: serverAnswers(),
+    away: isPairedDevice(),
   });
 }
 

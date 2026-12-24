@@ -1,6 +1,6 @@
 // What a running session is doing now, and whether it is using a browser, from what the server
 // says of its newest calls (GET /api/calls/now, api/now.ts). Loads with the board: keep it small.
-import type { SessionNow } from '@shared/types';
+import type { SessionNow, SessionStatus, SessionsNowResponse } from '@shared/types';
 import { DOING } from './glossary';
 
 /** A browser mark stays this long after the newest browser call, so pauses between steps keep it. */
@@ -72,3 +72,45 @@ export function usingBrowser(now: SessionNow | null | undefined, at: number): bo
   if (now.browserRunning) return true;
   return now.browserAt !== null && at - now.browserAt <= BROWSER_QUIET_MS;
 }
+
+/** How often what they do is asked while one works, or something shown goes with time. */
+export const NOW_MS = 3000;
+/** And while none does: what can change then moves its stamp too (nowStamp), and is asked at once. */
+export const NOW_QUIET_MS = 15_000;
+
+/** A running session the Sessions page shows the doing and the marks of. */
+export interface RunningSession {
+  claudeSessionId: string | null;
+  status: SessionStatus | null;
+  /** `at`: when its transcript was last written, as the list says it. */
+  context?: { at: number | null } | null;
+}
+
+/**
+ * How long until what these sessions do is asked again. Between turns nothing they show changes but
+ * what fades: the last call's words, the browser mark, a subagent still at work. A session that
+ * waits on the owner stands still, whatever its open call says.
+ */
+export function nowPeriod(
+  running: readonly RunningSession[],
+  held: SessionsNowResponse | undefined,
+): number {
+  if (!held) return NOW_MS;
+  const moves = running.some((s) => {
+    if (s.status === 'busy') return true;
+    if (s.status === 'waiting') return false;
+    const now = s.claudeSessionId ? held.sessions[s.claudeSessionId] : undefined;
+    return nowWords(now, held.now) !== null || usingBrowser(now, held.now);
+  });
+  return moves ? NOW_MS : NOW_QUIET_MS;
+}
+
+/**
+ * Changes when what these sessions do may have changed though none works: one came, went or changed
+ * its status, or an idle one's transcript was written (a mode switched, background work ended).
+ */
+export const nowStamp = (running: readonly RunningSession[]): string =>
+  running
+    .map((s) => `${s.claudeSessionId}:${s.status}:${s.status === 'busy' ? '' : s.context?.at}`)
+    .sort()
+    .join(' ');

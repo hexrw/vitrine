@@ -26,18 +26,18 @@ const state = (s: Partial<KeepAwakeState>): KeepAwakeState => ({ ...OFF, ...s })
 
 describe('the line under the rows', () => {
   test('what holds now, or why not', () => {
-    expect(keepAwakeLine(OFF)).toBe('Off: Vitrine does not keep this Mac awake.');
+    expect(keepAwakeLine(OFF)).toBe('Off: Vitrine does not keep the Mac awake.');
     expect(
       keepAwakeLine(state({ choice: 'sessions', holding: true, why: 'working', working: 2 })),
-    ).toBe('Keeping this Mac awake: 2 sessions working.');
+    ).toBe('Keeping the Mac awake: 2 sessions working.');
     expect(
       keepAwakeLine(state({ choice: 'both', holding: true, why: 'working', working: 1 })),
-    ).toBe('Keeping this Mac awake: 1 session working.');
+    ).toBe('Keeping the Mac awake: 1 session working.');
     expect(keepAwakeLine(state({ choice: 'remote', holding: true, why: 'remote' }))).toBe(
-      'Keeping this Mac awake: remote access is on.',
+      'Keeping the Mac awake: remote access is on.',
     );
     expect(keepAwakeLine(state({ choice: 'always', holding: true, why: 'always' }))).toBe(
-      'Keeping this Mac awake: always.',
+      'Keeping the Mac awake: always.',
     );
     expect(keepAwakeLine(state({ choice: 'always', why: 'battery', power: 'battery' }))).toBe(
       'Not holding: on battery.',

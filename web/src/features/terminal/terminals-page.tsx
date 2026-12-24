@@ -67,7 +67,7 @@ import {
   useOpenHosted,
   useWakeUpAction,
 } from '@/api/lifecycle';
-import { doingFrom, useNowData, useNowPoller } from '@/api/now';
+import { doingFrom, useNowData, useRunningPoller } from '@/api/now';
 import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
 import { switchBacking } from '@/api/sdk';
 import { useGroupWrites } from '@/api/session-groups';
@@ -111,6 +111,7 @@ import { PartBoundary } from '@/features/errors/error-host';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { IconPickerHost } from '@/features/icons/picker-host';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
+import { isPairedDevice } from '@/features/remote/caller';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { SessionSwitcher, type SwitcherCurrent } from '@/features/switcher/session-switcher';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
@@ -165,6 +166,7 @@ import { removalTargets } from '@/lib/remove-for-good';
 import { type CopyFormat, plainText } from '@/lib/reply-pieces';
 import { takeFocus } from '@/lib/return-focus';
 import { focusAfter } from '@/lib/row-menu';
+import { sessionCan } from '@/lib/session-can';
 import { groupChoices, innerKey, keysAround, moveGroup, newGroupName } from '@/lib/session-groups';
 import { kindOffer, noTerminal, paneOf, removeWords } from '@/lib/session-kind';
 import { LIST_VIEW_KEY, listShown } from '@/lib/session-switcher';
@@ -525,8 +527,10 @@ export function TerminalsPage({
     },
     query,
   );
-  // The Archived view's rows shown under the filter: what Remove for good offers to take.
-  const archivedShown = view.filters.quick === 'archived' ? sorted.filter(isArchived) : [];
+  // The Archived view's rows shown under the filter: what Remove for good offers to take, on the
+  // Mac only (src/server/mac-only.ts), so a paired device has none.
+  const archivedShown =
+    view.filters.quick === 'archived' && !isPairedDevice() ? sorted.filter(isArchived) : [];
   const { isUnseen, isNewBranch, markRead } = useSeen(list.data?.sessions, current);
   // The branches of a session fold under its row (lib/threads.ts).
   const threads: ThreadView = {
@@ -1076,6 +1080,8 @@ export function TerminalsPage({
   // The heavy slot: who holds it and who waits, in the bar and on their rows.
   const slot = useQuery({ ...slotQuery, enabled: list.data !== undefined });
   const look = current ? hostedLook(current) : null;
+  // Running elsewhere, the bar says what can be done with it here, as its row and its chat do.
+  const barCan = current ? sessionCan({ hosted: current, daemon }) : null;
   // Resumed by itself after a forced restart, maybe cut off in the middle of a turn.
   const restart = current ? restartWords(current) : null;
   // Brought over and never run here: no terminal to type in, so none to leave.
@@ -1097,7 +1103,7 @@ export function TerminalsPage({
   const panelOpen = activityShown && (docked ? activityOpen : sheetOpen);
   const setPanelOpen = (on: boolean) => (docked ? setActivityOpen(on) : setSheetOpen(on));
   // What each running session does now (its newest calls), for its row and the bar.
-  useNowPoller(sessions.some((s) => s.state === 'running'));
+  useRunningPoller(sessions.filter((s) => s.state === 'running'));
   const nowData = useNowData();
   const doingOf = (s: HostedSession) =>
     s.state === 'running' ? doingFrom(nowData, s.claudeSessionId) : null;
@@ -1467,13 +1473,14 @@ export function TerminalsPage({
                     comes and goes (a click that blurs the terminal lands where it was aimed). */}
                   <span
                     data-terminal-line=""
+                    title={barCan?.place === 'elsewhere' ? (barCan.type ?? undefined) : undefined}
                     className={cn(
                       // Its length asks for no room: the title's alone does (BarTitle).
                       'block h-4 truncate text-xs leading-4 contain-inline-size [&_kbd]:h-4 [&_kbd]:bg-fill',
                       look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
                     )}
                   >
-                    {`${look.label} · `}
+                    {`${barCan?.place === 'elsewhere' ? barCan.short : look.label} · `}
                     {focused && !screenless && kind.terminal ? (
                       <>
                         <span className="pointer-coarse:hidden">

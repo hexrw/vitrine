@@ -23,6 +23,7 @@ import { TERMINAL } from '@/lib/glossary-terminal';
 import { foldClass } from '@/lib/header';
 import { displayTitle, titleText } from '@/lib/names';
 import { keyHint } from '@/lib/row-menu';
+import { continueEntry } from '@/lib/session-can';
 import { noTerminal } from '@/lib/session-kind';
 import { todoPaletteEntries } from '@/lib/todo-menu';
 import { PageSkeleton } from '@/routes/root';
@@ -37,6 +38,7 @@ import { CopyResumeButton, PinButton, SessionMenu } from './session-actions';
 import { SessionRows } from './session-rows';
 import { useSessionTodo } from './session-todo';
 import { SessionViews, useHostedRecord, useOpenPane } from './session-views';
+import { useContinueHere, useSessionCan } from './use-continue-here';
 import { useExhibitKeys } from './use-exhibit-keys';
 
 /**
@@ -69,6 +71,9 @@ export function SessionPage({ id }: { id: string }) {
   // Copy resume's button folds into the page's menu on a narrow window (lib/header.ts).
   const resumeShows = useHeaderShows('copyResume');
   const phone = usePhoneLayout();
+  const { can, cost } = useSessionCan(data?.session ?? null, data?.liveWhere);
+  const here = continueEntry(can, cost);
+  const goOn = useContinueHere();
   useOfferActions(
     data
       ? {
@@ -90,6 +95,19 @@ export function SessionPage({ id }: { id: string }) {
                   disabled: view === 'terminal' ? noTerminal(hosted) : null,
                   run: () => openPane(view),
                 }))
+              : []),
+            // Not in Vitrine: Continue in Vitrine, as its menu has it, or why not now.
+            ...(here
+              ? [
+                  {
+                    id: here.id,
+                    label: here.label,
+                    hint: null,
+                    disabled: here.disabled ?? null,
+                    note: here.note ?? null,
+                    run: () => goOn.run(data.session),
+                  },
+                ]
               : []),
             // Its open items' actions, as their rows' menus name them, the item after the name.
             ...todoPaletteEntries(todo.items, todo.busy).map(({ item, entry, label }) => ({
@@ -163,6 +181,7 @@ export function SessionPage({ id }: { id: string }) {
             resume={!resumeShows}
             onRename={() => setRenaming(true)}
             carryOn={data.carryOns?.find((c) => c.state === 'held') ?? null}
+            liveWhere={data.liveWhere}
           />
         </>
       }
@@ -201,7 +220,8 @@ export function SessionPage({ id }: { id: string }) {
             {/* How Vitrine started it (its start options), under its folder. */}
             {hosted && <KindLine session={hosted} className="mt-3 px-1" />}
             {hosted && <StartOptionsLine options={hosted.startOptions} className="mt-3 px-1" />}
-            {/* Hosted, its terminal is the bar's Terminal view; otherwise where it runs, or Resume. */}
+            {/* Hosted, its terminal is the bar's Terminal view; otherwise where it runs, or
+                Continue in Vitrine. */}
             {!hosted && <SessionTerminal session={session} liveWhere={data.liveWhere} />}
             <ScheduledBlock
               selfControl={data.selfControl}
@@ -210,7 +230,7 @@ export function SessionPage({ id }: { id: string }) {
             />
           </>
         }
-        conversation={<ConversationSection session={session} />}
+        conversation={<ConversationSection session={session} liveWhere={data.liveWhere} />}
       />
     </PageFrame>
   );

@@ -249,6 +249,24 @@ test('a session opens on its overview with every row collapsed', async ({ page }
   await expect(main.getByRole('button', { name: having(CART_ITEMS.before) })).toHaveCount(0);
 });
 
+test('a video this browser cannot play says so and offers its file', async ({ page }) => {
+  // What Safari makes of some WebM files: an answer that is no video it knows.
+  await page.route('**/files/**', (route) =>
+    route.request().resourceType() === 'media'
+      ? route.fulfill({ contentType: 'video/webm', body: 'not a video' })
+      : route.fallback(),
+  );
+  await openSession(page, SESSIONS.cart.id);
+  const flow = await expand(page, 'Flow');
+  await flow.getByRole('button', { name: `Play: ${CART_ITEMS.video}` }).click();
+  const player = page.getByRole('dialog');
+  await expect(player.getByText('This video cannot be played here.')).toBeVisible();
+  const file = player.getByRole('link', { name: 'Download the video' });
+  await expect(file).toHaveAttribute('href', /^\/files\/.+\?download=1$/);
+  // The big Play goes: pressing it would do nothing.
+  await expect(player.getByRole('button', { name: `Play ${CART_ITEMS.video}` })).toHaveCount(0);
+});
+
 test('rows load their tiles; the lightbox opens and steps; a video plays', async ({ page }) => {
   await openSession(page, SESSIONS.cart.id);
 

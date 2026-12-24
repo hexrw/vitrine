@@ -248,3 +248,30 @@ describe('the rows’ colours, light and dark, with every accent', () => {
     expect(near).toEqual([]);
   });
 });
+
+describe('on a phone, a row says what can be done with its session', () => {
+  const line = (over: Partial<HostedSession>, phone = true) =>
+    rowLine(hosted(over), null, true, NOW, undefined, phone).text;
+
+  test('one that runs here needs no words of its own', () => {
+    for (const status of ['idle', 'busy', 'waiting'] as const) {
+      const over = { state: 'running', status } as const;
+      expect(line(over)).toBe(line(over, false));
+    }
+  });
+
+  test('asleep, archived and running elsewhere: what can be done, first', () => {
+    expect(line({})).toBe('Sleeping: a message wakes it · shop-coupon');
+    expect(line({ state: 'exited', exitReason: 'stopped', exitedAt: NOW })).toBe(
+      'Sleeping: a message wakes it · Stopped by you · just now · shop-coupon',
+    );
+    expect(line({ archivedAt: NOW - HOUR })).toBe('Archived: a message brings it back');
+    expect(line({ liveElsewhere: true })).toBe('Running elsewhere · read and answer here');
+    // At a desk the row keeps its words: the tooltip and the bar say the rest.
+    expect(line({ liveElsewhere: true }, false)).toBe('Running elsewhere: close it there first');
+  });
+
+  test('a wake waiting its turn says so instead', () => {
+    expect(line({ wakeAhead: 2 })).toBe(line({ wakeAhead: 2 }, false));
+  });
+});

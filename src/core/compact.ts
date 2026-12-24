@@ -29,7 +29,7 @@ import {
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { parse } from 'jsonc-parser';
-import { readState } from '../hooks/state.ts';
+import { readState, stateFile } from '../hooks/state.ts';
 import type { CompactHost } from './compact-store.ts';
 import type { Db } from './db.ts';
 import { getHosted, type HostedRow, lifecycleOf, TERMINAL_ENV } from './hosted.ts';
@@ -225,6 +225,10 @@ export function sessionWindow(
 }
 
 const FROM: readonly CompactPoint['from'][] = ['env', 'settings', 'default', 'off'];
+
+/** The file hookPoint reads for a session. */
+export const hookPointFile = (sessionId: string): string | null =>
+  stateFile(sessionId, 'compact.json');
 
 /** The point the session's hooks found last, when it is for this model. */
 function hookPoint(sessionId: string, model: string | null): CompactPoint | null {

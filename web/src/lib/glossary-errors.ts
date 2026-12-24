@@ -53,6 +53,9 @@ export const ERRORS = {
     offline: {
       title: 'Vitrine’s server is not answering',
       hint: 'This page tries again by itself once the server is back. If it stopped, start it with vitrine serve.',
+      /** The same on a paired device, whose reader has no terminal on the Mac at hand. */
+      hintOnDevice:
+        'This page tries again by itself once the server is back. The Mac may be asleep, or Vitrine stopped.',
     },
     stale: {
       title: 'This page was updated',

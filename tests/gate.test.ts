@@ -951,7 +951,10 @@ describe('the server with remote access on (test only)', () => {
     expect(stream.headers.get('content-type')).toStartWith('text/event-stream');
     const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
     const piece = await reader.read();
-    expect(new TextDecoder().decode(piece.value)).toContain(': connected');
+    const opening = new TextDecoder().decode(piece.value);
+    expect(opening).toContain(': connected');
+    // The heartbeat a device's page watches for reaches it at once and as it is.
+    expect(opening).toContain('event: beat\ndata: ');
     await reader.cancel();
   });
 

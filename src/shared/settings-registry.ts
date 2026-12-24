@@ -574,7 +574,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     type: 'boolean',
     label: 'System notifications',
     description:
-      'A notification from this computer when a session Vitrine runs needs you, or finishes a turn after working a while.',
+      'A notification on the Mac when a session Vitrine runs needs you, or finishes a turn after working a while.',
     default: true,
   },
   sessionSleepAfterHours: {

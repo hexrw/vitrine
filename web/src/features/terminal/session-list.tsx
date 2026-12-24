@@ -61,6 +61,7 @@ import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import type { PaneView } from '@/features/chat/pane-switch';
 import { openIconPicker } from '@/features/icons/picker-host';
 import { SessionInboxMark } from '@/features/inbox/inbox-mark';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { stamp } from '@/lib/format';
 import { GROUPS, LIFECYCLE, TERMINAL, THREADS } from '@/lib/glossary-terminal';
 import { automaticTitle, hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
@@ -982,9 +983,10 @@ function Row({
     transform: CSS.Translate.toString(sortable.transform),
     transition: sortable.transition,
   };
+  const phone = usePhoneLayout();
   // While it works, line 2 says what it does now; what it waits on comes first when it needs you.
   const busy = look.needsYou ? null : doing;
-  const line = rowLine(session, busy, byProject, now, limits);
+  const line = rowLine(session, busy, byProject, now, limits, phone);
   const shade = rowShade(session);
   // The whole title on hover, with the pull request the row no longer shows.
   const pr = session.pullRequest;

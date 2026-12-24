@@ -66,6 +66,7 @@ import { attachFile, attachmentUrl, dropAttachment, readDraft } from '@/api/chat
 import { SheetEntries, SheetMenu } from '@/components/sheet-menu';
 import { SkipToBox } from '@/components/skip-links';
 import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useColdConfirm } from '@/features/chat/cold-confirm';
@@ -149,6 +150,8 @@ interface Attached {
   /** A picture of an image, while it waits to be sent. */
   preview: string | null;
   state: 'adding' | 'ready' | 'failed';
+  /** The share sent while it is added, in whole percent. */
+  sent?: number;
   error?: string;
   /** The file of an upload that failed on the way, kept for Try again. */
   again?: File;
@@ -234,7 +237,7 @@ const revoke = (preview: string | null) => {
   if (preview?.startsWith('blob:')) URL.revokeObjectURL(preview);
 };
 
-/** A file above the box: its picture or mark, its name and size, Try again if it failed, Remove. */
+/** A file above the box: its picture or mark, its name and size, the share sent, Try again if it failed, Remove. */
 function AttachedChip({
   file,
   onRemove,
@@ -247,6 +250,8 @@ function AttachedChip({
   className?: string;
 }) {
   const failed = file.state === 'failed';
+  const adding = file.state === 'adding';
+  const sent = file.sent ?? 0;
   return (
     <li
       data-attached={file.state}
@@ -264,10 +269,22 @@ function AttachedChip({
       <span className="grid min-w-0 leading-tight">
         <span className="truncate font-medium">{file.original}</span>
         <span className={cn('truncate', failed ? 'text-destructive' : 'text-muted-foreground')}>
-          {failed ? `${A.failed}: ${file.error ?? ''}` : sizeWords(file.bytes)}
+          {failed
+            ? `${A.failed}: ${file.error ?? ''}`
+            : adding
+              ? A.share(sent, sizeWords(file.bytes))
+              : sizeWords(file.bytes)}
         </span>
+        {adding && (
+          <Progress
+            value={sent}
+            aria-label={A.sending(file.original)}
+            aria-valuenow={sent}
+            aria-valuetext={A.share(sent, sizeWords(file.bytes))}
+            className="mt-0.5 h-0.5"
+          />
+        )}
       </span>
-      {file.state === 'adding' && <Spinner className="size-3 shrink-0" aria-label={A.adding} />}
       {file.again && (
         <Button
           variant="outline"
@@ -428,7 +445,8 @@ export function PromptBox({
   ) => {
     const stop = new AbortController();
     uploads.current.set(key, stop);
-    attachFile(to, file, stop.signal).then(
+    const percent = (sent: number) => changeFile(key, { sent });
+    attachFile(to, file, stop.signal, percent).then(
       (kept) => {
         // Removed just as its answer came: the server keeps nothing of it.
         if (!uploads.current.delete(key)) {
@@ -494,7 +512,7 @@ export function PromptBox({
     if (refusal) changeFile(chip.key, { error: refusal });
     else {
       if (goesAsImage(file.type)) images?.push(file.size);
-      changeFile(chip.key, { state: 'adding', error: undefined, again: undefined });
+      changeFile(chip.key, { state: 'adding', sent: 0, error: undefined, again: undefined });
       upload(hostedId, chip, file, images);
     }
     own.current?.focus();
@@ -739,10 +757,12 @@ export function PromptBox({
       : null,
   );
 
-  if (state === 'not-hosted' || state === 'no-daemon') {
+  // Not in Vitrine: the chat says why in the box's place (features/chat/cannot-type.tsx).
+  if (state === 'not-hosted') return null;
+  if (state === 'no-daemon') {
     return (
       <p role="status" className="px-1 text-muted-foreground text-xs leading-5">
-        {state === 'not-hosted' ? BOX.notHosted : BOX.noDaemon}
+        {BOX.noDaemon}
       </p>
     );
   }

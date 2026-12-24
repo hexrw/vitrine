@@ -69,6 +69,7 @@ import {
   hookSecret,
 } from '../hooks/chat-hooks.ts';
 import { editSettingsFile, SettingsError } from '../hooks/settings.ts';
+import { HEARTBEAT_MS, heartbeat } from '../shared/heartbeat.ts';
 import type {
   ChatAnswer,
   ChatAnswerResponse,
@@ -102,7 +103,6 @@ const EVENT = /^[A-Za-z]{1,40}$/;
 /** A hook's body at most (a PermissionRequest for a Write carries the file's text). */
 export const HOOK_BODY_MAX = 4 << 20;
 export const PROMPT_MAX = 100_000;
-const HEARTBEAT_MS = 25_000;
 
 /**
  * What a session run through the Agent SDK says there already: its hooks fire all the same, but
@@ -373,7 +373,7 @@ export function chatRoutes(
         };
         const push = (state: unknown) => send(`event: live\ndata: ${JSON.stringify(state)}\n\n`);
         const unsubscribe = live.subscribe(id, push);
-        const beat = setInterval(() => send(': ping\n\n'), HEARTBEAT_MS);
+        const beat = setInterval(() => send(heartbeat()), HEARTBEAT_MS);
         stop = () => {
           if (!open) return;
           open = false;
@@ -386,7 +386,7 @@ export function chatRoutes(
             controller.close();
           } catch {}
         });
-        send('retry: 2000\n\n');
+        send(`retry: 2000\n\n${heartbeat()}`);
         push(live.state(id));
       },
       cancel() {

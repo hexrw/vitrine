@@ -969,3 +969,13 @@ export const newId = (): string => Bun.randomUUIDv7();
 export function dataVersion(db: Db): number {
   return (db.sqlite.query('PRAGMA data_version').get() as { data_version: number }).data_version;
 }
+
+/**
+ * Changes whenever anything is written to the database: by another connection (dataVersion, which
+ * leaves out this connection's own commits) or by this one, whose changed rows SQLite counts. A
+ * write that is rolled back moves it too. Costs two reads of a counter, no table.
+ */
+export function storeVersion(db: Db): string {
+  const { own } = db.sqlite.query('SELECT total_changes() AS own').get() as { own: number };
+  return `${dataVersion(db)}:${own}`;
+}

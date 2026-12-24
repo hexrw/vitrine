@@ -6,7 +6,7 @@
 // Long conversations stay smooth: a window of rows is drawn (anchored on a row's key, so pages read
 // from further back slip in above without moving it), and more come in as the top is reached.
 // The view follows the end while it is there.
-import type { ChatRequest, HostedSession, SdkQueued } from '@shared/types';
+import type { ChatRequest, HostedSession, LiveWhere, SdkQueued, Session } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, Hourglass, SquareTerminal, Target } from 'lucide-react';
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -70,6 +70,7 @@ import { commandOf, FROM_HERE_MS, screenNotice } from '@/lib/screen-notice';
 import { InFlight, newSendId, promptSendKey } from '@/lib/send-once';
 import { asleepLine, kindOffer } from '@/lib/session-kind';
 import { cn } from '@/lib/utils';
+import { CannotType } from './cannot-type';
 import { ChatFind } from './chat-find';
 import { ItemRow, SentBubble, SystemLine } from './chat-items';
 import { ChatQuestions } from './chat-questions';
@@ -114,6 +115,9 @@ export interface ChatViewProps {
    * page calls; null when it is not archived or the page offers none.
    */
   bringBack?: (() => void) | null;
+  /** The Claude session and where it runs, on its own page: what is said when it is not hosted. */
+  session?: Session | null;
+  liveWhere?: LiveWhere | null;
   className?: string;
 }
 
@@ -154,6 +158,8 @@ export default function ChatView({
   onTerminal,
   find = 0,
   bringBack = null,
+  session = null,
+  liveWhere = null,
   className,
 }: ChatViewProps) {
   const client = useQueryClient();
@@ -904,6 +910,9 @@ export default function ChatView({
                   : []),
               ]}
             />
+          )}
+          {state === 'not-hosted' && (
+            <CannotType hosted={hosted} session={session} liveWhere={liveWhere} />
           )}
           <PromptBox
             // Its draft is the hosted session's (read as it is drawn).

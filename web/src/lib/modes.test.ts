@@ -39,10 +39,11 @@ import {
   shows,
   startIn,
 } from './modes';
-import { moreEntries } from './phone';
+import { isPhoneLayout, moreEntries } from './phone';
 import { preparedMenu } from './prepared-prompts';
 import type { MenuEntry } from './row-menu';
 import { savedMenu } from './saved-prompts';
+import { sessionCan } from './session-can';
 import {
   barMenu,
   choiceMenu,
@@ -202,6 +203,17 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
     ),
     ...pageMenu({ archived: true, prUrl: null }, { rename: false, resume: false }),
     ...pageMenu({ archived: false, prUrl: null }, { rename: false, resume: false, carryOn: true }),
+    // Continue in Vitrine: an ended session that is not in Vitrine.
+    ...pageMenu(
+      { archived: false, prUrl: null },
+      {
+        rename: false,
+        resume: false,
+        can: sessionCan({
+          session: { status: 'ended', cwd: '/Users/me/Work/shop', host: null, archived: false },
+        }),
+      },
+    ),
   ]),
   todo: (['open', 'closed'] as const).flatMap((view) =>
     withSubs(
@@ -519,6 +531,14 @@ describe('on a paired device', () => {
     expect(pageShows('/vault', ctx)).toBe(false);
     const listed = moreEntries(ctx, { master: true, helper: true });
     expect(listed.some((e) => e.kind === 'page' && e.page === 'vault')).toBe(false);
+  });
+  test('the desk’s layout on a paired laptop changes nothing of what it may do', () => {
+    // The layout asks the screen and the pointer alone; the vault stays out of its column.
+    expect(isPhoneLayout({ coarse: false, width: 1440, short: 900 })).toBe(false);
+    const ctx = modeContext(modeOf({ setting: true, own: null, phone: true }), true, true);
+    expect(ctx).toEqual({ mode: 'simple', vault: false });
+    expect(columnShows('vault', ctx)).toBe(false);
+    expect(columnShows('board', ctx)).toBe(false);
   });
   test('at the Mac the simple mode lists it while it is on', () => {
     expect(columnShows('vault', modeContext('simple', true, false))).toBe(true);

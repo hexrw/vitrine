@@ -6,7 +6,7 @@ order: 850
 keywords: [paired device, phone, what works, only on the mac, limits, simple view, phone features, mobile]
 ---
 
-A paired device works on your sessions as if it sat at the Mac, with your rights there. It shows the simple view always, in the phone layout ([Vitrine on a phone](vitrine-on-a-phone.md)).
+A paired device works on your sessions as if it sat at the Mac, with your rights there. It shows the simple view always. A phone has its own layout ([Vitrine on a phone](vitrine-on-a-phone.md)); a paired computer has the same one as the Mac.
 
 ## It can
 

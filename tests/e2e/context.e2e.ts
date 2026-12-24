@@ -14,6 +14,7 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 const MIN = 60_000;
 const encode = (cwd: string) => cwd.replace(/[^A-Za-z0-9-]/g, '-');
@@ -162,7 +163,7 @@ test('two-line rows: the title alone, the state in words, the context, no pull r
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
   // A pull request on the big one's row, as the list would carry it from the board.
   await page.route('**/api/hosted-sessions', async (route) => {
-    const res = await route.fetch();
+    const res = await wholeAnswer(route);
     const body = (await res.json()) as HostedSessionsResponse;
     for (const one of body.sessions) {
       if (one.title !== SESSIONS.big.title) continue;

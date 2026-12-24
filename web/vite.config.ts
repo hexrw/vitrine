@@ -165,7 +165,16 @@ export default defineConfig({
         codeSplitting: {
           // Everything the entry imports statically goes into one chunk: the first load stays two
           // files whatever later pages share with it, and gzips as one.
-          groups: [{ name: 'first-load', tags: ['$initial'] }],
+          groups: [
+            { name: 'first-load', tags: ['$initial'] },
+            // What several later pages share, in one file too: an icon, a part of a dialog or a
+            // page's words would each be a request of its own, most of them under 1 kB.
+            {
+              name: 'shared',
+              test: /[\\/](node_modules[\\/](lucide-react|@radix-ui|radix-ui|@floating-ui)|web[\\/]src[\\/](components|lib|api|hooks))[\\/]/,
+              minShareCount: 2,
+            },
+          ],
         },
       },
     },

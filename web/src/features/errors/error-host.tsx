@@ -7,6 +7,7 @@ import type { ErrorComponentProps } from '@tanstack/react-router';
 import { Component, type ErrorInfo, type ReactNode, useEffect, useSyncExternalStore } from 'react';
 import { Wordmark } from '@/components/brand';
 import { Button } from '@/components/ui/button';
+import { isPairedDevice } from '@/features/remote/caller';
 import { PLAIN_ERROR } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
 
@@ -151,7 +152,9 @@ function PlainError(): ReactNode {
       <div role="alert" className="grid max-w-md justify-items-center gap-3">
         <Wordmark />
         <h1 className="mt-4 font-semibold text-[1.375rem] leading-7">{PLAIN_ERROR.title}</h1>
-        <p className="text-muted-foreground">{PLAIN_ERROR.hint}</p>
+        <p className="text-muted-foreground">
+          {isPairedDevice() ? PLAIN_ERROR.hintOnDevice : PLAIN_ERROR.hint}
+        </p>
         <Button className="mt-3" onClick={() => window.location.reload()}>
           {PLAIN_ERROR.reload}
         </Button>

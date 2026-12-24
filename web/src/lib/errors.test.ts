@@ -105,6 +105,11 @@ describe('the full page', () => {
     expect(title(apiError(500, 'internal error'))).toBe('Vitrine’s server ran into a problem');
     expect(title(apiError(400, 'bad id'))).toBe('The server turned this page down');
     expect(describeError(apiError(400, 'bad id'), ctx()).hint).toBe('It said: bad id.');
+    // The server away: a command at the Mac, nothing to type on a paired device.
+    expect(describeError(apiError(0, null), ctx()).hint).toContain('vitrine serve');
+    const onDevice = describeError(apiError(0, null), ctx({ away: true })).hint;
+    expect(onDevice).not.toContain('vitrine serve');
+    expect(onDevice).toContain('The Mac may be asleep');
     expect(
       describeError(apiError(500, 'internal error', { errorId: '3f9a1c2b' }), ctx()).hint,
     ).toBe(

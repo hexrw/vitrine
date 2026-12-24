@@ -7,6 +7,7 @@
 import type { QuestionAttachment } from '@shared/types';
 import { FileText } from 'lucide-react';
 import { useId, useState } from 'react';
+import { CannotPlay } from '@/components/cannot-play';
 import { OutLink } from '@/components/out-link';
 import { Button } from '@/components/ui/button';
 import {
@@ -106,6 +107,23 @@ function Picture({ d }: { d: Extract<Drawable, { kind: 'image' }> }) {
   );
 }
 
+function Video({ d }: { d: Extract<Drawable, { kind: 'video' }> }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <CannotPlay file={d.file} className="rounded-lg border px-3 py-2" />;
+  return (
+    // biome-ignore lint/a11y/useMediaCaption: a session's recording has no captions
+    <video
+      src={d.src}
+      poster={d.poster ?? undefined}
+      controls
+      preload="metadata"
+      aria-label={d.title ?? QUESTION_CARD.video}
+      onError={() => setFailed(true)}
+      className="block max-h-80 w-auto max-w-full rounded-lg border"
+    />
+  );
+}
+
 function Attachment({ a }: { a: QuestionAttachment }) {
   const d = drawable(a);
   switch (d.kind) {
@@ -114,15 +132,7 @@ function Attachment({ a }: { a: QuestionAttachment }) {
     case 'video':
       return (
         <figure className="m-0 grid min-w-0 justify-items-start gap-1">
-          {/* biome-ignore lint/a11y/useMediaCaption: a session's recording has no captions */}
-          <video
-            src={d.src}
-            poster={d.poster ?? undefined}
-            controls
-            preload="metadata"
-            aria-label={d.title ?? QUESTION_CARD.video}
-            className="block max-h-80 w-auto max-w-full rounded-lg border"
-          />
+          <Video d={d} />
           <Caption title={d.title} />
         </figure>
       );

@@ -6,6 +6,7 @@ import { ARCHIVED, PIN } from './glossary';
 import { ROW_MENU } from './glossary-menus';
 import { TERMINAL } from './glossary-terminal';
 import type { MenuEntry } from './row-menu';
+import { continueEntry, type SessionCan } from './session-can';
 
 export type CardAction =
   | 'open'
@@ -13,6 +14,7 @@ export type CardAction =
   | 'openInSessions'
   | 'project'
   | 'answer'
+  | 'continueHere'
   | 'pin'
   | 'markRead'
   | 'archive'
@@ -24,11 +26,17 @@ export type CardAction =
 export interface CardMenuContext {
   /** The Sessions page's record of the session, when Vitrine runs it. */
   hostedId: string | null;
+  /** What can be done with it (session-can.ts), once known, and what continuing it here costs. */
+  can?: SessionCan | null;
+  cost?: string | null;
+  /** This page is a paired device's: what is of use on the Mac only is named so. */
+  away?: boolean;
 }
 
 /** The card's menu: open and view, what it waits on, organise, copy. Nothing on it deletes. */
 export function cardMenu(entry: BoardEntry, ctx: CardMenuContext): MenuEntry<CardAction>[] {
   const session = entry.kind === 'session' ? entry.session : null;
+  const copyWords = ctx.away ? ROW_MENU.onMac : ROW_MENU;
   const entries: (MenuEntry<CardAction> | null)[] = [
     { id: 'open', label: ROW_MENU.open, group: 'open', shortcut: 'board.open' },
     { id: 'openTab', label: ROW_MENU.openTab, group: 'open' },
@@ -40,6 +48,7 @@ export function cardMenu(entry: BoardEntry, ctx: CardMenuContext): MenuEntry<Car
       : entry.status === 'waiting'
         ? { id: 'answer', label: ROW_MENU.answer, group: 'answer', note: ROW_MENU.answerOnPage }
         : null,
+    continueEntry(ctx.can, ctx.cost),
     {
       id: 'pin',
       label: entry.pinned ? PIN.unpin : PIN.pin,
@@ -56,8 +65,8 @@ export function cardMenu(entry: BoardEntry, ctx: CardMenuContext): MenuEntry<Car
       shortcut: 'board.hide',
     },
     session ? { id: 'copyId', label: ROW_MENU.copyId, group: 'copy' } : null,
-    session ? { id: 'copyResume', label: ROW_MENU.copyResume, group: 'copy' } : null,
-    session?.cwd ? { id: 'copyPath', label: ROW_MENU.copyPath, group: 'copy' } : null,
+    session ? { id: 'copyResume', label: copyWords.copyResume, group: 'copy' } : null,
+    session?.cwd ? { id: 'copyPath', label: copyWords.copyPath, group: 'copy' } : null,
     entry.kind === 'ticket' ? { id: 'copyKey', label: ROW_MENU.copyKey, group: 'copy' } : null,
   ];
   return entries.filter((e): e is MenuEntry<CardAction> => e !== null);

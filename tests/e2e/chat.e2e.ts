@@ -28,6 +28,7 @@ import type {
   SkillSummary,
   SkillsResponse,
 } from '../../src/shared/types.ts';
+import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { SESSIONS } from './fixture.ts';
 import { pillOnChosen } from './segmented.ts';
 
@@ -1803,6 +1804,74 @@ test('an upload that fails offers Try again; Remove stops one that is still goin
   } finally {
     await hosted.remove();
   }
+});
+
+test('an upload on a slow line shows the share sent', async ({ page }) => {
+  test.setTimeout(90_000);
+  const hosted = await hostedWith(page, 'Millet', (base) => commands(base, 'millet', 2));
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const attached = chat.getByRole('list', { name: 'Attached to this message' });
+    // 8 MB at 400 kB a second: about twenty seconds, long enough to look at it.
+    const cdp = await page.context().newCDPSession(page);
+    const line = (uploadThroughput: number) =>
+      cdp.send('Network.emulateNetworkConditions', {
+        offline: false,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput,
+      });
+    await cdp.send('Network.enable');
+    await line(400_000);
+    const chooser = page.waitForEvent('filechooser');
+    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await (await chooser).setFiles([
+      { name: 'long.md', mimeType: 'text/markdown', buffer: Buffer.alloc(8 * 1024 * 1024, 'a') },
+    ]);
+    const bar = attached.getByRole('progressbar', { name: 'Attaching long.md' });
+    await expect(bar).toHaveAttribute('aria-valuetext', /^[1-9]\d?% of 8\.0 MB$/);
+    await expect(attached).toContainText('% of 8.0 MB');
+    // The line is quick again: it arrives, and the bar goes.
+    await line(-1);
+    await expect(attached.locator('[data-attached="ready"]')).toHaveCount(1, { timeout: 40_000 });
+    await expect(bar).toHaveCount(0);
+    await expect(attached).toContainText('8.0 MB');
+  } finally {
+    await hosted.remove();
+  }
+});
+
+test.describe('a paired device in another zone than the Mac', () => {
+  test.use({ timezoneId: 'Asia/Tokyo', locale: 'en-US' });
+
+  test('a wake-up’s times are written in the reader’s zone', async ({ page, baseURL }) => {
+    test.setTimeout(60_000);
+    const hosted = await hostedWith(page, 'Teff', (base) =>
+      line({
+        ...base,
+        type: 'user',
+        uuid: 'teff-wake',
+        // 14:00:05 in Prague, the Mac's zone here; 22:00:05 in Tokyo.
+        timestamp: '2026-12-17T13:00:05.000Z',
+        message: {
+          role: 'user',
+          content:
+            '[Vitrine wake-up w-3f2a9c1d · asked by this session at 12:02 · due 14:00] Check the deploy',
+        },
+      }),
+    );
+    try {
+      await asDevice(page, baseURL, 'Europe/Prague');
+      await page.goto(`${DEVICE_ORIGIN}/sessions/${hosted.session.id}?pane=chat`);
+      const wakeUp = page.locator('[data-chat-wake-up]');
+      await expect(wakeUp).toContainText('Check the deploy');
+      await expect(wakeUp).toContainText(/asked for at (08:02\sPM|20:02), due (10:00\sPM|22:00)/);
+    } finally {
+      await hosted.remove();
+    }
+  });
 });
 
 test('a draft stays: its text, caret and files kept per session through Terminal, another session, the sidebar hidden and a reload; gone once sent or cleared', async ({
