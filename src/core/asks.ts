@@ -27,8 +27,12 @@ const STALE_MS = 60_000;
 
 export const NO_QUESTION = 'Type a question first.';
 export const QUESTION_TOO_LONG = `A question may have at most ${QUESTION_CHARS.toLocaleString('en-US')} characters.`;
-/** Claude Code would run it, and what a command runs meets no guard. */
-export const NO_COMMAND = 'A question cannot be a command: write it without the / it starts with.';
+/**
+ * Claude Code would take it for a command, and what a command runs meets no guard. A nested skill's
+ * name holds a slash too (/apps/web:deploy), so no path is told from a command here.
+ */
+export const NO_COMMAND =
+  'A question cannot start with /, as a command does: put a word before it.';
 export const ASKED_ALREADY =
   'This session is being asked something already: wait for the answer, or stop it.';
 export const TOO_MANY_ASKS =

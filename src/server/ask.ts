@@ -113,7 +113,7 @@ export function startAsk(
   const question = asked.question.trim();
   if (!question) throw new HostedError(NO_QUESTION, 400);
   if (question.length > QUESTION_CHARS) throw new HostedError(QUESTION_TOO_LONG, 400);
-  if (/^\/[^\s/]+(\s|$)/.test(question)) throw new HostedError(NO_COMMAND, 400);
+  if (question.startsWith('/')) throw new HostedError(NO_COMMAND, 400);
   const { claudeId, cwd } = askedSession(db, asked.ref);
   const path = locateTranscript(claudeId, cwd);
   if (!path) throw new HostedError(ASK_TRANSCRIPT_GONE, 409);

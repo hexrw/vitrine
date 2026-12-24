@@ -34,7 +34,7 @@ The copy may read, search and list files, and nothing else. It cannot run a comm
 - "This session is being asked something already": one question at a time for each session, and two at once on the Mac.
 - "No answer within 5 minutes": it was ended. Ask something narrower.
 - "This session cannot be asked: its transcript is gone from this machine": Claude Code has deleted the conversation.
-- "A question cannot be a command": a question that starts with a slash command is not asked, as that would run it.
+- "A question cannot start with /": Claude Code would take it for a command and run it. Put a word before it, also before a path.
 - "Not asked: this machine’s managed Claude Code settings turn off the hook": your organization's settings allow only its own hooks, and without Vitrine's the copy could change things.
 - **Ask** is grey until the session's conversation is known.
 

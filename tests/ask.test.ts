@@ -451,12 +451,12 @@ describe('asking', () => {
   test('refused in words before anything runs', async () => {
     const s = session();
     expect(await ask(s.id, '   ')).toMatchObject({ status: 400, body: { error: NO_QUESTION } });
-    // A command would run, and its own shell lines meet no guard; a path is no command.
-    expect(await ask(s.id, '/deploy now')).toMatchObject({
-      status: 400,
-      body: { error: NO_COMMAND },
-    });
-    expect((await ask(s.id, '/Users/me/shop/cart.ts: what is it for?')).status).toBe(202);
+    // A command would run, and its own shell lines meet no guard. A nested skill's name holds a
+    // slash, as a path does: neither goes in first, and a path after a word does.
+    for (const command of ['/deploy now', ' /apps/web:deploy', '/shop/cart.ts: what is it for?']) {
+      expect(await ask(s.id, command)).toMatchObject({ status: 400, body: { error: NO_COMMAND } });
+    }
+    expect((await ask(s.id, 'What is /shop/cart.ts for?')).status).toBe(202);
     await answered(s.id);
     db.sqlite.exec('DELETE FROM session_asks');
     expect((await ask('no-such-session', 'What?')).status).toBe(404);
