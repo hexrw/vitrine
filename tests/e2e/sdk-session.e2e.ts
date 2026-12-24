@@ -6,7 +6,15 @@
 // opening it wakes nothing; its mark in the list. No terminal anywhere, and no terminal socket.
 // Then, each on a session of its own: the header's mode and model, the / menu, an image in a
 // message, the ways to the other kind.
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type {
@@ -38,9 +46,9 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
   const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
   if (!shop) throw new Error('no folder for shop');
   const root = dirname(dirname(shop));
-  const made = join(root, 'sdk-notes');
-  mkdirSync(made, { recursive: true });
-  const folder = realpathSync(made);
+  // A folder no earlier run used: once a session ran in it, it is a project, and the dialog opens
+  // on that project instead of on Another folder.
+  const folder = realpathSync(mkdtempSync(join(root, 'sdk-notes-')));
   // Where Claude Code keeps which folders it was told to trust.
   const trustFile = join(root, 'claude', '.claude.json');
   const before = existsSync(trustFile) ? readFileSync(trustFile, 'utf8') : null;

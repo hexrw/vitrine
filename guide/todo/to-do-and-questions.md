@@ -23,7 +23,7 @@ The **To do** page (G I, the count beside it in the sidebar: what Claude Code as
    - **Answer** while the session's cache is still warm: it goes at once.
    - Once the cache has expired: **Send with the next prompt** (it waits for the next time you prompt the session, at no extra cost) or **Send now and wake** (it shows what that will read again).
 
-An answer kept for the next prompt shows on To do, the session's page, its row and its terminal bar, with **Send now**, **Edit** and **Withdraw**.
+An answer kept for the next prompt shows on To do, the session's page, its row and its terminal bar, with **Send now**, **Edit** and **Withdraw**. When more than one waits, To do shows them as one line above the items; press it to list them.
 
 ## Close an action item
 

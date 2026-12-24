@@ -268,7 +268,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     type: 'choice',
     label: 'Chat width',
     description:
-      'How wide a session’s chat may grow. Its text keeps a comfortable line length; code, output, diffs and tables use the width. It never grows past its pane: on the Sessions page the list takes room beside it, and Hide the list (L) gives the chat that room.',
+      'How wide a session’s chat may grow. Its text keeps a comfortable line length; code, output, diffs and tables use the width. It never grows past its pane: on the Sessions page the sidebar takes room beside it, and Hide the sidebar (L) gives the chat that room.',
     default: 'wide',
     options: [
       { value: 'narrow', label: 'Narrow' },
@@ -778,7 +778,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     type: 'number',
     label: 'Archive when untouched for',
     description:
-      'A session nobody has worked in, prompted or opened for this many days is archived, unless it has an open question or action item for you. Opening it brings it back. 0: never.',
+      'A session nobody has worked in, prompted or opened for this many days is archived, unless it has an open question or action item for you. Opening it leaves it archived; Bring back, or a prompt sent to it, brings it back. 0: never.',
     default: 30,
     min: 0,
     max: 3650,

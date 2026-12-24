@@ -26,6 +26,7 @@ import { Source, sessionLabel, TodoRow } from '@/features/todo/todo-row';
 import { focusNextTodo, useTodoChange, useTodoRun } from '@/features/todo/todo-run';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { boardTally, STATUS_LABEL } from '@/lib/board';
 import { fileUrl } from '@/lib/files';
 import { ago, stamp } from '@/lib/format';
@@ -53,6 +54,7 @@ import { pageShows } from '@/lib/modes';
 import { displayTitle } from '@/lib/names';
 import { needsYou } from '@/lib/needs-you';
 import { cn } from '@/lib/utils';
+import { looking } from './looking';
 import { useHomeMark } from './use-seen';
 
 /**
@@ -66,8 +68,9 @@ const LINE_KEYS = oneTabStop({ items: LINES, keepTab: LINES });
 const NOW_KEYS = oneTabStop({ items: '[data-home-now]', keepTab: '[data-home-now]' });
 const TILE_KEYS = oneTabStop({ items: '[data-home-tile]', keepTab: '[data-home-tile]' });
 
-// Leaving the pane moves the mark: the write waits a moment, so a pane that comes straight back
-// (React's development check mounts it twice) cancels it. A reload runs no cleanup and keeps it.
+// Leaving the pane moves the mark, while the person looks at the page (lib/looking.ts): one that only
+// loaded and went on by itself moves nothing. The write waits a moment, so a pane that comes straight
+// back (React's development check mounts it twice) cancels it. A reload runs no cleanup and keeps it.
 let leaving: number | undefined;
 
 /**
@@ -77,14 +80,17 @@ let leaving: number | undefined;
  */
 function useSeenMark(): { seen: number | null; known: boolean; markAll: () => void } {
   const { home, known } = useHomeMark();
+  const phone = usePhoneLayout();
   const [seen, setSeen] = useState<number | null | undefined>(() => (known ? home : undefined));
   if (seen === undefined && known) setSeen(home);
   useEffect(() => {
     window.clearTimeout(leaving);
+    // On a phone the page is the list: the pane is there and not on screen, so nobody saw it.
+    if (phone) return;
     return () => {
-      leaving = window.setTimeout(() => markHome(Date.now()), 0);
+      if (looking.looks()) leaving = window.setTimeout(() => markHome(Date.now()), 0);
     };
-  }, []);
+  }, [phone]);
   const markAll = () => {
     const now = Date.now();
     markHome(now);

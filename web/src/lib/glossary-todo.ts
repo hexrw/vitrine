@@ -127,6 +127,9 @@ export const ANSWER = {
   archivedSend: 'This session is archived: sending now brings it back.',
   waiting: (n: number) =>
     `${n} ${n === 1 ? 'answer' : 'answers'} waiting to be sent with the next prompt`,
+  /** To do's one line for several of them; it opens to their rows. */
+  waitingFold: (n: number) =>
+    `${n} ${n === 1 ? 'answer waits' : 'answers wait'} to go with the next prompt`,
   waitingShort: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'} waiting`,
   /** Answers waiting for a session that is gone (TodoResponse.waitingGone): apart, not open. */
   left: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'} left for sessions that are gone`,

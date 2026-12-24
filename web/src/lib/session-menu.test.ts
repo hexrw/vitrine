@@ -850,7 +850,7 @@ describe('the session page’s menu (/s/$id)', () => {
     expect(ids(undefined, { archived: false, prUrl: 'javascript:alert(1)' })).not.toContain(
       'openPr',
     );
-    // Opening an archived session's page brings it back: Remove for good lives on the lists.
+    // An archived session's page offers Bring back: Remove for good lives on the lists.
     expect(ids(undefined, { archived: true, prUrl: null }).at(-1)).toBe('bringBack');
     expect(ids(undefined, { archived: true, prUrl: null })).not.toContain('removeForGood');
   });
