@@ -90,7 +90,7 @@ interface Parent {
   working: boolean;
 }
 
-const isDir = (path: string): boolean => {
+export const isDir = (path: string): boolean => {
   try {
     return statSync(path).isDirectory();
   } catch {
@@ -102,7 +102,7 @@ const inTurn = (status: string | null | undefined): boolean =>
   status === 'busy' || status === 'waiting';
 
 /** The hosted record a reference names; null when none does but the store knows the session. */
-function hostedOf(db: Db, ref: string): HostedRow | null {
+export function hostedOf(db: Db, ref: string): HostedRow | null {
   try {
     return findHosted(db, ref);
   } catch (error) {

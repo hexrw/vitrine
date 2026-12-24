@@ -424,8 +424,23 @@ describe('what the simple mode shows', () => {
       'leaveGroup',
       'compact',
       'autoAccept',
+      'ask',
     ])
       expect(simple).not.toContain(id);
+    // Ask is Advanced mode's, and a phone's and a paired device's, which are always simple.
+    for (const [paired, phone] of [
+      [true, false],
+      [false, true],
+    ] as const) {
+      const there = withSubs(
+        menuIn(entries, 'session', modeContext('simple', true, paired, phone)),
+      );
+      expect(there).toContain('ask');
+      expect(there).not.toContain('compact');
+    }
+    expect(withSubs(menuIn(entries, 'session', modeContext('simple', true, false)))).not.toContain(
+      'ask',
+    );
     expect(simple).toContain('rename');
     expect(menuIn(entries, 'session', ADVANCED)).toEqual(entries);
     expect(MENUS.session.carryOn).toBe('both');

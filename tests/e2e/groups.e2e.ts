@@ -392,6 +392,66 @@ test('Branch: from the row’s menu the copy opens under its session; from a mes
   }
 });
 
+test('Ask: a side panel answers from a copy, is stopped, and keeps what was asked before', async ({
+  page,
+}) => {
+  const HEAD = 'Asked about the checkout';
+  const thread = await startThread(page, 'e2e7a5c1', HEAD, []);
+  const panel = page.locator('[data-ask-panel]');
+  const open = async () => {
+    await row(page, HEAD).locator('[data-session-link]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Ask', exact: true }).click();
+    await expect(panel.getByRole('heading', { name: `Ask “${HEAD}”` })).toBeVisible();
+  };
+  const question = panel.getByLabel('Question');
+  const send = panel.getByRole('button', { name: 'Ask', exact: true });
+  try {
+    await page.goto('/sessions');
+    await expect(row(page, HEAD)).toBeVisible({ timeout: 30_000 });
+
+    await test.step('the answer is rendered, with its cost; the session stays as it was', async () => {
+      await open();
+      await expect(panel).toContainText('nothing is written to it');
+      await expect(panel).toContainText('At most $1.00.');
+      await expect(question).toBeFocused();
+      await expect(send).toBeDisabled();
+      await question.fill('What is left to do?');
+      await send.click();
+      const answer = panel.locator('[data-ask="answered"]');
+      await expect(answer.locator('strong')).toHaveText('discount', { timeout: 15_000 });
+      await expect(answer.locator('[data-ask-spent]')).toContainText(
+        '$0.02 at list price · read from its prompt cache',
+      );
+      await expect(answer.getByRole('button', { name: 'Copy' })).toBeVisible();
+      await expect(question).toHaveValue('');
+    });
+
+    await test.step('one that runs shows its seconds and Stop, also in a panel opened again', async () => {
+      await question.fill('Think slowly');
+      await question.press('ControlOrMeta+Enter');
+      const running = panel.locator('[data-ask="running"]');
+      await expect(running).toContainText(/Answering… \d+ s/);
+      await expect(send).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(panel).toHaveCount(0);
+      await open();
+      await running.getByRole('button', { name: 'Stop' }).click();
+      await expect(panel.locator('[data-ask="stopped"]')).toContainText('Stopped before', {
+        timeout: 15_000,
+      });
+    });
+
+    await test.step('the one before it is below, closed, and opens', async () => {
+      const before = panel.getByRole('region', { name: 'Asked before' });
+      await expect(before.locator('strong')).toHaveCount(0);
+      await before.getByRole('button', { name: /What is left to do\?/ }).click();
+      await expect(before.locator('strong')).toHaveText('discount');
+    });
+  } finally {
+    await thread.cleanup();
+  }
+});
+
 /** The shop project's key on the list. */
 async function shopKey(page: Page): Promise<string> {
   const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;

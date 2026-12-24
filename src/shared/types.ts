@@ -1852,6 +1852,8 @@ export interface AppSettings {
    */
   coldSendWarn?: boolean;
   coldSendAt?: number;
+  /** The most one Ask may cost, in US dollars at list price (src/core/asks.ts). Default 1. */
+  askSpendUsd?: number;
   /**
    * Where handoffs are written: '' for `.claude/handoffs` in the project's main checkout, a path
    * relative to that checkout, or an absolute one (`~` allowed). Default ''.
@@ -5059,6 +5061,52 @@ export interface HostedBranchResponse {
   at: string | null;
   /** The original was in the middle of a turn, so the copy ends at its last finished reply. */
   cut: boolean;
+}
+
+/**
+ * Ask (docs/sessions.md): a question to a session, answered by a copy of it that is never saved.
+ * timeout: ended at its limit of five minutes. failed: `error` says why.
+ */
+export type SessionAskState = 'running' | 'answered' | 'stopped' | 'timeout' | 'failed';
+
+export interface SessionAsk {
+  id: string;
+  /** The Claude session asked. */
+  sessionId: string;
+  question: string;
+  state: SessionAskState;
+  /** Markdown; null until it is answered, or when it was not. */
+  answer: string | null;
+  error: string | null;
+  model: string | null;
+  /** At list price; null when nothing was counted. */
+  costUsd: number | null;
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number } | null;
+  /** The conversation came from the session's prompt cache; false: it was read again in full. */
+  cacheRead: boolean | null;
+  createdAt: number;
+  endedAt: number | null;
+}
+
+/**
+ * POST /api/hosted-sessions/:id/ask: starts one and answers at once (202); its answer is in the
+ * list. `:id` as Branch takes it. Refused in words (409): one is being asked of this session, two
+ * are on this machine, no transcript, or its cache is gone and reading it again costs over the cap.
+ */
+export interface SessionAskRequest {
+  question: string;
+}
+
+/** Also POST /api/hosted-sessions/:id/ask/stop: ends the one that runs, and answers once it is over. */
+export interface SessionAskResponse {
+  ask: SessionAsk;
+}
+
+/** GET /api/hosted-sessions/:id/asks: the newest 20, the newest first. */
+export interface SessionAsksResponse {
+  asks: SessionAsk[];
+  /** The most one may cost, in US dollars (the `askSpendUsd` setting). */
+  capUsd: number;
 }
 
 /** POST /api/hosted-sessions/archive: archive (or bring back) hosted sessions by id. */

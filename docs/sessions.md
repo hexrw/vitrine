@@ -168,6 +168,24 @@ A branch copies no files and no file checkpoints, and `forkSession` copies every
 
 Tests of Branch: `tests/branch.test.ts` (the route and the reply it is cut at, on made-up transcripts), `web/src/lib/branch.test.ts`, `tests/e2e/groups.e2e.ts` and, on a phone, `tests/e2e/phone.e2e.ts`.
 
+### Ask
+
+`POST /api/hosted-sessions/:id/ask` and `vitrine session ask` put a question to a session without waking it or writing to it, both through `startAsk` (`src/server/ask.ts`). `:id` as Branch takes it; no session daemon is needed. The route answers 202 at once; the answer is read from `GET .../asks`, and `POST .../ask/stop` ends the one that runs.
+
+- **What runs.** `claude -p --resume <id> --fork-session --session-id <the ask's id> --no-session-persistence --output-format json --permission-mode dontAsk --max-budget-usd <askSpendUsd> --settings <the guard>` in the session's folder, the question on standard input (`askArgv` in `src/core/asks.ts`). It is the claude hosted sessions run.
+- **It changes nothing.** The guard (`src/hooks/ask-guard.ts`) is a PreToolUse hook on every tool, given to this one process with `--settings`: the hooks an install writes see Bash only. With `VITRINE_ASK=1` in the environment, `vitrine hook pre-tool` refuses every tool but Read, Grep, Glob and LS, one it does not know included. It fails closed: a hook that cannot run, breaks or times out refuses the call. Managed settings stand over `--settings`, so with `disableAllHooks` or `allowManagedHooksOnly` in the managed file, or one that cannot be read, nothing is asked. A question that is a slash command is refused, since a command's own shell lines meet no PreToolUse hook.
+- **The prompt cache.** No flag may change what the session's own requests begin with (tools, a system prompt, plan mode), or its cache is not read; hooks are no part of the prompt. No model is named, as a resumed session keeps the one it was saved on.
+- **Nothing is recorded for the copy.** Vitrine's other hooks return at once (`src/cli/hook.ts`, `slot-hook.ts`), its commands refuse, `vitrine mcp` lists its tools, so that the prompt stays the same, but calls none. The ask's id is the copy's session id (`--session-id`), known before it starts: by it `syncLive` never takes its live file for a session, and the chat's hooks intake drops what it sends.
+- **Limits.** Five minutes, one ask per session, two on the machine; the store counts them, since a command and the server both ask. More are refused, never queued. An ask whose Vitrine process is gone reads as cut off.
+- **Its cost.** Priced by `src/core/prices.ts` from the run's `modelUsage`. Whether the cache was read: less than half of one turn's conversation paid for anew (`readFromCache`). With the cache gone, an ask whose reading alone costs more than `askSpendUsd` is refused before it runs: Claude Code would end at the cap without an answer, and the reading would be paid for. An ask is in no transcript, so the Usage page does not count it.
+- **Kept:** the newest 20 of each session, in `session_asks`; removing the session for good deletes them.
+
+A paired device may ask, as it may send a prompt. The command is the owner's: refused inside a Claude Code session.
+
+On the pages: **Ask** in `lib/session-menu.ts` opens the panel (`features/ask/`, asked for through `ask-store.ts`, mounted by the root), which reads the list each second while an ask runs. The cost line is Branch's (`askCost` in `web/src/lib/ask.ts`).
+
+Tests of Ask: `tests/ask.test.ts`, `web/src/lib/ask.test.ts`, the hooks in `tests/hook.test.ts`, the command in `tests/session-cli.test.ts`, `tests/e2e/groups.e2e.ts` and, on a phone, `tests/e2e/phone.e2e.ts`. The fake `claude` answers an ask when `VITRINE_ASK` is set.
+
 Tests of threads: `tests/session-links.test.ts`, the hook in `tests/hook.test.ts`, the command in `tests/session-cli.test.ts`, the migration in `tests/model.test.ts`, the page in `tests/e2e/overview.e2e.ts`.
 
 ## The socket protocol

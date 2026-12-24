@@ -1,5 +1,6 @@
 // The vitrine command: every command but the heavy slot's hooks (main.ts loads this module).
 import { versionLine } from '../core/bun-version.ts';
+import { ASK_ENV } from '../hooks/ask-guard.ts';
 import { accessCommands } from './access.ts';
 import { ACTIONS } from './actions.ts';
 import { ADMIN } from './admin.ts';
@@ -46,7 +47,7 @@ const ORDER = [
   'mail boxes', 'mail folders', 'mail list', 'mail search', 'mail read', 'mail code', 'mail link',
   'master status', 'master on', 'master off',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
-  'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session wake', 'session rename', 'session rm',
+  'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session ask', 'session wake', 'session rename', 'session rm',
   'session import-herdr', 'session daemon',
 ];
 // biome-ignore format: a list
@@ -113,6 +114,11 @@ async function main(argv: string[]): Promise<void> {
   if (input === 'help') {
     console.log(commandHelp(spec));
     return;
+  }
+  // The copy of a session that answers an Ask (src/server/ask.ts) records and changes nothing:
+  // its hooks return at once, and its tool server only lists its tools, as the session's does.
+  if (process.env[ASK_ENV] && spec.name !== 'hook' && spec.name !== 'mcp') {
+    throw new CliError('not available while a question is asked of a copy of a session', 2, null);
   }
   await spec.run(input);
 }
