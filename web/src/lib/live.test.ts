@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { isStale, isStatus, LARGE_MS, LIVE_KEYS, parseChange, refetchIn } from './live';
+import { isQuick, isStale, LARGE_MS, LIVE_KEYS, parseChange, refetchIn } from './live';
 
 describe('parseChange', () => {
   test('reads the sessions a change names', () => {
@@ -80,9 +80,10 @@ describe('isStale', () => {
   });
 });
 
-test('isStatus: the hosted sessions’ list alone, not what else is live', () => {
-  expect(LIVE_KEYS.filter((key) => isStatus([key]))).toEqual(['hosted-sessions']);
-  expect(isStatus([])).toBe(false);
+test('isQuick: the hosted sessions’ list and the settings themselves, not what else is live', () => {
+  expect(LIVE_KEYS.filter((key) => isQuick([key]))).toEqual(['settings', 'hosted-sessions']);
+  expect(isQuick(['settings', 'keep-awake'])).toBe(false);
+  expect(isQuick([])).toBe(false);
 });
 
 describe('refetchIn', () => {
