@@ -29,7 +29,7 @@ If it cannot start, the line under **Runs in** says why, for the folder before y
 
 The other start options are the same as for a terminal. Bypass permissions is greyed out.
 
-An icon named "Runs through the Agent SDK" marks it in the list and on the board, and its page says "Runs in: The Agent SDK" under its folder. To list only these sessions, press **Filters** and choose **Without a terminal**.
+An icon named "Runs through the Agent SDK" marks it on the board, and in the list while nothing more pressing stands on its row, and its page says "Runs in: The Agent SDK" under its folder. To list only these sessions, press **Filters** and choose **Without a terminal**.
 
 ## What is different
 
@@ -72,6 +72,8 @@ The same conversation goes on, in the other kind.
 
 - In a session that runs without a terminal, choose **Continue in a terminal** in its menu.
 - In a session in a terminal, choose **Open elsewhere**, then **Continue without a terminal** in its menu. It is greyed out while **Sessions through the Agent SDK** is off.
+
+Only the Mac switches a session: on a paired device neither is in the menu.
 
 When it cannot switch now, for example while Claude works or waits for your answer, a line above the session says why.
 
