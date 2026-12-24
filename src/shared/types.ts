@@ -2177,9 +2177,12 @@ interface SettingBase {
   description: string;
   /**
    * never: the helper may not change it (retention, its own spending, waking sessions); absent:
-   * it may, and says so with Undo. Optional: older servers do not send it.
+   * it may, and says so with Undo. Optional: older servers do not send it. A Claude Code session
+   * may not change such a setting either (sessionMayChange in src/cli/settings.ts).
    */
   helper?: 'never';
+  /** never: no Claude Code session may change it, though the helper may. Optional, as above. */
+  session?: 'never';
 }
 
 export interface ChoiceSettingDefinition extends SettingBase {

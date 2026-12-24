@@ -25,7 +25,7 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 | `vitrine settings` | Every setting, its value, and the default when changed |
 | `vitrine settings get <key>` | One setting's value |
 | `vitrine settings set <key> <value>` | Changes one, such as `vitrine settings set terminalFontSize 15` |
-| `vitrine settings reset [key]` | One setting, or every one, back to its default |
+| `vitrine settings reset [key]` | One setting, or every one, back to its default. A session that runs `set` or `reset` is refused the settings that hold sessions, such as accepting permission prompts or spending limits |
 | `vitrine master off`, `vitrine master on`, `vitrine master status` | The master's stop switch |
 | `vitrine slot status`, `vitrine slot count`, `vitrine slot on`, `vitrine slot off` | The heavy slot ([The heavy slot](../slot/the-heavy-slot.md)) |
 

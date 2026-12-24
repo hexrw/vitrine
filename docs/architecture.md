@@ -116,6 +116,12 @@ Behind the gate each area keeps its own checks; the gate only comes first:
 
 A new route needs nothing for the gate: it sits in front of the app and the bridge, and `tests/gate.test.ts` requests every route the server registers (`Running.routes`) with a foreign name, expecting 421, and with this server's, expecting the route's own answer. A new check goes into `CHECKS` in its place, with its case in that file.
 
+## What a session's commands may not do
+
+A Claude Code session has a shell and the `vitrine` command, and may be steered by text it read. So inside one (`$CLAUDE_CODE_SESSION_ID`, or `$VITRINE_TERMINAL` for a terminal Vitrine runs) the command refuses what only the owner decides, says so, and names where the owner does it. These checks and the allow rules (`ALLOW_RULES` in `src/hooks/settings.ts`) close Vitrine's own doors. They are no wall: a process of the owner's can read the store's file, clear those variables or edit the file itself, and what stops it is Claude Code's permission prompts and the operating system.
+
+- **Settings.** `vitrine settings set` and `reset` refuse what `sessionMayChange` (`src/cli/settings.ts`) refuses: every setting marked `helper: 'never'` or `session: 'never'` in the registry, and every one a paired device may not change (`MAC_ONLY_SETTINGS`). A reset of every setting leaves those as they are. A new setting is answered for by its registry entry; `tests/settings-owner.test.ts` pins each one's answer.
+
 ## Data folder
 
 `VITRINE_HOME`, by default `data/` in the checkout, mode 0700. Paths are built in `src/core/paths.ts`, `src/daemon/paths.ts` and `src/hooks/state.ts`.

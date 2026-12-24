@@ -148,7 +148,7 @@ The prompt hook (`wakePromptNote`) recognises a prompt that begins with the mark
 
 ## Settings (Scheduling)
 
-Every one `helper: 'never'`; `vitrine settings set` refuses them from inside a Claude Code session (`$CLAUDE_CODE_SESSION_ID` or `$VITRINE_TERMINAL` set), and `vitrine settings reset` there leaves them alone.
+Every one `helper: 'never'`; `vitrine settings set` refuses them from inside a Claude Code session (`$CLAUDE_CODE_SESSION_ID` or `$VITRINE_TERMINAL` set), and `vitrine settings reset` there leaves them alone, as every setting only the owner changes ([architecture.md](architecture.md), "What a session's commands may not do").
 
 | Key | Default | Meaning |
 |---|---|---|
