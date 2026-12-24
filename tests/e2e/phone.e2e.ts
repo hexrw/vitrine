@@ -609,8 +609,12 @@ test('scrolling: a long page scrolls in its region; the header and the bar stay 
   const held = [page.locator('header[data-app-header]').first(), bar(page)];
   const tops = () => Promise.all(held.map(async (l) => (await l.boundingBox())?.y ?? -1));
   const was = await tops();
+  // The bar says the page's name only while the page's own title is out of sight.
+  const name = page.locator('header[data-app-header] [data-page-name]');
+  await expect(name).toBeHidden();
   await scrollAt(page, await middleOf(page));
   expect((await fit()).top).toBeGreaterThan(0);
+  await expect(name).toBeVisible();
   expect(await tops()).toEqual(was);
   expect((await frameFit(page)).y).toBe(0);
   // At the end: the last item and the usual gap, then the bar; nothing behind it, no band for it.

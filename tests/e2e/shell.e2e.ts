@@ -8,6 +8,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { choosePage, column } from './column.ts';
+import { SESSIONS } from './fixture.ts';
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -169,6 +170,32 @@ test('a slow first load asks each of the column’s answers once; a session’s 
   expect(count('/api/settings')).toBe(1);
   await tell(null);
   await expect.poll(() => count('/api/settings')).toBe(2);
+});
+
+test('the page’s name is in the header once its own title has scrolled away, and nothing moves', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.goto('/settings?group=sessions');
+  const title = page.getByRole('heading', { level: 1, name: 'Settings' });
+  const header = page.locator('header[data-app-header]');
+  const name = header.locator('[data-page-name]');
+  await expect(title).toBeVisible();
+  await expect(name).toHaveText('Settings');
+  await expect(name).toBeHidden();
+  const before = await header.boundingBox();
+  const room = await name.boundingBox();
+  await page.evaluate(() => window.scrollTo({ top: 500 }));
+  await expect(name).toBeVisible();
+  await expect(title).not.toBeInViewport();
+  expect(await header.boundingBox()).toEqual(before);
+  expect(await name.boundingBox()).toEqual(room);
+  await page.evaluate(() => window.scrollTo({ top: 0 }));
+  await expect(name).toBeHidden();
+
+  // A session's page keeps its title in the bar: that is where it is read as the page scrolls.
+  await page.goto(`/s/${SESSIONS.cart.id}`);
+  await expect(name).toBeVisible();
 });
 
 test('every page icon goes to its page, by a click and by its key', async ({ page }) => {
