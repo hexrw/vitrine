@@ -101,7 +101,8 @@ beforeAll(async () => {
     })
     .run();
   app = createApp({ db, hub: new ChangeHub(5), webRoot: join(HOME, 'no-web') });
-});
+  // A new store takes over 50 migrations, each written to disk: past the default 5 s on a busy CI.
+}, 30_000);
 
 afterAll(() => {
   db.sqlite.close();

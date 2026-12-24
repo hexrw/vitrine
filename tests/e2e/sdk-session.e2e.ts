@@ -229,8 +229,11 @@ async function onOwnSession(
   const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
   if (!shop) throw new Error('no folder for shop');
   const root = dirname(dirname(shop));
-  mkdirSync(join(root, name), { recursive: true });
-  const folder = realpathSync(join(root, name));
+  // Beside the shop, not above it: a clone goes where most projects are (usualParent,
+  // src/core/clone.ts), which clone.e2e.ts expects to be the shop's folder.
+  const beside = join(dirname(shop), name);
+  mkdirSync(beside, { recursive: true });
+  const folder = realpathSync(beside);
   const trustFile = join(root, 'claude', '.claude.json');
   const before = existsSync(trustFile) ? readFileSync(trustFile, 'utf8') : null;
   const known = before ? (JSON.parse(before) as { projects?: Record<string, unknown> }) : {};
