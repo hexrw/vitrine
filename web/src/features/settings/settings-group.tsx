@@ -33,6 +33,8 @@ export interface RowReset {
   setting: string;
   /** The default, in words. */
   to: string;
+  /** The setting is a list: the button says so in short, its items in the tooltip. */
+  list?: boolean;
   onReset: () => void;
 }
 
@@ -97,9 +99,10 @@ export function Row({
             size="sm"
             onClick={reset.onReset}
             aria-label={SETTINGS.resetLabel(reset.setting, reset.to)}
+            title={reset.list ? SETTINGS.resetTo(reset.to) : undefined}
             className="mt-0.5 h-auto p-0 text-link text-sm"
           >
-            {SETTINGS.resetTo(reset.to)}
+            {reset.list ? SETTINGS.resetToDefaults : SETTINGS.resetTo(reset.to)}
           </Button>
         )}
       </div>

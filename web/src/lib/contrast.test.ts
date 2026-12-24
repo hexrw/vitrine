@@ -63,6 +63,18 @@ describe('words: 4.5:1', () => {
   });
 });
 
+describe('the muted ink on a grey fill: 4.5:1', () => {
+  test('a toggle’s word and a field’s placeholder, on the page and on a card, in both themes', () => {
+    for (const t of [LIGHT, DARK]) {
+      const fill = parseColour(t['--fill'] ?? '');
+      for (const surface of ['--background', '--card'] as const) {
+        const under = over(fill.rgb, fill.alpha, at(t, surface));
+        expect(contrast(at(t, '--muted-foreground'), under)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});
+
 describe('a control’s edge and its icon: 3:1', () => {
   test('an empty checkbox, in both themes', () => {
     expect(APP_CSS).toMatch(/\[data-slot="checkbox"\] \{\s*--input: var\(--mark-quiet\);/);
@@ -83,6 +95,13 @@ describe('a control’s edge and its icon: 3:1', () => {
       const under = at(DARK, surface);
       const edge = over(at(DARK, '--mark-quiet'), Number(share) / 100, under);
       expect(contrast(edge, under)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test('the icons on a heading of the Sessions list are the muted ink, whole', () => {
+    expect(read('features/terminal/session-list.tsx')).not.toMatch(/text-muted-foreground\/55/);
+    for (const t of [LIGHT, DARK]) {
+      expect(contrast(at(t, '--muted-foreground'), at(t, '--card'))).toBeGreaterThanOrEqual(3);
     }
   });
 

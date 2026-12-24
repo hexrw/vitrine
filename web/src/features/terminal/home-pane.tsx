@@ -434,7 +434,8 @@ function Line({
   const word = open ? HOME.hide : action;
   const about = line.text ?? line.what;
   return (
-    // In a narrow pane the words take the whole width, the age and the action under them.
+    // In a narrow pane the words take the whole width, the age and the action under them. The
+    // actions are quiet (no edge), so what waits is read before twenty buttons are.
     <div className="flex min-w-0 flex-1 items-center gap-x-3 gap-y-1 text-sm @max-md/pane:flex-wrap">
       <p
         className="line-clamp-2 min-w-0 flex-1 text-muted-foreground @max-md/pane:basis-full"
@@ -449,7 +450,7 @@ function Line({
       {card ? (
         <Button
           size="sm"
-          variant="outline"
+          variant="ghost"
           className="min-w-18"
           aria-expanded={open}
           aria-label={HOME.actionOn(word, about)}
@@ -458,7 +459,7 @@ function Line({
           {word}
         </Button>
       ) : check ? (
-        <Button asChild size="sm" variant="outline">
+        <Button asChild size="sm" variant="ghost">
           <Link
             to="/s/$id"
             params={{ id: check.id }}
@@ -471,7 +472,7 @@ function Line({
         </Button>
       ) : (
         hosted && (
-          <Button asChild size="sm" variant="outline" className="min-w-18">
+          <Button asChild size="sm" variant="ghost" className="min-w-18">
             <Link
               to="/sessions/{-$id}"
               params={{ id: hosted.id }}

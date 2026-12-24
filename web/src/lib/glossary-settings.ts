@@ -57,6 +57,8 @@ export const SETTINGS = {
   noMatch: (query: string) => `No setting matches “${query}”.`,
   reset: 'Reset',
   resetTo: (value: string) => `Reset to ${value}`,
+  /** The same for a setting that is a list, whose items are in the button's tooltip. */
+  resetToDefaults: 'Reset to defaults',
   resetLabel: (setting: string, value: string) => `Reset ${setting} to ${value}`,
   resetAll: 'Reset all',
   resetAllLabel: (group: string) => `Reset all ${group} settings`,

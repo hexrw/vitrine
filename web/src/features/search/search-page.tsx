@@ -241,7 +241,7 @@ export function SearchPage() {
             onChange={(event) => setText(event.target.value)}
             placeholder="Sessions, prompts, reports, tickets, notes, files…"
             autoComplete="off"
-            className="h-11 pl-10 text-[0.9375rem]"
+            className="h-9 pl-10 text-[0.9375rem] phone:h-11 pointer-coarse:h-11"
           />
         </div>
       </form>

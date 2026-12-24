@@ -249,6 +249,7 @@ function Setting({
     ? {
         setting: def.label,
         to: valueText(def, def.default, WORDS),
+        list: def.type === 'list',
         onReset: () => ctx.reset([def.key], SETTINGS.resetDone(def.label)),
       }
     : null;
@@ -1248,6 +1249,7 @@ function Groups({
               ? {
                   setting: mutedDef.label,
                   to: valueText(mutedDef, mutedDef.default, WORDS),
+                  list: true,
                   onReset: () => ctx.reset([mutedDef.key], SETTINGS.resetDone(mutedDef.label)),
                 }
               : null
