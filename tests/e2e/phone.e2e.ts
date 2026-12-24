@@ -744,6 +744,44 @@ test('To do: an open item comes in short, and unfolds with every button; a close
   ).toBeVisible();
 });
 
+test('the Guide: sections that open, a page, and Back to the list with its section open', async ({
+  page,
+}) => {
+  await page.goto('/guide');
+  const main = page.getByRole('main');
+  const remote = main.getByRole('button', { name: /^Remote access/ });
+  await expect(remote).toHaveAttribute('aria-expanded', 'false');
+  await settled(page);
+  expect((await remote.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  const tall = () =>
+    page.locator('[data-page-scroll="page"]').evaluate((el) => el.scrollHeight / el.clientHeight);
+  expect(await tall()).toBeLessThan(3);
+
+  await remote.tap();
+  const pair = main.getByRole('link', { name: 'Pair a phone or another device' });
+  await pair.tap();
+  await expect(page.locator('[data-guide-page="remote/pair-a-device"]')).toBeVisible();
+  const back = page.locator('header[data-app-header] [data-guide-back]');
+  await expect(back).toBeVisible();
+  await expect(back).toHaveAccessibleName('Guide');
+  // Its title is in the bar, beside Back, once it has scrolled away.
+  await settled(page);
+  await scrollAt(page, await middleOf(page));
+  await expect(page.locator('header[data-app-header] [data-page-name]')).toBeVisible();
+  await expect(page.locator('header[data-app-header] [data-page-name]')).toHaveText(
+    'Pair a phone or another device',
+  );
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+  await back.tap();
+  await expect(remote).toHaveAttribute('aria-expanded', 'true');
+  await expect(pair).toBeVisible();
+  await expect(main.getByRole('button', { name: /^Settings/ })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+});
+
 test('the Inbox: what a notice is about can be pressed, 44 px of it', async ({ page }) => {
   const now = Date.now();
   const about = { label: 'Fix the cart total', path: `/s/${SESSIONS.cart.id}` };
