@@ -200,14 +200,91 @@ test('Sessions is home: the list full width with its filter and New session; a r
   }
 });
 
-test('Everything: the project’s name keeps its room in the toolbar', async ({ page }) => {
+test('Everything: a card’s one button stands beside its words, 44 px, with Pin in its sheet', async ({
+  page,
+}) => {
+  await page.goto('/everything?group=sessions');
+  const card = page.locator('main a[data-entry^="s:"]').first();
+  await expect(card).toBeVisible();
+  await settled(page);
+  // No button lies on a card's picture, words, title or facts, and the pin's button is not drawn.
+  const faults = await page.evaluate(() => {
+    const out: string[] = [];
+    for (const more of document.querySelectorAll('main [data-card-more]')) {
+      const frame = more.parentElement;
+      if (!frame) continue;
+      const buttons = [more, frame.querySelector('[data-card-answer]')].filter(
+        (b): b is Element => b !== null,
+      );
+      const words = frame.querySelectorAll('[data-card-frame], h3, h3 ~ div');
+      for (const button of buttons) {
+        const b = button.getBoundingClientRect();
+        if (b.height < 44) out.push(`a button ${b.width} x ${b.height}`);
+        for (const word of words) {
+          const w = word.getBoundingClientRect();
+          const over =
+            Math.min(b.right, w.right) - Math.max(b.left, w.left) > 1 &&
+            Math.min(b.bottom, w.bottom) - Math.max(b.top, w.top) > 1;
+          if (over) out.push(`over ${word.tagName} "${word.textContent?.slice(0, 40)}"`);
+        }
+      }
+    }
+    return out;
+  });
+  expect(faults).toEqual([]);
+  await expect(page.getByRole('main').getByRole('button', { name: /^(Pin|Unpin)/ })).toHaveCount(0);
+
+  // Pin is in the card's sheet; a pinned card says so in its title.
+  const id = await card.getAttribute('data-entry');
+  const frame = page.locator(`main a[data-entry="${id}"]`).first().locator('xpath=..');
+  await frame.locator('[data-card-more]').tap();
+  const sheet = page.locator('[data-sheet-menu]');
+  await sheet.getByRole('button', { name: 'Pin to the top' }).tap();
+  await expect(frame.locator('[data-card-pinned]')).toBeVisible();
+  await settled(page);
+  await frame.locator('[data-card-more]').tap();
+  await sheet.getByRole('button', { name: 'Unpin' }).tap();
+  await expect(frame.locator('[data-card-pinned]')).toHaveCount(0);
+});
+
+test('Everything: one row of controls, search and Filters; the sheet holds the rest', async ({
+  page,
+}) => {
   await page.goto('/everything');
-  const project = page.getByRole('main').getByRole('combobox', { name: /^Project/ });
-  await expect(project).toBeVisible();
+  const row = page.getByRole('main').getByRole('search');
+  const find = row.getByRole('searchbox', { name: 'Find a session' });
+  const filters = row.getByRole('button', { name: /^Filters/ });
+  await expect(filters).toBeVisible();
+  await settled(page);
+  const height = (await row.boundingBox())?.height ?? 0;
+  expect(height).toBeLessThanOrEqual(48);
+  expect((await find.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  expect((await filters.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+
+  await filters.tap();
+  const sheet = page.locator('[data-board-filters]');
+  await expect(sheet).toBeVisible();
+  await settled(page);
+  for (const name of ['Group by', 'Layout', 'Order cards by', 'Card density']) {
+    await expect(sheet.getByRole('radiogroup', { name })).toBeVisible();
+  }
+  // The project's name keeps its room, and its list opens over the sheet.
+  const project = sheet.getByRole('combobox', { name: /^Project/ });
   expect(
     await project.locator('.truncate').evaluate((words) => words.scrollWidth - words.clientWidth),
   ).toBe(0);
-  expect(await sideways(page)).toBeLessThanOrEqual(0);
+  await project.tap();
+  await page.getByRole('option', { name: /^shop/ }).tap();
+  await expect(project).toHaveAccessibleName('Project: shop');
+  await sheet.getByRole('button', { name: 'With something to show' }).tap();
+  await sheet.getByRole('radio', { name: 'List' }).tap();
+  await expect(page).toHaveURL(/project=shop/);
+  await expect(page).toHaveURL(/evidence=true/);
+  await expect(page).toHaveURL(/layout=list/);
+  await sheet.getByRole('button', { name: 'Close' }).tap();
+  await expect(sheet).toHaveCount(0);
+  await expect(row.getByRole('button', { name: 'Filters, 2 on' })).toBeVisible();
 });
 
 test('no row’s status is cut: the facts give way, and a long one goes on in a second line', async ({
