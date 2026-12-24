@@ -887,19 +887,23 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     await folders.fill(folder);
     await folders.press('Enter');
     await expect(summary).toHaveText(
-      'Permissions: Claude Code’s default · Effort: default · Other folders: 1',
+      'No ticket · Permissions: Claude Code’s default · Effort: default · Other folders: 1',
     );
     await dialog.getByRole('button', { name: `Remove “${folder}”` }).click();
-    await expect(summary).toHaveText('Permissions: Claude Code’s default · Effort: default');
+    await expect(summary).toHaveText(
+      'No ticket · Permissions: Claude Code’s default · Effort: default',
+    );
     await permissions.click();
     await page.getByRole('option', { name: 'Plan only' }).click();
-    await expect(summary).toHaveText('Permissions: Plan only · Effort: default');
+    await expect(summary).toHaveText('No ticket · Permissions: Plan only · Effort: default');
     // The model, Claude Code's own default until one is chosen.
     const model = dialog.getByRole('combobox', { name: 'Model' });
     await expect(model).toContainText('Claude Code’s own default');
     await model.click();
     await page.getByRole('option', { name: 'Sonnet' }).click();
-    await expect(summary).toHaveText('Model: Sonnet · Permissions: Plan only · Effort: default');
+    await expect(summary).toHaveText(
+      'No ticket · Model: Sonnet · Permissions: Plan only · Effort: default',
+    );
 
     const sent = page.waitForRequest(
       (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/hosted-sessions',
