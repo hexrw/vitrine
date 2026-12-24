@@ -45,7 +45,8 @@ beforeAll(() => {
   db.update(t.sessions)
     .set({ name: 'Fix the cart total bug', projectId: PROJECT, updatedAt: Date.now() })
     .run();
-});
+  // A new store takes over 50 migrations, each written to disk: past the default 5 s on a busy CI.
+}, 30_000);
 afterAll(() => {
   cdn.stop();
   rmSync(HOME, { recursive: true, force: true });

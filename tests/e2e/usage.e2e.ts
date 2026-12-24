@@ -145,8 +145,9 @@ test('a flagged session: its mark and its notice linking to its usage, at 390 px
   const problems = guard(page);
   const mark = 'Heavy use: 4.2x usual for your sessions';
 
-  await page.goto('/everything');
-  // Its card, in the Ended group.
+  // Its card, in the Ended group. Searched for: a group of more than 40 cards draws only the rows
+  // in view, and every session another spec left there is newer than this one.
+  await page.goto(`/everything?q=${encodeURIComponent(SESSIONS.shipping.name)}`);
   const ended = page.getByRole('region', { name: /^Ended/ });
   const toggle = ended.getByRole('button', { name: /^Ended/ }).first();
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();

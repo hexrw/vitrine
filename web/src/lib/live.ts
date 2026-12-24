@@ -48,15 +48,13 @@ const unnamedOnly = ([kind, id]: readonly unknown[]): boolean =>
   kind === 'slot' || (kind === 'settings' && id === undefined);
 
 /**
- * Keys that hold the sessions' statuses (busy, waiting, idle). Claude's live files and the session
- * daemon change them without naming a session, so such changes ask for these in rounds of their own,
- * shorter than the rest's (lib/change-rounds.ts).
+ * The small answers a person waits for: the hosted sessions' list, whose statuses (busy, waiting,
+ * idle) Claude's live files and the session daemon change without naming a session, and the
+ * settings themselves, changed in another tab or by `vitrine settings`. Changes that name no
+ * session ask for these in rounds of their own, shorter than the rest's (lib/change-rounds.ts).
  */
-const STATUS_KEYS: readonly string[] = ['hosted-sessions'];
-
-/** Whether a cached answer holds the sessions' statuses. */
-export const isStatus = ([kind]: readonly unknown[]): boolean =>
-  typeof kind === 'string' && STATUS_KEYS.includes(kind);
+export const isQuick = ([kind, id]: readonly unknown[]): boolean =>
+  kind === 'hosted-sessions' || (kind === 'settings' && id === undefined);
 
 /** Keys of one session's answers: [key, sessionId]. */
 const SESSION_KEYS: readonly string[] = [

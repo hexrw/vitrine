@@ -256,8 +256,11 @@ test('the terminal takes a new font size while open, keeping what it shows', asy
     const fontSize = () => rows.evaluate((el) => getComputedStyle(el).fontSize);
     expect(await fontSize()).toBe('13px');
     // Changed elsewhere (the command, another tab): this terminal follows, its screen kept.
+    await patch(page.request, { terminalFontSize: 15 });
+    await expect.poll(fontSize).toBe('15px');
+    // And again right after: within the settings' own short round (2 s), not the lists' 10 s.
     await patch(page.request, { terminalFontSize: 17, terminalCursor: 'bar' });
-    await expect.poll(fontSize, { timeout: 10_000 }).toBe('17px');
+    await expect.poll(fontSize, { timeout: 6000 }).toBe('17px');
     await expect(rows).toContainText(/fake claude \S+ ready/);
   } finally {
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });

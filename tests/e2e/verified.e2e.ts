@@ -91,10 +91,12 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   await mark.scrollIntoViewIfNeeded();
   await expect(mark).toBeInViewport();
   await page.setViewportSize({ width: 1280, height: 720 });
-  const filter = page.getByRole('button', { name: /^Waiting for your check/ });
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  const filter = page.getByRole('menuitemcheckbox', { name: /^Waiting for your check/ });
   await expect(filter).toContainText('1');
   await filter.click();
   await expect(page).toHaveURL(/check=true/);
+  await page.keyboard.press('Escape');
   const invoices = main.getByRole('link', { name: having(SESSIONS.invoices.name) }).first();
   await expect(invoices).toContainText('Verified');
   await expect(main.getByRole('link', { name: having(SESSIONS.cart.name) })).toHaveCount(0);
