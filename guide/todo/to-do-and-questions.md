@@ -10,9 +10,9 @@ The **To do** page (G I, the count beside it in the sidebar: what Claude Code as
 
 ## What it lists
 
+- **Claude Code asks**, first on the page: dialogs and permission prompts a session is stopped at until you answer.
 - **Questions** a session asked you, with its suggested answers.
 - **Action items**: things to do outside the conversation, such as **Post a comment**, **Send a message**, **Review or approve**, **Provide something** or something **By hand**. Each shows the exact text to use with a copy button, where it goes as a link, its session and its age.
-- **Claude Code asks**: dialogs and permission prompts a session waits on.
 - Reminders that came due ([Reminders](../scheduling/reminders.md)).
 - Sessions reported done that you have not checked: **Waiting for your check**, one line above the items; press it to list them.
 

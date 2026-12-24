@@ -28,6 +28,19 @@ describe('a page’s Filters menu', () => {
     expect(filtersOn([kind('question'), group('project')])).toBe(2);
   });
 
+  test('switches count and are named beside the groups', () => {
+    const switches = [
+      { label: 'With something to show', on: true },
+      { label: 'Archived', on: false },
+    ];
+    expect(filtersOn([], switches)).toBe(1);
+    expect(filtersOn([kind('question')], switches)).toBe(2);
+    expect(filtersText([], switches)).toBe('With something to show');
+    expect(filtersText([kind('question')], switches)).toBe(
+      'Kind: Questions, With something to show',
+    );
+  });
+
   test('says what is on in words; a value no option names as it is', () => {
     expect(filtersText([kind('all'), group('none')])).toBe('');
     expect(filtersText([kind('question'), group('project')])).toBe(

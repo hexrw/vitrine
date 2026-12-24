@@ -6,6 +6,7 @@ import {
   HEADER_PARTS,
   headerParts,
   headerShows,
+  nameInBar,
 } from './header';
 
 describe('the header’s one row: what folds at which width', () => {
@@ -45,6 +46,23 @@ describe('the header’s one row: what folds at which width', () => {
       expect(foldClass(part)).toBe(
         part.endsWith('Words') ? `max-${below}:sr-only` : `max-${below}:hidden`,
       );
+    }
+  });
+});
+
+describe('nameInBar: the page’s name once at a time', () => {
+  test('a page with its title in view does not say it in the bar; scrolled off, it does', () => {
+    expect(nameInBar({ session: false, title: 'in-view' })).toBe(false);
+    expect(nameInBar({ session: false, title: 'away' })).toBe(true);
+  });
+
+  test('no title on the page (loading, a failure): the bar says where you are', () => {
+    expect(nameInBar({ session: false, title: 'none' })).toBe(true);
+  });
+
+  test('a session’s page: its title is the bar’s, always', () => {
+    for (const title of ['none', 'in-view', 'away'] as const) {
+      expect(nameInBar({ session: true, title })).toBe(true);
     }
   });
 });

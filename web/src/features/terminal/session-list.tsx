@@ -1256,7 +1256,7 @@ function Row({
             <span
               data-row-line=""
               title={details.join('\n')}
-              className="flex h-(--list-line-h) min-w-0 items-center gap-2 text-(length:--list-line-size) leading-(--list-line-lh)"
+              className="flex h-(--list-line-h) min-w-0 items-center gap-2 text-(length:--list-line-size) leading-(--list-line-lh) phone:h-auto phone:min-h-(--list-line-h)"
             >
               {chosen ? (
                 <Check
@@ -1272,10 +1272,12 @@ function Row({
                 )
               )}
               {busy?.browser && <BrowserBadge compact={line.text !== ''} />}
+              {/* On a phone the state has the room first: the facts take what it leaves, and one
+                  longer than the line goes on in a second. No tooltip there says it whole. */}
               <span
                 data-row-state={look.label}
                 className={cn(
-                  'min-w-[5rem] flex-1 truncate',
+                  'min-w-[5rem] flex-1 truncate phone:line-clamp-2 phone:min-w-0 phone:flex-[0_1_auto] phone:whitespace-normal phone:[overflow-wrap:anywhere]',
                   line.tone === 'needs' && 'font-medium text-waiting-ink',
                   line.tone === 'elsewhere' && 'font-medium text-foreground',
                   line.tone === 'plain' && 'text-muted-foreground',
@@ -1283,11 +1285,12 @@ function Row({
               >
                 {line.text}
               </span>
-              {/* Two facts at most (shownFacts); one that does not fit wraps out of sight. */}
+              {/* Two facts at most (shownFacts); one that does not fit wraps out of sight, on a
+                  phone the first too: an empty first item holds the line it wraps from. */}
               {facts.length > 0 && (
                 <span
                   data-row-facts=""
-                  className="flex max-h-4 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden"
+                  className="flex max-h-4 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden phone:flex-[1_1_0] phone:justify-end phone:before:-mr-2 phone:before:h-4 phone:before:w-0"
                 >
                   {facts.map((fact) => (
                     <FactMark
@@ -1304,7 +1307,7 @@ function Row({
               <time
                 dateTime={new Date(activeAt).toISOString()}
                 title={TERMINAL.activeAgo(stamp(activeAt, now))}
-                className="min-w-[1.375rem] shrink-0 text-right text-muted-foreground tabular-nums"
+                className="min-w-[1.375rem] shrink-0 text-right text-muted-foreground tabular-nums phone:ml-auto"
               >
                 {shortAgo(activeAt, now)}
               </time>

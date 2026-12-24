@@ -8,6 +8,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { choosePage, column } from './column.ts';
+import { SESSIONS } from './fixture.ts';
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -96,6 +97,105 @@ test('the board, To do and Settings show the icons and the list in one column; a
   } finally {
     await session.remove();
   }
+});
+
+test('a slow first load asks each of the column’s answers once; a session’s change leaves the settings', async ({
+  page,
+}) => {
+  // A stream that says only what the test says, so nothing else asks again.
+  await page.addInitScript(() => {
+    const streams = new Set<EventTarget>();
+    class Quiet extends EventTarget {
+      constructor() {
+        super();
+        streams.add(this);
+        const source = Object.assign(this, {
+          onopen: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+        });
+        setTimeout(() => source.onopen?.(), 0);
+      }
+      close() {
+        streams.delete(this);
+      }
+    }
+    Object.assign(window, {
+      EventSource: Quiet,
+      tellChange: (data: string) => {
+        for (const one of streams) one.dispatchEvent(new MessageEvent('change', { data }));
+      },
+    });
+  });
+  const asked: Record<string, number> = {};
+  const count = (path: string) => asked[path] ?? 0;
+  const cancelled: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    asked[pathname] = count(pathname) + 1;
+  });
+  page.on('requestfailed', (request) => cancelled.push(new URL(request.url()).pathname));
+  // The board late enough for the pending page to show (a second), the hosted sessions later still:
+  // the pending page's column asks for them, the app's own shows them.
+  const late = (path: string, ms: number) =>
+    page.route(
+      (url) => url.pathname === path,
+      async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, ms));
+        await route.continue();
+      },
+    );
+  await late('/api/sessions', 1800);
+  await late('/api/hosted-sessions', 2500);
+  const answered = page.waitForResponse(
+    (res) => new URL(res.url()).pathname === '/api/hosted-sessions',
+  );
+  await page.goto('/sessions');
+  await expect(page.getByRole('status', { name: 'Loading' }).first()).toBeVisible();
+  await answered;
+  await expect(list(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  for (const path of ['/api/settings', '/api/sessions', '/api/hosted-sessions']) {
+    expect(count(path), path).toBe(1);
+  }
+  expect(cancelled.filter((path) => path === '/api/hosted-sessions')).toEqual([]);
+
+  // A session's change asks the sessions again, never the settings; one that names none asks both.
+  const tell = (sessions: string[] | null) =>
+    page.evaluate(
+      (data) => (window as unknown as { tellChange: (data: string) => void }).tellChange(data),
+      JSON.stringify({ at: Date.now(), sessions }),
+    );
+  await tell(['a-session']);
+  await expect.poll(() => count('/api/hosted-sessions')).toBe(2);
+  expect(count('/api/settings')).toBe(1);
+  await tell(null);
+  await expect.poll(() => count('/api/settings')).toBe(2);
+});
+
+test('the page’s name is in the header once its own title has scrolled away, and nothing moves', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.goto('/settings?group=sessions');
+  const title = page.getByRole('heading', { level: 1, name: 'Settings' });
+  const header = page.locator('header[data-app-header]');
+  const name = header.locator('[data-page-name]');
+  await expect(title).toBeVisible();
+  await expect(name).toHaveText('Settings');
+  await expect(name).toBeHidden();
+  const before = await header.boundingBox();
+  const room = await name.boundingBox();
+  await page.evaluate(() => window.scrollTo({ top: 500 }));
+  await expect(name).toBeVisible();
+  await expect(title).not.toBeInViewport();
+  expect(await header.boundingBox()).toEqual(before);
+  expect(await name.boundingBox()).toEqual(room);
+  await page.evaluate(() => window.scrollTo({ top: 0 }));
+  await expect(name).toBeHidden();
+
+  // A session's page keeps its title in the bar: that is where it is read as the page scrolls.
+  await page.goto(`/s/${SESSIONS.cart.id}`);
+  await expect(name).toBeVisible();
 });
 
 test('every page icon goes to its page, by a click and by its key', async ({ page }) => {

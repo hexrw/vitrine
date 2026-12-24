@@ -483,6 +483,35 @@ function hasWords(entry: BoardEntry): boolean {
   return !!done && done.prompts + done.commits + done.files > 0;
 }
 
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** What a card without pictures says in its frame. */
+export interface CardFace {
+  /** Its summary, else what it was first asked. */
+  text: string | null;
+  /** What it did ("2 prompts", "1 commit"), in a tall row or when it has no words. */
+  done: string[];
+  /** Its branch, when there is nothing else to say. */
+  branch: string | null;
+}
+
+/** That frame's words, or null when there are none: the card then has no frame. */
+export function cardFace(entry: BoardEntry, tall: boolean): CardFace | null {
+  const s = leadOf(entry);
+  const text = entryWords(entry);
+  const activity = s?.activity ?? null;
+  const done =
+    activity && (tall || !text)
+      ? [
+          activity.prompts > 0 && count(activity.prompts, 'prompt', 'prompts'),
+          activity.commits > 0 && count(activity.commits, 'commit', 'commits'),
+          activity.files > 0 && count(activity.files, 'file', 'files'),
+        ].filter((part): part is string => typeof part === 'string')
+      : [];
+  const branch = text || done.length > 0 ? null : (s?.branch ?? activity?.branch ?? null);
+  return text || done.length > 0 || branch ? { text, done, branch } : null;
+}
+
 /** A row of the card grid, and how tall its cards are (see CARD_SIZE). */
 export interface CardRow {
   entries: BoardEntry[];

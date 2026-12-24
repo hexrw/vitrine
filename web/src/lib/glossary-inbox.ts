@@ -30,6 +30,8 @@ export const INBOX = {
     string
   >,
   unreadMark: 'Unread',
+  /** A day's housekeeping of one kind as one row: "Archived: 4 times". */
+  folded: (kind: string, n: number) => `${kind}: ${n} times`,
   times: (n: number) => `${n} times`,
   timesShort: (n: number) => `×${n}`,
   lastAt: (when: string) => `Last ${when}`,

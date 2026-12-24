@@ -227,6 +227,60 @@ test('several folded into one: opened, each it names is a link to its own page',
   await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.cart.id}$`));
 });
 
+test('a day’s housekeeping of one kind is one row with a count; opened, every notice in it', async ({
+  page,
+}) => {
+  // Vitrine's own notices come from its sweeps: the page's answer is the test's own.
+  const now = Date.now();
+  const notice = (
+    id: string,
+    fields: Partial<InboxResponse['notifications'][number]>,
+  ): InboxResponse['notifications'][number] => ({
+    id,
+    kind: 'archived',
+    title: id,
+    body: null,
+    severity: 'info',
+    about: null,
+    sessionId: null,
+    from: 'vitrine',
+    fromSession: null,
+    count: 1,
+    createdAt: now,
+    latestAt: now,
+    readAt: now,
+    ...fields,
+  });
+  await page.route('**/api/inbox', (route) =>
+    route.fulfill({
+      json: {
+        notifications: [
+          notice('Archived the cart', { about: null }),
+          notice('Archived two others', { count: 2, latestAt: now - 1 }),
+          notice('Nightly backup', { kind: 'done', latestAt: now - 2 }),
+        ],
+        unread: 0,
+        now,
+      } satisfies InboxResponse,
+    }),
+  );
+  await page.goto('/inbox');
+  const main = page.getByRole('main');
+  const fold = main.getByRole('button', { name: /^Archived: 3 times/ });
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(main.locator('li[data-notification]')).toHaveCount(1);
+  await fold.click();
+  await expect(main.locator('li[data-notification]')).toHaveCount(3);
+  await expect(row(page, 'Archived two others')).toBeVisible();
+  // The arrows go from the row into what it holds.
+  await page.keyboard.press('ArrowDown');
+  await expect(row(page, 'Archived the cart').locator('[data-inbox-row]')).toBeFocused();
+  // That kind alone, chosen in Filters: none folded.
+  await page.goto('/inbox?kind=archived');
+  await expect(main.locator('li[data-notification]')).toHaveCount(2);
+  await expect(main.locator('[data-inbox-fold]')).toHaveCount(0);
+});
+
 test('one session typed into another: one notice with a count and the way to both', async ({
   page,
 }) => {

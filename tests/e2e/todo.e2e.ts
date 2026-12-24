@@ -50,6 +50,25 @@ test('the first item stands in the first screen, the filters in one row with a c
   await expect(page.getByRole('button', { name: 'Filters, 2 on' })).toBeVisible();
 });
 
+test('what Claude Code asks comes first, in the first screen', async ({ page }) => {
+  const main = page.getByRole('main');
+  const asks = main.getByRole('region', { name: 'Claude Code asks', exact: true });
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 393, height: 852 },
+  ]) {
+    await page.setViewportSize(size);
+    await page.goto('/todo');
+    await expect(asks).toBeVisible();
+    await expect(main.getByRole('region').first()).toHaveAccessibleName('Claude Code asks');
+    const dialog = await asks.locator('li[data-native-dialog]').first().boundingBox();
+    expect(dialog?.y ?? size.height).toBeLessThan(size.height * 0.6);
+    // The folded checks stand under it, not over it.
+    const checks = await main.getByRole('region', { name: 'Waiting for your check' }).boundingBox();
+    expect(checks?.y ?? 0).toBeGreaterThan(dialog?.y ?? size.height);
+  }
+});
+
 test('to do: items from two sessions, a draft copied, its history, done, and the closed view', async ({
   page,
 }) => {
