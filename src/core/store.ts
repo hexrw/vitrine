@@ -33,6 +33,7 @@ import {
   max,
   ne,
   or,
+  sql,
 } from 'drizzle-orm';
 import {
   type ArchivedWhy,
@@ -67,6 +68,7 @@ import { liftRemovedSession, liftRemovedTicket } from './removed.ts';
 import * as t from './schema.ts';
 import { getSettings } from './settings.ts';
 import { heavyMarks } from './spend.ts';
+import { part } from './timed.ts';
 import { linkUrl, syncSession } from './work.ts';
 
 export { deriveProject, deriveTicket };
@@ -862,47 +864,61 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
   if (ids && ids.length === 0) return [];
   const onPage = isNull(t.items.trashedAt);
   const forIds = ids ? inArray(t.items.sessionId, ids) : undefined;
-  const stats = new Map<string, { counts: SessionCard['counts']; lastItemAt: number }>();
-  const grouped = db
-    .select({
-      sessionId: t.items.sessionId,
-      kind: t.items.kind,
-      n: count(),
-      last: max(t.items.createdAt),
-    })
-    .from(t.items)
-    .where(and(onPage, forIds))
-    .groupBy(t.items.sessionId, t.items.kind)
-    .all();
+  const stats = new Map<
+    string,
+    { counts: SessionCard['counts']; lastItemAt: number; fresh: number }
+  >();
+  // Counted, and those added since the owner last looked, in one read of the items.
+  const grouped = part('item counts', () =>
+    db
+      .select({
+        sessionId: t.items.sessionId,
+        kind: t.items.kind,
+        n: count(),
+        last: max(t.items.createdAt),
+        fresh: sql<number>`sum(case when ${t.sessions.viewedAt} is null or ${t.items.createdAt} > ${t.sessions.viewedAt} then 1 else 0 end)`,
+      })
+      .from(t.items)
+      .innerJoin(t.sessions, eq(t.sessions.id, t.items.sessionId))
+      .where(and(onPage, forIds))
+      .groupBy(t.items.sessionId, t.items.kind)
+      // The order a card's counts are written in.
+      .orderBy(asc(t.items.sessionId), asc(t.items.kind))
+      .all(),
+  );
   for (const row of grouped) {
-    const entry = stats.get(row.sessionId) ?? { counts: {}, lastItemAt: 0 };
+    const entry = stats.get(row.sessionId) ?? { counts: {}, lastItemAt: 0, fresh: 0 };
     entry.counts[toKind(row.kind)] = (entry.counts[toKind(row.kind)] ?? 0) + row.n;
     entry.lastItemAt = Math.max(entry.lastItemAt, row.last ?? 0);
+    entry.fresh += row.fresh;
     stats.set(row.sessionId, entry);
   }
 
   const covers = new Map<string, string[]>();
-  const pictures = db
-    .select({
-      sessionId: t.items.sessionId,
-      kind: t.items.kind,
-      objectKey: t.items.objectKey,
-      posterKey: t.items.posterKey,
-      thumbKey: t.items.thumbKey,
-    })
-    .from(t.items)
-    .where(
-      and(
-        onPage,
-        forIds,
-        or(
-          and(eq(t.items.kind, 'image'), isNotNull(t.items.objectKey)),
-          and(eq(t.items.kind, 'video'), isNotNull(t.items.posterKey)),
+  const pictures = part('covers', () =>
+    db
+      .select({
+        sessionId: t.items.sessionId,
+        kind: t.items.kind,
+        objectKey: t.items.objectKey,
+        posterKey: t.items.posterKey,
+        thumbKey: t.items.thumbKey,
+      })
+      .from(t.items)
+      .where(
+        and(
+          // First, what a row says before its body: a long document's is read only to look past it.
+          or(
+            and(eq(t.items.kind, 'image'), isNotNull(t.items.objectKey)),
+            and(eq(t.items.kind, 'video'), isNotNull(t.items.posterKey)),
+          ),
+          onPage,
+          forIds,
         ),
-      ),
-    )
-    .orderBy(desc(t.items.createdAt), desc(t.items.id))
-    .all();
+      )
+      .orderBy(desc(t.items.createdAt), desc(t.items.id))
+      .all(),
+  );
   for (const row of pictures) {
     const list = covers.get(row.sessionId) ?? [];
     const key = pictureOf(row);
@@ -911,91 +927,88 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
   }
 
   // The owner's chosen covers, while the item is on the page.
-  const chosen = new Map(
-    db
-      .select({ sessionId: t.items.sessionId, item: t.items })
-      .from(t.sessions)
-      .innerJoin(t.items, eq(t.items.id, t.sessions.coverItemId))
-      .where(and(onPage, ids ? inArray(t.sessions.id, ids) : undefined))
-      .all()
-      .map((r) => [r.sessionId, pictureOf(r.item)]),
+  const chosen = part(
+    'chosen covers',
+    () =>
+      new Map(
+        db
+          .select({ sessionId: t.items.sessionId, item: t.items })
+          .from(t.sessions)
+          .innerJoin(t.items, eq(t.items.id, t.sessions.coverItemId))
+          .where(and(onPage, ids ? inArray(t.sessions.id, ids) : undefined))
+          .all()
+          .map((r) => [r.sessionId, pictureOf(r.item)]),
+      ),
   );
 
-  // Items added since the owner last looked.
-  const fresh = new Map(
-    db
-      .select({ sessionId: t.items.sessionId, n: count() })
-      .from(t.items)
-      .innerJoin(t.sessions, eq(t.sessions.id, t.items.sessionId))
-      .where(
-        and(
-          onPage,
-          forIds,
-          or(isNull(t.sessions.viewedAt), gt(t.items.createdAt, t.sessions.viewedAt)),
-        ),
-      )
-      .groupBy(t.items.sessionId)
-      .all()
-      .map((r) => [r.sessionId, r.n]),
-  );
-
-  const briefs = activityBriefs(db, ids);
-  const refs = sessionRefs(db, ids ?? null, true);
-  const questions = openQuestionCounts(db);
-  const actions = openCounts(db, 'action');
-  const answers = waitingCounts(db);
-  const checks = checkBriefs(db, ids ?? null);
-  const progress = taskProgress(db, ids);
-  const decided = decisionCounts(db, ids);
+  const briefs = part('activity', () => activityBriefs(db, ids));
+  const refs = part('tickets and pull requests', () => sessionRefs(db, ids ?? null, true));
+  const { questions, actions, answers } = part('open records', () => ({
+    questions: openQuestionCounts(db, ids),
+    actions: openCounts(db, 'action', ids),
+    answers: waitingCounts(db, ids),
+  }));
+  const checks = part('checks', () => checkBriefs(db, ids ?? null));
+  const progress = part('tasks', () => taskProgress(db, ids));
+  const decided = part('decisions', () => decisionCounts(db, ids));
   const activity = (card: SessionCard) => Math.max(card.updatedAt ?? 0, card.lastItemAt);
-  const rows = db
-    .select()
-    .from(t.sessions)
-    .where(ids ? inArray(t.sessions.id, ids) : undefined)
-    .all();
-  const needs = needsBriefs(
-    db,
-    rows.filter((r) => r.status === 'waiting'),
+  const rows = part('session rows', () =>
+    db
+      .select()
+      .from(t.sessions)
+      .where(ids ? inArray(t.sessions.id, ids) : undefined)
+      .all(),
   );
+  const needs = part('what waits', () =>
+    needsBriefs(
+      db,
+      rows.filter((r) => r.status === 'waiting'),
+    ),
+  );
+  const inbox = part('inbox marks', () => sessionInboxMarks(db, ids));
+  const heavy = part('heavy marks', () => heavyMarks(db, ids ?? null));
   // Caches: brought up to date from the transcript for sessions that run or ran lately.
-  const inbox = sessionInboxMarks(db, ids);
-  const heavy = heavyMarks(db, ids ?? null);
   const since = Date.now() - FRESH_WINDOW_MS;
-  const caches = sessionCaches(
-    db,
-    ids ?? null,
-    rows.filter((r) => r.status !== 'ended' || (r.updatedAt ?? 0) > since).map((r) => r.id),
+  const caches = part('caches', () =>
+    sessionCaches(
+      db,
+      ids ?? null,
+      rows.filter((r) => r.status !== 'ended' || (r.updatedAt ?? 0) > since).map((r) => r.id),
+    ),
   );
-  const given = givenTitles(db, ids);
-  return rows
-    .map((row): SessionCard => {
-      const brief = briefs.get(row.id) ?? null;
-      const newItems = fresh.get(row.id) ?? 0;
-      return {
-        ...toSession(row),
-        givenTitle: given.get(row.id) ?? null,
-        counts: stats.get(row.id)?.counts ?? {},
-        lastItemAt: stats.get(row.id)?.lastItemAt ?? 0,
-        covers: covers.get(row.id) ?? [],
-        activity: brief,
-        coverKey: chosen.get(row.id) ?? null,
-        newItems,
-        unread: newItems > 0 || (brief?.lastMessageAt ?? 0) > (row.viewedAt ?? 0),
-        workItems: refs.get(row.id)?.workItems ?? [],
-        pullRequests: refs.get(row.id)?.pullRequests ?? [],
-        openQuestions: questions.get(row.id) ?? 0,
-        openActions: actions.get(row.id) ?? 0,
-        answersWaiting: answers.get(row.id) ?? 0,
-        progress: progress.get(row.id) ?? null,
-        needs: needs.get(row.id) ?? null,
-        decisions: decided.get(row.id) ?? { count: 0, lastAt: null },
-        checks: checks.get(row.id) ?? null,
-        cache: caches.get(row.id) ?? null,
-        inbox: inbox.get(row.id) ?? null,
-        heavy: heavy.get(row.id) ?? null,
-      };
-    })
-    .sort((a, b) => activity(b) - activity(a));
+  const given = part('given titles', () => givenTitles(db, ids));
+  return part('cards', () =>
+    rows
+      .map((row): SessionCard => {
+        const brief = briefs.get(row.id) ?? null;
+        const items = stats.get(row.id);
+        const newItems = items?.fresh ?? 0;
+        return {
+          ...toSession(row),
+          givenTitle: given.get(row.id) ?? null,
+          counts: items?.counts ?? {},
+          lastItemAt: items?.lastItemAt ?? 0,
+          covers: covers.get(row.id) ?? [],
+          activity: brief,
+          coverKey: chosen.get(row.id) ?? null,
+          newItems,
+          unread: newItems > 0 || (brief?.lastMessageAt ?? 0) > (row.viewedAt ?? 0),
+          workItems: refs.get(row.id)?.workItems ?? [],
+          pullRequests: refs.get(row.id)?.pullRequests ?? [],
+          openQuestions: questions.get(row.id) ?? 0,
+          openActions: actions.get(row.id) ?? 0,
+          answersWaiting: answers.get(row.id) ?? 0,
+          progress: progress.get(row.id) ?? null,
+          needs: needs.get(row.id) ?? null,
+          decisions: decided.get(row.id) ?? { count: 0, lastAt: null },
+          checks: checks.get(row.id) ?? null,
+          cache: caches.get(row.id) ?? null,
+          inbox: inbox.get(row.id) ?? null,
+          heavy: heavy.get(row.id) ?? null,
+        };
+      })
+      .sort((a, b) => activity(b) - activity(a)),
+  );
 }
 
 /**
