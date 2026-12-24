@@ -171,6 +171,8 @@ export function newWakeRefusal(
     /** Wake-ups set today: by this session, by all. */
     sessionToday: number;
     allToday: number;
+    /** `sessionToday` holds those of the sessions its wake-ups in a branch joined to it too. */
+    shared?: boolean;
     /** The chain number the new one would have. */
     chain: number;
   },
@@ -204,7 +206,7 @@ export function newWakeRefusal(
   if (input.sessionToday >= limits.perSessionDay) {
     return {
       setting: 'wakePerSessionDay',
-      why: `this session set ${plural(input.sessionToday, 'wake-up')} today, the most a session may`,
+      why: `this session${input.shared ? ' and those joined to it by a wake-up in a branch' : ''} set ${plural(input.sessionToday, 'wake-up')} today, the most a session may`,
     };
   }
   if (input.allToday >= limits.perDay) {

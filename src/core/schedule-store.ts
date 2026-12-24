@@ -160,12 +160,44 @@ export function openWakesOf(db: Db, sessionId: string): ScheduleRow[] {
     .all();
 }
 
-/** Wake-ups set since `since`: by this hosted session (or Claude session), and by all. */
+/**
+ * The hosted sessions whose wake-ups count as one session's: the first, which no wake-up made, and
+ * every branch its wake-ups made, and theirs. Read from the runs that made the branches, which
+ * name both by their records: a Claude session's id, which a link keeps, changes with /clear and a
+ * rewind.
+ */
+export function wakeFamily(db: Db, hostedId: string): Set<string> {
+  const made = db
+    .select({ branch: t.scheduleRuns.hostedId, of: t.schedules.targetId })
+    .from(t.scheduleRuns)
+    .innerJoin(t.schedules, eq(t.schedules.id, t.scheduleRuns.scheduleId))
+    .where(and(eq(t.scheduleRuns.outcome, BRANCHED), isNotNull(t.scheduleRuns.startedAt)))
+    .all();
+  const original = new Map(made.map((m) => [m.branch, m.of]));
+  let first = hostedId;
+  const passed = new Set([first]);
+  for (let up = original.get(first); up && !passed.has(up); up = original.get(up)) {
+    first = up;
+    passed.add(up);
+  }
+  // The set grows while it is walked: a branch's own branches come after it.
+  const family = new Set([first]);
+  for (const at of family) {
+    for (const m of made) if (m.of === at && m.branch) family.add(m.branch);
+  }
+  return family;
+}
+
+/**
+ * Wake-ups set since `since`: by this hosted session (or Claude session), with those its wake-ups
+ * joined to it as branches (`shared`: there are such), and by all.
+ */
 export function setSince(
   db: Db,
   since: number,
   mine: { hostedId: string | null; sessionId: string },
-): { mine: number; all: number } {
+): { mine: number; all: number; shared: boolean } {
+  const family = mine.hostedId ? wakeFamily(db, mine.hostedId) : null;
   const rows = db
     .select({ targetId: t.schedules.targetId, ref: t.schedules.createdByRef })
     .from(t.schedules)
@@ -173,9 +205,10 @@ export function setSince(
     .all();
   return {
     mine: rows.filter((r) =>
-      mine.hostedId ? r.targetId === mine.hostedId : r.ref === mine.sessionId,
+      family ? r.targetId !== null && family.has(r.targetId) : r.ref === mine.sessionId,
     ).length,
     all: rows.length,
+    shared: (family?.size ?? 0) > 1,
   };
 }
 

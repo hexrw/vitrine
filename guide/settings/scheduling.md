@@ -10,7 +10,7 @@ Open **Settings** (at the foot of the sidebar), choose **Scheduling**, or type a
 
 - **Let Vitrine wake and start sessions by itself** (`schedulerRuns`): Off: no session is woken at the time it asked for; each wake-up due is held, with its note in the Inbox, until you wake the session or cancel it. No routine runs at its time either (Run now still does). Default: on. Only you change it.
 - **Wake-ups pending per session** (`wakePendingPerSession`): How many wake-ups one session may have waiting at once. Default: 3 wake-ups. Takes 1 to 20 wake-ups. Only you change it.
-- **Wake-ups per session per day** (`wakePerSessionDay`): How many wake-ups one session may set in a day. Default: 12 wake-ups. Takes 1 to 100 wake-ups. Only you change it.
+- **Wake-ups per session per day** (`wakePerSessionDay`): How many wake-ups one session may set in a day. A branch its own wake-up made counts with it. Default: 12 wake-ups. Takes 1 to 100 wake-ups. Only you change it.
 - **Wake-ups per day, all sessions** (`wakePerDay`): How many wake-ups all sessions together may set in a day. Default: 40 wake-ups. Takes 1 to 500 wake-ups. Only you change it.
 - **Shortest delay** (`wakeMinMinutes`): A wake-up sooner than this is refused: a session waits that long with a background command or the Monitor tool instead. Default: 5 minutes. Takes 1 to 120 minutes. Only you change it.
 - **Furthest ahead** (`wakeMaxDays`): A wake-up further away than this is refused. Default: 30 days. Takes 1 to 365 days. Only you change it.

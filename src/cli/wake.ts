@@ -245,7 +245,15 @@ async function set(input: Input): Promise<void> {
     const today = setSince(db, startOfDay(now), { hostedId: hosted?.id ?? null, sessionId: sid });
     const chain = chainFor(db, hosted?.id ?? null);
     const refused = newWakeRefusal(
-      { now, at, pending, sessionToday: today.mine, allToday: today.all, chain },
+      {
+        now,
+        at,
+        pending,
+        sessionToday: today.mine,
+        allToday: today.all,
+        shared: today.shared,
+        chain,
+      },
       limits,
     );
     if (refused) refusalExit(refused.why, refused.setting, settings[refused.setting]);

@@ -24,7 +24,7 @@ import {
   updateHosted,
 } from '../src/core/hosted.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
-import { MINUTE, type WakePayload } from '../src/core/schedule.ts';
+import { MINUTE, newWakeRefusal, type WakePayload, wakeLimits } from '../src/core/schedule.ts';
 import {
   chainFor,
   createWake,
@@ -36,7 +36,7 @@ import {
   setSince,
 } from '../src/core/schedule-store.ts';
 import { branchesOf, parentOf, threadFacts } from '../src/core/session-links.ts';
-import { resetSettings, setSettings } from '../src/core/settings.ts';
+import { getSettings, resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
 import { copiedSpendUsd } from '../src/core/usage-tail.ts';
 import { SDK_FEATURE } from '../src/daemon/protocol.ts';
@@ -372,13 +372,13 @@ describe('the caps across a branch', () => {
     const day = { hostedId: parent.id, sessionId: sid };
     const first = wake(parent, T0 + 1000, 3);
     expect(openWakes(db, [parent.id])).toHaveLength(1);
-    expect(setSince(db, T0, day)).toEqual({ mine: 1, all: 1 });
+    expect(setSince(db, T0, day)).toEqual({ mine: 1, all: 1, shared: false });
     clock.now = T0 + 15_000;
     const s = scheduler();
     await tick(s);
     const { branch } = branchRun(first);
     expect(openWakes(db, [parent.id])).toEqual([]);
-    expect(setSince(db, T0, day)).toEqual({ mine: 1, all: 1 });
+    expect(setSince(db, T0, day)).toEqual({ mine: 1, all: 1, shared: true });
 
     // Both go on from the third in a row: the branch's own next one, and the original's.
     expect(chainFor(db, branch.id)).toBe(4);
@@ -404,6 +404,58 @@ describe('the caps across a branch', () => {
     opened(parent, clock.now);
     expect(chainFor(db, parent.id)).toBe(1);
     expect(chainFor(db, branch.id)).toBe(5);
+  });
+
+  test('a chain of branches has one session’s day: its wake-ups and its spend, from any of them', async () => {
+    const s = scheduler();
+    const due = async (w: ScheduleRow) => {
+      clock.now += 15_000;
+      await tick(s);
+      return branchRun(w);
+    };
+    const one = await due(wake(parent, clock.now + 1000));
+    const two = await due(wake(one.branch, clock.now + 1000, 2));
+    // Another session's wake-up, and a branch the owner made, are no part of it.
+    const other = createHosted(db, { cwd: shop, title: 'Other', state: 'sleeping', origin: 'new' });
+    wake(other, clock.now + HOUR);
+    const { session } = await branchSession(
+      { db, socket: daemon.socket, own: [SDK_FEATURE, 'start-options'] },
+      { ref: two.branch.id },
+    );
+    expect(session.id).not.toBe(two.branch.id);
+
+    const today = (row: { id: string }) => setSince(db, T0, { hostedId: row.id, sessionId: '' });
+    const joined = { mine: 2, all: 3, shared: true };
+    expect(today(parent)).toEqual(joined);
+    expect(today(one.branch)).toEqual(joined);
+    expect(today(two.branch)).toEqual(joined);
+    expect(today(other)).toEqual({ mine: 1, all: 3, shared: false });
+    expect(today(session)).toEqual({ mine: 0, all: 3, shared: false });
+
+    // The last branch meets the limit the first session's wake-ups filled.
+    setSettings(db, { wakePerSessionDay: 2 });
+    const { mine, all, shared } = today(two.branch);
+    const asked = { now: clock.now, at: clock.now + HOUR, pending: 0, chain: 3 };
+    expect(
+      newWakeRefusal(
+        { ...asked, sessionToday: mine, allToday: all, shared },
+        wakeLimits(getSettings(db)),
+      ),
+    ).toEqual({
+      setting: 'wakePerSessionDay',
+      why: 'this session and those joined to it by a wake-up in a branch set 2 wake-ups today, the most a session may',
+    });
+
+    // The day's spend is one sum over every run: past it, no branch is woken either.
+    setSettings(db, { scheduledSpendDayUsd: 5 });
+    for (const { run } of [one, two]) {
+      spend.set(String(run.sessionId), (run.spendBase ?? 0) + 3);
+    }
+    expect(s.scheduledSpentToday()).toBeCloseTo(6);
+    const next = wake(two.branch, clock.now + 1000, 3);
+    clock.now += 15_000;
+    await tick(s);
+    expect(getSchedule(db, next.id)).toMatchObject({ state: 'held', why: 'day-spend' });
   });
 
   test('the session’s own run stays open: its chain does not start over because a branch was woken', async () => {
