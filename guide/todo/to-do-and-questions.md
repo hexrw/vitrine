@@ -6,7 +6,7 @@ order: 510
 keywords: [to do, todo, questions, answer question, action items, tasks for me, waiting on me, what needs me, needs you, drafts, reminder due, open items]
 ---
 
-The **To do** page (G I, the count beside it in the sidebar: what Claude Code asks now, questions, action items and sessions waiting for your check) lists what sessions wait on you for, newest change first. **Filters** shows one **Kind**, or groups them **By project** or **By ticket**, and counts what is on.
+The **To do** page (G I, the count beside it in the sidebar: what Claude Code asks now, questions, action items and sessions waiting for your check) lists what sessions wait on you for, newest change first. One row over the list holds **Open** and **Closed**, and **Filters**, which shows one **Kind**, or groups them **By project** or **By ticket**, and counts what is on.
 
 ## What it lists
 
@@ -15,6 +15,7 @@ The **To do** page (G I, the count beside it in the sidebar: what Claude Code as
 - **Action items**: things to do outside the conversation, such as **Post a comment**, **Send a message**, **Review or approve**, **Provide something** or something **By hand**. Each shows the exact text to use with a copy button, where it goes as a link, its session and its age.
 - Reminders that came due ([Reminders](../scheduling/reminders.md)).
 - Sessions reported done that you have not checked: **Waiting for your check**, one line above the items; press it to list them.
+- **Improvements to decide**: changes a reviewer drafted, with **Decide** ([Improvements](../improvements/improvements.md)).
 
 ## Answer a question
 
@@ -23,11 +24,11 @@ The **To do** page (G I, the count beside it in the sidebar: what Claude Code as
    - **Answer** while the session's cache is still warm: it goes at once.
    - Once the cache has expired: **Send with the next prompt** (it waits for the next time you prompt the session, at no extra cost) or **Send now and wake** (it shows what that will read again).
 
-An answer kept for the next prompt shows on To do, the session's page, its row and its terminal bar, with **Send now**, **Edit** and **Withdraw**.
+An answer kept for the next prompt shows on To do, the session's page and its bar, with **Send now**, **Edit** and **Withdraw**; the session's row counts them.
 
 ## Close an action item
 
-**Mark done** or **Drop**. Several chosen rows close together. The closed view lists them with **Reopen**.
+**Mark done** or **Drop**. Several chosen rows close together. **Closed** lists them with **Reopen**. "Close older items" at the top of the page drops every open item nobody changed for as many days as you type.
 
 Open items expire after **Expire open items after** (`todoExpiryDays`, 30 days) unchanged.
 
