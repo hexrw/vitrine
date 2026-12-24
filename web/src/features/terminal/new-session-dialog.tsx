@@ -107,9 +107,11 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { VoiceButton } from '@/features/voice/voice-button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useNow } from '@/hooks/use-now';
 import { useSettled } from '@/hooks/use-settled';
+import { modEnter } from '@/lib/composing';
 import { ago } from '@/lib/format';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { folderName, hostedTitle, shortPath } from '@/lib/hosted';
@@ -1035,21 +1037,28 @@ function NewTab({
                   />
                 </Field>
                 <Field id={ids.prompt} label={TERMINAL.firstPrompt}>
-                  <Textarea
-                    ref={promptBox}
-                    id={ids.prompt}
-                    rows={2}
-                    value={prompt}
-                    placeholder={TERMINAL.firstPromptPlaceholder}
-                    onChange={(event) => setPrompt(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                        event.preventDefault();
-                        enter();
-                      }
-                    }}
-                    className="min-h-16 pointer-coarse:text-base"
-                  />
+                  <div className="relative">
+                    <Textarea
+                      ref={promptBox}
+                      id={ids.prompt}
+                      rows={2}
+                      value={prompt}
+                      placeholder={TERMINAL.firstPromptPlaceholder}
+                      onChange={(event) => setPrompt(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (modEnter(event.nativeEvent)) {
+                          event.preventDefault();
+                          enter();
+                        }
+                      }}
+                      className="min-h-16 pr-11 pointer-coarse:text-base"
+                    />
+                    <VoiceButton
+                      field={promptBox}
+                      text={prompt}
+                      className="absolute right-1 bottom-1 size-9"
+                    />
+                  </div>
                   {promptIsTickets(following, ticketWords) && (
                     // One quiet line: what the words do, and where they are set.
                     <p className="text-muted-foreground text-xs">

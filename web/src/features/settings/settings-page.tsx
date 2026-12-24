@@ -5,7 +5,7 @@
 // providers). A group of the registry this page does not lay out itself follows the others,
 // its settings drawn by their type, so a new group shows without a change here.
 import { NEVER_ACCEPT } from '@shared/never-accept';
-import { SETTINGS as REGISTRY, SETTING_GROUPS } from '@shared/settings-registry';
+import { LANGUAGE_PATTERN, SETTINGS as REGISTRY, SETTING_GROUPS } from '@shared/settings-registry';
 import { FOLDER_PATTERN, START_OPTION_SETTINGS } from '@shared/start-options';
 import type {
   AppSettings,
@@ -406,6 +406,7 @@ function GroupReset({
  */
 /** A folder the start options' default folders take (src/shared/start-options.ts). */
 const startFolder = new RegExp(FOLDER_PATTERN);
+const languageTag = new RegExp(LANGUAGE_PATTERN);
 
 const PLACED = new Set<string>([
   'keepMacAwake',
@@ -436,6 +437,8 @@ const PLACED = new Set<string>([
   'sessionsDensity',
   'sessionDefaultView',
   'chatHookNotes',
+  'voiceInput',
+  'voiceLanguages',
   'ticketStartsWork',
   'ticketStartPrompt',
   'autoAccept',
@@ -1113,6 +1116,36 @@ function Groups({
         <Setting ctx={ctx} setting="sessionsDensity" />
         <Setting ctx={ctx} setting="sessionDefaultView" />
         <Setting ctx={ctx} setting="chatHookNotes" />
+        <Setting
+          ctx={ctx}
+          setting="voiceInput"
+          description={
+            <>
+              {defOf('voiceInput').description}{' '}
+              <span data-voice-where="" className="text-foreground">
+                {SETTINGS.voiceWhere[ctx.settings.voiceInput ?? 'device']}
+              </span>
+            </>
+          }
+        />
+        <Setting ctx={ctx} setting="voiceLanguages">
+          {(id) => (
+            <WordsEditor
+              id={id}
+              label={defOf('voiceLanguages').label}
+              words={ctx.settings.voiceLanguages ?? []}
+              max={10}
+              placeholder={SETTINGS.languagePlaceholder}
+              check={(word) => (languageTag.test(word) ? null : SETTINGS.languageRefused(word))}
+              onChange={(next, word, added) =>
+                ctx.save(
+                  { voiceLanguages: next },
+                  added ? SETTINGS.wordAdded(word) : SETTINGS.wordRemoved(word),
+                )
+              }
+            />
+          )}
+        </Setting>
         <Setting ctx={ctx} setting="ticketStartsWork" />
         <Setting
           ctx={ctx}

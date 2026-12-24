@@ -18,6 +18,9 @@ import {
 import { TICKET_START_TEMPLATE } from './ticket-start.ts';
 import type { AppSettings, SettingDefinition, SettingGroup, SettingOption } from './types.ts';
 
+/** A language tag: en, en-US, zh-Hant-TW. */
+export const LANGUAGE_PATTERN = '^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$';
+
 export const SETTING_GROUPS: SettingGroup[] = [
   {
     id: 'mode',
@@ -561,6 +564,32 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       { value: 'open', label: 'Always open' },
       { value: 'hidden', label: 'Hidden' },
     ],
+  },
+  voiceInput: {
+    group: 'sessions',
+    type: 'choice',
+    label: 'Voice input',
+    description:
+      'The microphone button in the boxes you write to Claude in. What you say becomes text in the box; you send it. “Also the browser’s own service” lets a browser that cannot recognise speech on this device send the audio to its maker. Vitrine keeps no audio and sends none itself.',
+    default: 'device',
+    options: [
+      { value: 'device', label: 'On this device' },
+      { value: 'browser', label: 'Also the browser’s own service' },
+      { value: 'off', label: 'Off' },
+    ],
+    helper: 'never',
+  },
+  voiceLanguages: {
+    group: 'sessions',
+    type: 'list',
+    label: 'Voice languages',
+    description:
+      'The languages you speak, as tags such as en-US, the one you use most first: the button listens in the first one the browser can recognise. None: the browser’s own languages. This device’s dictation has its own list, in the system’s keyboard settings.',
+    default: [],
+    ordered: true,
+    pattern: LANGUAGE_PATTERN,
+    itemWords: 'language tags such as en-US',
+    maxItems: 10,
   },
   iconFetch: {
     group: 'sessions',
