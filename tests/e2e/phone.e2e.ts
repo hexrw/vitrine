@@ -21,6 +21,7 @@ import type {
 } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
 import { startThread } from './hosted.ts';
+import { wholeAnswer } from './whole-answer.ts';
 
 const IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
@@ -195,6 +196,61 @@ test('Sessions is home: the list full width with its filter and New session; a r
     }
     expect(await sideways(page)).toBeLessThanOrEqual(0);
   } finally {
+    await s.remove(made.id);
+  }
+});
+
+test('no row’s status is cut: the facts give way, and a long one goes on in a second line', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const made = await s.start('Status in full');
+  // Answers kept for its next prompt: a fact beside its status.
+  await page.route('**/api/hosted-sessions', async (route) => {
+    const res = await wholeAnswer(route);
+    const body = (await res.json()) as HostedSessionsResponse;
+    for (const one of body.sessions) if (one.id === made.id) one.answersWaiting = 3;
+    await route.fulfill({ response: res, json: body });
+  });
+  try {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto('/sessions');
+    const row = page.locator('li', {
+      has: page.locator(`[data-session-link][href$="/${made.id}"]`),
+    });
+    const state = row.locator('[data-row-state]');
+    const facts = row.locator('[data-row-facts]');
+    await expect(state).toBeVisible();
+    await expect(facts.locator('> *')).toHaveCount(1);
+    /** The words of the rows whose status is wider or taller than its box. */
+    const cut = () =>
+      page
+        .locator('[data-row-state]')
+        .evaluateAll((els) =>
+          els
+            .filter(
+              (el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1,
+            )
+            .map((el) => el.textContent),
+        );
+    expect(await cut()).toEqual([]);
+
+    // Longer than the row: a second line, the row grows with it, and the fact is out of sight whole.
+    const before = (await row.boundingBox())?.height ?? 0;
+    await state.evaluate((el) => {
+      el.textContent = 'Rounding the totals of the export per region, one rate for every line';
+    });
+    expect(await cut()).toEqual([]);
+    expect((await row.boundingBox())?.height ?? 0).toBeGreaterThan(before + 8);
+    expect(
+      await facts.evaluate((box) => {
+        const fact = box.lastElementChild?.getBoundingClientRect();
+        return fact ? fact.top >= box.getBoundingClientRect().bottom - 1 : false;
+      }),
+    ).toBe(true);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  } finally {
+    await page.unroute('**/api/hosted-sessions');
     await s.remove(made.id);
   }
 });
