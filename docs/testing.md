@@ -109,6 +109,7 @@ All specs share the one server and run one file after another on one worker, the
 | In the full e2e run, `todo.e2e.ts` finds the first item below the first screen; it passes alone | `rich-questions.e2e.ts` left three answers waiting for a prompt that never comes, and To do lists those above the items (338 px) | `rich-questions.e2e.ts` withdraws its answers and drops its questions in an `afterEach` |
 | In the full e2e run, `usage.e2e.ts` finds no heavy use mark in Everything's Ended group; it passes alone | By then over 40 ended sessions stand there, and a group that long draws only the rows in view: the flagged session is the oldest | `usage.e2e.ts` searches for the session by name |
 | In the full e2e run, `clone.e2e.ts` is offered a folder above the shop's; it passes alone | A clone goes where most projects' folders are, and `sdk-session.e2e.ts` made up to nine above the shop's. A folder becomes a project only if its session still runs when it is recorded, so how many counted varied | `sdk-session.e2e.ts` makes all but one of them beside the shop |
+| `clone.e2e.ts` fails its retry whatever the first try failed on: offered `pantry-2`, not `pantry` | The server and its folders outlive a try, so the first try's clone was still there | `clone.e2e.ts` removes its clones when it ends |
 
 A new cause goes into this table with its fix.
 

@@ -5,7 +5,7 @@
 // dialog going on in the cloned folder (its own repository trusted) and the session starting
 // there. A failed clone says why and leaves nothing behind. A repository already here offers its
 // folder instead; someone else's, pasted as a URL, is not trusted once cloned.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type {
@@ -160,6 +160,11 @@ test('new session from GitHub: a repository cloned into the folder confirmed, th
   } finally {
     for (const s of made) {
       await page.request.delete(`/api/hosted-sessions/${s.id}`, { headers });
+    }
+    // Its clones too: a second try on the same server (CI's retry) is offered pantry again, not
+    // pantry-2.
+    for (const name of ['pantry', 'greenhouse']) {
+      rmSync(join(work, name), { recursive: true, force: true });
     }
   }
   expect(problems).toEqual([]);
