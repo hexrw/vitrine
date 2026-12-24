@@ -353,7 +353,7 @@ describe('the table answers for everything the app offers', () => {
 });
 
 describe('what the simple mode shows', () => {
-  test('the column: Sessions, To do, the Inbox, Usage, Search, Settings and the foot’s buttons', () => {
+  test('the column: Sessions, To do, the Inbox, Usage, Search, the Guide, Settings and the foot’s buttons', () => {
     const shown = Object.keys(COLUMN).filter((p) => columnShows(p as keyof typeof COLUMN, SIMPLE));
     expect(shown.sort()).toEqual(
       [
@@ -361,6 +361,7 @@ describe('what the simple mode shows', () => {
         'todo',
         'sessions',
         'usage',
+        'guide',
         'settings',
         'search',
         'helper',

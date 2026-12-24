@@ -70,6 +70,7 @@ describe("More's sheet", () => {
       'search',
       'palette',
       'usage',
+      'guide',
       'helper',
       'settings',
       'theme',
