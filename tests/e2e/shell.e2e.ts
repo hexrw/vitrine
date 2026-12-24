@@ -253,7 +253,7 @@ test('the list is compact by default; List density in Settings makes it comforta
   const session = await hosted(page, 'Shell four');
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/settings');
+    await page.goto('/settings?group=sessions');
     const one = list(page).locator('[data-session-row]').filter({ hasText: 'Shell four' });
     await expect(one).toBeVisible();
     // A one-line title's row: its height, its two lines' type, its mark and where the mark sits,
