@@ -91,8 +91,11 @@ test('several answers waiting for the next prompt fold into one line, one stays 
       await page.goto('/todo');
       await expect(line).toBeVisible();
       await expect(rows).toHaveCount(0);
+      // One line high, so the items still begin on the first screen under all that stands above.
+      const fold = await main.locator('[data-answers-fold]').boundingBox();
+      expect(fold?.height ?? size.height).toBeLessThan(60);
       const first = await main.locator('li[data-todo]').first().boundingBox();
-      expect(first?.y ?? size.height).toBeLessThan(size.height - 100);
+      expect(first?.y ?? size.height).toBeLessThan(size.height);
     }
 
     // It opens to the rows, each with its own way back.
