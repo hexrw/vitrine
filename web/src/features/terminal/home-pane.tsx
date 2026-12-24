@@ -436,15 +436,16 @@ function Line({
   const word = open ? HOME.hide : action;
   const about = line.text ?? line.what;
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-3 text-sm">
+    // In a narrow pane the words take the whole width, the age and the action under them.
+    <div className="flex min-w-0 flex-1 items-center gap-x-3 gap-y-1 text-sm @max-md/pane:flex-wrap">
       <p
-        className="line-clamp-2 min-w-0 flex-1 text-muted-foreground"
+        className="line-clamp-2 min-w-0 flex-1 text-muted-foreground @max-md/pane:basis-full"
         title={line.text ?? undefined}
       >
         <span className="text-waiting-ink">{line.what}</span>
         {line.text && !open && `: ${line.text}`}
       </p>
-      <span className="shrink-0 text-right text-muted-foreground text-xs tabular-nums">
+      <span className="shrink-0 text-right text-muted-foreground text-xs tabular-nums @max-md/pane:mr-auto">
         {line.at !== null && ago(line.at, now)}
       </span>
       {card ? (
