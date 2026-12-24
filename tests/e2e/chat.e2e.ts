@@ -1549,7 +1549,9 @@ test('the / menu reaches every skill and command, the session’s skills first, 
     await expect(menu.getByRole('option').last()).toContainText('/stats');
 
     // From the / key to the 300 entries drawn, and from ↓ to the next one highlighted: five times.
-    const timings: { open: number; arrow: number }[] = [];
+    // `plain` is what this machine takes now to draw the same 300 entries from their markup, with
+    // none of the app's code.
+    const timings: { open: number; arrow: number; plain: number }[] = [];
     for (let n = 0; n < 5; n++) {
       await box.fill('');
       await page.evaluate(() => {
@@ -1595,12 +1597,36 @@ test('the / menu reaches every skill and command, the session’s skills first, 
             requestAnimationFrame(() => done(performance.now() - from));
           }),
       );
-      timings.push({ open: Math.round(open), arrow: Math.round(arrow) });
+      const plain = await page.evaluate(
+        () =>
+          new Promise<number>((done) => {
+            const markup = document.querySelector('[data-composer-menu]')?.outerHTML ?? '';
+            requestAnimationFrame(() => {
+              const from = performance.now();
+              const copy = document.createElement('div');
+              copy.innerHTML = markup;
+              document.body.append(copy);
+              copy.getBoundingClientRect();
+              requestAnimationFrame(() => {
+                copy.remove();
+                done(performance.now() - from);
+              });
+            });
+          }),
+      );
+      timings.push({
+        open: Math.round(open),
+        arrow: Math.round(arrow),
+        plain: Math.round(plain),
+      });
     }
     console.log(`/ menu with 300 entries: ${JSON.stringify(timings)}`);
     // The best of the five: a machine shared with other work stretches single runs (on 2 cores
     // beside another job, 143 to 523 ms), not the fastest one, while slower drawing slows them all.
-    expect(Math.min(...timings.map((t) => t.open))).toBeLessThan(250);
+    // 250 ms, or five times the plain drawing where the machine itself is slow at it (the best of
+    // five was 91 ms in one CI run and 218 ms in the next, the menu unchanged).
+    const plain = Math.min(...timings.map((t) => t.plain));
+    expect(Math.min(...timings.map((t) => t.open))).toBeLessThan(Math.max(250, 5 * plain));
     expect(Math.min(...timings.map((t) => t.arrow))).toBeLessThan(100);
   } finally {
     await page.unroute('**/api/skills');

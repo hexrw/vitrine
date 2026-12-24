@@ -294,15 +294,15 @@ test('what is written to the master follows to another device; changed there und
     viewport: { width: 1440, height: 900 },
   });
   try {
+    /** What the server keeps: written a moment after the last key, then told to the other pages. */
+    const kept = async () => {
+      const res = await page.request.get('/api/hosted-sessions/master/chat/kept-draft', {
+        headers: await token(page),
+      });
+      return ((await res.json()) as KeptDraftResponse).draft?.text ?? '';
+    };
     await box(page).fill('Begun on the Mac');
-    await expect
-      .poll(async () => {
-        const res = await page.request.get('/api/hosted-sessions/master/chat/kept-draft', {
-          headers: await token(page),
-        });
-        return ((await res.json()) as KeptDraftResponse).draft?.text ?? '';
-      })
-      .toBe('Begun on the Mac');
+    await expect.poll(kept).toBe('Begun on the Mac');
     const other = await device.newPage();
     await other.goto('/master');
     await expect(box(other)).toHaveValue('Begun on the Mac');
@@ -310,6 +310,7 @@ test('what is written to the master follows to another device; changed there und
     // Written on there while the caret is in the box here: this text stays, theirs is offered.
     await box(page).focus();
     await box(other).fill('Begun on the Mac, ended elsewhere');
+    await expect.poll(kept).toBe('Begun on the Mac, ended elsewhere');
     const line = page.locator('[data-other-draft]');
     await expect(line).toContainText('Changed on another device.');
     await expect(box(page)).toHaveValue('Begun on the Mac');
