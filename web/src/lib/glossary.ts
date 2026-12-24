@@ -195,7 +195,7 @@ export const ANSWER_HERE = {
   label: (name: string) => `Answer: ${name}`,
 };
 /** A card pinned to the top of the board (p, its pin and its menu). */
-export const PIN = { pin: 'Pin to the top', unpin: 'Unpin' };
+export const PIN = { pin: 'Pin to the top', unpin: 'Unpin', mark: 'Pinned' };
 /** What the owner decided in Claude Code and what the session recorded they did. */
 export const YOUR_DECISIONS = 'Your decisions';
 /** The decisions the session itself recorded making. */
