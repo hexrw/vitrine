@@ -1033,6 +1033,14 @@
 }
 
 /*
+ * A muted fill on a card (a code block, a picture's stand-in, a day of another month): in dark the
+ * token is the card's own colour, so on a card it takes the fill's grey, or it would not show.
+ */
+.dark .card {
+  --muted: var(--fill);
+}
+
+/*
  * A card inside a card: its own fill, which in dark is what tells them apart (its edge stays the
  * card's faint hairline), and lines that show on it. A picture keeps the clearer edge, since a
  * dark one would run into the card; so does a nested card in light, where both fills are white.

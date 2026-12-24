@@ -129,6 +129,15 @@ test('the four views, Today and the period, a new entry from a slot, layers, the
     await expect(page.locator(`[data-reminder="${note.reminderId}"]`)).toBeVisible();
     await page.keyboard.press('m');
     await expect(page.locator('[data-calendar-month]')).toBeVisible();
+    // In dark a muted fill on a card is not the card's own colour, so a day of another month shows.
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    const greys = await page.locator('[data-calendar-month]').evaluate((card) => {
+      const of = (name: string) => getComputedStyle(card).getPropertyValue(name).trim();
+      return { muted: of('--muted'), card: of('--card') };
+    });
+    expect(greys.muted).not.toBe(greys.card);
+    await page.emulateMedia({ colorScheme: null });
     const day = page.locator(`[data-calendar-month] [data-day="${key}"]`);
     await expect(day.locator(`[data-calendar-entry="${note.id}"]`)).toBeVisible();
     await expect(day.locator(`[data-calendar-entry="${event.id}"]`)).toBeVisible();
