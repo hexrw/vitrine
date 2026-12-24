@@ -1385,7 +1385,8 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     section: 'Wake-ups',
     type: 'number',
     label: 'Wake-ups pending per session',
-    description: 'How many wake-ups one session may have waiting at once.',
+    description:
+      'How many wake-ups one session may have waiting at once. A branch its own wake-up made counts with it.',
     default: 3,
     min: 1,
     max: 20,
