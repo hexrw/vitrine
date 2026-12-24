@@ -565,7 +565,7 @@ describe('on a paired device', () => {
     // The layout asks the screen and the pointer alone; the vault stays out of its column.
     expect(isPhoneLayout({ coarse: false, width: 1440, short: 900 })).toBe(false);
     const ctx = modeContext(modeOf({ setting: true, own: null, phone: true }), true, true);
-    expect(ctx).toEqual({ mode: 'simple', vault: false });
+    expect(ctx).toEqual({ mode: 'simple', vault: false, device: true });
     expect(columnShows('vault', ctx)).toBe(false);
     expect(columnShows('board', ctx)).toBe(false);
   });
