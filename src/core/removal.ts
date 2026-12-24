@@ -11,6 +11,10 @@
 // its project and main work item (where those kept rows count), which every importer respects
 // (src/core/removed.ts) until the transcript is written again.
 //
+// A session that was rewound takes the conversation before the rewind with it (rewoundBefore): the
+// same conversation as it was, which nobody archives by itself. Its branches are sessions of their
+// own and stay, their parent named by an id Vitrine no longer has.
+//
 // A work item made from a mention only (never read at its source) that the removal leaves with no
 // session and no pull request goes too, with no record: nothing would make it again but a mention.
 //
@@ -22,12 +26,18 @@ import type { SQLQueryBindings } from 'bun:sqlite';
 import { lstatSync, readdirSync, rmSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { eq } from 'drizzle-orm';
-import type { RemoveRefused, SessionRemovalResponse, WorkItemRemoval } from '../shared/types.ts';
+import type {
+  RemoveRefused,
+  RewoundSession,
+  SessionRemovalResponse,
+  WorkItemRemoval,
+} from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import { givenTitleOf } from './given-titles.ts';
 import { type HostedRow, listHosted } from './hosted.ts';
 import { homeDir } from './paths.ts';
 import * as t from './schema.ts';
+import { branchesOf, threadFacts } from './session-links.ts';
 
 /** The most ids one request may name, as archiving takes. */
 export const REMOVE_MAX = 500;
@@ -368,6 +378,34 @@ export function judgeRemoval(
   return { sessions: [...sessions], hosted: [...hosted], refused };
 }
 
+/**
+ * The conversations the going sessions went on from by a rewind, archived or not. One stays when
+ * it is a session of its own again: it runs, Vitrine holds a record of it, another session that
+ * stays went on from it too, or it was named itself and refused.
+ */
+function rewoundBefore(
+  db: Db,
+  { sessions, refused }: Pick<SessionRemovalResponse, 'sessions' | 'refused'>,
+): RewoundSession[] {
+  const going = new Set(sessions);
+  const own = new Set(listHosted(db).map((r) => r.claudeSessionId));
+  for (const r of refused) own.add(r.id);
+  const found: RewoundSession[] = [];
+  for (const id of sessions) {
+    // The newest first, so the session that went on from each is judged before it.
+    for (const was of threadFacts(db, id).rewoundFrom ?? []) {
+      if (going.has(was.id) || own.has(was.id)) continue;
+      const row = db.select().from(t.sessions).where(eq(t.sessions.id, was.id)).get();
+      if (row?.status !== 'ended') continue;
+      const next = branchesOf(db, was.id).filter((link) => link.kind === 'rewind');
+      if (next.some((link) => !going.has(link.sessionId))) continue;
+      going.add(was.id);
+      found.push(was);
+    }
+  }
+  return found;
+}
+
 /** Work items made from a mention only that would be left with no session and no pull request. */
 function placeholders(db: Db, sessions: readonly string[]): string[] {
   if (sessions.length === 0) return [];
@@ -480,8 +518,21 @@ function usageKeys(
   };
 }
 
-function plan(db: Db, ids: readonly string[]): SessionRemovalResponse & { steps: Step[] } {
-  const judged = judgeRemoval(db, ids);
+/** `keepBefore`: the conversations before a rewind stay (rewoundBefore); they go otherwise. */
+interface RemovalOptions {
+  keepBefore?: boolean;
+}
+
+function plan(
+  db: Db,
+  ids: readonly string[],
+  { keepBefore = false }: RemovalOptions,
+): SessionRemovalResponse & { steps: Step[] } {
+  const named = judgeRemoval(db, ids);
+  const before = rewoundBefore(db, named);
+  const judged = keepBefore
+    ? named
+    : { ...named, sessions: [...named.sessions, ...before.map((s) => s.id)] };
   const scope: Scope = { ...judged, workItems: placeholders(db, judged.sessions) };
   const steps = removeSteps(scope);
   const rows: Record<string, number> = {};
@@ -509,28 +560,34 @@ function plan(db: Db, ids: readonly string[]): SessionRemovalResponse & { steps:
     bytes,
     workItems: scope.workItems.length,
     removed: false,
+    ...(before.length > 0 ? { before } : {}),
     steps,
   };
 }
 
 /** What removing these sessions for good would take, and which may not go and why. Changes nothing. */
-export function previewRemoval(db: Db, ids: readonly string[]): SessionRemovalResponse {
-  const { steps: _, ...preview } = plan(db, ids);
+export function previewRemoval(
+  db: Db,
+  ids: readonly string[],
+  opts: RemovalOptions = {},
+): SessionRemovalResponse {
+  const { steps: _, ...preview } = plan(db, ids, opts);
   return preview;
 }
 
 /**
- * Removes for good each named session that has ended and is archived, with its hosted records,
- * in one transaction, then Vitrine's own files of them; the rest are refused by name and reason
+ * Removes for good each named session that has ended and is archived, with its hosted records and
+ * the conversations before its rewinds, in one transaction, then Vitrine's own files of them; the rest are refused by name and reason
  * and nothing of theirs changes. Answers what went, as previewRemoval counts it.
  */
 export function removeSessions(
   db: Db,
   ids: readonly string[],
   now = Date.now(),
+  opts: RemovalOptions = {},
 ): SessionRemovalResponse {
   const done = atomic(db, () => {
-    const p = plan(db, ids);
+    const p = plan(db, ids, opts);
     // Where its kept usage counts, read before its rows go.
     const where = new Map(p.sessions.map((id) => [id, usageKeys(db, id)]));
     for (const step of p.steps) runStep(db, step);

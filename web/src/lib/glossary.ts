@@ -162,6 +162,13 @@ export const REMOVE_FOR_GOOD = {
   rows: (n: number) => `${n} ${n === 1 ? 'row' : 'rows'} in the store`,
   workItems: (n: number) =>
     `${n} ${n === 1 ? 'ticket' : 'tickets'} made only from a mention, left with nothing, go too`,
+  /** The conversations before a rewind, which go too unless unchecked; what they are, below. */
+  before: (n: number) =>
+    n === 1
+      ? 'Remove the conversation before its rewind too'
+      : `Remove the ${n} conversations before a rewind too`,
+  beforeNote: 'The same conversation as it was. Branches stay: they are sessions of their own.',
+  beforeLine: (title: string, when: string) => `${title}, rewound ${when}`,
   refusedHeading: 'Not removed',
   why: {
     running: 'it still runs',
