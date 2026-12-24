@@ -401,9 +401,9 @@ export function BoardSkeleton({ bare = false }: { bare?: boolean }) {
         <>
           <Skeleton className="h-7 w-40" />
           <div className="mt-4 mb-5 flex gap-3">
-            <Skeleton className="h-8 w-44 rounded-full" />
-            <Skeleton className="h-8 w-64 rounded-full" />
-            <Skeleton className="h-8 w-56 rounded-full" />
+            <Skeleton className="h-8 w-44 rounded-full phone:h-11 phone:flex-1" />
+            <Skeleton className="h-8 w-64 rounded-full phone:h-11 phone:w-28" />
+            <Skeleton className="h-8 w-56 rounded-full phone:hidden" />
           </div>
         </>
       )}

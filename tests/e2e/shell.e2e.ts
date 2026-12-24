@@ -285,12 +285,19 @@ test('the Guide: its pages, a search, a result opened, a link to another page', 
   await expect.poll(() => path(page)).toBe('/guide');
   await expect(page.getByRole('heading', { level: 1, name: 'Guide' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Remote access' })).toBeVisible();
+  // A card per section, two of them side by side; a row is one link, its description too.
+  const lefts = await page
+    .locator('[data-guide-section]')
+    .evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().left)));
+  expect(new Set(lefts).size).toBe(2);
+  const row = page.getByRole('main').getByRole('link', { name: 'Pair a phone or another device' });
+  expect((await row.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
 
   // The search `vitrine guide` runs; the words stay in the address.
   await page.getByRole('searchbox', { name: 'Search the guide' }).fill('how to pair a device');
   const found = page.getByRole('region', { name: 'Pages found' });
   const first = found.getByRole('link').first();
-  await expect(first).toHaveText('Pair a phone or another device');
+  await expect(first).toHaveAccessibleName('Pair a phone or another device');
   await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('how to pair a device');
   await first.click();
   await expect(

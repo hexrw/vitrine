@@ -761,6 +761,7 @@ export function SettingsPage({
       <p className="mt-1 text-muted-foreground">{SETTINGS.lead}</p>
       {/* The index first in the tab order: beside the settings on a wide screen, above them on a narrow one. */}
       <div
+        data-settings=""
         className={cn('mt-5', indexed && 'xl:grid xl:grid-cols-[11rem_minmax(0,1fr)] xl:gap-x-10')}
       >
         {!indexed ? null : settings ? (

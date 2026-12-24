@@ -149,6 +149,7 @@ Within a day, two or more notices of one kind of Vitrine's own housekeeping (`HO
 | `r` | Read or unread |
 | `e` | Dismiss (the focus moves to the next row; the toast has Undo) |
 | `c` | Dismiss every read one |
+| `a` | Mark every one read |
 | `m` | Mute its kind (the toast has Undo) |
 | `u` | Only unread, or everything |
 

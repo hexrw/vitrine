@@ -24,6 +24,12 @@ export function parseGuideSearch(raw: Record<string, unknown>): GuideSearch {
   return search;
 }
 
+/** The section a page is in; null for a page the guide does not have, or none. */
+export const sectionOf = (
+  sections: readonly { section: string; pages: readonly { id: string }[] }[],
+  page: string | null,
+): string | null => sections.find((s) => s.pages.some((p) => p.id === page))?.section ?? null;
+
 /** A heading as a link names it, by GitHub's rule: "Threads: a session" is `threads-a-session`. */
 export const partOf = (heading: string): string =>
   heading

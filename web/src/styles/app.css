@@ -843,7 +843,8 @@
    * thumb, so the rest take ::after. A segmented control's own box carries a button's data-variant
    * and data-size too, and is left out: its area would cover its segments. In the base layer: a
    * control placed `absolute` or `fixed` keeps its place, and one that draws its own larger area
-   * (`after:-inset-3.5`) keeps that.
+   * (`after:-inset-3.5`) keeps that. A dialog's Close, and a sheet's, which the registry gives no
+   * slot of its own, are placed `absolute` already, so only the area is theirs.
    */
   html[data-phone]
     :where(
@@ -864,7 +865,9 @@
       [data-slot="toggle"],
       [data-slot="select-trigger"],
       [data-slot="switch"],
-      [data-slot="checkbox"]
+      [data-slot="checkbox"],
+      [data-slot="sheet-content"] > button,
+      [data-slot="dialog-close"]
     )::after,
   html[data-phone] :where([data-slot="tabs-trigger"])::before {
     content: "";
@@ -1944,6 +1947,10 @@ html[data-phone] [data-terminal-bar] [data-terminal-line] {
 /* Fields at 16 px on a phone: Safari zooms into a smaller one when it takes the focus. */
 html[data-phone] :is(input, textarea, select, [contenteditable="true"]) {
   font-size: 16px;
+}
+/* Settings' fields are 44 px tall on a phone: a field has no pseudo-element to widen its area. */
+html[data-phone] [data-settings] [data-slot="input"] {
+  min-height: 2.75rem;
 }
 /* The permission, question and plan cards span the width, their buttons at least 44 px tall. */
 html[data-phone] :is([data-card], [data-answer-box], [data-question-card]) {

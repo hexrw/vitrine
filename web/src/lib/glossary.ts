@@ -205,7 +205,7 @@ export const ANSWER_HERE = {
   label: (name: string) => `Answer: ${name}`,
 };
 /** A card pinned to the top of the board (p, its pin and its menu). */
-export const PIN = { pin: 'Pin to the top', unpin: 'Unpin' };
+export const PIN = { pin: 'Pin to the top', unpin: 'Unpin', mark: 'Pinned' };
 /** What the owner decided in Claude Code and what the session recorded they did. */
 export const YOUR_DECISIONS = 'Your decisions';
 /** The decisions the session itself recorded making. */
@@ -246,10 +246,13 @@ export const FILTERS = {
   count: (n: number) => (n > 0 ? `Filters, ${n} on` : 'Filters'),
 } as const;
 
-/** What the board's Filters keep, beside Waiting for your check. */
+/** What the board's Filters keep, beside Waiting for your check, and its controls' names. */
 export const BOARD_FILTER = {
   evidence: 'With something to show',
   archived: 'Archived',
+  unread: 'Unread',
+  project: 'Project',
+  layout: 'Layout',
 } as const;
 
 /** Whether the session asked for it. */
@@ -303,6 +306,11 @@ export const PHONE = {
   /** The bar's last entry, which opens the sheet of the rest. */
   more: 'More',
   moreTitle: 'More pages and actions',
+  /** That sheet's two groups. */
+  morePages: 'Pages',
+  moreActions: 'Actions',
+  /** The palette there, in one line. */
+  palette: 'Go to or search anything',
   /** Asks again for everything on screen: a phone has no pull to refresh. */
   refresh: 'Refresh',
   /** The header's one menu on a phone, holding the views and the session's actions. */

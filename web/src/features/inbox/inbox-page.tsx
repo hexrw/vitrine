@@ -247,7 +247,7 @@ function Row({
           <Icon className="size-4" />
         </span>
         {/* One column that may shrink below its words' widest line, so a long title wraps. */}
-        <div className="grid min-w-0 flex-[1_1_14rem] grid-cols-[minmax(0,1fr)] gap-0.5">
+        <div className="grid min-w-0 flex-[1_1_14rem] grid-cols-[minmax(0,1fr)] gap-0.5 phone:flex-[1_1_0%]">
           <button
             type="button"
             data-inbox-row={n.id}
@@ -265,9 +265,13 @@ function Row({
           </button>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground text-xs">
             <span>{kind}</span>
+            {/* On a phone beside the kind, so the row's right holds its menu alone. */}
+            <time dateTime={new Date(n.latestAt).toISOString()} className="hidden phone:inline">
+              {clockTime(n.latestAt)}
+            </time>
             {n.severity === 'notice' && <span>{INBOX.severityWord.notice}</span>}
             {n.about && (
-              <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+              <span className="inline-flex min-w-0 max-w-full items-baseline gap-1">
                 <span>{INBOX.about}</span>
                 {path ? (
                   // A finger gets 44 px of the row's height; the words alone are cut, not that.
@@ -369,7 +373,7 @@ function Row({
           <time
             dateTime={new Date(n.latestAt).toISOString()}
             title={stamp(n.latestAt, now)}
-            className="mr-1 text-muted-foreground text-xs tabular-nums"
+            className="mr-1 text-muted-foreground text-xs tabular-nums phone:hidden"
           >
             {clockTime(n.latestAt)}
           </time>
@@ -377,7 +381,8 @@ function Row({
             <Button
               variant="ghost"
               size="icon-sm"
-              className="pointer-coarse:size-11"
+              // On a phone: a swipe, the row's menu, and the button under its text once it is open.
+              className="pointer-coarse:size-11 phone:hidden"
               aria-label={`${INBOX.dismiss}: ${n.title}`}
               title={INBOX.dismiss}
               onClick={() => actions.dismiss(n)}
@@ -645,6 +650,26 @@ export function InboxPage() {
     });
   };
 
+  /** Marks read every notification that is not, with Undo in the toast. */
+  const readAll = () => {
+    const fresh = all.filter((n) => n.readAt === null);
+    if (fresh.length === 0) {
+      toast(INBOX.nothingUnread, { id: 'inbox' });
+      return;
+    }
+    markRead.mutate(
+      { ids: fresh.map((n) => n.id), read: true },
+      {
+        onError: failed,
+        onSuccess: () =>
+          toast.success(INBOX.readMany(fresh.length), {
+            id: 'inbox',
+            action: { label: INBOX.undo, onClick: () => undo(fresh) },
+          }),
+      },
+    );
+  };
+
   // The row the keys act on: the one with focus.
   const withRow = (fn: (n: InboxNotification) => void) => () => {
     const id = focusedRow();
@@ -659,6 +684,7 @@ export function InboxPage() {
     'inbox.read': withRow((n) => read(n, n.readAt === null)),
     'inbox.dismiss': withRow(actions.dismiss),
     'inbox.dismissRead': dismissRead,
+    'inbox.readAll': readAll,
     'inbox.mute': withRow(actions.mute),
     'inbox.unread': () => set({ show: search.show === 'unread' ? undefined : 'unread' }),
   });
@@ -704,12 +730,18 @@ export function InboxPage() {
         </Link>
       </p>
       {unreadSessions > 0 && everything && (
-        <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          <CircleDot aria-hidden="true" className="size-4 text-primary" />
-          <span>{INBOX.unreadSessions(unreadSessions)}</span>
-          <Link to="/everything" search={{ unread: true }} className="no-underline hover:underline">
-            {INBOX.unreadSessionsLink}
-          </Link>
+        <p className="mt-3 flex items-start gap-2 text-sm">
+          <CircleDot aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+            <span>{INBOX.unreadSessions(unreadSessions)}</span>
+            <Link
+              to="/everything"
+              search={{ unread: true }}
+              className="no-underline hover:underline"
+            >
+              {INBOX.unreadSessionsLink}
+            </Link>
+          </span>
         </p>
       )}
 
@@ -774,6 +806,18 @@ export function InboxPage() {
               },
             ]}
           />
+          {counts.unread > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-keyshortcuts="a"
+              className="text-muted-foreground"
+              onClick={readAll}
+            >
+              <MailOpen aria-hidden="true" />
+              {INBOX.markAllRead}
+            </Button>
+          )}
         </div>
       )}
 

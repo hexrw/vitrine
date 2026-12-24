@@ -31,6 +31,7 @@ export function PageFrame({
   crumb,
   underBoard = true,
   parents,
+  back,
   actions,
   session = null,
   width = 'list',
@@ -42,6 +43,8 @@ export function PageFrame({
   underBoard?: boolean;
   /** The pages above this one, as links, when it sits under another page than Everything. */
   parents?: readonly React.ReactElement[];
+  /** The way back in the bar where it is too narrow for `parents`, which fold away: a phone's. */
+  back?: React.ReactNode;
   actions?: React.ReactNode;
   /** The session the page shows: with the session switcher shown, its button is the title. */
   session?: SwitcherCurrent | null;
@@ -67,6 +70,7 @@ export function PageFrame({
       <AppHeader actions={actions} session={session} unnamed={unnamed} glass={glass}>
         <Breadcrumb>
           <BreadcrumbList className="flex-nowrap">
+            {back && <BreadcrumbItem className="shrink-0 sm:hidden">{back}</BreadcrumbItem>}
             {trail.map((link, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: a breadcrumb trail never reorders
               <Fragment key={i}>

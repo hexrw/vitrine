@@ -111,6 +111,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { VoiceButton } from '@/features/voice/voice-button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { useSettled } from '@/hooks/use-settled';
 import { useStayInView } from '@/hooks/use-stay-in-view';
 import { modEnter } from '@/lib/composing';
@@ -274,9 +275,12 @@ export function NewSessionDialog({
           <DialogHeader>
             <DialogTitle>{TERMINAL.newSession}</DialogTitle>
             <DialogDescription>
-              {TERMINAL.newDescription(does)}
-              {/* A phone's keyboard has no ⌘. */}
-              <span className="phone:hidden"> {TERMINAL.newFromPrompt(does)}</span>
+              {TERMINAL.newDescription}
+              {/* A phone's keyboard starts nothing: its button does. */}
+              <span className="phone:hidden">
+                {' '}
+                {TERMINAL.newEnter(does)} {TERMINAL.newFromPrompt(does)}
+              </span>
             </DialogDescription>
           </DialogHeader>
           {/* A new form per opening: nothing typed carries over. */}
@@ -916,6 +920,10 @@ function NewTab({
   const otherFolder = choice.otherFolder;
 
   const recent = mode === 'project' ? (info.data?.recentPrompts ?? []) : [];
+  const phone = usePhoneLayout();
+  /** On a phone: every recent first prompt shows, not the latest alone. */
+  const [everyRecent, setEveryRecent] = useState(false);
+  const recentShown = phone && !everyRecent ? recent.slice(0, 1) : recent;
   const placeholder = ticket
     ? ticket.title
       ? TERMINAL.titleFromTicket
@@ -955,7 +963,7 @@ function NewTab({
                   enter();
                 }
               }}
-              className="min-h-16 pr-11 pointer-coarse:text-base"
+              className="min-h-16 pr-11 pointer-coarse:text-base phone:min-h-28"
             />
             <VoiceButton
               field={promptBox}
@@ -978,9 +986,10 @@ function NewTab({
             </p>
           )}
           {recent.length > 0 && (
-            // The latest first prompts, one line each: a click takes one.
+            // The latest first prompts, one line each: a click takes one. A phone shows the latest
+            // alone until the rest are asked for, so Where stays in sight.
             <ul aria-label={TERMINAL.recentPrompts} className="grid min-w-0 gap-0.5">
-              {recent.map((text) => (
+              {recentShown.map((text) => (
                 <li key={text} className="min-w-0">
                   <button
                     type="button"
@@ -995,6 +1004,19 @@ function NewTab({
                   </button>
                 </li>
               ))}
+              {recentShown.length < recent.length && (
+                <li>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="px-2 text-muted-foreground"
+                    onClick={() => setEveryRecent(true)}
+                  >
+                    {TERMINAL.moreRecent(recent.length - 1)}
+                  </Button>
+                </li>
+              )}
             </ul>
           )}
         </Part>
