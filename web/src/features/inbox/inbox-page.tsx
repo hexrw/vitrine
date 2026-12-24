@@ -812,7 +812,8 @@ export function InboxPage() {
               variant="ghost"
               size="sm"
               aria-keyshortcuts="a"
-              className="text-muted-foreground"
+              // On a phone it wraps under the filters: its icon on the page's edge.
+              className="text-muted-foreground phone:-ml-2.5"
               onClick={readAll}
             >
               <MailOpen aria-hidden="true" />
