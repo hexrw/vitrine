@@ -24,7 +24,7 @@ export function HiddenPageLine(): ReactNode {
     >
       <span>{MODE.partOf}</span>
       {phone ? (
-        <span>{MODE.phone}</span>
+        <span>{isPairedDevice() ? MODE.device : MODE.phone}</span>
       ) : (
         <Button variant="link" size="sm" className="h-auto p-0" onClick={() => turn(true)}>
           {MODE.showAll}

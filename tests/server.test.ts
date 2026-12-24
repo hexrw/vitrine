@@ -371,7 +371,9 @@ describe('live updates', () => {
     expect(res.headers.get('Content-Type')).toContain('text/event-stream');
     const reader = res.body!.getReader();
     expect(hub.clients).toBe(1);
-    const heartbeat = await readUntil(reader, ': ping\n\n');
+    // One as it opens, then one each interval: an event, which a page can see.
+    const beat = 'event: beat\ndata: 50\n\n';
+    const heartbeat = await readUntil(reader, beat + beat);
     expect(heartbeat).not.toContain('event: change');
     await send('PATCH', `/api/sessions/${SID}`, { summary: 'Changed.' });
     const text = await readUntil(reader, 'event: change');

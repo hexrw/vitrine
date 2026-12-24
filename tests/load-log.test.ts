@@ -173,13 +173,29 @@ describe('a route by its pattern', () => {
     );
   });
 
-  test('a path no route has is named by the longest star above it, never by itself', () => {
-    expect(names.nameOf('GET', '/files/shop/cart plan.pdf')).toBe('GET /files/*');
-    expect(names.nameOf('GET', '/api/sessions/4f1c/secret-title')).toBe('GET /api/*');
-    expect(names.nameOf('GET', '/api/sessions/')).toBe('GET /api/*');
-    expect(names.nameOf('GET', '/session/4f1c')).toBe('GET /*');
+  test('what a catch-all answers goes by what it is, never by its own path', () => {
+    expect(names.nameOf('GET', '/files/shop/cart plan.pdf')).toBe('GET attachment');
+    expect(names.nameOf('GET', '/api/sessions/4f1c/secret-title')).toBe('GET unmatched /api');
+    expect(names.nameOf('GET', '/api/sessions/')).toBe('GET unmatched /api');
+    for (const file of ['/assets/index-D0s2.js', '/assets/old/x.css', '/icon-192.png'])
+      expect(names.nameOf('GET', file)).toBe('GET static asset');
+    for (const page of ['/', '/s/4f1c', '/s/4f1c.png', '/todo', '/shop-title'])
+      expect(names.nameOf('GET', page)).toBe('GET page');
+    expect(names.nameOf('HEAD', '/')).toBe('HEAD page');
     expect(names.nameOf('BREW', '/api/sessions')).toBe('other /api/sessions');
     expect(new RouteNames([]).nameOf('GET', '/api/sessions/4f1c')).toBe('GET other');
+  });
+
+  test('a star of one area keeps its pattern, the longest first', () => {
+    const areas = new RouteNames([...ROUTES, { path: '/api/vault/*' }]);
+    expect(areas.nameOf('GET', '/api/vault/entries/x')).toBe('GET /api/vault/*');
+  });
+
+  test('one request counts once', () => {
+    const { log } = logged();
+    log.nameRoutes(ROUTES);
+    log.request('GET', '/assets/index-D0s2.js', () => null);
+    expect(log.summary().busiest?.map((b) => [b.name, b.runs])).toEqual([['GET static asset', 1]]);
   });
 });
 

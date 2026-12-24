@@ -19,6 +19,7 @@ import {
 import { raiseQuietly } from '../../core/inbox.ts';
 import { listenPort } from '../../core/paths.ts';
 import { type FindSession, sessionByProcess } from '../../core/vault/caller.ts';
+import { localZone } from '../../shared/repeat.ts';
 import type {
   RemoteDevicesResponse,
   RemoteOnRequest,
@@ -247,7 +248,7 @@ export function openRemoteApp({
       device: device ? { id: device.id, name: device.name, pairedAt: device.pairedAt } : null,
       // An unpaired caller learns that it is unpaired, and nothing more.
       macOnlySettings: caller.kind === 'device' ? [...MAC_ONLY_SETTINGS] : [],
-      ...(caller.kind === 'device' ? { port: listenPort() } : {}),
+      ...(caller.kind === 'device' ? { port: listenPort(), zone: localZone() } : {}),
     };
     return c.json(body, 200, NO_STORE);
   });

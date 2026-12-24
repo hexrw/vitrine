@@ -1,9 +1,10 @@
 // Settings: the last row of the page's last group, how to take Vitrine off this machine: one
 // sentence and `vitrine uninstall` to copy (src/cli/uninstall.ts; README, Uninstall).
 import { Copy } from 'lucide-react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { copyText } from '@/features/terminal/clipboard';
 import { HOOKS } from '@/lib/glossary-chat';
+import { ROW_MENU } from '@/lib/glossary-menus';
 import { SETTINGS } from '@/lib/glossary-settings';
 import { matchesText } from '@/lib/settings-page';
 import { Row } from './settings-group';
@@ -15,11 +16,7 @@ export const UNINSTALL_WORDS = `${SETTINGS.uninstall} ${SETTINGS.uninstallAbout}
 
 export function UninstallRow({ query = '' }: { query?: string }) {
   if (query !== '' && !matchesText(UNINSTALL_WORDS, query)) return null;
-  const copy = () =>
-    navigator.clipboard.writeText(UNINSTALL_COMMAND).then(
-      () => toast.success(HOOKS.copied),
-      () => undefined,
-    );
+  const copy = () => copyText(UNINSTALL_COMMAND, ROW_MENU.what.command);
   return (
     <Row
       title={SETTINGS.uninstall}

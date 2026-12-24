@@ -65,7 +65,14 @@ export const requestFacts = (path: string, init: RequestInit = {}): RequestFacts
 const known = new Map<string, { etag: string; body: unknown }>();
 const KNOWN_MAX = 200;
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** How a request goes out: `fetch`, or an upload that tells the share sent (api/upload.ts). */
+export type Fetch = (path: string, init: RequestInit & { headers: Headers }) => Promise<Response>;
+
+export async function api<T>(
+  path: string,
+  init: RequestInit = {},
+  send: Fetch = fetch,
+): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
   if (init.body !== undefined) headers.set('Content-Type', 'application/json');
@@ -76,7 +83,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const answered = isWrite(request.method ?? 'GET') ? ownWrites.begin() : null;
   let res: Response;
   try {
-    res = await fetch(path, { ...init, headers });
+    res = await send(path, { ...init, headers });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError(0, 'The Vitrine server did not answer.', request);

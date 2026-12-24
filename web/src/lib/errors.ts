@@ -39,6 +39,8 @@ export interface ErrorContext {
   userAgent: string;
   /** False while the server does not answer: a part that failed to load is then its absence. */
   online?: boolean;
+  /** This page is a paired device's: its reader has no terminal on the Mac at hand. */
+  away?: boolean;
 }
 
 export interface ErrorDetails {
@@ -219,6 +221,9 @@ function titleAndHint(kind: ErrorKind, thrown: unknown, ctx: ErrorContext): [str
     if (kind === 'refused') return [ERRORS.page.refused.title, ERRORS.page.refused.hint(said)];
     if (kind === 'server') {
       return [ERRORS.page.server.title, ERRORS.page.server.hint(request?.errorId ?? null)];
+    }
+    if (kind === 'offline' && ctx.away) {
+      return [ERRORS.page.offline.title, ERRORS.page.offline.hintOnDevice];
     }
     const page = ERRORS.page[kind];
     return [page.title, page.hint];

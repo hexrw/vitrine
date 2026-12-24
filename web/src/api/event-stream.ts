@@ -1,5 +1,6 @@
 // The page's event streams (the live updates and a chat's live state) on the browser's
 // EventSource, kept open by the rule in lib/event-stream.ts.
+import { HEARTBEAT, untilNextBeat } from '@shared/heartbeat';
 import { askWho, isPairedDevice } from '@/features/remote/caller';
 import { KeptStream } from '@/lib/event-stream';
 
@@ -27,13 +28,19 @@ export const after = (ms: number, then: () => void): (() => void) => {
 /** A stream of `name` events at `path`, not open yet: open() and close() are the caller's. */
 export function eventStream(path: string, name: string, handlers: StreamHandlers): KeptStream {
   return new KeptStream({
-    connect: (opened, failed) => {
+    connect: (opened, failed, beat) => {
       const source = new EventSource(path);
       source.addEventListener(name, handlers.onEvent);
+      source.addEventListener(HEARTBEAT, (event) => {
+        const ms = untilNextBeat(event.data);
+        if (ms !== null) beat(ms);
+      });
       source.onopen = opened;
       source.onerror = failed;
       return source;
     },
+    // At the Mac the way is this machine's own: a quiet server is a busy one, not a lost line.
+    watched: isPairedDevice,
     // Only a paired device can stop being let in (revoked, expired): the gate answers it 401.
     letIn: async () => !isPairedDevice() || (await whoSoon())?.caller !== 'unpaired',
     onOpen: handlers.onOpen,

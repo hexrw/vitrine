@@ -17,8 +17,9 @@ import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
 import { EVERYTHING, IMPROVE_ACTIONS, SWITCHER } from './glossary';
 import { CHAT } from './glossary-chat';
 import { DECIDE, IMPROVE } from './glossary-improvements';
+import { ROW_MENU } from './glossary-menus';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
-import { AFTER_SLEEP, PHONE_FIT } from './glossary-terminal';
+import { AFTER_SLEEP, CAN, PHONE_FIT, TERMINAL } from './glossary-terminal';
 import { CONNECTIONS } from './glossary-tickets';
 import { DROP, MARK_ANSWERED, MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
 import {
@@ -36,6 +37,7 @@ import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
 import { parseSettingsSearch } from './route-search';
 import { routineMenu, rowButtons } from './routines';
 import { bindingKeys, type MenuEntry } from './row-menu';
+import { sessionCan } from './session-can';
 import {
   barMenu,
   choiceMenu,
@@ -830,6 +832,26 @@ describe('Carry on after the Mac slept, where a person looks', () => {
   });
 });
 
+describe('what is copied for the Mac, on a paired device', () => {
+  const labels = (away: boolean) => {
+    const ctx = { daemon: true, open: false, chosen: false, unseen: false, away };
+    const row = sessionMenu(hosted(), ctx).flatMap((e) => e.sub ?? []);
+    const page = pageMenu({ archived: false, prUrl: null }, { rename: false, resume: true, away });
+    const board = cardMenu(card(), { hostedId: null, away });
+    return [...row, ...page, ...board]
+      .filter((e) => e.id === 'copyResume' || e.id === 'copyPath')
+      .map((e) => e.label);
+  };
+
+  test('the resume command and the folder say that they are of use there', () => {
+    expect(labels(false)).toContain(ROW_MENU.copyResume);
+    expect(labels(false).filter((label) => label.includes('Mac'))).toEqual([]);
+    const away = labels(true);
+    expect(away).toHaveLength(labels(false).length);
+    expect(away.filter((label) => !/on the Mac$/.test(label))).toEqual([]);
+  });
+});
+
 describe('what only the Mac may do, on a paired device', () => {
   const at = (over: Partial<HostedSession>, away: boolean) =>
     sessionMenu(hosted(over), {
@@ -861,5 +883,32 @@ describe('what only the Mac may do, on a paired device', () => {
       );
     expect(many(false)).toContain('removeForGoodAll');
     expect(many(true)).not.toContain('removeForGoodAll');
+  });
+});
+
+describe('Continue in Vitrine, for a session that is not in Vitrine', () => {
+  const known = { cwd: '/Users/me/Work/shop', host: null, archived: false };
+  const doors = (can: ReturnType<typeof sessionCan>) => [
+    cardMenu(card(), { hostedId: null, can }).find((e) => e.id === 'continueHere'),
+    pageMenu({ archived: false, prUrl: null }, { rename: false, resume: false, can }).find(
+      (e) => e.id === 'continueHere',
+    ),
+  ];
+
+  test('ended: in its card’s menu and its page’s, under one name', () => {
+    for (const entry of doors(sessionCan({ session: { ...known, status: 'ended' } }))) {
+      expect(entry).toMatchObject({ label: CAN.continueHere, disabled: null });
+    }
+  });
+
+  test('still running elsewhere: shown in both, disabled, saying to close it there first', () => {
+    for (const entry of doors(sessionCan({ session: { ...known, status: 'busy' } }))) {
+      expect(entry?.disabled).toBe(TERMINAL.elsewhereRow);
+    }
+  });
+
+  test('in Vitrine already: in neither', () => {
+    const can = sessionCan({ hosted: { state: 'sleeping', archivedAt: null } });
+    expect(doors(can)).toEqual([undefined, undefined]);
   });
 });

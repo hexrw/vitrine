@@ -193,8 +193,6 @@ export const BOX = {
   failed: 'Not sent',
   retry: 'Send again',
   dismiss: 'Dismiss',
-  notHosted:
-    'Vitrine does not run this session, so it cannot type into it. Write in its own terminal; questions and permissions can be answered here.',
   noDaemon: 'The session daemon is not running: nothing can be sent.',
   waiting: 'Claude waits on a dialog: answer it first.',
   /** Claude Code's folder trust dialog (CHAT.trust): the box is off until it is answered. */
@@ -223,7 +221,10 @@ export const BOX = {
     imageHint: 'PNG, JPEG, HEIC, GIF or WebP, up to 3.75 MB each and 10 to a message',
     fileHint: 'PDFs and text files up to 10 MB: Claude reads them by their path',
     remove: (name: string) => `Remove ${name}`,
-    adding: 'Attaching…',
+    /** The bar of a file on its way, and the share sent beside it; all sent, the server keeps it. */
+    sending: (name: string) => `Attaching ${name}`,
+    share: (percent: number, size: string) =>
+      percent < 100 ? `${percent}% of ${size}` : 'Attaching…',
     failed: 'Not attached',
     again: 'Try again',
     againFor: (name: string) => `Try again: ${name}`,
@@ -562,9 +563,8 @@ export const HOOKS = {
   notHeard: (since: string) => `No session has called them since this server started (${since}).`,
   refused: (when: string) => `A call with another install’s secret was refused ${when}.`,
   /** From a terminal: every hook of Vitrine's, these two among them. */
-  terminal: 'Or, in a terminal on this machine (installs all of Vitrine’s hooks):',
+  terminal: 'Or, in a terminal on the Mac (installs all of Vitrine’s hooks):',
   copy: 'Copy the command',
-  copied: 'Command copied',
   /** When a reply still comes whole although they are in place. */
   stillWhole: 'If a reply still comes a block at a time',
   causes: [

@@ -13,6 +13,7 @@ import type {
   WakeUpView,
 } from '../../src/shared/types.ts';
 import { ROUTINES_SEED } from './fixture';
+import { wholeAnswer } from './whole-answer.ts';
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -81,7 +82,7 @@ test('the four views, Today and the period, a new entry from a slot, layers, the
   };
   await page.route(/\/api\/hosted-sessions(\?.*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
-    const res = await route.fetch();
+    const res = await wholeAnswer(route);
     const body = (await res.json()) as HostedSessionsResponse;
     for (const s of body.sessions) if (s.id === session.id) s.wakeUps = [wake];
     await route.fulfill({ response: res, json: body });

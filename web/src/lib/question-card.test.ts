@@ -147,6 +147,7 @@ describe('drawable', () => {
     ).toEqual({
       kind: 'video',
       src: '/files/s1/flow.webm',
+      file: '/files/s1/flow.webm?download=1',
       poster: '/files/s1/p.jpg',
       title: 'Cart today',
     });

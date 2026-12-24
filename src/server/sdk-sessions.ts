@@ -12,7 +12,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
-import type { Db } from '../core/db.ts';
+import { type Db, storeVersion } from '../core/db.ts';
 import { runningSdk, SDK_WAITS } from '../core/hosted.ts';
 import { homeDir } from '../core/paths.ts';
 import { followLive } from '../core/sessions.ts';
@@ -63,6 +63,8 @@ import {
 /** At most one `live` event per session in this long; the last one always goes out. */
 export const GROUP_MS = 50;
 const FOLLOW_MS = 1000;
+/** The records are read at least this often, whatever the store's version says. */
+const FOLLOW_ANYWAY_MS = 30_000;
 const RETRY_MS = 500;
 const RETRY_MAX_MS = 5000;
 /** How long until a daemon without the feature is asked again: only a restart gives it one. */
@@ -153,6 +155,8 @@ export class SdkSessions {
   readonly #followMs: number;
   readonly #followed = new Map<string, Subscription>();
   #timer: ReturnType<typeof setInterval> | null = null;
+  /** The store's version when the records were last read, and when that was; null: not read. */
+  #read: { version: string; at: number } | null = null;
 
   constructor({ keptFile, followMs, ...options }: SdkSessionsOptions) {
     this.#followMs = followMs ?? FOLLOW_MS;
@@ -168,12 +172,33 @@ export class SdkSessions {
 
   start(): void {
     this.follow();
-    this.#timer ??= setInterval(() => timed('sdk sessions', () => this.follow()), this.#followMs);
+    this.#timer ??= setInterval(() => {
+      if (this.#mayDiffer()) timed('sdk sessions', () => this.follow());
+    }, this.#followMs);
+  }
+
+  /**
+   * Whether the records may say something else than when they were last read. Whatever starts,
+   * wakes, switches or ends a session (the daemon, a command, this server) writes its record, so
+   * the store's version says so without a look at the table; one whose subscription ended may be
+   * followed anew without a write.
+   */
+  #mayDiffer(): boolean {
+    const read = this.#read;
+    if (!read || performance.now() - read.at >= FOLLOW_ANYWAY_MS) return true;
+    for (const subscription of this.#followed.values()) if (subscription.over) return true;
+    try {
+      return storeVersion(this.#context.db) !== read.version;
+    } catch {
+      return true;
+    }
   }
 
   /** One subscription per record that runs through the SDK, as the daemon wrote them; no more. */
   follow(): void {
     try {
+      // Read before the records: a write in between has them read again.
+      const read = { version: storeVersion(this.#context.db), at: performance.now() };
       const rows = new Map(runningSdk(this.#context.db).map((row) => [row.id, row]));
       for (const [id, subscription] of this.#followed) {
         if (rows.has(id) && !subscription.over) continue;
@@ -184,6 +209,7 @@ export class SdkSessions {
         if (this.#followed.has(row.id)) continue;
         this.#followed.set(row.id, new Subscription(this.#context, row));
       }
+      this.#read = read;
     } catch (error) {
       console.error('vitrine: the sessions through the Agent SDK could not be read:', error);
     }

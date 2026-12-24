@@ -75,8 +75,10 @@ function subscribePhone(listener: () => void) {
 }
 
 /**
- * Whether this device is a phone, for code outside components (the start page's redirect). A
- * paired device through remote access counts as one: the simple mode at phone width.
+ * Whether this device always has the simple mode, for code outside components (the start page's
+ * redirect): a phone, or a device paired through remote access. The mode only: the layout is the
+ * screen's (lib/phone.ts), so a paired laptop has the desk's. Advanced mode's pages hold acts that
+ * only the Mac may do (src/server/mac-only.ts) and do not leave them out on a device.
  */
 export const onPhone = (): boolean => phone || isPairedDevice();
 
