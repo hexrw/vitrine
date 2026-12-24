@@ -112,6 +112,7 @@ import { VoiceButton } from '@/features/voice/voice-button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useNow } from '@/hooks/use-now';
 import { useSettled } from '@/hooks/use-settled';
+import { useStayInView } from '@/hooks/use-stay-in-view';
 import { modEnter } from '@/lib/composing';
 import { ago } from '@/lib/format';
 import { TERMINAL } from '@/lib/glossary-terminal';
@@ -795,6 +796,7 @@ function NewTab({
   // Opened on a ticket (its page, its group on the list), the dialog goes on at that ticket, where
   // Enter starts it.
   const onTicket = !!seed.ticket && !seed.resume;
+  useStayInView(onTicket, ids.ticket, form);
 
   const createWorktree = useCreateWorktree();
   const create = useCreateHosted();

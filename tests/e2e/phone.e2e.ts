@@ -19,7 +19,7 @@ import type {
   ProjectsResponse,
   RecordResponse,
 } from '../../src/shared/types.ts';
-import { SESSIONS } from './fixture.ts';
+import { SESSIONS, WORK_ITEMS } from './fixture.ts';
 import { startThread } from './hosted.ts';
 import { wholeAnswer } from './whole-answer.ts';
 
@@ -776,6 +776,29 @@ test('New session: Runs in and the start options, whole at 393 px; the kind take
   } finally {
     await page.request.patch('/api/settings', { data: { sdkSessions: false } });
   }
+});
+
+test('New session opened on a ticket: the start options open, the focused Ticket field on screen at 393 px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const key = WORK_ITEMS.checkout.key;
+  await page.goto(`/sessions?new=1&folder=${encodeURIComponent(shop)}&ticket=${key}`);
+  const dialog = page.getByRole('dialog', { name: 'New session' });
+  const field = dialog.getByRole('combobox', { name: 'Ticket' });
+  await expect(field).toBeFocused();
+  await expect(field).toContainText(key);
+  await expect(dialog.getByTestId('start-options')).toHaveAttribute('aria-expanded', 'true');
+  // Settled: opened, its actions at the foot, its form filled.
+  await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
+  await dialog.evaluate(async (el) => {
+    await Promise.allSettled(el.getAnimations().map((a) => a.finished));
+  });
+  await expect(field).toBeInViewport({ ratio: 1 });
+  await expect(field).toBeFocused();
 });
 
 /** One finger from the row's right part (`inset` px in), `dx` sideways and `dy` down, in steps, then lifted. */
