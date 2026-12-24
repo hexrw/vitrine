@@ -596,6 +596,50 @@ test('links in rows a finger can press: a To do item’s session, a Usage sessio
   expect(await tall(page.locator('th[aria-sort] button').first())).toBeGreaterThanOrEqual(44);
 });
 
+test('the Inbox: what a notice is about can be pressed, 44 px of it', async ({ page }) => {
+  const now = Date.now();
+  const about = { label: 'Fix the cart total', path: `/s/${SESSIONS.cart.id}` };
+  await page.route('**/api/inbox', async (route) => {
+    const list = {
+      notifications: [
+        {
+          id: 'about-one',
+          kind: 'done',
+          title: 'Totals rounded',
+          body: null,
+          severity: 'info',
+          about,
+          sessionId: SESSIONS.cart.id,
+          from: 'session',
+          fromSession: null,
+          count: 1,
+          createdAt: now,
+          latestAt: now,
+          readAt: now,
+        },
+      ],
+      unread: 0,
+      now,
+    };
+    await route.fulfill({ json: list });
+  });
+  await page.goto('/inbox');
+  const link = page.getByRole('main').getByRole('link', { name: about.label });
+  await expect(link).toBeVisible();
+  // The words stay a line of small text; the area a finger hits, above and under them, is not.
+  const hit = await link.evaluate((a) => {
+    const { height } = a.getBoundingClientRect();
+    const area = getComputedStyle(a, '::after');
+    return height - Number.parseFloat(area.top) - Number.parseFloat(area.bottom);
+  });
+  expect(hit).toBeGreaterThanOrEqual(44);
+  await settled(page);
+  const box = await link.boundingBox();
+  if (!box) throw new Error('the link has no box');
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height + 10);
+  await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.cart.id}$`));
+});
+
 test('scrolling: a long page scrolls in its region; the header and the bar stay put; it ends at the bar', async ({
   page,
 }) => {

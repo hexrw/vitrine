@@ -139,6 +139,8 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 
 `/inbox` (`G N`, the sidebar's Inbox with its unread count, the palette): newest first, by day; an unread row has a dot and a bolder title. Each row shows its kind's icon (a warning in the warning colour), its title, its kind, what it is about as a link, a count when folded, its time, Dismiss and its "more" button. Its menu (that button, a right-click, the menu key, Shift+F10 or a long press; `lib/inbox-menu.ts`) holds read it here, open what it is about, mark read or unread, dismiss, copy the text and mute this kind, each with its key. Opening a row shows its body, when it first and last came, who sent it, and its actions; opening it, or going to what it is about, marks it read. Filters in the address: `show=unread`, `kind`, `severity=notice|warning`. The header's **Dismiss read** dismisses every read one. A dismiss's toast, of one row or of every read one, has Undo: `POST /api/inbox/restore` puts each one's read and dismissed marks back as the page had them (`restoreMarks` in `src/core/inbox.ts`, as the helper's Undo does).
 
+Within a day, two or more notices of one kind of Vitrine's own housekeeping (`HOUSEKEEPING` in `web/src/lib/inbox.ts`: archived, slept, resumed, plugin updates, the store, the daemon, accepted by itself; never a warning) show as one row with a count, where the newest stood (`foldDay`). Opened, it lists each as a row of its own; its Dismiss dismisses them all, with Undo. That is the page's drawing only: the store, the read marks and every count stay per notice, and with one kind chosen in Filters nothing is folded.
+
 | Key | |
 |---|---|
 | `j`, `k` | Next, previous row |

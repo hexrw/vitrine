@@ -14,6 +14,7 @@ The **Inbox** (G N, its unread count in the sidebar) holds what happened and is 
 - **Dismiss** one, or **Dismiss read** for every read one.
 - **Mute** a kind so it no longer comes in; **Muted kinds** in Settings, **Inbox** brings it back.
 - Show **All** or **Unread**; **Filters** holds **Kind** and **Severity** and counts what is on.
+- Several notices of Vitrine's own housekeeping in one day, such as **Archived**, stand as one row with a count: press it to list each of them.
 
 | Key | Does |
 |---|---|
