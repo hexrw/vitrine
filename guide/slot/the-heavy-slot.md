@@ -10,7 +10,7 @@ Several sessions each starting a dev server, a test run or a build can exhaust t
 
 ## Turn it on
 
-1. Open **Settings** and find **Heavy commands**.
+1. Open **Settings** and choose the group **Heavy commands** (Advanced mode).
 2. Turn on **Coordinate heavy commands**.
 3. Run `vitrine hooks install` in a terminal (it says when this is needed).
 
@@ -26,7 +26,7 @@ Before each shell command a session runs, Vitrine checks it against the **Patter
 
 ## Where you see it
 
-The Sessions page shows the slot in its bar and on the rows of the sessions that hold one or wait, with a panel that lists each slot, **Release** or **Keep** a hold, and changes the count.
+In Advanced mode the Sessions page shows the slot over its list, with a panel that lists each slot, has **Release** and **Keep** for a hold, and changes the count. The row of a session that holds one or waits says so.
 
 ```bash
 vitrine slot status        # who holds each slot, who waits

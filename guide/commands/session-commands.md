@@ -11,7 +11,7 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 | Command | Does |
 |---|---|
 | `vitrine session list` | The sessions Vitrine runs (`--archived`, `--all`, `--sdk`, `--terminal`, `--json`); a branch says which session it was copied from |
-| `vitrine session new <folder>` | Starts one: `-t` title, `-p` first prompt, `-m` model, `--ticket PRJ-123`, `--trust` answers the folder trust dialog, `--permission-mode`, `--effort`, `--add-dir` |
+| `vitrine session new <folder>` | Starts one: `-t` title, `-p` first prompt, `-m` model, `--ticket PRJ-123`, `--trust` answers the folder trust dialog, `--permission-mode`, `--effort`, `--add-dir`, `--sdk` or `--terminal` for what it runs in |
 | `vitrine session attach <id>` | Shows it in this terminal; Ctrl+\ detaches |
 | `vitrine session prompt <id> "<text>"` | Types a prompt and submits it (`--wait` until the turn ends) |
 | `vitrine session keys <id> esc` | Presses keys: enter, esc, tab, up, ctrl-c, y… |
@@ -19,6 +19,7 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 | `vitrine session read <id>` | Prints its screen as text (`--conversation` without the input box) |
 | `vitrine session branch <id>` | Starts a copy of its conversation as a session of its own: `--name`, `--prompt`, `--at` ends it at an earlier message; not from inside a session ([Branch a session](../sessions/branch-a-session.md)) |
 | `vitrine session ask <id> "<question>"` | Prints an answer from a copy that is not saved, and its cost; the session is not touched; not from inside a session ([Ask a session](../sessions/ask-a-session.md)) |
+| `vitrine session switch <id> --to sdk` | Moves it out of its terminal, or back with `--to terminal` ([Run a session without a terminal](../sessions/run-without-a-terminal.md)) |
 | `vitrine session stop <id>` | Ends it; `vitrine session wake` resumes it later |
 | `vitrine session wake <id>` | Resumes a sleeping or exited session |
 | `vitrine session rename <id> "<title>"` | Changes its title |

@@ -6,7 +6,7 @@ order: 1010
 keywords: [project, projects page, sections, release notes, how it was tested, project sections, instructions, template, repository]
 ---
 
-A project is a repository or folder your sessions work in; Vitrine groups sessions by it. The **Projects** page (Advanced mode) lists them; a project's page shows its sessions, tickets and settings.
+A project is a repository or folder your sessions work in; Vitrine groups sessions by it. The **Projects** page (under **More pages**, the three dots at the top of the sidebar, G P, or the palette; Advanced mode) lists them; a project's page shows its sessions, tickets and settings.
 
 ## Sections
 
