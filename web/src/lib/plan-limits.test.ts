@@ -3,7 +3,9 @@ import type { PlanLimitsAccount, PlanLimitsResponse, PlanLimitWindow } from '@sh
 import { setTimePrefs } from './format';
 import { USAGE } from './glossary-usage';
 import {
+  accountFolds,
   accountLabel,
+  accountLine,
   accountName,
   accountRows,
   accountsOf,
@@ -285,12 +287,17 @@ describe('the block folded to one line', () => {
       folded: true,
       readAt: old,
       text: 'Weekly, all models: 41% used',
+      tone: 'normal',
     });
   });
 
   test('a limit near its end stays open however old the read; no reading and off fold nothing', () => {
     const near = calm.map((w) => (w.kind === 'weekly' ? { ...w, usedPercent: 97 } : w));
-    expect(foldedLimits(one(old, near))?.folded).toBe(false);
+    expect(foldedLimits(one(old, near))).toMatchObject({
+      folded: false,
+      text: 'Weekly, all models: 97% used',
+      tone: 'warning',
+    });
     expect(foldedLimits(response({ limits: null }))).toBeNull();
     expect(foldedLimits({ ...one(old), reason: 'off' })).toBeNull();
   });
@@ -314,6 +321,42 @@ describe('the block folded to one line', () => {
       folded: true,
       text: 'Weekly, across 2 accounts: 50% used',
     });
+  });
+
+  test('a limit near its end on another account opens the block and that account', () => {
+    const account = (
+      key: string,
+      readAt: number,
+      windows: PlanLimitWindow[],
+    ): PlanLimitsAccount => ({
+      key,
+      label: key,
+      active: key === 'ada@example.com',
+      readAt,
+      plan: 'max',
+      windows,
+      source: 'sdk',
+    });
+    const opus = win({
+      key: 'model:Fable',
+      kind: 'weekly-model',
+      label: 'Fable',
+      usedPercent: 98,
+      resetsAt: TUESDAY,
+    });
+    const ada = account('ada@example.com', old, calm);
+    const ben = account('ben@example.com', old, [...calm, opus]);
+    const r = { ...one(old), accounts: [ada, ben] };
+    expect(foldedLimits(r)).toMatchObject({ folded: false, tone: 'warning' });
+    expect(foldedLimits(r)?.text).toStartWith('ben@example.com · ');
+    expect(foldedLimits(r)?.text).toEndWith(': 98% used');
+    expect(accountFolds(ada, r.warnAt, NOW)).toBe(true);
+    expect(accountFolds(ben, r.warnAt, NOW)).toBe(false);
+    expect(accountLine(ben, r.warnAt, NOW)?.tone).toBe('warning');
+    // Once it has reset, its old share warns of nothing.
+    const reset = account('ben@example.com', old, [...calm, { ...opus, resetsAt: NOW - MINUTE }]);
+    expect(accountFolds(reset, r.warnAt, NOW)).toBe(true);
+    expect(accountLine(reset, r.warnAt, NOW)?.text).toBe('Weekly, all models: 41% used');
   });
 
   test('an account with no weekly window has no line', () => {

@@ -232,19 +232,54 @@ export function weeklyLine(a: Pick<PlanLimitsAccount, 'windows'>, now: number): 
 }
 
 /**
+ * An account's one line while its windows are folded: the limit that is near, when one is (the
+ * highest), else its weekly share. Null when it has neither.
+ */
+export function accountLine(
+  a: Pick<PlanLimitsAccount, 'windows'>,
+  warnAt: number,
+  now: number,
+): { text: string; tone: PlanLimitSeverity } | null {
+  const [near] = accountRows(a, warnAt, now)
+    .filter((row) => row.tone !== 'normal')
+    .sort((x, y) => y.percent - x.percent);
+  if (near) return { text: USAGE.limits.line(near.label, near.percent), tone: near.tone };
+  const text = weeklyLine(a, now);
+  return text === null ? null : { text, tone: 'normal' };
+}
+
+/** Whether one of the account's limits is at the warning or past it. */
+const limitNear = (a: Pick<PlanLimitsAccount, 'windows'>, warnAt: number, now: number): boolean =>
+  accountRows(a, warnAt, now).some((row) => row.tone !== 'normal');
+
+/** Whether an account starts folded: its reading is stale and none of its limits is near. */
+export const accountFolds = (
+  a: Pick<PlanLimitsAccount, 'readAt' | 'windows'>,
+  warnAt: number,
+  now: number,
+): boolean => isStale(a.readAt, now) && !limitNear(a, warnAt, now);
+
+/**
  * The block's one line and whether the block starts folded to it: every reading is stale and no
- * limit is near. Null without a reading: the block then says why in words.
+ * limit of any account is near. A near one is what the line says, also once the owner folds it.
+ * Null without a reading: the block then says why in words.
  */
 export function foldedLimits(
   r: PlanLimitsResponse,
-): { folded: boolean; readAt: number; text: string | null } | null {
+): { folded: boolean; readAt: number; text: string | null; tone: PlanLimitSeverity } | null {
   const accounts = accountsOf(r);
   const [first] = accounts;
   if (!first || r.reason === 'off') return null;
   const readAt = Math.max(...accounts.map((a) => a.readAt));
+  const near = accounts.find((a) => limitNear(a, r.warnAt, r.now));
+  const line = near ? accountLine(near, r.warnAt, r.now) : null;
   return {
-    folded: isStale(readAt, r.now) && limitsSummary(r) === null,
+    folded: isStale(readAt, r.now) && !near,
     readAt,
-    text: combinedWeekly(r)?.text ?? weeklyLine(first, r.now),
+    text:
+      near && line
+        ? [severalAccounts(r) ? accountName(near) : null, line.text].filter(Boolean).join(' · ')
+        : (combinedWeekly(r)?.text ?? weeklyLine(first, r.now)),
+    tone: line?.tone ?? 'normal',
   };
 }

@@ -29,18 +29,18 @@ import { useNow } from '@/hooks/use-now';
 import { clockTime } from '@/lib/format';
 import { USAGE } from '@/lib/glossary-usage';
 import {
+  accountFolds,
+  accountLine,
   accountName,
   accountRows,
   accountsOf,
   combinedWeekly,
   foldedLimits,
-  isStale,
   type LimitRow,
   limitRows,
   limitsState,
   readText,
   severalAccounts,
-  weeklyLine,
 } from '@/lib/plan-limits';
 import { cn } from '@/lib/utils';
 
@@ -104,7 +104,7 @@ export function PlanLimits({ className }: { className?: string }) {
             <span className="text-muted-foreground text-xs">{readText(fold.readAt, now)}</span>
           )}
           {fold && !open && fold.text && (
-            <span className="text-muted-foreground text-xs">{fold.text}</span>
+            <span className={cn('text-xs', FIGURE[fold.tone])}>{fold.text}</span>
           )}
           {data?.reason !== 'off' && (
             <Button
@@ -194,7 +194,7 @@ function LimitList({ rows }: { rows: LimitRow[] }) {
 /**
  * More than one account known: the weekly share across them, then a group per account (the
  * active one first, marked), each other one with a Forget that drops its reading. An account whose
- * reading is stale is one line that opens, unless the whole block was stale and just opened
+ * reading is stale, with no limit near, is one line that opens, unless the whole block was stale and just opened
  * (`whole`): then every account shows.
  */
 function AccountGroups({ data, whole }: { data: PlanLimitsResponse; whole: boolean }) {
@@ -227,8 +227,8 @@ function AccountGroups({ data, whole }: { data: PlanLimitsResponse; whole: boole
       )}
       {accountsOf(data).map((a) => {
         const name = accountName(a);
-        const open = folds[a.key] ?? (whole || !isStale(a.readAt, data.now));
-        const line = open ? null : weeklyLine(a, data.now);
+        const open = folds[a.key] ?? (whole || !accountFolds(a, data.warnAt, data.now));
+        const line = open ? null : accountLine(a, data.warnAt, data.now);
         return (
           <Collapsible
             key={a.key}
@@ -251,7 +251,7 @@ function AccountGroups({ data, whole }: { data: PlanLimitsResponse; whole: boole
                   {readText(a.readAt, data.now)}
                   {a.source === 'file' && `, ${words.fromFile}`}
                 </span>
-                {line && <span className="text-muted-foreground text-xs">{line}</span>}
+                {line && <span className={cn('text-xs', FIGURE[line.tone])}>{line.text}</span>}
                 {!a.active && !isPairedDevice() && (
                   <Button
                     variant="ghost"
