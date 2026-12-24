@@ -184,6 +184,16 @@ export function listHosted(db: Db): HostedRow[] {
     .all();
 }
 
+/** The ids of the records that run, or last ran, this Claude session. */
+export function hostedIdsOf(db: Db, claudeSessionId: string): string[] {
+  return db
+    .select({ id: t.hostedSessions.id })
+    .from(t.hostedSessions)
+    .where(eq(t.hostedSessions.claudeSessionId, claudeSessionId))
+    .all()
+    .map((r) => r.id);
+}
+
 export function getHosted(db: Db, id: string): HostedRow | null {
   return db.select().from(t.hostedSessions).where(eq(t.hostedSessions.id, id)).get() ?? null;
 }
