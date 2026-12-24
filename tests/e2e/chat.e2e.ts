@@ -23,6 +23,7 @@ import type {
   HostedSessionResponse,
   HostedSessionsResponse,
   InboxResponse,
+  KeptDraftResponse,
   ProjectsResponse,
   SkillSource,
   SkillSummary,
@@ -1875,6 +1876,67 @@ test.describe('a paired device in another zone than the Mac', () => {
       await hosted.remove();
     }
   });
+});
+
+test('a draft follows to another device; changed there under the caret here, it is offered', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const barley = await hostedWith(page, 'Barley', (base) => commands(base, 'barley', 2));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/sessions/${barley.session.id}`);
+  const device = await browser.newContext({
+    baseURL: new URL(page.url()).origin,
+    viewport: { width: 1440, height: 900 },
+  });
+  try {
+    const box = (await showChat(page)).locator('[data-chat-input]');
+    await box.fill('Begun on the Mac');
+    const stored = async () => {
+      const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+        token: string;
+      };
+      const res = await page.request.get(
+        `/api/hosted-sessions/${barley.session.id}/chat/kept-draft`,
+        { headers: { 'X-Vitrine-Token': token } },
+      );
+      return ((await res.json()) as KeptDraftResponse).draft?.text ?? '';
+    };
+    await expect.poll(stored).toBe('Begun on the Mac');
+
+    // Opened on the other device, the box holds it.
+    const phone = await device.newPage();
+    await phone.goto(`/sessions/${barley.session.id}`);
+    const there = (await showChat(phone)).locator('[data-chat-input]');
+    await expect(there).toHaveValue('Begun on the Mac');
+
+    // Written on there while the caret is in the box here: this text stays, theirs is offered.
+    await box.focus();
+    await there.fill('Begun on the Mac, ended on the phone');
+    const line = page.locator('[data-other-draft]');
+    await expect(line).toContainText('Changed on another device.');
+    await expect(box).toHaveValue('Begun on the Mac');
+    await line.getByRole('button', { name: 'Use that text' }).click();
+    await expect(box).toHaveValue('Begun on the Mac, ended on the phone');
+    await expect(line).toHaveCount(0);
+
+    // Set aside here, the prompt is in the list there, and the text there may go too.
+    await there.focus();
+    await page.getByRole('button', { name: 'Set aside', exact: true }).click();
+    await expect(box).toHaveValue('');
+    await expect(
+      phone.getByRole('list', { name: 'Prepared prompts' }).locator('[data-prepared-line]'),
+    ).toHaveText(['Begun on the Mac, ended on the phone']);
+    const lineThere = phone.locator('[data-other-draft]');
+    await expect(lineThere).toContainText('Sent or cleared on another device.');
+    await lineThere.getByRole('button', { name: 'Clear it here too' }).click();
+    await expect(there).toHaveValue('');
+    await expect.poll(stored).toBe('');
+  } finally {
+    await device.close();
+    await barley.remove();
+  }
 });
 
 test('a draft stays: its text, caret and files kept per session through Terminal, another session, the sidebar hidden and a reload; gone once sent or cleared', async ({

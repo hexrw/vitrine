@@ -7,6 +7,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type {
   BoardResponse,
   HostedSessionResponse,
+  HostedSessionsResponse,
   ProjectsResponse,
   RecordResponse,
   TodoResponse,
@@ -49,13 +50,26 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
   expect(asked.status()).toBe(201);
   const questionId = ((await asked.json()) as RecordResponse).record.id;
 
+  // The since-mark is the owner's, kept by the server: a spec that left the pane before this one has
+  // moved it. The pane opens here as before the first time, until it is marked.
+  let marked = false;
+  await page.route('**/api/hosted-sessions', async (route) => {
+    if (route.request().method() !== 'GET' || marked) return route.fallback();
+    const response = await route.fetch();
+    // Unchanged since it was last asked: the page holds what it was given here.
+    if (response.status() !== 200) return route.fulfill({ response });
+    const list = (await response.json()) as HostedSessionsResponse;
+    if (list.readMarks) list.readMarks.home = null;
+    await route.fulfill({ response, json: list });
+  });
+
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/sessions');
     const home = page.locator('[data-home]');
     await expect(home).toBeVisible();
 
-    // The sentence: what To do counts, and (never marked in this browser) the last day's pictures.
+    // The sentence: what To do counts, and (never marked) the last day's pictures.
     const sentence = home.locator('[data-home-sentence]');
     // Read again until both agree: a session's dialog may come or go meanwhile.
     const agrees = async () => {
@@ -161,11 +175,15 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // Mark all seen empties the wall, and a reload keeps it empty.
+    marked = true;
+    const saved = page.waitForResponse((r) => r.url().endsWith('/api/hosted-sessions/read-marks'));
     await home.getByRole('button', { name: 'Mark all seen' }).click();
+    await saved;
     await expect(tiles).toHaveCount(0);
     await expect(home).toContainText('Nothing new since you last looked.');
     await page.reload();
     await expect(page.locator('[data-home]')).toBeVisible();
+    await expect(page.locator('[data-home-sentence]')).toBeVisible();
     await expect(page.locator('[data-home-tile]')).toHaveCount(0);
     await expect(page.locator('[data-home-sentence]')).not.toContainText('new pictures');
 

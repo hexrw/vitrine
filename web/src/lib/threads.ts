@@ -198,8 +198,8 @@ export const threadCounts = (
 });
 
 /**
- * Whether a session was branched since the owner last looked at it: here (`seenAt`), in any
- * browser (its last attach), or since this browser keeps marks (`since`).
+ * Whether a session was branched since the owner last looked at it: their mark (`seenAt`), its last
+ * attach, or since the marks began (`since`).
  */
 export const newBranch = (s: HostedSession, seenAt: number | undefined, since: number): boolean =>
   !!s.parentId && (s.branchedAt ?? 0) > Math.max(seenAt ?? 0, s.lastAttachedAt ?? 0, since);

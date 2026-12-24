@@ -15,6 +15,16 @@ const SECRET = /secret|token|passw(or)?d|api[_-]?key|credential|private[_-]?key|
 /** Token counts (input_tokens) are not tokens. */
 export const isSecretColumn = (name: string) => SECRET.test(name) && !/(^|_)tokens$/i.test(name);
 
+/**
+ * What the owner writes in a chat and has not sent (src/core/kept-drafts.ts) is theirs alone: `vitrine
+ * sql`, which a session may run, refuses a statement that names its table, and the Data page masks
+ * these columns. A table cannot be read without its name in the statement, quoted or not.
+ */
+const PRIVATE_TABLE = /chat_drafts/i;
+const PRIVATE_COLUMNS: ReadonlySet<string> = new Set(['text', 'files', 'prepared']);
+export const isPrivateColumn = (table: string, column: string) =>
+  PRIVATE_TABLE.test(table) && PRIVATE_COLUMNS.has(column);
+
 export const ROWS_DEFAULT = 50;
 export const ROWS_MAX = 500;
 export const QUERY_ROWS_DEFAULT = 1000;
@@ -153,6 +163,9 @@ export function checkStatement(
   syntaxError: (statement: string) => string | null = () => null,
 ): Checked {
   if (sql.length > 100_000) return { error: 'the statement is too long' };
+  if (PRIVATE_TABLE.test(sql)) {
+    return { error: 'chat_drafts is not read here: a draft is its writer’s until it is sent' };
+  }
   let plain = '';
   let end = -1;
   for (let i = 0; i < sql.length; i++) {

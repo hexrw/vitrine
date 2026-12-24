@@ -9,14 +9,12 @@ import {
   groupKeyOf,
   groupSessions,
   hasFilters,
-  markSeen,
   NO_FILTERS,
   NO_TICKET,
   nextNeedingYou,
   noneShown,
   noTerminalChoice,
   oneLine,
-  parseSeen,
   parseView,
   projectChoices,
   quickCounts,
@@ -570,14 +568,8 @@ describe('new since you last looked', () => {
     expect(unseen({ ...done, status: 'busy' }, undefined, SINCE)).toBe(false);
     expect(unseen({ ...done, state: 'exited' }, undefined, SINCE)).toBe(false);
     expect(unseen({ ...done, startedAt: 48_000 }, undefined, SINCE)).toBe(false);
-    // Before this browser kept marks: no mark.
+    // Before the marks began: no news.
     expect(unseen(done, undefined, 100_000)).toBe(false);
-  });
-
-  test('the marks keep only listed sessions', () => {
-    expect(markSeen({ a: 1, gone: 2 }, 'b', 5, ['a', 'b'])).toEqual({ a: 1, b: 5 });
-    expect(parseSeen('{"a":3,"b":"x"}')).toEqual({ a: 3 });
-    expect(parseSeen('nonsense')).toEqual({});
   });
 });
 

@@ -532,7 +532,7 @@ export function TerminalsPage({
   // Mac only (src/server/mac-only.ts), so a paired device has none.
   const archivedShown =
     view.filters.quick === 'archived' && !isPairedDevice() ? sorted.filter(isArchived) : [];
-  const { isUnseen, isNewBranch, markRead } = useSeen(list.data?.sessions, current);
+  const { isUnseen, isNewBranch, markRead } = useSeen(current);
   // The branches of a session fold under its row (lib/threads.ts).
   const threads: ThreadView = {
     collapsed: view.collapsed,

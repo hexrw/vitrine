@@ -82,6 +82,16 @@ What the Mac-only list (`src/server/mac-only.ts`) refuses, the pages do not offe
 
 An unpaired remote caller reaches the app's shell (the built UI's files), `GET /api/remote/whoami` and `POST /api/remote/pair`, in exactly those spellings; everything else answers 401.
 
+### What follows you
+
+Read on the Mac, a session has no news on the phone, and a prompt begun on one is there on the other:
+
+- **Read marks**: up to when the owner looked at each session (table `read_marks`, one row per hosted session) and when the home pane was last left or marked seen (`owner_marks`, `home`; `since` there is when marks began, and nothing older is news). They come with the Sessions list (`readMarks` in `GET /api/hosted-sessions`); a page sends its own together, at most every 5 seconds and as it is hidden or left (`POST /api/hosted-sessions/read-marks`, `web/src/lib/read-marks.ts`). A mark only moves forward: the later look wins. A page sends its clock's time with them, and the server keeps them by its own, so a phone whose clock is off marks rightly. The other open pages hear by a `read` event on `GET /api/events`, which makes no page ask its lists again.
+- **Drafts and prepared prompts**: [chat.md](chat.md#the-draft).
+- What a browser kept by itself before (`vitrine.terminals.seen`, `vitrine.home.seen`, `vitrine.chat.drafts`) goes up once, the later one winning.
+- Neither is in the device's record in Settings: they are made by reading and typing, not by a choice.
+- Not among them: the grouping, filters and folds of the Sessions list, the view a session opens in, the mode, which stay each browser's own, and the Master page's draft.
+
 ## Routes
 
 | Route | Who | Answers |

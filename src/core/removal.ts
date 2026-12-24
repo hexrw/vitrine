@@ -100,6 +100,9 @@ export const SESSION_COLUMNS: Readonly<Record<string, ColumnRule>> = {
   ),
   // What it was asked, with the answers (src/core/asks.ts).
   'session_asks.session_id': gone(),
+  // Up to when the owner read it, and what is written in its chat and not sent.
+  'read_marks.hosted_id': gone('hosted'),
+  'chat_drafts.hosted_id': gone('hosted'),
   // Project sections and session groups it is in.
   'session_sections.session_id': gone(),
   'session_group_members.hosted_id': gone('hosted'),
