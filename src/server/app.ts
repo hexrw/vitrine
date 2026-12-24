@@ -814,7 +814,7 @@ export function createApp({
 
   // ---------------------------------------------------------------- settings
 
-  settingsRoutes(app, db, { notify: () => hub.notify(), ...(awake ? { awake } : {}) });
+  settingsRoutes(app, db, { notify: () => hub.notify(), findSession, ...(awake ? { awake } : {}) });
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions), findSession });
   reminderRoutes(app, db, { notify: () => hub.notify() });
   suggestionRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });

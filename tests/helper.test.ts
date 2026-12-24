@@ -562,6 +562,14 @@ describe('the tools', () => {
     await expect(use('mark_inbox', { action: 'read', ids: ['nope'] })).rejects.toThrow(
       /None of those/,
     );
+    // What a session did by itself is the owner's to clear.
+    const sent = raiseNotification(db, { kind: 'session-sent', title: 'Typed into another' });
+    await expect(use('mark_inbox', { action: 'dismiss', ids: [sent.id ?? ''] })).rejects.toThrow(
+      /cleared only by the owner/,
+    );
+    db.delete(t.notifications)
+      .where(eq(t.notifications.id, sent.id ?? ''))
+      .run();
     const read = await use('mark_inbox', { action: 'read', ids: [note?.id ?? ''] });
     expect(read.result.changed).toBe(1);
     const dismissed = await use('mark_inbox', { action: 'dismiss', every_read: true });

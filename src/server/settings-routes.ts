@@ -17,7 +17,9 @@ import {
   SettingsError,
   setSettings,
 } from '../core/settings.ts';
+import { type FindSession, sessionByProcess } from '../core/vault/caller.ts';
 import { followSettings } from '../hooks/follow-settings.ts';
+import { OWNER_MARKED } from '../shared/inbox-kinds.ts';
 import { SETTING_GROUPS, SETTINGS } from '../shared/settings-registry.ts';
 import type {
   KeepAwakeResponse,
@@ -27,6 +29,7 @@ import type {
 } from '../shared/types.ts';
 import { boardTokenHeld, type Caller, callerOf } from './gate.ts';
 import { MAC_ONLY_SETTINGS, macOnlyRoute } from './mac-only.ts';
+import { madeBySession } from './remote/own-page.ts';
 import { refused } from './skill-routes.ts';
 
 export interface SettingsRouteOptions {
@@ -39,6 +42,8 @@ export interface SettingsRouteOptions {
    * /api/settings/keep-awake, and told at once when a setting changed.
    */
   awake?: { state(): KeepAwakeState; changed(): void };
+  /** How the session behind a connection is found; tests hand their own. */
+  findSession?: FindSession;
 }
 
 /**
@@ -79,13 +84,22 @@ async function body(c: Context): Promise<unknown> {
   }
 }
 
-/** A device asked to change a Mac-only setting. */
-class MacOnly extends Error {}
+/** Who asks may not change it: a device a Mac-only setting, a session what tells the owner of it. */
+class NotTheirs extends Error {}
+
+/** Why a session mutes no notice that tells the owner what sessions did by themselves. */
+export const NO_SESSION_MUTES =
+  'A Claude Code session asked for this. Only the owner mutes the notices of what a session sent to another and of prompts accepted by themselves: ask them to, in Settings, Inbox.';
 
 export function settingsRoutes(
   app: Hono,
   db: Db,
-  { notify, boardToken = () => secret('boardToken'), awake }: SettingsRouteOptions,
+  {
+    notify,
+    boardToken = () => secret('boardToken'),
+    awake,
+    findSession = sessionByProcess,
+  }: SettingsRouteOptions,
 ): void {
   for (const path of ['/api/settings', '/api/settings/*']) {
     app.use(path, async (c, next) => {
@@ -97,6 +111,17 @@ export function settingsRoutes(
     });
   }
 
+  /** Why a session's request may not mute these kinds, or null; the walk runs for one that would. */
+  const muteRefused = async (
+    c: Context,
+    patch: { inboxMuted?: readonly string[] },
+  ): Promise<string | null> => {
+    const muted = new Set(getSettings(db).inboxMuted ?? []);
+    const more = (patch.inboxMuted ?? []).some((k) => OWNER_MARKED.includes(k) && !muted.has(k));
+    if (!more || callerOf(c).kind === 'device') return null;
+    return (await madeBySession(c, findSession)) ? NO_SESSION_MUTES : null;
+  };
+
   /** Runs a change; bad input answers 400 with what the setting takes. */
   const change = async (c: Context, run: () => Promise<SettingsResponse>) => {
     try {
@@ -106,7 +131,7 @@ export function settingsRoutes(
       return c.json(answer);
     } catch (error) {
       if (error instanceof SettingsError) return c.json({ error: error.message }, 400);
-      if (error instanceof MacOnly) return c.json({ error: error.message }, 403);
+      if (error instanceof NotTheirs) return c.json({ error: error.message }, 403);
       throw error;
     }
   };
@@ -134,8 +159,9 @@ export function settingsRoutes(
   app.patch('/api/settings', (c) =>
     change(c, async () => {
       const patch = parseSettingsPatch(await body(c));
-      const no = macOnlySettingsRefused(callerOf(c), Object.keys(patch));
-      if (no) throw new MacOnly(no);
+      const no =
+        macOnlySettingsRefused(callerOf(c), Object.keys(patch)) ?? (await muteRefused(c, patch));
+      if (no) throw new NotTheirs(no);
       return followed(() => setSettings(db, patch));
     }),
   );
@@ -145,7 +171,7 @@ export function settingsRoutes(
       const keys = parseResetKeys(await body(c));
       // Every setting, when no keys are named: the Mac-only ones among them.
       const no = macOnlySettingsRefused(callerOf(c), keys ?? [...MAC_ONLY_SETTINGS]);
-      if (no) throw new MacOnly(no);
+      if (no) throw new NotTheirs(no);
       return followed(() => resetSettings(db, keys));
     }),
   );

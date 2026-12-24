@@ -41,12 +41,15 @@ import {
   noteResumed,
   noteSchema,
 } from '../src/server/inbox-events.ts';
+import { NO_SESSION_MARKS } from '../src/server/inbox-routes.ts';
+import { NO_SESSION_MUTES } from '../src/server/settings-routes.ts';
 import type {
   BoardResponse,
   InboxChangeResponse,
   InboxResponse,
   InboxSendResponse,
 } from '../src/shared/types.ts';
+import { deviceRequest, LOOPBACK } from './device-request.ts';
 import { makeCli } from './run-cli.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-inbox-'));
@@ -774,6 +777,58 @@ describe('the API', () => {
     session = null;
     expect((await dismissing({ read: true }, page)).body.changed).toBe(1);
     expect(listInbox(db).notifications).toEqual([]);
+  });
+
+  test('what a session did by itself: no session clears or mutes it; the owner does, anywhere', async () => {
+    const sent = (kind: 'session-sent' | 'auto-accepted') =>
+      raiseNotification(db, { kind, title: `A ${kind}` }).id ?? '';
+    const asking = (path: string, body: object, headers: Record<string, string> = {}) =>
+      send<{ error?: string; changed?: number }>('POST', `/api/inbox/${path}`, body, headers);
+    const mute = (kinds: string[]) =>
+      send<{ error?: string }>('PATCH', '/api/settings', { inboxMuted: kinds });
+    const page = { 'Sec-Fetch-Site': 'same-origin' };
+    for (const kind of ['session-sent', 'auto-accepted'] as const) {
+      clear();
+      const id = sent(kind);
+      session = 'c0ffee00-0000-4000-8000-000000000001';
+      try {
+        const marks = [{ id, readAt: 1, dismissedAt: 1 }];
+        for (const [path, body] of [
+          ['read', { ids: [id], read: true }],
+          ['dismiss', { ids: [id] }],
+          ['restore', { marks }],
+        ] as const) {
+          const no = await asking(path, body, page);
+          expect([path, no.status, no.body.error]).toEqual([path, 403, NO_SESSION_MARKS]);
+        }
+        expect(await mute([kind])).toMatchObject({
+          status: 403,
+          body: { error: NO_SESSION_MUTES },
+        });
+        // A kind that tells on nobody is muted as before.
+        expect((await mute(['note'])).status).toBe(200);
+        markRead(db, [id], true, T0, true);
+        expect((await asking('dismiss', { read: true })).body.changed).toBe(0);
+        // Vitrine's own agents mark through the core: it leaves the notice alone.
+        expect(dismiss(db, [id]).changed).toBe(0);
+      } finally {
+        session = null;
+      }
+      expect(listInbox(db).notifications.map((n) => n.id)).toEqual([id]);
+      // The owner at a shell of their own, on the page, and on a paired device.
+      expect((await asking('dismiss', { ids: [id] })).body.changed).toBe(1);
+      const next = sent(kind);
+      expect((await asking('dismiss', { ids: [next] }, page)).body.changed).toBe(1);
+      const last = sent(kind);
+      const device = await app.fetch(
+        deviceRequest('/api/inbox/dismiss', { method: 'POST', body: { ids: [last] } }),
+        LOOPBACK,
+      );
+      expect(await device.json()).toEqual({ changed: 1 });
+      expect((await mute([kind])).status).toBe(200);
+      expect(raiseNotification(db, { kind, title: 'again' }).outcome).toBe('muted');
+      resetSettings(db, ['inboxMuted']);
+    }
   });
 
   test('Undo after Dismiss puts a notification back as it was, read or not', async () => {
