@@ -19,7 +19,7 @@ The chat shows the session's conversation and a box that types into the session,
 - Slash commands go as typed. / lists commands and skills, @ lists files and folders.
 - **Interrupt** (or Esc) stops Claude's turn, as Esc does in the terminal. A message interrupted before Claude answered comes back to the box.
 
-What you write and do not send stays in the box when you switch view or session, and is there when you open the session on a paired phone or in another browser.
+What you write and do not send stays in the box when you switch view or session, and is there when you open the session on a paired phone or in another browser ([What follows you between devices](../remote/what-follows-you.md)).
 
 If the text changes on another device while you write here, the box keeps yours and says **Changed on another device.** Press **Use that text** to take the other one, or **Keep this text**. If you just write on, yours is the one kept.
 

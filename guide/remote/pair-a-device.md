@@ -45,4 +45,5 @@ Pairing lets one device reach this Mac's Vitrine at its remote address. You open
 ## Next
 
 - [What a paired device can and cannot do](what-a-paired-device-can-do.md)
+- [What follows you between devices](what-follows-you.md)
 - [Revoke a device](revoke-a-device.md) when you lose it or stop using it.

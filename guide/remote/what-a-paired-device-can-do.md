@@ -6,20 +6,22 @@ order: 850
 keywords: [paired device, phone, what works, only on the mac, limits, simple view, phone features, mobile]
 ---
 
-A paired device works on your sessions as if it sat at the Mac, with your rights there. It shows the simple view always. A phone has its own layout ([Vitrine on a phone](vitrine-on-a-phone.md)); a paired computer has the same one as the Mac.
+A paired device works on your sessions as if it sat at the Mac, with your rights there. It always shows the simple view, so the pages of Advanced mode (Skills, Routines, the master and the rest) are not listed there. A phone has its own layout ([Vitrine on a phone](vitrine-on-a-phone.md)); a paired computer has the same one as the Mac.
 
 ## It can
 
 - Use the Sessions page: open sessions, read and send in the chat, type in the terminal.
 - Answer permission prompts, questions and plans.
-- Start a session with **New session**, and wake, stop or archive sessions.
+- Start a session with **New session**, and wake, stop or archive sessions; **Ask**, **Branch** and **Rewind to here** too.
 - Use the Inbox and To do.
 - Change the settings that are not the Mac's alone.
 
 ## It cannot
 
 - Turn remote access on or off, pair a device or revoke one.
-- Open the vault, the store and backups, hooks, the Skills page, the heavy slot's setup or the logins in Connections.
+- Open the vault, the store or its backups.
+- Change hooks, skills, a project's sections, the heavy slot's setup or the logins in Connections.
+- Let a session accept permission prompts by itself.
 - Remove a session or a ticket for good.
 - Move a session between a terminal and running without one.
 - Drop a Claude account's last reading on Usage, or dismiss remote access's own notices in the Inbox.
@@ -34,4 +36,4 @@ What only the Mac can do is left out of the device's menus. If a page asks for i
 - A session has one input box. If text was typed in its terminal on the Mac and not sent, what you send from the phone is added to it and both go together. The chat box warns you before sending; clear that text on the Mac first to keep them apart.
 - Everything a device changes is listed under it in the Mac's Settings, **What it changed**, and the last 20 sessions whose terminal or chat it opened under **What it opened**.
 
-Related: [Revoke a device](revoke-a-device.md), [Pair a phone or another device](pair-a-device.md).
+Related: [What follows you between devices](what-follows-you.md), [Revoke a device](revoke-a-device.md), [Pair a phone or another device](pair-a-device.md).

@@ -13,7 +13,7 @@ A phone, and any touch screen less than 640 pixels wide, shows Vitrine in a layo
 
 The sidebar gives way to a bar at the bottom of the screen: **Sessions**, **To do** with the count of what needs you, **Inbox** with its unread count, and **More**. The current place is marked. The bar hides while the keyboard is up or while you write in a chat's box.
 
-**More** opens a sheet, **More pages and actions**: **New session**, **Search**, the palette (the list of every session, page and action you can type in), the other pages the simple view shows (such as **Usage**), the master and the helper where they are on, **Settings**, and **Refresh**, which asks again for everything on screen, as a phone has no pull to refresh.
+**More** opens a sheet, **More pages and actions**: **New session**, **Search**, the palette (the list of every session, page and action you can type in), the other pages the simple view shows (**Usage** and this **Guide**), **Ask the helper**, **Settings**, the theme, and **Refresh**, which asks again for everything on screen, as a phone has no pull to refresh.
 
 ## Sessions is home
 
@@ -26,7 +26,7 @@ A session fills the screen. Its header keeps the way back, its title (a long one
 ## What follows you
 
 - A session you read on the Mac shows nothing new on the phone, and the other way round.
-- A message you began on the Mac is in the box when you open the session on the phone, with its attached files and **Prepared prompts**. More: [Send a message](../chat/send-a-message.md).
+- A message you began on the Mac is in the box when you open the session on the phone, with its attached files and **Prepared prompts**. More: [What follows you between devices](what-follows-you.md).
 
 ## When a session waits on you
 
