@@ -141,6 +141,44 @@ export function openWakes(db: Db, hostedIds: readonly string[] | null): Schedule
     .all();
 }
 
+/**
+ * Pending wake-ups of a session and of every session joined to it by links of this kind
+ * (session_links.kind), however deep and from any of them: so sessions that wake-ups make of one
+ * another share one cap (`pendingPerSession`) instead of each having its own. A rewind is followed
+ * too: the copy is the same session going on under another Claude id. A session alone counts its own.
+ */
+export function pendingInFamily(
+  db: Db,
+  mine: { hostedId: string | null; sessionId: string },
+  kind: string,
+): number {
+  const near = new Map<string, string[]>();
+  const join = (a: string, b: string) => near.set(a, [...(near.get(a) ?? []), b]);
+  for (const link of db
+    .select({ id: t.sessionLinks.sessionId, parentId: t.sessionLinks.parentId })
+    .from(t.sessionLinks)
+    .where(inArray(t.sessionLinks.kind, [kind, 'rewind']))
+    .all()) {
+    join(link.id, link.parentId);
+    join(link.parentId, link.id);
+  }
+  // The set grows while it is walked: up to the first session and down every branch.
+  const family = new Set([mine.sessionId]);
+  for (const id of family) for (const other of near.get(id) ?? []) family.add(other);
+  const hosted = new Set(
+    db
+      .select({ id: t.hostedSessions.id })
+      .from(t.hostedSessions)
+      .where(inArray(t.hostedSessions.claudeSessionId, [...family]))
+      .all()
+      .map((r) => r.id),
+  );
+  if (mine.hostedId) hosted.add(mine.hostedId);
+  return openWakes(db, null).filter((w) =>
+    w.targetId ? hosted.has(w.targetId) : w.createdByRef !== null && family.has(w.createdByRef),
+  ).length;
+}
+
 /** A Claude session's own open wake-ups (those it set, hosted or not), soonest first. */
 export function openWakesOf(db: Db, sessionId: string): ScheduleRow[] {
   return db
