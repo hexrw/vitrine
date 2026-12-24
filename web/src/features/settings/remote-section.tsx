@@ -306,7 +306,8 @@ function DeviceItem({
   const last = openedLine(device, when);
   return (
     <li className="px-4 py-3" data-device={device.id}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* On a phone each part has 44 px of its own: Revoke's area ends above the records' rows. */}
+      <div className="flex flex-wrap items-center justify-between gap-2 phone:pb-1.5">
         <div className="min-w-0">
           <p className="font-medium text-sm">{device.name}</p>
           <p className="text-muted-foreground text-sm">{deviceLine(device, now, when)}</p>
@@ -378,7 +379,12 @@ function Records({
   return (
     <Collapsible>
       <CollapsibleTrigger asChild>
-        <Button variant="link" size="sm" className="h-auto p-0 text-link text-sm">
+        <Button
+          variant="link"
+          size="sm"
+          data-device-records=""
+          className="h-auto p-0 text-link text-sm phone:min-h-11 phone:w-full phone:justify-start"
+        >
           {title}
         </Button>
       </CollapsibleTrigger>

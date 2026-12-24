@@ -166,12 +166,12 @@ export function newWakeRefusal(
   input: {
     now: number;
     at: number;
-    /** This session's wake-ups pending now. */
+    /** This session's wake-ups pending now, with those of its family (pendingInFamily). */
     pending: number;
     /** Wake-ups set today: by this session, by all. */
     sessionToday: number;
     allToday: number;
-    /** `sessionToday` holds those of the sessions its wake-ups in a branch joined to it too. */
+    /** `pending` and `sessionToday` hold those of the sessions its wake-ups in a branch joined to it. */
     shared?: boolean;
     /** The chain number the new one would have. */
     chain: number;
@@ -197,16 +197,18 @@ export function newWakeRefusal(
       why: `the furthest a wake-up may be is ${plural(Math.round(limits.maxMs / DAY), 'day')} ahead`,
     };
   }
+  // The branches its wake-ups made count as the session itself.
+  const joined = input.shared ? ' and those joined to it by a wake-up in a branch' : '';
   if (input.pending >= limits.pendingPerSession) {
     return {
       setting: 'wakePendingPerSession',
-      why: `this session has ${plural(input.pending, 'wake-up')} pending, the most a session may have: cancel one first`,
+      why: `this session${joined} ${joined ? 'have' : 'has'} ${plural(input.pending, 'wake-up')} pending, the most a session may have: ${joined ? 'cancel one of yours, or wait until one has come' : 'cancel one first'}`,
     };
   }
   if (input.sessionToday >= limits.perSessionDay) {
     return {
       setting: 'wakePerSessionDay',
-      why: `this session${input.shared ? ' and those joined to it by a wake-up in a branch' : ''} set ${plural(input.sessionToday, 'wake-up')} today, the most a session may`,
+      why: `this session${joined} set ${plural(input.sessionToday, 'wake-up')} today, the most a session may`,
     };
   }
   if (input.allToday >= limits.perDay) {

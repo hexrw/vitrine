@@ -6,7 +6,7 @@
 // plain data out.
 import type { HostedSession, SessionInboxMark } from '@shared/types';
 import { cacheState, cacheWords } from './cache';
-import { contextFigure } from './context';
+import { contextFigure, contextMeaning } from './context';
 import { stamp } from './format';
 import { inboxMarkLabel } from './glossary';
 import { AUTO, SLOT, TERMINAL } from './glossary-terminal';
@@ -75,6 +75,17 @@ export function rowLook(shade: RowShade, open: boolean, chosen: boolean): string
   const fill: string | null = shade ? ROW_LOOK[shade] : open ? ROW_LOOK.openPlain : null;
   return [fill, open ? ROW_LOOK.open : ROW_LOOK.hover].filter((c): c is string => c !== null);
 }
+
+/**
+ * How a row's numbers (context, cache, heavy use) are inked. `warns`: in the warning colours past
+ * their limits, where the session runs or a wake of it is asked, so the number is a cost now.
+ * `quiet`: muted, whatever the number, where nothing runs: what it means is in the tooltip, and
+ * what a prompt would cost is said when one is about to be sent (src/shared/cold-send.ts).
+ */
+export type FactTone = 'warns' | 'quiet';
+
+export const factTone = (s: HostedSession): FactTone =>
+  stateOf(s) === 'sleeping' && !wakeWords(s) ? 'quiet' : 'warns';
 
 /** What a running session does now (api/now.ts), as far as line 2 needs it. */
 export interface RowDoing {
@@ -191,9 +202,10 @@ export type FactWords = Partial<Record<RowFact, string>>;
 /** Every fact known about a session, each in the words its mark says; none for what is not. */
 export function factWords(s: HostedSession, w: RowWorld): FactWords {
   const start = sessionStartBadge(s);
+  const context = contextFigure(s.context, w.remindAt);
   const all: Record<RowFact, string | null | undefined> = {
     cache: cacheWords(s.cache, w.now),
-    context: contextFigure(s.context, w.remindAt)?.long,
+    context: context && [context.long, contextMeaning(context.step)].filter(Boolean).join('. '),
     heavy: s.heavy && s.heavy.step >= 1 ? heavyLabel(s.heavy) : null,
     slot: !w.slot
       ? null

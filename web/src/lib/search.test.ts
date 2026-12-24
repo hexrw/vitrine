@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  boardFiltersOn,
   cleanBoardSearch,
   defaultViewWord,
   parseBoardSearch,
@@ -99,6 +100,16 @@ describe('the default view', () => {
     expect(defaultViewWord({ layout: 'board', group: 'tickets' })).toBe('board');
     expect(defaultViewWord({ layout: 'list', group: 'sessions' })).toBe('list-sessions');
     expect(defaultViewWord({ layout: 'columns', group: 'tickets' })).toBe('columns');
+  });
+});
+
+describe('boardFiltersOn', () => {
+  test('counts each filter once; the search, the layout and the grouping are none', () => {
+    expect(boardFiltersOn({})).toBe(0);
+    expect(boardFiltersOn({ q: 'footer', layout: 'list', group: 'tickets' })).toBe(0);
+    expect(boardFiltersOn({ project: '' })).toBe(0);
+    expect(boardFiltersOn({ project: 'shop', unread: true })).toBe(2);
+    expect(boardFiltersOn({ evidence: true, check: true, hidden: true })).toBe(3);
   });
 });
 

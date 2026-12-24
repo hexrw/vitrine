@@ -1190,7 +1190,7 @@ export function TerminalsPage({
           >
             <Plus aria-hidden="true" />
             {TERMINAL.newSession}
-            <Kbd aria-hidden="true" className="ml-auto bg-white/20 text-current max-md:hidden">
+            <Kbd aria-hidden="true" className="ml-auto bg-black/20 text-current max-md:hidden">
               N
             </Kbd>
           </Button>
@@ -1396,7 +1396,9 @@ export function TerminalsPage({
       className={cn(
         // A container: the bar fits what it shows to the pane's width (the list beside it takes
         // a part of the window). Clipped, not hidden: a control taking the focus never scrolls it.
-        'card @container/pane flex min-h-0 min-w-0 flex-1 flex-col overflow-clip',
+        '@container/pane flex min-h-0 min-w-0 flex-1 flex-col overflow-clip',
+        // The home pane's blocks are cards of their own, on the page as on To do.
+        !home && 'card',
         !id && !home && 'max-md:hidden',
         // On a phone the Sessions page is the list, full width: no home pane over it.
         !id && 'phone:hidden',

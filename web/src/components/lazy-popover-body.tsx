@@ -10,6 +10,7 @@ export default function LazyPopoverBody({
   onOpenChange,
   align,
   className,
+  modal,
   children,
 }: {
   open: boolean;
@@ -17,11 +18,12 @@ export default function LazyPopoverBody({
   onOpenChange: (open: boolean) => void;
   align: 'start' | 'center' | 'end';
   className?: string;
+  modal?: boolean;
   children: ReactNode;
 }) {
   const outside = useRef(false);
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover open={open} onOpenChange={onOpenChange} modal={modal}>
       <PopoverAnchor virtualRef={anchor} />
       <PopoverContent
         align={align}

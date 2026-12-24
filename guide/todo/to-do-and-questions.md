@@ -6,7 +6,9 @@ order: 510
 keywords: [to do, todo, questions, answer question, action items, tasks for me, waiting on me, what needs me, needs you, drafts, reminder due, open items]
 ---
 
-The **To do** page (G I, the count beside it in the sidebar: what Claude Code asks now, questions, action items and sessions waiting for your check) lists what sessions wait on you for, newest change first. One row over the list holds **Open** and **Closed**, and **Filters**, which shows one **Kind**, or groups them **By project** or **By ticket**, and counts what is on.
+The **To do** page (G I, the count beside it in the sidebar: what Claude Code asks now, questions, action items and sessions waiting for your check) lists what sessions wait on you for, newest change first, each item under the title of its session. One row over the list holds **Open** and **Closed**, and **Filters**, which shows one **Kind**, or lists the items **Newest first**, **By project** or **By ticket**, and counts what is on.
+
+On a phone an item is short: its title, why, and its main button. **Show more** (**Answer** on a question) unfolds the rest of it.
 
 ## What it lists
 
@@ -28,7 +30,7 @@ An answer kept for the next prompt shows on To do, the session's page and its ba
 
 ## Close an action item
 
-**Mark done** or **Drop**. Several chosen rows close together. **Closed** lists them with **Reopen**. "Close older items" at the top of the page drops every open item nobody changed for as many days as you type.
+**Mark done** or **Drop**. Several chosen rows close together. **Closed** lists them newest first, a line each, with **Reopen** (on a phone, in the item's menu); press a line to read the whole item. "Close older items" at the top of the page drops every open item nobody changed for as many days as you type.
 
 Open items expire after **Expire open items after** (`todoExpiryDays`, 30 days) unchanged.
 

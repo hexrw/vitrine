@@ -19,6 +19,7 @@ import { InboxMark, mergeMarks } from '@/features/inbox/inbox-mark';
 import { CARD_SIZE, cardHeight, type RowSize, rem } from '@/lib/app';
 import { archivedNote } from '@/lib/archived';
 import { type BoardEntry, type CardFace, cardFace } from '@/lib/board';
+import { answerOnCard } from '@/lib/board-answer';
 import { firstCache } from '@/lib/cache';
 import { ago } from '@/lib/format';
 import { ANSWERS_WAITING, ARCHIVED, CHECK_STATE, PIN, WAITING_FOR_CHECK } from '@/lib/glossary';
@@ -202,13 +203,18 @@ function Stack({
       aria-label={sessionsLabel(sessions.length)}
       className={cn(
         'pointer-events-none absolute top-0 left-0 grid content-center px-1.5',
-        tall ? 'auto-rows-[26px] py-1.5' : 'grid-cols-2 auto-rows-6 gap-x-1 py-1 pr-9',
+        tall
+          ? 'auto-rows-[26px] py-1.5'
+          : 'grid-cols-2 auto-rows-6 gap-x-1 py-1 pr-9 pointer-coarse:pr-1.5',
         narrow ? 'right-[40%]' : 'right-0',
       )}
       style={{ height: rem(height) }}
     >
       {shown.map((s, i) => (
-        <li key={s.id} className={cn('min-w-0', tall && !narrow && i === 0 && 'pr-8')}>
+        <li
+          key={s.id}
+          className={cn('min-w-0', tall && !narrow && i === 0 && 'pr-8 pointer-coarse:pr-0')}
+        >
           <StackLink session={s} now={now} withTime={tall && !narrow} className="h-full" />
         </li>
       ))}
@@ -237,6 +243,10 @@ function SessionLine({ sessions }: { sessions: readonly SessionCard[] }) {
   );
 }
 
+/**
+ * A card's pin, shown on hover, on focus and while the card is pinned. On a touch screen the card
+ * has one button, its menu's, which holds Pin; a pinned card wears the mark in its title instead.
+ */
 function PinButton({
   entry,
   onPin,
@@ -261,7 +271,8 @@ function PinButton({
             'press absolute z-10 grid size-7 place-items-center rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
             entry.pinned
               ? 'opacity-100'
-              : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100',
+              : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100',
+            'pointer-coarse:hidden',
             className,
           )}
         >
@@ -534,6 +545,12 @@ function Title({ entry }: { entry: BoardEntry }) {
         )}
       </span>
       <InboxMark mark={mergeMarks(entry.kind === 'ticket' ? entry.sessions : [entry.session])} />
+      {entry.pinned && (
+        <span data-card-pinned="" className="hidden shrink-0 pointer-coarse:inline">
+          <Pin aria-hidden="true" className="size-3 fill-current text-muted-foreground" />
+          <span className="sr-only">{PIN.mark}</span>
+        </span>
+      )}
     </h3>
   );
 }
@@ -568,11 +585,18 @@ export function EntryCard({
   const ticket = entry.kind === 'ticket' ? entry : null;
   const frame = cn(FRAME, waiting && 'border-waiting dark:border-waiting/80');
   const [cover] = entry.covers;
+  // On a touch screen the card's buttons are always there, so they stand beside the title and the
+  // facts, which keep clear of them: the menu's 44 px, and Answer's before it on a card that asks.
+  const beside =
+    answerOnCard(entry) === null ? 'pointer-coarse:pr-12' : 'pointer-coarse:pr-[9.25rem]';
 
   if (density === 'compact') {
     return (
       <div className={frame} style={{ height: rem(cardHeight('compact', row)) }}>
-        <EntryLink entry={entry} className={cn(LINK, 'flex h-full items-center gap-3 pr-3 pl-2.5')}>
+        <EntryLink
+          entry={entry}
+          className={cn(LINK, 'flex h-full items-center gap-3 pr-3 pl-2.5', beside)}
+        >
           <div className="grid h-10 w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted">
             {cover ? (
               <CoverImage src={cover} className="size-full" />
@@ -593,10 +617,13 @@ export function EntryCard({
             )}
           </div>
         </EntryLink>
-        <CardAnswerButton entry={entry} className="top-1/2 right-[4.5rem] -translate-y-1/2" />
+        <CardAnswerButton
+          entry={entry}
+          className="top-1/2 right-[4.5rem] -translate-y-1/2 pointer-coarse:right-13"
+        />
         <CardMoreButton
           entry={entry}
-          className="top-1/2 right-10 -translate-y-1/2 bg-card text-muted-foreground shadow-sm hover:bg-accent pointer-coarse:right-14"
+          className="top-1/2 right-10 -translate-y-1/2 bg-card text-muted-foreground shadow-sm hover:bg-accent pointer-coarse:right-1 pointer-coarse:bg-transparent pointer-coarse:shadow-none"
         />
         <PinButton
           entry={entry}
@@ -636,7 +663,7 @@ export function EntryCard({
             {split && cover && <CoverImage src={cover} className="w-2/5 shrink-0" />}
           </div>
         )}
-        <div className="grid min-h-0 flex-1 content-center gap-1 px-3.5">
+        <div className={cn('grid min-h-0 flex-1 content-center gap-1 px-3.5', beside)}>
           <Title entry={entry} />
           <Meta entry={entry} now={now} rows={2} />
         </div>
@@ -644,10 +671,18 @@ export function EntryCard({
       {ticket && !waiting && row !== 'bare' && (
         <Stack sessions={ticket.sessions} now={now} tall={tall} narrow={split} />
       )}
-      <CardAnswerButton entry={entry} className="right-2 bottom-2" />
+      <CardAnswerButton
+        entry={entry}
+        className="right-2 bottom-2 pointer-coarse:right-13 pointer-coarse:bottom-4.5"
+      />
+      {/* Glass over the picture at a desk; on touch a plain button in the title's row. */}
       <CardMoreButton
         entry={entry}
-        className="glass-media top-2 right-10 pointer-coarse:right-14"
+        className={cn(
+          'glass-media top-2 right-10',
+          'pointer-coarse:top-auto pointer-coarse:right-1 pointer-coarse:bg-transparent! pointer-coarse:text-muted-foreground pointer-coarse:shadow-none pointer-coarse:backdrop-filter-none!',
+          answerOnCard(entry) === null ? 'pointer-coarse:bottom-9' : 'pointer-coarse:bottom-4.5',
+        )}
       />
       <PinButton entry={entry} onPin={onPin} className="glass-media top-2 right-2" />
     </div>

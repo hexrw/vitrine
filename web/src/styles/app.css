@@ -47,7 +47,7 @@
   --secondary: rgb(118 118 128 / 0.12);
   --secondary-foreground: #1d1d1f;
   --muted: #ebebf0;
-  --muted-foreground: #6a6a70;
+  --muted-foreground: #646469;
   --accent: rgb(118 118 128 / 0.12);
   --accent-foreground: #1d1d1f;
   --destructive: #d70015;
@@ -791,6 +791,10 @@
   [data-slot="textarea"] {
     --radius: 1rem;
   }
+  /* An empty checkbox is its edge: the state marks' grey, 3:1 on the page and on a card. */
+  [data-slot="checkbox"] {
+    --input: var(--mark-quiet);
+  }
   /*
    * Weight. Buttons, badges, chips and pills take the type scale's two weights: regular, and
    * semibold for the filled button, a view's one primary. The registry writes them medium, so the
@@ -839,7 +843,8 @@
    * thumb, so the rest take ::after. A segmented control's own box carries a button's data-variant
    * and data-size too, and is left out: its area would cover its segments. In the base layer: a
    * control placed `absolute` or `fixed` keeps its place, and one that draws its own larger area
-   * (`after:-inset-3.5`) keeps that.
+   * (`after:-inset-3.5`) keeps that. A dialog's Close, and a sheet's, which the registry gives no
+   * slot of its own, are placed `absolute` already, so only the area is theirs.
    */
   html[data-phone]
     :where(
@@ -860,7 +865,9 @@
       [data-slot="toggle"],
       [data-slot="select-trigger"],
       [data-slot="switch"],
-      [data-slot="checkbox"]
+      [data-slot="checkbox"],
+      [data-slot="sheet-content"] > button,
+      [data-slot="dialog-close"]
     )::after,
   html[data-phone] :where([data-slot="tabs-trigger"])::before {
     content: "";
@@ -1023,6 +1030,28 @@
 [data-slot="tabs-list"][data-variant="default"]
   [data-slot="tabs-trigger"][data-state="inactive"]:not(:hover) {
   color: var(--muted-foreground);
+}
+/*
+ * A field's edge in dark holds 3:1 on the page, a card and a card inside a card (the registry's
+ * read 1.5:1). Only a field that keeps the registry's edge (`border-input`): one given another, or
+ * none, has lost that class (cn). Its fill stays the registry's; focused or refused, the edge is
+ * that state's. A
+ * select's arrow, at half strength in the registry, holds 3:1 in both themes
+ * (lib/contrast.test.ts).
+ */
+.dark
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]).border-input:not(
+    :focus-visible,
+    [aria-invalid="true"]
+  ) {
+  border-color: color-mix(in srgb, var(--mark-quiet) 75%, transparent);
+}
+/* An empty checkbox is empty in dark too: the registry fills it from its edge's colour. */
+.dark [data-slot="checkbox"][data-state="unchecked"] {
+  background-color: transparent;
+}
+[data-slot="select-trigger"] > svg.opacity-50 {
+  opacity: 0.8;
 }
 [data-slot="tabs-content"]:focus-visible,
 [data-slot="resizable-handle"]:focus-visible {
@@ -1923,6 +1952,10 @@ html[data-phone] [data-terminal-bar] [data-terminal-line] {
 /* Fields at 16 px on a phone: Safari zooms into a smaller one when it takes the focus. */
 html[data-phone] :is(input, textarea, select, [contenteditable="true"]) {
   font-size: 16px;
+}
+/* Settings' fields are 44 px tall on a phone: a field has no pseudo-element to widen its area. */
+html[data-phone] [data-settings] [data-slot="input"] {
+  min-height: 2.75rem;
 }
 /* The permission, question and plan cards span the width, their buttons at least 44 px tall. */
 html[data-phone] :is([data-card], [data-answer-box], [data-question-card]) {

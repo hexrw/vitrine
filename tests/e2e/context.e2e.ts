@@ -257,6 +257,47 @@ test('two-line rows: the title alone, the state in words, the context, no pull r
   }
 });
 
+test('a session that sleeps shows its context muted; the tooltip says what the number means', async ({
+  page,
+}) => {
+  // The big one asleep, as the list would carry it: past the reminder, and nothing runs.
+  let asleep = false;
+  await page.route('**/api/hosted-sessions', async (route) => {
+    const res = await wholeAnswer(route);
+    const body = (await res.json()) as HostedSessionsResponse;
+    for (const one of body.sessions) {
+      if (!asleep || one.title !== SESSIONS.big.title) continue;
+      one.state = 'sleeping';
+      one.status = null;
+    }
+    await route.fulfill({ response: res, json: body });
+  });
+  const s = await setup(page);
+  await page.request.patch('/api/settings', { data: { compactRemindAt: 50 } });
+  try {
+    const big = row(page, SESSIONS.big.title);
+    const meter = big.locator('[data-context-meter]');
+    const ink = (el: Locator) => el.evaluate((node) => getComputedStyle(node).color);
+
+    await page.goto('/sessions');
+    await expect(meter).toBeVisible({ timeout: 30_000 });
+    // It runs: the number wears a warning colour, not the age's muted ink.
+    expect(await ink(meter)).not.toBe(await ink(big.locator('time')));
+
+    asleep = true;
+    await page.reload();
+    await expect(big).toHaveAttribute('data-shade', 'none', { timeout: 30_000 });
+    await expect(meter).toBeVisible();
+    await expect(meter).toHaveAttribute('data-context-meter', /^(warn|full)$/);
+    expect(await ink(meter)).toBe(await ink(big.locator('time')));
+    await expect(meter).toHaveAttribute('title', /Past the first compaction reminder|Nearly full/);
+  } finally {
+    await page.request.patch('/api/settings', { data: { compactRemindAt: 60 } });
+    await page.unroute('**/api/hosted-sessions');
+    await s.cleanup();
+  }
+});
+
 /** The chat of the open session, chosen with Chat | Terminal. */
 async function showChat(page: Page) {
   const views = page.getByRole('radiogroup', { name: 'Chat or terminal' });

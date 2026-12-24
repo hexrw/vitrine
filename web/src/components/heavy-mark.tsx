@@ -10,9 +10,12 @@ import { cn } from '@/lib/utils';
 
 export function HeavyMark({
   heavy,
+  quiet = false,
   className,
 }: {
   heavy: Mark | null | undefined;
+  /** Muted whatever its step: the row of a session that sleeps (session-row.ts factTone). */
+  quiet?: boolean;
   className?: string;
 }) {
   if (!heavy || heavy.step < 1) return null;
@@ -25,7 +28,11 @@ export function HeavyMark({
       data-heavy-mark={heavy.step}
       className={cn(
         'inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-xs tabular-nums',
-        heavyTone(heavy) === 'warning' ? 'text-destructive' : 'text-waiting-ink',
+        quiet
+          ? 'text-muted-foreground'
+          : heavyTone(heavy) === 'warning'
+            ? 'text-destructive'
+            : 'text-waiting-ink',
         className,
       )}
     >

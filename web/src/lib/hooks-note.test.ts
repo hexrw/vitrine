@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatHookState, ChatHooksResponse } from '@shared/types';
-import { hooksNote, lastTextAt, SILENT_AFTER_MS } from './hooks-note';
+import { hooksNote, lastTextAt, ownSince, SILENT_AFTER_MS } from './hooks-note';
 
 const NOW = 2_000_000;
 const STARTED = NOW - 600_000;
@@ -20,7 +20,7 @@ const hooks = (display: Partial<ChatHookState> = {}, more: Partial<ChatHooksResp
   command: 'vitrine hooks install',
   ...more,
 });
-const input = { heardAt: null, lastTextAt: null, busy: true, now: NOW };
+const input = { heardAt: null, lastTextAt: null, since: null, busy: true, now: NOW };
 
 describe('hooksNote', () => {
   test('nothing while not read, and nothing when all is well and Claude has not written yet', () => {
@@ -70,6 +70,39 @@ describe('hooksNote', () => {
     expect(hooksNote({ ...wrote, busy: false })).toMatchObject({ kind: 'silent' });
     // A moment after the text came, the call may be on its way: not yet.
     expect(hooksNote({ ...wrote, lastTextAt: NOW - 1000 })).toBeNull();
+  });
+
+  test('a reply from before the session began here says nothing of its hook, until its own turn', () => {
+    const copied = { ...input, hooks: hooks(), lastTextAt: NOW - 60_000, since: NOW - 30_000 };
+    expect(hooksNote(copied)).toBeNull();
+    expect(hooksNote({ ...copied, busy: false })).toBeNull();
+    expect(hooksNote({ ...copied, lastTextAt: NOW - 10_000 })).toMatchObject({ kind: 'silent' });
+    expect(hooksNote({ ...copied, lastTextAt: NOW - 10_000, heardAt: NOW - 12_000 })).toBeNull();
+    // A problem in the settings is still said while Claude works.
+    expect(hooksNote({ ...copied, hooks: hooks({ state: 'missing', url: null }) })).toMatchObject({
+      kind: 'missing',
+    });
+  });
+});
+
+describe('ownSince', () => {
+  const at = { createdAt: 1000, startedAt: 2000 };
+
+  test('its process starting here, else its creation; nothing for a session not run here', () => {
+    expect(ownSince(at)).toBe(2000);
+    expect(ownSince({ ...at, startedAt: null })).toBe(1000);
+    expect(ownSince(null)).toBeNull();
+    expect(ownSince(undefined)).toBeNull();
+  });
+
+  test('a branch made and a rewind done in a process that already ran', () => {
+    expect(ownSince({ ...at, branchedAt: 5000 })).toBe(5000);
+    expect(ownSince({ ...at, branchedAt: 1500 })).toBe(2000);
+    const rewoundFrom = [
+      { id: 'later', title: null, at: 9000 },
+      { id: 'first', title: null, at: 4000 },
+    ];
+    expect(ownSince({ ...at, rewoundFrom })).toBe(9000);
   });
 });
 

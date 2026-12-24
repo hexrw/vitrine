@@ -42,7 +42,7 @@ import { purgeExpiredTrash } from '../core/store.ts';
 import { fileVitrineSuggestions } from '../core/suggestion-signals.ts';
 import { ProviderSync } from '../core/sync.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
-import { setTaskSink, timed } from '../core/timed.ts';
+import { setPartSink, setTaskSink, timed } from '../core/timed.ts';
 import { sweepTodo } from '../core/todo.ts';
 import type { FindSession } from '../core/vault/caller.ts';
 import { onWhereChange, refreshWhere } from '../core/where-running.ts';
@@ -327,6 +327,7 @@ export function serve({
   // (src/server/load-log.ts).
   const loadLog = new LoadLog();
   setTaskSink((name, ms) => loadLog.task(name, ms));
+  setPartSink((name, ms) => loadLog.part(name, ms));
   const stopLoopWatch = loadLog.watchLoop();
   // The plan's limits (src/server/limits.ts): asked of every turn's open Query through the
   // driver's watcher; a Query of their own on the owner's Refresh, or every 10 minutes while a
@@ -781,6 +782,7 @@ export function serve({
       purgeOver = true;
       stopLoopWatch();
       setTaskSink(null);
+      setPartSink(null);
       chat.close();
       sdkSessions.close();
       await helper.close();

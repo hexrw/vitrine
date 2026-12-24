@@ -20,8 +20,13 @@ import { cn } from '@/lib/utils';
  * Scrolls a group to the top and gives its heading the focus, so the next Tab goes on inside it.
  * A near group glides there; a far one is there at once, as a long glide takes seconds.
  */
-export function jumpToGroup(id: string): void {
-  const section = document.getElementById(anchorOf(id));
+export const jumpToGroup = (id: string): void => jumpTo(anchorOf(id), 'h2');
+
+/** The same for a section of a long group, by its id in the page (lib/settings-page.ts). */
+export const jumpToSection = (anchor: string): void => jumpTo(anchor, 'h3');
+
+function jumpTo(anchor: string, heading: 'h2' | 'h3'): void {
+  const section = document.getElementById(anchor);
   if (!section) return;
   // Reduce motion: "on" always, "off" never, else as the system asks.
   const motion = document.documentElement.dataset.motion;
@@ -30,7 +35,7 @@ export function jumpToGroup(id: string): void {
     (motion !== 'off' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const near = Math.abs(section.getBoundingClientRect().top) < window.innerHeight * 1.5;
   section.scrollIntoView({ block: 'start', behavior: near && !still ? 'smooth' : 'auto' });
-  section.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+  section.querySelector<HTMLElement>(heading)?.focus({ preventScroll: true });
 }
 
 /** A group just shown: its heading takes the focus and is in view. */
