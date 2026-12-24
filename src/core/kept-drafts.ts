@@ -1,13 +1,21 @@
 // What is written in a hosted session's chat and not sent, kept so that it follows the owner from the
 // Mac to the phone and back (docs/chat.md, "The draft"): the box's text and caret, the files attached
-// to it, and the prepared prompts. One draft a session; the last save wins, and the page that lost
+// to it, and the prepared prompts. The Master page's box is kept the same way under a key of its own
+// (MASTER_DRAFT), with the sessions picked with @. One draft a session; the last save wins, and the page that lost
 // says so (web/src/lib/draft-sync.ts). It is the owner's alone: only the chat's pages read it
 // (src/server/follow-routes.ts), no command, hook or tool of a session does, and `vitrine sql` refuses
 // its table (src/core/data.ts).
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq, lt, notInArray, or } from 'drizzle-orm';
-import { DRAFT_DAYS, DRAFT_TEXT_MAX, parseFiles, parsePrepared } from '../shared/kept-draft.ts';
+import { and, eq, lt, ne, notInArray, or } from 'drizzle-orm';
+import {
+  DRAFT_DAYS,
+  DRAFT_TEXT_MAX,
+  MASTER_DRAFT,
+  parseFiles,
+  parsePicks,
+  parsePrepared,
+} from '../shared/kept-draft.ts';
 import type { KeptDraft, KeptDraftFile, KeptDraftInput } from '../shared/types.ts';
 import { ATTACHMENT_NAME, attachmentsDir } from './attachments.ts';
 import { atomic, type Db } from './db.ts';
@@ -47,11 +55,13 @@ const ownFiles = (hostedId: string, files: readonly KeptDraftFile[]): KeptDraftF
 function toDraft(row: Row): KeptDraft {
   // A file attached so long ago that the hourly sweep took it is not offered again.
   const here = (files: readonly KeptDraftFile[]) => files.filter((f) => existsSync(f.path));
+  const picks = parsePicks(read(row.picks));
   return {
     text: row.text,
     caret: Math.max(0, Math.min(row.caret, row.text.length)),
     files: here(parseFiles(read(row.files))),
     prepared: parsePrepared(read(row.prepared)).map((p) => ({ ...p, files: here(p.files) })),
+    ...(picks.length > 0 ? { picks } : {}),
     textAt: row.textAt,
     page: row.page,
   };
@@ -89,17 +99,20 @@ export function keepDraft(
     let text = was?.text ?? '';
     let caret = was?.caret ?? 0;
     let files = was?.files ?? '[]';
+    let picks = was?.picks ?? '[]';
     let textAt = was?.textAt ?? 0;
     let page = was?.page ?? '';
     if (input.text !== undefined) {
       const attached = JSON.stringify(ownFiles(hostedId, parseFiles(input.files)));
+      const picked = JSON.stringify(parsePicks(input.picks));
       // A version of its own for each change, also for two in one millisecond.
-      if (input.text !== text || attached !== files) {
+      if (input.text !== text || attached !== files || picked !== picks) {
         textAt = Math.max(now, textAt + 1);
         page = input.page ?? '';
       }
       text = input.text;
       files = attached;
+      picks = picked;
       caret = Number.isInteger(input.caret) ? Number(input.caret) : text.length;
     }
     let prepared = was?.prepared ?? '[]';
@@ -117,11 +130,11 @@ export function keepDraft(
       );
     }
     const changed = textAt !== (was?.textAt ?? 0) || prepared !== (was?.prepared ?? '[]');
-    if (text === '' && files === '[]' && prepared === '[]') {
+    if (text === '' && files === '[]' && prepared === '[]' && picks === '[]') {
       if (was) db.delete(t.chatDrafts).where(eq(t.chatDrafts.hostedId, hostedId)).run();
       return { draft: null, changed: was !== undefined };
     }
-    const row = { text, caret, files, prepared, page, textAt, updatedAt: now };
+    const row = { text, caret, files, prepared, page, textAt, updatedAt: now, picks };
     db.insert(t.chatDrafts)
       .values({ hostedId, ...row })
       .onConflictDoUpdate({ target: t.chatDrafts.hostedId, set: row })
@@ -137,16 +150,19 @@ export function forgetDraft(db: Db, hostedId: string): void {
 
 /**
  * The hourly sweep's part: drafts not changed for DRAFT_DAYS, and those of sessions Vitrine no longer
- * has.
+ * has (the Master page's belongs to none).
  */
 export function sweepDrafts(db: Db, now = Date.now()): void {
   db.delete(t.chatDrafts)
     .where(
       or(
         lt(t.chatDrafts.updatedAt, now - DRAFT_DAYS * DAY_MS),
-        notInArray(
-          t.chatDrafts.hostedId,
-          db.select({ id: t.hostedSessions.id }).from(t.hostedSessions),
+        and(
+          ne(t.chatDrafts.hostedId, MASTER_DRAFT),
+          notInArray(
+            t.chatDrafts.hostedId,
+            db.select({ id: t.hostedSessions.id }).from(t.hostedSessions),
+          ),
         ),
       ),
     )

@@ -716,12 +716,13 @@ export function PromptBox({
   const pickAt = useRef<{ from: number; to: number } | null>(null);
   const [saving, setSaving] = useState<{ text: string; files: number } | null>(null);
 
-  // A session's draft is the server's too, the same on every device (use-kept-draft.ts): another
-  // device's text goes into a box nobody writes in, and is offered in a line beside a text under
-  // the caret. The Master page's stays in this browser.
+  // A draft is the server's too, the same on every device (use-kept-draft.ts), the Master page's with
+  // the sessions picked in it: another device's text goes into a box nobody writes in, and is offered
+  // in a line beside a text under the caret.
+  const picks = sessions?.picks ?? NONE;
   const following = useKeptDraft(
-    box.draft === hostedId ? box.draft : null,
-    { box: { text, caret, files: keptFiles(files), prepared }, copy: initial },
+    box.draft,
+    { box: { text, caret, files: keptFiles(files), prepared, picks }, copy: initial },
     {
       cursor: () => document.hasFocus() && document.activeElement === own.current,
       take: (kept) => {
@@ -731,6 +732,7 @@ export function PromptBox({
           ...(hostedId ? draftFiles(hostedId, kept.files) : []),
           ...files.filter((f) => f.state !== 'ready'),
         ]);
+        sessions?.onPicks(kept.picks ?? []);
         setText(kept.text);
         setAt(null);
         setRestored(false);
@@ -748,10 +750,9 @@ export function PromptBox({
   tell.current = following.changed;
 
   // Kept as it changes (the caret too), so it is there when the box is drawn again.
-  const picks = sessions?.picks ?? NONE;
   useEffect(() => {
     if (!box.draft) return;
-    const level = tell.current({ text, caret, files: keptFiles(files), prepared });
+    const level = tell.current({ text, caret, files: keptFiles(files), prepared, picks });
     const out = saveDraft(
       box.draft,
       text,

@@ -10384,6 +10384,7 @@ export interface GuidePageResponse extends GuidePageRef {
 //        (the marks themselves come with GET /api/hosted-sessions, readMarks)
 //   GET  /api/hosted-sessions/:id/chat/kept-draft                 → KeptDraftResponse
 //   PUT  /api/hosted-sessions/:id/chat/kept-draft KeptDraftInput  → KeptDraftResponse
+//        (`:id` is `master` for the Master page's box: MASTER_DRAFT, src/shared/kept-draft.ts)
 // GET /api/events tells the other open pages, by events of their own beside `change`, which make no
 // page ask its lists again: `read` (ReadMarksEvent) and `draft` (DraftEvent).
 
@@ -10435,7 +10436,7 @@ export interface KeptPreparedPrompt {
   at: number;
 }
 
-/** What is written in a hosted session's chat and not sent, as the server keeps it. */
+/** What is written in a hosted session's chat, or the Master page's, and not sent, as the server keeps it. */
 export interface KeptDraft {
   text: string;
   /** Where the caret was, within the text. */
@@ -10443,7 +10444,9 @@ export interface KeptDraft {
   files: KeptDraftFile[];
   /** The prepared prompts, in their order. */
   prepared: KeptPreparedPrompt[];
-  /** The version of the text and its files: when they last changed (ms); 0 for a box left empty. */
+  /** The sessions picked with @ on the Master page (hosted ids); absent when there are none. */
+  picks?: string[];
+  /** The version of the text, its files and picks: when they last changed (ms); 0 for a box left empty. */
   textAt: number;
   /** The page that last changed the text (KeptDraftInput.page). */
   page: string;
@@ -10454,7 +10457,7 @@ export interface KeptDraftResponse {
   draft: KeptDraft | null;
 }
 
-/** What a page saves (PUT): the box (`text`, with its caret and files), the prepared prompts, or both. */
+/** What a page saves (PUT): the box (`text`, with its caret, files and picks), the prepared prompts, or both. */
 export interface KeptDraftInput {
   /**
    * The page's own id, `<browser>-<page load>`: told back in the `draft` event and with the draft, so
@@ -10464,6 +10467,7 @@ export interface KeptDraftInput {
   text?: string;
   caret?: number;
   files?: KeptDraftFile[];
+  picks?: string[];
   prepared?: KeptPreparedPrompt[];
   /** The prepared prompts this page has had: a kept one it never had was set aside elsewhere, and stays. */
   known?: string[];
@@ -10471,7 +10475,7 @@ export interface KeptDraftInput {
 
 /** The data of a `draft` event: whose draft changed and by which page; never what it says. */
 export interface DraftEvent {
-  /** The hosted session. */
+  /** The hosted session, or `master`. */
   id: string;
   page: string;
 }

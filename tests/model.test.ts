@@ -2186,9 +2186,8 @@ describe('upgrading to what follows the owner', () => {
     ['chat_drafts', schema.chatDrafts],
   ] as const;
 
-  test('the step is the last one, schema 53, and makes only its three tables', () => {
-    expect(STEP).toBe(MIGRATIONS.length - 1);
-    expect(SCHEMA_VERSION).toBe(53);
+  test('the step is schema 53 and makes only its three tables', () => {
+    expect(STEP).toBe(52);
     const step = String(MIGRATIONS[STEP]);
     for (const [name] of TABLES) expect(step).toContain(`CREATE TABLE IF NOT EXISTS ${name}`);
     expect(step.match(/CREATE TABLE/g)).toHaveLength(3);
@@ -2242,8 +2241,31 @@ describe('upgrading to what follows the owner', () => {
         page: '',
         text_at: 0,
         updated_at: 0,
+        picks: '[]',
       },
     ]);
     again.sqlite.close();
+  });
+
+  test('a store with drafts and no picks gains the column, schema 54, and keeps the drafts', () => {
+    expect(SCHEMA_VERSION).toBe(54);
+    const path = join(HOME, 'before-draft-picks.db');
+    const before = open(path);
+    before.sqlite.exec(
+      `ALTER TABLE chat_drafts DROP COLUMN picks;
+       INSERT INTO chat_drafts (hosted_id, text) VALUES ('fx-kept', 'Fire the kiln');
+       PRAGMA user_version = 53;`,
+    );
+    before.sqlite.close();
+    // The second run finds the column there.
+    for (let run = 0; run < 2; run++) {
+      const up = open(path);
+      expect(up.sqlite.query('SELECT hosted_id, text, picks FROM chat_drafts').all()).toEqual([
+        { hosted_id: 'fx-kept', text: 'Fire the kiln', picks: '[]' },
+      ]);
+      expect(describeDb(up.sqlite, 'chat_drafts')).toEqual(describeSchema(schema.chatDrafts));
+      up.sqlite.exec('PRAGMA user_version = 53');
+      up.sqlite.close();
+    }
   });
 });

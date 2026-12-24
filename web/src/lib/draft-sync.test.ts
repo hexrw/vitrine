@@ -37,6 +37,19 @@ describe('the box’s text against the server’s', () => {
     expect(settleText(a, kept({ text: 'x', files: [file('b.png')] }))).toBe('take');
   });
 
+  test('sessions picked with @ go with the text: others picked are another draft', () => {
+    const a = box({ text: 'x', picks: ['kiln'] });
+    expect(settleText(a, kept({ text: 'x', picks: ['kiln'] }))).toBe('level');
+    expect(settleText(a, kept({ text: 'x' }))).toBe('take');
+    expect(settleText({ ...a, cursor: true, from: 20 }, kept({ text: 'x' }))).toBe('ask');
+    // No list and an empty one are the same: a session's box has none.
+    expect(settleText(box({ text: 'x', picks: [] }), kept({ text: 'x' }))).toBe('level');
+    // Picked with nothing written yet, there is no text to lose.
+    expect(settleText(box({ text: '', picks: ['kiln'], from: 20, cursor: true }), kept())).toBe(
+      'take',
+    );
+  });
+
   test('a session opened gets the saved text, the caret in the box or not', () => {
     expect(settleText(box({ opening: true, cursor: true, from: 20 }), kept())).toBe('take');
     expect(settleText(box({ text: '', from: null, opening: true, cursor: true }), kept())).toBe(
@@ -138,6 +151,7 @@ describe('following a draft', () => {
                 text: input.text,
                 caret: input.caret ?? 0,
                 files: input.files ?? [],
+                picks: input.picks,
                 textAt: ++now,
                 page: 'mac-1',
               }),
@@ -153,7 +167,13 @@ describe('following a draft', () => {
       },
       cursor: () => state.cursor,
       take: (draft) => {
-        state.box = { ...state.box, text: draft.text, caret: draft.caret, files: draft.files };
+        state.box = {
+          ...state.box,
+          text: draft.text,
+          caret: draft.caret,
+          files: draft.files,
+          ...(draft.picks ? { picks: draft.picks } : {}),
+        };
         sync.changed(state.box);
       },
       prepare: (list) => {
@@ -207,6 +227,22 @@ describe('following a draft', () => {
     expect(state.saves).toEqual([{ text: 'Fire', caret: 0, files: [] }]);
     expect(state.level).toEqual({ from: state.server?.textAt ?? -1, unsent: false });
     await pass(RETRY_MS);
+    expect(state.saves).toHaveLength(1);
+  });
+
+  test('the Master page’s: the sessions picked are saved with the text, and come with another’s', async () => {
+    const { state, sync, write, pass, elsewhere } = bench();
+    await sync.look();
+    write({ text: 'Ask both', picks: ['kiln', 'glaze'] });
+    await pass(SAVE_MS);
+    expect(state.saves).toEqual([
+      { text: 'Ask both', caret: 0, files: [], picks: ['kiln', 'glaze'] },
+    ]);
+    state.cursor = false;
+    await elsewhere(kept({ text: 'Ask one', picks: ['kiln'], textAt: 9000 }));
+    expect([state.box.text, state.box.picks]).toEqual(['Ask one', ['kiln']]);
+    // Taken, it is level: nothing goes back.
+    await pass(SAVE_MS);
     expect(state.saves).toHaveLength(1);
   });
 
