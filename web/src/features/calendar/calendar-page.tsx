@@ -248,7 +248,8 @@ export function CalendarPage() {
             variant="default"
             size="sm"
             spacing={0.5}
-            className="segmented grid auto-cols-fr grid-flow-col"
+            // On a phone each as wide as its word, so the views stand beside Today and Layers.
+            className="segmented grid auto-cols-fr grid-flow-col max-sm:auto-cols-auto"
             aria-label={CALENDAR.view}
             value={view}
             onValueChange={(v) => {
@@ -257,7 +258,7 @@ export function CalendarPage() {
             }}
           >
             {CALENDAR_VIEWS.map((v) => (
-              <ToggleGroupItem key={v} value={v} className="h-7.5 px-2.5">
+              <ToggleGroupItem key={v} value={v} className="h-7.5 px-2.5 max-sm:px-2">
                 {v === 'week' && narrow ? CALENDAR.threeDays : CALENDAR.views[v]}
               </ToggleGroupItem>
             ))}
