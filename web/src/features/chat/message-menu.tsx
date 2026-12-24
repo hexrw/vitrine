@@ -134,7 +134,7 @@ export function MessageMenu({
       <RowMenu menu={menu} label={(item) => ROW_MENU.menuFor(nameOf(item))}>
         {(item) => (
           <MenuEntries
-            entries={menuIn(messageMenu(item, { daemon, hosted }), 'message', modes)}
+            entries={menuIn(messageMenu(item, { daemon, hosted }), 'message', modes.ctx)}
             icons={ICONS}
             run={(id) => {
               if (id === 'copyText') {
