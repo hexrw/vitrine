@@ -244,6 +244,7 @@ test('a page nobody touches moves no mark: the home pane and a session count as 
   try {
     const before = await marks();
     expect(before.session).toBe(0);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/sessions');
     await expect(pane).toBeVisible();
     await openByScript();

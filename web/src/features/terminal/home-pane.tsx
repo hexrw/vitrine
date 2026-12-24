@@ -26,6 +26,7 @@ import { Source, sessionLabel, TodoRow } from '@/features/todo/todo-row';
 import { focusNextTodo, useTodoChange, useTodoRun } from '@/features/todo/todo-run';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { boardTally, STATUS_LABEL } from '@/lib/board';
 import { fileUrl } from '@/lib/files';
 import { ago, stamp } from '@/lib/format';
@@ -79,14 +80,17 @@ let leaving: number | undefined;
  */
 function useSeenMark(): { seen: number | null; known: boolean; markAll: () => void } {
   const { home, known } = useHomeMark();
+  const phone = usePhoneLayout();
   const [seen, setSeen] = useState<number | null | undefined>(() => (known ? home : undefined));
   if (seen === undefined && known) setSeen(home);
   useEffect(() => {
     window.clearTimeout(leaving);
+    // On a phone the page is the list: the pane is there and not on screen, so nobody saw it.
+    if (phone) return;
     return () => {
       if (looking.looks()) leaving = window.setTimeout(() => markHome(Date.now()), 0);
     };
-  }, []);
+  }, [phone]);
   const markAll = () => {
     const now = Date.now();
     markHome(now);
