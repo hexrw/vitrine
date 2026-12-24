@@ -6,16 +6,23 @@
 import { execFileSync } from 'node:child_process';
 import { defineConfig, devices } from '@playwright/test';
 
-// A free port, found once: the workers load this file again and find it in
-// the environment they inherit.
-process.env.VITRINE_E2E_PORT ||= execFileSync(
-  process.execPath,
-  [
-    '-e',
-    "const s=require('node:net').createServer();s.listen(0,'127.0.0.1',()=>{process.stdout.write(String(s.address().port));s.close()})",
-  ],
-  { encoding: 'utf8' },
-).trim();
+// Two free ports, found once: the app's and the one its resets are asked for on
+// (tests/e2e/reset.ts). The workers load this file again and find them in the environment they
+// inherit.
+if (!process.env.VITRINE_E2E_PORT || !process.env.VITRINE_E2E_CONTROL_PORT) {
+  const [app = '', control = ''] = execFileSync(
+    process.execPath,
+    [
+      '-e',
+      "const n=require('node:net'),s=[0,0].map(()=>n.createServer());let up=0;for(const x of s)x.listen(0,'127.0.0.1',()=>{if(++up<2)return;process.stdout.write(s.map(y=>y.address().port).join(' '));for(const y of s)y.close()})",
+    ],
+    { encoding: 'utf8' },
+  )
+    .trim()
+    .split(' ');
+  process.env.VITRINE_E2E_PORT ||= app;
+  process.env.VITRINE_E2E_CONTROL_PORT ||= control;
+}
 const baseURL = `http://127.0.0.1:${process.env.VITRINE_E2E_PORT}`;
 const ci = Boolean(process.env.CI);
 
@@ -44,8 +51,13 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
     command: 'bun tests/e2e/server.ts',
-    url: `${baseURL}/api/sessions`,
-    env: { VITRINE_HOST: '127.0.0.1', VITRINE_PORT: String(process.env.VITRINE_E2E_PORT) },
+    // Answers 200 once the app and the session daemon do.
+    url: `http://127.0.0.1:${process.env.VITRINE_E2E_CONTROL_PORT}/ready`,
+    env: {
+      VITRINE_HOST: '127.0.0.1',
+      VITRINE_PORT: String(process.env.VITRINE_E2E_PORT),
+      VITRINE_E2E_CONTROL_PORT: String(process.env.VITRINE_E2E_CONTROL_PORT),
+    },
     reuseExistingServer: false,
     timeout: 60_000,
     stdout: 'pipe',
