@@ -21,10 +21,12 @@ import {
   ASKED_ELSEWHERE,
   ASKS_KEPT,
   askArgv,
+  askSpendToday,
   asksOf,
   beginAsk,
   CUT_OFF,
   coldCostUsd,
+  dayReached,
   endAsk,
   NO_COMMAND,
   NO_QUESTION,
@@ -485,6 +487,32 @@ describe('asking', () => {
     expect((await asks(cold.id)).capUsd).toBe(5);
   });
 
+  test('once a day’s asks reached their cap nothing is asked, by the command too, until midnight', async () => {
+    const s = session();
+    setSettings(db, { askSpendUsd: 1, askSpendDayUsd: 2 });
+    const now = Date.now();
+    const spent = (state: 'answered' | 'stopped', costUsd: number | null, at = now) => {
+      const { id } = beginAsk(db, { id: newId(), sessionId: `day-${made}`, question: 'What?' }, at);
+      endAsk(db, id, { ...noOutcome(state, null), costUsd }, at);
+    };
+    // Yesterday's count for nothing; one stopped, its price unknown, counts as the most one may cost.
+    spent('answered', 40, now - 26 * 3_600_000);
+    spent('answered', 0.9);
+    spent('stopped', null);
+    expect(askSpendToday(db, 1, now)).toBeCloseTo(1.9, 9);
+    expect((await ask(s.id, 'What is left?')).status).toBe(202);
+    await answered(s.id);
+    spent('answered', 0.2);
+    expect(await ask(s.id, 'And now?')).toMatchObject({
+      status: 409,
+      body: { error: dayReached(2) },
+    });
+    expect(() => startAsk({ db }, { ref: s.id, question: 'And now?' })).toThrow(dayReached(2));
+    setSettings(db, { askSpendDayUsd: 3 });
+    expect((await ask(s.id, 'And now?')).status).toBe(202);
+    await answered(s.id);
+  });
+
   test('one at a time per session and two on the machine; Stop ends one and its process', async () => {
     const [a, b, c] = [session(), session(), session()];
     expect((await ask(a.id, 'Think slowly')).status).toBe(202);
@@ -535,11 +563,18 @@ describe('the asks kept', () => {
 
   test('the newest of each session, the newest first', () => {
     const now = Date.now();
-    const other = put('session-b', now);
-    for (let i = 0; i < ASKS_KEPT + 3; i++) put('session-a', now + i);
+    const yesterday = now - 26 * 3_600_000;
+    const other = put('session-b', yesterday);
+    // A day's own are all kept, as its cap counts them; the next day's ask leaves the newest.
+    for (let i = 0; i < ASKS_KEPT + 3; i++) put('session-a', yesterday + i);
+    expect(asksOf(db, 'session-a')).toHaveLength(ASKS_KEPT + 3);
+    put('session-a', now);
     const kept = asksOf(db, 'session-a');
     expect(kept).toHaveLength(ASKS_KEPT);
-    expect(kept[0]?.question).toBe(`Asked ${now + ASKS_KEPT + 2}`);
+    expect(kept.slice(0, 2).map((a) => a.question)).toEqual([
+      `Asked ${now}`,
+      `Asked ${yesterday + ASKS_KEPT + 2}`,
+    ]);
     expect(asksOf(db, 'session-b').map((a) => a.id)).toEqual([other]);
   });
 

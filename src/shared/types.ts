@@ -1866,6 +1866,8 @@ export interface AppSettings {
   coldSendAt?: number;
   /** The most one Ask may cost, in US dollars at list price (src/core/asks.ts). Default 1. */
   askSpendUsd?: number;
+  /** The most all of a day's Asks may cost together, in US dollars at list price. Default 5. */
+  askSpendDayUsd?: number;
   /**
    * Where handoffs are written: '' for `.claude/handoffs` in the project's main checkout, a path
    * relative to that checkout, or an absolute one (`~` allowed). Default ''.

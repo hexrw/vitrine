@@ -13,10 +13,13 @@ import {
   type AskOutcome,
   askArgv,
   askOf,
+  askSpendToday,
   asksOf,
   beginAsk,
   coldCostUsd,
+  DEFAULT_ASK_DAY_USD,
   DEFAULT_ASK_USD,
+  dayReached,
   endAsk,
   NO_COMMAND,
   NO_QUESTION,
@@ -125,6 +128,9 @@ export function startAsk(
   if (unguarded) throw new HostedError(unguarded, 409);
 
   const capUsd = capOf(db);
+  // Whoever asks, in a loop too: once the day's cap is reached nothing more is asked that day.
+  const dayUsd = getSettings(db).askSpendDayUsd ?? DEFAULT_ASK_DAY_USD;
+  if (askSpendToday(db, capUsd) >= dayUsd) throw new HostedError(dayReached(dayUsd), 409);
   const context = readContext(path);
   const cache = transcriptCache(path);
   const cold = coldSend({ cache, context }, Date.now());

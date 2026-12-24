@@ -178,9 +178,10 @@ Tests of Branch: `tests/branch.test.ts` (the route and the reply it is cut at, o
 - **Nothing is recorded for the copy.** Vitrine's other hooks return at once (`src/cli/hook.ts`, `slot-hook.ts`), its commands refuse, `vitrine mcp` lists its tools, so that the prompt stays the same, but calls none. The ask's id is the copy's session id (`--session-id`), known before it starts: by it `syncLive` never takes its live file for a session, and the chat's hooks intake drops what it sends.
 - **Limits.** Five minutes, one ask per session, two on the machine; the store counts them, since a command and the server both ask. More are refused, never queued. An ask whose Vitrine process is gone reads as cut off.
 - **Its cost.** Priced by `src/core/prices.ts` from the run's `modelUsage`. Whether the cache was read: less than half of one turn's conversation paid for anew (`readFromCache`). With the cache gone, an ask whose reading alone costs more than `askSpendUsd` is refused before it runs: Claude Code would end at the cap without an answer, and the reading would be paid for. An ask is in no transcript, so the Usage page does not count it.
-- **Kept:** the newest 20 of each session, in `session_asks`; removing the session for good deletes them.
+- **A day's cap.** Once the asks started since midnight cost `askSpendDayUsd` ($5) together, none starts until the next day, by the route or the command (`askSpendToday`). One whose price is not known though it ran (running, stopped, past its time, cut off) counts as `askSpendUsd`. A day can end above the cap by the last ask.
+- **Kept:** the newest 20 of each session, and all of today's, since the day's cap counts them, in `session_asks`; removing the session for good deletes them.
 
-A paired device may ask, as it may send a prompt. The command is the owner's: refused inside a Claude Code session.
+A paired device may ask, as it may send a prompt. Asking is the owner's: the command and the routes refuse a Claude Code session ("What a session is refused" below).
 
 On the pages: **Ask** in `lib/session-menu.ts` opens the panel (`features/ask/`, asked for through `ask-store.ts`, mounted by the root), which reads the list each second while an ask runs. The cost line is Branch's (`askCost` in `web/src/lib/ask.ts`).
 
@@ -222,6 +223,17 @@ The daemon keeps running the build it started with until it is restarted, and a 
 - `vitrine session daemon --check` prints the running daemon's protocol, the Bun it was built with (absent from daemons built before it said), pid and session counts; `vitrine doctor` says when the daemon is older than the installed binary or was built with another Bun.
 
 Tests: `tests/session-daemon.test.ts` (the daemon as a process), `tests/session-launch.test.ts` (how a terminal starts, with the fake login shell), `tests/session-cli.test.ts` (each command), `tests/terminal.test.ts` (one terminal in-process), `tests/hosted.test.ts` (records, the hook report, the launch environment and plan).
+
+## What a session is refused
+
+Ask and its Stop, Branch, Rewind to here, Restore files, a running session's permission mode and model (`sdk/control`), and the owner's unsent text (`chat/kept-draft`) are the owner's. The commands refuse them inside a session by its environment. Their routes ask who is calling (`src/server/owner-only.ts`, the list `OWNER_DOES`): the process at the other end of the connection, then its parents up to a `claude` with a live session, the walk remote access's switch uses (`madeBySession` in `src/server/remote/own-page.ts`). A session's request is answered 403, with what the owner can do instead.
+
+- **What it stops:** an agent that fetches the terminal token and calls a route, led there by something it read: a command it runs, a script, a browser it started.
+- **What it does not stop:** a process that detached from its `claude` passes, and any program of the same user can read and write the store's file. It is a door closed for agents led astray, not a wall against a hostile program.
+- **The owner is never locked out:** a walk that fails, finds nothing or takes over 5 s lets the request through. A connection found to be no session's is not traced again for a minute, since a draft is saved each second as the owner types.
+- A paired device is no process on this Mac: it is held by `src/server/mac-only.ts` instead. The helper and the master call the functions behind these routes inside the server, under their own rules.
+
+Tests: `tests/owner-only.test.ts`.
 
 ## Sent by command
 

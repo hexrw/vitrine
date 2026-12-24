@@ -2127,7 +2127,7 @@ export const sessionSends = sqliteTable(
 );
 
 // Ask (src/core/asks.ts; docs/sessions.md, "Ask"): the questions put to a session without waking
-// it, answered by a copy of it that is never saved. The newest 20 of each session are kept.
+// it, answered by a copy of it that is never saved. The newest 20 of each session and all of today's are kept.
 export const sessionAsks = sqliteTable(
   'session_asks',
   {
