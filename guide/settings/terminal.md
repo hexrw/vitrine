@@ -6,7 +6,7 @@ order: 1703
 keywords: [terminal, settings, preferences, options, terminal font, terminal colours, bigger terminal text, font, custom font, font size, line height, cursor, blinking cursor, scrollback, colours]
 ---
 
-Open **Settings** (at the foot of the sidebar), choose **Terminal**, or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
+Open **Settings** (at the foot of the sidebar), choose **Terminal** (Advanced mode), or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
 - **Font** (`terminalFont`): A font missing on this computer falls back to the system’s monospace font. Custom uses the name below. Default: "System monospace". Takes "System monospace", "SF Mono", "Menlo", "JetBrains Mono", "Fira Code", "Cascadia Code", "Source Code Pro", "IBM Plex Mono", "Custom".
 - **Custom font** (`terminalFontName`): The name of a monospace font installed on this computer, used when Font is Custom. Default: empty.
