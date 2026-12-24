@@ -151,6 +151,8 @@ const bridge = new TerminalBridge({
   socket: daemon.socket,
   token: () => TOKEN,
   boardToken: () => undefined,
+  // This process asks as the owner's page does; owner-only.test.ts asks as a session.
+  vaultFindSession: async () => null,
 });
 const server = Bun.serve({
   hostname: '127.0.0.1',

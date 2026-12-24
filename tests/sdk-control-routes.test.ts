@@ -35,6 +35,8 @@ const bridge = new TerminalBridge({
   socket: daemon.socket,
   token: () => TOKEN,
   boardToken: () => BOARD,
+  // This process asks as the owner's page does; owner-only.test.ts asks as a session.
+  vaultFindSession: async () => null,
   chat,
   ownFeatures: [SDK_FEATURE, 'start-options'],
 });
