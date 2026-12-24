@@ -2172,6 +2172,11 @@ export interface SettingOption {
 interface SettingBase {
   key: keyof AppSettings;
   group: SettingGroupId;
+  /**
+   * The titled section of its group it sits in, in plain words: every setting of a long group has
+   * one, none of a short group. Sections come in the order the registry first names them.
+   */
+  section?: string;
   label: string;
   /** One line: what it changes. */
   description: string;

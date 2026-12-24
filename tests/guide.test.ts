@@ -104,6 +104,7 @@ const LABELS = (() => {
   const words = files.flatMap((f) => literals(readFileSync(f, 'utf8')));
   for (const def of SETTINGS) {
     words.push(def.label);
+    if (def.section) words.push(def.section);
     if (def.type === 'choice') words.push(...def.options.map((o) => o.label));
   }
   words.push(...SETTING_GROUPS.map((g) => g.label));
