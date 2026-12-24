@@ -53,7 +53,7 @@ export const NO_MESSAGE =
   'A copy ends at a prompt or at a reply’s words: that line of the transcript is neither.';
 
 /** A transcript line's id, as the chat's items carry it before the colon. */
-const MESSAGE_ID = /^[\w-]{1,128}$/;
+export const MESSAGE_ID = /^[\w-]{1,128}$/;
 const NAME_CHARS = 200;
 
 export interface BranchAsked {
@@ -78,7 +78,10 @@ export interface BranchDeps {
   sshAuthSock?: string | null;
 }
 
-interface Parent {
+/** The session a copy is made of. */
+export interface Parent {
+  /** Its record, and what the daemon says of it now; null when Vitrine does not run it. */
+  hosted: { row: HostedRow; now: HostedSession } | null;
   claudeId: string;
   cwd: string;
   title: string;
@@ -111,7 +114,7 @@ export function hostedOf(db: Db, ref: string): HostedRow | null {
   }
 }
 
-async function parentOf(db: Db, ref: string, socket: string | undefined): Promise<Parent> {
+export async function parentOf(db: Db, ref: string, socket: string | undefined): Promise<Parent> {
   const row = hostedOf(db, ref);
   const live = readLive();
   if (row) {
@@ -123,6 +126,7 @@ async function parentOf(db: Db, ref: string, socket: string | undefined): Promis
     const known = getSession(db, claudeId);
     const given = titleGiven(row, known?.givenTitle, known?.name);
     return {
+      hosted: { row, now },
       claudeId,
       cwd: row.cwd,
       title: sessionTitle({
@@ -141,6 +145,7 @@ async function parentOf(db: Db, ref: string, socket: string | undefined): Promis
   if (!known) throw new HostedError(`no session ${ref.trim()}`, 404);
   if (!known.cwd) throw new HostedError(NOTHING_TO_BRANCH, 409);
   return {
+    hosted: null,
     claudeId: known.id,
     cwd: known.cwd,
     title: sessionTitle(known),
@@ -178,7 +183,7 @@ function endOf(path: string, asked: string | null, working: boolean) {
  * The folder the SDK looks for the transcript under, when that is where it is: a session's file
  * may be in two of Claude Code's folders, and the copy is made of the one read here.
  */
-function folderOf(path: string, cwd: string): string | null {
+export function folderOf(path: string, cwd: string): string | null {
   try {
     return basename(dirname(path)) === encodeCwd(realpathSync(cwd)) ? cwd : null;
   } catch {
@@ -271,7 +276,8 @@ export async function branchSession(
   return { session, parentId: parent.claudeId, at, cut };
 }
 
-async function copyOf(
+/** The copy's id; throws in words when it cannot be made. */
+export async function copyOf(
   fork: ForkSession,
   sessionId: string,
   { at, name, dir }: { at: string | null; name: string; dir: string | null },

@@ -394,7 +394,9 @@ export function NoteLine({ item }: { item: ChatNoteItem }) {
           ? CHAT.note.mode(MODE_WORDS[item.value ?? ''] ?? item.value ?? '')
           : item.note === 'model'
             ? CHAT.note.model(item.value ?? '')
-            : CHAT.note.interrupt;
+            : item.note === 'rewound'
+              ? CHAT.note.rewound(item.value)
+              : CHAT.note.interrupt;
   return (
     <p
       data-chat-note={item.note}

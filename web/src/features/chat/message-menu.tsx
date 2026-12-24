@@ -1,11 +1,12 @@
-// A message's menu in the chat (lib/branch.ts, messageMenu): Branch from here, and its text. It
+// A message's menu in the chat (lib/branch.ts, messageMenu): Branch from here, on a prompt of a
+// session Vitrine runs also Rewind to here and Restore files, and its text. It
 // opens by a right-click, the menu key or Shift+F10 on the message, and its "more" button (on a phone
 // as a sheet). One menu for the whole conversation. Unlike a row's (docs/web.md, "Where an action
 // lives") it never opens by a long press: that chooses text, as people copy a part of an answer. A
 // right-click on chosen text, a link or a picture stays the browser's for the same reason.
-import type { ChatItem, HostedSession } from '@shared/types';
-import { Copy, type LucideIcon, Split } from 'lucide-react';
-import type { HTMLAttributes } from 'react';
+import type { ChatItem, HostedRewindResponse, HostedSession } from '@shared/types';
+import { Copy, FileClock, type LucideIcon, Split, Undo2 } from 'lucide-react';
+import { type HTMLAttributes, lazy, Suspense, useState } from 'react';
 import {
   MenuEntries,
   MoreButton,
@@ -16,12 +17,31 @@ import {
 import { openBranch } from '@/features/branch/branch-store';
 import { copyText } from '@/features/terminal/clipboard';
 import { useMode } from '@/hooks/use-mode';
-import { branchPoint, firstWords, type MessageAction, messageMenu } from '@/lib/branch';
+import {
+  type BranchPoint,
+  branchPoint,
+  firstWords,
+  type MessageAction,
+  messageMenu,
+} from '@/lib/branch';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { hostedTitle } from '@/lib/hosted';
 import { menuIn } from '@/lib/modes';
 
-const ICONS: Partial<Record<MessageAction, LucideIcon>> = { branchHere: Split, copyText: Copy };
+const ICONS: Partial<Record<MessageAction, LucideIcon>> = {
+  branchHere: Split,
+  rewindHere: Undo2,
+  restoreFiles: FileClock,
+  copyText: Copy,
+};
+const loadRewind = () => import('@/features/branch/rewind-dialog');
+const RewindDialog = lazy(() => loadRewind().then((m) => ({ default: m.RewindDialog })));
+const RestoreDialog = lazy(() => loadRewind().then((m) => ({ default: m.RestoreDialog })));
+
+/** What was chosen that asks once more, and the session it was chosen in. */
+type Asking =
+  | { what: 'rewind'; session: HostedSession; point: BranchPoint }
+  | { what: 'restore'; session: HostedSession };
 const NAME_CHARS = 40;
 
 export type MessageMenuControl = RowMenuControl<ChatItem>;
@@ -94,35 +114,65 @@ export function MessageMenu({
   sessionId,
   hosted,
   daemon,
+  onRewound,
+  onRestore,
 }: {
   menu: MessageMenuControl;
   sessionId: string;
   hosted: HostedSession | null;
   daemon: boolean;
+  /** The session goes on from before the prompt: its text is for the box. */
+  onRewound: (done: HostedRewindResponse) => void;
+  /** Claude Code's own menu opened in the terminal: it is to be shown. */
+  onRestore: () => void;
 }) {
   const modes = useMode();
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const close = () => setAsking(null);
   return (
-    <RowMenu menu={menu} label={(item) => ROW_MENU.menuFor(nameOf(item))}>
-      {(item) => (
-        <MenuEntries
-          entries={menuIn(messageMenu(item, { daemon }), 'message', modes)}
-          icons={ICONS}
-          run={(id) => {
-            if (id === 'copyText') {
-              if (item.kind === 'text' || item.kind === 'prompt') {
-                copyText(item.text, ROW_MENU.what.text);
+    <>
+      <RowMenu menu={menu} label={(item) => ROW_MENU.menuFor(nameOf(item))}>
+        {(item) => (
+          <MenuEntries
+            entries={menuIn(messageMenu(item, { daemon, hosted }), 'message', modes)}
+            icons={ICONS}
+            run={(id) => {
+              if (id === 'copyText') {
+                if (item.kind === 'text' || item.kind === 'prompt') {
+                  copyText(item.text, ROW_MENU.what.text);
+                }
+                return;
               }
-              return;
-            }
-            openBranch({
-              ref: hosted?.id ?? sessionId,
-              title: hosted ? hostedTitle(hosted) : null,
-              session: hosted,
-              point: branchPoint(item),
-            });
-          }}
-        />
-      )}
-    </RowMenu>
+              const point = branchPoint(item);
+              if (id === 'rewindHere' || id === 'restoreFiles') {
+                if (!hosted) return;
+                if (id === 'restoreFiles') setAsking({ what: 'restore', session: hosted });
+                else if (point) setAsking({ what: 'rewind', session: hosted, point });
+                return;
+              }
+              openBranch({
+                ref: hosted?.id ?? sessionId,
+                title: hosted ? hostedTitle(hosted) : null,
+                session: hosted,
+                point,
+              });
+            }}
+          />
+        )}
+      </RowMenu>
+      <Suspense fallback={null}>
+        {asking?.what === 'rewind' && (
+          <RewindDialog
+            session={asking.session}
+            point={asking.point}
+            onClose={close}
+            onDone={onRewound}
+          />
+        )}
+        {asking?.what === 'restore' && (
+          <RestoreDialog session={asking.session} onClose={close} onDone={onRestore} />
+        )}
+      </Suspense>
+    </>
   );
 }

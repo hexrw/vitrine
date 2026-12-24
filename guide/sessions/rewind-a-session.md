@@ -1,0 +1,41 @@
+---
+title: Go back to an earlier prompt
+summary: Take a session back to just before one of your prompts, change the prompt and send it again, with the conversation as it was kept.
+section: Sessions
+order: 236
+keywords: [rewind, rewind to here, go back, undo, earlier prompt, edit a prompt, change a prompt, resend, restore files, checkpoint, before rewind]
+since: 2026-12
+---
+
+When a prompt led the wrong way, you can take the session back to just before it and ask differently. What came after the prompt is no longer sent to Claude, and nothing is lost: the conversation as it was is kept beside the session.
+
+## Rewind to a prompt
+
+1. In the Chat of a session Vitrine runs, right-click your prompt, or press its "more" button (on a phone, always the button). With the keyboard, move to the prompt and press the menu key or Shift+F10.
+2. Choose **Rewind to here**. The dialog says what will happen, and what it costs when the session was idle for more than about an hour.
+3. Press **Rewind**.
+
+The session goes on in a copy of the conversation that ends just before the prompt. The prompt's text comes back to the box: change it and send it. Images it had are not brought back; attach them again.
+
+To try another way and keep both going, branch instead ([Branch a session](branch-a-session.md)).
+
+## The conversation as it was
+
+It folds under the session on the Sessions page, with "before rewind" and the time beside its title, together with the session's branches ([Threads](the-sessions-page.md#threads-a-session-and-its-branches)). It opens on its own page, which says when it was rewound and where it continued.
+
+## Files are not put back
+
+A rewind changes the conversation only. To put files back as well, choose **Restore files…** in the same menu, then **Open the menu**: Vitrine types `/rewind` in the session's terminal and shows it. Claude Code's own menu there offers to restore the files that Claude's edit tools changed since a prompt; what a command changed is not restored. Vitrine does not change files itself. The entry is there in Advanced mode, for a session that runs in a terminal.
+
+Do this before **Rewind to here** if you want both: the copy has no saved files from before it.
+
+## Rewound in the terminal
+
+`/rewind` in the terminal, or Escape twice, takes the same session back without a copy. Once you send the next prompt, the Chat leaves out what was rewound and says how many earlier messages it was.
+
+## If it does not work
+
+- **Rewind to here** is grey while Claude works or waits on a question: once it has finished, or you have answered, try again.
+- "The terminal's input box holds unsent text": send it or clear it in the terminal first, since what Vitrine types would be added to it.
+- "Nothing comes before the first prompt": start a new session with the prompt instead.
+- "Claude Code did not go on in the copy": the session is as it was. Look at its terminal; something may be open there.

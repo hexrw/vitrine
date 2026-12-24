@@ -241,8 +241,8 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
       composioAppMenu({ id: 'a1', own: true, state }),
     ),
   ),
-  message: withSubs(
-    messageMenu(
+  message: withSubs([
+    ...messageMenu(
       {
         kind: 'text',
         id: '0c9d1f7e-1111-4000-8000-000000000001:0',
@@ -254,7 +254,21 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
       },
       { daemon: true },
     ),
-  ),
+    ...messageMenu(
+      {
+        kind: 'prompt',
+        id: '0c9d1f7e-1111-4000-8000-000000000002:0',
+        pos: 10,
+        sub: 0,
+        at: 2,
+        text: 'And the total',
+        command: null,
+        queued: false,
+        images: 0,
+      },
+      { daemon: true, hosted: hosted() },
+    ),
+  ]),
   prepared: withSubs([
     ...preparedMenu({ index: 0, count: 2 }, { sendRefusal: null, saved: true }),
     ...preparedMenu({ index: 1, count: 2 }, { sendRefusal: 'Not now.', saved: false }),

@@ -158,14 +158,14 @@ export async function startThread(
     head,
     branches: rest,
     cleanup: async () => {
-      // Those the test branched from them too.
+      // Those the test branched from them too, and the copy one of them was rewound to.
       const { sessions } = (await (
         await page.request.get('/api/hosted-sessions', { headers })
       ).json()) as HostedSessionsResponse;
       for (const s of sessions) {
         const claude = s.claudeSessionId;
         if (!claude || s.threadRoot !== head.claude) continue;
-        if (!made.some((m) => m.hosted === s.id)) made.push({ hosted: s.id, claude });
+        if (!made.some((m) => m.claude === claude)) made.push({ hosted: s.id, claude });
       }
       for (const s of made) {
         await page.request.delete(`/api/hosted-sessions/${s.hosted}`, { headers });

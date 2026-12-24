@@ -13,6 +13,7 @@ export const MAIN = resolve(import.meta.dir, '../src/cli/main.ts');
 /**
  * The fake claude. Reads lines (the terminal is in cooked mode):
  *   /exit       exits 0            /clear   a new session id, reported by the hook
+ *   /resume ID  goes on as that session, reported by the hook; /rewind says its menu's first line
  *   busy N      busy for N s       ask      waits on the owner ("permission to run Bash")
  *   slow N      idle 1 s more, then busy for N s (Claude taking a prompt up late)
  *   flood N     prints N bytes     crash    exits 3 on its own
@@ -254,6 +255,8 @@ while ask_line; IFS= read -r line; do
   case "$line" in
     /exit) echo bye; exit 0 ;;
     /clear) sid="fake-clear-$$"; hook clear; status idle; echo cleared ;;
+    "/resume "*) sid=\${line#/resume }; hook resume; status idle; echo resumed ;;
+    /rewind) echo "Rewind: restore the code and/or conversation" ;;
     busy*) status busy; sleep "\${line#busy }"; echo done; status idle ;;
     # A turn of N s that takes a line typed meanwhile as Claude Code queues one: in a folder holding
     # .transcript it is in the transcript before the turn ends; then it is answered.
