@@ -1195,6 +1195,9 @@ function Row({
             aria-describedby={detailsId}
             onFocus={(event) => setTip(event.currentTarget.matches(':focus-visible'))}
             onBlur={() => setTip(false)}
+            // A key acts on the row (c opens the Copy panel): the tooltip is gone before what it
+            // opens, so Esc closes that one.
+            onKeyDown={() => setTip(false)}
             onClick={(event) => {
               setTip(false);
               // Cmd or Ctrl click and Shift click choose rows instead of opening one.
