@@ -18,7 +18,7 @@ import { PullRequestMark, WorkItemStateChip } from '@/components/work-mark';
 import { InboxMark, mergeMarks } from '@/features/inbox/inbox-mark';
 import { CARD_SIZE, cardHeight, type RowSize, rem } from '@/lib/app';
 import { archivedNote } from '@/lib/archived';
-import { type BoardEntry, entryWords } from '@/lib/board';
+import { type BoardEntry, type CardFace, cardFace } from '@/lib/board';
 import { firstCache } from '@/lib/cache';
 import { ago } from '@/lib/format';
 import { ANSWERS_WAITING, ARCHIVED, CHECK_STATE, PIN, WAITING_FOR_CHECK } from '@/lib/glossary';
@@ -67,8 +67,6 @@ function decisionsOf(entry: BoardEntry): { count: number; lastAt: number | null 
   return { count, lastAt };
 }
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
 const FACE = 'bg-muted/70 dark:bg-white/[0.04]';
 
 // The parts of a card skip the compiler's memoizing ('use no memo'): the card itself is
@@ -77,22 +75,11 @@ const FACE = 'bg-muted/70 dark:bg-white/[0.04]';
 /**
  * A card without pictures shows its words (its summary, else what it was first asked) and, in
  * a tall row or when it has no words, what it did; with neither, its branch. Nothing more: no
- * sentence stands in for missing words.
+ * sentence stands in for missing words, and with none at all the card has no frame (cardFace).
  */
-function Face({ entry, tall }: { entry: BoardEntry; tall: boolean }) {
+function Face({ face, tall }: { face: CardFace; tall: boolean }) {
   'use no memo';
-  const s = entry.kind === 'ticket' ? entry.sessions[0] : entry.session;
-  const text = entryWords(entry);
-  const activity = s?.activity ?? null;
-  const branch = s?.branch ?? activity?.branch ?? null;
-  const done =
-    activity && (tall || !text)
-      ? [
-          activity.prompts > 0 && count(activity.prompts, 'prompt', 'prompts'),
-          activity.commits > 0 && count(activity.commits, 'commit', 'commits'),
-          activity.files > 0 && count(activity.files, 'file', 'files'),
-        ].filter((part): part is string => typeof part === 'string')
-      : [];
+  const { text, done, branch } = face;
   return (
     <div
       className={cn(
@@ -111,9 +98,7 @@ function Face({ entry, tall }: { entry: BoardEntry; tall: boolean }) {
           {text}
         </p>
       )}
-      {!text && done.length === 0 && branch && (
-        <p className="truncate text-[0.8125rem] text-muted-foreground">{branch}</p>
-      )}
+      {branch && <p className="truncate text-[0.8125rem] text-muted-foreground">{branch}</p>}
       {done.length > 0 && (
         <p className="flex items-center gap-3 text-xs text-muted-foreground">
           {done.map((part) => (
@@ -425,7 +410,11 @@ function Meta({ entry, now, rows }: { entry: BoardEntry; now: number; rows: 1 | 
         {waited ? (
           <span className="font-medium text-waiting-ink">waiting {waited}</span>
         ) : doing.words ? (
-          <span data-doing="" className="font-medium text-foreground">
+          <span
+            data-doing=""
+            title={doing.words}
+            className="max-w-full truncate font-medium text-foreground"
+          >
             {doing.words}
           </span>
         ) : (
@@ -628,13 +617,18 @@ export function EntryCard({
   if (waiting) face = <Ask entry={entry} tall={tall} />;
   else if (ticket) face = <div aria-hidden="true" className={cn('min-w-0 flex-1', FACE)} />;
   else if (pictures) face = <Covers keys={entry.covers} className="h-full min-w-0 flex-1" />;
-  else face = <Face entry={entry} tall={tall} />;
+  else {
+    const words = cardFace(entry, tall);
+    face = words ? <Face face={words} tall={tall} /> : null;
+  }
 
   return (
     <div className={frame} style={{ height: rem(cardHeight('comfortable', row)) }}>
       <EntryLink entry={entry} className={cn(LINK, 'flex h-full flex-col')}>
-        {row !== 'bare' && (
+        {/* Nothing to say in the frame: none, and the title and its facts take the card's middle. */}
+        {row !== 'bare' && face && (
           <div
+            data-card-frame=""
             className="relative flex shrink-0 overflow-hidden"
             style={{ height: rem(tall ? size.media : size.short) }}
           >

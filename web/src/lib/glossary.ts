@@ -235,6 +235,12 @@ export const FILTERS = {
   count: (n: number) => (n > 0 ? `Filters, ${n} on` : 'Filters'),
 } as const;
 
+/** What the board's Filters keep, beside Waiting for your check. */
+export const BOARD_FILTER = {
+  evidence: 'With something to show',
+  archived: 'Archived',
+} as const;
+
 /** Whether the session asked for it. */
 export const ASKED = 'asked by the session';
 export const UNASKED = 'on your own';

@@ -8,6 +8,7 @@ import {
   boardTally,
   byStatus,
   type CardRow,
+  cardFace,
   cardRows,
   choicesWord,
   countLabel,
@@ -554,6 +555,48 @@ describe('the first screen', () => {
     expect(peekCount([row, row], FLOW.heading + row / 2, gap)).toBe(1);
     expect(peekCount([row, row, row, row, row], 5000, gap)).toBe(3);
     expect(peekCount([row, row], 5000, gap)).toBe(2);
+  });
+});
+
+describe('cardFace', () => {
+  const NOTHING = {
+    firstPrompt: null,
+    prUrl: null,
+    branch: null,
+    prompts: 0,
+    commits: 0,
+    files: 0,
+    lastMessageAt: null,
+  };
+  const face = (fields: Partial<SessionCard>, tall = false) => {
+    const [entry] = toEntries([card('x', { summary: null, branch: null, ...fields })], 'sessions');
+    if (!entry) throw new Error('no entry');
+    return cardFace(entry, tall);
+  };
+
+  test('nothing to say: no frame', () => {
+    expect(face({ activity: null })).toBeNull();
+    expect(face({ activity: NOTHING }, true)).toBeNull();
+    expect(face({ activity: null, summary: '  ' })).toBeNull();
+  });
+
+  test('its words; what it did without any, or beside them in a tall row; else its branch', () => {
+    const did = { ...NOTHING, prompts: 2, commits: 1 };
+    expect(face({ summary: 'Rounds once', activity: did })).toEqual({
+      text: 'Rounds once',
+      done: [],
+      branch: null,
+    });
+    expect(face({ summary: 'Rounds once', activity: did }, true)?.done).toEqual([
+      '2 prompts',
+      '1 commit',
+    ]);
+    expect(face({ activity: did })?.done).toEqual(['2 prompts', '1 commit']);
+    expect(face({ activity: null, branch: 'fix/totals' })).toEqual({
+      text: null,
+      done: [],
+      branch: 'fix/totals',
+    });
   });
 });
 
