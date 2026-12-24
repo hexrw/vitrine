@@ -11,7 +11,7 @@ import { getHosted, listHosted } from '../src/core/hosted.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { call, DaemonConnection, DaemonError } from '../src/daemon/client.ts';
 import { screenPath, socketPath } from '../src/daemon/paths.ts';
-import { type CreateParams, SDK_NO_TERMINAL } from '../src/daemon/protocol.ts';
+import { type CreateParams, SDK_NO_TERMINAL, type ServerMessage } from '../src/daemon/protocol.ts';
 import { child } from './run-cli.ts';
 import { type Daemon, sandbox, startDaemon, until, vitrine } from './sessions-env.ts';
 
@@ -72,7 +72,7 @@ interface Watch {
   conn: DaemonConnection;
   text: () => string;
   screens: string[];
-  messages: { t: string; [key: string]: unknown }[];
+  messages: ServerMessage[];
   closed: () => boolean;
 }
 
@@ -81,7 +81,7 @@ async function watch(session: string, extra: Record<string, unknown> = {}): Prom
   let text = '';
   let closed = false;
   const screens: string[] = [];
-  const messages: Watch['messages'] = [];
+  const messages: ServerMessage[] = [];
   const conn = await DaemonConnection.open({
     message: (m) => messages.push(m),
     output: (bytes) => {
@@ -366,9 +366,7 @@ describe('the session daemon', () => {
     expect(second - first).toBeGreaterThanOrEqual(600);
     expect(third - second).toBeGreaterThanOrEqual(600);
     // The third one's viewer heard its place move up before it started.
-    const places = v.messages
-      .filter((m) => m.t === 'state')
-      .map((m) => (m.session as { wakeAhead?: number | null }).wakeAhead);
+    const places = v.messages.filter((m) => m.t === 'state').map((m) => m.session.wakeAhead);
     expect(places).toContain(1);
     expect(places).toContain(0);
     v.conn.close();
@@ -581,9 +579,7 @@ describe('a session through the Agent SDK', () => {
     expect(await call('switchBacking', { id, to: 'chat' })).toEqual({ ok: true });
     // The terminal's viewers hear its end, then the kind it goes on as.
     await until(() => {
-      const last = screen.messages.findLast((m) => m.t === 'state')?.session as
-        | { backing: string; state: string }
-        | undefined;
+      const last = screen.messages.findLast((m) => m.t === 'state')?.session;
       return last?.backing === 'chat' && last.state === 'running';
     }, 'the new kind');
     expect(screen.messages.find((m) => m.t === 'exit')).toMatchObject({ stopped: true });

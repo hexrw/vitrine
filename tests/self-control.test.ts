@@ -389,7 +389,7 @@ describe('what the pages get', () => {
     const s = hosted();
     stop(s.id);
     markSlept(db, s.id, 'asked');
-    const old = { ...view(getHosted(db, s.id) as HostedRow), sleptWhy: null };
+    const old: HostedSession = { ...view(getHosted(db, s.id) as HostedRow), sleptWhy: null };
     expect(withSelfReasons(db, [old])[0]?.sleptWhy).toBe('asked');
   });
 });

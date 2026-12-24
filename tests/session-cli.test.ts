@@ -219,7 +219,9 @@ describe('vitrine session', () => {
       ['keys', ['', 'Backspace'], 'sender'],
       ['prompt', null, 'sender'],
     ]);
-    expect(told().map((n) => [n.count, n.fromSession?.id])).toEqual([[2, from.claudeSessionId]]);
+    expect(told().map((n) => [n.count, n.fromSession?.id])).toEqual([
+      [2, from.claudeSessionId ?? ''],
+    ]);
     // A key the command does not know sends nothing, and says nothing.
     expect((await as('session', 'keys', to.id, 'nosuchkey')).code).toBe(2);
     expect(sendsOf(db, sid)).toHaveLength(2);

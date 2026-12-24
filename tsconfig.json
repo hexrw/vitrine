@@ -16,5 +16,5 @@
   "include": ["src", "tests"],
   // The Playwright specs, and the helpers that run in the page, run in Node with page callbacks
   // in the browser: tests/e2e/tsconfig.json.
-  "exclude": ["tests/e2e/*.e2e.ts", "tests/e2e/segmented.ts"]
+  "exclude": ["tests/e2e/*.e2e.ts", "tests/e2e/device.ts", "tests/e2e/segmented.ts"]
 }

@@ -23,6 +23,7 @@
     "terminal.e2e.ts",
     "todo.e2e.ts",
     "verified.e2e.ts",
+    "device.ts",
     "fixture.ts",
     "../../playwright.config.ts"
   ]
