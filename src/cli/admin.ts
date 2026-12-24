@@ -56,7 +56,7 @@ import { questionToolLine, readMcpEntry } from '../hooks/question-tool.ts';
 import { installedHooks, preToolSees } from '../hooks/settings.ts';
 import { refusalSummary } from '../server/gate.ts';
 import { planLimitsLines } from '../server/limits.ts';
-import { busiestLines, loadSummary } from '../server/load-log.ts';
+import { busiestLines, loadSummary, partsLines } from '../server/load-log.ts';
 import type { GateResponse, KeepAwakeResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { isFile, missingLine, warn } from './common.ts';
@@ -316,19 +316,25 @@ function hostNameLines(): string[] {
  * what kept it busy in the last hour and since it started (src/server/load-log.ts), from the same
  * answer.
  */
-async function gateLines(): Promise<{ gate: string; load: string; busiest: string[] }> {
+async function gateLines(): Promise<{
+  gate: string;
+  load: string;
+  busiest: string[];
+  parts: string[];
+}> {
   try {
     const res = await fetch(`${localUrl()}/api/gate`, { signal: AbortSignal.timeout(3000) });
     if (res.status === 404) {
       const older = 'the server does not count them (an older build)';
       const gate = 'the server does not count refusals (an older build)';
-      return { gate, load: older, busiest: [] };
+      return { gate, load: older, busiest: [], parts: [] };
     }
     if (!res.ok) {
       return {
         gate: `cannot read what it refused (${res.status})`,
         load: `cannot read it (${res.status})`,
         busiest: [],
+        parts: [],
       };
     }
     const answer = (await res.json()) as GateResponse;
@@ -336,6 +342,7 @@ async function gateLines(): Promise<{ gate: string; load: string; busiest: strin
       gate: refusalSummary(answer),
       load: loadSummary(answer),
       busiest: busiestLines(answer),
+      parts: partsLines(answer),
     };
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
@@ -343,6 +350,7 @@ async function gateLines(): Promise<{ gate: string; load: string; busiest: strin
       gate: `cannot read what it refused: ${why}`,
       load: `cannot read it: ${why}`,
       busiest: [],
+      parts: [],
     };
   }
 }
@@ -466,6 +474,9 @@ async function doctor(input: Input): Promise<void> {
     line('load', said.load);
     said.busiest.forEach((text, i) => {
       line(i === 0 ? 'busiest' : '', text);
+    });
+    said.parts.forEach((text, i) => {
+      line(i === 0 ? 'parts' : '', text);
     });
     line('mac awake', await awakeLine());
   }

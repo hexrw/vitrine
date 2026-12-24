@@ -4248,11 +4248,20 @@ export interface ServerLoad {
    * first. Absent from an older server.
    */
   busiest?: ServerBusy[];
+  /**
+   * The ten parts of the answers asked for most (`sessions: checks`) that took the most time since
+   * the server started, the most first; their time is in their routes' too. Absent from an older
+   * server.
+   */
+  parts?: ServerBusy[];
 }
 
 /** What the server spent on one route or one periodic task since it started. */
 export interface ServerBusy {
-  /** A method and a route's pattern (`GET /api/sessions/:id`), or a task's name (`indexer step`). */
+  /**
+   * A method and a route's pattern (`GET /api/sessions/:id`), a task's name (`indexer step`), or a
+   * part's (`sessions: checks`).
+   */
   name: string;
   /** Milliseconds in all; a request's until its answer, what it waited for included. */
   ms: number;
