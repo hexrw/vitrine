@@ -199,6 +199,8 @@ const ICON_WORD = 'w-auto gap-1 px-1.5 text-xs pointer-coarse:w-auto pointer-coa
 /** A count on an icon's corner. */
 const ICON_BADGE =
   'pointer-events-none -top-1 -right-1 h-4 min-w-4 rounded-full px-1 text-[0.625rem] leading-none group-data-[collapsible=icon]:flex';
+/** The same in a row that has words: smaller and higher, so it stands over a word and not on it. */
+const WORD_BADGE = cn(ICON_BADGE, '-top-1.5 h-3.5 min-w-3.5');
 /** The same count in a row of More. */
 const ROW_BADGE = 'static h-5 min-w-5 rounded-full px-1.5 text-xs';
 
@@ -565,7 +567,8 @@ export function AppSidebar({
     : { shown: system, more: [] };
   const worded: readonly Page[] = top.worded;
 
-  const badge = (page: Page, look = ICON_BADGE) => {
+  const corner = worded.length > 0 ? WORD_BADGE : ICON_BADGE;
+  const badge = (page: Page, look = corner) => {
     if (page === 'board' && tally.waiting > 0)
       return (
         <SidebarMenuBadge className={cn(look, 'bg-waiting-wash font-semibold text-waiting-ink')}>
