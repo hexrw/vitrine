@@ -54,6 +54,8 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { useOfferActions } from '@/features/palette/page-actions';
+import { onlyOnMac } from '@/features/remote/caller';
+import { OnMac } from '@/features/remote/on-mac';
 import { loadMarkdown } from '@/lazy';
 import { SECTIONS } from '@/lib/glossary-sections';
 import {
@@ -97,7 +99,7 @@ export function ProjectSectionsPart({ project, name }: { project: string; name: 
         id: 'add-section',
         label: SECTIONS.addLong,
         hint: null,
-        disabled: null,
+        disabled: onlyOnMac(),
         run: () => setEditing({ kind: 'add' }),
       },
     ],
@@ -139,17 +141,19 @@ export function ProjectSectionsPart({ project, name }: { project: string; name: 
             </span>
           )}
         </h2>
-        <Button
-          ref={addButton}
-          variant="outline"
-          size="sm"
-          className="ml-auto"
-          onClick={() => setEditing({ kind: 'add' })}
-          disabled={!data}
-        >
-          <Plus aria-hidden="true" />
-          {SECTIONS.add}
-        </Button>
+        <OnMac>
+          <Button
+            ref={addButton}
+            variant="outline"
+            size="sm"
+            className="ml-auto"
+            onClick={() => setEditing({ kind: 'add' })}
+            disabled={!data}
+          >
+            <Plus aria-hidden="true" />
+            {SECTIONS.add}
+          </Button>
+        </OnMac>
       </div>
       <p className="mb-3 max-w-[72ch] text-muted-foreground text-sm">{SECTIONS.about}</p>
 
@@ -313,46 +317,48 @@ function SectionRow({
           {SECTIONS.filled(filled)}
         </span>
       )}
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={onEdit}
-        aria-label={`${SECTIONS.edit} ${section.title}`}
-      >
-        {SECTIONS.edit}
-      </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={SECTIONS.more(section.title)}
-            className="text-muted-foreground"
-          >
-            <MoreHorizontal aria-hidden="true" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem disabled={first} onSelect={() => onMove(-1)}>
-            <ArrowUp aria-hidden="true" />
-            {SECTIONS.moveUp}
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={last} onSelect={() => onMove(1)}>
-            <ArrowDown aria-hidden="true" />
-            {SECTIONS.moveDown}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={onToggle}>
-            <Power aria-hidden="true" />
-            {section.enabled ? SECTIONS.turnOff : SECTIONS.turnOn}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={onRemove}>
-            <Trash2 aria-hidden="true" />
-            {SECTIONS.remove}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <OnMac quiet>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onEdit}
+          aria-label={`${SECTIONS.edit} ${section.title}`}
+        >
+          {SECTIONS.edit}
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={SECTIONS.more(section.title)}
+              className="text-muted-foreground"
+            >
+              <MoreHorizontal aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem disabled={first} onSelect={() => onMove(-1)}>
+              <ArrowUp aria-hidden="true" />
+              {SECTIONS.moveUp}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={last} onSelect={() => onMove(1)}>
+              <ArrowDown aria-hidden="true" />
+              {SECTIONS.moveDown}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={onToggle}>
+              <Power aria-hidden="true" />
+              {section.enabled ? SECTIONS.turnOff : SECTIONS.turnOn}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={onRemove}>
+              <Trash2 aria-hidden="true" />
+              {SECTIONS.remove}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </OnMac>
     </li>
   );
 }

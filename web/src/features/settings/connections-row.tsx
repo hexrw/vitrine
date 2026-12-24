@@ -25,6 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { OnMac } from '@/features/remote/on-mac';
 import {
   CONNECTIONS_WORDS,
   isLoginConnection,
@@ -110,47 +111,49 @@ function ConnectionItem({ c }: { c: LoginConnection }) {
             <p className="text-sm">{CONNECTIONS.copied(joined(c.variables.map((v) => v.name)))}</p>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={test.isPending}
-            onClick={() => test.mutate()}
-          >
-            {test.isPending && <Spinner />}
-            {test.isPending ? CONNECTIONS.testing : CONNECTIONS.test}
-          </Button>
-          {c.movable && (
+        <OnMac quiet>
+          <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               size="sm"
               variant="outline"
-              disabled={move.isPending}
-              onClick={() => move.mutate()}
+              disabled={test.isPending}
+              onClick={() => test.mutate()}
             >
-              {move.isPending && <Spinner />}
-              {move.isPending ? CONNECTIONS.moving : CONNECTIONS.move}
+              {test.isPending && <Spinner />}
+              {test.isPending ? CONNECTIONS.testing : CONNECTIONS.test}
             </Button>
-          )}
-          {c.removable && (
-            <>
-              <Button type="button" size="sm" variant="outline" onClick={() => setEditing(true)}>
-                {CONNECTIONS.edit}
-              </Button>
+            {c.movable && (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="text-destructive"
-                disabled={remove.isPending}
-                onClick={() => setAsking(true)}
+                disabled={move.isPending}
+                onClick={() => move.mutate()}
               >
-                {CONNECTIONS.remove}
+                {move.isPending && <Spinner />}
+                {move.isPending ? CONNECTIONS.moving : CONNECTIONS.move}
               </Button>
-            </>
-          )}
-        </div>
+            )}
+            {c.removable && (
+              <>
+                <Button type="button" size="sm" variant="outline" onClick={() => setEditing(true)}>
+                  {CONNECTIONS.edit}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="text-destructive"
+                  disabled={remove.isPending}
+                  onClick={() => setAsking(true)}
+                >
+                  {CONNECTIONS.remove}
+                </Button>
+              </>
+            )}
+          </div>
+        </OnMac>
       </div>
       <OutcomeLine outcome={outcome} />
       {editing && (
@@ -240,29 +243,31 @@ export function ConnectionsRow({
           ) : (
             <p className="py-2 text-muted-foreground text-sm">{CONNECTIONS.none}</p>
           )}
-          {adding ? (
-            <ConnectionForm
-              key={adding}
-              provider={adding}
-              onSaved={() => setAdding(null)}
-              onCancel={() => setAdding(null)}
-            />
-          ) : (
-            <div ref={buttons} className="flex flex-wrap gap-2 py-2">
-              {PROVIDERS.map((p) => (
-                <Button
-                  key={p}
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setAdding(p)}
-                >
-                  <Plus aria-hidden="true" />
-                  {CONNECTIONS.add[p]}
-                </Button>
-              ))}
-            </div>
-          )}
+          <OnMac>
+            {adding ? (
+              <ConnectionForm
+                key={adding}
+                provider={adding}
+                onSaved={() => setAdding(null)}
+                onCancel={() => setAdding(null)}
+              />
+            ) : (
+              <div ref={buttons} className="flex flex-wrap gap-2 py-2">
+                {PROVIDERS.map((p) => (
+                  <Button
+                    key={p}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setAdding(p)}
+                  >
+                    <Plus aria-hidden="true" />
+                    {CONNECTIONS.add[p]}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </OnMac>
         </div>
       )}
     </div>

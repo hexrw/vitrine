@@ -25,6 +25,7 @@ import {
   type SuggestionVerdict,
 } from '@shared/types';
 import { formatDate } from './format';
+import { ONLY_ON_MAC } from './glossary';
 import { countsLine, DECIDE, IMPROVE, RULES } from './glossary-improvements';
 import type { MenuEntry } from './row-menu';
 
@@ -406,17 +407,24 @@ export interface ApplyFacts {
   how?: ImproveApplyHow;
   /** Its latest apply is in place (not undone). */
   applied?: boolean;
+  /** A paired device: applying and its Undo are the Mac's alone (src/server/mac-only.ts). */
+  away?: boolean;
 }
 
 /** The apply facts of a change card. */
-export const applyFacts = (c: ImproveChange, on: boolean): ApplyFacts => ({
+export const applyFacts = (c: ImproveChange, on: boolean, away = false): ApplyFacts => ({
   on,
+  away,
   ...(c.applyTo ? { how: c.applyTo.how } : {}),
   applied: !!c.applied && !c.applied.undoneAt && c.suggestion.state === 'applied',
 });
 
 /** Apply is offered: applying on, an approved change Vitrine writes or a card's session to start. */
 export const canApply = (e: Pick<SuggestionEntry, 'state'>, a?: ApplyFacts): boolean =>
+  !a?.away && offersApply(e, a);
+
+/** Whether Apply is offered at all; on a paired device it says that only the Mac may. */
+export const offersApply = (e: Pick<SuggestionEntry, 'state'>, a?: ApplyFacts): boolean =>
   !!a?.on &&
   e.state === 'approved' &&
   (a.how === 'file' || a.how === 'section' || a.how === 'card');
@@ -443,15 +451,23 @@ export function changeMenu(
     waiting
       ? { id: 'later', label: DECIDE.later, group: 'answer', shortcut: 'improvements.later' }
       : null,
-    canApply(e, apply)
+    offersApply(e, apply)
       ? {
           id: 'apply',
           label: apply?.how === 'card' ? DECIDE.startSession : DECIDE.apply,
           group: 'answer',
           shortcut: 'improvements.apply',
+          disabled: apply?.away ? ONLY_ON_MAC : null,
         }
       : null,
-    apply?.applied ? { id: 'undoApply', label: DECIDE.undoApply, group: 'state' } : null,
+    apply?.applied
+      ? {
+          id: 'undoApply',
+          label: DECIDE.undoApply,
+          group: 'state',
+          disabled: apply.away ? ONLY_ON_MAC : null,
+        }
+      : null,
     canUndo(e) ? { id: 'undo', label: DECIDE.undo, group: 'state' } : null,
     {
       id: 'copy',

@@ -784,6 +784,8 @@ describe('the Mac-only list', () => {
     for (const method of ['GET', 'PUT']) {
       expect(routeAnswer(method, '/api/hosted-sessions/:id/chat/kept-draft')).toBe('device');
       expect(macOnlyRoute(method, '/api/hosted-sessions/h1/chat/kept-draft')).toBe(false);
+      // The Master page's draft, on the same route.
+      expect(macOnlyRoute(method, '/api/hosted-sessions/master/chat/kept-draft')).toBe(false);
     }
     expect(routeAnswer('GET', '/api/nothing-like-it')).toBeNull();
     for (const [, path] of [...MAC_ONLY, ...DEVICE_MAY]) {

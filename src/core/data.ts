@@ -21,7 +21,7 @@ export const isSecretColumn = (name: string) => SECRET.test(name) && !/(^|_)toke
  * these columns. A table cannot be read without its name in the statement, quoted or not.
  */
 const PRIVATE_TABLE = /chat_drafts/i;
-const PRIVATE_COLUMNS: ReadonlySet<string> = new Set(['text', 'files', 'prepared']);
+const PRIVATE_COLUMNS: ReadonlySet<string> = new Set(['text', 'files', 'prepared', 'picks']);
 export const isPrivateColumn = (table: string, column: string) =>
   PRIVATE_TABLE.test(table) && PRIVATE_COLUMNS.has(column);
 

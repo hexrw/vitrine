@@ -13,6 +13,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { onlyOnMac } from '@/features/remote/caller';
+import { OnMac } from '@/features/remote/on-mac';
 import { SlotCountSelect } from '@/features/terminal/slot-count';
 import { SLOT } from '@/lib/glossary-terminal';
 import { matchesText } from '@/lib/settings-page';
@@ -38,6 +40,8 @@ export const SLOT_WORDS = [
 export function SlotSection({ anchor, query = '' }: { anchor?: string; query?: string }) {
   const found = (...words: string[]) => query !== '' && matchesText(words.join(' '), query);
   const config = useQuery(slotConfigQuery).data;
+  // Its configuration changes only on the Mac: a paired device reads it.
+  const why = onlyOnMac();
   const patch = usePatchSlotConfig();
   const id = useId();
   const countId = useId();
@@ -56,6 +60,11 @@ export function SlotSection({ anchor, query = '' }: { anchor?: string; query?: s
         </div>
       ) : (
         <>
+          {why && (
+            <p className="px-5 py-3">
+              <OnMac>{null}</OnMac>
+            </p>
+          )}
           <Row
             title={SLOT.coordinate}
             htmlFor={id}
@@ -85,6 +94,7 @@ export function SlotSection({ anchor, query = '' }: { anchor?: string; query?: s
             <Switch
               id={id}
               checked={config.enabled}
+              disabled={why !== null}
               onCheckedChange={(enabled) =>
                 save({ enabled }, `${SLOT.coordinate}: ${enabled ? 'on' : 'off'}`)
               }
@@ -163,6 +173,7 @@ function KindRow({
         <Switch
           id={id}
           checked={kind.on}
+          disabled={onlyOnMac() !== null}
           onCheckedChange={(on) =>
             save({ kinds: { [kind.id]: { on } } }, `${title}: ${on ? 'on' : 'off'}`)
           }
@@ -186,31 +197,33 @@ function KindRow({
             {line}: {problem}
           </p>
         ))}
-        <div className="mt-2 flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            disabled={!changed || problems.length > 0 || lines.length === 0}
-            className="pointer-coarse:h-11"
-            onClick={() =>
-              save({ kinds: { [kind.id]: { patterns: lines } } }, `${title}: ${SLOT.saved}`)
-            }
-          >
-            {SLOT.savePatterns}
-          </Button>
-          {kind.edited && (
+        <OnMac>
+          <div className="mt-2 flex flex-wrap gap-2">
             <Button
               size="sm"
-              variant="ghost"
+              disabled={!changed || problems.length > 0 || lines.length === 0}
               className="pointer-coarse:h-11"
-              onClick={() => {
-                setText(kind.defaults.join('\n'));
-                save({ kinds: { [kind.id]: { patterns: null } } }, `${title}: ${SLOT.defaults}`);
-              }}
+              onClick={() =>
+                save({ kinds: { [kind.id]: { patterns: lines } } }, `${title}: ${SLOT.saved}`)
+              }
             >
-              {SLOT.resetPatterns}
+              {SLOT.savePatterns}
             </Button>
-          )}
-        </div>
+            {kind.edited && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="pointer-coarse:h-11"
+                onClick={() => {
+                  setText(kind.defaults.join('\n'));
+                  save({ kinds: { [kind.id]: { patterns: null } } }, `${title}: ${SLOT.defaults}`);
+                }}
+              >
+                {SLOT.resetPatterns}
+              </Button>
+            )}
+          </div>
+        </OnMac>
       </CollapsibleContent>
     </Collapsible>
   );

@@ -504,6 +504,11 @@ describe('the chat view’s entries', () => {
       checked: true,
       disabled: 'On for every session, in Settings',
     });
+    // A paired device cannot turn it, whatever the setting: shown as it stands, with why.
+    for (const a of [auto(), auto({ kinds: 'nothing' }), auto({ scope: 'hosted' })])
+      expect(
+        entry(sessionMenu(hosted({ autoAccept: a }), ctx({ away: true })), 'autoAccept')?.disabled,
+      ).toBe('Only on the Mac.');
     // Absent from a server that does not send it, and on an archived session.
     expect(entry(sessionMenu(hosted(), ctx()), 'autoAccept')).toBeUndefined();
     const archived = hosted({ state: 'sleeping', status: null, archivedAt: 5, autoAccept: auto() });

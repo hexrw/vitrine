@@ -34,6 +34,7 @@ import {
   useRowMenu,
 } from '@/components/row-menu';
 import { SkipTarget } from '@/components/skip-links';
+import { isPairedDevice } from '@/features/remote/caller';
 import { formatDate, stamp } from '@/lib/format';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { SKILLS } from '@/lib/glossary-skills';
@@ -263,6 +264,7 @@ function SkillEntries({
       entries={skillMenu(skill, {
         plugin,
         switchable,
+        away: isPairedDevice(),
         ...(manage ? { actions, actionsError: detail.error?.message ?? null } : {}),
       })}
       run={(id) => run(skill, id, actions)}
@@ -402,7 +404,8 @@ function Row({
   menu: RowMenuControl<SkillSummary>;
 }) {
   const off = skill.off === true;
-  const switchable = quick !== undefined && Boolean(skill.switchable);
+  // On a paired device the row's menu says why; no button shows for what only the Mac may do.
+  const switchable = quick !== undefined && Boolean(skill.switchable) && !isPairedDevice();
   const prefix = skill.invocation.endsWith(skill.name)
     ? skill.invocation.slice(0, skill.invocation.length - skill.name.length)
     : '';

@@ -15,6 +15,8 @@ import { AppHeader } from '@/components/app-header';
 import { EmptyLine, EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { onlyOnMac } from '@/features/remote/caller';
+import { OnMac } from '@/features/remote/on-mac';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
@@ -139,7 +141,7 @@ function MarketplaceOverview({
                     {m.problem && <span className="font-medium">{PLUGINS.problem[m.problem]}</span>}
                     {!m.known && <span className="font-medium">{PLUGINS.unknown}</span>}
                   </div>
-                  {m.known && data.command && (
+                  {m.known && data.command && !onlyOnMac() && (
                     <Button
                       variant="secondary"
                       size="sm"
@@ -161,7 +163,9 @@ function MarketplaceOverview({
             })}
           </ul>
           <p className="text-muted-foreground text-sm">{PLUGINS.when}</p>
-          {!data.command && <p className="font-medium text-sm">{PLUGINS.noCommand}</p>}
+          <OnMac>
+            {!data.command && <p className="font-medium text-sm">{PLUGINS.noCommand}</p>}
+          </OnMac>
         </section>
       </div>
     </div>

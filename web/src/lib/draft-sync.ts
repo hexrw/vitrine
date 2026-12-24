@@ -1,4 +1,4 @@
-// One session's draft followed between this page's box and the server (docs/chat.md, "The draft"):
+// One session's draft (or the Master page's) followed between this page's box and the server (docs/chat.md, "The draft"):
 // what is written here is saved once the person stops typing, what another device wrote is put in the
 // box when nobody is writing in it, and offered in a quiet line ("Use that text") when somebody is.
 // Text under a caret is never replaced without asking; the last save wins. The prepared prompts are a
@@ -18,12 +18,17 @@ export interface BoxNow {
   caret: number;
   files: readonly DraftFile[];
   prepared: readonly PreparedPrompt[];
+  /** The sessions picked with @ on the Master page: they go with its text. */
+  picks?: readonly string[];
 }
 
-type Written = Pick<BoxNow, 'text' | 'files'>;
+type Written = Pick<BoxNow, 'text' | 'files' | 'picks'>;
 
+const picked = (box: Written) => (box.picks ?? []).join('\n');
 const names = (files: readonly DraftFile[]) => files.map((f) => f.name).join('\n');
-const sameText = (a: Written, b: Written) => a.text === b.text && names(a.files) === names(b.files);
+const sameText = (a: Written, b: Written) =>
+  a.text === b.text && names(a.files) === names(b.files) && picked(a) === picked(b);
+/** No words and no file: sessions picked alone are nothing to protect. */
 const nothing = (box: Written) => box.text === '' && box.files.length === 0;
 const samePrepared = (a: readonly PreparedPrompt[], b: readonly PreparedPrompt[]) =>
   a.length === b.length &&
@@ -107,7 +112,7 @@ export interface DraftSyncOptions {
   /** Whether the caret is in the box, in a window in front. */
   cursor(): boolean;
   /** Puts the server's text in the box. */
-  take(draft: Pick<KeptDraft, 'text' | 'caret' | 'files'>): void;
+  take(draft: Pick<KeptDraft, 'text' | 'caret' | 'files' | 'picks'>): void;
   /** Puts the server's prepared prompts in the list. */
   prepare(prepared: PreparedPrompt[]): void;
   /** What another device wrote, offered beside the box's own text; null: nothing (any more). */
@@ -215,7 +220,14 @@ export class DraftSync {
     try {
       const kept = await this.options.save(
         {
-          ...(text ? { text: sent.text, caret: sent.caret, files: [...sent.files] } : {}),
+          ...(text
+            ? {
+                text: sent.text,
+                caret: sent.caret,
+                files: [...sent.files],
+                ...(sent.picks?.length ? { picks: [...sent.picks] } : {}),
+              }
+            : {}),
           ...(prepared ? { prepared: [...sent.prepared], known: [...this.known] } : {}),
         },
         leaving,
@@ -326,7 +338,13 @@ export class DraftSync {
   }
 
   private putIn(kept: KeptDraft): void {
-    this.box = { ...this.box, text: kept.text, caret: kept.caret, files: kept.files };
+    this.box = {
+      ...this.box,
+      text: kept.text,
+      caret: kept.caret,
+      files: kept.files,
+      picks: kept.picks ?? [],
+    };
     this.from = kept.textAt;
     this.at = this.options.now();
     this.unsent = false;
