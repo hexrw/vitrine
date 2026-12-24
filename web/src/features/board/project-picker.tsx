@@ -38,7 +38,7 @@ export function ProjectPicker({
           size="sm"
           role="combobox"
           aria-label={`Project: ${label}`}
-          className="min-w-0 flex-1 justify-between font-normal sm:w-56 sm:flex-none"
+          className="min-w-28 flex-1 justify-between font-normal sm:w-56 sm:flex-none"
         >
           <span className="truncate">{label}</span>
           <ChevronsUpDown aria-hidden="true" className="opacity-50" />

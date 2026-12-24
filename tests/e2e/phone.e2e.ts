@@ -200,6 +200,16 @@ test('Sessions is home: the list full width with its filter and New session; a r
   }
 });
 
+test('Everything: the project’s name keeps its room in the toolbar', async ({ page }) => {
+  await page.goto('/everything');
+  const project = page.getByRole('main').getByRole('combobox', { name: /^Project/ });
+  await expect(project).toBeVisible();
+  expect(
+    await project.locator('.truncate').evaluate((words) => words.scrollWidth - words.clientWidth),
+  ).toBe(0);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+});
+
 test('no row’s status is cut: the facts give way, and a long one goes on in a second line', async ({
   page,
 }) => {
