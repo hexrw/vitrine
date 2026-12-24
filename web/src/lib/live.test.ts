@@ -53,6 +53,14 @@ describe('isStale', () => {
     expect(refetchIn(['slot'], 0, 1000, { hidden: false })).toBe(0);
   });
 
+  test('the settings: a session’s change never moves them, a write of one names no session', () => {
+    expect(isStale(['settings'], ['a'])).toBe(false);
+    expect(isStale(['settings'], [])).toBe(false);
+    expect(isStale(['settings'], null)).toBe(true);
+    // Whether the Mac is kept awake follows the sessions that work.
+    expect(isStale(['settings', 'keep-awake'], ['a'])).toBe(true);
+  });
+
   test('a change of the slot alone asks the slot again and nothing else', () => {
     expect(isStale(['slot'], null, ['slot'])).toBe(true);
     for (const key of LIVE_KEYS.filter((k) => k !== 'slot')) {
