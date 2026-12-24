@@ -53,6 +53,7 @@ import { pageShows } from '@/lib/modes';
 import { displayTitle } from '@/lib/names';
 import { needsYou } from '@/lib/needs-you';
 import { cn } from '@/lib/utils';
+import { looking } from './looking';
 import { useHomeMark } from './use-seen';
 
 /**
@@ -66,8 +67,9 @@ const LINE_KEYS = oneTabStop({ items: LINES, keepTab: LINES });
 const NOW_KEYS = oneTabStop({ items: '[data-home-now]', keepTab: '[data-home-now]' });
 const TILE_KEYS = oneTabStop({ items: '[data-home-tile]', keepTab: '[data-home-tile]' });
 
-// Leaving the pane moves the mark: the write waits a moment, so a pane that comes straight back
-// (React's development check mounts it twice) cancels it. A reload runs no cleanup and keeps it.
+// Leaving the pane moves the mark, while the person looks at the page (lib/looking.ts): one that only
+// loaded and went on by itself moves nothing. The write waits a moment, so a pane that comes straight
+// back (React's development check mounts it twice) cancels it. A reload runs no cleanup and keeps it.
 let leaving: number | undefined;
 
 /**
@@ -82,7 +84,7 @@ function useSeenMark(): { seen: number | null; known: boolean; markAll: () => vo
   useEffect(() => {
     window.clearTimeout(leaving);
     return () => {
-      leaving = window.setTimeout(() => markHome(Date.now()), 0);
+      if (looking.looks()) leaving = window.setTimeout(() => markHome(Date.now()), 0);
     };
   }, []);
   const markAll = () => {
