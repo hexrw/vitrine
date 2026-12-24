@@ -177,8 +177,8 @@ export const DEVICE_MAY: readonly RouteRule[] = [
  * Settings a remote device may never change (PATCH /api/settings, its reset, the helper's
  * tools): what loosens a check on what agents do, and what bounds or starts spending. Each is also
  * one the helper never changes (`helper: 'never'`), but sessionSelfControl, which the helper may
- * change for the owner at the Mac. tests/gate.test.ts holds every setting the helper never changes
- * to one of two answers: here, or in DEVICE_MAY_SETTINGS with why.
+ * change for the owner at the Mac. tests/gate.test.ts holds every setting to one of two answers:
+ * here, or in DEVICE_MAY_SETTINGS with why.
  */
 export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof AppSettings>([
   'autoAccept',
@@ -222,77 +222,192 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   'askSpendDayUsd',
   // A model reads each session's first prompts, with no cap of its own.
   'classifier',
-  // The helper's and the master's: whether the master acts on events, and what holds both.
+  // The last word on what the helper, the master, scheduled work, routines and the improvements'
+  // reviewer spend: how often they run, and with which model, stays inside these.
   'helperDailyBudgetUsd',
-  'masterActs',
   'masterDailyBudgetUsd',
-  'masterEventsPerHour',
-  'masterEventsPerDay',
-  'masterSendsPerSessionHour',
-  // Work with nobody typing: wake-ups, routines, carrying on after a sleep, sessions' reminders.
-  'afterSleep',
-  'wakePendingPerSession',
-  'wakePerSessionDay',
-  'wakePerDay',
-  'wakeMinMinutes',
-  'wakeMaxDays',
-  'wakeChainMax',
   'wakeSpendUsd',
   'scheduledSpendDayUsd',
-  'scheduledAtOnce',
-  'scheduledStartsPer10Min',
-  'routineRunsPerDay',
-  'routineMaxWorkMinutes',
   'routineSpendUsd',
-  'routineScriptMinutes',
-  'routineWhenReads',
-  'reminderPerSessionDay',
-  'reminderPerDay',
-  // The improvements' reviewer: it runs by itself, at this pace, with this model, up to these.
-  'improveReviewer',
-  'improveModel',
-  'improveBatchMin',
-  'improveMaxWaitDays',
-  'improveMinHours',
-  'improveRunsPerWeek',
   'improveRunUsd',
   'improveBudgetWeekUsd',
-  'improveRunAt',
-  // Calls of the owner's connected apps.
+  // What runs or acts with nobody typing: the master on events and how often it writes to one
+  // session, the reviewer by itself, a prompt typed after the Mac slept, how long a session goes on
+  // waking itself, and a routine's own script, which no budget holds.
+  'masterActs',
+  'masterSendsPerSessionHour',
+  'improveReviewer',
+  'afterSleep',
+  'wakeChainMax',
+  'routineScriptMinutes',
+  // Keeps the machine from overload, as the heavy slot's configuration does.
+  'scheduledAtOnce',
+  // Calls of the owner's connected apps: nothing else holds them.
   'composioCallsPerHour',
   'composioCallsPerDay',
 ]);
 
 /**
- * The settings the helper never changes and a paired device may, each with why: none loosens a
- * check or lifts a cap. A new setting with `helper: 'never'` needs an answer here or above.
+ * Every other setting: a paired device may change it, each group with why. The owner works from a
+ * phone, so a setting is Mac-only for a reason, not by habit: it loosens a check on what agents
+ * do, spends money, reaches secrets or mail, changes what agents do with nobody there, or changes
+ * Claude Code's own files on the Mac. A new setting is named here or above (tests/gate.test.ts).
  */
-export const DEVICE_MAY_SETTINGS: ReadonlyMap<keyof AppSettings, string> = new Map<
-  keyof AppSettings,
-  string
->([
-  ['voiceInput', 'Who speaks into a device chooses where its browser turns speech into text.'],
-  ['sessionEagerResume', 'Sessions that ran are resumed idle: a resume alone asks no model.'],
-  ['questionWaitSeconds', 'How long a question waits for its answer in the chat.'],
-  ['improvements', 'A suggestion changes nothing: the owner decides, and only the Mac applies.'],
-  ['helper', 'Its switch: what it spends stays under a daily limit only the Mac changes.'],
-  ['helperModel', 'Its cost stays under the same daily limit.'],
-  ['master', 'Its switch, wanted when away: its limits and Master acts are the Mac’s.'],
-  ['masterModel', 'Its cost stays under the master’s daily limit.'],
-  ['masterMemory', 'What the master remembers: a device edits it on the Master page too.'],
-  ['masterMemoryNotes', 'A note as a conversation closes, under the master’s daily limit.'],
-  ['schedulerRuns', 'The stop for all scheduled work, wanted when away: its caps are the Mac’s.'],
-  ['inboxMuted', 'Mute in the Inbox’s menu; the kinds that warn the owner cannot be muted.'],
-  ['trashRetentionDays', 'How long things are kept; a device may empty the trash as it is.'],
-  ['videoRetentionDays', 'Old videos go to the trash, where they can be restored.'],
-  ['skillsTrashDays', 'How long deleted skills are kept.'],
-  ['todoExpiryDays', 'When open items expire.'],
-  ['helperKeepDays', 'How long the helper’s conversations are kept.'],
-  ['masterKeepDays', 'How long earlier conversations are kept.'],
-  ['inboxKeepDays', 'How long notifications are kept.'],
-  ['usageSessionKeepDays', 'How long usage is kept.'],
-  ['usageDayKeepDays', 'How long daily totals are kept.'],
-]);
+const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof AppSettings)[]])[] =
+  [
+    [
+      'Looks: how the pages and the terminal are drawn.',
+      [
+        'theme',
+        'accent',
+        'glass',
+        'uiDensity',
+        'textSize',
+        'chatWidth',
+        'reduceMotion',
+        'terminalFont',
+        'terminalFontName',
+        'terminalFontSize',
+        'terminalLineHeight',
+        'terminalCursor',
+        'terminalCursorBlink',
+        'terminalTheme',
+      ],
+    ],
+    ['Formats: how times and weeks are written.', ['timeFormat', 'dateFormat', 'weekStart']],
+    [
+      'Layout: which page opens first, what the sidebar and the lists show and in what order.',
+      [
+        'advancedMode',
+        'startPage',
+        'sidebarOrder',
+        'sidebarHidden',
+        'defaultView',
+        'boardSort',
+        'density',
+        'hiddenProjects',
+        'sessionsGroup',
+        'sessionsOrder',
+        'sessionsDensity',
+        'sessionDefaultView',
+        'chatHookNotes',
+        'usageShowCost',
+      ],
+    ],
+    ['How far back a terminal scrolls.', ['terminalScrollback']],
+    [
+      'Whoever speaks into a device chooses how its browser hears them.',
+      ['voiceInput', 'voiceLanguages'],
+    ],
+    [
+      'What the owner is told and reminded of; the kinds that warn of a device cannot be muted.',
+      [
+        'sessionNotifications',
+        'inboxToasts',
+        'inboxMuted',
+        'todoRemindAfterDays',
+        'usageFlag',
+        'usageFlagFloorUsd',
+        'planLimitsWarnAt',
+      ],
+    ],
+    [
+      "The owner's own question before a costly send, asked on the device that sends.",
+      ['coldSendWarn', 'coldSendAt'],
+    ],
+    ['Drawings of icons, fetched and checked by the server.', ['iconFetch']],
+    [
+      'When idle sessions are put to sleep or archived: less runs, and opening one brings it back.',
+      ['sessionSleepAfterHours', 'sessionArchiveAfterDays'],
+    ],
+    [
+      'Sessions that ran before a restart of the Mac take up where the owner left them.',
+      ['sessionEagerResume', 'sessionRestartWithinHours', 'sessionContinueAfterRestart'],
+    ],
+    [
+      'What a session the owner starts for a ticket is told first: a device may type the same.',
+      ['ticketStartsWork', 'ticketStartPrompt'],
+    ],
+    ['How long a question waits for its answer in the chat.', ['questionWaitSeconds']],
+    [
+      'When a session is told its context fills up, and where it writes its handoff.',
+      [
+        'compactReminders',
+        'compactRemindAt',
+        'compactRemindEvery',
+        'compactContinue',
+        'compactHandoffDir',
+      ],
+    ],
+    ["Reading the plan's limits sends Claude nothing.", ['planLimits', 'planLimitsRefresh']],
+    [
+      'How long things are kept; a device may empty the trash as it is.',
+      [
+        'trashRetentionDays',
+        'videoRetentionDays',
+        'skillsTrashDays',
+        'todoExpiryDays',
+        'helperKeepDays',
+        'masterKeepDays',
+        'inboxKeepDays',
+        'usageSessionKeepDays',
+        'usageDayKeepDays',
+      ],
+    ],
+    [
+      "Their switches, wanted when away from the Mac: what they spend and do alone is the Mac's.",
+      ['helper', 'master', 'schedulerRuns'],
+    ],
+    [
+      'Which model answers: its cost stays under a budget only the Mac changes.',
+      ['helperModel', 'masterModel', 'improveModel'],
+    ],
+    [
+      "How the helper's and the master's conversations go on, and what the master remembers.",
+      ['helperQuietMinutes', 'helperAfterQuiet', 'masterMemory', 'masterMemoryNotes'],
+    ],
+    [
+      'How often the master posts a line on events: under its daily limit, and only with Master acts on events.',
+      ['masterEventsPerHour', 'masterEventsPerDay'],
+    ],
+    [
+      "How many wake-ups sessions may set, and when they go out: under the day's spend for scheduled work.",
+      [
+        'wakePendingPerSession',
+        'wakePerSessionDay',
+        'wakePerDay',
+        'wakeMinMinutes',
+        'wakeMaxDays',
+        'scheduledStartsPer10Min',
+      ],
+    ],
+    [
+      'How many routines run, and how long: under the spend per run and per day.',
+      ['routineRunsPerDay', 'routineMaxWorkMinutes'],
+    ],
+    ["The owner's own words in New routine, read by the small model.", ['routineWhenReads']],
+    [
+      'How many reminders sessions may leave the owner: each is a line, and runs nothing.',
+      ['reminderPerSessionDay', 'reminderPerDay'],
+    ],
+    [
+      'A suggestion changes nothing: the owner decides, and only the Mac applies.',
+      ['improvements'],
+    ],
+    [
+      "When the reviewer's batches start: under its spend per batch and per week.",
+      [
+        'improveBatchMin',
+        'improveMaxWaitDays',
+        'improveMinHours',
+        'improveRunsPerWeek',
+        'improveRunAt',
+      ],
+    ],
+  ];
+export const DEVICE_MAY_SETTINGS: ReadonlyMap<keyof AppSettings, string> = new Map(
+  DEVICE_MAY_GROUPS.flatMap(([why, keys]) => keys.map((key) => [key, why] as const)),
+);
 
 /**
  * The helper's and the master's tools a device's words may never run. None today: every tool of

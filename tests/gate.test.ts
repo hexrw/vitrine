@@ -695,23 +695,41 @@ describe('the ten checks, one request each', () => {
 });
 
 describe('the Mac-only list', () => {
-  test('every setting the helper never changes is Mac-only or says why a device may change it', () => {
-    const never = SETTINGS.filter((s) => s.helper === 'never').map((s) => s.key);
-    expect(never.filter((k) => !MAC_ONLY_SETTINGS.has(k) && !DEVICE_MAY_SETTINGS.has(k))).toEqual(
-      [],
-    );
+  test('every setting is Mac-only or says why a device may change it, never both', () => {
+    const answers = SETTINGS.map(({ key }) => [
+      key,
+      [MAC_ONLY_SETTINGS.has(key), DEVICE_MAY_SETTINGS.has(key)].filter(Boolean).length,
+    ]);
+    expect(answers.filter(([, n]) => n !== 1)).toEqual([]);
+    expect(MAC_ONLY_SETTINGS.size + DEVICE_MAY_SETTINGS.size).toBe(SETTINGS.length);
     for (const [key, why] of DEVICE_MAY_SETTINGS) {
-      expect(`${key} ${never.includes(key)} ${MAC_ONLY_SETTINGS.has(key)}`).toBe(
-        `${key} true false`,
-      );
-      expect(why.length).toBeGreaterThan(20);
+      expect(`${key} ${why.length > 20}`).toBe(`${key} true`);
     }
-    // What loosens or spends, by name: a change of mind here is a change of this test.
-    for (const key of ['mailboxes', 'sessionSelfControl', 'askSpendUsd', 'askSpendDayUsd'] as const)
+  });
+
+  test('what loosens a check or lifts a budget is the Mac’s; what a phone sets every day is not', () => {
+    for (const key of [
+      'mailboxes',
+      'sessionSelfControl',
+      'askSpendUsd',
+      'askSpendDayUsd',
+      'masterActs',
+      'composioCallsPerDay',
+    ] as const) {
       expect(`${key} ${MAC_ONLY_SETTINGS.has(key)}`).toBe(`${key} true`);
-    const caps = SETTINGS.filter((s) => s.type === 'number' && s.unit === 'USD' && s.helper);
-    expect(caps.length).toBeGreaterThan(7);
-    expect(caps.filter((s) => !MAC_ONLY_SETTINGS.has(s.key)).map((s) => s.key)).toEqual([]);
+    }
+    // Every budget, by its unit; the floor of the heavy-use notice spends nothing.
+    const budgets = SETTINGS.filter((s) => s.type === 'number' && s.unit === 'USD' && s.helper);
+    expect(budgets.length).toBeGreaterThan(7);
+    expect(budgets.filter((s) => !MAC_ONLY_SETTINGS.has(s.key)).map((s) => s.key)).toEqual([]);
+    for (const { key, group } of SETTINGS) {
+      if (['mode', 'appearance', 'terminal', 'layout', 'board', 'retention'].includes(group)) {
+        expect(`${key} ${DEVICE_MAY_SETTINGS.has(key)}`).toBe(`${key} true`);
+      }
+    }
+    for (const key of ['voiceInput', 'inboxMuted', 'schedulerRuns', 'wakePerDay'] as const) {
+      expect(`${key} ${DEVICE_MAY_SETTINGS.has(key)}`).toBe(`${key} true`);
+    }
   });
 
   test('every Mac-only setting is one the helper never changes either, but one', () => {
