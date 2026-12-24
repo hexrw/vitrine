@@ -290,8 +290,9 @@ export const TERMINAL = {
   cancel: 'Cancel',
   // the new session dialog
   /** What Enter does, as the dialog stands (the New tab's action, or resuming). */
-  newDescription: (does: NewAction | 'resume' | 'reopen' | 'clone') =>
-    `A Claude Code session that Vitrine keeps running. ${ENTER_DOES[does]}`,
+  newDescription: 'A Claude Code session that Vitrine keeps running.',
+  /** What Enter does there, said after it at a desk: a phone starts it with the button. */
+  newEnter: (does: NewAction | 'resume' | 'reopen' | 'clone') => ENTER_DOES[does],
   /** Said after it where the first prompt shows, whose own Enter is a new line. */
   newFromPrompt: (does: NewAction | 'resume' | 'reopen' | 'clone') =>
     does === 'start' || does === 'new-worktree' || does === 'another'
@@ -373,6 +374,8 @@ export const TERMINAL = {
   noTicketSource: 'Only the tickets its sessions named: no ticket source is set.',
   pullRequest: 'Pull request',
   recentPrompts: 'Recent',
+  /** The rest of them on a phone, which shows the latest. */
+  moreRecent: (n: number) => `${n} more`,
   takePrompt: (prompt: string) => `Use the prompt: ${prompt}`,
   makingWorktree: 'Making the worktree',
   enterStarts: 'starts',

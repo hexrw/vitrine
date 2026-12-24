@@ -144,6 +144,7 @@ const LABEL: Record<ShortcutId, string> = {
   'inbox.read': 'Mark read, or unread again',
   'inbox.dismiss': 'Dismiss it',
   'inbox.dismissRead': 'Dismiss every read notification',
+  'inbox.readAll': 'Mark every notification read',
   'inbox.mute': 'Mute its kind',
   'inbox.unread': 'Show only unread, or everything',
   'calendar.today': 'Today',

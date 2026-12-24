@@ -116,31 +116,41 @@ export type MoreEntry =
   | { kind: 'page'; page: SidebarItem; path: string };
 
 /**
- * What the bar's More sheet lists: New session and Search first, then the pages the mode shows
- * that the bar does not hold (in the column's order), the Master agent and the helper by the
- * column's rule, Settings, and Refresh (no stock part gives pull to refresh).
+ * What the bar's More sheet lists, in two groups. Pages: Search and Settings first, then the pages
+ * the mode shows that the bar does not hold (in the column's order) and the Master agent. Actions:
+ * New session, the helper, the palette (⌘K at a desk; a phone has no key for it), the theme and
+ * Refresh (no stock part gives pull to refresh). The column's rules say which of them show.
  */
-export function moreEntries(
+export function moreGroups(
   ctx: ModeContext,
   on: { master: boolean; helper: boolean },
-): MoreEntry[] {
-  const out: MoreEntry[] = [{ kind: 'action', id: 'newSession' }];
-  if (columnShows('search', ctx)) out.push({ kind: 'action', id: 'search' });
-  // The palette (⌘K at a desk): a phone has no key for it, so More opens it.
-  out.push({ kind: 'action', id: 'palette' });
+): { id: 'pages' | 'actions'; entries: MoreEntry[] }[] {
+  const pages: MoreEntry[] = [];
+  if (columnShows('search', ctx)) pages.push({ kind: 'action', id: 'search' });
+  pages.push({ kind: 'action', id: 'settings' });
   for (const page of SIDEBAR_ITEMS) {
     const path = PAGE_PATH[page];
     if (!path || BAR_PAGES.includes(page) || !columnShows(page, ctx)) continue;
-    out.push({ kind: 'page', page, path });
+    pages.push({ kind: 'page', page, path });
   }
-  if (on.master && columnShows('master', ctx)) out.push({ kind: 'action', id: 'master' });
-  if (on.helper && columnShows('helper', ctx)) out.push({ kind: 'action', id: 'helper' });
-  out.push({ kind: 'action', id: 'settings' });
+  if (on.master && columnShows('master', ctx)) pages.push({ kind: 'action', id: 'master' });
+  const actions: MoreEntry[] = [{ kind: 'action', id: 'newSession' }];
+  if (on.helper && columnShows('helper', ctx)) actions.push({ kind: 'action', id: 'helper' });
+  actions.push({ kind: 'action', id: 'palette' });
   // The column's theme button, as its foot offers it.
-  if (columnShows('theme', ctx)) out.push({ kind: 'action', id: 'theme' });
-  out.push({ kind: 'action', id: 'refresh' });
-  return out;
+  if (columnShows('theme', ctx)) actions.push({ kind: 'action', id: 'theme' });
+  actions.push({ kind: 'action', id: 'refresh' });
+  return [
+    { id: 'pages', entries: pages },
+    { id: 'actions', entries: actions },
+  ];
 }
+
+/** Everything More lists, in its order. */
+export const moreEntries = (
+  ctx: ModeContext,
+  on: { master: boolean; helper: boolean },
+): MoreEntry[] => moreGroups(ctx, on).flatMap((g) => g.entries);
 
 /**
  * How much shorter than the layout the visible part of the page must be before the on-screen

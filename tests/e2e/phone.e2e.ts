@@ -18,6 +18,7 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
   RecordResponse,
+  RemoteDevicesResponse,
 } from '../../src/shared/types.ts';
 import { ACTIONS, OPEN_QUESTION, SESSIONS } from './fixture.ts';
 import { startThread } from './hosted.ts';
@@ -139,6 +140,19 @@ test('the bar replaces the sidebar: Sessions, To do and the Inbox with their cou
   for (const id of ['newSession', 'search', 'settings', 'refresh']) {
     await expect(more.locator(`[data-more-entry="${id}"]`)).toBeVisible();
   }
+  // Pages first, then actions; Settings in the first screen; Close takes a finger 14 px off it.
+  await expect(more.getByRole('list', { name: 'Pages' })).toBeVisible();
+  await expect(more.getByRole('list', { name: 'Actions' })).toBeVisible();
+  await expect(more.locator('[data-more-entry]').nth(1)).toHaveAttribute(
+    'data-more-entry',
+    'settings',
+  );
+  await settled(page);
+  const cross = await more.getByRole('button', { name: 'Close' }).boundingBox();
+  if (!cross) throw new Error('the sheet has no Close');
+  await page.touchscreen.tap(cross.x - 12, cross.y + cross.height + 12);
+  await expect(more).toHaveCount(0);
+  await bar(page).locator('[data-bar-entry="more"]').tap();
   await more.locator('[data-more-entry="settings"]').tap();
   await expect(page).toHaveURL(/\/settings/);
   await expect(more).toHaveCount(0);
@@ -665,6 +679,63 @@ test('Settings: a list of groups, one group on a page of its own, Back and All g
   );
 });
 
+test('Settings on a phone: fields 44 px tall; Remote access, each record opens by its own tap', async ({
+  page,
+}) => {
+  const now = Date.now();
+  await page.route('**/api/remote/devices', (route) =>
+    route.fulfill({
+      json: {
+        now,
+        devices: [
+          {
+            id: 'd1',
+            name: 'My phone',
+            pairedAt: now - 86_400_000,
+            lastSeenAt: now,
+            revokedAt: null,
+            expiresAt: now + 86_400_000,
+            actions: [],
+            opened: [{ at: now - 60_000, view: 'chat', sessionId: 's1', title: 'Cart total' }],
+          },
+        ],
+      } satisfies RemoteDevicesResponse,
+    }),
+  );
+  await page.goto(`/settings?q=${encodeURIComponent('Remote access')}`);
+  const device = page.locator('[data-device="d1"]');
+  await expect(device).toBeVisible();
+  const [opened, did] = [
+    device.locator('[data-device-records]').first(),
+    device.locator('[data-device-records]').last(),
+  ];
+  await opened.scrollIntoViewIfNeeded();
+  await settled(page);
+  for (const one of [opened, did]) {
+    const box = await one.boundingBox();
+    if (!box) throw new Error('a record has no box');
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    // The middle of each is its own.
+    const own = await one.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return hit !== null && el.contains(hit);
+    });
+    expect(own).toBe(true);
+  }
+  await opened.tap();
+  await expect(opened).toHaveAttribute('aria-expanded', 'true');
+  await expect(did).toHaveAttribute('aria-expanded', 'false');
+
+  await page.goto('/settings?group=retention');
+  const fields = page.locator('[data-settings] [data-slot="input"]');
+  await expect(fields.first()).toBeVisible();
+  const heights = await fields.evaluateAll((all) =>
+    all.map((el) => el.getBoundingClientRect().height),
+  );
+  expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+});
+
 test('links in rows a finger can press: a To do item’s session, a Usage session and its sort heads', async ({
   page,
 }) => {
@@ -812,6 +883,10 @@ test('the Inbox: what a notice is about can be pressed, 44 px of it', async ({ p
   await page.goto('/inbox');
   const link = page.getByRole('main').getByRole('link', { name: about.label });
   await expect(link).toBeVisible();
+  // The row's right holds its menu alone: Dismiss is a swipe and in the menu.
+  const note = page.locator('li[data-notification="about-one"]');
+  await expect(note.getByRole('button', { name: /^Dismiss/ })).toHaveCount(0);
+  expect((await note.boundingBox())?.height ?? 999).toBeLessThanOrEqual(90);
   // The words stay a line of small text; the area a finger hits, above and under them, is not.
   const hit = await link.evaluate((a) => {
     const { height } = a.getBoundingClientRect();
@@ -925,9 +1000,16 @@ test('New session: Runs in and the start options, whole at 393 px; the kind take
     await page.request.patch('/api/settings', { data: { sdkSessions: true } });
     await page.goto(`/sessions?new=1&folder=${encodeURIComponent(shop)}`);
     const dialog = page.getByRole('dialog', { name: 'New session' });
-    // A phone's keyboard has no ⌘, so nothing there is said of ⌘Enter.
-    await expect(dialog.getByText('Enter starts it.')).toBeVisible();
+    // A phone starts it with the button, so nothing there is said of Enter; the prompt has room.
+    await expect(dialog.getByText('that Vitrine keeps running.')).toBeVisible();
+    await expect(dialog.getByText('Enter starts it.')).toBeHidden();
     await expect(dialog.getByText('⌘Enter')).toBeHidden();
+    const words = await dialog
+      .getByRole('textbox', { name: /prompt/i })
+      .first()
+      .boundingBox();
+    expect(words?.height ?? 0).toBeGreaterThanOrEqual(110);
+    expect(await dialog.getByRole('button', { name: /^Use the prompt: / }).count()).toBeLessThan(2);
     const part = dialog.getByTestId('start-options');
     await part.scrollIntoViewIfNeeded();
     expect((await part.boundingBox())?.height).toBeGreaterThanOrEqual(44);

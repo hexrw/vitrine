@@ -296,6 +296,11 @@ export const PHONE = {
   /** The bar's last entry, which opens the sheet of the rest. */
   more: 'More',
   moreTitle: 'More pages and actions',
+  /** That sheet's two groups. */
+  morePages: 'Pages',
+  moreActions: 'Actions',
+  /** The palette there, in one line. */
+  palette: 'Go to or search anything',
   /** Asks again for everything on screen: a phone has no pull to refresh. */
   refresh: 'Refresh',
   /** The header's one menu on a phone, holding the views and the session's actions. */

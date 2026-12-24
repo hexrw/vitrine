@@ -95,6 +95,7 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'inbox.next': 'moves the focus: the rows themselves',
   'inbox.prev': 'moves the focus: the rows themselves',
   'inbox.dismissRead': 'the Dismiss read button in the header',
+  'inbox.readAll': 'the Mark all read button over the list',
   'inbox.unread': 'the Show filter over the list',
   'improvements.next': 'moves the focus: the rows themselves',
   'improvements.prev': 'moves the focus: the rows themselves',
