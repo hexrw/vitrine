@@ -275,6 +275,8 @@ describe('drafts', () => {
       'SELECT text AS t FROM chat_drafts',
       'SELECT * FROM "Chat_Drafts"',
       'WITH d AS (SELECT * FROM [chat_drafts]) SELECT * FROM d',
+      'SELECT * FROM (SELECT * FROM (SELECT * FROM `chat_drafts`))',
+      'SELECT s.id, (SELECT text FROM main.chat_drafts d WHERE d.hosted_id = s.id) FROM hosted_sessions s',
     ]) {
       expect(checkStatement(sql)).toEqual({
         error: 'chat_drafts is not read here: a draft is its writer’s until it is sent',
