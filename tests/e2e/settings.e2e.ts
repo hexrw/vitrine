@@ -658,7 +658,7 @@ test('carry on after the Mac slept: three choices in Scheduling, the cache’s o
 test('voice input: three ways, the page says where the audio goes; languages added as tags', async ({
   page,
 }) => {
-  await page.goto('/settings');
+  await page.goto('/settings?group=sessions');
   const main = page.getByRole('main');
   const chooser = main.getByRole('combobox', { name: 'Voice input', exact: true });
   const where = main.locator('[data-voice-where]');
