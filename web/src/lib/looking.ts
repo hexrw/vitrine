@@ -10,6 +10,8 @@ export interface LookingDeps {
   now: () => number;
   /** The page is on screen: its tab in front. */
   visible: () => boolean;
+  /** Runs what waited for a look, a moment after the sign when it says so; absent: at once. */
+  soon?: (run: () => void) => void;
 }
 
 export class Looking {
@@ -23,6 +25,13 @@ export class Looking {
   acted(): void {
     if (!this.deps.visible()) return;
     this.actedAt = this.deps.now();
+    if (this.waiting.size === 0) return;
+    if (this.deps.soon) this.deps.soon(() => this.runWaiting());
+    else this.runWaiting();
+  }
+
+  /** What still waits: a page left meanwhile took its own back (whenLooked). */
+  private runWaiting(): void {
     const due = [...this.waiting];
     this.waiting.clear();
     for (const run of due) run();

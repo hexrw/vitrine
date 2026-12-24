@@ -3,9 +3,17 @@
 // as they write. An event a script made is no sign.
 import { Looking } from '@/lib/looking';
 
+/**
+ * How long after the sign the marks move (ms). A mark draws the page again, and a chat that follows
+ * its end goes back to it when drawn (conversation/follow-end.tsx): done inside the wheel's own
+ * event, that would undo the scroll the wheel just began.
+ */
+const AFTER_SIGN_MS = 300;
+
 export const looking = new Looking({
   now: () => Date.now(),
   visible: () => document.visibilityState === 'visible',
+  soon: (run) => window.setTimeout(run, AFTER_SIGN_MS),
 });
 
 const SIGNS = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'touchmove'] as const;

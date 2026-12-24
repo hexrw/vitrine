@@ -73,6 +73,25 @@ describe('what waits for a look', () => {
     expect(marks).toEqual([1_090_000]);
   });
 
+  test('a moment after the sign where the page asks for it; not what was left meanwhile', () => {
+    const later: (() => void)[] = [];
+    const looking = new Looking({
+      now: () => 1_000_000,
+      visible: () => true,
+      soon: (run) => void later.push(run),
+    });
+    const marks: string[] = [];
+    looking.whenLooked(() => void marks.push('stays'));
+    const end = looking.whenLooked(() => void marks.push('left'));
+    looking.acted();
+    // The look itself counts at once: leaving now marks what is left.
+    expect(looking.looks()).toBe(true);
+    expect(marks).toEqual([]);
+    end();
+    for (const run of later) run();
+    expect(marks).toEqual(['stays']);
+  });
+
   test('not once it is off the screen', () => {
     const { looking, marks, mark } = page();
     const end = looking.whenLooked(mark);
