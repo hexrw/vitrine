@@ -313,6 +313,11 @@ test('In Advanced mode a paired computer is told what only the Mac may do', asyn
   await row.click();
   await expect(page.getByRole('switch', { name: `${notes.name} turned on` })).toBeDisabled();
 
+  // The plugins: read, their marketplace refreshed from neither the list nor its own card.
+  await page.goto(`${DEVICE_ORIGIN}/skills/plugins`);
+  await expect(page.getByRole('heading', { name: 'Marketplaces' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Refresh / })).toHaveCount(0);
+
   // A settings group of the Mac's: the heavy slot is read, not changed.
   await page.goto(`${DEVICE_ORIGIN}/settings?group=slot`);
   await expect(page.locator('#settings-slot').locator(why).first()).toBeVisible();

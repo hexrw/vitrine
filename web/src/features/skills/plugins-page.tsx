@@ -301,7 +301,7 @@ export function PluginsPage({ id }: { id: string | null }) {
             groups={groups}
             selected={id}
             refreshing={refresh.busy}
-            canRefresh={list.data?.command != null}
+            canRefresh={list.data?.command != null && !onlyOnMac()}
             onToggleGroup={toggleGroup}
             onRefresh={refresh.run}
           />
