@@ -1128,6 +1128,7 @@ test('room: hiding the sidebar gives the chat the pane at 1440, by the bar, the 
       .locator('[data-terminal-bar]')
       .getByRole('button', { name: 'Einkorn: more' })
       .click();
+    await page.getByRole('menuitem', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: /Hide the sidebar/ }).click();
     await expect(list).toBeHidden();
     // Kept in this browser.
