@@ -111,7 +111,7 @@ import { pullRequestSentence } from '@/lib/work-status';
 import { ContextMeter } from './context-meter';
 import { KeepAwakeMark } from './keep-awake-mark';
 import { RenameField } from './rename-field';
-import { SelfControlMark } from './self-control-mark';
+import { SelfControlLine } from './self-control-mark';
 import { HeadingRowMenu, SessionRowMenu } from './session-menu';
 import { SlotRowMark } from './slot-indicator';
 import { StateMarks } from './state-marks';
@@ -1032,8 +1032,9 @@ function FactMark({
       return <WakeUpMark session={session} now={now} />;
     case 'marks':
       return <StateMarks sessionId={session.claudeSessionId} />;
+    // On a line of its own under the row's link, with its Cancel (SelfControlLine).
     case 'self':
-      return <SelfControlMark session={session} />;
+      return null;
     case 'routine':
       return <RoutineMark routine={session.routine} />;
     case 'awake':
@@ -1146,6 +1147,7 @@ function Row({
         {...(renaming ? {} : menu.triggers(session))}
         className={cn(
           'group/row relative flex items-center rounded-(--list-radius) transition-colors',
+          session.selfControl && 'flex-wrap',
           rowLook(shade, active, chosen),
         )}
       >
@@ -1327,6 +1329,13 @@ function Row({
             className="absolute top-(--list-more-top) right-1 size-(--list-more) opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-data-[active=true]/row:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
           />
         )}
+        {/* What it scheduled for itself, a line of its own: a button cannot sit in the row's link. */}
+        <SelfControlLine
+          session={session}
+          title={title}
+          onCancel={() => actions.cancelSelf(session)}
+          className="basis-full pr-(--list-pad-r) pb-(--list-pad-y) pl-(--list-indent)"
+        />
       </div>
       {children}
     </li>

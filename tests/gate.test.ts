@@ -1036,6 +1036,12 @@ describe('the server with remote access on (test only)', () => {
     expect(rows).toContainEqual({ method: 'PATCH', path: '/api/settings', status: 200 });
   });
 
+  test('the user guide: a device reads its pages and searches it', async () => {
+    for (const path of ['', '/search?q=pair', '/page?id=remote/pair-a-device']) {
+      expect((await device('GET', `/api/guide${path}`)).status).toBe(200);
+    }
+  });
+
   test('Keep this Mac awake: a device reads what it does, never changes its settings', async () => {
     const read = await device('GET', '/api/settings/keep-awake');
     expect(read.status).toBe(200);

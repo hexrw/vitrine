@@ -222,7 +222,8 @@ export function factWords(s: HostedSession, w: RowWorld): FactWords {
 /**
  * The facts a row shows, at most ROW_FACTS, the project named on line 2 counted as one. The cache
  * shows only once it runs out and the context only from the first compaction reminder; ordered by
- * cache (`byCache`) every row shows its cache first, since that is what the order is about.
+ * cache (`byCache`) every row shows its cache first, since that is what the order is about. What
+ * the session scheduled for itself has a line of its own under the row, with its Cancel.
  */
 export function shownFacts(
   s: HostedSession,
@@ -237,7 +238,7 @@ export function shownFacts(
       ? view.byCache || cache === 'ending' || cache === 'urgent'
       : fact === 'context'
         ? step === 'warn' || step === 'full'
-        : true;
+        : fact !== 'self';
   const order = FACT_ORDER[stateOf(s)];
   const first: readonly RowFact[] = view.byCache
     ? ['cache', ...order.filter((f) => f !== 'cache')]

@@ -10,7 +10,7 @@ Vitrine runs each session in its own terminal, which keeps running when you clos
 
 ## Start one
 
-1. Press **New session**: on the Sessions page, in the palette (⌘K), from a project's heading, or with **New session here** in a session's menu (same project and folder).
+1. Press **New session**: on the Sessions page, in the palette (⌘K), from a project's heading, or with **New session here** in a session's menu, under **More** (same project and folder).
 2. Under **Project**, pick a project, or **Another folder…** for any folder (`~/Work/shop`), or **From GitHub…** to clone a repository first.
 3. On the **New** tab, under **Where**, keep the project's folder, or choose one of its worktrees or make a new one.
 4. Under **What**, all optional:

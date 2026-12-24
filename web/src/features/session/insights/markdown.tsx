@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
@@ -65,21 +65,39 @@ const components: Components = {
 
 /**
  * A session's own words as Markdown: GitHub's flavour, sanitised, with no raw
- * HTML. Loaded on its own, the first time a report or a plan is read.
+ * HTML. Loaded on its own, the first time a report or a plan is read. `link` may draw a link that
+ * is not a web address (the guide's, to its other pages); null leaves it plain text.
  */
 export default function Markdown({
   text,
   className,
+  link,
 }: {
   text: string;
   className?: string;
+  link?: (href: string, children: ReactNode) => ReactNode;
 }): ReactNode {
+  const drawn = useMemo<Components>(
+    () =>
+      link
+        ? {
+            ...components,
+            a: ({ href, children }) =>
+              isHttpUrl(href) ? (
+                <OutLink url={href}>{children}</OutLink>
+              ) : (
+                (link(href ?? '', children) ?? <span>{children}</span>)
+              ),
+          }
+        : components,
+    [link],
+  );
   return (
     <div className={cn('prose-report', className)}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeSanitize]}
-        components={components}
+        components={drawn}
       >
         {text}
       </ReactMarkdown>

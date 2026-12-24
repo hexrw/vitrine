@@ -17,7 +17,7 @@ User-facing behaviour, commands and settings are in `README.md`. How the parts w
 | `web/src/` | The web app: `router.tsx`, `routes/`, `features/<area>/`, pure logic and its tests in `lib/`, `api/`, stock shadcn in `components/ui/`, tokens in `styles/app.css` |
 | `capture/` | Playwright under Node, for `vitrine shot` and `vitrine record` (`run.mjs`); what a recording draws in the page (`layer.mjs`) and its subtitle band (`band.mjs`) |
 | `skills/`, `instructions.md` | What Vitrine installs into its users' Claude Code. Development skills are in `.claude/skills/` |
-| `guide/` | The user guide: one task per page with front matter, in the pages' own words; read at run time by `src/core/guide.ts` for the helper's and the master's `search_guide` and `read_guide` (`src/server/guide-tools.ts`) and `vitrine guide` (`src/cli/guide.ts`); its rules in `guide/README.md`, kept true by `tests/guide.test.ts` |
+| `guide/` | The user guide: one task per page with front matter, in the pages' own words; read at run time by `src/core/guide.ts` for the helper's and the master's `search_guide` and `read_guide` (`src/server/guide-tools.ts`) `vitrine guide` (`src/cli/guide.ts`) and the Guide page (`src/server/guide-routes.ts`, `web/src/features/guide/`); its rules in `guide/README.md`, kept true by `tests/guide.test.ts` |
 | `tests/` | Server, command and daemon tests (`bun test`). `tests/e2e/`: Playwright specs, the seeded store, the e2e server |
 | `scripts/` | `pinned-bun` runs the Bun `package.json` pins; `build-bin` builds `dist/vitrine` with it; `render-icons.mjs` writes the favicon and app icons from the mark |
 | `design/logo/` | The logo's candidates and how to switch between them; not built |

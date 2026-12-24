@@ -156,12 +156,14 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   // What Keep this Mac awake does now: a device may read it, as it explains a Mac that cannot be
   // reached; only the Mac changes its settings (keepMacAwake, keepAwakeOnBattery, below).
   ['GET', '/api/settings/keep-awake'],
-  // Reads: usage, days, search, storage, icons, Skills, logins' list, the slot's configuration.
+  // Reads: usage, days, search, storage, the user guide, icons, Skills, logins' list, the slot's configuration.
   ['all', '/api/usage'],
   ['all', '/api/usage/*'],
   ['GET', '/api/days'],
   ['GET', '/api/search'],
   ['GET', '/api/storage'],
+  ['GET', '/api/guide'],
+  ['GET', '/api/guide/*'],
   ['all', '/api/icons'],
   ['all', '/api/icons/*'],
   ['GET', '/api/skills'],

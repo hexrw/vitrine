@@ -4,8 +4,8 @@
 // Undo; sessions it proposes are cards whose buttons open New session, or wake or stop one. The
 // conversation belongs to the server, so every tab shows the same one and a reload keeps it.
 import type { HelperCard, HelperMessage, HelperState } from '@shared/types';
-import { useRouter } from '@tanstack/react-router';
-import { ArrowUp, History, Square, X } from 'lucide-react';
+import { Link, useRouter } from '@tanstack/react-router';
+import { ArrowUp, BookOpen, History, Square, X } from 'lucide-react';
 import {
   type KeyboardEvent,
   lazy,
@@ -41,7 +41,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useNow } from '@/hooks/use-now';
 import { loadNewSessionDialog } from '@/lazy';
-import { HELPER } from '@/lib/glossary';
+import { COLUMN, HELPER } from '@/lib/glossary';
 import { HELPER_TEXT } from '@/lib/glossary-helper';
 import {
   applyEvent,
@@ -315,6 +315,12 @@ export function HelperPanel({
           onNew={() => void run(newHelperConversation)}
           onContinue={(id) => void run(() => continueHelper({ id }))}
         />
+        {/* The guide it answers from, to read by oneself. */}
+        <Button asChild variant="ghost" size="icon" className="size-8">
+          <Link to="/guide" search={{}} aria-label={COLUMN.guide} title={COLUMN.guide}>
+            <BookOpen aria-hidden="true" />
+          </Link>
+        </Button>
         <Button
           variant="ghost"
           size="icon"

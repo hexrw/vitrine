@@ -2094,6 +2094,7 @@ export type SidebarItem =
   | 'data'
   | 'storage'
   | 'trash'
+  | 'guide'
   | 'settings';
 export type BoardSortSetting = 'active' | 'evidence' | 'started';
 export type SessionsGroupSetting = 'project' | 'state' | 'ticket' | 'none';
@@ -10339,3 +10340,27 @@ export interface SavedPromptInput {
 
 /** A saved prompt changed (PATCH): any of its fields. */
 export type SavedPromptPatch = Partial<SavedPromptInput>;
+
+/** A page of the user guide in a list (docs/guide.md). Its id is its path: `remote/pair-a-device`. */
+export interface GuidePageRef {
+  id: string;
+  title: string;
+  summary: string;
+}
+
+/** GET /api/guide: every page, by section, in the guide's order. */
+export interface GuideResponse {
+  sections: { section: string; pages: GuidePageRef[] }[];
+}
+
+/** GET /api/guide/search?q=: the pages `vitrine guide` finds for the words, best first. */
+export interface GuideSearchResponse {
+  /** `heading`: the part of the page that matches best, or null. */
+  hits: (GuidePageRef & { heading: string | null })[];
+}
+
+/** GET /api/guide/page?id=: one page whole, its text as Markdown; 404 for an id the guide lacks. */
+export interface GuidePageResponse extends GuidePageRef {
+  section: string;
+  body: string;
+}

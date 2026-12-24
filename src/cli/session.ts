@@ -302,9 +302,9 @@ async function archiveCommand(input: Input, archived: boolean): Promise<void> {
     for (const id of ids) console.log(`brought back ${short(id)}`);
     return;
   }
-  if (input.flag('cancel')) return cancelSelf(db, input);
-  if (input.flag('status')) return statusSelf(db, input);
   const rows = refs.map((ref) => resolveRow(db, ref));
+  if (input.flag('cancel')) return cancelSelf(db, input, rows);
+  if (input.flag('status')) return statusSelf(db, input, rows);
   const others = rows.filter((row) => !isOwn(row));
   if (others.length === 0) return askForSelf(db, input, 'archive');
   // --why never archives another session: the allow rule for it (src/hooks/settings.ts) lets a
@@ -325,12 +325,22 @@ async function archiveCommand(input: Input, archived: boolean): Promise<void> {
   for (const id of ids) console.log(`archived ${short(id)}`);
 }
 
-/** The session that runs it goes to sleep once its turn has ended (self-control.ts). */
+/**
+ * The session that runs it goes to sleep once its turn has ended (self-control.ts). An id is only
+ * for the owner's --status and --cancel.
+ */
 function sleepCommand(input: Input): void {
   const db = open();
-  if (input.flag('cancel')) cancelSelf(db, input);
-  else if (input.flag('status')) statusSelf(db, input);
-  else askForSelf(db, input, 'sleep');
+  const ref = input.str('id');
+  const named = ref ? [resolveRow(db, ref)] : [];
+  if (input.flag('cancel')) cancelSelf(db, input, named);
+  else if (input.flag('status')) statusSelf(db, input, named);
+  else if (ref) {
+    die(
+      'an id goes with --status or --cancel only; to put another session to sleep: ' +
+        `vitrine session stop ${ref}`,
+    );
+  } else askForSelf(db, input, 'sleep');
 }
 
 // --------------------------------------------------------------------- new
@@ -1312,13 +1322,27 @@ export const SESSION: CommandSpec[] = [
         'When a new prompt comes before that, the session is not put to sleep and the request is ' +
         'dropped: the newer word wins.',
       'Another session: vitrine session stop ID. The setting sessionSelfControl turns it off.',
+      'The owner, at a shell outside any session, gives --status or --cancel the id of the session ' +
+        'it is about, whichever of sleep and archive it scheduled. Inside a session both are about ' +
+        'that session.',
       'Exit status: 0 scheduled, 2 the setting is off, 3 not a session Vitrine runs, 1 anything else.',
+    ],
+    args: [
+      {
+        name: 'id',
+        count: '?',
+        help: "with --status or --cancel, outside a session: the session's id (or its first characters)",
+      },
     ],
     options: [
       { name: 'why', type: 'string', metavar: 'TEXT', help: 'one line on why (optional)' },
       ...SELF_FLAGS,
     ],
-    examples: ['vitrine session sleep', 'vitrine session sleep --cancel'],
+    examples: [
+      'vitrine session sleep',
+      'vitrine session sleep --cancel',
+      'vitrine session sleep --status 3f2a',
+    ],
     run: sleepCommand,
   },
   {

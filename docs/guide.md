@@ -51,6 +51,12 @@ The writing rules (task first, numbered steps with the exact labels and where th
 
 `src/server/guide-tools.ts` declares `search_guide { query }` and `read_guide { id, heading? }` once (`guideTools`), read-only, with zod limits (a query of 200 characters, an id and a heading of 120). `helperTools` spreads them at its end, recording each call as a step of the answer (`Searched the guide for “…”: N pages`, `Read the guide: “…”`), and the master takes them by name through `GUIDE_TOOL_NAMES` in `SHARED_READ`, so they are offered in every kind of turn (the owner's, an event's, a check-in's). Either refuses with a `ToolRefusal` an id outside the index, a heading the page lacks, or an install without the guide.
 
+## The page
+
+**Guide** in the column's system pages (in the row or under More pages, by its width; on a phone in More), in the palette and in the helper's header opens `/guide`, in both modes. It lists the pages by section; its search box shows what `searchGuide` finds, each result with the part that matches best, which its link opens. A page is its Markdown in the chat's renderer: a relative link opens the page it names (`guideLink` in `web/src/lib/guide.ts`), a `#part` scrolls to the heading of that name, a web address opens outside as everywhere. The address holds the page, its part and the words searched for.
+
+`src/server/guide-routes.ts` answers `GET /api/guide`, `/api/guide/search?q=` and `/api/guide/page?id=`; a page is found by an id the index holds. A paired device may read all three. The page, its words (`glossary-guide.ts`) and the Markdown renderer load with the page only.
+
 ## The guidance in the prompts
 
 `guideGuidance('helper' | 'master')`, one line in each agent's `systemPrompt`, made once per process so the prompt stays byte-stable while it runs (a page changed later reaches the tools at once and the prompt at the next start):
