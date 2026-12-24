@@ -867,9 +867,9 @@ export const LIFECYCLE = {
   doneTitle: (name: string) => `Done with “${name}”?`,
   doneTitleMany: (n: number) => `Done with ${n} sessions?`,
   doneBody:
-    'Archiving takes it out of the list, the board and the counts, and puts it to sleep if it runs. Nothing is deleted: opening it again brings it back.',
+    'Archiving takes it out of the list, the board and the counts, and puts it to sleep if it runs. Nothing is deleted: Bring back, or a prompt sent to it, brings it back.',
   doneBodyMany:
-    'Archiving takes them out of the list, the board and the counts, and puts those that run to sleep. Nothing is deleted: opening one again brings it back.',
+    'Archiving takes them out of the list, the board and the counts, and puts those that run to sleep. Nothing is deleted: Bring back, or a prompt sent to one, brings it back.',
   doneChecking: 'Looking at what it leaves open',
   doneNothingOpen: 'Nothing is left open.',
   doneLeftOpen: 'Left open',

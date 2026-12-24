@@ -498,7 +498,7 @@ describe('the first kinds, each raised once by its event', () => {
     expect(kinds('archived')[0]).toMatchObject({
       title:
         'Archived 1 session nobody touched for 30 days and 1 session whose temporary folder is gone',
-      body: 'Untouched: docs.\nFolder gone: quiet.\nNothing is deleted: opening one brings it back.',
+      body: 'Untouched: docs.\nFolder gone: quiet.\nNothing is deleted: Bring back, or a prompt sent to one, brings it back.',
     });
     setSettings(db, { inboxMuted: [] });
     expect(
