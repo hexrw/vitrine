@@ -62,6 +62,7 @@ import { settingsQuery } from '@/api/queries';
 import { MenuEntries, RowMenu, type RowMenuControl } from '@/components/row-menu';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { sendNowPlan } from '@/lib/answers';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { LIFECYCLE } from '@/lib/glossary-terminal';
@@ -95,6 +96,7 @@ import { onMac } from '../shortcuts/keys-view';
 import { copyText } from './clipboard';
 import { toggleFit } from './phone-fit-store';
 import type { SessionListActions } from './session-list';
+import { type RowView, useRowFacts } from './use-row-facts';
 import { useChosenControls, useLastModel, useSdkControl } from './use-sdk-control';
 
 export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
@@ -396,11 +398,14 @@ function SingleEntries({
   ctx,
   run,
   bar,
+  about,
 }: {
   session: HostedSession;
   ctx: SessionMenuContext;
   run: (s: HostedSession, id: SessionAction | BarAction, arg?: string) => void;
   bar?: { selection: boolean; asShown: boolean };
+  /** What the row knows, said above the entries (RowEntries). */
+  about?: readonly string[];
 }) {
   const sendNow = useSendNow(session);
   const modes = useMode();
@@ -416,8 +421,28 @@ function SingleEntries({
       entries={entries}
       run={(id, arg) => run(session, id, arg)}
       icons={SESSION_ICONS}
+      about={about}
     />
   );
+}
+
+/**
+ * A row's entries. Under a finger, which has no hover and no focus to show the row's tooltip, what
+ * it says comes first.
+ */
+function RowEntries({
+  view,
+  ...entries
+}: {
+  session: HostedSession;
+  ctx: SessionMenuContext;
+  run: (s: HostedSession, id: SessionAction | BarAction, arg?: string) => void;
+  view: RowView;
+}) {
+  const { details } = useRowFacts(entries.session, view);
+  const phone = usePhoneLayout();
+  const finger = phone || (window.matchMedia?.('(pointer: coarse)').matches ?? false);
+  return <SingleEntries {...entries} about={finger ? details : undefined} />;
 }
 
 export interface SessionMenuProps {
@@ -436,6 +461,8 @@ export interface SessionMenuProps {
   startRename: (s: HostedSession) => void;
   /** The groups the rows can move to (lib/session-groups.ts); absent: none offered. */
   groupsFor?: (sessions: readonly HostedSession[]) => GroupChoices | undefined;
+  /** How the list shows a row, for what the row knows about its session. */
+  viewOf: (s: HostedSession) => RowView;
 }
 
 /**
@@ -454,6 +481,7 @@ export function SessionRowMenu({
   actions,
   startRename,
   groupsFor,
+  viewOf,
 }: SessionMenuProps) {
   const modes = useMode();
   const run = useSessionRunner(actions, startRename, 'row');
@@ -486,8 +514,9 @@ export function SessionRowMenu({
         }
         const open = s.id === selected;
         return (
-          <SingleEntries
+          <RowEntries
             session={s}
+            view={viewOf(s)}
             run={run}
             ctx={{
               daemon,

@@ -220,7 +220,7 @@ export function PhoneBar(): ReactNode {
             );
             const look = cn(
               'focus-visible:ring-inset flex h-full min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-none px-1 font-medium text-[0.6875rem] text-glass-ink-soft hover:bg-transparent',
-              current && 'text-primary',
+              current && 'text-link',
             );
             return (
               <li key={entry.place} className="min-w-0">

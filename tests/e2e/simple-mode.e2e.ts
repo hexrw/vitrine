@@ -7,6 +7,7 @@
 // simple whatever the setting, while a narrow desktop window follows it.
 import { type APIRequestContext, devices, expect, type Page, test } from '@playwright/test';
 import type { SettingsResponse } from '../../src/shared/types.ts';
+import { column } from './column.ts';
 import { SEEDED_SETTINGS } from './fixture.ts';
 
 /** The setting as a new install's store has it: no row, so its default, off. */
@@ -29,7 +30,6 @@ test.afterEach(async ({ request }) => {
   expect(res.ok()).toBe(true);
 });
 
-const column = (page: Page) => page.getByRole('navigation', { name: 'Vitrine', exact: true });
 const icon = (page: Page, name: string) => column(page).locator(`[data-column-icon="${name}"]`);
 
 /**
@@ -98,12 +98,15 @@ test('a new install opens simple: the column’s pages, and Everything offered n
   await page.goto('/settings');
   const main = page.getByRole('main');
   const group = (name: string) => main.getByRole('heading', { level: 2, name, exact: true });
+  await expect(group('Mode')).toBeVisible();
+  const index = page.getByRole('navigation', { name: 'Groups of settings' });
   for (const name of ['Mode', 'Appearance', 'Sessions', 'Inbox']) {
-    await expect(group(name)).toBeVisible();
+    await expect(index.getByRole('link', { name, exact: true })).toBeVisible();
   }
   for (const name of ['Terminal', 'Layout', 'Everything', 'Usage', 'Scheduling']) {
-    await expect(group(name)).toBeHidden();
+    await expect(index.getByRole('link', { name, exact: true })).toHaveCount(0);
   }
+  await index.getByRole('link', { name: 'Appearance', exact: true }).click();
   // How times and dates are written is a look, so a newcomer finds it too.
   const look = main.getByRole('region', { name: 'Appearance', exact: true });
   for (const label of ['Clock', 'Date format']) {
@@ -122,7 +125,7 @@ test('a hidden page opened by its address works, with one line and the switch', 
   await line.getByRole('button', { name: 'Turn on Advanced mode' }).click();
   await expect(line).toHaveCount(0);
   // Every page shows now, in this browser: the install's setting is unchanged.
-  await expect(icon(page, 'board')).toHaveCount(1);
+  await expect.poll(() => offered(page, 'board')).toBe(true);
   for (const name of HIDDEN_PAGES) expect(await offered(page, name), name).toBe(true);
   expect(await page.evaluate(() => localStorage.getItem('vitrine.mode'))).toBe('advanced');
   expect(await installSetting(page.request)).toBe(false);
@@ -136,7 +139,7 @@ test('the switch: the column’s foot for this browser, Settings for the install
   const toggle = column(page).locator('[data-mode-switch]');
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  await expect(icon(page, 'board')).toHaveCount(1);
+  await expect.poll(() => offered(page, 'board')).toBe(true);
   // Back again: the browser's choice matches the install's and is dropped.
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
@@ -152,9 +155,11 @@ test('the switch: the column’s foot for this browser, Settings for the install
   await saved;
   expect(await installSetting(page.request)).toBe(true);
   await page.reload();
-  await expect(icon(page, 'board')).toHaveCount(1);
+  await expect.poll(() => offered(page, 'board')).toBe(true);
   await expect(
-    page.getByRole('main').getByRole('heading', { level: 2, name: 'Terminal' }),
+    page
+      .getByRole('navigation', { name: 'Groups of settings' })
+      .getByRole('link', { name: 'Terminal', exact: true }),
   ).toBeVisible();
 });
 

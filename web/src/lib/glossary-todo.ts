@@ -34,6 +34,8 @@ export const EVERYTHING = 'Everything';
 export const NO_PROJECT = 'No project';
 export const NO_TICKET = 'No ticket';
 /** How the To do list is laid out: one list, or grouped. */
+/** The names of To do's filters: open or closed, then its Filters menu's two groups. */
+export const TODO_FILTER = { view: 'Open or closed', kind: 'Kind', group: 'Group' } as const;
 export const TODO_GROUP_LABEL = {
   none: 'Newest first',
   project: 'By project',

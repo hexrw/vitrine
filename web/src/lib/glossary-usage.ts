@@ -142,6 +142,8 @@ export const USAGE = {
       weeklyModel: (model: string) => `Weekly, ${model}`,
     },
     used: (pct: number) => `${pct}% used`,
+    // One account's weekly share in one line, while its windows are folded.
+    line: (label: string, pct: number) => `${label}: ${pct}% used`,
     resetsIn: (left: string, at: string) => `resets in ${left} (${at})`,
     resetPassed: 'has reset since it was read',
     underMinute: 'under a minute',

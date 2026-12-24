@@ -165,7 +165,11 @@ export function TrashPage() {
         {data
           ? `Removed items stay here ${data.retentionDays} days, then they and their files are deleted for good.`
           : 'Removed items stay here for a while before they are deleted for good.'}{' '}
-        <Link to="/settings" className="no-underline hover:underline">
+        <Link
+          to="/settings"
+          search={{ group: 'retention' }}
+          className="no-underline hover:underline"
+        >
           Change how long
         </Link>
       </p>

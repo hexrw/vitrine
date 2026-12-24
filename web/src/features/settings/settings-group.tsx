@@ -108,9 +108,9 @@ export function Row({
 }
 
 /**
- * A group of settings: its name and what it is about on the left on a wide screen (with
- * `aside` under them: a preview, a way to reset the group), the settings on a panel beside it;
- * stacked on a narrow one.
+ * A group of settings: its name and what it is about (with `aside` beside them: a preview, a way
+ * to reset the group; under them on a narrow screen), then the settings on a panel of the page's
+ * whole width.
  */
 export function Group({
   title,
@@ -136,20 +136,20 @@ export function Group({
       aria-labelledby={id}
       hidden={hidden}
       data-group={anchor}
-      className="mt-8 grid scroll-mt-32 gap-x-10 gap-y-2 first:mt-0 lg:mt-10 lg:grid-cols-[minmax(12rem,17rem)_minmax(0,1fr)] xl:scroll-mt-20"
+      className="grid scroll-mt-32 grid-cols-[minmax(0,1fr)] gap-3 xl:scroll-mt-20"
     >
-      <div className="grid content-start gap-3 px-1 lg:pt-3">
-        <div>
+      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+        <div className="min-w-0 max-w-[70ch] flex-[1_1_18rem] lg:flex-[1_1_12rem]">
           <h2
             id={id}
             tabIndex={-1}
-            className="w-fit type-section outline-none focus-visible:rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="w-fit scroll-mt-32 type-section outline-none xl:scroll-mt-20 focus-visible:rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {title}
           </h2>
           {description && <p className="mt-1 text-muted-foreground text-sm">{description}</p>}
         </div>
-        {aside}
+        {aside && <div className="grid gap-3 empty:hidden">{aside}</div>}
       </div>
       <div className="card min-w-0 divide-y overflow-hidden">{children}</div>
     </section>

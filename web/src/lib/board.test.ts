@@ -440,7 +440,7 @@ describe('board sections', () => {
     expect(boardSections(quiet, {}).map((s) => s.id)).toEqual(['busy', 'idle', 'ended']);
   });
 
-  test('open or closed as the owner chose, except Needs you, which always shows', () => {
+  test('open or closed as the owner chose, except Asking now, which always shows', () => {
     const sections = boardSections(entries, { pinned: 'closed', busy: 'closed', idle: 'open' });
     expect(sections.map((s) => [s.id, s.state, s.collapsible])).toEqual([
       ['pinned', 'closed', true],

@@ -516,7 +516,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     description: 'The Sessions list’s order in a browser that has not chosen its own.',
     default: 'attention',
     options: [
-      { value: 'attention', label: 'Needs you first' },
+      { value: 'attention', label: 'Asking first' },
       { value: 'active', label: 'Latest activity' },
       { value: 'cache', label: 'Cache: soonest to expire' },
       { value: 'name', label: 'Name' },

@@ -117,9 +117,14 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     await expect(page.getByText('Answer the review')).toBeVisible();
     const wide = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(wide).toBeLessThanOrEqual(390);
-    await expect(
-      page.locator(`[data-reminder="${linked?.reminderId}"]`).getByRole('button', { name: 'Done' }),
-    ).toBeVisible();
+    const coming = page.locator(`[data-reminder="${linked?.reminderId}"]`);
+    await expect(coming.getByRole('button', { name: 'Snooze' })).toBeVisible();
+    // Done weighs on a row only once it is due; before that it is in the row's menu with the rest.
+    await expect(coming.getByRole('button', { name: 'Done' })).toHaveCount(0);
+    await coming.getByRole('button', { name: /: more$/ }).click();
+    for (const name of [/^Done/, /^Open/, /^Edit/, /^Cancel the reminder/]) {
+      await expect(page.getByRole('menuitem', { name })).toBeVisible();
+    }
   } finally {
     writeFileSync(skew, '0');
     if (remindedOf) {

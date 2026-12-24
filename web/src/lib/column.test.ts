@@ -12,6 +12,7 @@ import {
   listView,
   nextTheme,
   topRow,
+  wordRow,
 } from './column';
 import { sidebarLayout } from './sidebar';
 
@@ -133,6 +134,64 @@ describe('the icon row', () => {
       more: ['sessions', 'skills', 'days', 'projects', 'usage'],
     });
     expect(footRow(SYSTEM, 5, 276, 28, 2)).toEqual({ shown: SYSTEM, more: [] });
+  });
+
+  // What a word adds to its icon at 12 px, with the gap before it.
+  const WORDS = { sessions: 54, todo: 36, inbox: 36, search: 43 };
+  const usual = () => columnIcons(sidebarLayout(undefined, undefined).main);
+
+  test('at 1440 px the four main pages have their word, in the owner’s order, one more icon, then More', () => {
+    const icons = usual();
+    const row = wordRow(icons, WORDS, 356, 28, 2);
+    expect(row.shown).toEqual(['board', 'inbox', 'todo', 'sessions', 'search']);
+    expect(row.worded).toEqual(['sessions', 'todo', 'inbox', 'search']);
+    expect(row.more).toEqual(icons.filter((page) => !row.shown.includes(page)));
+  });
+
+  test('a wider column gives what is left to the next icons, each in its place', () => {
+    const row = wordRow(usual(), WORDS, 412, 28, 2);
+    expect(row.worded).toHaveLength(4);
+    expect(row.shown).toEqual([
+      'board',
+      'inbox',
+      'todo',
+      'calendar',
+      'routines',
+      'sessions',
+      'search',
+    ]);
+  });
+
+  test('narrower, the words go one by one, Search’s first; the main pages stay', () => {
+    const at = (width: number) => wordRow(usual(), WORDS, width, 28, 2);
+    expect(at(276).worded).toEqual(['sessions', 'todo', 'inbox']);
+    expect(at(230).worded).toEqual(['sessions']);
+    for (const width of [276, 230]) {
+      expect(at(width).shown).toEqual(['inbox', 'todo', 'sessions', 'search']);
+    }
+    // No word fits: the row of icons, as before.
+    expect(at(148)).toEqual({ ...topRow(usual(), 148, 28, 2), worded: [] });
+  });
+
+  test('what it shows never takes more than the row', () => {
+    for (let width = 180; width <= 700; width++) {
+      const row = wordRow(usual(), WORDS, width, 28, 2);
+      const items = row.shown.length + (row.more.length > 0 ? 1 : 0);
+      const words = row.worded.reduce((sum, page) => sum + (WORDS[page as 'todo'] ?? 0), 0);
+      expect(items * 30 - 2 + words, String(width)).toBeLessThanOrEqual(width);
+      expect([...row.shown, ...row.more].sort()).toEqual([...usual()].sort());
+    }
+  });
+
+  test('the simple mode’s few pages need no More; a hidden main page has no word', () => {
+    const few = columnIcons(['inbox', 'todo', 'sessions', 'usage']);
+    expect(wordRow(few, WORDS, 356, 28, 2)).toMatchObject({ shown: few, more: [] });
+    expect(wordRow(columnIcons(['todo', 'days']), WORDS, 356, 28, 2).worded).toEqual([
+      'todo',
+      'search',
+    ]);
+    // Not measured yet: icons alone.
+    expect(wordRow(few, null, 356, 28, 2)).toEqual({ shown: few, more: [], worded: [] });
   });
 
   test('the foot keeps its buttons and gives the system pages what is left', () => {

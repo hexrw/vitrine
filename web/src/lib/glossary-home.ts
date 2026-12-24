@@ -23,13 +23,23 @@ export const HOME = {
   },
   /** How a session stopped with an error, after those words. */
   exit: (code: number | null) => (code === null ? 'by a signal' : `code ${code}`),
-  /** A line's one action: its card opens under it, or its session. */
+  /**
+   * A line's one action. What unfolds under the line says what for (its answer box, an action
+   * item's text and buttons) and Hide folds it; Open always goes to the session.
+   */
   answer: 'Answer',
+  details: 'Details',
+  hide: 'Hide',
   open: 'Open',
-  close: 'Close',
   /** The action, named for a screen reader: "Answer: Keep the old endpoint?". */
   actionOn: (action: string, what: string) => `${action}: ${what}`,
   nothingWaits: 'Nothing waits on you.',
+  /** A list's sessions past the first few. */
+  showAll: (n: number) => `Show all (${n})`,
+  showFewer: 'Show fewer',
+  /** Beside it: what works now, and what stopped or came due without asking anything. */
+  workingNow: 'Working now',
+  stoppedOrDue: 'Stopped or due',
   /** The sentence's parts, each left out when its count is zero. */
   needs: (n: number) => `${n} ${n === 1 ? 'needs' : 'need'} you.`,
   working: (n: number) => `${n} working.`,
@@ -41,10 +51,11 @@ export const HOME = {
   /** Every count zero. */
   quiet: 'Nothing needs you, nothing is working and nothing is new since you last looked.',
   openTodo: 'Open To do',
-  /** The wall's heading, its count and the way to everything else. */
-  newSince: 'New since you last looked',
-  wallCount: (n: number, sessions: number) =>
+  /** How many and from how many sessions, beside a heading. */
+  countFrom: (n: number, sessions: number) =>
     `${n} from ${sessions} ${sessions === 1 ? 'session' : 'sessions'}`,
+  /** The wall's heading, its one line when empty and the way to everything else. */
+  newSince: 'New since you last looked',
   wallEmpty: 'Nothing new since you last looked.',
   everything: 'Everything they produced',
   /** Moves the since-mark to now: the wall empties. */

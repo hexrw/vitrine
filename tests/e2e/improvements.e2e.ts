@@ -12,6 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type { ProjectsResponse } from '../../src/shared/types.ts';
+import { choosePage } from './column.ts';
 import { BATCH, BATCH_EDITED, BATCH_TODO, SESSIONS, SUGGESTIONS } from './fixture.ts';
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
@@ -21,7 +22,6 @@ const showEntry = (page: Page, name: string) =>
     .getByRole('tab', { name: new RegExp(`^${name}`) })
     .click();
 
-const column = (page: Page) => page.getByRole('navigation', { name: 'Vitrine', exact: true });
 const rows = (page: Page) => page.getByRole('main').locator('li[data-suggestion]');
 const row = (page: Page, text: string) => rows(page).filter({ hasText: text });
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
@@ -33,7 +33,7 @@ test('Improvements: the entry, the tabs’ counts, a filter and the search, deta
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/everything');
-  await column(page).getByRole('link', { name: 'Improvements', exact: true }).click();
+  await choosePage(page, 'Improvements');
   await expect(page).toHaveURL(/\/improvements$/);
   await expect(page.getByRole('heading', { name: 'Improvements', level: 1 })).toBeVisible();
 

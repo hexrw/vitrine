@@ -8,7 +8,7 @@ import { useNow } from '@/hooks/use-now';
 import { STATUS_LABEL } from '@/lib/board';
 import { isHttpUrl } from '@/lib/files';
 import { ago, stamp } from '@/lib/format';
-import { ARCHIVED, NEEDS_YOU } from '@/lib/glossary';
+import { ARCHIVED, ASKING } from '@/lib/glossary';
 import { lastActive } from '@/lib/names';
 import { cn } from '@/lib/utils';
 
@@ -38,7 +38,7 @@ export function SessionFacts({
       {waiting ? (
         <Badge variant="waiting" className="gap-1.5 whitespace-normal text-left">
           <StatusDot status="waiting" className="size-2" />
-          {session.waitingFor ? `${NEEDS_YOU}: ${session.waitingFor}` : STATUS_LABEL.waiting}
+          {session.waitingFor ? `${ASKING}: ${session.waitingFor}` : STATUS_LABEL.waiting}
         </Badge>
       ) : (
         <span className="inline-flex items-center gap-1.5 font-medium text-foreground">

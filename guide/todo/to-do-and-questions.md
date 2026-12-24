@@ -6,7 +6,7 @@ order: 510
 keywords: [to do, todo, questions, answer question, action items, tasks for me, waiting on me, what needs me, needs you, drafts, reminder due, open items]
 ---
 
-The **To do** page (G I, the count beside it in the sidebar: questions, action items and sessions waiting for your check) lists what sessions wait on you for, newest change first, grouped by project or ticket.
+The **To do** page (G I, the count beside it in the sidebar: what Claude Code asks now, questions, action items and sessions waiting for your check) lists what sessions wait on you for, newest change first. **Filters** shows one **Kind**, or groups them **By project** or **By ticket**, and counts what is on.
 
 ## What it lists
 
@@ -14,7 +14,7 @@ The **To do** page (G I, the count beside it in the sidebar: questions, action i
 - **Action items**: things to do outside the conversation, such as **Post a comment**, **Send a message**, **Review or approve**, **Provide something** or something **By hand**. Each shows the exact text to use with a copy button, where it goes as a link, its session and its age.
 - **Claude Code asks**: dialogs and permission prompts a session waits on.
 - Reminders that came due ([Reminders](../scheduling/reminders.md)).
-- Sessions reported done that you have not checked: **Waiting for your check**.
+- Sessions reported done that you have not checked: **Waiting for your check**, one line above the items; press it to list them.
 
 ## Answer a question
 

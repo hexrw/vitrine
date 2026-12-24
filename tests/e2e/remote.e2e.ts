@@ -236,8 +236,12 @@ test('A paired computer has the desk’s layout, in the simple mode, without wha
   const line = page.locator('[data-hidden-page]');
   await expect(line).toContainText('A paired device always shows the simple view.');
   await expect(line.getByRole('button')).toHaveCount(0);
-  // Settings shows this device where the Mac has the switch and the pairing.
+  // Settings, under Remote access, shows this device where the Mac has the switch and the pairing.
   await page.goto(`${DEVICE_ORIGIN}/settings`);
+  await page
+    .getByRole('navigation', { name: 'Groups of settings' })
+    .getByRole('link', { name: 'Remote access' })
+    .click();
   await expect(page.getByText('This device is paired with the Mac.')).toBeVisible();
 });
 

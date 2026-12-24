@@ -153,7 +153,7 @@ export function BoardToolbar({
             aria-label="Find a session"
             placeholder="Find a session"
             aria-keyshortcuts="/"
-            className="rounded-full border-transparent bg-fill pl-10 focus-visible:bg-card"
+            className="h-8 rounded-full border-transparent bg-fill pl-10 focus-visible:bg-card"
             value={text}
             onChange={(event) => {
               setText(event.target.value);
@@ -169,7 +169,7 @@ export function BoardToolbar({
         <Toggle
           pressed={search.evidence ?? false}
           onPressedChange={(pressed) => onChange({ evidence: pressed })}
-          className="chip bg-fill px-3.5"
+          className="chip h-7 bg-fill px-3"
         >
           <Images aria-hidden="true" />
           With something to show
@@ -177,7 +177,7 @@ export function BoardToolbar({
         <Toggle
           pressed={search.unread ?? false}
           onPressedChange={(pressed) => onChange({ unread: pressed })}
-          className="chip bg-fill px-3.5"
+          className="chip h-7 bg-fill px-3"
         >
           <CircleDot aria-hidden="true" />
           Unread
@@ -187,7 +187,7 @@ export function BoardToolbar({
           <Toggle
             pressed={search.check ?? false}
             onPressedChange={(pressed) => onChange({ check: pressed })}
-            className="chip bg-fill px-3.5"
+            className="chip h-7 bg-fill px-3"
           >
             <CircleCheck aria-hidden="true" />
             {WAITING_FOR_CHECK}
@@ -198,7 +198,7 @@ export function BoardToolbar({
           <Toggle
             pressed={search.hidden ?? false}
             onPressedChange={(pressed) => onChange({ hidden: pressed })}
-            className="chip bg-fill px-3.5"
+            className="chip h-7 bg-fill px-3"
           >
             <Archive aria-hidden="true" />
             Archived
