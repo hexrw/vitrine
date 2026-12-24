@@ -805,6 +805,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     description:
       'They do it when you tell them to (“wrap up and archive”, “go to sleep when you are done”), once their turn has ended. A prompt you send first cancels it; Bring back brings an archived one back. Off: only you do.',
     default: true,
+    session: 'never',
   },
 
   // ------------------------------------------------------------------- retention
@@ -1592,6 +1593,8 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       { value: 'monday', label: 'Monday' },
       { value: 'sunday', label: 'Sunday' },
     ],
+    // As the whole Scheduling group (docs/scheduling.md): `vitrine settings` refuses it there.
+    session: 'never',
   },
   // ------------------------------------------- the task-type classifier (src/core/classify.ts)
   classifier: {

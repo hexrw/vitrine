@@ -1,25 +1,31 @@
 // What only the owner does with a session, whoever holds the terminal token (docs/sessions.md,
-// "What a session is refused"): Ask, Branch, Rewind to here, Restore files, a running session's
-// permission mode and model, and the owner's unsent text. The command refuses these inside a
+// "What a session is refused"): Ask and what was asked, Branch, Rewind to here, Restore files, a
+// running session's permission mode and model, the owner's unsent text, and the answers to what
+// sessions ask: a permission prompt, a question, a plan, and accepting prompts by themselves. The command refuses these inside a
 // session by its environment; a command there can fetch the token and call the routes instead, so
 // the routes trace the caller to its process, as remote access's do (remote/own-page.ts).
 //
 // It closes Vitrine's own door to an agent led astray by what it read. It is no wall: a process
 // that left its session passes, and so does whatever cannot be told, so that the owner is never
-// locked out. A paired device is no process here and meets its own rules (mac-only.ts).
+// locked out. A paired device is no process here and meets its own rules (mac-only.ts). Claude
+// Code's hooks come by routes of their own, with the hook secret (chat-routes.ts); the helper and
+// the master act inside this server, by no route.
 import type { Hono } from 'hono';
 import { type FindSession, type PeerAddress, sessionByProcess } from '../core/vault/caller.ts';
+import { ANSWERS_PATH, DIALOGS_PATH } from './answer-routes.ts';
 import { KEPT_DRAFT_PATH } from './follow-routes.ts';
 import { callerOf } from './gate.ts';
+import { MASTER_PREFIX } from './master/routes.ts';
 import { madeBySession } from './remote/own-page.ts';
 
 const HOSTED = '/api/hosted-sessions/:id';
+const REQUESTS = '/api/hosted-sessions/chat/requests/:request';
 
 const refusal = (what: string, instead: string) =>
   `A Claude Code session asked for this. Only the owner ${what}: ${instead}.`;
 
 export const NO_SESSION_ASKS = refusal(
-  'asks a session this way or stops it',
+  'asks a session this way, stops it or reads what was asked',
   'ask them to, with Ask in its menu, or with vitrine session ask in their own terminal',
 );
 export const NO_SESSION_BRANCHES = refusal(
@@ -39,21 +45,41 @@ export const NO_SESSION_DRAFTS = refusal(
   'to send that session something, use vitrine session prompt',
 );
 
+export const NO_SESSION_ANSWERS = refusal(
+  'answers a permission prompt, a question or a plan here',
+  'it waits for them in the chat and in To do; what they told you in the chat is recorded with vitrine human "<their words>" --asked --re q1',
+);
+export const NO_SESSION_ACCEPTS = refusal(
+  'switches accepting a session’s prompts by itself',
+  'ask them to, in the session’s menu',
+);
+
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** The routes, and what a session is told. */
-export const OWNER_DOES: readonly (readonly ['GET' | 'POST' | 'PUT', string, string])[] = [
+export const OWNER_DOES: readonly (readonly [Method, string, string])[] = [
   ['POST', `${HOSTED}/ask`, NO_SESSION_ASKS],
   ['POST', `${HOSTED}/ask/stop`, NO_SESSION_ASKS],
+  ['GET', `${HOSTED}/asks`, NO_SESSION_ASKS],
   ['POST', `${HOSTED}/branch`, NO_SESSION_BRANCHES],
   ['POST', `${HOSTED}/rewind`, NO_SESSION_REWINDS],
   ['POST', `${HOSTED}/restore-files`, NO_SESSION_REWINDS],
   ['POST', `${HOSTED}/sdk/control`, NO_SESSION_CONTROLS],
   ['GET', KEPT_DRAFT_PATH, NO_SESSION_DRAFTS],
   ['PUT', KEPT_DRAFT_PATH, NO_SESSION_DRAFTS],
+  // A held request's card, a question on record, Claude Code's own dialog, the master's card.
+  ['POST', REQUESTS, NO_SESSION_ANSWERS],
+  ['POST', ANSWERS_PATH, NO_SESSION_ANSWERS],
+  ['PATCH', `${ANSWERS_PATH}/:question`, NO_SESSION_ANSWERS],
+  ['POST', `${ANSWERS_PATH}/:question/send`, NO_SESSION_ANSWERS],
+  ['DELETE', `${ANSWERS_PATH}/:question`, NO_SESSION_ANSWERS],
+  ['POST', `${DIALOGS_PATH}/:session`, NO_SESSION_ANSWERS],
+  ['POST', `${MASTER_PREFIX}/cards/:id`, NO_SESSION_ANSWERS],
+  ['PUT', `${HOSTED}/auto-accept`, NO_SESSION_ACCEPTS],
 ];
 
 /**
- * How long a connection that was no session's is not traced again: the page saves a draft each
- * second as the owner types, over one connection, and each trace starts lsof and ps.
+ * How long a connection that was no session's is not traced again: the page saves a draft, or
+ * reads a running ask, each second over one connection, and each trace starts lsof and ps.
  */
 export const KNOWN_MS = 60_000;
 const KNOWN_MAX = 200;

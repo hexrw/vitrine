@@ -22,11 +22,13 @@ import { open } from '../src/core/db.ts';
 import { createHosted, deleteHosted, updateHosted } from '../src/core/hosted.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
 import { setSettings } from '../src/core/settings.ts';
+import type { ProcessSession } from '../src/core/vault/caller.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { HOOK_HEADER, hookSecret } from '../src/hooks/chat-hooks.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { takeDraft } from '../src/server/chat-routes.ts';
+import { NO_SESSION_ANSWERS } from '../src/server/owner-only.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import type {
   ChatAttachment,
@@ -54,6 +56,8 @@ const db = open();
 const live = new ChatLive();
 let server: Bun.Server<BridgeSocket>;
 let bridge: TerminalBridge;
+/** The Claude Code session a request is found below; null: the owner's. */
+let above: ProcessSession | null = null;
 let base = '';
 let secret = '';
 
@@ -67,6 +71,7 @@ beforeAll(() => {
     host: '127.0.0.1',
     boardToken: () => undefined,
     chat: live,
+    vaultFindSession: async () => above,
   });
   server = Bun.serve({
     hostname: '127.0.0.1',
@@ -287,6 +292,26 @@ describe('a held PermissionRequest', () => {
     expect((await answer({})).status).toBe(403);
     expect((await answer({ 'X-Vitrine-Token': 'nope' })).status).toBe(403);
     expect(live.state(SID).request?.id).toBe(request.id);
+    // The session itself, which can fetch the token: its prompt still waits for the owner.
+    above = { sessionId: SID, cwd: CWD, pid: 2 };
+    try {
+      const path = `/api/hosted-sessions/chat/requests/${request.id}`;
+      const own = await bridge.fetch(
+        new Request(`${base}${path}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Vitrine-Token': terminalToken() },
+          body: JSON.stringify({ answer: { kind: 'allow' } }),
+        }),
+        {
+          requestIP: () => ({ address: '127.0.0.1', port: 50999 }),
+        } as unknown as Bun.Server<BridgeSocket>,
+      );
+      expect(own?.status).toBe(403);
+      expect(await own?.json()).toEqual({ error: NO_SESSION_ANSWERS });
+      expect(live.state(SID).request?.id).toBe(request.id);
+    } finally {
+      above = null;
+    }
     const ok = await answer({ 'X-Vitrine-Token': terminalToken() });
     expect(await ok.json()).toMatchObject({ outcome: 'answered', ended: { how: 'answered' } });
     const res = await asking;

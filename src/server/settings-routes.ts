@@ -19,7 +19,6 @@ import {
 } from '../core/settings.ts';
 import { type FindSession, sessionByProcess } from '../core/vault/caller.ts';
 import { followSettings } from '../hooks/follow-settings.ts';
-import { OWNER_MARKED } from '../shared/inbox-kinds.ts';
 import { SETTING_GROUPS, SETTINGS } from '../shared/settings-registry.ts';
 import type {
   KeepAwakeResponse,
@@ -28,7 +27,7 @@ import type {
   SettingsResponse,
 } from '../shared/types.ts';
 import { boardTokenHeld, type Caller, callerOf } from './gate.ts';
-import { MAC_ONLY_SETTINGS, macOnlyRoute } from './mac-only.ts';
+import { MAC_ONLY_SETTINGS, macOnlyRoute, sessionMayChange } from './mac-only.ts';
 import { madeBySession } from './remote/own-page.ts';
 import { refused } from './skill-routes.ts';
 
@@ -84,12 +83,14 @@ async function body(c: Context): Promise<unknown> {
   }
 }
 
-/** Who asks may not change it: a device a Mac-only setting, a session what tells the owner of it. */
+/** Who asks may not change it: a device a Mac-only setting, a session one that holds sessions. */
 class NotTheirs extends Error {}
 
-/** Why a session mutes no notice that tells the owner what sessions did by themselves. */
-export const NO_SESSION_MUTES =
-  'A Claude Code session asked for this. Only the owner mutes the notices of what a session sent to another and of prompts accepted by themselves: ask them to, in Settings, Inbox.';
+/** Why a session's request changes none of these settings; no names: every setting at once. */
+export const noSessionSets = (keys: readonly string[]): string =>
+  `A Claude Code session asked for this. Only the owner ${
+    keys.length > 0 ? `changes ${keys.join(', ')}` : 'puts every setting back at once'
+  }: ask them to, in Settings, or with vitrine settings in their own terminal.`;
 
 export function settingsRoutes(
   app: Hono,
@@ -111,15 +112,17 @@ export function settingsRoutes(
     });
   }
 
-  /** Why a session's request may not mute these kinds, or null; the walk runs for one that would. */
-  const muteRefused = async (
+  /**
+   * Why a session's request may not change these (null: every one), or null. The caller is traced
+   * only for a setting that holds sessions, so a change of looks costs no walk.
+   */
+  const sessionRefused = async (
     c: Context,
-    patch: { inboxMuted?: readonly string[] },
+    keys: readonly string[] | null,
   ): Promise<string | null> => {
-    const muted = new Set(getSettings(db).inboxMuted ?? []);
-    const more = (patch.inboxMuted ?? []).some((k) => OWNER_MARKED.includes(k) && !muted.has(k));
-    if (!more || callerOf(c).kind === 'device') return null;
-    return (await madeBySession(c, findSession)) ? NO_SESSION_MUTES : null;
+    const theirs = SETTINGS.filter((def) => keys?.includes(def.key) && !sessionMayChange(def));
+    if ((keys !== null && theirs.length === 0) || callerOf(c).kind === 'device') return null;
+    return (await madeBySession(c, findSession)) ? noSessionSets(theirs.map((d) => d.key)) : null;
   };
 
   /** Runs a change; bad input answers 400 with what the setting takes. */
@@ -160,7 +163,8 @@ export function settingsRoutes(
     change(c, async () => {
       const patch = parseSettingsPatch(await body(c));
       const no =
-        macOnlySettingsRefused(callerOf(c), Object.keys(patch)) ?? (await muteRefused(c, patch));
+        macOnlySettingsRefused(callerOf(c), Object.keys(patch)) ??
+        (await sessionRefused(c, Object.keys(patch)));
       if (no) throw new NotTheirs(no);
       return followed(() => setSettings(db, patch));
     }),
@@ -170,7 +174,9 @@ export function settingsRoutes(
     change(c, async () => {
       const keys = parseResetKeys(await body(c));
       // Every setting, when no keys are named: the Mac-only ones among them.
-      const no = macOnlySettingsRefused(callerOf(c), keys ?? [...MAC_ONLY_SETTINGS]);
+      const no =
+        macOnlySettingsRefused(callerOf(c), keys ?? [...MAC_ONLY_SETTINGS]) ??
+        (await sessionRefused(c, keys));
       if (no) throw new NotTheirs(no);
       return followed(() => resetSettings(db, keys));
     }),

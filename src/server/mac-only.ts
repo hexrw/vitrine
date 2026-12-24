@@ -12,7 +12,7 @@
 //
 // A rule is a method and a path as Hono registers it: `:name` is one segment, a trailing `/*`
 // anything below. 'writes' is every method but GET, HEAD and OPTIONS; 'all' is every method.
-import type { AppSettings } from '../shared/types.ts';
+import type { AppSettings, SettingDefinition } from '../shared/types.ts';
 
 type Methods = 'all' | 'writes' | 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** The UI's fallback route as registered: it answers for itself only, not for every route. */
@@ -301,6 +301,14 @@ export const DEVICE_MAY_SETTINGS: ReadonlyMap<keyof AppSettings, string> = new M
  * this machine goes here.
  */
 export const MAC_ONLY_TOOLS: ReadonlySet<string> = new Set<string>([]);
+
+/**
+ * Whether a request made below a Claude Code session may change a setting (settings-routes.ts), by
+ * the rule `vitrine settings` has inside one: not one the helper never changes, nor one marked
+ * `session: 'never'`, nor a Mac-only one.
+ */
+export const sessionMayChange = (def: SettingDefinition): boolean =>
+  def.helper !== 'never' && def.session !== 'never' && !MAC_ONLY_SETTINGS.has(def.key);
 
 const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 

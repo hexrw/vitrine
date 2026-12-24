@@ -1,17 +1,22 @@
-// What only the owner does with a session, by the routes (src/server/owner-only.ts): a request
-// made below a Claude Code session is refused in words on each; the owner at this Mac and a paired
-// device go through. The walk itself is tests/remote-own-page.test.ts's.
+// What only the owner does with a session, by the routes (src/server/owner-only.ts), and the
+// settings that hold sessions (settings-routes.ts): a request made below a Claude Code session is
+// refused in words on each; the owner at this Mac and a paired device go through. The walk itself is tests/remote-own-page.test.ts's.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { createHosted, updateHosted } from '../src/core/hosted.ts';
+import { getSettings } from '../src/core/settings.ts';
 import type { FindSession, ProcessSession } from '../src/core/vault/caller.ts';
 import { SDK_FEATURE } from '../src/daemon/protocol.ts';
+import { ChangeHub, createApp } from '../src/server/app.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
+import { MAC_ONLY_SETTINGS, macOnlyRoute, sessionMayChange } from '../src/server/mac-only.ts';
 import { KNOWN_MS, OWNER_DOES, rememberOwners } from '../src/server/owner-only.ts';
+import { noSessionSets } from '../src/server/settings-routes.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
+import { SETTINGS } from '../src/shared/settings-registry.ts';
 import { deviceRequest, LOOPBACK } from './device-request.ts';
 import { SdkDaemonFake } from './sdk-daemon-fake.ts';
 
@@ -23,13 +28,18 @@ const SESSION: ProcessSession = {
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-owner-only-')));
 const home = process.env.VITRINE_HOME;
+const claude = process.env.CLAUDE_CONFIG_DIR;
 process.env.VITRINE_HOME = join(root, 'data');
+process.env.CLAUDE_CONFIG_DIR = join(root, 'claude');
 const db = open();
 const TOKEN = 'owner-only-token';
 const daemon = new SdkDaemonFake(join(root, 'fake.sock'));
 const chat = new ChatLive();
 /** What each request's process is found below; null: no session. */
 let above: ProcessSession | null = null;
+
+const hub = new ChangeHub(1);
+const app = createApp({ db, hub, webRoot: join(root, 'web'), findSession: async () => above });
 
 /** The bridge, new for each test: a connection it found no session behind is remembered. */
 const makeBridge = () =>
@@ -62,6 +72,9 @@ afterAll(() => {
   daemon.stop();
   if (home === undefined) delete process.env.VITRINE_HOME;
   else process.env.VITRINE_HOME = home;
+  if (claude === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+  else process.env.CLAUDE_CONFIG_DIR = claude;
+  hub.close();
   db.sqlite.close();
   rmSync(root, { recursive: true, force: true });
 });
@@ -73,12 +86,14 @@ const BODIES: Record<string, unknown> = {
   'chat/kept-draft': { page: 'page-1', text: 'Not sent yet', files: [] },
 };
 const bodyOf = (path: string) => BODIES[path.replace('/api/hosted-sessions/:id/', '')] ?? {};
-const at = (path: string) => path.replace(':id', row.id);
+const at = (path: string) => path.replace(':id', row.id).replace(/:\w+/, 'none-1');
 
 async function answer(req: Request): Promise<{ status: number; error: string | null }> {
   const res = await bridge.fetch(req, LOOPBACK as unknown as Bun.Server<BridgeSocket>);
   if (!res) throw new Error('upgraded');
-  const said = (await res.json()) as { error?: string };
+  // A route this bridge has no part for (the master's) answers in plain text.
+  const text = await res.text();
+  const said = text.startsWith('{') ? (JSON.parse(text) as { error?: string }) : {};
   return { status: res.status, error: said.error ?? null };
 }
 
@@ -122,6 +137,8 @@ describe('the owner’s own acts on a session', () => {
     bridge = makeBridge();
     above = SESSION;
     for (const [method, path, why] of OWNER_DOES) {
+      // The gate refuses a device the Mac-only ones before any route.
+      if (macOnlyRoute(method, at(path))) continue;
       const said = await answer(
         deviceRequest(at(path), {
           method,
@@ -154,5 +171,70 @@ describe('the owner’s own acts on a session', () => {
     now += 1;
     expect(await remembered(page)).toEqual(SESSION);
     expect(asked).toBe(4);
+  });
+});
+
+describe('the settings that hold sessions', () => {
+  const ask = async (method: string, path: string, body: unknown) => {
+    const res = await app.request(
+      path,
+      { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+      LOOPBACK,
+    );
+    const said = (await res.json()) as { error?: string };
+    return { status: res.status, error: said.error ?? null };
+  };
+  const patch = (body: object) => ask('PATCH', '/api/settings', body);
+  const reset = (keys?: string[]) => ask('POST', '/api/settings/reset', keys ? { keys } : {});
+
+  test('a session changes none of them, by a change or a reset; the owner every one', async () => {
+    above = SESSION;
+    for (const def of SETTINGS) {
+      const { status, error } = await reset([def.key]);
+      const refused = sessionMayChange(def) ? null : noSessionSets([def.key]);
+      expect([def.key, status, error]).toEqual([def.key, refused ? 403 : 200, refused]);
+    }
+    expect(await patch({ theme: 'dark', autoAccept: 'everything', askSpendUsd: 50 })).toEqual({
+      status: 403,
+      error: noSessionSets(['autoAccept', 'askSpendUsd']),
+    });
+    // Refused whole: what it might change among them is not changed either.
+    expect(getSettings(db).theme).not.toBe('dark');
+    expect((await patch({ theme: 'dark' })).status).toBe(200);
+    expect(await reset()).toEqual({ status: 403, error: noSessionSets([]) });
+    above = null;
+    for (const def of SETTINGS)
+      expect([def.key, (await reset([def.key])).status]).toEqual([def.key, 200]);
+    expect((await patch({ autoAccept: 'edits', askSpendUsd: 2 })).status).toBe(200);
+    expect(getSettings(db).askSpendUsd).toBe(2);
+    expect((await reset()).status).toBe(200);
+  });
+
+  test('those named: what accepts prompts, spends, hides a notice or starts sessions', () => {
+    const may = new Set(SETTINGS.filter(sessionMayChange).map((def) => def.key));
+    for (const key of [
+      'autoAccept',
+      'autoAcceptWaitSeconds',
+      'inboxMuted',
+      'askSpendDayUsd',
+      'scheduledSpendDayUsd',
+      'wakePerDay',
+      'sessionSelfControl',
+      'startPermissionMode',
+      'mailboxes',
+    ] as const) {
+      expect([key, may.has(key)]).toEqual([key, false]);
+    }
+    for (const key of MAC_ONLY_SETTINGS) expect([key, may.has(key)]).toEqual([key, false]);
+    expect(may.has('theme')).toBe(true);
+  });
+
+  test('a paired device changes one no session may, when it is not the Mac’s alone', async () => {
+    above = SESSION;
+    const res = await app.fetch(
+      deviceRequest('/api/settings', { method: 'PATCH', body: { inboxMuted: ['note'] } }),
+      LOOPBACK,
+    );
+    expect(res.status).toBe(200);
   });
 });

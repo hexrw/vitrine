@@ -42,7 +42,7 @@ import {
   noteSchema,
 } from '../src/server/inbox-events.ts';
 import { NO_SESSION_MARKS } from '../src/server/inbox-routes.ts';
-import { NO_SESSION_MUTES } from '../src/server/settings-routes.ts';
+import { noSessionSets } from '../src/server/settings-routes.ts';
 import type {
   BoardResponse,
   InboxChangeResponse,
@@ -803,10 +803,8 @@ describe('the API', () => {
         }
         expect(await mute([kind])).toMatchObject({
           status: 403,
-          body: { error: NO_SESSION_MUTES },
+          body: { error: noSessionSets(['inboxMuted']) },
         });
-        // A kind that tells on nobody is muted as before.
-        expect((await mute(['note'])).status).toBe(200);
         markRead(db, [id], true, T0, true);
         expect((await asking('dismiss', { read: true })).body.changed).toBe(0);
         // Vitrine's own agents mark through the core: it leaves the notice alone.
