@@ -133,6 +133,22 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
       'true',
     );
 
+    // What Claude starts on comes first, with the focus; the ticket and the title are in Start
+    // options, closed.
+    const firstPrompt = dialog.getByRole('textbox', { name: 'First prompt' });
+    await expect(firstPrompt).toBeFocused();
+    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toHaveCount(0);
+    await expect(dialog.getByTestId('start-options-summary')).toContainText(/^No ticket · /);
+    const above = await firstPrompt.boundingBox();
+    const place = await dialog.getByRole('radio', { name: 'Folder' }).boundingBox();
+    expect(above?.y ?? 9999).toBeLessThan(place?.y ?? 0);
+    // Reached by the keyboard alone: from the fold, Enter opens it and Tab goes to the ticket.
+    await dialog.getByTestId('start-options').focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toBeFocused();
+
     // A new worktree, from the origin's default branch, for a ticket typed by its key: the key
     // names the worktree (in lower case) and the session.
     await dialog.getByRole('radio', { name: 'New worktree' }).click();
@@ -210,6 +226,7 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     // The ticket again: its worktree is chosen, and says so; the session running there is what
     // Enter opens (one session per ticket), and nothing new starts.
     const pickKio7 = async () => {
+      await dialog.getByTestId('start-options').click();
       await dialog.getByRole('combobox', { name: 'Ticket' }).focus();
       await page.keyboard.type('kio-7');
       // Known by now (its session ran in a worktree named after it), or taken as typed.
@@ -297,6 +314,7 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
       'aria-checked',
       'true',
     );
+    await dialog.getByTestId('start-options').click();
     await dialog.getByRole('combobox', { name: 'Ticket' }).click();
     await page.getByRole('option', { name: new RegExp(WORK_ITEMS.checkout.key) }).click();
     const named = `${WORK_ITEMS.checkout.key} ${WORK_ITEMS.checkout.title}`;
@@ -379,6 +397,8 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
       .getByRole('main')
       .getByRole('button', { name: 'New session', exact: true });
     await newHere.click();
+    // Opened on a ticket, the dialog shows it and stands on it, where Enter starts.
+    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toBeFocused();
     await expect(projectBox).toContainText('Choose a project');
     await expect(page).toHaveURL(new RegExp(`/w/${checkout.id}$`));
     await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toContainText(
@@ -687,6 +707,7 @@ test('the ticket field: GitHub and Jira searched as typed, chosen by mouse and b
   await page.goto(`/sessions?new&project=${shop.id}`);
   const dialog = page.getByRole('dialog', { name: 'New session' });
   await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('shop');
+  await dialog.getByTestId('start-options').click();
   const ticket = dialog.getByRole('combobox', { name: 'Ticket' });
   const title = dialog.getByRole('textbox', { name: 'Title' });
   const clear = dialog.getByRole('button', { name: 'Clear the ticket' });
@@ -847,7 +868,9 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
     const summary = dialog.getByTestId('start-options-summary');
     // Closed, one line of what applies: the defaults, Claude Code's own; no restart line.
-    await expect(summary).toHaveText('Permissions: Claude Code’s default · Effort: default');
+    await expect(summary).toHaveText(
+      'No ticket · Permissions: Claude Code’s default · Effort: default',
+    );
     await expect(dialog.getByTestId('start-options-note')).toHaveCount(0);
     await expect(dialog.getByRole('combobox', { name: 'Permissions' })).toHaveCount(0);
     await dialog.getByTestId('start-options').click();
