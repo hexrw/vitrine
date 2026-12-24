@@ -4,8 +4,8 @@
 // Undo; sessions it proposes are cards whose buttons open New session, or wake or stop one. The
 // conversation belongs to the server, so every tab shows the same one and a reload keeps it.
 import type { HelperCard, HelperMessage, HelperState } from '@shared/types';
-import { useRouter } from '@tanstack/react-router';
-import { ArrowUp, History, Square, X } from 'lucide-react';
+import { Link, useRouter } from '@tanstack/react-router';
+import { ArrowUp, BookOpen, History, Square, X } from 'lucide-react';
 import {
   type KeyboardEvent,
   lazy,
@@ -39,9 +39,11 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { VoiceButton } from '@/features/voice/voice-button';
 import { useNow } from '@/hooks/use-now';
 import { loadNewSessionDialog } from '@/lazy';
-import { HELPER } from '@/lib/glossary';
+import { enterMeans, escapes } from '@/lib/composing';
+import { COLUMN, HELPER } from '@/lib/glossary';
 import { HELPER_TEXT } from '@/lib/glossary-helper';
 import {
   applyEvent,
@@ -231,7 +233,7 @@ export function HelperPanel({
   };
 
   const onInputKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (enterMeans(event.nativeEvent) === 'send') {
       event.preventDefault();
       submit(text);
     } else if (event.key === 'ArrowUp' && text === '') {
@@ -245,7 +247,7 @@ export function HelperPanel({
   };
 
   const onPanelKey = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === 'Escape' && !event.defaultPrevented) {
+    if (escapes(event.nativeEvent) && !event.defaultPrevented) {
       event.preventDefault();
       // Esc stops an answer being written first; once nothing is, it closes the panel.
       if (state?.answering) stop();
@@ -315,6 +317,12 @@ export function HelperPanel({
           onNew={() => void run(newHelperConversation)}
           onContinue={(id) => void run(() => continueHelper({ id }))}
         />
+        {/* The guide it answers from, to read by oneself. */}
+        <Button asChild variant="ghost" size="icon" className="size-8">
+          <Link to="/guide" search={{}} aria-label={COLUMN.guide} title={COLUMN.guide}>
+            <BookOpen aria-hidden="true" />
+          </Link>
+        </Button>
         <Button
           variant="ghost"
           size="icon"
@@ -410,6 +418,7 @@ export function HelperPanel({
             onKeyDown={onInputKey}
             className="max-h-40 min-h-9 resize-none bg-card py-2"
           />
+          <VoiceButton field={input} text={text} className="size-9" />
           {answering ? (
             <Button
               size="icon"

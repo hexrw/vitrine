@@ -7,7 +7,9 @@
 // The caller is what the environment says, so this shows a session that was talked into steering
 // another one; it stops nothing, and a process that wants to hide can (another environment, the
 // daemon's socket, `session attach`). Of a prompt only a hash is kept, of keys only their names.
+import { readFileSync } from 'node:fs';
 import { and, asc, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import { withoutPasteMarks } from '../shared/chat.ts';
 import { keysWords } from '../shared/session-sends.ts';
 import { sessionTitle } from '../shared/session-title.ts';
 import type {
@@ -22,6 +24,7 @@ import { raiseQuietly } from './inbox.ts';
 import { sendHash } from './master-sends.ts';
 import * as t from './schema.ts';
 import { getSession } from './store.ts';
+import { lineOf } from './transcript.ts';
 
 type Env = Record<string, string | undefined>;
 type Target = Pick<HostedRow, 'id' | 'claudeSessionId' | 'title'>;
@@ -164,12 +167,21 @@ const sentTo = (db: Db, sessionId: string) => {
     : eq(t.sessionSends.sessionId, sessionId);
 };
 
-/** What sessions sent to this one, newest first, for its Activity; the owner's own are left out. */
+/**
+ * What sessions sent to this one, newest first, for its Activity; the owner's own are left out, as
+ * are those a branch carried over from its original (carrySends), which were sent to that one.
+ */
 export function sendsOf(db: Db, sessionId: string): SessionSendRecord[] {
   return db
     .select()
     .from(t.sessionSends)
-    .where(and(sentTo(db, sessionId), ne(t.sessionSends.sender, 'owner')))
+    .where(
+      and(
+        sentTo(db, sessionId),
+        ne(t.sessionSends.sender, 'owner'),
+        ne(t.sessionSends.hostedId, ''),
+      ),
+    )
     .orderBy(desc(t.sessionSends.createdAt), desc(t.sessionSends.id))
     .limit(LIST_MAX)
     .all()
@@ -258,6 +270,79 @@ export function withSenders(db: Db, sessionId: string, items: ChatItem[]): ChatI
     if (item.kind !== 'prompt' || !send || send.sender === 'owner') return item;
     return { ...item, sentBy: senderShown(db, send) };
   });
+}
+
+// --------------------------------------------------------------- a branch
+
+/** A transcript's lines that hold one of the marks, parsed; the file is read whole, once. */
+function* linesWith(path: string, marks: readonly string[]): Generator<Record<string, unknown>> {
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    if (!marks.some((mark) => line.includes(mark))) continue;
+    try {
+      const rec: unknown = JSON.parse(line);
+      if (rec !== null && typeof rec === 'object') yield rec as Record<string, unknown>;
+    } catch {
+      // a line being written, or none of Claude Code's
+    }
+  }
+}
+
+/** The prompts of a transcript as the chat's items name them, for matchSends. */
+function promptsIn(path: string): { id: string; at: number | null; text: string }[] {
+  const prompts: { id: string; at: number | null; text: string }[] = [];
+  for (const rec of linesWith(path, ['"type":"user"', '"queued_command"'])) {
+    const line = lineOf(rec);
+    if (!line || line.sidechain || typeof rec.uuid !== 'string') continue;
+    line.records.forEach((r, sub) => {
+      if (r.kind !== 'prompt') return;
+      prompts.push({ id: `${rec.uuid}:${sub}`, at: line.at, text: withoutPasteMarks(r.text) });
+    });
+  }
+  return prompts;
+}
+
+export interface CopiedConversation {
+  parentId: string;
+  parentPath: string;
+  copyId: string;
+  copyPath: string;
+}
+
+/**
+ * Gives a branch's copied prompts the senders they have in the original: the copy's messages have
+ * new ids, and nobody sent it anything, so without this a session's prompt would read as the
+ * owner's there. Which copied message is which is no guess: the Agent SDK writes the original's id
+ * on each copied line (`forkedFrom.messageUuid`), and what the copy leaves out has no line. The
+ * rows name no hosted session: they were sent to the original. Returns how many were carried.
+ */
+export function carrySends(db: Db, from: CopiedConversation): number {
+  const sends = db
+    .select()
+    .from(t.sessionSends)
+    .where(and(sentTo(db, from.parentId), ne(t.sessionSends.via, 'keys')))
+    .orderBy(asc(t.sessionSends.createdAt), asc(t.sessionSends.id))
+    .all();
+  if (!sends.some((s) => s.sender !== 'owner')) return 0;
+  // One the chat has not shown since it was sent has no item yet: it is found in the original.
+  const unread = sends.some((s) => s.itemId === null);
+  const found = matchSends(sends, unread ? promptsIn(from.parentPath) : []);
+  if (found.size === 0) return 0;
+  const copied = new Map<string, string>();
+  for (const rec of linesWith(from.copyPath, ['"forkedFrom"'])) {
+    const origin = rec.forkedFrom as { messageUuid?: unknown } | null | undefined;
+    if (typeof origin?.messageUuid === 'string' && typeof rec.uuid === 'string') {
+      copied.set(origin.messageUuid, rec.uuid);
+    }
+  }
+  const carried = [...found].flatMap(([itemId, send]) => {
+    const colon = itemId.lastIndexOf(':');
+    const uuid = copied.get(itemId.slice(0, colon));
+    if (send.sender === 'owner' || !uuid) return [];
+    const item = `${uuid}${itemId.slice(colon)}`;
+    return [{ ...send, id: newId(), hostedId: '', sessionId: from.copyId, itemId: item }];
+  });
+  if (carried.length > 0) db.insert(t.sessionSends).values(carried).run();
+  return carried.length;
 }
 
 // ---------------------------------------------------------------- the owner

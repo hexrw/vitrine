@@ -115,6 +115,51 @@ describe('asked for', () => {
   });
 });
 
+describe('the owner, at a shell outside any session', () => {
+  const shell = (args: string[]) =>
+    cli.run(args, { cwd: work, env: { CLAUDE_CODE_SESSION_ID: '', VITRINE_TERMINAL: '' } });
+
+  test('sees and takes back what a session scheduled, by its id or its first characters', async () => {
+    await run(['session', 'archive', '--why', 'Coupon form shipped']);
+    const status = await shell(['session', 'sleep', '--status', hostedId.slice(0, 8)]);
+    expect(status.out).toContain('archive: scheduled: done once its turn has ended');
+    expect(status.out).toContain('("Coupon form shipped")');
+    const cancel = await shell(['session', 'sleep', '--cancel', hostedId]);
+    expect(cancel.out).toContain('taken back: Shop stays (archive, asked at ');
+    expect(openSelfOf(db, SID)).toBeNull();
+    expect((await run(['session', 'sleep', '--status'])).out).toContain('cancelled by the owner');
+    expect((await shell(['session', 'sleep', '--cancel', hostedId])).out).toContain(
+      'nothing scheduled',
+    );
+    // Never ran a Claude session, so it asked for nothing.
+    expect((await shell(['session', 'sleep', '--status', otherId])).out).toContain(
+      'Other has not asked to sleep or to be archived',
+    );
+  });
+
+  test('names one; an id alone puts nothing to sleep', async () => {
+    const none = await shell(['session', 'sleep', '--status']);
+    expect(none.code).toBe(2);
+    expect(none.err).toContain('name the one it is about: vitrine session sleep --status ID');
+    const alone = await shell(['session', 'sleep', hostedId]);
+    expect(alone.code).toBe(2);
+    expect(alone.err).toContain(`vitrine session stop ${hostedId}`);
+  });
+
+  test('a session has its own only, its id given or not', async () => {
+    await run(['session', 'sleep']);
+    expect((await run(['session', 'sleep', '--status', hostedId])).out).toContain(
+      'sleep: scheduled',
+    );
+    for (const flag of ['--status', '--cancel']) {
+      const other = await run(['session', 'sleep', flag, otherId]);
+      expect(other.code).toBe(2);
+      expect(other.err).toContain('leave the id out');
+    }
+    expect(openSelfOf(db, SID)).not.toBeNull();
+  });
+});
+
 describe('refused, naming what clears it', () => {
   test('archive with no why', async () => {
     const r = await run(['session', 'archive']);

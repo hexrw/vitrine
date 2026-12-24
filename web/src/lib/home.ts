@@ -1,6 +1,6 @@
 // The Sessions page's home pane (features/terminal/home-pane.tsx), as plain logic: its one
-// sentence, what needs the owner in To do's order, the since-mark kept in this browser and the
-// wall of pictures and videos made after it (docs/web.md, "The home pane").
+// sentence, what needs the owner in To do's order, the since-mark (the server's, lib/read-marks.ts)
+// and the wall of pictures and videos made after it (docs/web.md, "The home pane").
 import type {
   Day,
   HostedSession,
@@ -22,8 +22,6 @@ import { stateWords, wakeUpsOf } from './wake-ups';
 
 const DAY = 86_400_000;
 
-/** Where this browser keeps the since-mark: the moment the owner last looked, in ms. */
-export const SEEN_KEY = 'vitrine.home.seen';
 /** How far back the wall looks at most, whatever the mark says. */
 export const WALL_DAYS = 7;
 /** Tiles the wall shows before Show more, and how many more each press adds. */
@@ -43,7 +41,7 @@ export interface HomeCounts {
 /**
  * "2 need you. 3 working. 9 new pictures since you last looked, at 08:40.": each part left out
  * when its count is zero, a quiet line when every one is. `at` is the mark as a clock time, null
- * when this browser never marked it (the wall then holds the last day).
+ * when the owner never marked it (the wall then holds the last day).
  */
 export function homeSentence(counts: HomeCounts, at: string | null): string {
   const parts = [
@@ -264,24 +262,6 @@ export const homeShows = (hosted: number | null, needs: number): boolean =>
   needs > 0 || hosted !== 0;
 
 // ---------------------------------------------------------------- the since-mark
-
-/** The stored mark, read: a moment no later than now; null when never set or unreadable. */
-export function parseSeen(raw: string | null, now: number): number | null {
-  if (!raw) return null;
-  const at = Number(raw);
-  return Number.isFinite(at) && at > 0 ? Math.min(at, now) : null;
-}
-
-/**
- * What moves the mark. Showing the pane (a first load, a reload, coming back) leaves it; leaving
- * the pane (a session opened, another page) and Mark all seen move it to now. It never goes back.
- */
-export type SeenEvent = 'show' | 'leave' | 'markAll';
-
-export function nextSeen(seen: number | null, event: SeenEvent, now: number): number | null {
-  if (event === 'show') return seen;
-  return Math.max(seen ?? 0, now);
-}
 
 /** Since when the wall shows what is new: the mark, else the last day; a week back at most. */
 export function sinceOf(seen: number | null, now: number): number {

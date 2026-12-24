@@ -11,8 +11,10 @@ import { ChangeRounds, ROUND_MS, STATUS_ROUND_MS } from '@/lib/change-rounds';
 import { isStale, isStatus, LIVE_KEYS, parseChange, refetchIn } from '@/lib/live';
 import { stayHidden } from '@/lib/reconnect';
 import { ApiError, ownWrites } from './client';
+import { draftsHeard } from './draft-news';
 import { after, eventStream } from './event-stream';
 import { holdStream } from './page-shown';
+import { marksHeard, sendOldMarks } from './read-marks';
 
 type Connection = 'connecting' | 'live' | 'lost';
 
@@ -135,6 +137,8 @@ export function useLiveUpdates(): void {
     const rounds = [round(STATUS_ROUND_MS, statuses), round(ROUND_MS, others)];
     const askAll = () => {
       for (const each of rounds) each.askNow();
+      // Another device may have written in an open session's box meanwhile.
+      draftsHeard(null);
     };
     /** The connection failed since the stream was last open. */
     let gap = false;
@@ -147,6 +151,11 @@ export function useLiveUpdates(): void {
         markStale(queryClient, anything);
         const own = ownWrites.recent();
         for (const each of rounds) each.changed(own);
+      },
+      // What another open page of the owner's read or wrote: no answer is asked again for it.
+      also: {
+        read: (event) => marksHeard(String(event.data)),
+        draft: (event) => draftsHeard(String(event.data)),
       },
       onOpen: (again) => {
         // After a gap, whatever happened in between is unknown: refresh. A page shown again while
@@ -161,6 +170,7 @@ export function useLiveUpdates(): void {
       },
     });
     stream.open();
+    sendOldMarks();
     const release = holdStream({
       close: () => stream.close(),
       // The refetch below asks for what was missed: the reopened stream's first open does not.

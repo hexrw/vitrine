@@ -24,7 +24,7 @@ Vitrine also puts a running session to sleep by itself when nobody touched it (t
 
 ## Tell a session to go to sleep
 
-Tell it so in the chat: "commit, then go to sleep". It finishes, and Vitrine puts it to sleep once its turn has ended; its questions stay open and its wake-ups still wake it. Until then its row says "Sleeps after this turn". To take it back, send it another prompt, or choose **Cancel going to sleep** in its menu or on its page. A session does this only when you tell it to; **Sessions may put themselves to sleep and archive themselves** (`sessionSelfControl`) turns it off.
+Tell it so in the chat: "commit, then go to sleep". It finishes, and Vitrine puts it to sleep once its turn has ended; its questions stay open and its wake-ups still wake it. Until then its row says "Sleeps after this turn". To take it back, send it another prompt, press **Cancel** beside those words, or choose **Cancel going to sleep** in its menu or on its page. A session does this only when you tell it to; **Sessions may put themselves to sleep and archive themselves** (`sessionSelfControl`) turns it off.
 
 ## After a restart
 

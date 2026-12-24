@@ -1786,6 +1786,14 @@ export interface AppSettings {
    * 'folded'.
    */
   chatHookNotes?: ChatHookNotes;
+  /**
+   * The microphone button in the boxes whose text goes to an agent: the system's dictation and
+   * recognition the browser runs on the device; also a browser's own that may send the audio to
+   * its maker; or no button. Default 'device'.
+   */
+  voiceInput?: VoiceInput;
+  /** The languages spoken, as tags, the first one the browser has; empty: the browser's own. */
+  voiceLanguages?: string[];
   /** The helper (HelperState): its button, key and endpoints. Default true. */
   helper?: boolean;
   /** The helper's model, a Claude Code alias. Default 'haiku'. */
@@ -2094,12 +2102,14 @@ export type SidebarItem =
   | 'data'
   | 'storage'
   | 'trash'
+  | 'guide'
   | 'settings';
 export type BoardSortSetting = 'active' | 'evidence' | 'started';
 export type SessionsGroupSetting = 'project' | 'state' | 'ticket' | 'none';
 /** The chat view or the terminal of a session (docs/chat.md). */
 export type SessionDefaultView = 'terminal' | 'chat';
 export type ChatHookNotes = 'folded' | 'open' | 'hidden';
+export type VoiceInput = 'device' | 'browser' | 'off';
 export type SessionsOrderSetting = 'attention' | 'active' | 'cache' | 'name' | 'created' | 'manual';
 export type HelperModel = 'haiku' | 'sonnet' | 'opus';
 /** off: the master answers nothing and acts on nothing; spoken: it runs when the owner writes to it. */
@@ -5245,6 +5255,8 @@ export interface HostedSessionsResponse {
   daemon: boolean;
   /** The groups the owner made on the Sessions list (SessionGroup). Absent from older servers. */
   groups?: SessionGroup[];
+  /** Up to when the owner read each session, on any device. Absent from older servers. */
+  readMarks?: ReadMarks;
 }
 
 export interface HostedSessionResponse {
@@ -10339,3 +10351,127 @@ export interface SavedPromptInput {
 
 /** A saved prompt changed (PATCH): any of its fields. */
 export type SavedPromptPatch = Partial<SavedPromptInput>;
+
+/** A page of the user guide in a list (docs/guide.md). Its id is its path: `remote/pair-a-device`. */
+export interface GuidePageRef {
+  id: string;
+  title: string;
+  summary: string;
+}
+
+/** GET /api/guide: every page, by section, in the guide's order. */
+export interface GuideResponse {
+  sections: { section: string; pages: GuidePageRef[] }[];
+}
+
+/** GET /api/guide/search?q=: the pages `vitrine guide` finds for the words, best first. */
+export interface GuideSearchResponse {
+  /** `heading`: the part of the page that matches best, or null. */
+  hits: (GuidePageRef & { heading: string | null })[];
+}
+
+/** GET /api/guide/page?id=: one page whole, its text as Markdown; 404 for an id the guide lacks. */
+export interface GuidePageResponse extends GuidePageRef {
+  section: string;
+  body: string;
+}
+
+// --------------------------------------------------- what follows the owner
+// Read marks and drafts, kept by the server so that they are the same on the Mac and on the phone
+// (docs/remote.md, "What follows you"; src/core/read-marks.ts, src/core/kept-drafts.ts). On the
+// terminal bridge, with its checks and the terminal token; a paired device may use them all:
+//   POST /api/hosted-sessions/read-marks          ReadMarksInput  → ReadMarksResponse
+//        (the marks themselves come with GET /api/hosted-sessions, readMarks)
+//   GET  /api/hosted-sessions/:id/chat/kept-draft                 → KeptDraftResponse
+//   PUT  /api/hosted-sessions/:id/chat/kept-draft KeptDraftInput  → KeptDraftResponse
+// GET /api/events tells the other open pages, by events of their own beside `change`, which make no
+// page ask its lists again: `read` (ReadMarksEvent) and `draft` (DraftEvent).
+
+/** Up to when the owner looked at what, in ms by the server's clock; a later look wins. */
+export interface ReadMarks {
+  /** By hosted session id; a session never looked at since marks began has none. */
+  sessions: Record<string, number>;
+  /** When the marks began: nothing older is news. */
+  since: number;
+  /** When the home pane was last left or marked seen; null before the first time. */
+  home: number | null;
+}
+
+/** Marks to keep (POST), by the sender's clock: `now` is what that clock says as it sends them. */
+export interface ReadMarksInput {
+  now: number;
+  sessions?: Record<string, number>;
+  home?: number;
+  /** When a browser that kept marks of its own began to: sent up once with them. */
+  since?: number;
+}
+
+/** The marks sent, as the server keeps them now (only the sessions sent, those it knows). */
+export interface ReadMarksResponse {
+  marks: ReadMarks;
+}
+
+/** The data of a `read` event: the marks that moved. */
+export interface ReadMarksEvent {
+  sessions: Record<string, number>;
+  home: number | null;
+}
+
+/** A file attached in a chat's box, kept by the server (ChatAttachment) and not sent yet. */
+export interface KeptDraftFile {
+  path: string;
+  name: string;
+  original: string;
+  bytes: number;
+}
+
+/** A prompt written and set aside in the box, to send later. */
+export interface KeptPreparedPrompt {
+  id: string;
+  text: string;
+  /** Files attached when it was set aside, still kept by the server. */
+  files: KeptDraftFile[];
+  /** When it was set aside (ms). */
+  at: number;
+}
+
+/** What is written in a hosted session's chat and not sent, as the server keeps it. */
+export interface KeptDraft {
+  text: string;
+  /** Where the caret was, within the text. */
+  caret: number;
+  files: KeptDraftFile[];
+  /** The prepared prompts, in their order. */
+  prepared: KeptPreparedPrompt[];
+  /** The version of the text and its files: when they last changed (ms); 0 for a box left empty. */
+  textAt: number;
+  /** The page that last changed the text (KeptDraftInput.page). */
+  page: string;
+}
+
+export interface KeptDraftResponse {
+  /** Null while nothing is written or set aside. */
+  draft: KeptDraft | null;
+}
+
+/** What a page saves (PUT): the box (`text`, with its caret and files), the prepared prompts, or both. */
+export interface KeptDraftInput {
+  /**
+   * The page's own id, `<browser>-<page load>`: told back in the `draft` event and with the draft, so
+   * that a page tells its own saves from another device's.
+   */
+  page: string;
+  text?: string;
+  caret?: number;
+  files?: KeptDraftFile[];
+  prepared?: KeptPreparedPrompt[];
+  /** The prepared prompts this page has had: a kept one it never had was set aside elsewhere, and stays. */
+  known?: string[];
+}
+
+/** The data of a `draft` event: whose draft changed and by which page; never what it says. */
+export interface DraftEvent {
+  /** The hosted session. */
+  id: string;
+  page: string;
+}

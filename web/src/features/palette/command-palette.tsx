@@ -5,6 +5,7 @@ import {
   ArrowDownToLine,
   BellPlus,
   Bookmark,
+  BookOpen,
   Bot,
   Brain,
   Cable,
@@ -35,6 +36,7 @@ import {
   type LucideIcon,
   Mail,
   MessageCircle,
+  Mic,
   Monitor,
   Moon,
   MoonStar,
@@ -79,6 +81,7 @@ import {
 import { useSidebar } from '@/components/ui/sidebar';
 import { useBoxActions } from '@/features/conversation/box-actions';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { useSpeak } from '@/features/voice/voice-boxes';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
@@ -91,6 +94,7 @@ import {
   ASKING,
   CHECK_IN_FAILED,
   CHECK_IN_NOW,
+  COLUMN,
   EVERYTHING,
   GROUP_BY,
   GROUP_LABEL,
@@ -128,6 +132,7 @@ import {
   VAULT_PAGE,
   VAULT_PALETTE_WORDS,
 } from '@/lib/glossary-vault';
+import { VOICE } from '@/lib/glossary-voice';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hostedLook, hostedTitle, rowTitle, shortPath } from '@/lib/hosted';
 import { cardMark, hitMark, type MarkOf, projectMark } from '@/lib/icons';
@@ -273,6 +278,8 @@ export default function CommandPalette({
   const page = usePageActions();
   // The chat's prompt box on screen: Set aside this prompt, Prepared prompts, Saved prompts.
   const box = useBoxActions();
+  // A box on screen with a microphone button.
+  const speak = useSpeak();
   const runBox = (run: () => void) => () => {
     ranPageAction.current = true;
     onOpenChange(false);
@@ -472,6 +479,13 @@ export default function CommandPalette({
       icon: HardDrive,
       hint: hintOf('goStorage'),
       run: then(() => void navigate({ to: '/storage' })),
+    },
+    {
+      id: 'guide',
+      label: COLUMN.guide,
+      words: 'help manual how to documentation docs instructions',
+      icon: BookOpen,
+      run: then(() => void navigate({ to: '/guide' })),
     },
     {
       id: 'settings',
@@ -784,6 +798,19 @@ export default function CommandPalette({
             icon: Bookmark,
             hint: hintOf('terminals.savedPrompts'),
             run: runBox(box.saved.run),
+          },
+        ]
+      : []),
+    ...(speak
+      ? [
+          {
+            id: 'prompt-speak',
+            label: VOICE.speak,
+            words: 'voice dictate dictation microphone talk say prompt chat box',
+            icon: Mic,
+            hint: hintOf('speak'),
+            // Once the palette has let the focus go, so the box keeps it.
+            run: runBox(() => window.setTimeout(speak, 0)),
           },
         ]
       : []),

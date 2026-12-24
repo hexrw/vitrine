@@ -304,7 +304,7 @@ test('a session archives itself: shown while its turn runs, Cancel, then archive
     await page.goto(`/sessions/${made.id}`);
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
     const row = nav.locator(`[data-session-link][href$="/${made.id}"]`);
-    const mark = row.locator('[data-self-control]');
+    const mark = nav.locator(`[data-session-row="${made.id}"] [data-self-control]`);
     await works(25);
     expect((await archiveItself()).stdout).toContain(
       'This session is archived once this turn has ended: end your turn now.',
@@ -318,6 +318,17 @@ test('a session archives itself: shown while its turn runs, Cancel, then archive
     await expect(
       page.locator('[data-sonner-toast]', { hasText: 'It is not archived' }),
     ).toBeVisible();
+    await expect(mark).toHaveCount(0);
+
+    // Or from the button beside the words, on its row and in its bar.
+    await archiveItself();
+    const bar = page.getByRole('toolbar', { name: 'Session bar' });
+    await expect(bar.getByRole('button', { name: 'Cancel archiving itself' })).toBeVisible();
+    await nav.getByRole('button', { name: /^Cancel archiving itself: / }).click();
+    await expect(mark).toHaveCount(0);
+    await expect(bar.getByRole('button', { name: 'Cancel archiving itself' })).toHaveCount(0);
+    await archiveItself();
+    await bar.getByRole('button', { name: 'Cancel archiving itself' }).click();
     await expect(mark).toHaveCount(0);
 
     // Asked again: its page says so in the Scheduled block, with the same Cancel.

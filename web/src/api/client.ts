@@ -1,6 +1,6 @@
 // Talking to the Vitrine server.
 import type { ErrorResponse } from '@shared/types';
-import { isWrite, OwnWrites } from '@/lib/change-rounds';
+import { isWrite, listsChange, OwnWrites } from '@/lib/change-rounds';
 
 /** This page's own writes: the changes they bring are shown at once (api/live.ts). */
 export const ownWrites = new OwnWrites(() => Date.now());
@@ -80,7 +80,7 @@ export async function api<T>(
   const get = request.method === 'GET';
   const held = get ? known.get(path) : undefined;
   if (held) headers.set('If-None-Match', held.etag);
-  const answered = isWrite(request.method ?? 'GET') ? ownWrites.begin() : null;
+  const answered = isWrite(request.method ?? 'GET') && listsChange(path) ? ownWrites.begin() : null;
   let res: Response;
   try {
     res = await send(path, { ...init, headers });

@@ -778,6 +778,22 @@ export const MIGRATIONS: readonly Migration[] = [
      created_at INTEGER NOT NULL DEFAULT 0, ended_at INTEGER);
    CREATE INDEX IF NOT EXISTS session_asks_session ON session_asks (session_id, created_at);
    CREATE INDEX IF NOT EXISTS session_asks_state ON session_asks (state);`,
+  // What follows the owner from one device to the next (docs/remote.md, "What follows you"): when
+  // each hosted session was last looked at (src/core/read-marks.ts), the owner's own moments (`home`,
+  // the home pane last left; `since`, when marks began, now: nothing older is news), and what is
+  // written in a session's chat and not sent (src/core/kept-drafts.ts). Tables of their own; nothing
+  // the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS read_marks (
+     hosted_id TEXT PRIMARY KEY, seen_at INTEGER NOT NULL DEFAULT 0);
+   CREATE TABLE IF NOT EXISTS owner_marks (
+     name TEXT PRIMARY KEY, at INTEGER NOT NULL DEFAULT 0);
+   INSERT OR IGNORE INTO owner_marks (name, at)
+     VALUES ('since', CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+   CREATE TABLE IF NOT EXISTS chat_drafts (
+     hosted_id TEXT PRIMARY KEY, text TEXT NOT NULL DEFAULT '', caret INTEGER NOT NULL DEFAULT 0,
+     files TEXT NOT NULL DEFAULT '[]', prepared TEXT NOT NULL DEFAULT '[]',
+     page TEXT NOT NULL DEFAULT '', text_at INTEGER NOT NULL DEFAULT 0,
+     updated_at INTEGER NOT NULL DEFAULT 0);`,
 ];
 
 /** removed_sessions' columns of step 47, each added when missing. */

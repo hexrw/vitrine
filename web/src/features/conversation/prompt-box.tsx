@@ -10,8 +10,9 @@
 // A file after @ and a command or skill after a / at the start are offered as typed (a menu
 // above the box, composer-menu.tsx), by keys and by mouse. A file picked, pasted or dropped is
 // kept by the server and shown above the box until sent, as `@path` after what is written.
-// What is written, the caret and the files kept stay this session's draft in this browser until
-// sent or cleared (lib/chat-draft.ts): back from the terminal, another session or a reload.
+// What is written, the caret and the files kept stay this session's draft until sent or cleared,
+// back from the terminal, another session or a reload (lib/chat-draft.ts) and on another device
+// (use-kept-draft.ts).
 // While the terminal shows a screen of Claude Code's own (`held`, said above the box by the
 // chat), nothing is sent: what is written stays here, and Enter says so.
 //
@@ -32,7 +33,7 @@
 // works) carries Interrupt once something is written; attached files and the prepared prompts'
 // count share one strip that scrolls sideways. At a desk the row is as it was.
 import { imagesRefusal } from '@shared/sdk-control';
-import type { ProjectRef } from '@shared/types';
+import type { KeptDraft, ProjectRef } from '@shared/types';
 import {
   ArrowUp,
   AtSign,
@@ -71,6 +72,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useColdConfirm } from '@/features/chat/cold-confirm';
 import { ComposerMenu, type MenuChoice, useMenuChoices } from '@/features/chat/composer-menu';
+import { VoiceButton } from '@/features/voice/voice-button';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { loadSavedPrompts } from '@/lazy';
@@ -89,11 +91,13 @@ import {
   type ChatDraft,
   DRAFTS_KEY,
   type DraftFile,
+  type DraftLevel,
   keepDraft,
   type PreparedPrompt,
   parseDrafts,
 } from '@/lib/chat-draft';
 import { defaultActive, insertToken, menuFor, menuPick, tokenAt } from '@/lib/composer';
+import { composing } from '@/lib/composing';
 import { type BoxState, canSend, historyStep } from '@/lib/conversation';
 import { BOX, CHAT, PREPARED, SAVED } from '@/lib/glossary-chat';
 import {
@@ -124,6 +128,7 @@ import { useOfferBoxActions } from './box-actions';
 import { JumpToEnd } from './follow-end';
 import { PreparedList } from './prepared-list';
 import { PickButton, PickedChips, SessionMenu, type SessionPick } from './session-picker';
+import { useKeptDraft } from './use-kept-draft';
 
 // The saved prompts' picker and save dialog: their own chunk, loaded when first opened.
 const SavedPicker = lazy(() => loadSavedPrompts().then((m) => ({ default: m.SavedPicker })));
@@ -180,6 +185,7 @@ export const loadDraft = (key: string): ChatDraft | null =>
 /**
  * Writes a conversation's draft; says whether this browser kept it, and the prepared prompts as
  * written (with `known`, those another tab set aside on the same session added: keepDraft).
+ * `level`: how it stands to the server's draft (use-kept-draft.ts).
  */
 function saveDraft(
   key: string,
@@ -189,6 +195,7 @@ function saveDraft(
   picks: readonly string[],
   prepared: readonly PreparedPrompt[],
   known?: ReadonlySet<string>,
+  level?: DraftLevel,
 ): { kept: boolean; prepared: PreparedPrompt[] } {
   const kept = keptFiles(files);
   const all = parseDrafts(readStored(DRAFTS_KEY), Date.now());
@@ -198,7 +205,7 @@ function saveDraft(
   const next = keepDraft(
     all,
     key,
-    { text, caret, files: kept, picks, prepared, known },
+    { text, caret, files: kept, picks, prepared, known, level },
     Date.now(),
   );
   return {
@@ -256,6 +263,49 @@ const imageSizes = (files: readonly Attached[]): number[] =>
 const revoke = (preview: string | null) => {
   if (preview?.startsWith('blob:')) URL.revokeObjectURL(preview);
 };
+
+/** Another device changed this session's draft while a text stands under the caret here. */
+function OtherText({
+  other,
+  onUse,
+  onKeep,
+}: {
+  other: KeptDraft;
+  onUse: () => void;
+  onKeep: () => void;
+}) {
+  const gone = other.text === '' && other.files.length === 0;
+  const words = BOX.elsewhere;
+  return (
+    <div
+      role="status"
+      data-other-draft=""
+      className="flex min-w-0 flex-wrap items-center gap-x-2 px-1 text-muted-foreground text-xs leading-5"
+    >
+      <span className="min-w-0 truncate" title={gone ? undefined : other.text}>
+        {gone ? words.gone : words.changed}
+      </span>
+      <Button
+        variant="link"
+        size="sm"
+        className="h-auto min-h-6 px-0 text-xs pointer-coarse:min-h-11"
+        data-use-other=""
+        onClick={onUse}
+      >
+        {gone ? words.empty : words.use}
+      </Button>
+      <Button
+        variant="link"
+        size="sm"
+        className="h-auto min-h-6 px-0 text-muted-foreground text-xs pointer-coarse:min-h-11"
+        data-keep-own=""
+        onClick={onKeep}
+      >
+        {words.keep}
+      </Button>
+    </div>
+  );
+}
 
 /** A file above the box: its picture or mark, its name and size, the share sent, Try again if it failed, Remove. */
 function AttachedChip({
@@ -666,10 +716,42 @@ export function PromptBox({
   const pickAt = useRef<{ from: number; to: number } | null>(null);
   const [saving, setSaving] = useState<{ text: string; files: number } | null>(null);
 
+  // A session's draft is the server's too, the same on every device (use-kept-draft.ts): another
+  // device's text goes into a box nobody writes in, and is offered in a line beside a text under
+  // the caret. The Master page's stays in this browser.
+  const following = useKeptDraft(
+    box.draft === hostedId ? box.draft : null,
+    { box: { text, caret, files: keptFiles(files), prepared }, copy: initial },
+    {
+      cursor: () => document.hasFocus() && document.activeElement === own.current,
+      take: (kept) => {
+        for (const f of files) if (f.state === 'ready') revoke(f.preview);
+        // A file still on its way to the server stays: it is in no draft yet.
+        setFiles([
+          ...(hostedId ? draftFiles(hostedId, kept.files) : []),
+          ...files.filter((f) => f.state !== 'ready'),
+        ]);
+        setText(kept.text);
+        setAt(null);
+        setRestored(false);
+        typed.current = '';
+        // Setting the selection of a box that is not in use would bring the caret into it.
+        if (document.activeElement === own.current) placeCaret.current = kept.caret;
+        else setCaret(kept.caret);
+      },
+      prepare: (list) => {
+        if (box.prepare) setPrepared(list);
+      },
+    },
+  );
+  const tell = useRef(following.changed);
+  tell.current = following.changed;
+
   // Kept as it changes (the caret too), so it is there when the box is drawn again.
   const picks = sessions?.picks ?? NONE;
   useEffect(() => {
     if (!box.draft) return;
+    const level = tell.current({ text, caret, files: keptFiles(files), prepared });
     const out = saveDraft(
       box.draft,
       text,
@@ -678,6 +760,7 @@ export function PromptBox({
       picks,
       prepared,
       box.prepare ? known.current : undefined,
+      level,
     );
     // Prepared prompts another tab set aside on this session: kept by the write, shown here too.
     if (box.prepare && out.prepared.length !== prepared.length) setPrepared(out.prepared);
@@ -1016,7 +1099,7 @@ export function PromptBox({
   };
 
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (composing(event.nativeEvent)) return;
     const el = event.currentTarget;
     // ⌘⇧Enter (Ctrl+Shift+Enter off a Mac) sets the prompt aside; ⌘⇧S opens the saved prompts.
     const mod = (event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey;
@@ -1204,9 +1287,18 @@ export function PromptBox({
       }}
       className={
         phone
-          ? 'max-h-[164px] min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-card px-4 py-[9px] leading-6'
+          ? 'max-h-[164px] min-h-11 resize-none rounded-[22px] bg-card py-[9px] pr-10 pl-4 leading-6'
           : 'max-h-48 min-h-10 resize-none rounded-xl bg-card py-2.5 text-[0.9375rem] md:text-[0.9375rem]'
       }
+    />
+  );
+  // Speak into the box: beside it at a desk, at its end inside it on a phone.
+  const voice = (
+    <VoiceButton
+      field={own}
+      text={text}
+      disabled={state === 'trust'}
+      className={phone ? 'absolute right-0 bottom-0 size-11 rounded-full' : 'size-10 rounded-xl'}
     />
   );
   const fileInput = [
@@ -1338,7 +1430,10 @@ export function PromptBox({
           <Plus aria-hidden="true" className="size-5" />
         </Button>
       )}
-      {input}
+      <div className="relative min-w-0 flex-1">
+        {input}
+        {voice}
+      </div>
       {rightControl(row) === 'stop' ? (
         <Button
           size="icon"
@@ -1431,6 +1526,19 @@ export function PromptBox({
           </p>
         )
       )}
+      {following.other && (
+        <OtherText
+          other={following.other}
+          onUse={() => {
+            following.takeOther();
+            own.current?.focus();
+          }}
+          onKeep={() => {
+            following.keepOwn();
+            own.current?.focus();
+          }}
+        />
+      )}
       {box.prepare && (
         <PreparedList
           list={prepared}
@@ -1471,6 +1579,7 @@ export function PromptBox({
           )}
           {sessions && <PickButton label={sessions.words.pick} onPress={pressAt} />}
           {input}
+          {voice}
           {state === 'busy' && (
             <Button
               variant="outline"

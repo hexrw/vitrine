@@ -30,6 +30,7 @@ import { sessionsOfTicket } from '@/lib/board';
 import { crossFades } from '@/lib/cross-fade';
 import { parseDataSearch } from '@/lib/data-search';
 import { addDays, isoDay } from '@/lib/days';
+import { parseGuideSearch } from '@/lib/guide';
 import { modeOf, OWN_MODE_KEY, parseOwnMode, startIn } from '@/lib/modes';
 import { parseBoardSearch } from '@/lib/search';
 // Keeps the on-demand chunks' shared modules in the first load (see lazy.ts).
@@ -373,6 +374,17 @@ const dataRoute = createRoute({
   ),
 });
 
+/** The user guide: `/guide`, a search in it (`?q=`), one page of it (`?page=&part=`). */
+const guideRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/guide',
+  validateSearch: parseGuideSearch,
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/guide-route')),
+    'GuideRoute',
+  ),
+});
+
 /** Disk use, cleanup, retention and backup: `/storage`. */
 const storageRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -467,6 +479,7 @@ const routeTree = rootRoute.addChildren([
   workItemRoute,
   dataRoute,
   storageRoute,
+  guideRoute,
   terminalsRoute,
   oldTerminalsRoute,
   skillsRoute,

@@ -181,6 +181,16 @@ describe('the facts of line 2', () => {
     expect(shown(all, holds)).toHaveLength(ROW_FACTS);
   });
 
+  test('what it scheduled for itself takes no fact’s place: it has a line of its own', () => {
+    const asked = { id: 's1', action: 'sleep', why: null, at: NOW } as HostedSession['selfControl'];
+    const over = { state: 'running', status: 'busy', selfControl: asked } as const;
+    expect(shown(over)).toEqual([]);
+    const s = hosted(over);
+    const known = factWords(s, world({}));
+    expect(known.self).toBeTruthy();
+    expect(rowDetails(s, known, null, true, NOW)).toContain(known.self ?? '');
+  });
+
   test('the project named on the line counts as one', () => {
     const over = { ...IDLE, cache: cache(8 * MIN), context: context(700_000) };
     expect(shown(over, {}, { byProject: false, byCache: false })).toEqual(['cache']);

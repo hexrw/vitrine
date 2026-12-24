@@ -1480,7 +1480,7 @@ test.describe('the chat’s prompt row at a desk', () => {
     userAgent: undefined,
   });
 
-  test('the five buttons as before while Claude works; no + and no phone row', async ({ page }) => {
+  test('the six buttons while Claude works; no + and no phone row', async ({ page }) => {
     test.setTimeout(90_000);
     const s = await api(page);
     const made = await s.start('Desk box');
@@ -1492,17 +1492,18 @@ test.describe('the chat’s prompt row at a desk', () => {
       await expect(page.locator('html')).not.toHaveAttribute('data-phone', '');
       await expect(page.locator('[data-phone-row], [data-phone-plus]')).toHaveCount(0);
       const row = input.locator('xpath=..');
-      // Attach, Saved prompts, Set aside and Send beside the box.
-      await expect(row.locator(':scope > button')).toHaveCount(4);
+      // Attach, Saved prompts, Set aside, Speak and Send beside the box.
+      await expect(row.locator(':scope > button')).toHaveCount(5);
       await input.fill('work 20');
       await input.press('Enter');
       await expect.poll(() => statusOf(page, made.id), { timeout: 15_000 }).toBe('busy');
-      // Interrupt joins them: five.
-      await expect(row.locator(':scope > button')).toHaveCount(5);
+      // Interrupt joins them: six.
+      await expect(row.locator(':scope > button')).toHaveCount(6);
       await expect(row.getByRole('button', { name: 'Interrupt' })).toBeVisible();
       await expect(row.locator('[data-attach]')).toBeVisible();
       await expect(row.locator('[data-saved-prompts]')).toBeVisible();
       await expect(row.locator('[data-set-aside]')).toBeVisible();
+      await expect(row.getByRole('button', { name: 'Speak', exact: true })).toBeVisible();
       await row.getByRole('button', { name: 'Interrupt' }).click();
       await expect.poll(() => statusOf(page, made.id), { timeout: 15_000 }).not.toBe('busy');
     } finally {

@@ -4,7 +4,7 @@
 // and the command (`vitrine session branch`). Every refusal comes before the copy is made, so a
 // refused branch leaves nothing behind.
 import { realpathSync, statSync } from 'node:fs';
-import { basename, dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import {
   type ForkSession,
   finishedReply,
@@ -25,6 +25,7 @@ import {
 } from '../core/hosted.ts';
 import { encodeCwd, locateTranscript } from '../core/indexer.ts';
 import { dropLink, recordLink } from '../core/session-links.ts';
+import { carrySends } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { getSession } from '../core/store.ts';
@@ -245,6 +246,14 @@ export async function branchSession(
     learned: 'vitrine',
     madeBy: 'owner',
   });
+  try {
+    // The SDK writes the copy beside the original.
+    const copyPath = join(dirname(path), `${copy}.jsonl`);
+    carrySends(db, { parentId: parent.claudeId, parentPath: path, copyId: copy, copyPath });
+  } catch (error) {
+    // The copy is whole without them: its prompts then name no sender.
+    console.error('vitrine: the senders of a branch’s prompts could not be carried over:', error);
+  }
   let session: HostedSession;
   try {
     session = await call(
