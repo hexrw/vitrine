@@ -141,10 +141,10 @@ import {
 import { ANSWER } from '@/lib/glossary-todo';
 import { homeShows, needsCards } from '@/lib/home';
 import {
+  askingCount,
   automaticTitle,
   hostedLook,
   hostedTitle,
-  needsYouCount,
   rowTitle,
   sawSession,
   sawSessions,
@@ -541,7 +541,7 @@ export function TerminalsPage({
     isNew: isNewBranch,
   };
   const shownIds = visibleIds(groups, (run) => threadIds(run, threads));
-  const needs = needsYouCount(sessions);
+  const needs = askingCount(sessions);
   const now = useNow();
   const filterInput = useRef<HTMLInputElement>(null);
   const setFilters = (filters: ListView['filters']) => setView({ ...view, filters });

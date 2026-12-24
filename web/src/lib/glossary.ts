@@ -56,10 +56,21 @@ export const SUMMARY_FROM: Record<SummarySource, string | null> = {
 };
 
 /**
- * What waits on the owner: a waiting session (the board's section, its status, the sidebar)
- * and, on a session's page, its request and its open questions.
+ * Everything that waits on the owner: what sessions ask now, their open questions and action
+ * items, and the ones that wait for a check. Counted in one place (lib/needs-you.ts) for the To do
+ * count and the home pane; on a session's page, that session's own.
  */
 export const NEEDS_YOU = 'Needs you';
+
+/**
+ * A session's state while it asks something right now (a question, a permission, the folder's
+ * trust): the Sessions list's filter and groups, the board's section, the sidebar's orange count.
+ * Narrower than NEEDS_YOU, which also counts what a session left open and went on from.
+ */
+export const ASKING = 'Asking now';
+/** How many ask now: a heading's count, the board's title line. */
+export const askingWords = (n: number): string =>
+  n === 0 ? 'No session is asking now' : `${n} asking now`;
 
 /** The links first in the page, shown on focus: past the sidebar to the page, or to its list. */
 export const SKIP = {
@@ -80,6 +91,8 @@ export const COLUMN = {
   foot: 'Settings and help',
   more: 'More pages',
   search: 'Search everything',
+  /** The word beside Search's icon, short for its name. */
+  searchWord: 'Search',
   days: 'Day by day',
   projects: 'Projects',
   usage: 'Usage',
@@ -215,8 +228,6 @@ export const CHECK_STATE = {
   wrong: 'Not right',
 } as const;
 /** Sessions reported done that the owner has not looked at: a board filter and a To do group. */
-/** Everything's summary while no session waits on an answer; To do's count is its own. */
-export const NO_SESSION_ASKS = 'No session is asking';
 export const WAITING_FOR_CHECK = 'Waiting for your check';
 /** A page's filters behind one button (components/filter-menu.tsx), and how many are on. */
 export const FILTERS = {
@@ -245,6 +256,8 @@ export const CACHE = {
   cached: (n: string) => `${n} tokens cached`,
   reread: (n: string) => `next prompt re-reads ${n} tokens`,
   underMinute: 'under a minute',
+  /** What the ring is, for someone who never heard of a prompt cache: under its words on hover. */
+  why: 'Claude reads a conversation cheaply only for a while after its last message; after that, the next message pays for all of it again.',
   /** The order that puts the caches closest to expiring first. */
   order: 'Cache: soonest to expire',
   /** The filter that keeps the sessions whose cache is alive. */
@@ -324,6 +337,8 @@ export const HEAVY = {
   factor: (times: string) => `${times}x usual`,
   label: (factor: string) => `Heavy use: ${factor} for your sessions`,
   agentLabel: (factor: string) => `Heavy use: a subagent at ${factor} for its kind`,
+  /** What the flame means, under its words on hover. */
+  why: 'It uses far more tokens than your sessions usually do, so your plan’s limits come sooner.',
 };
 
 /**

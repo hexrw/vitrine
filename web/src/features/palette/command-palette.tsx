@@ -88,6 +88,7 @@ import { CONNECTIONS_PALETTE } from '@/lib/connections';
 import { ago } from '@/lib/format';
 import {
   ASK_HELPER,
+  ASKING,
   CHECK_IN_FAILED,
   CHECK_IN_NOW,
   EVERYTHING,
@@ -99,7 +100,6 @@ import {
   LAYOUT_LABEL,
   MASTER,
   MASTER_MEMORY,
-  NEEDS_YOU,
   PALETTE_NAME,
   SESSIONS_PAGE,
   SKILLS_PAGE,
@@ -1013,7 +1013,7 @@ export default function CommandPalette({
               <CommandEmpty>Nothing matches.</CommandEmpty>
             )}
             {waiting.length > 0 && (
-              <CommandGroup heading={NEEDS_YOU}>{waiting.map(item)}</CommandGroup>
+              <CommandGroup heading={ASKING}>{waiting.map(item)}</CommandGroup>
             )}
             {page && pageShown.length > 0 && (
               <CommandGroup heading={page.title}>

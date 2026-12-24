@@ -935,7 +935,7 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(headings.filter({ hasText: /^shop, 2 sessions$/ })).toHaveCount(1);
     await expect(headings.filter({ hasText: /^catalog, 1 session$/ })).toHaveCount(1);
     await expect(row('Coupon fix')).toHaveAttribute('data-active', 'true');
-    // Ordered by what needs you, rows do not drag.
+    // Ordered by what asks first, rows do not drag.
     await expect(nav.getByRole('button', { name: /^Drag to reorder/ })).toHaveCount(0);
 
     // A session that is slow to start shows Claude Code's folder trust dialog after its record's
@@ -948,9 +948,9 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(row('Vendor import')).toContainText('Asks to trust this folder', {
       timeout: 15_000,
     });
-    await expect(headings.first()).toHaveText(/^vendor.*1.*needs you/);
+    await expect(headings.first()).toHaveText(/^vendor.*1.*asking now/);
     const quick = (name: string) => nav.getByRole('radio', { name: new RegExp(`^${name}`) });
-    await expect(quick('Needs you')).toHaveText(/Needs you\W*1$/);
+    await expect(quick('Asking now')).toHaveText(/Asking now\W*1$/);
 
     // Claude asks a question in a session whose terminal is open in another page only.
     const other = await context.newPage();
@@ -958,8 +958,8 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await shows(other, /fake claude \S+ ready/);
     await other.keyboard.type('ask');
     await other.keyboard.press('Enter');
-    await expect(row('Cart totals')).toContainText('Needs you · permission to run Bash');
-    await expect(quick('Needs you')).toHaveText(/Needs you\W*2$/);
+    await expect(row('Cart totals')).toContainText('Asking now · permission to run Bash');
+    await expect(quick('Asking now')).toHaveText(/Asking now\W*2$/);
     await other.close();
 
     // The keys go back to the page; / filters by text (here a ticket-less title), Esc clears.
@@ -974,7 +974,7 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
 
     // The quick filter: what needs the owner, what runs here (all four), everything.
-    await quick('Needs you').click();
+    await quick('Asking now').click();
     await expect(nav.locator('[data-session-link]')).toHaveCount(2);
     await expect(row('Vendor import')).toBeVisible();
     await expect(row('Cart totals')).toBeVisible();
@@ -986,7 +986,7 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
     // Its pill lies on the chosen segment, each as wide as its words and count.
     const filter = nav.getByRole('radiogroup', { name: 'Show' });
-    for (const name of ['All', 'Running', 'Needs you', 'All']) {
+    for (const name of ['All', 'Running', 'Asking now', 'All']) {
       await quick(name).click();
       await expect.poll(() => pillOnChosen(filter)).toBe('ok');
     }

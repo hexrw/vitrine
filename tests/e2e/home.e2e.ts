@@ -1,25 +1,28 @@
 // The Sessions page's home pane against the seeded store (seed.ts, fixture.ts): with nothing open
-// it shows Needs you first, one line each, whose action opens To do's row under it (a question
-// answered here is gone from To do), the sentence with the store's counts, the wall of what is new with the newest video large, each tile a link
+// it shows Needs you first, by session, one line each, whose action unfolds To do's row under it (a
+// question answered here is gone from To do), what works now beside it, the sentence with the store's counts, the wall of what is new with the newest video large, each tile a link
 // to its session's Overview at the item, Mark all seen (kept over a reload), one column at 390, and
 // a session opened from the column in its place. It asks its own question, so the seeded ones stay as later specs expect.
 import { expect, type Page, test } from '@playwright/test';
 import type {
+  BoardResponse,
   HostedSessionResponse,
   ProjectsResponse,
   RecordResponse,
   TodoResponse,
 } from '../../src/shared/types.ts';
-import { CART_ITEMS, SESSIONS } from './fixture.ts';
+import { ACTIONS, CART_ITEMS, SESSIONS } from './fixture.ts';
 
 const QUESTION = 'Show the gift message on the receipt as well?';
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** What needs the owner, as To do counts it: Claude Code's dialogs and the open items. */
+/** What needs the owner, as To do lists it: Claude Code's dialogs, the open items, the checks. */
 async function needsCount(page: Page): Promise<number> {
   const todo = (await (await page.request.get('/api/todo?view=open')).json()) as TodoResponse;
-  return todo.items.length + (todo.dialogs?.length ?? 0);
+  const board = (await (await page.request.get('/api/sessions')).json()) as BoardResponse;
+  const checks = board.sessions.filter((s) => s.checks?.waiting && !s.archived);
+  return todo.items.length + (todo.dialogs?.length ?? 0) + checks.length;
 }
 
 test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a session in its place', async ({
@@ -62,15 +65,44 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
       return said === null ? !/needs? you\./.test(text) : text.includes(said);
     };
     await expect.poll(agrees).toBe(true);
+    // The column's To do count says the same number.
+    const count = page.locator('[data-sidebar="menu-badge"]', { hasText: 'Needs you' });
+    await expect
+      .poll(async () => (await count.textContent()) === `Needs you: ${await needsCount(page)}`)
+      .toBe(true);
     await expect(sentence).toContainText(/new pictures and videos in the last day\./);
 
-    // Needs you: the question asked above on one line, its session and its words; Answer opens To
-    // do's own controls under it; answered here, it is gone from the pane and from To do.
+    // Needs you: a block per session, its title once over its lines. The question asked above on
+    // one line; Answer unfolds To do's own controls under it; answered here, it is gone from the
+    // pane and from To do.
     const card = home.locator('li[data-todo]').filter({ hasText: QUESTION });
     await expect(card).toBeVisible();
+    const block = home
+      .locator('[data-home-block]')
+      .filter({ has: page.locator('li[data-todo]', { hasText: QUESTION }) });
+    await expect(block).toHaveCount(1);
     await expect(
-      card.getByRole('link', { name: new RegExp(literal(SESSIONS.checkout.name)) }).first(),
+      block.getByRole('link', { name: new RegExp(literal(SESSIONS.checkout.name)) }),
+    ).toHaveCount(1);
+    expect(await block.locator('[data-todo], [data-home-line]').count()).toBeGreaterThan(1);
+    // An action item's button says what it does, unfolding its text here: Open only leads away.
+    const item = home.locator('li[data-todo]').filter({ hasText: ACTIONS.cart.title });
+    const details = item.getByRole('button', { name: `Details: ${ACTIONS.cart.title}` });
+    await details.click();
+    await expect(item.getByRole('button', { name: 'Mark done' })).toBeVisible();
+    await expect(page).toHaveURL(/\/sessions$/);
+    await item.getByRole('button', { name: `Hide: ${ACTIONS.cart.title}` }).click();
+    await expect(item.getByRole('button', { name: 'Mark done' })).toBeHidden();
+    await expect(home.getByRole('button', { name: /^Open:/ })).toHaveCount(0);
+    // What works now is in the first screen, beside what waits.
+    const working = home.getByRole('region', { name: /^Working now/ });
+    await expect(
+      working.getByRole('link', { name: new RegExp(literal(SESSIONS.cart.name)) }),
     ).toBeVisible();
+    const workingAt = await working.boundingBox();
+    const blockAt = await home.locator('[data-home-needs]').boundingBox();
+    expect(workingAt && blockAt && workingAt.x >= blockAt.x + blockAt.width).toBe(true);
+    expect(workingAt && workingAt.y < 300).toBe(true);
     const line = await card.boundingBox();
     expect(line && line.height < 60).toBe(true);
     const answer = card.getByRole('button', { name: `Answer: ${QUESTION}` });

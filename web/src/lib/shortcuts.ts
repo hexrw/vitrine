@@ -100,7 +100,7 @@ const LABEL: Record<ShortcutId, string> = {
   'session.back': 'Back to the board',
   'terminals.next': 'Next session in the list, on into the next group',
   'terminals.prev': 'Previous session in the list',
-  'terminals.needsYou': 'Next session that needs you (waits on a question or the trust dialog)',
+  'terminals.needsYou': 'Next session that asks now (a question, a permission or the trust dialog)',
   'terminals.search': 'Filter the sessions',
   'terminals.toggleGroup': 'Collapse or expand the group of the chosen session',
   'terminals.focus': 'Type in the session: the chat’s box, or the terminal',

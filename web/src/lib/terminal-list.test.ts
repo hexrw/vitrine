@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { CacheStatus, HostedSession, ProjectRef } from '@shared/types';
-import { hostedTitle, keyAt, needsYouCount, rowTitle } from './hosted';
+import { askingCount, hostedTitle, keyAt, rowTitle } from './hosted';
 import {
   aliveCount,
   DEFAULT_VIEW,
@@ -36,7 +36,7 @@ import {
 } from './terminal-list';
 
 const LABEL: Record<StateKey, string> = {
-  needs: 'Needs you',
+  needs: 'Asking now',
   working: 'Working',
   idle: 'Idle',
   elsewhere: 'Running elsewhere',
@@ -117,7 +117,7 @@ describe('states', () => {
       hosted('d', { state: 'running', status: 'busy', dialog: 'trust' }),
       hosted('e', { state: 'exited', status: null }),
     ];
-    expect(needsYouCount(list)).toBe(2);
+    expect(askingCount(list)).toBe(2);
     expect(stateChoices(list, LABEL).map((c) => [c.key, c.count])).toEqual([
       ['needs', 2],
       ['working', 1],
@@ -415,7 +415,7 @@ describe('groups', () => {
   test('by state, most urgent first; empty states left out', () => {
     const groups = groupSessions(sortSessions(list, 'active'), 'state', 'active', [], LABEL);
     expect(groups.map((g) => [g.label, ids(g.sessions)])).toEqual([
-      ['Needs you', ['notes']],
+      ['Asking now', ['notes']],
       ['Idle', ['search']],
       // However it stopped, a session that does not run sleeps.
       ['Sleeping', ['coupon', 'cart']],
@@ -432,7 +432,7 @@ describe('groups', () => {
       LABEL,
     );
     expect(groups.map((g) => g.label)).toEqual([
-      'Needs you',
+      'Asking now',
       'Idle',
       'Running elsewhere',
       'Sleeping',
@@ -708,7 +708,7 @@ describe('titles and times', () => {
     expect(rowDetail(hosted('a', { project: SHOP }), false).text).toBe('shop');
     expect(
       row({ state: 'running', status: 'waiting', waitingFor: 'permission to run Bash' }),
-    ).toEqual({ text: 'Needs you · permission to run Bash', tone: 'needs' });
+    ).toEqual({ text: 'Asking now · permission to run Bash', tone: 'needs' });
     expect(
       row({ state: 'running', status: null, dialog: 'shell', dialogText: 'Update? [Y/n]' }),
     ).toEqual({
@@ -816,7 +816,7 @@ describe('when the filters let nothing through', () => {
       'Nothing is archived. Done, in a session’s menu or with E, archives it: it leaves the list, the board and the counts, sleeps, and waits here until Bring back. Nothing is deleted.',
     );
     expect(noneShown({ ...NO_FILTERS, quick: 'needs' })).toEqual({
-      text: 'Nothing needs you now.',
+      text: 'No session is asking now.',
       quickOnly: 'needs',
     });
     // Other filters too: one Clear filters for all of them.

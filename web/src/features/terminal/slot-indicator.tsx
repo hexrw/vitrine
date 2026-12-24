@@ -64,7 +64,11 @@ export function SlotIndicator({
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent>{look.long}</TooltipContent>
+        {/* What it is, in plain words: "slot" says nothing to someone new. */}
+        <TooltipContent className="max-w-72">
+          <p>{look.long}</p>
+          <p>{SLOT.about}</p>
+        </TooltipContent>
       </Tooltip>
       <PopoverContent
         align="end"
@@ -93,7 +97,7 @@ export function SlotRowMark({ role }: { role: SlotRole }) {
   const long = holds ? SLOT.rowHoldsLong : SLOT.rowWaitsLong(role.place);
   return (
     <span
-      title={long}
+      title={`${long}\n${SLOT.about}`}
       data-slot-role={role.role}
       className={cn(
         'inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full px-1.5 font-semibold text-xs leading-none',

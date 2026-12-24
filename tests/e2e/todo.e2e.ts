@@ -17,8 +17,7 @@ test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The count beside To do in the sidebar. */
-const badge = (page: Page) =>
-  page.locator('[data-sidebar="menu-badge"]', { hasText: 'Open in To do' });
+const badge = (page: Page) => page.locator('[data-sidebar="menu-badge"]', { hasText: 'Needs you' });
 
 /** An item of the list, by its title (not a dialog of Claude Code's that asks the same). */
 const item = (page: Page, title: string): Locator =>
@@ -62,8 +61,9 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
 
   await page.goto('/todo');
   await expect(page.getByRole('heading', { level: 1, name: 'To do' })).toBeVisible();
-  // Two open action items, the open question and the invoices waiting for a check: four.
-  await expect(badge(page)).toHaveText('Open in To do: 4');
+  // Two open action items, the open question, the dialog checkout waits on and the invoices waiting
+  // for a check: five.
+  await expect(badge(page)).toHaveText('Needs you: 5');
   // The check is one folded line above the items.
   await expect(page.locator('[data-check-session]')).toHaveCount(0);
   await page.getByRole('button', { name: /^Waiting for your check/ }).click();
@@ -96,7 +96,7 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
   // Done: it leaves the list; the count and the session follow.
   await reply.getByRole('button', { name: 'Mark done' }).click();
   await expect(reply).toHaveCount(0);
-  await expect(badge(page)).toHaveText('Open in To do: 3');
+  await expect(badge(page)).toHaveText('Needs you: 4');
 
   // The closed view: the item just done, and the one nobody touched, expired.
   await page.getByRole('radio', { name: 'Closed' }).click();

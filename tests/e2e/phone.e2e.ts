@@ -218,6 +218,10 @@ test('a row’s menu is a bottom sheet, from its "more" button and from a long p
     await settled(page);
     await expect(sheet).toHaveAttribute('role', 'dialog');
     await expect(page.getByRole('menu')).toHaveCount(0);
+    // No hover under a finger: what the row leaves out is the menu's first lines.
+    const about = sheet.locator('[data-row-about]');
+    await expect(about).toBeVisible();
+    await expect(about).toContainText(/Last active /);
     for (const entry of await sheet.locator('[data-sheet-entry]').all()) {
       const box = await entry.boundingBox();
       expect(Math.round(box?.height ?? 0)).toBeGreaterThanOrEqual(44);

@@ -3,7 +3,7 @@
 // notification. Plain data in, plain data out.
 import { givenTitle, titleGiven } from '@shared/session-title';
 import type { HostedSession, SessionCard, SessionStatus } from '@shared/types';
-import { NEEDS_YOU } from './glossary';
+import { ASKING } from './glossary';
 import { LIFECYCLE, TERMINAL } from './glossary-terminal';
 import { CLAUDE_TITLE_CUT, markCut } from './names';
 
@@ -105,7 +105,7 @@ export const asksTrust = (s: {
 /** How a record's state reads: Claude's own status while it runs, sleeping (or waking) after. */
 export function hostedLook(s: HostedSession): HostedLook {
   if (s.state === 'running') {
-    if (s.status === 'waiting') return { dot: 'waiting', label: NEEDS_YOU, needsYou: true };
+    if (s.status === 'waiting') return { dot: 'waiting', label: ASKING, needsYou: true };
     // Before Claude has a status: its folder trust dialog, or the login shell, waits on the owner.
     if (asksTrust(s)) {
       return { dot: 'waiting', label: TERMINAL.asksTrust, needsYou: true };
@@ -129,8 +129,8 @@ export function hostedLook(s: HostedSession): HostedLook {
   return { dot: 'ended', label: TERMINAL.sleeping, needsYou: false };
 }
 
-/** How many of the sessions wait on the owner (a question, the folder trust dialog, the shell). */
-export const needsYouCount = (sessions: readonly HostedSession[]): number =>
+/** How many of the sessions ask now (a question, the folder trust dialog, the shell). */
+export const askingCount = (sessions: readonly HostedSession[]): number =>
   sessions.filter((s) => hostedLook(s).needsYou).length;
 
 /**

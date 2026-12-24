@@ -42,7 +42,7 @@ export const SESSIONS = {
 } as const;
 
 /** The board's state groups as the UI names them. */
-export const GROUPS = ['Needs you', 'Working', 'Idle', 'Ended'] as const;
+export const GROUPS = ['Asking now', 'Working', 'Idle', 'Ended'] as const;
 
 /** The cart session's items, in page order. */
 export const CART_ITEMS = {

@@ -1,12 +1,11 @@
 // The sessions in Vitrine's terminals as the list shows them: under their group's heading (a
 // project, a state, or none), each row two lines, three when its title needs a second line. The
 // title comes alone (its ticket and name), on two lines at most, cut there with an ellipsis, the
-// whole title and its pull request on hover. The last line says its
-// state in words first (what it waits on, what it does now, Idle, why it sleeps), then the facts
-// (lib/session-row.ts): answers waiting, the slot, the state marks, heavy use, accepting prompts by
-// itself, kept awake, the Inbox's bell, and on its right edge the cache, the context and how long
-// since it last did something. Facts that do not fit go, the last ones first; the line never
-// wraps. A session that runs here is shaded (needs you, working, idle); the rest read quiet. Its
+// whole title and its pull request on hover. The last line says its state in words (what it asks,
+// what it does now, Idle, Sleeping), at most two facts that matter in that state
+// (lib/session-row.ts) and on its right edge how long since it last did something; everything else
+// known about it is in the line's tooltip and the row's description. The line never
+// wraps. A session that runs here is shaded (asking, working, idle); the rest read quiet. Its
 // menu (session-menu.tsx: a right-click, the menu key, Shift+F10, a long press or the row's "more"
 // button). Cmd or Ctrl click chooses a row, Shift click the rows from the last one chosen, for Done
 // on several at once. In the owner's own order (By hand) a row drags to a new place within its
@@ -52,7 +51,7 @@ import {
   Split,
   Undo2,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Doing } from '@/api/now';
 import { BrowserBadge } from '@/components/browser-badge';
@@ -66,13 +65,13 @@ import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-me
 import { useSkipTarget } from '@/components/skip-links';
 import { StartBadge } from '@/components/start-badge';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnswersMark } from '@/features/answers/waiting-answers';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import type { PaneView } from '@/features/chat/pane-switch';
 import { openIconPicker } from '@/features/icons/picker-host';
 import { SessionInboxMark } from '@/features/inbox/inbox-mark';
 import { useNow } from '@/hooks/use-now';
-import { usePhoneLayout } from '@/hooks/use-phone';
 import { stamp } from '@/lib/format';
 import { GROUPS, LIFECYCLE, TERMINAL, THREADS } from '@/lib/glossary-terminal';
 import { automaticTitle, hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
@@ -90,7 +89,7 @@ import {
   type SessionFolder,
 } from '@/lib/session-groups';
 import type { HeadingAction } from '@/lib/session-menu';
-import { rowLine, rowLook, rowShade } from '@/lib/session-row';
+import { type RowFact, rowLook, rowShade } from '@/lib/session-row';
 import type { SlotRole } from '@/lib/slot';
 import {
   activeAtOf,
@@ -108,7 +107,6 @@ import {
   withBranches,
 } from '@/lib/threads';
 import { cn } from '@/lib/utils';
-import { elsewhereNote } from '@/lib/where-running';
 import { pullRequestSentence } from '@/lib/work-status';
 import { ContextMeter } from './context-meter';
 import { KeepAwakeMark } from './keep-awake-mark';
@@ -117,6 +115,7 @@ import { SelfControlMark } from './self-control-mark';
 import { HeadingRowMenu, SessionRowMenu } from './session-menu';
 import { SlotRowMark } from './slot-indicator';
 import { StateMarks } from './state-marks';
+import { useRowFacts } from './use-row-facts';
 import { WakeUpMark } from './wake-up-mark';
 
 /** A row's link, by session id. */
@@ -390,6 +389,14 @@ export function SessionList({ groups, ...props }: SessionListProps) {
           actions={actions}
           startRename={(s) => props.onRenaming(s.id)}
           groupsFor={groupsFor}
+          viewOf={(s) => ({
+            slot: props.slotRoleOf?.(s) ?? null,
+            doing: props.doingOf?.(s) ?? null,
+            byProject,
+            byCache: props.threads.order === 'cache',
+            now: props.now,
+            limits: props.limits,
+          })}
         />
         <HeadingRowMenu
           menu={headings}
@@ -800,11 +807,13 @@ function Rows({
       dragOff={off}
       movable={movable}
       byProject={byProject}
+      byCache={threads.order === 'cache'}
       now={now}
       unseen={isNews(s)}
       slot={slotRoleOf?.(s) ?? null}
       doing={doingOf?.(s) ?? null}
       chosen={chosen?.includes(s.id) ?? false}
+      choosing={(chosen?.length ?? 0) > 0}
       limits={limits}
       menu={menu}
     >
@@ -966,6 +975,76 @@ function ThreadBranches({
   );
 }
 
+/**
+ * What a row's hover says, beside the row the keyboard's focus is on. Only that row draws one. It
+ * stays while the list scrolls the row into view; the focus leaving, Enter or Esc closes it.
+ */
+function RowTip({ details, onEscape }: { details: readonly string[]; onEscape: () => void }) {
+  return (
+    <Tooltip open>
+      <TooltipTrigger asChild>
+        <span aria-hidden="true" className="pointer-events-none absolute inset-0" />
+      </TooltipTrigger>
+      <TooltipContent
+        side="right"
+        align="start"
+        collisionPadding={8}
+        onEscapeKeyDown={onEscape}
+        data-row-tip=""
+        className="pointer-events-none max-w-80 whitespace-pre-line text-pretty"
+      >
+        {details.join('\n')}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** One of a row's facts, as its mark. */
+function FactMark({
+  fact,
+  session,
+  now,
+  slot,
+  limits,
+}: {
+  fact: RowFact;
+  session: HostedSession;
+  now: number;
+  slot: SlotRole;
+  limits?: LifecycleLimits;
+}) {
+  switch (fact) {
+    case 'cache':
+      return <CacheMark cache={session.cache} />;
+    case 'context':
+      return <ContextMeter context={session.context} />;
+    case 'heavy':
+      return <HeavyMark heavy={session.heavy} />;
+    case 'slot':
+      return <SlotRowMark role={slot} />;
+    case 'answers':
+      return <AnswersMark count={session.answersWaiting} />;
+    case 'start':
+      return <StartBadge options={session.startOptions} />;
+    case 'auto':
+      return <AutoAcceptMark auto={session.autoAccept} />;
+    case 'wake':
+      return <WakeUpMark session={session} now={now} />;
+    case 'marks':
+      return <StateMarks sessionId={session.claudeSessionId} />;
+    case 'self':
+      return <SelfControlMark session={session} />;
+    case 'routine':
+      return <RoutineMark routine={session.routine} />;
+    case 'awake':
+      return <KeepAwakeMark label={keepAwakeMark(session, limits)} />;
+    case 'inbox':
+      return <SessionInboxMark sessionId={session.claudeSessionId} />;
+    case 'kind':
+      return <KindMark session={session} />;
+  }
+}
+
 function Row({
   session,
   active,
@@ -975,11 +1054,13 @@ function Row({
   dragOff,
   movable,
   byProject,
+  byCache,
   now,
   unseen,
   slot,
   doing,
   chosen,
+  choosing,
   limits,
   menu,
   children,
@@ -993,11 +1074,15 @@ function Row({
   /** It may be dragged into another group of its project, whatever the order. */
   movable: boolean;
   byProject: boolean;
+  /** The list is ordered by cache: each row shows its own. */
+  byCache: boolean;
   now: number;
   unseen: boolean;
   slot: SlotRole;
   doing: Doing | null;
   chosen: boolean;
+  /** Some rows are chosen, this one or others. */
+  choosing: boolean;
   limits?: LifecycleLimits;
   menu: RowMenuControl<HostedSession>;
   /** Under the row: its branches, or what it was branched from. */
@@ -1009,7 +1094,11 @@ function Row({
   // Saved or put back from the keyboard: the keys come back to this row once it shows again.
   const link = useRef<HTMLAnchorElement>(null);
   const refocus = useRef(false);
+  // The keyboard's focus is on the row: what a hover says shows beside it.
+  const [tip, setTip] = useState(false);
   useEffect(() => {
+    // The link goes while its title is edited, and its focus with it.
+    if (renaming) setTip(false);
     if (renaming || !refocus.current) return;
     refocus.current = false;
     link.current?.focus();
@@ -1023,11 +1112,18 @@ function Row({
     transform: CSS.Translate.toString(sortable.transform),
     transition: sortable.transition,
   };
-  const phone = usePhoneLayout();
-  // While it works, line 2 says what it does now; what it waits on comes first when it needs you.
-  const busy = look.needsYou ? null : doing;
-  const line = rowLine(session, busy, byProject, now, limits, phone);
   const shade = rowShade(session);
+  // Two facts beside the state and the age; everything known in the row's tooltip (on hover, and
+  // while the keyboard's focus is on it) and, but for what the row says already, in its description.
+  const { busy, line, facts, details, described } = useRowFacts(session, {
+    slot,
+    doing,
+    byProject,
+    byCache,
+    now,
+    limits,
+  });
+  const detailsId = useId();
   // The whole title on hover, with the pull request the row no longer shows.
   const pr = session.pullRequest;
   const tooltip = pr
@@ -1096,7 +1192,11 @@ function Row({
             data-row-focus=""
             data-active={active}
             aria-current={active ? 'page' : undefined}
+            aria-describedby={detailsId}
+            onFocus={(event) => setTip(event.currentTarget.matches(':focus-visible'))}
+            onBlur={() => setTip(false)}
             onClick={(event) => {
+              setTip(false);
               // Cmd or Ctrl click and Shift click choose rows instead of opening one.
               if (event.metaKey || event.ctrlKey || event.shiftKey) {
                 event.preventDefault();
@@ -1150,6 +1250,7 @@ function Row({
             </span>
             <span
               data-row-line=""
+              title={details.join('\n')}
               className="flex h-(--list-line-h) min-w-0 items-center gap-2 text-(length:--list-line-size) leading-(--list-line-lh)"
             >
               {chosen ? (
@@ -1168,11 +1269,6 @@ function Row({
               {busy?.browser && <BrowserBadge compact={line.text !== ''} />}
               <span
                 data-row-state={look.label}
-                title={
-                  line.tone === 'elsewhere'
-                    ? elsewhereNote(session, session.liveWhere, now)
-                    : undefined
-                }
                 className={cn(
                   'min-w-[5rem] flex-1 truncate',
                   line.tone === 'needs' && 'font-medium text-waiting-ink',
@@ -1182,47 +1278,42 @@ function Row({
               >
                 {line.text}
               </span>
-              {/* The facts that may go: one line, those that do not fit wrap out of sight, the
-                  last ones first (LINE_FACTS). */}
-              <span
-                data-row-facts=""
-                className="flex max-h-4 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden"
-              >
-                <StartBadge options={session.startOptions} />
-                <AnswersMark count={session.answersWaiting} />
-                <SelfControlMark session={session} />
-                <WakeUpMark session={session} now={now} />
-                <RoutineMark routine={session.routine} />
-                <KindMark session={session} className="phone:hidden" />
-                <SlotRowMark role={slot} />
-                <StateMarks sessionId={running ? session.claudeSessionId : null} />
-                <HeavyMark heavy={session.heavy} />
-                <AutoAcceptMark auto={session.autoAccept} />
-                <KeepAwakeMark label={keepAwakeMark(session, limits)} />
-                <SessionInboxMark sessionId={session.claudeSessionId} />
-              </span>
-              {/* On a phone the facts before may all be cut: what it runs in is not one of them. */}
-              <KindMark session={session} className="hidden phone:inline-flex" />
-              <span className="flex shrink-0 items-center gap-2">
-                {/* The cache's ring, the context's bar and its figure read as one group, each the
-                    same gap from the next; the time stands apart at the right edge. */}
-                <span data-row-context="" className="flex items-center gap-1 empty:hidden">
-                  <CacheMark cache={session.cache} />
-                  <ContextMeter
-                    context={session.context}
-                    className="text-(length:--list-meter-size)"
-                  />
-                </span>
-                <time
-                  dateTime={new Date(activeAt).toISOString()}
-                  title={TERMINAL.activeAgo(stamp(activeAt, now))}
-                  className="min-w-[1.375rem] shrink-0 text-right text-muted-foreground tabular-nums"
+              {/* Two facts at most (shownFacts); one that does not fit wraps out of sight. */}
+              {facts.length > 0 && (
+                <span
+                  data-row-facts=""
+                  className="flex max-h-4 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden"
                 >
-                  {shortAgo(activeAt, now)}
-                </time>
-              </span>
+                  {facts.map((fact) => (
+                    <FactMark
+                      key={fact}
+                      fact={fact}
+                      session={session}
+                      now={now}
+                      slot={slot}
+                      limits={limits}
+                    />
+                  ))}
+                </span>
+              )}
+              <time
+                dateTime={new Date(activeAt).toISOString()}
+                title={TERMINAL.activeAgo(stamp(activeAt, now))}
+                className="min-w-[1.375rem] shrink-0 text-right text-muted-foreground tabular-nums"
+              >
+                {shortAgo(activeAt, now)}
+              </time>
             </span>
           </Link>
+        )}
+        {!renaming && (
+          <span id={detailsId} hidden>
+            {described.join('. ')}
+          </span>
+        )}
+        {/* Not while rows are being chosen: Esc then clears the choice, not a tooltip. */}
+        {tip && !renaming && !choosing && (
+          <RowTip details={details} onEscape={() => setTip(false)} />
         )}
         {!renaming && (
           // The row's menu, for a pointer that does not right-click and a finger.

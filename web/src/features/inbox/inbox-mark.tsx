@@ -47,6 +47,15 @@ export function InboxMark({
   );
 }
 
+/** What the Inbox holds unread about a session the board knows, by its Claude session id. */
+export function useSessionInbox(sessionId: string | null | undefined): Mark | null | undefined {
+  return useQuery({
+    ...boardQuery,
+    select: (board) =>
+      sessionId ? (board.sessions.find((s) => s.id === sessionId)?.inbox ?? null) : null,
+  }).data;
+}
+
 /** The mark of a session the board knows, by its Claude session id (a hosted session's row). */
 export function SessionInboxMark({
   sessionId,
@@ -55,10 +64,5 @@ export function SessionInboxMark({
   sessionId: string | null | undefined;
   className?: string;
 }) {
-  const mark = useQuery({
-    ...boardQuery,
-    select: (board) =>
-      sessionId ? (board.sessions.find((s) => s.id === sessionId)?.inbox ?? null) : null,
-  }).data;
-  return <InboxMark mark={mark} className={className} />;
+  return <InboxMark mark={useSessionInbox(sessionId)} className={className} />;
 }

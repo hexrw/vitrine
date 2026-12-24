@@ -4,14 +4,18 @@ import { SETTINGS } from '@shared/settings-registry';
 import type { HostedSession } from '@shared/types';
 import { CONTEXT_INK, type ContextStep } from './context';
 import { contrast, deltaE, over, parseColour, type Rgb } from './contrast';
+import { LIFECYCLE } from './glossary-terminal';
 import {
-  cutOrder,
-  LINE_FACTS,
-  LINE_KEPT,
+  type FactWords,
+  factWords,
+  ROW_FACTS,
   type RowShade,
+  type RowWorld,
+  rowDetails,
   rowLine,
   rowLook,
   rowShade,
+  shownFacts,
 } from './session-row';
 
 const NOW = 1_800_000_000_000;
@@ -71,15 +75,29 @@ describe('rowLine: the state in words first, so no state rests on the shade alon
   const line = (over: Partial<HostedSession>, doing: { words: string | null } | null = null) =>
     rowLine(hosted(over), doing ? { ...doing, browser: false } : null, true, NOW).text;
 
-  test('running: what it does now, else Working; Idle; then the folder', () => {
+  test('running: what it does now, else Working, Starting or Idle, and nothing after it', () => {
     expect(line({ state: 'running', status: 'busy' }, { words: 'Running tests' })).toBe(
-      'Running tests · shop-coupon',
+      'Running tests',
     );
-    expect(line({ state: 'running', status: 'busy' }, { words: null })).toBe(
-      'Working · shop-coupon',
-    );
-    expect(line({ state: 'running', status: null })).toBe('Starting · shop-coupon');
-    expect(line({ state: 'running', status: 'idle' })).toBe('Idle · shop-coupon');
+    expect(line({ state: 'running', status: 'busy' }, { words: null })).toBe('Working');
+    expect(line({ state: 'running', status: null })).toBe('Starting');
+    expect(line({ state: 'running', status: 'idle' })).toBe('Idle');
+  });
+
+  test('the project is named only where no heading over the row does', () => {
+    const idle = hosted({ state: 'running', status: 'idle' });
+    expect(rowLine(idle, null, false, NOW).text).toBe('Idle · shop');
+    expect(rowLine(hosted(), null, false, NOW).text).toBe('Sleeping · shop');
+  });
+
+  test('a turn a restart cut off is said on the row; one resumed whole only in its details', () => {
+    const back = { state: 'running', status: 'idle', restartResumedAt: NOW } as const;
+    const cut = rowLine(hosted({ ...back, cutBusy: true }), null, true, NOW);
+    expect(cut.text).toMatch(/^Idle · ./);
+    expect(cut.tone).toBe('needs');
+    const whole = hosted({ ...back, cutBusy: false });
+    expect(rowLine(whole, null, true, NOW)).toEqual({ text: 'Idle', tone: 'plain' });
+    expect(rowDetails(whole, {}, null, true, NOW)[1]).toBe(LIFECYCLE.resumedAfterRestart);
   });
 
   test('needs you: what it waits on, in its tone', () => {
@@ -89,53 +107,112 @@ describe('rowLine: the state in words first, so no state rests on the shade alon
       true,
       NOW,
     );
-    expect(r).toEqual({ text: 'Needs you · permission prompt', tone: 'needs' });
+    expect(r).toEqual({ text: 'Asking now · permission prompt', tone: 'needs' });
   });
 
-  test('asleep: why and since when, or Sleeping; archived says so', () => {
-    expect(line({ state: 'sleeping', sleptWhy: 'idle', sleptAt: NOW - 7 * HOUR })).toBe(
-      'Slept after 6 h idle · 7h ago · shop-coupon',
+  test('asleep or archived in one word; why and since when are in the details', () => {
+    const slept = { state: 'sleeping', sleptWhy: 'idle', sleptAt: NOW - 7 * HOUR } as const;
+    expect(line(slept)).toBe('Sleeping');
+    expect(line({ state: 'exited', exitReason: 'stopped', exitedAt: NOW })).toBe('Sleeping');
+    expect(line({ state: 'sleeping', archivedAt: NOW - HOUR, archivedWhy: 'owner' })).toBe(
+      'Archived',
     );
-    expect(line({ state: 'sleeping' })).toBe('Sleeping · shop-coupon');
+    const details = (over: Partial<HostedSession>) =>
+      rowDetails(hosted(over), {}, null, true, NOW).slice(0, 2);
+    expect(details(slept)).toEqual(['Slept after 6 h idle, 7h ago', 'shop-coupon']);
     // Stopped, it is as asleep as any other: the word its page and its box use.
-    expect(line({ state: 'exited', exitReason: 'stopped', exitedAt: NOW })).toBe(
-      'Sleeping, stopped by you · just now · shop-coupon',
+    expect(details({ state: 'exited', exitReason: 'stopped', exitedAt: NOW })[0]).toBe(
+      'Sleeping, stopped by you, just now',
     );
-    expect(line({ state: 'sleeping', archivedAt: NOW - HOUR, archivedWhy: 'owner' })).toMatch(
-      /^Archived/,
-    );
+    expect(details({})[0]).toBe('Sleeping');
   });
 });
 
-describe('line 2 facts', () => {
-  test('in the order they show; cut from the end; the cache, context and time never', () => {
-    expect([...LINE_FACTS]).toEqual([
-      'start',
-      'answers',
-      'wake',
-      'routine',
-      'kind',
-      'slot',
-      'marks',
-      'heavy',
-      'auto',
-      'awake',
-      'inbox',
+describe('the facts of line 2', () => {
+  const MIN = 60_000;
+  const world = (over: Partial<RowWorld> = {}): RowWorld => ({
+    now: NOW,
+    slot: null,
+    marks: [],
+    inbox: null,
+    ...over,
+  });
+  const cache = (left: number) =>
+    ({ expiresAt: NOW + left, lifetimeMs: HOUR, tokens: 412_000 }) as HostedSession['cache'];
+  const context = (tokens: number) =>
+    ({ tokens, window: 1_000_000, at: NOW }) as HostedSession['context'];
+  const heavy = { step: 1, factor: 4.2 } as HostedSession['heavy'];
+  const shown = (
+    over: Partial<HostedSession>,
+    w: Partial<RowWorld> = {},
+    view = { byProject: true, byCache: false },
+  ) => {
+    const s = hosted(over);
+    return shownFacts(s, factWords(s, world(w)), world(w), view);
+  };
+  const IDLE = { state: 'running', status: 'idle' } as const;
+
+  test('at rest none: a cache alive or expired and a context below the reminder stay off', () => {
+    expect(shown({ ...IDLE, cache: cache(40 * MIN), context: context(300_000) })).toEqual([]);
+    expect(shown({ cache: cache(-HOUR), context: context(590_000) })).toEqual([]);
+  });
+
+  test('past a limit they show: the cache in its last ten minutes, the context from the reminder', () => {
+    expect(shown({ ...IDLE, cache: cache(8 * MIN), context: context(610_000) })).toEqual([
+      'cache',
+      'context',
     ]);
-    expect(cutOrder()).toEqual([
-      'inbox',
-      'awake',
-      'auto',
+    expect(shown({ ...IDLE, context: context(300_000) }, { remindAt: 25 })).toEqual(['context']);
+  });
+
+  test('two at most, picked by the state', () => {
+    const all = { cache: cache(8 * MIN), context: context(700_000), heavy, answersWaiting: 2 };
+    const holds: Partial<RowWorld> = {
+      slot: { role: 'holds' },
+      marks: ['Goal: ship it'],
+      inbox: { unread: 3, warning: false },
+    };
+    expect(shown({ ...all, state: 'running', status: 'waiting' }, holds)).toEqual([
+      'cache',
       'heavy',
-      'marks',
-      'slot',
-      'kind',
-      'routine',
-      'wake',
-      'answers',
-      'start',
     ]);
-    expect([...LINE_KEPT]).toEqual(['cache', 'context', 'time']);
+    expect(shown({ ...all, state: 'running', status: 'busy' }, holds)).toEqual(['slot', 'heavy']);
+    expect(shown({ ...all, ...IDLE }, holds)).toEqual(['cache', 'answers']);
+    expect(shown(all, holds)).toHaveLength(ROW_FACTS);
+  });
+
+  test('the project named on the line counts as one', () => {
+    const over = { ...IDLE, cache: cache(8 * MIN), context: context(700_000) };
+    expect(shown(over, {}, { byProject: false, byCache: false })).toEqual(['cache']);
+  });
+
+  test('ordered by cache, every row shows its own first, whatever its state', () => {
+    const view = { byProject: true, byCache: true };
+    expect(shown({ cache: cache(-HOUR) }, {}, view)).toEqual(['cache']);
+    const busy = { state: 'running', status: 'busy', cache: cache(40 * MIN), heavy } as const;
+    expect(shown(busy, { slot: { role: 'holds' } }, view)).toEqual(['cache', 'slot']);
+    expect(shown({}, {}, view)).toEqual([]);
+  });
+
+  test('what the row leaves out is in its details, in words', () => {
+    const s = hosted({ ...IDLE, cache: cache(-HOUR), context: context(300_000), heavy });
+    const w = world({ slot: { role: 'waits', place: 2 }, inbox: { unread: 1, warning: false } });
+    const known: FactWords = factWords(s, w);
+    expect(Object.keys(known).sort()).toEqual(['cache', 'context', 'heavy', 'inbox', 'slot']);
+    const details = rowDetails(s, known, null, true, NOW);
+    expect(details[0]).toBe('Idle');
+    for (const words of Object.values(known)) expect(details).toContain(words);
+    expect(details).toContain('Context 300,000 of 1,000,000 tokens, 30%');
+    expect(details).toContain('Waits for the heavy slot, 2 in line');
+    expect(details.at(-1)).toMatch(/^Last active /);
+  });
+});
+
+describe('the list’s type', () => {
+  test('nothing in a row is under 12 px, at either size of the list', () => {
+    const sizes = [...APP_CSS.matchAll(/--list-(?:title|line|count|heading)-size: ([\d.]+)rem;/g)];
+    expect(sizes.length).toBeGreaterThanOrEqual(8);
+    for (const [rule, rem] of sizes) expect(Number(rem) * 16, rule).toBeGreaterThanOrEqual(12);
   });
 });
 
@@ -261,9 +338,9 @@ describe('on a phone, a row says what can be done with its session', () => {
   });
 
   test('asleep, archived and running elsewhere: what can be done, first', () => {
-    expect(line({})).toBe('Sleeping: a message wakes it · shop-coupon');
+    expect(line({})).toBe('Sleeping: a message wakes it');
     expect(line({ state: 'exited', exitReason: 'stopped', exitedAt: NOW })).toBe(
-      'Sleeping: a message wakes it · Stopped by you · just now · shop-coupon',
+      'Sleeping: a message wakes it',
     );
     expect(line({ archivedAt: NOW - HOUR })).toBe('Archived: a message brings it back');
     expect(line({ liveElsewhere: true })).toBe('Running elsewhere · read and answer here');

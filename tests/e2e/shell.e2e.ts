@@ -7,11 +7,11 @@
 // session open, its bar is the page's one header row (docs/web.md, "The header").
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+import { choosePage, column } from './column.ts';
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
 const LIST = 'Sessions running in Vitrine';
-const column = (page: Page) => page.getByRole('navigation', { name: 'Vitrine', exact: true });
 const list = (page: Page) => page.getByRole('navigation', { name: LIST });
 const row = (page: Page, title: string) =>
   list(page).locator('[data-session-link]', { hasText: title });
@@ -98,39 +98,6 @@ test('the board, To do and Settings show the icons and the list in one column; a
   }
 });
 
-/**
- * Clicks a page's link in the column: in its row, or in the More menu that takes the pages its
- * row has no room for (at 1440 px, Projects and Usage). Resolves to what marks the page as the one
- * shown: its icon in the row, or the More button that holds it.
- */
-async function choosePage(page: Page, name: string): Promise<Locator> {
-  // The row is drawn once Search, which always stays in it, shows.
-  await expect(
-    column(page).getByRole('link', { name: 'Search everything', exact: true }),
-  ).toBeVisible();
-  const inRow = column(page).getByRole('link', { name, exact: true });
-  if ((await inRow.count()) > 0) {
-    await inRow.click();
-    return inRow;
-  }
-  const mores = column(page).getByRole('button', { name: 'More pages', exact: true });
-  for (let i = 0; i < (await mores.count()); i++) {
-    const more = mores.nth(i);
-    await more.click();
-    const link = page
-      .getByRole('list', { name: 'More pages' })
-      .getByRole('link', { name: new RegExp(`^${name}`) });
-    await expect(page.getByRole('list', { name: 'More pages' })).toBeVisible();
-    if ((await link.count()) > 0) {
-      await link.click();
-      return more;
-    }
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('list', { name: 'More pages' })).toHaveCount(0);
-  }
-  throw new Error(`${name} is neither in the column's row nor in its More menus`);
-}
-
 test('every page icon goes to its page, by a click and by its key', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings');
@@ -167,6 +134,35 @@ test('every page icon goes to its page, by a click and by its key', async ({ pag
   await blur(page);
   await page.keyboard.press('/');
   await expect.poll(() => path(page)).toBe('/search');
+});
+
+test('the main pages have their word beside the icon, the others are in More; folded, icons alone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/todo');
+  const icons = column(page).locator('[data-slot="sidebar-header"] [data-column-icon]');
+  await expect(icons.filter({ hasText: /./ })).toHaveText(['Inbox', 'To do', 'Sessions', 'Search']);
+  // One line, inside the column: nothing cut, nothing over the edge.
+  const row = column(page).getByRole('list', { name: 'Pages', exact: true });
+  expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  const tops = await icons.evaluateAll((all) =>
+    all.map((el) => Math.round(el.getBoundingClientRect().top)),
+  );
+  expect(new Set(tops).size).toBe(1);
+  // The narrowest column keeps the four, as icons where a word has no room.
+  await page.evaluate(() => localStorage.setItem('vitrine.sessions.listWidth', '280'));
+  await page.reload();
+  for (const main of ['inbox', 'todo', 'sessions', 'search']) {
+    await expect(column(page).locator(`[data-column-icon="${main}"]`)).toBeVisible();
+  }
+  expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  // Folded to its strip: every page's icon and no word.
+  await blur(page);
+  await page.keyboard.press(`${mod}+b`);
+  await expect(list(page)).toBeHidden();
+  await expect(icons.first()).toHaveAttribute('data-column-icon', 'board');
+  expect((await icons.allTextContents()).join('')).toBe('');
 });
 
 test('⌘B and L fold the column to its strip of icons and back; the pane takes the room', async ({
@@ -283,7 +279,7 @@ test('the list is compact by default; List density in Settings makes it comforta
     expect(await size()).toEqual({
       row: 34,
       title: '13px',
-      line: '11px',
+      line: '12px',
       mark: 22,
       markTop: 6,
       heading: 20,

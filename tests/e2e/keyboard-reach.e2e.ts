@@ -62,6 +62,20 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
     const firstRow = page.locator('[data-session-link]').first();
     await expect(firstRow).toBeVisible();
     counts.row = await tabsTo(page, firstRow);
+    // On the row the keyboard is on, what a hover says shows beside it, and a screen reader hears
+    // it as the row's description; Esc closes it, and the next row shows its own.
+    const facts = page.locator('[data-row-tip]');
+    await expect(facts).toBeVisible();
+    await expect(facts).toContainText(/Last active /);
+    await expect(firstRow).toHaveAccessibleDescription(/Last active /);
+    await page.keyboard.press('Escape');
+    await expect(facts).toHaveCount(0);
+    await expect(firstRow).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('[data-session-link]').nth(1)).toBeFocused();
+    await expect(facts).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(facts).toHaveCount(0);
 
     await page.goto(`/sessions/${one}`);
     await expect(page.locator('[data-terminal-title]')).toHaveText('Reach one');
