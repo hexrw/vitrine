@@ -6,7 +6,7 @@ order: 1712
 keywords: [usage, settings, preferences, options, flag heavy use, never flag below, show cost, keep each session’s usage for, keep daily totals for, read plan limits, refresh plan limits by themselves, warn about a plan limit at, accounts file]
 ---
 
-Open **Settings** (at the foot of the sidebar), choose **Usage**, or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
+Open **Settings** (at the foot of the sidebar), choose **Usage** (Advanced mode), or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
 - **Flag heavy use** (`usageFlag`): Marks a session, or one of its subagents, that costs far more than your sessions usually do, and tells the Inbox once per step. Low flags at 5, 10 and 20 times usual; normal at 3, 6 and 12; high at 2, 4 and 8. Default: "Normal". Takes "Off", "Low", "Normal", "High".
 - **Never flag below** (`usageFlagFloorUsd`): Nothing that cost less than this so far is flagged, however cheap your usual session is: a quiet week does not make every session look heavy. US dollars at list price. Default: 5 USD. Takes 0 to 1000 USD.

@@ -12,7 +12,7 @@ Vitrine runs each session in its own terminal, which keeps running when you clos
 
 1. Press **New session**: on the Sessions page, in the palette (⌘K), from a project's heading, or with **New session here** in a session's menu, under **More** (same project and folder).
 2. Under **Project**, pick a project, or **Another folder…** for any folder (`~/Work/shop`), or **From GitHub…** to clone a repository first.
-3. On the **New** tab, write the **First prompt**: what Claude starts on. It is optional.
+3. On the **New** tab, write the **First prompt**: what Claude starts on. It is optional. The project's latest first prompts, when it has some, stand under the field: press one to use it.
 4. Under **Where**, keep the project's folder, or choose one of its worktrees or make a new one.
 5. **Start options**, closed under the fields, hold two more, both optional:
    - **Ticket**: type a key or words to find one in the project's ticket sources ([Tickets and connections](../projects/tickets-and-connections.md)).

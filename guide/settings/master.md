@@ -6,7 +6,7 @@ order: 1709
 keywords: [master, settings, preferences, options, master model, master acts, when the master acts, master entries on events an hour, master entries on events a day, master daily limit, master sends per session an hour, keep earlier master conversations for, master memory, notes when a conversation closes, master keeps its own instructions, check-ins, check-in times]
 ---
 
-Open **Settings** (at the foot of the sidebar), choose **Master**, or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
+Open **Settings** (at the foot of the sidebar), choose **Master** (Advanced mode), or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
 - **Master** (`master`): The Master page, its key (G then M) and its answers. Off, the page goes and nothing of it runs. Default: on. Only you change it.
 - **Master model** (`masterModel`): The Claude model that answers in the Master chat. Sonnet judges well across many sessions; Haiku costs least; Opus thinks most. Default: "Sonnet". Takes "Haiku", "Sonnet", "Opus". Only you change it.

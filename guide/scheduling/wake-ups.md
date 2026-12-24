@@ -10,7 +10,8 @@ A session Vitrine runs can ask to be woken later with a note to itself, end its 
 
 ## Where you see them
 
-- On the Sessions page, a clock and the time on the session's row.
+- On the Sessions page, a clock and the time on the session's row, while nothing more pressing stands there, and in the open session's bar.
+- In the session's menu, with what you can do about it.
 - On the session's page, a **Scheduled** block.
 - On the **Calendar**, the **Wake-ups** layer.
 

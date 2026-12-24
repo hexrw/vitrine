@@ -10,7 +10,7 @@ Off by default. When on, a permission prompt nobody answers within the wait is a
 
 ## Turn it on
 
-1. Open **Settings**, group **Permission prompts**.
+1. On the Mac, open **Settings**, group **Permission prompts** (Advanced mode).
 2. **Accept by themselves**: "File edits and new files", "File edits, new files and commands", or "Everything Claude Code asks". The default is "Nothing: ask me every time".
 3. **Wait first**: how long the card waits for you first (20 seconds by default).
 4. **For which sessions**: every session Vitrine runs (the default), only those you switch on, or also sessions Vitrine does not run.

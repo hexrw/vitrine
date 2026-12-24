@@ -6,7 +6,7 @@ order: 720
 keywords: [routine, scheduled task, cron, recurring, every day, nightly, automation, run now, schedule a session]
 ---
 
-A routine starts a Claude Code session with a prompt, or runs a command, at its times or when you press **Run now**. The **Routines** page (G R, or the palette) lists them, the ones that need you first.
+A routine starts a Claude Code session with a prompt, or runs a command, at its times or when you press **Run now**. The **Routines** page (under **More pages**, the three dots at the top of the sidebar, G R, or the palette; Advanced mode) lists them, the ones that need you first.
 
 ## Make one
 

@@ -24,7 +24,7 @@ On a phone the card is a sheet you can put away with **Later** and bring back fr
 
 ## From To do
 
-To do lists every permission prompt a session waits on, with a link to its session ([To do and questions](../todo/to-do-and-questions.md)).
+To do lists every permission prompt a session waits on, first on the page, with the same card to answer in place; so does the Sessions page with no session open, under **Needs you**. When Vitrine cannot answer it from there, the item has **Open the session** instead ([To do and questions](../todo/to-do-and-questions.md)).
 
 ## Not every time
 

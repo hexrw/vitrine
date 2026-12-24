@@ -10,7 +10,7 @@ Vitrine reads pull requests and tickets from GitHub, GitLab and Jira: titles, st
 
 ## Add a connection
 
-1. Open **Settings** and find **Connections** (under pull requests and tickets).
+1. Open **Settings** and choose the group "Pull requests and tickets" (Advanced mode); **Connections** is in it.
 2. Press **Add a connection**.
 3. Choose the provider and fill in what it asks:
    - GitHub: a **Token** (with the **Host** for GitHub Enterprise).

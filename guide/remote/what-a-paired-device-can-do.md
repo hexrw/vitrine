@@ -12,7 +12,7 @@ A paired device works on your sessions as if it sat at the Mac, with your rights
 
 - Use the Sessions page: open sessions, read and send in the chat, type in the terminal.
 - Answer permission prompts, questions and plans.
-- Start a session with **New session**, and wake, stop or archive sessions.
+- Start a session with **New session**, and wake, stop or archive sessions; **Ask**, **Branch** and **Rewind to here** too.
 - Use the Inbox and To do.
 - Change the settings that are not the Mac's alone.
 - On a computer in **Advanced mode**: use the other pages too, such as Everything, Projects, Routines and Improvements.
@@ -23,6 +23,7 @@ A paired device works on your sessions as if it sat at the Mac, with your rights
 - Open the vault or the Data page, download a backup, or install the hooks.
 - Change skills, plugins, a project's sections, the heavy slot's setup or the logins in Connections. It shows them, except Composio's.
 - Apply approved improvements or undo them, open their rules, or have the master check in now.
+- Let a session accept permission prompts by itself.
 - Remove a session or a ticket for good.
 - Move a session between a terminal and running without one.
 - Drop a Claude account's last reading on Usage, or dismiss remote access's own notices in the Inbox.
@@ -37,4 +38,4 @@ What only the Mac can do is left out of the device's pages and menus, or shows "
 - A session has one input box. If text was typed in its terminal on the Mac and not sent, what you send from the phone is added to it and both go together. The chat box warns you before sending; clear that text on the Mac first to keep them apart.
 - Everything a device changes is listed under it in the Mac's Settings, **What it changed**, and the last 20 sessions whose terminal or chat it opened under **What it opened**.
 
-Related: [Revoke a device](revoke-a-device.md), [Pair a phone or another device](pair-a-device.md).
+Related: [What follows you between devices](what-follows-you.md), [Revoke a device](revoke-a-device.md), [Pair a phone or another device](pair-a-device.md).

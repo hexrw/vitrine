@@ -10,7 +10,7 @@ GitHub, GitLab and Jira are Vitrine's own connections. Other apps come through C
 
 ## Turn it on
 
-1. In **Settings**, group **Composio**, turn on **Composio**.
+1. In **Settings**, group **Composio** (Advanced mode, only on the Mac), turn on **Composio**.
 2. Paste your **Project API key** (from Composio's dashboard), choose the **Region**, and save. It is tested before it is kept.
 
 ## Connect an app
