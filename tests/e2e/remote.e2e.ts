@@ -11,6 +11,7 @@ import type {
   ProjectsResponse,
   RemoteDevicesResponse,
   RemoteStatusResponse,
+  SettingsResponse,
   TodoResponse,
 } from '../../src/shared/types.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
@@ -227,7 +228,7 @@ test.describe('A paired phone', () => {
   });
 });
 
-test('A paired computer has the desk’s layout and switches between the modes as the Mac does, remembered there', async ({
+test('A paired computer has the desk’s layout, starts simple, and switches to Advanced mode for itself alone', async ({
   page,
   baseURL,
 }) => {
@@ -239,20 +240,35 @@ test('A paired computer has the desk’s layout and switches between the modes a
   await expect(page.locator('nav[data-phone-bar]')).toHaveCount(0);
   await expect(page.locator('html[data-phone]')).toHaveCount(0);
 
-  // The install says Advanced mode: its pages are in the column, but not the Mac's own two.
+  // The install says Advanced mode, and the device starts simple all the same.
+  const installed = async () => {
+    const res = await page.request.get('/api/settings');
+    return ((await res.json()) as SettingsResponse).settings.advancedMode;
+  };
+  expect(await installed()).toBe(true);
+  await expect(column.locator('[data-column-icon="usage"]')).toBeVisible();
+  await expect(column.locator('[data-column-icon="board"]')).toHaveCount(0);
+
+  // Switched there, its pages are in the column, but not the Mac's own two, through a reload.
+  const toggle = column.locator('[data-mode-switch]');
+  await toggle.click();
+  await expect(column.locator('[data-column-icon="board"]')).toBeVisible();
+  await page.reload();
   await expect(column.locator('[data-column-icon="board"]')).toBeVisible();
   for (const macs of ['vault', 'data'])
     await expect(column.locator(`[data-column-icon="${macs}"]`)).toHaveCount(0);
 
-  // Back to the simple view, kept by this browser through a reload, and on again.
-  const toggle = column.locator('[data-mode-switch]');
+  // And back. The Mac's own mode is as it was, and Settings does not offer to change it.
   await toggle.click();
   await expect(column.locator('[data-column-icon="board"]')).toHaveCount(0);
-  await page.reload();
-  await expect(column.locator('[data-column-icon="usage"]')).toBeVisible();
-  await expect(column.locator('[data-column-icon="board"]')).toHaveCount(0);
-  await toggle.click();
-  await expect(column.locator('[data-column-icon="board"]')).toBeVisible();
+  expect(await installed()).toBe(true);
+  await page.goto(`${DEVICE_ORIGIN}/settings?group=mode`);
+  const mode = page.locator('#settings-mode');
+  await expect(mode.getByText('only on the Mac')).toBeVisible();
+  await expect(mode.getByRole('switch')).toHaveCount(0);
+  await expect(mode.getByRole('combobox', { name: 'Only in this browser' })).toContainText(
+    'Simple view here',
+  );
 
   // Settings, under Remote access, shows this device where the Mac has the switch and the pairing.
   await page.goto(`${DEVICE_ORIGIN}/settings`);
@@ -269,6 +285,8 @@ test('In Advanced mode a paired computer is told what only the Mac may do', asyn
 }) => {
   await asDevice(page, baseURL);
   await page.setViewportSize({ width: 1440, height: 900 });
+  // Advanced mode chosen in this browser.
+  await page.addInitScript(() => localStorage.setItem('vitrine.mode', 'advanced'));
   const why = page.locator('[data-only-on-mac]');
 
   // A whole page: Data, by its address, with no line about the modes.

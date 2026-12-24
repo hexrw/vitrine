@@ -6,7 +6,7 @@ order: 850
 keywords: [paired device, phone, what works, only on the mac, limits, simple view, phone features, mobile]
 ---
 
-A paired device works on your sessions as if it sat at the Mac, with your rights there. A phone has its own layout, always in the simple view ([Vitrine on a phone](vitrine-on-a-phone.md)), and a tablet shows the simple view too. A paired computer looks as the Mac does and switches between the simple view and **Advanced mode** the same way; the choice is kept on that computer.
+A paired device works on your sessions as if it sat at the Mac, with your rights there. A phone has its own layout, always in the simple view ([Vitrine on a phone](vitrine-on-a-phone.md)), and a tablet shows the simple view too. A paired computer has the Mac's layout and starts in the simple view, whatever the Mac shows. Turn on **Advanced mode** there to see the other pages: the choice is kept in that browser alone and never changes the Mac's.
 
 ## It can
 

@@ -94,6 +94,7 @@ const startRoute = createRoute({
       setting: settings?.advancedMode,
       own: parseOwnMode(readStored(OWN_MODE_KEY)),
       phone: onPhone(),
+      paired: isPairedDevice(),
     });
     const to = startIn(startRedirect(start), mode);
     if (to === '/todo') throw redirect({ to: '/todo', replace: true });

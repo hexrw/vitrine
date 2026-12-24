@@ -564,7 +564,11 @@ function RegistryGroup({
       aside={
         <>
           {aside}
-          <GroupReset ctx={ctx} group={group.label} defs={defs} />
+          <GroupReset
+            ctx={ctx}
+            group={group.label}
+            defs={defs.filter((d) => !macOnlyHere(d.key))}
+          />
         </>
       }
     >

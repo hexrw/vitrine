@@ -2,8 +2,8 @@
 // device, not the window's width: a narrow desktop window is no phone, and a phone turned on its
 // side still is. A phone's pointer is a finger (coarse, no hover) and it says it is a phone, in
 // the browser's hint (`navigator.userAgentData.mobile`) or in its agent string; an iPad says it is
-// not, and follows the setting. A device paired through remote access follows it when it is a
-// computer (alwaysSimple).
+// not, and follows the setting. A device paired through remote access starts
+// simple and may switch when it is a computer (alwaysSimple; lib/modes.ts, modeOf).
 import { PHONE_SHORT } from './phone';
 
 export interface Device {
@@ -34,8 +34,8 @@ export function isPhone(device: Device): boolean {
 /**
  * Whether the device always shows the simple view, with no switch: a phone, and a paired device that
  * is no computer. A paired computer has a mouse or a trackpad (`(pointer: fine)`) and a screen larger
- * than a phone's (its shorter side, as the phone layout's rule has it, lib/phone.ts); it follows the
- * install's setting and keeps a choice of its own, as the Mac does. The screen's size and not the
+ * than a phone's (its shorter side, as the phone layout's rule has it, lib/phone.ts); it starts
+ * simple and switches by a choice of its own (lib/modes.ts, modeOf). The screen's size and not the
  * window's, so a window made narrow stays in its mode.
  */
 export function alwaysSimple(d: {

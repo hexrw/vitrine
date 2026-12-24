@@ -54,7 +54,7 @@ describe('a phone is decided by the device, not the window', () => {
 describe('which devices always show the simple view', () => {
   const at = (over: Partial<Parameters<typeof alwaysSimple>[0]> = {}) =>
     alwaysSimple({ phone: false, paired: true, fine: true, short: 900, ...over });
-  test('a paired computer does not: it switches as the Mac does', () => {
+  test('a paired computer does not: it may switch to Advanced mode', () => {
     expect(at()).toBe(false);
   });
   test('a phone does, paired or not', () => {

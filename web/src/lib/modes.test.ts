@@ -526,6 +526,27 @@ describe('which mode a screen is in', () => {
     expect(modeOf({ setting: true, own: 'advanced', phone: true })).toBe('simple');
   });
 
+  test('the Mac’s mode never decides a paired computer’s: it starts simple, and keeps what was chosen there', () => {
+    for (const setting of [true, false, undefined]) {
+      const there = (own: 'simple' | 'advanced' | null) =>
+        modeOf({ setting, own, phone: false, paired: true });
+      expect(there(null)).toBe('simple');
+      expect(there('advanced')).toBe('advanced');
+      expect(there('simple')).toBe('simple');
+    }
+  });
+
+  test('a paired computer’s switch is only its own choice, never tied to the Mac’s mode', () => {
+    for (const setting of [true, false, undefined]) {
+      // Kept even where the install says the same, so the Mac turning it off changes nothing there.
+      expect(ownChoice(setting, true, true)).toBe('advanced');
+      expect(ownChoice(setting, false, true)).toBeNull();
+    }
+    // The Mac's own reads its setting and its own browser's choice, as before.
+    expect(modeOf({ setting: true, own: null, phone: false, paired: false })).toBe('advanced');
+    expect(modeOf({ setting: false, own: null, phone: false, paired: false })).toBe('simple');
+  });
+
   test('a quick switch keeps a choice for this browser, and drops it once it matches the install', () => {
     expect(ownChoice(false, true)).toBe('advanced');
     expect(ownChoice(undefined, true)).toBe('advanced');

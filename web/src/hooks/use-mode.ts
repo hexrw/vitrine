@@ -41,14 +41,15 @@ export function useMode(): ModeState {
   const phone = useOnPhone();
   const patch = usePatchSettings();
   const setting = settings?.advancedMode;
-  const mode = modeOf({ setting, own, phone });
+  const paired = isPairedDevice();
+  const mode = modeOf({ setting, own, phone, paired });
   return {
-    ctx: modeContext(mode, settings?.vault === true, isPairedDevice(), phone),
+    ctx: modeContext(mode, settings?.vault === true, paired, phone),
     mode,
     setting,
     own,
     phone,
-    turn: (on) => setOwnMode(ownChoice(setting, on)),
+    turn: (on) => setOwnMode(ownChoice(setting, on, paired)),
     turnInstall: (on) => patch.mutate({ advancedMode: on }),
     keepHere: setOwnMode,
   };

@@ -581,21 +581,31 @@ export interface ModeInputs {
   own: OwnMode;
   /** The device always shows the simple view (lib/device.ts alwaysSimple): a phone, first of all. */
   phone: boolean;
+  /** A device paired through remote access: the install's setting is the Mac's own mode, not its. */
+  paired?: boolean;
 }
 
-/** The mode here: a phone is always simple; else this browser's choice, else the install's. */
-export function modeOf({ setting, own, phone }: ModeInputs): Mode {
+/** What a browser with no choice of its own shows: the install's setting; simple on a paired device. */
+const startsAdvanced = (setting: boolean | undefined, paired: boolean): boolean =>
+  !paired && setting === true;
+
+/**
+ * The mode here: a phone is always simple; else this browser's choice, else the install's. A paired
+ * computer starts simple whatever the install says, and is in Advanced mode only by its own choice.
+ */
+export function modeOf({ setting, own, phone, paired = false }: ModeInputs): Mode {
   if (phone) return 'simple';
   if (own) return own;
-  return setting === true ? 'advanced' : 'simple';
+  return startsAdvanced(setting, paired) ? 'advanced' : 'simple';
 }
 
 /**
  * What a quick switch (the column's foot, the palette, the line on a hidden page) keeps: this
  * browser's own choice, or none once it matches the install's setting again, so the browser goes
- * back to following the install. Settings changes the install's setting itself.
+ * back to following the install. Settings changes the install's setting itself. A paired device
+ * follows nothing: Advanced mode there is always kept as its own choice.
  */
-export function ownChoice(setting: boolean | undefined, on: boolean): OwnMode {
-  if (on === (setting === true)) return null;
+export function ownChoice(setting: boolean | undefined, on: boolean, paired = false): OwnMode {
+  if (on === startsAdvanced(setting, paired)) return null;
   return on ? 'advanced' : 'simple';
 }

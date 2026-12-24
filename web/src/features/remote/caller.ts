@@ -43,9 +43,12 @@ export const macZone = (): string | undefined => who?.zone;
 /** The paired device this page is, for Settings' This device. */
 export const pairedDevice = (): RemoteWhoamiResponse['device'] => who?.device ?? null;
 
-/** A setting a device may never change, on a device: shown read-only, "only on the Mac". */
+/**
+ * A setting a device may never change, on a device: shown read-only, "only on the Mac". Advanced
+ * mode's setting is the Mac's own mode; a device has its own choice (features/mode/own-mode-row.tsx).
+ */
 export const macOnlyHere = (key: string): boolean =>
-  isPairedDevice() && (who?.macOnlySettings ?? []).includes(key);
+  isPairedDevice() && (key === 'advancedMode' || (who?.macOnlySettings ?? []).includes(key));
 
 /** Where this page is read, for the links on it (lib/files.ts, linkFor). */
 export const viewer = (): Viewer => ({
