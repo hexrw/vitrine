@@ -10,7 +10,7 @@ import { SessionSwitcher, type SwitcherCurrent } from '@/features/switcher/sessi
 import { useSwitcherOpen } from '@/features/switcher/switcher-store';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { SESSIONS_PAGE } from '@/lib/glossary';
-import { switcherShown } from '@/lib/header';
+import { BAR_GLASS, type BarGlass, switcherShown } from '@/lib/header';
 import { shellParts } from '@/lib/phone';
 import { cn } from '@/lib/utils';
 
@@ -45,8 +45,8 @@ export function useSwitcherShown(): boolean {
  * The page's header: one compact row, a capsule of glass floating over the content (docs/web.md,
  * "The header"). On the left the sidebar's toggle, the session switcher while the column's list is
  * out of sight, and where you are (a session's page: its title, which the switcher's button then
- * is); on the right the page's own actions. It stays in view while the page scrolls under it. Under
- * it, on a page the simple mode hides, one line says so and offers the switch
+ * is); on the right the page's own actions. It stays in view while the page scrolls under it, and
+ * draws its glass only round something (lib/header.ts barGlass). Under it, on a page the simple mode hides, one line says so and offers the switch
  * (features/mode/hidden-page-line.tsx).
  */
 export function AppHeader({
@@ -54,6 +54,7 @@ export function AppHeader({
   actions,
   session = null,
   unnamed = false,
+  glass = 'always',
 }: {
   children?: React.ReactNode;
   actions?: React.ReactNode;
@@ -61,6 +62,8 @@ export function AppHeader({
   session?: SwitcherCurrent | null;
   /** Nothing of `children` shows now (page-frame.tsx): the line before them goes with them. */
   unnamed?: boolean;
+  /** Whether the capsule is drawn; its box and what it holds stay in place either way. */
+  glass?: BarGlass;
 }) {
   const switcher = useSwitcherShown();
   // On a phone no sidebar, so no toggle (lib/phone.ts shellParts).
@@ -68,7 +71,13 @@ export function AppHeader({
   return (
     <>
       <header data-app-header="" className="scroll-edge sticky top-0 z-30 px-2 pt-1 sm:px-3">
-        <div className="glass flex h-10 items-center gap-1.5 rounded-full pr-1.5 pl-1.5 pointer-coarse:h-12 pointer-coarse:pr-0.5 pointer-coarse:pl-0.5">
+        <div
+          data-bar-glass={glass}
+          className={cn(
+            'flex h-10 items-center gap-1.5 rounded-full pr-1.5 pl-1.5 pointer-coarse:h-12 pointer-coarse:pr-0.5 pointer-coarse:pl-0.5',
+            BAR_GLASS[glass],
+          )}
+        >
           {toggle && (
             <>
               <HeaderToggle />

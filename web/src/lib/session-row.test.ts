@@ -4,9 +4,11 @@ import { SETTINGS } from '@shared/settings-registry';
 import type { HostedSession } from '@shared/types';
 import { CONTEXT_INK, type ContextStep } from './context';
 import { contrast, deltaE, over, parseColour, type Rgb } from './contrast';
+import { CONTEXT } from './glossary-context';
 import { LIFECYCLE } from './glossary-terminal';
 import {
   type FactWords,
+  factTone,
   factWords,
   ROW_FACTS,
   type RowShade,
@@ -215,6 +217,36 @@ describe('the facts of line 2', () => {
     expect(details).toContain('Context 300,000 of 1,000,000 tokens, 30%');
     expect(details).toContain('Waits for the heavy slot, 2 in line');
     expect(details.at(-1)).toMatch(/^Last active /);
+  });
+});
+
+describe('factTone: the warning colours are for a session that runs or is about to wake', () => {
+  test('asleep, ended or archived: quiet, whatever its numbers', () => {
+    expect(factTone(hosted())).toBe('quiet');
+    expect(factTone(hosted({ state: 'exited' }))).toBe('quiet');
+    expect(factTone(hosted({ archivedAt: NOW }))).toBe('quiet');
+  });
+
+  test('running, whatever it does, and running elsewhere: they warn', () => {
+    for (const status of ['busy', 'idle', 'waiting'] as const) {
+      expect(factTone(hosted({ state: 'running', status }))).toBe('warns');
+    }
+    expect(factTone(hosted({ liveElsewhere: true }))).toBe('warns');
+  });
+
+  test('a wake asked and waiting its turn: they warn', () => {
+    expect(factTone(hosted({ wakeAhead: 2 }))).toBe('warns');
+  });
+
+  test('what the colour said is in the details, in words', () => {
+    const at = (tokens: number) =>
+      factWords(
+        hosted({ context: { tokens, window: 1_000_000, at: NOW } as HostedSession['context'] }),
+        { now: NOW, remindAt: 60, slot: null, marks: [], inbox: null },
+      ).context;
+    expect(at(300_000)).toBe('Context 300,000 of 1,000,000 tokens, 30%');
+    expect(at(700_000)).toBe(`Context 700,000 of 1,000,000 tokens, 70%. ${CONTEXT.pastReminder}`);
+    expect(at(900_000)).toBe(`Context 900,000 of 1,000,000 tokens, 90%. ${CONTEXT.nearlyFull}`);
   });
 });
 

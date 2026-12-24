@@ -120,6 +120,35 @@ export function currentGroup(
   return at;
 }
 
+/** A titled section of a long group; `title` null: what no section names, last. */
+export interface PageSection {
+  title: string | null;
+  defs: SettingDefinition[];
+}
+
+/**
+ * A group's settings in its sections, each section where the registry first names it and its
+ * settings in the registry's order. None for a group with no sections: one card holds it.
+ */
+export function sectionsOf(defs: readonly SettingDefinition[]): PageSection[] {
+  const named = new Map<string, SettingDefinition[]>();
+  const rest: SettingDefinition[] = [];
+  for (const def of defs) {
+    if (!def.section) rest.push(def);
+    else named.set(def.section, [...(named.get(def.section) ?? []), def]);
+  }
+  if (named.size === 0) return [];
+  const sections: PageSection[] = [...named].map(([title, of]) => ({ title, defs: of }));
+  return rest.length > 0 ? [...sections, { title: null, defs: rest }] : sections;
+}
+
+/** A section's id in the page: "section-sessions-sleep-and-archive". */
+export const sectionAnchor = (group: string, title: string): string =>
+  `section-${group}-${title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')}`;
+
 /** A group's id in the page, and the hash of a link to it (`/settings#settings-providers`). */
 export const anchorOf = (id: string): string => `settings-${id}`;
 

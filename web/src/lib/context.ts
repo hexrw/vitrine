@@ -53,6 +53,10 @@ export function contextStep(percent: number | null, remindAt = 60): ContextStep 
   return percent >= 50 ? 'half' : 'calm';
 }
 
+/** What the warning colours mean, in words for the tooltip; null below the first reminder. */
+export const contextMeaning = (step: ContextStep): string | null =>
+  step === 'full' ? CONTEXT.nearlyFull : step === 'warn' ? CONTEXT.pastReminder : null;
+
 /** The figure; null when nothing is known (never a zero). */
 export function contextFigure(
   context: { tokens: number; window: number | null } | null | undefined,

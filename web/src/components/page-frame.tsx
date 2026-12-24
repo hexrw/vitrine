@@ -14,7 +14,7 @@ import type { SwitcherCurrent } from '@/features/switcher/session-switcher';
 import { useMode } from '@/hooks/use-mode';
 import { TitleSlot, useTitlePlace } from '@/hooks/use-title-place';
 import { EVERYTHING, SESSIONS_PAGE } from '@/lib/glossary';
-import { nameInBar } from '@/lib/header';
+import { barGlass, nameInBar } from '@/lib/header';
 import { pageShows } from '@/lib/modes';
 import { cn } from '@/lib/utils';
 import { AppHeader } from './app-header';
@@ -57,12 +57,14 @@ export function PageFrame({
   const [title, titleRef] = useTitlePlace();
   const unsaid = !nameInBar({ session: session !== null, title }) && 'invisible';
   // No page above it is named either: the bar has no words at all.
-  const unnamed = !!unsaid && trail.length === 0 && !(crumb && underBoard);
+  const above = trail.length > 0 || !!(crumb && underBoard);
+  const unnamed = !!unsaid && !above;
+  const glass = barGlass({ session: session !== null, title, actions: !!actions, parents: above });
   return (
     // On a phone the page's one scrolling region, the header held at its top (app.css, "Scrolling
     // on a phone"); at a desk no box at all, and the document scrolls.
     <div data-page-scroll="page" data-scroll-restoration-id="page" className="contents">
-      <AppHeader actions={actions} session={session} unnamed={unnamed}>
+      <AppHeader actions={actions} session={session} unnamed={unnamed} glass={glass}>
         <Breadcrumb>
           <BreadcrumbList className="flex-nowrap">
             {trail.map((link, i) => (

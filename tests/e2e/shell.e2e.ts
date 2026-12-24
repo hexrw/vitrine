@@ -186,10 +186,17 @@ test('the page’s name is in the header once its own title has scrolled away, a
   // Nor the line that sets it off from the sidebar's button.
   const line = header.locator('[data-slot=separator]');
   await expect(line).toBeHidden();
+  // Nothing in the bar but that button: no glass is drawn round it.
+  const capsule = header.locator('[data-bar-glass]');
+  const edge = () => capsule.evaluate((el) => getComputedStyle(el).boxShadow);
+  await expect(capsule).toHaveAttribute('data-bar-glass', 'none');
+  expect(await edge()).toBe('none');
   const before = await header.boundingBox();
   const room = await name.boundingBox();
   await page.evaluate(() => window.scrollTo({ top: 500 }));
   await expect(name).toBeVisible();
+  await expect(capsule).toHaveAttribute('data-bar-glass', 'always');
+  expect(await edge()).not.toBe('none');
   await expect(line).toBeVisible();
   await expect(title).not.toBeInViewport();
   expect(await header.boundingBox()).toEqual(before);

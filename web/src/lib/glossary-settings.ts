@@ -47,6 +47,8 @@ export const SETTINGS = {
   /** The group index: the groups beside the page (a chooser at its top on a narrow screen). */
   groups: 'Groups',
   groupsLabel: 'Groups of settings',
+  /** The list of a long group's sections, at its top on a wide screen. */
+  sectionsLabel: (group: string) => `Sections of ${group}`,
   /** On a phone, over one group: back to the list of them. */
   allGroups: 'All groups',
   goToGroup: (group: string) => `Go to ${group}`,
@@ -55,6 +57,8 @@ export const SETTINGS = {
   noMatch: (query: string) => `No setting matches “${query}”.`,
   reset: 'Reset',
   resetTo: (value: string) => `Reset to ${value}`,
+  /** The same for a setting that is a list, whose items are in the button's tooltip. */
+  resetToDefaults: 'Reset to defaults',
   resetLabel: (setting: string, value: string) => `Reset ${setting} to ${value}`,
   resetAll: 'Reset all',
   resetAllLabel: (group: string) => `Reset all ${group} settings`,
