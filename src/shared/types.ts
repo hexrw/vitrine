@@ -5192,6 +5192,8 @@ export interface HostedArchiveResponse {
  */
 export interface SessionRemovalRequest {
   ids: string[];
+  /** Leave the conversations before a rewind (`before` of the answer) where they are. */
+  keepBefore?: boolean;
 }
 
 /** Why a session cannot be removed for good. */
@@ -5222,6 +5224,12 @@ export interface SessionRemovalResponse {
   workItems: number;
   /** True for the removal, false for the preview. */
   removed: boolean;
+  /**
+   * The conversations these sessions went on from by Rewind to here, kept as they were. They go
+   * too and are counted above (in `sessions`, `rows`, `files`), unless the request keeps them.
+   * Absent when there are none, and from older servers.
+   */
+  before?: RewoundSession[];
 }
 
 /** DELETE /api/work-items/:id (Mac-only): a work item removed for good. */

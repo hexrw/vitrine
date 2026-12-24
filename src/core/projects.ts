@@ -100,6 +100,45 @@ export function forgetThrowawayProjects(db: Db, home = storeHome(), temp = tmpdi
   return gone;
 }
 
+/** What keeps an emptied project listed: something set on it, kept for it or naming it. */
+const PROJECT_USES = [
+  'SELECT 1 FROM sessions WHERE project_id = p.id',
+  'SELECT 1 FROM work_items WHERE project_id = p.id',
+  'SELECT 1 FROM pull_requests WHERE project_id = p.id',
+  'SELECT 1 FROM project_ticket_sources WHERE project_id = p.id',
+  // Its own folder in the data folder: its sections and what else is kept there.
+  'SELECT 1 FROM project_folders WHERE project_id = p.id',
+  "SELECT 1 FROM session_groups WHERE project_key = 'p:' || p.id",
+  'SELECT 1 FROM reminders WHERE link_project_id = p.id',
+  'SELECT 1 FROM routines WHERE project_id = p.id',
+  'SELECT 1 FROM saved_prompts WHERE scope = p.id',
+  'SELECT 1 FROM suggestions WHERE project_id = p.id',
+  "SELECT 1 FROM master_memories WHERE scope = 'project' AND scope_id = p.id",
+  "SELECT 1 FROM composio_apps WHERE instr(project_ids, '\"' || p.id || '\"') > 0",
+  // A session Vitrine runs in one of its folders that the board has not seen yet.
+  `SELECT 1 FROM hosted_sessions h JOIN project_roots r ON r.project_id = p.id
+   WHERE h.cwd = r.path OR substr(h.cwd, 1, length(r.path) + 1) = r.path || '/'`,
+];
+
+/**
+ * The projects only sessions removed for good ever ran in, with nothing set on them by the owner
+ * and nothing that names them: the lists leave them out. The rows stay (the kept usage counts
+ * under them, a link to one opens), so a session in the folder again lists its project again. One
+ * no session was ever removed from, as after cloning a repository, is not emptied but new.
+ */
+export function emptiedProjects(db: Db): Set<string> {
+  const rows = db.sqlite
+    .query(
+      `SELECT p.id AS id FROM projects p
+       WHERE p.icon IS NULL
+         AND NOT (p.issue_key_prefix IS NOT NULL AND p.issue_key_by IS 'owner')
+         AND EXISTS (SELECT 1 FROM removed_sessions WHERE project_id = p.id)
+         ${PROJECT_USES.map((use) => `AND NOT EXISTS (${use})`).join('\n         ')}`,
+    )
+    .all() as { id: string }[];
+  return new Set(rows.map((r) => r.id));
+}
+
 /** The origin remote's URL from a git config file, or the first remote's. */
 export function remoteFromConfig(config: string): string | null {
   let section: string | null = null;
