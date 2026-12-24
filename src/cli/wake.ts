@@ -1,5 +1,6 @@
 // `vitrine wake`: a session asks to be woken later with a note to itself (docs/scheduling.md).
-//   wake (--in DURATION | --at WHEN) [--as same|compacted|fresh] [--focus TEXT] [--remind-owner] NOTE
+//   wake (--in DURATION | --at WHEN) [--as same|compacted|fresh|branch] [--focus TEXT]
+//        [--remind-owner] NOTE
 //   wake --list [--all] [--json]       wake --cancel ID|all
 // It writes its row itself, as `vitrine notify` does; the server's clock (src/server/scheduler.ts)
 // delivers it. Only a session Vitrine runs ($VITRINE_TERMINAL) can be woken, and only itself; one
@@ -40,6 +41,7 @@ import {
   wakeView,
 } from '../core/schedule-store.ts';
 import { selfCommand } from '../core/self-command.ts';
+import { threadOf } from '../core/session-links.ts';
 import { getSettings } from '../core/settings.ts';
 import { addItem, ensureSession, getSession } from '../core/store.ts';
 import { parseDuration, parseWhen } from '../shared/when.ts';
@@ -86,6 +88,7 @@ const AS_WORDS: Record<WakeAs, string> = {
   same: 'as it is',
   compacted: 'compacted first',
   fresh: 'as a fresh session',
+  branch: 'as a branch',
 };
 
 /** The lines that tell the session what the wake will read again, and what it can do about it. */
@@ -98,6 +101,8 @@ export function contextLines(
     at: number;
     threshold: number;
     ruleOn: boolean;
+    /** For a branch: the place it takes in the session's thread, from 1. */
+    place?: number;
   },
 ): string[] {
   const out: string[] = [];
@@ -113,7 +118,7 @@ export function contextLines(
     out.push('Context: not known yet (no reply read), so what the wake reads again is not known.');
   } else if (plan.warm) {
     out.push(
-      `Context: ${k(f.tokens)} tokens; ${cache} is still alive at ${clock(f.at)}, so this session stays up and the wake reads it cheaply. Nothing to do.`,
+      `Context: ${k(f.tokens)} tokens; ${cache} is still alive at ${clock(f.at)}, so ${plan.as === 'branch' ? 'the branch reads it cheaply, as this session would. This session stays up' : 'this session stays up and the wake reads it cheaply'}. Nothing to do.`,
     );
   } else {
     const over = plan.over
@@ -141,6 +146,10 @@ export function contextLines(
       plan.by === 'rule'
         ? 'So Vitrine compacts this session once your turn ends, your note kept in the handoff, then puts it to sleep: the wake reads little. To keep it whole instead, cancel it and set it again with --as same; to keep more than the note, set it again with a handoff on standard input.'
         : `Vitrine compacts this session once your turn ends, your note kept in the handoff${plan.sleeps ? ', then puts it to sleep' : ''}: the wake reads little.`,
+    );
+  } else if (plan.as === 'branch') {
+    out.push(
+      `At the time Vitrine copies this session, up to its last finished reply, into a branch: a session of its own in this folder, which gets your note and does the work. In the Sessions list it joins this session’s thread, as branch ${f.place ?? 1}. This session is not woken and stays as it is${plan.sleeps ? '; it sleeps when your turn ends' : ''}, and does not hear what the branch finds.`,
     );
   } else {
     out.push(
@@ -177,6 +186,10 @@ const startOfDay = (now: number) => {
   const d = new Date(now);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
+
+/** The place a branch made now takes among its thread's, from 1; a rewind's copy is no branch. */
+const branchPlace = (db: Db, sid: string): number =>
+  (threadOf(db, sid)?.branches.filter((link) => link.kind !== 'rewind').length ?? 0) + 1;
 
 // ------------------------------------------------------------------ set
 
@@ -269,14 +282,20 @@ async function set(input: Input): Promise<void> {
       model: context?.model ?? null,
       spendUsd: limits.spendUsd,
     });
+    if (plan.as === 'branch' && !transcript) {
+      die(
+        'refused: this session cannot be woken as a branch: its transcript is gone from this machine, so there is nothing to copy. Use --as same or --as fresh.',
+        1,
+      );
+    }
     if (
-      plan.as === 'same' &&
+      (plan.as === 'same' || plan.as === 'branch') &&
       !plan.warm &&
       plan.coldUsd !== null &&
       plan.coldUsd > limits.spendUsd
     ) {
       refusalExit(
-        `woken as it is, this session would read ${k(context?.tokens ?? 0)} tokens again, about ${usd(plan.coldUsd)} at list price, more than the ${usd(limits.spendUsd)} a wake-up may spend: use --as compacted or --as fresh`,
+        `${plan.as === 'branch' ? 'a branch of' : 'woken as it is,'} this session would read ${k(context?.tokens ?? 0)} tokens again, about ${usd(plan.coldUsd)} at list price, more than the ${usd(limits.spendUsd)} a wake-up may spend: use --as compacted or --as fresh`,
         'wakeSpendUsd',
         limits.spendUsd,
       );
@@ -352,7 +371,7 @@ async function set(input: Input): Promise<void> {
     );
     console.log(
       [
-        `Wake-up ${id} set for ${when(at)} (in ${fromNow(at - now)}), ${AS_WORDS[plan.as]}. You get your note then, marked as your own wake-up.`,
+        `Wake-up ${id} set for ${when(at)} (in ${fromNow(at - now)}), ${AS_WORDS[plan.as]}. ${plan.as === 'branch' ? 'The branch gets' : 'You get'} your note then, marked as your own wake-up.`,
         'End your turn now, saying in one line what you wait for and when you will be back.',
         ...contextLines(plan, {
           tokens: context?.tokens ?? null,
@@ -361,6 +380,7 @@ async function set(input: Input): Promise<void> {
           at,
           threshold,
           ruleOn,
+          ...(plan.as === 'branch' ? { place: branchPlace(db, sid) } : {}),
         }),
         ...lines,
         `Pending for this session: ${pending + 1} of ${limits.pendingPerSession}. Chain: ${chain} of ${limits.chainMax}. vitrine wake --cancel ${id} takes it back.`,
@@ -485,7 +505,9 @@ export const WAKE: CommandSpec[] = [
         'then and what the wake reads again. --as chooses how it wakes: same (as it is), ' +
         'compacted (compacted once this turn ends, your note kept in the handoff, a handoff on ' +
         'standard input keeping more), fresh (a new session in this folder gets the note, the ' +
-        'handoff and the card). Without --as: as it is, unless the context is over the ' +
+        'handoff and the card), branch (a copy of this session made at the time, a session of its ' +
+        'own, gets the note and does the work; this one is not woken and does not grow, whatever ' +
+        'it does then). Without --as: as it is, unless the context is over the ' +
         'costly-send threshold (Settings, Sessions) and the cache will be gone by then, when it ' +
         'is compacted first. A wake inside the cache’s life keeps the session up; a later one ' +
         'puts it to sleep when the turn ends.',
@@ -514,8 +536,8 @@ export const WAKE: CommandSpec[] = [
       {
         name: 'as',
         type: 'string',
-        choices: ['same', 'compacted', 'fresh'],
-        help: 'how to wake: as it is, compacted first, or as a fresh session (default: by the context)',
+        choices: ['same', 'compacted', 'fresh', 'branch'],
+        help: 'how to wake: as it is, compacted first, as a fresh session, or as a branch of this one (default: by the context)',
       },
       {
         name: 'focus',
@@ -541,6 +563,7 @@ export const WAKE: CommandSpec[] = [
       'vitrine wake --in 2h "Check whether the deploy of PR 412 finished; if green, run the smoke check"',
       'vitrine wake --at "tomorrow 9:00" "The API limit has reset: rerun the import"',
       `vitrine wake --in 3h --as compacted "Review comments on PR 412" <<'END_HANDOFF'\n# Handoff ...\nEND_HANDOFF`,
+      'vitrine wake --at 18:00 --as branch "Check the nightly import and write down what failed"',
       'vitrine wake --list',
       'vitrine wake --cancel w-3f2a9c1d',
     ],
