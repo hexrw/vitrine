@@ -5,6 +5,7 @@ import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Hono } from 'hono';
 import { open } from '../src/core/db.ts';
 import { createHosted, updateHosted } from '../src/core/hosted.ts';
 import { getSettings } from '../src/core/settings.ts';
@@ -12,8 +13,19 @@ import type { FindSession, ProcessSession } from '../src/core/vault/caller.ts';
 import { SDK_FEATURE } from '../src/daemon/protocol.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
+import { helperRoutes } from '../src/server/helper/routes.ts';
+import type { Helper } from '../src/server/helper/service.ts';
 import { MAC_ONLY_SETTINGS, macOnlyRoute, sessionMayChange } from '../src/server/mac-only.ts';
-import { KNOWN_MS, OWNER_DOES, rememberOwners } from '../src/server/owner-only.ts';
+import { masterRoutes } from '../src/server/master/routes.ts';
+import type { Master } from '../src/server/master/service.ts';
+import {
+  KNOWN_MS,
+  MASTER_OFF,
+  NO_SESSION_CHATS,
+  NO_SESSION_DRAFTS,
+  OWNER_DOES,
+  rememberOwners,
+} from '../src/server/owner-only.ts';
 import { noSessionSets } from '../src/server/settings-routes.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import { SETTINGS } from '../src/shared/settings-registry.ts';
@@ -171,6 +183,58 @@ describe('the owner’s own acts on a session', () => {
     now += 1;
     expect(await remembered(page)).toEqual(SESSION);
     expect(asked).toBe(4);
+  });
+});
+
+describe('the master’s and the helper’s chats', () => {
+  /** Every write to them, as their routes register it. */
+  const writes = (() => {
+    const app = new Hono();
+    const body = async () => ({});
+    masterRoutes(app, {} as Master, body);
+    helperRoutes(app, {} as Helper, body);
+    return app.routes.filter((r) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method));
+  })();
+
+  test('a session writes nothing there as the owner, and may press the master’s Off', async () => {
+    const paths = writes.map((r) => r.path);
+    for (const path of ['/api/master/messages', '/api/master/direct', '/api/helper/messages']) {
+      expect(paths).toContain(path);
+    }
+    above = SESSION;
+    for (const { method, path } of writes) {
+      const { status, error } = await local(method, path);
+      if (path === MASTER_OFF) expect(error).not.toBe(NO_SESSION_CHATS);
+      else {
+        expect([method, path, status]).toEqual([method, path, 403]);
+        expect(error).toMatch(/^A Claude Code session asked for this\. Only the owner /);
+      }
+    }
+    // Nor by another spelling, nor the box's text kept for the Master page.
+    expect((await local('POST', '/api/master/%6Fn')).status).toBe(403);
+    for (const method of ['GET', 'PUT']) {
+      expect((await local(method, '/api/hosted-sessions/master/chat/kept-draft')).error).toBe(
+        NO_SESSION_DRAFTS,
+      );
+    }
+    // Reading what they say is no writing.
+    expect((await local('GET', '/api/master')).error).not.toBe(NO_SESSION_CHATS);
+  });
+
+  test('the owner’s page and a paired device write there as before', async () => {
+    const refused = (error: string | null) => error?.startsWith('A Claude Code session') ?? false;
+    for (const { method, path } of writes) {
+      expect([path, refused((await local(method, path)).error)]).toEqual([path, false]);
+    }
+    bridge.close();
+    bridge = makeBridge();
+    above = SESSION;
+    for (const { method, path } of writes) {
+      if (macOnlyRoute(method, at(path))) continue;
+      const init = { method, headers: { 'X-Vitrine-Token': TOKEN }, body: {} };
+      const said = await answer(deviceRequest(at(path), init));
+      expect([path, refused(said.error)]).toEqual([path, false]);
+    }
   });
 });
 

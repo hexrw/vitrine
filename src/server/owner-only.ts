@@ -1,7 +1,8 @@
 // What only the owner does with a session, whoever holds the terminal token (docs/sessions.md,
 // "What a session is refused"): Ask and what was asked, Branch, Rewind to here, Restore files, a
 // running session's permission mode and model, the owner's unsent text, and the answers to what
-// sessions ask: a permission prompt, a question, a plan, and accepting prompts by themselves. The command refuses these inside a
+// sessions ask: a permission prompt, a question, a plan, and accepting prompts by themselves. And
+// all that is written to the master and the helper, who take it for the owner's word. The command refuses these inside a
 // session by its environment; a command there can fetch the token and call the routes instead, so
 // the routes trace the caller to its process, as remote access's do (remote/own-page.ts).
 //
@@ -10,11 +11,12 @@
 // locked out. A paired device is no process here and meets its own rules (mac-only.ts). Claude
 // Code's hooks come by routes of their own, with the hook secret (chat-routes.ts); the helper and
 // the master act inside this server, by no route.
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { type FindSession, type PeerAddress, sessionByProcess } from '../core/vault/caller.ts';
 import { ANSWERS_PATH, DIALOGS_PATH } from './answer-routes.ts';
 import { KEPT_DRAFT_PATH } from './follow-routes.ts';
 import { callerOf } from './gate.ts';
+import { HELPER_PREFIX } from './helper/routes.ts';
 import { MASTER_PREFIX } from './master/routes.ts';
 import { madeBySession } from './remote/own-page.ts';
 
@@ -53,6 +55,16 @@ export const NO_SESSION_ACCEPTS = refusal(
   'switches accepting a session’s prompts by itself',
   'ask them to, in the session’s menu',
 );
+
+export const NO_SESSION_CHATS = refusal(
+  'writes to the master and the helper, or changes their chats and memory',
+  'what you publish and record is read there as yours; tell them in your own chat, or with vitrine notify',
+);
+/**
+ * The master's stop switch, Off: a session may press it, as `vitrine master off` lets it. It only
+ * holds the master back, and On is refused.
+ */
+export const MASTER_OFF = `${MASTER_PREFIX}/off`;
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** The routes, and what a session is told. */
@@ -103,14 +115,24 @@ export function rememberOwners(find: FindSession, now: () => number = Date.now):
   };
 }
 
+const READS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 /** Put before the routes themselves: a session's request ends here, in words. */
 export function ownerOnlyRoutes(app: Hono, findSession: FindSession = sessionByProcess): void {
   const find = rememberOwners(findSession);
+  const bySession = async (c: Context): Promise<boolean> =>
+    callerOf(c).kind !== 'device' && (await madeBySession(c, find));
   for (const [method, path, why] of OWNER_DOES) {
     app.on(method, path, async (c, next) => {
-      if (callerOf(c).kind !== 'device' && (await madeBySession(c, find))) {
-        return c.json({ error: why }, 403);
-      }
+      if (await bySession(c)) return c.json({ error: why }, 403);
+      await next();
+    });
+  }
+  // Every write there is, one added later too.
+  for (const prefix of [MASTER_PREFIX, HELPER_PREFIX]) {
+    app.use(`${prefix}/*`, async (c, next) => {
+      const open = READS.has(c.req.method) || c.req.path === MASTER_OFF;
+      if (!open && (await bySession(c))) return c.json({ error: NO_SESSION_CHATS }, 403);
       await next();
     });
   }
