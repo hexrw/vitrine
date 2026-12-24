@@ -881,6 +881,14 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     const chat = await showChat(page);
     await expect(chat.getByText('echo spelt-0040 | tr a-z A-Z')).toBeVisible();
     const box = chat.locator(':scope > div').first();
+    // Rows just shown take their real height once drawn, and the view follows its end until then.
+    const still = () =>
+      box.evaluate((el) => {
+        const at = () => `${el.scrollTop} of ${el.scrollHeight}`;
+        const was = at();
+        return new Promise<boolean>((done) => setTimeout(() => done(at() === was), 300));
+      });
+    await expect.poll(still).toBe(true);
     // At the end: a call whose row is in the top third of the view.
     const id = await box.evaluate((el) => {
       const view = el.getBoundingClientRect();
