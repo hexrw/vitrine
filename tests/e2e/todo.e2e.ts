@@ -50,6 +50,64 @@ test('the first item stands in the first screen, the filters in one row with a c
   await expect(page.getByRole('button', { name: 'Filters, 2 on' })).toBeVisible();
 });
 
+test('several answers waiting for the next prompt fold into one line, one stays a row', async ({
+  page,
+}) => {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const asked: string[] = [];
+  /** A question on a session nobody runs, answered for its next prompt. */
+  const answer = async (text: string) => {
+    const res = await page.request.post(`/api/sessions/${SESSIONS.checkout.id}/records`, {
+      data: { kind: 'question', text },
+    });
+    expect(res.status()).toBe(201);
+    const id = ((await res.json()) as { record: { id: string } }).record.id;
+    asked.push(id);
+    const kept = await page.request.post('/api/hosted-sessions/answers', {
+      headers,
+      data: { question: id, text: 'Yes', via: 'next' },
+    });
+    expect(kept.ok()).toBe(true);
+  };
+  const main = page.getByRole('main');
+  const rows = main.locator('[data-waiting-answer]');
+  const line = main.getByRole('button', { name: '3 answers wait to go with the next prompt' });
+  try {
+    await answer('Keep the cart for a week?');
+    await page.goto('/todo');
+    await expect(rows).toHaveCount(1);
+    await expect(main.locator('[data-answers-fold]')).toHaveCount(0);
+
+    await answer('Show the total twice?');
+    await answer('Send the receipt at once?');
+    for (const size of [
+      { width: 1440, height: 900 },
+      { width: 393, height: 852 },
+    ]) {
+      await page.setViewportSize(size);
+      await page.goto('/todo');
+      await expect(line).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      const first = await main.locator('li[data-todo]').first().boundingBox();
+      expect(first?.y ?? size.height).toBeLessThan(size.height - 100);
+    }
+
+    // It opens to the rows, each with its own way back.
+    await line.click();
+    await expect(rows).toHaveCount(3);
+    await expect(rows.getByRole('button', { name: 'Withdraw' })).toHaveCount(3);
+  } finally {
+    for (const id of asked)
+      await page.request.delete(`/api/hosted-sessions/answers/${id}`, { headers });
+    if (asked.length > 0) {
+      await page.request.post('/api/todo/close', { data: { ids: asked, state: 'dropped' } });
+    }
+  }
+});
+
 test('what Claude Code asks comes first, in the first screen', async ({ page }) => {
   const main = page.getByRole('main');
   const asks = main.getByRole('region', { name: 'Claude Code asks', exact: true });

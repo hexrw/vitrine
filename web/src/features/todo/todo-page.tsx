@@ -9,6 +9,7 @@ import {
   CircleCheck,
   Lightbulb,
   ListChecks,
+  MessageSquareReply,
   X,
 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
@@ -43,7 +44,7 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { Chips } from '@/features/session/insights/parts';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
-import { waitingBySession } from '@/lib/answers';
+import { answersOnTheirWay, waitingBySession } from '@/lib/answers';
 import { ago } from '@/lib/format';
 import { CHECK_STATE, TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { REMINDERS } from '@/lib/glossary-reminders';
@@ -176,29 +177,57 @@ function WaitingForCheck({
   );
 }
 
-/** Answers given here that wait for their session's next prompt (or are being sent), per session. */
+/**
+ * Answers given here that wait for their session's next prompt (or are being sent), per session.
+ * One stands as its row; more are one line that opens, so they do not push the items below the
+ * first screen (`answersOnTheirWay`).
+ */
 function AnswersOnTheirWay({ items }: { items: readonly TodoItem[] }) {
-  const groups = waitingBySession(items);
-  if (groups.length === 0) return null;
-  const total = groups.reduce((n, g) => n + g.items.length, 0);
+  const [chosen, setChosen] = useState(false);
+  const { groups, total, folds } = answersOnTheirWay(items);
+  if (total === 0) return null;
+  const rows = groups.map((group) => {
+    const first = group.items[0];
+    if (!first) return null;
+    return (
+      <li key={group.sessionId} className="grid gap-2 px-4 py-3.5 sm:px-5">
+        <p className="text-muted-foreground text-xs">
+          <Source session={first.session} />
+        </p>
+        <WaitingAnswers items={group.items} target={first.session} />
+      </li>
+    );
+  });
+  if (!folds) {
+    return (
+      <section aria-label={ANSWER.waitingShort(total)} className="grid gap-2">
+        <h2 className="text-muted-foreground type-section">{ANSWER.waitingShort(total)}</h2>
+        <ul className="card divide-y overflow-hidden">{rows}</ul>
+      </section>
+    );
+  }
   return (
-    <section aria-label={ANSWER.waitingShort(total)} className="grid gap-2">
-      <h2 className="text-muted-foreground type-section">{ANSWER.waitingShort(total)}</h2>
-      <ul className="card divide-y overflow-hidden">
-        {groups.map((group) => {
-          const first = group.items[0];
-          if (!first) return null;
-          return (
-            <li key={group.sessionId} className="grid gap-2 px-4 py-3.5 sm:px-5">
-              <p className="text-muted-foreground text-xs">
-                <Source session={first.session} />
-              </p>
-              <WaitingAnswers items={group.items} target={first.session} />
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <Collapsible open={chosen} onOpenChange={setChosen} asChild>
+      <section
+        aria-label={ANSWER.waitingShort(total)}
+        data-answers-fold=""
+        className="card overflow-hidden"
+      >
+        <h2 className="text-muted-foreground type-section">
+          <CollapsibleTrigger className="flex min-h-11 w-full items-center gap-2 px-4 text-left outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-5">
+            <MessageSquareReply aria-hidden="true" className="size-4 shrink-0" />
+            <span>{ANSWER.waitingFold(total)}</span>
+            <ChevronDown
+              aria-hidden="true"
+              className={cn('ml-auto size-4 shrink-0 transition-transform', chosen && 'rotate-180')}
+            />
+          </CollapsibleTrigger>
+        </h2>
+        <CollapsibleContent asChild>
+          <ul className="divide-y border-t">{rows}</ul>
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
   );
 }
 
