@@ -715,6 +715,46 @@ describe('a rewound conversation', () => {
     expect(calls(got).map((c) => c.state)).toEqual(['done', 'done']);
   });
 
+  test('a path that cannot be followed reads in the order of the file, and ends', () => {
+    const gone = { uuid: 'beef0000-0000-4000-8000-ffffffffffff' } as Line;
+    const all = ['one', 'reply', 'two', 'reply two'];
+    const chat = (from: Line | null) => {
+      const one = asks(from, 'one');
+      const reply = says(one, 'reply');
+      const two = asks(reply, 'two');
+      return { one, reply, two, last: says(two, 'reply two') };
+    };
+    const shown = (lines: Record<string, unknown>[]) => {
+      write(lines);
+      return words(read().items);
+    };
+    // A leaf the file does not hold, and none at all.
+    const plain = Object.values(chat(null));
+    expect(shown([...plain, leaf(gone)])).toEqual(all);
+    expect(shown([...plain, { type: 'last-prompt', lastPrompt: 'two', sessionId: SID }])).toEqual(
+      all,
+    );
+    // A parent the file does not hold: at the start, and in the middle.
+    expect(shown(Object.values(chat(gone)))).toEqual(all);
+    const cut = chat(null);
+    expect(shown(Object.values({ ...cut, two: { ...cut.two, parentUuid: gone.uuid } }))).toEqual(
+      all,
+    );
+    // Parents that go round, one that is its own, and one further on in the file.
+    const round = chat(null);
+    round.one.parentUuid = round.last.uuid;
+    expect(shown([...Object.values(round), leaf(round.two)])).toEqual(all);
+    const self = chat(null);
+    self.two.parentUuid = self.two.uuid;
+    expect(shown(Object.values(self))).toEqual(all);
+    const ahead = chat(null);
+    ahead.reply.parentUuid = ahead.last.uuid;
+    expect(shown(Object.values(ahead))).toEqual(all);
+    // No ids at all, as an older transcript.
+    const bare = Object.values(chat(null)).map(({ uuid: _, parentUuid: __, ...line }) => line);
+    expect(shown(bare)).toEqual(all);
+  });
+
   test('the leaf Claude Code names wins over a line written late on the old path', () => {
     const r = rewound();
     const late = link({ ...L.apiRequest(1), type: 'system', subtype: 'turn_duration' }, r.second);
