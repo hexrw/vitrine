@@ -15,7 +15,7 @@ import type {
   WorkRecord,
 } from '../shared/types.ts';
 import type { Db } from './db.ts';
-import { labelOf, listRecords } from './records.ts';
+import { labelOf, recordsOfKinds } from './records.ts';
 import * as t from './schema.ts';
 import type { TaskTypeDef } from './task-types.ts';
 
@@ -365,12 +365,15 @@ export function checkBriefs(db: Db, ids: readonly string[] | null): Map<string, 
       .all()
       .map((r) => r.sessionId),
   );
+  // One read for all of them: the board asks again at every change.
+  const records = recordsOfKinds(db, [...withRecords], DONE_KINDS);
   for (const s of sessions) {
     if (!withRecords.has(s.id)) continue;
-    const records = listRecords(db, s.id).filter((r) =>
-      (DONE_KINDS as readonly string[]).includes(r.kind),
+    const brief = checkBrief(
+      records.get(s.id) ?? [],
+      s.summary,
+      (s.status as SessionStatus) ?? 'ended',
     );
-    const brief = checkBrief(records, s.summary, (s.status as SessionStatus) ?? 'ended');
     if (brief) out.set(s.id, brief);
   }
   return out;

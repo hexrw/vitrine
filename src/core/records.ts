@@ -641,6 +641,42 @@ export function listRecords(db: Db, sessionId: string): WorkRecord[] {
 }
 
 /**
+ * The records of these kinds of several sessions, by session, read at once: each list in
+ * listRecords' order, without what that adds from other tables (a record's evidence is empty here).
+ * Not for questions, whose attachments and waits are among it.
+ */
+export function recordsOfKinds(
+  db: Db,
+  sessionIds: readonly string[],
+  kinds: readonly Exclude<RecordKind, 'question'>[],
+): Map<string, WorkRecord[]> {
+  const out = new Map<string, WorkRecord[]>();
+  if (sessionIds.length === 0) return out;
+  const rows = db
+    .select()
+    .from(t.workRecords)
+    .where(
+      and(
+        inArray(t.workRecords.sessionId, [...sessionIds]),
+        inArray(t.workRecords.kind, [...kinds]),
+      ),
+    )
+    .orderBy(asc(t.workRecords.position), asc(t.workRecords.createdAt), asc(t.workRecords.id))
+    .all();
+  for (const row of rows) {
+    const record = toRecord(row, []);
+    if (!record) continue;
+    const list = out.get(row.sessionId);
+    if (list) list.push(record);
+    else out.set(row.sessionId, [record]);
+  }
+  for (const list of out.values()) {
+    list.sort((a, b) => RECORD_KINDS.indexOf(a.kind) - RECORD_KINDS.indexOf(b.kind));
+  }
+  return out;
+}
+
+/**
  * Questions as the pages read them: each item attachment with its item as it is now (null once
  * deleted or trashed), and until when a call waits for the answer (question_waits).
  */
@@ -1005,12 +1041,22 @@ export function addEvidence(
   });
 }
 
-/** Open records of a kind per session, for the board: questions, action items. */
-export function openCounts(db: Db, kind: RecordKind): Map<string, number> {
+/**
+ * What narrows a read of one kind of records to these sessions, or to every one: with the session
+ * named, the index on session and kind finds them, where the kind alone reads the whole table.
+ */
+export const ofSessions = (db: Db, ids?: readonly string[] | null) =>
+  inArray(
+    t.workRecords.sessionId,
+    ids ? [...ids] : db.select({ id: t.sessions.id }).from(t.sessions),
+  );
+
+/** Open records of a kind per session (of those sessions, or all), for the board: questions, action items. */
+export function openCounts(db: Db, kind: RecordKind, ids?: readonly string[]): Map<string, number> {
   const rows = db
     .select({ sessionId: t.workRecords.sessionId })
     .from(t.workRecords)
-    .where(and(eq(t.workRecords.kind, kind), isNull(t.workRecords.closedAt)))
+    .where(and(ofSessions(db, ids), eq(t.workRecords.kind, kind), isNull(t.workRecords.closedAt)))
     .all();
   const counts = new Map<string, number>();
   for (const row of rows) counts.set(row.sessionId, (counts.get(row.sessionId) ?? 0) + 1);
@@ -1018,7 +1064,8 @@ export function openCounts(db: Db, kind: RecordKind): Map<string, number> {
 }
 
 /** Open questions per session, for the board. */
-export const openQuestionCounts = (db: Db): Map<string, number> => openCounts(db, 'question');
+export const openQuestionCounts = (db: Db, ids?: readonly string[]): Map<string, number> =>
+  openCounts(db, 'question', ids);
 
 /** A version row as the record it was then. */
 function versionOf(row: RecordRow, v: VersionRow, evidence: number[]): RecordVersion | null {

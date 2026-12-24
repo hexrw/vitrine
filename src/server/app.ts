@@ -66,6 +66,7 @@ import {
   saveSources,
   sourcePlan,
 } from '../core/ticket-sources.ts';
+import { inParts, part } from '../core/timed.ts';
 import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
 import type { FindSession } from '../core/vault/caller.ts';
@@ -554,25 +555,27 @@ export function createApp({
   const boards = { whole: new KeptAnswer(), brief: new KeptAnswer() };
   app.get('/api/sessions', (c) => {
     const brief = c.req.query('brief') === '1';
-    return (brief ? boards.brief : boards.whole).respond(c, {
-      key: storeVersion(db),
-      files: () => store.listSessionsFiles(db),
-      clock: true,
-      build: () => {
-        const cards = store.listSessions(db);
-        const inbox = inboxSummary(db);
-        return {
-          answer: {
-            host: HOST,
-            sessions: brief ? cards.map(briefCard) : cards,
-            projects: allProjectRefs(db),
-            inbox,
-          } satisfies Omit<BoardResponse, 'now'>,
-          // A notification leaves the recent ones with time alone.
-          until: Math.min(...inbox.recent.map((n) => n.latestAt + TOAST_WINDOW_MS)),
-        };
-      },
-    });
+    return inParts('sessions', () =>
+      (brief ? boards.brief : boards.whole).respond(c, {
+        key: storeVersion(db),
+        files: () => store.listSessionsFiles(db),
+        clock: true,
+        build: () => {
+          const cards = store.listSessions(db);
+          const inbox = part('inbox', () => inboxSummary(db));
+          return {
+            answer: {
+              host: HOST,
+              sessions: brief ? cards.map(briefCard) : cards,
+              projects: part('projects', () => allProjectRefs(db)),
+              inbox,
+            } satisfies Omit<BoardResponse, 'now'>,
+            // A notification leaves the recent ones with time alone.
+            until: Math.min(...inbox.recent.map((n) => n.latestAt + TOAST_WINDOW_MS)),
+          };
+        },
+      }),
+    );
   });
 
   app.get('/api/events', (c) => events(c, hub, heartbeatMs));

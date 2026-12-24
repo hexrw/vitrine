@@ -14,6 +14,7 @@
 // All of it is read before the answer is built: a change in between makes the next ask differ.
 import { statSync } from 'node:fs';
 import type { Context } from 'hono';
+import { part } from '../core/timed.ts';
 
 /** An answer is built again after this long, whatever its key says. */
 export const KEPT_MS = 10_000;
@@ -74,15 +75,17 @@ export class KeptAnswer {
       held.key === key &&
       now >= held.from &&
       now < held.until &&
-      marksOf(held.files) === held.marks
+      part('files looked at', () => marksOf(held.files)) === held.marks
     ) {
       return held;
     }
-    const read = files?.() ?? [];
-    const marks = marksOf(read);
+    const read = part('files named', () => files?.() ?? []);
+    const marks = part('files looked at', () => marksOf(read));
     const { answer, until = Number.POSITIVE_INFINITY } = build();
-    const text = JSON.stringify(answer);
-    const etag = `"${Bun.hash(text).toString(36)}"`;
+    const { text, etag } = part('encode', () => {
+      const text = JSON.stringify(answer);
+      return { text, etag: `"${Bun.hash(text).toString(36)}"` };
+    });
     const kept = Math.min(until, now + KEPT_MS);
     this.#held = { key, files: read, marks, from: now, until: kept, text, etag };
     return { text, etag };

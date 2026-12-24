@@ -16,6 +16,7 @@ import { basename, extname, join } from 'node:path';
 import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { SessionStatus } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
+import { KeptFiles } from './kept-file.ts';
 import { claudeDir, HOST } from './paths.ts';
 import { staysRemoved, transcriptWrittenAt } from './removed.ts';
 import * as t from './schema.ts';
@@ -171,6 +172,12 @@ function withFollowed(live: Map<string, LiveRecord>): Map<string, LiveRecord> {
   return live;
 }
 
+/** Each live file's record: most stand unchanged between two asks. */
+const records = new KeptFiles<LiveRecord | null>(readRecord);
+
+/** Forgets the live files read (tests). */
+export const forgetLive = (): void => records.clear();
+
 /** The newest record per session id among the live session files whose process runs. */
 export function readLive(): Map<string, LiveRecord> {
   return withFollowed(readLiveFiles());
@@ -185,11 +192,14 @@ function readLiveFiles(): Map<string, LiveRecord> {
   } catch {
     return live;
   }
-  for (const name of names) {
-    const rec = readRecord(join(dir, name));
+  const paths = names.map((name) => join(dir, name));
+  records.keepOnly(new Set(paths));
+  for (const path of paths) {
+    const rec = records.get(path);
     if (!rec || isVitrineFolder(rec.cwd) || !pidAlive(rec.pid)) continue;
     const seen = live.get(rec.sessionId);
-    if (!seen || (rec.updatedAt ?? 0) > (seen.updatedAt ?? 0)) live.set(rec.sessionId, rec);
+    // A copy: the kept one is no caller's to change.
+    if (!seen || (rec.updatedAt ?? 0) > (seen.updatedAt ?? 0)) live.set(rec.sessionId, { ...rec });
   }
   return live;
 }
