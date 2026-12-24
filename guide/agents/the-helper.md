@@ -29,4 +29,6 @@ After **Start afresh after** (15 minutes) without a message, the next one starts
 
 **Helper** in Settings, **Helper** turns it off.
 
+The helper answers how-to questions from this guide. To read it yourself, open **Guide**: at the foot of the sidebar or under **More pages**, in the palette (⌘K), or with the book in the helper's header. It has every page and a search.
+
 For managing many sessions at once, use [The master](the-master.md).

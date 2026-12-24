@@ -291,6 +291,7 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await expect(rowMenu).toBeVisible();
     await page.waitForTimeout(1000);
     await expect(rowMenu).toBeVisible();
+    await page.getByRole('menuitem', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: 'New session here' }).click();
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('shop');
     await expect(dialog.getByRole('radio', { name: 'Folder' })).toHaveAttribute(

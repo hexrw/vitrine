@@ -173,6 +173,7 @@ import { LIST_VIEW_KEY, listShown } from '@/lib/session-switcher';
 import { type SessionView, viewEntries } from '@/lib/session-views';
 import { slotRole } from '@/lib/slot';
 import {
+  barState,
   DEFAULT_VIEW,
   groupKeyOf,
   hasFilters,
@@ -216,7 +217,7 @@ import { NewSessionDialog } from './new-session-dialog';
 import { usePhoneFit } from './phone-fit-store';
 import { RenameField } from './rename-field';
 import { SdkControls } from './sdk-controls';
-import { SelfControlMark } from './self-control-mark';
+import { SelfControlLine } from './self-control-mark';
 import { type GroupActions, rowLink, SessionList, type SessionListActions } from './session-list';
 import { BarMenuEntries, OfferSessionActions } from './session-menu';
 import { SlotIndicator } from './slot-indicator';
@@ -531,7 +532,7 @@ export function TerminalsPage({
   // Mac only (src/server/mac-only.ts), so a paired device has none.
   const archivedShown =
     view.filters.quick === 'archived' && !isPairedDevice() ? sorted.filter(isArchived) : [];
-  const { isUnseen, isNewBranch, markRead } = useSeen(list.data?.sessions, current);
+  const { isUnseen, isNewBranch, markRead } = useSeen(current);
   // The branches of a session fold under its row (lib/threads.ts).
   const threads: ThreadView = {
     collapsed: view.collapsed,
@@ -1480,7 +1481,7 @@ export function TerminalsPage({
                       look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
                     )}
                   >
-                    {`${barCan?.place === 'elsewhere' ? barCan.short : look.label} · `}
+                    {`${barCan?.place === 'elsewhere' ? barCan.short : barState(current, now, limits)} · `}
                     {focused && !screenless && kind.terminal ? (
                       <>
                         <span className="pointer-coarse:hidden">
@@ -1508,10 +1509,17 @@ export function TerminalsPage({
               />
               <AutoAcceptMark auto={current.autoAccept} />
               <KeepAwakeMark label={keepAwakeMark(current, limits)} className="px-1" />
-              <SelfControlMark session={current} className="px-1" />
               <WakeUpMark session={current} now={now} wide className="px-1" />
               <HeavyMark heavy={current.heavy} className="px-1" />
             </div>
+            {/* Kept: what it scheduled for itself, with its Cancel. */}
+            <SelfControlLine
+              session={current}
+              onCancel={() => actions.cancelSelf(current)}
+              pending={cancelSelfControl.isPending}
+              words="@max-3xl/pane:hidden"
+              className="shrink-0"
+            />
             {/* Kept: a button (it opens the answers waiting), then the cache and the context. */}
             <AnswersMark count={current.answersWaiting} sessionId={current.claudeSessionId} />
             <ThreadMark session={current} sessions={sessions} />

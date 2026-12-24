@@ -53,7 +53,7 @@ async function offered(page: Page, name: string): Promise<boolean> {
 }
 
 /** The simple mode's pages in the column, and those it hides. */
-const SIMPLE_PAGES = ['sessions', 'todo', 'inbox', 'usage', 'search', 'settings'];
+const SIMPLE_PAGES = ['sessions', 'todo', 'inbox', 'usage', 'search', 'guide', 'settings'];
 const HIDDEN_PAGES = [
   'board',
   'days',

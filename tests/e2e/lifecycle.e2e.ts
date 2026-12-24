@@ -109,6 +109,12 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
       await page.keyboard.press('j');
       await expect(page).toHaveURL(new RegExp(`/sessions/${id}$`));
       await expect(rowOf(id)).toHaveAttribute('data-active', 'true');
+      // Its bar gives the reason its row does.
+      if (id === first) {
+        await expect(page.locator('[data-terminal-line]')).toContainText(
+          'Sleeping, stopped by you',
+        );
+      }
       // A person's pace between two keys, well under the time the choice must rest to wake.
       await page.waitForTimeout(150);
     }

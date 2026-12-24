@@ -2160,3 +2160,40 @@ export const sessionAsks = sqliteTable(
     index('session_asks_state').on(table.state),
   ],
 );
+
+// What follows the owner from one device to the next (docs/remote.md, "What follows you").
+
+/** When the owner last looked at each hosted session, on any device (src/core/read-marks.ts). */
+export const readMarks = sqliteTable('read_marks', {
+  hostedId: text('hosted_id').primaryKey(),
+  /** Seen up to this moment (ms). */
+  seenAt: integer('seen_at').notNull().default(0),
+});
+
+/**
+ * The owner's own moments: `home`, when the home pane was last left or marked seen; `since`, when
+ * the marks began (nothing older is news).
+ */
+export const ownerMarks = sqliteTable('owner_marks', {
+  name: text('name').primaryKey(),
+  at: integer('at').notNull().default(0),
+});
+
+/**
+ * What is written in a hosted session's chat and not sent (src/core/kept-drafts.ts): the owner's
+ * alone. `vitrine sql` refuses a statement that names this table (src/core/data.ts).
+ */
+export const chatDrafts = sqliteTable('chat_drafts', {
+  hostedId: text('hosted_id').primaryKey(),
+  text: text('text').notNull().default(''),
+  caret: integer('caret').notNull().default(0),
+  /** A JSON array of the attached files the server keeps: name, original, bytes. */
+  files: text('files').notNull().default('[]'),
+  /** A JSON array of the prepared prompts: id, text, files, at. */
+  prepared: text('prepared').notNull().default('[]'),
+  /** The page that last changed the text or its files (KeptDraftInput.page). */
+  page: text('page').notNull().default(''),
+  /** When the text or its files last changed (ms): the version a page is level with. */
+  textAt: integer('text_at').notNull().default(0),
+  updatedAt: integer('updated_at').notNull().default(0),
+});

@@ -99,6 +99,7 @@ export const COLUMN = {
   data: 'Data',
   storage: 'Storage and backup',
   trash: 'Trash',
+  guide: 'Guide',
   settings: 'Settings',
   shortcuts: 'Keyboard shortcuts',
   hide: 'Hide the sidebar',

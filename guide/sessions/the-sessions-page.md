@@ -24,7 +24,7 @@ The Sessions page lists the sessions Vitrine runs on the left and shows the open
 ## A row
 
 - The title, its ticket first, and a shade for its state: **Asking now**, **Working**, **Idle**, or quiet when it does not run (**Sleeping**).
-- How long ago it was last active, a dot for what happened since you last looked, and at most two facts that matter now: the prompt cache once it runs out, a context that is getting full, use far above your usual, the heavy slot, answers waiting, the next wake-up.
+- How long ago it was last active, a dot for what happened since you last looked on any of your devices, and at most two facts that matter now: the prompt cache once it runs out, a context that is getting full, use far above your usual, the heavy slot, answers waiting, the next wake-up.
 - Everything else is one step away (why it sleeps, its folder, its cache and context): hover the row's second line, move to the row with the keyboard, or on a touch screen open the row's menu, which starts with it. The open session's bar shows it too.
 - The ring is the prompt cache: orange in its last ten minutes, red in its last three. While it is alive the next prompt is cheap; after, the whole conversation is read again at full price. Order by **Cache: soonest to expire** to see it on every row: blue while alive, dashed grey once expired.
 - **Running elsewhere: close it there first** when its Claude Code runs in another terminal.
@@ -42,7 +42,7 @@ A branch is a copy of a session's conversation that goes on as a session of its 
 
 ## Actions
 
-Every action is in the row's menu: right-click, the menu key or Shift+F10, a long press, or the row's "more" button. **Wake** or **Stop**, **Compact**, **Keep awake**, **Rename**, **New session here**, **Mark as read**, **Done** or **Bring back**, **Copy** and **Remove**. With several rows chosen (Cmd or Ctrl click, Shift click, or x), the menu acts on all of them. The palette (⌘K) has the same for the open session.
+Every action is in the row's menu: right-click, the menu key or Shift+F10, a long press, or the row's "more" button. **Wake** or **Stop**, **Compact**, **Keep awake**, **Rename**, **Mark as read**, **Done** or **Bring back**, **Copy** and **Remove**. Under **More**: **New session here**, **Remind me…** and **Choose**. With several rows chosen (Cmd or Ctrl click, Shift click, or x), the menu acts on all of them. The palette (⌘K) has the same for the open session.
 
 ## When one session types into another
 

@@ -70,6 +70,7 @@ describe("More's sheet", () => {
       'search',
       'palette',
       'usage',
+      'guide',
       'helper',
       'settings',
       'theme',
@@ -94,6 +95,9 @@ describe("More's sheet", () => {
     for (const page of ['board', 'days', 'projects', 'skills', 'trash', 'master']) {
       expect(listed).toContain(page);
     }
+  });
+  test('the Guide is there in both modes', () => {
+    for (const ctx of [SIMPLE, ADVANCED]) expect(ids(ctx)).toContain('guide');
   });
   test('the Master agent and the helper turned off are left out', () => {
     expect(ids(ADVANCED, { master: false, helper: false })).not.toContain('master');

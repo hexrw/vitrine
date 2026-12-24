@@ -32,6 +32,7 @@ import { useNow } from '@/hooks/use-now';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { useKeyboardInset } from '@/hooks/use-visible-page';
 import { branchCost, branchEnd } from '@/lib/branch';
+import { modEnter } from '@/lib/composing';
 import { BRANCH } from '@/lib/glossary-terminal';
 import { type BranchTarget, branched, closeBranch, useBranch } from './branch-store';
 
@@ -165,7 +166,7 @@ function BranchForm({ target }: { target: BranchTarget }) {
           onChange={(event) => setPrompt(event.target.value)}
           onKeyDown={(event) => {
             // Enter is a new line here; with ⌘ or Ctrl it starts the branch.
-            if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+            if (!modEnter(event.nativeEvent)) return;
             event.preventDefault();
             submit();
           }}

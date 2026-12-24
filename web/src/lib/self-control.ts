@@ -26,3 +26,16 @@ export function selfControlMark(s: Pick<HostedSession, 'selfControl'>): SelfCont
     label: `${selfControlLine(v)} ${SELF_CONTROL.note}`,
   };
 }
+
+/**
+ * What the mark's Cancel button is called: what it cancels and, in the list, of which session. Null
+ * when it asked for nothing.
+ */
+export function selfControlCancel(
+  s: Pick<HostedSession, 'selfControl'>,
+  title?: string,
+): string | null {
+  if (!s.selfControl) return null;
+  const cancel = SELF_CONTROL.cancel[s.selfControl.action];
+  return title ? `${cancel}: ${title}` : cancel;
+}

@@ -1,7 +1,7 @@
 // A session's prepared prompts (docs/chat.md, "Prepared and saved prompts"): prompts written in the
 // chat's box and set aside to send later, one at a time, in any order. Nothing here sends: the box
 // sends one only when the owner asks (Send now), through its own send. Kept with the session's
-// draft in this browser (lib/chat-draft.ts), so they share its lifetime and limits. Not the answers
+// draft (lib/chat-draft.ts, lib/draft-sync.ts), so they share its lifetime and limits. Not the answers
 // that go with the next prompt (lib/next-prompt.ts). Plain data.
 import { type DraftFile, PREPARED_CHARS, PREPARED_MAX, type PreparedPrompt } from './chat-draft';
 import { PREPARED } from './glossary-chat';

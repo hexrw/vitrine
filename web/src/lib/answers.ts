@@ -112,17 +112,6 @@ export function waitingBySession(
 export const canChange = (item: TodoItem): boolean =>
   item.record.kind === 'question' && item.record.delivery?.state === 'waiting';
 
-/** The key a press of Enter means in the answer box: send, a new line, or nothing of ours. */
-export function enterMeans(key: {
-  key: string;
-  shiftKey: boolean;
-  altKey?: boolean;
-  isComposing?: boolean;
-}): 'send' | 'newline' | null {
-  if (key.key !== 'Enter' || key.isComposing) return null;
-  return key.shiftKey || key.altKey ? 'newline' : 'send';
-}
-
 /**
  * Answering Claude Code's own question dialog from the board: one question at a time, chosen or
  * written, typed into the session's terminal; refused with why for what is only answered in the

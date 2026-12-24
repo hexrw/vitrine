@@ -623,6 +623,36 @@ export function barMenu(
   });
 }
 
+/** What a session's menu draws: its actions, and the submenu that runs none itself. */
+export type DrawnAction = BarAction | 'more';
+
+/**
+ * What a person rarely needs from a session's menu, in any state: none of it is about what the
+ * session does or waits on, and each has another door (L and ⌘B; the palette's Remind me; New
+ * session, and + on a group's heading; X and a ⌘ click). The menu keeps them under More, so the
+ * entries a session's state brings have room (it is near the window's height).
+ */
+const RARELY: ReadonlySet<string> = new Set<SessionAction>(['list', 'remind', 'newHere', 'choose']);
+
+/**
+ * The menu as it is drawn: the rare entries under More, the last before the destructive ones, each
+ * with its key and name. A single one stays where it is. The palette lists them on their own.
+ */
+export function withMore(entries: readonly MenuEntry<BarAction>[]): MenuEntry<DrawnAction>[] {
+  const rare = entries.filter((e) => RARELY.has(e.id));
+  if (rare.length < 2) return [...entries];
+  const more: MenuEntry<DrawnAction> = {
+    id: 'more',
+    label: ROW_MENU.moreMenu,
+    group: 'organise',
+    sub: rare,
+  };
+  const rest: MenuEntry<DrawnAction>[] = entries.filter((e) => !RARELY.has(e.id));
+  const last = rest.findIndex((e) => e.group === 'danger' || e.group === 'erase');
+  rest.splice(last < 0 ? rest.length : last, 0, more);
+  return rest;
+}
+
 export type ChoiceAction =
   | 'wakeAll'
   | 'stopAll'

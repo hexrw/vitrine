@@ -23,6 +23,7 @@ import type {
   HostedSessionResponse,
   HostedSessionsResponse,
   InboxResponse,
+  KeptDraftResponse,
   ProjectsResponse,
   SkillSource,
   SkillSummary,
@@ -1127,6 +1128,7 @@ test('room: hiding the sidebar gives the chat the pane at 1440, by the bar, the 
       .locator('[data-terminal-bar]')
       .getByRole('button', { name: 'Einkorn: more' })
       .click();
+    await page.getByRole('menuitem', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: /Hide the sidebar/ }).click();
     await expect(list).toBeHidden();
     // Kept in this browser.
@@ -1877,6 +1879,67 @@ test.describe('a paired device in another zone than the Mac', () => {
   });
 });
 
+test('a draft follows to another device; changed there under the caret here, it is offered', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const barley = await hostedWith(page, 'Barley', (base) => commands(base, 'barley', 2));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/sessions/${barley.session.id}`);
+  const device = await browser.newContext({
+    baseURL: new URL(page.url()).origin,
+    viewport: { width: 1440, height: 900 },
+  });
+  try {
+    const box = (await showChat(page)).locator('[data-chat-input]');
+    await box.fill('Begun on the Mac');
+    const stored = async () => {
+      const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+        token: string;
+      };
+      const res = await page.request.get(
+        `/api/hosted-sessions/${barley.session.id}/chat/kept-draft`,
+        { headers: { 'X-Vitrine-Token': token } },
+      );
+      return ((await res.json()) as KeptDraftResponse).draft?.text ?? '';
+    };
+    await expect.poll(stored).toBe('Begun on the Mac');
+
+    // Opened on the other device, the box holds it.
+    const phone = await device.newPage();
+    await phone.goto(`/sessions/${barley.session.id}`);
+    const there = (await showChat(phone)).locator('[data-chat-input]');
+    await expect(there).toHaveValue('Begun on the Mac');
+
+    // Written on there while the caret is in the box here: this text stays, theirs is offered.
+    await box.focus();
+    await there.fill('Begun on the Mac, ended on the phone');
+    const line = page.locator('[data-other-draft]');
+    await expect(line).toContainText('Changed on another device.');
+    await expect(box).toHaveValue('Begun on the Mac');
+    await line.getByRole('button', { name: 'Use that text' }).click();
+    await expect(box).toHaveValue('Begun on the Mac, ended on the phone');
+    await expect(line).toHaveCount(0);
+
+    // Set aside here, the prompt is in the list there, and the text there may go too.
+    await there.focus();
+    await page.getByRole('button', { name: 'Set aside', exact: true }).click();
+    await expect(box).toHaveValue('');
+    await expect(
+      phone.getByRole('list', { name: 'Prepared prompts' }).locator('[data-prepared-line]'),
+    ).toHaveText(['Begun on the Mac, ended on the phone']);
+    const lineThere = phone.locator('[data-other-draft]');
+    await expect(lineThere).toContainText('Sent or cleared on another device.');
+    await lineThere.getByRole('button', { name: 'Clear it here too' }).click();
+    await expect(there).toHaveValue('');
+    await expect.poll(stored).toBe('');
+  } finally {
+    await device.close();
+    await barley.remove();
+  }
+});
+
 test('a draft stays: its text, caret and files kept per session through Terminal, another session, the sidebar hidden and a reload; gone once sent or cleared', async ({
   page,
 }) => {
@@ -2492,6 +2555,160 @@ test('prepared and saved prompts: two set aside, the second sent, the first kept
     await barley.remove();
   }
   expect(problems).toEqual([]);
+});
+
+/**
+ * A browser that recognises speech on this device, spoken to by the test: `say(words, settled)`.
+ * Nothing listens and no microphone is asked for.
+ */
+function fakeRecogniser() {
+  type Said = { 0: { transcript: string }; isFinal: boolean };
+  let results: Said[] = [];
+  let live: Recogniser | null = null;
+  class Recogniser {
+    onstart: (() => void) | null = null;
+    onresult: ((event: { results: Said[] }) => void) | null = null;
+    onend: (() => void) | null = null;
+    static available() {
+      return Promise.resolve('available');
+    }
+    start() {
+      results = [];
+      live = this;
+      setTimeout(() => this.onstart?.(), 0);
+    }
+    stop() {
+      setTimeout(() => this.onend?.(), 0);
+    }
+    abort() {
+      setTimeout(() => this.onend?.(), 0);
+    }
+  }
+  Object.defineProperty(Recogniser.prototype, 'processLocally', { value: false, writable: true });
+  const say = (transcript: string, isFinal: boolean) => {
+    if (results.length > 0 && !results[results.length - 1]?.isFinal) results.pop();
+    results.push({ 0: { transcript }, isFinal });
+    live?.onresult?.({ results });
+  };
+  Object.assign(window, { SpeechRecognition: Recogniser, say });
+}
+
+test('speaking a prompt: the words settle at the caret, Enter stops and sends nothing, Esc takes them back; Speak in New session too', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  await page.addInitScript(fakeRecogniser);
+  const say = (words: string, settled: boolean) =>
+    page.evaluate(
+      ([w, s]) =>
+        (window as unknown as { say: (w: string, s: boolean) => void }).say(String(w), s === true),
+      [words, settled],
+    );
+  const rye = await hostedWith(page, 'Rye', (base) => commands(base, 'rye', 1));
+  const prompts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/chat/prompt')) prompts.push(r.url());
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${rye.session.id}`);
+    const chat = await showChat(page);
+    const box = chat.locator('[data-chat-input]');
+    const panel = page.locator('[data-voice-panel]');
+    await box.fill('Please today');
+    await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(6, 6));
+
+    // The button: it listens, says where the audio goes, and the box keeps the focus.
+    await chat.getByRole('button', { name: 'Speak', exact: true }).click();
+    await expect(panel).toContainText('Listening in');
+    await expect(panel).toContainText('Stays on this device');
+    await expect(box).toBeFocused();
+    await say('check the', false);
+    await expect(panel.locator('[data-voice-interim]')).toHaveText('check the');
+    await expect(box).toHaveValue('Please today');
+    await say('check the oven', true);
+    await expect(box).toHaveValue('Please check the oven today');
+
+    // Enter ends it, with what was still settling; nothing is sent.
+    await say('timer', false);
+    await box.press('Enter');
+    await expect(panel).toHaveCount(0);
+    await expect(box).toHaveValue('Please check the oven timer today');
+    await expect(chat.getByRole('button', { name: 'Speak', exact: true })).toBeVisible();
+    expect(prompts).toEqual([]);
+
+    // The key; Esc takes back what this run put in, and only that.
+    await box.press('ControlOrMeta+Shift+U');
+    await expect(panel).toContainText('Listening in');
+    await say('and the lamp', true);
+    await expect(box).toHaveValue('Please check the oven timer and the lamp today');
+    await box.press('Escape');
+    await expect(box).toHaveValue('Please check the oven timer today');
+    await expect(panel).toHaveCount(0);
+
+    // The Enter that confirms a composition (Safari sends it after its end) sends nothing.
+    await box.evaluate((el) =>
+      el.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          keyCode: 229,
+          bubbles: true,
+          cancelable: true,
+        } as KeyboardEventInit),
+      ),
+    );
+    await expect(box).toHaveValue('Please check the oven timer today');
+    expect(prompts).toEqual([]);
+
+    // New session's first prompt: Esc ends the listening and leaves the dialog open.
+    await page.goto('/sessions');
+    await page.locator('[data-new-session]').first().click();
+    const dialog = page.getByRole('dialog', { name: 'New session' });
+    const first = dialog.getByRole('textbox', { name: 'First prompt' });
+    await dialog.getByRole('button', { name: 'Speak', exact: true }).click();
+    await expect(panel).toContainText('Listening in');
+    await say('count the jars', true);
+    await expect(first).toHaveValue('count the jars');
+    await first.press('Escape');
+    await expect(first).toHaveValue('');
+    await expect(dialog).toBeVisible();
+  } finally {
+    await rye.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('Speak where the browser does not listen: the box takes the focus, and how to dictate is said once', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    Object.assign(window, { SpeechRecognition: undefined, webkitSpeechRecognition: undefined });
+  });
+  const spelt = await hostedWith(page, 'Spelt', (base) => commands(base, 'spelt', 1));
+  try {
+    await page.goto(`/sessions/${spelt.session.id}`);
+    const chat = await showChat(page);
+    const box = chat.locator('[data-chat-input]');
+    const speak = chat.getByRole('button', { name: 'Speak', exact: true });
+    const hint = page.getByText('Speak with this device’s dictation');
+    await speak.click();
+    await expect(box).toBeFocused();
+    await expect(hint).toBeVisible();
+    await expect(page.locator('[data-voice-panel]')).toHaveCount(0);
+
+    // Said on this device already: after a reload the button only puts the focus in the box.
+    await page.reload();
+    await expect(box).toBeVisible();
+    await speak.click();
+    await expect(box).toBeFocused();
+    await expect(speak).toHaveAttribute('data-voice', 'unsupported');
+    await expect(hint).toHaveCount(0);
+  } finally {
+    await spelt.remove();
+  }
 });
 
 test('the chat in windows of other sizes leaves the session at its size; the Terminal view there sizes it once asked', async ({

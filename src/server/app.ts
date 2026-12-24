@@ -129,6 +129,7 @@ import { ChatLive } from './chat-live.ts';
 import { chatRoutes } from './chat-routes.ts';
 import { internalError } from './errors.ts';
 import { GateLog, sameOrigin } from './gate.ts';
+import { guideRoutes } from './guide-routes.ts';
 import { releaseHeadBody } from './head.ts';
 import { iconRoutes } from './icon-routes.ts';
 import { inboxRoutes } from './inbox-routes.ts';
@@ -147,6 +148,8 @@ import { usageRoutes } from './usage-routes.ts';
  * answers that alone changed (ChangeEvent.only), else null.
  */
 type Listener = (at: number, sessions: string[] | null, only: string[] | null) => void;
+/** An event of its own beside `change` (`tell`): its name and its data. */
+type Told = (name: string, data: unknown) => void;
 
 /**
  * Tells connected browsers that something changed. Bursts of notifications
@@ -156,6 +159,7 @@ type Listener = (at: number, sessions: string[] | null, only: string[] | null) =
  */
 export class ChangeHub {
   readonly #listeners = new Set<Listener>();
+  readonly #told = new Set<Told>();
   readonly #watchers = new Set<(clients: number) => void>();
   #timer: ReturnType<typeof setTimeout> | null = null;
   /** The sessions of the notifications waiting; null once one named none. */
@@ -206,6 +210,20 @@ export class ChangeHub {
     return () => {
       if (this.#listeners.delete(listener)) this.#announce();
     };
+  }
+
+  /**
+   * Tells the connected browsers one small thing by an event of its own, at once: a read mark, whose
+   * draft changed. It is no `change`, so no page asks its answers again for it.
+   */
+  tell(name: string, data: unknown): void {
+    for (const told of this.#told) told(name, data);
+  }
+
+  /** Calls `fn` with what `tell` is given; it does not count as a client. */
+  onTold(fn: Told): () => void {
+    this.#told.add(fn);
+    return () => this.#told.delete(fn);
   }
 
   /** Calls `fn` with the number of listeners whenever it changes. */
@@ -430,7 +448,10 @@ export async function versioned(c: Context): Promise<void> {
       : new Response(text, { status: 200, headers });
 }
 
-/** Server-Sent Events: `change` when the board should reload, and the heartbeat. */
+/**
+ * Server-Sent Events: `change` when the board should reload, `read` and `draft` for what follows the
+ * owner (follow-routes.ts), and the heartbeat.
+ */
 function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
   const encoder = new TextEncoder();
   let stop = () => {};
@@ -450,12 +471,16 @@ function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
           `event: change\ndata: ${JSON.stringify((only ? { at, sessions, only } : { at, sessions }) satisfies ChangeEvent)}\n\n`,
         ),
       );
+      const untold = hub.onTold((name, data) =>
+        send(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`),
+      );
       const beat = setInterval(() => send(heartbeat(heartbeatMs)), heartbeatMs);
       stop = () => {
         if (!open) return;
         open = false;
         clearInterval(beat);
         unsubscribe();
+        untold();
       };
       c.req.raw.signal.addEventListener('abort', () => {
         stop();
@@ -1300,6 +1325,7 @@ export function createApp({
   // ------------------------------------------------------------ tool calls
 
   callRoutes(app, db);
+  guideRoutes(app); // the Guide page
   chatRoutes(app, db, chat, { secret: hookSecret }); // the chat view and its hooks (chat-routes.ts)
 
   // ------------------------------------------------------------------ skills

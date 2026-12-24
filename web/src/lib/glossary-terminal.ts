@@ -1213,6 +1213,8 @@ export const SELF_CONTROL = {
   note: 'A prompt you send first cancels it.',
   asked: (when: string) => `Asked for by this session ${when}`,
   cancel: { sleep: 'Cancel going to sleep', archive: 'Cancel archiving itself' },
+  /** The small button beside the mark, on the row and the bar; its name is `cancel`'s. */
+  cancelShort: 'Cancel',
   cancelled: { sleep: 'It stays awake', archive: 'It is not archived' },
   failed: 'Could not cancel it',
 } as const;

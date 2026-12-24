@@ -430,9 +430,8 @@ const START_GRACE_MS = 5000;
 
 /**
  * Whether a running session finished a turn or started waiting on the owner since the owner last
- * looked at it: here (`seenAt`, this browser's mark), in any browser (its last attach), or now
- * (someone has it open). `since` is when this browser began keeping marks, so a first visit
- * marks nothing older.
+ * looked at it: `seenAt`, the owner's mark on any device (lib/read-marks.ts), its last attach, or
+ * now (someone has it open). `since` is when the marks began: nothing older is news.
  */
 export function unseen(s: HostedSession, seenAt: number | undefined, since: number): boolean {
   if (s.state !== 'running' || s.viewers > 0) return false;
@@ -488,8 +487,8 @@ export function rowDetail(
   const restart = restartWords(s);
   if (restart)
     return { text: join([restart.words, place]), tone: restart.interrupted ? 'needs' : 'plain' };
-  const asleep = sleepFacts(s, now, limits);
-  if (asleep) return { text: join([asleep.words, asleep.when, place]), tone: 'plain' };
+  const asleep = sleepWords(s, now, limits);
+  if (asleep) return { text: join([asleep, place]), tone: 'plain' };
   return { text: place ?? '', tone: 'plain' };
 }
 
@@ -511,6 +510,31 @@ export function sleepFacts(
   if (archived) return { words: archived, when: since(s.archivedAt) };
   const why = sleepWhy(s, limits);
   return why ? { words: why.words, when: since(why.at) } : null;
+}
+
+/** The same on one line, as the row and the open session's bar say it: "Slept after 6 h idle · 3h ago". */
+export function sleepWords(
+  s: HostedSession,
+  now = Date.now(),
+  limits: LifecycleLimits = DEFAULT_LIMITS,
+): string | null {
+  const facts = sleepFacts(s, now, limits);
+  return facts ? [facts.words, facts.when].filter(Boolean).join(' · ') : null;
+}
+
+/**
+ * The state the open session's bar names: the row's words, reason and time included, for one that
+ * sleeps or is archived ("Sleeping, stopped by you · 3h ago"); its look's label for one that runs,
+ * runs elsewhere or waits its turn to wake.
+ */
+export function barState(
+  s: HostedSession,
+  now = Date.now(),
+  limits: LifecycleLimits = DEFAULT_LIMITS,
+): string {
+  const { label } = hostedLook(s);
+  if (s.state === 'running' || stateOf(s) === 'elsewhere' || wakeWords(s)) return label;
+  return sleepWords(s, now, limits) ?? label;
 }
 
 /** Whether a row is one line: its second line would say nothing (see rowDetail). */
@@ -579,35 +603,6 @@ export function viewWord(view: TerminalView, defaults?: ListDefaults): string {
     ...(order === defaults.order ? {} : { order }),
     ...rest,
   });
-}
-
-/** This browser's marks of when the owner last looked at each session ("vitrine.terminals.seen"). */
-export function parseSeen(raw: string | null): Record<string, number> {
-  try {
-    const parsed: unknown = JSON.parse(raw ?? '{}');
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const seen: Record<string, number> = {};
-    for (const [id, at] of Object.entries(parsed)) {
-      if (typeof at === 'number' && Number.isFinite(at)) seen[id] = at;
-    }
-    return seen;
-  } catch {
-    return {};
-  }
-}
-
-/** The marks with this session's set to `at`, those of sessions no longer listed dropped. */
-export function markSeen(
-  seen: Readonly<Record<string, number>>,
-  id: string,
-  at: number,
-  known: readonly string[],
-): Record<string, number> {
-  const keep = new Set(known);
-  const next: Record<string, number> = {};
-  for (const [key, value] of Object.entries(seen)) if (keep.has(key)) next[key] = value;
-  next[id] = at;
-  return next;
 }
 
 /**

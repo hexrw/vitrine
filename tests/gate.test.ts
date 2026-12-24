@@ -777,6 +777,14 @@ describe('the Mac-only list', () => {
     expect(routeAnswer('DELETE', `${saved}/:id`)).toBe('device');
     expect(routeAnswer('POST', `${saved}/:id/used`)).toBe('device');
     expect(macOnlyRoute('DELETE', `${saved}/sp-1`)).toBe(false);
+    // What follows the owner: a device marks sessions read, and reads and saves a draft, as it may
+    // send a prompt to that session.
+    expect(routeAnswer('POST', '/api/hosted-sessions/read-marks')).toBe('device');
+    expect(macOnlyRoute('POST', '/api/hosted-sessions/read-marks')).toBe(false);
+    for (const method of ['GET', 'PUT']) {
+      expect(routeAnswer(method, '/api/hosted-sessions/:id/chat/kept-draft')).toBe('device');
+      expect(macOnlyRoute(method, '/api/hosted-sessions/h1/chat/kept-draft')).toBe(false);
+    }
     expect(routeAnswer('GET', '/api/nothing-like-it')).toBeNull();
     for (const [, path] of [...MAC_ONLY, ...DEVICE_MAY]) {
       expect(path === '*' || path.startsWith('/')).toBe(true);
@@ -1034,6 +1042,12 @@ describe('the server with remote access on (test only)', () => {
     db.sqlite.close();
     expect(rows).toContainEqual({ method: 'PATCH', path: '/api/settings', status: 403 });
     expect(rows).toContainEqual({ method: 'PATCH', path: '/api/settings', status: 200 });
+  });
+
+  test('the user guide: a device reads its pages and searches it', async () => {
+    for (const path of ['', '/search?q=pair', '/page?id=remote/pair-a-device']) {
+      expect((await device('GET', `/api/guide${path}`)).status).toBe(200);
+    }
   });
 
   test('Keep this Mac awake: a device reads what it does, never changes its settings', async () => {

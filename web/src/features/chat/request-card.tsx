@@ -12,7 +12,15 @@
 import type { AskedQuestion, ChatAnswer, ChatRequest, ChatRequestEnd } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, Circle, CircleDot, CircleSlash, Square, SquareCheck } from 'lucide-react';
-import { createContext, type ReactNode, useContext, useEffect, useId, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { toast } from 'sonner';
 import { answerRequest, chatRequestsQuery, keepRequest } from '@/api/chat';
 import { Button } from '@/components/ui/button';
@@ -24,6 +32,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { CardActions, CardFrame, useInCardSheet } from '@/features/conversation/card-frame';
 import { toastFailure } from '@/features/errors/toast-failure';
 import Markdown from '@/features/session/insights/markdown';
+import { VoiceButton } from '@/features/voice/voice-button';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import {
   type AnswerDraft,
@@ -142,6 +151,7 @@ function DenyBox({
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const field = useId();
+  const box = useRef<HTMLTextAreaElement>(null);
   if (!open) {
     return (
       <Button variant="outline" size="sm" disabled={pending} onClick={() => setOpen(true)}>
@@ -155,6 +165,7 @@ function DenyBox({
         {required ? CARD.change : CARD.reasonLabel}
       </Label>
       <Textarea
+        ref={box}
         id={field}
         autoFocus
         rows={2}
@@ -175,6 +186,7 @@ function DenyBox({
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
           {CARD.cancel}
         </Button>
+        <VoiceButton field={box} text={text} disabled={pending} className="ml-auto size-8" />
       </div>
     </div>
   );
@@ -363,6 +375,34 @@ function OptionRow({
   );
 }
 
+/** An answer to one of the questions in the person's own words, typed or spoken. */
+function OwnAnswer({
+  question,
+  text,
+  disabled,
+  onText,
+}: {
+  question: string;
+  text: string;
+  disabled: boolean;
+  onText: (text: string) => void;
+}) {
+  const field = useRef<HTMLInputElement>(null);
+  return (
+    <div className="flex items-center gap-1.5">
+      <Input
+        ref={field}
+        value={text}
+        aria-label={CARD.otherLabel(question)}
+        placeholder={CARD.otherPlaceholder}
+        onChange={(event) => onText(event.target.value)}
+        className="h-8 bg-card"
+      />
+      <VoiceButton field={field} text={text} disabled={disabled} className="size-8" />
+    </div>
+  );
+}
+
 function QuestionCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
   const phone = usePhoneLayout();
@@ -457,17 +497,11 @@ function QuestionCard({ request }: { request: ChatRequest }) {
                   ))}
               </ul>
             )}
-            <Input
-              value={draft.own}
-              aria-label={CARD.otherLabel(q.question)}
-              placeholder={CARD.otherPlaceholder}
-              onChange={(event) =>
-                set(i, {
-                  own: event.target.value,
-                  ...(q.multiSelect ? {} : { chosen: [] }),
-                })
-              }
-              className="h-8 bg-card"
+            <OwnAnswer
+              question={q.question}
+              text={draft.own}
+              disabled={pending}
+              onText={(own) => set(i, { own, ...(q.multiSelect ? {} : { chosen: [] }) })}
             />
           </fieldset>
         );

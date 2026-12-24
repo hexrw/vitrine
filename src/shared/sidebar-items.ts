@@ -19,11 +19,18 @@ export const SIDEBAR_ITEMS: readonly SidebarItem[] = [
   'data',
   'storage',
   'trash',
+  'guide',
   'settings',
 ];
 
 /** The system pages, at the sidebar's foot; the rest are its main list. */
-export const SIDEBAR_SYSTEM: readonly SidebarItem[] = ['data', 'storage', 'trash', 'settings'];
+export const SIDEBAR_SYSTEM: readonly SidebarItem[] = [
+  'data',
+  'storage',
+  'trash',
+  'guide',
+  'settings',
+];
 
 /**
  * The page the sidebar always shows: it cannot be hidden, and it sits at the sidebar's foot,

@@ -22,6 +22,7 @@ export type ShortcutId =
   | 'helper'
   | 'sidebar'
   | 'switcher'
+  | 'speak'
   | 'goBoard'
   | 'goUnread'
   | 'goSettings'
@@ -195,6 +196,8 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'helper', keys: ['Mod+j'], listed: true },
     { id: 'sidebar', keys: ['Mod+b'], listed: true },
     { id: 'switcher', keys: ['Mod+o'], listed: true },
+    // Into the box with the focus, else the page's (features/voice/voice-boxes.ts answers it).
+    { id: 'speak', keys: ['Mod+Shift+u'], listed: true },
     { id: 'goBoard', keys: ['g b'] },
     { id: 'goUnread', keys: ['g u'] },
     { id: 'goSettings', keys: ['g s'] },

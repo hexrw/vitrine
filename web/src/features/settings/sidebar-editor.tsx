@@ -22,6 +22,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import type { SidebarItem } from '@shared/types';
 import {
+  BookOpen,
   CalendarDays,
   CalendarRange,
   ChartColumn,
@@ -67,6 +68,7 @@ const ICON: Record<SidebarItem, LucideIcon> = {
   data: Database,
   storage: HardDrive,
   trash: Trash2,
+  guide: BookOpen,
   settings: Settings,
 };
 

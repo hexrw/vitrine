@@ -16,3 +16,5 @@ export const loadQuestionRich = () => import('@/features/answers/question-rich')
 export const loadRemoteAddress = () => import('@/features/settings/remote-address');
 /** The chat box's saved prompts: the picker and the save dialog, loaded when first opened. */
 export const loadSavedPrompts = () => import('@/features/conversation/saved-prompts');
+/** What the microphone button's run does now, over the button. */
+export const loadVoicePanel = () => import('@/features/voice/voice-panel');

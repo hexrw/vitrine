@@ -3,7 +3,7 @@ title: Send a message
 summary: Write to a session from its chat, attach files, interrupt it, and what happens when its cache has expired.
 section: The chat view
 order: 310
-keywords: [send, message, prompt, write, chat box, type, attach, attachment, image, photo, heic, file, paste, interrupt, esc, stop turn, queue, cache expired, costly send, slash command, @ file, hook notes, notes under prompt, notes for the session]
+keywords: [send, message, prompt, write, chat box, type, attach, attachment, image, photo, heic, file, paste, interrupt, esc, stop turn, queue, cache expired, costly send, slash command, @ file, hook notes, notes under prompt, notes for the session, speak, voice, dictate, dictation, microphone]
 ---
 
 The chat shows the session's conversation and a box that types into the session, as if you typed in its terminal.
@@ -19,9 +19,25 @@ The chat shows the session's conversation and a box that types into the session,
 - Slash commands go as typed. / lists commands and skills, @ lists files and folders.
 - **Interrupt** (or Esc) stops Claude's turn, as Esc does in the terminal. A message interrupted before Claude answered comes back to the box.
 
-What you write and do not send stays in the box, in this browser, when you switch view or session.
+What you write and do not send stays in the box when you switch view or session, and is there when you open the session on a paired phone or in another browser.
+
+If the text changes on another device while you write here, the box keeps yours and says **Changed on another device.** Press **Use that text** to take the other one, or **Keep this text**. If you just write on, yours is the one kept.
 
 On a phone the row under the conversation holds three things: **More for this message** (the +), the box and **Send**. The + opens **Attach a file**, **Saved prompts**, **Set aside this prompt** and, when there are some, **Prepared prompts**. While Claude works and the box is empty, the button at the right is **Interrupt**; once you write, it is **Send** again and **Interrupt** sits at the end of the line above the box.
+
+## Speak a prompt
+
+Press **Speak** (the microphone beside the box, or inside it on a phone; ⌘⇧U or Ctrl+Shift+U). What you say becomes text in the box: read it, change it, send it. Nothing is sent by itself.
+
+- On a Mac, in a browser that recognises speech on the device: the button listens. A small panel shows the language and the words still settling. The browser asks for the microphone the first time, and may fetch the language once.
+- In Safari, and in any browser that cannot do that: the button puts you in the box. Press the microphone key, or choose Edit, Start Dictation, and speak.
+- On an iPhone: the button puts you in the box. Tap the microphone on the keyboard and speak.
+
+While the button listens, Enter or **Stop listening** ends it and keeps the words; Esc takes back what you just said. If the microphone was refused, allow it for the page in the browser's site settings and press **Speak** again.
+
+The same button is in To do's answers, a request's card, the helper, the master's chat and New session's first prompt.
+
+Where the audio goes: Vitrine keeps no audio and sends none. With **Voice input** on **On this device** the button listens only where the browser recognises speech on the device itself. The system's own dictation follows the system's settings: on a Mac, Keyboard in System Settings says whether it stays on the Mac. **Also the browser’s own service** lets a browser send what you say to its maker; **Off** removes the button. **Voice languages** lists the languages you speak (Settings, **Sessions**).
 
 ## Attach a file
 

@@ -31,6 +31,7 @@ import {
   NEW_ENTRY,
   VAULT_PAGE,
 } from './glossary-vault';
+import { VOICE } from './glossary-voice';
 import { changeMenu, improvementMenu } from './improvements';
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
@@ -737,6 +738,22 @@ describe('the header’s session switcher', () => {
     const others = Object.values(KEYMAP)
       .flat()
       .filter((b) => b.id !== 'switcher' && b.keys.some((k) => k.toLowerCase() === 'mod+o'));
+    expect(others).toEqual([]);
+  });
+});
+
+describe('speaking into a box', () => {
+  test('its button, its key and the palette call it Speak; ⌘⇧U speaks into the box from anywhere', () => {
+    expect(label('speak').startsWith(VOICE.speak)).toBe(true);
+    expect(findShortcuts(VOICE.speak).map((f) => f.shortcut.id)).toContain('speak');
+    expect(bindingKeys('speak')).toEqual(['Mod+Shift+u']);
+    expect(KEYMAP.everywhere.find((b) => b.id === 'speak')?.listed).toBe(true);
+  });
+
+  test('no other key of any screen is ⌘⇧U', () => {
+    const others = Object.values(KEYMAP)
+      .flat()
+      .filter((b) => b.id !== 'speak' && b.keys.some((k) => k.toLowerCase() === 'mod+shift+u'));
     expect(others).toEqual([]);
   });
 });

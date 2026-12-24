@@ -35,6 +35,7 @@ import {
   askWorking,
   splitAsks,
 } from '@/lib/ask';
+import { modEnter } from '@/lib/composing';
 import { ago } from '@/lib/format';
 import { ASK } from '@/lib/glossary-terminal';
 import { money } from '@/lib/usage-history';
@@ -135,7 +136,7 @@ function AskBody({ target }: { target: AskTarget }) {
           onChange={(event) => setQuestion(event.target.value)}
           onKeyDown={(event) => {
             // Enter is a new line here; with ⌘ or Ctrl it asks.
-            if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+            if (!modEnter(event.nativeEvent)) return;
             event.preventDefault();
             submit();
           }}

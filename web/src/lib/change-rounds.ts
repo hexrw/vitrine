@@ -22,6 +22,13 @@ export const OWN_MS = 5000;
 /** Whether a request writes, by its method. */
 export const isWrite = (method: string): boolean => !['GET', 'HEAD'].includes(method.toUpperCase());
 
+/**
+ * Whether a write to this address changes what the pages list. A read mark and a chat's draft do
+ * not (src/server/follow-routes.ts): made as one reads and types, they must hurry no round.
+ */
+export const listsChange = (path: string): boolean =>
+  !/^\/api\/hosted-sessions\/(read-marks|[^/]+\/chat\/kept-draft)$/.test(path);
+
 /** The page's own writes: whether one runs, or was answered a moment ago. */
 export class OwnWrites {
   private running = 0;
