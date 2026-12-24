@@ -445,7 +445,7 @@ describe('the calls of the contract', () => {
   test('asleep: the calls that act say so, the ones that read answer what there is', async () => {
     const { sessions } = rig();
     const { id } = make();
-    const no = { ok: false, why: expect.stringContaining('not running') };
+    const no = { ok: false as const, why: expect.stringContaining('not running') };
     expect(await sessions.call('sdkAnswer', id, { requestId: 'r1', result: {} })).toEqual(no);
     expect(await sessions.call('sdkControl', id, { method: 'interrupt', args: [] })).toEqual(no);
     expect(await sessions.call('sdkWithdraw', id, { uuid: 'u' })).toEqual(no);
@@ -723,7 +723,10 @@ describe('an MCP server’s question', () => {
 
   describe('held by a server that shows it (sdkHold)', () => {
     const DECLINED = { action: 'decline' };
-    const refused = (words: string) => ({ ok: false, why: expect.stringContaining(words) });
+    const refused = (words: string) => ({
+      ok: false as const,
+      why: expect.stringContaining(words),
+    });
     /** One held; `hold` as a connection makes the call, `given` what the MCP server was answered. */
     async function shown(signal?: AbortSignal) {
       const one = await asked(signal);
