@@ -728,7 +728,8 @@ test('Settings on a phone: fields 44 px tall; Remote access, each record opens b
   await expect(did).toHaveAttribute('aria-expanded', 'false');
 
   await page.goto('/settings?group=retention');
-  const fields = page.locator('[data-settings] [data-slot="input"]');
+  // The other groups are on the page too, hidden, their fields without a height.
+  const fields = page.locator('[data-settings] [data-slot="input"]').filter({ visible: true });
   await expect(fields.first()).toBeVisible();
   const heights = await fields.evaluateAll((all) =>
     all.map((el) => el.getBoundingClientRect().height),
@@ -886,7 +887,8 @@ test('the Inbox: what a notice is about can be pressed, 44 px of it', async ({ p
   // The row's right holds its menu alone: Dismiss is a swipe and in the menu.
   const note = page.locator('li[data-notification="about-one"]');
   await expect(note.getByRole('button', { name: /^Dismiss/ })).toHaveCount(0);
-  expect((await note.boundingBox())?.height ?? 999).toBeLessThanOrEqual(90);
+  // Its title's 44 px, two lines of small text and the row's padding.
+  expect((await note.boundingBox())?.height ?? 999).toBeLessThanOrEqual(110);
   // The words stay a line of small text; the area a finger hits, above and under them, is not.
   const hit = await link.evaluate((a) => {
     const { height } = a.getBoundingClientRect();
@@ -1004,6 +1006,8 @@ test('New session: Runs in and the start options, whole at 393 px; the kind take
     await expect(dialog.getByText('that Vitrine keeps running.')).toBeVisible();
     await expect(dialog.getByText('Enter starts it.')).toBeHidden();
     await expect(dialog.getByText('⌘Enter')).toBeHidden();
+    // Measured once the dialog has opened: it grows to its size.
+    await settled(page);
     const words = await dialog
       .getByRole('textbox', { name: /prompt/i })
       .first()
