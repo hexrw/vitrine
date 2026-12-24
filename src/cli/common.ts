@@ -80,6 +80,24 @@ export function sessionId(input: Input, reads?: ReadsAny): string {
   return sid;
 }
 
+/**
+ * Refuses, inside a Claude Code session, a change to what the owner said themselves in Vitrine:
+ * the question they answered (its words, their answer, or opening it again) and their own word on
+ * the work ("Looks right", "Not right"). Both show as theirs, so a session that changed one would
+ * speak for them. Evidence may still be added.
+ */
+export function keepOwnersWord(command: string, record: WorkRecord, patch: object): void {
+  if (!insideSession() || Object.keys(patch).every((key) => key === 'evidence')) return;
+  const answered = record.kind === 'question' && record.closedBy === 'owner';
+  const said = record.kind === 'human' && record.createdBy === 'owner';
+  if (!answered && !said) return;
+  const what = answered ? 'the owner answered this question' : 'the owner wrote this';
+  die(
+    `${command}: ${refOf(record)} is not changed inside a Claude Code session: ${what} in Vitrine, and it shows as their word. ` +
+      'They change it on the session’s page; what they tell you in the chat is a record of its own (vitrine human)',
+  );
+}
+
 /** The store, with a row for this session (created on its first publish). */
 export function openSession(input: Input, reads?: ReadsAny): { db: Db; sid: string } {
   const sid = sessionId(input, reads);

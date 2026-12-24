@@ -15,7 +15,7 @@ import {
 import { getSession } from '../core/store.ts';
 import { missingText, namesSection, needsText, rangeText } from '../shared/project-sections.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
-import { openSession, printView, textOrStdin } from './common.ts';
+import { insideSession, openSession, printView, textOrStdin } from './common.ts';
 
 const STATE_WORD: Record<SectionForSession['state'], string> = {
   empty: 'empty',
@@ -130,7 +130,7 @@ async function section(input: Input): Promise<void> {
       ...(summary === undefined ? {} : { summary }),
       ...(steps.length > 0 ? { steps } : {}),
       ...(na === undefined ? {} : { na }),
-      by: process.env.CLAUDE_CODE_SESSION_ID ? 'agent' : 'owner',
+      by: insideSession() ? 'agent' : 'owner',
     });
   } catch (error) {
     if (error instanceof SectionError) die(`section ${name}: ${error.message}. Nothing saved.`, 1);

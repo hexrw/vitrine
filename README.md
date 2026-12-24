@@ -310,7 +310,7 @@ vitrine action "Post the review reply on the pull request" --kind comment \
 vitrine action a1 --draft "Thanks, fixed."           # a new version of a1, never a second item
 vitrine action a1 done                                # the owner said it is done
 vitrine action list                                   # what is open for the owner, and answers not delivered yet
-vitrine answer q1 "Remove it" --session ID --next     # the owner answers: --now types it in, --next waits for their prompt
+vitrine answer q1 "Remove it" --session ID --next     # the owner answers, never a session: --now types it in, --next waits for their prompt
 vitrine answer --withdraw q1 --session ID             # takes back an answer that still waits; the question opens again
 vitrine action sweep                                  # expire, purge, then list what went stale
 vitrine human "Approved dropping the old endpoint" --approved --asked --re q1

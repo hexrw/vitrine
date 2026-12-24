@@ -48,6 +48,7 @@ import {
   EVIDENCE,
   isFile,
   itemIdsOf,
+  keepOwnersWord,
   missingLine,
   openSession,
   printHints,
@@ -503,6 +504,7 @@ function mark(input: Input): void {
   }
   if (evidence.length > 0) patch.evidence = [...new Set([...record.evidence, ...evidence])];
   if (Object.keys(patch).length === 0) die('mark: give a state, -e ID or a field to change');
+  keepOwnersWord('mark', record, patch);
   const updated = guard(() => updateRecord(db, record.id, patch, 'agent'));
   printRecord('marked', updated, ` ${updated?.state ?? ''}${evidenceText(evidence)}`);
 }
