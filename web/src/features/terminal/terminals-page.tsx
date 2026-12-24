@@ -1190,7 +1190,7 @@ export function TerminalsPage({
           >
             <Plus aria-hidden="true" />
             {TERMINAL.newSession}
-            <Kbd aria-hidden="true" className="ml-auto bg-white/20 text-current max-md:hidden">
+            <Kbd aria-hidden="true" className="ml-auto bg-black/20 text-current max-md:hidden">
               N
             </Kbd>
           </Button>

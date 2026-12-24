@@ -791,6 +791,10 @@
   [data-slot="textarea"] {
     --radius: 1rem;
   }
+  /* An empty checkbox is its edge: the state marks' grey, 3:1 on the page and on a card. */
+  [data-slot="checkbox"] {
+    --input: var(--mark-quiet);
+  }
   /*
    * Weight. Buttons, badges, chips and pills take the type scale's two weights: regular, and
    * semibold for the filled button, a view's one primary. The registry writes them medium, so the
@@ -1023,6 +1027,23 @@
 [data-slot="tabs-list"][data-variant="default"]
   [data-slot="tabs-trigger"][data-state="inactive"]:not(:hover) {
   color: var(--muted-foreground);
+}
+/*
+ * A field's edge in dark holds 3:1 on the page, a card and a card inside a card (the registry's
+ * read 1.5:1). Its fill stays the registry's; focused or refused, the edge is that state's. A
+ * select's arrow, at half strength in the registry, holds 3:1 in both themes
+ * (lib/contrast.test.ts).
+ */
+.dark
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):not(
+    :focus-visible,
+    [aria-invalid="true"],
+    .border-transparent
+  ) {
+  border-color: color-mix(in srgb, var(--mark-quiet) 75%, transparent);
+}
+[data-slot="select-trigger"] > svg.opacity-50 {
+  opacity: 0.8;
 }
 [data-slot="tabs-content"]:focus-visible,
 [data-slot="resizable-handle"]:focus-visible {
