@@ -1,11 +1,13 @@
 // Branch on the pages (docs/sessions.md, "Branch"): which message of the chat a copy can end at,
 // the menu each message has, and what the dialog says before a copy is made: where it ends and
-// what its first turn reads again. features/branch/ draws it.
+// what its first turn reads again. Rewind to here and Restore files (docs/sessions.md) are in the same
+// menu, on the owner's prompts of a session Vitrine runs. features/branch/ draws them.
 import { type ColdRule, coldSend, DEFAULT_COLD_RULE } from '@shared/cold-send';
+import { rewindBlock } from '@shared/rewind-now';
 import type { ChatItem, HostedSession } from '@shared/types';
 import { coldWords } from './context';
 import { ROW_MENU } from './glossary-menus';
-import { BRANCH } from './glossary-terminal';
+import { BRANCH, REWIND } from './glossary-terminal';
 import type { MenuEntry } from './row-menu';
 
 /** A message a copy ends at: its line in the transcript, and its first words. */
@@ -32,13 +34,30 @@ export function branchPoint(item: ChatItem): BranchPoint | null {
   return { at, words: firstWords(item.text) || BRANCH.noWords };
 }
 
-export type MessageAction = 'branchHere' | 'copyText';
+export type MessageAction = 'branchHere' | 'rewindHere' | 'restoreFiles' | 'copyText';
+
+/** What the menu asks of the session a prompt is in. */
+export type RewindOf = Pick<HostedSession, 'state' | 'status' | 'dialog' | 'backing'>;
+
+/** Why a session cannot go back to a prompt now; null when it can, as far as the page knows. */
+export function rewindRefusal(session: RewindOf): string | null {
+  const block = rewindBlock(session);
+  return block ? REWIND.blocked[block] : null;
+}
+
+/** Why Claude Code's own menu cannot open now: it needs a terminal that runs, and is free. */
+export function restoreRefusal(session: RewindOf): string | null {
+  if (session.backing === 'chat') return REWIND.noTerminal;
+  return session.state === 'running' ? rewindRefusal(session) : REWIND.asleep;
+}
 
 /** The menu of one message in the chat. */
 export function messageMenu(
   item: ChatItem,
-  { daemon }: { daemon: boolean },
+  { daemon, hosted = null }: { daemon: boolean; hosted?: RewindOf | null },
 ): MenuEntry<MessageAction>[] {
+  // Its own prompts only, in a session Vitrine runs: there is one to go on in the copy.
+  const own = item.kind === 'prompt' && !item.sentBy ? hosted : null;
   const point = branchPoint(item);
   const said = item.kind === 'prompt' || item.kind === 'text' ? item.text.trim() : '';
   const entries: (MenuEntry<MessageAction> | null)[] = [
@@ -48,6 +67,22 @@ export function messageMenu(
           label: BRANCH.fromHere,
           group: 'organise',
           disabled: daemon ? null : ROW_MENU.noDaemon,
+        }
+      : null,
+    point && own
+      ? {
+          id: 'rewindHere',
+          label: REWIND.action,
+          group: 'organise',
+          disabled: daemon ? rewindRefusal(own) : ROW_MENU.noDaemon,
+        }
+      : null,
+    own
+      ? {
+          id: 'restoreFiles',
+          label: REWIND.restore,
+          group: 'organise',
+          disabled: daemon ? restoreRefusal(own) : ROW_MENU.noDaemon,
         }
       : null,
     said ? { id: 'copyText', label: ROW_MENU.copyText, group: 'copy' } : null,
@@ -83,4 +118,15 @@ export function branchCost(
   if (!parent) return null;
   const cold = coldSend({ cache: parent.cache, context: parent.context }, now, rule);
   return cold.cache === 'gone' ? coldWords(cold) : null;
+}
+
+/** What the next prompt costs after a rewind: said once the session's prompt cache is gone. */
+export function rewindCost(
+  session: Pick<Parent, 'cache' | 'context'>,
+  now: number,
+  rule: ColdRule = DEFAULT_COLD_RULE,
+): string | null {
+  if (!rule.on) return null;
+  const cold = coldSend({ cache: session.cache, context: session.context }, now, rule);
+  return cold.cache === 'gone' ? REWIND.cost : null;
 }

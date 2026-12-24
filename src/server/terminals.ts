@@ -99,6 +99,7 @@ import type {
   HostedRepliesResponse,
   HostedResumableResponse,
   HostedResumableSearchResponse,
+  HostedRewindResponse,
   HostedSession,
   HostedSessionResponse,
   HostedSessionsResponse,
@@ -108,6 +109,8 @@ import type {
   HostedTicketsResponse,
   HostedTokenResponse,
   HostedWorktreeResponse,
+  SessionAskResponse,
+  SessionAsksResponse,
   SessionGroupRemoved,
   SessionGroupResponse,
   SessionGroupsResponse,
@@ -117,6 +120,7 @@ import { ACCESS_PREFIX, accessRoutes } from './access-routes.ts';
 import type { AfterSleep } from './after-sleep.ts';
 import { afterSleepRoutes } from './after-sleep-routes.ts';
 import { answerRoutes } from './answer-routes.ts';
+import { listAsks, startAsk, stopAsk, stopAsks } from './ask.ts';
 import { branchSession } from './branch.ts';
 import type { ChatLive } from './chat-live.ts';
 import { chatBridgeRoutes } from './chat-routes.ts';
@@ -150,6 +154,7 @@ import { type FitOwner, fitSizeAllowed, PhoneFits } from './phone-fit.ts';
 import type { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, REMOTE_PREFIX, remoteRoutes } from './remote/routes.ts';
 import type { RemoteAccess } from './remote/switch.ts';
+import { openRestore, rewindSession } from './rewind.ts';
 import { ROUTINES_PREFIX, routineRoutes } from './routine-routes.ts';
 import type { WhenReader } from './routine-when.ts';
 import { scheduleRoutes } from './schedule-routes.ts';
@@ -497,6 +502,7 @@ export class TerminalBridge {
   /** Closes every terminal WebSocket (the server is stopping). */
   close(): void {
     this.#startup.stop();
+    void stopAsks();
     this.#github.clones.cancelAll();
     this.#vault.lock('stop');
     this.#fits.close();
@@ -1083,6 +1089,36 @@ export class TerminalBridge {
       // The original's page and row say it has a branch now.
       this.#options.hub?.notify([done.parentId]);
       return c.json({ ...done, session: facts(done.session) } satisfies HostedBranchResponse, 201);
+    });
+
+    // A question answered by a copy of the session that is never saved (ask.ts; docs/sessions.md,
+    // "Ask"). It may take minutes: the answer is read from the list, never waited for here.
+    app.post(`${HOSTED_PREFIX}/:id/ask`, async (c) => {
+      const { question } = await jsonBody(c.req.raw);
+      if (typeof question !== 'string') throw new HostedError('question: text', 400);
+      const { ask } = startAsk({ db }, { ref: c.req.param('id'), question });
+      return c.json({ ask } satisfies SessionAskResponse, 202);
+    });
+    app.post(`${HOSTED_PREFIX}/:id/ask/stop`, async (c) =>
+      c.json({ ask: await stopAsk(db, c.req.param('id')) } satisfies SessionAskResponse),
+    );
+    app.get(`${HOSTED_PREFIX}/:id/asks`, (c) =>
+      c.json(listAsks(db, c.req.param('id')) satisfies SessionAsksResponse),
+    );
+
+    // Back to just before a prompt, in a copy the session goes on in (rewind.ts; docs/sessions.md,
+    // "Rewind to here"), and Claude Code's own menu that restores files.
+    app.post(`${HOSTED_PREFIX}/:id/rewind`, async (c) => {
+      const { at } = await jsonBody(c.req.raw);
+      if (typeof at !== 'string') return c.json({ error: 'expected { at: string }' }, 400);
+      const done = await rewindSession({ db, socket }, { ref: c.req.param('id'), at });
+      const { claudeSessionId } = done.session;
+      this.#options.hub?.notify([done.parentId, ...(claudeSessionId ? [claudeSessionId] : [])]);
+      return c.json({ ...done, session: facts(done.session) } satisfies HostedRewindResponse, 201);
+    });
+    app.post(`${HOSTED_PREFIX}/:id/restore-files`, async (c) => {
+      const session = await openRestore({ db, socket }, c.req.param('id'));
+      return c.json({ session: facts(session) } satisfies HostedSessionResponse);
     });
 
     app.delete(`${HOSTED_PREFIX}/:id`, async (c) => {

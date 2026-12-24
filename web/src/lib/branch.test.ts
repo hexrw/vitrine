@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import type { CacheStatus, ChatItem } from '@shared/types';
-import { branchCost, branchEnd, branchPoint, firstWords, messageMenu } from './branch';
+import {
+  branchCost,
+  branchEnd,
+  branchPoint,
+  firstWords,
+  messageMenu,
+  type RewindOf,
+  rewindCost,
+} from './branch';
 
 const prompt = (over: Record<string, unknown> = {}): ChatItem =>
   ({
@@ -70,11 +78,61 @@ describe('a message’s menu', () => {
   });
 });
 
+describe('Rewind to here and Restore files', () => {
+  const runs = (over: Partial<RewindOf> = {}): RewindOf => ({
+    state: 'running',
+    status: 'idle',
+    backing: 'terminal',
+    ...over,
+  });
+  const why = (item: ChatItem, hosted: RewindOf | null, daemon = true) =>
+    Object.fromEntries(
+      messageMenu(item, { daemon, hosted })
+        .filter((e) => e.id === 'rewindHere' || e.id === 'restoreFiles')
+        .map((e) => [e.id, e.disabled ?? null]),
+    );
+
+  test('on the owner’s prompts of a session Vitrine runs, and nowhere else', () => {
+    expect(why(prompt(), runs())).toEqual({ rewindHere: null, restoreFiles: null });
+    expect(why(prompt(), null)).toEqual({});
+    expect(why(reply(), runs())).toEqual({});
+    const sent = prompt({ sentBy: { by: 'session', sessionId: 's9', title: 'Other' } });
+    expect(why(sent, runs())).toEqual({});
+    // A line without an id cannot be named to a copy.
+    expect(why(prompt({ id: 'p120:0' }), runs())).toEqual({ restoreFiles: null });
+  });
+
+  test('why not now', () => {
+    const working = 'Claude is working: once it has finished';
+    expect(why(prompt(), runs({ status: 'busy' }))).toEqual({
+      rewindHere: working,
+      restoreFiles: working,
+    });
+    // Asleep it wakes in the copy; Claude Code's menu needs a terminal that runs.
+    expect(why(prompt(), runs({ state: 'sleeping', status: null }))).toEqual({
+      rewindHere: null,
+      restoreFiles: 'The session is asleep: wake it first',
+    });
+    expect(why(prompt(), runs({ backing: 'chat' }))).toEqual({
+      rewindHere: null,
+      restoreFiles: 'Only in a session that runs in a terminal',
+    });
+    expect(why(prompt(), runs(), false).rewindHere).toBe('The session daemon is not running');
+  });
+});
+
 describe('what the dialog says', () => {
   const NOW = 10_000_000;
   const cache = (expiresAt: number): CacheStatus =>
     ({ at: 0, lifetimeMs: 3_600_000, expiresAt, tokens: 400_000 }) as unknown as CacheStatus;
   const context = { tokens: 412_000, window: 1_000_000, at: 1 };
+
+  test('a rewind says its cost once the cache is gone, unless asking is off', () => {
+    const cold = { cache: cache(NOW - 1), context };
+    expect(rewindCost(cold, NOW)).toContain('prompt cache is gone');
+    expect(rewindCost({ cache: cache(NOW + 60_000), context }, NOW)).toBeNull();
+    expect(rewindCost(cold, NOW, { on: false, overTokens: 1 })).toBeNull();
+  });
   const point = { at: 'a-1', words: 'Rounded.' };
 
   test('where the copy ends: a message, the last finished reply of one that works, else nothing', () => {

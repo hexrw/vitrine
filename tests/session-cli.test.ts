@@ -743,6 +743,19 @@ describe('vitrine session', () => {
     expect((await run('--help')).out).toContain('session branch');
   });
 
+  test('session ask is the owner’s, says why it cannot, and is in the help', async () => {
+    const row = createHosted(db, { cwd: folder('to-ask'), state: 'sleeping', origin: 'new' });
+    const refused = await run('session', 'ask', row.id, 'What is left?');
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain('Nothing to ask yet');
+    const inside = await vitrine(box, ['session', 'ask', row.id, 'What is left?'], {
+      env: { CLAUDE_CODE_SESSION_ID: 'x' },
+    });
+    expect(inside.code).toBe(2);
+    expect(inside.err).toContain('only the owner asks a session');
+    expect((await run('--help')).out).toContain('session ask');
+  });
+
   test('archive puts a running session to sleep and out of the list; unarchive brings it back', async () => {
     const s = await started('archived-one');
     const archived = await run('session', 'archive', s.id.slice(0, 8));

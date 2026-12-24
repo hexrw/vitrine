@@ -9,6 +9,7 @@
 
 import { logSlotError, Slot, whoIs } from '../core/slot.ts';
 import { classify, compile, readConfig } from '../core/slot-config.ts';
+import { ASK_ENV, askGuard } from '../hooks/ask-guard.ts';
 
 type Data = Record<string, unknown>;
 
@@ -68,8 +69,21 @@ export async function sessionEnd(data: Data): Promise<void> {
   }
 }
 
+/** The copy of a session that answers an Ask: each tool but those that read is refused. */
+async function guardAsk(): Promise<void> {
+  let input: unknown = null;
+  try {
+    input = JSON.parse(await Bun.stdin.text());
+  } catch {
+    // Not a call that can be read: refused.
+  }
+  const refusal = askGuard(input);
+  if (refusal) process.stdout.write(`${refusal}\n`);
+}
+
 /** `vitrine hook pre-tool|session-end`: reads the event's JSON on stdin; never fails the command. */
 export async function runSlotHook(event: string): Promise<void> {
+  if (process.env[ASK_ENV]) return event === 'pre-tool' ? guardAsk() : undefined;
   if (process.env[CLASSIFIER_ENV] || process.env[HELPER_ENV]) return;
   try {
     const raw = await Bun.stdin.text();

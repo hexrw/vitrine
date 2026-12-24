@@ -25,7 +25,7 @@ If the session is in the middle of a turn, the copy ends at its last finished re
 2. Choose **Branch from here**. The dialog says which message the copy ends at.
 3. Press **Branch**.
 
-The copy holds the conversation up to and including that message, and nothing after it. The same menu has **Copy the text**.
+The copy holds the conversation up to and including that message, and nothing after it. The same menu has **Copy the text** and, on your own prompts, **Rewind to here**, which takes the session itself back ([Go back to an earlier prompt](rewind-a-session.md)).
 
 ## What it costs
 

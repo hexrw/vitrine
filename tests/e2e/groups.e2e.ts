@@ -392,6 +392,142 @@ test('Branch: from the row’s menu the copy opens under its session; from a mes
   }
 });
 
+test('Ask: a side panel answers from a copy, is stopped, and keeps what was asked before', async ({
+  page,
+}) => {
+  const HEAD = 'Asked about the checkout';
+  const thread = await startThread(page, 'e2e7a5c1', HEAD, []);
+  const panel = page.locator('[data-ask-panel]');
+  const open = async () => {
+    await row(page, HEAD).locator('[data-session-link]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Ask', exact: true }).click();
+    await expect(panel.getByRole('heading', { name: `Ask “${HEAD}”` })).toBeVisible();
+  };
+  const question = panel.getByLabel('Question');
+  const send = panel.getByRole('button', { name: 'Ask', exact: true });
+  try {
+    await page.goto('/sessions');
+    await expect(row(page, HEAD)).toBeVisible({ timeout: 30_000 });
+
+    await test.step('the answer is rendered, with its cost; the session stays as it was', async () => {
+      await open();
+      await expect(panel).toContainText('nothing is written to it');
+      await expect(panel).toContainText('At most $1.00.');
+      await expect(question).toBeFocused();
+      await expect(send).toBeDisabled();
+      await question.fill('What is left to do?');
+      await send.click();
+      const answer = panel.locator('[data-ask="answered"]');
+      await expect(answer.locator('strong')).toHaveText('discount', { timeout: 15_000 });
+      await expect(answer.locator('[data-ask-spent]')).toContainText(
+        '$0.02 at list price · read from its prompt cache',
+      );
+      await expect(answer.getByRole('button', { name: 'Copy' })).toBeVisible();
+      await expect(question).toHaveValue('');
+    });
+
+    await test.step('one that runs shows its seconds and Stop, also in a panel opened again', async () => {
+      await question.fill('Think slowly');
+      await question.press('ControlOrMeta+Enter');
+      const running = panel.locator('[data-ask="running"]');
+      await expect(running).toContainText(/Answering… \d+ s/);
+      await expect(send).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(panel).toHaveCount(0);
+      await open();
+      await running.getByRole('button', { name: 'Stop' }).click();
+      await expect(panel.locator('[data-ask="stopped"]')).toContainText('Stopped before', {
+        timeout: 15_000,
+      });
+    });
+
+    await test.step('the one before it is below, closed, and opens', async () => {
+      const before = panel.getByRole('region', { name: 'Asked before' });
+      await expect(before.locator('strong')).toHaveCount(0);
+      await before.getByRole('button', { name: /What is left to do\?/ }).click();
+      await expect(before.locator('strong')).toHaveText('discount');
+    });
+  } finally {
+    await thread.cleanup();
+  }
+});
+
+test('Rewind to here: the prompt comes back to the box, and the conversation before is kept', async ({
+  page,
+}) => {
+  const HEAD = 'Thread epsilon the checkout';
+  const thread = await startThread(page, 'e2e7b4ef', HEAD, ['The second way']);
+  const second = thread.branches[0];
+  if (!second) throw new Error('no branch made');
+  const ask = page.locator('[data-rewind-dialog="rewind"]');
+  const message = (text: string) => page.locator('[data-chat-view] article', { hasText: text });
+  try {
+    await page.goto(`/sessions/${second.hosted}?pane=chat`);
+    const asked = message('Try another way');
+    await expect(asked).toBeVisible({ timeout: 30_000 });
+    await expect(message('Trying.')).toBeVisible();
+
+    await test.step('it asks once more, with Cancel in focus, and Cancel changes nothing', async () => {
+      await asked.hover();
+      await asked.getByRole('button', { name: 'Try another way: more' }).click();
+      await page.getByRole('menuitem', { name: 'Rewind to here' }).click();
+      await expect(ask).toContainText('just before “Try another way”');
+      await expect(ask).toContainText('files are not changed');
+      await expect(ask.getByRole('button', { name: 'Cancel' })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(ask).toHaveCount(0);
+      await expect(message('Trying.')).toBeVisible();
+    });
+
+    await test.step('the session goes on from before it, the prompt in the box', async () => {
+      await asked.hover();
+      await asked.getByRole('button', { name: 'Try another way: more' }).click();
+      await page.getByRole('menuitem', { name: 'Rewind to here' }).click();
+      await ask.getByRole('button', { name: 'Rewind', exact: true }).click();
+      await expect(ask).toHaveCount(0, { timeout: 30_000 });
+      await expect(page).toHaveURL(new RegExp(`/sessions/${second.hosted}`));
+      await expect(message('Trying.')).toHaveCount(0, { timeout: 30_000 });
+      await expect(message('Laid out.')).toBeVisible();
+      const box = page.locator('[data-chat-view]').getByRole('textbox', { name: 'Message Claude' });
+      await expect(box).toHaveValue('Try another way');
+    });
+
+    await test.step('the conversation before folds under the thread and says where it went on', async () => {
+      const under = list(page).getByRole('list', {
+        name: `1 branch, 1 before rewind of ${HEAD}`,
+        exact: true,
+      });
+      const kept = under.locator('[data-before-rewind]');
+      await expect(kept).toContainText('before rewind');
+      await kept.getByRole('link').click();
+      await expect(page).toHaveURL(new RegExp(`/s/${second.claude}`));
+      await expect(page.locator('[data-rewound-to]')).toContainText('continued in');
+    });
+  } finally {
+    await thread.cleanup();
+  }
+});
+
+test('Restore files: says what it does, types /rewind and shows the terminal', async ({ page }) => {
+  const thread = await startThread(page, 'e2e7b4f0', 'Thread zeta the checkout', []);
+  try {
+    await page.goto(`/sessions/${thread.head.hosted}?pane=chat`);
+    const asked = page.locator('[data-chat-view] article', { hasText: 'Lay out the cart' });
+    await expect(asked).toBeVisible({ timeout: 30_000 });
+    await asked.hover();
+    await asked.getByRole('button', { name: 'Lay out the cart: more' }).click();
+    await page.getByRole('menuitem', { name: 'Restore files…' }).click();
+    const ask = page.locator('[data-rewind-dialog="restore"]');
+    await expect(ask).toContainText('Vitrine does not change files itself');
+    await ask.getByRole('button', { name: 'Open the menu' }).click();
+    await expect(ask).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.locator('[data-terminal]')).toBeVisible();
+    await expect(page.locator('[data-chat-view]')).toBeHidden();
+  } finally {
+    await thread.cleanup();
+  }
+});
+
 /** The shop project's key on the list. */
 async function shopKey(page: Page): Promise<string> {
   const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;

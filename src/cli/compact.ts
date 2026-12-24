@@ -45,13 +45,13 @@ import { getHosted, hasTerminal, liveRecordOf, statusOf } from '../core/hosted.t
 import { locateTranscript } from '../core/indexer.ts';
 import { sessionUrl } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
+import { selfCommand } from '../core/self-command.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { addItem, getSession } from '../core/store.ts';
 import { call } from '../daemon/client.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { sessionId } from './common.ts';
-import { selfCommand } from './hook.ts';
 import { statusNow } from './hosted-status.ts';
 
 /** The prompt that follows a compaction when Claude asked to go on. */
