@@ -169,6 +169,20 @@ describe('rows', () => {
     expect(percent.body.rows.map((r) => r.id)).toEqual(['beta']);
   });
 
+  test('a masked column neither filters nor sorts: a 400 that says so, whatever the operator', async () => {
+    for (const q of [
+      'sort=token_hash',
+      'filter=token_hash:like:a',
+      'filter=token_hash:gte:7',
+      'filter=token_hash:notnull',
+    ]) {
+      const r = await get<{ error?: string }>(`/api/data/tables/devices/rows?${q}`);
+      expect([q, r.status]).toEqual([q, 400]);
+      expect(r.body.error).toContain('token_hash is hidden here');
+    }
+    expect((await get('/api/data/tables/devices/rows?sort=id')).status).toBe(200);
+  });
+
   test('a bad column, op or number is a 400; an unknown table a 404', async () => {
     for (const q of [
       'sort=nope',

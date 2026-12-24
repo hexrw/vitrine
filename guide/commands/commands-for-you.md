@@ -16,7 +16,7 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 | `vitrine doctor` | Checks the install ([Check Vitrine with vitrine doctor](../troubleshooting/vitrine-doctor.md)) |
 | `vitrine access "<what>"` | Whether Vitrine has a login, a code, a token or a tool ([vitrine access](../vault/vitrine-access.md)) |
 | `vitrine connections` | The GitHub, GitLab, Jira and Composio logins, and where each comes from |
-| `vitrine sql "SELECT …"` | One read-only statement on the store |
+| `vitrine sql "SELECT …"` | One read-only statement on the store; what you have written and not sent, and what you asked with Ask, are not read there |
 
 ## Settings
 

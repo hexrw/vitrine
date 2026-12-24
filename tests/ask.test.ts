@@ -36,9 +36,12 @@ import {
   TOO_MANY_ASKS,
   TOOK_TOO_LONG,
 } from '../src/core/asks.ts';
+import { checkStatement, parseRowsQuery } from '../src/core/data.ts';
+import { SqliteData } from '../src/core/data-sqlite.ts';
 import { open } from '../src/core/db.ts';
 import { createHosted, type HostedRow } from '../src/core/hosted.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
+import { dbPath } from '../src/core/paths.ts';
 import { syncLive } from '../src/core/sessions.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession, getSession } from '../src/core/store.ts';
@@ -555,6 +558,35 @@ describe('the asks kept', () => {
     // One a command runs is another process's to stop.
     begun(s.claude);
     expect((await api('POST', `${s.id}/ask/stop`)).body.error).toBe(ASKED_ELSEWHERE);
+  });
+
+  test('theirs who asked: vitrine sql refuses the table however it is named, the Data page hides the words', () => {
+    for (const sql of [
+      'SELECT question, answer FROM session_asks',
+      'SELECT * FROM "Session_Asks"',
+      'WITH a AS (SELECT * FROM [session_asks]) SELECT * FROM a',
+      'SELECT * FROM (SELECT * FROM (SELECT * FROM `session_asks`))',
+      'SELECT s.id, a.answer FROM sessions s JOIN main.session_asks a ON a.session_id = s.id',
+      'SELECT s.id, (SELECT answer FROM session_asks a WHERE a.session_id = s.id) FROM sessions s',
+    ]) {
+      expect(checkStatement(sql)).toMatchObject({
+        error: expect.stringContaining('session_asks is not read here: what the owner asked'),
+      });
+    }
+    expect(checkStatement('SELECT id FROM sessions')).toMatchObject({ kind: 'select' });
+    const source = new SqliteData(dbPath());
+    const table = source.table('session_asks');
+    source.close();
+    if (!table) throw new Error('no session_asks');
+    expect(table.columns.filter((c) => c.masked).map((c) => c.name)).toEqual([
+      'question',
+      'answer',
+    ]);
+    for (const query of ['filter=answer:like:yes', 'filter=question:gt:m', 'sort=answer']) {
+      expect(() => parseRowsQuery(new URLSearchParams(query), table)).toThrow(/is hidden here/);
+    }
+    const plain = parseRowsQuery(new URLSearchParams('sort=created_at&filter=model:null'), table);
+    expect([plain.sort, plain.filters.length]).toEqual(['created_at', 1]);
   });
 
   test('the copy’s process is never taken for a session', () => {

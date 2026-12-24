@@ -178,7 +178,7 @@ Tests of Branch: `tests/branch.test.ts` (the route and the reply it is cut at, o
 - **Nothing is recorded for the copy.** Vitrine's other hooks return at once (`src/cli/hook.ts`, `slot-hook.ts`), its commands refuse, `vitrine mcp` lists its tools, so that the prompt stays the same, but calls none. The ask's id is the copy's session id (`--session-id`), known before it starts: by it `syncLive` never takes its live file for a session, and the chat's hooks intake drops what it sends.
 - **Limits.** Five minutes, one ask per session, two on the machine; the store counts them, since a command and the server both ask. More are refused, never queued. An ask whose Vitrine process is gone reads as cut off.
 - **Its cost.** Priced by `src/core/prices.ts` from the run's `modelUsage`. Whether the cache was read: less than half of one turn's conversation paid for anew (`readFromCache`). With the cache gone, an ask whose reading alone costs more than `askSpendUsd` is refused before it runs: Claude Code would end at the cap without an answer, and the reading would be paid for. An ask is in no transcript, so the Usage page does not count it.
-- **Kept:** the newest 20 of each session, in `session_asks`; removing the session for good deletes them.
+- **Kept:** the newest 20 of each session, in `session_asks`; removing the session for good deletes them. The question and its answer are the owner's: `vitrine sql` refuses a statement that names the table and the Data page masks both columns (`PRIVATE` in `src/core/data.ts`), as for a draft.
 
 A paired device may ask, as it may send a prompt. The command is the owner's: refused inside a Claude Code session.
 
