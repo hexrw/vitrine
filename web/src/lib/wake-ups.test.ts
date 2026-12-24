@@ -8,6 +8,7 @@ import {
   stateWords,
   wakeUpMark,
   wakeUpPrompt,
+  wokenWords,
 } from './wake-ups';
 
 const NOW = new Date(2026, 11, 16, 12, 2).getTime();
@@ -53,6 +54,25 @@ describe('a session’s wake-up as the pages say it', () => {
     expect(costSentence(wake({ forecast: { tokens: 33_000, warm: false, usd: 0.007 } }))).toBe(
       'The cache will be gone by then: it re-reads 33k tokens, less than $0.01 at list price.',
     );
+  });
+
+  test('in a branch: what the branch re-reads, that the session is not woken, its own failure', () => {
+    const w = wake({ as: 'branch' });
+    expect(costShort(w)).toBe('re-reads 420k ($1.68)');
+    expect(costSentence(w)).toBe(
+      'A branch gets the note; the session itself is not woken. The cache will be gone by then: it re-reads 420k tokens, about $1.68 at list price.',
+    );
+    expect(costSentence(wake({ as: 'branch', forecast: null }))).toBe(
+      'A branch gets the note; the session itself is not woken.',
+    );
+    expect(wakeUpMark({ wakeUps: [w] }, NOW)?.label).toContain(
+      ', as a branch, with its own note: “Check the deploy”.',
+    );
+    expect(stateWords(wake({ as: 'branch', state: 'held', why: 'failed' }), NOW)).toBe(
+      'Wake-up held: the branch could not be made',
+    );
+    expect(wokenWords(w)).toBe('A branch started with its note');
+    expect(wokenWords(wake())).toBe('Woken with its note');
   });
 
   test('its state: due and waiting, riding on the next prompt, held with why', () => {

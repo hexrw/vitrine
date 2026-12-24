@@ -17,7 +17,7 @@ import { ago, clockTime } from '@/lib/format';
 import { AFTER_SLEEP, SELF_CONTROL, WAKE_UP } from '@/lib/glossary-terminal';
 import { selfControlLine } from '@/lib/self-control';
 import { cn } from '@/lib/utils';
-import { costSentence, inWords, stateWords, whenWords } from '@/lib/wake-ups';
+import { costSentence, inWords, stateWords, whenWords, wokenWords } from '@/lib/wake-ups';
 import { useCarryOnAction } from './use-carry-on';
 
 export function ScheduledBlock({
@@ -46,7 +46,7 @@ export function ScheduledBlock({
     act.mutate(
       { id: w.id, action },
       {
-        onSuccess: () => toast.success(action === 'now' ? WAKE_UP.woken : WAKE_UP.cancelled),
+        onSuccess: () => toast.success(action === 'now' ? wokenWords(w) : WAKE_UP.cancelled),
         onError: (error) => toast.error(`${WAKE_UP.failed}: ${error.message}`),
       },
     );

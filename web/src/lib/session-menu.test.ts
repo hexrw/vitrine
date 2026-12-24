@@ -228,6 +228,14 @@ describe('a row’s menu, by state', () => {
     expect(entry(menu, 'cancelWakeUp')?.name).toBe('Cancel the wake-up');
     const busy = sessionMenu(hosted({ status: 'busy', wakeUps: [wakeUp] }), ctx());
     expect(entry(busy, 'wakeUpNow')?.disabled).toBe('it is working');
+    // One in a branch interrupts nothing.
+    const branch = { ...wakeUp, as: 'branch' };
+    const both = sessionMenu(hosted({ status: 'busy', wakeUps: [branch] }), ctx());
+    expect(entry(both, 'wakeUpNow')).toMatchObject({
+      label: 'Wake now with its note',
+      note: 'Starts a branch of the session with its note now, whatever the caps',
+      disabled: null,
+    });
     expect(ids(sessionMenu(hosted(), ctx()))).not.toContain('cancelWakeUp');
   });
 

@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { THREADS } from '@/lib/glossary-terminal';
 import { hostedTitle } from '@/lib/hosted';
-import { type ThreadLink, threadLinks } from '@/lib/threads';
+import { fromWords, type ThreadLink, threadLinks } from '@/lib/threads';
 
 export function ThreadMark({
   session,
@@ -29,7 +29,7 @@ export function ThreadMark({
   const before = session.rewoundFrom ?? [];
   if (!from && branches.length === 0 && before.length === 0) return null;
   const words = [
-    from ? `${THREADS.from} ${from.title ?? THREADS.unknown}` : null,
+    from ? `${fromWords(from)} ${from.title ?? THREADS.unknown}` : null,
     branches.length > 0 ? THREADS.count(branches.length) : null,
     before.length > 0 ? THREADS.beforeCount(before.length) : null,
   ].filter((w) => w !== null);
@@ -51,7 +51,7 @@ export function ThreadMark({
       <DropdownMenuContent align="end" className="max-w-80">
         {from && (
           <DropdownMenuGroup>
-            <DropdownMenuLabel>{THREADS.from}</DropdownMenuLabel>
+            <DropdownMenuLabel>{fromWords(from)}</DropdownMenuLabel>
             <ThreadItem link={from} />
           </DropdownMenuGroup>
         )}
