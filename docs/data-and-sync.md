@@ -50,7 +50,7 @@ What Vitrine cannot know: a cache the provider evicted before its time; a lifeti
 
 | Table | Comes from | Code |
 |---|---|---|
-| `projects`, `project_roots` | The git repository around a session's folder: its checkout, worktree and `origin` remote. Matched to a stored project by folder first, by remote second, created otherwise. A folder in a temporary directory belongs to no project | `src/core/projects.ts` |
+| `projects`, `project_roots` | The git repository around a session's folder: its checkout, worktree and `origin` remote. Matched to a stored project by folder first, by remote second, created otherwise. A folder in a temporary directory belongs to no project. One that only sessions removed for good ran in, with nothing the owner set on it and nothing that names it, is left out of `GET /api/projects` and the lists made from it (`emptiedProjects`); its row stays, for the kept usage and for the next session in its folder | `src/core/projects.ts` |
 | `work_items` (tickets) and `pull_requests` | What sessions name: their folder and branch, ticket, pull request URL, the links they publish and the references in their transcripts | `src/core/work.ts`, parsing in `forge.ts` (GitHub, GitLab, Jira, Linear) |
 | `session_work_items`, `session_pull_requests`, `work_item_pull_requests` | The same, plus the provider sync (issues a pull request closes, keys its title or branch names). Each link records its source | `src/core/work.ts`, `sync.ts` |
 | `project_ticket_sources` | What the owner set on a project's page for the Ticket field: GitHub, Jira, the site, the Jira project key, a JQL filter; a null is the automatic default | `src/core/ticket-sources.ts` |
