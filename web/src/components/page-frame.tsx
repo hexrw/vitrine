@@ -56,11 +56,13 @@ export function PageFrame({
   // keeps its room, unseen and unsaid, so nothing in the bar moves.
   const [title, titleRef] = useTitlePlace();
   const unsaid = !nameInBar({ session: session !== null, title }) && 'invisible';
+  // No page above it is named either: the bar has no words at all.
+  const unnamed = !!unsaid && trail.length === 0 && !(crumb && underBoard);
   return (
     // On a phone the page's one scrolling region, the header held at its top (app.css, "Scrolling
     // on a phone"); at a desk no box at all, and the document scrolls.
     <div data-page-scroll="page" data-scroll-restoration-id="page" className="contents">
-      <AppHeader actions={actions} session={session}>
+      <AppHeader actions={actions} session={session} unnamed={unnamed}>
         <Breadcrumb>
           <BreadcrumbList className="flex-nowrap">
             {trail.map((link, i) => (

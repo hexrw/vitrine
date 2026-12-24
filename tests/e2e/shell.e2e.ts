@@ -183,10 +183,14 @@ test('the page’s name is in the header once its own title has scrolled away, a
   await expect(title).toBeVisible();
   await expect(name).toHaveText('Settings');
   await expect(name).toBeHidden();
+  // Nor the line that sets it off from the sidebar's button.
+  const line = header.locator('[data-slot=separator]');
+  await expect(line).toBeHidden();
   const before = await header.boundingBox();
   const room = await name.boundingBox();
   await page.evaluate(() => window.scrollTo({ top: 500 }));
   await expect(name).toBeVisible();
+  await expect(line).toBeVisible();
   await expect(title).not.toBeInViewport();
   expect(await header.boundingBox()).toEqual(before);
   expect(await name.boundingBox()).toEqual(room);
