@@ -122,6 +122,7 @@ A Claude Code session has a shell and the `vitrine` command, and may be steered 
 
 - **Settings.** `vitrine settings set` and `reset` refuse what `sessionMayChange` (`src/cli/settings.ts`) refuses: every setting marked `helper: 'never'` or `session: 'never'` in the registry, and every one a paired device may not change (`MAC_ONLY_SETTINGS`). A reset of every setting leaves those as they are. A new setting is answered for by its registry entry; `tests/settings-owner.test.ts` pins each one's answer.
 - **Another session.** A command that takes `--session` and writes (a handoff, a wake-up, a reminder, a suggestion, an item, a record, a notification) refuses another session's id, from `--session` or `$VITRINE_SESSION` (`namedSession` in `src/cli/common.ts`). The commands that only read may name any: `READS_ANY` beside it lists them. `vitrine slot` is apart: its holds are shared, and `keep` and `release` name another session's on purpose ([slot.md](slot.md)).
+- **Files.** A command with an allow rule that keeps a file's text takes it only from the working folder (`vitrine compact --handoff-file`, also from the handoffs folder; `vitrine routine propose --prompt-file`), by its real path (`fileWithin`): otherwise a session would read any file through it, past Claude Code's own rules on reading.
 
 ## Data folder
 

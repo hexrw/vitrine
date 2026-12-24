@@ -1,6 +1,6 @@
 // What the commands share: the session, the printed report, the page check, small helpers.
-import { statSync } from 'node:fs';
-import { basename } from 'node:path';
+import { realpathSync, statSync } from 'node:fs';
+import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
 import { buildCard, type Card, parseRef, refOf } from '../core/card.ts';
 import { type Db, open } from '../core/db.ts';
 import { getHosted, TERMINAL_ENV } from '../core/hosted.ts';
@@ -112,6 +112,38 @@ export function isFile(path: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** True when `path` is `dir` or inside it. */
+const inside = (dir: string, path: string) => {
+  const rel = relative(dir, path);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+};
+
+/**
+ * A regular file given to a command that keeps its text, by its real path when that is in one of
+ * `folders`; else what is wrong with it. For commands with an allow rule: without the check a
+ * session reads any file of the owner's through them, past Claude Code's own rules on reading.
+ */
+export function fileWithin(
+  given: string,
+  folders: readonly string[],
+): { path: string } | { wrong: 'missing' | 'outside' } {
+  let path: string;
+  try {
+    path = realpathSync(resolve(given));
+    if (!statSync(path).isFile()) return { wrong: 'missing' };
+  } catch {
+    return { wrong: 'missing' };
+  }
+  const real = folders.map((folder) => {
+    try {
+      return realpathSync(folder);
+    } catch {
+      return resolve(folder);
+    }
+  });
+  return real.some((folder) => inside(folder, path)) ? { path } : { wrong: 'outside' };
 }
 
 /** The text itself, or standard input when it is "-". */

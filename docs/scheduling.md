@@ -262,7 +262,7 @@ vitrine routine list | show NAME | history NAME | run NAME | pause NAME | resume
 vitrine routine edit NAME [--at WHEN] [--repeat RULE] [--on-demand] [--rename NAME] [--timeout N] ...
 ```
 
-No `--at` is on demand. The prompt comes from `--prompt-file FILE` or standard input. Exit status: 0 done, 2 refused (inside a session, a cap), 1 anything else.
+No `--at` is on demand. The prompt comes from `--prompt-file FILE` or standard input; a session's proposal takes a file only from its working folder (`fileWithin` in `src/cli/common.ts`, as `vitrine compact --handoff-file`), since `routine show` prints it and neither asks for permission. Exit status: 0 done, 2 refused (inside a session, a cap), 1 anything else.
 
 ### A run
 
