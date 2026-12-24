@@ -141,8 +141,9 @@ jobs:
 
   e2e:
     runs-on: ${{ vars.CI_RUNNER || 'ci-pool' }}
-    # Two shared arm64 cores on the pool: the job takes about 25 min alone, more beside another.
-    timeout-minutes: 45
+    # Two shared arm64 cores on the pool: the specs take about 25 min alone and up to 37 beside
+    # another job, and the reset before each of the 48 spec files a few seconds more.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
