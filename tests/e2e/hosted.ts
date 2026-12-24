@@ -1,6 +1,7 @@
 // Hosted sessions through the API the app uses, for the specs that count what the Sessions list
 // shows. All specs share one server (docs/testing.md, "The e2e server and seed"), so a session
 // another spec or a routine left would change those counts.
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
@@ -72,7 +73,9 @@ export interface ThreadMember {
  * A session and its branches in the shop project, resumed from invented transcripts: a branch's
  * starts with the reply it copied, marked with the session that made it, as Claude Code's
  * --fork-session writes it. Back once a page listening had the server read whose branches they
- * are. `key` (8 characters of 0-9a-f) keeps a spec's ids apart from another's.
+ * are. `key` (8 characters of 0-9a-f) keeps a spec's ids apart from another's; the next group is
+ * new on each call, so a second run on the same server starts without the first one's branches,
+ * rewinds and questions, which the server keeps by the Claude session's id.
  */
 export async function startThread(
   page: Page,
@@ -91,7 +94,8 @@ export async function startThread(
     shop.replace(/[^A-Za-z0-9-]/g, '-'),
   );
   mkdirSync(folder, { recursive: true });
-  const idOf = (n: number) => `${key}-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const run = randomBytes(2).toString('hex');
+  const idOf = (n: number) => `${key}-${run}-4000-8000-${String(n).padStart(12, '0')}`;
   const file = (id: string) => join(folder, `${id}.jsonl`);
   const hour = 3_600_000;
   const lines = (id: string, n: number) => {

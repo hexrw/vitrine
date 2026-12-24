@@ -12,19 +12,19 @@ The Sessions page lists the sessions Vitrine runs on the left and shows the open
 
 - **Needs you** comes first, by session: its title, then a line for each thing that waits on you: a permission, a question, something to do by hand, work to check. **Answer** and **Details** unfold it under the line, **Hide** folds it; **Look at the checks** goes there. Past six sessions, a button shows them all.
 - Beside it, **Working now** lists what runs and what it does, and **Stopped or due** the sessions that stopped with an error in the last day and the wake-ups that are due. A title opens its session.
-- Below it, how many sessions work and the pictures and videos made since you last looked. **Mark all seen** empties them.
+- Below it, how many sessions work and the pictures and videos made since you last looked. **Mark all seen** empties them. A page that is only open, with nobody moving the pointer, typing, scrolling or touching it, does not count as a look.
 
 ## The list
 
-- Grouped by project by default. **Group and order** over the list groups by **Project**, by state, by ticket or not at all, and orders by **Asking first**, **Latest activity**, **Cache: soonest to expire**, **Name**, **Created** or **By hand** (drag the rows).
+- Grouped by project by default. In Advanced mode, **Group and order** over the list groups by **Project**, by state, by ticket or not at all, and orders by **Asking first**, **Latest activity**, **Cache: soonest to expire**, **Name**, **Created** or **By hand** (drag the rows).
 - **Filter sessions** narrows by title, folder, ticket or project; **Filters** picks projects and states; **Clear filters** resets them.
 - **Archived** beside the filter lists the archived ones ([Archive and bring back](archive-and-bring-back.md)).
-- Within a project you can make your own groups: **Move to group** in a row's menu, then **New group…**.
+- In Advanced mode you can make your own groups within a project: **Move to group** in a row's menu, then **New group…**.
 
 ## A row
 
 - The title, its ticket first, and a shade for its state: **Asking now**, **Working**, **Idle**, or quiet when it does not run (**Sleeping**).
-- How long ago it was last active, a dot for what happened since you last looked on any of your devices, and at most two facts that matter now: the prompt cache once it runs out, a context that is getting full, use far above your usual, the heavy slot, answers waiting, the next wake-up.
+- How long ago it was last active, a dot for what happened since you last looked on any of your devices, and at most two facts that matter now: the prompt cache in its last ten minutes, a context that is getting full, use far above your usual, the heavy slot, answers waiting, the next wake-up.
 - Everything else is one step away (why it sleeps, its folder, its cache and context): hover the row's second line, move to the row with the keyboard, or on a touch screen open the row's menu, which starts with it. The open session's bar shows it too.
 - The ring is the prompt cache: orange in its last ten minutes, red in its last three. While it is alive the next prompt is cheap; after, the whole conversation is read again at full price. Order by **Cache: soonest to expire** to see it on every row: blue while alive, dashed grey once expired.
 - **Running elsewhere: close it there first** when its Claude Code runs in another terminal.
@@ -38,11 +38,11 @@ A branch is a copy of a session's conversation that goes on as a session of its 
 - A thread is folded unless you have one of its sessions open, or a branch was made since you last looked. What you fold or open by hand stays so in this browser. A filter shows every branch it matched.
 - After **Rewind to here** the conversation as it was folds under the session too, marked "before rewind" ([Go back to an earlier prompt](rewind-a-session.md)).
 - A branch you put in another group stays there, with "branch of" and its session's title under it. Moving a session into a group takes the branches under it along.
-- On a branch's page and in its bar, **Branched from** leads to the session it came from; that session lists its **Branches**. A session made on another computer, or removed, shows as "a session Vitrine does not have".
+- On a branch's page and in its bar, **Branched from** leads to the session it came from (**Woken as a branch of**, when that session's own wake-up made it); that session lists its **Branches**. A session made on another computer, or removed, shows as "a session Vitrine does not have".
 
 ## Actions
 
-Every action is in the row's menu: right-click, the menu key or Shift+F10, a long press, or the row's "more" button. **Wake** or **Stop**, **Compact**, **Keep awake**, **Rename**, **Mark as read**, **Done** or **Bring back**, **Copy** and **Remove**. Under **More**: **New session here**, **Remind me…** and **Choose**. With several rows chosen (Cmd or Ctrl click, Shift click, or x), the menu acts on all of them. The palette (⌘K) has the same for the open session.
+Every action is in the row's menu: right-click, the menu key or Shift+F10, a long press, or the row's "more" button. **Wake** or **Stop**, **Keep awake**, **Rename**, **Change icon…**, **Branch**, **Mark as read**, **Done** or **Bring back**, **Copy**, **Open elsewhere** and **Remove terminal**. Under **More**: **New session here** and **Choose**. Advanced mode adds **Activity**, **Compact**, **Ask**, **Accept prompts by itself**, **Move to group** and, under **More**, **Remind me…**; a phone has **Ask** too. With several rows chosen (Cmd or Ctrl click, Shift click, or x), the menu acts on all of them. The palette (⌘K) has the same for the open session.
 
 ## When one session types into another
 
@@ -55,6 +55,8 @@ When a session sends a prompt or keys to another one with a command, the chat sa
 | j, k | Next, previous session |
 | w | The next session that asks now |
 | / | Filter |
+| n | **New session** |
+| l | Hide or show the sidebar |
 | o | Fold or unfold a group |
 | x | Choose a row |
 | e | **Done** |

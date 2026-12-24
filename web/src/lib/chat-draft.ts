@@ -4,7 +4,7 @@
 // box is drawn from at once (back from the terminal, another session, a reload) and that holds while
 // the server is away, written on every change. An empty box (sent or cleared) leaves nothing once the
 // server has it. Only the chat's own box: the terminal's input is never read or written for it. The
-// Master page's box keeps its draft here alone (lib/prompt-box.ts, MASTER_DRAFT), with the sessions
+// Master page's box is kept the same way (lib/prompt-box.ts, MASTER_DRAFT), with the sessions
 // picked with @. A session's prepared prompts (docs/chat.md, "Prepared and saved prompts";
 // lib/prepared-prompts.ts) are kept with its draft, so they share its lifetime and limits.
 // Plain data.

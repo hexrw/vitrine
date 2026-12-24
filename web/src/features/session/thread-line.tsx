@@ -6,6 +6,7 @@ import { Split, Undo2 } from 'lucide-react';
 import { useNow } from '@/hooks/use-now';
 import { stamp } from '@/lib/format';
 import { THREADS } from '@/lib/glossary-terminal';
+import { fromWords } from '@/lib/threads';
 
 export function ThreadLine({
   branchOf,
@@ -36,7 +37,7 @@ export function ThreadLine({
       {branchOf && (
         <p className="min-w-0 break-words">
           <Split aria-hidden="true" className="mr-1 inline size-3.5 align-[-0.125em]" />
-          {THREADS.from} <ThreadName of={branchOf} />
+          {fromWords(branchOf)} <ThreadName of={branchOf} />
         </p>
       )}
       {branches.length > 0 && (
@@ -46,6 +47,7 @@ export function ThreadLine({
             {branches.map((branch) => (
               <li key={branch.id} className="min-w-0 break-words">
                 <ThreadName of={branch} />
+                {branch.by === 'wake' && ` (${THREADS.woken})`}
               </li>
             ))}
           </ul>

@@ -23,7 +23,7 @@ import { ChangeHub, createApp } from '../src/server/app.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { followsOwner } from '../src/server/follow-routes.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
-import { DRAFT_TEXT_MAX } from '../src/shared/kept-draft.ts';
+import { DRAFT_TEXT_MAX, MASTER_DRAFT } from '../src/shared/kept-draft.ts';
 import type {
   HostedSessionsResponse,
   KeptDraftResponse,
@@ -240,10 +240,14 @@ describe('drafts', () => {
     db.sqlite.exec(
       `INSERT INTO chat_drafts (hosted_id, text, updated_at) VALUES ('gone', 'x', ${40 * day})`,
     );
+    // The Master page's belongs to no session: only its age takes it.
+    keepDraft(db, MASTER_DRAFT, { text: 'for the master' }, 40 * day);
     sweepDrafts(db, 41 * day);
-    expect(db.sqlite.query('SELECT hosted_id AS id FROM chat_drafts').all()).toEqual([
-      { id: glaze },
-    ]);
+    expect(db.sqlite.query('SELECT hosted_id AS id FROM chat_drafts ORDER BY id').all()).toEqual(
+      [{ id: glaze }, { id: MASTER_DRAFT }].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    );
+    sweepDrafts(db, 80 * day);
+    expect(keptDraft(db, MASTER_DRAFT)).toBeNull();
   });
 
   test('the routes save and read it; the event names the session and the page, never the text', async () => {
@@ -256,6 +260,25 @@ describe('drafts', () => {
     expect(told).toEqual([{ name: 'draft', data: { id: kiln, page: 'mac-1' } }]);
     await Bun.sleep(20);
     expect(changes).toBe(0);
+  });
+
+  test('the Master page’s draft is on the same routes, with the sessions picked in it', async () => {
+    const path = `/${MASTER_DRAFT}/chat/kept-draft`;
+    expect(await (await call('GET', path)).json()).toEqual({ draft: null });
+    const save = { page: 'mac-1', text: 'Ask both', picks: [kiln, 7, kiln, glaze, ''] };
+    expect((await call('PUT', path, save)).status).toBe(200);
+    const read = (await (await call('GET', path)).json()) as KeptDraftResponse;
+    expect([read.draft?.text, read.draft?.picks]).toEqual(['Ask both', [kiln, glaze]]);
+    expect(told).toEqual([{ name: 'draft', data: { id: MASTER_DRAFT, page: 'mac-1' } }]);
+    expect(followsOwner(`/api/hosted-sessions${path}`)).toBe(true);
+    expect((await call('GET', path, undefined, null)).status).toBe(403);
+    // Another session picked is another version; sent, nothing is left of it.
+    const at = read.draft?.textAt ?? 0;
+    const fewer = keepDraft(db, MASTER_DRAFT, { text: 'Ask both', picks: [kiln] });
+    expect(fewer.changed).toBe(true);
+    expect(fewer.draft?.textAt).toBeGreaterThan(at);
+    expect(keepDraft(db, MASTER_DRAFT, { text: '' }).draft).toBeNull();
+    expect(db.sqlite.query('SELECT count(*) AS n FROM chat_drafts').get()).toEqual({ n: 0 });
   });
 
   test('the routes need the token, a session, a page and a text not too long', async () => {
@@ -285,7 +308,7 @@ describe('drafts', () => {
     const source = new SqliteData(dbPath());
     const masked = source.table('chat_drafts')?.columns.filter((c) => c.masked);
     source.close();
-    expect(masked?.map((c) => c.name)).toEqual(['text', 'files', 'prepared']);
+    expect(masked?.map((c) => c.name)).toEqual(['text', 'files', 'prepared', 'picks']);
   });
 });
 

@@ -33,7 +33,7 @@ On the Overview, pick an entry of the index beside the story:
 
 ## The Activity panel
 
-**Activity** (a, or the bar's button) opens a panel beside the terminal or the chat: every tool call the session makes, newest first, with its state and time; the pages it opened in a browser; and at the top what Claude Code keeps for it (what it waits on, its plan, its task list, its permission mode and model, how full its context is).
+In Advanced mode, **Activity** (a, or the bar's button) opens a panel beside the terminal or the chat: every tool call the session makes, newest first, with its state and time; the pages it opened in a browser; and at the top what Claude Code keeps for it (what it waits on, its plan, its task list, its permission mode and model, how full its context is).
 
 ## Copying a reply
 

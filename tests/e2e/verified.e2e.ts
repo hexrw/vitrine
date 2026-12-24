@@ -7,7 +7,7 @@
 // check that met a criterion, a check watched failing first, findings and what was left out; and
 // one shot at two widths.
 import { expect, type Page, test } from '@playwright/test';
-import type { SessionResponse } from '../../src/shared/types.ts';
+import type { RecordKind, SessionResponse, WorkRecord } from '../../src/shared/types.ts';
 import { CART_ITEMS, CHECKS, SESSIONS } from './fixture.ts';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
@@ -25,6 +25,39 @@ const showEntry = (page: Page, name: string) =>
     .getByRole('tablist', { name: 'On this page' })
     .getByRole('tab', { name: new RegExp(`^${name}`) })
     .click();
+
+/** The sessions these tests record on. */
+const RECORDED = [SESSIONS.cart.id, SESSIONS.invoices.id, SESSIONS.search.id];
+/** A record is never deleted: the state that takes back what a test wrote. */
+const TAKEN_BACK: Partial<Record<RecordKind, string>> = {
+  human: 'retracted',
+  verification: 'blocked',
+  criterion: 'dropped',
+};
+
+async function recordsOf(page: Page, sessionId: string): Promise<WorkRecord[]> {
+  const res = await page.request.get(`/api/sessions/${sessionId}`);
+  return ((await res.json()) as SessionResponse).work?.records ?? [];
+}
+
+let before = new Set<string>();
+test.beforeEach(async ({ page }) => {
+  before = new Set();
+  for (const id of RECORDED) for (const r of await recordsOf(page, id)) before.add(r.id);
+});
+// Passed or not, the sessions wait for the owner's check as they did: "Not right" on the cart,
+// "Looks right" on the invoices and the search's checks and criteria are taken back, so the spec
+// can run again on the same server.
+test.afterEach(async ({ page }) => {
+  for (const id of RECORDED) {
+    for (const r of await recordsOf(page, id)) {
+      const state = TAKEN_BACK[r.kind];
+      if (before.has(r.id) || !state) continue;
+      const res = await page.request.patch(`/api/records/${r.id}`, { data: { state } });
+      expect(res.ok(), `taken back: ${r.kind} ${r.id}`).toBe(true);
+    }
+  }
+});
 
 test('verified: the block, a line to copy, Not right with a note, the board and To do', async ({
   page,
@@ -162,7 +195,11 @@ test('criteria: each says what will show it met, and the check that did', async 
     state: 'met',
     doneWhen: 'bun run bench search passes',
   });
-  await record(page, id, { kind: 'criterion', text: 'Typing stays smooth', state: 'met' });
+  const unchecked = await record(page, id, {
+    kind: 'criterion',
+    text: 'Typing stays smooth',
+    state: 'met',
+  });
   await record(page, id, {
     kind: 'verification',
     text: 'The search benchmark',
@@ -176,7 +213,7 @@ test('criteria: each says what will show it met, and the check that did', async 
   const first = criteria.locator(`[data-record="${met}"]`);
   await expect(first).toContainText('Done when: bun run bench search passes');
   await expect(first).toContainText('Met by: The search benchmark (Ran)');
-  const bare = criteria.getByRole('listitem').filter({ hasText: 'Typing stays smooth' }).first();
+  const bare = criteria.locator(`[data-record="${unchecked}"]`);
   await expect(bare).toContainText('Met, without a check');
   // Its check is one press away, in the Verified block.
   await first.getByRole('link', { name: 'The search benchmark' }).click();
@@ -185,7 +222,7 @@ test('criteria: each says what will show it met, and the check that did', async 
 
 test('a check says how it was watched failing first', async ({ page }) => {
   const { id } = SESSIONS.search;
-  await record(page, id, {
+  const check = await record(page, id, {
     kind: 'verification',
     text: 'The search ranking test',
     state: 'passed',
@@ -193,7 +230,9 @@ test('a check says how it was watched failing first', async ({ page }) => {
     red: 'without the fix the exact match came third',
   });
   await page.goto(`/s/${id}#verified`);
-  const item = block(page).getByRole('listitem').filter({ hasText: 'The search ranking test' });
+  // By its id: an earlier run's check has the same words.
+  const item = block(page).locator(`[data-record="${check}"]`);
+  await expect(item).toContainText('The search ranking test');
   await expect(item).toContainText(
     'Watched failing first: without the fix the exact match came third',
   );

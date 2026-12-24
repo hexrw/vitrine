@@ -533,6 +533,8 @@ describe('page check', () => {
 
   test('doctor shows the same check for the session', async () => {
     const run = await cli(['doctor', ...s]);
+    expect(run.out).toMatch(/^schema +\d+, this build's own$/m);
+    expect(run.out).toMatch(/^links +\d+ links?: /m);
     expect(run.out).toMatch(/^page {7}4 items, missing: nothing$/m);
   });
 });

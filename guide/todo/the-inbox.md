@@ -31,11 +31,13 @@ A repeated event folds into one row whose count grows. What Vitrine finds to tel
 
 ## On sessions
 
-A session's row shows a bell with its unread count; its page and terminal show a strip of its unread warnings. A new warning shows once as a toast (**Show new warnings**).
+A session's row counts its unread notices with a bell, while nothing more pressing stands there; its page and terminal show a strip of its unread warnings. A new warning shows once as a toast (**Show new warnings**).
 
 ## System notifications
 
 When a running session starts waiting on you, or finishes a turn after working 45 seconds or more, your Mac shows a notification; clicking it opens the session. At most one per session per 30 seconds, none while you are typing in it. **System notifications** in Settings, **Sessions** turns them off.
+
+**Browser notifications**, in the same group, is a switch of its own for each browser: the same moments, while Vitrine's page is in the background. Neither reaches a paired device: notifications show on the Mac.
 
 ## From a session or a script
 

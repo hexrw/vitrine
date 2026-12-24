@@ -228,6 +228,14 @@ describe('a row’s menu, by state', () => {
     expect(entry(menu, 'cancelWakeUp')?.name).toBe('Cancel the wake-up');
     const busy = sessionMenu(hosted({ status: 'busy', wakeUps: [wakeUp] }), ctx());
     expect(entry(busy, 'wakeUpNow')?.disabled).toBe('it is working');
+    // One in a branch interrupts nothing.
+    const branch = { ...wakeUp, as: 'branch' };
+    const both = sessionMenu(hosted({ status: 'busy', wakeUps: [branch] }), ctx());
+    expect(entry(both, 'wakeUpNow')).toMatchObject({
+      label: 'Wake now with its note',
+      note: 'Starts a branch of the session with its note now, whatever the caps',
+      disabled: null,
+    });
     expect(ids(sessionMenu(hosted(), ctx()))).not.toContain('cancelWakeUp');
   });
 
@@ -496,6 +504,11 @@ describe('the chat view’s entries', () => {
       checked: true,
       disabled: 'On for every session, in Settings',
     });
+    // A paired device cannot turn it, whatever the setting: shown as it stands, with why.
+    for (const a of [auto(), auto({ kinds: 'nothing' }), auto({ scope: 'hosted' })])
+      expect(
+        entry(sessionMenu(hosted({ autoAccept: a }), ctx({ away: true })), 'autoAccept')?.disabled,
+      ).toBe('Only on the Mac.');
     // Absent from a server that does not send it, and on an archived session.
     expect(entry(sessionMenu(hosted(), ctx()), 'autoAccept')).toBeUndefined();
     const archived = hosted({ state: 'sleeping', status: null, archivedAt: 5, autoAccept: auto() });
@@ -850,7 +863,7 @@ describe('the session page’s menu (/s/$id)', () => {
     expect(ids(undefined, { archived: false, prUrl: 'javascript:alert(1)' })).not.toContain(
       'openPr',
     );
-    // Opening an archived session's page brings it back: Remove for good lives on the lists.
+    // An archived session's page offers Bring back: Remove for good lives on the lists.
     expect(ids(undefined, { archived: true, prUrl: null }).at(-1)).toBe('bringBack');
     expect(ids(undefined, { archived: true, prUrl: null })).not.toContain('removeForGood');
   });

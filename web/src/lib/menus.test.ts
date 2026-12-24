@@ -14,7 +14,7 @@ import {
   composioAppMenu,
 } from './composio-apps';
 import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
-import { EVERYTHING, IMPROVE_ACTIONS, SWITCHER } from './glossary';
+import { EVERYTHING, IMPROVE_ACTIONS, ONLY_ON_MAC, SWITCHER } from './glossary';
 import { CHAT } from './glossary-chat';
 import { DECIDE, IMPROVE } from './glossary-improvements';
 import { ROW_MENU } from './glossary-menus';
@@ -32,7 +32,7 @@ import {
   VAULT_PAGE,
 } from './glossary-vault';
 import { VOICE } from './glossary-voice';
-import { changeMenu, improvementMenu } from './improvements';
+import { canApply, changeMenu, improvementMenu, offersApply } from './improvements';
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
 import { parseSettingsSearch } from './route-search';
@@ -602,6 +602,19 @@ describe('a change card: its menu, its buttons, its keys and the palette under o
       { on: true, how: 'file', applied: true },
     );
     expect(applied.map((e) => e.id)).toEqual(['undoApply', 'copy']);
+    // On a paired device both say that only the Mac may, and the key does nothing.
+    const away = { ...facts, away: true };
+    const there = changeMenu({ ...approvedEntry, state: 'approved' }, away);
+    expect(there.map((e) => [e.id, e.disabled ?? null])).toEqual([
+      ['apply', ONLY_ON_MAC],
+      ['undo', null],
+      ['copy', null],
+    ]);
+    expect(offersApply({ state: 'approved' }, away)).toBe(true);
+    expect(canApply({ state: 'approved' }, away)).toBe(false);
+    expect(
+      changeMenu({ ...approvedEntry, state: 'applied' }, { ...away, applied: true })[0],
+    ).toMatchObject({ id: 'undoApply', disabled: ONLY_ON_MAC });
   });
 
   test('Review now and Approve the rest: the page’s buttons and the palette use one name', () => {

@@ -6,7 +6,7 @@ order: 1717
 keywords: [improvements, settings, preferences, options, let sessions suggest improvements, review suggestions, reviewer model, batch once this many wait, or once the oldest waited, hours between batches, batches a week, spend per batch, spend per week, start batches at, apply approved changes, prune loop-added rules]
 ---
 
-Open **Settings** (at the foot of the sidebar), choose **Improvements**, or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
+Open **Settings** (at the foot of the sidebar), choose **Improvements** (Advanced mode), or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
 - **Let sessions suggest improvements** (`improvements`): Off: sessions are not reminded to suggest, vitrine suggest files nothing and Vitrine files none of its own. Suggestions already kept stay. Default: on. Only you change it.
 - **Review suggestions** (`improveReviewer`): A reviewer agent judges waiting suggestions in batches and drafts each change it would propose, for you to approve. It changes no file. Each run spends your usage. Default: off. Only you change it.

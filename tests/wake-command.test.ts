@@ -1,6 +1,6 @@
 // `vitrine wake` as a session runs it (src/cli/wake.ts): set with --in and --at, what it says about
-// the context and the cache (the context rule as the session hears it), --as compacted and fresh,
-// each cap's refusal and its words, a session Vitrine does not run, --list, --cancel; and the
+// the context and the cache (the context rule as the session hears it), --as compacted, fresh and
+// branch, each cap's refusal and its words, a session Vitrine does not run, --list, --cancel; and the
 // Scheduling settings refused from inside a session.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,6 +15,7 @@ import {
   openWakes,
   wakePayload,
 } from '../src/core/schedule-store.ts';
+import { branchesOf, dropLink, recordLink } from '../src/core/session-links.ts';
 import { ensureSession } from '../src/core/store.ts';
 import { makeCli } from './run-cli.ts';
 
@@ -249,6 +250,57 @@ describe('setting one', () => {
     const p = wakePayload(getSchedule(db, idOf(r.out)) ?? { payload: null });
     expect(p).toMatchObject({ as: 'fresh', sleeps: true });
     expect(readFileSync(p.handoff ?? '', 'utf8')).toBe('# Handoff: migration\n');
+  });
+
+  test('--as branch: what the branch reads, its place in the thread, this session left as it is', async () => {
+    clear();
+    context(412_000);
+    const cold = await asSession(['--in', '2h', '--as', 'branch', 'Check the nightly import']);
+    expect(cold.code).toBe(0);
+    expect(cold.out).toContain(
+      '(in 2 h), as a branch. The branch gets your note then, marked as your own wake-up.',
+    );
+    expect(cold.out).toContain(
+      'Context: 412k tokens and the cache (1 h) will be gone by then: reading it all again would cost about $3.30 at list price',
+    );
+    expect(cold.out).toContain('up to its last finished reply, into a branch');
+    expect(cold.out).toContain('it joins this session’s thread, as branch 1.');
+    expect(cold.out).toContain(
+      'This session is not woken and stays as it is; it sleeps when your turn ends',
+    );
+    expect(wakePayload(getSchedule(db, idOf(cold.out)) ?? { payload: null })).toMatchObject({
+      as: 'branch',
+      by: 'session',
+      sleeps: true,
+    });
+    expect(getSchedule(db, idOf(cold.out))).toMatchObject({ action: 'wake', targetId: hostedId });
+
+    // Nothing is copied when it is set, and a branch the session has already counts.
+    expect(branchesOf(db, SID)).toEqual([]);
+    recordLink(db, { sessionId: 'wake-session-0002', parentId: SID, learned: 'vitrine' });
+    const warm = await asSession(['--in', '20m', '--as', 'branch', 'Check the nightly import']);
+    expect(warm.code).toBe(0);
+    expect(warm.out).toContain('is still alive at');
+    expect(warm.out).toContain(
+      'so the branch reads it cheaply, as this session would. This session stays up.',
+    );
+    expect(warm.out).toContain('as branch 2.');
+    expect(warm.out).not.toContain('sleeps when your turn ends');
+    expect(warm.out).toContain('Pending for this session: 2 of 3.');
+    dropLink(db, 'wake-session-0002');
+  });
+
+  test('--as branch refused: nothing to copy, or more to read again than a wake-up may spend', async () => {
+    clear();
+    context(1_200_000, 'claude-fable-5-2');
+    const dear = await asSession(['--in', '2h', '--as', 'branch', 'x']);
+    expect(dear.code).toBe(2);
+    expect(dear.err).toContain('a branch of this session would read 1.2M tokens again');
+    rmSync(join(cli.claude, 'projects', '-work-shop', `${SID}.jsonl`));
+    const gone = await asSession(['--in', '2h', '--as', 'branch', 'x']);
+    expect(gone.code).toBe(1);
+    expect(gone.err).toContain('its transcript is gone from this machine');
+    expect(openWakes(db, [hostedId])).toEqual([]);
   });
 
   test('--at takes a time', async () => {

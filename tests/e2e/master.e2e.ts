@@ -9,7 +9,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
-import type { HostedSessionResponse, HostedSessionsResponse } from '@shared/types';
+import type {
+  HostedSessionResponse,
+  HostedSessionsResponse,
+  KeptDraftResponse,
+} from '@shared/types';
 import { CHECK_IN_TEXT } from './master-sdk.ts';
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message the master' });
@@ -34,6 +38,11 @@ const hostedIds = async (page: Page) =>
 let before = new Set<string>();
 test.beforeEach(async ({ page }) => {
   before = new Set(await hostedIds(page));
+  // The box's draft is the server's: what a test before this one left is not this one's.
+  await page.request.put('/api/hosted-sessions/master/chat/kept-draft', {
+    headers: await token(page),
+    data: { page: 'spec', text: '' },
+  });
 });
 test.afterEach(async ({ page }) => {
   const headers = await token(page);
@@ -269,6 +278,44 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   expect(wide).toBeLessThanOrEqual(390);
 
   expect(problems).toEqual([]);
+});
+
+test('what is written to the master follows to another device; changed there under the caret here, it is offered', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto('/master');
+  const device = await browser.newContext({
+    baseURL: new URL(page.url()).origin,
+    viewport: { width: 1440, height: 900 },
+  });
+  try {
+    await box(page).fill('Begun on the Mac');
+    await expect
+      .poll(async () => {
+        const res = await page.request.get('/api/hosted-sessions/master/chat/kept-draft', {
+          headers: await token(page),
+        });
+        return ((await res.json()) as KeptDraftResponse).draft?.text ?? '';
+      })
+      .toBe('Begun on the Mac');
+    const other = await device.newPage();
+    await other.goto('/master');
+    await expect(box(other)).toHaveValue('Begun on the Mac');
+
+    // Written on there while the caret is in the box here: this text stays, theirs is offered.
+    await box(page).focus();
+    await box(other).fill('Begun on the Mac, ended elsewhere');
+    const line = page.locator('[data-other-draft]');
+    await expect(line).toContainText('Changed on another device.');
+    await expect(box(page)).toHaveValue('Begun on the Mac');
+    await line.getByRole('button', { name: 'Use that text' }).click();
+    await expect(box(page)).toHaveValue('Begun on the Mac, ended elsewhere');
+    await expect(line).toHaveCount(0);
+  } finally {
+    await device.close();
+  }
 });
 
 test('Check in now posts a check-in into the chat, marked as one, with check-ins off', async ({

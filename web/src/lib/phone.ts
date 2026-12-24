@@ -3,7 +3,7 @@
 // desk. Pure, so the rules are tested without a browser; hooks/use-phone.ts reads the browser.
 //
 // Which mode a device gets is lib/device.ts's question (a phone is always simple, decided by the
-// device, and so is a paired device). What a paired device may do is `isPairedDevice`'s
+// device, and so is a paired device that is no computer). What a paired device may do is `isPairedDevice`'s
 // (features/remote/caller.ts). This is the layout's alone: one hand on a small touch screen.
 
 import { SIDEBAR_ITEMS } from '@shared/sidebar-items';

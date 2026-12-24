@@ -52,6 +52,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { onlyOnMac } from '@/features/remote/caller';
 import { REFUSAL, SKILLS } from '@/lib/glossary-skills';
 import { destinationChoices, returnTrip } from '@/lib/skills-manage';
 import { cn } from '@/lib/utils';
@@ -109,8 +110,9 @@ export function SkillSwitchControl({
 }) {
   const on = skill.off !== true;
   const id = `skill-switch-${skill.id}`;
+  const why = onlyOnMac();
   return (
-    <span className="flex shrink-0 items-center gap-1.5">
+    <span className="flex shrink-0 items-center gap-1.5" title={why ?? undefined}>
       <label
         htmlFor={id}
         className={cn('text-xs tabular-nums', on ? 'text-foreground' : 'text-muted-foreground')}
@@ -120,7 +122,7 @@ export function SkillSwitchControl({
       <Switch
         id={id}
         checked={on}
-        disabled={!skill.switchable}
+        disabled={!skill.switchable || why !== null}
         aria-label={
           skill.switchable === 'plugin' && plugin
             ? SKILLS.pluginSwitchLabel(plugin)
@@ -170,27 +172,29 @@ export function SkillActionsMenu({
 }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const actions: SkillActions | null = detail?.actions ?? null;
+  const away = onlyOnMac();
   const item = (
     kind: Exclude<Dialog, null>,
     label: string,
     icon: ReactNode,
     refusal: SkillActions['copy'] | undefined,
-  ) => (
-    <DropdownMenuItem
-      className={cn(TOUCH_ITEM, 'items-start')}
-      disabled={!actions || refusal !== null}
-      onSelect={() => setDialog(kind)}
-      variant={kind === 'delete' ? 'destructive' : 'default'}
-    >
-      {icon}
-      <span className="grid min-w-0">
-        <span>{label}</span>
-        {refusal && (
-          <span className="text-muted-foreground text-xs leading-4">{REFUSAL[refusal]}</span>
-        )}
-      </span>
-    </DropdownMenuItem>
-  );
+  ) => {
+    const why = away ?? (refusal ? REFUSAL[refusal] : null);
+    return (
+      <DropdownMenuItem
+        className={cn(TOUCH_ITEM, 'items-start')}
+        disabled={!actions || refusal !== null || away !== null}
+        onSelect={() => setDialog(kind)}
+        variant={kind === 'delete' ? 'destructive' : 'default'}
+      >
+        {icon}
+        <span className="grid min-w-0">
+          <span>{label}</span>
+          {why && <span className="text-muted-foreground text-xs leading-4">{why}</span>}
+        </span>
+      </DropdownMenuItem>
+    );
+  };
   return (
     <>
       <DropdownMenu>

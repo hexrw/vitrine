@@ -3,6 +3,7 @@
 // session. Which rows head a thread, in which order they come, what is folded, what a stray branch
 // says, and the keys kept for a thread folded or opened by hand. Plain data in, plain data out.
 import type { HostedSession, RewoundSession, ThreadSession } from '@shared/types';
+import { THREADS } from './glossary-terminal';
 import { type Ordering, stateOf, type TerminalGroup } from './terminal-list';
 
 /** What decides how threads show, beside the rows themselves. */
@@ -212,7 +213,17 @@ export interface ThreadLink {
   title: string | null;
   /** Its record on the Sessions page, where it opens; null: it opens on its own page. */
   hosted: string | null;
+  /** What made the branch between the two, when it was not the owner (ThreadSession.by). */
+  by?: ThreadSession['by'];
 }
+
+/** What comes before the title of the session one was branched from, on its page and in its bar. */
+export const fromWords = (from: Pick<ThreadSession, 'by'>): string =>
+  from.by === 'wake' ? THREADS.wokenFrom : THREADS.from;
+
+/** Under the row of a branch whose thread is not here: what it came from. */
+export const strayWords = (of: ThreadSession): string =>
+  of.by === 'wake' ? THREADS.wokenOf(of.title) : THREADS.branchOf(of.title);
 
 /**
  * What the open session's bar says of its thread: what it was branched from, and its branches
@@ -231,6 +242,7 @@ export function threadLinks(
         id: current.parentId,
         title: parent ? titleOf(parent) : (current.branchOf?.title ?? null),
         hosted: parent?.id ?? null,
+        ...(current.branchOf?.by ? { by: current.branchOf.by } : {}),
       }
     : null;
   const branches = sessions

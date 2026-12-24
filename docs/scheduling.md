@@ -19,7 +19,7 @@ A session Vitrine runs can ask to be woken at a time with a note to itself (`vit
 
 Every entry carries an action, stored with it: what it does when due. Phase one writes two: `wake` types the note into a hosted session (waking it first), and `notify` puts the note in the owner's Inbox (a session Vitrine does not run, `--remind-owner`). The next phases add `start` (start a session with a prompt) and `run` (run a command or script, no agent at all): the entry's `payload` holds what the action needs (a command line, a folder), so routines that run a plain script need no change to the table. `kind` says what made the entry (`wake` now; `routine`, `reminder` later) and `target_kind`/`target_id` what it acts on.
 
-How a session is woken is an open set too (`payload.as`): `same`, `compacted`, `fresh`; a stored word a build does not know is read as `same`, so a later way (a branch of the session) needs no migration.
+How a session is woken is an open set too (`payload.as`): `same`, `compacted`, `fresh`, `branch` ([In a branch](#in-a-branch)); a stored word a build does not know is read as `same`, so a later way needs no migration.
 
 ## Asking: `vitrine wake`
 
@@ -27,6 +27,7 @@ How a session is woken is an open set too (`payload.as`): `same`, `compacted`, `
 vitrine wake --in 2h "Check whether the deploy of PR 412 finished; if green, run the smoke check"
 vitrine wake --at "tomorrow 9:00" "The API limit has reset: rerun the import"
 vitrine wake --in 3h --as compacted "Answer the review" <<'END_HANDOFF' ... END_HANDOFF
+vitrine wake --at 18:00 --as branch "Check the nightly import and write down what failed"
 vitrine wake --list [--all] [--json]
 vitrine wake --cancel w-3f2a9c1d | all
 ```
@@ -50,7 +51,7 @@ Before it sets anything, the command reads the session's context (`readContext`,
 
 - "Over" is the costly-send rule's (`coldSendWarn` and `coldSendAt`, Settings, Sessions: 500,000 tokens by default), or a cold re-read that alone would cost more than a wake-up may spend (`wakeSpendUsd`). With `coldSendWarn` off only the spend counts.
 - The cache is alive at the wake time when the delay plus two minutes (the turn's last reply refreshes it a little later) fits in its lifetime. Within it the session stays up: there is nothing to save, and a sleeping session read everything again anyway (a resumed Claude Code session builds its request anew). Beyond it the session sleeps when the turn ends: the wake costs the same asleep or awake, and sleeping frees its memory.
-- `--as` overrides the default: `same`; `compacted` (compacts once the turn ends, through the same request and detached run as `vitrine compact`, its handoff the one given on standard input with the note added, or the note alone, the focus `--focus` or the note); `fresh` (at the time `create` starts a new session in the same folder, titled "<title> (woken fresh)", given the note, the handoff given on standard input and a pointer to the old session's card; the old one sleeps when its turn ends and stays as it was). `--as same` whose cold re-read alone exceeds `wakeSpendUsd` is refused.
+- `--as` overrides the default: `same`; `compacted` (compacts once the turn ends, through the same request and detached run as `vitrine compact`, its handoff the one given on standard input with the note added, or the note alone, the focus `--focus` or the note); `fresh` (at the time `create` starts a new session in the same folder, titled "<title> (woken fresh)", given the note, the handoff given on standard input and a pointer to the old session's card; the old one sleeps when its turn ends and stays as it was); `branch` ([In a branch](#in-a-branch)), which the rule never chooses by itself. `--as same` or `--as branch` whose cold re-read alone exceeds `wakeSpendUsd` is refused.
 - The answer says it in a few lines, for instance:
 
 ```
@@ -89,6 +90,18 @@ Pending for this session: 1 of 3. Chain: 2 of 5. vitrine wake --cancel w-3f2a9c1
 
 The note is typed as one prompt: `[Vitrine wake-up w-3f2a9c1d · asked by this session at 12:02 · due 14:02] Check whether …` (`wakeMarker`). Right after a resume Claude Code (2.1.348, a compacted session woken) can take the prompt's Enter as typed text and leave the note in its box: a moment later the clock reads the box (`read`'s `draft`) and, when it still holds the wake-up's marker, presses Enter once (`send`). Each delivery writes a run: when, late or not and why, the chain number, the context it read again and whether the cache was warm then (`coldSend`), and the session's spend at list price then, the baseline its own spend is counted from. The indexer reads transcripts on its own only while a page listens, so each tick asks it to read the sessions due and those woken and not touched since (`Indexer.request`), and the context and cache come from the transcript's own end when the board has not read it yet; `vitrine wake` reads them the same way, before the indexer has seen the turn that asks.
 
+### In a branch
+
+`vitrine wake --as branch`: the work goes on in a branch of the session ([sessions.md](sessions.md), "Branch"), so a large session its owner still reads does not grow by its own check-ins.
+
+- **At the time, not before.** The due entry calls `branchSession` (`src/server/branch.ts`) with the marker and the note as the first prompt: the whole conversation up to its last finished reply, the original's kind, model and start options. The marker says "asked by the session this one was branched from"; the prompt hook adds which session it is a copy of, and that it carries no approval of the owner's.
+- **The original is left alone.** Nothing is typed into it and it is not woken, so its turn, its question, the owner's draft or another terminal it runs in hold nothing up (`decide` is asked as for a session that does not run), and Wake now works then too. Past the cache's life it is put to sleep once the turn that asked ends, as for any wake-up, with the reason of a session that put itself to sleep.
+- **The link** has the kind `wake`, `made_by: wake` and the entry's id: the pages say "Woken as a branch of" (`ThreadSession.by`).
+- **The cache.** A branch reads its original's cache while that lives, whether the original sleeps or not, so the forecast, the spend check and the run go by the cache's clock alone.
+- **The caps** count it as the original's: the entry's target is the original (pending, a day's), and the run is an open run of the branch (at once, spend). A session's wake-ups per day are counted over the first session and every branch their wake-ups made, from whichever of them asks (`wakeFamily`, by the runs that made the branches); the day's spend is one sum over all runs. The chain goes on in both: in the branch from its own run, in the original from the branches its wake-ups made since the owner last touched it (`chainFor`), and the original's own open run stays open.
+- **Spend.** The copied replies are in the branch's transcript with their usage, and its history counts them once it is read; the run's baseline is what they come to at list price (`copiedSpendUsd` in `src/core/usage-tail.ts`: the lines with `forkedFrom`).
+- **Refused** when it is asked for with no transcript to copy. At the time, a transcript gone, a kind that may not start or a daemon that refuses holds it as failed, the Inbox says why, and no link is kept.
+
 ### Sleeping for a wake-up
 
 A wake-up whose plan sleeps puts the session to sleep (`stop`, then `sleptWhy: wake-up`, "Sleeps until its wake-up") once the turn that asked has ended: idle for 10 seconds by Claude's live file, its compaction (if any) no longer waiting or under way, nobody attached, no draft, Keep awake off, and the owner not back since (opened or typed). Otherwise it stays up and is tried again at the next tick.
@@ -99,7 +112,7 @@ A session through the Agent SDK ([sessions.md](sessions.md), "Sessions through t
 
 ### The owner's touch and the chain
 
-A delivered run stays open until the owner touches the session: a prompt of theirs (`promptedAt` after the run started, a `/compact` Vitrine typed aside), opening it (`lastAttachedAt`) or typing in its terminal (`inputAt`); or until the next wake-up is delivered. A new wake-up's chain number is one more than the last delivered one's while that run is open, else 1: a session can wake itself at most `wakeChainMax` (5) times in a row with no word from the owner. A note delivered with the owner's own prompt (queued) ends its run at once.
+A delivered run stays open until the owner touches the session: a prompt of theirs (`promptedAt` after the run started, a `/compact` Vitrine typed aside), opening it (`lastAttachedAt`) or typing in its terminal (`inputAt`); or until the next wake-up is delivered. A new wake-up's chain number is one more than the last delivered one's while that run is open, else 1 (branches its wake-ups made count too: [In a branch](#in-a-branch)): a session can wake itself at most `wakeChainMax` (5) times in a row with no word from the owner. A note delivered with the owner's own prompt (queued) ends its run at once.
 
 ### Spend
 
@@ -155,7 +168,7 @@ Every one `helper: 'never'`; `vitrine settings set` refuses them from inside a C
 
 ## Tests
 
-`tests/schedule.test.ts` (the rules and the time parser: the caps, the context rule's table, the due table, lateness, gaps, the marker, a daylight-saving gap), `tests/wake-command.test.ts` (the command's forms and refusals), `tests/scheduler.test.ts` (the clock against a fake daemon and a moved clock: deliveries, waits, holds, caps, gaps, restarts, sleeping, the owner's touch, fresh, notify, the routes), `tests/wake-hook.test.ts` (what the hooks say), `tests/model.test.ts` (the upgrade), `web/src/lib/wake-ups.test.ts`, `session-menu.test.ts`, `menus.test.ts`, and `tests/e2e/wake-ups.e2e.ts`, where the e2e server ticks every 500 ms and moves its clock by what the spec writes to `clock-skew` (`VITRINE_TEST_CLOCK`).
+`tests/schedule.test.ts` (the rules and the time parser: the caps, the context rule's table, the due table, lateness, gaps, the marker, a daylight-saving gap), `tests/wake-command.test.ts` (the command's forms and refusals), `tests/scheduler.test.ts` (the clock against a fake daemon and a moved clock: deliveries, waits, holds, caps, gaps, restarts, sleeping, the owner's touch, fresh, notify, the routes), `tests/wake-branch.test.ts` (in a branch: the copy at the time, its failures, the caps across it), `tests/wake-hook.test.ts` (what the hooks say), `tests/model.test.ts` (the upgrade), `web/src/lib/wake-ups.test.ts`, `session-menu.test.ts`, `menus.test.ts`, and `tests/e2e/wake-ups.e2e.ts`, where the e2e server ticks every 500 ms and moves its clock by what the spec writes to `clock-skew` (`VITRINE_TEST_CLOCK`).
 
 ## Reminders and events
 

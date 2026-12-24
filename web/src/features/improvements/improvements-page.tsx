@@ -33,6 +33,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { OnMac } from '@/features/remote/on-mac';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
@@ -360,7 +361,13 @@ export function ImprovementsPage() {
       );
     }
     if (view === 'reviewer') return <ReviewerPanel now={now} ask={search.ask === 'review'} />;
-    if (view === 'rules') return <RulesView now={now} ask={search.ask === 'prune'} />;
+    // The rules' sizes and costs, and Prune now, are read and started on the Mac alone.
+    if (view === 'rules')
+      return (
+        <OnMac>
+          <RulesView now={now} ask={search.ask === 'prune'} />
+        </OnMac>
+      );
     if (query.isError) {
       return <p className="mt-4 text-destructive text-sm">{IMPROVE.loadFailed}</p>;
     }

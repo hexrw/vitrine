@@ -11,10 +11,11 @@ import type {
   ProjectsResponse,
   RemoteDevicesResponse,
   RemoteStatusResponse,
+  SettingsResponse,
   TodoResponse,
 } from '../../src/shared/types.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
-import { ACTIONS, SESSIONS } from './fixture.ts';
+import { ACTIONS, SESSIONS, SKILLS_SEED } from './fixture.ts';
 
 test('Remote access in Settings: off, the way in refusal and what to do, nothing to pair', async ({
   page,
@@ -206,6 +207,17 @@ test.describe('A paired phone', () => {
     await expect(more.getByText('Vault')).toHaveCount(0);
   });
 
+  test('a page of Advanced mode still opens by its address, and says why nothing here turns it on', async ({
+    page,
+    baseURL,
+  }) => {
+    await asDevice(page, baseURL);
+    await page.goto(`${DEVICE_ORIGIN}/projects`);
+    const line = page.locator('[data-hidden-page]');
+    await expect(line).toContainText('A paired phone or tablet always shows the simple view.');
+    await expect(line.getByRole('button')).toHaveCount(0);
+  });
+
   test('the resume command is named for a terminal on the Mac', async ({ page, baseURL }) => {
     await asDevice(page, baseURL);
     await page.goto(`${DEVICE_ORIGIN}/s/${SESSIONS.checkout.id}`);
@@ -216,7 +228,7 @@ test.describe('A paired phone', () => {
   });
 });
 
-test('A paired computer has the desk’s layout, in the simple mode, without what only the Mac may do', async ({
+test('A paired computer has the desk’s layout, starts simple, and switches to Advanced mode for itself alone', async ({
   page,
   baseURL,
 }) => {
@@ -227,15 +239,37 @@ test('A paired computer has the desk’s layout, in the simple mode, without wha
   await expect(column).toBeVisible();
   await expect(page.locator('nav[data-phone-bar]')).toHaveCount(0);
   await expect(page.locator('html[data-phone]')).toHaveCount(0);
+
+  // The install says Advanced mode, and the device starts simple all the same.
+  const installed = async () => {
+    const res = await page.request.get('/api/settings');
+    return ((await res.json()) as SettingsResponse).settings.advancedMode;
+  };
+  expect(await installed()).toBe(true);
   await expect(column.locator('[data-column-icon="usage"]')).toBeVisible();
-  for (const hidden of ['vault', 'board', 'projects']) {
-    await expect(column.locator(`[data-column-icon="${hidden}"]`)).toHaveCount(0);
-  }
-  // A page of Advanced mode still opens by its address, and says why nothing here turns it on.
-  await page.goto(`${DEVICE_ORIGIN}/projects`);
-  const line = page.locator('[data-hidden-page]');
-  await expect(line).toContainText('A paired device always shows the simple view.');
-  await expect(line.getByRole('button')).toHaveCount(0);
+  await expect(column.locator('[data-column-icon="board"]')).toHaveCount(0);
+
+  // Switched there, its pages are in the column, but not the Mac's own two, through a reload.
+  const toggle = column.locator('[data-mode-switch]');
+  await toggle.click();
+  await expect(column.locator('[data-column-icon="board"]')).toBeVisible();
+  await page.reload();
+  await expect(column.locator('[data-column-icon="board"]')).toBeVisible();
+  for (const macs of ['vault', 'data'])
+    await expect(column.locator(`[data-column-icon="${macs}"]`)).toHaveCount(0);
+
+  // And back. The Mac's own mode is as it was, and Settings does not offer to change it.
+  await toggle.click();
+  await expect(column.locator('[data-column-icon="board"]')).toHaveCount(0);
+  expect(await installed()).toBe(true);
+  await page.goto(`${DEVICE_ORIGIN}/settings?group=mode`);
+  const mode = page.locator('#settings-mode');
+  await expect(mode.getByText('only on the Mac')).toBeVisible();
+  await expect(mode.getByRole('switch')).toHaveCount(0);
+  await expect(mode.getByRole('combobox', { name: 'Only in this browser' })).toContainText(
+    'Simple view here',
+  );
+
   // Settings, under Remote access, shows this device where the Mac has the switch and the pairing.
   await page.goto(`${DEVICE_ORIGIN}/settings`);
   await page
@@ -243,6 +277,51 @@ test('A paired computer has the desk’s layout, in the simple mode, without wha
     .getByRole('link', { name: 'Remote access' })
     .click();
   await expect(page.getByText('This device is paired with the Mac.')).toBeVisible();
+});
+
+test('In Advanced mode a paired computer is told what only the Mac may do', async ({
+  page,
+  baseURL,
+}) => {
+  await asDevice(page, baseURL);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Advanced mode chosen in this browser.
+  await page.addInitScript(() => localStorage.setItem('vitrine.mode', 'advanced'));
+  const why = page.locator('[data-only-on-mac]');
+
+  // A whole page: Data, by its address, with no line about the modes.
+  await page.goto(`${DEVICE_ORIGIN}/data`);
+  await expect(why).toHaveText('Only on the Mac.');
+  await expect(page.locator('[data-hidden-page]')).toHaveCount(0);
+
+  // A button: Storage's backup.
+  await page.goto(`${DEVICE_ORIGIN}/storage`);
+  await expect(page.getByRole('region', { name: 'Backup' }).locator(why)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Download backup' })).toHaveCount(0);
+
+  // A row's menu and a switch: a skill.
+  const { notes } = SKILLS_SEED;
+  await page.goto(`${DEVICE_ORIGIN}/skills`);
+  const row = page.getByRole('link', { name: new RegExp(`^${notes.name}`) });
+  await expect(row).toBeVisible();
+  await expect(page.locator('[data-skill-switch]')).toHaveCount(0);
+  await row.click({ button: 'right' });
+  const remove = page.getByRole('menu').getByRole('menuitem', { name: /^Delete/ });
+  await expect(remove).toBeDisabled();
+  await expect(remove).toContainText('Only on the Mac.');
+  await page.keyboard.press('Escape');
+  await row.click();
+  await expect(page.getByRole('switch', { name: `${notes.name} turned on` })).toBeDisabled();
+
+  // The plugins: read, their marketplace refreshed from neither the list nor its own card.
+  await page.goto(`${DEVICE_ORIGIN}/skills/plugins`);
+  await expect(page.getByRole('heading', { name: 'Marketplaces' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Refresh / })).toHaveCount(0);
+
+  // A settings group of the Mac's: the heavy slot is read, not changed.
+  await page.goto(`${DEVICE_ORIGIN}/settings?group=slot`);
+  await expect(page.locator('#settings-slot').locator(why).first()).toBeVisible();
+  await expect(page.locator('#settings-slot').getByRole('switch').first()).toBeDisabled();
 });
 
 test('On a paired device Settings says that notifications show on the Mac', async ({

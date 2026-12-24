@@ -11,7 +11,7 @@ Ask puts a question to a session from everything it knows, and leaves the sessio
 
 ## Ask
 
-1. On the Sessions page, right-click the session, or press its "more" button, and choose **Ask**. The open session's bar and the palette (⌘K) have it too. On a computer, Ask is part of Advanced mode; a phone always has it.
+1. On the Sessions page, right-click the session, or press its "more" button, and choose **Ask**. The open session's bar and the palette (⌘K) have it too. On the Mac, Ask is part of Advanced mode; a phone or another paired device always has it.
 2. Type the **Question** and press **Ask**, or ⌘Enter.
 3. The answer comes in the same panel, usually within a minute. **Stop** ends it early. You may close the panel meanwhile: the answer is there when you open it again.
 

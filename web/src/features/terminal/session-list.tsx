@@ -100,6 +100,7 @@ import {
 } from '@/lib/terminal-list';
 import {
   headAround,
+  strayWords,
   type ThreadRow,
   type ThreadView,
   threadCounts,
@@ -856,7 +857,7 @@ function Rows({
 
 /** Under the row of a branch whose thread is not here (another group, gone): what it came from. */
 function BranchLine({ of }: { of: ThreadSession }) {
-  const text = THREADS.branchOf(of.title);
+  const text = strayWords(of);
   return (
     <p
       data-branch-of={of.id}

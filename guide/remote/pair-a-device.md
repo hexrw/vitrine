@@ -25,7 +25,7 @@ Pairing lets one device reach this Mac's Vitrine at its remote address. You open
 
 ## What you see afterwards
 
-- The device opens Vitrine, in the simple view a paired device always has; a phone gets its own layout, with a bar at the bottom ([Vitrine on a phone](vitrine-on-a-phone.md)). It stays paired: closing the browser or the app keeps it paired.
+- The device opens Vitrine. A phone gets its own layout, with a bar at the bottom ([Vitrine on a phone](vitrine-on-a-phone.md)); a computer has the Mac's layout, in the simple view until you turn on **Advanced mode** there. It stays paired: closing the browser or the app keeps it paired.
 - On the Mac, the device shows under **Paired devices** with when it was paired and last seen and until when it is let in, and the Inbox says "A device was paired" with its name and where it came from. If that was not you, [revoke it](revoke-a-device.md).
 - On the device, Settings shows **This device** with **Forget this device**, and the Mac's own settings read **only on the Mac**.
 
@@ -45,4 +45,5 @@ Pairing lets one device reach this Mac's Vitrine at its remote address. You open
 ## Next
 
 - [What a paired device can and cannot do](what-a-paired-device-can-do.md)
+- [What follows you between devices](what-follows-you.md)
 - [Revoke a device](revoke-a-device.md) when you lose it or stop using it.

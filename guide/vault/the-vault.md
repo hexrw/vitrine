@@ -10,8 +10,8 @@ The vault keeps logins and 2FA secrets in one encrypted file on your Mac, opened
 
 ## Turn it on and set it up
 
-1. In **Settings**, group **Vault**, turn on **Vault**.
-2. Open the **Vault** page (G E, or the palette).
+1. On the Mac, in **Settings**, group **Vault** (in the simple view it shows only once the vault is on: [turn on Advanced mode](../start/start-here.md#advanced-mode) first), turn on **Vault**.
+2. Open the **Vault** page: its icon at the top of the sidebar, or under **More pages** (G E, or the palette).
 3. **Set up the vault**: type a **Master password** twice (at least 10 characters).
 4. **Your recovery key** shows once. Copy it somewhere safe, tick **I have stored it**, then **Open the vault**. It is the only way in if you forget the master password.
 

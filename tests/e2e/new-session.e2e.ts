@@ -14,7 +14,7 @@
 // right after choosing Resume, by a click or the arrow keys, go to its search; a session whose
 // Claude runs in another terminal is held back, and chosen, says to close it there.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { SDK_OFF } from '../../src/shared/start-options.ts';
@@ -845,9 +845,9 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     .projects;
   const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
   if (!shop) throw new Error('no folder for shop');
-  // Outside every project (an earlier case makes the work folder one): Other folder, as typed.
-  const folder = join(dirname(dirname(shop)), 'start-options-sandbox');
-  mkdirSync(folder, { recursive: true });
+  // Outside every project (an earlier case makes the work folder one): Other folder, as typed. New
+  // on each run: a session that ran in it makes it a project.
+  const folder = mkdtempSync(join(dirname(dirname(shop)), 'start-options-'));
   const made: HostedSession[] = [];
   try {
     // The daemon the e2e server runs is this build's: it applies start options.
@@ -944,6 +944,14 @@ test('start options: the part opens on the defaults, and a choice goes with the 
         { timeout: 15_000 },
       )
       .not.toBeNull();
+    // Opened before the board has it, as a page sent there at once may be: "not found" twice, and
+    // the page asks again by itself.
+    let early = 0;
+    await page.route(`**/api/sessions/${sid}`, (route) =>
+      ++early > 2
+        ? route.fallback()
+        : route.fulfill({ status: 404, json: { error: 'no such session' } }),
+    );
     await page.goto(`/s/${sid}`);
     await expect(page.getByTestId('session-start-options')).toHaveText(
       'Start options: Permissions: Plan only · Effort: default',

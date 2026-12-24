@@ -8,7 +8,7 @@ import { and, inArray } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { rateOf } from './prices.ts';
 import * as t from './schema.ts';
-import type { Counters } from './spend.ts';
+import { addRow, type Counters, noSpendTotals } from './spend.ts';
 
 /** Bytes read from the end of a file at most: what was written in the last few seconds to minutes. */
 export const TAIL_BYTES = 4 << 20;
@@ -34,6 +34,8 @@ interface Followed {
   /** Per reply id, what has been counted of it (input, output, read, 5m, 1h, searches). */
   counted: Map<string, number[]>;
   rows: Map<string, TailRow>;
+  /** Only the lines that hold this. */
+  only?: string;
 }
 
 const followed = new Map<string, Followed>();
@@ -67,6 +69,7 @@ function carried(state: string | null): { id: string; counted: number[] } | null
 function addLine(f: Followed, line: Buffer, sessionId: string, agentId: string): void {
   // Most lines are not replies: skip them unparsed.
   if (line.indexOf('"assistant"') < 0 || line.indexOf('"usage"') < 0) return;
+  if (f.only && line.indexOf(f.only) < 0) return;
   let rec: Obj | null;
   try {
     rec = obj(JSON.parse(line.toString('utf8')));
@@ -167,6 +170,29 @@ function readOn(path: string, f: Followed, end: number, sessionId: string, agent
   } finally {
     closeSync(fd);
   }
+}
+
+/**
+ * What the replies a branch copied from its original count for at list price: its transcript holds
+ * them with their usage, so its history counts them as the branch's own once it is read. The Agent
+ * SDK's copy names the original on each of those lines (`forkedFrom`); what the branch says itself
+ * has none. The whole file is read, once, by whoever needs a baseline for the branch's spend.
+ */
+export function copiedSpendUsd(path: string): number {
+  const f: Followed = {
+    base: 0,
+    offset: 0,
+    inLine: false,
+    size: -1,
+    mtimeMs: -1,
+    counted: new Map(),
+    rows: new Map(),
+    only: '"forkedFrom"',
+  };
+  readOn(path, f, statSync(path).size, '', '');
+  const total = noSpendTotals();
+  for (const row of f.rows.values()) addRow(total, row);
+  return total.cost;
 }
 
 /**

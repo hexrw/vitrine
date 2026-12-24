@@ -6,7 +6,7 @@ order: 1713
 keywords: [permission prompts, settings, preferences, options, auto accept, allow automatically, accept by themselves, wait first, for which sessions, never accept]
 ---
 
-Open **Settings** (at the foot of the sidebar), choose **Permission prompts**, or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
+Open **Settings** (at the foot of the sidebar), choose **Permission prompts** (Advanced mode), or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
 - **Accept by themselves** (`autoAccept`): Which permission prompts Vitrine answers Allow once for you after the wait. Questions and plans always wait for you. Default: "Nothing: ask me every time". Takes "Nothing: ask me every time", "File edits and new files", "File edits, new files and commands", "Everything Claude Code asks". Only on the Mac. Only you change it.
 - **Wait first** (`autoAcceptWaitSeconds`): How long a prompt waits for you before it is accepted: its card counts down, with Accept now and Don’t accept. Default: 20 seconds. Takes 0 to 600 seconds. Only on the Mac. Only you change it.

@@ -6,7 +6,7 @@ order: 1711
 keywords: [compaction, settings, preferences, options, self-compaction, remind from, remind again every, continue after compacting, handoffs folder]
 ---
 
-Open **Settings** (at the foot of the sidebar), choose **Compaction**, or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
+Open **Settings** (at the foot of the sidebar), choose **Compaction** (Advanced mode), or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
 - **Self-compaction** (`compactReminders`): Once a session’s context passes the point below, Claude is reminded to finish what it is doing, write a handoff and compact the session itself. Off, no reminders. Default: on.
 - **Remind from** (`compactRemindAt`): How full the context is at the first reminder: a share of the size at which Claude Code compacts by itself (its auto-compact window, the percentage its status line shows). Default: 60 %. Takes 20 to 95 %.

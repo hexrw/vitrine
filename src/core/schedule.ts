@@ -25,13 +25,15 @@ export type ScheduleState = 'active' | 'queued' | 'held' | 'done' | 'cancelled';
 
 /**
  * How a session asked to be woken. An open set: a stored value this build does not know is read
- * as same, and a later one (a branch of the session) needs no migration.
+ * as same, and a later one needs no migration.
  *   same       the same conversation, as it is
  *   compacted  compacted once the turn that asked ends, the note kept in its handoff
  *   fresh      a new session in the same folder, given the note, the handoff and the card
+ *   branch     a branch of the session, copied at the time and given the note; the session itself is
+ *              neither woken nor changed. Only ever asked for, never the context rule's choice.
  */
-export type WakeAs = 'same' | 'compacted' | 'fresh';
-export const WAKE_AS: readonly WakeAs[] = ['same', 'compacted', 'fresh'];
+export type WakeAs = 'same' | 'compacted' | 'fresh' | 'branch';
+export const WAKE_AS: readonly WakeAs[] = ['same', 'compacted', 'fresh', 'branch'];
 export const isWakeAs = (value: unknown): value is WakeAs =>
   typeof value === 'string' && (WAKE_AS as readonly string[]).includes(value);
 
@@ -169,6 +171,8 @@ export function newWakeRefusal(
     /** Wake-ups set today: by this session, by all. */
     sessionToday: number;
     allToday: number;
+    /** `sessionToday` holds those of the sessions its wake-ups in a branch joined to it too. */
+    shared?: boolean;
     /** The chain number the new one would have. */
     chain: number;
   },
@@ -202,7 +206,7 @@ export function newWakeRefusal(
   if (input.sessionToday >= limits.perSessionDay) {
     return {
       setting: 'wakePerSessionDay',
-      why: `this session set ${plural(input.sessionToday, 'wake-up')} today, the most a session may`,
+      why: `this session${input.shared ? ' and those joined to it by a wake-up in a branch' : ''} set ${plural(input.sessionToday, 'wake-up')} today, the most a session may`,
     };
   }
   if (input.allToday >= limits.perDay) {
@@ -424,9 +428,14 @@ const clock = (ms: number) => {
  */
 export function wakeMarker(
   entry: { id: string; createdAt: number; dueAt: number },
-  fresh = false,
+  as: WakeAs = 'same',
 ): string {
-  const who = fresh ? 'asked by the session this one continues' : 'asked by this session';
+  const who =
+    as === 'fresh'
+      ? 'asked by the session this one continues'
+      : as === 'branch'
+        ? 'asked by the session this one was branched from'
+        : 'asked by this session';
   return `[Vitrine wake-up ${entry.id} · ${who} at ${clock(entry.createdAt)} · due ${clock(entry.dueAt)}]`;
 }
 
