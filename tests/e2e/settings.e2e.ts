@@ -117,8 +117,10 @@ test('appearance: at once, after a reload before first paint, and in another tab
   // (They ease to their new size.)
   await expect.poll(() => rowHeight(page)).toBeCloseTo(28 * 1.25 * 0.875, 0);
 
+  // The other tab asks for the first change at once and for those right after it in one round, up
+  // to ten seconds later (change-rounds.ts, ROUND_MS): the last of the four may take all of that.
   await expect
-    .poll(() => look(tab), { timeout: 10_000 })
+    .poll(() => look(tab), { timeout: 15_000 })
     .toMatchObject({
       dark: true,
       accent: 'pink',
