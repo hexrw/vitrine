@@ -8,7 +8,7 @@ keywords: [backup, back up, restore, archive, move to new mac, export data, copy
 
 ## Back up
 
-- On the **Storage and backup** page, press "Download backup". It is safe while Vitrine runs.
+- On the **Storage and backup** page (at the foot of the sidebar; Advanced mode, on the Mac), press "Download backup". It is safe while Vitrine runs.
 - Or in a terminal:
 
 ```bash

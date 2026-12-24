@@ -271,7 +271,7 @@ export function noteLifecycle(
     const body = [
       untouched.length > 0 ? `Untouched: ${listed(namesOf(db, untouched))}.` : '',
       gone.length > 0 ? `Folder gone: ${listed(namesOf(db, gone))}.` : '',
-      'Nothing is deleted: opening one brings it back.',
+      'Nothing is deleted: Bring back, or a prompt sent to one, brings it back.',
     ]
       .filter(Boolean)
       .join('\n');

@@ -6,7 +6,7 @@ order: 1110
 keywords: [usage, cost, spend, tokens, price, money, expensive, how much, budget, subagents, heavy use, usual, bill]
 ---
 
-The **Usage** page (in the sidebar, or the palette) shows what your sessions and their subagents used, kept even after Claude Code cleans up their transcripts.
+The **Usage** page (an icon at the top of the sidebar, or under **More pages** when it has no room there; G Y, or the palette) shows what your sessions and their subagents used, kept even after Claude Code cleans up their transcripts.
 
 ## What it shows
 
@@ -17,7 +17,7 @@ The **Usage** page (in the sidebar, or the palette) shows what your sessions and
 - **Most expensive sessions** and **Most expensive subagents**; click one for **This session**: its own conversation, its subagents, its models and **Why it costs this**.
 - Below: **Working time and turns** per day, project or ticket.
 
-List price is what the Claude API charges per token. On a Claude plan it is a measure of use, not what you pay. **Show cost** (Settings, **Usage**) shows tokens only when off.
+List price is what the Claude API charges per token. On a Claude plan it is a measure of use, not what you pay. **Show cost** (Settings, **Usage**, in Advanced mode) shows tokens only when off.
 
 ## Heavy use
 

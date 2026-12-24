@@ -2180,8 +2180,8 @@ export const ownerMarks = sqliteTable('owner_marks', {
 });
 
 /**
- * What is written in a hosted session's chat and not sent (src/core/kept-drafts.ts): the owner's
- * alone. `vitrine sql` refuses a statement that names this table (src/core/data.ts).
+ * What is written in a hosted session's chat and not sent (src/core/kept-drafts.ts), the Master
+ * page's too under the key `master`: the owner's alone. `vitrine sql` refuses a statement that names this table (src/core/data.ts).
  */
 export const chatDrafts = sqliteTable('chat_drafts', {
   hostedId: text('hosted_id').primaryKey(),
@@ -2193,7 +2193,9 @@ export const chatDrafts = sqliteTable('chat_drafts', {
   prepared: text('prepared').notNull().default('[]'),
   /** The page that last changed the text or its files (KeptDraftInput.page). */
   page: text('page').notNull().default(''),
-  /** When the text or its files last changed (ms): the version a page is level with. */
+  /** When the text, its files or its picks last changed (ms): the version a page is level with. */
   textAt: integer('text_at').notNull().default(0),
   updatedAt: integer('updated_at').notNull().default(0),
+  /** A JSON array of the sessions picked with @ on the Master page. */
+  picks: text('picks').notNull().default('[]'),
 });

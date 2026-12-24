@@ -13,6 +13,7 @@ import type {
   TodoResponse,
 } from '../../src/shared/types.ts';
 import { ACTIONS, CART_ITEMS, SESSIONS } from './fixture.ts';
+import { hostedHeaders } from './hosted.ts';
 
 const QUESTION = 'Show the gift message on the receipt as well?';
 
@@ -211,5 +212,56 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     await page.request.delete(`/api/hosted-sessions/${hosted.id}`, { headers });
     // Answered already when the spec got that far; closed here when it did not.
     await page.request.post('/api/todo/close', { data: { ids: [questionId], state: 'done' } });
+  }
+});
+
+test('a page nobody touches moves no mark: the home pane and a session count as looked at once the pointer moves', async ({
+  page,
+}) => {
+  const headers = await hostedHeaders(page);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  const started = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title: 'Looked at', cols: 100, rows: 30 },
+  });
+  expect(started.status()).toBe(201);
+  const { id } = ((await started.json()) as HostedSessionResponse).session;
+  const marks = async () => {
+    const res = await page.request.get('/api/hosted-sessions', { headers });
+    const kept = ((await res.json()) as HostedSessionsResponse).readMarks;
+    return { home: kept?.home ?? 0, session: kept?.sessions[id] ?? 0 };
+  };
+  const pane = page.locator('[data-home]');
+  /** Opened by a script in the page, as nobody at the keyboard does it. */
+  const openByScript = async () => {
+    await page.locator(`[data-session-link][href$="/${id}"]`).evaluate((a: HTMLElement) => {
+      a.click();
+    });
+    await expect(page).toHaveURL(new RegExp(`/sessions/${id}$`));
+    await expect(pane).toHaveCount(0);
+  };
+  try {
+    const before = await marks();
+    expect(before.session).toBe(0);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/sessions');
+    await expect(pane).toBeVisible();
+    await openByScript();
+    // What a page has to say goes as it is left, so nothing is still on its way after this.
+    await page.goto('/sessions');
+    await expect(pane).toBeVisible();
+    expect(await marks()).toEqual(before);
+
+    // The pointer moves: leaving the pane marks it, and the session on screen is marked.
+    await page.mouse.move(300, 300);
+    await page.mouse.move(340, 320);
+    await openByScript();
+    await expect
+      .poll(async () => (await marks()).home, { timeout: 15_000 })
+      .toBeGreaterThan(before.home);
+    await expect.poll(async () => (await marks()).session, { timeout: 15_000 }).toBeGreaterThan(0);
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
   }
 });

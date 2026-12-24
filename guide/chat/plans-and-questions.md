@@ -26,5 +26,6 @@ In plan mode, Claude shows its plan as a card: "Claude has a plan for you to app
 - On a phone the card is a sheet you can put away with **Later** and bring back from the line above the message box ([Vitrine on a phone](../remote/vitrine-on-a-phone.md#when-a-session-waits-on-you)).
 - The terminal shows the same question or plan; the first answer counts.
 - Questions and plans are never accepted by themselves, whatever the settings.
+- An MCP server can ask you something too, in a session that runs through the Agent SDK ([Answer an MCP server's question](../sessions/run-without-a-terminal.md#answer-an-mcp-servers-question)).
 - Questions a session asks through Vitrine's own question tool also show in To do, where you can answer them later ([To do and questions](../todo/to-do-and-questions.md)).
 - When Claude Code shows a screen of its own the chat cannot draw, the chat says "Claude Code asks you something in the terminal": press **Open the terminal**, answer there, then **Back to the chat**.

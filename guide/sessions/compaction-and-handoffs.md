@@ -10,7 +10,7 @@ A long conversation fills the session's context. Instead of waiting for Claude C
 
 ## How it goes
 
-1. Past **Remind from** (Settings, **Compaction**; 60% of the window by default) the session is told how full its context is, and again every **Remind again every** points.
+1. Past **Remind from** (Settings, **Compaction**, in Advanced mode; 60% of the window by default) the session is told how full its context is, and again every **Remind again every** points.
 2. When its task is finished and checked, or before it waits on you, it saves a handoff and compacts.
 3. Vitrine types `/compact` into it once its turn has ended, and with **Continue after compacting** on, prompts it to carry on from the handoff.
 
@@ -18,7 +18,7 @@ The handoff shows on the session's page; the Activity panel lists each compactio
 
 ## Compact one yourself
 
-1. Open the session's menu and choose **Compact**.
+1. Open the session's menu and choose **Compact** (Advanced mode).
 2. Optionally type a **Focus**: what the summary keeps in view.
 3. Press **Compact**.
 
@@ -28,4 +28,4 @@ It is offered only while the session is idle: a working session says "It is work
 
 To `.claude/handoffs` in the project's main checkout, or the **Handoffs folder** setting.
 
-How full a context is shows on each row and in the session's bar. A send to a session whose cache is gone and whose context is large asks first ([Send a message](../chat/send-a-message.md)).
+How full a context is shows in the session's bar, and on its row once it is getting full; hover the row to see it at any time. A send to a session whose cache is gone and whose context is large asks first ([Send a message](../chat/send-a-message.md)).

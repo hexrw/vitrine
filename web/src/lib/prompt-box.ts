@@ -1,6 +1,7 @@
 // What the one prompt box offers on each page (docs/chat.md, "Writing"; docs/master.md): a
 // session's chat and the Master page draw the same box, with what differs turned on or off here.
 // Plain data.
+import { MASTER_DRAFT } from '@shared/kept-draft';
 import { type BoxState, canSend } from './conversation';
 import type { KindOffer } from './session-kind';
 
@@ -39,7 +40,7 @@ export interface BoxConfig {
 }
 
 /** The key of the Master page's draft: its one conversation, kept as a session's is. */
-export const MASTER_DRAFT = 'master';
+export { MASTER_DRAFT };
 
 /** A session's chat; `kind`: what it runs in offers (lib/session-kind.ts), a terminal's by default. */
 export function sessionBox(

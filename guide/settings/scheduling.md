@@ -6,11 +6,11 @@ order: 1714
 keywords: [scheduling, settings, preferences, options, wake-ups, routines, reminders, caps, time format, let vitrine wake and start sessions by itself, wake-ups pending per session, wake-ups per session per day, wake-ups per day all sessions, shortest delay, furthest ahead, wake-ups in a row, spend per wake-up, spend per day all scheduled work, woken sessions working at once, wake-ups per 10 minutes, carry on after the mac slept, routine runs a day, longest routine run, spend per routine run, longest script run, schedules read by the model a day, reminders per session a day, reminders from sessions a day, clock, date format, week starts on]
 ---
 
-Open **Settings** (at the foot of the sidebar), choose **Scheduling**, or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
+Open **Settings** (at the foot of the sidebar), choose **Scheduling** (Advanced mode), or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
 - **Let Vitrine wake and start sessions by itself** (`schedulerRuns`): Off: no session is woken at the time it asked for; each wake-up due is held, with its note in the Inbox, until you wake the session or cancel it. No routine runs at its time either (Run now still does). Default: on. Only you change it.
 - **Wake-ups pending per session** (`wakePendingPerSession`): How many wake-ups one session may have waiting at once. Default: 3 wake-ups. Takes 1 to 20 wake-ups. Only you change it.
-- **Wake-ups per session per day** (`wakePerSessionDay`): How many wake-ups one session may set in a day. Default: 12 wake-ups. Takes 1 to 100 wake-ups. Only you change it.
+- **Wake-ups per session per day** (`wakePerSessionDay`): How many wake-ups one session may set in a day. A branch its own wake-up made counts with it. Default: 12 wake-ups. Takes 1 to 100 wake-ups. Only you change it.
 - **Wake-ups per day, all sessions** (`wakePerDay`): How many wake-ups all sessions together may set in a day. Default: 40 wake-ups. Takes 1 to 500 wake-ups. Only you change it.
 - **Shortest delay** (`wakeMinMinutes`): A wake-up sooner than this is refused: a session waits that long with a background command or the Monitor tool instead. Default: 5 minutes. Takes 1 to 120 minutes. Only you change it.
 - **Furthest ahead** (`wakeMaxDays`): A wake-up further away than this is refused. Default: 30 days. Takes 1 to 365 days. Only you change it.

@@ -4,6 +4,9 @@ import type { HumanActionCategory } from '@shared/types';
 import type { SummarySource } from './overview';
 import type { BoardGroup, BoardLayout } from './search';
 
+/** Why an act is not offered on a paired device: what the server answers it (src/server/gate.ts). */
+export const ONLY_ON_MAC = 'Only on the Mac.';
+
 /** The board's layout of sections, top to bottom (the default layout of Everything). */
 export const BOARD = 'Board';
 /**

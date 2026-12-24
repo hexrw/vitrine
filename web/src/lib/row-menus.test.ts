@@ -279,6 +279,16 @@ describe('a skill row’s menu', () => {
       REFUSAL.vitrine,
       REFUSAL.vitrine,
     ]);
+    // On a paired device nothing of it is changed: each says why, copying and opening stay.
+    const away = skillMenu(skill(), {
+      plugin: null,
+      switchable: true,
+      actions: allowed,
+      away: true,
+    });
+    expect(away.filter((e) => e.disabled).map((e) => [e.id, e.disabled])).toEqual(
+      ['switch', 'copyTo', 'moveTo', 'delete'].map((id) => [id, 'Only on the Mac.']),
+    );
     // Until the page's answer is read, they show and wait; one that failed says why.
     const reading = skillMenu(skill(), { plugin: null, switchable: true, actions: null });
     expect(find(reading, 'moveTo')?.disabled).toBe(SKILLS.checkingActions);

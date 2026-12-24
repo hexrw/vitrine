@@ -14,11 +14,11 @@ import { readLineage } from './lineage.ts';
 import * as t from './schema.ts';
 
 /**
- * What the copy is: a branch, a rewind (the copy carries on, the original is the version before),
- * a routine's run from a base session, or a session that went on after /clear, which copies
- * nothing and makes no thread.
+ * What the copy is: a branch, one a wake-up of its original's made (`madeByRef`: the wake-up), a
+ * rewind (the copy carries on, the original is the version before), a routine's run from a base
+ * session, or a session that went on after /clear, which copies nothing and makes no thread.
  */
-export type LinkKind = 'branch' | 'rewind' | 'base-run' | 'clear';
+export type LinkKind = 'branch' | 'wake' | 'rewind' | 'base-run' | 'clear';
 /** How it was learned. */
 export type LinkSource = 'vitrine' | 'hook' | 'transcript';
 
@@ -288,6 +288,10 @@ function named(db: Db, ids: readonly string[]): Map<string, ThreadSession> {
   return out;
 }
 
+/** A branch its original's own wake-up made says so; any other says nothing. */
+const how = (link: SessionLink): Pick<ThreadSession, 'by'> =>
+  link.kind === 'wake' ? { by: 'wake' } : {};
+
 /** What a session's page says of its thread: what it was branched from, its branches, its rewinds. */
 export function threadFacts(
   db: Db,
@@ -312,8 +316,11 @@ export function threadFacts(
   ]);
   const session = (id: string): ThreadSession => known.get(id) ?? { id, title: null };
   return {
-    branchOf: link ? session(link.parentId) : null,
-    branches: branches.flatMap((branch) => known.get(branch.sessionId) ?? []),
+    branchOf: link ? { ...session(link.parentId), ...how(link) } : null,
+    branches: branches.flatMap((branch) => {
+      const is = known.get(branch.sessionId);
+      return is ? [{ ...is, ...how(branch) }] : [];
+    }),
     ...(before.length > 0
       ? { rewoundFrom: before.map((r) => ({ ...session(r.parentId), at: r.createdAt })) }
       : {}),
@@ -358,7 +365,7 @@ export function withThreads<S extends HostedSession>(db: Db, sessions: readonly 
       ...(link && parentId
         ? {
             parentId,
-            branchOf: session(parentId),
+            branchOf: { ...session(parentId), ...how(link) },
             threadRoot: rewound.now(link.rootId),
             branchedAt: link.createdAt,
           }

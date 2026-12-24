@@ -11,7 +11,7 @@ A session left idle goes to sleep after **Sleep when idle for** (6 hours by defa
 1. Open its menu: right-click its row, or the bar's "more" button, or the palette (⌘K).
 2. Choose **Keep awake**.
 
-Its row and bar wear a mark, "Kept awake: never put to sleep for being idle". Choose **Keep awake** again to turn it off.
+Its bar wears a mark, "Kept awake: never put to sleep for being idle"; its row wears it too while nothing more pressing stands there. Choose **Keep awake** again to turn it off.
 
 It still stops when you choose **Stop**, and it still ends if Claude Code exits. Archiving it puts it to sleep.
 

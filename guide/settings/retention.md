@@ -6,7 +6,7 @@ order: 1707
 keywords: [retention, settings, preferences, options, trash, delete after, how long kept, keep trashed items for, move old videos to the trash, expire open items after, remind sessions of open items after, keep deleted skills for]
 ---
 
-Open **Settings** (at the foot of the sidebar), choose **Retention**, or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
+Open **Settings** (at the foot of the sidebar), choose **Retention** (Advanced mode), or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
 - **Keep trashed items for** (`trashRetentionDays`): Removed items and their files are deleted for good after this many days, unless restored. Default: 30 days. Takes 1 to 3650 days. Only you change it.
 - **Move old videos to the trash** (`videoRetentionDays`): Videos older than this many days move to the trash, except those of pinned sessions. Default: keep videos for good. Takes 1 to 3650 days. Only you change it.

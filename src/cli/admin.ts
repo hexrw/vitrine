@@ -46,6 +46,7 @@ import { importHistory, readLive, syncLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { reindex, sessionItems } from '../core/store.ts';
+import { storeDoctor } from '../core/store-doctor.ts';
 import { hostLine, ProviderSync } from '../core/sync.ts';
 import { hello } from '../daemon/client.ts';
 import { socketPath } from '../daemon/paths.ts';
@@ -449,6 +450,8 @@ async function doctor(input: Input): Promise<void> {
     .query('SELECT (SELECT COUNT(*) FROM sessions) AS s, (SELECT COUNT(*) FROM items) AS i')
     .get() as { s: number; i: number };
   line('store', `${counts.s} sessions, ${counts.i} items`);
+  // Counts alone, never a draft's or a question's words.
+  for (const [label, words] of storeDoctor(db)) line(label, words);
   let up = false;
   try {
     const res = await fetch(`${localUrl()}/api/sessions`, { signal: AbortSignal.timeout(3000) });

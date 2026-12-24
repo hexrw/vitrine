@@ -6,7 +6,7 @@ order: 1708
 keywords: [helper, settings, preferences, options, helper model, start afresh after, new conversation starts, daily limit, keep conversations for]
 ---
 
-Open **Settings** (at the foot of the sidebar), choose **Helper**, or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
+Open **Settings** (at the foot of the sidebar), choose **Helper** (Advanced mode), or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
 - **Helper** (`helper`): The helper’s button, its key (⌘J or Ctrl+J) and its answers. Off, nothing of it runs. Default: on. Only you change it.
 - **Helper model** (`helperModel`): The Claude model that answers. Haiku is quick and costs least; the others think more. Default: "Haiku". Takes "Haiku", "Sonnet", "Opus". Only you change it.

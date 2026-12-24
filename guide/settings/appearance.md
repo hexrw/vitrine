@@ -13,7 +13,7 @@ Open **Settings** (at the foot of the sidebar), choose **Appearance**, or type a
 - **Glass** (`glass`): How much the sidebar, menus and dialogs let through: see-through and blurred, denser, or solid. Default: "Full". Takes "Full", "Reduced", "Solid".
 - **Density** (`uiDensity`): Row heights and paddings in lists, tables, cards and menus. Default: "Comfortable". Takes "Comfortable", "Compact".
 - **Text size** (`textSize`): The size of text across Vitrine; spacing grows with it. Default: "Default". Takes "Small", "Default", "Large", "Larger", "Largest".
-- **Chat width** (`chatWidth`): How wide a session’s chat may grow. Its text keeps a comfortable line length; code, output, diffs and tables use the width. It never grows past its pane: on the Sessions page the list takes room beside it, and Hide the list (L) gives the chat that room. Default: "Wide". Takes "Narrow", "Wide", "Wider", "Full".
+- **Chat width** (`chatWidth`): How wide a session’s chat may grow. Its text keeps a comfortable line length; code, output, diffs and tables use the width. It never grows past its pane: on the Sessions page the sidebar takes room beside it, and Hide the sidebar (L) gives the chat that room. Default: "Wide". Takes "Narrow", "Wide", "Wider", "Full".
 - **Reduce motion** (`reduceMotion`): Animations as the system asks, always reduced, or always on. Default: "System". Takes "System", "On", "Off".
 - **Clock** (`timeFormat`): How times are written everywhere in Vitrine: by your browser’s language, 24 hour or 12 hour. Default: "Automatic". Takes "Automatic", "24 hour", "12 hour".
 - **Date format** (`dateFormat`): How dates are written everywhere in Vitrine. Default: "Automatic". Takes "Automatic", "16 Dec 2026", "Dec 16, 2026", "2026-12-16".

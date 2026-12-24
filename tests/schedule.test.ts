@@ -336,8 +336,10 @@ describe('the marker', () => {
     );
     expect(markerId(`${marker} Check the deploy`)).toBe('w-3f2a9c1d');
     expect(markerId('Check the deploy [Vitrine wake-up w-3f2a9c1d · x]')).toBeNull();
-    expect(wakeMarker({ id: 'w-3f2a9c1d', createdAt: NOW, dueAt: NOW + HOUR }, true)).toContain(
-      'asked by the session this one continues',
-    );
+    const entry = { id: 'w-3f2a9c1d', createdAt: NOW, dueAt: NOW + HOUR };
+    expect(wakeMarker(entry, 'fresh')).toContain('asked by the session this one continues');
+    const branch = wakeMarker(entry, 'branch');
+    expect(branch).toContain('asked by the session this one was branched from');
+    expect(markerId(`${branch} Check the deploy`)).toBe('w-3f2a9c1d');
   });
 });

@@ -27,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
+import { onlyOnMac } from '@/features/remote/caller';
 import { loadMarkdown } from '@/lazy';
 import { ago } from '@/lib/format';
 import { originText, PLUGINS, scopeText } from '@/lib/glossary-skills';
@@ -98,7 +99,8 @@ export function PluginDetail({
   const [readmeOpen, setReadmeOpen] = useState(false);
   const name = pluginLabel(plugin);
   const own = ownInstalls(plugin);
-  const canChange = data.command !== null;
+  const away = onlyOnMac();
+  const canChange = data.command !== null && away === null;
   const canInstall = canChange && plugin.listed && marketplace?.known === true;
   const behind = own.find((x) => x.install.update);
   const primary: { label: string; dialog: PluginDialog } | null =
@@ -225,7 +227,7 @@ export function PluginDetail({
               <p className="rounded-xl bg-fill px-3 py-2 text-sm">{PLUGINS.unknown}</p>
             )}
             {!canChange && (
-              <p className="rounded-xl bg-fill px-3 py-2 text-sm">{PLUGINS.noCommand}</p>
+              <p className="rounded-xl bg-fill px-3 py-2 text-sm">{away ?? PLUGINS.noCommand}</p>
             )}
           </header>
 

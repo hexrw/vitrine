@@ -1,4 +1,4 @@
-// A session's draft kept by the server, so that it follows the owner between devices (docs/chat.md,
+// A session's draft, or the Master page's, kept by the server, so that it follows the owner between devices (docs/chat.md,
 // "The draft"): runs lib/draft-sync.ts for the box that is drawn. This browser's own copy
 // (lib/chat-draft.ts) draws the box at once and holds while the server is away.
 import type { KeptDraft, KeptDraftInput, KeptDraftResponse } from '@shared/types';
@@ -70,15 +70,15 @@ export interface KeptDraftBox {
 }
 
 /**
- * Follows the draft of `hostedId` (null: a box whose draft stays in this browser) from the box as it
- * was drawn (`box`, from the copy `copy`).
+ * Follows the draft of `hostedId` (MASTER_DRAFT: the Master page's; null: a box that keeps none) from
+ * the box as it was drawn (`box`, from the copy `copy`).
  */
 export function useKeptDraft(
   hostedId: string | null,
   drawn: { box: BoxNow; copy: ChatDraft | null },
   into: {
     cursor(): boolean;
-    take(draft: Pick<KeptDraft, 'text' | 'caret' | 'files'>): void;
+    take(draft: Pick<KeptDraft, 'text' | 'caret' | 'files' | 'picks'>): void;
     prepare(prepared: PreparedPrompt[]): void;
   },
 ): KeptDraftBox {

@@ -794,7 +794,17 @@ export const MIGRATIONS: readonly Migration[] = [
      files TEXT NOT NULL DEFAULT '[]', prepared TEXT NOT NULL DEFAULT '[]',
      page TEXT NOT NULL DEFAULT '', text_at INTEGER NOT NULL DEFAULT 0,
      updated_at INTEGER NOT NULL DEFAULT 0);`,
+  // The Master page's draft is kept with the sessions' (src/core/kept-drafts.ts, MASTER_DRAFT): the
+  // sessions picked with @ in it. Nothing the daemon reads changes.
+  (db) => addDraftPicks(db.sqlite),
 ];
+
+/** chat_drafts' column of the Master page's picks, added when missing. */
+function addDraftPicks(sqlite: Database): void {
+  const columns = sqlite.query('PRAGMA table_info(chat_drafts)').all() as { name: string }[];
+  if (!columns.some((c) => c.name === 'picks'))
+    sqlite.exec("ALTER TABLE chat_drafts ADD COLUMN picks TEXT NOT NULL DEFAULT '[]'");
+}
 
 /** removed_sessions' columns of step 47, each added when missing. */
 function addRemovedColumns(sqlite: Database): void {
