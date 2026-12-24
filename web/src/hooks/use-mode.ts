@@ -20,7 +20,7 @@ export interface ModeState {
   setting: boolean | undefined;
   /** This browser's own choice. */
   own: OwnMode;
-  /** The device is a phone: always simple, and the switch cannot change it. */
+  /** The device always shows the simple view (a phone): the switch cannot change it. */
   phone: boolean;
   /** The quick switch: Advanced mode on or off in this browser (lib/modes.ts ownChoice). */
   turn: (on: boolean) => void;

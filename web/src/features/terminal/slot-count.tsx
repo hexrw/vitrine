@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { onlyOnMac } from '@/features/remote/caller';
 import { SLOT } from '@/lib/glossary-terminal';
 import { countChoices, countSetting, countValue } from '@/lib/slot';
 
@@ -21,7 +22,7 @@ export function SlotCountSelect({ id, count }: { id: string; count: SlotCount | 
   return (
     <Select
       value={countValue(count)}
-      disabled={patch.isPending}
+      disabled={patch.isPending || onlyOnMac() !== null}
       onValueChange={(next) => {
         const setting = countSetting(next);
         if (setting === null) return;
@@ -39,6 +40,7 @@ export function SlotCountSelect({ id, count }: { id: string; count: SlotCount | 
         id={id}
         size="sm"
         data-slot-count=""
+        title={onlyOnMac() ?? undefined}
         className="min-w-36 bg-card pointer-coarse:h-11"
       >
         <SelectValue />

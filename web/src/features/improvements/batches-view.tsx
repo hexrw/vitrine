@@ -67,6 +67,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { isPairedDevice } from '@/features/remote/caller';
+import { OnMac } from '@/features/remote/on-mac';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { copyText } from '@/features/terminal/clipboard';
 import { loadNewSessionDialog } from '@/lazy';
@@ -93,6 +95,7 @@ import {
   draftTargetWords,
   type Names,
   nextWaiting,
+  offersApply,
   resultLine,
   targetWords,
   verdictCounts,
@@ -468,28 +471,32 @@ function ChangeCard({
               </>
             ) : (
               <>
-                {(canApply(e, apply) || hasCard) && (
-                  <Button
-                    size="sm"
-                    data-apply={e.id}
-                    disabled={pending}
-                    onClick={() => run(e, 'apply')}
-                  >
-                    <Check aria-hidden="true" />
-                    {apply.how === 'card' || hasCard ? DECIDE.startSession : DECIDE.apply}
-                  </Button>
+                {(offersApply(e, apply) || hasCard) && (
+                  <OnMac>
+                    <Button
+                      size="sm"
+                      data-apply={e.id}
+                      disabled={pending}
+                      onClick={() => run(e, 'apply')}
+                    >
+                      <Check aria-hidden="true" />
+                      {apply.how === 'card' || hasCard ? DECIDE.startSession : DECIDE.apply}
+                    </Button>
+                  </OnMac>
                 )}
                 {apply.applied && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    data-undo-apply={e.id}
-                    disabled={pending}
-                    onClick={() => run(e, 'undoApply')}
-                  >
-                    <Undo2 aria-hidden="true" />
-                    {DECIDE.undoApply}
-                  </Button>
+                  <OnMac>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      data-undo-apply={e.id}
+                      disabled={pending}
+                      onClick={() => run(e, 'undoApply')}
+                    >
+                      <Undo2 aria-hidden="true" />
+                      {DECIDE.undoApply}
+                    </Button>
+                  </OnMac>
                 )}
                 {(e.state === 'approved' || e.state === 'applied') && (
                   <Button size="sm" variant="secondary" onClick={() => run(e, 'copy')}>
@@ -798,6 +805,8 @@ export function BatchesView({
   const query = useQuery(improveBatchesQuery);
   const status = useQuery(improveStatusQuery);
   const applyOn = status.data?.apply === true;
+  // Applying and its Undo write on the Mac: a paired device is told so (src/server/mac-only.ts).
+  const away = isPairedDevice();
   const decide = useDecideChange();
   const applyChanges = useApplyChanges();
   const undoApply = useUndoApply();
@@ -815,7 +824,7 @@ export function BatchesView({
   const ids = changes.map((c) => c.suggestion.id);
   const factsOf = (id: string): ApplyFacts => {
     const c = changes.find((x) => x.suggestion.id === id);
-    return c ? applyFacts(c, applyOn) : { on: applyOn };
+    return c ? applyFacts(c, applyOn, away) : { on: applyOn, away };
   };
   const waiting = new Set(
     changes.filter((c) => c.suggestion.state === 'proposed').map((c) => c.suggestion.id),
@@ -916,7 +925,7 @@ export function BatchesView({
           setStart(card);
           return;
         }
-        if (!c || !canApply(e, applyFacts(c, applyOn))) return;
+        if (!c || !canApply(e, applyFacts(c, applyOn, away))) return;
         // A repository's file writes nothing: its card comes back at once. A file is confirmed.
         if (c.applyTo?.how === 'card') sendApply({ ids: [e.id], agree: [] });
         else setConfirm(applyPlan([c]));
@@ -924,7 +933,7 @@ export function BatchesView({
       }
       case 'undoApply': {
         const c = changes.find((x) => x.suggestion.id === e.id);
-        if (c?.applied && !c.applied.undoneAt) sendUndo(c.applied.id);
+        if (!away && c?.applied && !c.applied.undoneAt) sendUndo(c.applied.id);
         return;
       }
       case 'copy':
@@ -959,10 +968,10 @@ export function BatchesView({
   const firstApproved = batches.find((b) => applyPlan(b.changes).write.length > 0);
   const [asked, setAsked] = useState(false);
   useEffect(() => {
-    if (!askApply || asked || !firstApproved || !applyOn) return;
+    if (!askApply || asked || !firstApproved || !applyOn || away) return;
     setAsked(true);
     setConfirm(applyPlan(firstApproved.changes));
-  }, [askApply, asked, firstApproved, applyOn]);
+  }, [askApply, asked, firstApproved, applyOn, away]);
 
   if (query.isError) return <p className="mt-4 text-destructive text-sm">{DECIDE.batchesFailed}</p>;
   if (!query.data) return null;
@@ -1061,18 +1070,20 @@ export function BatchesView({
                 <ApproveRest batch={b} ask={ask && i === firstWaiting} />
               )}
               {applyOn && plan.write.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  data-apply-all={b.run.id}
-                  disabled={applyChanges.isPending}
-                  onClick={() => setConfirm(plan)}
-                >
-                  <Check aria-hidden="true" />
-                  {DECIDE.applyAll}
-                </Button>
+                <OnMac>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-apply-all={b.run.id}
+                    disabled={applyChanges.isPending}
+                    onClick={() => setConfirm(plan)}
+                  >
+                    <Check aria-hidden="true" />
+                    {DECIDE.applyAll}
+                  </Button>
+                </OnMac>
               )}
-              {live.length > 0 && <UndoApplies batches={live} />}
+              {live.length > 0 && !away && <UndoApplies batches={live} />}
             </header>
             {b.changes.length === 0 ? (
               <p className="px-1 text-muted-foreground text-sm">{DECIDE.noChanges}</p>
@@ -1092,7 +1103,7 @@ export function BatchesView({
                     }
                     menu={menu}
                     run={run}
-                    apply={applyFacts(c, applyOn)}
+                    apply={applyFacts(c, applyOn, away)}
                     applyLine={
                       cardLines(applyState(c, applyOn), results.get(c.suggestion.id)).state
                     }

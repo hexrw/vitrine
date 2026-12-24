@@ -34,7 +34,7 @@ To turn it on, do one of these:
 2. Or open the palette (⌘K) and choose **Turn on Advanced mode**.
 3. Or open **Settings**, group **Mode**, and turn on **Advanced mode** for every browser. Under **Only in this browser**, **Advanced mode here** or **Simple view here** keeps a choice for this browser alone.
 
-**Back to the simple view** turns it off again. A phone always shows the simple view.
+**Back to the simple view** turns it off again. A phone always shows the simple view, and so does a paired tablet.
 
 Hidden pages keep working: opened by their address, such a page says "This page is part of Advanced mode." and offers the switch.
 

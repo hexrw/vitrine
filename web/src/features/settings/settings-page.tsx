@@ -52,7 +52,8 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { InboxKindsEditor } from '@/features/inbox/inbox-kinds-editor';
 import { useRightAwaySwitch } from '@/features/master/right-away-switch';
 import { useOfferActions } from '@/features/palette/page-actions';
-import { macOnlyHere } from '@/features/remote/caller';
+import { macOnlyHere, onlyOnMac } from '@/features/remote/caller';
+import { OnMac } from '@/features/remote/on-mac';
 import { useShortcuts } from '@/features/shortcuts/registry';
 import { onPageScroll, pageAtEnd } from '@/hooks/page-scroll';
 import { useDocumentTitle } from '@/hooks/use-document-title';
@@ -1285,7 +1286,16 @@ function Groups({
       <RegistryGroup
         ctx={ctx}
         id="composio"
-        after={<ComposioEntry on={ctx.settings.composio === true} connect={ctx.composioConnect} />}
+        after={
+          // Which accounts Composio holds is read on the Mac alone.
+          onlyOnMac() ? (
+            <p className="px-5 py-4">
+              <OnMac>{null}</OnMac>
+            </p>
+          ) : (
+            <ComposioEntry on={ctx.settings.composio === true} connect={ctx.composioConnect} />
+          )
+        }
       />
     ),
     'chat-hooks': (

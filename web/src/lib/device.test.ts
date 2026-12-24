@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { type Device, isPhone } from './device';
+import { alwaysSimple, type Device, isPhone } from './device';
 
 const UA = {
   mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -49,4 +49,24 @@ describe('a phone is decided by the device, not the window', () => {
       expect(isPhone(device)).toBe(phone);
     });
   }
+});
+
+describe('which devices always show the simple view', () => {
+  const at = (over: Partial<Parameters<typeof alwaysSimple>[0]> = {}) =>
+    alwaysSimple({ phone: false, paired: true, fine: true, short: 900, ...over });
+  test('a paired computer does not: it switches as the Mac does', () => {
+    expect(at()).toBe(false);
+  });
+  test('a phone does, paired or not', () => {
+    expect(at({ phone: true, paired: false })).toBe(true);
+    expect(at({ phone: true, fine: false, short: 390 })).toBe(true);
+  });
+  test('a paired tablet does until it has a trackpad; a paired phone with a mouse still does', () => {
+    expect(at({ fine: false, short: 820 })).toBe(true);
+    expect(at({ fine: true, short: 820 })).toBe(false);
+    expect(at({ fine: true, short: 390 })).toBe(true);
+  });
+  test('at the Mac nothing but a phone does, whatever its pointer and screen', () => {
+    expect(at({ paired: false, fine: false, short: 390 })).toBe(false);
+  });
 });

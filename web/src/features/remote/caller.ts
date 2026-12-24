@@ -1,8 +1,9 @@
 // Who this page is, as the server's gate says (GET /api/remote/whoami), asked once before the app
-// draws when the page came in over HTTPS (main.tsx). A paired device sees the app in the simple
-// mode, never sends its terminal's size, and shows Mac-only rows read-only.
+// draws when the page came in over HTTPS (main.tsx). A paired phone sees the app in the simple
+// mode; every paired device never sends its terminal's size, and shows Mac-only rows read-only.
 import type { RemoteWhoamiResponse } from '@shared/types';
 import { linkFor, type SeenLink, type Viewer } from '@/lib/files';
+import { ONLY_ON_MAC } from '@/lib/glossary';
 
 let who: RemoteWhoamiResponse | null = null;
 
@@ -28,6 +29,13 @@ export async function askWho(): Promise<RemoteWhoamiResponse | null> {
 
 /** This page is a paired device's, through remote access. */
 export const isPairedDevice = (): boolean => who?.caller === 'device';
+
+/**
+ * Why an act of the Mac's alone (src/server/mac-only.ts) cannot run here: "Only on the Mac." on a
+ * paired device, null at the Mac. A menu's `disabled` takes it as it is; `OnMac` (./on-mac.tsx) puts
+ * it in a control's place.
+ */
+export const onlyOnMac = (): string | null => (isPairedDevice() ? ONLY_ON_MAC : null);
 
 /** The Mac's time zone, on a paired device; undefined at the Mac, whose zone is the page's own. */
 export const macZone = (): string | undefined => who?.zone;

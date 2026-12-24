@@ -6,7 +6,7 @@ order: 850
 keywords: [paired device, phone, what works, only on the mac, limits, simple view, phone features, mobile]
 ---
 
-A paired device works on your sessions as if it sat at the Mac, with your rights there. It shows the simple view always. A phone has its own layout ([Vitrine on a phone](vitrine-on-a-phone.md)); a paired computer has the same one as the Mac.
+A paired device works on your sessions as if it sat at the Mac, with your rights there. A phone has its own layout, always in the simple view ([Vitrine on a phone](vitrine-on-a-phone.md)), and a tablet shows the simple view too. A paired computer looks as the Mac does and switches between the simple view and **Advanced mode** the same way; the choice is kept on that computer.
 
 ## It can
 
@@ -15,17 +15,20 @@ A paired device works on your sessions as if it sat at the Mac, with your rights
 - Start a session with **New session**, and wake, stop or archive sessions.
 - Use the Inbox and To do.
 - Change the settings that are not the Mac's alone.
+- On a computer in **Advanced mode**: use the other pages too, such as Everything, Projects, Routines and Improvements.
 
 ## It cannot
 
 - Turn remote access on or off, pair a device or revoke one.
-- Open the vault, the store and backups, hooks, the Skills page, the heavy slot's setup or the logins in Connections.
+- Open the vault or the Data page, download a backup, or install the hooks.
+- Change skills, plugins, a project's sections, the heavy slot's setup or the logins in Connections. It shows them, except Composio's.
+- Apply approved improvements or undo them, open their rules, or have the master check in now.
 - Remove a session or a ticket for good.
 - Move a session between a terminal and running without one.
 - Drop a Claude account's last reading on Usage, or dismiss remote access's own notices in the Inbox.
 - Change the Mac-only settings: on the device they show read-only, marked **only on the Mac**.
 
-What only the Mac can do is left out of the device's menus. If a page asks for it all the same, the answer is "Only on the Mac."
+What only the Mac can do is left out of the device's pages and menus, or shows "Only on the Mac." in its place.
 
 ## Good to know
 

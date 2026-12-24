@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { useInstallChatHooks } from '@/api/chat';
 import { Button } from '@/components/ui/button';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { isPairedDevice } from '@/features/remote/caller';
 import { HOOKS } from '@/lib/glossary-chat';
 import type { HooksNote as Note } from '@/lib/hooks-note';
 
@@ -48,7 +49,7 @@ export function HooksNote({ note }: { note: Note }) {
     >
       <p className="min-w-0 flex-[1_1_16rem]">{words(note)}</p>
       <span className="flex shrink-0 flex-wrap gap-1.5">
-        {note.installs && (
+        {note.installs && !isPairedDevice() && (
           <Button
             size="xs"
             variant="secondary"

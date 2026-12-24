@@ -24,6 +24,7 @@ import {
 } from '@/api/queries';
 import { chunk, NotFoundPage, RootError, RouteError } from '@/features/errors/error-host';
 import { onPhone } from '@/features/mode/mode-store';
+import { isPairedDevice } from '@/features/remote/caller';
 import { readStored } from '@/hooks/use-stored';
 import { parseStartPage, START_KEY, startRedirect } from '@/lib/appearance';
 import { sessionsOfTicket } from '@/lib/board';
@@ -367,7 +368,9 @@ const dataRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/data',
   validateSearch: parseDataSearch,
-  loader: ({ context }) => context.queryClient.prefetchQuery(dataTablesQuery),
+  // The store is read only on the Mac: a paired device does not ask for it.
+  loader: ({ context }) =>
+    isPairedDevice() ? undefined : context.queryClient.prefetchQuery(dataTablesQuery),
   component: lazyRouteComponent(
     chunk(() => import('@/routes/data-route')),
     'DataRoute',

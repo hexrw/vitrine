@@ -37,6 +37,8 @@ import { EmptyState } from '@/features/conversation/empty-state';
 import { JumpToEnd, useFollowEnd } from '@/features/conversation/follow-end';
 import { loadDraft, PromptBox } from '@/features/conversation/prompt-box';
 import { useOfferActions } from '@/features/palette/page-actions';
+import { macOnlyHere, onlyOnMac } from '@/features/remote/caller';
+import { OnMac } from '@/features/remote/on-mac';
 import { useNow } from '@/hooks/use-now';
 import { MASTER } from '@/lib/glossary';
 import { CHECKIN_TEXT, MASTER_TEXT, MEMORY_TEXT } from '@/lib/glossary-master';
@@ -145,6 +147,7 @@ export function MasterPage(): ReactNode {
   // The menu's switch and the palette's entry, through the one function Settings uses too: on asks
   // first, once in this browser session.
   const rightAwaySwitch = useRightAwaySwitch();
+  const rightAwayWhy = macOnlyHere('masterConfirm') ? onlyOnMac() : null;
   const setRightAway = (on: boolean) =>
     rightAwaySwitch.turn(on, () =>
       patchSettings.mutate(
@@ -179,7 +182,7 @@ export function MasterPage(): ReactNode {
         id: 'master-right-away',
         label: MASTER_TEXT.rightAway,
         hint: null,
-        disabled: null,
+        disabled: rightAwayWhy,
         checked: rightAway,
         note: MASTER_TEXT.rightAwayHint,
         run: () => setRightAway(!rightAway),
@@ -230,7 +233,8 @@ export function MasterPage(): ReactNode {
               </DropdownMenuItem>
               <DropdownMenuCheckboxItem
                 checked={rightAway}
-                title={MASTER_TEXT.rightAwayHint}
+                disabled={rightAwayWhy !== null}
+                title={rightAwayWhy ?? MASTER_TEXT.rightAwayHint}
                 onCheckedChange={(on) => setRightAway(on === true)}
               >
                 {MASTER_TEXT.rightAway}
@@ -269,16 +273,18 @@ export function MasterPage(): ReactNode {
               >
                 {checkIns}
               </p>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7"
-                title={CHECKIN_TEXT.nowHint}
-                disabled={Boolean(answering)}
-                onClick={checkInNow}
-              >
-                {CHECKIN_TEXT.now}
-              </Button>
+              <OnMac>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7"
+                  title={CHECKIN_TEXT.nowHint}
+                  disabled={Boolean(answering)}
+                  onClick={checkInNow}
+                >
+                  {CHECKIN_TEXT.now}
+                </Button>
+              </OnMac>
             </div>
           )}
         </header>

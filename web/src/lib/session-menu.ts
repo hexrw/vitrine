@@ -6,7 +6,7 @@
 import { compactBlock } from '@shared/compact-now';
 import type { HostedSession, Session, SessionDefaultView } from '@shared/types';
 import { isHttpUrl } from './files';
-import { REMOVE_FOR_GOOD } from './glossary';
+import { ONLY_ON_MAC, REMOVE_FOR_GOOD } from './glossary';
 import { PANEL } from './glossary-activity';
 import { BOX, CHAT } from './glossary-chat';
 import { ROW_MENU } from './glossary-menus';
@@ -249,7 +249,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           group: 'state',
           checked: s.keepAwake === true,
         },
-    archived ? null : autoAcceptEntry(s),
+    archived ? null : autoAcceptEntry(s, ctx.away === true),
     // Through the Agent SDK: its permission mode and its model, as its header's menus.
     ...(archived
       ? []
@@ -466,13 +466,19 @@ function viewEntry(shown: SessionDefaultView, why: string | null): MenuEntry<Ses
  * The session's own switch, "Accept prompts by itself" (Settings, Permission prompts): absent
  * from a server that does not send it; while the setting accepts nothing, not a switch but the
  * way to that setting, saying so (a switch would be kept and do nothing); ticked and disabled when
- * the setting covers every session without the switch.
+ * the setting covers every session without the switch. A paired device cannot turn it (`away`).
  */
-function autoAcceptEntry(s: HostedSession): MenuEntry<SessionAction> | null {
+function autoAcceptEntry(s: HostedSession, away: boolean): MenuEntry<SessionAction> | null {
   const auto = s.autoAccept;
   if (!auto) return null;
   if (auto.kinds === 'nothing') {
-    return { id: 'autoAccept', label: AUTO.switchLabel, group: 'state', note: AUTO.switchOff };
+    return {
+      id: 'autoAccept',
+      label: AUTO.switchLabel,
+      group: 'state',
+      note: AUTO.switchOff,
+      disabled: away ? ONLY_ON_MAC : null,
+    };
   }
   const all = auto.scope !== 'switched';
   return {
@@ -480,7 +486,7 @@ function autoAcceptEntry(s: HostedSession): MenuEntry<SessionAction> | null {
     label: AUTO.switchLabel,
     group: 'state',
     checked: all || auto.switch,
-    disabled: all ? AUTO.switchAll : null,
+    disabled: away ? ONLY_ON_MAC : all ? AUTO.switchAll : null,
   };
 }
 
