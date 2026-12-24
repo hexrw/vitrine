@@ -1,8 +1,9 @@
 // Branch: a session's conversation copied into a session of its own, which starts in the same
 // folder, as the same kind, with the same model and start options; the original is only read
-// (docs/sessions.md, "Branch"). One function for the route (POST /api/hosted-sessions/:id/branch)
-// and the command (`vitrine session branch`). Every refusal comes before the copy is made, so a
-// refused branch leaves nothing behind.
+// (docs/sessions.md, "Branch"). One function for the route (POST /api/hosted-sessions/:id/branch),
+// the command (`vitrine session branch`) and a session's own wake-up in a branch (`vitrine wake
+// --as branch`, src/server/scheduler.ts). Every refusal comes before the copy is made, so a refused
+// branch leaves nothing behind.
 import { realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import {
@@ -64,6 +65,8 @@ export interface BranchAsked {
   at?: string | null;
   name?: string | null;
   prompt?: string | null;
+  /** The wake-up it is made for (its schedule entry's id); absent: the owner asked for it. */
+  wake?: string | null;
 }
 
 export interface BranchDeps {
@@ -139,7 +142,8 @@ export async function parentOf(db: Db, ref: string, socket: string | undefined):
       backing: row.backing === 'chat' ? 'chat' : 'terminal',
       options: hostedStartOptions(row),
       model: now.sdk?.model ?? null,
-      working: now.state === 'running' && inTurn(now.status),
+      // One that sleeps here may be open in another terminal, in the middle of a turn there.
+      working: inTurn(now.state === 'running' ? now.status : statusOf(live.get(claudeId))),
     };
   }
   const known = getSession(db, ref.trim());
@@ -244,7 +248,9 @@ export async function branchSession(
     parentId: parent.claudeId,
     atUuid: at,
     learned: 'vitrine',
-    madeBy: 'owner',
+    kind: asked.wake ? 'wake' : 'branch',
+    madeBy: asked.wake ? 'wake' : 'owner',
+    madeByRef: asked.wake ?? null,
   });
   try {
     // The SDK writes the copy beside the original.
