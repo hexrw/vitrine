@@ -1,9 +1,10 @@
 // One trace of a connection for both guards (peerTracer, src/core/vault/caller.ts): the account's
-// answer and the session's from one run of lsof, one limit for all of it, and no run for a while
-// after one that went over. lsof and the walk are stand-ins that count; the real ones are in
+// answer and the session's from one run of lsof, one limit for all of it, and no run for a read
+// for a while after one that went over. lsof and the walk are stand-ins that count; the real ones are in
 // account.test.ts and vault-caller.test.ts.
 import { describe, expect, test } from 'bun:test';
 import {
+  ofRead,
   type PeerAddress,
   type ProcessSession,
   peerTracer,
@@ -12,6 +13,7 @@ import {
   type TraceParts,
 } from '../src/core/vault/caller.ts';
 import { peerAddress } from '../src/server/gate.ts';
+import { rememberPeers } from '../src/server/peers.ts';
 
 const ME = process.geteuid?.() ?? 0;
 const SERVER = `p900\nu${ME}\nf12\nn127.0.0.1:4747->127.0.0.1:50150\n`;
@@ -159,26 +161,87 @@ describe('the limit is the whole trace’s', () => {
 });
 
 describe('after a trace that ran over', () => {
-  test('nothing is started for a while, then it is tried again', async () => {
-    let now = 1_000_000;
+  /** A tracer whose lsof hung once, at 1,000,000, and answers from then on. */
+  const afterOver = async () => {
+    const at = { now: 1_000_000 };
     let hangs = true;
-    const { tracer, ran } = tracing({
+    const made = tracing({
       limitMs: 20,
-      now: () => now,
+      now: () => at.now,
       list: async () => (hangs ? never() : CLIENT + SERVER),
     });
-    expect(await tracer.of(peer()).account()).toBe('unknown');
-    expect(ran.list).toBe(1);
+    expect(await made.tracer.of(peer()).account()).toBe('unknown');
+    expect(made.ran.list).toBe(1);
     hangs = false;
-    now += TRACE_REST_MS - 1;
-    expect(await tracer.of(peer()).account()).toBe('unknown');
-    expect(await tracer.of(peer()).session()).toBeNull();
+    return { ...made, at };
+  };
+
+  test('nothing is started for a read for a while, then it is tried again', async () => {
+    const { tracer, ran, at } = await afterOver();
+    at.now += TRACE_REST_MS - 1;
+    const read = ofRead(peer());
+    expect(await tracer.of(read).account()).toBe('unknown');
+    expect(await tracer.of(read).session()).toBeNull();
     expect(ran).toEqual({ list: 1, above: 0 });
-    now += 1;
-    const asked = peer();
-    expect(await tracer.of(asked).account()).toBe('this');
-    expect(await tracer.of(asked).session()).toEqual(SESSION);
+    at.now += 1;
+    const next = ofRead(peer());
+    expect(await tracer.of(next).account()).toBe('this');
+    expect(await tracer.of(next).session()).toEqual(SESSION);
     expect(ran).toEqual({ list: 2, above: 1 });
+  });
+
+  test('a write right after it is traced, beside a read that is not', async () => {
+    const { tracer, ran } = await afterOver();
+    const [read, write] = await Promise.all([
+      tracer.of(ofRead(peer())).session(),
+      tracer.of(peer()).session(),
+    ]);
+    expect([read, write]).toEqual([null, SESSION]);
+    expect(ran).toEqual({ list: 2, above: 1 });
+  });
+
+  test('a write waits for a tool that hangs each time, one limit', async () => {
+    const { tracer, ran } = tracing({ limitMs: 60, list: never });
+    for (const runs of [1, 2]) {
+      const from = performance.now();
+      const write = peer();
+      expect(await tracer.of(write).account()).toBe('unknown');
+      expect(await tracer.of(write).session()).toBeNull();
+      expect(performance.now() - from).toBeGreaterThan(50);
+      expect(ran.list).toBe(runs);
+    }
+  });
+
+  test('by the request: a read may rest, a write and a WebSocket’s upgrade never do', async () => {
+    const { tracer, ran } = await afterOver();
+    const server = { port: 4747, requestIP: () => ({ address: '127.0.0.1', port: 50150 }) };
+    const asked = async (init: RequestInit) => {
+      const end = peerAddress(new Request('http://localhost:4747/api/backup', init), server);
+      if (!end) throw new Error('no far end');
+      const before = ran.list;
+      await tracer.of(end).account();
+      return ran.list - before;
+    };
+    for (const method of ['GET', 'HEAD', 'OPTIONS']) expect(await asked({ method })).toBe(0);
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'])
+      expect(await asked({ method })).toBe(1);
+    expect(await asked({ headers: { Upgrade: 'websocket' } })).toBe(1);
+  });
+
+  test('what was cut short is not kept for the connection; what was found is', async () => {
+    const { tracer, ran, at } = await afterOver();
+    const remembered = rememberPeers(
+      (end) => tracer.of(end).account(),
+      (account) => account !== 'other',
+      () => at.now,
+      (end) => tracer.of(end).cutShort(),
+    );
+    expect(await remembered(ofRead(peer()))).toBe('unknown');
+    expect(ran.list).toBe(1);
+    expect(await remembered(peer())).toBe('this');
+    expect(ran.list).toBe(2);
+    expect(await remembered(peer())).toBe('this');
+    expect(ran.list).toBe(2);
   });
 
   test('a server that was busy itself is no such case: the next one is traced', async () => {
@@ -189,14 +252,14 @@ describe('after a trace that ran over', () => {
     while (performance.now() < until) {}
     expect(await account).toBe('unknown');
     expect(tracer.overAt()).toBeNull();
-    expect(await tracer.of(peer()).account()).toBe('unknown');
+    expect(await tracer.of(ofRead(peer())).account()).toBe('unknown');
     expect(ran.list).toBe(2);
   });
 
   test('a tool that fails at once is no such case: it is asked each time', async () => {
     const { tracer, ran } = tracing({ list: async () => null });
-    expect(await tracer.of(peer()).account()).toBe('unknown');
-    expect(await tracer.of(peer()).session()).toBeNull();
+    expect(await tracer.of(ofRead(peer())).account()).toBe('unknown');
+    expect(await tracer.of(ofRead(peer())).session()).toBeNull();
     const throws = tracing({
       list: async () => {
         throw new Error('no such program');

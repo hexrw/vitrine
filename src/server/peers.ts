@@ -1,7 +1,7 @@
 // What the guards that trace a request to its process share (account.ts, owner-only.ts and
 // remote/own-page.ts): whether the caller is still there to be looked at, and how long what was
 // found of a connection is kept.
-import type { PeerAddress } from '../core/vault/caller.ts';
+import { type PeerAddress, traceCutShort } from '../core/vault/caller.ts';
 
 /** What a guarded request is told whose caller hung up before it was looked at. */
 export const CALLER_GONE =
@@ -34,11 +34,15 @@ export async function hungUp(req: Request): Promise<boolean> {
 export const KNOWN_MS = 10_000;
 const KNOWN_MAX = 200;
 
-/** `find`, whose answer about a connection is kept for a while where `keeps` says so. */
+/**
+ * `find`, whose answer about a connection is kept for a while where `keeps` says so. Never one
+ * whose trace was cut short: the next write over the connection is traced.
+ */
 export function rememberPeers<T>(
   find: (peer: PeerAddress) => Promise<T>,
   keeps: (answer: T) => boolean,
   now: () => number = Date.now,
+  cutShort: (peer: PeerAddress) => boolean = traceCutShort,
 ): (peer: PeerAddress) => Promise<T> {
   const known = new Map<string, { at: number; answer: T }>();
   return async (peer) => {
@@ -48,7 +52,7 @@ export function rememberPeers<T>(
     if (kept && now() - kept.at < KNOWN_MS) return kept.answer;
     const answer = await find(peer);
     known.delete(key);
-    if (keeps(answer)) {
+    if (keeps(answer) && !cutShort(peer)) {
       known.set(key, { at: now(), answer });
       // The oldest is first: a Map keeps the order its keys were set in.
       const oldest = known.keys().next();

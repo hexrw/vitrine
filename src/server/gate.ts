@@ -46,7 +46,7 @@
 // the log; every refusal is counted by name for `vitrine doctor` (GET /api/gate).
 import type { Context } from 'hono';
 import { type HostHeader, parseHost } from '../core/host-names.ts';
-import { type PeerAddress, TRACE_MS, TRACE_REST_MS } from '../core/vault/caller.ts';
+import { ofRead, type PeerAddress, TRACE_MS, TRACE_REST_MS } from '../core/vault/caller.ts';
 import { sameToken } from '../daemon/paths.ts';
 import type { GateCheckName, GateRefusedName, GateResponse } from '../shared/types.ts';
 import { macOnlyRoute, pathForms } from './mac-only.ts';
@@ -449,7 +449,7 @@ const farEnds = new WeakMap<Request, PeerAddress>();
 /**
  * The connection's two ends, to find the process behind it; null when not known, or closed. The
  * same object for a request each time, so that every guard it meets shares one trace of it
- * (peerTracer, src/core/vault/caller.ts).
+ * (peerTracer, src/core/vault/caller.ts); one that only reads, and opens no WebSocket, is marked so.
  */
 export function peerAddress(req: Request, server: TakenBy | undefined): PeerAddress | null {
   try {
@@ -460,7 +460,8 @@ export function peerAddress(req: Request, server: TakenBy | undefined): PeerAddr
     if (known) return known;
     const end: PeerAddress = { address: ip.address, port: ip.port, serverPort: server?.port };
     farEnds.set(req, end);
-    return end;
+    const reads = READS.has(req.method.toUpperCase()) && !req.headers.has('upgrade');
+    return reads ? ofRead(end) : end;
   } catch {
     return null;
   }
