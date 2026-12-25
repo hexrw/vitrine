@@ -85,13 +85,13 @@ describe('a caller that ends before its parents are read', () => {
 
   test('is gone, not outside any session', async () => {
     const none = async () => null;
-    expect(await sessionOfCaller(500, none, () => true)).toBe('gone');
-    expect(await sessionOfCaller(500, none, () => false)).toBeNull();
+    expect(await sessionOfCaller(500, none, () => false)).toBe('gone');
+    expect(await sessionOfCaller(500, none, () => true)).toBeNull();
     expect(
       await sessionOfCaller(
         500,
         async () => SESSION,
-        () => true,
+        () => false,
       ),
     ).toEqual(SESSION);
   });

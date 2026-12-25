@@ -9,7 +9,7 @@
 import { readFile } from 'node:fs/promises';
 import { type LiveRecord, type ParentOf, parentPid } from '../hosted.ts';
 import { runCommand, systemCommand } from '../run.ts';
-import { readLive } from '../sessions.ts';
+import { pidAlive, readLive } from '../sessions.ts';
 
 /** The far end of a connection, as the server saw it. */
 export interface PeerAddress {
@@ -225,23 +225,13 @@ export async function sessionAbove(
   return null;
 }
 
-/** Whether a process is over; false when that cannot be told. */
-function hasEnded(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ESRCH';
-  }
-}
-
 /** The session above a caller; `gone` when the caller ended first, so its parents cannot be read. */
 export async function sessionOfCaller(
   pid: number,
   above: (pid: number) => Promise<ProcessSession | null> = sessionAbove,
-  ended: (pid: number) => boolean = hasEnded,
+  alive: (pid: number) => boolean = pidAlive,
 ): Promise<ProcessSession | 'gone' | null> {
-  return (await above(pid)) ?? (ended(pid) ? 'gone' : null);
+  return (await above(pid)) ?? (alive(pid) ? null : 'gone');
 }
 
 /** The session behind a connection: its process, then the walk; null when either finds nothing. */
