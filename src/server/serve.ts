@@ -230,6 +230,9 @@ export function watchChanges({
   };
 }
 
+/** How long a stop waits for the connections it ends. */
+const STOP_MS = 500;
+
 export interface ServeOptions {
   host?: string;
   port?: number;
@@ -820,7 +823,9 @@ export function serve({
       indexer.stop();
       sync.stop();
       hub.close();
-      await server.stop(true);
+      // The port closes at once. Bun 1.3.14 goes on counting each WebSocket the server closed itself
+      // (terminals.close, above), and then this promise never resolves: waited for a moment only.
+      await Promise.race([server.stop(true), Bun.sleep(STOP_MS)]);
       db.sqlite.close();
     },
   };
