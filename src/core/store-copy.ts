@@ -55,8 +55,12 @@ function writeCopy(sqlite: Database, dir: string, name: string): void {
     vacuumInto({ sqlite }, part);
     renameSync(part, join(dir, name));
   } catch (error) {
-    rmSync(part, { force: true });
-    rmSync(`${part}-journal`, { force: true });
+    try {
+      rmSync(part, { force: true });
+      rmSync(`${part}-journal`, { force: true });
+    } catch {
+      // Nothing to remove where nothing could be written: the first error says why.
+    }
     const why = error instanceof Error ? error.message : String(error);
     throw new Error(`the database could not be copied to ${dir} before the update: ${why}`);
   }
