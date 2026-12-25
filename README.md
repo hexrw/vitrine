@@ -4,13 +4,13 @@ Vitrine is a local web page for your Claude Code sessions. It shows what each se
 
 - It is for one person, on their own Mac or Linux machine, with their own Claude Code.
 - Installing adds a command, skills, instructions, hooks, allow rules, a tool and two background services. The install shows the list and asks first: [What it changes on your machine](#what-it-changes-on-your-machine).
-- It uses a little of your Claude plan: a small model reads the first prompts of each new session, and you can turn that off.
+- It uses a little of your Claude plan: a small model reads the first prompts of each new session. Everything that runs without being asked, with its cap: [What runs by itself](#what-runs-by-itself).
 - The page has no password, so it is not safe yet on a computer you share: [Read this before you install](#read-this-before-you-install).
 
 ## Read this before you install
 
 - Vitrine runs on your computer, under your user account, for you alone.
-- It adds instructions, skills, hooks, allow rules and a tool to Claude Code. Every Claude Code session you run on this computer reads the instructions, also the ones you start outside Vitrine.
+- It adds instructions, skills, hooks, allow rules and a tool to Claude Code. Every Claude Code session you run on this computer reads the instructions, also the ones you start outside Vitrine, so each one uses slightly more of your plan.
 - It keeps a local copy of what your sessions did, in `data/` in this folder. That includes any secret that was shown on their screens.
 - The page has no password. Anyone who can use your user account can read it and type into your sessions, and typing into a session runs commands as you.
 - Another user account on the same computer is not kept out today. It can open the page's address too, read what the page shows and type into your sessions. Install Vitrine only on a computer that you alone use.
@@ -113,6 +113,32 @@ Allow rules in `permissions.allow`, so a session does these without a permission
 | `mcp__vitrine__app_read_*` | Call a reading tool of an app you connected through Composio, each call recorded without its arguments or its result; only while Composio is on (Settings, Composio), and switching it off takes the rule out ([docs/composio.md](docs/composio.md)) |
 
 `vitrine hooks` shows what is installed, `vitrine hooks install --plan` what an install would change, and `vitrine hooks install|uninstall` changes it by hand.
+
+### What runs by itself
+
+What Vitrine runs on your Claude plan, through your own `claude` login. Every setting is on the Settings page, in the group in brackets. Dollar caps are at API list prices; on a plan these runs count against the plan's limits, so there a dollar cap is only a guide.
+
+| What | Setting and default | Runs without being asked | Cap |
+|---|---|---|---|
+| Picks a new session's task type from its first prompts, with Haiku | **Task-type classifier** (Sessions): on | Yes | Three runs a session |
+| The helper, a chat on every page | **Helper** (Helper): on, with Haiku | No, only when you write to it | **Daily limit**: $1 |
+| The master agent, a chat about all your sessions | **Master** (Master): on, with Sonnet. **Master acts**: When spoken to. **Check-ins**: off | Only a few notes from a conversation when you start a new one (about $0.001) | **Master daily limit**: $3 |
+| Carries on a session that the computer's sleep stopped in the middle of an answer | **Carry on after the Mac slept** (Scheduling): Only while the cache is still valid | Yes, one prompt | **Spend per wake-up**: $5 |
+| Wake-ups: a session asks to be woken later and goes on then | **Let Vitrine wake and start sessions by itself** (Scheduling): on | Yes, when a session has set one. It needs no permission prompt for that | 5 in a row, 12 a session a day, 40 a day in all; $5 each, $25 a day |
+| Routines: sessions on a schedule | The same setting: on | Only routines you added or accepted; a new install has none | 30 runs a day, 60 minutes and $5 a run, the same $25 a day |
+| Reviews the improvements that sessions suggest | **Review suggestions** (Improvements): off, with Opus | Only once you turn it on | $1.50 a batch, 4 batches and $5 a week |
+| Reads how much of your plan is used | **Read plan limits** (Usage): on. **Refresh plan limits by themselves**: off | Only along with a run above. The refresh asks every 10 minutes while a page is open | Sends Claude nothing to answer |
+
+Vitrine itself contacts only these hosts:
+
+| Host | When |
+|---|---|
+| `esm.sh` | The first time an icon set is needed. The request names the set and nothing else. **Fetch icons** (Settings, Sessions) turns it off |
+| GitHub, GitLab | To read titles and states of the pull requests and issues your sessions name, while a page is open. It uses the login that `gh` or `glab` already keeps on this computer, or a token you add. New session also lists, searches and clones your repositories, and fetches a branch from the project's own git remote |
+| Jira | Only once you add a site |
+| Composio, your mail server, your Vaultwarden server | Only once you turn the feature on and add a login |
+
+Claude Code makes its own connections, for its sessions and for the runs in the first table. The install downloads Vitrine's packages, and `vitrine setup-browser` downloads Chromium.
 
 ### Update
 
