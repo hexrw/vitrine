@@ -4039,7 +4039,7 @@ export interface DataQueryResponse {
 //                         the server started, by the Host or Origin they gave; `vitrine doctor`
 //                         says it in one line. Its `load`: the slow requests, loop lags and slow
 //                         periodic tasks of the last hour (src/server/load-log.ts), another line.
-//                         Its `traceOverAt`: when a trace last ran over, the line about lsof
+//                         Its `traceOverAt`: when a trace last ran over, on its line "callers"
 
 /**
  * The gate's checks that refuse, by the reason code its log and count name (src/server/gate.ts,

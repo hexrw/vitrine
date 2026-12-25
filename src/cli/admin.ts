@@ -52,7 +52,7 @@ import { reindex, sessionItems } from '../core/store.ts';
 import { copyBeforeUpdate, copyLine } from '../core/store-copy.ts';
 import { storeDoctor } from '../core/store-doctor.ts';
 import { hostLine, ProviderSync } from '../core/sync.ts';
-import { lsofInstalled } from '../core/vault/caller.ts';
+import { traceWay } from '../core/vault/caller.ts';
 import { hello } from '../daemon/client.ts';
 import { socketPath } from '../daemon/paths.ts';
 import { PROTOCOL } from '../daemon/protocol.ts';
@@ -67,7 +67,7 @@ import {
 } from '../hooks/instructions.ts';
 import { questionToolLine, readMcpEntry } from '../hooks/question-tool.ts';
 import { installedHooks, preToolSees } from '../hooks/settings.ts';
-import { refusalSummary, traceSummary } from '../server/gate.ts';
+import { callersLine, refusalSummary, traceSummary } from '../server/gate.ts';
 import { planLimitsLines } from '../server/limits.ts';
 import { busiestLines, loadSummary, partsLines } from '../server/load-log.ts';
 import type { GateResponse, KeepAwakeResponse } from '../shared/types.ts';
@@ -348,12 +348,6 @@ function instructionsLine(wanted: BlockForm): string {
   }
 }
 
-/** What Vitrine cannot tell without lsof (src/core/vault/caller.ts); Linux names an account itself. */
-const noLsofLine = (): string =>
-  process.platform === 'linux'
-    ? "NOT installed: a Claude Code session's request passes for yours (install the lsof package)"
-    : "NOT found: another account's request, or a Claude Code session's, passes for yours";
-
 /**
  * What the server's gate refused since it started, and for which names (src/server/gate.ts); and
  * what kept it busy in the last hour and since it started (src/server/load-log.ts), from the same
@@ -542,8 +536,7 @@ async function doctor(input: Input): Promise<void> {
   hostNameLines().forEach((text, i) => {
     line(i === 0 ? 'host names' : '', text);
   });
-  if (!lsofInstalled()) line('lsof', noLsofLine());
-  else if (slowTrace) line('lsof', slowTrace);
+  line('callers', callersLine(traceWay(), slowTrace));
   line(
     'web ui',
     existsSync(join(webDir(), 'index.html'))
