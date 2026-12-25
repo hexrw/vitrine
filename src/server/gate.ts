@@ -10,6 +10,8 @@
 //             own, or a listen address beyond loopback (README, "Running it elsewhere"). The
 //             routes keep their rules from before the gate for it: the board access token opens
 //             the bridge, settings writes and the store; the routes that need this machine refuse.
+//             Another account of this machine too (src/server/account.ts), let in as local and
+//             then found by its process: asOtherAccount.
 //
 // or refused, by the first check that refuses, with a status and one plain line that says no more
 // than the status. The checks, in order (docs/architecture.md, "How a request is checked"):
@@ -87,7 +89,8 @@ export type Caller =
   | { kind: 'local' }
   | { kind: 'device'; device: string }
   | { kind: 'unpaired' }
-  | { kind: 'outside' };
+  /** `otherAccount`: from this machine, by a process of another account. */
+  | { kind: 'outside'; otherAccount?: true };
 
 export interface Refusal {
   status: 400 | 401 | 403 | 421;
@@ -404,6 +407,19 @@ export function gate(
 export function verdictOf(req: Request, peer: () => string | null): Caller {
   return admitted.get(req) ?? (isDirect(req.headers, peer()) ? LOCAL : OUTSIDE);
 }
+
+/** A request the gate let in as local, found to be another account's: from outside from here on. */
+export function asOtherAccount(req: Request): void {
+  admitted.set(req, { kind: 'outside', otherAccount: true });
+}
+
+/** What another account of this machine is told where an outside caller is refused. */
+export const OTHER_ACCOUNT =
+  'This page is for the account that runs Vitrine on this computer; another account asked.';
+
+/** Why a route refuses this caller: the route's own words, or OTHER_ACCOUNT. */
+export const refusalFor = (caller: Caller, words: string): string =>
+  caller.kind === 'outside' && caller.otherAccount ? OTHER_ACCOUNT : words;
 
 /** The peer's address, from the Bun server the app is fetched with (`app.fetch(req, server)`). */
 export function peerOf(c: Context): string | null {

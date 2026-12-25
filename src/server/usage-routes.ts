@@ -17,7 +17,7 @@ import type {
   SessionSpendResponse,
   UsageHistoryResponse,
 } from '../shared/types.ts';
-import { callerOf } from './gate.ts';
+import { callerOf, refusalFor } from './gate.ts';
 import type { PlanLimitsService } from './limits.ts';
 
 /** The longest range a page may ask for. */
@@ -80,7 +80,9 @@ export function usageRoutes(
   // The owner's Forget on an account that is not the active one: its reading goes. From this
   // machine only.
   app.post('/api/usage/limits/forget', async (c) => {
-    if (callerOf(c).kind !== 'local') return c.json({ error: 'only from this machine' }, 403);
+    const caller = callerOf(c);
+    if (caller.kind !== 'local')
+      return c.json({ error: refusalFor(caller, 'only from this machine') }, 403);
     const limits = options.limits;
     if (!limits) return c.json({ error: 'no such account' }, 404);
     const body: unknown = await c.req.json().catch(() => null);

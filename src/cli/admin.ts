@@ -48,6 +48,7 @@ import { readConfig } from '../core/slot-config.ts';
 import { reindex, sessionItems } from '../core/store.ts';
 import { storeDoctor } from '../core/store-doctor.ts';
 import { hostLine, ProviderSync } from '../core/sync.ts';
+import { lsofInstalled } from '../core/vault/caller.ts';
 import { hello } from '../daemon/client.ts';
 import { socketPath } from '../daemon/paths.ts';
 import { PROTOCOL } from '../daemon/protocol.ts';
@@ -312,6 +313,12 @@ function hostNameLines(): string[] {
   return lines;
 }
 
+/** What Vitrine cannot tell without lsof (src/core/vault/caller.ts); Linux names an account itself. */
+const noLsofLine = (): string =>
+  process.platform === 'linux'
+    ? "NOT installed: a Claude Code session's request passes for yours (install the lsof package)"
+    : "NOT found: another account's request, or a Claude Code session's, passes for yours";
+
 /**
  * What the server's gate refused since it started, and for which names (src/server/gate.ts); and
  * what kept it busy in the last hour and since it started (src/server/load-log.ts), from the same
@@ -486,6 +493,7 @@ async function doctor(input: Input): Promise<void> {
   hostNameLines().forEach((text, i) => {
     line(i === 0 ? 'host names' : '', text);
   });
+  if (!lsofInstalled()) line('lsof', noLsofLine());
   line(
     'web ui',
     existsSync(join(webDir(), 'index.html'))

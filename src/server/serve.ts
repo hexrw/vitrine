@@ -44,11 +44,12 @@ import { ProviderSync } from '../core/sync.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
 import { setPartSink, setTaskSink, timed } from '../core/timed.ts';
 import { sweepTodo } from '../core/todo.ts';
-import type { FindSession } from '../core/vault/caller.ts';
+import { accountBehind, type FindAccount, type FindSession } from '../core/vault/caller.ts';
 import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
+import { accountCheck, asksAccount } from './account.ts';
 import { AfterSleep } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
@@ -251,6 +252,8 @@ export interface ServeOptions {
   way?: WayIn;
   /** How the Claude Code session behind a connection is found; tests hand their own. */
   findSession?: FindSession;
+  /** How the account behind a connection is found; tests hand their own. */
+  findAccount?: FindAccount;
   /** Keep this Mac awake's hold, power source and working sessions (tests hand fakes). */
   awake?: Pick<MacAwakeOptions, 'hold' | 'power' | 'working'>;
 }
@@ -276,6 +279,7 @@ export function serve({
   gateSkip,
   way,
   findSession,
+  findAccount = accountBehind,
   awake: awakeOptions,
 }: ServeOptions = {}): Running {
   const db = open();
@@ -580,6 +584,8 @@ export function serve({
     }
   };
   const compress = compressor();
+  // Another account of this machine is no owner (src/server/account.ts).
+  const checkAccount = accountCheck({ find: findAccount, serverPort: () => server.port ?? port });
   const server: Bun.Server<BridgeSocket> = Bun.serve({
     hostname: host,
     port,
@@ -587,18 +593,25 @@ export function serve({
     fetch(req, srv) {
       // Every request meets the gate first, whatever it asks for (src/server/gate.ts); it keeps
       // who is asking for the routes behind it (callerOf).
-      const refused = gate(req, gateContext, srv.requestIP(req)?.address ?? null);
+      const peer = srv.requestIP(req);
+      const refused = gate(req, gateContext, peer?.address ?? null);
       if (refused) return refused;
-      const caller = verdictOf(req, () => null);
-      const answer = route(req, srv);
-      // A WebSocket upgrade answers nothing here; the bridge holds the socket (terminals.ts).
-      if (caller.kind === 'local' || answer === undefined) return answer;
-      // Beyond this machine what is sent is made smaller first, so that forDevice still holds the
-      // body that goes out.
-      const sent = compress(req, answer);
-      return caller.kind === 'device' ? forDevice(caller.device, req, sent) : sent;
+      if (peer && asksAccount(req, (path) => terminals.handles(path)))
+        return checkAccount(req, peer).then(() => answerTo(req, srv));
+      return answerTo(req, srv);
     },
   });
+  /** The answer to a request the gate let in, once it is known who asks. */
+  function answerTo(req: Request, srv: typeof server) {
+    const caller = verdictOf(req, () => null);
+    const answer = route(req, srv);
+    // A WebSocket upgrade answers nothing here; the bridge holds the socket (terminals.ts).
+    if (caller.kind === 'local' || answer === undefined) return answer;
+    // Beyond this machine what is sent is made smaller first, so that forDevice still holds the
+    // body that goes out.
+    const sent = compress(req, answer);
+    return caller.kind === 'device' ? forDevice(caller.device, req, sent) : sent;
+  }
   /** Where a request the gate let in goes. */
   function route(req: Request, srv: typeof server) {
     // The event stream is quiet between changes; keep Bun from closing it.

@@ -146,24 +146,32 @@ const OWNER_AREAS: readonly (readonly [prefix: string, why: string])[] = [
 export const KNOWN_MS = 60_000;
 const KNOWN_MAX = 200;
 
-/** `find`, not asked again for a while about a connection it found no session behind. */
-export function rememberOwners(find: FindSession, now: () => number = Date.now): FindSession {
-  const known = new Map<string, number>();
-  return async (peer: PeerAddress) => {
+/** `find`, whose answer about a connection is kept for a while where `keeps` says so. */
+export function rememberPeers<T>(
+  find: (peer: PeerAddress) => Promise<T>,
+  keeps: (answer: T) => boolean,
+  now: () => number = Date.now,
+): (peer: PeerAddress) => Promise<T> {
+  const known = new Map<string, { at: number; answer: T }>();
+  return async (peer) => {
     const key = `${peer.address} ${peer.port}`;
-    const at = known.get(key);
-    if (at !== undefined && now() - at < KNOWN_MS) return null;
-    const found = await find(peer);
+    const kept = known.get(key);
+    if (kept && now() - kept.at < KNOWN_MS) return kept.answer;
+    const answer = await find(peer);
     known.delete(key);
-    if (!found) {
-      known.set(key, now());
+    if (keeps(answer)) {
+      known.set(key, { at: now(), answer });
       // The oldest is first: a Map keeps the order its keys were set in.
       const oldest = known.keys().next();
       if (known.size > KNOWN_MAX && !oldest.done) known.delete(oldest.value);
     }
-    return found;
+    return answer;
   };
 }
+
+/** `find`, not asked again for a while about a connection it found no session behind. */
+export const rememberOwners = (find: FindSession, now: () => number = Date.now): FindSession =>
+  rememberPeers(find, (found) => found === null, now);
 
 const READS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 

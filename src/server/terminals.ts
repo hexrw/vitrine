@@ -139,6 +139,7 @@ import {
   callerOf,
   isLoopback,
   type RemoteSwitch,
+  refusalFor,
   sameOrigin,
   verdictOf,
 } from './gate.ts';
@@ -546,7 +547,12 @@ export class TerminalBridge {
       caller.kind === 'local' ||
       caller.kind === 'device' ||
       (caller.kind === 'outside' && boardTokenHeld(req, this.#boardToken()));
-    if (!allowed) return 'terminals open only from this machine, or with the board access token';
+    if (!allowed) {
+      return refusalFor(
+        caller,
+        'terminals open only from this machine, or with the board access token',
+      );
+    }
     if (url.pathname === `${HOSTED_PREFIX}/token`) return null;
     const token =
       req.headers.get('x-vitrine-token') ?? (websocket ? url.searchParams.get('token') : null);
