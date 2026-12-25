@@ -1587,7 +1587,12 @@ describe('the server', () => {
   });
 
   test('from outside, every route that is no read needs the board token', async () => {
-    const proxied = { Host: own, 'X-Forwarded-For': '203.0.113.9' };
+    // The bridge's own token too: without it the gate refuses its writes before anybody is asked.
+    const proxied = {
+      Host: own,
+      'X-Forwarded-For': '203.0.113.9',
+      'X-Vitrine-Token': terminalToken(),
+    };
     const words = JSON.stringify({ error: OUTSIDE_READS });
     const wrong: string[] = [];
     for (const { method, path } of inventory()) {
