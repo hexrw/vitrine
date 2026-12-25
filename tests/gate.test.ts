@@ -28,6 +28,7 @@ import {
   LINES_IN_ALL,
   LINES_PER_VALUE,
   ONLY_ON_MAC,
+  OUTSIDE_READS,
   RemoteSwitch,
   refusalSummary,
   traceSummary,
@@ -1027,6 +1028,8 @@ describe('the server with remote access on (test only)', () => {
       const text = await peek(res);
       const refused = res.status === 403 && text.endsWith(JSON.stringify({ error: ONLY_ON_MAC }));
       if (macOnlyRoute(method, path) !== refused) wrong.push(`${method} ${path} ${res.status}`);
+      // A device is no caller from outside: it needs no board token.
+      if (text.includes(OUTSIDE_READS)) wrong.push(`${method} ${path} as from outside`);
       for (const [name, value] of Object.entries(secrets)) {
         // The terminal token's own route hands it to a paired device's page, by design.
         if (name === 'terminal' && path === '/api/hosted-sessions/token' && !refused) continue;
@@ -1380,7 +1383,9 @@ describe('the server', () => {
     const cors: string[] = [];
     for (const { method, path } of inventory()) {
       const res = await send(method, path, { Host: own });
-      if (await fromGate(res)) stopped.push(`${method} ${path} ${res.status}`);
+      // Nor does this machine need the board token.
+      const asOutside = res.status === 403 && (await res.clone().text()).includes(OUTSIDE_READS);
+      if (asOutside || (await fromGate(res))) stopped.push(`${method} ${path} ${res.status}`);
       for (const header of res.headers.keys()) {
         if (header.startsWith('access-control-')) cors.push(`${method} ${path} ${header}`);
       }
@@ -1505,9 +1510,33 @@ describe('the server', () => {
       await local.body?.cancel();
       const away = await send(method, path, proxied);
       expect(`${path} ${away.status}`).toBe(`${path} 403`);
-      expect(((await away.json()) as { error: string }).error).toContain('only from this machine');
+      expect(((await away.json()) as { error: string }).error).toContain(
+        method === 'GET' ? 'only from this machine' : OUTSIDE_READS,
+      );
     }
   });
+
+  test('from outside, every route that is no read needs the board token', async () => {
+    const proxied = { Host: own, 'X-Forwarded-For': '203.0.113.9' };
+    const words = JSON.stringify({ error: OUTSIDE_READS });
+    const wrong: string[] = [];
+    for (const { method, path } of inventory()) {
+      if (isRead(method)) continue;
+      const answers = [
+        await send(method, path, proxied),
+        await send(method, path, { ...proxied, 'X-Vitrine-Board-Token': `${BOARD}x` }),
+        await send(method, path, { ...proxied, 'X-Vitrine-Board-Token': BOARD }),
+      ];
+      const said = await Promise.all(
+        answers.map(async (res) => res.status === 403 && (await res.text()) === words),
+      );
+      if (said.join() !== 'true,true,false') wrong.push(`${method} ${path} ${said}`);
+    }
+    expect(wrong).toEqual([]);
+    const read = await send('GET', '/api/sessions', proxied);
+    expect(read.status).toBe(200);
+    await read.body?.cancel();
+  }, 60_000);
 
   test('the vitrine command reaches the server; doctor names the extra host names', async () => {
     const cli = makeCli('vitrine-gate-cli-', 'gate-cli');

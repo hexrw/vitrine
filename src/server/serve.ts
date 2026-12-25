@@ -34,6 +34,7 @@ import { claudeDir, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { readPlugins } from '../core/plugins.ts';
 import { sweepReadMarks } from '../core/read-marks.ts';
 import { GitHubAccess, type GitHubAccessOptions } from '../core/repositories.ts';
+import { secret } from '../core/secrets.ts';
 import { liveSignature, readLive, syncLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { skillPlaces } from '../core/skills.ts';
@@ -65,6 +66,7 @@ import {
   type GateStep,
   gate,
   heldAnswer,
+  outsideRefusal,
   peerAddress,
   type RemoteOn,
   RemoteSwitch,
@@ -614,7 +616,8 @@ export function serve({
   /** The answer to a request the gate let in, once it is known who asks. */
   function answerTo(req: Request, srv: typeof server) {
     const caller = verdictOf(req, () => null);
-    const answer = route(req, srv);
+    // From outside, a write without the board access token goes no further, whatever its route.
+    const answer = outsideRefusal(req, () => secret('boardToken')) ?? route(req, srv);
     // A WebSocket upgrade answers nothing here; the bridge holds the socket (terminals.ts).
     if (caller.kind === 'local' || answer === undefined) return answer;
     // Beyond this machine what is sent is made smaller first, so that forDevice still holds the

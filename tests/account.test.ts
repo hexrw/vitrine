@@ -21,7 +21,7 @@ import {
   sessionByProcess,
 } from '../src/core/vault/caller.ts';
 import { accountCheck, asksAccount } from '../src/server/account.ts';
-import { gate, OTHER_ACCOUNT, verdictOf } from '../src/server/gate.ts';
+import { gate, OTHER_ACCOUNT, OUTSIDE_READS, verdictOf } from '../src/server/gate.ts';
 import { KNOWN_MS } from '../src/server/peers.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 
@@ -278,7 +278,8 @@ describe('the server, asked by each', () => {
       ...(method === 'GET' ? {} : { body: '{}' }),
     });
     const text = await res.text();
-    return { status: res.status, theirs: text.includes(OTHER_ACCOUNT), text };
+    const theirs = text.includes(OTHER_ACCOUNT) || text.includes(OUTSIDE_READS);
+    return { status: res.status, theirs, text };
   };
 
   beforeAll(async () => {
@@ -407,10 +408,13 @@ describe('the server, asked by each', () => {
     }
   });
 
-  test('a proxy that runs as another account still brings the board, and the bridge with the board token', async () => {
+  test('a proxy that runs as another account still brings the board to read, and its writes and the bridge with the board token', async () => {
     who = 'other';
     expect((await ask('GET', '/api/sessions')).status).toBe(200);
-    expect((await ask('POST', '/api/todo/close')).theirs).toBe(false);
+    const write = await ask('POST', '/api/todo/close');
+    expect({ status: write.status, theirs: write.theirs }).toEqual({ status: 403, theirs: true });
+    const sent = await ask('POST', '/api/todo/close', { 'X-Vitrine-Board-Token': BOARD });
+    expect(sent.theirs).toBe(false);
     const held = await ask('GET', '/api/hosted-sessions', { 'X-Vitrine-Board-Token': BOARD });
     expect(held.status).toBe(200);
   });
