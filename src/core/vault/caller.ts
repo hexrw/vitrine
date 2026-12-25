@@ -43,6 +43,8 @@ export type FindSession = (peer: PeerAddress) => Promise<ProcessSession | 'gone'
 export const TRACE_MS = 1500;
 /** After a trace that took longer, how long none is started: one wait for a broken lsof, not one a click. */
 export const TRACE_REST_MS = 30_000;
+/** A limit's timer that fires this much late was held up by the server's own work, not by lsof. */
+const HELD_MS = 250;
 
 const MAX_DEPTH = 16;
 /** lsof's own deadline; a trace stops it before. */
@@ -317,10 +319,12 @@ export function peerTracer({
     work: (signal: AbortSignal) => Promise<T>,
   ): Promise<T | null> => {
     const stop = new AbortController();
+    const due = performance.now() + ms;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<null>((resolve) => {
       timer = setTimeout(() => {
-        overAt = now();
+        // Held up here, lsof may have answered in time: this one is not told, the next one may be.
+        if (performance.now() - due < HELD_MS) overAt = now();
         resolve(null);
         stop.abort();
       }, ms);

@@ -181,6 +181,18 @@ describe('after a trace that ran over', () => {
     expect(ran).toEqual({ list: 2, above: 1 });
   });
 
+  test('a server that was busy itself is no such case: the next one is traced', async () => {
+    const { tracer, ran } = tracing({ limitMs: 20, list: never });
+    const account = tracer.of(peer()).account();
+    // Nothing else runs meanwhile, the limit's timer included.
+    const until = performance.now() + 400;
+    while (performance.now() < until) {}
+    expect(await account).toBe('unknown');
+    expect(tracer.overAt()).toBeNull();
+    expect(await tracer.of(peer()).account()).toBe('unknown');
+    expect(ran.list).toBe(2);
+  });
+
   test('a tool that fails at once is no such case: it is asked each time', async () => {
     const { tracer, ran } = tracing({ list: async () => null });
     expect(await tracer.of(peer()).account()).toBe('unknown');
