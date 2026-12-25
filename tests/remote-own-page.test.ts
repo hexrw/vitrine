@@ -73,24 +73,20 @@ describe('a request traced to its process', () => {
 });
 
 describe('the session above a process', () => {
-  const live = (more: Partial<LiveRecord> = {}): Map<string, LiveRecord> =>
-    new Map([
-      [
-        SESSION.sessionId,
-        {
-          sessionId: SESSION.sessionId,
-          pid: 300,
-          name: null,
-          cwd: '/work/shop',
-          status: 'idle',
-          waitingFor: null,
-          startedAt: 1_000_000,
-          updatedAt: 2_000_000,
-          statusAt: null,
-          ...more,
-        },
-      ],
-    ]);
+  const live = (more: Partial<LiveRecord> = {}): LiveRecord[] => [
+    {
+      sessionId: SESSION.sessionId,
+      pid: 300,
+      name: null,
+      cwd: '/work/shop',
+      status: 'idle',
+      waitingFor: null,
+      startedAt: 1_000_000,
+      updatedAt: 2_000_000,
+      statusAt: null,
+      ...more,
+    },
+  ];
   /** 500 was started by 400, 400 by 300, 300 by 1. */
   const parents: Record<number, number> = { 500: 400, 400: 300, 300: 1 };
   const parentOf = async (pid: number) => parents[pid] ?? null;

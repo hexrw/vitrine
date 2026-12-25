@@ -557,6 +557,16 @@ export function TodoPage() {
       return next;
     });
   const allChosen = items.length > 0 && chosen.length === items.length;
+  const expires = (
+    <>
+      {expiryDays
+        ? `An open item nobody changes for ${expiryDays} days expires.`
+        : 'An open item nobody changes for a while expires.'}{' '}
+      <Link to="/settings" search={{ group: 'retention' }} className="no-underline hover:underline">
+        Change how long
+      </Link>
+    </>
+  );
 
   return (
     <PageFrame
@@ -582,16 +592,7 @@ export function TodoPage() {
       <PageTitle>{TODO_PAGE}</PageTitle>
       <p className="mt-1 max-w-[70ch] text-muted-foreground">
         What sessions need you to do outside the chat, and the questions they asked.{' '}
-        {expiryDays
-          ? `An open item nobody changes for ${expiryDays} days expires.`
-          : 'An open item nobody changes for a while expires.'}{' '}
-        <Link
-          to="/settings"
-          search={{ group: 'retention' }}
-          className="no-underline hover:underline"
-        >
-          Change how long
-        </Link>
+        <span className="max-sm:hidden">{expires}</span>
       </p>
 
       {/* One row: open or closed, and the rest behind Filters, so the items come first. */}
@@ -822,6 +823,8 @@ export function TodoPage() {
           {SHOW_MORE_CLOSED(Math.min(left, CLOSED_STEP))}
         </Button>
       )}
+      {/* At a phone's width it stands here, so that the first item is in the first screen. */}
+      <p className="mt-4 text-muted-foreground sm:hidden">{expires}</p>
     </PageFrame>
   );
 }

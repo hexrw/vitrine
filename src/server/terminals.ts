@@ -136,6 +136,7 @@ import {
 import { internalError } from './errors.ts';
 import {
   boardTokenHeld,
+  type Caller,
   callerOf,
   isLoopback,
   type RemoteSwitch,
@@ -153,7 +154,8 @@ import { lifecycleRoutes } from './lifecycle.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
-import { ownerOnlyRoutes } from './owner-only.ts';
+import { guardRoutes, type OwnerGuard, ownerGuard } from './owner-only.ts';
+import { TERMINAL_PATH } from './owner-table.ts';
 import { type FitOwner, fitSizeAllowed, PhoneFits } from './phone-fit.ts';
 import type { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, REMOTE_PREFIX, remoteRoutes } from './remote/routes.ts';
@@ -173,8 +175,6 @@ import { vaultAgentRoutes } from './vault-agent-routes.ts';
 import { VAULT_PREFIX, vaultRoutes } from './vault-routes.ts';
 
 export const HOSTED_PREFIX = '/api/hosted-sessions';
-/** A hosted session's terminal: a WebSocket, upgraded in `fetch` rather than by a route. */
-const TERMINAL_PATH = `${HOSTED_PREFIX}/:id/terminal`;
 
 /** A browser's buffered bytes past which it gets no output until it drains. */
 const BROWSER_HIGH = 1024 * 1024;
@@ -356,9 +356,12 @@ export class TerminalBridge {
   readonly #github: GitHubAccess;
   readonly #vault: Vault;
   readonly #warden: Warden;
+  /** What only the owner does (owner-only.ts): asked before each route and each terminal. */
+  readonly #owners: OwnerGuard;
 
   constructor(options: TerminalBridgeOptions) {
     this.#options = options;
+    this.#owners = ownerGuard(options.vaultFindSession);
     this.#github = options.github ?? new GitHubAccess();
     // Locked until the owner unlocks it on its page; its record goes to the store.
     this.#vault =
@@ -454,7 +457,10 @@ export class TerminalBridge {
     );
   }
 
-  fetch(req: Request, server: Bun.Server<BridgeSocket>): Response | Promise<Response> | undefined {
+  fetch(
+    req: Request,
+    server: Bun.Server<BridgeSocket>,
+  ): Response | undefined | Promise<Response | undefined> {
     const url = new URL(req.url);
     const refused = this.#refuse(req, server, url);
     if (refused) return Response.json({ error: refused }, { status: 403, headers: NO_STORE });
@@ -464,45 +470,63 @@ export class TerminalBridge {
     if (url.pathname === HELPER_STREAM || url.pathname === MASTER_STREAM) server.timeout(req, 0);
     const terminal = /^\/api\/hosted-sessions\/([^/]+)\/terminal$/.exec(url.pathname);
     if (terminal?.[1]) {
-      if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
-        return Response.json({ error: 'expected a WebSocket' }, { status: 400, headers: NO_STORE });
-      }
-      let id: string;
-      try {
-        const row = findHosted(this.#options.db, decodeURIComponent(terminal[1]));
-        if (!hasTerminal(row)) {
-          return Response.json({ error: SDK_NO_TERMINAL }, { status: 409, headers: NO_STORE });
-        }
-        id = row.id;
-      } catch (error) {
-        return Response.json({ error: message(error) }, { status: 404, headers: NO_STORE });
-      }
-      const data: BridgeSocket = {
-        session: id,
-        cols: positive(url.searchParams.get('cols')),
-        rows: positive(url.searchParams.get('rows')),
-        wake: url.searchParams.get('wake') === '1',
-        conn: null,
-        early: [],
-        behind: false,
-        asked: false,
-      };
+      const named = terminal[1];
       const caller = verdictOf(req, () => server.requestIP(req)?.address ?? null);
-      if (caller.kind === 'device') {
-        data.device = caller.device;
-        // A paired device never sizes the Mac's terminal: it attaches without a size and its
-        // resizes are dropped (#forward), so the phone never shrinks the Mac's view.
-        data.cols = undefined;
-        data.rows = undefined;
-      }
-      if (server.upgrade(req, { data })) return undefined;
-      return Response.json(
-        { error: 'WebSocket upgrade failed' },
-        { status: 400, headers: NO_STORE },
+      const open = () => this.#openTerminal(req, server, url, named, caller);
+      // A paired device is no process here: its own rules hold it (mac-only.ts).
+      if (caller.kind === 'device') return open();
+      // The terminal is no route, so the guard before the routes never meets it. Asked as a GET
+      // whatever the method says: what would open is the same.
+      return this.#owners(req, server, { method: 'GET', path: TERMINAL_PATH }).then((refused) =>
+        refused
+          ? Response.json({ error: refused.error }, { status: refused.status, headers: NO_STORE })
+          : open(),
       );
     }
     // The server goes along as the app's env: the vault's routes check the peer's address.
     return this.#app.fetch(req, server);
+  }
+
+  /** The terminal's WebSocket, once it is known who asks; undefined when the socket is open. */
+  #openTerminal(
+    req: Request,
+    server: Bun.Server<BridgeSocket>,
+    url: URL,
+    named: string,
+    caller: Caller,
+  ): Response | undefined {
+    if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+      return Response.json({ error: 'expected a WebSocket' }, { status: 400, headers: NO_STORE });
+    }
+    let id: string;
+    try {
+      const row = findHosted(this.#options.db, decodeURIComponent(named));
+      if (!hasTerminal(row)) {
+        return Response.json({ error: SDK_NO_TERMINAL }, { status: 409, headers: NO_STORE });
+      }
+      id = row.id;
+    } catch (error) {
+      return Response.json({ error: message(error) }, { status: 404, headers: NO_STORE });
+    }
+    const data: BridgeSocket = {
+      session: id,
+      cols: positive(url.searchParams.get('cols')),
+      rows: positive(url.searchParams.get('rows')),
+      wake: url.searchParams.get('wake') === '1',
+      conn: null,
+      early: [],
+      behind: false,
+      asked: false,
+    };
+    if (caller.kind === 'device') {
+      data.device = caller.device;
+      // A paired device never sizes the Mac's terminal: it attaches without a size and its
+      // resizes are dropped (#forward), so the phone never shrinks the Mac's view.
+      data.cols = undefined;
+      data.rows = undefined;
+    }
+    if (server.upgrade(req, { data })) return undefined;
+    return Response.json({ error: 'WebSocket upgrade failed' }, { status: 400, headers: NO_STORE });
   }
 
   /** Closes every terminal WebSocket (the server is stopping). */
@@ -587,7 +611,7 @@ export class TerminalBridge {
       c.json({ token: this.#token() } satisfies HostedTokenResponse),
     );
     // Before every other route: what changes something here is the owner's, not a session's.
-    ownerOnlyRoutes(app, this.#options.vaultFindSession);
+    guardRoutes(app, this.#owners);
 
     // Every record goes out with what the board knows of it (src/core/hosted-rows.ts).
     const facts = (session: HostedSession) =>

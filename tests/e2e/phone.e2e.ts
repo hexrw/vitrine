@@ -1119,6 +1119,19 @@ async function drag(page: Page, row: Locator, dx: number, dy = 0, inset = 40) {
   await cdp.detach();
 }
 
+/**
+ * Taps the Undo of the toast that says `text`, once the toast stands still: it slides in for 0.4 s,
+ * and a finger put down meanwhile lifts beside the button, so the press is lost.
+ */
+async function undo(page: Page, text: string) {
+  const toast = page.locator('[data-sonner-toast]', { hasText: text });
+  await expect(toast).toHaveAttribute('data-mounted', 'true');
+  await toast.evaluate(async (el) => {
+    await Promise.allSettled(el.getAnimations().map((a) => a.finished));
+  });
+  await toast.getByRole('button', { name: 'Undo' }).tap();
+}
+
 test('a swipe to the left: the main action on To do, Dismiss in the Inbox, each with Undo; a short one and a scroll do nothing', async ({
   page,
 }) => {
@@ -1142,16 +1155,14 @@ test('a swipe to the left: the main action on To do, Dismiss in the Inbox, each 
     await expect(item).toBeVisible();
     await drag(page, item, -240);
     await expect(item).toHaveCount(0);
-    const done = page.locator('[data-sonner-toast]', { hasText: text });
-    await done.getByRole('button', { name: 'Undo' }).tap();
+    await undo(page, text);
     await expect(item).toBeVisible();
 
     await page.goto('/inbox');
     const note = page.locator('li[data-notification]').filter({ hasText: title });
     await drag(page, note, -240);
     await expect(note).toHaveCount(0);
-    const gone = page.locator('[data-sonner-toast]', { hasText: 'Dismissed' });
-    await gone.getByRole('button', { name: 'Undo' }).tap();
+    await undo(page, 'Dismissed');
     await expect(note).toBeVisible();
     // The row's menu is still its long press's and its "more" button's.
     await note.getByRole('button', { name: `${title}: more` }).tap();

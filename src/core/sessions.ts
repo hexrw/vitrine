@@ -183,23 +183,43 @@ export function readLive(): Map<string, LiveRecord> {
   return withFollowed(readLiveFiles());
 }
 
+/**
+ * The record of every process that runs a session here. Two may have one session open (resumed in
+ * a second terminal): `readLive` keeps the newest of them, and what the other one started would
+ * then look like no session's.
+ */
+export function liveProcesses(): LiveRecord[] {
+  const files = liveFiles();
+  const named = new Set(files.map((rec) => rec.sessionId));
+  const own = [...withFollowed(new Map()).values()].filter((rec) => !named.has(rec.sessionId));
+  return [...files, ...own];
+}
+
 function readLiveFiles(): Map<string, LiveRecord> {
   const live = new Map<string, LiveRecord>();
+  for (const rec of liveFiles()) {
+    const seen = live.get(rec.sessionId);
+    // A copy: the kept one is no caller's to change.
+    if (!seen || (rec.updatedAt ?? 0) > (seen.updatedAt ?? 0)) live.set(rec.sessionId, { ...rec });
+  }
+  return live;
+}
+
+/** The records of the live session files whose process runs. */
+function liveFiles(): LiveRecord[] {
   const dir = join(claudeDir(), 'sessions');
   let names: string[];
   try {
     names = readdirSync(dir).filter((n) => n.endsWith('.json'));
   } catch {
-    return live;
+    return [];
   }
   const paths = names.map((name) => join(dir, name));
   records.keepOnly(new Set(paths));
+  const live: LiveRecord[] = [];
   for (const path of paths) {
     const rec = records.get(path);
-    if (!rec || isVitrineFolder(rec.cwd) || !pidAlive(rec.pid)) continue;
-    const seen = live.get(rec.sessionId);
-    // A copy: the kept one is no caller's to change.
-    if (!seen || (rec.updatedAt ?? 0) > (seen.updatedAt ?? 0)) live.set(rec.sessionId, { ...rec });
+    if (rec && !isVitrineFolder(rec.cwd) && pidAlive(rec.pid)) live.push(rec);
   }
   return live;
 }

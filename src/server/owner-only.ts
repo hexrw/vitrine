@@ -16,14 +16,16 @@
 import type { Context, Hono } from 'hono';
 import { matchedRoutes } from 'hono/route';
 import { type FindSession, sessionByProcess } from '../core/vault/caller.ts';
-import { callerOf } from './gate.ts';
-import { sessionRefusal } from './owner-table.ts';
+import { peerAddress, type TakenBy, verdictOf } from './gate.ts';
+import { sessionRefusal, TERMINAL_PATH } from './owner-table.ts';
 import { CALLER_GONE, CALLER_GONE_STATUS, rememberPeers } from './peers.ts';
-import { tracedTo } from './remote/own-page.ts';
+import { tracedFrom } from './remote/own-page.ts';
 
 /**
  * Routes whose caller is looked at each time, whatever is known of its connection: they loosen a
- * check or clear what tells the owner of it, and no page asks for them each second.
+ * check or clear what tells the owner of it, and no page asks for them each second. A terminal too:
+ * a page opens its WebSocket over a connection of its own, so what is known of the port is of
+ * whoever had it before.
  */
 const EACH_TIME: ReadonlySet<string> = new Set([
   '/api/settings',
@@ -33,6 +35,7 @@ const EACH_TIME: ReadonlySet<string> = new Set([
   '/api/inbox/read',
   '/api/inbox/dismiss',
   '/api/inbox/restore',
+  TERMINAL_PATH,
 ]);
 
 /** `find`, not asked again for a while about a connection it found no session behind. */
@@ -43,22 +46,49 @@ export const rememberOwners = (find: FindSession, now: () => number = Date.now):
 const routeAsked = (c: Context, method: string): string =>
   matchedRoutes(c).find((route) => route.method === method)?.path ?? c.req.path;
 
+/** Why a request goes no further, and the status that says so. */
+export interface OwnerRefusal {
+  error: string;
+  status: 403 | typeof CALLER_GONE_STATUS;
+}
+
+/** Asks of a request, by the route it is for (its method and its path as registered). */
+export type OwnerGuard = (
+  req: Request,
+  server: TakenBy | undefined,
+  route: { method: string; path: string },
+) => Promise<OwnerRefusal | null>;
+
 /**
- * Put before every route of an app: a session's request ends here, before its route starts. The
- * table is asked first, so what a session may do, a read and a paired device cost no trace.
+ * The guard itself. The table is asked first, so what a session may do, a read and a paired device
+ * cost no trace.
  */
-export function ownerOnlyRoutes(app: Hono, findSession: FindSession = sessionByProcess): void {
+export function ownerGuard(findSession: FindSession = sessionByProcess): OwnerGuard {
   const remembered = rememberOwners(findSession);
+  return async (req, server, { method, path }) => {
+    const why = sessionRefusal(method, path);
+    if (why === null) return null;
+    const peer = peerAddress(req, server);
+    if (verdictOf(req, () => peer?.address ?? null).kind === 'device') return null;
+    const by = await tracedFrom(req, peer, EACH_TIME.has(path) ? findSession : remembered);
+    if (by === 'gone') return { error: CALLER_GONE, status: CALLER_GONE_STATUS };
+    return by === 'session' ? { error: why, status: 403 } : null;
+  };
+}
+
+/** Put before every route of an app: a session's request ends here, before its route starts. */
+export function guardRoutes(app: Hono, guard: OwnerGuard): void {
   app.use('*', async (c, next) => {
     // Hono answers a HEAD with the GET route.
     const method = c.req.method === 'HEAD' ? 'GET' : c.req.method;
-    const path = routeAsked(c, method);
-    const why = sessionRefusal(method, path);
-    if (why !== null && callerOf(c).kind !== 'device') {
-      const by = await tracedTo(c, EACH_TIME.has(path) ? findSession : remembered);
-      if (by === 'gone') return c.json({ error: CALLER_GONE }, CALLER_GONE_STATUS);
-      if (by === 'session') return c.json({ error: why }, 403);
-    }
+    const refused = await guard(c.req.raw, c.env as TakenBy | undefined, {
+      method,
+      path: routeAsked(c, method),
+    });
+    if (refused) return c.json({ error: refused.error }, refused.status);
     await next();
   });
 }
+
+export const ownerOnlyRoutes = (app: Hono, findSession?: FindSession): void =>
+  guardRoutes(app, ownerGuard(findSession));

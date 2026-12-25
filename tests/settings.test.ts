@@ -73,7 +73,7 @@ describe('the registry', () => {
   test('no setting’s text names a folder of one program in the home folder', () => {
     // ~/.claude is Claude Code's own, which every install has; any other is one person's setup.
     for (const s of SETTINGS) {
-      const texts = `${s.description} ${s.hint ?? ''}`;
+      const texts = `${s.description} ${s.type === 'text' ? s.hint : ''}`;
       expect(texts.match(/~\/\.(?!claude\b(?!-))[\w-]+/g) ?? []).toEqual([]);
     }
     expect(def('planLimitsAccountsFile').description).toContain('/Users/me/');

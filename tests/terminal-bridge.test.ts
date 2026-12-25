@@ -46,6 +46,8 @@ function serveBridge(host: string): Bun.Server<BridgeSocket> {
     db,
     host,
     boardToken: () => board,
+    // This process asks as the owner's page does; owner-only.test.ts asks as a session.
+    vaultFindSession: async () => null,
   });
   return Bun.serve({
     hostname: '127.0.0.1',
@@ -548,7 +550,13 @@ describe('the gate in front of the terminal WebSocket', () => {
 
   beforeAll(async () => {
     remote = new RemoteSwitch({ name: NAME, login: OWNER }, { keepOpen: skipped.includes('off') });
-    const bridge = new TerminalBridge({ db, host: '127.0.0.1', boardToken: () => board, remote });
+    const bridge = new TerminalBridge({
+      db,
+      host: '127.0.0.1',
+      boardToken: () => board,
+      remote,
+      vaultFindSession: async () => null,
+    });
     const STEPS = [
       'host',
       'funnel',
