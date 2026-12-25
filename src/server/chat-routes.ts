@@ -71,6 +71,7 @@ import {
 } from '../hooks/chat-hooks.ts';
 import { editSettingsFile, SettingsError } from '../hooks/settings.ts';
 import { HEARTBEAT_MS, heartbeat } from '../shared/heartbeat.ts';
+import { remoteAnswerRefusal } from '../shared/sdk-control.ts';
 import type {
   ChatAnswer,
   ChatAnswerResponse,
