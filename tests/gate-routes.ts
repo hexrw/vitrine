@@ -85,8 +85,6 @@ export const SESSION_READS: readonly string[] = [
   // The store itself, which a session of this account can open as a file too.
   '/api/backup',
   '/api/data/tables',
-  '/api/data/tables/:table/rows',
-  '/api/data/tables/:table/row',
   // Settings, skills, logins by name (never a token), remote access's state, the gate's counts.
   '/api/settings',
   '/api/settings/keep-awake',
@@ -162,6 +160,9 @@ export const SESSION_NEVER_READS: readonly string[] = [
   '/api/master/memory/:id/versions',
   '/api/helper',
   '/api/helper/stream',
+  // The store's rows, those conversations among them; `vitrine sql` reads the rest of them.
+  '/api/data/tables/:table/rows',
+  '/api/data/tables/:table/row',
   // What the owner asked a session on the side, and what stands unsent in a box.
   `${ONE}/asks`,
   `${ONE}/chat/kept-draft`,
