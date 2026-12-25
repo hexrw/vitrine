@@ -469,6 +469,14 @@ keep_store() {
   case $DATA in "$ROOT"/*) ;; *) KEPT_OUTSIDE=" but the copy of the database" ;; esac
 }
 
+# claude_warning [<indent>]: one line when Claude Code is missing, too old or does not answer, as
+# vitrine doctor says it (src/core/agent/claude.ts); the install goes on.
+claude_warning() {
+  [ -x "$BINARY" ] || return 0
+  if out=$(VITRINE_HOME=$DATA "$BINARY" doctor --claude 2>/dev/null); then return 0; fi
+  [ -z "$out" ] || echo "${1:-}warning: $out"
+}
+
 # confirm: goes on when the person says yes, or with --yes. Without a terminal to ask on, stops
 # (exit 2) and says how to go ahead; a "no" stops (exit 1). Nothing outside this folder has been
 # written by then.
@@ -856,6 +864,7 @@ if [ -z "$DRY" ]; then
     fi
     printf '%s\n' "$PLANNED" | sed 's/^/  /'
     [ -z "$KEPT" ] || echo "  already made: $KEPT"
+    claude_warning "  "
     if [ -n "$FRESH" ]; then
       if [ "$MODEL" = off ]; then
         echo "  the task-type classifier stays off (VITRINE_CLASSIFIER_MODEL=off)"
@@ -885,6 +894,7 @@ if [ "$STATE" = changed ]; then
 fi
 
 setup_steps
+[ -z "$DRY" ] || claude_warning
 
 [ "$CHANGES" -gt 0 ] || echo "nothing to change"
 [ "$(uname)" = Darwin ] ||

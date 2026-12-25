@@ -15,6 +15,7 @@ vitrine doctor
 ## What it checks
 
 - The folders and the store, the server, the built web app.
+- Claude Code: whether it is found, its version, and whether that is new enough.
 - Bun, Node, ffmpeg and Playwright (for recordings and screenshots).
 - The session service (the daemon that runs the sessions' terminals): whether it runs, and whether it runs the installed version.
 - Vitrine's hooks in Claude Code's settings, naming any that are missing (`vitrine hooks install` puts them back).
@@ -30,6 +31,7 @@ A line with `NOT` in it is something to fix.
 |---|---|
 | The server is not running | Start Vitrine again: run `./install.sh` in its folder, which restarts it |
 | The store is from a newer Vitrine | An older version was put back over a newer one's data. Update again (`git pull`, then `./install.sh`), or put back the copy of the database the update kept in `data/backups/` |
+| Claude Code is too old | `claude update` |
 | A hook is missing | `vitrine hooks install` |
 | The daemon runs older code than the installed binary | Nothing is broken: it picks up the new code when it next restarts. `./install.sh --restart-sessions` restarts it now, which puts every running session to sleep |
 | ffmpeg or Playwright is missing | Recordings and screenshots need them; `vitrine setup-browser` sets up the browser |

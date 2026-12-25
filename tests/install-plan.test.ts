@@ -273,6 +273,43 @@ describe("install.sh's keep_store", () => {
   });
 });
 
+describe("install.sh's claude_warning", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'vitrine-claude-warning-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const source = readFileSync(resolve(import.meta.dir, '../install.sh'), 'utf8');
+  const fn = /^claude_warning\(\) \{\n[\s\S]*?\n\}\n/m.exec(source)?.[0] ?? '';
+  const bin = join(dir, 'vitrine');
+  const warn = async (body: string) => {
+    writeFileSync(bin, `#!/bin/sh\n${body}\n`);
+    chmodSync(bin, 0o755);
+    const script = join(dir, 'warn.sh');
+    writeFileSync(
+      script,
+      `set -eu\nDATA='${dir}' BINARY='${bin}'\n${fn}claude_warning "  "\necho on\n`,
+    );
+    return child(['/bin/sh', script], { env: { PATH: '/usr/bin:/bin' } });
+  };
+
+  test('one line when something is wrong, none when not, and the install goes on either way', async () => {
+    expect(await warn('exit 0')).toMatchObject({ code: 0, out: 'on\n' });
+    const old = await warn('echo "Claude Code 2.0.1 is too old ($*)"; exit 1');
+    expect(old).toMatchObject({
+      code: 0,
+      out: '  warning: Claude Code 2.0.1 is too old (doctor --claude)\non\n',
+    });
+    // A binary from before the option: its usage goes to stderr.
+    expect(await warn('echo usage >&2; exit 2')).toMatchObject({ code: 0, out: 'on\n', err: '' });
+  });
+
+  test('is said in the list before the question, and in a dry run', () => {
+    const list = source.indexOf('PLANNED=$(plan_of setup_steps)');
+    const said = source.indexOf('claude_warning "  "', list);
+    expect(said).toBeGreaterThan(list);
+    expect(source.indexOf('\n    confirm\n', list)).toBeGreaterThan(said);
+    expect(source).toContain('[ -z "$DRY" ] || claude_warning\n');
+  });
+});
+
 describe("install.sh's launchd_start", () => {
   const dir = mkdtempSync(join(tmpdir(), 'vitrine-launchd-'));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));

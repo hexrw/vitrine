@@ -1,6 +1,7 @@
 // Commands that run and maintain Vitrine itself.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { checkInstalledClaude } from '../core/agent/claude.ts';
 import { BackupError, backupName, restoreBackup, writeBackup } from '../core/backup.ts';
 import {
   bunLines,
@@ -460,6 +461,13 @@ function issueKeysCommand(input: Input): void {
 }
 
 async function doctor(input: Input): Promise<void> {
+  if (input.flag('claude')) {
+    const { ok, text } = await checkInstalledClaude();
+    if (ok) return;
+    console.log(text);
+    process.exitCode = 1;
+    return;
+  }
   line('root', rootDir());
   line('data dir', homeDir());
   const db = open();
@@ -608,6 +616,7 @@ async function doctor(input: Input): Promise<void> {
   (await planLimitsLines(db)).forEach((text, i) => {
     line(i === 0 ? 'limits' : '', text);
   });
+  line('claude code', (await checkInstalledClaude()).text);
   const model = classifierModel();
   line(
     'classifier',
@@ -828,6 +837,13 @@ export const ADMIN: CommandSpec[] = [
         'secrets are set (never their values) and the tools capture needs. ' +
         "With a session id, the page line names what this session's page still lacks, as " +
         'the last line of vitrine ls does.',
+    ],
+    options: [
+      {
+        name: 'claude',
+        type: 'boolean',
+        help: 'only check Claude Code: nothing when it is fine, else what is wrong and exit status 1',
+      },
     ],
     session: true,
     run: doctor,
