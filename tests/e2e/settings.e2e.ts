@@ -318,7 +318,11 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
   ).toBeInViewport();
 
   // `/` opens the start page the owner chose.
+  const kept = page.waitForResponse(
+    (r) => r.url().endsWith('/api/settings') && !!r.request().postData()?.includes('startPage'),
+  );
   await choose(page, 'Opens on', 'To do');
+  expect((await kept).ok()).toBe(true);
   const context = await browser.newContext({ baseURL: baseURL() });
   const fresh = await context.newPage();
   await fresh.goto('/');
