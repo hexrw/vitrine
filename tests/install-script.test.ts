@@ -220,6 +220,21 @@ describe("Vitrine's block in Claude Code's instructions", () => {
     expect(readFileSync(m.memory, 'utf8')).toBe(OWN);
   }, 30_000);
 
+  test('--no-instructions with a block there: the list says it goes before it does', async () => {
+    const m = owned('block-gone');
+    await m.run(...args);
+    // No answer to its question: what it listed is all that happened.
+    const asked = await m.run('--no-build', '--no-service', '--no-hooks', '--no-instructions');
+    expect(asked.code).toBe(2);
+    expect(listed(asked.out, `remove the Vitrine block from ${m.memory}`)).toBe(true);
+    expect(readFileSync(m.memory, 'utf8')).toContain('<!-- vitrine:start');
+    expect(m.form()).toBeNull();
+    const ran = await m.run(...args, '--no-instructions');
+    expect(ran.code).toBe(0);
+    expect(readFileSync(m.memory, 'utf8')).toBe(OWN);
+    expect(m.form()).toBe('off');
+  }, 30_000);
+
   test('a dry run with --no-instructions changes neither the setting nor the file', async () => {
     const m = owned('block-dry');
     await m.run(...args);
