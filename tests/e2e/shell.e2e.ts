@@ -227,6 +227,8 @@ test('a theme the server did not save is drawn back, and the page says so', asyn
   await expect(toast).toBeVisible();
   await expect(toast.getByRole('button', { name: 'Try again' })).toBeVisible();
   await expect(theme).toHaveAttribute('aria-label', was);
+  // The browser's own line for the answer above, and nothing of the page's.
+  expect(problems.splice(0)).toEqual([expect.stringContaining('status of 500')]);
 });
 
 test('every page icon goes to its page, by a click and by its key', async ({ page }) => {
