@@ -12,7 +12,7 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 |---|---|
 | `vitrine session list` | The sessions Vitrine runs (`--archived`, `--all`, `--sdk`, `--terminal`, `--json`); a branch says which session it was copied from |
 | `vitrine session new <folder>` | Starts one: `-t` title, `-p` first prompt, `-m` model, `--ticket PRJ-123`, `--trust` answers the folder trust dialog, `--permission-mode`, `--effort`, `--add-dir`, `--sdk` or `--terminal` for what it runs in |
-| `vitrine session attach <id>` | Shows it in this terminal; Ctrl+\ detaches |
+| `vitrine session attach <id>` | Shows it in this terminal; Ctrl+\ detaches; not from inside a session |
 | `vitrine session prompt <id> "<text>"` | Types a prompt and submits it (`--wait` until the turn ends) |
 | `vitrine session keys <id> esc` | Presses keys: enter, esc, tab, up, ctrl-c, y… |
 | `vitrine session wait <id> --until idle` | Waits until it is idle, waits on you, or exited |
