@@ -8,7 +8,7 @@ keywords: [to do, todo, questions, answer question, action items, tasks for me, 
 
 The **To do** page (G I, the count beside it in the sidebar: what Claude Code asks now, questions, action items and sessions waiting for your check) lists what sessions wait on you for, newest change first, each item under the title of its session. One row over the list holds **Open** and **Closed**, and **Filters**, which shows one **Kind**, or lists the items **Newest first**, **By project** or **By ticket**, and counts what is on.
 
-On a phone an item is short: its title, why, and its main button. **Show more** (**Answer** on a question) unfolds the rest of it.
+On a phone a session's title is one line over its items, with their number when there is more than one; press it to open the session. An item is short: its title, why, and its main button. **Show more** (**Answer** on a question) unfolds the rest of it.
 
 ## What it lists
 
