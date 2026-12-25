@@ -46,7 +46,7 @@
 // the log; every refusal is counted by name for `vitrine doctor` (GET /api/gate).
 import type { Context } from 'hono';
 import { type HostHeader, parseHost } from '../core/host-names.ts';
-import type { PeerAddress } from '../core/vault/caller.ts';
+import { ofRead, type PeerAddress, TRACE_MS, TRACE_REST_MS } from '../core/vault/caller.ts';
 import { sameToken } from '../daemon/paths.ts';
 import type { GateCheckName, GateRefusedName, GateResponse } from '../shared/types.ts';
 import { macOnlyRoute, pathForms } from './mac-only.ts';
@@ -443,11 +443,25 @@ export interface TakenBy {
   requestIP?: (req: Request) => { address: string; port: number } | null;
 }
 
-/** The connection's two ends, to find the process behind it; null when not known, or closed. */
+/** The far end of each request's connection, as first seen. */
+const farEnds = new WeakMap<Request, PeerAddress>();
+
+/**
+ * The connection's two ends, to find the process behind it; null when not known, or closed. The
+ * same object for a request each time, so that every guard it meets shares one trace of it
+ * (peerTracer, src/core/vault/caller.ts); one that only reads, and opens no WebSocket, is marked so.
+ */
 export function peerAddress(req: Request, server: TakenBy | undefined): PeerAddress | null {
   try {
+    // Asked each time: a connection closed since then has no address any more.
     const ip = server?.requestIP?.(req);
-    return ip ? { address: ip.address, port: ip.port, serverPort: server?.port } : null;
+    if (!ip) return null;
+    const known = farEnds.get(req);
+    if (known) return known;
+    const end: PeerAddress = { address: ip.address, port: ip.port, serverPort: server?.port };
+    farEnds.set(req, end);
+    const reads = READS.has(req.method.toUpperCase()) && !req.headers.has('upgrade');
+    return reads ? ofRead(end) : end;
   } catch {
     return null;
   }
@@ -817,4 +831,24 @@ export function refusalSummary(r: GateResponse): string {
   const rest = r.refused - shown.reduce((sum, n) => sum + n.count, 0);
   const more = rest > 0 ? `; ${rest} more for other names` : '';
   return `${r.refused} refused ${started}: ${named.join(', ')}${more}`;
+}
+
+/**
+ * `vitrine doctor`'s line about lsof, where it is installed: when finding who made a request last
+ * ran over its limit (peerTracer, src/core/vault/caller.ts); null when it never did. Linux names
+ * an account by itself.
+ */
+export function traceSummary(
+  r: Pick<GateResponse, 'now' | 'traceOverAt'>,
+  platform: string = process.platform,
+): string | null {
+  if (r.traceOverAt === undefined) return null;
+  const passed =
+    platform === 'linux'
+      ? "a Claude Code session's request"
+      : "another account's request, or a Claude Code session's,";
+  return (
+    `did not say who asked within ${TRACE_MS / 1000} s ${ago(r.now - r.traceOverAt)}; ` +
+    `for ${TRACE_REST_MS / 1000} s after that ${passed} passed for yours`
+  );
 }

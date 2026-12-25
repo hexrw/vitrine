@@ -30,6 +30,7 @@ import {
   ONLY_ON_MAC,
   RemoteSwitch,
   refusalSummary,
+  traceSummary,
   type Verdict,
 } from '../src/server/gate.ts';
 import {
@@ -353,6 +354,19 @@ describe('refusals in the log', () => {
     expect(refusalSummary(summary)).toBe(
       `6 refused since the server started 2 h ago: ${REBOUND}:4747 (Host, 4), ` +
         'http://evil.example (Origin, 1), no Host (1)',
+    );
+  });
+
+  test('the doctor says when finding who asked last ran over its limit, and nothing else', () => {
+    const now = 1_000_000 + 5 * 60_000;
+    expect(traceSummary({ now })).toBeNull();
+    expect(traceSummary({ now, traceOverAt: 1_000_000 }, 'darwin')).toBe(
+      'did not say who asked within 1.5 s 5 min ago; for 30 s after that ' +
+        "another account's request, or a Claude Code session's, passed for yours",
+    );
+    expect(traceSummary({ now, traceOverAt: 1_000_000 }, 'linux')).toBe(
+      "did not say who asked within 1.5 s 5 min ago; for 30 s after that a Claude Code session's " +
+        'request passed for yours',
     );
   });
 });

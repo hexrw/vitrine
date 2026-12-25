@@ -6,12 +6,18 @@
 // `claude -p` started inside a session counts as its own session. When the walk finds nothing (no
 // lsof, a process outside any session), the route falls back to the session id the command sent
 // and records which of the two it was.
+//
+// The server's guards ask of the same connection which account's process is there and which
+// session's (src/server/account.ts and owner-only.ts): one trace answers both (peerTracer, below).
 import { readFile } from 'node:fs/promises';
 import { type LiveRecord, type ParentOf, parentPid } from '../hosted.ts';
 import { runCommand, systemCommand } from '../run.ts';
 import { liveProcesses, pidAlive } from '../sessions.ts';
 
-/** The far end of a connection, as the server saw it. */
+/**
+ * The far end of a connection, as the server saw it. A request has one such object for as long as
+ * it lasts (peerAddress, src/server/gate.ts), by which its trace is found again (PeerTracer).
+ */
 export interface PeerAddress {
   address: string;
   port: number;
@@ -33,7 +39,15 @@ export interface ProcessSession {
  */
 export type FindSession = (peer: PeerAddress) => Promise<ProcessSession | 'gone' | null>;
 
+/** The longest a trace takes, lsof's run and the walk up the parents together. */
+export const TRACE_MS = 1500;
+/** After a trace that took longer, how long none is started for a read: a broken lsof is not waited for at each. */
+export const TRACE_REST_MS = 30_000;
+/** A limit's timer that fires this much late was held up by the server's own work, not by lsof. */
+const HELD_MS = 250;
+
 const MAX_DEPTH = 16;
+/** lsof's own deadline; a trace stops it before. */
 const LSOF_MS = 3000;
 const PS_MS = 3000;
 /** ps counts whole seconds, and a file's times are Claude Code's own. */
@@ -73,13 +87,13 @@ export function pidFromLsof(
 }
 
 /** What lsof says of the connections with this port: their processes, users and ends. */
-async function lsofPort(port: number): Promise<string | null> {
+async function lsofPort(port: number, signal?: AbortSignal): Promise<string | null> {
   if (!Number.isInteger(port) || port <= 0) return null;
   const ran = await runCommand(
     [systemCommand('lsof'), '-nP', `-iTCP:${port}`, '-sTCP:ESTABLISHED', '-F', 'pun'],
-    { timeoutMs: LSOF_MS, stderr: 'ignore' },
+    { timeoutMs: LSOF_MS, stderr: 'ignore', signal },
   );
-  return ran.failed || ran.timedOut ? null : ran.out;
+  return ran.failed || ran.timedOut || ran.aborted ? null : ran.out;
 }
 
 /** The local process that opened a loopback connection, `gone`, or null when lsof cannot tell. */
@@ -160,18 +174,11 @@ export function accountFromProc(
   return 'gone';
 }
 
-/** Whether the account that runs this server opened a connection to it. */
-export const accountBehind: FindAccount = async (peer, serverPort) => {
-  const uid = process.geteuid?.();
-  if (uid === undefined) return 'unknown';
-  if (process.platform === 'linux') {
-    const read = (path: string) => readFile(path, 'utf8').catch(() => '');
-    const tables = (await Promise.all([read('/proc/net/tcp'), read('/proc/net/tcp6')])).join('\n');
-    return tables.trim() ? accountFromProc(tables, peer.port, serverPort, uid) : 'unknown';
-  }
-  const listed = await lsofPort(peer.port);
-  return listed === null ? 'unknown' : accountFromLsof(listed, peer.port, serverPort, uid);
-};
+/** Linux's tables of every TCP socket of the machine; empty when they cannot be read. */
+async function procTables(): Promise<string> {
+  const read = (path: string) => readFile(path, 'utf8').catch(() => '');
+  return (await Promise.all([read('/proc/net/tcp'), read('/proc/net/tcp6')])).join('\n');
+}
 
 /** How long a process has run (ms), from ps's `[[days-]hours:]minutes:seconds`; null when unknown. */
 export function elapsedMs(text: string): number | null {
@@ -234,8 +241,198 @@ export async function sessionOfCaller(
   return (await above(pid)) ?? (alive(pid) ? null : 'gone');
 }
 
+/** The same, starting no further command once `signal` stops it. */
+const walkUp = (pid: number, signal: AbortSignal): Promise<ProcessSession | 'gone' | null> =>
+  sessionOfCaller(pid, (from) =>
+    sessionAbove(from, (child) => (signal.aborted ? null : parentPid(child))),
+  );
+
+/**
+ * One look at a connection, for every guard that asks about it. lsof runs when the first of them
+ * needs it and once in all; the walk up the parents only when a session is asked for.
+ */
+export interface PeerTrace {
+  account(): Promise<PeerAccount>;
+  /** The session above the connection's process; null when there is none or it cannot be told. */
+  session(): Promise<ProcessSession | 'gone' | null>;
+  /** Whether what it said so far was cut short by the limit or the rest: no answer to keep. */
+  cutShort(): boolean;
+}
+
+/** The far ends of requests that only read. */
+const reads = new WeakSet<PeerAddress>();
+
+/**
+ * Says that a request only reads (peerAddress, src/server/gate.ts): its trace may rest after one
+ * that ran over. Any other is always traced, so that what changes something never passes by it.
+ */
+export function ofRead(peer: PeerAddress): PeerAddress {
+  reads.add(peer);
+  return peer;
+}
+
+export interface PeerTracer {
+  /**
+   * The trace of a connection. The same PeerAddress, which is one request's, has the same trace;
+   * another request over the port has its own, since the port may be another caller's by then.
+   */
+  of(peer: PeerAddress): PeerTrace;
+  /** When a trace last ran over its limit (ms since 1970); null when none has. */
+  overAt(): number | null;
+}
+
+/** What a tracer runs; tests hand their own. */
+export interface TraceParts {
+  /** What lsof lists of a port, null when it cannot tell; `signal` stops it at the limit. */
+  list?: (port: number, signal: AbortSignal) => Promise<string | null>;
+  /** The session above a process; `signal` stops it at the limit. */
+  above?: (pid: number, signal: AbortSignal) => Promise<ProcessSession | 'gone' | null>;
+  /** The machine's own table of sockets and their users, which lsof stands in for where null. */
+  tables?: (() => Promise<string>) | null;
+  now?: () => number;
+  limitMs?: number;
+}
+
+/** Runs of one kind, one at a time for each key: who asks while one runs is given its answer. */
+function oneAtATime<T>(): (key: number, run: () => Promise<T>) => Promise<T> {
+  const running = new Map<number, Promise<T>>();
+  return (key, run) => {
+    const going = running.get(key);
+    if (going) return going;
+    const started = run().finally(() => running.delete(key));
+    running.set(key, started);
+    return started;
+  };
+}
+
+/** What a step of a trace found; `over`: nothing, since the trace's time was up. */
+interface Timed<T> {
+  found: T | null;
+  over: boolean;
+}
+
+/** What lsof said of a port, and what is left of the trace's time for the walk. */
+interface Listed extends Timed<string> {
+  leftMs: number;
+}
+
+const AT_REST: Listed = { found: null, over: true, leftMs: 0 };
+
+/**
+ * Traces connections, each within one limit. What is not found by then cannot be told, and for
+ * TRACE_REST_MS after a trace that ran over neither can what a read asks, without lsof started.
+ */
+export function peerTracer({
+  list = lsofPort,
+  above = walkUp,
+  tables = process.platform === 'linux' ? procTables : null,
+  now = Date.now,
+  limitMs = TRACE_MS,
+}: TraceParts = {}): PeerTracer {
+  const traces = new WeakMap<PeerAddress, PeerTrace>();
+  const lists = oneAtATime<Listed>();
+  const walks = oneAtATime<Timed<ProcessSession | 'gone' | null>>();
+  let overAt: number | null = null;
+
+  /** What `work` finds, or null when it fails or takes longer than `ms`: then it is stopped. */
+  const within = async <T>(
+    ms: number,
+    work: (signal: AbortSignal) => Promise<T>,
+  ): Promise<Timed<T>> => {
+    const stop = new AbortController();
+    const due = performance.now() + ms;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<Timed<T>>((resolve) => {
+      timer = setTimeout(() => {
+        // Held up here, lsof may have answered in time: this one is not told, the next one may be.
+        if (performance.now() - due < HELD_MS) overAt = now();
+        resolve({ found: null, over: true });
+        stop.abort();
+      }, ms);
+    });
+    const answer = async (): Promise<Timed<T>> => ({ found: await work(stop.signal), over: false });
+    try {
+      return await Promise.race([answer(), late]);
+    } catch {
+      return { found: null, over: false };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const listed = async (port: number): Promise<Listed> => {
+    const from = performance.now();
+    const listing = await within(limitMs, (signal) => list(port, signal));
+    return { ...listing, leftMs: Math.max(0, limitMs - (performance.now() - from)) };
+  };
+
+  const resting = () => overAt !== null && now() - overAt < TRACE_REST_MS;
+
+  const start = (peer: PeerAddress): PeerTrace => {
+    const { port, serverPort } = peer;
+    const mayRest = reads.has(peer);
+    let listing: Promise<Listed> | undefined;
+    let session: Promise<ProcessSession | 'gone' | null> | undefined;
+    let cut = false;
+    const ask = async (): Promise<Listed> => {
+      // The rest is looked at outside the shared run, so that a write never joins a read's.
+      listing ??= mayRest && resting() ? Promise.resolve(AT_REST) : lists(port, () => listed(port));
+      const answer = await listing;
+      cut ||= answer.over;
+      return answer;
+    };
+    const find = async (): Promise<ProcessSession | 'gone' | null> => {
+      const { found: text, leftMs } = await ask();
+      if (text === null) return null;
+      const pid = pidFromLsof(text, peer);
+      if (typeof pid !== 'number') return pid;
+      const walk = await walks(pid, () => within(leftMs, (signal) => above(pid, signal)));
+      cut ||= walk.over;
+      return walk.found;
+    };
+    return {
+      account: async () => {
+        const uid = process.geteuid?.();
+        if (uid === undefined || serverPort === undefined) return 'unknown';
+        if (tables) {
+          const text = await tables();
+          return text.trim() ? accountFromProc(text, port, serverPort, uid) : 'unknown';
+        }
+        const { found: text } = await ask();
+        return text === null ? 'unknown' : accountFromLsof(text, port, serverPort, uid);
+      },
+      session: () => {
+        session ??= find();
+        return session;
+      },
+      cutShort: () => cut,
+    };
+  };
+
+  return {
+    of: (peer) => {
+      const known = traces.get(peer);
+      if (known) return known;
+      const trace = start(peer);
+      traces.set(peer, trace);
+      return trace;
+    },
+    overAt: () => overAt,
+  };
+}
+
+/** The server's own, which both guards ask. */
+const tracer = peerTracer();
+
+/** Whether the account that runs this server opened a connection to it. */
+export const accountBehind: FindAccount = (peer, serverPort) =>
+  tracer.of(peer.serverPort === serverPort ? peer : { ...peer, serverPort }).account();
+
 /** The session behind a connection: its process, then the walk; null when either finds nothing. */
-export const sessionByProcess: FindSession = async (peer) => {
-  const pid = await peerPid(peer);
-  return typeof pid === 'number' ? sessionOfCaller(pid) : pid;
-};
+export const sessionByProcess: FindSession = (peer) => tracer.of(peer).session();
+
+/** Whether what was said of a request's caller was cut short, and so is not kept (peers.ts). */
+export const traceCutShort = (peer: PeerAddress): boolean => tracer.of(peer).cutShort();
+
+/** When a trace of this server's last ran over its limit, for `vitrine doctor` (GET /api/gate). */
+export const traceOverAt = (): number | null => tracer.overAt();

@@ -229,7 +229,7 @@ Tests: `tests/session-daemon.test.ts` (the daemon as a process), `tests/session-
 
 ## What a session is refused
 
-Everything that changes something on the page is the owner's, and refused to a Claude Code session, unless one table says otherwise: `SESSION_TABLE` in `src/server/owner-table.ts`, which answers for every route that is not a read. The guard (`ownerGuard` in `src/server/owner-only.ts`, before every route of the app and of the bridge, and before a terminal's WebSocket opens) asks who is calling: the process at the other end of the connection, then its parents up to a `claude` with a live session (`tracedTo` in `src/server/remote/own-page.ts`). A session's request is answered 403, with what the owner can do or the command to use instead. The trace is over before the route starts, so nothing of a refused request is done.
+Everything that changes something on the page is the owner's, and refused to a Claude Code session, unless one table says otherwise: `SESSION_TABLE` in `src/server/owner-table.ts`, which answers for every route that is not a read. The guard (`ownerGuard` in `src/server/owner-only.ts`, before every route of the app and of the bridge, and before a terminal's WebSocket opens) asks who is calling: the process at the other end of the connection, then its parents up to a `claude` with a live session (`tracedTo` in `src/server/remote/own-page.ts`). A session's request is answered 403, with what the owner can do or the command to use instead. The trace is over before the route starts, so nothing of a refused request is done. It is the one the account's guard made for the same request ([architecture.md](architecture.md), "Another account of this machine"): one run of `lsof` answers both (`peerTracer` in `src/core/vault/caller.ts`), for a terminal's WebSocket too.
 
 | Answer | Routes |
 |---|---|
@@ -256,8 +256,9 @@ What that means for some of them:
 It is a door closed for agents led astray, not a wall against a hostile program. **What it does not stop**, all of it:
 
 - **A process that is not below its `claude`:** one that detached (its shell ended, `launchd`, `cron`, `tmux`), a container, more than 16 processes down, or another program a session tells what to do, such as a browser the owner started that a session drives.
-- **A `claude` with no live file Vitrine reads** (`sessions/` in the Claude Code folder): one started with another folder, one whose file was removed, and the older of two processes with the same session open.
-- **A trace that cannot tell:** `lsof` missing (`vitrine doctor` says so) or failing, or no answer within its 3 s or the walk's 5 s.
+- **A `claude` with no live file Vitrine reads** (`sessions/` in the Claude Code folder): one started with another folder, or one whose file was removed.
+- **A trace that cannot tell:** `lsof` missing (`vitrine doctor` says so) or failing, or no answer within 1.5 s, `lsof` and the walk up the parents together (`TRACE_MS`).
+- **A read in the 30 s after a trace that ran over that limit** (`TRACE_REST_MS`): none is traced then, so that an `lsof` that hangs is not waited for at every read. It is the same open door, for the reads above that are the owner's. A request that changes something and a terminal's WebSocket are traced always, so with an `lsof` that hangs each waits the 1.5 s, and after one that was only slow the next is told again. An answer the limit or these 30 s cut short is not kept for its connection. `vitrine doctor` says when a trace last ran over.
 - **A port the owner just let go:** Bun's server does not say when a connection closes, so a process that takes the same local port within 10 s of the trace that found the owner there passes for them.
 - **A command run as another user** (`sudo`): it is another account's, held by the rules for one ([architecture.md](architecture.md), "Another account of this machine"). Those leave the board's own writes open (records, items, suggestions).
 - **Reads.** All but those named above answer a session as they answer the page: the board, every session's conversation, the terminal token, the backup, and the vault's names while it is unlocked ([vault.md](vault.md), "Limits"). The token stays a read since every read of the bridge carries it, the list of sessions on each page included, so a session's browser could not show the board without it. It opens nothing of the owner's: the guard asks who is calling, not who holds it.
@@ -268,7 +269,7 @@ Beside it:
 
 - A paired device is no process on this Mac: it is held by `src/server/mac-only.ts` instead. The helper and the master call the functions behind these routes inside the server, under their own rules: they have no shell and make no request, so no walk meets them. Claude Code's hooks report to `/api/hooks/` with the hook secret, which none of this touches. `vitrine answer` and `vitrine settings` write the store themselves, so the owner's shell meets no route either.
 
-Tests: `tests/owner-only.test.ts`, `tests/remote-own-page.test.ts` (the trace), `tests/vault-caller.test.ts` (the connection and its process) and, against a real server, `tests/account.test.ts`.
+Tests: `tests/owner-only.test.ts`, `tests/remote-own-page.test.ts` (the trace), `tests/peer-trace.test.ts` (one for both guards, its limit), `tests/vault-caller.test.ts` (the connection and its process) and, against a real server, `tests/account.test.ts`.
 
 ## Sent by command
 

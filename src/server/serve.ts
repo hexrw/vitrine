@@ -65,6 +65,7 @@ import {
   type GateStep,
   gate,
   heldAnswer,
+  peerAddress,
   type RemoteOn,
   RemoteSwitch,
   verdictOf,
@@ -602,7 +603,7 @@ export function serve({
     fetch(req, srv) {
       // Every request meets the gate first, whatever it asks for (src/server/gate.ts); it keeps
       // who is asking for the routes behind it (callerOf).
-      const peer = srv.requestIP(req);
+      const peer = peerAddress(req, srv);
       const refused = gate(req, gateContext, peer?.address ?? null);
       if (refused) return refused;
       if (peer && asksAccount(req, (path) => terminals.handles(path)))
