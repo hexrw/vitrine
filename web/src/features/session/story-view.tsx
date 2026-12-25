@@ -1,14 +1,14 @@
 // The story on a session's Overview (docs/web.md, "The story"): what the session did in time order,
-// one line per step with its pictures inline. The steps come from lib/story.ts; a picture opens as
+// one line per step with its pictures inline, each day under a small heading. The steps come from lib/story.ts; a picture opens as
 // it does on its row (the exhibits' context of session-rows.tsx).
 import type { Item } from '@shared/types';
 import type { ReactNode } from 'react';
 import { EmptyLine } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { useNow } from '@/hooks/use-now';
-import { stamp } from '@/lib/format';
+import { clockTime, stamp } from '@/lib/format';
 import { STORY } from '@/lib/glossary-story';
-import { openQuestionId, type StoryStep, type StoryTone, stepLine } from '@/lib/story';
+import { openQuestionId, type StoryStep, type StoryTone, stepLine, storyDays } from '@/lib/story';
 import { cn } from '@/lib/utils';
 import { ItemChip, isChip, Tile } from './evidence-strip';
 import type { SessionTodo } from './session-todo';
@@ -37,11 +37,12 @@ function Step({
   now: number;
   control: ReactNode;
 }) {
-  const line = stepLine(step);
   const shown = step.itemIds
     .map((id) => items.get(id))
     .filter((i): i is Item => i !== undefined)
     .slice(0, PICTURES_SHOWN);
+  // An item shown has its name under it (one without a title, its kind): not in the lines too.
+  const line = stepLine(step, new Set(shown.map((i) => i.id)));
   const tiles = shown.filter((i) => !isChip(i));
   const chips = shown.filter(isChip);
   const rest = line.rest.slice(0, REST_SHOWN);
@@ -54,9 +55,10 @@ function Step({
     >
       <time
         dateTime={new Date(step.at).toISOString()}
-        className="pt-0.5 text-right text-muted-foreground text-xs tabular-nums"
+        title={stamp(step.at, now)}
+        className="whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums"
       >
-        {stamp(step.at, now)}
+        {clockTime(step.at)}
       </time>
       <span aria-hidden="true" className="flex justify-center pt-1.5">
         <span className={cn('size-2.5 rounded-full', NODE[step.tone])} />
@@ -155,10 +157,17 @@ export function StoryView({
   const now = useNow();
   if (steps.length === 0) return <EmptyLine>{STORY.empty}</EmptyLine>;
   return (
-    <ol aria-label={STORY.title} data-story="" className="grid">
-      {steps.map((step) => (
-        <Step key={step.key} step={step} items={items} now={now} control={control?.(step)} />
+    <div data-story="" className="grid gap-5">
+      {storyDays(steps, now).map(({ day, title, steps: ofDay }) => (
+        <div key={day} data-story-day={day} className="min-w-0">
+          <h2 className="mb-3 font-medium text-muted-foreground text-xs">{title}</h2>
+          <ol aria-label={`${STORY.title}, ${title}`} className="grid">
+            {ofDay.map((step) => (
+              <Step key={step.key} step={step} items={items} now={now} control={control?.(step)} />
+            ))}
+          </ol>
+        </div>
       ))}
-    </ol>
+    </div>
   );
 }
