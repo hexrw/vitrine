@@ -3,7 +3,7 @@
 // written by any command, so a request is also traced to its process: one made below a Claude Code
 // session (a command an agent runs, a browser it started) is that session's, whatever it says.
 import type { Context } from 'hono';
-import type { FindSession, PeerAddress } from '../../core/vault/caller.ts';
+import { type FindSession, type PeerAddress, TRACE_MS } from '../../core/vault/caller.ts';
 import { callerOf, peerAddressOf } from '../gate.ts';
 import { hungUp } from '../peers.ts';
 
@@ -12,9 +12,6 @@ export function fromOwnPage(c: Context): boolean {
   if (c.req.header('sec-fetch-site') !== 'same-origin') return false;
   return callerOf(c).kind === 'local';
 }
-
-/** The longest a request waits for that walk: each of its commands has a deadline of its own. */
-export const WALK_MS = 5_000;
 
 /** Why a request is not taken for the owner's (tracedTo); null when nothing says so. */
 export type Traced = 'session' | 'gone' | null;
@@ -30,7 +27,7 @@ export async function tracedFrom(
   req: Request,
   peer: PeerAddress | null,
   find: FindSession,
-  limitMs = WALK_MS,
+  limitMs = TRACE_MS,
 ): Promise<Traced> {
   // Bun knows no address either once the connection is closed.
   if (!peer) return (await hungUp(req)) ? 'gone' : null;

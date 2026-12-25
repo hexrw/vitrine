@@ -443,11 +443,24 @@ export interface TakenBy {
   requestIP?: (req: Request) => { address: string; port: number } | null;
 }
 
-/** The connection's two ends, to find the process behind it; null when not known, or closed. */
+/** The far end of each request's connection, as first seen. */
+const farEnds = new WeakMap<Request, PeerAddress>();
+
+/**
+ * The connection's two ends, to find the process behind it; null when not known, or closed. The
+ * same object for a request each time, so that every guard it meets shares one trace of it
+ * (peerTracer, src/core/vault/caller.ts).
+ */
 export function peerAddress(req: Request, server: TakenBy | undefined): PeerAddress | null {
   try {
+    // Asked each time: a connection closed since then has no address any more.
     const ip = server?.requestIP?.(req);
-    return ip ? { address: ip.address, port: ip.port, serverPort: server?.port } : null;
+    if (!ip) return null;
+    const known = farEnds.get(req);
+    if (known) return known;
+    const end: PeerAddress = { address: ip.address, port: ip.port, serverPort: server?.port };
+    farEnds.set(req, end);
+    return end;
   } catch {
     return null;
   }
