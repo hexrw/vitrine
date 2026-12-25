@@ -799,6 +799,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   askSpendDayUsd: {
     group: 'sessions',
+    section: 'Costs',
     type: 'number',
     label: 'Spend per day, all questions',
     description:
