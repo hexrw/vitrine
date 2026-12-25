@@ -749,7 +749,12 @@ describe('the routes, on the terminals bridge with its checks', () => {
     const { TerminalBridge } = await import('../src/server/terminals.ts');
     const { terminalToken } = await import('../src/daemon/paths.ts');
     const s = scheduler();
-    const bridge = new TerminalBridge({ db, host: '127.0.0.1', scheduler: s });
+    const bridge = new TerminalBridge({
+      db,
+      host: '127.0.0.1',
+      scheduler: s,
+      vaultFindSession: async () => null,
+    });
     const server = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,

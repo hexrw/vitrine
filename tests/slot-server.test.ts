@@ -36,6 +36,7 @@ beforeAll(() => {
     db,
     host: '127.0.0.1',
     token: () => TOKEN,
+    vaultFindSession: async () => null,
     slot: serverSlot,
   });
   server = Bun.serve({
