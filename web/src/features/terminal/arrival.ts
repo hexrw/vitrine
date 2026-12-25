@@ -15,12 +15,14 @@ export function noteArrival(): void {
     shownBefore = window.sessionStorage.getItem(TAB_KEY) !== null;
     window.sessionStorage.setItem(TAB_KEY, '1');
   } catch {
-    // no storage here: every load is told by its link alone
+    // no storage here: a load is told by its link and how the browser came to it
   }
+  const [entry] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
   outside = openedFromOutside({
     path: window.location.pathname,
     origin: window.location.origin,
     referrer: document.referrer,
+    navigation: entry?.type ?? 'navigate',
     shownBefore,
   });
 }
