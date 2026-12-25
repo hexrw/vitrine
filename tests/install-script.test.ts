@@ -1,6 +1,7 @@
 // install.sh as a whole on a Linux machine, against fakes: a temporary checkout whose built vitrine
-// is a stub, a home folder of its own, and `uname` and `systemctl` first on PATH. Nothing here
-// builds, starts a service or touches this machine's own install.
+// is a stub, a home folder of its own, and `uname`, `systemctl`, `launchctl`, `claude` and
+// `tailscale` first on PATH. Nothing here builds, starts a service or touches this machine's own
+// install.
 import { afterAll, describe, expect, test } from 'bun:test';
 import {
   chmodSync,
@@ -43,6 +44,10 @@ function machine(name: string, manager: 'answers' | 'silent') {
   program(join(root, 'dist/vitrine'), 'exit 0');
   symlinkSync(process.execPath, join(bin, 'bun'));
   program(join(bin, 'uname'), 'echo Linux');
+  // Never reached here; no real one could be, whatever the script asks for.
+  for (const real of ['launchctl', 'claude', 'tailscale']) {
+    program(join(bin, real), `echo "${real} $*" >> '${join(base, 'real.log')}'\nexit 1`);
+  }
   const asked = join(base, 'systemctl.log');
   program(
     join(bin, 'systemctl'),
@@ -57,6 +62,8 @@ function machine(name: string, manager: 'answers' | 'silent') {
     units,
     /** What systemctl was asked, one line per call. */
     asked: () => (existsSync(asked) ? readFileSync(asked, 'utf8').trim().split('\n') : []),
+    /** The machine's own programs it reached for: none. */
+    reached: () => existsSync(join(base, 'real.log')),
     // Without the block and the hooks: neither is this file's, and both need the real sources.
     install: (...args: string[]) =>
       child(['/bin/sh', join(root, 'install.sh'), ...args, '--no-instructions', '--no-hooks'], {
@@ -84,6 +91,7 @@ describe('install.sh on Linux', () => {
     expect(existsSync(join(m.units, 'vitrine-sessions.service'))).toBe(true);
     expect(m.asked()[0]).toBe('--user show-environment');
     expect(m.asked()).toContain('--user restart vitrine.service');
+    expect(m.reached()).toBe(false);
     expect(ran.out).toContain('Open the board: http://localhost:4747');
     expect(ran.out).not.toContain('Run the server yourself');
   }, 30_000);
