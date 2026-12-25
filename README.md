@@ -5,6 +5,17 @@ Vitrine is a local web page for your Claude Code sessions. It shows what each se
 - It is for one person, on their own Mac or Linux machine, with their own Claude Code.
 - Installing adds a command, skills, instructions, hooks, allow rules, a tool and two background services. The install shows the list and asks first: [What it changes on your machine](#what-it-changes-on-your-machine).
 - It uses a little of your Claude plan: a small model reads the first prompts of each new session, and you can turn that off.
+- The page has no password, so it is not safe yet on a computer you share: [Read this before you install](#read-this-before-you-install).
+
+## Read this before you install
+
+- Vitrine runs on your computer, under your user account, for you alone.
+- It adds instructions, skills, hooks, allow rules and a tool to Claude Code. Every Claude Code session you run on this computer reads the instructions, also the ones you start outside Vitrine.
+- It keeps a local copy of what your sessions did, in `data/` in this folder. That includes any secret that was shown on their screens.
+- The page has no password. Anyone who can use your user account can read it and type into your sessions, and typing into a session runs commands as you.
+- Another user account on the same computer is not kept out today. It can open the page's address too, read what the page shows and type into your sessions. Install Vitrine only on a computer that you alone use.
+- Remote access is off until you turn it on. A paired phone can then do nearly everything your keyboard can, so pair only your own devices and revoke one you lose ([docs/remote.md](docs/remote.md#what-a-device-can-and-cannot-do)).
+- The vault is off until you turn it on. While it is unlocked, a program running as you that sets out to get at it can, and your sessions run as you ([docs/vault.md](docs/vault.md#limits)).
 
 ## Install on a machine
 
@@ -476,7 +487,7 @@ The web server relays: REST under `/api/hosted-sessions` and a WebSocket per ope
 | Be this board | Origin, when sent, is this server (required on the WebSocket); a browser's `Sec-Fetch-Site` is `same-origin` or `none` |
 | Hold the token | `X-Vitrine-Token` (or `?token=` on the WebSocket) is the per-install terminal token in `<data>/terminals/token` (0600), which only `GET /api/hosted-sessions/token` hands out, under the checks above |
 
-Threat model: typing into a terminal runs any command as you, so a terminal endpoint is as powerful as your shell. The checks keep out other sites in your browser (cross-origin requests, DNS rebinding), other machines (loopback only, unless you configure the board access token and put something that authenticates in front), and other local users (the token, the socket and the screens are readable by you alone). They do not keep out a process already running as you: it can read the token or connect to the socket, as it could run your shell anyway. Such a process can also turn remote access on; Vitrine refuses it to a Claude Code session, and an Inbox warning only you can clear says each time it goes on and each device paired. Saved screens (`<data>/terminals/screens/`) hold whatever the terminals showed, secrets included.
+Threat model: typing into a terminal runs any command as you, so a terminal endpoint is as powerful as your shell. The checks keep out other sites in your browser (cross-origin requests, DNS rebinding) and other machines (loopback only, unless you configure the board access token and put something that authenticates in front). The token's file, the socket and the saved screens are readable by you alone. The checks do not keep out another user account on the same computer: `GET /api/hosted-sessions/token` answers any program on this machine that sends no `Origin`, whichever account runs it, and with the token that program can type into your terminals. So install Vitrine only on a computer that you alone use. Nor do they keep out a process already running as you: it can read the token or connect to the socket, as it could run your shell anyway. Such a process can also turn remote access on; Vitrine refuses it to a Claude Code session, and an Inbox warning only you can clear says each time it goes on and each device paired. Saved screens (`<data>/terminals/screens/`) hold whatever the terminals showed, secrets included.
 
 ### Moving over from herdr
 
