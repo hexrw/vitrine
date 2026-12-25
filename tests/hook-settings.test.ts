@@ -343,7 +343,7 @@ describe('the text edits', () => {
     expect(uninstallHooks(on)).toBe(bare);
     expect(ruleEdit([COMPOSIO_RULE], true)(off)).toBe(on);
     expect(ruleEdit([COMPOSIO_RULE], false)(on)).toBe(off);
-    expect(ruleEdit(COMPOSIO_RULE, true)(bare)).toBe(bare);
+    expect(ruleEdit([COMPOSIO_RULE], true)(bare)).toBe(bare);
   });
 
   test('a handler of ours that shares a group with the user’s keeps the user’s', () => {
