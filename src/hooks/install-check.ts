@@ -18,7 +18,7 @@ export interface InstallCheck {
  * The parts of an install and which of them `text` (settings.json) lacks. `chat`: whether the
  * install writes the chat view's hooks, which it does only for a server on this machine
  * (chatHooksEdit); `ask`: whether it writes the question tool's PreToolUse on AskUserQuestion
- * (questionTool); `vault`: whether it writes the vault's allow rule (the vault setting); `mail`:
+ * (questionTool); `vault`: whether it writes the vault's allow rules (the vault setting); `mail`:
  * the mailboxes' (the mailboxes setting); `composio`: the relayed reading tools' (composio).
  */
 export function installCheck(

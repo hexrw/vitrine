@@ -427,7 +427,7 @@ function list(input: Input): void {
     // Every session's, the owner's notes for sessions not hosted included.
     if (input.flag('all')) rows = openWakes(db, null);
     else {
-      const sid = sessionId(input);
+      const sid = sessionId(input, 'wake --list');
       const where = hostedOf(db, sid);
       rows = 'row' in where ? openWakes(db, [where.row.id]) : openWakesOf(db, sid);
     }

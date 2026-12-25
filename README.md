@@ -113,7 +113,11 @@ Allow rules in `permissions.allow`, so a session does these without a permission
 | `Bash(vitrine routine *)` | Propose a routine; it runs nothing until you accept it ([Routines](#routines)) |
 | `mcp__vitrine__ask_owner` | Ask you a question on the board |
 | `Bash(vitrine suggest *)` | Suggest an improvement ([docs/improvements.md](docs/improvements.md)) |
-| `Bash(vitrine vault *)` | Use a login or 2FA code you keep in the vault, each use recorded; only while the vault is on (Settings, Vault), and switching it off takes the rule out ([docs/vault.md](docs/vault.md)) |
+| `Bash(vitrine vault code *)` | Get a 2FA code from the vault, each use recorded. The vault's five rules are there only while the vault is on (Settings, Vault), and switching it off takes them out; `vitrine vault run`, which starts a command with a login, has none, so Claude Code asks as for any command ([docs/vault.md](docs/vault.md)) |
+| `Bash(vitrine vault find *)` | Find an entry of the vault by name or site; never a value |
+| `Bash(vitrine vault list *)` | List the entries it may use; never a value |
+| `Bash(vitrine vault get *)` | Print one value of an entry, recorded as a reveal |
+| `Bash(vitrine vault add *)` | Store a login it made; your Inbox says so |
 | `Bash(vitrine access *)` | Look for a login, a code, a token or a tool in Vitrine before saying it is missing ([docs/access.md](docs/access.md)) |
 | `Bash(vitrine mail *)` | Read a code, a sign-in or reset link or a mail from a mailbox you added, read-only, each read recorded; only while Mailboxes is on (Settings, Vault), and switching it off takes the rule out ([docs/mail.md](docs/mail.md)) |
 | `mcp__vitrine__app_read_*` | Call a reading tool of an app you connected through Composio, each call recorded without its arguments or its result; only while Composio is on (Settings, Composio), and switching it off takes the rule out ([docs/composio.md](docs/composio.md)) |
@@ -306,7 +310,7 @@ vitrine action "Post the review reply on the pull request" --kind comment \
 vitrine action a1 --draft "Thanks, fixed."           # a new version of a1, never a second item
 vitrine action a1 done                                # the owner said it is done
 vitrine action list                                   # what is open for the owner, and answers not delivered yet
-vitrine answer q1 "Remove it" --session ID --next     # the owner answers: --now types it in, --next waits for their prompt
+vitrine answer q1 "Remove it" --session ID --next     # the owner answers, never a session: --now types it in, --next waits for their prompt
 vitrine answer --withdraw q1 --session ID             # takes back an answer that still waits; the question opens again
 vitrine action sweep                                  # expire, purge, then list what went stale
 vitrine human "Approved dropping the old endpoint" --approved --asked --re q1
@@ -604,7 +608,7 @@ vitrine settings set sidebarHidden days,usage
 vitrine settings reset accent          # or every setting, without a key
 ```
 
-A value a setting does not take is refused, naming what it takes. The same through the API: `GET /api/settings`, `PATCH /api/settings` (one or several), `POST /api/settings/reset` (`{ "keys": [...] }`, or every setting), `GET /api/settings/registry`. Writes must come from this server's own pages on this machine (or carry the board access token). The registry, `src/shared/settings-registry.ts`, is the one list of them:
+A value a setting does not take is refused, naming what it takes. Inside a Claude Code session `vitrine settings set` and `reset` refuse the settings that hold sessions (accepting permission prompts, spending and scheduling limits, how sessions start, the master, the vault, muted notices): you change those here or in your own terminal. The same through the API: `GET /api/settings`, `PATCH /api/settings` (one or several), `POST /api/settings/reset` (`{ "keys": [...] }`, or every setting), `GET /api/settings/registry`. Writes must come from this server's own pages on this machine (or carry the board access token). The registry, `src/shared/settings-registry.ts`, is the one list of them:
 
 | Group | Key: default |
 |---|---|

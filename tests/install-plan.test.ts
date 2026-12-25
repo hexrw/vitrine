@@ -23,8 +23,9 @@ import {
   HOOKS,
   installHooks,
   MAIL_RULE,
+  RETIRED_RULES,
   uninstallHooks,
-  VAULT_RULE,
+  VAULT_RULES,
 } from '../src/hooks/settings.ts';
 import { child, makeCli, stubClaude } from './run-cli.ts';
 
@@ -62,22 +63,32 @@ describe('settingsPlan', () => {
 
   test("the vault's rule only while the vault is on: an update with it off lists its removal", () => {
     const off = settingsPlan('', full('', true, false), { bin: BIN, slot: true, ask: true });
-    expect(off).not.toContain(`add allow rule ${VAULT_RULE}`);
+    for (const rule of VAULT_RULES) expect(off).not.toContain(`add allow rule ${rule}`);
     for (const rule of allowRules()) expect(off).toContain(`add allow rule ${rule}`);
     // An install from before the rule followed the setting, deployed again with the vault off.
     const before = full('');
-    expect(settingsPlan(before, full(before, true, false), { bin: BIN, slot: true })).toEqual([
-      `remove allow rule ${VAULT_RULE}`,
-    ]);
-    expect(settingsPlan(full(before, true, false), before, { bin: BIN, slot: true })).toEqual([
-      `add allow rule ${VAULT_RULE}`,
-    ]);
+    expect(settingsPlan(before, full(before, true, false), { bin: BIN, slot: true })).toEqual(
+      VAULT_RULES.map((rule) => `remove allow rule ${rule}`),
+    );
+    expect(settingsPlan(full(before, true, false), before, { bin: BIN, slot: true })).toEqual(
+      VAULT_RULES.map((rule) => `add allow rule ${rule}`),
+    );
+  });
+
+  test('an update from a version that wrote a rule none writes now lists its removal', () => {
+    const now = full('');
+    for (const rule of RETIRED_RULES) {
+      const before = now.replace('"mcp__vitrine__ask_owner"', `$&,\n      ${JSON.stringify(rule)}`);
+      expect(settingsPlan(before, full(before), { bin: BIN, slot: true, ask: true })).toEqual([
+        `remove allow rule ${rule}`,
+      ]);
+    }
   });
 
   test("the mailboxes' rule only while reading them is on: switched off, an update lists its removal", () => {
     const off = settingsPlan('', full('', true, true, false), { bin: BIN, slot: true, ask: true });
     expect(off).not.toContain(`add allow rule ${MAIL_RULE}`);
-    expect(off).toContain(`add allow rule ${VAULT_RULE}`);
+    for (const rule of VAULT_RULES) expect(off).toContain(`add allow rule ${rule}`);
     const before = full('');
     const without = full(before, true, true, false);
     expect(settingsPlan(before, without, { bin: BIN, slot: true })).toEqual([
@@ -162,9 +173,9 @@ describe('vitrine hooks install --plan', () => {
     for (const event of [...HOOKS.map((s) => s.event), 'MessageDisplay', 'PermissionRequest']) {
       expect(lines.some((l) => adds(l, event))).toBe(true);
     }
-    // The vault is off in a new store: its rule is not written.
+    // The vault is off in a new store: its rules are not written.
     for (const rule of allowRules()) expect(lines).toContain(`add allow rule ${rule}`);
-    expect(lines).not.toContain(`add allow rule ${VAULT_RULE}`);
+    for (const rule of VAULT_RULES) expect(lines).not.toContain(`add allow rule ${rule}`);
     // Nor the mailboxes': reading them is off in a new store.
     expect(lines).not.toContain(`add allow rule ${MAIL_RULE}`);
     expect(lines).toContain(`copy ${settings} to ${copy} first`);

@@ -262,16 +262,18 @@ function TableBrowser({
             visibility={visibility}
             onVisibilityChange={setVisibility}
             onOpenRow={rowKeyOf(table, data.rows[0] ?? {}) !== null ? onOpenRow : undefined}
-            headerExtra={(column) => (
-              <ColumnFilter
-                column={column.name}
-                current={filters.find((f) => f.column === column.name) ?? null}
-                onApply={(next) => {
-                  const rest = filters.filter((f) => f.column !== column.name);
-                  setFilters(next ? [...rest, next] : rest);
-                }}
-              />
-            )}
+            headerExtra={(column) =>
+              column.column.masked ? null : (
+                <ColumnFilter
+                  column={column.name}
+                  current={filters.find((f) => f.column === column.name) ?? null}
+                  onApply={(next) => {
+                    const rest = filters.filter((f) => f.column !== column.name);
+                    setFilters(next ? [...rest, next] : rest);
+                  }}
+                />
+              )
+            }
           />
           {data.rows.length === 0 && (
             <p className="text-muted-foreground text-sm">

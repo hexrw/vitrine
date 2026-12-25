@@ -101,7 +101,9 @@ const SESSION: OptionSpec = {
   name: 'session',
   type: 'string',
   metavar: 'ID',
-  help: 'session id (default: $VITRINE_SESSION, then $CLAUDE_CODE_SESSION_ID)',
+  help:
+    'session id (default: $VITRINE_SESSION, then $CLAUDE_CODE_SESSION_ID); inside a Claude Code ' +
+    'session another one’s only for a command that reads',
 };
 const HELP: OptionSpec = {
   name: 'help',

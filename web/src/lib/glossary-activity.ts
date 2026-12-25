@@ -314,6 +314,8 @@ export const SENT = {
   first: (who: string) => `${who} started it with a prompt`,
   started: (who: string) => `${who} started it`,
   answer: (who: string) => `${who} sent an answer to its question`,
+  stopped: (who: string) => `${who} stopped it`,
+  archived: (who: string) => `${who} archived it`,
   /** The names of the keys; a typed character is counted, never named. */
   keys: (who: string, keys: string) => `${who} pressed ${keys}`,
   byCommand: 'by a command',

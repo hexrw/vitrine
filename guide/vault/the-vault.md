@@ -37,6 +37,6 @@ The vault locks itself after **Lock the vault after** (an hour unused by default
 
 ## Sessions
 
-Sessions find entries with `vitrine vault find`, get a 2FA code with `vitrine vault code`, and hand a password to a program without seeing it with `vitrine vault run`. Every use is recorded. Before a session asks you for a login, it checks with `vitrine access` ([vitrine access](vitrine-access.md)).
+Sessions find entries with `vitrine vault find`, get a 2FA code with `vitrine vault code`, and hand a password to a program without seeing it with `vitrine vault run`. Every use is recorded. `vitrine vault run` starts a program, so Claude Code asks you before it, as before any command; the others run without a prompt. Before a session asks you for a login, it checks with `vitrine access` ([vitrine access](vitrine-access.md)).
 
 Only the Mac opens the vault; a paired phone cannot.

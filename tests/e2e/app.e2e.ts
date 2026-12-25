@@ -616,6 +616,13 @@ test('the data page browses a table, runs a SELECT and refuses a write', async (
   await expect(main.getByRole('alert')).toContainText('The rows could not be read');
   await expect(main.getByRole('button', { name: 'Try again' })).toBeVisible();
   await expect(main.getByText('Details', { exact: true })).toBeVisible();
+
+  // What the owner asked about a session is hidden here, and its columns choose and order nothing.
+  await page.goto('/data?table=session_asks');
+  const asks = page.getByRole('table', { name: /Rows of session_asks/ });
+  await expect(asks.getByRole('button', { name: 'Filter by model' })).toBeVisible();
+  await expect(asks.getByRole('button', { name: 'question', exact: true })).toBeDisabled();
+  await expect(asks.getByRole('button', { name: 'Filter by question' })).toHaveCount(0);
 });
 
 test('the storage page and the trash', async ({ page }) => {

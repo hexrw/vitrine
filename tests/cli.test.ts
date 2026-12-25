@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { browserOpener } from '../src/cli/common.ts';
 import { type Db, open } from '../src/core/db.ts';
 import * as store from '../src/core/store.ts';
-import { child } from './run-cli.ts';
+import { child, sessionNamed } from './run-cli.ts';
 
 // Child processes, and doctor waits up to 3 s for a server at VITRINE_URL that is not there:
 // more than the default 5 s on a slow machine.
@@ -46,7 +46,7 @@ interface Run {
   err: string;
 }
 
-/** Runs `vitrine <args>` as the session SID unless env says otherwise. */
+/** Runs `vitrine <args>` as the session SID, or the one --session names, unless env says otherwise. */
 async function cli(
   args: string[],
   opts: { stdin?: string; env?: Record<string, string> } = {},
@@ -66,7 +66,7 @@ async function cli(
       // The listen port nothing answers on: a command's probe of this machine's server (doctor,
       // restore: paths.ts localUrl) reaches no real one.
       VITRINE_PORT: '9',
-      CLAUDE_CODE_SESSION_ID: SID,
+      CLAUDE_CODE_SESSION_ID: sessionNamed(args, SID),
     },
     opts.env,
   );
@@ -499,6 +499,13 @@ describe('edit', () => {
     const foreign = await cli(['edit', String(id), '-t', 'x']);
     expect(foreign.code).toBe(2);
     expect(foreign.err).toBe(
+      `vitrine: item #${id} belongs to session edit-other: a session edits only its own page’s items; the owner can, in their own terminal\n`,
+    );
+    // At a shell where $VITRINE_SESSION names a session, --session names the other.
+    const owner = await cli(['edit', String(id), '-t', 'x'], {
+      env: { CLAUDE_CODE_SESSION_ID: '', VITRINE_SESSION: SID },
+    });
+    expect(owner.err).toBe(
       `vitrine: item #${id} belongs to session edit-other; pass --session edit-other to edit it\n`,
     );
     const nothing = await cli(['edit', String(id), '--session', 'edit-other']);
