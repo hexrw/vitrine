@@ -70,7 +70,12 @@ export function AppHeader({
   const toggle = shellParts(usePhoneLayout()).toggle;
   return (
     <>
-      <header data-app-header="" className="scroll-edge sticky top-0 z-30 px-2 pt-1 sm:px-3">
+      {/* The container `pane`, as wide as the Sessions page's pane: the views' switch folds its
+          words at the same width in both (features/chat/pane-switch.tsx). */}
+      <header
+        data-app-header=""
+        className="scroll-edge @container/pane sticky top-0 z-30 px-2 pt-1 sm:px-3"
+      >
         <div
           data-bar-glass={glass}
           className={cn(

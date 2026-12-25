@@ -163,6 +163,22 @@ test('a hosted session: Overview, Chat and Terminal in one switch, by keys', asy
       'aria-checked',
       'true',
     );
+
+    // The switch has one form and one place: nothing moves under the pointer between the views.
+    const place = () =>
+      page.locator('[data-pane-switch]').evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.x), width: Math.round(r.width) };
+      });
+    for (const width of [1440, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/sessions/${session.id}`);
+      await expect(views(page).getByRole('radio', { name: 'Chat' })).toBeVisible();
+      const inPane = await place();
+      await page.goto(`/s/${sid}`);
+      await expect(overview).toHaveAttribute('aria-checked', 'true');
+      expect(await place()).toEqual(inPane);
+    }
   } finally {
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
   }

@@ -20,7 +20,6 @@ import { usePhoneLayout } from '@/hooks/use-phone';
 import { CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
 import { TERMINAL } from '@/lib/glossary-terminal';
-import { foldClass } from '@/lib/header';
 import { displayTitle, titleText } from '@/lib/names';
 import { keyHint } from '@/lib/row-menu';
 import { continueEntry } from '@/lib/session-can';
@@ -178,8 +177,8 @@ export function SessionPage({ id }: { id: string }) {
   const named = title.ticket ?? title.name;
   return (
     <PageFrame
-      // One row (docs/web.md, "The header"): the title with its state mark; the views, Pin, Copy
-      // resume (in the menu on a narrow window) and the menu at the right.
+      // One row (docs/web.md, "The header"): the title with its state mark; Copy resume (in the
+      // menu on a narrow window), Pin, the views and the menu at the right.
       crumb={
         <>
           <StatusDot status={session.status} className="mr-1.5 align-middle" />
@@ -195,9 +194,10 @@ export function SessionPage({ id }: { id: string }) {
       actions={
         <>
           {/* On a phone the views and Pin are in the one menu (docs/web.md, "On a phone"). */}
-          {!phone && <SessionViews hosted={hosted} wordsClass={foldClass('viewWords')} />}
-          {!phone && <PinButton session={session} />}
           {resumeShows && <CopyResumeButton session={session} />}
+          {!phone && <PinButton session={session} />}
+          {/* Right before the menu, as in the Sessions page's bar: it stays put between views. */}
+          {!phone && <SessionViews hosted={hosted} />}
           <SessionMenu
             session={session}
             hosted={hosted}

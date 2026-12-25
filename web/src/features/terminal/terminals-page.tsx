@@ -1457,7 +1457,7 @@ export function TerminalsPage({
             role="toolbar"
             aria-label={TERMINAL.bar}
             {...BAR_KEYS}
-            className="flex h-10 shrink-0 flex-nowrap items-center gap-x-2 border-b px-2 pointer-coarse:h-12 @xl/pane:px-3"
+            className="flex h-10 shrink-0 flex-nowrap items-center gap-x-2 border-b px-2 pointer-coarse:h-12 @xl/pane:pr-[5px] @xl/pane:pl-3 @xl/pane:pointer-coarse:pr-3"
           >
             {!full && (
               // On a phone, Back leads to the page whose header has it.
@@ -1673,13 +1673,6 @@ export function TerminalsPage({
                 <TooltipContent>{RUNS_IN.sdk} (T)</TooltipContent>
               </Tooltip>
             )}
-            <PaneSwitch
-              view={paneView}
-              onView={setPaneView}
-              onOverview={current.claudeSessionId ? () => openOverview(current) : null}
-              terminal={kind.terminal}
-              inToolbar
-            />
             {activityShown && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1717,6 +1710,16 @@ export function TerminalsPage({
                 {full ? TERMINAL.leaveFullWindow : TERMINAL.fullWindow} (F)
               </TooltipContent>
             </Tooltip>
+            {/* Right before the menu, on the header's line on a session's page: its place there
+                too (the menu's edge 18 px from the window's, 6 px between them). */}
+            <PaneSwitch
+              view={paneView}
+              onView={setPaneView}
+              onOverview={current.claudeSessionId ? () => openOverview(current) : null}
+              terminal={kind.terminal}
+              inToolbar
+              className="-mr-0.5"
+            />
             {phone ? (
               // On a phone the bar's one menu is a sheet holding the views and the session's
               // actions (docs/web.md, "On a phone").
