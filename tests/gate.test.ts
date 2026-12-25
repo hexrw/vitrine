@@ -594,6 +594,8 @@ describe('the ten checks, one request each', () => {
       ['POST', '/api/hosted-sessions/remove-preview'],
       ['POST', '/api/hosted-sessions/remove'],
       ['DELETE', '/api/work-items/0190a0b0-0000-7000-8000-000000000001'],
+      ['DELETE', '/api/trash'],
+      ['DELETE', '/api/trash/7'],
     ] as const) {
       expect(`${method} ${path} ${by(remote(path, {}, method))}`).toBe(
         `${method} ${path} 403 mac-only`,
@@ -601,6 +603,9 @@ describe('the ten checks, one request each', () => {
     }
     expect(by(remote('/api/skills'))).toBe('device');
     expect(by(remote('/api/slot/config'))).toBe('device');
+    // The trash is a device's to read; what is in it goes back from there too.
+    expect(by(remote('/api/trash'))).toBe('device');
+    expect(by(remote('/api/items/7/restore', {}, 'POST'))).toBe('device');
     expect(by(local('/api/backup'))).toBe('local');
   });
 
