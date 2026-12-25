@@ -155,6 +155,7 @@ describe('the Bun a vitrine was built with', () => {
       VITRINE_PORT: '9',
       VITRINE_CLASSIFIER_MODEL: 'off',
       VITRINE_TOKEN_HELPERS: 'off',
+      VITRINE_CLAUDE_BIN: join(HOME, 'no-claude'),
     });
     expect(r.out).toContain(`bun        this vitrine runs from source on Bun ${Bun.version}\n`);
   });

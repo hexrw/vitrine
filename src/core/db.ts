@@ -981,7 +981,8 @@ export function open(path = dbPath()): Db {
   return db;
 }
 
-const userVersion = (sqlite: Database) =>
+/** How many migrations a database has run. */
+export const userVersion = (sqlite: Database): number =>
   (sqlite.query('PRAGMA user_version').get() as { user_version: number }).user_version;
 
 function migrate(db: Db) {

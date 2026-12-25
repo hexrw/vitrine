@@ -371,6 +371,30 @@ describe('migrations', () => {
    CREATE INDEX items_session ON items (session_id, created_at);
    CREATE TABLE history_files (path TEXT PRIMARY KEY, mtime INTEGER, size INTEGER);`;
 
+  test('a store from a newer Vitrine opens and keeps its schema number, as one at this schema does', () => {
+    const at = (name: string, version: number) => {
+      const path = join(HOME, name);
+      open(path).sqlite.close();
+      const file = new Database(path);
+      file.exec(`PRAGMA user_version = ${version}`);
+      file.close();
+      return path;
+    };
+    const versionOf = (path: string) => {
+      const file = new Database(path);
+      const row = file.query('PRAGMA user_version').get() as { user_version: number };
+      file.close();
+      return row.user_version;
+    };
+    const newer = at('newer.db', SCHEMA_VERSION + 2);
+    open(newer).sqlite.close();
+    expect(versionOf(newer)).toBe(SCHEMA_VERSION + 2);
+
+    const equal = at('equal.db', SCHEMA_VERSION);
+    open(equal).sqlite.close();
+    expect(versionOf(equal)).toBe(SCHEMA_VERSION);
+  });
+
   test.each([0, 1])(
     'a database with only the first tables (user_version %d) is upgraded and keeps its rows',
     (version) => {

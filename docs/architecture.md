@@ -158,6 +158,7 @@ A Claude Code session has a shell and the `vitrine` command, and may be steered 
 | `clones/` | Clones in progress, so the next server start cleans up after one that stopped mid-way |
 | `server.log`, `sessions.log` | The server's and the daemon's output under launchd (macOS) |
 | `before-restore-<time>/` | What `vitrine restore --force` replaced |
+| `backups/` | The last three copies of the database `install.sh` made before an update moved its schema on (`src/core/store-copy.ts`; folder 0700, files 0600) |
 | `.backup-<time>-<pid>.db`, `.restore-<time>-<pid>/` | A backup's database snapshot (mode 0600) and a restore's staging, each only while it is made; one left by a process that stopped mid-way goes as the server starts |
 
 ## The store and migrations

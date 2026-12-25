@@ -1,6 +1,7 @@
 // Commands that run and maintain Vitrine itself.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { checkInstalledClaude } from '../core/agent/claude.ts';
 import { BackupError, backupName, restoreBackup, writeBackup } from '../core/backup.ts';
 import {
   bunLines,
@@ -47,6 +48,7 @@ import { importHistory, readLive, syncLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { reindex, sessionItems } from '../core/store.ts';
+import { copyBeforeUpdate, copyLine } from '../core/store-copy.ts';
 import { storeDoctor } from '../core/store-doctor.ts';
 import { hostLine, ProviderSync } from '../core/sync.ts';
 import { lsofInstalled } from '../core/vault/caller.ts';
@@ -219,6 +221,14 @@ function daemonVersionLines(
 }
 
 async function backupCommand(input: Input): Promise<void> {
+  const dryRun = input.flag('dry-run');
+  if (input.flag('before-update')) {
+    if (input.str('file')) die('backup: --before-update names its copy itself: leave the file out');
+    const made = copyBeforeUpdate({ dryRun });
+    if (made) console.log(copyLine(made));
+    return;
+  }
+  if (dryRun) die('backup: --dry-run goes with --before-update');
   const out = resolve(input.str('file') ?? backupName());
   const m = await writeBackup(open(), homeDir(), out);
   console.log(
@@ -459,6 +469,13 @@ function issueKeysCommand(input: Input): void {
 }
 
 async function doctor(input: Input): Promise<void> {
+  if (input.flag('claude')) {
+    const { ok, text } = await checkInstalledClaude();
+    if (ok) return;
+    console.log(text);
+    process.exitCode = 1;
+    return;
+  }
   line('root', rootDir());
   line('data dir', dataFolderLine());
   const db = open();
@@ -610,6 +627,7 @@ async function doctor(input: Input): Promise<void> {
   (await planLimitsLines(db)).forEach((text, i) => {
     line(i === 0 ? 'limits' : '', text);
   });
+  line('claude code', (await checkInstalledClaude()).text);
   const model = classifierModel();
   line(
     'classifier',
@@ -735,6 +753,10 @@ export const ADMIN: CommandSpec[] = [
       'A tar holding manifest.json (versions and counts), a consistent copy of the database ' +
         'and the files it lists. Safe while the server runs. The board offers the same archive ' +
         'as a download (GET /api/backup).',
+      '--before-update is what install.sh runs: when this build would move the database to a ' +
+        'newer schema, it copies the database alone into <data>/backups/ first, keeps the last ' +
+        'three such copies and prints where the new one is. It does nothing otherwise, and stops ' +
+        '(exit status 1) when the copy fails.',
     ],
     args: [
       {
@@ -743,7 +765,23 @@ export const ADMIN: CommandSpec[] = [
         help: 'where to write it (default: vitrine-backup-<host>-<time>.tar here)',
       },
     ],
-    examples: ['vitrine backup', 'vitrine backup ~/Backups/vitrine.tar'],
+    options: [
+      {
+        name: 'before-update',
+        type: 'boolean',
+        help: 'copy the database only, and only when this build would move its schema on',
+      },
+      {
+        name: 'dry-run',
+        type: 'boolean',
+        help: 'with --before-update: say what would be copied, write nothing',
+      },
+    ],
+    examples: [
+      'vitrine backup',
+      'vitrine backup ~/Backups/vitrine.tar',
+      'vitrine backup --before-update --dry-run',
+    ],
     run: backupCommand,
   },
   {
@@ -810,6 +848,13 @@ export const ADMIN: CommandSpec[] = [
         'secrets are set (never their values) and the tools capture needs. ' +
         "With a session id, the page line names what this session's page still lacks, as " +
         'the last line of vitrine ls does.',
+    ],
+    options: [
+      {
+        name: 'claude',
+        type: 'boolean',
+        help: 'only check Claude Code: nothing when it is fine, else what is wrong and exit status 1',
+      },
     ],
     session: true,
     run: doctor,
