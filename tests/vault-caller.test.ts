@@ -4,10 +4,19 @@
 // what this machine's lsof prints, over IPv4, IPv6 and a server bound to every address. Then what
 // is said of a caller that is no longer there, which is not "no session" (src/server/peers.ts).
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { systemCommand } from '../src/core/run.ts';
+import {
+  CLASSIFIER_FOLDER,
+  HELPER_FOLDER,
+  IMPROVE_FOLDER,
+  isServersFolder,
+  liveProcesses,
+  MASTER_FOLDER,
+  readLive,
+} from '../src/core/sessions.ts';
 import {
   lsofInstalled,
   type ProcessSession,
@@ -147,5 +156,92 @@ describe('the session above a process, by Claude Code’s live files', () => {
       for (const claude of claudes) claude.kill();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  describe('a claude in a folder of Vitrine’s own', () => {
+    const SERVER = 500;
+    const CLAUDE = 600;
+    const COMMAND = 700;
+    const parents = (of: number) => (pid: number) =>
+      pid === COMMAND ? CLAUDE : pid === CLAUDE ? of : null;
+    const record = (cwd: string) => ({
+      sessionId: 'in-the-folder',
+      pid: CLAUDE,
+      name: null,
+      cwd,
+      status: null,
+      waitingFor: null,
+      startedAt: null,
+      updatedAt: null,
+      statusAt: null,
+    });
+    const above = (cwd: string, startedBy: number) =>
+      sessionAbove(COMMAND, parents(startedBy), [record(cwd)], async () => false, SERVER);
+
+    /** With a data folder that has the three folders, and a link to it. */
+    const withData = async (run: (data: string, root: string) => Promise<void>) => {
+      const root = mkdtempSync(join(tmpdir(), 'vitrine-own-folder-'));
+      const before = process.env.VITRINE_HOME;
+      try {
+        const data = join(root, 'data');
+        for (const name of [HELPER_FOLDER, MASTER_FOLDER, IMPROVE_FOLDER])
+          mkdirSync(join(data, name), { recursive: true });
+        symlinkSync(data, join(root, 'link'));
+        process.env.VITRINE_HOME = data;
+        await run(data, root);
+      } finally {
+        if (before === undefined) delete process.env.VITRINE_HOME;
+        else process.env.VITRINE_HOME = before;
+        rmSync(root, { recursive: true, force: true });
+      }
+    };
+
+    test('is the server’s own only in the data folder, not by its name', () =>
+      withData(async (data, root) => {
+        for (const name of [HELPER_FOLDER, MASTER_FOLDER, IMPROVE_FOLDER]) {
+          expect(isServersFolder(join(data, name))).toBe(true);
+          expect(isServersFolder(`${join(data, name)}/`)).toBe(true);
+          expect(isServersFolder(join(root, 'link', name))).toBe(true);
+          expect(isServersFolder(join(root, name))).toBe(false);
+          expect(isServersFolder(join(data, 'x', name))).toBe(false);
+        }
+        expect(isServersFolder(join(data, CLASSIFIER_FOLDER))).toBe(false);
+        expect(isServersFolder(data)).toBe(false);
+        expect(isServersFolder(null)).toBe(false);
+      }));
+
+    test('one the server started there is no session', () =>
+      withData(async (data) => {
+        expect(await above(join(data, HELPER_FOLDER), SERVER)).toBeNull();
+      }));
+
+    test('one somebody else started there, or in a folder only named so, is a session', () =>
+      withData(async (data, root) => {
+        const found = (cwd: string) => ({ sessionId: 'in-the-folder', cwd, pid: CLAUDE });
+        const real = join(data, HELPER_FOLDER);
+        expect(await above(real, 501)).toEqual(found(real));
+        const named = join(root, HELPER_FOLDER);
+        expect(await above(named, 501)).toEqual(found(named));
+        expect(await above(named, SERVER)).toEqual(found(named));
+      }));
+
+    test('its live file is read for the trace, and the board’s lists leave it out', () =>
+      withData(async (_data, root) => {
+        const before = process.env.CLAUDE_CONFIG_DIR;
+        const cwd = join(root, HELPER_FOLDER);
+        try {
+          process.env.CLAUDE_CONFIG_DIR = root;
+          mkdirSync(join(root, 'sessions'));
+          writeFileSync(
+            join(root, 'sessions', `${process.pid}.json`),
+            JSON.stringify({ pid: process.pid, sessionId: 'named-so', cwd }),
+          );
+          expect(liveProcesses().map((rec) => rec.sessionId)).toEqual(['named-so']);
+          expect(readLive().size).toBe(0);
+        } finally {
+          if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+          else process.env.CLAUDE_CONFIG_DIR = before;
+        }
+      }));
   });
 });

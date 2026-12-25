@@ -72,6 +72,7 @@ import type {
   SessionStatus,
 } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
+import { tellOfAct } from './common.ts';
 import { lastSaid, sdkSeen } from './hosted-status.ts';
 import { askForSelf, cancelSelf, isOwn, SELF_FLAGS, statusSelf } from './self-control.ts';
 import { archiveAs, sendAs, sentFirst } from './sent-by.ts';
@@ -167,6 +168,8 @@ async function stopDaemon(): Promise<void> {
   const info = await hello();
   if (!info) die(`not running (socket ${socketPath()})`, 1);
   writeIntent('command');
+  // Said first: a session that runs this in one of the daemon's own terminals ends with it.
+  tellOfAct('daemon-stop');
   try {
     process.kill(info.pid, 'SIGTERM');
   } catch (error) {
@@ -985,7 +988,12 @@ const cacheNote = (ask: SessionAsk): string =>
       ? '; read from its prompt cache'
       : '; its prompt cache was gone, so the whole conversation was read again';
 
+/** Why no session removes one, itself included: it cannot be undone, and takes the owner's draft along. */
+const OWNER_REMOVES =
+  'only the owner removes a session for good: with Remove in its menu, or with vitrine session rm outside a Claude Code session; vitrine session archive puts one away';
+
 async function rmCommand(input: Input): Promise<void> {
+  if (insideSession()) die(OWNER_REMOVES, 2);
   const db = open();
   const row = resolveRow(db, input.str('id'));
   try {

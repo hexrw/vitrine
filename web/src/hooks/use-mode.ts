@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { usePatchSettings } from '@/api/mutations';
 import { settingsQuery } from '@/api/queries';
 import { setOwnMode, useOnPhone, useOwnMode } from '@/features/mode/mode-store';
 import { isPairedDevice } from '@/features/remote/caller';
@@ -11,6 +10,7 @@ import {
   type OwnMode,
   ownChoice,
 } from '@/lib/modes';
+import { useSaveSetting } from './use-save-setting';
 
 export interface ModeState {
   /** What the table (lib/modes.ts) is read with here. */
@@ -39,7 +39,7 @@ export function useMode(): ModeState {
   const settings = useQuery(settingsQuery).data?.settings;
   const own = useOwnMode();
   const phone = useOnPhone();
-  const patch = usePatchSettings();
+  const saveSetting = useSaveSetting();
   const setting = settings?.advancedMode;
   const paired = isPairedDevice();
   const mode = modeOf({ setting, own, phone, paired });
@@ -50,7 +50,7 @@ export function useMode(): ModeState {
     own,
     phone,
     turn: (on) => setOwnMode(ownChoice(setting, on, paired)),
-    turnInstall: (on) => patch.mutate({ advancedMode: on }),
+    turnInstall: (on) => saveSetting({ advancedMode: on }),
     keepHere: setOwnMode,
   };
 }

@@ -6,6 +6,8 @@ import type { BoardGroup, BoardLayout } from './search';
 
 /** Why an act is not offered on a paired device: what the server answers it (src/server/gate.ts). */
 export const ONLY_ON_MAC = 'Only on the Mac.';
+/** A setting's change the server refused or never got. */
+export const SETTING_NOT_SAVED = 'Could not save the setting';
 
 /** The board's layout of sections, top to bottom (the default layout of Everything). */
 export const BOARD = 'Board';

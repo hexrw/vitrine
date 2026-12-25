@@ -212,6 +212,25 @@ test('the page’s name is in the header once its own title has scrolled away, a
   await expect(name).toBeVisible();
 });
 
+test('a theme the server did not save is drawn back, and the page says so', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  const theme = page.getByRole('button', { name: /^Theme: / });
+  const was = (await theme.getAttribute('aria-label')) ?? '';
+  await page.route('**/api/settings', (route) =>
+    route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 500, json: { error: 'internal error', id: '0a1b2c3d' } })
+      : route.fallback(),
+  );
+  await theme.click();
+  const toast = page.locator('[data-sonner-toast]', { hasText: 'Could not save the setting' });
+  await expect(toast).toBeVisible();
+  await expect(toast.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(theme).toHaveAttribute('aria-label', was);
+  // The browser's own line for the answer above, and nothing of the page's.
+  expect(problems.splice(0)).toEqual([expect.stringContaining('status of 500')]);
+});
+
 test('every page icon goes to its page, by a click and by its key', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings');

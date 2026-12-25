@@ -105,6 +105,8 @@ export function composioAppRoutes(
     return answer(c, outcome, (v): ComposioConnectResponse => v, 201);
   });
 
+  // A read that stores, as the list does: only what the service says of the account, never anything
+  // of the caller's, so it needs no table's answer as a write (docs/composio.md).
   app.get(`${P}/apps/:id`, async (c) => {
     const ctx = contextOf();
     if ('error' in ctx) return refused(c, ctx);

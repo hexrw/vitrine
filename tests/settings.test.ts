@@ -43,7 +43,7 @@ beforeAll(() => {
   db = open();
   hub = new ChangeHub(1);
   hub.subscribe((at) => changes.push(at));
-  app = createApp({ db, hub, webRoot: join(HOME, 'web') });
+  app = createApp({ db, hub, webRoot: join(HOME, 'web'), findSession: async () => null });
 });
 
 afterAll(() => {

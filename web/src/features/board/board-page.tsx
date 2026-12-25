@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { usePatchSettings, useSetHidden, useSetPinned } from '@/api/mutations';
+import { useSetHidden, useSetPinned } from '@/api/mutations';
 import { useNowPoller } from '@/api/now';
 import { boardQuery, settingsQuery } from '@/api/queries';
 import { PageFrame, PageTitle } from '@/components/page-frame';
@@ -19,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { isPairedDevice } from '@/features/remote/caller';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
+import { useSaveSetting } from '@/hooks/use-save-setting';
 import { useStored } from '@/hooks/use-stored';
 import {
   type BoardEntry,
@@ -102,7 +103,7 @@ export function BoardPage({
 }) {
   const { data, error, refetch, isFetching } = useQuery(boardQuery);
   const settings = useQuery(settingsQuery).data?.settings;
-  const patchSettings = usePatchSettings();
+  const saveSetting = useSaveSetting();
   const now = useNow();
   // The order this browser chose, else the owner's default; choosing the default stores nothing.
   const [chosenSort, setChosenSort] = useStored('vitrine.board.sort', parseSort, (v) => v ?? '');
@@ -345,7 +346,7 @@ export function BoardPage({
           sort={sort}
           density={density}
           onSort={setSort}
-          onDensity={(next) => patchSettings.mutate({ density: next })}
+          onDensity={(next) => saveSetting({ density: next })}
           onChange={onSearchChange}
         />
       )}

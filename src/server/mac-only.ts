@@ -83,10 +83,13 @@ export const MAC_ONLY: readonly RouteRule[] = [
   ['all', '/api/improve/rules'],
   ['all', '/api/improve/prune'],
   // Removing for good cannot be undone: archived sessions with all Vitrine holds of them, and a
-  // work item (src/core/removal.ts). The preview too, so a device is never offered the step.
+  // work item (src/core/removal.ts). The preview too, so a device is never offered the step. The
+  // trash's own two as well: moving an item there and putting it back stay a device's.
   ['POST', '/api/hosted-sessions/remove-preview'],
   ['POST', '/api/hosted-sessions/remove'],
   ['DELETE', '/api/work-items/:id'],
+  ['DELETE', '/api/trash'],
+  ['DELETE', '/api/trash/:id'],
   // Check in now spends the owner's usage on a master turn nobody typed (master/routes.ts).
   ['POST', '/api/master/check-in'],
 ];

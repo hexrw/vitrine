@@ -2,6 +2,7 @@
 // the e2e server (server.ts) to put its store, folders, web server and session daemon back to how
 // they began (docs/testing.md, "The e2e server and seed"). Playwright runs a beforeAll again in
 // the new worker a failed test makes, so a retry starts from the seed too.
+import { requestsAsPage } from './as-page.ts';
 
 const local = (name: 'VITRINE_E2E_PORT' | 'VITRINE_E2E_CONTROL_PORT') => {
   const port = process.env[name];
@@ -11,6 +12,7 @@ const local = (name: 'VITRINE_E2E_PORT' | 'VITRINE_E2E_CONTROL_PORT') => {
 
 /** Back to the seeded state; resolves once the app answers again. */
 export async function resetState(): Promise<void> {
+  await requestsAsPage(local('VITRINE_E2E_PORT'));
   const res = await fetch(`${local('VITRINE_E2E_CONTROL_PORT')}/reset`, {
     method: 'POST',
     signal: AbortSignal.timeout(50_000),

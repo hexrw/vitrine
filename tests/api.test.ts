@@ -56,7 +56,7 @@ beforeAll(async () => {
   db = open();
   hub = new ChangeHub(1);
   hub.subscribe((at) => changes.push(at));
-  app = createApp({ db, hub, webRoot: join(HOME, 'web') });
+  app = createApp({ db, hub, webRoot: join(HOME, 'web'), findSession: async () => null });
   store.ensureSession(db, SID, { cwd: repo, name: 'SHOP-5 coupons' });
   store.setSession(db, SID, { prUrl: 'https://github.com/acme/shop/pull/7' });
   ids = [

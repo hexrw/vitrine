@@ -35,7 +35,7 @@ A line under each says what it searches, or why not. **Connect a Jira site** or 
 
 ```bash
 vitrine connections
-pbpaste | vitrine connections add github
+pbpaste | vitrine connections add github     # in your own terminal: refused inside a session
 vitrine connections test
 ```
 

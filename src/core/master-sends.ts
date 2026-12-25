@@ -61,10 +61,15 @@ export function forgetSend(db: Db, actionId: string): void {
 
 /**
  * What the prompt hook says of a prompt: `master` when a send of this text within
- * MASTER_SEND_MS matches (it is marked matched, so it matches once), `claimed` when the prompt
- * carries the first line with no such send, null otherwise.
+ * MASTER_SEND_MS matches (it is marked matched, so it matches once; not with `mark` off),
+ * `claimed` when the prompt carries the first line with no such send, null otherwise.
  */
-export function matchSend(db: Db, prompt: string, now: number): 'master' | 'claimed' | null {
+export function matchSend(
+  db: Db,
+  prompt: string,
+  now: number,
+  mark = true,
+): 'master' | 'claimed' | null {
   const hash = sendHash(prompt);
   const matched = atomic(db, () => {
     const row = db
@@ -81,6 +86,7 @@ export function matchSend(db: Db, prompt: string, now: number): 'master' | 'clai
       .limit(1)
       .get();
     if (!row) return false;
+    if (!mark) return true;
     db.update(t.masterSends)
       .set({ matchedAt: now })
       .where(eq(t.masterSends.actionId, row.actionId))

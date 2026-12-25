@@ -42,7 +42,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { usePatchSettings } from '@/api/mutations';
 import { boardQuery, settingsQuery } from '@/api/queries';
 import { setColumnSlot } from '@/components/column-slot';
 import { LazyPopover } from '@/components/lazy-popover';
@@ -60,6 +59,7 @@ import { helperOnMac, setHelperOpen } from '@/features/helper/helper-store';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useMode } from '@/hooks/use-mode';
 import { useRootScale } from '@/hooks/use-root-scale';
+import { useSaveSetting } from '@/hooks/use-save-setting';
 import { boardTally } from '@/lib/board';
 import {
   COLUMN_MIN,
@@ -499,7 +499,7 @@ export function AppSidebar({
   const { setOpenMobile, openMobile, isMobile, state } = useSidebar();
   const board = useQuery(boardQuery);
   const settings = useQuery(settingsQuery).data?.settings;
-  const patchSettings = usePatchSettings();
+  const saveSetting = useSaveSetting();
   const scale = useRootScale();
   const [rowRef, row] = useRowSize();
 
@@ -746,7 +746,7 @@ export function AppSidebar({
                   size="icon-sm"
                   aria-label={themeWords}
                   className={footButton}
-                  onClick={() => patchSettings.mutate({ theme: nextTheme(theme) })}
+                  onClick={() => saveSetting({ theme: nextTheme(theme) })}
                 >
                   <ThemeIcon aria-hidden="true" />
                 </Button>

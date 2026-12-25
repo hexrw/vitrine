@@ -42,7 +42,7 @@ import {
 import type { Db } from './db.ts';
 import { Extractor, loadState } from './extract.ts';
 import { forgetKeptUsage } from './history.ts';
-import { claudeDir, HOST } from './paths.ts';
+import { claudeDir, HOST, realFolder, serverFolders } from './paths.ts';
 import * as t from './schema.ts';
 import { learnLineage, lineageRead } from './session-links.ts';
 import { timed } from './timed.ts';
@@ -76,10 +76,22 @@ export const encodeCwd = (cwd: string) => cwd.replace(/[^A-Za-z0-9-]/g, '-');
 
 const projectsDir = () => join(claudeDir(), 'projects');
 
-/** The session's own transcript, looked up by its folder first and then everywhere. */
+/**
+ * The transcript folders of the `claude` runs the server makes itself, the helper's and the
+ * master's: what the owner said to them, which is no session's. They are looked for by their own
+ * services alone.
+ */
+const serversTranscripts = (): ReadonlySet<string> =>
+  new Set(serverFolders().flatMap((folder) => [encodeCwd(folder), encodeCwd(realFolder(folder))]));
+
+/**
+ * The session's own transcript, looked up by its folder first and then everywhere but in
+ * Vitrine's own (serversTranscripts): an id is all a caller needs to name one.
+ */
 export function locateTranscript(sessionId: string, cwd: string | null): string | null {
   const name = `${sessionId}.jsonl`;
-  if (cwd) {
+  const closed = serversTranscripts();
+  if (cwd && !closed.has(encodeCwd(cwd))) {
     const guess = join(projectsDir(), encodeCwd(cwd), name);
     if (existsSync(guess)) return guess;
   }
@@ -90,6 +102,7 @@ export function locateTranscript(sessionId: string, cwd: string | null): string 
     return null;
   }
   for (const dir of dirs) {
+    if (closed.has(dir)) continue;
     const path = join(projectsDir(), dir, name);
     if (existsSync(path)) return path;
   }

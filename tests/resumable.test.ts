@@ -247,6 +247,7 @@ beforeAll(() => {
     socket: join(root, 'no-daemon.sock'),
     token: () => TOKEN,
     boardToken: () => undefined,
+    vaultFindSession: async () => null,
   });
   server = Bun.serve({
     hostname: '127.0.0.1',

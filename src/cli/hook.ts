@@ -93,6 +93,7 @@ import {
   type TodoRecord,
   todoTimes,
 } from '../core/todo.ts';
+import { hookOfAnother } from '../core/vault/caller.ts';
 import { ASK_ENV } from '../hooks/ask-guard.ts';
 import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
 import { compactNote } from '../hooks/compact.ts';
@@ -120,7 +121,7 @@ import {
 } from '../hooks/state.ts';
 import { wakePromptNote, wakeToolNote } from '../hooks/wake.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
-import { sessionId, warn } from './common.ts';
+import { sessionId, tellOfAct, warn } from './common.ts';
 import { runSlotHook } from './slot-hook.ts';
 
 type Data = Record<string, unknown>;
@@ -629,6 +630,11 @@ function announcement(sid: string, classified: string): string | null {
 async function prompt(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid) || str(data.agent_id)) return null;
+  // Named by a command run in another session: what waits for this one, the owner's answers first,
+  // stays for its own next prompt. Only who wrote the prompt is said, in case it is its own.
+  if (await hookOfAnother(sid)) {
+    return masterNews(matchSend(open(), str(data.prompt) ?? '', Date.now(), false));
+  }
   const said = matchSend(open(), str(data.prompt) ?? '', Date.now());
   const told = joined(
     masterNews(said),
@@ -889,6 +895,8 @@ async function hooksCommand(input: Input): Promise<void> {
     const result = editSettingsFile(file, edit, { dryRun });
     const copy = result.backup ? ` (copy of the old one: ${result.backup})` : '';
     console.log(`${result.changed ? 'changed' : 'unchanged'}: ${file}${copy}`);
+    // Not refused: install.sh takes the hooks out by this, in a session too. The owner hears of it.
+    if (!install && result.changed && !dryRun) tellOfAct('hooks-uninstall');
     // Uninstalling leaves nothing of the install behind, the copy it made included.
     if (!install && existsSync(backup)) {
       if (!dryRun) rmSync(backup, { force: true });

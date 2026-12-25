@@ -215,6 +215,16 @@ test('a new warning: once as a toast, on its session’s card and page; info nev
   // Once: the page that opened later does not toast it again.
   await page.waitForTimeout(1500);
   await expect(toast).toHaveCount(0);
+  // Refused, it comes back and the page says so.
+  await page.route('**/api/inbox/dismiss', (route) =>
+    route.fulfill({ status: 403, json: { error: 'not from here' } }),
+  );
+  await strip.getByRole('button', { name: 'Dismiss: The staging disk is almost full' }).click();
+  await expect(
+    page.locator('[data-sonner-toast]', { hasText: 'Could not change it' }),
+  ).toBeVisible();
+  await expect(strip).toContainText('The staging disk is almost full');
+  await page.unroute('**/api/inbox/dismiss');
   await strip.getByRole('button', { name: 'Dismiss: The staging disk is almost full' }).click();
   await expect(strip).toHaveCount(0);
   await expect(badge(page)).toHaveText('Unread in Inbox: 1');

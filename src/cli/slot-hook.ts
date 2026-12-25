@@ -59,8 +59,21 @@ export async function preTool(data: Data): Promise<string | null> {
   }
 }
 
+/**
+ * Whether a session said to have ended goes on: the hook was run in another one, and this one's
+ * `claude` still runs. Its slot, and what runs on it, are left alone.
+ */
+async function goesOn(sid: string): Promise<boolean> {
+  const [{ hookOfAnother }, { liveProcesses }] = await Promise.all([
+    import('../core/vault/caller.ts'),
+    import('../core/sessions.ts'),
+  ]);
+  return liveProcesses().some((rec) => rec.sessionId === sid) && (await hookOfAnother(sid));
+}
+
 export async function sessionEnd(data: Data): Promise<void> {
   if (!usableId(data.session_id) || data.reason === 'clear') return;
+  if (await goesOn(data.session_id)) return;
   const slot = new Slot();
   try {
     await slot.sessionEnded(data.session_id);

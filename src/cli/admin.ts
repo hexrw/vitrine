@@ -65,7 +65,7 @@ import { planLimitsLines } from '../server/limits.ts';
 import { busiestLines, loadSummary, partsLines } from '../server/load-log.ts';
 import type { GateResponse, KeepAwakeResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
-import { isFile, missingLine, warn } from './common.ts';
+import { insideSession, isFile, missingLine, warn } from './common.ts';
 import { mailboxCounts, mailboxesDoctorLine } from './mail.ts';
 
 async function serveCommand(input: Input): Promise<void> {
@@ -126,7 +126,7 @@ async function sqlCommand(input: Input): Promise<void> {
     console.log(JSON.stringify({ error }));
     process.exitCode = 1;
   };
-  const checked = checkStatement(sql, sqliteSyntaxError);
+  const checked = checkStatement(sql, sqliteSyntaxError, insideSession());
   if ('error' in checked) {
     fail(checked.error);
     return;

@@ -17,7 +17,15 @@ import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { SessionStatus } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import { KeptFiles } from './kept-file.ts';
-import { claudeDir, HOST } from './paths.ts';
+import {
+  claudeDir,
+  HELPER_FOLDER,
+  HOST,
+  IMPROVE_FOLDER,
+  MASTER_FOLDER,
+  realFolder,
+  serverFolders,
+} from './paths.ts';
 import { staysRemoved, transcriptWrittenAt } from './removed.ts';
 import * as t from './schema.ts';
 import { deriveProject, deriveTicket, earliest, nowMs, transcriptStart } from './store.ts';
@@ -54,9 +62,7 @@ type MirrorRow = Pick<SessionRow, keyof typeof MIRROR>;
  * one of these is never mirrored, listed to resume or made a project.
  */
 export const CLASSIFIER_FOLDER = 'vitrine-classifier';
-export const HELPER_FOLDER = 'vitrine-helper';
-export const MASTER_FOLDER = 'vitrine-master';
-export const IMPROVE_FOLDER = 'vitrine-improve';
+export { HELPER_FOLDER, IMPROVE_FOLDER, MASTER_FOLDER };
 
 /**
  * Whether a session folder is one of Vitrine's own (the classifier's, the helper's, the master's,
@@ -72,6 +78,17 @@ export const isVitrineFolder = (cwd: string | null): boolean => {
     name === IMPROVE_FOLDER
   );
 };
+
+/**
+ * Whether a folder is the very one, in this install's data folder, that the server starts the
+ * helper, the master or the improvements' reviewer in. A name is no proof of that: any command can
+ * make a folder called `vitrine-helper` and start a `claude` there.
+ */
+export function isServersFolder(cwd: string | null): boolean {
+  if (cwd === null || !isVitrineFolder(cwd)) return false;
+  const real = realFolder(cwd);
+  return serverFolders().some((folder) => realFolder(folder) === real);
+}
 
 interface LiveRecord {
   sessionId: string;
@@ -184,9 +201,11 @@ export function readLive(): Map<string, LiveRecord> {
 }
 
 /**
- * The record of every process that runs a session here. Two may have one session open (resumed in
- * a second terminal): `readLive` keeps the newest of them, and what the other one started would
- * then look like no session's.
+ * The record of every process that runs a session here, for the trace of a caller to its session
+ * (vault/caller.ts). Two may have one session open (resumed in a second terminal): `readLive` keeps
+ * the newest of them, and what the other one started would then look like no session's. A `claude`
+ * in a folder of Vitrine's own is in it too, which the board's lists leave out: the trace tells
+ * itself which of those the server started.
  */
 export function liveProcesses(): LiveRecord[] {
   const files = liveFiles();
@@ -198,6 +217,7 @@ export function liveProcesses(): LiveRecord[] {
 function readLiveFiles(): Map<string, LiveRecord> {
   const live = new Map<string, LiveRecord>();
   for (const rec of liveFiles()) {
+    if (isVitrineFolder(rec.cwd)) continue;
     const seen = live.get(rec.sessionId);
     // A copy: the kept one is no caller's to change.
     if (!seen || (rec.updatedAt ?? 0) > (seen.updatedAt ?? 0)) live.set(rec.sessionId, { ...rec });
@@ -205,7 +225,7 @@ function readLiveFiles(): Map<string, LiveRecord> {
   return live;
 }
 
-/** The records of the live session files whose process runs. */
+/** The records of the live session files whose process runs, in whatever folder. */
 function liveFiles(): LiveRecord[] {
   const dir = join(claudeDir(), 'sessions');
   let names: string[];
@@ -219,7 +239,7 @@ function liveFiles(): LiveRecord[] {
   const live: LiveRecord[] = [];
   for (const path of paths) {
     const rec = records.get(path);
-    if (rec && !isVitrineFolder(rec.cwd) && pidAlive(rec.pid)) live.push(rec);
+    if (rec && pidAlive(rec.pid)) live.push(rec);
   }
   return live;
 }

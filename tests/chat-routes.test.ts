@@ -20,7 +20,8 @@ import { ATTACHMENT_MAX } from '../src/core/attachments.ts';
 import { switchesOf } from '../src/core/auto-accept.ts';
 import { open } from '../src/core/db.ts';
 import { createHosted, deleteHosted, updateHosted } from '../src/core/hosted.ts';
-import { encodeCwd } from '../src/core/indexer.ts';
+import { encodeCwd, locateTranscript } from '../src/core/indexer.ts';
+import { HELPER_FOLDER, MASTER_FOLDER } from '../src/core/paths.ts';
 import { setSettings } from '../src/core/settings.ts';
 import type { ProcessSession } from '../src/core/vault/caller.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
@@ -408,6 +409,31 @@ describe('the reads', () => {
     });
     expect(cross.status).toBe(403);
     // A name that is not this server's in Host: the gate refuses it first (tests/gate.test.ts).
+  });
+
+  test('none of the helper’s or the master’s, whose ids name no session', async () => {
+    for (const [name, id] of [
+      [HELPER_FOLDER, 'c0ffee00-0000-4000-8000-0000000000f1'],
+      [MASTER_FOLDER, 'c0ffee00-0000-4000-8000-0000000000f2'],
+    ] as const) {
+      const folder = join(root, 'data', name);
+      const dir = join(claude, 'projects', encodeCwd(folder));
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, `${id}.jsonl`), readFileSync(TRANSCRIPT, 'utf8'));
+      expect(locateTranscript(id, null)).toBeNull();
+      expect(locateTranscript(id, folder)).toBeNull();
+      const res = await fetch(`${base}/api/sessions/${id}/conversation`);
+      expect(((await res.json()) as ConversationResponse).items).toEqual([]);
+      rmSync(dir, { recursive: true, force: true });
+    }
+    // A folder only named so is a project like another.
+    const elsewhere = join(root, 'work', HELPER_FOLDER);
+    const dir = join(claude, 'projects', encodeCwd(elsewhere));
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, 'c0ffee00-0000-4000-8000-0000000000f3.jsonl');
+    writeFileSync(path, readFileSync(TRANSCRIPT, 'utf8'));
+    expect(locateTranscript('c0ffee00-0000-4000-8000-0000000000f3', null)).toBe(path);
+    rmSync(dir, { recursive: true, force: true });
   });
 
   test('find: where words are, behind the same checks', async () => {
