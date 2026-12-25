@@ -3,13 +3,14 @@
 // real server answering each of the three with the account handed to it. That this process's own
 // connection is found to be this account's is checked against the machine's real table.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
 import { allowedNames } from '../src/core/host-names.ts';
 import { createHosted } from '../src/core/hosted.ts';
+import { systemCommand } from '../src/core/run.ts';
 import {
   accountBehind,
   accountFromLsof,
@@ -414,22 +415,54 @@ describe('the server, asked by each', () => {
     expect(held.status).toBe(200);
   });
 
+  /** Whether a terminal's WebSocket opens, over a connection of its own. */
+  const opens = () =>
+    new Promise<boolean>((resolve) => {
+      const ws = new WebSocket(
+        `${base.replace('http', 'ws')}/api/hosted-sessions/${session}/terminal?token=${token}`,
+        { headers: { Origin: base } } as unknown as string[],
+      );
+      ws.onopen = () => {
+        resolve(true);
+        ws.close();
+      };
+      ws.onerror = () => resolve(false);
+      ws.onclose = () => resolve(false);
+    });
+
   test('a terminal’s WebSocket opens for this account and for no other', async () => {
-    const opens = () =>
-      new Promise<boolean>((resolve) => {
-        const ws = new WebSocket(
-          `${base.replace('http', 'ws')}/api/hosted-sessions/${session}/terminal?token=${token}`,
-          { headers: { Origin: base } } as unknown as string[],
-        );
-        ws.onopen = () => {
-          resolve(true);
-          ws.close();
-        };
-        ws.onerror = () => resolve(false);
-        ws.onclose = () => resolve(false);
-      });
     expect(await opens()).toBe(true);
     who = 'other';
     expect(await opens()).toBe(false);
   });
+
+  test.skipIf(!lsofInstalled())(
+    'a write and a terminal’s opening start lsof once, for both guards',
+    async () => {
+      // A stand-in on PATH that notes each start and hands over to the real one.
+      const bin = join(root, 'bin');
+      const starts = join(root, 'lsof-starts');
+      const real = Bun.which(systemCommand('lsof'));
+      mkdirSync(bin);
+      writeFileSync(starts, '');
+      writeFileSync(join(bin, 'lsof'), `#!/bin/sh\necho x >> '${starts}'\nexec '${real}' "$@"\n`, {
+        mode: 0o755,
+      });
+      const path = process.env.PATH;
+      process.env.PATH = `${bin}:${path}`;
+      lookUp = accountBehind;
+      const started = async (what: () => Promise<unknown>) => {
+        writeFileSync(starts, '');
+        await what();
+        return readFileSync(starts, 'utf8').split('\n').length - 1;
+      };
+      try {
+        expect(await started(() => ask('POST', '/api/todo/close'))).toBe(1);
+        expect(await started(async () => expect(await opens()).toBe(true))).toBe(1);
+      } finally {
+        process.env.PATH = path;
+        lookUp = null;
+      }
+    },
+  );
 });

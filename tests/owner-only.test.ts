@@ -41,9 +41,11 @@ import {
   NO_SESSION_SETS,
   NO_SESSION_SKILLS,
   NO_SESSION_SWITCHES,
+  NO_SESSION_TERMINALS,
   SESSION_TABLE,
   type SessionRow,
   sessionRefusal,
+  TERMINAL_PATH,
 } from '../src/server/owner-table.ts';
 import { CALLER_GONE, CALLER_GONE_STATUS, KNOWN_MS } from '../src/server/peers.ts';
 import { routineRoutes } from '../src/server/routine-routes.ts';
@@ -232,6 +234,7 @@ describe('the table', () => {
       ['POST', '/api/nothing-like-it', NO_SESSION_ACTS],
       ['GET', '/api/master', NO_SESSION_READS],
       ['HEAD', '/api/helper/stream', NO_SESSION_READS],
+      ['GET', TERMINAL_PATH, NO_SESSION_TERMINALS],
     ] as const) {
       expect([method, path, sessionRefusal(method, path)]).toEqual([method, path, why]);
     }
@@ -292,6 +295,84 @@ describe('the table', () => {
     state.found = SESSION;
     expect(await said('POST', '/api/brand/new')).toEqual([200, null]);
     expect(await said('PATCH', '/api/settings')).toEqual([403, NO_SESSION_SETS]);
+  });
+});
+
+describe('a terminal’s WebSocket', () => {
+  const shown = createHosted(db, { cwd: root, state: 'running', origin: 'new' });
+  const path = `/api/hosted-sessions/${shown.id}/terminal`;
+  const SOCKET = { Upgrade: 'websocket', Connection: 'Upgrade', 'X-Vitrine-Token': TOKEN };
+
+  /** Asks for the terminal; `opened` holds what the socket was upgraded with, null when it was not. */
+  const open = async (req: Request) => {
+    let opened: BridgeSocket | null = null;
+    const server = {
+      ...LOOPBACK,
+      timeout() {},
+      upgrade(_req: Request, { data }: { data: BridgeSocket }) {
+        opened = data;
+        return true;
+      },
+    };
+    const res = await bridge.fetch(req, server as unknown as Bun.Server<BridgeSocket>);
+    const said = res ? ((await res.json()) as { error: string }).error : null;
+    return { status: res?.status ?? null, said, opened: opened as BridgeSocket | null };
+  };
+  const socket = (query = '', init: { method?: string; signal?: AbortSignal } = {}) =>
+    new Request(`http://localhost:4747${path}${query}`, {
+      ...init,
+      headers: { Host: 'localhost:4747', Origin: 'http://localhost:4747', ...SOCKET },
+    });
+
+  test('opens for no session, whatever its method, and wakes nothing', async () => {
+    above = SESSION;
+    const refused = { status: 403, said: NO_SESSION_TERMINALS, opened: null };
+    for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS'])
+      expect({ method, ...(await open(socket('', { method }))) }).toEqual({ method, ...refused });
+    expect(await open(socket('?wake=1'))).toEqual(refused);
+    expect(daemon.asked).toEqual([]);
+    expect(NO_SESSION_TERMINALS).toContain('vitrine session prompt');
+  });
+
+  test('opens for the owner’s page, and where it cannot be told who asks', async () => {
+    const said = await open(socket('?wake=1&cols=100&rows=30'));
+    expect(said).toMatchObject({ status: null, said: null });
+    expect(said.opened).toMatchObject({ session: shown.id, wake: true, cols: 100, rows: 30 });
+    // Nothing is listed for a caller that is still there.
+    above = 'gone';
+    expect((await open(socket())).opened).not.toBeNull();
+  });
+
+  test('is looked at each time, though the port was the owner’s a moment ago', async () => {
+    expect((await open(socket())).opened).not.toBeNull();
+    // The same port asks for a route, so the guard has it as the owner's.
+    expect((await local('POST', `${HOSTED}/sdk/control`)).error).not.toBe(NO_SESSION_CONTROLS);
+    above = SESSION;
+    expect(await open(socket())).toEqual({
+      status: 403,
+      said: NO_SESSION_TERMINALS,
+      opened: null,
+    });
+  });
+
+  test('opens for no caller that hung up before it was looked at', async () => {
+    above = 'gone';
+    expect(await open(socket('?wake=1', { signal: AbortSignal.abort() }))).toEqual({
+      status: CALLER_GONE_STATUS,
+      said: CALLER_GONE,
+      opened: null,
+    });
+  });
+
+  test('opens for a paired device without a trace, and never at its size', async () => {
+    // The way in's own process is on this Mac.
+    above = SESSION;
+    const phone = deviceRequest(`${path}?cols=40&rows=20`, {
+      headers: { ...SOCKET, Origin: 'https://mac.tail0000.ts.net' },
+    });
+    const { opened } = await open(phone);
+    expect(opened).toMatchObject({ session: shown.id, device: 'phone-1' });
+    expect(opened?.cols).toBeUndefined();
   });
 });
 

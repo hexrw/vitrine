@@ -4033,7 +4033,8 @@ export interface DataQueryResponse {
 //   GET /api/gate      -> GateResponse: the requests the gate (src/server/gate.ts) refused since
 //                         the server started, by the Host or Origin they gave; `vitrine doctor`
 //                         says it in one line. Its `load`: the slow requests, loop lags and slow
-//                         periodic tasks of the last hour (src/server/load-log.ts), another line
+//                         periodic tasks of the last hour (src/server/load-log.ts), another line.
+//                         Its `traceOverAt`: when a trace last ran over, the line about lsof
 
 /**
  * The gate's checks that refuse, by the reason code its log and count name (src/server/gate.ts,
@@ -4078,6 +4079,11 @@ export interface GateResponse {
   now: number;
   /** What kept the server busy in the last hour; absent from an older server. */
   load?: ServerLoad | null;
+  /**
+   * When finding who made a request last took longer than its limit (src/core/vault/caller.ts; ms
+   * since 1970); absent when it never did since the server started.
+   */
+  traceOverAt?: number;
 }
 
 // ---------------------------------------------------------------- remote access

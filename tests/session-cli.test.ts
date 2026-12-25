@@ -227,7 +227,7 @@ describe('vitrine session', () => {
     expect(sendsOf(db, sid)).toHaveLength(2);
   });
 
-  test('stop and archive from inside another session: done, recorded with the sender, the owner told; switch refused', async () => {
+  test('stop and archive from inside another session: done, recorded with the sender, the owner told; switch and attach refused', async () => {
     const from = await started('stopper');
     const to = await started('stopped');
     const env = {
@@ -248,6 +248,15 @@ describe('vitrine session', () => {
     // From a shell it is asked as ever: refused only for its own reasons.
     const owner = await run('session', 'switch', to.id, '--to', 'sdk');
     expect(owner.err).not.toContain('only the owner');
+    // Attach types with no record of who: refused for its own terminal too, and to watch only.
+    for (const args of [[to.id], [from.id], [to.id, '--read-only']]) {
+      const attached = await as('session', 'attach', ...args);
+      expect(attached.code).toBe(1);
+      expect(attached.err).toContain('only the owner opens a session in a terminal');
+      expect(attached.err).toContain('vitrine session read');
+    }
+    expect((await run('session', 'attach', to.id)).err).toContain('needs a terminal');
+    expect(sendsOf(db, sid)).toEqual([]);
 
     expect((await as('session', 'stop', to.id)).out).toContain('stopped');
     expect(sendsOf(db, sid).map((s) => [s.via, s.from.title])).toEqual([['stop', 'stopper']]);

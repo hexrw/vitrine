@@ -554,6 +554,9 @@ test('a long conversation: an older page shows as it comes, the row being read s
       .first()
       .evaluate((box) => {
         box.scrollTop = 0;
+        // A person's own scroll is told of in the frame that makes it. This one would be a frame
+        // later, and a redraw in between puts the view back at the end, which is still followed.
+        box.dispatchEvent(new Event('scroll'));
         const row = box.querySelector('[data-chat-rows] > li');
         return {
           text: row?.textContent ?? '',

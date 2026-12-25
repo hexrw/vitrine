@@ -30,6 +30,7 @@ import {
   ONLY_ON_MAC,
   RemoteSwitch,
   refusalSummary,
+  traceSummary,
   type Verdict,
 } from '../src/server/gate.ts';
 import {
@@ -44,6 +45,7 @@ import {
 import {
   isRead,
   NO_SESSION_READS,
+  NO_SESSION_TERMINALS,
   SESSION_TABLE,
   sessionAnswer,
 } from '../src/server/owner-table.ts';
@@ -352,6 +354,18 @@ describe('refusals in the log', () => {
     expect(refusalSummary(summary)).toBe(
       `6 refused since the server started 2 h ago: ${REBOUND}:4747 (Host, 4), ` +
         'http://evil.example (Origin, 1), no Host (1)',
+    );
+  });
+
+  test('the doctor says when finding who asked last ran over its limit, and nothing else', () => {
+    const now = 1_000_000 + 5 * 60_000;
+    expect(traceSummary({ now })).toBeNull();
+    expect(traceSummary({ now, traceOverAt: 1_000_000 }, 'darwin')).toBe(
+      'did not say who asked within 1.5 s 5 min ago: that request passed for yours, whoever ' +
+        'made it, and for 30 s after it another account could read the list of sessions',
+    );
+    expect(traceSummary({ now, traceOverAt: 1_000_000 }, 'linux')).toBe(
+      'did not say who asked within 1.5 s 5 min ago: that request passed for yours, whoever made it',
     );
   });
 });
@@ -1252,6 +1266,10 @@ describe('the server asked by a Claude Code session', () => {
     expect((await fetch(`${base}/api/sessions`)).status).toBe(200);
     const chat = await fetch(`${base}/api/master`, { headers });
     expect(await chat.json()).toEqual({ error: NO_SESSION_READS });
+    // A terminal is no route of an app: its upgrade asks for itself, before it looks for the session.
+    const terminal = await fetch(`${base}/api/hosted-sessions/x/terminal?wake=1`, { headers });
+    expect(terminal.status).toBe(403);
+    expect(await terminal.json()).toEqual({ error: NO_SESSION_TERMINALS });
   }, 30_000);
 });
 

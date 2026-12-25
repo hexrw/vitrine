@@ -484,14 +484,18 @@ export function pathForms(path: string): string[] {
   return [...forms];
 }
 
-/** Whether a request (its method and its path as sent) reaches a Mac-only route, in any form. */
-export function macOnlyRoute(method: string, path: string): boolean {
+/** Whether a request (its method and its path as sent) reaches a route of these, in any form. */
+export function reachesOne(rules: readonly RouteRule[], method: string, path: string): boolean {
   const forms = pathForms(path);
-  return MAC_ONLY.some(
+  return rules.some(
     ([methods, rule]) =>
       methodMatches(methods, method) && forms.some((form) => pattern(rule).test(form)),
   );
 }
+
+/** Whether a request reaches a Mac-only route. */
+export const macOnlyRoute = (method: string, path: string): boolean =>
+  reachesOne(MAC_ONLY, method, path);
 
 /** Whether a rule answers for a route as registered (here and in owner-table.ts): its own path or below. */
 export function covers([methods, rule]: RouteRule, method: string, path: string): boolean {

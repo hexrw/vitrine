@@ -43,6 +43,7 @@ import {
   type ExitInfo,
   type LinkState,
   type Probe,
+  probeTerminal,
   TerminalConnection,
 } from '@/lib/terminal-connection';
 import { terminalKey } from '@/lib/terminal-keys';
@@ -141,16 +142,12 @@ function selectedRows(term: Terminal): ScreenRow[] | null {
 }
 
 /** What the REST API says about a session whose socket was refused. */
-async function probeSession(id: string): Promise<Probe> {
-  try {
-    const list = await hostedApi<{ sessions: HostedSession[]; daemon: boolean }>('');
-    if (!list.sessions.some((s) => s.id === id)) return 'removed';
-    return list.daemon ? 'ok' : 'daemon-down';
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 403) return { refused: error.message };
-    return 'ok';
-  }
-}
+const probeSession = (id: string): Promise<Probe> =>
+  probeTerminal(id, {
+    list: () => hostedApi<{ sessions: HostedSession[]; daemon: boolean }>(''),
+    terminal: () => hostedApi<unknown>(`/${encodeURIComponent(id)}/terminal`),
+    refused: (error) => (error instanceof ApiError && error.status === 403 ? error.message : null),
+  });
 
 export interface TerminalViewHandle {
   focus(): void;

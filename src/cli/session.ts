@@ -526,7 +526,12 @@ export class AltScreen {
   }
 }
 
+/** Why no session attaches, to itself neither: what is typed there is recorded nowhere. */
+const OWNER_ATTACHES =
+  'only the owner opens a session in a terminal, with vitrine session attach outside a Claude Code session: to send it something use vitrine session prompt or keys, which record who sent it; to see its screen, vitrine session read';
+
 async function attachCommand(input: Input): Promise<void> {
+  if (insideSession()) die(OWNER_ATTACHES, 1);
   const stdin = process.stdin;
   if (!stdin.isTTY || !process.stdout.isTTY) die('attach needs a terminal (stdin and stdout)', 1);
   const row = resolveRow(open(), input.str('id'));
@@ -1204,6 +1209,7 @@ export const SESSION: CommandSpec[] = [
       'Shows the screen and scrollback, then live output; what you type goes to the session. ' +
         "The session takes this terminal's size while you type in it. A sleeping session wakes; " +
         'an exited one shows its last screen unless --wake. Detaching leaves it running.',
+      'Refused inside a Claude Code session: prompt and keys send, and read shows the screen.',
     ],
     args: [ID_ARG],
     options: [

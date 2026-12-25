@@ -4,12 +4,16 @@
 // what this machine's lsof prints, over IPv4, IPv6 and a server bound to every address. Then what
 // is said of a caller that is no longer there, which is not "no session" (src/server/peers.ts).
 import { describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { systemCommand } from '../src/core/run.ts';
 import {
   lsofInstalled,
   type ProcessSession,
   peerPid,
   pidFromLsof,
+  sessionAbove,
   sessionByProcess,
   sessionOfCaller,
 } from '../src/core/vault/caller.ts';
@@ -114,4 +118,34 @@ test.skipIf(!lsofInstalled())('a connection that is over is gone, by the real ls
   } finally {
     server.stop(true);
   }
+});
+
+describe('the session above a process, by Claude Code’s live files', () => {
+  test('two processes with one session open: what the one without news runs is its too', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vitrine-live-'));
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    const claudes = [0, 1].map(() => Bun.spawn(['sleep', '30'], { stdio: ['ignore', null, null] }));
+    try {
+      process.env.CLAUDE_CONFIG_DIR = dir;
+      mkdirSync(join(dir, 'sessions'));
+      const now = Date.now();
+      for (const [i, { pid }] of claudes.entries()) {
+        const record = {
+          pid,
+          sessionId: 'open-twice',
+          startedAt: now,
+          updatedAt: now + i * 60_000,
+        };
+        writeFileSync(join(dir, 'sessions', `${pid}.json`), JSON.stringify(record));
+      }
+      for (const { pid } of claudes)
+        expect(await sessionAbove(pid)).toEqual({ sessionId: 'open-twice', cwd: null, pid });
+      expect(await sessionAbove(process.pid, async () => null)).toBeNull();
+    } finally {
+      if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = before;
+      for (const claude of claudes) claude.kill();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
