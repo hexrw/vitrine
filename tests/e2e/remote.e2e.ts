@@ -353,9 +353,9 @@ test('On a paired device a setting that spends shows its value, and only the Mac
   await page
     .getByRole('searchbox', { name: 'Search the settings by name or description' })
     .fill('Spend per question');
-  const shown = page.locator('[data-only-on-mac]');
-  await expect(shown).toContainText('only on the Mac');
-  await expect(shown).toContainText('1');
+  // The page holds other things only the Mac changes, until the search has narrowed it.
+  const shown = page.locator('[data-only-on-mac]').filter({ hasText: 'USD' });
+  await expect(shown).toHaveText('1 USD · only on the Mac');
   await expect(page.getByRole('spinbutton', { name: 'Spend per question' })).toHaveCount(0);
 });
 
