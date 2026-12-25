@@ -2926,11 +2926,10 @@ test.describe('on a phone', () => {
       });
       await expect(box).toHaveValue('');
       await expect(chat.locator('[data-chat-sent]', { hasText: 'rye two' })).toHaveCount(1);
-      // A page left before the server took the prompt takes it back.
-      await expect(chat.locator('[data-chat-sent="sending"]')).toHaveCount(0);
 
       // What the fake session received: each prompt once. Typed twice, a reply line would show
-      // twice, or once for the two run together, and no line would be this reply alone.
+      // twice, or once for the two run together, and no line would be this reply alone. The page is
+      // left while the second is on its way: it arrives all the same.
       await page.goto(`/sessions/${hosted.session.id}?pane=terminal`);
       await expect.poll(() => replies('rye two'), { timeout: 20_000 }).toBe(1);
       await page.waitForTimeout(2000);
