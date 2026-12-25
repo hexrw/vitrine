@@ -764,9 +764,12 @@ export function TodoPage() {
               className="grid gap-2 phone:gap-0.5"
             >
               {group.session ? (
+                // On a phone one 24 px line, so the first item stands higher. Its link stays 44 px
+                // tall for a finger: it reaches past the line, into the gaps around it, above the
+                // card's edge (z-1).
                 <h2
                   data-todo-session={group.session.id}
-                  className="flex min-w-0 items-center gap-2 type-section"
+                  className="flex min-w-0 items-center gap-2 type-section phone:relative phone:z-1 phone:h-6"
                 >
                   <Source session={group.session} inMenu />
                   {group.items.length > 1 && (

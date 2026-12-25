@@ -114,6 +114,8 @@ export const TERMINAL = {
   noneTitle: 'No session runs in Vitrine yet',
   noneBody:
     'Start Claude Code in a folder, resume one of the board’s sessions, or bring the sessions over from herdr.',
+  /** Under it, a link to the guide's first page. */
+  noneGuide: 'New to Vitrine? Read Start here in the guide',
   noneOpen: 'No session open',
   /** The list, empty: what will be in it, told apart from the board. */
   noneList:

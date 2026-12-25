@@ -221,6 +221,8 @@ const ASKED: [query: string, page: string][] = [
   ['dictate a prompt', 'chat/send-a-message'],
   ['delete a session', 'sessions/remove-a-session'],
   ['what is the heavy slot', 'slot/the-heavy-slot'],
+  ['update vitrine', 'start/install-update-remove'],
+  ['how do I uninstall vitrine', 'start/install-update-remove'],
 ];
 
 describe('search and read', () => {

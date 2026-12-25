@@ -99,6 +99,11 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect(page).toHaveURL(/\/sessions$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
   await expect(page.getByText('No session runs in Vitrine yet')).toBeVisible();
+  // A first visit: the way to the guide's first page.
+  await page.getByRole('link', { name: 'New to Vitrine? Read Start here in the guide' }).click();
+  await expect(page).toHaveURL(/\/guide\?page=start(\/|%2F)start-here$/);
+  await expect(page.locator('[data-guide-page="start/start-here"]')).toBeVisible();
+  await page.goto('/sessions');
 
   // herdr is not on this machine: nothing offers its import, here or in Settings.
   await expect(page.getByRole('button', { name: 'Import from herdr' })).toHaveCount(0);

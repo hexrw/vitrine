@@ -14,6 +14,7 @@ vitrine doctor
 
 ## What it checks
 
+- The version, with the commit it was built from: the line to send when you report a problem.
 - The folders and the store, the server, the built web app.
 - Claude Code: whether it is found, its version, and whether that is new enough.
 - Bun, Node, ffmpeg and Playwright (for recordings and screenshots).

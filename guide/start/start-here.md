@@ -6,7 +6,7 @@ order: 100
 keywords: [what is vitrine, overview, introduction, getting started, pages, simple view, advanced mode, hidden pages, missing page, where is, sidebar, menu]
 ---
 
-Vitrine is an app on your own Mac (or Linux machine) for your Claude Code sessions. It runs sessions for you, each in its own terminal that keeps going when you close the browser, and it shows what each session did: its conversation, what it changed, the videos and screenshots it published, the questions it has for you. You open it in a browser, usually at `http://localhost:4747`.
+Vitrine is an app on your own Mac (or Linux machine) for your Claude Code sessions. It runs sessions for you, each in its own terminal that keeps going when you close the browser, and it shows what each session did: its conversation, what it changed, the videos and screenshots it published, the questions it has for you. You open it in a browser, usually at `http://localhost:4747`. To install it, bring it up to date or take it off: [Install, update or remove Vitrine](install-update-remove.md).
 
 ## The pages
 

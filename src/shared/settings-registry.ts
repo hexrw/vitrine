@@ -1320,7 +1320,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     type: 'text',
     label: 'Accounts file',
     description:
-      'For people who switch between several Claude accounts with a tool that keeps every account’s limits in a file: that file, read-only, at most once a minute, so the Usage page shows each account. The switcher Vitrine reads keeps it at ~/.claude-swap-backup/cache/usage.json. Empty: off.',
+      'For people who switch between several Claude accounts with a tool that keeps every account’s limits in a file: that file, read-only, at most once a minute, so the Usage page shows each account. A JSON file with accounts, each with its email, fetchedAt (when it was read) and lastGood, which holds five_hour and seven_day, each a pct (0 to 100) and a resets_at. Example: /Users/me/switcher/usage.json. Empty: off.',
     default: '',
     pattern: '^(~|/)[^\\u0000-\\u001f]*$',
     maxLength: 512,
