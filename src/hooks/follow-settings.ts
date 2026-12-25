@@ -1,5 +1,5 @@
 // What a switch of a setting changes outside the store, at once. The vault (docs/vault.md) and the
-// mailboxes (docs/mail.md): each one's allow rule in Claude Code's settings.json (ruleEdit, only
+// mailboxes (docs/mail.md): each one's allow rules in Claude Code's settings.json (ruleEdit, only
 // where Vitrine's hooks are). The Vitrine block of the global instructions (refreshBlock, only
 // where the block is) holds the parts marked for the vault, the mailboxes, the heavy slot,
 // improvements, the question tool and Composio's apps only while each is on, as install.sh writes
@@ -12,7 +12,7 @@ import { claudeDir, rootDir } from '../core/paths.ts';
 import { readConfig } from '../core/slot-config.ts';
 import type { AppSettings } from '../shared/types.ts';
 import { type BlockFlags, refreshBlock } from './instructions.ts';
-import { COMPOSIO_RULE, editSettingsFile, MAIL_RULE, ruleEdit, VAULT_RULE } from './settings.ts';
+import { COMPOSIO_RULE, editSettingsFile, MAIL_RULE, ruleEdit, VAULT_RULES } from './settings.ts';
 
 export interface FollowPlaces {
   /** Claude Code's folder: settings.json and CLAUDE.md (tests: a temporary one). */
@@ -68,18 +68,19 @@ export function followSettings(
   const lines: string[] = [];
   // Each allow rule follows its own setting: the vault's `vault`, the mailboxes' `mailboxes`, the
   // relayed reading tools' `composio`.
-  const rules: [string, boolean | undefined, boolean | undefined][] = [
-    [VAULT_RULE, before.vault, after.vault],
-    [MAIL_RULE, before.mailboxes, after.mailboxes],
-    [COMPOSIO_RULE, before.composio, after.composio],
+  const switches: [readonly string[], boolean | undefined, boolean | undefined][] = [
+    [VAULT_RULES, before.vault, after.vault],
+    [[MAIL_RULE], before.mailboxes, after.mailboxes],
+    [[COMPOSIO_RULE], before.composio, after.composio],
   ];
-  for (const [rule, from, to] of rules) {
+  for (const [rules, from, to] of switches) {
     const on = to === true;
     if ((from === true) === on) continue;
     const settings = join(claude, 'settings.json');
     try {
-      if (editSettingsFile(settings, ruleEdit(rule, on)).changed) {
-        lines.push(`${on ? 'added' : 'removed'} the allow rule ${rule} in ${settings}`);
+      if (editSettingsFile(settings, ruleEdit(rules, on)).changed) {
+        const named = `the allow rule${rules.length === 1 ? '' : 's'} ${rules.join(', ')}`;
+        lines.push(`${on ? 'added' : 'removed'} ${named} in ${settings}`);
       }
     } catch (error) {
       lines.push(`${settings} left as it is: ${message(error)}`);

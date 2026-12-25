@@ -47,6 +47,8 @@ Stored in `notifications` (migration 19):
 
 **Kinds only the owner clears** (`ownerOnly`: `remote-access`, a warning raised when remote access is turned on, goes off by itself, or a device is paired) cannot be muted. Marking one read, dismissing it or restoring its marks takes a request from the Inbox page on this Mac that no Claude Code session made (`src/server/remote/own-page.ts`); any other gets 403, `{ read: true }` leaves them, and the helper refuses them. A paired device may mark one read, never dismiss it. They expire with `inboxKeepDays` like the rest.
 
+**What sessions did by themselves** (`ownerMarks`: `session-sent`, `auto-accepted`) is the owner's to mark, dismiss and mute, on this Mac or a paired device: a request made below a Claude Code session gets 403, as does any change of `inboxMuted` by `PATCH /api/settings`, its `{ read: true }` leaves them, and the helper and the master refuse them. As with remote access's, this closes Vitrine's own doors to an agent led astray; a program of the same user can still write the store's file.
+
 **Untrusted text.** What a session or a script sends is kept as plain text: control characters and the marks that turn or hide text (bidirectional overrides, zero-width characters) removed, the title on one line, both capped. The page renders it as text, never as HTML or Markdown. Links are built by the server from the type and id it stored (`/s/<id>`, `/p/<id>`, `/settings?q=<label>`, `/skills/plugins/<id>`, `/todo`), never taken from a request, and the page follows only paths inside the app.
 
 ## Raising one
@@ -85,7 +87,7 @@ vitrine notify "Backup finished" --kind done        # outside a session: from ou
 | `--body TEXT` | A few lines; `-` reads standard input |
 | `--key KEY` | Letters, digits and `. _ : -`, at most 80: a later send with it from this session folds into the same one |
 | `--about WHAT` | `session` (default in a session), `project` (the session's), `none`, `todo:a1` (an action item or question of this session), `setting:KEY`, `plugin:NAME@MARKETPLACE`, `page:NAME` |
-| `--session ID` | As every command: default `$VITRINE_SESSION`, then `$CLAUDE_CODE_SESSION_ID`; without one it is sent from outside |
+| `--session ID` | As every command: default `$VITRINE_SESSION`, then `$CLAUDE_CODE_SESSION_ID`; without one it is sent from outside. Inside a session, another session's id is refused |
 
 A session sends at most 10 in 10 minutes (folds count); everything from outside shares one such allowance. Past it the command exits 1 and says so; bad input exits 2; a muted kind prints `muted` and exits 0. The command writes the store directly, as `vitrine action` does.
 
@@ -122,7 +124,7 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `wake-owner` | Wake-up for you | notice | yes | The scheduler: a session Vitrine does not run asked with `vitrine wake --remind-owner`; its note at the time (`wake-owner:<id>`) |
 | `reminder-due` | Reminder | notice | yes | The scheduler (`fireReminders` in `src/core/reminders.ts`): a reminder came due; it waits in To do; once per occurrence (`reminder-due:<entry>`), pointing at To do ([scheduling.md](scheduling.md), "Reminders and events") |
 | `event-start` | Event | notice | yes | The scheduler: an event starts, or its notice ahead came; once per occurrence (`event-start:<entry>`), pointing at its session or the agenda |
-| `session-sent` | Session to session | notice | yes | The commands that type into a session (`src/cli/sent-by.ts`): another session, not the one that started it, sent it a prompt or keys; folded per sender and target (`session-sent:<sender>:<target>`), about the target, with the sender as `from_session_id` ([sessions.md](sessions.md), "Sent by command") |
+| `session-sent` | Session to session | notice | yes | The commands that type into a session (`src/cli/sent-by.ts`): another session, not the one that started it, sent it a prompt or keys, stopped it or archived it; folded per sender and target (`session-sent:<sender>:<target>`, with `:stop` or `:archive` after it for those), about the target, with the sender as `from_session_id` ([sessions.md](sessions.md), "Sent by command") |
 | `remote-access` | Remote access | warning | always | `warnOwner` in `src/server/remote/routes.ts`: remote access was turned on, a device was paired, or it went off by itself; only the owner clears it |
 | `remote-device` | Paired devices | notice | yes | `tell` in `src/server/remote/routes.ts`: a device was revoked, from Settings or by itself |
 | `heavy-use` | Heavy use | notice at the first step, warning above | yes | `checkHeavy` in `src/core/heavy.ts`: a session working now, or one of its subagents, reached a step of its usual cost ([usage.md](usage.md)); one per session and day (`heavy-use:<session>:<day>`), raised again on each sweep that passes a step and rewritten from every flag of the session, its own first; only while a page is open, every minute. Its test is in `tests/heavy.test.ts` |

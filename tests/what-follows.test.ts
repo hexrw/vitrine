@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { attachmentsDir } from '../src/core/attachments.ts';
-import { checkStatement } from '../src/core/data.ts';
+import { checkStatement, parseRowsQuery } from '../src/core/data.ts';
 import { SqliteData } from '../src/core/data-sqlite.ts';
 import { open } from '../src/core/db.ts';
 import { createHosted } from '../src/core/hosted.ts';
@@ -60,6 +60,8 @@ beforeAll(() => {
     db,
     host: '127.0.0.1',
     boardToken: () => undefined,
+    // This process asks as the owner's page does; owner-only.test.ts asks as a session.
+    vaultFindSession: async () => null,
     chat: live,
     hub,
   });
@@ -305,10 +307,25 @@ describe('drafts', () => {
         error: 'chat_drafts is not read here: a draft is its writer’s until it is sent',
       });
     }
+    // Nor the file's raw pages, which name no table.
+    expect(checkStatement('SELECT data FROM sqlite_dbpage')).toMatchObject({
+      error: expect.stringContaining('sqlite_dbpage is not read here'),
+    });
     const source = new SqliteData(dbPath());
-    const masked = source.table('chat_drafts')?.columns.filter((c) => c.masked);
+    const table = source.table('chat_drafts');
     source.close();
-    expect(masked?.map((c) => c.name)).toEqual(['text', 'files', 'prepared', 'picks']);
+    if (!table) throw new Error('no chat_drafts');
+    expect(table.columns.filter((c) => c.masked).map((c) => c.name)).toEqual([
+      'text',
+      'files',
+      'prepared',
+      'picks',
+    ]);
+    // Which rows come back, or their order, would tell what a hidden column holds.
+    for (const query of ['filter=text:like:mine', 'filter=prepared:notnull', 'sort=text']) {
+      expect(() => parseRowsQuery(new URLSearchParams(query), table)).toThrow(/is hidden here/);
+    }
+    expect(parseRowsQuery(new URLSearchParams('sort=updated_at'), table).sort).toBe('updated_at');
   });
 });
 

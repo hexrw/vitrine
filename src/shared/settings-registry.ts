@@ -797,6 +797,20 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     unit: 'USD',
     helper: 'never',
   },
+  askSpendDayUsd: {
+    group: 'sessions',
+    section: 'Costs',
+    type: 'number',
+    label: 'Spend per day, all questions',
+    description:
+      'The most all questions to sessions (Ask) may cost together in a day, at list price. Once it is reached, no session is asked until midnight. A question that was stopped or ran out of time counts as the most one may cost.',
+    default: 5,
+    min: 0.5,
+    max: 500,
+    step: 0.5,
+    unit: 'USD',
+    helper: 'never',
+  },
   sessionArchiveAfterDays: {
     group: 'sessions',
     section: 'Sleep and archive',
@@ -818,6 +832,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     description:
       'They do it when you tell them to (“wrap up and archive”, “go to sleep when you are done”), once their turn has ended. A prompt you send first cancels it; Bring back brings an archived one back. Off: only you do.',
     default: true,
+    session: 'never',
   },
 
   // ------------------------------------------------------------------- retention
@@ -1641,6 +1656,8 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       { value: 'monday', label: 'Monday' },
       { value: 'sunday', label: 'Sunday' },
     ],
+    // As the whole Scheduling group (docs/scheduling.md): `vitrine settings` refuses it there.
+    session: 'never',
   },
   // ------------------------------------------- the task-type classifier (src/core/classify.ts)
   classifier: {

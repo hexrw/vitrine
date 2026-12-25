@@ -347,10 +347,21 @@ test('one session typed into another: one notice with a count and the way to bot
     latestAt: now,
     readAt: now,
   };
+  // One that archived it is a notice of its own.
+  const archived: InboxResponse['notifications'][number] = {
+    ...typed,
+    id: 'archived-by',
+    title: '“Fix the checkout” archived “Fix the cart”',
+    body: 'By a command. Nothing is deleted: Bring back returns it to the list.',
+    count: 1,
+  };
   await page.route('**/api/inbox', (route) =>
-    route.fulfill({ json: { notifications: [typed], unread: 0, now } satisfies InboxResponse }),
+    route.fulfill({
+      json: { notifications: [typed, archived], unread: 0, now } satisfies InboxResponse,
+    }),
   );
-  await page.goto('/inbox');
+  await page.goto('/inbox?kind=session-sent');
+  await expect(row(page, '” archived “')).toContainText('Session to session');
   const one = row(page, 'typed into');
   await expect(one).toContainText('×10');
   await expect(one).toContainText('Session to session');

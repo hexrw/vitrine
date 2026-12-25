@@ -1,6 +1,7 @@
-// What a command types into a hosted session, sent with who sends it (docs/sessions.md, "Sent by
-// command"; src/core/session-sends.ts). Nothing is refused here: the send is recorded before it
-// is typed, forgotten when the daemon refuses it, and told to the owner when another session did it.
+// What a command types into a hosted session, sent with who sends it, and a stop or an archive with
+// who did it (docs/sessions.md, "Sent by command"; src/core/session-sends.ts). Nothing is refused
+// here: the send is recorded before it is typed, forgotten when the daemon refuses it, and told to
+// the owner when another session did it.
 import type { Db } from '../core/db.ts';
 import { getHosted, type HostedRow } from '../core/hosted.ts';
 import {
@@ -27,7 +28,7 @@ function callerFor(db: Db, target: HostedRow): Sender {
 /** No answer in time, or the connection closed: the daemon may have typed it all the same. */
 const maybeTyped = (error: unknown) => error instanceof DaemonError && error.status === 503;
 
-/** Runs `send`, which types into `target`, under the caller's name. */
+/** Runs `send`, which types into `target` or stops it, under the caller's name. */
 export async function sendAs<T>(
   db: Db,
   target: HostedRow,
@@ -46,6 +47,25 @@ export async function sendAs<T>(
   }
   tellOwner(db, target, sender, sending);
   return result;
+}
+
+/**
+ * Runs `act`, which archives `targets`, under the caller's name. They are archived in the store
+ * before anything of theirs is stopped, so a daemon that then refuses leaves it done, and told.
+ */
+export async function archiveAs(
+  db: Db,
+  targets: readonly HostedRow[],
+  act: () => Promise<unknown>,
+): Promise<void> {
+  const sending: Sending = { via: 'archive' };
+  const by = targets.map((target) => ({ target, sender: callerFor(db, target) }));
+  for (const { target, sender } of by) recordSend(db, target, sender, sending);
+  try {
+    await act();
+  } finally {
+    for (const { target, sender } of by) tellOwner(db, target, sender, sending);
+  }
 }
 
 /**

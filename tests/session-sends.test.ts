@@ -298,6 +298,31 @@ describe('the owner’s notice', () => {
     expect(listInbox(db).notifications).toHaveLength(2);
   });
 
+  test('a stop and an archive: one each per pair, apart from what was typed, and in the Activity', () => {
+    const sender = fromCart();
+    for (const [n, via] of (['prompt', 'stop', 'stop', 'archive'] as const).entries()) {
+      const sending = via === 'prompt' ? { via, text: 'Go on' } : { via };
+      recordSend(db, docs, sender, sending, T0 + n);
+      tellOwner(db, docs, sender, sending, T0 + n);
+    }
+    const told = listInbox(db).notifications;
+    expect(told.map((n) => [n.kind, n.title, n.count]).sort()).toEqual([
+      ['session-sent', '“Fix the cart” archived “Write the docs”', 1],
+      ['session-sent', '“Fix the cart” stopped “Write the docs”', 2],
+      ['session-sent', '“Fix the cart” typed into “Write the docs”', 1],
+    ]);
+    expect(told.find((n) => n.title.includes('archived'))?.body).toContain('Bring back');
+    expect(sendsOf(db, DOCS).map((s) => [s.via, s.from.title, s.keys])).toEqual([
+      ['archive', 'Fix the cart', null],
+      ['stop', 'Fix the cart', null],
+      ['stop', 'Fix the cart', null],
+      ['prompt', 'Fix the cart', null],
+    ]);
+    // Neither is taken for a prompt of the conversation.
+    const items = withSenders(db, DOCS, [prompt('p1:0', 'Go on', T0 + 5)]);
+    expect(sentBy(items[0])?.title).toBe('Fix the cart');
+  });
+
   test('none for a session it started, with a first prompt or without: the record stays', () => {
     for (const first of [{ via: 'new', text: 'Start here' }, { via: 'start' }] as const) {
       db.sqlite.exec('DELETE FROM session_sends;');

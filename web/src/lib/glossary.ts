@@ -15,6 +15,14 @@ export const BOARD = 'Board';
  */
 export const EVERYTHING = 'Everything';
 
+/** A picture in a session's Markdown that this Vitrine does not keep: named, never loaded. */
+export const PICTURE = {
+  /** One with no words of its own. */
+  unnamed: 'Picture',
+  /** Beside its words, the link that opens it: where it is. */
+  at: (host: string) => `picture at ${host}`,
+};
+
 /** A block of code (components/code-block.tsx): in Markdown everywhere and in the chat's calls. */
 export const CODE = {
   /** A fence with no language. */

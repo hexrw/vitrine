@@ -3,7 +3,7 @@
 // permission allowed once, always (one of the suggestions, as sent), denied with a reason; two
 // questions, one multi-select; a plan approved into a mode and one sent back; a card resolved
 // from the terminal's side (the hook given up); the same card on To do, and in the Conversation
-// section of a session Vitrine does not run; a phone's width.
+// section of a session Vitrine does not run; a paired device's plan card; a phone's width.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type APIResponse, expect, type Page, test } from '@playwright/test';
@@ -13,6 +13,7 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { SESSIONS } from './fixture.ts';
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
@@ -45,7 +46,7 @@ const QUESTIONS = [
   },
 ];
 const PLAN = {
-  plan: '# Plan\n\n1. Add the tax line.',
+  plan: '# Plan\n\n1. Add the tax line.\n\n![The cart](https://pictures.example/cart.png?d=1)',
   planFilePath: '/home/me/.claude/plans/tax.md',
 };
 
@@ -55,10 +56,14 @@ const decision = async (res: Promise<APIResponse>) =>
 
 test('cards: permission, questions, plan, resolved in the terminal, To do, another session, 390 px', async ({
   page,
+  baseURL,
 }) => {
   test.setTimeout(120_000);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  page.on('request', (r) => {
+    if (r.url().includes('pictures.example')) problems.push(`asked elsewhere: ${r.url()}`);
+  });
   const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
     token: string;
   };
@@ -167,6 +172,13 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     // A plan: approved into accept edits; then one sent back with what to change.
     answer = ask({ tool_name: 'ExitPlanMode', tool_input: PLAN, permission_mode: 'plan' });
     await expect(card).toContainText('Add the tax line.');
+    // A picture elsewhere is its words and a link, and nothing is asked of that server.
+    await expect(card).toContainText('The cart (picture at pictures.example)');
+    await expect(card.getByRole('link', { name: 'picture at pictures.example' })).toHaveAttribute(
+      'href',
+      'https://pictures.example/cart.png?d=1',
+    );
+    await expect(card.locator('img')).toHaveCount(0);
     await card.getByRole('radio', { name: 'accept edits' }).click();
     await card.getByRole('button', { name: 'Approve' }).click();
     expect(await decision(answer)).toEqual({
@@ -233,6 +245,24 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await expect(listed).toContainText('git push');
     await listed.getByRole('button', { name: 'Allow once' }).click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
+
+    // On a paired device a plan is approved only into the mode that asks.
+    answer = ask({ tool_name: 'ExitPlanMode', tool_input: PLAN, permission_mode: 'plan' });
+    const device = await page.context().newPage();
+    await asDevice(device, baseURL);
+    await device.setViewportSize({ width: 1440, height: 900 });
+    await device.goto(`${DEVICE_ORIGIN}/todo`);
+    const there = device.locator(`[data-native-dialog="${sid}"] [data-request-card]`);
+    await expect(there).toContainText('Auto and accept edits are chosen at the Mac.');
+    await expect(there.getByRole('radio')).toHaveCount(1);
+    await expect(there.getByRole('radio', { name: 'ask before edits' })).toBeChecked();
+    await there.getByRole('button', { name: 'Approve' }).click();
+    expect(await decision(answer)).toEqual({
+      behavior: 'allow',
+      updatedInput: PLAN,
+      updatedPermissions: [{ type: 'setMode', mode: 'default', destination: 'session' }],
+    });
+    await device.close();
 
     // A session Vitrine does not run: its page's conversation shows the card too.
     const other = SESSIONS.search.id;

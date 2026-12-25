@@ -85,6 +85,6 @@ When it cannot switch now, for example while Claude works or waits for your answ
 
 The command shows only while the session sleeps, so that two copies of Claude Code never write the same conversation. End it in the terminal before you send a message in Vitrine again.
 
-To move the session itself into a terminal in Vitrine, run `vitrine session switch <id> --to terminal` on the Mac while Claude is idle. `--to sdk` moves one the other way. The conversation goes on; permissions you gave for the session only are asked for again.
+To move the session itself into a terminal in Vitrine, run `vitrine session switch <id> --to terminal` on the Mac while Claude is idle, in your own terminal: inside a session it is refused. `--to sdk` moves one the other way. The conversation goes on; permissions you gave for the session only are asked for again.
 
 Related: [Start a session](start-a-session.md), [A session's three views](a-sessions-views.md), [Sleep and wake](sleep-and-wake.md), [Send a message](../chat/send-a-message.md).

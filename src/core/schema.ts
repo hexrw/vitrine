@@ -2104,7 +2104,7 @@ export const sessionSends = sqliteTable(
     /** The session it was sent to: its hosted record, and its Claude session then. */
     hostedId: text('hosted_id').notNull().default(''),
     sessionId: text('session_id'),
-    /** The command: prompt, keys, new (a session's first prompt), start (none), answer. */
+    /** The command: prompt, keys, new (a session's first prompt), start (none), answer, stop, archive. */
     via: text('via').notNull().default('prompt'),
     /** owner (a shell outside any session), self (the session itself), session (another one). */
     sender: text('sender').notNull().default('session'),
@@ -2127,7 +2127,7 @@ export const sessionSends = sqliteTable(
 );
 
 // Ask (src/core/asks.ts; docs/sessions.md, "Ask"): the questions put to a session without waking
-// it, answered by a copy of it that is never saved. The newest 20 of each session are kept.
+// it, answered by a copy of it that is never saved. The newest 20 of each session and all of today's are kept.
 export const sessionAsks = sqliteTable(
   'session_asks',
   {

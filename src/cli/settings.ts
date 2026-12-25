@@ -13,6 +13,7 @@ import {
   takes,
 } from '../core/settings.ts';
 import { followSettings } from '../hooks/follow-settings.ts';
+import { sessionMayChange } from '../server/mac-only.ts';
 import { SETTING_GROUPS, SETTINGS } from '../shared/settings-registry.ts';
 import { START_OPTION_SETTINGS } from '../shared/start-options.ts';
 import type { AppSettings, SettingDefinition, SettingsPatch } from '../shared/types.ts';
@@ -78,42 +79,29 @@ function get(input: Input): void {
   else console.log(settingText(valueAt(settings, def.key)));
 }
 
-/**
- * Inside a Claude Code session the Scheduling, Improvements, Vault and Composio groups' settings
- * are refused: the caps and the switches that bound what sessions may schedule, suggest or open
- * are the owner's (docs/scheduling.md, docs/improvements.md, docs/vault.md, docs/composio.md).
- */
 const insideSession = () => !!(process.env.CLAUDE_CODE_SESSION_ID || process.env.VITRINE_TERMINAL);
+
 const OWNERS_GROUPS: Partial<Record<SettingDefinition['group'], string>> = {
   scheduling: 'Scheduling',
   improvements: 'Improvements',
   vault: 'Vault',
   composio: 'Composio',
 };
-/** Whether sessions may end themselves (src/core/self-control.ts): no session gives itself that. */
-const SELF_CONTROL = 'sessionSelfControl';
-/** Single settings only the owner changes, wherever their group: that, and how new sessions start. */
-const OWNERS_KEYS: ReadonlySet<string> = new Set([SELF_CONTROL, ...START_OPTION_SETTINGS]);
+const START_OPTIONS: ReadonlySet<string> = new Set(START_OPTION_SETTINGS);
+
+/** Refuses, inside a Claude Code session, a setting only the owner changes. */
 function ownersOnly(def: SettingDefinition): void {
-  if (def.key === SELF_CONTROL && insideSession()) {
-    throw new CliError(
-      `${def.key} is a setting only the owner changes: in Settings, or with vitrine settings outside a Claude Code session`,
-      2,
-    );
-  }
-  if (OWNERS_KEYS.has(def.key) && insideSession()) {
-    throw new CliError(
-      `${def.key} is one of the start options of new sessions, which only the owner changes: in Settings, or with vitrine settings outside a Claude Code session`,
-      2,
-    );
-  }
+  if (!insideSession() || sessionMayChange(def)) return;
   const group = OWNERS_GROUPS[def.group];
-  if (group && insideSession()) {
-    throw new CliError(
-      `${def.key} is one of the ${group} settings, which only the owner changes: in Settings, or with vitrine settings outside a Claude Code session`,
-      2,
-    );
-  }
+  const what = START_OPTIONS.has(def.key)
+    ? 'one of the start options of new sessions, which'
+    : group
+      ? `one of the ${group} settings, which`
+      : 'a setting';
+  throw new CliError(
+    `${def.key} is ${what} only the owner changes: in Settings, or with vitrine settings outside a Claude Code session`,
+    2,
+  );
 }
 
 function set(input: Input): void {
@@ -135,14 +123,12 @@ function reset(input: Input): void {
   const key = input.str('key');
   const done = checked((db) => {
     if (key !== undefined) ownersOnly(definitionOf(key));
-    // Every setting, from inside a session: every one but the owner's groups.
+    // Every setting, from inside a session: every one it may change.
     const keys =
       key !== undefined
         ? [definitionOf(key).key]
         : insideSession()
-          ? SETTINGS.filter((d) => !OWNERS_GROUPS[d.group] && !OWNERS_KEYS.has(d.key)).map(
-              (d) => d.key,
-            )
+          ? SETTINGS.filter(sessionMayChange).map((d) => d.key)
           : null;
     const before = getSettings(db);
     const all = resetSettings(db, keys);
@@ -157,7 +143,7 @@ function reset(input: Input): void {
     console.log(
       done.keys === null
         ? 'every setting is back to its default'
-        : 'every setting but the Scheduling and Improvements groups’ is back to its default',
+        : 'every setting a session may change is back to its default; those only the owner changes stay as they are',
     );
     return;
   }
@@ -194,6 +180,10 @@ export const SETTINGS_COMMANDS: CommandSpec[] = [
       'The value as the setting takes it: a word from its list, a number, true or false (on, ' +
         'off), null where a number may be null, or a list as comma-separated items. A value it ' +
         'does not take is refused, naming what it does.',
+      'Inside a Claude Code session the settings that hold sessions are refused (exit 2): what ' +
+        'accepts permission prompts, spending and scheduling limits, how sessions start, the ' +
+        'master, the vault, which notices come in. The owner changes those, in Settings or in ' +
+        'their own terminal.',
     ],
     args: [
       { name: 'key', help: 'the setting' },

@@ -1327,7 +1327,7 @@ async function runMarkInbox(
     if (ids.length === 0) throw new ToolRefusal('None of those ids is in the Inbox now.');
     if (anyOwnerOnly(ctx.db, ids)) {
       throw new ToolRefusal(
-        'Remote access’s own notices are cleared only by the owner, in the Inbox.',
+        'Remote access’s own notices, and those of what a session sent to another or of prompts accepted by themselves, are cleared only by the owner, in the Inbox.',
       );
     }
   }

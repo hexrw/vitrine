@@ -39,6 +39,7 @@ import { parseRepeat, parseTimePhrase, type Repeat } from '../shared/repeat.ts';
 import { whenText } from '../shared/time-format.ts';
 import type { RoutineMissed, RoutineNotify, RoutineWhen } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
+import { fileWithin, insideSession } from './common.ts';
 import { readStdin } from './compact.ts';
 
 const EXIT_REFUSED = 2;
@@ -62,7 +63,24 @@ const OWNER_ONLY =
 
 const sessionOf = (): string | null =>
   process.env.CLAUDE_CODE_SESSION_ID || process.env.VITRINE_SESSION || null;
-const insideSession = () => !!(process.env.CLAUDE_CODE_SESSION_ID || process.env.VITRINE_TERMINAL);
+
+/**
+ * The file --prompt-file names. A session's proposal takes one in its working folder alone: the
+ * text is shown by `vitrine routine show`, and both run with no permission prompt.
+ */
+function promptPath(given: string): string {
+  const path = homeRelative(given);
+  if (!insideSession()) return resolve(path);
+  const file = fileWithin(path, [process.cwd()]);
+  if ('path' in file) return file.path;
+  if (file.wrong === 'missing') die(`--prompt-file: cannot read ${given}`, 1);
+  return die(
+    `--prompt-file ${given}: inside a Claude Code session the prompt is a file in the working folder, ` +
+      'or comes on standard input (a here-document). The owner makes a routine from any file, in ' +
+      'their own terminal (vitrine routine add) or on the Routines page',
+    EXIT_REFUSED,
+  );
+}
 
 function routineOf(db: ReturnType<typeof open>, ref: string | undefined): RoutineRow {
   if (!ref) die('name the routine (its name or id; vitrine routine list shows them)', 1);
@@ -97,8 +115,9 @@ function whenOf(input: Input, now: number): RoutineWhen | undefined {
 async function promptOf(input: Input, required: boolean): Promise<string | undefined> {
   const file = input.str('prompt-file');
   if (file !== undefined && file !== '-') {
+    const path = promptPath(file);
     try {
-      return readFileSync(resolve(homeRelative(file)), 'utf8');
+      return readFileSync(path, 'utf8');
     } catch {
       die(`--prompt-file: cannot read ${file}`, 1);
     }
@@ -393,7 +412,7 @@ export const ROUTINE: CommandSpec[] = [
         name: 'prompt-file',
         type: 'string',
         metavar: 'FILE',
-        help: 'the prompt of a session routine (- for standard input)',
+        help: 'the prompt of a session routine (- for standard input); inside a session, a file in the working folder',
       },
       {
         name: 'command',
