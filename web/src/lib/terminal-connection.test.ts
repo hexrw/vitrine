@@ -5,6 +5,7 @@ import {
   type ExitInfo,
   type LinkState,
   type Probe,
+  probeTerminal,
   type SocketLike,
   TerminalConnection,
   type TerminalSink,
@@ -345,6 +346,40 @@ describe('TerminalConnection', () => {
     await down.settle();
     expect(down.links().at(-1)).toBe('daemon-down');
     expect(down.timers[0]?.ms).toBe(2000);
+  });
+
+  test('a refused socket is asked about by its own address, whose refusal has words', async () => {
+    const asked: string[] = [];
+    const refusal = (status: number, message: string) =>
+      Object.assign(new Error(message), { status });
+    const probe = (terminal: Error | null, { daemon = true, list = null as Error | null } = {}) =>
+      probeTerminal('h1', {
+        list: async () => {
+          asked.push('list');
+          if (list) throw list;
+          return { sessions: [{ id: 'h1' }], daemon };
+        },
+        terminal: async () => {
+          asked.push('terminal');
+          if (terminal) throw terminal;
+        },
+        refused: (error) =>
+          error instanceof Error && 'status' in error && error.status === 403
+            ? error.message
+            : null,
+      });
+    // The list answers, the terminal does not: a Claude Code session's browser.
+    expect(await probe(refusal(403, 'only the owner'))).toEqual({ refused: 'only the owner' });
+    // The owner's page: the address says that it takes a socket, so it is tried again.
+    expect(await probe(refusal(400, 'expected a WebSocket'))).toBe('ok');
+    expect(asked).toEqual(['list', 'terminal', 'list', 'terminal']);
+    asked.length = 0;
+    expect(await probe(null, { daemon: false })).toBe('daemon-down');
+    expect(await probe(null, { list: refusal(403, 'terminals are off') })).toEqual({
+      refused: 'terminals are off',
+    });
+    expect(await probe(null, { list: new Error('no answer') })).toBe('ok');
+    expect(asked).toEqual(['list', 'list', 'list']);
   });
 
   test('close() detaches, closes and ignores whatever comes later', async () => {

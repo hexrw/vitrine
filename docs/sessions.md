@@ -229,7 +229,7 @@ Tests: `tests/session-daemon.test.ts` (the daemon as a process), `tests/session-
 
 ## What a session is refused
 
-Everything that changes something on the page is the owner's, and refused to a Claude Code session, unless one table says otherwise: `SESSION_TABLE` in `src/server/owner-table.ts`, which answers for every route that is not a read. The guard (`ownerOnlyRoutes` in `src/server/owner-only.ts`, before every route of the app and of the bridge) asks who is calling: the process at the other end of the connection, then its parents up to a `claude` with a live session (`tracedTo` in `src/server/remote/own-page.ts`). A session's request is answered 403, with what the owner can do or the command to use instead. The trace is over before the route starts, so nothing of a refused request is done.
+Everything that changes something on the page is the owner's, and refused to a Claude Code session, unless one table says otherwise: `SESSION_TABLE` in `src/server/owner-table.ts`, which answers for every route that is not a read. The guard (`ownerGuard` in `src/server/owner-only.ts`, before every route of the app and of the bridge, and before a terminal's WebSocket opens) asks who is calling: the process at the other end of the connection, then its parents up to a `claude` with a live session (`tracedTo` in `src/server/remote/own-page.ts`). A session's request is answered 403, with what the owner can do or the command to use instead. The trace is over before the route starts, so nothing of a refused request is done.
 
 | Answer | Routes |
 |---|---|
@@ -241,16 +241,17 @@ The table is asked before the trace, so a `session` or `secret` route, an open r
 
 What that means for some of them:
 
-- **Reads stay open** but for these: what was asked (`asks`), the owner's unsent text (`chat/kept-draft`) and everything under `/api/master` and `/api/helper`, the streams included, which are the owner's conversations.
+- **Reads stay open** but for these: what was asked (`asks`), the owner's unsent text (`chat/kept-draft`), a terminal, and everything under `/api/master` and `/api/helper`, the streams included, which are the owner's conversations. The board's changes (`/api/events`) and a chat's (`/api/sessions/:id/chat/events`) only tell, so a session's browser may listen.
 - **Answers.** A held permission prompt, a question or plan, a question on record, Claude Code's own dialog, the master's card and `auto-accept`. An answer the owner gave in the chat is recorded with `vitrine human "<their words>" --asked --re <question>`.
 - **Settings.** A session changes none by a request; `vitrine settings set` inside one changes those `sessionMayChange` allows (`src/server/mac-only.ts`).
 - **The master and the helper** take what comes to them for the owner's word, so a session has no way to write to either as itself: what it publishes, records and asks is read there marked as its own ([master.md](master.md)).
 - **Starting, sending, stopping, archiving, records, notifications.** The page's routes do them as the owner, with no word of who asked. A session is told the command, which records it as that session's: `vitrine session new`, `prompt`, `stop` and `archive`, `vitrine card`'s commands, `vitrine notify`.
+- **A terminal.** Its WebSocket (`/api/hosted-sessions/:id/terminal`) is the server's only one and a GET by its method, but what is typed there runs as the owner and `?wake=1` wakes a session, so its row is `owner`. No route answers it: `TerminalBridge.fetch` asks the guard before it looks for the session (`TERMINAL_PATH`), and a session is told of `vitrine session prompt` and `keys`. A refused socket carries no words, so the page then asks the same address without one and shows what that says (`probeTerminal` in `web/src/lib/terminal-connection.ts`).
 - **Routines and improvements.** A session proposes a routine (`vitrine routine propose`) and suggests an improvement (`vitrine suggest`), and accepts neither.
 - **A browser a session drives is that session's:** it can read every page but the owner's conversations and do none of the page's actions. A page is checked there by looking; to click through a change, a session serves a demo store (`bun run demo-seed`, [testing.md](testing.md)), whose server reads a Claude Code folder of its own and so finds no session above the browser.
 - **What it stops:** an agent that fetches the terminal token and calls a route, led there by something it read: a command it runs, a script, a browser it started (on Linux also the owner's own, when a session's `xdg-open` was what started it: start it from outside).
 - **A caller that is gone is refused** (`CALLER_GONE` in `src/server/peers.ts`, 409): one that closed its connection, or whose process ended, before it was looked at. Its write would be done though nobody waits for the answer. The machine's table must say the connection is over and the server must have seen it close; nothing is kept for its port. For the owner this strikes a click whose tab closes within the trace's few hundredths of a second, on a connection not looked at in the last 10 s. No page is left to show it, and nothing sends it again. What the owner wrote outlives its page (`keepalive`), so it waits for its answer: a draft saved as its page is left (up to 60 kB), a prompt and a message to the master or the helper (`web/src/lib/words-body.ts`, up to 30 kB).
-- **The owner is never locked out:** a trace that cannot tell lets the request through (below). A connection found to be no session's is not traced again for 10 s (`KNOWN_MS`), since a draft is saved each second as the owner types. Settings, the Inbox's marks, turning remote access on and its pairing code are traced each time (`EACH_TIME`).
+- **The owner is never locked out:** a trace that cannot tell lets the request through (below). A connection found to be no session's is not traced again for 10 s (`KNOWN_MS`), since a draft is saved each second as the owner types. Settings, the Inbox's marks, turning remote access on, its pairing code and a terminal are traced each time (`EACH_TIME`); a terminal since its WebSocket is a new connection, whose port may have been another's a moment ago.
 
 It is a door closed for agents led astray, not a wall against a hostile program. **What it does not stop**, all of it:
 
@@ -259,9 +260,8 @@ It is a door closed for agents led astray, not a wall against a hostile program.
 - **A trace that cannot tell:** `lsof` missing (`vitrine doctor` says so) or failing, or no answer within its 3 s or the walk's 5 s.
 - **A port the owner just let go:** Bun's server does not say when a connection closes, so a process that takes the same local port within 10 s of the trace that found the owner there passes for them.
 - **A command run as another user** (`sudo`): it is another account's, held by the rules for one ([architecture.md](architecture.md), "Another account of this machine"). Those leave the board's own writes open (records, items, suggestions).
-- **Typing over a terminal's own WebSocket:** its opening is not traced, so whoever holds the terminal token types there as the owner.
 - **Reads.** All but those named above answer a session as they answer the page: the board, every session's conversation, the terminal token, the backup, and the vault's names while it is unlocked ([vault.md](vault.md), "Limits").
-- **What needs no route:** any program of the same user can read and write the store's file, and run `vitrine` with the variables cleared that tell it where it runs.
+- **What needs no route:** any program of the same user can read and write the store's file, talk to the session daemon's own socket (as `vitrine session attach` does, which records nothing), and run `vitrine` with the variables cleared that tell it where it runs.
 
 Beside it:
 
@@ -288,7 +288,7 @@ A session has a shell and the `vitrine` command, so it can type into another ses
 - **The owner is told** by one Inbox notice of the kind `session-sent` per sender and target, which counts the sends and links to both; a stop and an archive have one each beside it. None for the owner's own commands, for what the page sends, or for a session that sends to itself. A session's own children are not raised either: a session that started another one (`vitrine session new`) types into it, first prompt and later ones, without a notice; the record, the chat's line and the Activity's stay.
 - **Marked in their own way, not here:** the master's messages ([master.md](master.md), `master_sends`), wake-ups, carrying on after the Mac slept and routines ([scheduling.md](scheduling.md)). None of them goes through these commands, and the master and the helper have no shell.
 
-What it does not prevent, and does not see: the caller is what its environment says. A session talked into typing into another one shows; a process that wants to hide does not have to. It can clear or change those variables, speak to the daemon's socket or the terminal bridge itself, or type through `vitrine session attach`, which is not recorded.
+What it does not prevent, and does not see: the caller is what its environment says. A session talked into typing into another one shows; a process that wants to hide does not have to. It can clear or change those variables, speak to the daemon's socket itself, or type through `vitrine session attach`, which is not recorded.
 
 Tests: `tests/session-sends.test.ts`, the sender's case in `tests/session-cli.test.ts`, `web/src/lib/session-sends.test.ts`, and a case each in `tests/e2e/chat.e2e.ts`, `tool-calls.e2e.ts` and `inbox.e2e.ts`.
 

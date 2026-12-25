@@ -9,7 +9,7 @@
 //             store or ask the daemon themselves and need no route.
 //   secret    the route has a proof of its own: a hook's secret, a pairing code, a device's cookie.
 //
-// A read is open unless a row refuses it. A rule is a method and a path as Hono registers it, as in
+// A read is open unless a row refuses it, as one does the terminal's WebSocket. A rule is a method and a path as Hono registers it, as in
 // mac-only.ts. A row for the path itself wins over one for an area (`/*`), a longer area over a
 // shorter one. `session` and `secret` rows name one route each, never an area.
 import { covers, type RouteRule } from './mac-only.ts';
@@ -59,6 +59,10 @@ export const NO_SESSION_SWITCHES = refusal(
 export const NO_SESSION_SENDS = refusal(
   'does this here, as themselves',
   'use vitrine session new, prompt, stop or archive, which say which session did it',
+);
+export const NO_SESSION_TERMINALS = refusal(
+  'opens a terminal here, and types there as themselves',
+  'use vitrine session prompt or keys, which say which session sent it',
 );
 export const NO_SESSION_ROUTINES = refusal(
   'adds, accepts, runs or changes a routine',
@@ -137,6 +141,8 @@ const secret = rows('secret');
 
 const HOSTED = '/api/hosted-sessions';
 const ONE = `${HOSTED}/:id`;
+/** A terminal's WebSocket, which no route answers: its upgrade asks the guard itself (terminals.ts). */
+export const TERMINAL_PATH = `${ONE}/terminal`;
 
 export const SESSION_TABLE: readonly SessionRow[] = [
   // ---------------------------------------------------- what the command calls, and other proofs
@@ -197,6 +203,8 @@ export const SESSION_TABLE: readonly SessionRow[] = [
     ['POST', `${ONE}/chat/stop`],
     ['POST', `${ONE}/sdk/send`],
   ),
+  // A GET by its method; what is typed there, and `?wake=1`, are the owner's.
+  ...owner(NO_SESSION_TERMINALS, ['GET', TERMINAL_PATH]),
   ...owner(NO_SESSION_REMOVES, ['POST', `${HOSTED}/remove-preview`], ['POST', `${HOSTED}/remove`]),
   ...owner(
     NO_SESSION_ACTS,

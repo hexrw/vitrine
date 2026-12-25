@@ -437,18 +437,25 @@ export function peerOf(c: Context): string | null {
   }
 }
 
+/** The server that took a request, as far as it knows the connection: a route's env, and Bun's own. */
+export interface TakenBy {
+  port?: number;
+  requestIP?: (req: Request) => { address: string; port: number } | null;
+}
+
 /** The connection's two ends, to find the process behind it; null when not known, or closed. */
-export function peerAddressOf(c: Context): PeerAddress | null {
-  const env = c.env as
-    | { port?: number; requestIP?: (req: Request) => { address: string; port: number } | null }
-    | undefined;
+export function peerAddress(req: Request, server: TakenBy | undefined): PeerAddress | null {
   try {
-    const ip = env?.requestIP?.(c.req.raw);
-    return ip ? { address: ip.address, port: ip.port, serverPort: env?.port } : null;
+    const ip = server?.requestIP?.(req);
+    return ip ? { address: ip.address, port: ip.port, serverPort: server?.port } : null;
   } catch {
     return null;
   }
 }
+
+/** The same of a request a route answers. */
+export const peerAddressOf = (c: Context): PeerAddress | null =>
+  peerAddress(c.req.raw, c.env as TakenBy | undefined);
 
 /** Who is asking for the request a route answers. */
 export const callerOf = (c: Context): Caller => verdictOf(c.req.raw, () => peerOf(c));

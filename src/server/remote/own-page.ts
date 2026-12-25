@@ -3,7 +3,7 @@
 // written by any command, so a request is also traced to its process: one made below a Claude Code
 // session (a command an agent runs, a browser it started) is that session's, whatever it says.
 import type { Context } from 'hono';
-import type { FindSession } from '../../core/vault/caller.ts';
+import type { FindSession, PeerAddress } from '../../core/vault/caller.ts';
 import { callerOf, peerAddressOf } from '../gate.ts';
 import { hungUp } from '../peers.ts';
 
@@ -26,17 +26,21 @@ export type Traced = 'session' | 'gone' | null;
  * answer. Null when it cannot be told (no lsof, no answer within `limitMs`, a process that left its
  * session): the owner at the Mac is never locked out by a slow or failing command.
  */
-export async function tracedTo(c: Context, find: FindSession, limitMs = WALK_MS): Promise<Traced> {
-  const peer = peerAddressOf(c);
+export async function tracedFrom(
+  req: Request,
+  peer: PeerAddress | null,
+  find: FindSession,
+  limitMs = WALK_MS,
+): Promise<Traced> {
   // Bun knows no address either once the connection is closed.
-  if (!peer) return (await hungUp(c.req.raw)) ? 'gone' : null;
+  if (!peer) return (await hungUp(req)) ? 'gone' : null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), limitMs);
   });
   try {
     const found = await Promise.race([find(peer).catch(() => null), late]);
-    if (found === 'gone') return (await hungUp(c.req.raw)) ? 'gone' : null;
+    if (found === 'gone') return (await hungUp(req)) ? 'gone' : null;
     return found === null ? null : 'session';
   } catch {
     return null;
@@ -44,3 +48,7 @@ export async function tracedTo(c: Context, find: FindSession, limitMs = WALK_MS)
     clearTimeout(timer);
   }
 }
+
+/** Who made the request a route answers (tracedFrom). */
+export const tracedTo = (c: Context, find: FindSession, limitMs?: number): Promise<Traced> =>
+  tracedFrom(c.req.raw, peerAddressOf(c), find, limitMs);

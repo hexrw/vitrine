@@ -44,6 +44,7 @@ import {
 import {
   isRead,
   NO_SESSION_READS,
+  NO_SESSION_TERMINALS,
   SESSION_TABLE,
   sessionAnswer,
 } from '../src/server/owner-table.ts';
@@ -1252,6 +1253,10 @@ describe('the server asked by a Claude Code session', () => {
     expect((await fetch(`${base}/api/sessions`)).status).toBe(200);
     const chat = await fetch(`${base}/api/master`, { headers });
     expect(await chat.json()).toEqual({ error: NO_SESSION_READS });
+    // A terminal is no route of an app: its upgrade asks for itself, before it looks for the session.
+    const terminal = await fetch(`${base}/api/hosted-sessions/x/terminal?wake=1`, { headers });
+    expect(terminal.status).toBe(403);
+    expect(await terminal.json()).toEqual({ error: NO_SESSION_TERMINALS });
   }, 30_000);
 });
 
