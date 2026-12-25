@@ -105,7 +105,9 @@ const bodyOf = (path: string) => BODIES[path.replace('/api/hosted-sessions/:id/'
 const at = (path: string) => path.replace(':id', row.id).replace(/:\w+/, 'none-1');
 
 async function answer(req: Request): Promise<{ status: number; error: string | null }> {
-  const res = await bridge.fetch(req, LOOPBACK as unknown as Bun.Server<BridgeSocket>);
+  // The chats' streams ask the server not to end a quiet connection.
+  const server = { ...LOOPBACK, timeout() {} };
+  const res = await bridge.fetch(req, server as unknown as Bun.Server<BridgeSocket>);
   if (!res) throw new Error('upgraded');
   // A route this bridge has no part for (the master's) answers in plain text.
   const text = await res.text();
