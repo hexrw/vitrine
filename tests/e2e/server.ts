@@ -35,6 +35,11 @@ process.env.VITRINE_CLASSIFIER_MODEL = 'off';
 const holder = Bun.spawn(['sleep', '86400'], { stdout: 'ignore', stderr: 'ignore' });
 process.on('exit', () => holder.kill());
 const seeded = await seed(root, { pid: holder.pid });
+// Claude Code was told to trust the shop: Ask runs only in such a folder (src/server/ask.ts).
+writeFileSync(
+  join(seeded.claude, '.claude.json'),
+  JSON.stringify({ projects: { [realpathSync(seeded.repo)]: { hasTrustDialogAccepted: true } } }),
+);
 console.log(`vitrine e2e: seeded ${root}${seeded.videoMade ? '' : ' (stored clip, no ffmpeg)'}`);
 
 // Hosted sessions: the daemon and the terminals it starts see this environment.

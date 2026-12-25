@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { fileUrl, hostOf, isHttpUrl, linkFor, thumbSize, type Viewer } from './files';
+import { fileUrl, hostOf, isHttpUrl, linkFor, ownPicture, thumbSize, type Viewer } from './files';
 
 describe('fileUrl', () => {
   test('encodes each segment of the key but keeps the slashes', () => {
@@ -99,5 +99,52 @@ describe('thumbSize', () => {
   test('is unknown without both sides', () => {
     expect(thumbSize(null, 100)).toBeNull();
     expect(thumbSize(100, 0)).toBeNull();
+  });
+});
+
+describe('ownPicture', () => {
+  const mac: Viewer = { remote: false, origin: 'http://localhost:4747', port: 4747 };
+  const phone: Viewer = { remote: true, origin: 'https://mac.example.ts.net', port: 4747 };
+
+  test('a stored file and a chat’s attachment, by path or by this Vitrine’s address', () => {
+    for (const viewer of [mac, phone]) {
+      expect(ownPicture('/files/abc/shot.png', viewer)).toBe('/files/abc/shot.png');
+      expect(ownPicture('/api/chat/attachments/h1/a.png', viewer)).toBe(
+        '/api/chat/attachments/h1/a.png',
+      );
+      expect(ownPicture('http://localhost:4747/files/abc/shot.png', viewer)).toBe(
+        '/files/abc/shot.png',
+      );
+    }
+    expect(ownPicture('https://mac.example.ts.net/files/a.png', phone)).toBe('/files/a.png');
+  });
+
+  test('nothing elsewhere, and no other route of this server', () => {
+    for (const src of [
+      undefined,
+      '',
+      'https://pictures.example/cart.png?d=secret',
+      'http://pictures.example/files/a.png',
+      '//pictures.example/files/a.png',
+      '/\\pictures.example/files/a.png',
+      'https://localhost.pictures.example:4747/files/a.png',
+      'http://localhost:4747@pictures.example/files/a.png',
+      'http://localhost:3000/files/a.png',
+      '/files/../api/hosted-sessions/token',
+      '/files/%2e%2e/api/hosted-sessions/token',
+      '/api/hosted-sessions/token',
+      'http://localhost:4747/api/backup',
+      'shot.png',
+      'files/shot.png',
+      'data:image/png;base64,AAAA',
+      'javascript:alert(1)',
+    ]) {
+      expect(`${src} ${ownPicture(src, mac)}`).toBe(`${src} null`);
+      expect(`${src} ${ownPicture(src, phone)}`).toBe(`${src} null`);
+    }
+  });
+
+  test('its query and fragment are left out: a stored file takes none', () => {
+    expect(ownPicture('/files/a.png?download=1#x', mac)).toBe('/files/a.png');
   });
 });

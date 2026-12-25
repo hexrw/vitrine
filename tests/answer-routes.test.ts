@@ -42,6 +42,8 @@ beforeAll(async () => {
     db,
     host: '127.0.0.1',
     boardToken: () => undefined,
+    // This process asks as the owner's page does; owner-only.test.ts asks as a session.
+    vaultFindSession: async () => null,
     hub: { clients: 1, notify: (ids) => told.push([...(ids ?? [])]) },
   });
   server = Bun.serve({

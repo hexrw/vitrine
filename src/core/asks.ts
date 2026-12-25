@@ -3,24 +3,27 @@
 // its transcript and its state stay as they are. Here: the command line, what its answer cost and
 // whether it read the session's prompt cache, and the asks kept per session (session_asks). It is
 // run by src/server/ask.ts, for the route and for `vitrine session ask`.
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray } from 'drizzle-orm';
 import type { SessionAsk, SessionAskState } from '../shared/types.ts';
 import { FIVE_MINUTES } from './cache.ts';
 import { atomic, type Db } from './db.ts';
 import { HostedError } from './hosted.ts';
 import { costOf, costTotal, type PricedTokens, rateOf } from './prices.ts';
+import { dayStart } from './reminders.ts';
 import * as t from './schema.ts';
 import { pidAlive } from './sessions.ts';
 
 /** How long an ask may take; then its process is ended. */
 export const ASK_LIMIT_MS = 5 * 60_000;
-/** How many are kept for each session, the newest. */
+/** How many are kept for each session, the newest; and all of today's, which the day's cap counts. */
 export const ASKS_KEPT = 20;
 /** How many may run at once on this machine, one per session. */
 export const ASKS_AT_ONCE = 2;
 export const QUESTION_CHARS = 20_000;
 /** The most one ask may cost unless the setting says otherwise (`askSpendUsd`). */
 export const DEFAULT_ASK_USD = 1;
+/** The most a day's asks may cost together unless the setting says otherwise (`askSpendDayUsd`). */
+export const DEFAULT_ASK_DAY_USD = 5;
 
 /** Past its limit by this, a running ask whose process never reported is over. */
 const STALE_MS = 60_000;
@@ -48,6 +51,8 @@ export const usd = (n: number): string => (n > 0 && n < 0.01 ? '<$0.01' : `$${n.
 
 export const overBudget = (cap: number): string =>
   `It reached the most one question may cost (${usd(cap)}) before it could answer.`;
+export const dayReached = (cap: number): string =>
+  `Today’s questions to sessions have reached the most they may cost in a day (${usd(cap)}): ask again after midnight, or raise Spend per day, all questions in Settings, Sessions.`;
 export const tooDear = (cost: number, cap: number): string =>
   `Its prompt cache is gone: reading the conversation again costs about ${usd(cost)} at list price, more than one question may cost (${usd(cap)}; Settings, Sessions).`;
 
@@ -339,7 +344,27 @@ export function beginAsk(
   });
 }
 
-/** Keeps what an ask came to, and only the newest ASKS_KEPT of its session. */
+/**
+ * What the asks started since midnight cost at list price. One whose price is not known though it
+ * ran (still running, stopped, ended at its time limit, cut off) counts as the most one may cost:
+ * what it spent is spent all the same.
+ */
+export function askSpendToday(db: Db, capUsd: number, now = Date.now()): number {
+  const rows = db
+    .select({
+      state: t.sessionAsks.state,
+      error: t.sessionAsks.error,
+      costUsd: t.sessionAsks.costUsd,
+    })
+    .from(t.sessionAsks)
+    .where(gte(t.sessionAsks.createdAt, dayStart(now)))
+    .all();
+  const ran = (row: { state: string; error: string | null }) =>
+    ['running', 'stopped', 'timeout'].includes(row.state) || row.error === CUT_OFF;
+  return rows.reduce((sum, row) => sum + (row.costUsd ?? (ran(row) ? capUsd : 0)), 0);
+}
+
+/** Keeps what an ask came to, and only the newest ASKS_KEPT of its session and today's. */
 export function endAsk(db: Db, id: string, outcome: AskOutcome, now = Date.now()): void {
   atomic(db, () => {
     const row = db
@@ -366,6 +391,7 @@ export function endAsk(db: Db, id: string, outcome: AskOutcome, now = Date.now()
     const old = asksOf(db, row.sessionId, now)
       .filter((ask) => ask.state !== 'running')
       .slice(ASKS_KEPT)
+      .filter((ask) => ask.createdAt < dayStart(now))
       .map((ask) => ask.id);
     if (old.length > 0) db.delete(t.sessionAsks).where(inArray(t.sessionAsks.id, old)).run();
   });

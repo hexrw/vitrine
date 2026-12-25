@@ -32,6 +32,7 @@ import { MASTER_FOLDER } from '../../core/sessions.ts';
 import { getSettings } from '../../core/settings.ts';
 import { timed } from '../../core/timed.ts';
 import { APART_MS, checkInTimes, dueSlot, nextSlot } from '../../shared/check-ins.ts';
+import { remoteAnswerRefusal } from '../../shared/sdk-control.ts';
 import { clockText } from '../../shared/time-format.ts';
 import type {
   HelperModel,
@@ -1274,7 +1275,12 @@ export class Master {
    * A card pressed (or dismissed): the server runs its act, with no model. `choice` is what the
    * owner chose on it: the targets ticked on a send, how an answer goes, their own answer.
    */
-  async press(id: string, dismiss = false, choice: MasterPress = {}): Promise<MasterState> {
+  async press(
+    id: string,
+    dismiss = false,
+    choice: MasterPress = {},
+    caller: Caller = { kind: 'local' },
+  ): Promise<MasterState> {
     this.#refuseIfOff();
     const { db } = this.#o;
     const card = getCard(db, id);
@@ -1322,6 +1328,14 @@ export class Master {
       if (choice.ticks.some((tick) => !offered.has(tick))) {
         throw new MasterError('Tick only sessions the card names.', 400);
       }
+    }
+    // The answer a card carries, by the rule of the chat's own card (chat-routes.ts).
+    const asked = card.payload.answer;
+    const given = choice.answer ?? asked?.answer;
+    if (caller.kind !== 'local' && given) {
+      const held = this.#o.answers?.requests().find((r) => r.id === asked?.request);
+      const refused = remoteAnswerRefusal(given, held?.suggestions);
+      if (refused) throw new MasterError(refused, 403);
     }
     const taken = takeCard(db, id);
     if (!taken) throw new MasterError(refusal(), 409);

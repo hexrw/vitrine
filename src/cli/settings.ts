@@ -13,7 +13,7 @@ import {
   takes,
 } from '../core/settings.ts';
 import { followSettings } from '../hooks/follow-settings.ts';
-import { MAC_ONLY_SETTINGS } from '../server/mac-only.ts';
+import { sessionMayChange } from '../server/mac-only.ts';
 import { SETTING_GROUPS, SETTINGS } from '../shared/settings-registry.ts';
 import { START_OPTION_SETTINGS } from '../shared/start-options.ts';
 import type { AppSettings, SettingDefinition, SettingsPatch } from '../shared/types.ts';
@@ -80,16 +80,6 @@ function get(input: Input): void {
 }
 
 const insideSession = () => !!(process.env.CLAUDE_CODE_SESSION_ID || process.env.VITRINE_TERMINAL);
-
-/**
- * Whether a Claude Code session may change a setting with this command (docs/architecture.md, "What
- * a session's commands may not do"). Decided from the registry alone, so a new setting is answered
- * for by its entry: not one the helper may never change (what accepts prompts by itself, what
- * bounds spending and scheduling, how sessions start, which notices come in), nor one marked
- * `session: 'never'`, nor one a paired device may not change.
- */
-export const sessionMayChange = (def: SettingDefinition): boolean =>
-  def.helper !== 'never' && def.session !== 'never' && !MAC_ONLY_SETTINGS.has(def.key);
 
 const OWNERS_GROUPS: Partial<Record<SettingDefinition['group'], string>> = {
   scheduling: 'Scheduling',

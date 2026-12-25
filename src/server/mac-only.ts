@@ -12,7 +12,7 @@
 //
 // A rule is a method and a path as Hono registers it: `:name` is one segment, a trailing `/*`
 // anything below. 'writes' is every method but GET, HEAD and OPTIONS; 'all' is every method.
-import type { AppSettings } from '../shared/types.ts';
+import type { AppSettings, SettingDefinition } from '../shared/types.ts';
 
 type Methods = 'all' | 'writes' | 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** The UI's fallback route as registered: it answers for itself only, not for every route. */
@@ -109,7 +109,7 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   // the defaults (src/server/branch.ts). Rewind to here (.../:id/rewind) starts none looser than it
   // ran, and .../:id/restore-files types a command: both as a prompt sent from there.
   // Ask (POST .../:id/ask, its Stop and GET .../:id/asks) puts a question to a session as a prompt
-  // does, for a device too: its cost is capped by the owner's setting (src/server/ask.ts).
+  // does, for a device too: its cost is capped by the owner's settings, each and per day (src/server/ask.ts).
   // Changing a running session's permission mode (POST .../:id/sdk/control) is a device's only
   // toward asking more; the route refuses the rest (remoteModeRefusal, src/shared/sdk-control.ts).
   ['all', '/api/sessions'],
@@ -175,9 +175,10 @@ export const DEVICE_MAY: readonly RouteRule[] = [
 
 /**
  * Settings a remote device may never change (PATCH /api/settings, its reset, the helper's
- * tools): accepting prompts by itself, the vault, Composio, the question tool the hooks install
- * into Claude Code. Each is also one the helper never changes (`helper: 'never'`, checked by
- * tests/gate.test.ts), so a local agent cannot either.
+ * tools): what loosens a check on what agents do, and what bounds or starts spending. Each is also
+ * one the helper never changes (`helper: 'never'`), but sessionSelfControl, which the helper may
+ * change for the owner at the Mac. tests/gate.test.ts holds every setting to one of two answers:
+ * here, or in DEVICE_MAY_SETTINGS with why.
  */
 export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof AppSettings>([
   'autoAccept',
@@ -212,7 +213,201 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   // Keep this Mac awake: holds this machine's idle sleep off, and on battery costs its charge.
   'keepMacAwake',
   'keepAwakeOnBattery',
+  // Sessions read whole mailboxes, and Claude Code's allow rule for it is written here.
+  'mailboxes',
+  // A session ends or archives itself with nobody at the Mac.
+  'sessionSelfControl',
+  // Ask: a device may ask, held by these two.
+  'askSpendUsd',
+  'askSpendDayUsd',
+  // A model reads each session's first prompts, with no cap of its own.
+  'classifier',
+  // The last word on what the helper, the master, scheduled work, routines and the improvements'
+  // reviewer spend: how often they run, and with which model, stays inside these.
+  'helperDailyBudgetUsd',
+  'masterDailyBudgetUsd',
+  'wakeSpendUsd',
+  'scheduledSpendDayUsd',
+  'routineSpendUsd',
+  'improveRunUsd',
+  'improveBudgetWeekUsd',
+  // What runs or acts with nobody typing: the master on events and how often it writes to one
+  // session, the reviewer by itself, a prompt typed after the Mac slept, how long a session goes on
+  // waking itself, and a routine's own script, which no budget holds.
+  'masterActs',
+  'masterSendsPerSessionHour',
+  'improveReviewer',
+  'afterSleep',
+  'wakeChainMax',
+  'routineScriptMinutes',
+  // Keeps the machine from overload, as the heavy slot's configuration does.
+  'scheduledAtOnce',
+  // Calls of the owner's connected apps: nothing else holds them.
+  'composioCallsPerHour',
+  'composioCallsPerDay',
 ]);
+
+/**
+ * Every other setting: a paired device may change it, each group with why. The owner works from a
+ * phone, so a setting is Mac-only for a reason, not by habit: it loosens a check on what agents
+ * do, spends money, reaches secrets or mail, changes what agents do with nobody there, or changes
+ * Claude Code's own files on the Mac. A new setting is named here or above (tests/gate.test.ts).
+ */
+const DEVICE_MAY_GROUPS: readonly (readonly [why: string, keys: readonly (keyof AppSettings)[]])[] =
+  [
+    [
+      'Looks: how the pages and the terminal are drawn.',
+      [
+        'theme',
+        'accent',
+        'glass',
+        'uiDensity',
+        'textSize',
+        'chatWidth',
+        'reduceMotion',
+        'terminalFont',
+        'terminalFontName',
+        'terminalFontSize',
+        'terminalLineHeight',
+        'terminalCursor',
+        'terminalCursorBlink',
+        'terminalTheme',
+      ],
+    ],
+    ['Formats: how times and weeks are written.', ['timeFormat', 'dateFormat', 'weekStart']],
+    [
+      'Layout: which page opens first, what the sidebar and the lists show and in what order.',
+      [
+        'advancedMode',
+        'startPage',
+        'sidebarOrder',
+        'sidebarHidden',
+        'defaultView',
+        'boardSort',
+        'density',
+        'hiddenProjects',
+        'sessionsGroup',
+        'sessionsOrder',
+        'sessionsDensity',
+        'sessionDefaultView',
+        'chatHookNotes',
+        'usageShowCost',
+      ],
+    ],
+    ['How far back a terminal scrolls.', ['terminalScrollback']],
+    [
+      'Whoever speaks into a device chooses how its browser hears them.',
+      ['voiceInput', 'voiceLanguages'],
+    ],
+    [
+      'What the owner is told and reminded of; the kinds that warn of a device cannot be muted.',
+      [
+        'sessionNotifications',
+        'inboxToasts',
+        'inboxMuted',
+        'todoRemindAfterDays',
+        'usageFlag',
+        'usageFlagFloorUsd',
+        'planLimitsWarnAt',
+      ],
+    ],
+    [
+      "The owner's own question before a costly send, asked on the device that sends.",
+      ['coldSendWarn', 'coldSendAt'],
+    ],
+    ['Drawings of icons, fetched and checked by the server.', ['iconFetch']],
+    [
+      'When idle sessions are put to sleep or archived: less runs, and opening one brings it back.',
+      ['sessionSleepAfterHours', 'sessionArchiveAfterDays'],
+    ],
+    [
+      'Sessions that ran before a restart of the Mac take up where the owner left them.',
+      ['sessionEagerResume', 'sessionRestartWithinHours', 'sessionContinueAfterRestart'],
+    ],
+    [
+      'What a session the owner starts for a ticket is told first: a device may type the same.',
+      ['ticketStartsWork', 'ticketStartPrompt'],
+    ],
+    ['How long a question waits for its answer in the chat.', ['questionWaitSeconds']],
+    [
+      'When a session is told its context fills up, and where it writes its handoff.',
+      [
+        'compactReminders',
+        'compactRemindAt',
+        'compactRemindEvery',
+        'compactContinue',
+        'compactHandoffDir',
+      ],
+    ],
+    ["Reading the plan's limits sends Claude nothing.", ['planLimits', 'planLimitsRefresh']],
+    [
+      'How long things are kept; a device may empty the trash as it is.',
+      [
+        'trashRetentionDays',
+        'videoRetentionDays',
+        'skillsTrashDays',
+        'todoExpiryDays',
+        'helperKeepDays',
+        'masterKeepDays',
+        'inboxKeepDays',
+        'usageSessionKeepDays',
+        'usageDayKeepDays',
+      ],
+    ],
+    [
+      "Their switches, wanted when away from the Mac: what they spend and do alone is the Mac's.",
+      ['helper', 'master', 'schedulerRuns'],
+    ],
+    [
+      'Which model answers: its cost stays under a budget only the Mac changes.',
+      ['helperModel', 'masterModel', 'improveModel'],
+    ],
+    [
+      "How the helper's and the master's conversations go on, and what the master remembers.",
+      ['helperQuietMinutes', 'helperAfterQuiet', 'masterMemory', 'masterMemoryNotes'],
+    ],
+    [
+      'How often the master posts a line on events: under its daily limit, and only with Master acts on events.',
+      ['masterEventsPerHour', 'masterEventsPerDay'],
+    ],
+    [
+      "How many wake-ups sessions may set, and when they go out: under the day's spend for scheduled work.",
+      [
+        'wakePendingPerSession',
+        'wakePerSessionDay',
+        'wakePerDay',
+        'wakeMinMinutes',
+        'wakeMaxDays',
+        'scheduledStartsPer10Min',
+      ],
+    ],
+    [
+      'How many routines run, and how long: under the spend per run and per day.',
+      ['routineRunsPerDay', 'routineMaxWorkMinutes'],
+    ],
+    ["The owner's own words in New routine, read by the small model.", ['routineWhenReads']],
+    [
+      'How many reminders sessions may leave the owner: each is a line, and runs nothing.',
+      ['reminderPerSessionDay', 'reminderPerDay'],
+    ],
+    [
+      'A suggestion changes nothing: the owner decides, and only the Mac applies.',
+      ['improvements'],
+    ],
+    [
+      "When the reviewer's batches start: under its spend per batch and per week.",
+      [
+        'improveBatchMin',
+        'improveMaxWaitDays',
+        'improveMinHours',
+        'improveRunsPerWeek',
+        'improveRunAt',
+      ],
+    ],
+  ];
+export const DEVICE_MAY_SETTINGS: ReadonlyMap<keyof AppSettings, string> = new Map(
+  DEVICE_MAY_GROUPS.flatMap(([why, keys]) => keys.map((key) => [key, why] as const)),
+);
 
 /**
  * The helper's and the master's tools a device's words may never run. None today: every tool of
@@ -221,6 +416,16 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
  * this machine goes here.
  */
 export const MAC_ONLY_TOOLS: ReadonlySet<string> = new Set<string>([]);
+
+/**
+ * Whether a Claude Code session may change a setting: with `vitrine settings` inside one
+ * (src/cli/settings.ts), or by a request made below one (settings-routes.ts). Decided from the
+ * registry alone, so a new setting is answered for by its entry: not one the helper may never
+ * change (what accepts prompts by itself, what bounds spending and scheduling, how sessions start,
+ * which notices come in), nor one marked `session: 'never'`, nor one a paired device may not change.
+ */
+export const sessionMayChange = (def: SettingDefinition): boolean =>
+  def.helper !== 'never' && def.session !== 'never' && !MAC_ONLY_SETTINGS.has(def.key);
 
 const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 

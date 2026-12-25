@@ -26,6 +26,8 @@ A small Claude conversation of the app's own, on every page: it finds sessions, 
 
 ## Endpoints and checks
 
+A write here is refused, in words, to a request made below a Claude Code session (`src/server/owner-only.ts`): the helper takes it for the owner's word.
+
 `/api/helper` (`GET` the state, `GET /stream`, `POST /messages`, `/stop`, `/new`, `/continue`, `/undo`; shapes in `src/shared/types.ts`) sits on the terminal bridge, so every request passes the hosted sessions' checks before it reaches the helper: `Host` names this server, `Origin` and `Sec-Fetch-Site` are this server's own pages, the request comes from this machine without proxy headers (or carries the board access token), and it carries the per-install terminal token in `X-Vitrine-Token`. A message spends the owner's usage and can change their settings, so the app's own write check (which lets a request with no `Origin` through) is not enough. The stream has no idle timeout. With the `helper` setting off every route answers 403 and does nothing, and the page shows no button and no key.
 
 ## Its tools

@@ -1866,6 +1866,8 @@ export interface AppSettings {
   coldSendAt?: number;
   /** The most one Ask may cost, in US dollars at list price (src/core/asks.ts). Default 1. */
   askSpendUsd?: number;
+  /** The most all of a day's Asks may cost together, in US dollars at list price. Default 5. */
+  askSpendDayUsd?: number;
   /**
    * Where handoffs are written: '' for `.claude/handoffs` in the project's main checkout, a path
    * relative to that checkout, or an absolute one (`~` allowed). Default ''.
@@ -2183,7 +2185,7 @@ interface SettingBase {
   /**
    * never: the helper may not change it (retention, its own spending, waking sessions); absent:
    * it may, and says so with Undo. Optional: older servers do not send it. A Claude Code session
-   * may not change such a setting either (sessionMayChange in src/cli/settings.ts).
+   * may not change such a setting either (sessionMayChange in src/server/mac-only.ts).
    */
   helper?: 'never';
   /** never: no Claude Code session may change it, though the helper may. Optional, as above. */

@@ -3,8 +3,7 @@
 // `reset`, and the owner's at a shell as ever.
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { rmSync } from 'node:fs';
-import { sessionMayChange } from '../src/cli/settings.ts';
-import { MAC_ONLY_SETTINGS } from '../src/server/mac-only.ts';
+import { MAC_ONLY_SETTINGS, sessionMayChange } from '../src/server/mac-only.ts';
 import { SETTINGS } from '../src/shared/settings-registry.ts';
 import { makeCli } from './run-cli.ts';
 

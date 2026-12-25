@@ -797,6 +797,19 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     unit: 'USD',
     helper: 'never',
   },
+  askSpendDayUsd: {
+    group: 'sessions',
+    type: 'number',
+    label: 'Spend per day, all questions',
+    description:
+      'The most all questions to sessions (Ask) may cost together in a day, at list price. Once it is reached, no session is asked until midnight. A question that was stopped or ran out of time counts as the most one may cost.',
+    default: 5,
+    min: 0.5,
+    max: 500,
+    step: 0.5,
+    unit: 'USD',
+    helper: 'never',
+  },
   sessionArchiveAfterDays: {
     group: 'sessions',
     section: 'Sleep and archive',

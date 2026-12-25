@@ -1,13 +1,14 @@
-import { type ReactNode, useMemo } from 'react';
+import { createContext, type ReactNode, useContext, useMemo } from 'react';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { CodeBlock } from '@/components/code-block';
 import { OutLink } from '@/components/out-link';
+import { viewer } from '@/features/remote/caller';
 import { languageOfTag } from '@/lib/code';
 import { hardBreaks } from '@/lib/conversation';
-import { isHttpUrl } from '@/lib/files';
-import { CODE } from '@/lib/glossary';
+import { hostOf, isHttpUrl, ownPicture } from '@/lib/files';
+import { CODE, PICTURE } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
 
 type MdElement = NonNullable<ExtraProps['node']>;
@@ -36,11 +37,41 @@ function fenceOf(node: MdElement | undefined): { text: string; tag: string | nul
   return { text: code.children.map(textOf).join('').replace(/\n$/, ''), tag: tag ?? null };
 }
 
+/** Inside a link: a picture there is the link's own words, with no link of its own. */
+const InLink = createContext(false);
+
+/** A link's words, a picture among them. */
+const Linked = ({ url, children }: { url: string; children: ReactNode }) => (
+  <InLink.Provider value={true}>
+    <OutLink url={url}>{children}</OutLink>
+  </InLink.Provider>
+);
+
+/**
+ * A picture: drawn when this server keeps it (lib/files.ts, ownPicture). One from elsewhere is its
+ * words and a link, so what a session wrote asks nothing of another server as it is read; the
+ * page's Content-Security-Policy (src/server/app.ts) refuses the same.
+ */
+function Picture({ src, alt }: { src: unknown; alt: string | undefined }) {
+  const inLink = useContext(InLink);
+  const given = typeof src === 'string' ? src : null;
+  const own = ownPicture(given, viewer());
+  if (own) return <img src={own} alt={alt ?? ''} loading="lazy" />;
+  const words = alt?.trim() || PICTURE.unnamed;
+  if (inLink || !isHttpUrl(given)) return <span>{words}</span>;
+  return (
+    <span data-picture-elsewhere>
+      {words} (<OutLink url={given}>{PICTURE.at(hostOf(given))}</OutLink>)
+    </span>
+  );
+}
+
 const components: Components = {
+  img: ({ src, alt }) => <Picture src={src} alt={alt} />,
   // Links leave the app in a new tab, this Vitrine's own and the Mac's as OutLink says; anything
   // that is not http(s) stays plain text.
   a: ({ href, children }) =>
-    isHttpUrl(href) ? <OutLink url={href}>{children}</OutLink> : <span>{children}</span>,
+    isHttpUrl(href) ? <Linked url={href}>{children}</Linked> : <span>{children}</span>,
   // Wide tables scroll inside their own frame, never the page.
   table: ({ children }) => (
     <div className="prose-table">
@@ -84,7 +115,7 @@ export default function Markdown({
             ...components,
             a: ({ href, children }) =>
               isHttpUrl(href) ? (
-                <OutLink url={href}>{children}</OutLink>
+                <Linked url={href}>{children}</Linked>
               ) : (
                 (link(href ?? '', children) ?? <span>{children}</span>)
               ),

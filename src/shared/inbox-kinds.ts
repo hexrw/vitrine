@@ -21,6 +21,11 @@ export interface InboxKindInfo {
    * Vitrine's or paired device dismisses it, and it cannot be muted.
    */
   ownerOnly?: true;
+  /**
+   * It tells the owner what a session, or Vitrine for one, did by itself: no session, command run
+   * in one or agent of Vitrine's marks, dismisses or mutes it. The owner does, on any page.
+   */
+  ownerMarks?: true;
 }
 
 /** Every kind, in the order Settings lists them: what sessions send, then Vitrine's own. */
@@ -283,6 +288,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     severity: 'info',
     on: true,
     from: 'vitrine',
+    ownerMarks: true,
   },
   {
     kind: 'session-sent',
@@ -292,6 +298,7 @@ export const INBOX_KINDS: readonly InboxKindInfo[] = [
     severity: 'notice',
     on: true,
     from: 'vitrine',
+    ownerMarks: true,
   },
   {
     kind: 'improve-applied',
@@ -364,6 +371,11 @@ export function togetherTitle(kind: string, n: number): string {
 export const OWNER_KINDS: readonly string[] = INBOX_KINDS.filter((k) => k.ownerOnly).map(
   (k) => k.kind,
 );
+
+/** Those, and the ones no session or agent marks, dismisses or mutes. */
+export const OWNER_MARKED: readonly string[] = INBOX_KINDS.filter(
+  (k) => k.ownerOnly || k.ownerMarks,
+).map((k) => k.kind);
 
 /** The kinds a session (or the API) may send. */
 export const SENT_KINDS: readonly string[] = INBOX_KINDS.filter((k) => k.from === 'session').map(
