@@ -9,6 +9,9 @@ import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
 import type { ProjectsResponse } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test('the heavy slot: two held, the count changed, each hold released from its slot', async ({
   page,

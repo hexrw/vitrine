@@ -1,6 +1,7 @@
 // Hosted sessions through the API the app uses, for the specs that count what the Sessions list
-// shows. All specs share one server (docs/testing.md, "The e2e server and seed"), so a session
-// another spec or a routine left would change those counts.
+// shows. The tests of a spec share one server (docs/testing.md, "The e2e server and seed"), so a
+// session another of them or a routine left would change those counts.
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -21,6 +22,16 @@ export async function hostedHeaders(page: Page): Promise<Record<string, string>>
   return { 'X-Vitrine-Token': token };
 }
 
+/**
+ * A process for a live file to name, as a Claude Code that runs elsewhere has one. Never this one:
+ * the browser runs below it, so the server would take the page's clicks for that session's.
+ */
+export function otherProcess(): { pid: number; end: () => void } {
+  const child = spawn('sleep', ['600'], { stdio: 'ignore' });
+  if (child.pid === undefined) throw new Error('sleep did not start');
+  return { pid: child.pid, end: () => void child.kill() };
+}
+
 /** Every hosted session the daemon holds, archived ones too. */
 export async function hostedSessions(page: Page): Promise<HostedSession[]> {
   const res = await page.request.get('/api/hosted-sessions', {
@@ -34,7 +45,7 @@ const named = (s: HostedSession) =>
 
 /**
  * Each test of the spec starts with no hosted session and ends with none. Before it, any session
- * left by an earlier spec or a routine is removed, as the row's Remove does, and named in the
+ * left by an earlier test or a routine is removed, as the row's Remove does, and named in the
  * test's annotations and the log: it is a leak to fix where it was made, and stays visible here.
  * After it, a session the test started that is still there fails the test, so a removal the app
  * failed to make is not cleaned up after.

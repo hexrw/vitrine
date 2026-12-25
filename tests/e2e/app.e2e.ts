@@ -29,6 +29,7 @@ import {
   TRASHED_ITEM,
   WORK_ITEMS,
 } from './fixture.ts';
+import { resetState } from './reset.ts';
 
 interface Guard {
   /** Expects console errors and failed requests matching this, for the rest of the test. */
@@ -71,6 +72,8 @@ const test = base.extend<{ guard: Guard }>({
     { auto: true },
   ],
 });
+
+test.beforeAll(resetState);
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Matches an accessible name that contains `text`. */
@@ -416,9 +419,12 @@ test('removing an item moves it to the trash; Undo and Restore bring it back', a
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(tile).toBeVisible();
 
-  // Once more, then back from the trash page.
+  // Once more, then back from the trash page. The tile is out of reach while the menu closes, so it
+  // says nothing yet; leaving before the server answered would take the removal back.
   await itemMenu(items, INVOICE_ITEM).click();
+  const removed = page.waitForResponse((r) => r.request().method() === 'DELETE');
   await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+  expect((await removed).ok()).toBe(true);
   await expect(tile).toHaveCount(0);
   await page.goto('/trash');
   await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();

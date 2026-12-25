@@ -5,6 +5,7 @@
 // from the terminal's side (the hook given up); the same card on To do, and in the Conversation
 // section of a session Vitrine does not run; a paired device's plan card; a phone's width.
 import { mkdirSync, readFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { dirname, join } from 'node:path';
 import { type APIResponse, expect, type Page, test } from '@playwright/test';
 import type {
@@ -15,6 +16,9 @@ import type {
 } from '../../src/shared/types.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>
@@ -93,19 +97,20 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     403,
   );
   const secret = readFileSync(join(root, 'vitrine', 'hooks', 'token'), 'utf8').trim();
-  /** Claude Code's PermissionRequest hook: answered when the owner answers (or `timeout` passes). */
-  const ask = (input: Record<string, unknown>, session = sid, timeout = 60_000) =>
+  const request = (input: Record<string, unknown>, session = sid) => ({
+    session_id: session,
+    transcript_path: join(folder, `${session}.jsonl`),
+    cwd: shop,
+    hook_event_name: 'PermissionRequest',
+    permission_mode: 'default',
+    ...input,
+  });
+  /** Claude Code's PermissionRequest hook: answered when the owner answers. */
+  const ask = (input: Record<string, unknown>, session = sid) =>
     page.request.post('/api/hooks/PermissionRequest', {
       headers: { 'X-Vitrine-Hook': secret },
-      timeout,
-      data: {
-        session_id: session,
-        transcript_path: join(folder, `${session}.jsonl`),
-        cwd: shop,
-        hook_event_name: 'PermissionRequest',
-        permission_mode: 'default',
-        ...input,
-      },
+      timeout: 60_000,
+      data: request(input, session),
     });
   const bash = (command: string, suggestions: unknown[] = []) =>
     ask({ tool_name: 'Bash', tool_input: { command }, permission_suggestions: suggestions });
@@ -194,10 +199,11 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     expect(await decision(answer)).toEqual({ behavior: 'deny', message: 'Add a test first.' });
 
     // Accepted by itself (Settings, Permission prompts): a countdown with Accept now and Don't
-    // accept; once the wait is over, allow once, said on the card, the row and the Activity.
+    // accept; once the wait is over, allow once, said on the card, the row and the Activity. The
+    // wait is long for the one declined, which must be pressed within it, and short for the other.
     const settings = (data: Record<string, unknown>) =>
       page.request.patch('/api/settings', { data });
-    expect((await settings({ autoAccept: 'edits', autoAcceptWaitSeconds: 3 })).ok()).toBe(true);
+    expect((await settings({ autoAccept: 'edits', autoAcceptWaitSeconds: 20 })).ok()).toBe(true);
     const writeIn = (file: string) =>
       ask({ tool_name: 'Write', tool_input: { file_path: join(shop, file), content: 'x' } });
     answer = writeIn('notes.md');
@@ -208,6 +214,7 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await expect(countdown).toHaveCount(0);
     await card.getByRole('button', { name: 'Allow once' }).click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
+    expect((await settings({ autoAcceptWaitSeconds: 3 })).ok()).toBe(true);
     answer = writeIn('todo.md');
     await expect(countdown).toBeVisible();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
@@ -223,11 +230,15 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     expect((await settings({ autoAccept: 'nothing', autoAcceptWaitSeconds: 20 })).ok()).toBe(true);
 
     // Answered in the terminal: Claude Code gives up on the hook, and the card says so.
-    const quick = ask({ tool_name: 'Bash', tool_input: { command: 'pwd' } }, sid, 2500).catch(
-      () => null,
-    );
+    // A plain request: the hook intake refuses the headers a browser's fetch, and Node's, adds.
+    const hook = httpRequest(new URL('/api/hooks/PermissionRequest', page.url()), {
+      method: 'POST',
+      headers: { 'X-Vitrine-Hook': secret, 'content-type': 'application/json' },
+    });
+    hook.on('error', () => {});
+    hook.end(JSON.stringify(request({ tool_name: 'Bash', tool_input: { command: 'pwd' } })));
     await expect(card).toContainText('pwd');
-    await quick;
+    hook.destroy();
     await expect(chat.locator('[data-request-ended="elsewhere"]')).toContainText(
       'Answered in the terminal',
       { timeout: 10_000 },

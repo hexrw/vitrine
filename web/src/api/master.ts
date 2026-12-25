@@ -12,6 +12,7 @@ import type {
 } from '@shared/types';
 import { splitLines } from '@/lib/helper';
 import { parseEvent } from '@/lib/master';
+import { wordsBody } from '@/lib/words-body';
 import { ApiError, api, jsonBody } from './client';
 import { terminalToken } from './hosted';
 
@@ -38,7 +39,8 @@ const post = (body?: unknown): RequestInit => ({
 });
 
 export const masterState = () => masterApi<MasterState>('');
-export const sendMaster = (body: MasterSend) => masterApi<MasterState>('/messages', post(body));
+export const sendMaster = (body: MasterSend) =>
+  masterApi<MasterState>('/messages', { method: 'POST', ...wordsBody(body) });
 export const stopMaster = () => masterApi<MasterState>('/stop', post());
 export const newMasterConversation = () => masterApi<MasterState>('/new', post());
 export const masterOff = () => masterApi<MasterState>('/off', post());

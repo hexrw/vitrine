@@ -8,6 +8,9 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { ProjectsResponse } from '../../src/shared/types.ts';
 import { TICKET_SEARCH } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const { email, token, account } = TICKET_SEARCH.jira;
 
@@ -104,7 +107,10 @@ test('connections: where each login comes from; a Jira site connected from a pro
   // Back on the project: the site chosen, with its account, and the suggested key filled in.
   await expect(section.getByRole('combobox', { name: 'Site' })).toHaveText(`${host} (${account})`);
   await expect(section.getByLabel('Project key')).toHaveValue('SHOP');
+  // The line says so before it is saved; leaving before the server answered would take it back.
+  const kept = page.waitForResponse((r) => r.request().method() === 'PUT');
   await section.getByRole('button', { name: 'Save' }).click();
+  expect((await kept).ok()).toBe(true);
   await expect(jiraLine).toHaveText(`Automatic: searching SHOP on ${host} as ${account}`);
 
   // New session's Ticket field finds the Jira ticket.

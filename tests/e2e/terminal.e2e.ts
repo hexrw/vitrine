@@ -17,7 +17,10 @@ import type {
   ProjectsResponse,
 } from '../../src/shared/types.ts';
 import { eachTestFromNoSessions } from './hosted.ts';
+import { resetState } from './reset.ts';
 import { pillOnChosen } from './segmented.ts';
+
+test.beforeAll(resetState);
 
 test.use({
   launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] },
@@ -310,12 +313,16 @@ test('copying what Claude wrote: a selection clean or as shown, the Copy panel, 
     expect(quote).toMatch(/^Lighthouses have guided .* beloved landmarks\.$/);
 
     // The last reply, from the terminal's key (the page has it once the copy holds it) and from
-    // the bar: its Markdown.
+    // the bar: its Markdown. A reply written just after the page asked for them is asked for at the
+    // next round, 10 s later (ROUND_MS, web/src/lib/change-rounds.ts).
     await expect
-      .poll(async () => {
-        await key('Shift+l');
-        return clipboard();
-      })
+      .poll(
+        async () => {
+          await key('Shift+l');
+          return clipboard();
+        },
+        { timeout: 15_000 },
+      )
       .toBe(reply);
     await expect(note).toContainText('Copied the last reply');
     await page.evaluate(() => navigator.clipboard.writeText(''));
@@ -1063,8 +1070,11 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await page.keyboard.press('ArrowUp');
     await frames();
     await page.keyboard.press('Space');
-    expect(((await sent).postDataJSON() as { ids: string[] }).ids).toHaveLength(4);
+    const order = await sent;
+    expect((order.postDataJSON() as { ids: string[] }).ids).toHaveLength(4);
     await expect.poll(shopOrder).toEqual([second, top]);
+    // Leaving before the server answered would take it back.
+    expect((await order.response())?.ok()).toBe(true);
     await page.reload();
     await expect.poll(shopOrder).toEqual([second, top]);
 

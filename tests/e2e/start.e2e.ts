@@ -4,6 +4,9 @@
 // one heading.
 import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const TICKET = 'PRJ-4242';
 // A row shows the key in its own span, then a space, then the rest of the title (session-list.tsx).

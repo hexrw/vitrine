@@ -22,6 +22,9 @@ import type {
 } from '../../src/shared/types.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 

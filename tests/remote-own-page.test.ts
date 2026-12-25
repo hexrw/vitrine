@@ -1,7 +1,8 @@
 // Whether a request was made below a Claude Code session (src/server/remote/own-page.ts over
 // src/core/vault/caller.ts): what turning remote access on, a pairing code and the marks on its
 // notices ask. What cannot be told is no session: the owner at the Mac is never locked out by a
-// slow or failing command, nor by a live file whose process number is another program's by now.
+// slow or failing command, nor by a live file whose process number is another program's by now. A
+// caller that hung up before it was looked at is told apart from both: nothing is done for it.
 import { describe, expect, test } from 'bun:test';
 import { Hono } from 'hono';
 import type { LiveRecord } from '../src/core/hosted.ts';
@@ -12,7 +13,7 @@ import {
   type ProcessSession,
   sessionAbove,
 } from '../src/core/vault/caller.ts';
-import { madeBySession } from '../src/server/remote/own-page.ts';
+import { type Traced, tracedTo } from '../src/server/remote/own-page.ts';
 
 const SESSION: ProcessSession = {
   sessionId: 'c0ffee00-0000-4000-8000-000000000001',
@@ -24,12 +25,16 @@ const PEER = { address: '127.0.0.1', port: 50123 };
 
 const asked = async (
   find: FindSession,
-  { limitMs, peer = PEER }: { limitMs?: number; peer?: object | null } = {},
-): Promise<boolean> => {
+  {
+    limitMs,
+    peer = PEER,
+    signal,
+  }: { limitMs?: number; peer?: object | null; signal?: AbortSignal } = {},
+): Promise<Traced> => {
   const app = new Hono();
-  app.get('/', async (c) => c.json(await madeBySession(c, find, limitMs)));
-  const res = await app.request('/', {}, { requestIP: () => peer });
-  return (await res.json()) as boolean;
+  app.get('/', async (c) => c.json({ by: await tracedTo(c, find, limitMs) }));
+  const res = await app.request('/', { signal }, { requestIP: () => peer, port: 4747 });
+  return ((await res.json()) as { by: Traced }).by;
 };
 
 describe('a request traced to its process', () => {
@@ -39,18 +44,31 @@ describe('a request traced to its process', () => {
       peers.push(peer);
       return SESSION;
     };
-    expect(await asked(find)).toBe(true);
-    expect(peers).toEqual([{ address: '127.0.0.1', port: 50123 }]);
-    expect(await asked(async () => null)).toBe(false);
+    expect(await asked(find)).toBe('session');
+    expect(peers).toEqual([{ address: '127.0.0.1', port: 50123, serverPort: 4747 }]);
+    expect(await asked(async () => null)).toBeNull();
   });
 
   test('a walk that fails, never answers or has nothing to start from: no session', async () => {
     const fails: FindSession = async () => {
       throw new Error('no lsof');
     };
-    expect(await asked(fails)).toBe(false);
-    expect(await asked(() => new Promise(() => {}), { limitMs: 20 })).toBe(false);
-    expect(await asked(async () => SESSION, { peer: null })).toBe(false);
+    expect(await asked(fails)).toBeNull();
+    expect(await asked(() => new Promise(() => {}), { limitMs: 20 })).toBeNull();
+    expect(await asked(async () => SESSION, { peer: null })).toBeNull();
+  });
+
+  test('a caller that hung up first is gone, but only where its connection says so', async () => {
+    const signal = AbortSignal.abort();
+    expect(await asked(async () => 'gone', { signal })).toBe('gone');
+    // The address is not known any more once the connection is closed.
+    expect(await asked(async () => null, { signal, peer: null })).toBe('gone');
+    // Still there though lsof lists nothing: it cannot be told, so it is the owner's.
+    expect(await asked(async () => 'gone')).toBeNull();
+    // Hung up, but the tool gave no answer: not told either.
+    expect(await asked(async () => null, { signal })).toBeNull();
+    // A session that hung up after it was found is still that session.
+    expect(await asked(async () => SESSION, { signal })).toBe('session');
   });
 });
 

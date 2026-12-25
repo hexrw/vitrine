@@ -7,6 +7,9 @@
 // the same server finds it set up (Locked, not First time).
 import { expect, type Page, test } from '@playwright/test';
 import { BW_SECRETS } from '../bw-stub.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 // RFC 6238's test secret, the ASCII "12345678901234567890", as base32.
 const RFC_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
@@ -212,8 +215,9 @@ test('set up, an entry with a 2FA code, reveal, search, move, delete, lock and u
   expect(problems).toEqual([]);
 });
 
-// Runs after the case above, which set the vault up and left it locked. The e2e server puts a
-// fake bw on PATH (tests/e2e/server.ts, tests/fake-bw.ts).
+// The case above set the vault up and left it locked; from the seed (a retry, or this case alone) it
+// is set up and locked here. The e2e server puts a fake bw on PATH (tests/e2e/server.ts,
+// tests/fake-bw.ts).
 test('a Vaultwarden access: add, Test, its entries listed read-only', async ({ page }) => {
   test.setTimeout(90_000);
   const problems: string[] = [];
@@ -221,6 +225,17 @@ test('a Vaultwarden access: add, Test, its entries listed read-only', async ({ p
   expect((await setVault(page, true)).ok()).toBe(true);
   await page.goto('/vault');
   const locked = page.locator('[data-vault-locked]');
+  const setup = page.locator('[data-vault-setup]');
+  await expect(locked.or(setup)).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.getByLabel('Master password', { exact: true }).fill(MASTER);
+    await setup.getByLabel('Master password again').fill(MASTER);
+    await setup.getByRole('button', { name: 'Set up the vault' }).click();
+    await page.getByLabel('I have stored it').check();
+    await page.getByRole('button', { name: 'Open the vault' }).click();
+    await expect(page.locator('[data-vault-tab="global"]')).toBeVisible();
+    await page.locator('body').press('l');
+  }
   await expect(locked).toBeVisible();
   await locked.getByLabel(/master password/i).fill(MASTER);
   await locked.getByRole('button', { name: /unlock/i }).click();

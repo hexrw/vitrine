@@ -5,6 +5,9 @@
 // the store starts.
 import { expect, test } from '@playwright/test';
 import { COMPOSIO_KEY } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.afterEach(async ({ page }) => {
   await page.request.patch('/api/settings', { data: { composio: false } });

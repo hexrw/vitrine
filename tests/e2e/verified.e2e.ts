@@ -9,6 +9,9 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { RecordKind, SessionResponse, WorkRecord } from '../../src/shared/types.ts';
 import { CART_ITEMS, CHECKS, SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 

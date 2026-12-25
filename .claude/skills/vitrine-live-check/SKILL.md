@@ -9,7 +9,7 @@ A live install holds someone's real work: running Claude Code sessions, their bo
 
 ## Rules
 
-- View-only by default. The browser guard below blocks every request that would change something, except requests for the check's own session.
+- View-only. A browser a Claude Code session drives is that session's process, so the server refuses it every action of the page, on the check's own session too (`docs/sessions.md`, "What a session is refused"): what the check changes, it changes with the `vitrine` command. The browser guard below blocks those requests before they are sent. To click through a change, use a demo store (`docs/testing.md`).
 - No terminal WebSocket to a session the check did not create. Attaching makes the viewer's size the terminal's size, and keys would go to someone's Claude.
 - From the command line, only read: `vitrine session list --json`, `vitrine session daemon --check`, `vitrine doctor`, `vitrine sql`. Never `stop`, `wake`, `rm`, `prompt`, `keys` or `rename` on a session the check did not create, and never restart the session daemon.
 - Never touch the install's data folder or run a dev server or a test on it.
@@ -19,22 +19,12 @@ A live install holds someone's real work: running Claude Code sessions, their bo
 The check is a Node script using the `playwright` package from the checkout's `node_modules` (Chromium once: `bunx playwright install chromium`). Open a fresh profile folder headless, `const context = await chromium.launchPersistentContext(<profile>, { headless: true })`, and install the guard in that context before the first navigation; it is the first thing the script does.
 
 ```js
-const own = new Set();        // ids of sessions this check created
-const allow = new Set();      // 'POST /api/hosted-sessions' only around the step that creates one
+const own = new Set();        // ids of sessions this check created, for their terminals
 const blocked = [];
 await context.route('**/api/**', async (route) => {
   const req = route.request();
-  const path = new URL(req.url()).pathname;
   if (req.method() === 'GET' || req.method() === 'HEAD') return route.continue();
-  if (allow.has(`${req.method()} ${path}`)) {
-    const response = await route.fetch();
-    const id = (await response.json().catch(() => null))?.session?.id;
-    if (id) own.add(id);
-    return route.fulfill({ response });
-  }
-  const id = /^\/api\/hosted-sessions\/([^/]+)/.exec(path)?.[1];
-  if (id && own.has(decodeURIComponent(id))) return route.continue();
-  blocked.push(`${req.method()} ${path}`);
+  blocked.push(`${req.method()} ${new URL(req.url()).pathname}`);
   return route.abort('blockedbyclient');
 });
 await context.routeWebSocket(/\/api\/hosted-sessions\/[^/]+\/terminal/, (ws) => {
@@ -50,11 +40,10 @@ The guard blocks the board's own writes too (marking a session viewed, pins, set
 
 Only when the change needs a running session, such as starting one, typing, the trust dialog or anything that reads Claude Code's screen.
 
-- Create it through the UI with `allow.add('POST /api/hosted-sessions')` around that one step, then clear `allow`. When the check needs a new worktree, allow `POST /api/hosted-sessions/worktrees` the same way, with a name starting `live-check-`, in a repository the check may change.
-- Title it so the owner can tell it apart, for example `live check: <what>`.
+- Create it with `vitrine session new <folder> --title "live check: <what>"`, so the owner can tell it apart, and add its id (`vitrine session list --json`) to `own`: the guard then lets the page open its terminal. When the check needs a new worktree, make it with `git worktree add -b live-check-<name> <path>`, in a repository the check may change.
 - It runs the real Claude Code: keep its prompts tiny ("Reply with the word ready."). It leaves a transcript and a card on the board; say so in the report. Note `claude --version`.
-- Tick "Trust this folder" only for a folder the check made.
-- Never type `/model` into any session, the throwaway one included: Claude Code saves the choice in the owner's `~/.claude/settings.json` as the default for every new session on the machine. When the check needs another model, start the session with one (`vitrine session new --model <name>`, or `model` on `POST /api/hosted-sessions`): that passes `claude --model`, which applies to that one process and writes nothing.
+- Pass `--trust` only for a folder the check made.
+- Never type `/model` into any session, the throwaway one included: Claude Code saves the choice in the owner's `~/.claude/settings.json` as the default for every new session on the machine. When the check needs another model, start the session with one (`vitrine session new --model <name>`): that passes `claude --model`, which applies to that one process and writes nothing.
 
 ## Real input
 
@@ -76,8 +65,8 @@ Drive the page as a person does: Playwright locators, `click`, `fill`, `press`, 
 
 ## Clean up
 
-1. Stop and remove the throwaway session from its row's menu (the guard lets its own session through), or `vitrine session rm <id>`.
-2. Remove a worktree the check made, `git worktree remove <path>`, and its branch, `git branch -D worktree-<name>`.
+1. Stop and remove the throwaway session: `vitrine session stop <id>`, then `vitrine session rm <id>`.
+2. Remove a worktree the check made, `git worktree remove <path>`, and its branch, `git branch -D live-check-<name>`.
 3. Close the browser and delete its profile folder.
 4. Last, compare the daemon and session pids with those taken at the start.
 

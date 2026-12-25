@@ -9,6 +9,9 @@ import { type APIRequestContext, devices, expect, type Page, test } from '@playw
 import type { SettingsResponse } from '../../src/shared/types.ts';
 import { column } from './column.ts';
 import { SEEDED_SETTINGS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 /** The setting as a new install's store has it: no row, so its default, off. */
 async function freshInstall(request: APIRequestContext) {
