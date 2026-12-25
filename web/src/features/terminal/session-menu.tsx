@@ -244,7 +244,7 @@ export function useSessionRunner(
         actions.wake(s);
         return;
       case 'stop':
-        actions.stop(s);
+        actions.stop([s]);
         return;
       case 'interrupt':
         actions.interrupt(s);
@@ -566,7 +566,7 @@ function runChoice(
       for (const s of live) if (s.state !== 'running' && !s.liveElsewhere) actions.wake(s);
       return;
     case 'stopAll':
-      for (const s of live) if (s.state === 'running') actions.stop(s);
+      actions.stop(live);
       return;
     case 'keepAwakeAll': {
       const on = !live.every((s) => s.keepAwake === true);

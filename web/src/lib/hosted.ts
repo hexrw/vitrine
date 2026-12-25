@@ -50,6 +50,27 @@ export function hostedTitle(
 export const automaticTitle = (s: Pick<HostedSession, 'cwd' | 'claudeTitle' | 'origin'>): string =>
   hostedTitle({ ...s, title: null, boardTitle: null });
 
+/** The longest name a toast shows, in characters: two buttons still stand beside it. */
+export const TOAST_NAME = 60;
+
+/** How long a toast with a way back stays, in ms: long enough to read it and to reach the button. */
+export const UNDO_TOAST_MS = 8000;
+
+/** A name for a toast: a long one is cut, at a word when one ends near the cut. */
+export function toastName(name: string): string {
+  const chars = [...name.trim()];
+  if (chars.length <= TOAST_NAME) return chars.join('');
+  const cut = chars.slice(0, TOAST_NAME - 1).join('');
+  const word = cut.lastIndexOf(' ');
+  return `${(word > cut.length * 0.7 ? cut.slice(0, word) : cut).trimEnd()}…`;
+}
+
+/** Of the sessions asked to stop, those that run by what the list says now. */
+export const stoppable = (
+  asked: readonly Pick<HostedSession, 'id'>[],
+  now: readonly HostedSession[],
+): HostedSession[] => now.filter((s) => s.state === 'running' && asked.some((a) => a.id === s.id));
+
 const WORD = /[A-Za-z0-9]/;
 
 /** Where a ticket key stands in a text as a whole word (PRJ-12 is not in PRJ-123), any case; -1 if not. */

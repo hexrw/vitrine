@@ -30,7 +30,7 @@ Ctrl+Z is not sent: nothing could bring a suspended Claude Code back. Option typ
 
 ## The bar
 
-Above the terminal: the session's title and state, its cache and context, **Stop**, **Copy reply**, the view switch and its menu with every action. **Full window** gives the terminal the whole window; **Leave full window** goes back. With the keyboard the bar is one stop: Tab reaches it, ← and → move between its buttons (Home and End to the first and the last), and the next Tab leaves it.
+Above the terminal: the session's title and state, its cache and context, **Copy reply**, the view switch and its menu with every action. **Full window** gives the terminal the whole window; **Leave full window** goes back. With the keyboard the bar is one stop: Tab reaches it, ← and → move between its buttons (Home and End to the first and the last), and the next Tab leaves it.
 
 ## Look
 

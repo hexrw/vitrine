@@ -241,12 +241,19 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
 
   // Stop, then wake: claude starts again in the same terminal. A session stopped while open
   // stays asleep until asked for.
-  await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(
-    page.getByText(/^Sleeping, stopped by you, (just now|\S+ ago): this is its last screen/),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Wake', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  // Stop is in the menu, not a button in the bar; the toast names the session and wakes it again.
+  await expect(bar.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+  await bar.getByRole('button', { name: /: more$/ }).click();
+  await page.getByRole('menuitem', { name: 'Stop', exact: true }).click();
+  const lastScreen = page.getByText(
+    /^Sleeping, stopped by you, (just now|\S+ ago): this is its last screen/,
+  );
+  await expect(lastScreen).toBeVisible();
+  const slept = page.locator('[data-sonner-toast]', {
+    hasText: 'Put to sleep: Coupon fix in a terminal',
+  });
+  await slept.getByRole('button', { name: 'Wake', exact: true }).click();
+  await expect(lastScreen).toHaveCount(0);
   await expect
     .poll(async () => ((await screen(page)).match(/fake claude \S+ ready/g) ?? []).length, {
       timeout: 15_000,

@@ -13,6 +13,9 @@ import {
   hostedTitle,
   noticesBetween,
   shortPath,
+  stoppable,
+  TOAST_NAME,
+  toastName,
   waitingWords,
 } from './hosted';
 
@@ -98,6 +101,29 @@ describe('names and paths', () => {
     expect(shortPath('/home/me')).toBe('~');
     expect(shortPath('/srv/app')).toBe('/srv/app');
     expect(shortPath('/Users/meg-x/a')).toBe('~/a');
+  });
+});
+
+describe('Stop and its toast', () => {
+  test('only the ones that run by what the list says now, whatever the menu knew', () => {
+    const asked = [hosted({ id: 'a' }), hosted({ id: 'b' }), hosted({ id: 'gone' })];
+    const now = [
+      hosted({ id: 'a', status: 'idle' }),
+      hosted({ id: 'b', state: 'sleeping' }),
+      hosted({ id: 'c' }),
+    ];
+    expect(stoppable(asked, now).map((s) => s.id)).toEqual(['a']);
+    expect(stoppable([], now)).toEqual([]);
+  });
+
+  test('a long name is cut at a word, within the toast’s room; a short one is whole', () => {
+    expect(toastName('  Coupon fix ')).toBe('Coupon fix');
+    const long = 'Make the checkout keep the coupon when the cart changes, and say so on the page';
+    const cut = toastName(long);
+    expect(cut).toBe('Make the checkout keep the coupon when the cart changes,…');
+    expect([...cut].length).toBeLessThanOrEqual(TOAST_NAME);
+    // One long word: cut where the room ends.
+    expect([...toastName('x'.repeat(137))]).toHaveLength(TOAST_NAME);
   });
 });
 

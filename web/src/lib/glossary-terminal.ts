@@ -897,6 +897,9 @@ export const LIFECYCLE = {
   archivedToast: (name: string) => `Archived: ${name}`,
   archivedToastMany: (n: number) => `Archived ${n} sessions`,
   backToast: (name: string) => `Back: ${name}`,
+  /** After Stop, with Wake beside it. */
+  sleptToast: (name: string) => `Put to sleep: ${name}`,
+  sleptToastMany: (n: number) => `Put ${n} sessions to sleep`,
   undo: 'Undo',
   /** Beside Undo after Done: where it went. */
   showArchived: 'Show archived',

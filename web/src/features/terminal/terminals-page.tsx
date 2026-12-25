@@ -25,7 +25,6 @@ import {
   Search,
   SearchX,
   ServerOff,
-  Square,
   SquareTerminal,
   TextQuote,
   Trash2,
@@ -149,6 +148,9 @@ import {
   sawSession,
   sawSessions,
   shortPath,
+  stoppable,
+  toastName,
+  UNDO_TOAST_MS,
   waitingWords,
 } from '@/lib/hosted';
 import { switchRefusal } from '@/lib/kind-switch';
@@ -707,6 +709,37 @@ export function TerminalsPage({
       },
     );
   };
+  /**
+   * Stop: puts the ones that run to sleep, as the list has them now (one that fell asleep since its
+   * menu opened has nothing to stop). The toast names it, or how many, and Wake takes it back.
+   */
+  const putToSleep = (targets: readonly HostedSession[]) => {
+    const run = (list: readonly HostedSession[], what: 'stop' | 'wake') =>
+      Promise.all(
+        list.map((s) =>
+          action.mutateAsync({ id: s.id, action: what }).then(
+            () => [s],
+            (error: Error) => {
+              fail(`${TERMINAL[what]}: ${hostedTitle(s)}`)(error);
+              return [];
+            },
+          ),
+        ),
+      ).then((done) => done.flat());
+    void run(stoppable(targets, sessions), 'stop').then((slept) => {
+      const one = slept[0];
+      if (!one) return;
+      toast.success(
+        slept.length === 1
+          ? LIFECYCLE.sleptToast(toastName(hostedTitle(one)))
+          : LIFECYCLE.sleptToastMany(slept.length),
+        {
+          duration: UNDO_TOAST_MS,
+          action: { label: TERMINAL.wake, onClick: () => void run(slept, 'wake') },
+        },
+      );
+    });
+  };
   /** Done on the rows chosen, else on the open session. */
   const doneWith = (fallback: HostedSession | undefined) => {
     const picked = sessions.filter((s) => chosen.includes(s.id) && !isArchived(s));
@@ -748,11 +781,7 @@ export function TerminalsPage({
         { id: s.id, title },
         { onError: fail(`${TERMINAL.rename}: ${hostedTitle(s)}`) },
       ),
-    stop: (s) =>
-      action.mutate(
-        { id: s.id, action: 'stop' },
-        { onError: fail(`${TERMINAL.stop}: ${hostedTitle(s)}`) },
-      ),
+    stop: (targets) => putToSleep(targets),
     wake: (s) =>
       action.mutate(
         { id: s.id, action: 'wake' },
@@ -1558,19 +1587,6 @@ export function TerminalsPage({
                 </TooltipTrigger>
                 <TooltipContent className="max-w-72">{LIFECYCLE.interruptedNote}</TooltipContent>
               </Tooltip>
-            )}
-            {current.state === 'running' && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="pointer-coarse:h-11 pointer-coarse:min-w-11 max-sm:hidden"
-                title={TERMINAL.stop}
-                disabled={!daemon || action.isPending}
-                onClick={() => actions.stop(current)}
-              >
-                <Square aria-hidden="true" />
-                <span className="@max-6xl/pane:sr-only">{TERMINAL.stop}</span>
-              </Button>
             )}
             {!screenless && (
               <>
