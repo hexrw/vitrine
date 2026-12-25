@@ -7,6 +7,9 @@
 // setting it changes is back at its default when it ends.
 import { expect, type Page, test } from '@playwright/test';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const panel = (page: Page) => page.getByRole('region', { name: 'Helper' });
 const input = (page: Page) => panel(page).getByRole('textbox', { name: 'Message the helper' });

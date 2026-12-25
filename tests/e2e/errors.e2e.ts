@@ -8,6 +8,9 @@
 // specs after this one (a title given here is taken back).
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>

@@ -29,6 +29,7 @@ import {
   TRASHED_ITEM,
   WORK_ITEMS,
 } from './fixture.ts';
+import { resetState } from './reset.ts';
 
 interface Guard {
   /** Expects console errors and failed requests matching this, for the rest of the test. */
@@ -71,6 +72,8 @@ const test = base.extend<{ guard: Guard }>({
     { auto: true },
   ],
 });
+
+test.beforeAll(resetState);
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Matches an accessible name that contains `text`. */

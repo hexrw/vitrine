@@ -1,27 +1,40 @@
-// The server the end-to-end test runs against: a freshly seeded store in a
+// The server the end-to-end tests run against: a freshly seeded store in a
 // temporary folder, Claude Code's folder and the home folder pointed inside
 // it, and no provider sync. GitHub and Jira are fakes (tests/github-stub.ts, tests/jira-stub.ts). Playwright's webServer starts it (see
 // playwright.config.ts) with VITRINE_PORT set; it removes the folder on exit.
 //
-// The helper and the master answer through stand-ins for the Agent SDK (tests/e2e/helper-sdk.ts,
-// tests/e2e/master-sdk.ts).
+// The seeded folder is kept as a template. The web server (app-server.ts) and the session daemon
+// run on a copy of it at the path it was seeded at, and each spec file asks for a new copy with both
+// started anew before its first test: `POST /reset` on a port of this process's own
+// (VITRINE_E2E_CONTROL_PORT, reset.ts). `GET /ready` there answers 200 once both answer. This
+// process keeps what outlives a reset: the ports, the template, the fake Jira (its address is in
+// the seeded connections), the icon CDN and the process the seeded live sessions name.
 //
 // Icons are fetched from a stand-in for the npm CDN on a port of its own, never from esm.sh.
 //
-// It also runs a session daemon on that store, whose terminals run a fake
+// The session daemon's terminals run a fake
 // `claude` (tests/sessions-env.ts), with /bin/sh as the login shell, so the Sessions page has
 // real terminals; its notifications go to a file, never to the desktop.
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { socketPath } from '../../src/daemon/paths.ts';
+import type { HostedSessionsResponse } from '../../src/shared/types.ts';
 import { writeFakeBw } from '../bw-stub.ts';
-import { startFakeComposio } from '../composio-stub.ts';
 import { fakeIconCdn } from '../fake-icon-cdn.ts';
-import { bareRepository, stubCredentials, stubGitHub, writeFakeGh } from '../github-stub.ts';
+import { bareRepository, writeFakeGh } from '../github-stub.ts';
 import { startFakeJira } from '../jira-stub.ts';
 import { FAKE_SDK, MAIN, writeFakeClaude } from '../sessions-env.ts';
-import { COMPOSIO_KEY, GITHUB, TICKET_SEARCH } from './fixture.ts';
+import { GITHUB, TICKET_SEARCH } from './fixture.ts';
+import { Restorable } from './restorable.ts';
 import { seed } from './seed.ts';
+
+const port = Number(process.env.VITRINE_PORT);
+const host = process.env.VITRINE_HOST;
+if (!port || !host)
+  throw new Error('VITRINE_HOST and VITRINE_PORT are not set: Playwright sets them');
+const controlPort = Number(process.env.VITRINE_E2E_CONTROL_PORT) || 0;
+delete process.env.VITRINE_E2E_CONTROL_PORT;
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-e2e-')));
 // Nothing reads the real ~/.claude, git settings or command line logins.
@@ -137,14 +150,12 @@ Object.assign(process.env, {
   FAKE_BUN: process.execPath,
   FAKE_MAIN: MAIN,
 });
-const daemon = Bun.spawn([process.execPath, MAIN, 'session', 'daemon'], {
-  env: { ...process.env, VITRINE_SESSIONS_SCAN_MS: '300' },
-  stdout: 'inherit',
-  stderr: 'inherit',
-});
+// The daemon's environment: this one, before the fakes below are put on PATH for the server.
+const daemonEnv = { ...process.env, VITRINE_SESSIONS_SCAN_MS: '300' };
 
 // GitHub, faked: a gh that clones from bare repositories here (printing git's progress for about
-// two seconds), and GitHub's answers stubbed (tests/github-stub.ts). Nothing talks to github.com.
+// two seconds), and GitHub's answers stubbed in app-server.ts (tests/github-stub.ts). Nothing talks
+// to github.com.
 const fakeGh = writeFakeGh(join(root, 'gh-bin'), join(root, 'gh-repos'), { login: GITHUB.login });
 writeFileSync(join(fakeGh.dir, 'slow'), '');
 for (const r of [...GITHUB.repositories, ...GITHUB.others]) {
@@ -154,13 +165,6 @@ for (const r of [...GITHUB.repositories, ...GITHUB.others]) {
 // page's Vaultwarden part never runs the machine's own bw (vault.e2e.ts).
 const fakeBw = writeFakeBw(join(root, 'bw'));
 process.env.PATH = `${fakeBw.dir}:${fakeGh.dir}:${process.env.PATH ?? ''}`;
-const github = stubGitHub({
-  login: GITHUB.login,
-  organizations: [...GITHUB.organizations],
-  repositories: [...GITHUB.repositories],
-  others: [...GITHUB.others],
-  issues: [...TICKET_SEARCH.github],
-});
 
 // Jira, faked: a small server on this machine (tests/jira-stub.ts), connected as Settings connects
 // a site (connections.json, mode 0600). Nothing talks to a real Jira site.
@@ -198,56 +202,115 @@ writeFileSync(
 // Icons come from a stand-in for the npm CDN (tests/fake-icon-cdn.ts): nothing reaches esm.sh.
 const iconCdn = fakeIconCdn();
 process.env.VITRINE_ICON_CDN = iconCdn.url;
-// Composio, faked (tests/composio-stub.ts): its client is pointed here. The setting stays off and
-// no key is kept until a spec adds one (tests/e2e/composio.e2e.ts); nothing reaches Composio.
-const composio = startFakeComposio({ key: COMPOSIO_KEY });
-process.env.VITRINE_COMPOSIO_API = composio.url;
 
-// Imported only now: the store's paths come from the environment set above.
-const { serve } = await import('../../src/server/serve.ts');
-const { fakeHelperSdk } = await import('./helper-sdk.ts');
-const { fakeMasterSdk } = await import('./master-sdk.ts');
-const running = serve({
-  github: { credentials: stubCredentials(), fetch: github.fetch, gh: () => fakeGh.path },
-  // The helper's model is a few rules (tests/e2e/helper-sdk.ts); no claude runs for it.
-  helper: {
-    sdk: async () => fakeHelperSdk,
-    claude: async () => ({ ok: true, path: '/bin/false', version: '9.9.9' }),
-  },
-  // The master's too (tests/e2e/master-sdk.ts); its acts reach the e2e daemon for real.
-  master: {
-    sdk: async () => fakeMasterSdk,
-    claude: async () => ({ ok: true, path: '/bin/false', version: '9.9.9' }),
-  },
+// Everything above is in the folder now, and no program has run on it: the template.
+const template = `${root}.seed`;
+renameSync(root, template);
+
+const app = `http://${host}:${port}`;
+/** Whether the web server answers, and the session daemon through it. */
+async function answers(): Promise<boolean> {
+  const get = async (path: string, headers: Record<string, string> = {}): Promise<unknown> => {
+    const res = await fetch(`${app}${path}`, {
+      headers: { ...headers, connection: 'close' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) throw new Error(`${path} answers ${res.status}`);
+    return res.json();
+  };
+  await get('/api/sessions');
+  const { token } = (await get('/api/hosted-sessions/token')) as { token: string };
+  const hosted = await get('/api/hosted-sessions', { 'X-Vitrine-Token': token });
+  return (hosted as HostedSessionsResponse).daemon;
+}
+
+/** Whether nothing listens on the web server's port, asked by taking it for a moment. */
+function portFree(): boolean {
+  try {
+    Bun.listen({ hostname: host ?? '', port, socket: { data() {} } }).stop(true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const server = new Restorable({
+  root,
+  template,
+  programs: [
+    {
+      name: 'the session daemon',
+      argv: [process.execPath, MAIN, 'session', 'daemon'],
+      env: daemonEnv,
+    },
+    {
+      name: 'the web server',
+      argv: [process.execPath, join(import.meta.dir, 'app-server.ts')],
+      env: { ...process.env, VITRINE_E2E_GH: fakeGh.path },
+    },
+  ],
+  answers,
+  released: portFree,
+  // On a Mac the socket is in the temp directory (src/daemon/paths.ts); a killed daemon leaves it.
+  tidy: () => rmSync(socketPath(), { force: true }),
+  log: (line) => console.error(`vitrine e2e: ${line}`),
 });
 
-/** Waits for `promise`, at most `ms` (the timer also keeps the process alive meanwhile). */
-const atMost = (promise: Promise<unknown>, ms: number) =>
-  Promise.race([promise.catch((error: unknown) => console.error(error)), Bun.sleep(ms)]);
+const control = Bun.serve({
+  hostname: '127.0.0.1',
+  port: controlPort,
+  // Seconds a reset may take before its caller is let go: its own limits are shorter.
+  idleTimeout: 60,
+  async fetch(req) {
+    const { pathname } = new URL(req.url);
+    if (pathname === '/ready') return new Response(null, { status: server.ready ? 200 : 503 });
+    if (pathname !== '/reset' || req.method !== 'POST') {
+      return new Response('POST /reset or GET /ready', { status: 404 });
+    }
+    try {
+      const took = await server.reset();
+      const { stop, copy, start } = took;
+      console.log(
+        took.reused
+          ? 'vitrine e2e: reset: nothing has used the seeded state yet'
+          : `vitrine e2e: reset in ${stop + copy + start} ms (stop ${stop}, copy ${copy}, start ${start})`,
+      );
+      return Response.json(took);
+    } catch (error) {
+      console.error('vitrine e2e: the reset failed:', error);
+      return new Response(String(error), { status: 500 });
+    }
+  },
+});
+console.log(`vitrine e2e: control on ${control.url.origin}`);
+
+/** Ends everything and removes the folders. Playwright waits 5 s; a program is given 3. */
+async function finish(code: number): Promise<never> {
+  try {
+    await server.close();
+  } catch (error) {
+    console.error('vitrine e2e:', error);
+  }
+  jira.stop();
+  iconCdn.stop();
+  process.exit(code);
+}
 
 let stopping = false;
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     if (stopping) return;
     stopping = true;
-    holder.kill();
-    daemon.kill('SIGTERM');
-    jira.stop();
-    // Playwright waits 5 s. The server's stop does not settle while a terminal's WebSocket was
-    // open, and the daemon ends its terminals first: neither is waited for longer than 3 s.
-    Promise.all([atMost(running.stop(), 3000), atMost(daemon.exited, 3000)]).then(() => {
-      if (daemon.exitCode === null) daemon.kill('SIGKILL');
-      // A terminal's program may still be writing into the folder as it goes: try again.
-      for (let attempt = 0; attempt < 5; attempt++) {
-        try {
-          rmSync(root, { recursive: true, force: true });
-          break;
-        } catch (error) {
-          if (attempt === 4) console.error(`vitrine e2e: could not remove ${root}:`, error);
-          Bun.sleepSync(100);
-        }
-      }
-      process.exit(0);
-    });
+    void finish(0);
   });
+}
+
+try {
+  await server.start();
+} catch (error) {
+  if (!stopping) {
+    stopping = true;
+    console.error('vitrine e2e: the server did not start:', error);
+    await finish(1);
+  }
 }

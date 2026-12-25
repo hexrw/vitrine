@@ -14,6 +14,9 @@ import type {
   HostedSessionResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const MIN = 60_000;
 const encode = (cwd: string) => cwd.replace(/[^A-Za-z0-9-]/g, '-');

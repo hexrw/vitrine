@@ -31,6 +31,9 @@ import type {
 } from '../../src/shared/types.ts';
 import { WORK_ITEMS } from './fixture.ts';
 import { otherProcess } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -948,7 +951,12 @@ test('start options: the part opens on the defaults, and a choice goes with the 
       )
       .not.toBeNull();
     // Opened before the board has it, as a page sent there at once may be: "not found" twice, and
-    // the page asks again by itself.
+    // the page asks again by itself. The board has it by now, so these two are all it is told.
+    await expect
+      .poll(async () => (await page.request.get(`/api/sessions/${sid}`)).status(), {
+        timeout: 15_000,
+      })
+      .toBe(200);
     let early = 0;
     await page.route(`**/api/sessions/${sid}`, (route) =>
       ++early > 2

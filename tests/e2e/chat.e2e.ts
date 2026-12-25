@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, type Page, type Response, test } from '@playwright/test';
 import type {
+  ChatHooksResponse,
   HostedSession,
   HostedSessionResponse,
   HostedSessionsResponse,
@@ -31,7 +32,10 @@ import type {
 } from '../../src/shared/types.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
 import { pillOnChosen } from './segmented.ts';
+
+test.beforeAll(resetState);
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>
@@ -1554,7 +1558,9 @@ test('the / menu reaches every skill and command, the session’s skills first, 
     await expect(menu.getByRole('option').last()).toContainText('/stats');
 
     // From the / key to the 300 entries drawn, and from ↓ to the next one highlighted: five times.
-    const timings: { open: number; arrow: number }[] = [];
+    // `plain` is what this machine takes now to draw the same 300 entries from their markup, with
+    // none of the app's code.
+    const timings: { open: number; arrow: number; plain: number }[] = [];
     for (let n = 0; n < 5; n++) {
       await box.fill('');
       await page.evaluate(() => {
@@ -1600,12 +1606,36 @@ test('the / menu reaches every skill and command, the session’s skills first, 
             requestAnimationFrame(() => done(performance.now() - from));
           }),
       );
-      timings.push({ open: Math.round(open), arrow: Math.round(arrow) });
+      const plain = await page.evaluate(
+        () =>
+          new Promise<number>((done) => {
+            const markup = document.querySelector('[data-composer-menu]')?.outerHTML ?? '';
+            requestAnimationFrame(() => {
+              const from = performance.now();
+              const copy = document.createElement('div');
+              copy.innerHTML = markup;
+              document.body.append(copy);
+              copy.getBoundingClientRect();
+              requestAnimationFrame(() => {
+                copy.remove();
+                done(performance.now() - from);
+              });
+            });
+          }),
+      );
+      timings.push({
+        open: Math.round(open),
+        arrow: Math.round(arrow),
+        plain: Math.round(plain),
+      });
     }
     console.log(`/ menu with 300 entries: ${JSON.stringify(timings)}`);
     // The best of the five: a machine shared with other work stretches single runs (on 2 cores
     // beside another job, 143 to 523 ms), not the fastest one, while slower drawing slows them all.
-    expect(Math.min(...timings.map((t) => t.open))).toBeLessThan(250);
+    // 250 ms, or five times the plain drawing where the machine itself is slow at it (the best of
+    // five was 91 ms in one CI run and 218 ms in the next, the menu unchanged).
+    const plain = Math.min(...timings.map((t) => t.plain));
+    expect(Math.min(...timings.map((t) => t.open))).toBeLessThan(Math.max(250, 5 * plain));
     expect(Math.min(...timings.map((t) => t.arrow))).toBeLessThan(100);
   } finally {
     await page.unroute('**/api/skills');
@@ -2228,9 +2258,13 @@ test('the hooks note says why replies come a block at a time: not installed (Ins
         content: [{ type: 'text', text }],
       },
     });
-  // Claude's text, written after the server started and before this session: as in a branch.
+  // Claude's text, written after the server started and before this session: as in a branch. The
+  // server is newer than this file's T0, so its own start says when.
+  const { startedAt } = (await (
+    await page.request.get('/api/chat/hooks')
+  ).json()) as ChatHooksResponse;
   const hosted = await hostedWith(page, 'Rye', (base) =>
-    said(base, '1', iso(0), 'Rye makes a dense loaf.'),
+    said(base, '1', new Date(startedAt + 1).toISOString(), 'Rye makes a dense loaf.'),
   );
   const root = dirname(dirname(hosted.shop));
   const settings = join(root, 'claude', 'settings.json');

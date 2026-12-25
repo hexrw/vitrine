@@ -8,6 +8,9 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { ProjectsResponse } from '../../src/shared/types.ts';
 import { TICKET_SEARCH } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const { email, token, account } = TICKET_SEARCH.jira;
 

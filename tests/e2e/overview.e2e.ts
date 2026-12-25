@@ -23,6 +23,9 @@ import {
   SESSIONS,
 } from './fixture.ts';
 import { startThread } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const index = (page: Page) => page.getByRole('tablist', { name: 'On this page' });
 const entry = (page: Page, name: string) =>

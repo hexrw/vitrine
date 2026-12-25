@@ -24,6 +24,9 @@ import type {
   SessionCallsResponse,
 } from '../../src/shared/types.ts';
 import { CART_AGENT, SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 /** The bar's "more" menu's Activity: where the panel is on a phone, its button folded away. */
 async function openActivityFromMenu(page: Page) {

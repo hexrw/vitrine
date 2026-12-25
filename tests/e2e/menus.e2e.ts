@@ -12,6 +12,9 @@ import type {
   ProjectsResponse,
 } from '../../src/shared/types.ts';
 import { OPEN_QUESTION } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
