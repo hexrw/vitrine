@@ -240,6 +240,21 @@ export async function sessionAbove(
   return null;
 }
 
+/**
+ * Whether a hook names another session than the one it runs in: the nearest live `claude` at or
+ * above it runs `found`, not `sid`. The hook's own input is all it has to go by, and a session can
+ * run the command with any input; no variable is believed either, which it can set as well. False
+ * when no `claude` is found. Just after `/clear` or a resume the live file may still name the session
+ * before, so a true answer only puts off what can wait for the next prompt.
+ */
+export async function hookOfAnother(
+  sid: string,
+  above: () => Promise<ProcessSession | null> = () => sessionAbove(process.ppid),
+): Promise<boolean> {
+  const found = await above();
+  return found !== null && found.sessionId !== sid;
+}
+
 /** The session above a caller; `gone` when the caller ended first, so its parents cannot be read. */
 export async function sessionOfCaller(
   pid: number,

@@ -267,6 +267,40 @@ describe('vitrine slot', () => {
       detail: 'its session ended',
     });
   });
+
+  test('a session-end named for a session that goes on frees nothing', async () => {
+    const cli = fresh();
+    const sessions = join(cli.claude, 'sessions');
+    mkdirSync(sessions, { recursive: true });
+    const runs = (pid: number, sessionId: string) =>
+      writeFileSync(
+        join(sessions, `${pid}.json`),
+        JSON.stringify({ pid, sessionId, cwd: REPO, updatedAt: Date.now() }),
+      );
+    // This test process plays the `claude` above the hook, another process the holder's.
+    const holder = Bun.spawn(['sleep', '60'], { stdio: ['ignore', 'ignore', 'ignore'] });
+    runs(process.pid, 'caller');
+    runs(holder.pid, 'holder');
+    await preTool(cli, 'holder', 'npm run build');
+    const end = () =>
+      cli.run(['hook', 'session-end'], {
+        stdin: JSON.stringify({
+          session_id: 'holder',
+          hook_event_name: 'SessionEnd',
+          reason: 'other',
+        }),
+        env: QUIET,
+      });
+    try {
+      await end();
+      expect((await state(cli)).history.some((h) => h.what === 'released')).toBe(false);
+    } finally {
+      holder.kill();
+      await holder.exited;
+    }
+    await end();
+    expect((await state(cli)).history[0]).toMatchObject({ what: 'released' });
+  });
 });
 
 describe('what a release stops', () => {

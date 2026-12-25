@@ -93,6 +93,7 @@ import {
   type TodoRecord,
   todoTimes,
 } from '../core/todo.ts';
+import { hookOfAnother } from '../core/vault/caller.ts';
 import { ASK_ENV } from '../hooks/ask-guard.ts';
 import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
 import { compactNote } from '../hooks/compact.ts';
@@ -629,6 +630,11 @@ function announcement(sid: string, classified: string): string | null {
 async function prompt(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid) || str(data.agent_id)) return null;
+  // Named by a command run in another session: what waits for this one, the owner's answers first,
+  // stays for its own next prompt. Only who wrote the prompt is said, in case it is its own.
+  if (await hookOfAnother(sid)) {
+    return masterNews(matchSend(open(), str(data.prompt) ?? '', Date.now(), false));
+  }
   const said = matchSend(open(), str(data.prompt) ?? '', Date.now());
   const told = joined(
     masterNews(said),

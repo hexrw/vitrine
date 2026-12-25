@@ -4,6 +4,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ICON_NOTE, TODO_NOTE_MAX } from '../src/cli/hook.ts';
+import { giveAnswer } from '../src/core/answers.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { createHosted, getHosted, TERMINAL_ENV, updateHosted } from '../src/core/hosted.ts';
 import {
@@ -12,7 +13,7 @@ import {
   MASTER_NOTE,
   recordSend,
 } from '../src/core/master-sends.ts';
-import { closeRecord, createRecord, updateRecord } from '../src/core/records.ts';
+import { closeRecord, createRecord, getRecord, updateRecord } from '../src/core/records.ts';
 import { parentOf } from '../src/core/session-links.ts';
 import { setSettings } from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
@@ -694,6 +695,51 @@ describe('prompt and the classifier', () => {
           })
         ).out,
       ).toContain('outside git or Ansible');
+    } finally {
+      rmSync(file, { force: true });
+    }
+  });
+
+  test('a prompt named for another session takes nothing that waits for it', async () => {
+    const sid = 'waits-for-its-own';
+    store.ensureSession(store$(), sid);
+    const q = createRecord(store$(), sid, { kind: 'question', text: 'Which branch?' });
+    giveAnswer(store$(), q.id, 'Use the release branch', 'next');
+    const typed = `${MASTER_FIRST_LINE} Go on with the tests, please.`;
+    recordSend(store$(), {
+      actionId: 'send-to-its-own',
+      sessionId: sid,
+      hostedId: 'h-own',
+      text: typed,
+      now: Date.now(),
+    });
+    const wait = () => {
+      const record = getRecord(store$(), q.id);
+      return record?.kind === 'question' ? record.delivery?.state : null;
+    };
+    const say = (prompt: string) =>
+      hook(
+        'prompt',
+        { ...base(sid, 'UserPromptSubmit'), prompt },
+        { VITRINE_CLASSIFIER_MODEL: 'off' },
+      );
+    // This test process plays the `claude` above the hook.
+    const file = join(cli.claude, 'sessions', `${process.pid}.json`);
+    const runs = (sessionId: string) =>
+      writeFileSync(file, JSON.stringify({ pid: process.pid, sessionId, cwd: REPO }));
+    mkdirSync(join(cli.claude, 'sessions'), { recursive: true });
+    try {
+      runs('somebody-else');
+      expect((await say('What is new?')).out).toBe('');
+      expect(wait()).toBe('waiting');
+      // Said of a prompt that may be its own (just after /clear), and the send is not used up.
+      expect((await say(typed)).context?.additionalContext).toBe(MASTER_NOTE);
+      expect(wait()).toBe('waiting');
+      runs(sid);
+      const own = await say(typed);
+      expect(own.context?.additionalContext).toContain(MASTER_NOTE);
+      expect(own.context?.additionalContext).toContain('Use the release branch');
+      expect(wait()).toBe('delivered');
     } finally {
       rmSync(file, { force: true });
     }
