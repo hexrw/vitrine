@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, type Page, type Response, test } from '@playwright/test';
 import type {
+  ChatHooksResponse,
   HostedSession,
   HostedSessionResponse,
   HostedSessionsResponse,
@@ -2257,9 +2258,13 @@ test('the hooks note says why replies come a block at a time: not installed (Ins
         content: [{ type: 'text', text }],
       },
     });
-  // Claude's text, written after the server started and before this session: as in a branch.
+  // Claude's text, written after the server started and before this session: as in a branch. The
+  // server is newer than this file's T0, so its own start says when.
+  const { startedAt } = (await (
+    await page.request.get('/api/chat/hooks')
+  ).json()) as ChatHooksResponse;
   const hosted = await hostedWith(page, 'Rye', (base) =>
-    said(base, '1', iso(0), 'Rye makes a dense loaf.'),
+    said(base, '1', new Date(startedAt + 1).toISOString(), 'Rye makes a dense loaf.'),
   );
   const root = dirname(dirname(hosted.shop));
   const settings = join(root, 'claude', 'settings.json');
