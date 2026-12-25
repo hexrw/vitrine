@@ -1,10 +1,18 @@
 // Who is asking the vault, against the real lsof (src/core/vault/caller.ts): a child process opens
 // a loopback connection to a server in this process, and the server finds the child's pid from
 // the peer address Bun hands it, as the vault's agent routes do. The parse is checked against
-// what this machine's lsof prints, over IPv4, IPv6 and a server bound to every address.
+// what this machine's lsof prints, over IPv4, IPv6 and a server bound to every address. Then what
+// is said of a caller that is no longer there, which is not "no session" (src/server/peers.ts).
 import { describe, expect, test } from 'bun:test';
 import { systemCommand } from '../src/core/run.ts';
-import { peerPid } from '../src/core/vault/caller.ts';
+import {
+  lsofInstalled,
+  type ProcessSession,
+  peerPid,
+  pidFromLsof,
+  sessionByProcess,
+  sessionOfCaller,
+} from '../src/core/vault/caller.ts';
 
 const LSOF = Bun.which(systemCommand('lsof'));
 const CURL = Bun.which(systemCommand('curl'));
@@ -36,5 +44,74 @@ describe.skipIf(!LSOF || !CURL)('the caller from the real lsof', () => {
         server.stop(true);
       }
     });
+  }
+});
+
+describe('the caller in what lsof lists', () => {
+  const peer = { address: '127.0.0.1', port: 50150, serverPort: 4747 };
+  const server = 'p900\nu501\nf12\nn127.0.0.1:4747->127.0.0.1:50150\n';
+  const client = 'p300\nu501\nf38\nn127.0.0.1:50150->127.0.0.1:4747\n';
+  /** Another program with the same port toward another address, listed first. */
+  const beside = 'p200\nu501\nf9\nn192.0.2.5:50150->192.0.2.7:443\n';
+  const read = (text: string, from = peer) => pidFromLsof(text, from, 900);
+
+  test('is the far end of this connection, not whoever else holds its port', () => {
+    expect(read(client + server)).toBe(300);
+    expect(read(beside + client + server)).toBe(300);
+    // Through a port that is forwarded here, the far end names another one than the server's.
+    expect(read(client.replace('4747', '80') + server)).toBe(300);
+  });
+
+  test('is gone when the connection is over, though its port is held toward elsewhere', () => {
+    expect(read('')).toBe('gone');
+    expect(read(beside)).toBe('gone');
+  });
+
+  test('is not known while the connection is open and its far end not listed', () => {
+    expect(read(server)).toBeNull();
+    // Without the server's port nothing tells whether the connection is over.
+    const { serverPort: _, ...noPort } = peer;
+    expect(pidFromLsof('', noPort, 900)).toBeNull();
+    expect(pidFromLsof(client + server, noPort, 900)).toBe(300);
+  });
+});
+
+describe('a caller that ends before its parents are read', () => {
+  const SESSION: ProcessSession = {
+    sessionId: 'c0ffee00-0000-4000-8000-000000000003',
+    cwd: null,
+    pid: 300,
+  };
+
+  test('is gone, not outside any session', async () => {
+    const none = async () => null;
+    expect(await sessionOfCaller(500, none, () => true)).toBe('gone');
+    expect(await sessionOfCaller(500, none, () => false)).toBeNull();
+    expect(
+      await sessionOfCaller(
+        500,
+        async () => SESSION,
+        () => true,
+      ),
+    ).toEqual(SESSION);
+  });
+
+  test('is found so by the machine: a process that ran and one that runs', async () => {
+    const none = async () => null;
+    const ran = Bun.spawn(['true'], { stdout: 'ignore', stderr: 'ignore' });
+    await ran.exited;
+    expect(await sessionOfCaller(ran.pid, none)).toBe('gone');
+    expect(await sessionOfCaller(process.pid, none)).toBeNull();
+  });
+});
+
+test.skipIf(!lsofInstalled())('a connection that is over is gone, by the real lsof', async () => {
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') });
+  try {
+    // Nothing connects from the server's own port toward it.
+    const peer = { address: '127.0.0.1', port: Number(server.port), serverPort: server.port };
+    expect(await sessionByProcess(peer)).toBe('gone');
+  } finally {
+    server.stop(true);
   }
 });

@@ -1,6 +1,7 @@
 // What only the owner does with a session, by the routes (src/server/owner-only.ts), and the
 // settings that hold sessions (settings-routes.ts): a request made below a Claude Code session is
-// refused in words on each; the owner at this Mac and a paired device go through. The walk itself is tests/remote-own-page.test.ts's.
+// refused in words on each, and so is one whose caller hung up before it was looked at; the owner
+// at this Mac and a paired device go through. The walk itself is tests/remote-own-page.test.ts's.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,12 +23,15 @@ import { masterRoutes } from '../src/server/master/routes.ts';
 import type { Master } from '../src/server/master/service.ts';
 import {
   KNOWN_MS,
+  NO_SESSION_ASKS,
   NO_SESSION_DRAFTS,
   NO_SESSION_READS,
   OWNER_DOES,
   OWNER_RECORDS,
+  ownerOnlyRoutes,
   rememberOwners,
 } from '../src/server/owner-only.ts';
+import { CALLER_GONE, CALLER_GONE_STATUS } from '../src/server/peers.ts';
 import { routineRoutes } from '../src/server/routine-routes.ts';
 import type { Scheduler } from '../src/server/scheduler.ts';
 import { noSessionSets } from '../src/server/settings-routes.ts';
@@ -51,8 +55,8 @@ const db = open();
 const TOKEN = 'owner-only-token';
 const daemon = new SdkDaemonFake(join(root, 'fake.sock'));
 const chat = new ChatLive();
-/** What each request's process is found below; null: no session. */
-let above: ProcessSession | null = null;
+/** What each request's process is found below; null: no session; `gone`: it left before that. */
+let above: ProcessSession | 'gone' | null = null;
 
 const hub = new ChangeHub(1);
 const app = createApp({ db, hub, webRoot: join(root, 'web'), findSession: async () => above });
@@ -116,10 +120,11 @@ async function answer(req: Request): Promise<{ status: number; error: string | n
 }
 
 /** As a program on this Mac asks, with the terminal token any of them can fetch. */
-const local = (method: string, path: string) =>
+const local = (method: string, path: string, signal?: AbortSignal) =>
   answer(
     new Request(`http://localhost:4747${at(path)}`, {
       method,
+      signal,
       headers: {
         Host: 'localhost:4747',
         'X-Vitrine-Token': TOKEN,
@@ -170,7 +175,7 @@ describe('the owner’s own acts on a session', () => {
 
   test('a connection that is no session’s is not traced again for a while; a session’s always is', async () => {
     let asked = 0;
-    let found: ProcessSession | null = null;
+    let found: ProcessSession | 'gone' | null = null;
     let now = 1_000_000;
     const find: FindSession = async () => {
       asked += 1;
@@ -189,6 +194,49 @@ describe('the owner’s own acts on a session', () => {
     now += 1;
     expect(await remembered(page)).toEqual(SESSION);
     expect(asked).toBe(4);
+    // Nor is a caller that is gone kept: its port may be anybody's next.
+    found = 'gone';
+    expect(await remembered({ ...page, port: 50003 })).toBe('gone');
+    found = SESSION;
+    expect(await remembered({ ...page, port: 50003 })).toEqual(SESSION);
+  });
+
+  test('none is done for a caller that hung up before it was looked at, and none is kept', async () => {
+    above = 'gone';
+    const refused = { status: CALLER_GONE_STATUS, error: CALLER_GONE };
+    for (const [method, path] of OWNER_DOES) {
+      const said = await local(method, path, AbortSignal.abort());
+      expect({ path, ...said }).toEqual({ path, ...refused });
+    }
+    expect(await local('POST', '/api/master/messages', AbortSignal.abort())).toEqual(refused);
+    expect(daemon.asked).toEqual([]);
+    expect(db.sqlite.query('SELECT count(*) AS n FROM chat_drafts').get()).toEqual({ n: 0 });
+    // The next one on that port is looked at again.
+    above = SESSION;
+    const path = '/api/hosted-sessions/:id/ask';
+    expect(await local('POST', path)).toEqual({ status: 403, error: NO_SESSION_ASKS });
+    // Still there though nothing is listed for it: the owner is not locked out.
+    above = 'gone';
+    expect((await local('POST', path)).error).not.toBe(CALLER_GONE);
+  });
+
+  test('the route starts only once the trace is over', async () => {
+    let started = 0;
+    const looked = Promise.withResolvers<ProcessSession | null>();
+    const app = new Hono();
+    ownerOnlyRoutes(app, () => looked.promise);
+    app.all('*', (c) => {
+      started += 1;
+      return c.json({});
+    });
+    const asked = ['/api/hosted-sessions', '/api/master/messages', '/api/routines'].map((path) =>
+      app.request(path, { method: 'POST' }, LOOPBACK),
+    );
+    await Bun.sleep(20);
+    expect(started).toBe(0);
+    looked.resolve(SESSION);
+    for (const res of await Promise.all(asked)) expect(res.status).toBe(403);
+    expect(started).toBe(0);
   });
 });
 
@@ -285,10 +333,10 @@ describe('the master’s and the helper’s chats, routines and improvements', (
 });
 
 /** The app behind the bridge, asked from this Mac. */
-const ask = async (method: string, path: string, body: unknown) => {
+const ask = async (method: string, path: string, body: unknown, signal?: AbortSignal) => {
   const res = await app.request(
     path,
-    { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+    { method, signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
     LOOPBACK,
   );
   const said = (await res.json()) as { error?: string };
@@ -308,6 +356,13 @@ describe('a session’s records, signed as the owner here, and deleting a sugges
       const res = await app.fetch(deviceRequest(at(path), { method, body: {} }), LOOPBACK);
       expect([path, (await res.text()).includes(why)]).toEqual([path, false]);
     }
+    above = 'gone';
+    for (const [method, path] of OWNER_RECORDS)
+      expect({ path, ...(await ask(method, at(path), {}, AbortSignal.abort())) }).toEqual({
+        path,
+        status: CALLER_GONE_STATUS,
+        error: CALLER_GONE,
+      });
     above = null;
     // Another connection: the walk's answer is kept by port.
     for (const [method, path, why] of OWNER_RECORDS)
@@ -335,6 +390,14 @@ describe('the settings that hold sessions', () => {
     expect(getSettings(db).theme).not.toBe('dark');
     expect((await patch({ theme: 'dark' })).status).toBe(200);
     expect(await reset()).toEqual({ status: 403, error: noSessionSets([]) });
+    // Nor one that hung up before it was looked at.
+    above = 'gone';
+    const spend = getSettings(db).askSpendUsd;
+    expect(await ask('PATCH', '/api/settings', { askSpendUsd: 40 }, AbortSignal.abort())).toEqual({
+      status: CALLER_GONE_STATUS,
+      error: CALLER_GONE,
+    });
+    expect(getSettings(db).askSpendUsd).toBe(spend);
     above = null;
     for (const def of SETTINGS)
       expect([def.key, (await reset([def.key])).status]).toEqual([def.key, 200]);

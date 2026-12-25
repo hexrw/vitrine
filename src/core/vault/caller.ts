@@ -15,6 +15,8 @@ import { readLive } from '../sessions.ts';
 export interface PeerAddress {
   address: string;
   port: number;
+  /** The server's own port on it; without it a connection that is over is not told apart. */
+  serverPort?: number;
 }
 
 /** The Claude session found above a process, with the folder it runs in. */
@@ -25,22 +27,34 @@ export interface ProcessSession {
   pid: number;
 }
 
-/** How a route finds the session behind a connection; tests hand their own. */
-export type FindSession = (peer: PeerAddress) => Promise<ProcessSession | null>;
+/**
+ * How a route finds the session behind a connection; tests hand their own. `gone`: its caller was
+ * no longer there to be looked at (as PeerAccount says it). null: no session, or it cannot be told.
+ */
+export type FindSession = (peer: PeerAddress) => Promise<ProcessSession | 'gone' | null>;
 
 const MAX_DEPTH = 16;
 const LSOF_MS = 3000;
 const PS_MS = 3000;
 /** ps counts whole seconds, and a file's times are Claude Code's own. */
 const START_SLACK_MS = 5000;
+/** No account's user id, where only whether the connection is over is asked. */
+const NOBODY = -1;
 
 /**
- * The process whose socket's local port is the peer's port, from `lsof -F pn` output: a `p<pid>`
+ * The process whose socket's local port is the peer's port, from `lsof -F pun` output: a `p<pid>`
  * line, then one `n<local>-><remote>` line per socket. The server's own socket has the server's
- * port on the left, so only the client's end matches.
+ * port on the left, so only the client's end matches. The end that names the server's port too
+ * goes first: a program may hold the same port toward another address, and a caller can pick such
+ * a port. `gone` when the connection is over: whoever else holds its port did not ask.
  */
-export function pidFromLsof(text: string, port: number, self: number = process.pid): number | null {
+export function pidFromLsof(
+  text: string,
+  { port, serverPort }: PeerAddress,
+  self: number = process.pid,
+): number | 'gone' | null {
   let pid: number | null = null;
+  let byPort: number | null = null;
   for (const line of text.split('\n')) {
     if (line.startsWith('p')) {
       const value = Number(line.slice(1));
@@ -48,10 +62,14 @@ export function pidFromLsof(text: string, port: number, self: number = process.p
       continue;
     }
     if (!line.startsWith('n') || pid === null || pid === self) continue;
-    const local = /:(\d+)->/.exec(line);
-    if (local && Number(local[1]) === port) return pid;
+    const ends = /:(\d+)->.*:(\d+)$/.exec(line);
+    if (Number(ends?.[1]) !== port) continue;
+    if (Number(ends?.[2]) === serverPort) return pid;
+    byPort ??= pid;
   }
-  return null;
+  if (serverPort !== undefined && accountFromLsof(text, port, serverPort, NOBODY) === 'gone')
+    return 'gone';
+  return byPort;
 }
 
 /** What lsof says of the connections with this port: their processes, users and ends. */
@@ -64,10 +82,10 @@ async function lsofPort(port: number): Promise<string | null> {
   return ran.failed || ran.timedOut ? null : ran.out;
 }
 
-/** The local process that opened a loopback connection, or null when lsof cannot tell. */
-export async function peerPid(peer: PeerAddress): Promise<number | null> {
+/** The local process that opened a loopback connection, `gone`, or null when lsof cannot tell. */
+export async function peerPid(peer: PeerAddress): Promise<number | 'gone' | null> {
   const listed = await lsofPort(peer.port);
-  return listed === null ? null : pidFromLsof(listed, peer.port);
+  return listed === null ? null : pidFromLsof(listed, peer);
 }
 
 /** Whether lsof is on this machine: without it no request is traced to its process. */
@@ -207,8 +225,27 @@ export async function sessionAbove(
   return null;
 }
 
+/** Whether a process is over; false when that cannot be told. */
+function hasEnded(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH';
+  }
+}
+
+/** The session above a caller; `gone` when the caller ended first, so its parents cannot be read. */
+export async function sessionOfCaller(
+  pid: number,
+  above: (pid: number) => Promise<ProcessSession | null> = sessionAbove,
+  ended: (pid: number) => boolean = hasEnded,
+): Promise<ProcessSession | 'gone' | null> {
+  return (await above(pid)) ?? (ended(pid) ? 'gone' : null);
+}
+
 /** The session behind a connection: its process, then the walk; null when either finds nothing. */
 export const sessionByProcess: FindSession = async (peer) => {
   const pid = await peerPid(peer);
-  return pid === null ? null : sessionAbove(pid);
+  return typeof pid === 'number' ? sessionOfCaller(pid) : pid;
 };

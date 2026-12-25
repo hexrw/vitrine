@@ -12,9 +12,10 @@
 //
 // It closes Vitrine's own door to an agent led astray by what it read. It is no wall: a process
 // that left its session passes, and so does whatever cannot be told, so that the owner is never
-// locked out. A paired device is no process here and meets its own rules (mac-only.ts). Claude
-// Code's hooks come by routes of their own, with the hook secret (chat-routes.ts); the helper and
-// the master act inside this server, by no route.
+// locked out. A caller that hung up before it was looked at is refused: what it asked would be done
+// though nobody waits for the answer. A paired device is no process here and meets its own rules
+// (mac-only.ts). Claude Code's hooks come by routes of their own, with the hook secret
+// (chat-routes.ts); the helper and the master act inside this server, by no route.
 import type { Context, Hono } from 'hono';
 import { type FindSession, type PeerAddress, sessionByProcess } from '../core/vault/caller.ts';
 import { ANSWERS_PATH, DIALOGS_PATH } from './answer-routes.ts';
@@ -23,7 +24,8 @@ import { callerOf } from './gate.ts';
 import { HELPER_PREFIX } from './helper/routes.ts';
 import { IMPROVE_PREFIX } from './improve/routes.ts';
 import { MASTER_PREFIX } from './master/routes.ts';
-import { madeBySession } from './remote/own-page.ts';
+import { CALLER_GONE, CALLER_GONE_STATUS } from './peers.ts';
+import { type Traced, tracedTo } from './remote/own-page.ts';
 import { ROUTINES_PREFIX } from './routine-routes.ts';
 
 const HOSTED = '/api/hosted-sessions/:id';
@@ -180,16 +182,24 @@ export const rememberOwners = (find: FindSession, now: () => number = Date.now):
 
 const READS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-type BySession = (c: Context) => Promise<boolean>;
-const tracer = (findSession: FindSession): BySession => {
+type Trace = (c: Context) => Promise<Traced>;
+const tracer = (findSession: FindSession): Trace => {
   const find = rememberOwners(findSession);
-  return async (c) => callerOf(c).kind !== 'device' && (await madeBySession(c, find));
+  return async (c) => (callerOf(c).kind === 'device' ? null : tracedTo(c, find));
 };
 
-function refuse(app: Hono, routes: typeof OWNER_DOES, bySession: BySession): void {
+/** The answer a request ends with here, or null: the route runs only after the trace is over. */
+async function stopped(c: Context, trace: Trace, why: string): Promise<Response | null> {
+  const by = await trace(c);
+  if (by === 'gone') return c.json({ error: CALLER_GONE }, CALLER_GONE_STATUS);
+  return by === 'session' ? c.json({ error: why }, 403) : null;
+}
+
+function refuse(app: Hono, routes: typeof OWNER_DOES, trace: Trace): void {
   for (const [method, path, why] of routes) {
     app.on(method, path, async (c, next) => {
-      if (await bySession(c)) return c.json({ error: why }, 403);
+      const no = await stopped(c, trace, why);
+      if (no) return no;
       await next();
     });
   }
@@ -197,12 +207,13 @@ function refuse(app: Hono, routes: typeof OWNER_DOES, bySession: BySession): voi
 
 /** Put before the routes themselves: a session's request ends here, in words. */
 export function ownerOnlyRoutes(app: Hono, findSession: FindSession = sessionByProcess): void {
-  const bySession = tracer(findSession);
-  refuse(app, OWNER_DOES, bySession);
+  const trace = tracer(findSession);
+  refuse(app, OWNER_DOES, trace);
   for (const [prefix, writes, reads] of OWNER_AREAS) {
     app.use(`${prefix}/*`, async (c, next) => {
       const why = READS.has(c.req.method) ? reads : writes;
-      if (why && (await bySession(c))) return c.json({ error: why }, 403);
+      const no = why ? await stopped(c, trace, why) : null;
+      if (no) return no;
       await next();
     });
   }

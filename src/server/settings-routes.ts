@@ -28,7 +28,8 @@ import type {
 } from '../shared/types.ts';
 import { boardTokenHeld, type Caller, callerOf, refusalFor } from './gate.ts';
 import { MAC_ONLY_SETTINGS, macOnlyRoute, sessionMayChange } from './mac-only.ts';
-import { madeBySession } from './remote/own-page.ts';
+import { CALLER_GONE, CALLER_GONE_STATUS } from './peers.ts';
+import { tracedTo } from './remote/own-page.ts';
 import { refused } from './skill-routes.ts';
 
 export interface SettingsRouteOptions {
@@ -84,7 +85,13 @@ async function body(c: Context): Promise<unknown> {
 }
 
 /** Who asks may not change it: a device a Mac-only setting, a session one that holds sessions. */
-class NotTheirs extends Error {}
+class NotTheirs extends Error {
+  readonly status: 403 | typeof CALLER_GONE_STATUS;
+  constructor(why: string) {
+    super(why);
+    this.status = why === CALLER_GONE ? CALLER_GONE_STATUS : 403;
+  }
+}
 
 /** Why a session's request changes none of these settings; no names: every setting at once. */
 export const noSessionSets = (keys: readonly string[]): string =>
@@ -113,8 +120,9 @@ export function settingsRoutes(
   }
 
   /**
-   * Why a session's request may not change these (null: every one), or null. The caller is traced
-   * only for a setting that holds sessions, so a change of looks costs no walk.
+   * Why a session's request, or one whose caller is gone, may not change these (null: every one),
+   * or null. The caller is traced only for a setting that holds sessions, so a change of looks
+   * costs no walk.
    */
   const sessionRefused = async (
     c: Context,
@@ -122,7 +130,9 @@ export function settingsRoutes(
   ): Promise<string | null> => {
     const theirs = SETTINGS.filter((def) => keys?.includes(def.key) && !sessionMayChange(def));
     if ((keys !== null && theirs.length === 0) || callerOf(c).kind === 'device') return null;
-    return (await madeBySession(c, findSession)) ? noSessionSets(theirs.map((d) => d.key)) : null;
+    const by = await tracedTo(c, findSession);
+    if (by === 'gone') return CALLER_GONE;
+    return by === 'session' ? noSessionSets(theirs.map((d) => d.key)) : null;
   };
 
   /** Runs a change; bad input answers 400 with what the setting takes. */
@@ -134,7 +144,7 @@ export function settingsRoutes(
       return c.json(answer);
     } catch (error) {
       if (error instanceof SettingsError) return c.json({ error: error.message }, 400);
-      if (error instanceof NotTheirs) return c.json({ error: error.message }, 403);
+      if (error instanceof NotTheirs) return c.json({ error: error.message }, error.status);
       throw error;
     }
   };

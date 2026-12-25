@@ -46,6 +46,7 @@
 // the log; every refusal is counted by name for `vitrine doctor` (GET /api/gate).
 import type { Context } from 'hono';
 import { type HostHeader, parseHost } from '../core/host-names.ts';
+import type { PeerAddress } from '../core/vault/caller.ts';
 import { sameToken } from '../daemon/paths.ts';
 import type { GateCheckName, GateRefusedName, GateResponse } from '../shared/types.ts';
 import { macOnlyRoute, pathForms } from './mac-only.ts';
@@ -436,14 +437,14 @@ export function peerOf(c: Context): string | null {
   }
 }
 
-/** The connection's far end with its port, to find the process behind it; null when not known. */
-export function peerAddressOf(c: Context): { address: string; port: number } | null {
+/** The connection's two ends, to find the process behind it; null when not known, or closed. */
+export function peerAddressOf(c: Context): PeerAddress | null {
   const env = c.env as
-    | { requestIP?: (req: Request) => { address: string; port: number } | null }
+    | { port?: number; requestIP?: (req: Request) => { address: string; port: number } | null }
     | undefined;
   try {
     const ip = env?.requestIP?.(c.req.raw);
-    return ip ? { address: ip.address, port: ip.port } : null;
+    return ip ? { address: ip.address, port: ip.port, serverPort: env?.port } : null;
   } catch {
     return null;
   }

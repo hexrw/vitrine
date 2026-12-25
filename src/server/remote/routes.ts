@@ -30,7 +30,8 @@ import type {
 } from '../../shared/types.ts';
 import { callerOf, DEVICE_COOKIE, type RemoteSwitch } from '../gate.ts';
 import { MAC_ONLY_SETTINGS } from '../mac-only.ts';
-import { fromOwnPage, madeBySession } from './own-page.ts';
+import { CALLER_GONE, CALLER_GONE_STATUS } from '../peers.ts';
+import { fromOwnPage, tracedTo } from './own-page.ts';
 import { ANSWER_MS, clearedCookie, deviceCookie, deviceName, type Pairing } from './pairing.ts';
 import type { RemoteAccess } from './switch.ts';
 
@@ -142,12 +143,17 @@ export function remoteRoutes(
   { access, db, gate, pairing, notify, findSession = sessionByProcess }: RemoteRoutesOptions,
 ): void {
   const refused = (c: Context) => c.json({ error: PAGE_ONLY }, 403, NO_STORE);
-  const bySession = (c: Context) => madeBySession(c, findSession);
-  const sessionRefused = (c: Context) => c.json({ error: NOT_A_SESSION }, 403, NO_STORE);
+  /** The answer to a session's request, or to one whose caller is gone; null: go on. */
+  const notOwners = async (c: Context): Promise<Response | null> => {
+    const by = await tracedTo(c, findSession);
+    if (by === 'gone') return c.json({ error: CALLER_GONE }, CALLER_GONE_STATUS, NO_STORE);
+    return by === 'session' ? c.json({ error: NOT_A_SESSION }, 403, NO_STORE) : null;
+  };
 
   app.post(`${REMOTE_PREFIX}/pair-code`, async (c) => {
     if (!fromOwnPage(c)) return refused(c);
-    if (await bySession(c)) return sessionRefused(c);
+    const no = await notOwners(c);
+    if (no) return no;
     if (!gate.on) return c.json({ error: 'Turn remote access on first.' }, 409, NO_STORE);
     const { code, expiresAt } = pairing.issue();
     return c.json(
@@ -183,7 +189,8 @@ export function remoteRoutes(
 
   app.post(`${REMOTE_PREFIX}/on`, async (c) => {
     if (!fromOwnPage(c)) return refused(c);
-    if (await bySession(c)) return sessionRefused(c);
+    const no = await notOwners(c);
+    if (no) return no;
     const body = await smallBody(c);
     if (body === null) return c.json({ error: 'The request is too large.' }, 413, NO_STORE);
     const ask = body as RemoteOnRequest;

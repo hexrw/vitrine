@@ -29,7 +29,7 @@ import type {
   InboxSendResponse,
 } from '../shared/types.ts';
 import { callerOf } from './gate.ts';
-import { fromOwnPage, madeBySession } from './remote/own-page.ts';
+import { fromOwnPage, tracedTo } from './remote/own-page.ts';
 import { writeRefused } from './settings-routes.ts';
 
 export interface InboxRouteOptions {
@@ -121,10 +121,10 @@ export function inboxRoutes(
     findSession = sessionByProcess,
   }: InboxRouteOptions,
 ): void {
-  /** Who marks: the owner on the Inbox page of this Mac or elsewhere, or a session. */
+  /** Who marks: the owner on the Inbox page of this Mac or elsewhere, or a session, as which a caller that is gone counts. */
   const byOwner = async (c: Context): Promise<ByOwner> => {
     if (callerOf(c).kind === 'device') return 'elsewhere';
-    if (await madeBySession(c, findSession)) return false;
+    if ((await tracedTo(c, findSession)) !== null) return false;
     return fromOwnPage(c) ? true : 'elsewhere';
   };
   /** Why these may not be marked by who asks, or null. */

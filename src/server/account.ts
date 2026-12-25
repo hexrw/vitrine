@@ -16,6 +16,7 @@ import type { FindAccount, PeerAccount, PeerAddress } from '../core/vault/caller
 import { asOtherAccount, asOutside, clip, verdictOf } from './gate.ts';
 import { macOnlyRoute } from './mac-only.ts';
 import { rememberPeers } from './owner-only.ts';
+import { hungUp } from './peers.ts';
 
 const READS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 /** Claude Code's hooks report here, each over a connection of its own, with their own secret. */
@@ -42,16 +43,6 @@ export interface AccountCheckOptions {
   serverPort: () => number;
   now?: () => number;
   log?: (line: string) => void;
-}
-
-/**
- * Whether the caller closed its connection. Looked at a second time after a turn of the event loop:
- * the close may be waiting there behind the answer about it.
- */
-async function hungUp(req: Request): Promise<boolean> {
-  if (req.signal.aborted) return true;
-  await Bun.sleep(1);
-  return req.signal.aborted;
 }
 
 /**
