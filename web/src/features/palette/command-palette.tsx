@@ -57,7 +57,6 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { herdrStatusQuery, hostedSessionsQuery } from '@/api/hosted';
-import { usePatchSettings } from '@/api/mutations';
 import { searchQuery } from '@/api/page-queries';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
 import { lockVault } from '@/api/vault';
@@ -84,6 +83,7 @@ import { toastFailure } from '@/features/errors/toast-failure';
 import { useSpeak } from '@/features/voice/voice-boxes';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
+import { useSaveSetting } from '@/hooks/use-save-setting';
 import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
 import { COMPOSIO_PALETTE } from '@/lib/composio';
 import { COMPOSIO_CONNECT_PALETTE } from '@/lib/composio-apps';
@@ -220,7 +220,7 @@ export default function CommandPalette({
   const now = useNow();
   const projects = useQuery(projectsQuery).data?.projects ?? [];
   const sidebar = useSidebar();
-  const settings = usePatchSettings();
+  const saveSetting = useSaveSetting();
   const appSettings = useQuery(settingsQuery).data?.settings;
   const modes = useMode();
   const helperOn = appSettings?.helper !== false;
@@ -312,7 +312,7 @@ export default function CommandPalette({
       handFocus(before.current);
       void navigate({ to: '/sessions/{-$id}', params: { id: undefined }, search });
     });
-  const theme = (value: Theme) => then(() => settings.mutate({ theme: value }));
+  const theme = (value: Theme) => then(() => saveSetting({ theme: value }));
   // A page's key, as the key map has it: the palette never says another key than the overlay.
   const hintOf = (id: ShortcutId) => keyHint({ shortcut: id }, mac);
   // What the mode shows (lib/modes.ts): the list below is every entry, each answered there.
