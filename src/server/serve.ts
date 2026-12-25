@@ -85,6 +85,7 @@ import { isOpenRemotePath, openRemoteApp, REMOTE_PREFIX, warnOwner } from './rem
 import { RemoteAccess } from './remote/switch.ts';
 import { tailscale } from './remote/tailscale.ts';
 import type { WayIn } from './remote/way-in.ts';
+import { type RegisteredRoute, routesOf } from './route-names.ts';
 import { WhenReader } from './routine-when.ts';
 import { Scheduler } from './scheduler.ts';
 import { SdkSessions } from './sdk-sessions.ts';
@@ -269,7 +270,7 @@ export interface Running {
   server: ReturnType<typeof Bun.serve>;
   url: string;
   /** Every route the server answers, the app's and the bridge's (tests/gate.test.ts requests each). */
-  routes: readonly { method: string; path: string }[];
+  routes: readonly RegisteredRoute[];
   /** Remote access: off, unless a test turned it on (ServeOptions.remote); off() is check 10. */
   remote: RemoteSwitch;
   stop(): Promise<void>;
@@ -644,11 +645,7 @@ export function serve({
     else return loadLog.request(req.method, path, () => app.fetch(req, srv));
     return app.fetch(req, srv);
   }
-  const routes = [
-    ...app.routes.map(({ method, path }) => ({ method, path })),
-    ...terminals.routes,
-    ...openRemote.routes.map(({ method, path }) => ({ method, path })),
-  ];
+  const routes = [...routesOf(app), ...terminals.routes, ...routesOf(openRemote)];
   loadLog.nameRoutes(routes);
   // VITRINE_PROVIDER_SYNC=off: no background refresh (tests, demos); a manual sync still runs.
   const background = process.env.VITRINE_PROVIDER_SYNC !== 'off';

@@ -161,6 +161,7 @@ import type { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, REMOTE_PREFIX, remoteRoutes } from './remote/routes.ts';
 import type { RemoteAccess } from './remote/switch.ts';
 import { openRestore, rewindSession } from './rewind.ts';
+import { type RegisteredRoute, routesOf } from './route-names.ts';
 import { ROUTINES_PREFIX, routineRoutes } from './routine-routes.ts';
 import type { WhenReader } from './routine-when.ts';
 import { scheduleRoutes } from './schedule-routes.ts';
@@ -392,9 +393,8 @@ export class TerminalBridge {
   }
 
   /** Every route the bridge answers, its terminal WebSocket included (the gate's inventory test). */
-  get routes(): { method: string; path: string }[] {
-    const routes = this.#app.routes.map(({ method, path }) => ({ method, path }));
-    return [...routes, { method: 'GET', path: TERMINAL_PATH }];
+  get routes(): RegisteredRoute[] {
+    return [...routesOf(this.#app), { method: 'GET', path: TERMINAL_PATH, before: false }];
   }
 
   handles(path: string): boolean {

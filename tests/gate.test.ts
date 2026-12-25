@@ -49,10 +49,20 @@ import {
   NO_SESSION_TERMINALS,
   SESSION_TABLE,
   sessionAnswer,
+  sessionRefusal,
 } from '../src/server/owner-table.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 import { SETTINGS } from '../src/shared/settings-registry.ts';
 import type { KeepAwakeResponse } from '../src/shared/types.ts';
+import {
+  DECIDE_ALL,
+  DECIDE_DEVICE,
+  DECIDE_READ,
+  DEVICE_WRITES,
+  EVERY_METHOD,
+  SESSION_NEVER_READS,
+  SESSION_READS,
+} from './gate-routes.ts';
 import { makeCli } from './run-cli.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-gate-'));
@@ -966,10 +976,50 @@ describe('the server with remote access on (test only)', () => {
     return [...seen.values()];
   };
 
+  /** Every route that answers one method: no `app.use`, and `app.all` has its own test. */
+  const own = () => running.routes.filter((r) => r.method !== 'ALL');
+  const named = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
+
+  test('app.all answers "not found" and nothing else', () => {
+    const all = running.routes.filter((r) => r.method === 'ALL' && !r.before).map((r) => r.path);
+    const undecided = all.filter((path) => !EVERY_METHOD.includes(path));
+    expect(undecided.map((path) => `${path}: ${DECIDE_ALL}`)).toEqual([]);
+    expect(EVERY_METHOD.filter((path) => !all.includes(path))).toEqual([]);
+  });
+
+  test('every read is named as one a session may make, or one it may not', () => {
+    const reads = [
+      ...new Set(
+        own()
+          .filter((r) => isRead(r.method))
+          .map((r) => r.path),
+      ),
+    ];
+    const undecided = reads.filter(
+      (path) => !SESSION_READS.includes(path) && !SESSION_NEVER_READS.includes(path),
+    );
+    expect(undecided.map((path) => `GET ${path}: ${DECIDE_READ}`)).toEqual([]);
+    // The table says the same, and each name is a route's, once.
+    const lists = [...SESSION_READS, ...SESSION_NEVER_READS];
+    expect(lists.filter((path) => !reads.includes(path))).toEqual([]);
+    expect(lists.filter((path, i) => lists.indexOf(path) !== i)).toEqual([]);
+    expect(SESSION_READS.filter((path) => sessionRefusal('GET', path) !== null)).toEqual([]);
+    expect(SESSION_NEVER_READS.filter((path) => sessionRefusal('GET', path) === null)).toEqual([]);
+  });
+
+  test('every write a device reaches through a wide area is named', () => {
+    const writes = own()
+      .filter((r) => !isRead(r.method) && routeAnswer(r.method, r.path) === 'device')
+      // A rule of its own names the method and the path: that is a decision already.
+      .filter((r) => !DEVICE_MAY.some(([how, path]) => how === r.method && path === r.path))
+      .map(named);
+    const undecided = writes.filter((route) => !DEVICE_WRITES.includes(route));
+    expect(undecided.map((route) => `${route}: ${DECIDE_DEVICE}`)).toEqual([]);
+    expect(DEVICE_WRITES.filter((route) => !writes.includes(route))).toEqual([]);
+  });
+
   test('every route is answered for: Mac-only, or an area a device may use', () => {
-    const gaps = running.routes
-      // app.use and app.all register under ALL: middleware and the 404s, no route of their own.
-      .filter((r) => r.method !== 'ALL')
+    const gaps = own()
       .filter((r) => routeAnswer(r.method, r.path) === null)
       .map((r) => `${r.method} ${r.path}`);
     expect(gaps).toEqual([]);
@@ -985,13 +1035,13 @@ describe('the server with remote access on (test only)', () => {
 
   test('every route that is no read is answered for: the owner’s, a session’s, or one with its own proof', () => {
     // A new route needs a row in src/server/owner-table.ts: `owner` when in doubt.
-    const own = running.routes.filter((r) => r.method !== 'ALL');
-    const gaps = own
+    const routes = own();
+    const gaps = routes
       .filter((r) => !isRead(r.method) && sessionAnswer(r.method, r.path) === null)
       .map((r) => `${r.method} ${r.path}`);
     expect(gaps).toEqual([]);
     // One answer each: no two rows name the same route.
-    const twice = own
+    const twice = routes
       .filter(
         (r) =>
           SESSION_TABLE.filter(({ rule }) => rule[1] === r.path && covers(rule, r.method, r.path))
@@ -1001,7 +1051,7 @@ describe('the server with remote access on (test only)', () => {
     expect(twice).toEqual([]);
     // Each row names a route that exists, and one a session may use names it alone.
     const stale = SESSION_TABLE.filter(
-      ({ rule }) => !own.some((r) => covers(rule, r.method, r.path)),
+      ({ rule }) => !routes.some((r) => covers(rule, r.method, r.path)),
     );
     expect(stale).toEqual([]);
     const wide = SESSION_TABLE.filter(({ who, rule }) => who !== 'owner' && rule[1].endsWith('*'));
@@ -1270,6 +1320,21 @@ describe('the server asked by a Claude Code session', () => {
       if (!right) wrong.push(`${method} ${path} ${res.status} ${text.slice(0, 80)}`);
     }
     expect(wrong).toEqual([]);
+    // A write no route answers is refused before `app.all` says "not found".
+    for (const path of ['/api/no-such/route', '/no-such/route', '/api/hosted-sessions/x/no/such']) {
+      const res = await fetch(`${base}${path}`, { method: 'POST', headers, body: '{' });
+      expect([path, res.status]).toEqual([path, 403]);
+      await res.body?.cancel();
+    }
+    // Each read it may not make is refused in the table's words; a WebSocket's upgrade is below.
+    for (const path of SESSION_NEVER_READS.filter((p) => !p.endsWith('/terminal'))) {
+      const res = await fetch(`${base}${path.replace(/:\w+/g, 'x')}`, { headers });
+      expect([path, res.status, await res.json()]).toEqual([
+        path,
+        403,
+        { error: sessionRefusal('GET', path) },
+      ]);
+    }
     // It reads the board, and not the owner's conversations.
     expect((await fetch(`${base}/api/sessions`)).status).toBe(200);
     const chat = await fetch(`${base}/api/master`, { headers });

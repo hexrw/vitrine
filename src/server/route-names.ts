@@ -3,6 +3,24 @@
 // what a path holds (an id, a title, a folder) is never in one, nor is a query. What the app's three
 // catch-alls answer goes by what it is, in the fixed words below: one name for all of them said
 // nothing about who asks.
+import type { Hono } from 'hono';
+
+/** A route as an app registers it. */
+export interface RegisteredRoute {
+  /** `ALL`: whatever the method (`app.all`), or ahead of the routes (`app.use`). */
+  method: string;
+  path: string;
+  /** Runs ahead of the routes and answers for none itself (`app.use`): its handler takes `next`. */
+  before: boolean;
+}
+
+/** What an app registers, for the measuring here and for the gate's walk over every route. */
+export const routesOf = (app: Hono): RegisteredRoute[] =>
+  app.routes.map(({ method, path, handler }) => ({
+    method,
+    path,
+    before: method === 'ALL' && handler.length > 1,
+  }));
 
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 
