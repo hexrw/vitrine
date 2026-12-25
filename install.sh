@@ -21,8 +21,10 @@
 #                                it runs the newly built code (running sessions end and come
 #                                back sleeping)
 #   ./install.sh --no-instructions
-#                                leave ~/.claude/CLAUDE.md alone (no Vitrine block
-#                                written, updated or removed)
+#                                no Vitrine block in ~/.claude/CLAUDE.md, now and after
+#                                updates: turns the setting "Instructions for Claude" off
+#                                and takes a block there out (with --uninstall: leaves the
+#                                block that is there)
 #   ./install.sh --no-hooks      leave ~/.claude/settings.json alone (no Vitrine hooks
 #                                added, updated or removed)
 #   ./install.sh --dry-run       change nothing, print what would change (asks nothing)
@@ -191,7 +193,19 @@ write_file() {
   fi
 }
 
-# block add|remove <what>: the marked block in Claude's instructions, from instructions.md with
+# setting <key> <otherwise>: a setting of this install's store; <otherwise> without a store or a
+# built command yet, or when the command does not know it.
+setting() {
+  if [ -x "$BINARY" ] && [ -f "$DATA/vitrine.db" ]; then
+    VITRINE_HOME=$DATA "$BINARY" settings get "$1" 2>/dev/null || echo "$2"
+  else
+    echo "$2"
+  fi
+}
+
+# block add|remove <what>: the marked block in Claude's instructions, in the form the setting
+# "Instructions for Claude" names (full, from instructions.md; short, from instructions-short.md;
+# off, which takes a block there out), with
 # the parts it marks for a setting kept only while the setting is on (src/hooks/instructions.ts):
 # the vault's sentences while the vault is on, the mailboxes' sentence while they and the vault
 # are on, the heavy slot's line while the slot is on (its
@@ -199,26 +213,28 @@ write_file() {
 # words while the question tool is on, the Composio apps' sentence while Composio is on. Without a
 # store yet, each setting's default.
 block() {
+  form=off
   vault=false
   mailboxes=false
   improvements=true
   questions=true
   composio=false
-  if [ "$1" = add ] && [ -x "$BINARY" ] && [ -f "$DATA/vitrine.db" ]; then
-    vault=$(VITRINE_HOME=$DATA "$BINARY" settings get vault 2>/dev/null) || vault=false
-    mailboxes=$(VITRINE_HOME=$DATA "$BINARY" settings get mailboxes 2>/dev/null) || mailboxes=false
-    improvements=$(VITRINE_HOME=$DATA "$BINARY" settings get improvements 2>/dev/null) || improvements=true
-    questions=$(VITRINE_HOME=$DATA "$BINARY" settings get questionTool 2>/dev/null) || questions=true
-    composio=$(VITRINE_HOME=$DATA "$BINARY" settings get composio 2>/dev/null) || composio=false
+  if [ "$1" = add ]; then
+    form=$(setting instructions full)
+    vault=$(setting vault false)
+    mailboxes=$(setting mailboxes false)
+    improvements=$(setting improvements true)
+    questions=$(setting questionTool true)
+    composio=$(setting composio false)
   fi
   # shellcheck disable=SC2016 # JavaScript, not shell
-  out=$(cd / && ACTION=$1 MEMORY=$MEMORY ROOT=$ROOT DATA=$DATA VAULT=$vault IMPROVEMENTS=$improvements \
+  out=$(cd / && FORM=$form MEMORY=$MEMORY ROOT=$ROOT DATA=$DATA VAULT=$vault IMPROVEMENTS=$improvements \
     QUESTIONS=$questions MAILBOXES=$mailboxes COMPOSIO=$composio DRY=$DRY "$BUN" -e '
     const fs = require("node:fs");
-    const { ACTION, MEMORY: path, ROOT, DATA, VAULT, IMPROVEMENTS, QUESTIONS, MAILBOXES, COMPOSIO } =
+    const { FORM, MEMORY: path, ROOT, DATA, VAULT, IMPROVEMENTS, QUESTIONS, MAILBOXES, COMPOSIO } =
       process.env;
     const { DRY } = process.env;
-    const { blockText, instructionsBody } = require(`${ROOT}/src/hooks/instructions.ts`);
+    const { blockSources, formText } = require(`${ROOT}/src/hooks/instructions.ts`);
     let text = "";
     try {
       text = fs.readFileSync(path, "utf8");
@@ -236,18 +252,33 @@ block() {
       questionTool: QUESTIONS !== "false",
       composio: COMPOSIO === "true",
     };
-    const source = ACTION === "add" ? fs.readFileSync(`${ROOT}/instructions.md`, "utf8") : "";
-    const next = blockText(text, ACTION, instructionsBody(source, flags));
+    const next = formText(text, FORM, blockSources(ROOT), flags);
     if (next.did) {
       if (!DRY) fs.writeFileSync(path, next.text);
       console.log(next.did);
     }
   ')
   case $out in
-    added) change "$2" "a Vitrine block added to $MEMORY: it tells every Claude Code session on this machine how to use Vitrine" ;;
-    updated) change "$2" "the Vitrine block in $MEMORY updated (from instructions.md)" ;;
+    added) change "$2" "a Vitrine block added to $MEMORY, in its $form form: it tells every Claude Code session on this machine how to use Vitrine (Settings, Sessions, \"Instructions for Claude\": full, short or off)" ;;
+    updated) change "$2" "the Vitrine block in $MEMORY updated, in its $form form" ;;
     removed) change "$2" "remove the Vitrine block from $MEMORY" ;;
   esac
+}
+
+# --no-instructions: no block, and the setting "Instructions for Claude" off in this install's
+# store, so an update without the flag writes none either. Set inside a Claude Code session it is
+# refused (only the owner changes it), which is said and stops nothing.
+no_instructions() {
+  block remove "Vitrine block removed from $MEMORY (--no-instructions)"
+  [ -x "$BINARY" ] || return 0
+  [ "$(setting instructions full)" != off ] || return 0
+  if [ -n "$DRY" ]; then
+    run_change "the setting \"Instructions for Claude\": off (--no-instructions)"
+  elif out=$(VITRINE_HOME=$DATA "$BINARY" settings set instructions off 2>&1); then
+    run_change "the setting \"Instructions for Claude\": off (--no-instructions)"
+  else
+    echo "note: the setting \"Instructions for Claude\" is not off, so an update without --no-instructions writes the block: $out" >&2
+  fi
 }
 
 # hooks install|uninstall <what>: Vitrine's hooks in Claude Code's settings.json, through the
@@ -762,7 +793,7 @@ if [ -n "$BEHIND" ]; then
 elif [ -n "$INSTRUCTIONS" ]; then
   block add "Vitrine block in $MEMORY"
 else
-  echo "left $MEMORY alone (--no-instructions)"
+  no_instructions
 fi
 
 # the hooks in Claude Code's settings: the session's card, the task-type classifier, reminders

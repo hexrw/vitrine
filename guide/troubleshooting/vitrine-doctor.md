@@ -19,7 +19,7 @@ vitrine doctor
 - Claude Code: whether it is found, its version, and whether that is new enough.
 - Bun, Node, ffmpeg and Playwright (for recordings and screenshots).
 - The session service (the daemon that runs the sessions' terminals): whether it runs, and whether it runs the installed version.
-- Vitrine's hooks in Claude Code's settings, naming any that are missing (`vitrine hooks install` puts them back).
+- Vitrine's hooks in Claude Code's settings, naming any that are missing (`vitrine hooks install` puts them back), and which form of its instructions is in your CLAUDE.md: full, short or off (**Instructions for Claude** in **Settings**).
 - The project sections' files, the logins for GitHub, GitLab and Jira, Composio, the heavy slot, the mailboxes.
 - How many requests the server refused from a foreign address since it started.
 - What kept the server busy: slow requests in the last hour, and on the lines marked busiest the requests and background tasks that took the most time since it started. The lines marked parts say which steps of the session lists that time went to.

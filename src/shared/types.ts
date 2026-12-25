@@ -1952,6 +1952,11 @@ export interface AppSettings {
   weekStart?: WeekStart;
   /** The task-type classifier runs on sessions' first prompts (src/core/classify.ts). Default true. */
   classifier?: boolean;
+  /**
+   * The form of Vitrine's block in Claude Code's global instructions (src/hooks/instructions.ts).
+   * Default 'full'.
+   */
+  instructions?: 'full' | 'short' | 'off';
   /** Sessions get the ask_owner tool (a user-scope MCP entry; docs/questions.md). Default true. */
   questionTool?: boolean;
   /** The PreToolUse hook refuses AskUserQuestion, pointing at ask_owner. Default false. */

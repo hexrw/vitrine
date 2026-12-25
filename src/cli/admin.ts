@@ -57,7 +57,14 @@ import { hello } from '../daemon/client.ts';
 import { socketPath } from '../daemon/paths.ts';
 import { PROTOCOL } from '../daemon/protocol.ts';
 import { hookBase } from '../hooks/chat-hooks.ts';
+import { blockForm } from '../hooks/follow-settings.ts';
 import { installCheck } from '../hooks/install-check.ts';
+import {
+  type BlockForm,
+  type BlockSources,
+  blockLine,
+  blockSources,
+} from '../hooks/instructions.ts';
 import { questionToolLine, readMcpEntry } from '../hooks/question-tool.ts';
 import { installedHooks, preToolSees } from '../hooks/settings.ts';
 import { refusalSummary, traceSummary } from '../server/gate.ts';
@@ -323,6 +330,22 @@ function hostNameLines(): string[] {
     lines.push(`ignored in allowed hosts: ${ignored.join(', ')} (not host names)`);
   }
   return lines;
+}
+
+/** Which form of Vitrine's block is in Claude Code's global instructions, against the setting's. */
+function instructionsLine(wanted: BlockForm): string {
+  const memory = join(claudeDir(), 'CLAUDE.md');
+  let sources: BlockSources | null = null;
+  try {
+    sources = blockSources(rootDir());
+  } catch {
+    // The checkout is gone or moved: whether there is a block can still be said.
+  }
+  try {
+    return blockLine(memory, isFile(memory) ? readFileSync(memory, 'utf8') : '', sources, wanted);
+  } catch (error) {
+    return `cannot read ${memory}: ${error instanceof Error ? error.message : String(error)}`;
+  }
 }
 
 /** What Vitrine cannot tell without lsof (src/core/vault/caller.ts); Linux names an account itself. */
@@ -595,6 +618,7 @@ async function doctor(input: Input): Promise<void> {
       asking.composio === true,
     ),
   );
+  line('instructions', instructionsLine(blockForm(asking)));
   line(
     'question tool',
     questionToolLine(

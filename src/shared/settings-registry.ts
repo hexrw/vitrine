@@ -1670,6 +1670,22 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     default: true,
     helper: 'never',
   },
+  // ------------------------- Vitrine's block in CLAUDE.md (src/hooks/follow-settings.ts writes it)
+  instructions: {
+    group: 'sessions',
+    section: 'Instructions',
+    type: 'choice',
+    label: 'Instructions for Claude',
+    description:
+      'What Vitrine writes into your CLAUDE.md, which every Claude Code session on this computer reads. Full: how to show work, keep the session’s card, ask and verify. Short: only what Vitrine’s own features need. Off: nothing; its hooks and skills stay. New sessions read the change.',
+    default: 'full',
+    options: [
+      { value: 'full', label: 'Full' },
+      { value: 'short', label: 'Short' },
+      { value: 'off', label: 'Off' },
+    ],
+    helper: 'never',
+  },
   // -------------------------------------------------------- questions (docs/questions.md)
   questionTool: {
     group: 'sessions',
