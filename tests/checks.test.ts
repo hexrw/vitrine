@@ -518,6 +518,29 @@ describe("the board's state and the owner's word", () => {
     expect(brief(listRecords(db, session('feature')))).toBeNull();
   });
 
+  test('a check of the owner’s the session recorded: said as recorded, theirs once they say so', () => {
+    const sid = session('feature', [
+      check('Cart test', { command: 'bun test tests/cart.test.ts' }),
+      { kind: 'human', text: 'They removed SAVE15 on staging', category: 'checked', asked: true },
+    ]);
+    const lines = () => verifiedText(listRecords(db, sid), 'http://x/s/9').split('\n');
+    expect(brief(listRecords(db, sid))).toMatchObject({ state: 'checked', recorded: true });
+    expect(lines().slice(-3)).toEqual([
+      'Your word:',
+      '- Recorded: They removed SAVE15 on staging',
+      'view: http://x/s/9',
+    ]);
+    createRecord(
+      db,
+      sid,
+      { kind: 'human', text: 'Looks right', category: 'checked', asked: false },
+      'owner',
+    );
+    expect(brief(listRecords(db, sid))?.recorded).toBeUndefined();
+    expect(brief(listRecords(db, sid))).toMatchObject({ state: 'checked' });
+    expect(lines()).toContain('- Confirmed: Looks right');
+  });
+
   test('"Looks right" and "Not right" through the API, until a newer passing check', async () => {
     const sid = session('feature', [check('Cart test', { checkYourself: 'Open /cart/42' })]);
     const app = createApp({ db, hub: new ChangeHub(1), webRoot: join(HOME, 'web') });

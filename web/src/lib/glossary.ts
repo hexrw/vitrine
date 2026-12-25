@@ -229,6 +229,8 @@ export const ACTIVITY = 'Activity';
 export const TICKETS = GROUP_LABEL.tickets;
 export const PULL_REQUESTS = 'Pull requests';
 
+/** Said of a check of the owner's that only the session's record tells of (`vitrine human --checked`). */
+export const CHECK_RECORDED = 'The session recorded that you checked it';
 /** Something the owner did, as the session recorded it. */
 export const HUMAN_ACTION: Record<HumanActionCategory, string> = {
   approved: 'Approved',
@@ -249,6 +251,8 @@ export const CHECK_STATE = {
   verified: 'Verified',
   read: 'Read only',
   checked: 'Checked by you',
+  /** On the session's word: it recorded that the owner checked it. */
+  recorded: 'Recorded as checked by you',
   wrong: 'Not right',
 } as const;
 /** Sessions reported done that the owner has not looked at: a board filter and a To do group. */

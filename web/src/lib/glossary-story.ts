@@ -39,6 +39,8 @@ export const STORY = {
     rejected: 'You turned down',
     cancelled: 'You cancelled',
     checked: 'You checked',
+    /** A check of theirs that only the session's record tells of. */
+    recorded: 'Recorded that you checked',
     manual: 'You did',
     supplied: 'You supplied',
     instructed: 'You decided',

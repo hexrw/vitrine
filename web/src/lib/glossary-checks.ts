@@ -5,6 +5,7 @@
 // CHECK_STATE and WAITING_FOR_CHECK in glossary.ts.
 import type { DecisionGroup } from '@shared/record-view';
 import type { CheckLabel } from '@shared/types';
+import { CHECK_RECORDED } from './glossary';
 
 /** The block on top of a session's page: how its work was confirmed. */
 export const VERIFIED = 'Verified';
@@ -63,6 +64,8 @@ export const CANCEL = 'Cancel';
 /** The owner's word, as the block shows it. */
 export const YOU_SAID = {
   checked: 'You checked it: looks right',
+  /** The session wrote it down from the chat; Looks right beside it makes it the owner's word. */
+  recorded: CHECK_RECORDED,
   wrong: 'You said it is not right',
 };
 export const NOTHING_CHECKED = 'No checks recorded';

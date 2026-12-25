@@ -256,8 +256,9 @@ function latest(list: readonly VerificationRecord[]): VerificationRecord[] {
 /**
  * The block a reply that reports work done can end with: what was verified and how (Ran,
  * Seen, Read only, watched failing first), what did not pass, what was not checked and why,
- * what the owner can do to check it themselves (shortest first), what was seen and left out,
- * and the session's page.
+ * what the owner can do to check it themselves (shortest first), their word on it while no
+ * passing check is newer (Confirmed on the page, or Recorded by the session from what they said
+ * elsewhere), what was seen and left out, and the session's page.
  */
 export function verifiedText(records: readonly WorkRecord[], view: string): string {
   const checks = ofKind(records, 'verification').sort(byTime);
@@ -310,6 +311,12 @@ export function verifiedText(records: readonly WorkRecord[], view: string): stri
     'Check it yourself',
     yourself.sort((a, b) => a.length - b.length),
   );
+  const word = ownerVerdict(records);
+  const lastPass = Math.max(0, ...done.filter((c) => c.state === 'passed').map((c) => c.createdAt));
+  if (word && word.createdAt >= lastPass) {
+    const by = word.createdBy === 'owner' ? 'Confirmed' : 'Recorded';
+    section('Your word', [word.category === 'rejected' ? word.text : `${by}: ${word.text}`]);
+  }
   if (lines.length === 0) {
     lines.push('Verified: nothing recorded yet. Record each check with vitrine verify.');
   }
@@ -407,6 +414,7 @@ export function checkBrief(
   if (!state) return null;
   return {
     state,
+    ...(state === 'checked' && verdict?.createdBy !== 'owner' ? { recorded: true } : {}),
     waiting:
       (state === 'verified' || state === 'read') &&
       status !== 'busy' &&

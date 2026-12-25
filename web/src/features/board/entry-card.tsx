@@ -22,10 +22,11 @@ import { type BoardEntry, type CardFace, cardFace } from '@/lib/board';
 import { answerOnCard } from '@/lib/board-answer';
 import { firstCache } from '@/lib/cache';
 import { ago } from '@/lib/format';
-import { ANSWERS_WAITING, ARCHIVED, CHECK_STATE, PIN, WAITING_FOR_CHECK } from '@/lib/glossary';
+import { ANSWERS_WAITING, ARCHIVED, PIN, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { topHeavy } from '@/lib/heavy-mark';
 import { displayTitle, lastActive } from '@/lib/names';
 import { NEEDS_TITLE, needsLine, waitedFor } from '@/lib/needs';
+import { checkStateWords } from '@/lib/owners-word';
 import { cn } from '@/lib/utils';
 import { CardAnswerButton, CardMoreButton } from './card-menu-host';
 import { CoverImage, Covers } from './covers';
@@ -508,12 +509,12 @@ export function CheckMark({ brief }: { brief: CheckBrief }) {
       className={cn(
         'inline-flex items-center gap-0.5 font-medium',
         brief.state === 'wrong' && 'text-destructive',
-        (brief.state === 'verified' || brief.state === 'checked') &&
+        (brief.state === 'verified' || (brief.state === 'checked' && !brief.recorded)) &&
           'text-[#1c6b33] dark:text-[#7ee2a0]',
       )}
     >
       <Icon aria-hidden="true" className="size-3" />
-      {CHECK_STATE[brief.state]}
+      {checkStateWords(brief)}
     </span>
   );
 }

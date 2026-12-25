@@ -277,6 +277,8 @@ export interface SessionCard extends Session {
  */
 export interface CheckBrief {
   state: 'verified' | 'read' | 'checked' | 'wrong';
+  /** `checked` on the session's word: it recorded that the owner checked it, who did not say so here. */
+  recorded?: boolean;
   /** Reported done (a summary, a goal met or a line for the owner to check) and not looked at yet. */
   waiting: boolean;
   /** Checks by how they were confirmed. */

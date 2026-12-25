@@ -6,6 +6,7 @@
 import { type DecisionGroup, decisionGroup } from '@shared/record-view';
 import type { CommitInfo, Item, WorkRecord } from '@shared/types';
 import { STORY } from './glossary-story';
+import { onlyRecorded } from './owners-word';
 
 export type StoryKind =
   | 'asked'
@@ -132,7 +133,12 @@ function recordEvent(r: WorkRecord): StoryEvent | null {
     case 'human':
       // Taken back, or recorded by mistake: not part of the story.
       if (r.state === 'retracted') return null;
-      return event({ ...base, kind: 'owner', state: r.category, tone: 'you' });
+      return event({
+        ...base,
+        kind: 'owner',
+        state: onlyRecorded(r) ? 'recorded' : r.category,
+        tone: 'you',
+      });
     default:
       return null;
   }

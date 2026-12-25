@@ -7,7 +7,8 @@ import { useNow } from '@/hooks/use-now';
 import { loadMarkdown } from '@/lazy';
 import { decisionVerb, toolName, type YouDidEntry, youDid } from '@/lib/decisions';
 import { stamp } from '@/lib/format';
-import { ASKED, HUMAN_ACTION, UNASKED } from '@/lib/glossary';
+import { ASKED, UNASKED } from '@/lib/glossary';
+import { humanActionWords } from '@/lib/owners-word';
 import { cn } from '@/lib/utils';
 import { RowError, RowLoading } from './parts';
 
@@ -131,7 +132,7 @@ function RecordEntry({
   return (
     <div className="grid gap-1">
       <p className="flex flex-wrap items-baseline gap-x-2 leading-5">
-        <span className="font-semibold">{HUMAN_ACTION[record.category] ?? record.category}</span>
+        <span className="font-semibold">{humanActionWords(record)}</span>
         <span className="text-muted-foreground text-xs">{record.asked ? ASKED : UNASKED}</span>
         <span className="ml-auto text-muted-foreground text-xs tabular-nums">
           {stamp(record.createdAt, now)}
