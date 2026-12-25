@@ -12,7 +12,7 @@
 // A read is open unless a row refuses it, as one does the terminal's WebSocket. A rule is a method and a path as Hono registers it, as in
 // mac-only.ts. A row for the path itself wins over one for an area (`/*`), a longer area over a
 // shorter one. `session` and `secret` rows name one route each, never an area.
-import { covers, type RouteRule } from './mac-only.ts';
+import { covers, type RouteRule, reachesOne } from './mac-only.ts';
 
 const refusal = (what: string, instead: string) =>
   `A Claude Code session asked for this. Only the owner ${what}: ${instead}.`;
@@ -306,6 +306,10 @@ export function sessionAnswer(method: string, path: string): SessionRow | null {
 
 const READS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 export const isRead = (method: string): boolean => READS.has(method);
+
+const OWNER_RULES = SESSION_TABLE.filter(({ who }) => who === 'owner').map(({ rule }) => rule);
+/** Whether a read, by its path as sent, is one a row keeps for the owner: their chats, their drafts. */
+export const ownersRead = (path: string): boolean => reachesOne(OWNER_RULES, 'GET', path);
 
 /** What a session that asks for a route is told, or null: it may, or the route has its own proof. */
 export function sessionRefusal(method: string, path: string): string | null {

@@ -212,11 +212,11 @@ describe('after a trace that ran over', () => {
     }
   });
 
-  test('by the request: a read may rest, a write and a WebSocket’s upgrade never do', async () => {
+  test('by the request: a common read may rest; a write, a WebSocket’s upgrade and the owner’s own reads never do', async () => {
     const { tracer, ran } = await afterOver();
     const server = { port: 4747, requestIP: () => ({ address: '127.0.0.1', port: 50150 }) };
-    const asked = async (init: RequestInit) => {
-      const end = peerAddress(new Request('http://localhost:4747/api/backup', init), server);
+    const asked = async (init: RequestInit, path = '/api/hosted-sessions') => {
+      const end = peerAddress(new Request(`http://localhost:4747${path}`, init), server);
       if (!end) throw new Error('no far end');
       const before = ran.list;
       await tracer.of(end).account();
@@ -226,6 +226,20 @@ describe('after a trace that ran over', () => {
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'])
       expect(await asked({ method })).toBe(1);
     expect(await asked({ headers: { Upgrade: 'websocket' } })).toBe(1);
+    // A read that is the owner's alone is traced as a write is, however its path is spelled.
+    for (const path of [
+      '/api/master',
+      '/api/master/stream',
+      '/api/%6daster',
+      '/api//helper/',
+      '/api/hosted-sessions/s-1/asks',
+      '/api/hosted-sessions/s-1/chat/kept-draft',
+      '/api/backup',
+      '/api/vault',
+      '/api/data/tables',
+    ])
+      expect([path, await asked({ method: 'GET' }, path)]).toEqual([path, 1]);
+    expect(await asked({ method: 'HEAD' }, '/api/master')).toBe(1);
   });
 
   test('what was cut short is not kept for the connection; what was found is', async () => {

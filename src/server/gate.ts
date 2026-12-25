@@ -50,6 +50,7 @@ import { ofRead, type PeerAddress, TRACE_MS, TRACE_REST_MS } from '../core/vault
 import { sameToken } from '../daemon/paths.ts';
 import type { GateCheckName, GateRefusedName, GateResponse } from '../shared/types.ts';
 import { macOnlyRoute, pathForms } from './mac-only.ts';
+import { ownersRead } from './owner-table.ts';
 
 /** Headers a proxy adds; Tailscale's own all begin with `tailscale-` (isProxied). */
 export const PROXY_HEADERS = [
@@ -443,13 +444,25 @@ export interface TakenBy {
   requestIP?: (req: Request) => { address: string; port: number } | null;
 }
 
+/**
+ * Whether a request's trace may rest after one that ran over its limit: a read that neither table
+ * keeps for the owner (mac-only.ts, owner-table.ts), and no WebSocket. What is left is what a page
+ * asks for all the time, as the list of sessions; the backup, the vault and the owner's chats are
+ * traced as a write is.
+ */
+function mayRest(req: Request): boolean {
+  if (!READS.has(req.method.toUpperCase()) || req.headers.has('upgrade')) return false;
+  const { pathname } = new URL(req.url);
+  return !macOnlyRoute('GET', pathname) && !ownersRead(pathname);
+}
+
 /** The far end of each request's connection, as first seen. */
 const farEnds = new WeakMap<Request, PeerAddress>();
 
 /**
  * The connection's two ends, to find the process behind it; null when not known, or closed. The
  * same object for a request each time, so that every guard it meets shares one trace of it
- * (peerTracer, src/core/vault/caller.ts); one that only reads, and opens no WebSocket, is marked so.
+ * (peerTracer, src/core/vault/caller.ts); one whose trace may rest is marked so.
  */
 export function peerAddress(req: Request, server: TakenBy | undefined): PeerAddress | null {
   try {
@@ -460,8 +473,7 @@ export function peerAddress(req: Request, server: TakenBy | undefined): PeerAddr
     if (known) return known;
     const end: PeerAddress = { address: ip.address, port: ip.port, serverPort: server?.port };
     farEnds.set(req, end);
-    const reads = READS.has(req.method.toUpperCase()) && !req.headers.has('upgrade');
-    return reads ? ofRead(end) : end;
+    return mayRest(req) ? ofRead(end) : end;
   } catch {
     return null;
   }
@@ -843,12 +855,10 @@ export function traceSummary(
   platform: string = process.platform,
 ): string | null {
   if (r.traceOverAt === undefined) return null;
-  const passed =
-    platform === 'linux'
-      ? "a Claude Code session's request"
-      : "another account's request, or a Claude Code session's,";
-  return (
-    `did not say who asked within ${TRACE_MS / 1000} s ${ago(r.now - r.traceOverAt)}; ` +
-    `for ${TRACE_REST_MS / 1000} s after that ${passed} passed for yours`
-  );
+  const over =
+    `did not say who asked within ${TRACE_MS / 1000} s ${ago(r.now - r.traceOverAt)}: ` +
+    'that request passed for yours, whoever made it';
+  if (platform === 'linux') return over;
+  const rest = `${TRACE_REST_MS / 1000} s`;
+  return `${over}, and for ${rest} after it another account could read the list of sessions`;
 }

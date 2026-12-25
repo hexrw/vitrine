@@ -361,12 +361,11 @@ describe('refusals in the log', () => {
     const now = 1_000_000 + 5 * 60_000;
     expect(traceSummary({ now })).toBeNull();
     expect(traceSummary({ now, traceOverAt: 1_000_000 }, 'darwin')).toBe(
-      'did not say who asked within 1.5 s 5 min ago; for 30 s after that ' +
-        "another account's request, or a Claude Code session's, passed for yours",
+      'did not say who asked within 1.5 s 5 min ago: that request passed for yours, whoever ' +
+        'made it, and for 30 s after it another account could read the list of sessions',
     );
     expect(traceSummary({ now, traceOverAt: 1_000_000 }, 'linux')).toBe(
-      "did not say who asked within 1.5 s 5 min ago; for 30 s after that a Claude Code session's " +
-        'request passed for yours',
+      'did not say who asked within 1.5 s 5 min ago: that request passed for yours, whoever made it',
     );
   });
 });

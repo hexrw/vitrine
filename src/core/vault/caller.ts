@@ -41,7 +41,7 @@ export type FindSession = (peer: PeerAddress) => Promise<ProcessSession | 'gone'
 
 /** The longest a trace takes, lsof's run and the walk up the parents together. */
 export const TRACE_MS = 1500;
-/** After a trace that took longer, how long none is started for a read: a broken lsof is not waited for at each. */
+/** After a trace that took longer, how long none is started for a common read (ofRead): a broken lsof is not waited for at each. */
 export const TRACE_REST_MS = 30_000;
 /** A limit's timer that fires this much late was held up by the server's own work, not by lsof. */
 const HELD_MS = 250;
@@ -259,12 +259,13 @@ export interface PeerTrace {
   cutShort(): boolean;
 }
 
-/** The far ends of requests that only read. */
+/** The far ends of requests that only read what is not the owner's alone. */
 const reads = new WeakSet<PeerAddress>();
 
 /**
- * Says that a request only reads (peerAddress, src/server/gate.ts): its trace may rest after one
- * that ran over. Any other is always traced, so that what changes something never passes by it.
+ * Says that a request only reads, and nothing kept for the owner (peerAddress, src/server/gate.ts):
+ * its trace may rest after one that ran over. Any other is always traced, so that no change and
+ * none of the owner's own reads passes by it.
  */
 export function ofRead(peer: PeerAddress): PeerAddress {
   reads.add(peer);
@@ -320,7 +321,8 @@ const AT_REST: Listed = { found: null, over: true, leftMs: 0 };
 
 /**
  * Traces connections, each within one limit. What is not found by then cannot be told, and for
- * TRACE_REST_MS after a trace that ran over neither can what a read asks, without lsof started.
+ * TRACE_REST_MS after a trace that ran over neither can who asks for a common read (ofRead),
+ * without lsof started.
  */
 export function peerTracer({
   list = lsofPort,
