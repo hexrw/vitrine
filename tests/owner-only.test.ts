@@ -15,6 +15,8 @@ import { ChangeHub, createApp } from '../src/server/app.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { helperRoutes } from '../src/server/helper/routes.ts';
 import type { Helper } from '../src/server/helper/service.ts';
+import { improveRoutes } from '../src/server/improve/routes.ts';
+import type { Reviewer } from '../src/server/improve/service.ts';
 import { MAC_ONLY_SETTINGS, macOnlyRoute, sessionMayChange } from '../src/server/mac-only.ts';
 import { masterRoutes } from '../src/server/master/routes.ts';
 import type { Master } from '../src/server/master/service.ts';
@@ -24,8 +26,11 @@ import {
   NO_SESSION_CHATS,
   NO_SESSION_DRAFTS,
   OWNER_DOES,
+  OWNER_RECORDS,
   rememberOwners,
 } from '../src/server/owner-only.ts';
+import { routineRoutes } from '../src/server/routine-routes.ts';
+import type { Scheduler } from '../src/server/scheduler.ts';
 import { noSessionSets } from '../src/server/settings-routes.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import { SETTINGS } from '../src/shared/settings-registry.ts';
@@ -186,19 +191,29 @@ describe('the owner’s own acts on a session', () => {
   });
 });
 
-describe('the master’s and the helper’s chats', () => {
+describe('the master’s and the helper’s chats, routines and improvements', () => {
   /** Every write to them, as their routes register it. */
   const writes = (() => {
     const app = new Hono();
     const body = async () => ({});
     masterRoutes(app, {} as Master, body);
     helperRoutes(app, {} as Helper, body);
+    improveRoutes(app, {} as Reviewer);
+    routineRoutes(app, db, {} as Scheduler, () => {}, Date.now);
     return app.routes.filter((r) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method));
   })();
 
   test('a session writes nothing there as the owner, and may press the master’s Off', async () => {
     const paths = writes.map((r) => r.path);
-    for (const path of ['/api/master/messages', '/api/master/direct', '/api/helper/messages']) {
+    for (const path of [
+      '/api/master/messages',
+      '/api/master/direct',
+      '/api/helper/messages',
+      '/api/routines',
+      '/api/routines/:id/accept',
+      '/api/improve/changes/:id',
+      '/api/improve/apply',
+    ]) {
       expect(paths).toContain(path);
     }
     above = SESSION;
@@ -238,16 +253,38 @@ describe('the master’s and the helper’s chats', () => {
   });
 });
 
+/** The app behind the bridge, asked from this Mac. */
+const ask = async (method: string, path: string, body: unknown) => {
+  const res = await app.request(
+    path,
+    { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+    LOOPBACK,
+  );
+  const said = (await res.json()) as { error?: string };
+  return { status: res.status, error: said.error ?? null };
+};
+
+describe('a session’s records, which these routes sign as the owner', () => {
+  test('a session writes none; the owner and a paired device do', async () => {
+    above = SESSION;
+    for (const [method, path, why] of OWNER_RECORDS)
+      expect({ path, ...(await ask(method, at(path), {})) }).toEqual({
+        path,
+        status: 403,
+        error: why,
+      });
+    for (const [method, path, why] of OWNER_RECORDS) {
+      const res = await app.fetch(deviceRequest(at(path), { method, body: {} }), LOOPBACK);
+      expect([path, (await res.text()).includes(why)]).toEqual([path, false]);
+    }
+    above = null;
+    // Another connection: the walk's answer is kept by port.
+    for (const [method, path, why] of OWNER_RECORDS)
+      expect([path, (await ask(method, at(path), {})).error === why]).toEqual([path, false]);
+  });
+});
+
 describe('the settings that hold sessions', () => {
-  const ask = async (method: string, path: string, body: unknown) => {
-    const res = await app.request(
-      path,
-      { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
-      LOOPBACK,
-    );
-    const said = (await res.json()) as { error?: string };
-    return { status: res.status, error: said.error ?? null };
-  };
   const patch = (body: object) => ask('PATCH', '/api/settings', body);
   const reset = (keys?: string[]) => ask('POST', '/api/settings/reset', keys ? { keys } : {});
 
@@ -260,7 +297,8 @@ describe('the settings that hold sessions', () => {
     }
     expect(await patch({ theme: 'dark', autoAccept: 'everything', askSpendUsd: 50 })).toEqual({
       status: 403,
-      error: noSessionSets(['autoAccept', 'askSpendUsd']),
+      // In the registry's order.
+      error: noSessionSets(['askSpendUsd', 'autoAccept']),
     });
     // Refused whole: what it might change among them is not changed either.
     expect(getSettings(db).theme).not.toBe('dark');

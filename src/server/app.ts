@@ -137,6 +137,7 @@ import { inboxRoutes } from './inbox-routes.ts';
 import { KeptAnswer } from './kept-answer.ts';
 import type { PlanLimitsService } from './limits.ts';
 import type { LoadLog } from './load-log.ts';
+import { ownerRecordRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
 import { sectionRoutes } from './section-routes.ts';
 import { type SettingsRouteOptions, settingsRoutes, writeRefused } from './settings-routes.ts';
@@ -886,6 +887,9 @@ export function createApp({
       throw error;
     }
   };
+
+  // Before the routes that sign as the owner: a session records with the command, as itself.
+  ownerRecordRoutes(app, findSession);
 
   app.post('/api/sessions/:id/records', async (c) => {
     const id = c.req.param('id');
