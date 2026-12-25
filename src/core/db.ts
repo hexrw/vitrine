@@ -946,11 +946,35 @@ const connect = (sqlite: Database) =>
 
 export type Db = ReturnType<typeof connect>;
 
+/** How long a statement waits for another process to be done with the store. */
+const BUSY_MS = 15_000;
+
+/**
+ * Write-ahead logging, which a new store is switched to once. SQLite takes the switch's lock from
+ * within a read, where it answers "database is locked" at once instead of waiting busy_timeout, so
+ * that two processes switching the same store cannot wait for each other: asked again here.
+ */
+function useWal(sqlite: Database): void {
+  const until = Date.now() + BUSY_MS;
+  for (;;) {
+    try {
+      sqlite.exec('PRAGMA journal_mode = WAL');
+      return;
+    } catch (error) {
+      const code = error instanceof Error && 'code' in error ? String(error.code) : '';
+      if (!code.startsWith('SQLITE_BUSY') || Date.now() > until) throw error;
+      Bun.sleepSync(10);
+    }
+  }
+}
+
 export function open(path = dbPath()): Db {
   makeDataFolder();
   mkdirSync(filesDir(), { recursive: true });
   const sqlite = new Database(path, { create: true });
-  sqlite.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 15000;');
+  // The wait first: every statement after it, the switch to WAL included, may meet another process.
+  sqlite.exec(`PRAGMA busy_timeout = ${BUSY_MS}`);
+  useWal(sqlite);
   const db = connect(sqlite);
   migrate(db);
   sqlite.exec('PRAGMA foreign_keys = ON');
