@@ -1,7 +1,7 @@
 // The copy of the database an update keeps (src/core/store-copy.ts), through the command
 // install.sh runs, `vitrine backup --before-update`: made only when this build would migrate the
-// store, the last three kept, nothing without a store; a store from a newer Vitrine is refused in
-// one line by it, by `vitrine doctor` and by the commands that only read.
+// store, the last three kept, nothing without a store. A store from a newer Vitrine opens, and
+// `vitrine doctor` warns of it in one line.
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import {
@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { open, SCHEMA_VERSION, StoreTooNewError } from '../src/core/db.ts';
+import { open, SCHEMA_VERSION } from '../src/core/db.ts';
 import { copyBeforeUpdate, copyLine, storeCopies } from '../src/core/store-copy.ts';
 import { makeCli } from './run-cli.ts';
 
@@ -98,12 +98,13 @@ describe('copyBeforeUpdate', () => {
     expect(existsSync(backups)).toBe(false);
   });
 
-  test('a copy that cannot be written throws, saying where; a newer store is refused', () => {
+  test('a copy that cannot be written throws, saying where; a newer store needs none', () => {
     storeAt(db, SCHEMA_VERSION - 1);
     writeFileSync(backups, 'a file where the folder should be');
     expect(() => copyBeforeUpdate()).toThrow(`could not be copied to ${backups}`);
     rmSync(backups);
-    expect(() => copyBeforeUpdate({ to: SCHEMA_VERSION - 2 })).toThrow(StoreTooNewError);
+    expect(copyBeforeUpdate({ to: SCHEMA_VERSION - 2 })).toBeNull();
+    expect(existsSync(backups)).toBe(false);
   });
 });
 
@@ -132,16 +133,22 @@ describe('the commands', () => {
     // Six commands as child processes: more than the default 5 s on a slow machine.
   }, 30_000);
 
-  test('on a store from a newer Vitrine each command says the same line and exits 1', async () => {
+  test('a store from a newer Vitrine opens; the doctor warns in one line and still exits 0', async () => {
     move(SCHEMA_VERSION + 1);
-    const line = `is at schema ${SCHEMA_VERSION + 1}, from a newer Vitrine; this one knows ${SCHEMA_VERSION}.`;
-    for (const args of [['backup', '--before-update'], ['doctor'], ['card']]) {
-      const run = await cli.run(args);
-      expect(run.code).toBe(1);
-      expect(run.err).toContain(line);
-      expect(run.err.trim().split('\n')).toHaveLength(1);
-    }
-    move(SCHEMA_VERSION);
+    expect(await cli.run(['backup', '--before-update'])).toMatchObject({ code: 0, out: '' });
     expect((await cli.run(['card'])).code).toBe(0);
+    // A port nothing answers: never this machine's own board.
+    const doctor = () => cli.run(['doctor'], { env: { VITRINE_PORT: '9' } });
+    const newer = await doctor();
+    expect(newer.code).toBe(0);
+    const warned = newer.out.split('\n').filter((l) => l.includes('from a newer Vitrine'));
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain(`warning: the store is at schema ${SCHEMA_VERSION + 1}`);
+    expect(warned[0]).toContain(`this build knows ${SCHEMA_VERSION}`);
+    expect(warned[0]).toContain(join(cli.home, 'backups'));
+    move(SCHEMA_VERSION);
+    const own = await doctor();
+    expect(own.code).toBe(0);
+    expect(own.out).not.toContain('from a newer Vitrine');
   }, 30_000);
 });

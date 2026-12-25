@@ -13,7 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { atomic, type Db, open, SCHEMA_VERSION, StoreTooNewError } from '../src/core/db.ts';
+import { atomic, type Db, open, SCHEMA_VERSION } from '../src/core/db.ts';
 import {
   imageSize,
   imageThumbnail,
@@ -371,7 +371,7 @@ describe('migrations', () => {
    CREATE INDEX items_session ON items (session_id, created_at);
    CREATE TABLE history_files (path TEXT PRIMARY KEY, mtime INTEGER, size INTEGER);`;
 
-  test('a store from a newer Vitrine is refused and left as it was; equal and lower open', () => {
+  test('a store from a newer Vitrine opens and keeps its schema number, as one at this schema does', () => {
     const at = (name: string, version: number) => {
       const path = join(HOME, name);
       open(path).sqlite.close();
@@ -387,19 +387,7 @@ describe('migrations', () => {
       return row.user_version;
     };
     const newer = at('newer.db', SCHEMA_VERSION + 2);
-    let said = '';
-    try {
-      open(newer);
-    } catch (error) {
-      expect(error).toBeInstanceOf(StoreTooNewError);
-      said = (error as Error).message;
-    }
-    // One line: the store's schema, this build's, what to do and where the copies are.
-    expect(said).toContain(`${newer} is at schema ${SCHEMA_VERSION + 2}`);
-    expect(said).toContain(`this one knows ${SCHEMA_VERSION}`);
-    expect(said).toContain('./install.sh');
-    expect(said).toContain(join(HOME, 'backups'));
-    expect(said).not.toContain('\n');
+    open(newer).sqlite.close();
     expect(versionOf(newer)).toBe(SCHEMA_VERSION + 2);
 
     const equal = at('equal.db', SCHEMA_VERSION);

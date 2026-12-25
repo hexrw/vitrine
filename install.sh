@@ -458,8 +458,8 @@ sessions_restart_reason() {
 # keep_store <the vitrine command>: before an update moves the database's schema on, a copy of the
 # database in data/backups/ (src/core/store-copy.ts decides, copies and names it). Before the build,
 # with the new sources: once the new binary is in place, any hook of any session opens the database
-# with it, and so migrates it. A copy that fails, or a database from a newer Vitrine, stops the
-# update here. KEPT is the line about the copy, empty when none was due.
+# with it, and so migrates it. A copy that fails stops the update here. KEPT is the line about the
+# copy, empty when none was due.
 KEPT=
 KEPT_OUTSIDE=
 keep_store() {

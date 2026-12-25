@@ -1,13 +1,13 @@
 // The copy of the database an update keeps before the new build moves its schema on: a migration
-// only goes forward, and an older build refuses a newer store (StoreTooNewError, db.ts), so going
-// back means putting this copy back. `vitrine backup --before-update` makes it, and install.sh runs
+// only goes forward, so the copy is the way back to the data as it was (an older build runs on the
+// newer schema without it: docs/releasing.md, "Rolling back"). `vitrine backup --before-update` makes it, and install.sh runs
 // that with the new code before the new binary is in place: from then on any hook or command of any
 // session opens the store with it, and so migrates it.
 import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { vacuumInto } from './backup.ts';
-import { SCHEMA_VERSION, StoreTooNewError, userVersion } from './db.ts';
+import { SCHEMA_VERSION, userVersion } from './db.ts';
 import { copiesDir, dbPath } from './paths.ts';
 
 /** How many copies stay in <data>/backups/: the newest. */
@@ -64,9 +64,9 @@ function writeCopy(sqlite: Database, dir: string, name: string): void {
 
 /**
  * Copies the database when a build of schema `to` would migrate it, and drops all but the newest
- * three copies; null when there is nothing to copy: no store yet, or one already at `to`. Throws
- * when the copy fails, and StoreTooNewError for a store newer than `to`. It never migrates: the
- * file is opened here, not through open(). A dry run writes nothing and says what it would make.
+ * three copies; null when there is nothing to copy: no store yet, or one at `to` or newer. Throws
+ * when the copy fails. It never migrates: the file is opened here, not through open(). A dry run
+ * writes nothing and says what it would make.
  */
 export function copyBeforeUpdate({
   dryRun = false,
@@ -84,8 +84,7 @@ export function copyBeforeUpdate({
   try {
     sqlite.exec('PRAGMA busy_timeout = 15000');
     const from = userVersion(sqlite);
-    if (from > to) throw new StoreTooNewError(from, path);
-    if (from === to) return null;
+    if (from >= to) return null;
     const dir = copiesDir();
     const name = freeName(dir, from, now);
     if (!dryRun) {

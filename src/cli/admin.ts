@@ -745,7 +745,7 @@ export const ADMIN: CommandSpec[] = [
       '--before-update is what install.sh runs: when this build would move the database to a ' +
         'newer schema, it copies the database alone into <data>/backups/ first, keeps the last ' +
         'three such copies and prints where the new one is. It does nothing otherwise, and stops ' +
-        '(exit status 1) when the copy fails or the database is newer than this build.',
+        '(exit status 1) when the copy fails.',
     ],
     args: [
       {
