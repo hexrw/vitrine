@@ -6,7 +6,7 @@ order: 110
 keywords: [install vitrine, set up vitrine, update vitrine, upgrade, new version, get the latest, which version, uninstall vitrine, remove vitrine, delete vitrine, take off]
 ---
 
-Vitrine is installed from its folder, a clone of its repository. It is for a Mac or a Linux machine that you alone use: its page has no password, and another user account on the same computer is not kept out. Read [Read this before you install](https://github.com/hexrw/vitrine#read-this-before-you-install) first.
+Vitrine is installed from its folder, a clone of its repository. It is for a Mac or a Linux machine that you alone use: its page has no password, and another user account on the same computer can read what your sessions did. Read [Read this before you install](https://github.com/hexrw/vitrine#read-this-before-you-install) first.
 
 ## Install
 
@@ -14,7 +14,7 @@ You need Bun 1.3 or newer, git, and Claude Code 2.1.326 or newer. Run `claude` o
 
 1. In a terminal, clone the repository and go into its folder: `git clone https://github.com/hexrw/vitrine && cd vitrine`.
 2. Run `./install.sh`. The first build takes a while.
-3. Read the list it prints. It names everything it will write outside the folder ([the same list, explained](https://github.com/hexrw/vitrine#what-it-changes-on-your-machine)). Answer y to go on; any other answer changes nothing outside the folder.
+3. Read the list it prints. It names everything it will write outside the folder ([the same list, explained](https://github.com/hexrw/vitrine#what-it-changes-on-your-machine)). It warns there when Claude Code is missing or too old. Answer y to go on; any other answer changes nothing outside the folder.
 4. Run `vitrine doctor` to check the install ([Check Vitrine with vitrine doctor](../troubleshooting/vitrine-doctor.md)).
 5. Run `vitrine open`. The page opens in your browser on **Sessions**.
 
@@ -24,19 +24,18 @@ To see your last 30 days of sessions too, run `vitrine import-history`. On Linux
 
 ## Update
 
-1. To be able to put your data back, make a copy first: `vitrine backup ~/vitrine-backup.tar` ([Back up and restore](../search-and-data/backup-and-restore.md)).
+1. To be able to put your data and files back, make a copy first: `vitrine backup ~/vitrine-backup.tar` ([Back up and restore](../search-and-data/backup-and-restore.md)). An update that changes the database also keeps a copy of the database by itself, in `data/backups/` (the last three).
 2. In Vitrine's folder, run `git pull && ./install.sh`. Run both together: the pull alone already changes what your sessions read.
 3. If it lists changes and asks, read them and answer y. It asks nothing when nothing outside the folder changes.
 
 An open page may say "Vitrine’s server is not answering" for a moment, then goes on. Sessions in Vitrine's terminals keep running, unless the list names a restart of the session daemon. Then they go to sleep, and each one resumes when you open it.
 
-`vitrine --version` prints the version you have and, in brackets, the commit it was built from. Going back to an earlier one is not supported yet.
+`vitrine --version` prints the version you have and, in brackets, the commit it was built from. An earlier one still opens your data after you go back to it, without what the newer one added, and `vitrine doctor` warns about it.
 
 ## Remove
 
-1. If **Remote access** is on, turn it off first ([Turn off remote access](../remote/turn-off-remote-access.md)).
-2. In your own terminal, run `vitrine uninstall`. Inside a Claude Code session it is refused. The command also stands in **Settings**, under **Uninstall**.
-3. Read the list of what goes and what stays, and answer y. The sessions running in Vitrine's terminals end.
+1. In your own terminal, run `vitrine uninstall`. Inside a Claude Code session it is refused. The command also stands in **Settings**, under **Uninstall**.
+2. Read the list of what goes and what stays, and answer y. The sessions running in Vitrine's terminals end. **Remote access** is turned off when it is on; if that fails, the command that does it is printed ([Turn off remote access](../remote/turn-off-remote-access.md)).
 
 Your data and Vitrine's folder stay. The command prints where they are and the line that deletes each. To delete the data in the same go, run `vitrine uninstall --delete-data` and type the folder's name when it asks.
 

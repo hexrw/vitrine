@@ -13,7 +13,7 @@ Vitrine is a local web page for your Claude Code sessions. It shows what each se
 - It adds instructions, skills, hooks, allow rules and a tool to Claude Code. Every Claude Code session you run on this computer reads the instructions, also the ones you start outside Vitrine, so each one uses slightly more of your plan.
 - It keeps a local copy of what your sessions did, in `data/` in this folder. That includes any secret that was shown on their screens.
 - The page has no password. Anyone who can use your user account can read it and type into your sessions, and typing into a session runs commands as you.
-- Another user account on the same computer is not kept out today. It can open the page's address too, read what the page shows and type into your sessions. Install Vitrine only on a computer that you alone use.
+- Another user account on the same computer is kept out only in part. It gets no terminal, vault, mailbox, SQL page or backup and changes no setting. It can still open the page's address, read what your sessions did and mark a To do entry done. Install Vitrine only on a computer that you alone use.
 - Remote access is off until you turn it on. A paired phone can then do nearly everything your keyboard can, so pair only your own devices and revoke one you lose ([docs/remote.md](docs/remote.md#what-a-device-can-and-cannot-do)).
 - The vault is off until you turn it on. While it is unlocked, a program running as you that sets out to get at it can, and your sessions run as you ([docs/vault.md](docs/vault.md#limits)).
 
@@ -29,7 +29,7 @@ Supported systems: macOS and Linux, where `install.sh` runs the two services as 
 |---|---|---|
 | macOS or Linux | The services are launchd agents or systemd user units | |
 | Bun 1.3 or newer | Runs the install; the build fetches the exact Bun `package.json` pins | `bun --version`; `curl -fsSL https://bun.sh/install \| bash` |
-| Claude Code 2.1.326 or newer, logged in | The sessions Vitrine shows and runs, and the small model calls below | `claude --version`; run `claude` once to log in |
+| Claude Code 2.1.326 or newer, logged in | The sessions Vitrine shows and runs, and the small model calls below | `claude --version`; run `claude` once to log in. The install warns when it is missing or too old, and `vitrine doctor` has a line about it |
 | git | To clone and update this folder | `git --version` |
 | Node | Only for screenshots and recordings (`vitrine shot`, `vitrine record`) | `node --version` |
 | ffmpeg (optional) | Thumbnails, posters, video lengths, cropping and smaller videos | `ffmpeg -version` |
@@ -127,6 +127,7 @@ What Vitrine runs on your Claude plan, through your own `claude` login. Every se
 | Picks a new session's task type from its first prompts, with Haiku | **Task-type classifier** (Sessions): on | Yes | Three runs a session |
 | The helper, a chat on every page | **Helper** (Helper): on, with Haiku | No, only when you write to it | **Daily limit**: $1 |
 | The master agent, a chat about all your sessions | **Master** (Master): on, with Sonnet. **Master acts**: When spoken to. **Check-ins**: off | Only a few notes from a conversation when you start a new one (about $0.001) | **Master daily limit**: $3 |
+| Ask: a question to a session that adds nothing to its conversation | **Spend per question** and **Spend per day, all questions** (Sessions) | No, only when you ask one | $1 a question, $5 a day |
 | Carries on a session that the computer's sleep stopped in the middle of an answer | **Carry on after the Mac slept** (Scheduling): Only while the cache is still valid | Yes, one prompt | **Spend per wake-up**: $5 |
 | Wake-ups: a session asks to be woken later and goes on then | **Let Vitrine wake and start sessions by itself** (Scheduling): on | Yes, when a session has set one. It needs no permission prompt for that | 5 in a row, 12 a session a day, 40 a day in all; $5 each, $25 a day |
 | Routines: sessions on a schedule | The same setting: on | Only routines you added or accepted; a new install has none | 30 runs a day, 60 minutes and $5 a run, the same $25 a day |
@@ -165,7 +166,7 @@ vitrine doctor
 
 Send the output of both to the person who gave you Vitrine, with what you did and what you saw. Read the output of `vitrine doctor` first and take out what is private: it prints folder paths with your user name, the GitHub, GitLab and Jira hosts and accounts you use, and your projects' names.
 
-An update changes the database, and only forwards. Going back to an earlier commit is not supported yet. To keep a copy of the database and the stored files from before an update, run `vitrine backup ~/vitrine-backup.tar` first ([Back up and restore](guide/search-and-data/backup-and-restore.md)).
+When an update changes the database's schema, the install first keeps a copy of the database in `data/backups/` (the last three). An older Vitrine still runs on a database that a newer one changed: it leaves out what it does not know, and `vitrine doctor` warns about it. To keep the stored files too, run `vitrine backup ~/vitrine-backup.tar` before the update ([Back up and restore](guide/search-and-data/backup-and-restore.md)).
 
 ### Uninstall and what stays
 
