@@ -124,6 +124,8 @@ export interface ChatViewProps {
    * page calls; null when it is not archived or the page offers none.
    */
   bringBack?: (() => void) | null;
+  /** A tab opened on it from outside Vitrine, which wakes nothing: said above the box. */
+  leftAsleep?: boolean;
   /** The Claude session and where it runs, on its own page: what is said when it is not hosted. */
   session?: Session | null;
   liveWhere?: LiveWhere | null;
@@ -167,6 +169,7 @@ export default function ChatView({
   onTerminal,
   find = 0,
   bringBack = null,
+  leftAsleep = false,
   session = null,
   liveWhere = null,
   className,
@@ -447,7 +450,7 @@ export default function ChatView({
       enabled: hosted?.archivedAt != null,
     }).data ?? DEFAULT_LIMITS.archiveAfterDays;
   const archived = archivedChat(hosted, { ...DEFAULT_LIMITS, archiveAfterDays });
-  const asleep = asleepLine(hosted, state === 'asleep');
+  const asleep = asleepLine(hosted, state === 'asleep', leftAsleep);
   // Without a terminal its Claude session is known only once the first message went.
   const canType = (Boolean(sessionId) || !kind.terminal) && canSend(state);
   const history = promptHistory(items, sent);

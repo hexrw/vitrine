@@ -220,6 +220,46 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
   }
 });
 
+test('a tab opened on a sleeping session from outside leaves it asleep and says so; its row wakes it', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const made: HostedSession[] = [];
+  for (const title of ['Outside notes', 'Inside notes']) made.push(await s.start(s.shop, title));
+  const [outside, inside] = made;
+  if (!outside || !inside) throw new Error('not started');
+  try {
+    for (const m of made) await s.stop(m.id);
+    for (const m of made) {
+      await expect.poll(() => stateOf(s.list, m.id), { timeout: 15_000 }).not.toBe('running');
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+    // The tab's first page, with no link behind it: as `open <address>` loads it.
+    await page.goto(`/sessions/${outside.id}`);
+    const why = page
+      .getByText('Opened from outside Vitrine, so it was left asleep.')
+      .filter({ visible: true });
+    await expect(why).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Wake', exact: true }).filter({ visible: true }).first(),
+    ).toBeVisible();
+    // Loading it used to start its terminal: give anything that would time to run.
+    await page.waitForTimeout(1500);
+    expect(await stateOf(s.list, outside.id)).not.toBe('running');
+
+    // A click from the list wakes: another session's row, then its own.
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
+    await rowOf(outside.id).click();
+    await expect.poll(() => stateOf(s.list, outside.id), { timeout: 15_000 }).toBe('running');
+    await expect(why).toHaveCount(0);
+    await rowOf(inside.id).click();
+    await expect.poll(() => stateOf(s.list, inside.id), { timeout: 15_000 }).toBe('running');
+  } finally {
+    for (const m of made) await s.remove(m.id);
+  }
+});
+
 test('the board’s Archived mark says why and when, on hover and on keyboard focus', async ({
   page,
 }) => {

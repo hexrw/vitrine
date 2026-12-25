@@ -118,9 +118,10 @@ export function restartWords(
 /**
  * How the page came to show a session. step: j or k (or w) moved the choice there, which shows
  * its last screen; every other way is the owner asking for it: a click or Enter on its row, a
- * link, the page loaded on it.
+ * link, the page loaded on it. outside: a tab opened on its address by a link or a command from
+ * outside Vitrine, which is no word of the owner's (a session can run `open <address>` too).
  */
-export type OpenHow = 'click' | 'enter' | 'link' | 'load' | 'step';
+export type OpenHow = 'click' | 'enter' | 'link' | 'load' | 'step' | 'outside';
 
 /**
  * How long the choice rests on a session j or k moved to before it wakes: passing over rows wakes
@@ -131,8 +132,8 @@ export const STEP_DWELL_MS = 1500;
 /**
  * When opening a session this way wakes it, in ms from now (0: at once, STEP_DWELL_MS after a
  * step), or null when it does not: in a tab the owner cannot see, and for a session that runs
- * here, runs elsewhere, already has a wake asked for, or is archived (showing an archived session
- * is not asking for it: Bring back or a prompt is).
+ * here, runs elsewhere, already has a wake asked for, is archived (showing an archived session
+ * is not asking for it: Bring back or a prompt is) or was opened from outside.
  */
 export function wakeDelay(
   s: Pick<HostedSession, 'state' | 'liveElsewhere' | 'wakeAhead' | 'archivedAt'>,
@@ -141,6 +142,7 @@ export function wakeDelay(
 ): number | null {
   if (!visible || s.state === 'running' || s.liveElsewhere || isArchived(s)) return null;
   if (s.wakeAhead !== null && s.wakeAhead !== undefined) return null;
+  if (how === 'outside') return null;
   return how === 'step' ? STEP_DWELL_MS : 0;
 }
 
