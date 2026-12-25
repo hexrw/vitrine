@@ -85,6 +85,8 @@ The files run one after another on one worker, and the tests of a file in order 
 
 `bun run demo-seed <dir>` (or `scripts/pinned-bun tests/e2e/seed.ts <dir>`) writes the same store into a folder and prints the command that serves it. It is the way to look at a UI change on realistic data without touching a real store. The server serves `web/dist`, so build it first (`bun run build:web`), and add `VITRINE_PROVIDER_SYNC=off` to the printed command so the demo's made-up pull requests and tickets are not looked up with your provider logins.
 
+Who starts a server or a browser counts. A dev server (Vite's proxy in `web/vite.config.ts` included) or a browser started by a Claude Code session is that session's, on a Mac and on Linux: on a store with your own sessions, whatever changes something on its page is refused, your own clicks included, in the words for a session ([sessions.md](sessions.md#what-a-session-is-refused)). Start them from a terminal of your own to click through a change there, or use the demo store, which knows no session above the caller.
+
 ## Known causes of flaky tests
 
 | Symptom | Cause | Fix in place |

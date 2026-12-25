@@ -29,7 +29,6 @@ import {
   useLayoutEffect,
   useState,
 } from 'react';
-import { usePatchSettings } from '@/api/mutations';
 import { settingsQuery } from '@/api/queries';
 import { ICON, NAME, THEMES } from '@/components/app-sidebar';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/lazy-sheet';
@@ -38,6 +37,7 @@ import { setHelperOpen } from '@/features/helper/helper-store';
 import { setPaletteOpen } from '@/features/palette/palette-store';
 import { useMode } from '@/hooks/use-mode';
 import { usePhoneLandscape } from '@/hooks/use-phone';
+import { useSaveSetting } from '@/hooks/use-save-setting';
 import { nextTheme } from '@/lib/column';
 import {
   ASK_HELPER,
@@ -127,7 +127,7 @@ export function PhoneBar(): ReactNode {
   const pathname = useLocation({ select: (l) => l.pathname });
   const settings = useQuery(settingsQuery).data?.settings;
   const modes = useMode();
-  const patchSettings = usePatchSettings();
+  const saveSetting = useSaveSetting();
   const theme = settings?.theme ?? 'system';
   const [more, setMore] = useState(false);
   const moreId = useId();
@@ -183,7 +183,7 @@ export function PhoneBar(): ReactNode {
       case 'helper':
         return setHelperOpen(true);
       case 'theme':
-        return patchSettings.mutate({ theme: nextTheme(theme) });
+        return saveSetting({ theme: nextTheme(theme) });
       case 'refresh':
         return void queryClient.invalidateQueries();
     }

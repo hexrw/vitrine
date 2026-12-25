@@ -301,6 +301,15 @@ test('In Advanced mode a paired computer is told what only the Mac may do', asyn
   await page.goto(`${DEVICE_ORIGIN}/storage`);
   await expect(page.getByRole('region', { name: 'Backup' }).locator(why)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Download backup' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Empty trash' })).toBeDisabled();
+
+  // The trash: an item goes back from here, and is deleted for good on the Mac alone.
+  await page.goto(`${DEVICE_ORIGIN}/trash`);
+  const trashed = page.getByRole('main').getByRole('listitem').first();
+  await expect(trashed.getByRole('button', { name: 'Restore' })).toBeEnabled();
+  await expect(trashed.getByRole('button', { name: 'Delete for good' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Empty the trash' })).toBeDisabled();
+  await expect(why).toHaveText('Only on the Mac.');
 
   // A row's menu and a switch: a skill.
   const { notes } = SKILLS_SEED;

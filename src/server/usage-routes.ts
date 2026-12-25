@@ -71,6 +71,7 @@ export function usageRoutes(
         now: Date.now(),
       } satisfies PlanLimitsResponse);
     }
+    // A read for every caller: it asks for the same numbers sooner, once in 5 minutes at most.
     if (c.req.query('refresh') === '1') await limits.refresh();
     // The account switcher's file, when the setting names one: looked at once a minute at most.
     await limits.poll();

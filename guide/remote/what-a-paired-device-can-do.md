@@ -24,7 +24,7 @@ A paired device works on your sessions as if it sat at the Mac, with your rights
 - Change skills, plugins, a project's sections, the heavy slot's setup or the logins in Connections. It shows them, except Composio's.
 - Apply approved improvements or undo them, open their rules, or have the master check in now.
 - Let a session accept permission prompts by itself.
-- Remove a session or a ticket for good.
+- Remove a session or a ticket for good, delete an item from the trash for good, or empty the trash. Moving to the trash and restoring work.
 - Move a session between a terminal and running without one.
 - Drop a Claude account's last reading on Usage, or dismiss remote access's own notices in the Inbox.
 - Change the Mac-only settings: what loosens a check on what sessions do (accepting prompts, mailboxes, new sessions' permissions), what agents may spend, and what they do with nobody there. On the device these show read-only, marked **only on the Mac**. Every other setting is yours to change there: how things look, what the lists show, formats, voice input, notifications, how often things run.
