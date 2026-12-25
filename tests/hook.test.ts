@@ -703,7 +703,7 @@ describe('prompt and the classifier', () => {
   test('a prompt named for another session takes nothing that waits for it', async () => {
     const sid = 'waits-for-its-own';
     store.ensureSession(store$(), sid);
-    const q = createRecord(store$(), sid, { kind: 'question', text: 'Which branch?' });
+    const q = createRecord(store$(), sid, { kind: 'question', text: 'Which branch?' }, 'agent');
     giveAnswer(store$(), q.id, 'Use the release branch', 'next');
     const typed = `${MASTER_FIRST_LINE} Go on with the tests, please.`;
     recordSend(store$(), {
