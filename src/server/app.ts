@@ -830,6 +830,9 @@ export function createApp({
 
   // ---------------------------------------------------------------- settings
 
+  // Before the routes that sign as the owner, and the suggestions' Delete: a session records with the
+  // command, as itself.
+  ownerRecordRoutes(app, findSession);
   settingsRoutes(app, db, { notify: () => hub.notify(), findSession, ...(awake ? { awake } : {}) });
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions), findSession });
   reminderRoutes(app, db, { notify: () => hub.notify() });
@@ -887,9 +890,6 @@ export function createApp({
       throw error;
     }
   };
-
-  // Before the routes that sign as the owner: a session records with the command, as itself.
-  ownerRecordRoutes(app, findSession);
 
   app.post('/api/sessions/:id/records', async (c) => {
     const id = c.req.param('id');

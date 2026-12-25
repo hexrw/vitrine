@@ -24,7 +24,7 @@ import { foldClass } from '@/lib/header';
 import { displayTitle, titleText } from '@/lib/names';
 import { keyHint } from '@/lib/row-menu';
 import { continueEntry } from '@/lib/session-can';
-import { COMING_EVERY_MS, isComing } from '@/lib/session-coming';
+import { comingWait, isComing } from '@/lib/session-coming';
 import { noTerminal } from '@/lib/session-kind';
 import { todoPaletteEntries } from '@/lib/todo-menu';
 import { PageSkeleton } from '@/routes/root';
@@ -56,7 +56,8 @@ export function SessionPage({ id }: { id: string }) {
     ...sessionQuery(id),
     // Just started, the board may not have it yet: asked again until it does (lib/session-coming.ts).
     refetchInterval: ({ state }) =>
-      isComing(hosted, isNotFound(state.error), state.errorUpdateCount) ? COMING_EVERY_MS : false,
+      isComing(hosted, isNotFound(state.error), state.errorUpdateCount) &&
+      comingWait(state.errorUpdateCount),
   });
   const activity = useQuery(activityQuery(id));
   // The board's card (always loaded) says what a waiting session needs and how far its plan is.

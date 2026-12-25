@@ -1,27 +1,21 @@
 # Vitrine
 
-A local board of Claude Code sessions and what each one produced: videos, screenshots, diagrams, files and links. Agents publish with the `vitrine` command; you look at the result in a browser instead of reading a report.
+Vitrine is a local web page for your Claude Code sessions. It shows what each session produced (videos, screenshots, diagrams, files and links), so you look at the result in a browser instead of reading a report. It can also run Claude Code sessions itself, each in its own terminal.
 
-## Parts
+- It is for one person, on their own Mac or Linux machine, with their own Claude Code.
+- Installing adds a command, skills, instructions, hooks, allow rules, a tool and two background services. The install shows the list and asks first: [What it changes on your machine](#what-it-changes-on-your-machine).
+- It uses a little of your Claude plan: a small model reads the first prompts of each new session. Everything that runs without being asked, with its cap: [What runs by itself](#what-runs-by-itself).
+- The page has no password, so it is not safe yet on a computer you share: [Read this before you install](#read-this-before-you-install).
 
-| Part | Where | Notes |
-|---|---|---|
-| Database | `data/vitrine.db` | SQLite: sessions, items, the work model, records, transcript activity |
-| File store | `data/files/<session-id>/` | Plain files, indexed by the `objects` table. Images get a JPEG thumbnail, videos a poster |
-| Command | `src/cli/`, built to `dist/vitrine` | TypeScript on Bun, compiled to one binary. Writes to the store directly |
-| Core | `src/core/` | Store, Claude Code session sync, ffmpeg helpers. Drizzle on `bun:sqlite` |
-| Server | `src/server/`, run by `vitrine serve` | Hono: JSON API, live updates over server-sent events, files with range requests, the built UI |
-| Session daemon | `src/daemon/`, run by `vitrine session daemon` | One terminal per hosted Claude Code session, kept apart from the server so a server restart never ends one. See [Sessions in terminals](#sessions-in-terminals) |
-| Provider sync | `src/core/sync.ts`, `src/core/providers/` | Titles, states, CI and reviews of pull requests and tickets from GitHub, GitLab and Jira, read-only |
-| UI | `web/`, built to `web/dist` | React and Vite. Mermaid draws diagrams in the browser |
-| Shared types | `src/shared/types.ts` | The contract between the server and the UI |
-| Capture | `capture/run.mjs` | Headless Chromium through Playwright under Node, for `record` and `shot` |
-| Agent instructions | `instructions.md`, `skills/` | Installed into `~/.claude` by `install.sh` |
-| Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control and how the work was confirmed, what the owner did with the session's action items and said of its checks; and `http` hooks to the server for the chat view (the reply's lines, the cards). Listed in [What it changes on your machine](#what-it-changes-on-your-machine) |
-| Helper | `src/server/helper/`, `src/core/agent/` | A small Claude conversation in the web server that finds sessions, opens pages, changes settings and proposes sessions. See [The helper](#the-helper) |
-| Master agent | `src/server/master/`, `src/core/agent/` | One chat in the web server that knows every session and manages them: starts, wakes, stops, puts to sleep, compacts, archives, keeps awake and renames, as cards you press or at once when you pick the session with @. See [The master agent](#the-master-agent) |
-| Ansible | `ansible/`, run by `./deploy` | Installs on this or other machines, with secrets from an encrypted vault |
-| User guide | `guide/` | The person's documentation, one task per page with front matter; searched and read by the helper and the master, and by `vitrine guide`. See [The user guide](#the-user-guide) |
+## Read this before you install
+
+- Vitrine runs on your computer, under your user account, for you alone.
+- It adds instructions, skills, hooks, allow rules and a tool to Claude Code. Every Claude Code session you run on this computer reads the instructions, also the ones you start outside Vitrine, so each one uses slightly more of your plan.
+- It keeps a local copy of what your sessions did, in `data/` in this folder. That includes any secret that was shown on their screens.
+- The page has no password. Anyone who can use your user account can read it and type into your sessions, and typing into a session runs commands as you.
+- Another user account on the same computer is kept out only in part. It gets no terminal, vault, mailbox, SQL page or backup and changes no setting. It can still open the page's address, read what your sessions did and mark a To do entry done. Install Vitrine only on a computer that you alone use.
+- Remote access is off until you turn it on. A paired phone can then do nearly everything your keyboard can, so pair only your own devices and revoke one you lose ([docs/remote.md](docs/remote.md#what-a-device-can-and-cannot-do)).
+- The vault is off until you turn it on. While it is unlocked, a program running as you that sets out to get at it can, and your sessions run as you ([docs/vault.md](docs/vault.md#limits)).
 
 ## Install on a machine
 
@@ -35,7 +29,7 @@ Supported systems: macOS and Linux, where `install.sh` runs the two services as 
 |---|---|---|
 | macOS or Linux | The services are launchd agents or systemd user units | |
 | Bun 1.3 or newer | Runs the install; the build fetches the exact Bun `package.json` pins | `bun --version`; `curl -fsSL https://bun.sh/install \| bash` |
-| Claude Code 2.1.326 or newer, logged in | The sessions Vitrine shows and runs, and the small model calls below | `claude --version`; run `claude` once to log in |
+| Claude Code 2.1.326 or newer, logged in | The sessions Vitrine shows and runs, and the small model calls below | `claude --version`; run `claude` once to log in. The install warns when it is missing or too old, and `vitrine doctor` has a line about it |
 | git | To clone and update this folder | `git --version` |
 | Node | Only for screenshots and recordings (`vitrine shot`, `vitrine record`) | `node --version` |
 | ffmpeg (optional) | Thumbnails, posters, video lengths, cropping and smaller videos | `ffmpeg -version` |
@@ -124,6 +118,33 @@ Allow rules in `permissions.allow`, so a session does these without a permission
 
 `vitrine hooks` shows what is installed, `vitrine hooks install --plan` what an install would change, and `vitrine hooks install|uninstall` changes it by hand.
 
+### What runs by itself
+
+What Vitrine runs on your Claude plan, through your own `claude` login. Every setting is on the Settings page, in the group in brackets. Dollar caps are at API list prices; on a plan these runs count against the plan's limits, so there a dollar cap is only a guide.
+
+| What | Setting and default | Runs without being asked | Cap |
+|---|---|---|---|
+| Picks a new session's task type from its first prompts, with Haiku | **Task-type classifier** (Sessions): on | Yes | Three runs a session |
+| The helper, a chat on every page | **Helper** (Helper): on, with Haiku | No, only when you write to it | **Daily limit**: $1 |
+| The master agent, a chat about all your sessions | **Master** (Master): on, with Sonnet. **Master acts**: When spoken to. **Check-ins**: off | Only a few notes from a conversation when you start a new one (about $0.001) | **Master daily limit**: $3 |
+| Ask: a question to a session that adds nothing to its conversation | **Spend per question** and **Spend per day, all questions** (Sessions) | No, only when you ask one | $1 a question, $5 a day |
+| Carries on a session that the computer's sleep stopped in the middle of an answer | **Carry on after the Mac slept** (Scheduling): Only while the cache is still valid | Yes, one prompt | **Spend per wake-up**: $5 |
+| Wake-ups: a session asks to be woken later and goes on then | **Let Vitrine wake and start sessions by itself** (Scheduling): on | Yes, when a session has set one. It needs no permission prompt for that | 5 in a row, 12 a session a day, 40 a day in all; $5 each, $25 a day |
+| Routines: sessions on a schedule | The same setting: on | Only routines you added or accepted; a new install has none | 30 runs a day, 60 minutes and $5 a run, the same $25 a day |
+| Reviews the improvements that sessions suggest | **Review suggestions** (Improvements): off, with Opus | Only once you turn it on | $1.50 a batch, 4 batches and $5 a week |
+| Reads how much of your plan is used | **Read plan limits** (Usage): on. **Refresh plan limits by themselves**: off | Only along with a run above. The refresh asks every 10 minutes while a page is open | Sends Claude nothing to answer |
+
+Vitrine itself contacts only these hosts:
+
+| Host | When |
+|---|---|
+| `esm.sh` | The first time an icon set is needed. The request names the set and nothing else. **Fetch icons** (Settings, Sessions) turns it off |
+| GitHub, GitLab | To read titles and states of the pull requests and issues your sessions name, while a page is open. It uses the login that `gh` or `glab` already keeps on this computer, or a token you add. New session also lists, searches and clones your repositories, and fetches a branch from the project's own git remote |
+| Jira | Only once you add a site |
+| Composio, your mail server, your Vaultwarden server | Only once you turn the feature on and add a login |
+
+Claude Code makes its own connections, for its sessions and for the runs in the first table. The install downloads Vitrine's packages, and `vitrine setup-browser` downloads Chromium.
+
 ### Update
 
 ```bash
@@ -134,6 +155,19 @@ Run the install right after the pull: the skills are links into this folder, so 
 
 The session daemon keeps running the build it started with, so the sessions in its terminals go on. The install restarts it by itself only when its protocol changed, and names that restart in its list before it asks. `./install.sh --restart-sessions` restarts it now, to run the new build: every terminal it runs ends, and those sessions come back sleeping and resume when you open or prompt them. `vitrine doctor` says when the daemon runs older code.
 
+### Versions and reporting a problem
+
+`vitrine --version` prints one line: the version, the commit it was built from and the Bun that built it, such as `vitrine 0.2.0 (1a2b3c4d), built with Bun 1.3.14`. The version number does not change with every update; the commit does, and `+changes` after it means the folder had changes of its own when Vitrine was built. `vitrine doctor` starts with the same line.
+
+```bash
+vitrine --version
+vitrine doctor
+```
+
+Send the output of both to the person who gave you Vitrine, with what you did and what you saw. Read the output of `vitrine doctor` first and take out what is private: it prints folder paths with your user name, the GitHub, GitLab and Jira hosts and accounts you use, and your projects' names.
+
+When an update changes the database's schema, the install first keeps a copy of the database in `data/backups/` (the last three). An older Vitrine still runs on a database that a newer one changed: it leaves out what it does not know, and `vitrine doctor` warns about it. To keep the stored files too, run `vitrine backup ~/vitrine-backup.tar` before the update ([Back up and restore](guide/search-and-data/backup-and-restore.md)).
+
 ### Uninstall and what stays
 
 ```bash
@@ -141,7 +175,7 @@ vitrine uninstall                 # from any folder, in your own terminal
 ./install.sh --uninstall          # the same, from the checkout
 ```
 
-`vitrine uninstall` runs the uninstall of the checkout it was built in. It lists what it will remove and what stays, and asks the same way (`--yes` goes ahead without asking; without a terminal and without `--yes` it stops with exit 2, and inside a Claude Code session it is refused): the command link, the skill links, the `CLAUDE.md` block, the hooks and allow rules with `settings.json.vitrine-backup`, the `ask_owner` entry, and both services (the sessions running in the daemon end). It leaves, and prints where: your data (`data/`, or `VITRINE_HOME`), Playwright's browsers if `vitrine setup-browser` downloaded them (`~/Library/Caches/ms-playwright` on macOS, `~/.cache/ms-playwright` on Linux, shared with any other project using Playwright), and this folder. `vitrine uninstall` then prints each of those with its size where it counts and the `rm -rf` that removes it; `vitrine uninstall --delete-data` also deletes the data folder once you type its name (never with `--yes` alone). Nothing else of Vitrine's stays on the machine. Settings ends with the same command to copy.
+`vitrine uninstall` runs the uninstall of the checkout it was built in. It lists what it will remove and what stays, and asks the same way (`--yes` goes ahead without asking; without a terminal and without `--yes` it stops with exit 2, and inside a Claude Code session it is refused): the command link, the skill links, the `CLAUDE.md` block, the hooks and allow rules with `settings.json.vitrine-backup`, the `ask_owner` entry, and both services (the sessions running in the daemon end); remote access, when it is on, is turned off, or the command that does it printed. It leaves, and prints where: your data (`data/`, or `VITRINE_HOME`), Playwright's browsers if `vitrine setup-browser` downloaded them (`~/Library/Caches/ms-playwright` on macOS, `~/.cache/ms-playwright` on Linux, shared with any other project using Playwright), and this folder. `vitrine uninstall` then prints each of those with its size where it counts and the `rm -rf` that removes it; `vitrine uninstall --delete-data` also deletes the data folder once you type its name (never with `--yes` alone). Nothing else of Vitrine's stays on the machine. Settings ends with the same command to copy.
 
 ### For the repository's own deploy
 
@@ -159,16 +193,9 @@ Needs `ansible-core` on the machine running it, and the vault password. On anoth
 
 ### Secrets
 
-Tokens for the provider sync (see [Pull requests and tickets](#pull-requests-and-tickets)): a GitHub token, a GitLab token and URL, a Jira URL, account email and API token, and more Jira sites and GitLab hosts each with their own; and a board access token for a login when the board is not bound to loopback, which nothing uses yet. None of them is ever stored in the database.
+You need no token or password to install Vitrine. Logins for GitHub, GitLab and Jira are added later, on the Settings page under **Connections** ([Pull requests and tickets](#pull-requests-and-tickets)), and are never stored in the database.
 
-| Step | Where |
-|---|---|
-| Kept | `ansible/group_vars/all/vault.yml`, encrypted with ansible-vault and committed. CI fails when it is not encrypted |
-| Vault password | `$VITRINE_VAULT_PASSWORD`, else the macOS Keychain item `vitrine-ansible-vault`, else `~/.config/vitrine/vault-password` |
-| On the machine | `data/secrets.env`, mode 0600, only the secrets that are set. Never printed by the playbook |
-| Read | At each use; a variable in the environment (`VITRINE_GITHUB_TOKEN` and so on) wins over the file. `vitrine doctor` shows which are set, never the values |
-
-Change one with `cd ansible && ansible-vault edit group_vars/all/vault.yml`, then `./deploy`.
+How the deploy above keeps its own secrets: [`ansible/README.md`](ansible/README.md#secrets).
 
 ## On a server
 
@@ -185,7 +212,7 @@ sudo loginctl enable-linger "$USER"         # keep the server up while logged ou
 sudo tailscale serve --bg 4747              # the board on the tailnet, over HTTPS
 ```
 
-The board has no login. Keep it on `127.0.0.1`, the default, and let something that decides who gets in sit in front of it: `tailscale serve` on a tailnet, or a reverse proxy (Caddy, nginx) with authentication. Never set `VITRINE_HOST` to `0.0.0.0` or a LAN address. `VITRINE_URL` is the address printed to agents and opened by you. The server answers only to its own names (`localhost`, `127.0.0.1`, `[::1]`, the host of `VITRINE_URL`) and 421 to any other: a proxy that passes another name through adds it with `VITRINE_ALLOWED_HOSTS=board.example.com ./install.sh` (kept in `config.json` as `allowedHosts`); `vitrine doctor` lists them. Everything is headless; `vitrine open` prints the address when there is no display.
+The board has no login. Keep it on `127.0.0.1`, the default, and let something that decides who gets in sit in front of it: `tailscale serve` on a tailnet, or a reverse proxy (Caddy, nginx) with authentication. Never set `VITRINE_HOST` to `0.0.0.0` or a LAN address: anyone who can reach it could read the board, which a warning in the server's log and the `listens` line of `vitrine doctor` then say. `VITRINE_URL` is the address printed to agents and opened by you. The server answers only to its own names (`localhost`, `127.0.0.1`, `[::1]`, the host of `VITRINE_URL`) and 421 to any other: a proxy that passes another name through adds it with `VITRINE_ALLOWED_HOSTS=board.example.com ./install.sh` (kept in `config.json` as `allowedHosts`); `vitrine doctor` lists them. Everything is headless; `vitrine open` prints the address when there is no display.
 
 The systemd user unit restarts the server when it fails (`Restart=on-failure`, after 5 s) and gets a `PATH` with the folders `bun`, `node` and `ffmpeg` were found in at install time.
 
@@ -370,7 +397,7 @@ A recording shows what the script does without help from it. The script's `step(
 
 | Upkeep | Does |
 |---|---|
-| `vitrine doctor` | Checks folders, store (its schema's number, and how many read marks, drafts, asks and links between sessions it keeps: counts, never their words), server, built UI, Bun, Node, ffmpeg and Playwright, Vitrine's hooks (what `vitrine hooks install` writes, naming any that are missing), the project sections' files (missing, too long, or of no section), and what this session's page lacks; says how many requests the server refused under a foreign Host or Origin since it started, and for which names, and which routes and background tasks took it the most time |
+| `vitrine doctor` | Checks folders, store (its schema's number, and how many read marks, drafts, asks and links between sessions it keeps: counts, never their words), server, built UI, Claude Code (its version, and whether it is new enough), Bun, Node, ffmpeg and Playwright, Vitrine's hooks (what `vitrine hooks install` writes, naming any that are missing), the project sections' files (missing, too long, or of no section), and what this session's page lacks; says how many requests the server refused under a foreign Host or Origin since it started, and for which names, and which routes and background tasks took it the most time |
 | `vitrine reindex` | Gives images stored before thumbnails existed their thumbnail and size |
 | `vitrine sync` | Reads Claude Code's live session files once |
 | `vitrine sync --providers` | Reads pull requests and tickets from GitHub, GitLab and Jira once (`--all`: every one, not only what is due) |
@@ -492,12 +519,12 @@ The web server relays: REST under `/api/hosted-sessions` and a WebSocket per ope
 | Who may | Check |
 |---|---|
 | Use it at all | The server listens on loopback, or a board access token (`VITRINE_BOARD_TOKEN`) is configured; otherwise every terminal endpoint answers 403 and the server says so when it starts |
-| Reach it | The request comes from this machine (a loopback peer without proxy headers such as `X-Forwarded-For` or Tailscale's), or carries the board access token (`Authorization: Bearer`). Through `tailscale serve` or a reverse proxy, terminals stay closed without it |
+| Reach it | The request comes from this machine (a loopback peer without proxy headers such as `X-Forwarded-For` or Tailscale's) and from the account that runs Vitrine, or carries the board access token (`Authorization: Bearer`). Through `tailscale serve` or a reverse proxy, terminals stay closed without it |
 | Name it | The Host header is `localhost`, `127.0.0.1`, `[::1]`, the host of `VITRINE_URL` or a name in `VITRINE_ALLOWED_HOSTS`, so a page that rebinds its own name to 127.0.0.1 is refused. The server checks this for every request, not only these ([docs/architecture.md](docs/architecture.md#how-a-request-is-checked)) |
 | Be this board | Origin, when sent, is this server (required on the WebSocket); a browser's `Sec-Fetch-Site` is `same-origin` or `none` |
 | Hold the token | `X-Vitrine-Token` (or `?token=` on the WebSocket) is the per-install terminal token in `<data>/terminals/token` (0600), which only `GET /api/hosted-sessions/token` hands out, under the checks above |
 
-Threat model: typing into a terminal runs any command as you, so a terminal endpoint is as powerful as your shell. The checks keep out other sites in your browser (cross-origin requests, DNS rebinding), other machines (loopback only, unless you configure the board access token and put something that authenticates in front), and other local users (the token, the socket and the screens are readable by you alone). They do not keep out a process already running as you: it can read the token or connect to the socket, as it could run your shell anyway. Such a process can also turn remote access on; Vitrine refuses it to a Claude Code session, and an Inbox warning only you can clear says each time it goes on and each device paired. Saved screens (`<data>/terminals/screens/`) hold whatever the terminals showed, secrets included.
+Threat model: typing into a terminal runs any command as you, so a terminal endpoint is as powerful as your shell. The checks keep out other sites in your browser (cross-origin requests, DNS rebinding), other machines (loopback only, unless you configure the board access token and put something that authenticates in front), and other accounts of this computer, as far as this: the terminals, the token, the vault, the mailboxes, the SQL page, the backup and the settings refuse a request from another account's process, and the data folder is yours alone. Another account can still open the board's other pages in its browser and read what your sessions did, or mark a To do entry done, as a visitor through a reverse proxy can, so do not run Vitrine on a computer whose other accounts you do not trust. When Vitrine cannot tell whose process asks (`lsof` is missing or does not answer; on Linux, root's), it lets the request in; `vitrine doctor` says when `lsof` is missing. The checks do not keep out a process already running as you: it can read the token or connect to the socket, as it could run your shell anyway. Such a process can also turn remote access on; Vitrine refuses it to a Claude Code session, and an Inbox warning only you can clear says each time it goes on and each device paired. Saved screens (`<data>/terminals/screens/`) hold whatever the terminals showed, secrets included.
 
 ### Moving over from herdr
 
@@ -662,7 +689,7 @@ Everything's order and the Sessions list's grouping and order are the defaults f
 
 ## Development
 
-Working on Vitrine itself: start with [`CLAUDE.md`](CLAUDE.md) and [`docs/`](docs/).
+Working on Vitrine itself: start with [`CLAUDE.md`](CLAUDE.md) and [`docs/`](docs/). The parts and where each one lives: [docs/architecture.md](docs/architecture.md#parts).
 
 ```bash
 bun install && (cd web && bun install)

@@ -3,6 +3,7 @@
 // an answer are never read here (tests/store-doctor.test.ts).
 import { count, eq, ne, or } from 'drizzle-orm';
 import { type Db, SCHEMA_VERSION } from './db.ts';
+import { copiesDir } from './paths.ts';
 import * as t from './schema.ts';
 
 const many = (n: number, one: string, more: string): string => `${n} ${n === 1 ? one : more}`;
@@ -13,6 +14,13 @@ const schemaOf = (db: Db): number =>
 
 function schemaLine(at: number): string {
   if (at === SCHEMA_VERSION) return `${at}, this build's own`;
+  if (at > SCHEMA_VERSION) {
+    return (
+      `warning: the store is at schema ${at}, from a newer Vitrine; this build knows ` +
+      `${SCHEMA_VERSION}. It runs, and what the newer version added is not shown. Copies of the ` +
+      `database from before updates: ${copiesDir()}`
+    );
+  }
   return `${at}, this build's own is ${SCHEMA_VERSION}`;
 }
 

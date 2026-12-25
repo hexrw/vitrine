@@ -97,6 +97,8 @@ vault_vitrine_jira_sites:         # more Jira sites, each with its own login
 vault_vitrine_gitlab_hosts: []    # more GitLab hosts: [{label, url, token}]
 ```
 
+The board token (`VITRINE_BOARD_TOKEN`) is for a board that is reached through a proxy or listens beyond loopback: a request that carries it may open terminals, the store and the settings (the README's "From the browser"). Leave it empty for a board on `127.0.0.1` alone.
+
 The single-site variables keep working as they are; a site only needs a list entry when it is not the one of `vault_vitrine_jira_url`.
 
 The vault password is the first of: `$VITRINE_VAULT_PASSWORD`, the macOS Keychain item `vitrine-ansible-vault`, the file `~/.config/vitrine/vault-password` (mode 0600). Keep a copy in your password manager: without it the vault cannot be opened, and its secrets have to be entered again.

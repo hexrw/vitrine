@@ -2,8 +2,9 @@
 // "What a session is refused"): Ask and what was asked, Branch, Rewind to here, Restore files, a
 // running session's permission mode and model, the owner's unsent text, and the answers to what
 // sessions ask: a permission prompt, a question, a plan, and accepting prompts by themselves. And
-// all that is written to the master and the helper, who take it for the owner's word, to routines
-// and the improvements' reviewer, and a session's records, which these routes sign as the owner.
+// all that is written to the master and the helper, who take it for the owner's word, and their
+// conversations to read; what is written to routines and the improvements' reviewer; a session's
+// records, which these routes sign as the owner; and deleting a suggestion.
 // The command refuses these inside a session by its environment, or does them recorded as that
 // session's (a prompt, a stop, an archive, a new session); a command there can fetch the token and
 // call the routes instead, so the routes trace the caller to its process, as remote access's do
@@ -87,11 +88,14 @@ export const NO_SESSION_RECORDS = refusal(
   'record it with vitrine card’s commands, which say a session wrote it',
 );
 
-/**
- * The master's stop switch, Off: a session may press it, as `vitrine master off` lets it. It only
- * holds the master back, and On is refused.
- */
-export const MASTER_OFF = `${MASTER_PREFIX}/off`;
+export const NO_SESSION_READS = refusal(
+  'reads their conversations with the master and the helper',
+  'ask them, in your own chat, for what you need to know from there',
+);
+export const NO_SESSION_DELETES = refusal(
+  'deletes a suggestion',
+  'they do it on the Improvements page; take your own back with vitrine suggest withdraw',
+);
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** The routes, and what a session is told. */
@@ -122,19 +126,20 @@ export const OWNER_DOES: readonly (readonly [Method, string, string])[] = [
   ['POST', `${HOSTED}/sdk/send`, NO_SESSION_SENDS],
 ];
 
-/** The same in the app behind the bridge (app.ts): what is written on a session's card. */
+/** The same in the app behind the bridge (app.ts): a session's card, and deleting a suggestion. */
 export const OWNER_RECORDS: typeof OWNER_DOES = [
   ['POST', '/api/sessions/:id/records', NO_SESSION_RECORDS],
   ['PATCH', '/api/records/:id', NO_SESSION_RECORDS],
   ['POST', '/api/records/:id/close', NO_SESSION_RECORDS],
   ['POST', '/api/todo/close', NO_SESSION_RECORDS],
   ['POST', '/api/todo/close-older', NO_SESSION_RECORDS],
+  ['DELETE', '/api/suggestions/:id', NO_SESSION_DELETES],
 ];
 
-/** Areas of which every write is refused, one added later too. */
-const OWNER_AREAS: readonly (readonly [prefix: string, why: string])[] = [
-  [MASTER_PREFIX, NO_SESSION_CHATS],
-  [HELPER_PREFIX, NO_SESSION_CHATS],
+/** Areas of which every write is refused, one added later too; and every read, where words say so. */
+const OWNER_AREAS: readonly (readonly [prefix: string, why: string, reads?: string])[] = [
+  [MASTER_PREFIX, NO_SESSION_CHATS, NO_SESSION_READS],
+  [HELPER_PREFIX, NO_SESSION_CHATS, NO_SESSION_READS],
   [ROUTINES_PREFIX, NO_SESSION_ROUTINES],
   [IMPROVE_PREFIX, NO_SESSION_IMPROVES],
 ];
@@ -146,24 +151,32 @@ const OWNER_AREAS: readonly (readonly [prefix: string, why: string])[] = [
 export const KNOWN_MS = 60_000;
 const KNOWN_MAX = 200;
 
-/** `find`, not asked again for a while about a connection it found no session behind. */
-export function rememberOwners(find: FindSession, now: () => number = Date.now): FindSession {
-  const known = new Map<string, number>();
-  return async (peer: PeerAddress) => {
+/** `find`, whose answer about a connection is kept for a while where `keeps` says so. */
+export function rememberPeers<T>(
+  find: (peer: PeerAddress) => Promise<T>,
+  keeps: (answer: T) => boolean,
+  now: () => number = Date.now,
+): (peer: PeerAddress) => Promise<T> {
+  const known = new Map<string, { at: number; answer: T }>();
+  return async (peer) => {
     const key = `${peer.address} ${peer.port}`;
-    const at = known.get(key);
-    if (at !== undefined && now() - at < KNOWN_MS) return null;
-    const found = await find(peer);
+    const kept = known.get(key);
+    if (kept && now() - kept.at < KNOWN_MS) return kept.answer;
+    const answer = await find(peer);
     known.delete(key);
-    if (!found) {
-      known.set(key, now());
+    if (keeps(answer)) {
+      known.set(key, { at: now(), answer });
       // The oldest is first: a Map keeps the order its keys were set in.
       const oldest = known.keys().next();
       if (known.size > KNOWN_MAX && !oldest.done) known.delete(oldest.value);
     }
-    return found;
+    return answer;
   };
 }
+
+/** `find`, not asked again for a while about a connection it found no session behind. */
+export const rememberOwners = (find: FindSession, now: () => number = Date.now): FindSession =>
+  rememberPeers(find, (found) => found === null, now);
 
 const READS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -186,10 +199,10 @@ function refuse(app: Hono, routes: typeof OWNER_DOES, bySession: BySession): voi
 export function ownerOnlyRoutes(app: Hono, findSession: FindSession = sessionByProcess): void {
   const bySession = tracer(findSession);
   refuse(app, OWNER_DOES, bySession);
-  for (const [prefix, why] of OWNER_AREAS) {
+  for (const [prefix, writes, reads] of OWNER_AREAS) {
     app.use(`${prefix}/*`, async (c, next) => {
-      const open = READS.has(c.req.method) || c.req.path === MASTER_OFF;
-      if (!open && (await bySession(c))) return c.json({ error: why }, 403);
+      const why = READS.has(c.req.method) ? reads : writes;
+      if (why && (await bySession(c))) return c.json({ error: why }, 403);
       await next();
     });
   }

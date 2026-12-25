@@ -51,7 +51,7 @@ import type {
   SkillsResponse,
   SkillTrashResponse,
 } from '../shared/types.ts';
-import { callerOf, sameOrigin } from './gate.ts';
+import { callerOf, refusalFor, sameOrigin } from './gate.ts';
 import { pluginRoutes } from './plugin-routes.ts';
 
 const SKILL_ID = /^[0-9a-f]{16}$/;
@@ -77,7 +77,8 @@ function writeRefused(c: Context, token: () => string): string | null {
     return 'only this board may change skills (cross-site request refused)';
   }
   // Only this machine, as the gate decided: no paired device, no board access token.
-  if (callerOf(c).kind !== 'local') return 'skills change only from this machine';
+  const caller = callerOf(c);
+  if (caller.kind !== 'local') return refusalFor(caller, 'skills change only from this machine');
   if (!sameToken(req.headers.get('X-Vitrine-Token'), token())) {
     return 'missing or wrong terminal token';
   }

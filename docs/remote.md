@@ -123,7 +123,7 @@ A paired device reaches the Mac only while it is awake: an idle Mac sleeps, and 
 
 ## Turning it off by hand
 
-If Vitrine cannot (the server is down, or a stored On was not verified), run on the Mac:
+An uninstall (`vitrine uninstall`, `install.sh --uninstall`) turns it off through the same Off (`remoteOff` in `src/cli/uninstall.ts`), and prints the command below when it cannot. If Vitrine cannot (the server is down, or a stored On was not verified), run on the Mac:
 
 ```sh
 tailscale serve --https=443 off

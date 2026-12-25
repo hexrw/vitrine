@@ -14,7 +14,9 @@ vitrine doctor
 
 ## What it checks
 
+- The version, with the commit it was built from: the line to send when you report a problem.
 - The folders and the store, the server, the built web app.
+- Claude Code: whether it is found, its version, and whether that is new enough.
 - Bun, Node, ffmpeg and Playwright (for recordings and screenshots).
 - The session service (the daemon that runs the sessions' terminals): whether it runs, and whether it runs the installed version.
 - Vitrine's hooks in Claude Code's settings, naming any that are missing (`vitrine hooks install` puts them back).
@@ -29,8 +31,13 @@ A line with `NOT` in it is something to fix.
 | It says | What to do |
 |---|---|
 | The server is not running | Start Vitrine again: run `./install.sh` in its folder, which restarts it |
+| A warning that the store is from a newer Vitrine | An older version runs on a newer one's data. It works, and what the newer version added is not shown. Update again (`git pull`, then `./install.sh`) to see it |
+| Claude Code is too old | `claude update` |
 | A hook is missing | `vitrine hooks install` |
 | The daemon runs older code than the installed binary | Nothing is broken: it picks up the new code when it next restarts. `./install.sh --restart-sessions` restarts it now, which puts every running session to sleep |
 | ffmpeg or Playwright is missing | Recordings and screenshots need them; `vitrine setup-browser` sets up the browser |
+| The page has no password and listens beyond this computer | Others on the network can read your sessions. Set `VITRINE_HOST` back to `127.0.0.1`, or remove the line `"host"` from `config.json` in the data folder, and restart Vitrine |
+| The data dir is open to other accounts of this computer | Run the `chmod 700` it names |
+| lsof is missing | Install it: without it Vitrine cannot tell a session's request, or on a Mac another account's, from yours |
 
 More: [A session will not start](a-session-will-not-start.md), [A phone cannot connect](a-phone-cannot-connect.md).

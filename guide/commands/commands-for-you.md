@@ -26,7 +26,7 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 | `vitrine settings get <key>` | One setting's value |
 | `vitrine settings set <key> <value>` | Changes one, such as `vitrine settings set terminalFontSize 15` |
 | `vitrine settings reset [key]` | One setting, or every one, back to its default. A session that runs `vitrine settings set` or `vitrine settings reset` is refused the settings that hold sessions, such as accepting permission prompts or spending limits |
-| `vitrine master off`, `vitrine master on`, `vitrine master status` | The master's stop switch |
+| `vitrine master off`, `vitrine master on`, `vitrine master status` | The master's stop switch. A session may only ask its status |
 | `vitrine slot status`, `vitrine slot count`, `vitrine slot on`, `vitrine slot off` | The heavy slot ([The heavy slot](../slot/the-heavy-slot.md)) |
 
 ## Keep it running
@@ -38,7 +38,7 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 | `vitrine sync --providers` | Reads pull requests and tickets once, now |
 | `vitrine import-history --days 30` | Adds past sessions from Claude Code's transcripts |
 | `vitrine setup-browser` | Installs the browser screenshots and recordings use |
-| `vitrine uninstall` | Takes Vitrine off this machine |
+| `vitrine uninstall` | Takes Vitrine off this machine ([Install, update or remove Vitrine](../start/install-update-remove.md)) |
 
 ## Reminders and routines
 

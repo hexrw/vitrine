@@ -8,8 +8,10 @@ import { sameSize, type TerminalSize } from './terminal-protocol';
 
 /** Why a view would send its size now. */
 export type SizeAsk =
-  /** It attaches: the first time, or again after a drop or a hidden page. */
+  /** It attaches for the first time: the person opened it here. */
   | 'attach'
+  /** It attaches again by itself: after a drop, a restart of the server or a hidden page. */
+  | 'again'
   /** The terminal took the keys. */
   | 'focus'
   /** The person asked: Fit to this window, or back from full window. */
@@ -42,6 +44,11 @@ export function mayClaimSize(viewer: SizeViewer, ask: SizeAsk): boolean {
     case 'focus':
     case 'pressed':
       return true;
+    case 'again':
+      // Every open page comes back at once when the server restarts, in any order, and the last
+      // would size the terminal for all. Nobody asked, so only the one with the keys says its size;
+      // another leaves the terminal as it is and tells its own once it takes the keys.
+      return viewer.focused;
     case 'box':
       return viewer.focused;
     case 'heard':

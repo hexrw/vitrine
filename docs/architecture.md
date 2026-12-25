@@ -2,6 +2,27 @@
 
 Vitrine is one Bun program (`src/cli/main.ts`, compiled to `dist/vitrine` by `scripts/build-bin` with the Bun `package.json` pins) that runs in several roles, and a React app that the web server hands out from `web/dist`. `scripts/pinned-bun` runs that Bun from `node_modules`; `src/core/bun-version.ts` works out what `vitrine --version` and `vitrine doctor` say about it.
 
+## Parts
+
+| Part | Where | Notes |
+|---|---|---|
+| Database | `data/vitrine.db` | SQLite: sessions, items, the work model, records, transcript activity |
+| File store | `data/files/<session-id>/` | Plain files, indexed by the `objects` table. Images get a JPEG thumbnail, videos a poster |
+| Command | `src/cli/`, built to `dist/vitrine` | TypeScript on Bun, compiled to one binary. Writes to the store directly |
+| Core | `src/core/` | Store, Claude Code session sync, ffmpeg helpers. Drizzle on `bun:sqlite` |
+| Server | `src/server/`, run by `vitrine serve` | Hono: JSON API, live updates over server-sent events, files with range requests, the built UI |
+| Session daemon | `src/daemon/`, run by `vitrine session daemon` | One terminal per hosted Claude Code session, kept apart from the server so a server restart never ends one. See [Sessions in terminals](../README.md#sessions-in-terminals) |
+| Provider sync | `src/core/sync.ts`, `src/core/providers/` | Titles, states, CI and reviews of pull requests and tickets from GitHub, GitLab and Jira, read-only |
+| UI | `web/`, built to `web/dist` | React and Vite. Mermaid draws diagrams in the browser |
+| Shared types | `src/shared/types.ts` | The contract between the server and the UI |
+| Capture | `capture/run.mjs` | Headless Chromium through Playwright under Node, for `record` and `shot` |
+| Agent instructions | `instructions.md`, `skills/` | Installed into `~/.claude` by `install.sh` |
+| Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control and how the work was confirmed, what the owner did with the session's action items and said of its checks; and `http` hooks to the server for the chat view (the reply's lines, the cards). Listed in [What it changes on your machine](../README.md#what-it-changes-on-your-machine) |
+| Helper | `src/server/helper/`, `src/core/agent/` | A small Claude conversation in the web server that finds sessions, opens pages, changes settings and proposes sessions. See [The helper](../README.md#the-helper) |
+| Master agent | `src/server/master/`, `src/core/agent/` | One chat in the web server that knows every session and manages them: starts, wakes, stops, puts to sleep, compacts, archives, keeps awake and renames, as cards you press or at once when you pick the session with @. See [The master agent](../README.md#the-master-agent) |
+| Ansible | `ansible/`, run by `./deploy` | Installs on this or other machines, with secrets from an encrypted vault |
+| User guide | `guide/` | The person's documentation, one task per page with front matter; searched and read by the helper and the master, and by `vitrine guide`. See [The user guide](../README.md#the-user-guide) |
+
 ## Processes
 
 | Process | Started as | Code | Job |
@@ -36,7 +57,7 @@ flowchart LR
 
 What talks to what:
 
-- The command and the hooks write to the store themselves. The store is SQLite in WAL mode with a 15 s busy timeout, so several processes write to it. A transaction that writes begins with BEGIN IMMEDIATE (`atomic`): one begun as a reader fails at once with "database is locked" when another process wrote before its first write, whatever the timeout. The server notices writes by others through `PRAGMA data_version`, which it polls once a second while a browser holds the event stream open, and then tells the pages what changed.
+- The command and the hooks write to the store themselves. The store is SQLite in WAL mode with a 15 s busy timeout, so several processes write to it, and two may open a new one at once (`tests/open-at-once.test.ts`). A transaction that writes begins with BEGIN IMMEDIATE (`atomic`): one begun as a reader fails at once with "database is locked" when another process wrote before its first write, whatever the timeout. The server notices writes by others through `PRAGMA data_version`, which it polls once a second while a browser holds the event stream open, and then tells the pages what changed.
 - The session daemon runs a hosted session of the kind `chat` through the Agent SDK, in its own process, with the SDK's `claude` as a child it talks to over pipes. It keeps the last messages and the requests waiting for the owner, and streams both to the server as JSON over the same socket. The SDK is loaded with the first such session ([sessions.md](sessions.md#in-the-daemon)).
 - A session's tool calls (the Activity panel) are read from its transcripts only when a page asks, from where the last read stopped (`src/core/calls.ts`); nothing reads them while no page is open.
 - With no browser connected the server does almost nothing: a file watcher on Claude Code's sessions folder and a sweep of it every 2 s (a few `stat` calls) for processes that died and changes the watch missed (`src/server/serve.ts`, `tests/idle.test.ts`).
@@ -53,10 +74,10 @@ Every request to the web server meets the gate first (`gate` in `src/server/gate
 
 | Verdict | Who |
 |---|---|
-| `local` | This machine: a loopback peer and no proxy header (`Forwarded`, `X-Forwarded-For`, `-Host`, `-Proto`, `X-Real-IP` or any `Tailscale-*`). Every request today, unless something stands in front of the server |
+| `local` | This machine: a loopback peer and no proxy header (`Forwarded`, `X-Forwarded-For`, `-Host`, `-Proto`, `X-Real-IP` or any `Tailscale-*`), not found to be another account's (below). Every request today, unless something stands in front of the server |
 | `device` | A paired device through the remote proxy, by its id: checks 3 to 8 passed |
 | `unpaired` | A remote caller without a paired device: only the app's shell (the built UI's files, which hold no data) and pairing's two routes (`GET /api/remote/whoami`, `POST /api/remote/pair`) answer it |
-| `outside` | Beyond this machine while remote access is off: through a proxy of the install's own, or a listen address beyond loopback. The routes keep their rules from before the gate for it: the board access token opens the bridge, settings writes, the Inbox's raise, the data and the backup; the routes that need this machine refuse it |
+| `outside` | Beyond this machine while remote access is off: through a proxy of the install's own, or a listen address beyond loopback; and another account of this machine. The routes keep their rules from before the gate for it: the board access token opens the bridge, settings writes, the Inbox's raise, the data and the backup; the routes that need this machine refuse it |
 
 or refused. The checks run in order, and the first refusal answers with a status and one plain line saying why, never more than the status says and nothing about the install:
 
@@ -74,6 +95,13 @@ or refused. The checks run in order, and the first refusal answers with a status
 | 10 `off` | Turning remote access off forgets the remote name, so check 1 refuses the next request at once, and ends every answer and WebSocket a device holds open (`RemoteSwitch`; revoking a device ends its own) | |
 
 **Off until the owner turns it on.** Only Settings' Remote access on this Mac turns it on: the switch has the way in serve this server and reads it back, and only then hands the remote name and login to `RemoteSwitch.turnOn` ([remote.md](remote.md)). No setting, environment variable or command does it; tests may also start a server with it on (`serve()`'s `remote` option). While it is off every request is `local`, or `outside` behind a proxy of the install's own, and the app behaves as before the gate. Pairing fills the devices table (`devices`, migration 42).
+
+**Another account of this machine** (`src/server/account.ts`). Any account can call a loopback address, so `serve.ts` looks at whose process is at the far end of a `local` request's connection (`accountBehind` in `src/core/vault/caller.ts`) and makes another account's request `outside`: without the board access token it gets no terminal token, terminal, vault, mailbox, SQL page, backup or settings change, and the refusal says the page is for the account that runs Vitrine.
+
+- **How it is told.** On macOS by `lsof`, which without root lists this account's processes only: the far end is listed, or it is missing while the server's own end is there. On Linux by the user `/proc/net/tcp` names for the socket; `lsof` cannot read a process that changed its user as it started, such as the `sshd` behind the owner's own port forward.
+- **What cannot be told is let in**, so the owner is never locked out: `lsof` missing, failing or over 3 s, and root's process on Linux (root reads all the owner can, and WSL's relay from Windows runs as root). `vitrine doctor` has an `lsof` line when it is missing. A caller that closed its connection before it was looked at is no such case: its request counts as `outside`, since a write is done whether or not anyone waits for the answer.
+- **When it is asked.** Writes, the bridge's routes and the reads on the Mac-only list; never the hooks' intake, which carries its secret, and never a paired device. The answer is kept 60 s per connection (`rememberPeers`, shared with `owner-only.ts`), except "another account" and a connection that is over, whose port may be another caller's next. So another account that takes a port of the owner's within 60 s of the owner's last request over it passes for them; that is the door left. The first time in a minute the log has a line: `vitrine: another account of this computer asked GET /api/backup: treated as a caller from outside`.
+- **What it leaves open.** The board's other reads (`/api/sessions`, `/files`, the event stream) and the writes that need no token answer another account as they answer any visitor of a proxy. They cannot be closed to it alone: a reverse proxy or a Tailscale forward runs as an account of its own, and any account can add a proxy's header to its request.
 
 **The Mac-only list** (`src/server/mac-only.ts`): what a paired device may never use, even paired, because it widens what runs on this machine, removes a human check, changes remote access or hands over the whole store. Routes: remote access's own (`/api/remote` and its switch, pairing code and devices; pairing itself, `whoami` and `forget` are a device's), the data and SQL routes and the backup, the vault (its mailbox Test included), `vitrine mail`'s routes (`/api/mail/agent`), Composio's relay for `vitrine mcp` (`/api/composio/agent`), the hooks' install and intake, Skills' and plugins' changes, a project's sections, a session's accept switch, the heavy slot's configuration, logins (Connections' changes; Composio's key and its apps, reads too), `vitrine access`'s route and the gate's own counts. Settings (`MAC_ONLY_SETTINGS`): accepting prompts by itself (`autoAccept*`), the vault, Composio, the question tool and the plan limits' accounts file (`planLimitsAccountsFile`, a file this machine reads); each is also one the helper never changes. The gate refuses a device on those routes; `PATCH /api/settings` and its reset refuse a device's change to those settings; the helper's settings tools refuse them for words a device sent, and the master's tool runner refuses `MAC_ONLY_TOOLS` (none today) for one. Uninstalling, restarting the daemon and installing have no route. Every route the server registers is answered for, in the list or in `DEVICE_MAY`, the areas a device may use; `tests/gate.test.ts` fails for a route neither names, so a new route needs a decision.
 
@@ -121,6 +149,7 @@ A new route needs nothing for the gate: it sits in front of the app and the brid
 A Claude Code session has a shell and the `vitrine` command, and may be steered by text it read. So inside one (`$CLAUDE_CODE_SESSION_ID`, or `$VITRINE_TERMINAL` for a terminal Vitrine runs) the command refuses what only the owner decides, says so, and names where the owner does it. These checks and the allow rules (`ALLOW_RULES` in `src/hooks/settings.ts`) close Vitrine's own doors. They are no wall: a process of the owner's can read the store's file, clear those variables or edit the file itself, and what stops it is Claude Code's permission prompts and the operating system.
 
 - **Settings.** `vitrine settings set` and `reset` refuse what `sessionMayChange` (`src/server/mac-only.ts`) refuses, and so does `PATCH /api/settings` for a request made by a session: every setting marked `helper: 'never'` or `session: 'never'` in the registry, and every one a paired device may not change (`MAC_ONLY_SETTINGS`). A reset of every setting leaves those as they are. A new setting is answered for by its registry entry; `tests/settings-owner.test.ts` pins each one's answer.
+- **The master's switch.** `vitrine master on` and `off` change the setting `masterActs`, so they are refused in the same words; `vitrine master status` answers.
 - **Another session.** A command that takes `--session` and writes (a handoff, a wake-up, a reminder, a suggestion, an item, a record, a notification) refuses another session's id, from `--session` or `$VITRINE_SESSION` (`namedSession` in `src/cli/common.ts`). The commands that only read may name any: `READS_ANY` beside it lists them. `vitrine slot` is apart: its holds are shared, and `keep` and `release` name another session's on purpose ([slot.md](slot.md)).
 - **Files.** A command with an allow rule that keeps a file's text takes it only from the working folder (`vitrine compact --handoff-file`, also from the handoffs folder; `vitrine routine propose --prompt-file`), by its real path (`fileWithin`): otherwise a session would read any file through it, past Claude Code's own rules on reading.
 - **The owner's words.** `vitrine sql` refuses a statement that names the owner's unsent drafts (`chat_drafts`) or what they asked about a session (`session_asks`), in a subquery, a view or a join alike. The store's file can still be read directly by any process of the owner's.
@@ -131,7 +160,7 @@ A Claude Code session has a shell and the `vitrine` command, and may be steered 
 
 ## Data folder
 
-`VITRINE_HOME`, by default `data/` in the checkout, mode 0700. Paths are built in `src/core/paths.ts`, `src/daemon/paths.ts` and `src/hooks/state.ts`.
+`VITRINE_HOME`, by default `data/` in the checkout, made with mode 0700 (`src/core/data-folder.ts`). A looser default folder is tightened to 0700 as the server starts, the folder only; one `VITRINE_HOME` names keeps its mode, and `vitrine doctor` says when other accounts can open it. Paths are built in `src/core/paths.ts`, `src/daemon/paths.ts` and `src/hooks/state.ts`.
 
 | Path | Holds |
 |---|---|
@@ -150,6 +179,7 @@ A Claude Code session has a shell and the `vitrine` command, and may be steered 
 | `clones/` | Clones in progress, so the next server start cleans up after one that stopped mid-way |
 | `server.log`, `sessions.log` | The server's and the daemon's output under launchd (macOS) |
 | `before-restore-<time>/` | What `vitrine restore --force` replaced |
+| `backups/` | The last three copies of the database `install.sh` made before an update moved its schema on (`src/core/store-copy.ts`; folder 0700, files 0600) |
 | `.backup-<time>-<pid>.db`, `.restore-<time>-<pid>/` | A backup's database snapshot (mode 0600) and a restore's staging, each only while it is made; one left by a process that stopped mid-way goes as the server starts |
 
 ## The store and migrations

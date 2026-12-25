@@ -4,6 +4,7 @@ import { type Changes, Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
+import { makeDataFolder } from './data-folder.ts';
 import { thumbnailSize } from './media.ts';
 import { dbPath, filesDir } from './paths.ts';
 import { forgetThrowawayProjects } from './projects.ts';
@@ -945,17 +946,43 @@ const connect = (sqlite: Database) =>
 
 export type Db = ReturnType<typeof connect>;
 
+/** How long a statement waits for another process to be done with the store. */
+const BUSY_MS = 15_000;
+
+/**
+ * Write-ahead logging, which a new store is switched to once. SQLite takes the switch's lock from
+ * within a read, where it answers "database is locked" at once instead of waiting busy_timeout, so
+ * that two processes switching the same store cannot wait for each other: asked again here.
+ */
+function useWal(sqlite: Database): void {
+  const until = Date.now() + BUSY_MS;
+  for (;;) {
+    try {
+      sqlite.exec('PRAGMA journal_mode = WAL');
+      return;
+    } catch (error) {
+      const code = error instanceof Error && 'code' in error ? String(error.code) : '';
+      if (!code.startsWith('SQLITE_BUSY') || Date.now() > until) throw error;
+      Bun.sleepSync(10);
+    }
+  }
+}
+
 export function open(path = dbPath()): Db {
+  makeDataFolder();
   mkdirSync(filesDir(), { recursive: true });
   const sqlite = new Database(path, { create: true });
-  sqlite.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 15000;');
+  // The wait first: every statement after it, the switch to WAL included, may meet another process.
+  sqlite.exec(`PRAGMA busy_timeout = ${BUSY_MS}`);
+  useWal(sqlite);
   const db = connect(sqlite);
   migrate(db);
   sqlite.exec('PRAGMA foreign_keys = ON');
   return db;
 }
 
-const userVersion = (sqlite: Database) =>
+/** How many migrations a database has run. */
+export const userVersion = (sqlite: Database): number =>
   (sqlite.query('PRAGMA user_version').get() as { user_version: number }).user_version;
 
 function migrate(db: Db) {

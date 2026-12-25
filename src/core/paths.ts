@@ -18,6 +18,8 @@ export function homeDir(): string {
 
 export const filesDir = () => join(homeDir(), 'files');
 export const dbPath = () => join(homeDir(), 'vitrine.db');
+/** The copies of the database an update keeps before its schema moves (store-copy.ts). */
+export const copiesDir = () => join(homeDir(), 'backups');
 export const webDir = () => join(rootDir(), 'web', 'dist');
 export const captureRunner = () => join(rootDir(), 'capture', 'run.mjs');
 export const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');

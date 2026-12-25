@@ -229,11 +229,12 @@ describe('the session daemon', () => {
     await reportedId(session);
     let screens = 0;
     let bytes = 0;
+    let flooding = true;
     const conn = await DaemonConnection.open({
       message: () => {},
       output: (chunk) => {
         bytes += chunk.byteLength;
-        Bun.sleepSync(2); // a slow reader
+        if (flooding) Bun.sleepSync(10); // some 100 kB a second
       },
       screen: () => {
         screens++;
@@ -242,12 +243,17 @@ describe('the session daemon', () => {
     });
     conn.send({ t: 'attach', session: session.id });
     await until(() => screens === 1, 'the first snapshot');
-    await call('prompt', { id: session.id, text: 'flood 60000000' });
-    await until(
-      async () => (await call('get', { id: session.id })).status === 'idle',
-      'the flood to end',
-      60_000,
-    );
+    // The terminal skips most of a flood itself and passes on about 2 MB, which is also what a
+    // connection queues before it drops output: one flood may fit, three never do.
+    for (let flood = 0; flood < 3; flood++) {
+      await call('prompt', { id: session.id, text: 'flood 60000000' });
+      await until(
+        async () => (await call('get', { id: session.id })).status === 'idle',
+        'the flood to end',
+        60_000,
+      );
+    }
+    flooding = false;
     await until(() => screens > 1, 'a resync snapshot', 20_000);
     expect(bytes).toBeLessThan(60_000_000);
     const rss = Number(
