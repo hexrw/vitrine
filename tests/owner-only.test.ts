@@ -425,7 +425,7 @@ describe('a terminal’s WebSocket', () => {
     above = SESSION;
     expect(await open(socket())).toEqual({
       status: 403,
-      said: NO_SESSION_TERMINALS,
+      said: toPage(NO_SESSION_TERMINALS),
       opened: null,
     });
   });
@@ -549,7 +549,7 @@ describe('the owner’s own acts on a session', () => {
     // The next one on that port is looked at again.
     above = SESSION;
     const path = '/api/hosted-sessions/:id/ask';
-    expect(await local('POST', path)).toEqual({ status: 403, error: NO_SESSION_ASKS });
+    expect(await local('POST', path)).toEqual({ status: 403, error: toPage(NO_SESSION_ASKS) });
     // Still there though nothing is listed for it: the owner is not locked out.
     above = 'gone';
     expect((await local('POST', path)).error).not.toBe(CALLER_GONE);
