@@ -1,8 +1,8 @@
 // Remote access's routes (docs/remote.md, "Routes"). The switch's are on the terminals bridge, so
 // each meets its checks (Origin, the terminal token) and the gate's check 8 (Mac-only); on top,
 // each answers only this board's own page on this machine: Sec-Fetch-Site same-origin, which every
-// browser sends and a command does not, and the gate's "local". On and a pairing code also refuse a
-// request whose process runs below a Claude Code session, whatever headers it wrote (own-page.ts),
+// browser sends and a command does not, and the gate's "local". The bridge has refused a request
+// whose process runs below a Claude Code session before, whatever headers it wrote (owner-only.ts),
 // and On and every pairing are in the Inbox under a kind only the owner clears. A process that left
 // its session, or was started outside one, can still forge a page's request (README, threat model).
 import { type Context, Hono } from 'hono';
@@ -18,7 +18,6 @@ import {
 } from '../../core/devices.ts';
 import { raiseQuietly } from '../../core/inbox.ts';
 import { listenPort } from '../../core/paths.ts';
-import { type FindSession, sessionByProcess } from '../../core/vault/caller.ts';
 import { localZone } from '../../shared/repeat.ts';
 import type {
   RemoteDevicesResponse,
@@ -30,7 +29,7 @@ import type {
 } from '../../shared/types.ts';
 import { callerOf, DEVICE_COOKIE, type RemoteSwitch } from '../gate.ts';
 import { MAC_ONLY_SETTINGS } from '../mac-only.ts';
-import { fromOwnPage, madeBySession } from './own-page.ts';
+import { fromOwnPage } from './own-page.ts';
 import { ANSWER_MS, clearedCookie, deviceCookie, deviceName, type Pairing } from './pairing.ts';
 import type { RemoteAccess } from './switch.ts';
 
@@ -46,9 +45,6 @@ export const isOpenRemotePath = (path: string): boolean =>
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 export const PAGE_ONLY = "Remote access is changed only from Vitrine's own page on this Mac.";
-
-export const NOT_A_SESSION =
-  'A Claude Code session asked for this. Only the owner turns remote access on or makes a pairing code, in Settings, Remote access, on this Mac: ask them to.';
 
 /** The most of a body these routes read. */
 export const BODY_MAX = 4096;
@@ -94,8 +90,6 @@ export interface RemoteRoutesOptions {
   pairing: Pairing;
   /** The pages hear of a new device or Inbox line. */
   notify?: () => void;
-  /** How the session behind a connection is found; tests hand their own. */
-  findSession?: FindSession;
 }
 
 /** The devices, with their latest writes, for Settings. */
@@ -139,15 +133,12 @@ function tell(db: Db, title: string, body: string, notify?: () => void): void {
 /** The switch's, the pairing code's and the devices' routes, on the bridge's app (terminals.ts). */
 export function remoteRoutes(
   app: Hono,
-  { access, db, gate, pairing, notify, findSession = sessionByProcess }: RemoteRoutesOptions,
+  { access, db, gate, pairing, notify }: RemoteRoutesOptions,
 ): void {
   const refused = (c: Context) => c.json({ error: PAGE_ONLY }, 403, NO_STORE);
-  const bySession = (c: Context) => madeBySession(c, findSession);
-  const sessionRefused = (c: Context) => c.json({ error: NOT_A_SESSION }, 403, NO_STORE);
 
-  app.post(`${REMOTE_PREFIX}/pair-code`, async (c) => {
+  app.post(`${REMOTE_PREFIX}/pair-code`, (c) => {
     if (!fromOwnPage(c)) return refused(c);
-    if (await bySession(c)) return sessionRefused(c);
     if (!gate.on) return c.json({ error: 'Turn remote access on first.' }, 409, NO_STORE);
     const { code, expiresAt } = pairing.issue();
     return c.json(
@@ -183,7 +174,6 @@ export function remoteRoutes(
 
   app.post(`${REMOTE_PREFIX}/on`, async (c) => {
     if (!fromOwnPage(c)) return refused(c);
-    if (await bySession(c)) return sessionRefused(c);
     const body = await smallBody(c);
     if (body === null) return c.json({ error: 'The request is too large.' }, 413, NO_STORE);
     const ask = body as RemoteOnRequest;

@@ -17,10 +17,11 @@ import {
   type FindAccount,
   lsofInstalled,
   type PeerAccount,
+  sessionByProcess,
 } from '../src/core/vault/caller.ts';
 import { accountCheck, asksAccount } from '../src/server/account.ts';
 import { gate, OTHER_ACCOUNT, verdictOf } from '../src/server/gate.ts';
-import { KNOWN_MS } from '../src/server/owner-only.ts';
+import { KNOWN_MS } from '../src/server/peers.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 
 const ME = 501;
@@ -261,6 +262,8 @@ describe('the server, asked by each', () => {
   let who: PeerAccount = 'this';
   /** The machine's own table instead of `who`, while a test sets it. */
   let lookUp: FindAccount | null = null;
+  /** How long the look for a session waits first, as when lsof is slow. */
+  let lagMs = 0;
   let base = '';
   let token = '';
   let session = '';
@@ -286,6 +289,10 @@ describe('the server, asked by each', () => {
       host: '127.0.0.1',
       port: 0,
       findAccount: async (peer, port) => (lookUp ? lookUp(peer, port) : who),
+      findSession: async (peer) => {
+        await Bun.sleep(lagMs);
+        return sessionByProcess(peer);
+      },
     });
     base = `http://127.0.0.1:${running.server.port}`;
     const said = JSON.parse((await ask('GET', '/api/hosted-sessions/token')).text) as {
@@ -359,6 +366,36 @@ describe('the server, asked by each', () => {
     expect(res.status).toBe(200);
     expect(await keepDays()).toBe(was + 1);
   });
+
+  test.skipIf(!lsofInstalled())(
+    'nor one only the owner changes, for this account’s caller that hung up before that',
+    async () => {
+      const spend = async () =>
+        (
+          JSON.parse((await ask('GET', '/api/settings')).text) as {
+            settings: { askSpendUsd: number };
+          }
+        ).settings.askSpendUsd;
+      const was = await spend();
+      const body = JSON.stringify({ askSpendUsd: was + 1 });
+      lagMs = 100;
+      await sendAndHangUp(
+        Number(running.server.port),
+        `PATCH /api/settings HTTP/1.1\r\nHost: 127.0.0.1:${running.server.port}\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
+      );
+      // The wait, lsof's time and the write there would be.
+      await Bun.sleep(1000);
+      lagMs = 0;
+      expect(await spend()).toBe(was);
+      const res = await fetch(`${base}/api/settings`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      expect(res.status).toBe(200);
+      expect(await spend()).toBe(was + 1);
+    },
+  );
 
   test('this account does, and so does one that cannot be told', async () => {
     for (const each of ['this', 'unknown'] as const) {

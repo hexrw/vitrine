@@ -418,11 +418,11 @@ export const DEVICE_MAY_SETTINGS: ReadonlyMap<keyof AppSettings, string> = new M
 export const MAC_ONLY_TOOLS: ReadonlySet<string> = new Set<string>([]);
 
 /**
- * Whether a Claude Code session may change a setting: with `vitrine settings` inside one
- * (src/cli/settings.ts), or by a request made below one (settings-routes.ts). Decided from the
- * registry alone, so a new setting is answered for by its entry: not one the helper may never
- * change (what accepts prompts by itself, what bounds spending and scheduling, how sessions start,
- * which notices come in), nor one marked `session: 'never'`, nor one a paired device may not change.
+ * Whether a Claude Code session may change a setting, with `vitrine settings` inside one
+ * (src/cli/settings.ts); by a request it changes none (owner-table.ts). Decided from the registry
+ * alone, so a new setting is answered for by its entry: not one the helper may never change (what
+ * accepts prompts by itself, what bounds spending and scheduling, how sessions start, which notices
+ * come in), nor one marked `session: 'never'`, nor one a paired device may not change.
  */
 export const sessionMayChange = (def: SettingDefinition): boolean =>
   def.helper !== 'never' && def.session !== 'never' && !MAC_ONLY_SETTINGS.has(def.key);
@@ -493,8 +493,8 @@ export function macOnlyRoute(method: string, path: string): boolean {
   );
 }
 
-/** Whether a rule answers for a route as registered (the completeness test): its own path or below. */
-function covers([methods, rule]: RouteRule, method: string, path: string): boolean {
+/** Whether a rule answers for a route as registered (here and in owner-table.ts): its own path or below. */
+export function covers([methods, rule]: RouteRule, method: string, path: string): boolean {
   if (!methodMatches(methods, method)) return false;
   if (rule === path) return true;
   return rule !== SHELL && rule.endsWith('/*') && path.startsWith(rule.slice(0, -1));

@@ -1,0 +1,307 @@
+// What a Claude Code session may do by the server's routes, one answer for each (docs/sessions.md,
+// "What a session is refused"). Everything that changes something is the owner's unless a row says
+// otherwise: `owner-only.ts` refuses a session's request to an `owner` route in the row's words,
+// and to a route no row names in general ones. tests/gate.test.ts fails for a route that is no read
+// and has no answer here, so a new one needs a decision:
+//
+//   owner     the owner's, on the page. When in doubt, this.
+//   session   the `vitrine` command calls it for the session that runs it. Most commands write the
+//             store or ask the daemon themselves and need no route.
+//   secret    the route has a proof of its own: a hook's secret, a pairing code, a device's cookie.
+//
+// A read is open unless a row refuses it. A rule is a method and a path as Hono registers it, as in
+// mac-only.ts. A row for the path itself wins over one for an area (`/*`), a longer area over a
+// shorter one. `session` and `secret` rows name one route each, never an area.
+import { covers, type RouteRule } from './mac-only.ts';
+
+const refusal = (what: string, instead: string) =>
+  `A Claude Code session asked for this. Only the owner ${what}: ${instead}.`;
+
+export const NO_SESSION_ASKS = refusal(
+  'asks a session this way, stops it or reads what was asked',
+  'ask them to, with Ask in its menu, or with vitrine session ask in their own terminal',
+);
+export const NO_SESSION_BRANCHES = refusal(
+  'branches a session',
+  'ask them to, with Branch in its menu, or with vitrine session branch in their own terminal',
+);
+export const NO_SESSION_REWINDS = refusal(
+  'takes a session back or opens its Restore files',
+  'ask them to, on the session’s page',
+);
+export const NO_SESSION_CONTROLS = refusal(
+  'changes a running session’s permission mode or model',
+  'ask them to, on the session’s page',
+);
+export const NO_SESSION_DRAFTS = refusal(
+  'reads or changes what they write in a chat before it is sent',
+  'to send that session something, use vitrine session prompt',
+);
+
+export const NO_SESSION_ANSWERS = refusal(
+  'answers a permission prompt, a question or a plan here',
+  'it waits for them in the chat and in To do; what they told you in the chat is recorded with vitrine human "<their words>" --asked --re q1',
+);
+export const NO_SESSION_ACCEPTS = refusal(
+  'switches accepting a session’s prompts by itself',
+  'ask them to, in the session’s menu',
+);
+
+export const NO_SESSION_CHATS = refusal(
+  'writes to the master and the helper, or changes their chats and memory',
+  'what you publish and record is read there as yours; tell them in your own chat, or with vitrine notify',
+);
+export const NO_SESSION_SWITCHES = refusal(
+  'moves a session between a terminal and the Agent SDK',
+  'ask them to, on the session’s page',
+);
+/** These a session does with the command, which records who did it and tells the owner. */
+export const NO_SESSION_SENDS = refusal(
+  'does this here, as themselves',
+  'use vitrine session new, prompt, stop or archive, which say which session did it',
+);
+export const NO_SESSION_ROUTINES = refusal(
+  'adds, accepts, runs or changes a routine',
+  'propose one with vitrine routine propose; they accept it on the Routines page',
+);
+export const NO_SESSION_IMPROVES = refusal(
+  'decides on improvements, applies them or starts their reviewer',
+  'suggest one with vitrine suggest; they decide on the Improvements page',
+);
+export const NO_SESSION_RECORDS = refusal(
+  'writes a session’s records here, signed as themselves',
+  'record it with vitrine card’s commands, which say a session wrote it',
+);
+
+export const NO_SESSION_READS = refusal(
+  'reads their conversations with the master and the helper',
+  'ask them, in your own chat, for what you need to know from there',
+);
+export const NO_SESSION_DELETES = refusal(
+  'deletes a suggestion, or withdraws one here',
+  'they do it on the Improvements page; take your own back with vitrine suggest withdraw',
+);
+
+export const NO_SESSION_SETS = refusal(
+  'changes settings here',
+  'use vitrine settings set, which changes those a session may and names those it may not',
+);
+export const NO_SESSION_REMOTE = refusal(
+  'turns remote access on or off, makes a pairing code or revokes a device',
+  'ask them to, in Settings, Remote access, on this Mac',
+);
+export const NO_SESSION_LOGINS = refusal(
+  'opens or changes the vault, and changes logins and connected apps',
+  'ask them to, on the Vault page or in Settings, Connections; vitrine access says what a session may use',
+);
+export const NO_SESSION_SKILLS = refusal(
+  'changes the skills and plugins of this machine’s sessions',
+  'ask them to, on the Skills page',
+);
+export const NO_SESSION_REMOVES = refusal(
+  'removes something for good',
+  'ask them to, on the page; vitrine session archive and vitrine rm put a session or an item away',
+);
+export const NO_SESSION_MARKS = refusal(
+  'marks, clears or puts back the notifications in their Inbox',
+  'tell them something new with vitrine notify',
+);
+export const NO_SESSION_NOTIFIES = refusal(
+  'sends a notification here',
+  'use vitrine notify, which says which session sent it',
+);
+export const NO_SESSION_QUERIES = refusal(
+  'asks the store here',
+  'use vitrine sql, which reads the same store',
+);
+/** The rest, and a route no row names. */
+export const NO_SESSION_ACTS = refusal(
+  'does this here, on the page',
+  'ask them to, or use the vitrine command where it has one for it (vitrine --help), which records it as yours',
+);
+
+export interface SessionRow {
+  rule: RouteRule;
+  who: 'owner' | 'session' | 'secret';
+  /** What a session is told (`owner`); else why the route is not the owner's alone. */
+  why: string;
+}
+
+const rows =
+  (who: SessionRow['who']) =>
+  (why: string, ...rules: readonly RouteRule[]): SessionRow[] =>
+    rules.map((rule): SessionRow => ({ rule, who, why }));
+const owner = rows('owner');
+const session = rows('session');
+const secret = rows('secret');
+
+const HOSTED = '/api/hosted-sessions';
+const ONE = `${HOSTED}/:id`;
+
+export const SESSION_TABLE: readonly SessionRow[] = [
+  // ---------------------------------------------------- what the command calls, and other proofs
+  ...session(
+    'vitrine vault code, get, run and add: the route finds the session and keeps to its vaults',
+    ['POST', '/api/vault/agent/code'],
+    ['POST', '/api/vault/agent/get'],
+    ['POST', '/api/vault/agent/run'],
+    ['POST', '/api/vault/agent/add'],
+  ),
+  ...session(
+    'vitrine mail folders, list, search, read, code and link: the mailboxes of the session’s vaults',
+    ['POST', '/api/mail/agent/folders'],
+    ['POST', '/api/mail/agent/list'],
+    ['POST', '/api/mail/agent/search'],
+    ['POST', '/api/mail/agent/read'],
+    ['POST', '/api/mail/agent/find'],
+  ),
+  ...session('vitrine mcp: a tool of an app in the session’s scope, checked, capped and recorded', [
+    'POST',
+    '/api/composio/agent/call',
+  ]),
+  ...secret('Claude Code’s hooks, with the hook secret', ['POST', '/api/hooks/:event']),
+  ...secret('a device that pairs, with the code shown on the Mac', ['POST', '/api/remote/pair']),
+  ...secret('a paired device that forgets itself, by its cookie', ['POST', '/api/remote/forget']),
+
+  // ------------------------------------------------------------------------ a session's own page
+  ...owner(
+    NO_SESSION_ASKS,
+    ['POST', `${ONE}/ask`],
+    ['POST', `${ONE}/ask/stop`],
+    ['GET', `${ONE}/asks`],
+  ),
+  ...owner(NO_SESSION_BRANCHES, ['POST', `${ONE}/branch`]),
+  ...owner(NO_SESSION_REWINDS, ['POST', `${ONE}/rewind`], ['POST', `${ONE}/restore-files`]),
+  ...owner(NO_SESSION_CONTROLS, ['POST', `${ONE}/sdk/control`]),
+  ...owner(NO_SESSION_DRAFTS, ['GET', `${ONE}/chat/kept-draft`], ['PUT', `${ONE}/chat/kept-draft`]),
+  // The terminal's unsent text, taken out of its box.
+  ...owner(NO_SESSION_DRAFTS, ['POST', `${ONE}/chat/draft/take`]),
+  // A held request's card, a question on record, Claude Code's own dialog, the master's card.
+  ...owner(
+    NO_SESSION_ANSWERS,
+    ['POST', `${HOSTED}/chat/requests/:request`],
+    ['POST', `${HOSTED}/chat/requests/:request/keep`],
+    ['POST', `${HOSTED}/answers`],
+    ['writes', `${HOSTED}/answers/*`],
+    ['POST', `${HOSTED}/dialogs/:session`],
+    ['POST', '/api/master/cards/:id'],
+  ),
+  ...owner(NO_SESSION_ACCEPTS, ['PUT', `${ONE}/auto-accept`]),
+  ...owner(NO_SESSION_SWITCHES, ['POST', `${ONE}/backing`]),
+  ...owner(
+    NO_SESSION_SENDS,
+    ['POST', HOSTED],
+    ['POST', `${HOSTED}/archive`],
+    ['POST', `${ONE}/stop`],
+    ['POST', `${ONE}/chat/prompt`],
+    ['POST', `${ONE}/chat/stop`],
+    ['POST', `${ONE}/sdk/send`],
+  ),
+  ...owner(NO_SESSION_REMOVES, ['POST', `${HOSTED}/remove-preview`], ['POST', `${HOSTED}/remove`]),
+  ...owner(
+    NO_SESSION_ACTS,
+    // A session's name, place and removal; waking it, by hand or before its time; what runs on.
+    ['PATCH', ONE],
+    ['DELETE', ONE],
+    ['POST', `${ONE}/wake`],
+    ['POST', `${ONE}/open`],
+    ['POST', `${ONE}/keep-awake`],
+    ['POST', `${ONE}/continue`],
+    ['POST', `${ONE}/compact`],
+    ['POST', `${HOSTED}/after-sleep/:id/carry-on`],
+    ['writes', `${HOSTED}/wake-ups/*`],
+    ['writes', `${HOSTED}/self-control/*`],
+    // What waits to be sent with a prompt, and the owner's saved prompts.
+    ['DELETE', `${ONE}/chat/queued/:uuid`],
+    ['POST', `${ONE}/chat/attachments`],
+    ['DELETE', `${ONE}/chat/attachments/:name`],
+    ['writes', `${HOSTED}/chat/saved-prompts`],
+    ['writes', `${HOSTED}/chat/saved-prompts/*`],
+    ['POST', `${HOSTED}/chat/hooks/install`],
+    // The Sessions page's order and groups, up to when each was read, and what New session makes.
+    ['PUT', `${HOSTED}/order`],
+    ['writes', `${HOSTED}/groups`],
+    ['writes', `${HOSTED}/groups/*`],
+    ['POST', `${HOSTED}/read-marks`],
+    ['POST', `${HOSTED}/worktrees`],
+    ['POST', `${HOSTED}/herdr`],
+    ['writes', `${HOSTED}/clones`],
+    ['writes', `${HOSTED}/clones/*`],
+    // The heavy slot, held for the owner or taken from its holder, and what counts as heavy.
+    ['writes', `${HOSTED}/slot/*`],
+    ['PATCH', '/api/slot/config'],
+  ),
+
+  // -------------------------------------------------------- the owner's agents, and what they run
+  ...owner(NO_SESSION_CHATS, ['writes', '/api/master/*'], ['writes', '/api/helper/*']),
+  ...owner(
+    NO_SESSION_READS,
+    ['GET', '/api/master'],
+    ['GET', '/api/master/*'],
+    ['GET', '/api/helper'],
+    ['GET', '/api/helper/*'],
+  ),
+  ...owner(NO_SESSION_ROUTINES, ['writes', '/api/routines'], ['writes', '/api/routines/*']),
+  ...owner(NO_SESSION_IMPROVES, ['writes', '/api/improve/*']),
+  ...owner(NO_SESSION_DELETES, ['writes', '/api/suggestions/*']),
+
+  // ------------------------------------------------------------------------------------ the board
+  ...owner(
+    NO_SESSION_RECORDS,
+    ['POST', '/api/sessions/:id/records'],
+    ['writes', '/api/records/*'],
+    ['writes', '/api/todo/*'],
+  ),
+  ...owner(
+    NO_SESSION_ACTS,
+    // A card's name, icon, place and unread mark; its items and their order.
+    ['writes', '/api/sessions/*'],
+    ['writes', '/api/items/*'],
+    ['writes', '/api/reminders'],
+    ['writes', '/api/reminders/*'],
+    // A project's icon, ticket sources and sections (its CLAUDE.md); a sync; the plan's limits.
+    ['writes', '/api/projects/*'],
+    ['POST', '/api/providers/sync'],
+    ['POST', '/api/usage/limits/forget'],
+  ),
+  ...owner(
+    NO_SESSION_REMOVES,
+    ['DELETE', '/api/trash'],
+    ['DELETE', '/api/trash/:id'],
+    ['DELETE', '/api/work-items/:id'],
+  ),
+  ...owner(NO_SESSION_NOTIFIES, ['POST', '/api/inbox']),
+  ...owner(NO_SESSION_MARKS, ['writes', '/api/inbox/*']),
+  // A read, sent as a POST for its length.
+  ...owner(NO_SESSION_QUERIES, ['POST', '/api/data/query']),
+
+  // -------------------------------------------------------------------- this machine, and Settings
+  ...owner(NO_SESSION_SETS, ['PATCH', '/api/settings'], ['POST', '/api/settings/reset']),
+  ...owner(
+    NO_SESSION_REMOTE,
+    ['POST', '/api/remote/on'],
+    ['POST', '/api/remote/off'],
+    ['POST', '/api/remote/pair-code'],
+    ['POST', '/api/remote/devices/:id/revoke'],
+  ),
+  ...owner(NO_SESSION_LOGINS, ['writes', '/api/vault/*'], ['writes', '/api/connections/*']),
+  ...owner(NO_SESSION_SKILLS, ['writes', '/api/skills/*']),
+];
+
+/** The row that answers for a route as registered, or null: no row does (a gap, or an open read). */
+export function sessionAnswer(method: string, path: string): SessionRow | null {
+  const found = SESSION_TABLE.filter(({ rule }) => covers(rule, method, path));
+  const own = found.find(({ rule }) => rule[1] === path);
+  const [area] = found.sort((a, b) => b.rule[1].length - a.rule[1].length);
+  return own ?? area ?? null;
+}
+
+const READS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+export const isRead = (method: string): boolean => READS.has(method);
+
+/** What a session that asks for a route is told, or null: it may, or the route has its own proof. */
+export function sessionRefusal(method: string, path: string): string | null {
+  const row = sessionAnswer(method, path);
+  if (row) return row.who === 'owner' ? row.why : null;
+  return isRead(method) ? null : NO_SESSION_ACTS;
+}

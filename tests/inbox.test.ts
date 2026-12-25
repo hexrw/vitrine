@@ -41,8 +41,7 @@ import {
   noteResumed,
   noteSchema,
 } from '../src/server/inbox-events.ts';
-import { NO_SESSION_MARKS } from '../src/server/inbox-routes.ts';
-import { noSessionSets } from '../src/server/settings-routes.ts';
+import { NO_SESSION_MARKS, NO_SESSION_SETS } from '../src/server/owner-table.ts';
 import type {
   BoardResponse,
   InboxChangeResponse,
@@ -779,7 +778,7 @@ describe('the API', () => {
     expect(listInbox(db).notifications).toEqual([]);
   });
 
-  test('what a session did by itself: no session clears or mutes it; the owner does, anywhere', async () => {
+  test('a session clears and mutes nothing, what it did by itself least; the owner does, anywhere', async () => {
     const sent = (kind: 'session-sent' | 'auto-accepted') =>
       raiseNotification(db, { kind, title: `A ${kind}` }).id ?? '';
     const asking = (path: string, body: object, headers: Record<string, string> = {}) =>
@@ -803,10 +802,10 @@ describe('the API', () => {
         }
         expect(await mute([kind])).toMatchObject({
           status: 403,
-          body: { error: noSessionSets(['inboxMuted']) },
+          body: { error: NO_SESSION_SETS },
         });
         markRead(db, [id], true, T0, true);
-        expect((await asking('dismiss', { read: true })).body.changed).toBe(0);
+        expect((await asking('dismiss', { read: true })).body.error).toBe(NO_SESSION_MARKS);
         // Vitrine's own agents mark through the core: it leaves the notice alone.
         expect(dismiss(db, [id]).changed).toBe(0);
       } finally {

@@ -209,7 +209,7 @@ None of them can be changed by the helper or the master.
 
 ## Endpoints
 
-Every write here but Off is refused, in words, to a request made below a Claude Code session (`src/server/owner-only.ts`; [sessions.md](sessions.md#what-a-session-is-refused)): the master takes what comes here for the owner's word. A session reaches it only through what the master reads of sessions, which names the session it came from.
+Every write here, Off included, is refused, in words, to a request made below a Claude Code session (`src/server/owner-only.ts`; [sessions.md](sessions.md#what-a-session-is-refused)): the master takes what comes here for the owner's word. A session reaches it only through what the master reads of sessions, which names the session it came from.
 
 `/api/master` (`GET` the state, `GET /stream`, `POST /messages`, `/stop`, `/new`, `/off`, `/on`, `/cards/:id` with what the owner chose: `ticks`, `via`, `answer`, `/actions/:id/undo`, `/messages/:id/undo` (an answer's change lines), `/direct`, `/check-in` (Check in now, Mac-only), and the Memory page's `GET /memory`, `PATCH` and `DELETE /memory/:id`, `POST /memory/forget-project`, `POST /memory` (Add an instruction), `GET /memory/:id/versions`, `POST /memory/:id/restore`; shapes in `src/shared/types.ts`) sits on the terminal bridge, so every request passes the hosted sessions' checks, as the helper's do.
 

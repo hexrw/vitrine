@@ -33,6 +33,7 @@ import {
   type Verdict,
 } from '../src/server/gate.ts';
 import {
+  covers,
   DEVICE_MAY,
   DEVICE_MAY_SETTINGS,
   MAC_ONLY,
@@ -40,6 +41,12 @@ import {
   macOnlyRoute,
   routeAnswer,
 } from '../src/server/mac-only.ts';
+import {
+  isRead,
+  NO_SESSION_READS,
+  SESSION_TABLE,
+  sessionAnswer,
+} from '../src/server/owner-table.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 import { SETTINGS } from '../src/shared/settings-registry.ts';
 import type { KeepAwakeResponse } from '../src/shared/types.ts';
@@ -956,6 +963,31 @@ describe('the server with remote access on (test only)', () => {
     expect(stale).toEqual([]);
   });
 
+  test('every route that is no read is answered for: the owner’s, a session’s, or one with its own proof', () => {
+    // A new route needs a row in src/server/owner-table.ts: `owner` when in doubt.
+    const own = running.routes.filter((r) => r.method !== 'ALL');
+    const gaps = own
+      .filter((r) => !isRead(r.method) && sessionAnswer(r.method, r.path) === null)
+      .map((r) => `${r.method} ${r.path}`);
+    expect(gaps).toEqual([]);
+    // One answer each: no two rows name the same route.
+    const twice = own
+      .filter(
+        (r) =>
+          SESSION_TABLE.filter(({ rule }) => rule[1] === r.path && covers(rule, r.method, r.path))
+            .length > 1,
+      )
+      .map((r) => `${r.method} ${r.path}`);
+    expect(twice).toEqual([]);
+    // Each row names a route that exists, and one a session may use names it alone.
+    const stale = SESSION_TABLE.filter(
+      ({ rule }) => !own.some((r) => covers(rule, r.method, r.path)),
+    );
+    expect(stale).toEqual([]);
+    const wide = SESSION_TABLE.filter(({ who, rule }) => who !== 'owner' && rule[1].endsWith('*'));
+    expect(wide).toEqual([]);
+  });
+
   test('every route meets the gate: without a paired device, only the shell and pairing answer', async () => {
     const open: string[] = [];
     for (const { method, path } of inventory()) {
@@ -1159,6 +1191,68 @@ describe('the server with remote access on (test only)', () => {
     const mine = await fetch(`${base}/api/sessions`);
     expect(mine.status).toBe(200);
   });
+});
+
+/** The real server, every request of which comes from below a Claude Code session. */
+describe('the server asked by a Claude Code session', () => {
+  let running: Running;
+  let base = '';
+
+  beforeAll(() => {
+    running = serve({
+      host: '127.0.0.1',
+      port: 0,
+      findAccount: async () => 'this',
+      findSession: async () => ({
+        sessionId: 'c0ffee00-0000-4000-8000-000000000002',
+        cwd: null,
+        pid: 300,
+      }),
+      helper: {
+        sdk: async () => {
+          throw new Error('no helper runs in this test');
+        },
+        claude: async () => ({ ok: false, why: 'no claude in this test' }),
+      },
+      master: {
+        sdk: async () => {
+          throw new Error('no master runs in this test');
+        },
+        claude: async () => ({ ok: false, why: 'no claude in this test' }),
+      },
+    });
+    base = `http://127.0.0.1:${running.server.port}`;
+  });
+
+  afterAll(async () => {
+    await running?.stop();
+  });
+
+  test('each route that is no read refuses it in the table’s words, but those left to it', async () => {
+    const headers = {
+      'Content-Type': 'application/json',
+      'Sec-Fetch-Site': 'same-origin',
+      'X-Vitrine-Token': terminalToken(),
+    };
+    const wrong: string[] = [];
+    for (const { method, path } of running.routes) {
+      if (method === 'ALL' || isRead(method)) continue;
+      const row = sessionAnswer(method, path);
+      const asked = path.replace(/:\w+(\{[^}]*\})?\??/g, 'x').replace(/\*/g, 'x');
+      const res = await fetch(`${base}${asked}`, { method, headers, body: '{' });
+      const text = await res.text();
+      const right =
+        row?.who === 'owner'
+          ? res.status === 403 && text === JSON.stringify({ error: row.why })
+          : !text.includes('A Claude Code session asked for this. Only the owner');
+      if (!right) wrong.push(`${method} ${path} ${res.status} ${text.slice(0, 80)}`);
+    }
+    expect(wrong).toEqual([]);
+    // It reads the board, and not the owner's conversations.
+    expect((await fetch(`${base}/api/sessions`)).status).toBe(200);
+    const chat = await fetch(`${base}/api/master`, { headers });
+    expect(await chat.json()).toEqual({ error: NO_SESSION_READS });
+  }, 30_000);
 });
 
 describe('the server', () => {

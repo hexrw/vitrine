@@ -102,7 +102,8 @@ export async function agentCallerOf(
   const peer = peerAddressOf(c);
   let found: string | null = null;
   try {
-    found = peer ? ((await findSession(peer))?.sessionId ?? null) : null;
+    const above = peer ? await findSession(peer) : null;
+    found = above === 'gone' ? null : (above?.sessionId ?? null);
   } catch {
     found = null;
   }
