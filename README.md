@@ -150,6 +150,20 @@ Run the install right after the pull: the skills are links into this folder, so 
 
 The session daemon keeps running the build it started with, so the sessions in its terminals go on. The install restarts it by itself only when its protocol changed, and names that restart in its list before it asks. `./install.sh --restart-sessions` restarts it now, to run the new build: every terminal it runs ends, and those sessions come back sleeping and resume when you open or prompt them. `vitrine doctor` says when the daemon runs older code.
 
+### Versions and reporting a problem
+
+`vitrine --version` prints the version and the Bun it was built with, such as `vitrine 0.2.0, built with Bun 1.3.14`. The version number does not change with every update, so add the commit this folder is at:
+
+```bash
+vitrine --version
+git log -1 --format=%h      # in this folder
+vitrine doctor
+```
+
+Send the output of all three to the person who gave you Vitrine, with what you did and what you saw. Read the output of `vitrine doctor` first and take out what is private: it prints folder paths with your user name, the GitHub, GitLab and Jira hosts and accounts you use, and your projects' names.
+
+An update changes the database, and only forwards. Going back to an earlier commit is not supported yet. To keep a copy of the database and the stored files from before an update, run `vitrine backup ~/vitrine-backup.tar` first ([Back up and restore](guide/search-and-data/backup-and-restore.md)).
+
 ### Uninstall and what stays
 
 ```bash
