@@ -313,12 +313,16 @@ test('copying what Claude wrote: a selection clean or as shown, the Copy panel, 
     expect(quote).toMatch(/^Lighthouses have guided .* beloved landmarks\.$/);
 
     // The last reply, from the terminal's key (the page has it once the copy holds it) and from
-    // the bar: its Markdown.
+    // the bar: its Markdown. A reply written just after the page asked for them is asked for at the
+    // next round, 10 s later (ROUND_MS, web/src/lib/change-rounds.ts).
     await expect
-      .poll(async () => {
-        await key('Shift+l');
-        return clipboard();
-      })
+      .poll(
+        async () => {
+          await key('Shift+l');
+          return clipboard();
+        },
+        { timeout: 15_000 },
+      )
       .toBe(reply);
     await expect(note).toContainText('Copied the last reply');
     await page.evaluate(() => navigator.clipboard.writeText(''));
