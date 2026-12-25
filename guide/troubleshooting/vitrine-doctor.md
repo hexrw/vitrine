@@ -14,6 +14,7 @@ vitrine doctor
 
 ## What it checks
 
+- The version, with the commit it was built from: the line to send when you report a problem.
 - The folders and the store, the server, the built web app.
 - Bun, Node, ffmpeg and Playwright (for recordings and screenshots).
 - The session service (the daemon that runs the sessions' terminals): whether it runs, and whether it runs the installed version.

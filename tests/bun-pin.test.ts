@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
+  builtFrom,
   bunLines,
   bunOfVersionLine,
   daemonBunLine,
@@ -105,6 +106,25 @@ describe('the Bun a vitrine was built with', () => {
     // an older vitrine has no --version: its answer names no Bun
     expect(bunOfVersionLine('1')).toBeNull();
     expect(bunOfVersionLine("vitrine: unknown command '--version'")).toBeNull();
+  });
+
+  test('--version names the commit the binary was built from, when it has one', () => {
+    expect(versionLine('1.3.14', true, '1a2b3c4d')).toMatch(
+      /^vitrine \d+\.\d+\.\d+ \(1a2b3c4d\), built with Bun 1\.3\.14$/,
+    );
+    const changed = versionLine('1.3.14', true, '1a2b3c4d+changes');
+    expect(changed).toMatch(/^vitrine \S+ \(1a2b3c4d\+changes\), built with Bun 1\.3\.14$/);
+    // the Bun is still read from the line, as doctor reads the installed binary's
+    expect(bunOfVersionLine(changed)).toBe('1.3.14');
+    // built outside a git checkout, and run from source: the version alone
+    expect(versionLine('1.3.14', true, null)).toMatch(/^vitrine \S+, built with Bun 1\.3\.14$/);
+    expect(builtFrom()).toBeNull();
+    expect(versionLine('1.3.14', false, '1a2b3c4d')).not.toContain('1a2b3c4d');
+  });
+
+  test('the build passes the commit into the binary under the name the code reads', () => {
+    expect(read('scripts/build-bin')).toContain('--define "VITRINE_COMMIT=');
+    expect(read('src/core/bun-version.ts')).toContain('typeof VITRINE_COMMIT');
   });
 
   test('the compiled binary is told from bun itself', () => {

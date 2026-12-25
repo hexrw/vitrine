@@ -8,6 +8,7 @@ import {
   daemonBunLine,
   isCompiled,
   pinnedBun,
+  versionLine,
 } from '../core/bun-version.ts';
 import { classifierModel, classifierOff, claudeBinary } from '../core/classify.ts';
 import { connectedApps } from '../core/composio/apps.ts';
@@ -451,6 +452,7 @@ function issueKeysCommand(input: Input): void {
 }
 
 async function doctor(input: Input): Promise<void> {
+  line('version', versionLine());
   line('root', rootDir());
   line('data dir', homeDir());
   const db = open();

@@ -30,7 +30,7 @@ To see your last 30 days of sessions too, run `vitrine import-history`. On Linux
 
 An open page may say "Vitrine’s server is not answering" for a moment, then goes on. Sessions in Vitrine's terminals keep running, unless the list names a restart of the session daemon. Then they go to sleep, and each one resumes when you open it.
 
-`vitrine --version` prints the version you have. Going back to an earlier one is not supported yet.
+`vitrine --version` prints the version you have and, in brackets, the commit it was built from. Going back to an earlier one is not supported yet.
 
 ## Remove
 
