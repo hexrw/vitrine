@@ -776,6 +776,7 @@ describe('GET /api/usage/limits', () => {
       db,
       hub: new ChangeHub(5),
       webRoot: join(HOME, 'no-web'),
+      findSession: async () => null,
       planLimits: service,
     });
     const first = (await (await app.request('/api/usage/limits')).json()) as PlanLimitsResponse;
@@ -792,7 +793,12 @@ describe('GET /api/usage/limits', () => {
   });
 
   test('without the service: not read', async () => {
-    const app = createApp({ db, hub: new ChangeHub(5), webRoot: join(HOME, 'no-web') });
+    const app = createApp({
+      db,
+      hub: new ChangeHub(5),
+      webRoot: join(HOME, 'no-web'),
+      findSession: async () => null,
+    });
     const body = (await (await app.request('/api/usage/limits')).json()) as PlanLimitsResponse;
     expect(body.reason).toBe('not-read');
   });
@@ -967,6 +973,7 @@ describe('several accounts', () => {
       db,
       hub: new ChangeHub(5),
       webRoot: join(HOME, 'no-web'),
+      findSession: async () => null,
       planLimits: service,
     });
     const forget = (account: unknown, address = '127.0.0.1') =>

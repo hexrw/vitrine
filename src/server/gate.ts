@@ -7,9 +7,10 @@
 //   device    a paired device through the remote proxy, by its id (checks 3 to 8 passed).
 //   unpaired  a remote caller without a paired device: only the app's shell answers it (check 7).
 //   outside   beyond this machine while remote access is off: through a proxy of the install's
-//             own, or a listen address beyond loopback (README, "Running it elsewhere"). The
-//             routes keep their rules from before the gate for it: the board access token opens
-//             the bridge, settings writes and the store; the routes that need this machine refuse.
+//             own, or a listen address beyond loopback (README, "On a server"). Without the
+//             board access token it only reads (outsideRefusal, asked in serve.ts before any
+//             route), and not the bridge or the store; with it the routes keep their rules from
+//             before the gate, and those that need this machine refuse.
 //             Another account of this machine too (src/server/account.ts), let in as local and
 //             then found by its process: asOtherAccount.
 //
@@ -497,6 +498,24 @@ export function boardTokenHeld(req: Request, board: string | undefined): boolean
     req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ??
     null;
   return sameToken(given, board);
+}
+
+/** What a caller from outside is told that asks for more than a read without the board token. */
+export const OUTSIDE_READS =
+  'This page is for the account that runs Vitrine on this computer: anyone else only reads it, unless a proxy in front of it sends the board access token.';
+
+/**
+ * The answer to a request from outside that is no read and carries no board access token; null for
+ * every other. A write reaches the owner's agents as the owner's word and changes what the owner
+ * sees, so it is one rule for every route, asked in serve.ts before any of them, not each route's.
+ */
+export function outsideRefusal(req: Request, board: () => string | undefined): Response | null {
+  if (READS.has(req.method.toUpperCase())) return null;
+  if (verdictOf(req, () => null).kind !== 'outside' || boardTokenHeld(req, board())) return null;
+  return Response.json(
+    { error: OUTSIDE_READS },
+    { status: 403, headers: { 'Cache-Control': 'no-store' } },
+  );
 }
 
 // --------------------------------------------------------------- check 10

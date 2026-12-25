@@ -26,7 +26,7 @@ keywords: [vitrine session, session commands, attach, prompt from terminal, scri
 | `vitrine session archive <id>`, `unarchive <id>` | Archives it or brings it back |
 | `vitrine session sleep`, `vitrine session archive --why "<text>"` | Run by a session on itself, when you tell it to: asleep or archived once its turn has ended (`--cancel`, `--status`) |
 | `vitrine session sleep --status <id>`, `--cancel <id>` | Run by you, outside a session: what that session scheduled for itself, sleep or archive, and taking it back |
-| `vitrine session rm <id>` | Ends it and forgets its record and screen |
+| `vitrine session rm <id>` | Ends it and forgets its record and screen. Yours alone: refused inside a session |
 
 Inside a session Vitrine runs, `$VITRINE_TERMINAL` is that session's own id.
 

@@ -285,7 +285,13 @@ describe('which project a folder belongs to', () => {
 describe('the routes', () => {
   const TOKEN = 'd'.repeat(64);
   const app = () =>
-    createApp({ db, hub: new ChangeHub(1), webRoot: join(ROOT, 'web'), skillToken: () => TOKEN });
+    createApp({
+      db,
+      hub: new ChangeHub(1),
+      webRoot: join(ROOT, 'web'),
+      findSession: async () => null,
+      skillToken: () => TOKEN,
+    });
   const call = async (
     method: string,
     path: string,

@@ -1347,6 +1347,7 @@ describe('the endpoints', () => {
     host: '127.0.0.1',
     socket: join(root, 'no-daemon.sock'),
     boardToken: () => undefined,
+    vaultFindSession: async () => null,
     helper,
   });
   const server = Bun.serve({

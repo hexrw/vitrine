@@ -497,6 +497,33 @@ describe('vitrine hooks', () => {
     expect(JSON.parse(readFileSync(fresh, 'utf8'))).toEqual({});
   });
 
+  test('taken out inside a session: the owner is told, and a store that cannot be opened holds nothing up', async () => {
+    const file = join(cli.home, 'told', 'settings.json');
+    const home = join(cli.home, 'told', 'data');
+    const env = { VITRINE_HOME: home };
+    const out = () => cli.run(['hooks', 'uninstall', '--settings', file], { env });
+    const told = async () =>
+      (
+        await cli.run(['sql', "SELECT title FROM notifications WHERE kind = 'session-sent'"], {
+          env,
+        })
+      ).out;
+    await cli.run(['hooks', 'install', '--settings', file, '--bin', BIN], { env });
+    await cli.run(['settings', 'get', 'advancedMode'], { env });
+    expect(await out()).toMatchObject({ code: 0, err: '' });
+    expect(await told()).toContain('took Vitrine’s hooks out of Claude Code');
+
+    await cli.run(['hooks', 'install', '--settings', file, '--bin', BIN], { env });
+    for (const name of ['vitrine.db-wal', 'vitrine.db-shm'])
+      rmSync(join(home, name), { force: true });
+    writeFileSync(join(home, 'vitrine.db'), 'no database '.repeat(400));
+    const broken = await out();
+    expect(broken.err).toContain('the owner was not told');
+    expect(broken.code).toBe(0);
+    expect(broken.out).toContain('removed (the copy of the settings made at install)');
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({});
+  });
+
   test('a linked settings file is edited where it lives', async () => {
     const dotfiles = join(cli.home, 'dotfiles');
     mkdirSync(dotfiles, { recursive: true });

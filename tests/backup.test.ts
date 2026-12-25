@@ -72,7 +72,7 @@ function idOf(name: string): number {
 beforeAll(async () => {
   db = open();
   hub = new ChangeHub(1);
-  app = createApp({ db, hub, webRoot: join(ROOT, 'web') });
+  app = createApp({ db, hub, webRoot: join(ROOT, 'web'), findSession: async () => null });
   store.ensureSession(db, 'big', { name: 'Big one' });
   store.ensureSession(db, SMALL, { name: 'Small one' });
   ids.log = await store.addItem(db, 'big', {

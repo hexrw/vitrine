@@ -209,10 +209,25 @@ Once, as an admin with sudo (`./deploy system -K` does the first two):
 ```bash
 sudo npx playwright install-deps chromium   # in the Vitrine folder: Chromium's system libraries
 sudo loginctl enable-linger "$USER"         # keep the server up while logged out
-sudo tailscale serve --bg 4747              # the board on the tailnet, over HTTPS
+sudo tailscale serve --bg 4747              # the board on the tailnet, over HTTPS, to read
 ```
 
 The board has no login. Keep it on `127.0.0.1`, the default, and let something that decides who gets in sit in front of it: `tailscale serve` on a tailnet, or a reverse proxy (Caddy, nginx) with authentication. Never set `VITRINE_HOST` to `0.0.0.0` or a LAN address: anyone who can reach it could read the board, which a warning in the server's log and the `listens` line of `vitrine doctor` then say. `VITRINE_URL` is the address printed to agents and opened by you. The server answers only to its own names (`localhost`, `127.0.0.1`, `[::1]`, the host of `VITRINE_URL`) and 421 to any other: a proxy that passes another name through adds it with `VITRINE_ALLOWED_HOSTS=board.example.com ./install.sh` (kept in `config.json` as `allowedHosts`); `vitrine doctor` lists them. Everything is headless; `vitrine open` prints the address when there is no display.
+
+Behind a proxy the board is read-only until the proxy sends the board access token: whoever may write there gives your agents orders in your name. Put a long random value in `data/secrets.env` as `VITRINE_BOARD_TOKEN`, and have the proxy add it, after its own login, to every request it lets in; anyone the proxy lets in then acts as you, terminals included. In Caddy:
+
+```
+board.example.com {
+	basic_auth {
+		me <hash from: caddy hash-password>
+	}
+	reverse_proxy 127.0.0.1:4747 {
+		header_up X-Vitrine-Board-Token "<the token>"
+	}
+}
+```
+
+`tailscale serve` cannot add a header, so by itself it shows the board and changes nothing.
 
 The systemd user unit restarts the server when it fails (`Restart=on-failure`, after 5 s) and gets a `PATH` with the folders `bun`, `node` and `ffmpeg` were found in at install time.
 

@@ -1,6 +1,7 @@
 // The glossary's part for the Settings page: its own words around the settings. Each setting's
 // name, description and choices come from the registry (src/shared/settings-registry.ts), so
 // the command, the API and this page call a setting the same thing. Loaded only with the page.
+import { SETTING_NOT_SAVED } from './glossary';
 
 export const SETTINGS_PAGE = 'Settings';
 
@@ -68,7 +69,7 @@ export const SETTINGS = {
   resetDone: (setting: string) => `${setting}: back to the default`,
   resetAllDone: (group: string) => `${group}: every setting back to its default`,
   saved: (setting: string, value: string) => `${setting}: ${value}`,
-  notSaved: 'Could not save the setting',
+  notSaved: SETTING_NOT_SAVED,
   notValid: (takes: string) => `Not saved: enter ${takes}.`,
   on: 'On',
   off: 'Off',

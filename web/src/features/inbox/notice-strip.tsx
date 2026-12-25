@@ -7,6 +7,7 @@ import { BellRing, X } from 'lucide-react';
 import { useDismiss } from '@/api/inbox';
 import { boardQuery, inboxQuery } from '@/api/queries';
 import { Button } from '@/components/ui/button';
+import { orToast } from '@/features/errors/or-toast';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
 import { INBOX, kindLabel } from '@/lib/glossary-inbox';
@@ -50,7 +51,7 @@ function Notices({ sessionId, className }: { sessionId: string; className?: stri
             aria-label={`${INBOX.dismiss}: ${n.title}`}
             title={INBOX.dismiss}
             disabled={dismiss.isPending}
-            onClick={() => dismiss.mutate([n.id])}
+            onClick={() => orToast(dismiss.mutateAsync([n.id]), INBOX.failed)}
           >
             <X aria-hidden="true" />
           </Button>

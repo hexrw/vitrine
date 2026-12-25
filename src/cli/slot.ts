@@ -23,6 +23,7 @@ import { followSlot } from '../hooks/follow-settings.ts';
 import { installedHooks } from '../hooks/settings.ts';
 import type { SlotHolder, SlotResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
+import { refuseInSession } from './common.ts';
 
 /** How often a waiting `acquire` tries again; tests make it short. */
 const pollMs = () => Number(process.env.VITRINE_SLOT_POLL_MS) || 2000;
@@ -265,9 +266,14 @@ function unkeep(input: Input): void {
   }
 }
 
+/** The slot's settings are the owner's, as its routes are; a session takes and frees its own hold. */
+const ownersSlot = (what: string) =>
+  refuseInSession(`${what} is a setting`, 'Settings, Heavy commands', 'vitrine slot');
+
 /** `vitrine slot count [auto|N]`: how many may hold a slot at once; set it, or show it. */
 async function count(input: Input): Promise<void> {
   const raw = input.str('count');
+  if (raw !== undefined) ownersSlot('the number of heavy slots');
   const slot = new Slot();
   try {
     if (raw !== undefined) {
@@ -302,6 +308,7 @@ async function count(input: Input): Promise<void> {
 }
 
 function toggle(on: boolean): void {
+  ownersSlot('“Coordinate heavy commands”');
   const config = readConfig();
   if (config.enabled !== on) {
     writeConfig({ ...config, enabled: on });

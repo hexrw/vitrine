@@ -47,6 +47,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { phoneNow } from '@/hooks/use-phone';
+import { useSaveSetting } from '@/hooks/use-save-setting';
 import { clockTime, stamp } from '@/lib/format';
 import { INBOX, INBOX_PAGE, kindLabel } from '@/lib/glossary-inbox';
 import { ROW_MENU } from '@/lib/glossary-menus';
@@ -515,6 +516,7 @@ export function InboxPage() {
   const markRead = useMarkRead();
   const dismiss = useDismiss();
   const patchSettings = usePatchSettings();
+  const saveSetting = useSaveSetting();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const menu = useRowMenu<InboxNotification>((a, b) => a.id === b.id);
 
@@ -626,7 +628,7 @@ export function InboxPage() {
               description: INBOX.muteHint,
               action: {
                 label: INBOX.unmute,
-                onClick: () => patchSettings.mutate({ inboxMuted: before }),
+                onClick: () => saveSetting({ inboxMuted: before }),
               },
             }),
         },

@@ -41,11 +41,17 @@ beforeAll(() => {
     `INSERT INTO projects (id, name, created_at, updated_at) VALUES ('prj-shop', 'shop', 1, 1);
      INSERT INTO projects (id, name, created_at, updated_at) VALUES ('prj-mill', 'mill', 1, 1);`,
   );
-  const app = createApp({ db, hub: new ChangeHub(), chat: live });
+  const app = createApp({
+    db,
+    hub: new ChangeHub(),
+    chat: live,
+    findSession: async () => null,
+  });
   const bridge = new TerminalBridge({
     db,
     host: '127.0.0.1',
     boardToken: () => undefined,
+    vaultFindSession: async () => null,
     chat: live,
   });
   server = Bun.serve({

@@ -19,6 +19,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import type { Db } from '../../core/db.ts';
+import { gitRead, gitReadEnv } from '../../core/git.ts';
 import {
   type ApplyKind,
   ApplyRefusal,
@@ -272,10 +273,11 @@ export async function gitTracked(path: string): Promise<boolean> {
     dir = up;
   }
   try {
-    const ran = await runCommand(
-      ['git', '-C', dirname(path), 'ls-files', '--error-unmatch', '--', basename(path)],
-      { timeoutMs: 5000 },
-    );
+    const ran = await runCommand(gitRead(['ls-files', '--error-unmatch', '--', basename(path)]), {
+      cwd: dirname(path),
+      env: gitReadEnv(),
+      timeoutMs: 5000,
+    });
     // 1: not tracked. Anything else (tracked, no git, the deadline) counts as tracked: never written.
     return ran.code !== 1;
   } catch {

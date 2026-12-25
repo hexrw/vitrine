@@ -11,6 +11,7 @@ import {
   TRACE_MS,
   TRACE_REST_MS,
   type TraceParts,
+  walkUp,
 } from '../src/core/vault/caller.ts';
 import { peerAddress } from '../src/server/gate.ts';
 import { rememberPeers } from '../src/server/peers.ts';
@@ -264,7 +265,7 @@ describe('after a trace that ran over', () => {
       (end) => tracer.of(end).account(),
       (account) => account !== 'other',
       () => at.now,
-      (end) => tracer.of(end).cutShort(),
+      (end) => tracer.of(end).cutShort() || tracer.of(end).failed(),
     );
     expect(await remembered(ofRead(peer()))).toBe('unknown');
     expect(ran.list).toBe(1);
@@ -298,5 +299,41 @@ describe('after a trace that ran over', () => {
     expect(await throws.tracer.of(peer()).account()).toBe('unknown');
     expect(ran.list).toBe(2);
     expect([tracer.overAt(), throws.tracer.overAt()]).toEqual([null, null]);
+  });
+});
+
+describe('a trace that failed', () => {
+  const failed = async (parts: TraceParts) => {
+    const trace = tracing({ installed: () => true, ...parts }).tracer.of(peer());
+    const said = await trace.session();
+    return [said, trace.failed(), trace.cutShort()];
+  };
+  const throws = async () => {
+    throw new Error('stopped');
+  };
+
+  test('is told apart from one that found no session, and from a machine without lsof', async () => {
+    expect(await failed({ above: async () => null })).toEqual([null, false, false]);
+    expect(await failed({ list: async () => null })).toEqual([null, true, false]);
+    expect(await failed({ list: throws })).toEqual([null, true, false]);
+    expect(await failed({ above: throws })).toEqual([null, true, false]);
+    expect(await failed({ list: async () => null, installed: () => false })).toEqual([
+      null,
+      false,
+      false,
+    ]);
+    expect(await failed({ list: never, limitMs: 10 })).toEqual([null, false, true]);
+  });
+
+  test('a walk that ends below the top fails; one that reaches it finds no session', async () => {
+    const { signal } = new AbortController();
+    const self = process.pid;
+    const walk = (parentOf: (pid: number) => number | null) =>
+      walkUp(self, signal, parentOf, async (from, parents) => {
+        for (let at: number | null = from; at !== null && at > 1; ) at = await parents(at);
+        return null;
+      });
+    expect(await walk(() => 1)).toBeNull();
+    await expect(walk(() => null)).rejects.toThrow('could not be read');
   });
 });

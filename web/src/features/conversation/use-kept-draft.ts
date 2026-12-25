@@ -17,6 +17,7 @@ import {
   parseDrafts,
 } from '@/lib/chat-draft';
 import { type BoxNow, DraftSync } from '@/lib/draft-sync';
+import { lasts } from '@/lib/words-body';
 
 /** This browser, for telling its own earlier saves from another device's. */
 const BROWSER_KEY = 'vitrine.browser';
@@ -35,7 +36,7 @@ function pageId(): string {
 }
 
 const path = (hostedId: string) => `/${encodeURIComponent(hostedId)}/chat/kept-draft`;
-/** The most a request may carry that outlives its page (browsers allow 64 kB). */
+/** The most bytes a draft saved as its page is left may carry (browsers allow 64 kB in all). */
 const KEEPALIVE_MAX = 60_000;
 
 async function save(
@@ -48,7 +49,7 @@ async function save(
     const { draft } = await hostedApi<KeptDraftResponse>(path(hostedId), {
       method: 'PUT',
       body,
-      keepalive: leaving && body.length < KEEPALIVE_MAX,
+      keepalive: leaving && lasts(body, KEEPALIVE_MAX),
     });
     return draft;
   } catch (error) {

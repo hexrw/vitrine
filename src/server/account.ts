@@ -2,12 +2,13 @@
 // loopback caller in as the owner, and any account of the computer can call from there; the process
 // at the other end of the connection tells them apart (accountBehind, src/core/vault/caller.ts).
 // Another account's request is from then on one from outside (gate.ts): without the board access
-// token it gets no terminal token, terminal, vault, mailbox, SQL page, backup or settings change.
+// token it changes nothing (outsideRefusal, gate.ts) and gets no terminal token, terminal, vault,
+// mailbox, SQL page or backup.
 //
 // It is not refused whole. A reverse proxy or a Tailscale forward the owner set up runs as an account
 // of its own (www-data, root) and may send no proxy header, and what it brings is an outside
-// caller's: the board's pages and the writes that need no token. Another account could put a proxy
-// header on its own requests and be taken for one, so refusing it more would only stop such a proxy.
+// caller's: the board's pages to read. Another account could put a proxy header on its own requests
+// and be taken for one, so refusing it more would only stop such a proxy.
 //
 // What cannot be told is let in as before, so that the owner is never locked out. But a caller that
 // hung up before it was looked at waits for no answer, and its write would still be done: it counts

@@ -223,6 +223,7 @@ describe('pairing through the server, with remote access on (test only)', () => 
       host: '127.0.0.1',
       port: 0,
       remote: { name: NAME, login: LOGIN },
+      findSession: async () => null,
       helper: {
         sdk: async () => {
           throw new Error('no helper runs in this test');
