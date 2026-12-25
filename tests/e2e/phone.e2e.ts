@@ -1925,7 +1925,7 @@ test.describe('the chat’s prompt row at a desk', () => {
     userAgent: undefined,
   });
 
-  test('the six buttons while Claude works; no + and no phone row', async ({ page }) => {
+  test('the same five buttons while Claude works; no + and no phone row', async ({ page }) => {
     test.setTimeout(90_000);
     const s = await api(page);
     const made = await s.start('Desk box');
@@ -1942,9 +1942,10 @@ test.describe('the chat’s prompt row at a desk', () => {
       await input.fill('work 20');
       await input.press('Enter');
       await expect.poll(() => statusOf(page, made.id), { timeout: 15_000 }).toBe('busy');
-      // Interrupt joins them: six.
-      await expect(row.locator(':scope > button')).toHaveCount(6);
+      // Interrupt takes Send's place: still five.
       await expect(row.getByRole('button', { name: 'Interrupt' })).toBeVisible();
+      await expect(row.locator(':scope > button')).toHaveCount(5);
+      await expect(row.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
       await expect(row.locator('[data-attach]')).toBeVisible();
       await expect(row.locator('[data-saved-prompts]')).toBeVisible();
       await expect(row.locator('[data-set-aside]')).toBeVisible();

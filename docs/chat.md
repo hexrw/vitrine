@@ -27,7 +27,7 @@ Every control has a visible label where a person looks for it, and works by mous
 | Opening a call | The call's line: a chevron after its words at rest, turned when open, the pointer on hover; Enter or Space on it |
 | Find in the conversation | The Sessions page: a search button in the session's bar while the chat shows, the session's menus and the palette, `S`; the session page: Find beside Hide; ⌘F or Ctrl+F with the focus in the chat; Esc closes it |
 | Hide the sidebar | The Sessions page: the button at the start of the session's bar, the session's menus and the palette, `L` (`docs/sessions.md`) |
-| Interrupt | Beside the prompt box while Claude works, "Interrupt"; in the session's menus with its state actions, only while Claude works; Esc in the box |
+| Interrupt | In Send's place while Claude works and the box is empty, before Send once something is written (`rightControl`, `lib/phone-box.ts`), so nothing in the row moves as Claude starts; in the session's menus with its state actions, only while Claude works; Esc in the box |
 | A card's choices | Above the prompt box, each a labelled button (Allow once, Always…, Deny… with its reason field, a question's options as rows, Something else, how many are answered beside Send answers, and Skip the question…, the plan's mode, Approve and Keep planning… with its field); the same card in To do and the Activity panel |
 | Accepting prompts by itself | Settings, Permission prompts; "Accept prompts by itself" in the session's menus next to Keep awake, with why it cannot be changed there when the setting decides; the card's countdown with Accept now and Don't accept; a shield on the row and the bar |
 

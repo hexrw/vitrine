@@ -380,10 +380,30 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     // terminal between the next prompt's text and its Enter.
     await views.getByRole('radio', { name: 'Chat' }).click();
     await expect(interrupt).toHaveCount(0, { timeout: 15_000 });
+    // Interrupt takes Send's place: nothing in the row moves as Claude starts. Something written
+    // brings Send back, with Interrupt before it.
+    const speak = chat.getByRole('button', { name: 'Speak', exact: true });
+    const sendButton = chat.getByRole('button', { name: 'Send', exact: true });
+    const idle = { box: await box.boundingBox(), speak: await speak.boundingBox() };
+    const sendAt = await sendButton.boundingBox();
     await box.fill('work 20');
     await box.press('Enter');
     await expect(interrupt).toBeVisible({ timeout: 15_000 });
+    await expect(sendButton).toHaveCount(0);
+    const working = { box: await box.boundingBox(), speak: await speak.boundingBox() };
+    expect([working.box?.x, working.box?.width, working.speak?.x]).toEqual([
+      idle.box?.x,
+      idle.box?.width,
+      idle.speak?.x,
+    ]);
+    expect((await interrupt.boundingBox())?.x).toBe(sendAt?.x);
+    await box.fill('half a thought');
+    await expect(sendButton).toBeEnabled();
+    await expect(interrupt).toHaveCount(1);
+    await box.fill('');
+    await expect(sendButton).toHaveCount(0);
     await interrupt.click();
+    await expect(box).toBeFocused();
     await views.getByRole('radio', { name: 'Terminal' }).click();
     await shows(page, 'Interrupted · What should Claude do instead?');
 

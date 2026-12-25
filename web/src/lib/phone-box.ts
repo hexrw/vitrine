@@ -1,8 +1,8 @@
 // The prompt row on a phone (docs/web.md, "On a phone"; features/conversation/prompt-box.tsx):
 // three controls in one row, each 44 px high: "+" opening a bottom sheet of what sits beside the
 // desk's box, the text box taking the rest of the width, and one button at the right, Send or
-// Interrupt. One state line above the row; placeholders short enough for one line. At a desk none
-// of this applies. Plain data.
+// Interrupt. One state line above the row; placeholders short enough for one line. The desk's row
+// shares the last button's rule. Plain data.
 import type { ChatStrip } from './chat-strips';
 import type { BoxState } from './conversation';
 import { BOX, CHAT, PREPARED, SAVED } from './glossary-chat';
@@ -19,12 +19,18 @@ export interface RowState {
   empty: boolean;
 }
 
-/** The one button at the right of the row: Interrupt while Claude works and the box is empty, else Send. */
+/**
+ * The one button at the right of the row, at a desk too: Interrupt while Claude works and the box is
+ * empty, else Send.
+ */
 export function rightControl(s: RowState): 'send' | 'stop' {
   return s.busy && s.empty ? 'stop' : 'send';
 }
 
-/** Interrupt moves to the state line while Claude works and something is written (Send has the row). */
+/**
+ * Send has the place while something is written: Interrupt moves to the state line on a phone, and
+ * before Send at a desk.
+ */
 export function stopOnLine(s: RowState): boolean {
   return s.busy && !s.empty;
 }

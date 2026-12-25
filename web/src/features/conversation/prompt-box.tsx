@@ -1332,6 +1332,11 @@ export function PromptBox({
   const row = { busy: state === 'busy', empty };
   const stopWord = words?.stop ?? BOX.interrupt;
   const stopHint = words?.stopHint ?? BOX.interruptHint;
+  /** Interrupt at a desk: its button goes as Claude stops, so the text box takes the focus. */
+  const stopHere = () => {
+    onInterrupt();
+    own.current?.focus();
+  };
   const plus = phone
     ? plusEntries(box, {
         empty,
@@ -1581,18 +1586,6 @@ export function PromptBox({
           {sessions && <PickButton label={sessions.words.pick} onPress={pressAt} />}
           {input}
           {voice}
-          {state === 'busy' && (
-            <Button
-              variant="outline"
-              className="h-10 shrink-0 gap-1.5 rounded-xl"
-              title={words?.stopHint ?? BOX.interruptHint}
-              data-chat-interrupt=""
-              onClick={onInterrupt}
-            >
-              <Square aria-hidden="true" className="size-3 fill-current" />
-              <span className="max-sm:sr-only">{words?.stop ?? BOX.interrupt}</span>
-            </Button>
-          )}
           {box.attach && (
             <>
               {fileInput}
@@ -1639,32 +1632,63 @@ export function PromptBox({
               <ListPlus aria-hidden="true" />
             </Button>
           )}
-          {offer.now && (
+          {stopOnLine(row) && (
+            <Button
+              variant="outline"
+              size="icon"
+              className="size-10 shrink-0 rounded-xl"
+              aria-label={stopWord}
+              title={`${stopWord}: ${stopHint}`}
+              data-chat-interrupt=""
+              onClick={stopHere}
+            >
+              <Square aria-hidden="true" className="size-3.5 fill-current" />
+            </Button>
+          )}
+          {offer.now === 'ready' && (
             <Button
               variant="outline"
               className="h-10 shrink-0 gap-1.5 rounded-xl"
               title={`${BOX.sendNowHint} (${mac ? '⌥Enter' : 'Alt+Enter'})`}
               aria-keyshortcuts="Alt+Enter"
               data-send-now=""
-              disabled={offer.now === 'empty' || adding}
+              disabled={adding}
               onClick={sendNow}
             >
               <ChevronsUp aria-hidden="true" />
               {BOX.sendNow}
             </Button>
           )}
-          {/* Send anyway while the cold confirm asks: the same button, the same size. */}
-          <Button
-            ref={box.cold === 'send' ? cold.sendRef : undefined}
-            size="icon"
-            className="size-10 shrink-0 rounded-xl"
-            aria-label={(box.cold === 'send' && cold.send?.label) || BOX.send}
-            title={(box.cold === 'send' && cold.send?.title) || BOX.send}
-            disabled={(!text.trim() && ready.length === 0) || adding || !sendable}
-            onClick={send}
-          >
-            <ArrowUp aria-hidden="true" />
-          </Button>
+          {/* One place, as on a phone: Interrupt while Claude works and nothing is written, so
+              nothing in the row moves as it starts; else Send (Send anyway while the cold confirm
+              asks: the same button, the same size). */}
+          {rightControl(row) === 'stop' ? (
+            <Button
+              size="icon"
+              className="size-10 shrink-0 rounded-xl bg-foreground text-background hover:bg-foreground/90"
+              aria-label={stopWord}
+              title={`${stopWord}: ${stopHint}`}
+              data-chat-interrupt=""
+              // The second click of a double click on Send is no Interrupt.
+              onClick={(event) => {
+                if (event.detail < 2) stopHere();
+              }}
+            >
+              <Square aria-hidden="true" className="size-3.5 fill-current" />
+            </Button>
+          ) : (
+            <Button
+              ref={box.cold === 'send' ? cold.sendRef : undefined}
+              size="icon"
+              className="size-10 shrink-0 rounded-xl"
+              aria-label={(box.cold === 'send' && cold.send?.label) || BOX.send}
+              title={(box.cold === 'send' && cold.send?.title) || BOX.send}
+              disabled={empty || adding || !sendable}
+              onClick={send}
+            >
+              <ArrowUp aria-hidden="true" />
+            </Button>
+          )}
         </div>
       )}
       {extra ? (
