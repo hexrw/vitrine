@@ -85,7 +85,7 @@ const removeCopy = (copy: string) => {
  * refuses a file that already exists, even an empty one made 0600 first; so the umask is narrowed
  * for the statement, which runs synchronously.
  */
-export function vacuumInto(db: Db, copy: string): void {
+export function vacuumInto(db: Pick<Db, 'sqlite'>, copy: string): void {
   const umask = process.umask(0o077);
   try {
     db.sqlite.query('VACUUM INTO ?').run(copy);

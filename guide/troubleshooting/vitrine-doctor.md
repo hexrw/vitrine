@@ -29,6 +29,7 @@ A line with `NOT` in it is something to fix.
 | It says | What to do |
 |---|---|
 | The server is not running | Start Vitrine again: run `./install.sh` in its folder, which restarts it |
+| The store is from a newer Vitrine | An older version was put back over a newer one's data. Update again (`git pull`, then `./install.sh`), or put back the copy of the database the update kept in `data/backups/` |
 | A hook is missing | `vitrine hooks install` |
 | The daemon runs older code than the installed binary | Nothing is broken: it picks up the new code when it next restarts. `./install.sh --restart-sessions` restarts it now, which puts every running session to sleep |
 | ffmpeg or Playwright is missing | Recordings and screenshots need them; `vitrine setup-browser` sets up the browser |

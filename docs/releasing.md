@@ -57,7 +57,7 @@ The daemon keeps the build it was started from, its Bun included, until it is re
 
 ## Backups
 
-The store holds what exists nowhere else (see [data-and-sync.md](data-and-sync.md)), and the new server migrates it on its first start. Before each deploy, copy the database outside the checkout:
+The store holds what exists nowhere else (see [data-and-sync.md](data-and-sync.md)), and the new build migrates it as it first opens it. `install.sh` copies the database into `data/backups/` before it builds when that changes the schema (`vitrine backup --before-update`; the last three copies are kept, named by the schema they have), and stops when the copy fails. Before each deploy, also copy the database outside the checkout:
 
 ```sh
 sqlite3 data/vitrine.db ".backup '<backup folder>/vitrine-before-<what>-<date>.db'"
@@ -83,5 +83,5 @@ Then check the change itself on the install, view-only (`vitrine-live-check` ski
 ## Rolling back
 
 - Code: revert the pull request on `main` and deploy. For an immediate rollback, check out the previous commit in the install's checkout and deploy, then go back to `main` once the revert is merged.
-- Schema: migrations only go forward. A previous build runs on a newer store, because new columns are nullable or have defaults and it ignores what it does not know, so rolling back code needs no database change.
+- Schema: migrations only go forward, and a build refuses a store whose schema is newer than its own (the server does not start, the commands exit 1, and `install.sh` stops before it builds). So rolling back code across a schema change needs the copy `install.sh` made, `data/backups/vitrine-schema-<its schema>-<time>.db`, put back as below. A session daemon that has kept the store open since before the update goes on, because new columns are nullable or have defaults.
 - Data: putting a backup back replaces everything written since. The server and the daemon both hold the store open, so both must stop first, which ends every hosted session; that is the install owner's decision. Stop them with `launchctl bootout gui/$(id -u)/com.vitrine.server` and `launchctl bootout gui/$(id -u)/com.vitrine.sessions` on macOS, or `systemctl --user stop vitrine.service vitrine-sessions.service` on Linux. With both stopped: remove `data/vitrine.db-wal` and `data/vitrine.db-shm`, copy the backup to `data/vitrine.db`, then run `./install.sh` (or `./deploy`), which starts the services that are not running. An archive from `vitrine backup` goes back with `vitrine restore <file> --force`, which keeps the current store in `data/before-restore-<time>/`. An archive holding a vault puts its file back locked (the current `data/vault/` joins the kept store); one without leaves `data/vault/` as it is.

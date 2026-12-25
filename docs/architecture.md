@@ -137,13 +137,14 @@ A new route needs nothing for the gate: it sits in front of the app and the brid
 | `clones/` | Clones in progress, so the next server start cleans up after one that stopped mid-way |
 | `server.log`, `sessions.log` | The server's and the daemon's output under launchd (macOS) |
 | `before-restore-<time>/` | What `vitrine restore --force` replaced |
+| `backups/` | The last three copies of the database `install.sh` made before an update moved its schema on (`src/core/store-copy.ts`; folder 0700, files 0600) |
 | `.backup-<time>-<pid>.db`, `.restore-<time>-<pid>/` | A backup's database snapshot (mode 0600) and a restore's staging, each only while it is made; one left by a process that stopped mid-way goes as the server starts |
 
 ## The store and migrations
 
 `src/core/db.ts` is the one place that knows the store is SQLite: opening it, migrations, transactions. Everything else goes through Drizzle with the tables in `src/core/schema.ts`, so the store could move to Postgres. `search.ts` keeps its own FTS5 database, and `backup.ts` takes snapshots with `VACUUM INTO`.
 
-- Every process opens the store through `open()`, which migrates it first. `MIGRATIONS` is a list; each entry runs once, in order, in its own immediate transaction, and `PRAGMA user_version` records how far a database has got. `SCHEMA_VERSION` is the length of the list.
+- Every process opens the store through `open()`, which migrates it first, and refuses one whose schema is newer than the build's (`StoreTooNewError`). `MIGRATIONS` is a list; each entry runs once, in order, in its own immediate transaction, and `PRAGMA user_version` records how far a database has got. `SCHEMA_VERSION` is the length of the list.
 - An entry is SQL, or a function for data that SQL alone cannot work out (the work model backfill, thumbnail sizes, forgetting projects of temporary folders).
 - Shipped entries are never edited. A change is a new entry at the end, mirrored in `schema.ts`. `tests/model.test.ts` migrates a fresh database and compares every table with `schema.ts`, and upgrades stores of older shapes.
 - `LATER_COLUMNS` holds columns that an early code step already writes with today's schema (step 4's backfill inserts work items and pull requests). `migrate()` adds them before running such a step on an old store, and the later steps add whatever is still missing. A new column that an earlier code step writes goes there too.

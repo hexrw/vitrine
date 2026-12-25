@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { thumbnailSize } from './media.ts';
-import { dbPath, filesDir } from './paths.ts';
+import { copiesDir, dbPath, filesDir } from './paths.ts';
 import { forgetThrowawayProjects } from './projects.ts';
 import * as schema from './schema.ts';
 import { backfillWork } from './work.ts';
@@ -945,17 +945,39 @@ const connect = (sqlite: Database) =>
 
 export type Db = ReturnType<typeof connect>;
 
+/**
+ * A store whose schema a newer Vitrine has moved past this build's. Said in one line by every
+ * command, the server and the installer (store-copy.ts), which then stop.
+ */
+export class StoreTooNewError extends Error {
+  constructor(version: number, path = dbPath()) {
+    super(
+      `the store ${path} is at schema ${version}, from a newer Vitrine; this one knows ` +
+        `${SCHEMA_VERSION}. Update this Vitrine (git pull && ./install.sh), or put back a copy of ` +
+        `the database from ${copiesDir()} (docs/releasing.md, "Rolling back")`,
+    );
+  }
+}
+
+/** Opens the store and migrates it; one newer than this build is refused (StoreTooNewError). */
 export function open(path = dbPath()): Db {
   mkdirSync(filesDir(), { recursive: true });
   const sqlite = new Database(path, { create: true });
-  sqlite.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 15000;');
+  sqlite.exec('PRAGMA busy_timeout = 15000');
+  const version = userVersion(sqlite);
+  if (version > SCHEMA_VERSION) {
+    sqlite.close();
+    throw new StoreTooNewError(version, path);
+  }
+  sqlite.exec('PRAGMA journal_mode = WAL');
   const db = connect(sqlite);
   migrate(db);
   sqlite.exec('PRAGMA foreign_keys = ON');
   return db;
 }
 
-const userVersion = (sqlite: Database) =>
+/** How many migrations a database has run. */
+export const userVersion = (sqlite: Database): number =>
   (sqlite.query('PRAGMA user_version').get() as { user_version: number }).user_version;
 
 function migrate(db: Db) {

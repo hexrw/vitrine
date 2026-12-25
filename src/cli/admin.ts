@@ -46,6 +46,7 @@ import { importHistory, readLive, syncLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { reindex, sessionItems } from '../core/store.ts';
+import { copyBeforeUpdate, copyLine } from '../core/store-copy.ts';
 import { storeDoctor } from '../core/store-doctor.ts';
 import { hostLine, ProviderSync } from '../core/sync.ts';
 import { hello } from '../daemon/client.ts';
@@ -217,6 +218,14 @@ function daemonVersionLines(
 }
 
 async function backupCommand(input: Input): Promise<void> {
+  const dryRun = input.flag('dry-run');
+  if (input.flag('before-update')) {
+    if (input.str('file')) die('backup: --before-update names its copy itself: leave the file out');
+    const made = copyBeforeUpdate({ dryRun });
+    if (made) console.log(copyLine(made));
+    return;
+  }
+  if (dryRun) die('backup: --dry-run goes with --before-update');
   const out = resolve(input.str('file') ?? backupName());
   const m = await writeBackup(open(), homeDir(), out);
   console.log(
@@ -724,6 +733,10 @@ export const ADMIN: CommandSpec[] = [
       'A tar holding manifest.json (versions and counts), a consistent copy of the database ' +
         'and the files it lists. Safe while the server runs. The board offers the same archive ' +
         'as a download (GET /api/backup).',
+      '--before-update is what install.sh runs: when this build would move the database to a ' +
+        'newer schema, it copies the database alone into <data>/backups/ first, keeps the last ' +
+        'three such copies and prints where the new one is. It does nothing otherwise, and stops ' +
+        '(exit status 1) when the copy fails or the database is newer than this build.',
     ],
     args: [
       {
@@ -732,7 +745,23 @@ export const ADMIN: CommandSpec[] = [
         help: 'where to write it (default: vitrine-backup-<host>-<time>.tar here)',
       },
     ],
-    examples: ['vitrine backup', 'vitrine backup ~/Backups/vitrine.tar'],
+    options: [
+      {
+        name: 'before-update',
+        type: 'boolean',
+        help: 'copy the database only, and only when this build would move its schema on',
+      },
+      {
+        name: 'dry-run',
+        type: 'boolean',
+        help: 'with --before-update: say what would be copied, write nothing',
+      },
+    ],
+    examples: [
+      'vitrine backup',
+      'vitrine backup ~/Backups/vitrine.tar',
+      'vitrine backup --before-update --dry-run',
+    ],
     run: backupCommand,
   },
   {

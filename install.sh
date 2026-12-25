@@ -5,7 +5,9 @@
 # Before it writes anything outside this folder, it lists what it is about to write there (an
 # update lists only what changes) and asks "Continue? [y/N]". It asks nothing when nothing there
 # changes; without a terminal to ask on it stops (exit 2) unless given --yes. The build, inside
-# this folder, comes first.
+# this folder, comes first, and before it, when the update moves the database to a newer schema, a
+# copy of the database in data/backups/ (the last three are kept). A copy that fails stops the
+# update before the build and the restart.
 #
 #   ./install.sh                 build when the sources changed since the last build (packages,
 #                                the UI and the vitrine binary), link the command and skills,
@@ -436,13 +438,43 @@ sessions_restart_reason() {
   [ -z "$wanted" ] || [ "$running" = "$wanted" ] || echo "its protocol changed from $running to $wanted"
 }
 
+# keep_store <the vitrine command>: before an update moves the database's schema on, a copy of the
+# database in data/backups/ (src/core/store-copy.ts decides, copies and names it). Before the build,
+# with the new sources: once the new binary is in place, any hook of any session opens the database
+# with it, and so migrates it. A copy that fails, or a database from a newer Vitrine, stops the
+# update here. KEPT is the line about the copy, empty when none was due.
+KEPT=
+KEPT_OUTSIDE=
+keep_store() {
+  [ -f "$DATA/vitrine.db" ] || return 0
+  status=0
+  KEPT=$(cd "$ROOT" && VITRINE_HOME=$DATA VITRINE_ROOT=$ROOT "$@" backup --before-update ${DRY:+--dry-run} 2>&1) || status=$?
+  if [ "$status" -eq 2 ]; then
+    # --no-build with a binary from before this option
+    echo "note: $BINARY is older than this folder, so the database is not copied; ./install.sh without --no-build does" >&2
+    KEPT=
+    return 0
+  elif [ "$status" -ne 0 ]; then
+    if [ -n "$DRY" ]; then
+      echo "note: whether the database is copied first could not be told: ${KEPT#vitrine: }" >&2
+      KEPT=
+      return 0
+    fi
+    echo "install.sh: stopped, and the server was not restarted: ${KEPT#vitrine: }" >&2
+    exit 1
+  fi
+  [ -n "$KEPT" ] || return 0
+  change "$KEPT"
+  case $DATA in "$ROOT"/*) ;; *) KEPT_OUTSIDE=" but the copy of the database" ;; esac
+}
+
 # confirm: goes on when the person says yes, or with --yes. Without a terminal to ask on, stops
 # (exit 2) and says how to go ahead; a "no" stops (exit 1). Nothing outside this folder has been
 # written by then.
 confirm() {
   [ -z "$YES" ] || return 0
   if [ ! -t 0 ]; then
-    echo "install.sh: stopped before changing anything outside $ROOT: there is no terminal to ask on. Run it again with --yes (or VITRINE_INSTALL_YES=1) to go ahead." >&2
+    echo "install.sh: stopped before changing anything outside $ROOT$KEPT_OUTSIDE: there is no terminal to ask on. Run it again with --yes (or VITRINE_INSTALL_YES=1) to go ahead." >&2
     exit 2
   fi
   printf 'Continue? [y/N] '
@@ -451,7 +483,7 @@ confirm() {
   case $answer in
     [yY] | [yY][eE][sS]) ;;
     *)
-      echo "Stopped: nothing changed outside $ROOT."
+      echo "Stopped: nothing changed outside $ROOT$KEPT_OUTSIDE."
       exit 1
       ;;
   esac
@@ -572,9 +604,12 @@ if [ -n "$BUILD" ]; then
       {
         (cd / && "$BUN" install --cwd "$ROOT" --frozen-lockfile)
         (cd / && "$BUN" install --cwd "$ROOT/web" --frozen-lockfile)
-        (cd "$ROOT" && scripts/pinned-bun run build)
       } >&2
+      keep_store "$ROOT/scripts/pinned-bun" "$ROOT/src/cli/main.ts"
+      (cd "$ROOT" && scripts/pinned-bun run build) >&2
       printf '%s\n' "$want" > "$STAMP"
+    else
+      keep_store "$ROOT/scripts/pinned-bun" "$ROOT/src/cli/main.ts"
     fi
     BUILT=1
   fi
@@ -582,6 +617,14 @@ fi
 if [ ! -x "$BINARY" ] && { [ -z "$DRY" ] || [ -z "$BUILT" ]; }; then
   echo "$BINARY is missing: run ./install.sh without --no-build" >&2
   exit 1
+fi
+# Nothing to build: the binary already there may still be newer than the database.
+[ -n "$BUILT" ] || keep_store "$BINARY"
+# A dry run makes no copy, so it must not open the database with a newer binary either.
+BEHIND=
+if [ -n "$DRY" ] && [ -n "$KEPT" ] && [ -x "$BINARY" ] &&
+  [ -n "$(VITRINE_HOME=$DATA "$BINARY" backup --before-update --dry-run 2>/dev/null)" ]; then
+  BEHIND=1
 fi
 [ -f "$ROOT/web/dist/index.html" ] || [ -n "$BUILT" ] ||
   echo "note: the UI is not built (web/dist); the board shows a notice until it is" >&2
@@ -655,7 +698,9 @@ done
 [ -z "$names" ] || echo "plan: skills, linked into $CLAUDE_DIR/skills: $names"
 
 # the block in the global Claude instructions
-if [ -n "$INSTRUCTIONS" ]; then
+if [ -n "$BEHIND" ]; then
+  echo "the Vitrine block and the hooks are not compared here: that reads the settings, which would move the database's schema before its copy is made"
+elif [ -n "$INSTRUCTIONS" ]; then
   block add "Vitrine block in $MEMORY"
 else
   echo "left $MEMORY alone (--no-instructions)"
@@ -664,7 +709,9 @@ fi
 # the hooks in Claude Code's settings: the session's card, the task-type classifier, reminders
 # to record changes made outside version control; the heavy slot's two while "Coordinate heavy
 # commands" is on (vitrine hooks install reads the setting, and takes them out once it is off)
-if [ -n "$HOOKS" ]; then
+if [ -n "$BEHIND" ]; then
+  :
+elif [ -n "$HOOKS" ]; then
   hooks install "Vitrine hooks in $SETTINGS"
 else
   echo "left $SETTINGS alone (--no-hooks)"
@@ -784,6 +831,7 @@ if [ -z "$DRY" ]; then
       echo "This update changes the following outside $ROOT:"
     fi
     printf '%s\n' "$PLANNED" | sed 's/^/  /'
+    [ -z "$KEPT" ] || echo "  already made: $KEPT"
     if [ -n "$FRESH" ]; then
       if [ "$MODEL" = off ]; then
         echo "  the task-type classifier stays off (VITRINE_CLASSIFIER_MODEL=off)"
