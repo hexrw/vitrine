@@ -10,6 +10,8 @@ import {
   endedAnswered,
   endWords,
   goneWords,
+  offeredSuggestions,
+  planModes,
   suggestionWords,
 } from './chat-cards';
 
@@ -110,6 +112,17 @@ describe('words', () => {
         destination: 'session',
       }).label,
     ).toBe('Switch to accept edits');
+  });
+
+  test('a paired device is offered only what leaves the session asking', () => {
+    expect(planModes(false)).toEqual(['auto', 'acceptEdits', 'default']);
+    expect(planModes(true)).toEqual(['default']);
+    const none = { behavior: null, rules: [], directories: [], destination: 'session' };
+    const mode = { ...none, index: 0, type: 'setMode', mode: 'acceptEdits' };
+    const plan = { ...none, index: 1, type: 'setMode', mode: 'plan' };
+    const folder = { ...none, index: 2, type: 'addDirectories', directories: ['/srv'], mode: null };
+    expect(offeredSuggestions([mode, plan, folder], false)).toEqual([mode, plan, folder]);
+    expect(offeredSuggestions([mode, plan, folder], true)).toEqual([plan, folder]);
   });
 
   test('how a request ended', () => {

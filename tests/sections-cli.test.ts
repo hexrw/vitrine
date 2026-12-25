@@ -181,36 +181,27 @@ describe('vitrine section', () => {
     expect(listed.out).toContain('Proofread');
   });
 
-  test('another session’s section cannot be filled or read from inside a session', async () => {
+  test('another session’s section cannot be filled or read from inside a session, nor anything put on its page', async () => {
+    const OTHER = ['--session', 'sect-other-1'];
+    const INSIDE = { CLAUDE_CODE_SESSION_ID: 'sect-caller-1' };
     store.ensureSession(db, 'sect-other-1', { cwd: SHOP });
-    const fill = await inShop(['section', 'QA report', '--session', 'sect-other-1', '--na', 'x']);
-    expect(fill.code).toBe(2);
-    expect(fill.err).toContain(
-      "a session reads and fills only its own project sections (not session sect-other-1's)",
-    );
-    const read = await inShop(['section', '--session', 'sect-other-1']);
-    expect(read.code).toBe(2);
     const file = join(cli.home, 'note.txt');
     writeFileSync(file, 'x');
-    const item = await inShop(['add', file, '--session', 'sect-other-1', '--section', 'QA report']);
-    expect(item.code).toBe(2);
-    expect(item.err).toContain(
-      'that is a project section of session sect-other-1; a session fills only its own',
-    );
-    // A free heading in another session is still fine, as before.
-    expect(
-      (await inShop(['add', file, '--session', 'sect-other-1', '--section', 'Before'])).code,
-    ).toBe(0);
+    const refused = async (...args: string[]) => {
+      const r = await inShop([...args, ...OTHER], INSIDE);
+      expect([args[0], r.code]).toEqual([args[0], 2]);
+      expect(r.err).toContain('about that session alone, not session sect-other-1');
+    };
+    await refused('section', 'QA report', '--na', 'x');
+    await refused('section');
+    await refused('add', file, '--section', 'QA report');
+    await refused('add', file, '--section', 'Before');
+    expect(store.sessionItems(db, 'sect-other-1')).toEqual([]);
+    // Its own item cannot be moved into a section by another session either.
+    await inShop(['add', file, '--section', 'Before', ...OTHER]);
     const id = store.sessionItems(db, 'sect-other-1')[0]?.id;
-    const moved = await inShop([
-      'edit',
-      String(id),
-      '--session',
-      'sect-other-1',
-      '--section',
-      'QA report',
-    ]);
-    expect(moved.code).toBe(2);
+    expect(id).toBeDefined();
+    await refused('edit', String(id), '--section', 'QA report');
     // The owner, outside any session, may.
     const owner = await cli.run(
       ['section', 'QA report', '--session', 'sect-other-1', '--na', 'Docs only'],

@@ -184,7 +184,9 @@ export function masterRoutes(
         400,
       );
     }
-    return answer(c, () => master.press(c.req.param('id'), input.dismiss === true, choice));
+    return answer(c, () =>
+      master.press(c.req.param('id'), input.dismiss === true, choice, callerOf(c)),
+    );
   });
 
   app.post(`${MASTER_PREFIX}/actions/:id/undo`, (c) =>

@@ -14,22 +14,11 @@ import { ensureSession } from '../core/store.ts';
 import { INBOX_SEVERITIES, SENT_KINDS } from '../shared/inbox-kinds.ts';
 import type { InboxSeverity } from '../shared/types.ts';
 import { CliError, type CommandSpec, type Input } from './args.ts';
-import { textOrStdin } from './common.ts';
-
-/** The session it runs in, when it runs in one. */
-function sessionOf(input: Input): string | null {
-  const sid =
-    input.str('session') || process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
-  if (!sid) return null;
-  if (!/^[\w.-]+$/.test(sid) || /^\.+$/.test(sid)) {
-    throw new CliError(`not a usable session id: ${JSON.stringify(sid)}`, 2);
-  }
-  return sid;
-}
+import { namedSession, textOrStdin } from './common.ts';
 
 async function notify(input: Input): Promise<void> {
   const title = input.str('title') ?? '';
-  const sid = sessionOf(input);
+  const sid = namedSession(input);
   const db = open();
   try {
     if (sid) ensureSession(db, sid, { cwd: process.cwd() });

@@ -1,0 +1,201 @@
+// What only the owner does with a session, whoever holds the terminal token (docs/sessions.md,
+// "What a session is refused"): Ask and what was asked, Branch, Rewind to here, Restore files, a
+// running session's permission mode and model, the owner's unsent text, and the answers to what
+// sessions ask: a permission prompt, a question, a plan, and accepting prompts by themselves. And
+// all that is written to the master and the helper, who take it for the owner's word, to routines
+// and the improvements' reviewer, and a session's records, which these routes sign as the owner.
+// The command refuses these inside a session by its environment, or does them recorded as that
+// session's (a prompt, a stop, an archive, a new session); a command there can fetch the token and
+// call the routes instead, so the routes trace the caller to its process, as remote access's do
+// (remote/own-page.ts).
+//
+// It closes Vitrine's own door to an agent led astray by what it read. It is no wall: a process
+// that left its session passes, and so does whatever cannot be told, so that the owner is never
+// locked out. A paired device is no process here and meets its own rules (mac-only.ts). Claude
+// Code's hooks come by routes of their own, with the hook secret (chat-routes.ts); the helper and
+// the master act inside this server, by no route.
+import type { Context, Hono } from 'hono';
+import { type FindSession, type PeerAddress, sessionByProcess } from '../core/vault/caller.ts';
+import { ANSWERS_PATH, DIALOGS_PATH } from './answer-routes.ts';
+import { KEPT_DRAFT_PATH } from './follow-routes.ts';
+import { callerOf } from './gate.ts';
+import { HELPER_PREFIX } from './helper/routes.ts';
+import { IMPROVE_PREFIX } from './improve/routes.ts';
+import { MASTER_PREFIX } from './master/routes.ts';
+import { madeBySession } from './remote/own-page.ts';
+import { ROUTINES_PREFIX } from './routine-routes.ts';
+
+const HOSTED = '/api/hosted-sessions/:id';
+const REQUESTS = '/api/hosted-sessions/chat/requests/:request';
+
+const refusal = (what: string, instead: string) =>
+  `A Claude Code session asked for this. Only the owner ${what}: ${instead}.`;
+
+export const NO_SESSION_ASKS = refusal(
+  'asks a session this way, stops it or reads what was asked',
+  'ask them to, with Ask in its menu, or with vitrine session ask in their own terminal',
+);
+export const NO_SESSION_BRANCHES = refusal(
+  'branches a session',
+  'ask them to, with Branch in its menu, or with vitrine session branch in their own terminal',
+);
+export const NO_SESSION_REWINDS = refusal(
+  'takes a session back or opens its Restore files',
+  'ask them to, on the session’s page',
+);
+export const NO_SESSION_CONTROLS = refusal(
+  'changes a running session’s permission mode or model',
+  'ask them to, on the session’s page',
+);
+export const NO_SESSION_DRAFTS = refusal(
+  'reads or changes what they write in a chat before it is sent',
+  'to send that session something, use vitrine session prompt',
+);
+
+export const NO_SESSION_ANSWERS = refusal(
+  'answers a permission prompt, a question or a plan here',
+  'it waits for them in the chat and in To do; what they told you in the chat is recorded with vitrine human "<their words>" --asked --re q1',
+);
+export const NO_SESSION_ACCEPTS = refusal(
+  'switches accepting a session’s prompts by itself',
+  'ask them to, in the session’s menu',
+);
+
+export const NO_SESSION_CHATS = refusal(
+  'writes to the master and the helper, or changes their chats and memory',
+  'what you publish and record is read there as yours; tell them in your own chat, or with vitrine notify',
+);
+export const NO_SESSION_SWITCHES = refusal(
+  'moves a session between a terminal and the Agent SDK',
+  'ask them to, on the session’s page',
+);
+/** These a session does with the command, which records who did it and tells the owner. */
+export const NO_SESSION_SENDS = refusal(
+  'does this here, as themselves',
+  'use vitrine session new, prompt, stop or archive, which say which session did it',
+);
+export const NO_SESSION_ROUTINES = refusal(
+  'adds, accepts, runs or changes a routine',
+  'propose one with vitrine routine propose; they accept it on the Routines page',
+);
+export const NO_SESSION_IMPROVES = refusal(
+  'decides on improvements, applies them or starts their reviewer',
+  'suggest one with vitrine suggest; they decide on the Improvements page',
+);
+export const NO_SESSION_RECORDS = refusal(
+  'writes a session’s records here, signed as themselves',
+  'record it with vitrine card’s commands, which say a session wrote it',
+);
+
+/**
+ * The master's stop switch, Off: a session may press it, as `vitrine master off` lets it. It only
+ * holds the master back, and On is refused.
+ */
+export const MASTER_OFF = `${MASTER_PREFIX}/off`;
+
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+/** The routes, and what a session is told. */
+export const OWNER_DOES: readonly (readonly [Method, string, string])[] = [
+  ['POST', `${HOSTED}/ask`, NO_SESSION_ASKS],
+  ['POST', `${HOSTED}/ask/stop`, NO_SESSION_ASKS],
+  ['GET', `${HOSTED}/asks`, NO_SESSION_ASKS],
+  ['POST', `${HOSTED}/branch`, NO_SESSION_BRANCHES],
+  ['POST', `${HOSTED}/rewind`, NO_SESSION_REWINDS],
+  ['POST', `${HOSTED}/restore-files`, NO_SESSION_REWINDS],
+  ['POST', `${HOSTED}/sdk/control`, NO_SESSION_CONTROLS],
+  ['GET', KEPT_DRAFT_PATH, NO_SESSION_DRAFTS],
+  ['PUT', KEPT_DRAFT_PATH, NO_SESSION_DRAFTS],
+  // A held request's card, a question on record, Claude Code's own dialog, the master's card.
+  ['POST', REQUESTS, NO_SESSION_ANSWERS],
+  ['POST', ANSWERS_PATH, NO_SESSION_ANSWERS],
+  ['PATCH', `${ANSWERS_PATH}/:question`, NO_SESSION_ANSWERS],
+  ['POST', `${ANSWERS_PATH}/:question/send`, NO_SESSION_ANSWERS],
+  ['DELETE', `${ANSWERS_PATH}/:question`, NO_SESSION_ANSWERS],
+  ['POST', `${DIALOGS_PATH}/:session`, NO_SESSION_ANSWERS],
+  ['POST', `${MASTER_PREFIX}/cards/:id`, NO_SESSION_ANSWERS],
+  ['PUT', `${HOSTED}/auto-accept`, NO_SESSION_ACCEPTS],
+  ['POST', `${HOSTED}/backing`, NO_SESSION_SWITCHES],
+  ['POST', '/api/hosted-sessions', NO_SESSION_SENDS],
+  ['POST', '/api/hosted-sessions/archive', NO_SESSION_SENDS],
+  ['POST', `${HOSTED}/stop`, NO_SESSION_SENDS],
+  ['POST', `${HOSTED}/chat/prompt`, NO_SESSION_SENDS],
+  ['POST', `${HOSTED}/sdk/send`, NO_SESSION_SENDS],
+];
+
+/** The same in the app behind the bridge (app.ts): what is written on a session's card. */
+export const OWNER_RECORDS: typeof OWNER_DOES = [
+  ['POST', '/api/sessions/:id/records', NO_SESSION_RECORDS],
+  ['PATCH', '/api/records/:id', NO_SESSION_RECORDS],
+  ['POST', '/api/records/:id/close', NO_SESSION_RECORDS],
+  ['POST', '/api/todo/close', NO_SESSION_RECORDS],
+  ['POST', '/api/todo/close-older', NO_SESSION_RECORDS],
+];
+
+/** Areas of which every write is refused, one added later too. */
+const OWNER_AREAS: readonly (readonly [prefix: string, why: string])[] = [
+  [MASTER_PREFIX, NO_SESSION_CHATS],
+  [HELPER_PREFIX, NO_SESSION_CHATS],
+  [ROUTINES_PREFIX, NO_SESSION_ROUTINES],
+  [IMPROVE_PREFIX, NO_SESSION_IMPROVES],
+];
+
+/**
+ * How long a connection that was no session's is not traced again: the page saves a draft, or
+ * reads a running ask, each second over one connection, and each trace starts lsof and ps.
+ */
+export const KNOWN_MS = 60_000;
+const KNOWN_MAX = 200;
+
+/** `find`, not asked again for a while about a connection it found no session behind. */
+export function rememberOwners(find: FindSession, now: () => number = Date.now): FindSession {
+  const known = new Map<string, number>();
+  return async (peer: PeerAddress) => {
+    const key = `${peer.address} ${peer.port}`;
+    const at = known.get(key);
+    if (at !== undefined && now() - at < KNOWN_MS) return null;
+    const found = await find(peer);
+    known.delete(key);
+    if (!found) {
+      known.set(key, now());
+      // The oldest is first: a Map keeps the order its keys were set in.
+      const oldest = known.keys().next();
+      if (known.size > KNOWN_MAX && !oldest.done) known.delete(oldest.value);
+    }
+    return found;
+  };
+}
+
+const READS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+type BySession = (c: Context) => Promise<boolean>;
+const tracer = (findSession: FindSession): BySession => {
+  const find = rememberOwners(findSession);
+  return async (c) => callerOf(c).kind !== 'device' && (await madeBySession(c, find));
+};
+
+function refuse(app: Hono, routes: typeof OWNER_DOES, bySession: BySession): void {
+  for (const [method, path, why] of routes) {
+    app.on(method, path, async (c, next) => {
+      if (await bySession(c)) return c.json({ error: why }, 403);
+      await next();
+    });
+  }
+}
+
+/** Put before the routes themselves: a session's request ends here, in words. */
+export function ownerOnlyRoutes(app: Hono, findSession: FindSession = sessionByProcess): void {
+  const bySession = tracer(findSession);
+  refuse(app, OWNER_DOES, bySession);
+  for (const [prefix, why] of OWNER_AREAS) {
+    app.use(`${prefix}/*`, async (c, next) => {
+      const open = READS.has(c.req.method) || c.req.path === MASTER_OFF;
+      if (!open && (await bySession(c))) return c.json({ error: why }, 403);
+      await next();
+    });
+  }
+}
+
+/** The same for OWNER_RECORDS, before their routes. */
+export function ownerRecordRoutes(app: Hono, findSession: FindSession = sessionByProcess): void {
+  refuse(app, OWNER_RECORDS, tracer(findSession));
+}

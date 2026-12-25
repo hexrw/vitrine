@@ -77,6 +77,17 @@ describe('the sends in the Activity', () => {
     ]);
   });
 
+  test('a session that stopped it, and one that archived it', () => {
+    const entries = sentEntries([
+      sent('b', 2, { via: 'archive' }),
+      sent('a', 1, { via: 'stop', from: nobody }),
+    ]);
+    expect(entries.map((e) => [e.title, e.detail, e.sender])).toEqual([
+      ['“Fix the cart” archived it', 'by a command', 's-cart'],
+      ['Another session stopped it', 'by a command', null],
+    ]);
+  });
+
   test('an older server sends none', () => {
     expect(sentEntries(undefined)).toEqual([]);
   });

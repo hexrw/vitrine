@@ -36,8 +36,9 @@ const quoted = (word: string) => `'${word.replaceAll("'", `'"'"'`)}'`;
 
 /**
  * The settings the copy is started with. The guard fails closed: a hook that cannot run, breaks or
- * takes too long refuses the call (exit 2; `onFailure` for the timeout), and hooks turned off in
- * the user's or the project's settings are on for it.
+ * takes too long refuses the call (exit 2; `onFailure` for the timeout). `disableAllHooks` is said
+ * so that the guard runs whatever else is set; where the owner turned hooks off nothing is asked
+ * (hooksOffIn, src/core/hooks-off.ts), as this would turn all of theirs on.
  */
 export function guardSettings(self: readonly string[]): string {
   return JSON.stringify({

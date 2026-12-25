@@ -104,20 +104,39 @@ export function preToolSees(text: string, tool: string): boolean {
 export const askHooked = (text: string): boolean => preToolSees(text, ASK_TOOL);
 
 /**
+ * The vault's rules: installed only while the `vault` setting is on (docs/vault.md). One per
+ * subcommand that starts nothing: a rule matches whatever follows it, so one for all of
+ * `vitrine vault` also let `vitrine vault run -- <any command>` run with no prompt. `run` has no
+ * rule: Claude Code asks for it as for any command.
+ */
+export const VAULT_RULES: readonly string[] = ['code', 'find', 'list', 'get', 'add'].map(
+  (sub) => `Bash(vitrine vault ${sub} *)`,
+);
+
+/**
+ * Rules an earlier Vitrine wrote and none writes now: an install and a switch of a setting that
+ * has a rule (ruleEdit) take them out, and so does an uninstall.
+ */
+export const RETIRED_RULES: readonly string[] = ['Bash(vitrine vault *)'];
+
+/**
  * Rules Vitrine adds to `permissions.allow`: `vitrine compact` carries the handoff and schedules
  * the compaction, `vitrine wake` sets a wake-up, `vitrine session sleep` and
  * `vitrine session archive --why` end the session that runs them once its turn has ended (never
  * another one: neither form takes one), `vitrine remind` sets a reminder for the owner,
  * `vitrine routine` proposes a routine (it runs nothing until the owner accepts it on the Routines
  * page; inside a session the command only lists, shows and proposes), `vitrine suggest` files
- * an improvement, `vitrine vault` uses a login or a 2FA code the owner keeps in the vault (each
- * use recorded), `vitrine mail` reads a code, a link or a mail from a mailbox the owner added
- * (read-only, each read recorded) and `vitrine access` looks for what a session lacks before it
- * says so: things a session must be able to do by itself (Claude Code asks before any unlisted
- * command in Manual and accept-edits mode). The question tool's rule is here for the same reason:
- * a session's question for the owner must not wait behind a permission prompt first. Every rule
- * an install may write; the vault's only while the vault is on, the mailboxes' only while reading
- * them is on (allowRules).
+ * an improvement, `vitrine vault` finds, reads or stores a login the owner keeps in the vault
+ * (each use recorded; not `vault run`: VAULT_RULES), `vitrine mail` reads a code, a link or a mail
+ * from a mailbox the owner added (read-only, each read recorded) and `vitrine access` looks for
+ * what a session lacks before it says so: things a session must be able to do by itself (Claude
+ * Code asks before any unlisted command in Manual and accept-edits mode). The question tool's rule
+ * is here for the same reason:
+ * a session's question for the owner must not wait behind a permission prompt first. A rule
+ * matches any arguments, so before one goes in here: can they make the command run another one,
+ * read or write a file of the caller's choosing, or act on another session? Every rule an install
+ * may write; the vault's only while the vault is on, the mailboxes' only while reading them is on
+ * (allowRules).
  */
 export const ALLOW_RULES: readonly string[] = [
   'Bash(vitrine compact *)',
@@ -130,14 +149,11 @@ export const ALLOW_RULES: readonly string[] = [
   'Bash(vitrine routine *)',
   'mcp__vitrine__ask_owner',
   'Bash(vitrine suggest *)',
-  'Bash(vitrine vault *)',
+  ...VAULT_RULES,
   'Bash(vitrine access *)',
   'Bash(vitrine mail *)',
   'mcp__vitrine__app_read_*',
 ];
-
-/** The vault's rule: installed only while the `vault` setting is on (docs/vault.md). */
-export const VAULT_RULE = 'Bash(vitrine vault *)';
 
 /** The mailboxes' rule: installed only while the `mailboxes` setting is on (docs/mail.md). */
 export const MAIL_RULE = 'Bash(vitrine mail *)';
@@ -158,7 +174,7 @@ export const COMPOSIO_RULE = 'mcp__vitrine__app_read_*';
 export function allowRules({ vault = false, mail = false, composio = false } = {}): string[] {
   return ALLOW_RULES.filter(
     (rule) =>
-      (vault || rule !== VAULT_RULE) &&
+      (vault || !VAULT_RULES.includes(rule)) &&
       (mail || rule !== MAIL_RULE) &&
       (composio || rule !== COMPOSIO_RULE),
   );
@@ -383,8 +399,8 @@ function addRules(
   return out;
 }
 
-/** Removes the allow rules (Vitrine's), and the list and object they leave empty. */
-function removeRules(text: string, rules: readonly string[] = ALLOW_RULES): string {
+/** Removes the allow rules given (Vitrine's), and the list and object they leave empty. */
+function removeRules(text: string, rules: readonly string[]): string {
   let out = text;
   for (const rule of rules) {
     for (;;) {
@@ -407,7 +423,7 @@ function removeRules(text: string, rules: readonly string[] = ALLOW_RULES): stri
  * the heavy slot's hooks too; without it they are taken out. `ask`: PreToolUse sees
  * AskUserQuestion (hookSpecs). Vitrine's allow rules go in too; `vault`: the vault's with them,
  * without it it is taken out; `mail`: the mailboxes' the same; `composio`: the relayed reading
- * tools' the same (allowRules).
+ * tools' the same (allowRules). The rules an earlier Vitrine wrote go (RETIRED_RULES).
  */
 export function installHooks(
   text: string,
@@ -436,28 +452,30 @@ export function installHooks(
     } else out = insertAt(out, ['hooks', spec.event], null, want, format);
   }
   out = addRules(out, format, allowRules({ vault, mail, composio }));
-  const off = [
-    ...(vault ? [] : [VAULT_RULE]),
+  return removeRules(out, [
+    ...RETIRED_RULES,
+    ...(vault ? [] : VAULT_RULES),
     ...(mail ? [] : [MAIL_RULE]),
     ...(composio ? [] : [COMPOSIO_RULE]),
-  ];
-  return off.length > 0 ? removeRules(out, off) : out;
+  ]);
 }
 
 /**
- * The edit a switch of a setting makes in settings.json: its rule (VAULT_RULE for `vault`,
- * MAIL_RULE for `mailboxes`) in while it is on, out while it is off. Only where Vitrine's hooks are
- * installed: a file the install left alone (--no-hooks) stays as it is.
+ * The edit a switch of a setting makes in settings.json: its rules (VAULT_RULES for `vault`,
+ * MAIL_RULE for `mailboxes`) in while it is on, out while it is off, and those an earlier Vitrine
+ * wrote out either way (RETIRED_RULES). Only where Vitrine's hooks are installed: a file the
+ * install left alone (--no-hooks) stays as it is.
  */
-export function ruleEdit(rule: string, on: boolean): (text: string) => string {
+export function ruleEdit(rules: readonly string[], on: boolean): (text: string) => string {
   return (text) => {
     if (installedHooks(text).length === 0) return text;
-    return on ? addRules(text, formatOf(text), [rule]) : removeRules(text, [rule]);
+    const out = on ? addRules(text, formatOf(text), rules) : text;
+    return removeRules(out, on ? RETIRED_RULES : [...RETIRED_RULES, ...rules]);
   };
 }
 
-/** The edit a switch of the vault setting makes in settings.json (ruleEdit with VAULT_RULE). */
-export const vaultRuleEdit = (on: boolean): ((text: string) => string) => ruleEdit(VAULT_RULE, on);
+/** The edit a switch of the vault setting makes in settings.json (ruleEdit with VAULT_RULES). */
+export const vaultRuleEdit = (on: boolean): ((text: string) => string) => ruleEdit(VAULT_RULES, on);
 
 /** settings.json text without Vitrine's hooks and rules; the same text when there were none. */
 export function uninstallHooks(text: string): string {
@@ -469,7 +487,7 @@ export function uninstallHooks(text: string): string {
   if (out !== text && isObject(left) && Object.keys(left).length === 0) {
     out = removeAt(out, ['hooks']);
   }
-  return removeRules(out);
+  return removeRules(out, [...ALLOW_RULES, ...RETIRED_RULES]);
 }
 
 /** Which of Vitrine's hooks the settings hold, by event (the heavy slot's included). */
@@ -481,11 +499,11 @@ export function installedHooks(text: string): string[] {
     .map((spec) => spec.event);
 }
 
-/** Which of Vitrine's allow rules the settings hold. */
-export function installedRules(text: string): string[] {
+/** Which of Vitrine's allow rules (`among`: those an install writes) the settings hold. */
+export function installedRules(text: string, among: readonly string[] = ALLOW_RULES): string[] {
   if (text.trim() === '') return [];
   const allow = allowList(read(text)) ?? [];
-  return ALLOW_RULES.filter((rule) => allow.includes(rule));
+  return among.filter((rule) => allow.includes(rule));
 }
 
 export interface WriteResult {

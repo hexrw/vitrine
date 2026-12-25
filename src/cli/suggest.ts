@@ -43,19 +43,9 @@ import {
 } from '../core/suggestions.ts';
 import { SUGGESTION_ORIGINS, SUGGESTION_TARGETS, type SuggestionOrigin } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
+import { namedSession } from './common.ts';
 
 export const EXIT_REFUSED = 2;
-
-/** The Claude session that runs the command, when it runs in one; null for the owner. */
-function sessionOf(input: Input): string | null {
-  const sid =
-    input.str('session') || process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
-  if (!sid) return null;
-  if (!/^[\w.-]+$/.test(sid) || /^\.+$/.test(sid)) {
-    die(`not a usable session id: ${JSON.stringify(sid)} (letters, digits, - _ and . only)`, 1);
-  }
-  return sid;
-}
 
 /** The words of a suggestion as given, from the command line or a batch manifest. */
 export interface SuggestionWords {
@@ -183,7 +173,7 @@ function wordsOf(input: Input, text: string): SuggestionWords {
 }
 
 function file(input: Input, text: string): void {
-  const sid = sessionOf(input);
+  const sid = namedSession(input);
   const words = readWords(wordsOf(input, text));
   if ('error' in words) die(words.error, 1);
   const db = open();
@@ -207,7 +197,7 @@ const clip = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
 
 function list(input: Input): void {
-  const sid = sessionOf(input);
+  const sid = namedSession(input, 'suggest list');
   const db = open();
   try {
     const mine = sid && !input.flag('all');
@@ -248,7 +238,7 @@ function chosen(db: Db, sid: string | null, ref: string): string {
 }
 
 function edit(input: Input, ref: string, text: string | undefined): void {
-  const sid = sessionOf(input);
+  const sid = namedSession(input);
   const change: SuggestionEdit = {};
   if (text !== undefined) change.text = text;
   const what = input.str('what');
@@ -292,7 +282,7 @@ function edit(input: Input, ref: string, text: string | undefined): void {
 }
 
 function withdraw(input: Input, ref: string): void {
-  const sid = sessionOf(input);
+  const sid = namedSession(input);
   const db = open();
   try {
     const id = chosen(db, sid, ref);

@@ -22,11 +22,13 @@ import { open } from '../src/core/db.ts';
 import { createHosted, deleteHosted, updateHosted } from '../src/core/hosted.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
 import { setSettings } from '../src/core/settings.ts';
+import type { ProcessSession } from '../src/core/vault/caller.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { HOOK_HEADER, hookSecret } from '../src/hooks/chat-hooks.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { takeDraft } from '../src/server/chat-routes.ts';
+import { NO_SESSION_ANSWERS } from '../src/server/owner-only.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import type {
   ChatAttachment,
@@ -37,6 +39,7 @@ import type {
   ConversationResponse,
   SessionCallsResponse,
 } from '../src/shared/types.ts';
+import { deviceRequest, LOOPBACK } from './device-request.ts';
 import { jsonl, lines } from './transcript-lines.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-chat-routes-')));
@@ -52,6 +55,9 @@ const TRANSCRIPT = join(claude, 'projects', encodeCwd(CWD), `${SID}.jsonl`);
 const db = open();
 const live = new ChatLive();
 let server: Bun.Server<BridgeSocket>;
+let bridge: TerminalBridge;
+/** The Claude Code session a request is found below; null: the owner's. */
+let above: ProcessSession | null = null;
 let base = '';
 let secret = '';
 
@@ -60,11 +66,12 @@ beforeAll(() => {
   const L = lines({ sessionId: SID, cwd: CWD });
   writeFileSync(TRANSCRIPT, jsonl([L.typed(1, 'Hello'), L.said(2, 'msg_1', 'Hi **there**.')]));
   const app = createApp({ db, hub: new ChangeHub(), chat: live });
-  const bridge = new TerminalBridge({
+  bridge = new TerminalBridge({
     db,
     host: '127.0.0.1',
     boardToken: () => undefined,
     chat: live,
+    vaultFindSession: async () => above,
   });
   server = Bun.serve({
     hostname: '127.0.0.1',
@@ -285,6 +292,26 @@ describe('a held PermissionRequest', () => {
     expect((await answer({})).status).toBe(403);
     expect((await answer({ 'X-Vitrine-Token': 'nope' })).status).toBe(403);
     expect(live.state(SID).request?.id).toBe(request.id);
+    // The session itself, which can fetch the token: its prompt still waits for the owner.
+    above = { sessionId: SID, cwd: CWD, pid: 2 };
+    try {
+      const path = `/api/hosted-sessions/chat/requests/${request.id}`;
+      const own = await bridge.fetch(
+        new Request(`${base}${path}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Vitrine-Token': terminalToken() },
+          body: JSON.stringify({ answer: { kind: 'allow' } }),
+        }),
+        {
+          requestIP: () => ({ address: '127.0.0.1', port: 50999 }),
+        } as unknown as Bun.Server<BridgeSocket>,
+      );
+      expect(own?.status).toBe(403);
+      expect(await own?.json()).toEqual({ error: NO_SESSION_ANSWERS });
+      expect(live.state(SID).request?.id).toBe(request.id);
+    } finally {
+      above = null;
+    }
     const ok = await answer({ 'X-Vitrine-Token': terminalToken() });
     expect(await ok.json()).toMatchObject({ outcome: 'answered', ended: { how: 'answered' } });
     const res = await asking;
@@ -294,6 +321,52 @@ describe('a held PermissionRequest', () => {
         decision: { behavior: 'deny', message: 'Not now.' },
       },
     });
+  });
+
+  test('a paired device approves a plan only into the mode that asks; the Mac into any', async () => {
+    const input = { plan: '1. Add the tax line.' };
+    const suggestions = [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }];
+    const held = async (tool_name: string, tool_input: object) => {
+      const asking = hook(
+        'PermissionRequest',
+        event('PermissionRequest', { tool_name, tool_input, permission_suggestions: suggestions }),
+      );
+      for (let i = 0; i < 50 && !live.state(SID).request; i++) await Bun.sleep(10);
+      const id = live.state(SID).request?.id ?? '';
+      return { path: `/api/hosted-sessions/chat/requests/${id}`, asking };
+    };
+    const headers = { 'X-Vitrine-Token': terminalToken() };
+    const byDevice = async (path: string, answer: object) => {
+      const req = deviceRequest(path, { method: 'POST', body: { answer }, headers });
+      const res = await bridge.fetch(req, LOOPBACK as unknown as Bun.Server<BridgeSocket>);
+      return { status: res?.status, body: (await res?.json()) as { error?: string } };
+    };
+    const byMac = (path: string, answer: object) =>
+      fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ answer }),
+      });
+
+    const first = await held('ExitPlanMode', input);
+    for (const mode of ['auto', 'acceptEdits', 'bypassPermissions']) {
+      const no = await byDevice(first.path, { kind: 'approve', mode });
+      expect(`${mode} ${no.status}`).toBe(`${mode} 403`);
+      expect(no.body.error).toContain('is chosen only at the Mac');
+    }
+    expect(live.state(SID).request).not.toBeNull();
+    expect((await byDevice(first.path, { kind: 'approve', mode: 'default' })).status).toBe(200);
+    await first.asking;
+
+    // The same mode by a permission card's "always" choice.
+    const second = await held('Write', { file_path: '/work/shop/a.md', content: 'x' });
+    expect((await byDevice(second.path, { kind: 'always', suggestion: 0 })).status).toBe(403);
+    expect((await byDevice(second.path, { kind: 'allow' })).status).toBe(200);
+    await second.asking;
+
+    const third = await held('ExitPlanMode', input);
+    expect((await byMac(third.path, { kind: 'approve', mode: 'auto' })).status).toBe(200);
+    expect(JSON.stringify(await (await third.asking).json())).toContain('"mode":"auto"');
   });
 
   test('ends when Claude Code cancels the hook (answered in the terminal)', async () => {

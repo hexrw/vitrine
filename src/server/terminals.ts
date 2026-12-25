@@ -152,6 +152,7 @@ import { lifecycleRoutes } from './lifecycle.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
+import { ownerOnlyRoutes } from './owner-only.ts';
 import { type FitOwner, fitSizeAllowed, PhoneFits } from './phone-fit.ts';
 import type { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, REMOTE_PREFIX, remoteRoutes } from './remote/routes.ts';
@@ -249,8 +250,8 @@ export interface TerminalBridgeOptions {
   /** The vault's Vaultwarden accesses (src/core/vault/warden.ts); one on `vault` when not given. */
   warden?: Warden;
   /**
-   * How `vitrine vault`'s routes and remote access's find the session behind a connection (tests
-   * hand their own).
+   * How `vitrine vault`'s routes, remote access's and the owner's own (owner-only.ts) find the
+   * session behind a connection (tests hand their own).
    */
   vaultFindSession?: FindSession;
   /** What this build's session daemon announces (FEATURES in daemon.ts); tests hand their own. */
@@ -579,6 +580,8 @@ export class TerminalBridge {
     app.get(`${HOSTED_PREFIX}/token`, (c) =>
       c.json({ token: this.#token() } satisfies HostedTokenResponse),
     );
+    // Before the routes it guards: what the command refuses a Claude Code session, they do too.
+    ownerOnlyRoutes(app, this.#options.vaultFindSession);
 
     // Every record goes out with what the board knows of it (src/core/hosted-rows.ts).
     const facts = (session: HostedSession) =>

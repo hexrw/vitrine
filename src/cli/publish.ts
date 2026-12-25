@@ -27,10 +27,11 @@ import {
   CAPTION,
   FOR,
   forRecords,
-  guardSections,
   hintGaps,
+  insideSession,
   isFile,
   missingLine,
+  namedSession,
   openSession,
   printAdded,
   printHints,
@@ -207,7 +208,7 @@ function ls(input: Input): void {
     }
     return;
   }
-  const sid = sessionId(input);
+  const sid = sessionId(input, 'ls');
   const db = open();
   for (const item of sessionItems(db, sid)) {
     const label = item.title || item.url || (item.body ?? '').slice(0, 50);
@@ -240,12 +241,14 @@ function edit(input: Input): void {
       .get(id) as ItemRef | null;
   const before = find();
   if (!before) die(`no item #${id}`, 1);
-  const own =
-    input.str('session') || process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
+  const own = namedSession(input);
   if (own && own !== before.sid) {
-    die(`item #${id} belongs to session ${before.sid}; pass --session ${before.sid} to edit it`);
+    die(
+      insideSession()
+        ? `item #${id} belongs to session ${before.sid}: a session edits only its own page’s items; the owner can, in their own terminal`
+        : `item #${id} belongs to session ${before.sid}; pass --session ${before.sid} to edit it`,
+    );
   }
-  guardSections(db, before.sid, [section]);
   patchItem(db, id, { title, caption, section });
   const after = find() ?? before;
   console.log(`edited #${id} ${after.kind} "${after.title ?? ''}"`);
@@ -260,11 +263,11 @@ function rm(input: Input): void {
 }
 
 function url(input: Input): void {
-  console.log(input.flag('board') ? publicUrl() : sessionUrl(sessionId(input)));
+  console.log(input.flag('board') ? publicUrl() : sessionUrl(sessionId(input, 'url')));
 }
 
 async function openPage(input: Input): Promise<void> {
-  const target = input.flag('board') ? publicUrl() : sessionUrl(sessionId(input));
+  const target = input.flag('board') ? publicUrl() : sessionUrl(sessionId(input, 'open'));
   console.log(target);
   const opener = browserOpener(process.platform, process.env, (command) => Bun.which(command));
   if (!opener) {

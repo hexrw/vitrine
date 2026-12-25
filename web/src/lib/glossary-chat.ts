@@ -433,6 +433,8 @@ export const CARD = {
   approve: 'Approve',
   thenMode: 'Then',
   approveInto: (mode: string) => `Approve, then ${MODE_WORDS[mode] ?? mode}`,
+  /** On a paired device, beside the one mode it may approve a plan into. */
+  modesAtMac: 'Auto and accept edits are chosen at the Mac.',
   keepPlanning: 'Keep planning…',
   change: 'What to change',
   changePlaceholder: 'Claude reads it and plans again',
