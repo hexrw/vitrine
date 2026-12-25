@@ -175,16 +175,9 @@ Needs `ansible-core` on the machine running it, and the vault password. On anoth
 
 ### Secrets
 
-Tokens for the provider sync (see [Pull requests and tickets](#pull-requests-and-tickets)): a GitHub token, a GitLab token and URL, a Jira URL, account email and API token, and more Jira sites and GitLab hosts each with their own; and a board access token for a login when the board is not bound to loopback, which nothing uses yet. None of them is ever stored in the database.
+You need no token or password to install Vitrine. Logins for GitHub, GitLab and Jira are added later, on the Settings page under **Connections** ([Pull requests and tickets](#pull-requests-and-tickets)), and are never stored in the database.
 
-| Step | Where |
-|---|---|
-| Kept | `ansible/group_vars/all/vault.yml`, encrypted with ansible-vault and committed. CI fails when it is not encrypted |
-| Vault password | `$VITRINE_VAULT_PASSWORD`, else the macOS Keychain item `vitrine-ansible-vault`, else `~/.config/vitrine/vault-password` |
-| On the machine | `data/secrets.env`, mode 0600, only the secrets that are set. Never printed by the playbook |
-| Read | At each use; a variable in the environment (`VITRINE_GITHUB_TOKEN` and so on) wins over the file. `vitrine doctor` shows which are set, never the values |
-
-Change one with `cd ansible && ansible-vault edit group_vars/all/vault.yml`, then `./deploy`.
+How the deploy above keeps its own secrets: [`ansible/README.md`](ansible/README.md#secrets).
 
 ## On a server
 
