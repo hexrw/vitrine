@@ -22,9 +22,8 @@ import { masterRoutes } from '../src/server/master/routes.ts';
 import type { Master } from '../src/server/master/service.ts';
 import {
   KNOWN_MS,
-  MASTER_OFF,
-  NO_SESSION_CHATS,
   NO_SESSION_DRAFTS,
+  NO_SESSION_READS,
   OWNER_DOES,
   OWNER_RECORDS,
   rememberOwners,
@@ -202,12 +201,21 @@ describe('the master’s and the helper’s chats, routines and improvements', (
     routineRoutes(app, db, {} as Scheduler, () => {}, Date.now);
     return app.routes.filter((r) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method));
   })();
+  /** What of the two chats is read, as their routes register it. */
+  const reads = (() => {
+    const app = new Hono();
+    const body = async () => ({});
+    masterRoutes(app, {} as Master, body);
+    helperRoutes(app, {} as Helper, body);
+    return [...new Set(app.routes.filter((r) => r.method === 'GET').map((r) => r.path))];
+  })();
 
-  test('a session writes nothing there as the owner, and may press the master’s Off', async () => {
+  test('a session writes nothing there as the owner, the master’s Off included', async () => {
     const paths = writes.map((r) => r.path);
     for (const path of [
       '/api/master/messages',
       '/api/master/direct',
+      '/api/master/off',
       '/api/helper/messages',
       '/api/routines',
       '/api/routines/:id/accept',
@@ -219,11 +227,8 @@ describe('the master’s and the helper’s chats, routines and improvements', (
     above = SESSION;
     for (const { method, path } of writes) {
       const { status, error } = await local(method, path);
-      if (path === MASTER_OFF) expect(error).not.toBe(NO_SESSION_CHATS);
-      else {
-        expect([method, path, status]).toEqual([method, path, 403]);
-        expect(error).toMatch(/^A Claude Code session asked for this\. Only the owner /);
-      }
+      expect([method, path, status]).toEqual([method, path, 403]);
+      expect(error).toMatch(/^A Claude Code session asked for this\. Only the owner /);
     }
     // Nor by another spelling, nor the box's text kept for the Master page.
     expect((await local('POST', '/api/master/%6Fn')).status).toBe(403);
@@ -232,8 +237,32 @@ describe('the master’s and the helper’s chats, routines and improvements', (
         NO_SESSION_DRAFTS,
       );
     }
-    // Reading what they say is no writing.
-    expect((await local('GET', '/api/master')).error).not.toBe(NO_SESSION_CHATS);
+  });
+
+  test('a session reads neither conversation; the owner’s page and a paired device do', async () => {
+    // The streams end only when their reader leaves, and answer the owner on the real server.
+    const kept = reads.filter((path) => !path.endsWith('/stream'));
+    for (const path of ['/api/master', '/api/helper']) expect(kept).toContain(path);
+    above = SESSION;
+    for (const path of reads) {
+      expect([path, await local('GET', path)]).toEqual([
+        path,
+        { status: 403, error: NO_SESSION_READS },
+      ]);
+    }
+    // Routines and improvements stay a session's to read: it proposes and suggests there.
+    expect((await local('GET', '/api/routines')).status).not.toBe(403);
+    for (const path of kept) {
+      if (macOnlyRoute('GET', at(path))) continue;
+      const said = await answer(deviceRequest(at(path), { headers: { 'X-Vitrine-Token': TOKEN } }));
+      expect([path, said.error === NO_SESSION_READS]).toEqual([path, false]);
+    }
+    bridge.close();
+    bridge = makeBridge();
+    above = null;
+    for (const path of kept) {
+      expect([path, (await local('GET', path)).error === NO_SESSION_READS]).toEqual([path, false]);
+    }
   });
 
   test('the owner’s page and a paired device write there as before', async () => {
@@ -264,8 +293,8 @@ const ask = async (method: string, path: string, body: unknown) => {
   return { status: res.status, error: said.error ?? null };
 };
 
-describe('a session’s records, which these routes sign as the owner', () => {
-  test('a session writes none; the owner and a paired device do', async () => {
+describe('a session’s records, signed as the owner here, and deleting a suggestion', () => {
+  test('a session does none of it; the owner and a paired device do', async () => {
     above = SESSION;
     for (const [method, path, why] of OWNER_RECORDS)
       expect({ path, ...(await ask(method, at(path), {})) }).toEqual({
