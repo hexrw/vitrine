@@ -371,6 +371,9 @@ describe('the owner’s own acts on a session', () => {
   });
 
   test('none is done for a caller that hung up before it was looked at, and none is kept', async () => {
+    // An earlier case saves one as the owner.
+    const drafts = () => db.sqlite.query('SELECT count(*) AS n FROM chat_drafts').get();
+    const before = drafts();
     above = 'gone';
     const refused = { status: CALLER_GONE_STATUS, error: CALLER_GONE };
     for (const [method, path] of OWNER_DOES) {
@@ -379,7 +382,7 @@ describe('the owner’s own acts on a session', () => {
     }
     expect(await local('POST', '/api/master/messages', AbortSignal.abort())).toEqual(refused);
     expect(daemon.asked).toEqual([]);
-    expect(db.sqlite.query('SELECT count(*) AS n FROM chat_drafts').get()).toEqual({ n: 0 });
+    expect(drafts()).toEqual(before);
     // The next one on that port is looked at again.
     above = SESSION;
     const path = '/api/hosted-sessions/:id/ask';
