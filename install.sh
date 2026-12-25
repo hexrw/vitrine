@@ -115,6 +115,22 @@ done
 BUN=$(command -v bun || true)
 [ -n "$BUN" ] || { echo "vitrine needs bun: https://bun.sh" >&2; exit 1; }
 
+# What runs the two services: launchd on macOS, systemd where this user's own service manager
+# answers, else none, with NO_SERVICE saying why. Asked before anything is written: systemctl alone
+# is not enough, since in a container, over some SSH logins and on an old WSL it is there with no
+# user session behind it, and its first command would stop the install half-way.
+NO_SERVICE="no launchd or systemd here"
+if [ "$(uname)" = Darwin ]; then
+  MANAGER=launchd
+elif ! command -v systemctl >/dev/null 2>&1; then
+  MANAGER=none
+elif systemctl --user show-environment >/dev/null 2>&1; then
+  MANAGER=systemd
+else
+  MANAGER=none
+  NO_SERVICE="systemd is here, but your user's service manager does not answer (systemctl --user show-environment), as in a container or a login without a session"
+fi
+
 # One line per change. People read it, and so does the Ansible role (ansible/roles/vitrine).
 # change <what> [<what, for the plan>]: while planning, a "plan: " line in plain words instead.
 CHANGES=0
@@ -537,6 +553,21 @@ remote_off() {
   fi
 }
 
+# remove_unit <unit file>: stops and removes a systemd user unit. When the user's service manager
+# does not answer, the file and its start at login go, and UNITS_LEFT names what may still run.
+UNITS_LEFT=
+remove_unit() {
+  unit_name=$(basename "$1")
+  if [ "$MANAGER" = systemd ]; then
+    systemctl --user disable --now "$unit_name" 2>/dev/null || true
+    rm -f "$1"
+    systemctl --user daemon-reload 2>/dev/null || true
+  else
+    rm -f "$1" "$(dirname "$1")/default.target.wants/$unit_name"
+    UNITS_LEFT="${UNITS_LEFT:+$UNITS_LEFT and }$unit_name"
+  fi
+}
+
 uninstall_steps() {
   # Only the server of this folder: its unit runs this folder's binary.
   if [ -z "$SERVICE" ]; then
@@ -551,11 +582,7 @@ uninstall_steps() {
     fi
   elif [ -f "$UNIT" ] && grep -qF "\"$BINARY\"" "$UNIT"; then
     change "server removed (systemd user unit: vitrine.service)" "stop and remove the server (systemd user unit $UNIT)"
-    if [ -z "$DRY" ]; then
-      systemctl --user disable --now vitrine.service 2>/dev/null || true
-      rm -f "$UNIT"
-      systemctl --user daemon-reload 2>/dev/null || true
-    fi
+    [ -n "$DRY" ] || remove_unit "$UNIT"
   fi
   if [ -z "$SERVICE" ] || [ -z "$SESSIONS" ]; then
     :
@@ -574,9 +601,7 @@ uninstall_steps() {
       "stop and remove the session daemon (systemd user unit $SUNIT): the sessions running in it end; their records stay in your data"
     if [ -z "$DRY" ]; then
       mark_sessions_stop
-      systemctl --user disable --now vitrine-sessions.service 2>/dev/null || true
-      rm -f "$SUNIT"
-      systemctl --user daemon-reload 2>/dev/null || true
+      remove_unit "$SUNIT"
     fi
   fi
   [ -z "$SERVICE" ] || remote_off
@@ -618,6 +643,8 @@ if [ -n "$UNINSTALL" ]; then
   [ -n "$HOOKS" ] || echo "  Vitrine's hooks and allow rules in $SETTINGS, and the ask_owner tool (--no-hooks)"
   [ -n "$SERVICE" ] || echo "  the server and the session daemon, and remote access if it is on (--no-service)"
   [ -z "$SERVICE" ] || [ -n "$SESSIONS" ] || echo "  the session daemon (--no-sessions)"
+  [ -z "$UNITS_LEFT" ] ||
+    echo "  what still runs of $UNITS_LEFT, if anything: $NO_SERVICE, so it was not stopped. Stop the processes that run $BINARY by hand"
   [ -z "$REMOTE_LEFT" ] ||
     echo "  remote access: Tailscale may still serve this machine's port to your devices. Turn it off with: $REMOTE_BY_HAND"
   echo "Nothing else of Vitrine's is left. Delete what you no longer want of the above by hand."
@@ -772,7 +799,7 @@ elif [ "$(uname)" = Darwin ]; then
       launchd_start "$PLIST" || exit 1
     fi
   fi
-elif command -v systemctl >/dev/null 2>&1; then
+elif [ "$MANAGER" = systemd ]; then
   if write_file "$UNIT" "$(unit "$SERVICE_PATH")" \
     "the server: systemd user unit $UNIT; the board at $OPEN (listening on $LISTEN)"; then
     RESTART=1
@@ -791,7 +818,7 @@ elif command -v systemctl >/dev/null 2>&1; then
   [ -e "/var/lib/systemd/linger/$(id -un)" ] ||
     echo "to keep it running while logged out: sudo loginctl enable-linger $(id -un)"
 else
-  echo "no launchd or systemd here. Run the server yourself: vitrine serve"
+  echo "$NO_SERVICE. Run the server yourself: vitrine serve"
 fi
 
 # The session daemon: (re)started only when its unit changed, it is not running, its protocol
@@ -818,7 +845,7 @@ elif [ "$(uname)" = Darwin ]; then
       launchd_start "$SPLIST" || exit 1
     fi
   fi
-elif command -v systemctl >/dev/null 2>&1; then
+elif [ "$MANAGER" = systemd ]; then
   if write_file "$SUNIT" "$(sessions_unit "$SERVICE_PATH")" \
     "the session daemon: systemd user unit $SUNIT; it runs the terminals of the sessions Vitrine starts"; then
     SRESTART="its systemd unit changed"
@@ -840,7 +867,7 @@ elif command -v systemctl >/dev/null 2>&1; then
     apply systemctl --user restart vitrine-sessions.service
   fi
 else
-  echo "no launchd or systemd here. Run the session daemon yourself: vitrine session daemon"
+  echo "$NO_SERVICE. Run the session daemon yourself: vitrine session daemon"
 fi
 if [ -n "$SERVICE" ] && [ -n "$SESSIONS" ] && [ -z "$SRESTART" ] && [ -n "$BUILT" ]; then
   echo "note: the session daemon keeps running the code it started with; ./install.sh --restart-sessions applies the new build (running sessions end and come back sleeping)"
@@ -864,6 +891,7 @@ if [ -z "$DRY" ]; then
     fi
     printf '%s\n' "$PLANNED" | sed 's/^/  /'
     [ -z "$KEPT" ] || echo "  already made: $KEPT"
+    [ -z "$SERVICE" ] || [ "$MANAGER" != none ] || echo "  no server or session daemon: $NO_SERVICE"
     claude_warning "  "
     if [ -n "$FRESH" ]; then
       if [ "$MODEL" = off ]; then
@@ -901,7 +929,7 @@ setup_steps
   echo "on Linux, Chromium's system libraries need an admin once: sudo npx playwright install-deps chromium (in $ROOT)"
 if [ -n "$FRESH" ] && [ -z "$DRY" ]; then
   echo
-  if [ -n "$SERVICE" ]; then
+  if [ -n "$SERVICE" ] && [ "$MANAGER" != none ]; then
     echo "Vitrine is installed. Open the board: $OPEN"
   else
     echo "Vitrine is installed. Start the server with vitrine serve, then open the board: $OPEN"
