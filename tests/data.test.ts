@@ -32,7 +32,7 @@ const notes: number[] = [];
 beforeAll(async () => {
   db = open();
   hub = new ChangeHub(1);
-  app = createApp({ db, hub, webRoot: join(HOME, 'web') });
+  app = createApp({ db, hub, webRoot: join(HOME, 'web'), findSession: async () => null });
   store.ensureSession(db, 'alpha', { name: 'Alpha cart' });
   store.ensureSession(db, 'beta', { name: 'Beta 100% done' });
   for (let i = 1; i <= 7; i++) {
