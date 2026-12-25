@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import type { TerminalSize } from './terminal-protocol';
 import { holdsInput, mayClaimSize, type SizeAsk, type SizeViewer } from './terminal-size';
 
-const ASKS: SizeAsk[] = ['attach', 'focus', 'pressed', 'box', 'heard', 'phone'];
+const ASKS: SizeAsk[] = ['attach', 'again', 'focus', 'pressed', 'box', 'heard', 'phone'];
 const viewer = (over: Partial<SizeViewer> = {}): SizeViewer => ({
   hidden: false,
   device: false,
@@ -22,12 +23,12 @@ describe('mayClaimSize', () => {
 
   const table: [string, Partial<SizeViewer>, SizeAsk[]][] = [
     ['shown, without the keys', {}, ['attach', 'focus', 'pressed']],
-    ['shown, with the keys', { focused: true }, ['attach', 'focus', 'pressed', 'box']],
+    ['shown, with the keys', { focused: true }, ['attach', 'again', 'focus', 'pressed', 'box']],
     ['shown, no size told, without the keys', { told: false }, ['attach', 'focus', 'pressed']],
     [
       'shown, no size told, with the keys',
       { told: false, focused: true },
-      ['attach', 'focus', 'pressed', 'box', 'heard'],
+      ['attach', 'again', 'focus', 'pressed', 'box', 'heard'],
     ],
     ['a paired device', { device: true, told: false }, ['phone']],
     ['a paired device with the keys', { device: true, told: false, focused: true }, ['phone']],
@@ -35,6 +36,22 @@ describe('mayClaimSize', () => {
   for (const [name, over, asks] of table) {
     test(name, () => expect(allowed(over)).toEqual(asks));
   }
+
+  test('after a restart of the server only the view with the keys sizes the terminal, in any order', () => {
+    const wide = { size: { cols: 67, rows: 55 }, focused: true };
+    const narrow = { size: { cols: 63, rows: 55 }, focused: false };
+    const after = (views: { size: TerminalSize; focused: boolean }[]) =>
+      views.reduce(
+        (now, v) => (mayClaimSize(viewer({ focused: v.focused }), 'again') ? v.size : now),
+        wide.size,
+      );
+    expect(after([wide, narrow])).toEqual(wide.size);
+    expect(after([narrow, wide])).toEqual(wide.size);
+    // Nobody types: every view leaves the terminal at the size it had.
+    expect(after([{ ...wide, focused: false }, narrow])).toEqual(wide.size);
+    // The narrow one then takes the keys: its size, which it told no more since the restart.
+    expect(mayClaimSize(viewer({ focused: true, told: false }), 'focus')).toBe(true);
+  });
 });
 
 describe('holdsInput', () => {
