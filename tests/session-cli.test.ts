@@ -799,6 +799,12 @@ describe('vitrine session', () => {
   });
 
   test('archive puts a running session to sleep and out of the list; unarchive brings it back', async () => {
+    const archivedNow = async () => {
+      const said = await run('session', 'list', '--archived', '--json');
+      return (JSON.parse(said.out) as { sessions: HostedSession[] }).sessions;
+    };
+    // Those another test here archived.
+    const before = new Set((await archivedNow()).map((x) => x.id));
     const s = await started('archived-one');
     const archived = await run('session', 'archive', s.id.slice(0, 8));
     expect(archived.code).toBe(0);
@@ -811,11 +817,9 @@ describe('vitrine session', () => {
     expect((await listJson()).sessions.some((x) => x.id === s.id)).toBe(false);
     const table = (await run('session', 'list')).out;
     expect(table).toMatch(/\d+ archived \(--archived lists them\)/);
-    const only = JSON.parse((await run('session', 'list', '--archived', '--json')).out) as {
-      sessions: HostedSession[];
-    };
-    expect(only.sessions.map((x) => x.id)).toEqual([s.id]);
-    expect(only.sessions[0]).toMatchObject({ archivedWhy: 'owner', sleptWhy: 'archived' });
+    const only = (await archivedNow()).filter((x) => !before.has(x.id));
+    expect(only.map((x) => x.id)).toEqual([s.id]);
+    expect(only[0]).toMatchObject({ archivedWhy: 'owner', sleptWhy: 'archived' });
     expect((await run('session', 'list', '--archived')).out).toContain('sleeping (archived)');
     expect((await run('session', 'unarchive', s.id)).out).toContain('brought back');
     expect(getHosted(db, s.id)).toMatchObject({ archivedAt: null, state: 'sleeping' });
