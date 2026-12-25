@@ -9,9 +9,11 @@
 // caller's: the board's pages and the writes that need no token. Another account could put a proxy
 // header on its own requests and be taken for one, so refusing it more would only stop such a proxy.
 //
-// What cannot be told is let in as before, so that the owner is never locked out.
+// What cannot be told is let in as before, so that the owner is never locked out. But a caller that
+// hung up before it was looked at waits for no answer, and its write would still be done: it counts
+// as one from outside, or any account could change a setting by not staying for the reply.
 import type { FindAccount, PeerAccount, PeerAddress } from '../core/vault/caller.ts';
-import { asOtherAccount, clip, verdictOf } from './gate.ts';
+import { asOtherAccount, asOutside, clip, verdictOf } from './gate.ts';
 import { macOnlyRoute } from './mac-only.ts';
 import { rememberPeers } from './owner-only.ts';
 
@@ -43,8 +45,18 @@ export interface AccountCheckOptions {
 }
 
 /**
+ * Whether the caller closed its connection. Looked at a second time after a turn of the event loop:
+ * the close may be waiting there behind the answer about it.
+ */
+async function hungUp(req: Request): Promise<boolean> {
+  if (req.signal.aborted) return true;
+  await Bun.sleep(1);
+  return req.signal.aborted;
+}
+
+/**
  * Marks a request of another account as one from outside. A connection's answer is kept for a while
- * (rememberPeers), but never "another account": its port may be the owner's next.
+ * (rememberPeers), but never "another account" or "gone": its port may be another caller's next.
  */
 export function accountCheck({
   find,
@@ -54,12 +66,14 @@ export function accountCheck({
 }: AccountCheckOptions): (req: Request, peer: PeerAddress) => Promise<void> {
   const ask = rememberPeers<PeerAccount>(
     (peer) => find(peer, serverPort()).catch(() => 'unknown' as const),
-    (account) => account !== 'other',
+    (account) => account === 'this' || account === 'unknown',
     now,
   );
   let said = Number.NEGATIVE_INFINITY;
   return async (req, peer) => {
-    if ((await ask(peer)) !== 'other') return;
+    const account = await ask(peer);
+    if (account === 'gone' && (await hungUp(req))) return asOutside(req);
+    if (account !== 'other') return;
     asOtherAccount(req);
     if (now() - said < LINE_MS) return;
     said = now();

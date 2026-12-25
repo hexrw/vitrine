@@ -413,6 +413,11 @@ export function asOtherAccount(req: Request): void {
   admitted.set(req, { kind: 'outside', otherAccount: true });
 }
 
+/** The same for one whose caller is gone, so that whose it was cannot be told any more. */
+export function asOutside(req: Request): void {
+  admitted.set(req, OUTSIDE);
+}
+
 /** What another account of this machine is told where an outside caller is refused. */
 export const OTHER_ACCOUNT =
   'This page is for the account that runs Vitrine on this computer; another account asked.';

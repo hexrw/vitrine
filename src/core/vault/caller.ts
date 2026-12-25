@@ -73,8 +73,11 @@ export async function peerPid(peer: PeerAddress): Promise<number | null> {
 /** Whether lsof is on this machine: without it no request is traced to its process. */
 export const lsofInstalled = (): boolean => Bun.which(systemCommand('lsof')) !== null;
 
-/** Whose process is at the far end of a loopback connection: this account's, another's, or not known. */
-export type PeerAccount = 'this' | 'other' | 'unknown';
+/**
+ * Whose process is at the far end of a loopback connection: this account's, another's, not known,
+ * or nobody's any more: the machine's table was read and the connection is over.
+ */
+export type PeerAccount = 'this' | 'other' | 'unknown' | 'gone';
 
 /** How the server finds that for a connection to its port; tests hand their own. */
 export type FindAccount = (peer: PeerAddress, serverPort: number) => Promise<PeerAccount>;
@@ -108,7 +111,7 @@ export function accountFromLsof(
       if (local === serverPort && remote === peerPort) answered = true;
     }
   }
-  return answered ? 'other' : 'unknown';
+  return answered ? 'other' : 'gone';
 }
 
 /** An open connection's state in /proc/net/tcp; the user of a closing one is not kept. */
@@ -133,9 +136,10 @@ export function accountFromProc(
     if (portOf(local) !== peerPort || portOf(remote) !== serverPort) continue;
     const owner = Number(user);
     if (owner === uid) return 'this';
-    return state === ESTABLISHED && Number.isInteger(owner) && owner !== 0 ? 'other' : 'unknown';
+    if (state !== ESTABLISHED) return 'gone';
+    return Number.isInteger(owner) && owner !== 0 ? 'other' : 'unknown';
   }
-  return 'unknown';
+  return 'gone';
 }
 
 /** Whether the account that runs this server opened a connection to it. */
@@ -144,8 +148,8 @@ export const accountBehind: FindAccount = async (peer, serverPort) => {
   if (uid === undefined) return 'unknown';
   if (process.platform === 'linux') {
     const read = (path: string) => readFile(path, 'utf8').catch(() => '');
-    const tables = await Promise.all([read('/proc/net/tcp'), read('/proc/net/tcp6')]);
-    return accountFromProc(tables.join('\n'), peer.port, serverPort, uid);
+    const tables = (await Promise.all([read('/proc/net/tcp'), read('/proc/net/tcp6')])).join('\n');
+    return tables.trim() ? accountFromProc(tables, peer.port, serverPort, uid) : 'unknown';
   }
   const listed = await lsofPort(peer.port);
   return listed === null ? 'unknown' : accountFromLsof(listed, peer.port, serverPort, uid);

@@ -4,6 +4,7 @@
 // connection is found to be this account's is checked against the machine's real table.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { open } from '../src/core/db.ts';
@@ -13,6 +14,7 @@ import {
   accountBehind,
   accountFromLsof,
   accountFromProc,
+  type FindAccount,
   lsofInstalled,
   type PeerAccount,
 } from '../src/core/vault/caller.ts';
@@ -47,9 +49,9 @@ describe('the account from what lsof lists', () => {
     expect(read(client.replace('u501', 'u502') + server)).toBe('other');
   });
 
-  test('neither end listed: it cannot be told', () => {
-    expect(read('')).toBe('unknown');
-    expect(read('p300\nu501\nf9\nn127.0.0.1:50150->192.0.2.7:443\n')).toBe('unknown');
+  test('neither end listed: the connection is over', () => {
+    expect(read('')).toBe('gone');
+    expect(read('p300\nu501\nf9\nn127.0.0.1:50150->192.0.2.7:443\n')).toBe('gone');
   });
 });
 
@@ -67,11 +69,12 @@ describe('the account from /proc/net/tcp', () => {
     expect(read(server + row('C3E6', '128B', '01', 33))).toBe('other');
   });
 
-  test('root, a closing connection and a missing row cannot be told', () => {
+  test('root cannot be told; a closing connection and a missing row are a connection that is over', () => {
     expect(read(server + row('C3E6', '128B', '01', 0))).toBe('unknown');
-    expect(read(server + row('C3E6', '128B', '06', 33))).toBe('unknown');
-    expect(read(server)).toBe('unknown');
-    expect(read('')).toBe('unknown');
+    expect(read(server + row('C3E6', '128B', '06', 0))).toBe('gone');
+    expect(read(server + row('C3E6', '128B', '06', 33))).toBe('gone');
+    expect(read(server)).toBe('gone');
+    expect(read('')).toBe('gone');
   });
 });
 
@@ -94,11 +97,27 @@ test.skipIf(process.platform !== 'linux' && !lsofInstalled())(
   },
 );
 
-/** A request the gate let in as this machine's. */
-function admitted(method: string, path: string, headers: Record<string, string> = {}): Request {
+/** Sends a request and closes the connection at once, as a caller that wants no answer. */
+const sendAndHangUp = (port: number, text: string) =>
+  new Promise<void>((resolve, reject) => {
+    const socket = connect({ host: '127.0.0.1', port }, () => {
+      socket.write(text, () => socket.destroy());
+    });
+    socket.on('close', () => resolve());
+    socket.on('error', reject);
+  });
+
+/** A request the gate let in as this machine's; `signal` aborts when its caller hangs up. */
+function admitted(
+  method: string,
+  path: string,
+  headers: Record<string, string> = {},
+  signal?: AbortSignal,
+): Request {
   const req = new Request(`http://localhost:4747${path}`, {
     method,
     headers: { Host: 'localhost:4747', ...headers },
+    signal,
   });
   expect(gate(req, { names: allowedNames({ listen: '127.0.0.1' }) }, '127.0.0.1')).toBeNull();
   return req;
@@ -177,6 +196,55 @@ describe('which requests are looked at, and for how long an answer is kept', () 
   });
 });
 
+describe('a caller that hangs up before it is looked at', () => {
+  test('is from outside, and nothing is kept for the next one on its port', async () => {
+    let who: PeerAccount = 'gone';
+    const lines: string[] = [];
+    const check = accountCheck({
+      find: async () => who,
+      serverPort: () => 4747,
+      log: (line) => lines.push(line),
+    });
+    const kind = async (signal?: AbortSignal) => {
+      const req = admitted('PATCH', '/api/settings', {}, signal);
+      await check(req, { address: '127.0.0.1', port: 50009 });
+      return verdictOf(req, () => null);
+    };
+    expect(await kind(AbortSignal.abort())).toEqual({ kind: 'outside' });
+    // It may have been the owner's: nobody is named in the log.
+    expect(lines).toEqual([]);
+    // Still there though lsof lists nothing: it cannot be told, so it is let in.
+    expect(await kind()).toEqual({ kind: 'local' });
+    who = 'other';
+    expect(await kind()).toEqual({ kind: 'outside', otherAccount: true });
+  });
+
+  test('is found so by the machine’s own table', async () => {
+    let looked: (who: PeerAccount) => void = () => {};
+    const found = new Promise<PeerAccount>((resolve) => {
+      looked = resolve;
+    });
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: async (req, srv) => {
+        const peer = srv.requestIP(req);
+        while (!req.signal.aborted) await Bun.sleep(5);
+        looked(peer ? await accountBehind(peer, srv.port ?? 0) : 'unknown');
+        return new Response('nobody reads this');
+      },
+    });
+    try {
+      await sendAndHangUp(server.port ?? 0, 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n');
+      expect(await found).toBe(
+        lsofInstalled() || process.platform === 'linux' ? 'gone' : 'unknown',
+      );
+    } finally {
+      server.stop(true);
+    }
+  });
+});
+
 describe('the server, asked by each', () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'vitrine-account-')));
   const BOARD = 'board-token-marker';
@@ -191,6 +259,8 @@ describe('the server, asked by each', () => {
   const before = Object.fromEntries(Object.keys(ENV).map((key) => [key, process.env[key]]));
   let running: Running;
   let who: PeerAccount = 'this';
+  /** The machine's own table instead of `who`, while a test sets it. */
+  let lookUp: FindAccount | null = null;
   let base = '';
   let token = '';
   let session = '';
@@ -212,7 +282,11 @@ describe('the server, asked by each', () => {
     const db = open();
     session = createHosted(db, { cwd: root, state: 'running', origin: 'new' }).id;
     db.sqlite.close();
-    running = serve({ host: '127.0.0.1', port: 0, findAccount: async () => who });
+    running = serve({
+      host: '127.0.0.1',
+      port: 0,
+      findAccount: async (peer, port) => (lookUp ? lookUp(peer, port) : who),
+    });
     base = `http://127.0.0.1:${running.server.port}`;
     const said = JSON.parse((await ask('GET', '/api/hosted-sessions/token')).text) as {
       token: string;
@@ -223,7 +297,9 @@ describe('the server, asked by each', () => {
     who = 'this';
   });
   afterAll(async () => {
+    // Also once a terminal's WebSocket was closed by the server; and nobody answers there any more.
     await running.stop();
+    expect(await fetch(`${base}/api/sessions`).catch(() => null)).toBeNull();
     for (const [key, value] of Object.entries(before)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -248,6 +324,40 @@ describe('the server, asked by each', () => {
       const { status, theirs } = await ask(method, path);
       expect({ path, status, theirs }).toEqual({ path, status: 403, theirs: true });
     }
+  });
+
+  test('a setting is not changed for a caller that hung up before it was looked at', async () => {
+    const keepDays = async () =>
+      (
+        JSON.parse((await ask('GET', '/api/settings')).text) as {
+          settings: { helperKeepDays: number };
+        }
+      ).settings.helperKeepDays;
+    const was = await keepDays();
+    const looked = Promise.withResolvers<void>();
+    lookUp = async (peer, port) => {
+      // Not looked at before the caller is gone, as when lsof is slow.
+      await Bun.sleep(100);
+      const found = await accountBehind(peer, port);
+      setTimeout(looked.resolve, 100);
+      return found;
+    };
+    const body = JSON.stringify({ helperKeepDays: was + 1 });
+    await sendAndHangUp(
+      Number(running.server.port),
+      `PATCH /api/settings HTTP/1.1\r\nHost: 127.0.0.1:${running.server.port}\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
+    );
+    await looked.promise;
+    lookUp = null;
+    expect(await keepDays()).toBe(was);
+    // The same change by one that waits for its answer goes through.
+    const res = await fetch(`${base}/api/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+    expect(res.status).toBe(200);
+    expect(await keepDays()).toBe(was + 1);
   });
 
   test('this account does, and so does one that cannot be told', async () => {
