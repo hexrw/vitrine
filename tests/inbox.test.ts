@@ -41,7 +41,7 @@ import {
   noteResumed,
   noteSchema,
 } from '../src/server/inbox-events.ts';
-import { NO_SESSION_MARKS, NO_SESSION_SETS } from '../src/server/owner-table.ts';
+import { NO_SESSION_MARKS, NO_SESSION_SETS, toPage } from '../src/server/owner-table.ts';
 import type {
   BoardResponse,
   InboxChangeResponse,
@@ -798,7 +798,7 @@ describe('the API', () => {
           ['restore', { marks }],
         ] as const) {
           const no = await asking(path, body, page);
-          expect([path, no.status, no.body.error]).toEqual([path, 403, NO_SESSION_MARKS]);
+          expect([path, no.status, no.body.error]).toEqual([path, 403, toPage(NO_SESSION_MARKS)]);
         }
         expect(await mute([kind])).toMatchObject({
           status: 403,
