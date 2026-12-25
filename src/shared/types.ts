@@ -7958,13 +7958,23 @@ export interface SessionSender {
 
 /**
  * The command: session prompt, session keys, session new (start: without a first prompt), answer
- * --now; session stop and session archive, which type nothing.
+ * --now; session stop, archive, rename, wake and unarchive, which type nothing.
  */
-export type SessionSendVia = 'prompt' | 'keys' | 'new' | 'start' | 'answer' | 'stop' | 'archive';
+export type SessionSendVia =
+  | 'prompt'
+  | 'keys'
+  | 'new'
+  | 'start'
+  | 'answer'
+  | 'stop'
+  | 'archive'
+  | 'rename'
+  | 'wake'
+  | 'unarchive';
 
 /**
- * A prompt or keys a session sent to a hosted session by command, or that it stopped or archived
- * it, in that one's Activity.
+ * A prompt or keys a session sent to a hosted session by command, or that it stopped, archived,
+ * renamed, woke or brought it back, in that one's Activity.
  */
 export interface SessionSendRecord {
   id: string;

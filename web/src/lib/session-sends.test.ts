@@ -88,6 +88,19 @@ describe('the sends in the Activity', () => {
     ]);
   });
 
+  test('a session that renamed it, woke it and brought it back', () => {
+    const titles = sentEntries([
+      sent('a', 1, { via: 'rename' }),
+      sent('b', 2, { via: 'wake' }),
+      sent('c', 3, { via: 'unarchive' }),
+    ]).map((e) => e.title);
+    expect(titles).toEqual([
+      '“Fix the cart” renamed it',
+      '“Fix the cart” woke it',
+      '“Fix the cart” brought it back',
+    ]);
+  });
+
   test('an older server sends none', () => {
     expect(sentEntries(undefined)).toEqual([]);
   });
