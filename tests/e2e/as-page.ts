@@ -1,7 +1,8 @@
 // A spec's own requests (`page.request`, the `request` fixture) stand for the owner's page, so they
 // carry what a browser puts on a page's. Without that a request is a command's to the server, and
 // where it cannot tell whose, as when `lsof` is slow twice on a loaded machine, it answers 503 and
-// does nothing (src/server/owner-only.ts).
+// does nothing (src/server/owner-only.ts). Not `Sec-Fetch-Site`: some routes take that for the
+// proof that a page asks, and a spec shows that they refuse a request without it.
 import { type APIRequestContext, request } from '@playwright/test';
 
 const READS: readonly string[] = ['GET', 'HEAD'];
@@ -21,10 +22,9 @@ export async function requestsAsPage(from: string): Promise<void> {
   await context.dispose();
   const send = shared.fetch;
   shared.fetch = function (this: APIRequestContext, to, options) {
-    const headers: Record<string, string> = { 'sec-fetch-site': 'same-origin' };
-    if (!READS.includes(options?.method?.toUpperCase() ?? 'GET')) {
-      headers.origin = new URL(typeof to === 'string' ? to : to.url(), from).origin;
-    }
+    const { origin } = new URL(typeof to === 'string' ? to : to.url(), from);
+    const read = READS.includes(options?.method?.toUpperCase() ?? 'GET');
+    const headers: Record<string, string> = read ? { referer: `${origin}/` } : { origin };
     for (const [name, value] of Object.entries(options?.headers ?? {})) {
       headers[name.toLowerCase()] = value;
     }
