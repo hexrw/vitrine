@@ -18,7 +18,7 @@ To leave it unanswered, press **Skip the question…**; you can say why, and Cla
 
 ## A plan to approve
 
-In plan mode, Claude shows its plan as a card: "Claude has a plan for you to approve".
+In plan mode, Claude shows its plan as a card: "Claude has a plan for you to approve". A long plan fades at the bottom of its box: scroll it, or press **Read the whole plan** for a wide window with the same buttons.
 
 - **Approve**, choosing under **Then** how it carries on (for example accepting edits, or asking before each). On a paired device it carries on asking before edits: **Auto** and accepting edits are chosen at the Mac.
 - Or **Keep planning…**: write **What to change**, and Claude plans again.

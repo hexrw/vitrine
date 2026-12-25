@@ -445,6 +445,8 @@ export const CARD = {
   /** On a paired device, beside the one mode it may approve a plan into. */
   modesAtMac: 'Auto and accept edits are chosen at the Mac.',
   keepPlanning: 'Keep planning…',
+  /** Under a plan longer than the card has room for: it opens in a wide dialog. */
+  wholePlan: 'Read the whole plan',
   change: 'What to change',
   changePlaceholder: 'Claude reads it and plans again',
   sendBack: 'Keep planning',

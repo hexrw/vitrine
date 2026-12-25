@@ -216,6 +216,43 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await card.getByRole('button', { name: 'Keep planning', exact: true }).click();
     expect(await decision(answer)).toEqual({ behavior: 'deny', message: 'Add a test first.' });
 
+    // A long plan: a tall box whose end fades while there is more, and the whole of it in a dialog
+    // with the same buttons, where what was written on the card is there too.
+    const long = {
+      ...PLAN,
+      plan: `# Long plan\n\n${Array.from({ length: 40 }, (_, i) => `${i + 1}. Step ${i + 1}.`).join('\n')}\n\nThe last line.`,
+    };
+    answer = ask({ tool_name: 'ExitPlanMode', tool_input: long, permission_mode: 'plan' });
+    await expect(card).toContainText('Long plan');
+    const plan = card.locator('[data-plan-text]');
+    expect(await plan.evaluate((el) => el.clientHeight)).toBeGreaterThanOrEqual(420);
+    await expect(card.locator('[data-plan-more]')).toHaveCount(1);
+    await plan.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(card.locator('[data-plan-more]')).toHaveCount(0);
+    // One filled button: the chosen mode stands in the tint, not in the accent.
+    const filled = await card.getByRole('button', { name: 'Approve' }).evaluate((el) => {
+      return getComputedStyle(el).backgroundColor;
+    });
+    await expect(card.getByRole('radio', { name: 'auto' })).toBeChecked();
+    await expect(card.getByRole('radio', { name: 'auto' })).not.toHaveCSS(
+      'background-color',
+      filled,
+    );
+    await card.getByRole('button', { name: 'Keep planning…' }).click();
+    await card.getByRole('textbox', { name: 'What to change' }).fill('Shorter, please.');
+    await card.getByRole('button', { name: 'Read the whole plan' }).click();
+    const whole = page.getByRole('dialog', { name: 'Claude has a plan for you to approve' });
+    await expect(whole).toContainText('The last line.');
+    await whole.getByRole('button', { name: 'Keep planning…' }).click();
+    await expect(whole.getByRole('textbox', { name: 'What to change' })).toHaveValue(
+      'Shorter, please.',
+    );
+    await whole.getByRole('button', { name: 'Approve' }).click();
+    expect(await decision(answer)).toMatchObject({ behavior: 'allow', updatedInput: long });
+    await expect(whole).toHaveCount(0);
+
     // Accepted by itself (Settings, Permission prompts): a countdown with Accept now and Don't
     // accept; once the wait is over, allow once, said on the card, the row and the Activity. The
     // wait is long for the one declined, which must be pressed within it, and short for the other.

@@ -11,10 +11,19 @@
 // sheet's footer. A question's options are rows at every width.
 import type { AskedQuestion, ChatAnswer, ChatRequest, ChatRequestEnd } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Circle, CircleDot, CircleSlash, Square, SquareCheck } from 'lucide-react';
+import {
+  Check,
+  Circle,
+  CircleDot,
+  CircleSlash,
+  Maximize2,
+  Square,
+  SquareCheck,
+} from 'lucide-react';
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -24,6 +33,7 @@ import {
 import { toast } from 'sonner';
 import { answerRequest, chatRequestsQuery, keepRequest } from '@/api/chat';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
@@ -62,6 +72,12 @@ import { ElicitForm } from './elicit-form';
 /** A choice on a card: the one taken stands out as the action does. */
 const CHOICE =
   'h-auto min-h-8 whitespace-normal bg-card px-2.5 py-1 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground';
+
+/** A plan's mode: the one taken in the tint, with a check; Approve is the card's filled button. */
+const MODE = cn(
+  CHOICE,
+  'h-8 data-[state=on]:bg-tint data-[state=on]:text-tint-ink data-[state=on]:hover:bg-tint',
+);
 
 /** Where a card's answer goes instead of the request's own endpoint, and a note under its title. */
 interface AnswerRoute {
@@ -117,7 +133,9 @@ function Frame({
       data-request-card={request.kind}
       data-request={request.id}
       className={cn(
-        'max-h-[min(34rem,60dvh)] gap-3 overflow-y-auto text-[0.875rem] text-foreground',
+        'gap-3 overflow-y-auto text-[0.875rem] text-foreground',
+        // A plan is read before it is answered: its card takes most of the window.
+        request.kind === 'plan' ? 'max-h-[min(52rem,76dvh)]' : 'max-h-[min(34rem,60dvh)]',
         className,
       )}
     >
@@ -150,6 +168,7 @@ function DenyBox({
   placeholder = CARD.reason,
   confirm = CARD.deny,
   tone = 'destructive',
+  words,
 }: {
   pending: boolean;
   onDeny: (message: string) => void;
@@ -161,9 +180,12 @@ function DenyBox({
   confirm?: string;
   /** How the button that sends it is drawn. */
   tone?: 'default' | 'destructive' | 'secondary';
+  /** What is written, held by the caller, where the box is drawn in two places. */
+  words?: [string, (text: string) => void];
 }) {
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState('');
+  const own = useState('');
+  const [text, setText]: [string, (text: string) => void] = words ?? own;
   const field = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   if (!open) {
@@ -574,24 +596,77 @@ function QuestionCard({ request }: { request: ChatRequest }) {
   );
 }
 
+/**
+ * A plan's text in the card: as much of it as the window has room for, its last lines fading while
+ * there is more to scroll to, and then a button that opens the whole of it (`onWhole`).
+ */
+function PlanText({ plan, onWhole }: { plan: string; onWhole: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  const [more, setMore] = useState(false);
+  const measure = useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    setCut(el.scrollHeight - el.clientHeight > 1);
+    setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 1);
+  }, []);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    // The box as the window changes, its text as code in it is coloured and pictures load.
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    if (el.firstElementChild) watch.observe(el.firstElementChild);
+    measure();
+    return () => watch.disconnect();
+  }, [measure]);
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <div className="relative min-w-0">
+        <div
+          ref={box}
+          data-plan-text=""
+          className="max-h-[min(34rem,52dvh)] min-w-0 overflow-auto rounded-lg bg-card px-3 py-2"
+          onScroll={measure}
+        >
+          <div>
+            <Markdown text={plan} />
+          </div>
+        </div>
+        {more && (
+          <div
+            aria-hidden="true"
+            data-plan-more=""
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-8 rounded-b-lg bg-linear-to-t from-card to-transparent"
+          />
+        )}
+      </div>
+      {cut && (
+        <Button
+          variant="link"
+          size="xs"
+          className="h-auto w-fit p-0 text-xs"
+          aria-haspopup="dialog"
+          onClick={onWhole}
+        >
+          <Maximize2 aria-hidden="true" /> {CARD.wholePlan}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function PlanCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
   const away = isPairedDevice();
   const modes = planModes(away);
   const [mode, setMode] = useState<PlanMode>(modes[0] ?? 'default');
   const inSheet = useInCardSheet();
-  return (
-    <Frame request={request}>
-      {request.plan && (
-        <div
-          className={cn(
-            'max-h-72 min-w-0 overflow-auto rounded-lg bg-card px-3 py-2',
-            inSheet && 'max-h-none',
-          )}
-        >
-          <Markdown text={request.plan} />
-        </div>
-      )}
+  const [whole, setWhole] = useState(false);
+  // What to change, the same on the card and in the whole plan's dialog.
+  const change = useState('');
+  const actions = (
+    <>
       {/* With the actions, so what Approve leads to is in view beside it. */}
       <CardActions className="flex flex-wrap items-center gap-2">
         <span className="text-muted-foreground text-xs">{CARD.thenMode}</span>
@@ -609,7 +684,8 @@ function PlanCard({ request }: { request: ChatRequest }) {
           className="flex flex-wrap justify-start"
         >
           {modes.map((m) => (
-            <ToggleGroupItem key={m} value={m} className={cn(CHOICE, 'h-8')}>
+            <ToggleGroupItem key={m} value={m} className={MODE}>
+              {m === mode && <Check aria-hidden="true" />}
               {CARD.approveInto(m).replace(/^Approve, then /, '')}
             </ToggleGroupItem>
           ))}
@@ -633,9 +709,41 @@ function PlanCard({ request }: { request: ChatRequest }) {
           field={CARD.change}
           placeholder={CARD.changePlaceholder}
           confirm={CARD.sendBack}
+          words={change}
           onDeny={(message) => void send({ kind: 'keep-planning', message })}
         />
       </CardActions>
+    </>
+  );
+  return (
+    <Frame request={request}>
+      {request.plan &&
+        (inSheet ? (
+          // The sheet scrolls, not a box inside it.
+          <div className="min-w-0 overflow-auto rounded-lg bg-card px-3 py-2">
+            <Markdown text={request.plan} />
+          </div>
+        ) : (
+          <PlanText plan={request.plan} onWhole={() => setWhole(true)} />
+        ))}
+      {actions}
+      {request.plan && !inSheet && (
+        <Dialog open={whole} onOpenChange={setWhole}>
+          <DialogContent
+            data-plan-dialog=""
+            aria-describedby={undefined}
+            className="flex max-h-[92dvh] flex-col sm:max-w-4xl"
+          >
+            <DialogHeader>
+              <DialogTitle>{cardHeading(request)}</DialogTitle>
+            </DialogHeader>
+            <div className="min-h-0 min-w-0 overflow-auto text-[0.9375rem]">
+              <Markdown text={request.plan} />
+            </div>
+            <div className="grid gap-3 text-[0.875rem]">{actions}</div>
+          </DialogContent>
+        </Dialog>
+      )}
     </Frame>
   );
 }
