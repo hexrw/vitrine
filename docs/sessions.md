@@ -234,7 +234,7 @@ Everything that changes something on the page is the owner's, and refused to a C
 | Answer | Routes |
 |---|---|
 | `owner` | All others, a route no row names included. When in doubt, this |
-| `session` | What the `vitrine` command calls for the session that runs it: `vitrine vault` (`/api/vault/agent/`), `vitrine mail` (`/api/mail/agent/`) and `vitrine mcp`'s call of an app's tool (`/api/composio/agent/call`). Each finds the session itself and keeps to what it may use. Every other command writes the store or asks the daemon, and needs no route |
+| `session` | What the `vitrine` command calls for the session that runs it: `vitrine vault` (`/api/vault/agent/`), `vitrine mail` (`/api/mail/agent/`) and `vitrine mcp`'s call of an app's tool (`/api/composio/agent/call`). Each finds the session itself, keeps to what it may use and refuses a caller that is gone (below). Every other command writes the store or asks the daemon, and needs no route |
 | `secret` | The route has a proof of its own: Claude Code's hooks with the hook secret, pairing with its code, a paired device forgetting itself by its cookie |
 
 The table is asked before the trace, so a `session` or `secret` route, an open read and a paired device cost none. **A new route** needs a row: `tests/gate.test.ts` fails without one, and walks every route of a real server as a session.

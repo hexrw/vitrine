@@ -15,6 +15,7 @@
 import { eq } from 'drizzle-orm';
 import type { Context, Hono, Next } from 'hono';
 import type { Db } from '../core/db.ts';
+import { HostedError } from '../core/hosted.ts';
 import { raiseQuietly } from '../core/inbox.ts';
 import * as t from '../core/schema.ts';
 import { getSettings } from '../core/settings.ts';
@@ -44,6 +45,7 @@ import type {
   VaultEntrySummary,
 } from '../shared/types.ts';
 import { callerOf as askedBy, peerAddressOf } from './gate.ts';
+import { CALLER_GONE, CALLER_GONE_STATUS, hungUp } from './peers.ts';
 import { body, STATUS, VAULT_AGENT_PREFIX, wardenRefusal } from './vault-routes.ts';
 
 /** The header a command sends its session id in (a fallback: the process walk comes first). */
@@ -93,20 +95,28 @@ const text = (value: unknown, max: number): string | null =>
 /** A caller, and whether the store knows its session. */
 export type KnownCaller = AgentCaller & { known: boolean };
 
-/** The session behind the request: by its process, else by the id it sent, else a shell. */
+/**
+ * The session behind the request: by its process, else by the id it sent, else a shell. A caller
+ * that hung up before it was looked at is refused: what it asked would be done for whatever session
+ * it named, though nobody waits for the answer.
+ */
 export async function agentCallerOf(
   db: Db,
   findSession: FindSession,
   c: Context,
 ): Promise<KnownCaller> {
   const peer = peerAddressOf(c);
-  let found: string | null = null;
+  let above: Awaited<ReturnType<FindSession>> = null;
   try {
-    const above = peer ? await findSession(peer) : null;
-    found = above === 'gone' ? null : (above?.sessionId ?? null);
+    // Bun knows no address either once the connection is closed.
+    above = peer ? await findSession(peer) : 'gone';
   } catch {
-    found = null;
+    // Not told: by the id it sent.
   }
+  if (above === 'gone' && (await hungUp(c.req.raw))) {
+    throw new HostedError(CALLER_GONE, CALLER_GONE_STATUS);
+  }
+  const found = above === 'gone' ? null : (above?.sessionId ?? null);
   const header = c.req.header(SESSION_HEADER)?.trim() ?? '';
   const sent = SESSION_ID.test(header) ? header : null;
   const sessionId = found ?? sent;
