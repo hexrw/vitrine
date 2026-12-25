@@ -2883,13 +2883,12 @@ test.describe('on a phone', () => {
       }),
     );
     /**
-     * How many lines of the fake's terminal are exactly this reply: after its prompt mark ("> ")
-     * when the prompt came while the fake still worked (its echo then stood on a line of its own).
+     * How many lines of the fake's terminal end with exactly this reply. Before it may stand its
+     * prompt mark ("> ") and the echo of a prompt that came while the fake still worked.
      */
     const replies = async (text: string) =>
-      (await screen(page))
-        .split('\n')
-        .filter((l) => l.trim().replace(/^> /, '') === `reply: ${text}`).length;
+      (await screen(page)).split('\n').filter((l) => /reply: (.*)$/.exec(l.trim())?.[1] === text)
+        .length;
     try {
       await page.goto(`/sessions/${hosted.session.id}?pane=terminal`);
       await shows(page, /fake claude \S+ ready/);
