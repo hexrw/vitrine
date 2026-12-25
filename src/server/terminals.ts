@@ -57,7 +57,7 @@ import {
 } from '../core/start.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
-import { timed } from '../core/timed.ts';
+import { inParts, part, timed } from '../core/timed.ts';
 import type { FindSession } from '../core/vault/caller.ts';
 import { recordUse } from '../core/vault/uses.ts';
 import { Vault } from '../core/vault/vault.ts';
@@ -152,6 +152,7 @@ import { lifecycleRoutes } from './lifecycle.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
+import { ownerOnlyRoutes } from './owner-only.ts';
 import { type FitOwner, fitSizeAllowed, PhoneFits } from './phone-fit.ts';
 import type { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, REMOTE_PREFIX, remoteRoutes } from './remote/routes.ts';
@@ -249,8 +250,8 @@ export interface TerminalBridgeOptions {
   /** The vault's Vaultwarden accesses (src/core/vault/warden.ts); one on `vault` when not given. */
   warden?: Warden;
   /**
-   * How `vitrine vault`'s routes and remote access's find the session behind a connection (tests
-   * hand their own).
+   * How `vitrine vault`'s routes, remote access's and the owner's own (owner-only.ts) find the
+   * session behind a connection (tests hand their own).
    */
   vaultFindSession?: FindSession;
   /** What this build's session daemon announces (FEATURES in daemon.ts); tests hand their own. */
@@ -579,6 +580,8 @@ export class TerminalBridge {
     app.get(`${HOSTED_PREFIX}/token`, (c) =>
       c.json({ token: this.#token() } satisfies HostedTokenResponse),
     );
+    // Before the routes it guards: what the command refuses a Claude Code session, they do too.
+    ownerOnlyRoutes(app, this.#options.vaultFindSession);
 
     // Every record goes out with what the board knows of it (src/core/hosted-rows.ts).
     const facts = (session: HostedSession) =>
@@ -591,7 +594,9 @@ export class TerminalBridge {
     app.get(HOSTED_PREFIX, async (c) => {
       let given: HostedSession[] | null = null;
       try {
-        given = await call('list', {}, opts);
+        given = await inParts('hosted-sessions', () =>
+          part("the daemon's list", () => call('list', {}, opts)),
+        );
         this.#startup.saw(given, false);
       } catch (error) {
         if (!(error instanceof DaemonUnavailable)) throw error;
@@ -599,18 +604,25 @@ export class TerminalBridge {
       const sessions = () =>
         given ? withLifecycle(db, given) : listHosted(db).map((row) => toHosted(row));
       const list = given ? JSON.stringify(given) : 'no daemon';
-      return listed.respond(c, {
-        key: [storeVersion(db), whereVersion(), liveSignature(), list].join('\n'),
-        files: () => boardFactsFiles(db, sessions()),
-        build: () => ({
-          answer: {
-            sessions: withBoardFacts(db, sessions()),
-            daemon: given !== null,
-            groups: listGroups(db),
-            readMarks: listReadMarks(db),
-          } satisfies HostedSessionsResponse,
+      return inParts('hosted-sessions', () =>
+        listed.respond(c, {
+          key: [
+            storeVersion(db),
+            whereVersion(),
+            part('live files looked at', liveSignature),
+            list,
+          ].join('\n'),
+          files: () => boardFactsFiles(db, sessions()),
+          build: () => ({
+            answer: {
+              sessions: part('rows', () => withBoardFacts(db, sessions())),
+              daemon: given !== null,
+              groups: listGroups(db),
+              readMarks: listReadMarks(db),
+            } satisfies HostedSessionsResponse,
+          }),
         }),
-      });
+      );
     });
 
     app.post(HOSTED_PREFIX, async (c) => {

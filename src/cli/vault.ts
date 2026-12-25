@@ -309,7 +309,8 @@ export const VAULT: CommandSpec[] = [
         'this transcript. The command’s output comes back with every exact match of a value ' +
         `replaced by dots (values of ${MIN_MASKED} characters or more), and its exit status is ` +
         'this one’s. A program that prints its ' +
-        'environment, or the value in another form, still shows it.',
+        'environment, or the value in another form, still shows it. It starts a command, so ' +
+        'Claude Code asks before it as before any command; the other vault commands run unasked.',
       `Fields: password, username, notes or a custom field’s name; write the field always (an entry's name may hold dots). ${NAMING}`,
       ABOUT,
       'Exit status: the command’s; 124 when --timeout stopped it, 127 when it could not start, 2 ' +

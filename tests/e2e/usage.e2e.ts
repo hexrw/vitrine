@@ -100,6 +100,12 @@ test('the Usage page: ranges, the split, the most expensive sessions and one ses
   await expect(
     main.getByRole('application', { name: /per day, own conversations and subagents/ }),
   ).toBeVisible();
+  // Its axes' words take the muted ink in dark too, not the chart library's own grey.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const word = main.locator('[data-slot="chart"] svg text').first();
+  await expect(word).toBeVisible();
+  await expect(word).toHaveCSS('fill', 'rgb(161, 161, 166)');
+  await page.emulateMedia({ colorScheme: null });
 
   // Ranges: 30 days and today by pointer, back to 7 days by keyboard, then a custom one.
   await page.getByRole('radio', { name: '30 days' }).click();

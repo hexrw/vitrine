@@ -47,6 +47,7 @@ test('the first item stands in the first screen, the filters in one row with a c
   await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await page.getByRole('menuitemradio', { name: /^Questions/ }).click();
   await expect(page).toHaveURL(/kind=question/);
+  await expect(page.getByRole('menuitemradio', { name: 'By session' })).toBeChecked();
   await page.getByRole('menuitemradio', { name: 'By project' }).click();
   await expect(page).toHaveURL(/group=project/);
   await page.keyboard.press('Escape');
@@ -153,13 +154,24 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
   await expect(page.locator('[data-check-session]')).toHaveCount(1);
   const reply = item(page, ACTIONS.cart.title);
   const message = item(page, ACTIONS.checkout.title);
-  await expect(
-    reply.getByRole('link', { name: new RegExp(literal(SESSIONS.cart.name)) }),
-  ).toBeVisible();
-  await expect(
-    message.getByRole('link', { name: new RegExp(literal(SESSIONS.checkout.name)) }),
-  ).toBeVisible();
+  // Each item stands under its session's title, said once and a link to its page.
+  const under = (name: string) =>
+    page.getByRole('main').getByRole('region', { name: new RegExp(literal(name)) });
+  for (const [name, one] of [
+    [SESSIONS.cart.name, ACTIONS.cart.title],
+    [SESSIONS.checkout.name, ACTIONS.checkout.title],
+  ] as const) {
+    await expect(under(name).locator('li[data-todo]').filter({ hasText: one })).toBeVisible();
+    await expect(under(name).getByRole('link', { name: new RegExp(literal(name)) })).toHaveCount(1);
+  }
   await expect(message).toContainText(`to ${ACTIONS.checkout.to}`);
+  // The keys: Skip to the list lands on an item, and the arrows go by its session's heading too.
+  const first = page.getByRole('main').locator('li[data-todo]').first();
+  await first.getByRole('checkbox').focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator('[data-todo-session]').first().getByRole('link').first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(first.getByRole('checkbox')).toBeFocused();
   await expect(item(page, OPEN_QUESTION)).toBeVisible();
 
   // The draft, exactly as written: leading spaces, the blank line and the last newline.
@@ -186,9 +198,16 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
   await expect(page).toHaveURL(/view=closed/);
   await expect(item(page, ACTIONS.cart.title)).toContainText(/Done in Vitrine /);
   await expect(item(page, ACTIONS.expired.title)).toContainText('Expired');
-  await expect(
-    item(page, ACTIONS.expired.title).getByRole('button', { name: 'Reopen' }),
-  ).toBeVisible();
+  const expired = item(page, ACTIONS.expired.title);
+  await expect(expired.getByRole('button', { name: 'Reopen' })).toBeVisible();
+  // One line each; the line opens the rest of the item under it, and folds it again.
+  expect((await expired.boundingBox())?.height ?? 99).toBeLessThanOrEqual(60);
+  const line = expired.locator('[data-todo-closed]');
+  await line.click();
+  await expect(expired.getByRole('button', { name: /^History/ })).toBeVisible();
+  await expect(expired.getByRole('button', { name: 'Reopen' })).toHaveCount(1);
+  await line.click();
+  await expect(expired.getByRole('button', { name: /^History/ })).toBeHidden();
 
   await page.goto(`/s/${SESSIONS.cart.id}`);
   await showEntry(page, 'Work');

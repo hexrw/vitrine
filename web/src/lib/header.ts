@@ -94,8 +94,11 @@ export function switcherShown(column: { mobile: boolean; open: boolean }): boole
   return column.mobile || !column.open;
 }
 
-/** Where the page's own title is: not on the page (loading, a failure), in view, or scrolled off. */
-export type TitlePlace = 'none' | 'in-view' | 'away';
+/**
+ * Where the page's own title is: not on the page (loading, a failure), in view, passing under the
+ * bar, or scrolled off.
+ */
+export type TitlePlace = 'none' | 'in-view' | 'passing' | 'away';
 
 /**
  * Whether the bar says the page's name. A session's page always does: there the bar's title is the
@@ -103,4 +106,37 @@ export type TitlePlace = 'none' | 'in-view' | 'away';
  * sight, and never the same name twice.
  */
 export const nameInBar = (page: { session: boolean; title: TitlePlace }): boolean =>
-  page.session || page.title !== 'in-view';
+  page.session || page.title === 'none' || page.title === 'away';
+
+/** How much of a title must show for it to count as in view, a rounded pixel aside. */
+export const TITLE_WHOLE = 0.95;
+
+/** Where a title is, by whether any of it shows below the bar and how much. */
+export function titlePlace(seen: { any: boolean; ratio: number }): TitlePlace {
+  if (!seen.any) return 'away';
+  return seen.ratio >= TITLE_WHOLE ? 'in-view' : 'passing';
+}
+
+/**
+ * Whether the bar draws its glass: only round something. A page at its top with no action and no
+ * page above it leaves nothing in the bar but the way to the list, so that button stands on the
+ * page alone; the glass comes as soon as the page's title starts to pass under it. The box is the
+ * same either way, so nothing moves. `wide`: the only words are the pages above this one, which
+ * fold under 640 px, and the glass with them.
+ */
+export type BarGlass = 'always' | 'wide' | 'none';
+
+export function barGlass(page: {
+  session: boolean;
+  title: TitlePlace;
+  /** The page has actions of its own in the bar. */
+  actions: boolean;
+  /** Pages above this one are named in the bar. */
+  parents: boolean;
+}): BarGlass {
+  if (page.session || page.actions || page.title !== 'in-view') return 'always';
+  return page.parents ? 'wide' : 'none';
+}
+
+// Whole class names, so Tailwind finds them in this file.
+export const BAR_GLASS: Record<BarGlass, string> = { always: 'glass', wide: 'sm:glass', none: '' };

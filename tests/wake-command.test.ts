@@ -411,7 +411,7 @@ describe('refusals, each naming its cap', () => {
     );
     const reset = await cli.run(['settings', 'reset'], { env: { VITRINE_TERMINAL: hostedId } });
     expect(reset.out).toContain(
-      'every setting but the Scheduling and Improvements groups’ is back to its default',
+      'every setting a session may change is back to its default; those only the owner changes stay as they are',
     );
     expect((await cli.run(['settings', 'get', 'schedulerRuns'])).out.trim()).toBe('false');
     await cli.run(['settings', 'reset', 'schedulerRuns'], { env: { CLAUDE_CODE_SESSION_ID: '' } });

@@ -184,10 +184,12 @@ export function DataGrid({
                   >
                     <button
                       type="button"
+                      // The server does not order rows by what it hides (src/core/data.ts).
+                      disabled={gc.column.masked}
                       onClick={() => header.column.toggleSorting(undefined, false)}
                       title={gc.column.type ? `${gc.name}, ${gc.column.type}` : gc.name}
                       className={cn(
-                        'group/head inline-flex items-center gap-1 rounded-md px-1 py-0.5 font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                        'group/head inline-flex items-center gap-1 rounded-md px-1 py-0.5 font-medium outline-none enabled:hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50',
                         sorted ? 'text-foreground' : 'text-muted-foreground',
                       )}
                     >
@@ -195,7 +197,7 @@ export function DataGrid({
                       {gc.column.primaryKey > 0 && (
                         <span className="font-normal text-xs text-muted-foreground">key</span>
                       )}
-                      <SortGlyph sorted={sorted} />
+                      {!gc.column.masked && <SortGlyph sorted={sorted} />}
                     </button>
                     {headerExtra?.(gc)}
                   </span>

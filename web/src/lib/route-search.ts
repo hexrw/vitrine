@@ -237,18 +237,20 @@ export interface TodoSearch {
   view?: 'open' | 'closed';
   /** What kind of item: manual, comment, message, review, provide, question. */
   kind?: string;
-  /** project or ticket groups the list. */
-  group?: 'project' | 'ticket';
+  /** How the list is grouped, where it is not the view's own way (lib/todo.ts defaultGroup). */
+  group?: 'session' | 'none' | 'project' | 'ticket';
 }
 
 const TODO_KINDS = ['manual', 'comment', 'message', 'review', 'provide', 'question'];
+const TODO_GROUPS_NAMED = ['session', 'none', 'project', 'ticket'] as const;
 
 /** The To do page's address: the closed view, a kind, a grouping; anything else is dropped. */
 export function parseTodoSearch(raw: Record<string, unknown>): TodoSearch {
   const out: TodoSearch = {};
   if (raw.view === 'closed') out.view = 'closed';
   if (typeof raw.kind === 'string' && TODO_KINDS.includes(raw.kind)) out.kind = raw.kind;
-  if (raw.group === 'project' || raw.group === 'ticket') out.group = raw.group;
+  const group = TODO_GROUPS_NAMED.find((g) => g === raw.group);
+  if (group) out.group = group;
   return out;
 }
 

@@ -66,6 +66,7 @@ import {
   saveSources,
   sourcePlan,
 } from '../core/ticket-sources.ts';
+import { inParts, part } from '../core/timed.ts';
 import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
 import type { FindSession } from '../core/vault/caller.ts';
@@ -136,6 +137,7 @@ import { inboxRoutes } from './inbox-routes.ts';
 import { KeptAnswer } from './kept-answer.ts';
 import type { PlanLimitsService } from './limits.ts';
 import type { LoadLog } from './load-log.ts';
+import { ownerRecordRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
 import { sectionRoutes } from './section-routes.ts';
 import { type SettingsRouteOptions, settingsRoutes, writeRefused } from './settings-routes.ts';
@@ -394,6 +396,16 @@ function isFile(path: string): boolean {
   }
 }
 
+/**
+ * What the page may load and who may frame it. Pictures: this server's own (stored files, chat
+ * attachments, the icons), `blob:` (a picture just attached, before it is sent) and `data:` (the
+ * icons drawn as masks); so nothing a session wrote is fetched from elsewhere as its words are
+ * read. Frames: no other site puts the page in one and lures a click onto Allow. Scripts, styles,
+ * workers and connections are not named: the page's inline theme script, the terminal's own style
+ * elements and the colours' worker would each need an exception.
+ */
+export const PAGE_POLICY = "img-src 'self' data: blob:; frame-ancestors 'self'";
+
 /** A file of the built UI; extension-less paths fall back to index.html. */
 function sendUi(c: Context, webRoot: string): Response {
   if (!existsSync(webRoot)) {
@@ -412,9 +424,11 @@ function sendUi(c: Context, webRoot: string): Response {
   }
   if (!realpathSync(target).startsWith(root + sep)) return notFound();
   const immutable = path.startsWith('/assets/') && target !== resolve(root, 'index.html');
+  const type = contentType(target);
   return new Response(Bun.file(target), {
     headers: {
-      'Content-Type': contentType(target),
+      ...(type.startsWith('text/html') ? { 'Content-Security-Policy': PAGE_POLICY } : {}),
+      'Content-Type': type,
       'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
       'X-Content-Type-Options': 'nosniff',
     },
@@ -554,25 +568,27 @@ export function createApp({
   const boards = { whole: new KeptAnswer(), brief: new KeptAnswer() };
   app.get('/api/sessions', (c) => {
     const brief = c.req.query('brief') === '1';
-    return (brief ? boards.brief : boards.whole).respond(c, {
-      key: storeVersion(db),
-      files: () => store.listSessionsFiles(db),
-      clock: true,
-      build: () => {
-        const cards = store.listSessions(db);
-        const inbox = inboxSummary(db);
-        return {
-          answer: {
-            host: HOST,
-            sessions: brief ? cards.map(briefCard) : cards,
-            projects: allProjectRefs(db),
-            inbox,
-          } satisfies Omit<BoardResponse, 'now'>,
-          // A notification leaves the recent ones with time alone.
-          until: Math.min(...inbox.recent.map((n) => n.latestAt + TOAST_WINDOW_MS)),
-        };
-      },
-    });
+    return inParts('sessions', () =>
+      (brief ? boards.brief : boards.whole).respond(c, {
+        key: storeVersion(db),
+        files: () => store.listSessionsFiles(db),
+        clock: true,
+        build: () => {
+          const cards = store.listSessions(db);
+          const inbox = part('inbox', () => inboxSummary(db));
+          return {
+            answer: {
+              host: HOST,
+              sessions: brief ? cards.map(briefCard) : cards,
+              projects: part('projects', () => allProjectRefs(db)),
+              inbox,
+            } satisfies Omit<BoardResponse, 'now'>,
+            // A notification leaves the recent ones with time alone.
+            until: Math.min(...inbox.recent.map((n) => n.latestAt + TOAST_WINDOW_MS)),
+          };
+        },
+      }),
+    );
   });
 
   app.get('/api/events', (c) => events(c, hub, heartbeatMs));
@@ -814,7 +830,7 @@ export function createApp({
 
   // ---------------------------------------------------------------- settings
 
-  settingsRoutes(app, db, { notify: () => hub.notify(), ...(awake ? { awake } : {}) });
+  settingsRoutes(app, db, { notify: () => hub.notify(), findSession, ...(awake ? { awake } : {}) });
   inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions), findSession });
   reminderRoutes(app, db, { notify: () => hub.notify() });
   suggestionRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
@@ -871,6 +887,9 @@ export function createApp({
       throw error;
     }
   };
+
+  // Before the routes that sign as the owner: a session records with the command, as itself.
+  ownerRecordRoutes(app, findSession);
 
   app.post('/api/sessions/:id/records', async (c) => {
     const id = c.req.param('id');

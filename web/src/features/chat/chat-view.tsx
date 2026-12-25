@@ -71,7 +71,7 @@ import {
 } from '@/lib/conversation';
 import { BOX, CARD, CARD_SHEET, CHAT } from '@/lib/glossary-chat';
 import { LIFECYCLE, REWIND, RUNS_IN } from '@/lib/glossary-terminal';
-import { hooksNote, lastTextAt, SILENT_AFTER_MS } from '@/lib/hooks-note';
+import { hooksNote, lastTextAt, ownSince, SILENT_AFTER_MS } from '@/lib/hooks-note';
 import { archivedChat, DEFAULT_LIMITS } from '@/lib/lifecycle';
 import { phoneStateLine } from '@/lib/phone-box';
 import { sessionBox } from '@/lib/prompt-box';
@@ -217,6 +217,7 @@ export default function ChatView({
     hooks: live && kind.hooks ? hooksRead : undefined,
     heardAt,
     lastTextAt: textAt,
+    since: ownSince(hosted),
     busy,
     now,
   });

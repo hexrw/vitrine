@@ -88,6 +88,7 @@ describe('bindingsFor', () => {
     expect(page.get('r')).toBe('inbox.read');
     expect(page.get('e')).toBe('inbox.dismiss');
     expect(page.get('c')).toBe('inbox.dismissRead');
+    expect(page.get('a')).toBe('inbox.readAll');
     expect(page.get('m')).toBe('inbox.mute');
     expect(page.get('o')).toBe('inbox.go');
     expect(page.get('u')).toBe('inbox.unread');

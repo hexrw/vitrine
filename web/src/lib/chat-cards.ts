@@ -1,6 +1,7 @@
 // The cards for what Claude Code asks the owner (features/chat/request-card.tsx), as plain data:
 // the answers a question card sends, an "always" choice and what became of a request in words,
 // and which card a page shows (the held request, one lost to a restart, or how the last ended).
+import { remoteAnswerRefusal } from '@shared/sdk-control';
 import type { AskedQuestion, ChatRequest, ChatRequestEnd, ChatSuggestion } from '@shared/types';
 import { CARD } from './glossary-chat';
 
@@ -32,6 +33,29 @@ export function answersOf(
     out[q.question] = value;
   }
   return questions.length > 0 ? out : null;
+}
+
+const PLAN_MODES = ['auto', 'acceptEdits', 'default'] as const;
+export type PlanMode = (typeof PLAN_MODES)[number];
+
+/**
+ * The modes a plan may be approved into, the first the one the card starts on. `away` (a paired
+ * device): only those the server takes from there, the ones that ask.
+ */
+export function planModes(away: boolean): readonly PlanMode[] {
+  if (!away) return PLAN_MODES;
+  return PLAN_MODES.filter((mode) => remoteAnswerRefusal({ kind: 'approve', mode }) === null);
+}
+
+/** A request's "always" choices a page may press; `away` as planModes takes it. */
+export function offeredSuggestions(
+  suggestions: readonly ChatSuggestion[],
+  away: boolean,
+): readonly ChatSuggestion[] {
+  if (!away) return suggestions;
+  return suggestions.filter(
+    (s) => remoteAnswerRefusal({ kind: 'always', suggestion: s.index }, suggestions) === null,
+  );
 }
 
 /** An "always" choice in words: what it does, and where it is saved. */

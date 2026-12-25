@@ -9,8 +9,9 @@ import type {
   HostedSessionResponse,
   HostedSessionsResponse,
   ProjectsResponse,
+  SessionRemovalResponse,
 } from '../../src/shared/types.ts';
-import { startThread } from './hosted.ts';
+import { hostedHeaders, startThread } from './hosted.ts';
 import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
@@ -505,6 +506,35 @@ test('Rewind to here: the prompt comes back to the box, and the conversation bef
       await kept.getByRole('link').click();
       await expect(page).toHaveURL(new RegExp(`/s/${second.claude}`));
       await expect(page.locator('[data-rewound-to]')).toContainText('continued in');
+    });
+
+    await test.step('removed for good, it takes the conversation before with it, said first', async () => {
+      const headers = await hostedHeaders(page);
+      const post = (path: string, data: object = {}) =>
+        page.request.post(`/api/hosted-sessions${path}`, { headers, data });
+      expect((await post(`/${second.hosted}/stop`)).ok()).toBe(true);
+      expect((await post('/archive', { ids: [second.hosted], archived: true })).ok()).toBe(true);
+      // Both can go once the board has seen them end.
+      const going = async () => {
+        const res = await post('/remove-preview', { ids: [second.hosted] });
+        return ((await res.json()) as SessionRemovalResponse).before?.map((s) => s.id) ?? [];
+      };
+      await expect.poll(going, { timeout: 30_000 }).toEqual([second.claude]);
+      await page.goto('/sessions');
+      await list(page)
+        .getByRole('button', { name: /^Archived, \d+$/ })
+        .click();
+      await row(page, 'The second way').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: /^Delete its records for good…/ }).click();
+      const dialog = page.locator('[data-remove-for-good]');
+      const too = dialog.getByRole('checkbox', {
+        name: 'Remove the conversation before its rewind too',
+      });
+      await expect(too).toBeChecked();
+      await expect(dialog.locator('[data-before] li')).toHaveCount(1);
+      await dialog.getByRole('button', { name: 'Remove for good' }).click();
+      await expect(dialog).toHaveCount(0);
+      expect((await page.request.get(`/api/sessions/${second.claude}`)).status()).toBe(404);
     });
   } finally {
     await thread.cleanup();

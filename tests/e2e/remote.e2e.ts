@@ -340,6 +340,28 @@ test('On a paired device Settings says that notifications show on the Mac', asyn
   await expect(page.getByRole('switch', { name: 'Browser notifications' })).toBeDisabled();
 });
 
+test('On a paired device a setting that spends shows its value, and only the Mac changes it', async ({
+  page,
+  baseURL,
+}) => {
+  await asDevice(page, baseURL, undefined, ['askSpendUsd']);
+  await page.goto(`${DEVICE_ORIGIN}/settings`);
+  await page
+    .getByRole('searchbox', { name: 'Search the settings by name or description' })
+    .fill('questions to sessions');
+  // The other cap, which this device was not told is the Mac's, still takes a number.
+  await expect(
+    page.getByRole('spinbutton', { name: 'Spend per day, all questions' }),
+  ).toBeVisible();
+  await page
+    .getByRole('searchbox', { name: 'Search the settings by name or description' })
+    .fill('Spend per question');
+  // The page holds other things only the Mac changes, until the search has narrowed it.
+  const shown = page.locator('[data-only-on-mac]').filter({ hasText: 'USD' });
+  await expect(shown).toHaveText('1 USD · only on the Mac');
+  await expect(page.getByRole('spinbutton', { name: 'Spend per question' })).toHaveCount(0);
+});
+
 test('On a paired device a stream whose heartbeats stop is opened again', async ({
   page,
   baseURL,

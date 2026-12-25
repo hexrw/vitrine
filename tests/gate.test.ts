@@ -34,6 +34,7 @@ import {
 } from '../src/server/gate.ts';
 import {
   DEVICE_MAY,
+  DEVICE_MAY_SETTINGS,
   MAC_ONLY,
   MAC_ONLY_SETTINGS,
   macOnlyRoute,
@@ -694,8 +695,47 @@ describe('the ten checks, one request each', () => {
 });
 
 describe('the Mac-only list', () => {
-  test('every Mac-only setting is one the helper never changes either', () => {
+  test('every setting is Mac-only or says why a device may change it, never both', () => {
+    const answers = SETTINGS.map(({ key }) => [
+      key,
+      [MAC_ONLY_SETTINGS.has(key), DEVICE_MAY_SETTINGS.has(key)].filter(Boolean).length,
+    ]);
+    expect(answers.filter(([, n]) => n !== 1)).toEqual([]);
+    expect(MAC_ONLY_SETTINGS.size + DEVICE_MAY_SETTINGS.size).toBe(SETTINGS.length);
+    for (const [key, why] of DEVICE_MAY_SETTINGS) {
+      expect(`${key} ${why.length > 20}`).toBe(`${key} true`);
+    }
+  });
+
+  test('what loosens a check or lifts a budget is the Mac’s; what a phone sets every day is not', () => {
+    for (const key of [
+      'mailboxes',
+      'sessionSelfControl',
+      'askSpendUsd',
+      'askSpendDayUsd',
+      'masterActs',
+      'composioCallsPerDay',
+    ] as const) {
+      expect(`${key} ${MAC_ONLY_SETTINGS.has(key)}`).toBe(`${key} true`);
+    }
+    // Every budget, by its unit; the floor of the heavy-use notice spends nothing.
+    const budgets = SETTINGS.filter((s) => s.type === 'number' && s.unit === 'USD' && s.helper);
+    expect(budgets.length).toBeGreaterThan(7);
+    expect(budgets.filter((s) => !MAC_ONLY_SETTINGS.has(s.key)).map((s) => s.key)).toEqual([]);
+    for (const { key, group } of SETTINGS) {
+      if (['mode', 'appearance', 'terminal', 'layout', 'board', 'retention'].includes(group)) {
+        expect(`${key} ${DEVICE_MAY_SETTINGS.has(key)}`).toBe(`${key} true`);
+      }
+    }
+    for (const key of ['voiceInput', 'inboxMuted', 'schedulerRuns', 'wakePerDay'] as const) {
+      expect(`${key} ${DEVICE_MAY_SETTINGS.has(key)}`).toBe(`${key} true`);
+    }
+  });
+
+  test('every Mac-only setting is one the helper never changes either, but one', () => {
     for (const key of MAC_ONLY_SETTINGS) {
+      // The helper turns it off or on for the owner at the Mac; a device's words it refuses.
+      if (key === 'sessionSelfControl') continue;
       expect(`${key} ${SETTINGS.find((s) => s.key === key)?.helper}`).toBe(`${key} never`);
     }
   });
@@ -1034,6 +1074,11 @@ describe('the server with remote access on (test only)', () => {
     const refused = await patch({ autoAccept: 'everything', theme: 'dark' });
     expect(refused.status).toBe(403);
     expect(((await refused.json()) as { error: string }).error).toContain('autoAccept');
+    const loose = await patch({ mailboxes: true, askSpendUsd: 50 });
+    expect(loose.status).toBe(403);
+    expect(((await loose.json()) as { error: string }).error).toBe(
+      'mailboxes, askSpendUsd change only on this machine',
+    );
     expect((await patch({ theme: 'dark' })).status).toBe(200);
     const db = open();
     const rows = db.sqlite

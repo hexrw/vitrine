@@ -681,16 +681,6 @@ export function markTold(db: Db, sessionId: string, sectionIds: readonly string[
   });
 }
 
-/** The session's project's live section with this title (any case), or null. */
-export function sectionNamed(
-  db: Db,
-  projectId: string | null,
-  title: string,
-): ProjectSection | null {
-  if (!projectId) return null;
-  return listSections(db, projectId).find((s) => namesSection(title, s.title)) ?? null;
-}
-
 export interface SectionFill {
   summary?: string | null;
   steps?: readonly string[];

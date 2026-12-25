@@ -343,6 +343,33 @@ describe('what a live session does now', () => {
     expect(browsing?.browserAt).toBe(T0 + 50_000);
   });
 
+  test('asked again it says the same as a first read, and a line written since shows', () => {
+    forgetCalls();
+    const first = sessionNow(SID, () => MAIN);
+    // Past the time within which nothing is looked at again: the files are, and stand as they were.
+    setSystemTime(new Date(Date.now() + 5000));
+    try {
+      const again = sessionNow(SID, () => MAIN);
+      expect(JSON.stringify(again)).toBe(JSON.stringify(first));
+      forgetCalls();
+      expect(JSON.stringify(sessionNow(SID, () => MAIN))).toBe(JSON.stringify(first));
+      appendFileSync(MAIN, lines(use(60, 'z1', 'Glob', { pattern: '*.ts' })));
+      setSystemTime(new Date(Date.now() + 5000));
+      expect(sessionNow(SID, () => MAIN)?.call).toMatchObject({ name: 'Glob', state: 'running' });
+      // A subagent's file, read to its end before, grew.
+      appendFileSync(
+        join(AGENTS, 'agent-q1.jsonl'),
+        lines(
+          use(70, 'n3', 'mcp__playwright__browser_navigate', { url: 'https://example.com/' }, 'q1'),
+        ),
+      );
+      setSystemTime(new Date(Date.now() + 5000));
+      expect(sessionNow(SID, () => MAIN)?.browserAt).toBe(T0 + 70_000);
+    } finally {
+      setSystemTime();
+    }
+  });
+
   test('a walk over more live sessions than are kept reads each once', () => {
     const ids = Array.from(
       { length: 20 },

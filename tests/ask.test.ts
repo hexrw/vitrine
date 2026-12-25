@@ -21,10 +21,12 @@ import {
   ASKED_ELSEWHERE,
   ASKS_KEPT,
   askArgv,
+  askSpendToday,
   asksOf,
   beginAsk,
   CUT_OFF,
   coldCostUsd,
+  dayReached,
   endAsk,
   NO_COMMAND,
   NO_QUESTION,
@@ -36,9 +38,13 @@ import {
   TOO_MANY_ASKS,
   TOOK_TOO_LONG,
 } from '../src/core/asks.ts';
+import { checkStatement, parseRowsQuery } from '../src/core/data.ts';
+import { SqliteData } from '../src/core/data-sqlite.ts';
 import { open } from '../src/core/db.ts';
+import { hooksOffIn } from '../src/core/hooks-off.ts';
 import { createHosted, type HostedRow } from '../src/core/hosted.ts';
 import { encodeCwd } from '../src/core/indexer.ts';
+import { dbPath } from '../src/core/paths.ts';
 import { syncLive } from '../src/core/sessions.ts';
 import { resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession, getSession } from '../src/core/store.ts';
@@ -49,7 +55,14 @@ import {
   guardSettings,
   UNGUARDED,
 } from '../src/hooks/ask-guard.ts';
-import { ASK_TRANSCRIPT_GONE, NOTHING_TO_ASK, startAsk, stopAsks } from '../src/server/ask.ts';
+import {
+  ASK_NOT_TRUSTED,
+  ASK_TRANSCRIPT_GONE,
+  hooksAreOff,
+  NOTHING_TO_ASK,
+  startAsk,
+  stopAsks,
+} from '../src/server/ask.ts';
 import { TerminalBridge } from '../src/server/terminals.ts';
 import { startOptionsRecord } from '../src/shared/start-options.ts';
 import type { SessionAsk, SessionAsksResponse } from '../src/shared/types.ts';
@@ -72,6 +85,16 @@ const live = join(root, 'claude', 'sessions');
 for (const folder of [shop, transcripts, live, SET.ASK_STAND_IN]) {
   mkdirSync(folder, { recursive: true });
 }
+
+// Where Claude Code keeps which folders it was told to trust.
+const TRUST = join(root, 'claude', '.claude.json');
+const trust = (...folders: string[]) =>
+  writeFileSync(
+    TRUST,
+    JSON.stringify({
+      projects: Object.fromEntries(folders.map((f) => [f, { hasTrustDialogAccepted: true }])),
+    }),
+  );
 
 // Saves what it was started with, then answers with answer.json; "slowly" in the question: never;
 // "logged out": as a claude without a login ends.
@@ -131,6 +154,8 @@ const bridge = new TerminalBridge({
   socket: daemon.socket,
   token: () => TOKEN,
   boardToken: () => undefined,
+  // This process asks as the owner's page does; owner-only.test.ts asks as a session.
+  vaultFindSession: async () => null,
 });
 const server = Bun.serve({
   hostname: '127.0.0.1',
@@ -256,7 +281,65 @@ beforeEach(() => {
   resetSettings(db, null);
   db.sqlite.exec('DELETE FROM session_asks');
   daemon.asked.length = 0;
+  trust(shop);
   writeFileSync(join(SET.ASK_STAND_IN, 'answer.json'), JSON.stringify(ANSWER));
+});
+
+describe('the folder it runs in', () => {
+  const started = () => readdirSync(SET.ASK_STAND_IN).includes('args');
+  const put = (file: string, set: object | string) => {
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, typeof set === 'string' ? set : JSON.stringify(set));
+  };
+
+  test('not asked where Claude Code was not told to trust it, by the command too', async () => {
+    const s = session();
+    trust();
+    rmSync(join(SET.ASK_STAND_IN, 'args'), { force: true });
+    expect(await ask(s.id, 'What is left?')).toMatchObject({
+      status: 409,
+      body: { error: ASK_NOT_TRUSTED },
+    });
+    expect(() => startAsk({ db }, { ref: s.id, question: 'What is left?' })).toThrow(
+      ASK_NOT_TRUSTED,
+    );
+    expect(started()).toBe(false);
+    expect(asksOf(db, s.claude)).toEqual([]);
+    trust(shop);
+    expect((await ask(s.id, 'What is left?')).status).toBe(202);
+    expect((await answered(s.id)).state).toBe('answered');
+  });
+
+  test('not asked where the owner turned hooks off: the nearest file that says decides', async () => {
+    const s = session();
+    const user = join(SET.CLAUDE_CONFIG_DIR, 'settings.json');
+    const shared = join(shop, '.claude', 'settings.json');
+    const local = join(shop, '.claude', 'settings.local.json');
+    try {
+      expect(hooksOffIn(shop)).toBeNull();
+      put(user, { disableAllHooks: true });
+      expect(hooksOffIn(shop)).toBe(user);
+      expect(await ask(s.id, 'What is left?')).toMatchObject({
+        status: 409,
+        body: { error: hooksAreOff(user) },
+      });
+      expect(asksOf(db, s.claude)).toEqual([]);
+      put(shared, { disableAllHooks: false });
+      expect(hooksOffIn(shop)).toBeNull();
+      put(local, { disableAllHooks: true });
+      expect(hooksOffIn(shop)).toBe(local);
+      // Files that say nothing of it, or cannot be read, leave it to the next.
+      put(local, { hooks: {} });
+      put(shared, '{"disableAllHooks":');
+      expect(hooksOffIn(shop)).toBe(user);
+      put(user, { hooks: {} });
+      expect((await ask(s.id, 'What is left?')).status).toBe(202);
+      await answered(s.id);
+    } finally {
+      rmSync(user, { force: true });
+      rmSync(join(shop, '.claude'), { recursive: true, force: true });
+    }
+  });
 });
 
 describe('the command line', () => {
@@ -485,6 +568,32 @@ describe('asking', () => {
     expect((await asks(cold.id)).capUsd).toBe(5);
   });
 
+  test('once a day’s asks reached their cap nothing is asked, by the command too, until midnight', async () => {
+    const s = session();
+    setSettings(db, { askSpendUsd: 1, askSpendDayUsd: 2 });
+    const now = Date.now();
+    const spent = (state: 'answered' | 'stopped', costUsd: number | null, at = now) => {
+      const { id } = beginAsk(db, { id: newId(), sessionId: `day-${made}`, question: 'What?' }, at);
+      endAsk(db, id, { ...noOutcome(state, null), costUsd }, at);
+    };
+    // Yesterday's count for nothing; one stopped, its price unknown, counts as the most one may cost.
+    spent('answered', 40, now - 26 * 3_600_000);
+    spent('answered', 0.9);
+    spent('stopped', null);
+    expect(askSpendToday(db, 1, now)).toBeCloseTo(1.9, 9);
+    expect((await ask(s.id, 'What is left?')).status).toBe(202);
+    await answered(s.id);
+    spent('answered', 0.2);
+    expect(await ask(s.id, 'And now?')).toMatchObject({
+      status: 409,
+      body: { error: dayReached(2) },
+    });
+    expect(() => startAsk({ db }, { ref: s.id, question: 'And now?' })).toThrow(dayReached(2));
+    setSettings(db, { askSpendDayUsd: 3 });
+    expect((await ask(s.id, 'And now?')).status).toBe(202);
+    await answered(s.id);
+  });
+
   test('one at a time per session and two on the machine; Stop ends one and its process', async () => {
     const [a, b, c] = [session(), session(), session()];
     expect((await ask(a.id, 'Think slowly')).status).toBe(202);
@@ -535,11 +644,18 @@ describe('the asks kept', () => {
 
   test('the newest of each session, the newest first', () => {
     const now = Date.now();
-    const other = put('session-b', now);
-    for (let i = 0; i < ASKS_KEPT + 3; i++) put('session-a', now + i);
+    const yesterday = now - 26 * 3_600_000;
+    const other = put('session-b', yesterday);
+    // A day's own are all kept, as its cap counts them; the next day's ask leaves the newest.
+    for (let i = 0; i < ASKS_KEPT + 3; i++) put('session-a', yesterday + i);
+    expect(asksOf(db, 'session-a')).toHaveLength(ASKS_KEPT + 3);
+    put('session-a', now);
     const kept = asksOf(db, 'session-a');
     expect(kept).toHaveLength(ASKS_KEPT);
-    expect(kept[0]?.question).toBe(`Asked ${now + ASKS_KEPT + 2}`);
+    expect(kept.slice(0, 2).map((a) => a.question)).toEqual([
+      `Asked ${now}`,
+      `Asked ${yesterday + ASKS_KEPT + 2}`,
+    ]);
     expect(asksOf(db, 'session-b').map((a) => a.id)).toEqual([other]);
   });
 
@@ -555,6 +671,35 @@ describe('the asks kept', () => {
     // One a command runs is another process's to stop.
     begun(s.claude);
     expect((await api('POST', `${s.id}/ask/stop`)).body.error).toBe(ASKED_ELSEWHERE);
+  });
+
+  test('theirs who asked: vitrine sql refuses the table however it is named, the Data page hides the words', () => {
+    for (const sql of [
+      'SELECT question, answer FROM session_asks',
+      'SELECT * FROM "Session_Asks"',
+      'WITH a AS (SELECT * FROM [session_asks]) SELECT * FROM a',
+      'SELECT * FROM (SELECT * FROM (SELECT * FROM `session_asks`))',
+      'SELECT s.id, a.answer FROM sessions s JOIN main.session_asks a ON a.session_id = s.id',
+      'SELECT s.id, (SELECT answer FROM session_asks a WHERE a.session_id = s.id) FROM sessions s',
+    ]) {
+      expect(checkStatement(sql)).toMatchObject({
+        error: expect.stringContaining('session_asks is not read here: what the owner asked'),
+      });
+    }
+    expect(checkStatement('SELECT id FROM sessions')).toMatchObject({ kind: 'select' });
+    const source = new SqliteData(dbPath());
+    const table = source.table('session_asks');
+    source.close();
+    if (!table) throw new Error('no session_asks');
+    expect(table.columns.filter((c) => c.masked).map((c) => c.name)).toEqual([
+      'question',
+      'answer',
+    ]);
+    for (const query of ['filter=answer:like:yes', 'filter=question:gt:m', 'sort=answer']) {
+      expect(() => parseRowsQuery(new URLSearchParams(query), table)).toThrow(/is hidden here/);
+    }
+    const plain = parseRowsQuery(new URLSearchParams('sort=created_at&filter=model:null'), table);
+    expect([plain.sort, plain.filters.length]).toEqual(['created_at', 1]);
   });
 
   test('the copy’s process is never taken for a session', () => {

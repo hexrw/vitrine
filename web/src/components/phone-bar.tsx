@@ -25,6 +25,7 @@ import {
   type ReactNode,
   Suspense,
   useEffect,
+  useId,
   useLayoutEffect,
   useState,
 } from 'react';
@@ -44,7 +45,6 @@ import {
   INBOX_PAGE,
   MASTER,
   NEW_SESSION,
-  PALETTE_NAME,
   PHONE,
   SESSIONS_PAGE,
   TODO_PAGE,
@@ -57,7 +57,7 @@ import {
   keyboardUp,
   type MoreAction,
   type MoreEntry,
-  moreEntries,
+  moreGroups,
   sessionOpen,
 } from '@/lib/phone';
 import { cn } from '@/lib/utils';
@@ -76,7 +76,7 @@ const BAR: Record<BarPlace, { label: string; icon: LucideIcon }> = {
 const ACTION: Record<Exclude<MoreAction, 'theme'>, { label: string; icon: LucideIcon }> = {
   newSession: { label: NEW_SESSION, icon: Plus },
   search: { label: COLUMN.search, icon: Search },
-  palette: { label: PALETTE_NAME, icon: Command },
+  palette: { label: PHONE.palette, icon: Command },
   master: { label: MASTER, icon: Bot },
   helper: { label: ASK_HELPER, icon: MessageCircleQuestion },
   settings: { label: COLUMN.settings, icon: Settings },
@@ -130,6 +130,7 @@ export function PhoneBar(): ReactNode {
   const patchSettings = usePatchSettings();
   const theme = settings?.theme ?? 'system';
   const [more, setMore] = useState(false);
+  const moreId = useId();
   const keyboard = useKeyboardUp();
   const landscape = usePhoneLandscape();
   const open = sessionOpen(pathname);
@@ -187,7 +188,7 @@ export function PhoneBar(): ReactNode {
         return void queryClient.invalidateQueries();
     }
   };
-  const entries = moreEntries(modes.ctx, {
+  const groups = moreGroups(modes.ctx, {
     master: settings?.master !== false,
     helper: settings?.helper !== false,
   });
@@ -263,33 +264,46 @@ export function PhoneBar(): ReactNode {
           <SheetHeader className="pb-1">
             <SheetTitle>{PHONE.moreTitle}</SheetTitle>
           </SheetHeader>
-          <ul className="grid px-2 pb-2">
-            {entries.map((entry) => {
-              const key = entry.kind === 'page' ? entry.page : entry.id;
-              const { label, icon: Icon } =
-                entry.kind === 'page'
-                  ? { label: NAME[entry.page], icon: ICON[entry.page] }
-                  : entry.id === 'theme'
-                    ? {
-                        label: COLUMN.theme(THEMES[theme].label, THEMES[nextTheme(theme)].label),
-                        icon: THEMES[theme].icon,
-                      }
-                    : ACTION[entry.id];
-              return (
-                <li key={key}>
-                  <Button
-                    variant="ghost"
-                    data-more-entry={key}
-                    className="h-auto min-h-12 w-full justify-start gap-3 whitespace-normal py-2 text-left text-base"
-                    onClick={() => choose(entry)}
-                  >
-                    <Icon aria-hidden="true" className="size-5" />
-                    {label}
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
+          {groups.map((group) => (
+            <div key={group.id} className="grid px-2 pb-2">
+              <h3
+                id={`${moreId}-${group.id}`}
+                className="px-3 pt-1 pb-1 text-muted-foreground text-xs"
+              >
+                {group.id === 'pages' ? PHONE.morePages : PHONE.moreActions}
+              </h3>
+              <ul className="grid" aria-labelledby={`${moreId}-${group.id}`}>
+                {group.entries.map((entry) => {
+                  const key = entry.kind === 'page' ? entry.page : entry.id;
+                  const { label, icon: Icon } =
+                    entry.kind === 'page'
+                      ? { label: NAME[entry.page], icon: ICON[entry.page] }
+                      : entry.id === 'theme'
+                        ? {
+                            label: COLUMN.theme(
+                              THEMES[theme].label,
+                              THEMES[nextTheme(theme)].label,
+                            ),
+                            icon: THEMES[theme].icon,
+                          }
+                        : ACTION[entry.id];
+                  return (
+                    <li key={key}>
+                      <Button
+                        variant="ghost"
+                        data-more-entry={key}
+                        className="h-auto min-h-12 w-full justify-start gap-3 whitespace-normal py-2 text-left text-base"
+                        onClick={() => choose(entry)}
+                      >
+                        <Icon aria-hidden="true" className="size-5" />
+                        {label}
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
         </SheetContent>
       </Sheet>
     </>

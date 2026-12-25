@@ -28,6 +28,10 @@ function sentTitle(r: SessionSendRecord): string {
       return SENT.started(who);
     case 'answer':
       return SENT.answer(who);
+    case 'stop':
+      return SENT.stopped(who);
+    case 'archive':
+      return SENT.archived(who);
     default:
       return SENT.prompt(who);
   }

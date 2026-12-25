@@ -4,7 +4,7 @@
 // draws its menus from here and the server checks by it (src/server/sdk-control-routes.ts); the
 // modes and their words are the start options' (start-options.ts).
 import { asksMore, CLAUDE_DEFAULT, PERMISSION_MODES, type StartChoice } from './start-options.ts';
-import type { StartPermissionMode } from './types.ts';
+import type { ChatAnswer, ChatSuggestion, StartPermissionMode } from './types.ts';
 
 /** The modes a running session can be put in; bypassPermissions never is. */
 export type SessionMode = 'manual' | 'plan' | 'acceptEdits' | 'auto';
@@ -29,8 +29,31 @@ export const fromSdkMode = (said: string): string => (said === 'default' ? 'manu
  */
 export function remoteModeRefusal(mode: SessionMode): string | null {
   if (asksMore(mode)) return null;
-  const label = PERMISSION_MODES.find((m) => m.value === mode)?.label ?? mode;
-  return `${label} is chosen only at the Mac: from here a session can be put in Plan only or Ask first`;
+  return remoteModeWords(PERMISSION_MODES.find((m) => m.value === mode)?.label ?? mode);
+}
+
+const remoteModeWords = (label: string): string =>
+  `${label} is chosen only at the Mac: from here a session can be put in Plan only or Ask first`;
+
+/**
+ * The same for an answer that puts the session in a mode: a plan approved into one, an "always"
+ * choice that switches to one. `suggestions` are the request's own. Null for every other answer,
+ * and for a mode that is none: the answer itself is refused then.
+ */
+export function remoteAnswerRefusal(
+  answer: ChatAnswer,
+  suggestions: readonly ChatSuggestion[] = [],
+): string | null {
+  const said =
+    answer.kind === 'approve'
+      ? answer.mode
+      : answer.kind === 'always'
+        ? suggestions.find((s) => s.index === answer.suggestion && s.type === 'setMode')?.mode
+        : null;
+  if (typeof said !== 'string') return null;
+  const mode = PERMISSION_MODES.find((m) => m.value === fromSdkMode(said));
+  if (!mode || asksMore(mode.value)) return null;
+  return remoteModeWords(mode.label);
 }
 
 /**

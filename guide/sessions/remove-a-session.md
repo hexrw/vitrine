@@ -16,6 +16,8 @@ Removing deletes a session's page, records, activity, links and files from Vitri
 4. The confirmation says how many go, their rows and files and their size, any it refuses and why ("it still runs"). Above ten sessions, type the count.
 5. Confirm.
 
+A session you rewound takes the conversation before the rewind with it: the confirmation names it, and **Remove the conversation before its rewind too** can be unchecked. Its branches are sessions of their own and stay.
+
 ## What stays
 
 - Claude Code's own transcript files, the session's folder and git are never touched.

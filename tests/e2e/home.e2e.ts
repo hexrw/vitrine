@@ -121,6 +121,9 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     const blockAt = await home.locator('[data-home-needs]').boundingBox();
     expect(workingAt && blockAt && workingAt.x >= blockAt.x + blockAt.width).toBe(true);
     expect(workingAt && workingAt.y < 300).toBe(true);
+    // Its blocks are cards on the page, not cards inside a card.
+    expect(await home.evaluate((el) => el.closest('.card') === null)).toBe(true);
+    await expect(home.locator('[data-home-needs] .card').first()).toBeVisible();
     const line = await card.boundingBox();
     expect(line && line.height < 60).toBe(true);
     const answer = card.getByRole('button', { name: `Answer: ${QUESTION}` });

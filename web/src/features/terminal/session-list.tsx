@@ -89,7 +89,7 @@ import {
   type SessionFolder,
 } from '@/lib/session-groups';
 import type { HeadingAction } from '@/lib/session-menu';
-import { type RowFact, rowLook, rowShade } from '@/lib/session-row';
+import { factTone, type RowFact, rowLook, rowShade } from '@/lib/session-row';
 import type { SlotRole } from '@/lib/slot';
 import {
   activeAtOf,
@@ -628,8 +628,8 @@ function GroupHeading({
           title={TERMINAL.newIn(group.label)}
           data-group-new={group.key}
           onClick={(event) => onNew(event.currentTarget)}
-          // Always there, quietly; full strength on hover or focus. 44 px to a finger.
-          className="size-(--list-heading-button) shrink-0 rounded-lg text-muted-foreground/55 hover:text-foreground focus-visible:text-foreground group-hover/heading:text-muted-foreground pointer-coarse:size-11 pointer-coarse:text-muted-foreground"
+          // Always there in the muted ink; full strength on hover or focus. 44 px to a finger.
+          className="size-(--list-heading-button) shrink-0 rounded-lg text-muted-foreground hover:text-foreground focus-visible:text-foreground pointer-coarse:size-11"
         >
           <Plus aria-hidden="true" />
         </Button>
@@ -639,7 +639,7 @@ function GroupHeading({
           name={GROUPS.projectMenuFor(group.label)}
           expanded={menu.isOpenFor(target)}
           onOpen={(button) => menu.openAt(target, button, 'button')}
-          className="size-(--list-heading-button) shrink-0 rounded-lg text-muted-foreground/55 opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
+          className="size-(--list-heading-button) shrink-0 rounded-lg text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
         />
       )}
     </h2>
@@ -1014,13 +1014,15 @@ function FactMark({
   slot: SlotRole;
   limits?: LifecycleLimits;
 }) {
+  // The numbers keep the warning colours for a session that runs or is about to wake.
+  const quiet = factTone(session) === 'quiet';
   switch (fact) {
     case 'cache':
-      return <CacheMark cache={session.cache} />;
+      return <CacheMark cache={session.cache} quiet={quiet} />;
     case 'context':
-      return <ContextMeter context={session.context} />;
+      return <ContextMeter context={session.context} quiet={quiet} />;
     case 'heavy':
-      return <HeavyMark heavy={session.heavy} />;
+      return <HeavyMark heavy={session.heavy} quiet={quiet} />;
     case 'slot':
       return <SlotRowMark role={slot} />;
     case 'answers':
@@ -1257,7 +1259,7 @@ function Row({
             <span
               data-row-line=""
               title={details.join('\n')}
-              className="flex h-(--list-line-h) min-w-0 items-center gap-2 text-(length:--list-line-size) leading-(--list-line-lh) phone:h-auto phone:min-h-(--list-line-h) phone:items-start"
+              className="flex h-(--list-line-h) min-w-0 items-center gap-2 md:max-[1439px]:gap-1 text-(length:--list-line-size) leading-(--list-line-lh) phone:h-auto phone:min-h-(--list-line-h) phone:items-start"
             >
               {chosen ? (
                 <Check

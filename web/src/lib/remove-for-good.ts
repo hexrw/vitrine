@@ -2,7 +2,7 @@
 // page so it is tested without a browser: when the count must be typed, whether the button may
 // go, the refused ones in words, and what goes in a few lines.
 import type { RemoveRefused, SessionRemovalResponse } from '@shared/types';
-import { bytes } from './format';
+import { bytes, stamp } from './format';
 import { REMOVE_FOR_GOOD as W } from './glossary';
 
 /** More sessions than this, and the count is typed to confirm. */
@@ -29,6 +29,17 @@ export function previewLines(p: SessionRemovalResponse): string[] {
     p.files > 0 ? W.files(p.files, bytes(p.bytes)) : null,
     p.workItems > 0 ? W.workItems(p.workItems) : null,
   ].filter((line): line is string => line !== null);
+}
+
+/** The conversations before a rewind that go too, one line each: the title (else the id) and when. */
+export function beforeLines(
+  before: SessionRemovalResponse['before'],
+  now: number,
+): { id: string; line: string }[] {
+  return (before ?? []).map((b) => ({
+    id: b.id,
+    line: W.beforeLine(b.title?.trim() || b.id, stamp(b.at, now)),
+  }));
 }
 
 /** How many of the named sessions go (one id per row named): those not refused. */

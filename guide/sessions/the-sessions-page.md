@@ -27,6 +27,7 @@ The Sessions page lists the sessions Vitrine runs on the left and shows the open
 - How long ago it was last active, a dot for what happened since you last looked on any of your devices, and at most two facts that matter now: the prompt cache in its last ten minutes, a context that is getting full, use far above your usual, the heavy slot, answers waiting, the next wake-up.
 - Everything else is one step away (why it sleeps, its folder, its cache and context): hover the row's second line, move to the row with the keyboard, or on a touch screen open the row's menu, which starts with it. The open session's bar shows it too.
 - The ring is the prompt cache: orange in its last ten minutes, red in its last three. While it is alive the next prompt is cheap; after, the whole conversation is read again at full price. Order by **Cache: soonest to expire** to see it on every row: blue while alive, dashed grey once expired.
+- On a session that sleeps these numbers are grey, since nothing runs: hover one to read what it means. What waking it costs is said when you are about to send.
 - **Running elsewhere: close it there first** when its Claude Code runs in another terminal.
 - On a phone, what you can do with a session that is not running here: a message wakes it or brings it back, or you can read and answer it ([by where it runs](resume-a-session.md)).
 

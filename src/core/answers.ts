@@ -19,7 +19,7 @@ import { atomic, type Db } from './db.ts';
 import type { HostedRow } from './hosted.ts';
 import { raiseQuietly } from './inbox.ts';
 import { unarchive } from './lifecycle.ts';
-import { getRecord, RecordError, updateRecord, versionCounts } from './records.ts';
+import { getRecord, ofSessions, RecordError, updateRecord, versionCounts } from './records.ts';
 import * as t from './schema.ts';
 
 /** Why an answer cannot be given or changed; `status` is the HTTP status it means. */
@@ -292,6 +292,7 @@ export function waitingCounts(db: Db, sessionIds?: readonly string[]): Map<strin
     .from(t.workRecords)
     .where(
       and(
+        ofSessions(db, sessionIds),
         eq(t.workRecords.kind, 'question'),
         eq(t.workRecords.state, 'answered'),
         isNotNull(t.workRecords.data),
@@ -300,8 +301,7 @@ export function waitingCounts(db: Db, sessionIds?: readonly string[]): Map<strin
     )
     .groupBy(t.workRecords.sessionId)
     .all();
-  const wanted = sessionIds ? new Set(sessionIds) : null;
-  for (const row of rows) if (!wanted || wanted.has(row.sessionId)) out.set(row.sessionId, row.n);
+  for (const row of rows) out.set(row.sessionId, row.n);
   return out;
 }
 

@@ -884,6 +884,14 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     const chat = await showChat(page);
     await expect(chat.getByText('echo spelt-0040 | tr a-z A-Z')).toBeVisible();
     const box = chat.locator(':scope > div').first();
+    // Rows just shown take their real height once drawn, and the view follows its end until then.
+    const still = () =>
+      box.evaluate((el) => {
+        const at = () => `${el.scrollTop} of ${el.scrollHeight}`;
+        const was = at();
+        return new Promise<boolean>((done) => setTimeout(() => done(at() === was), 300));
+      });
+    await expect.poll(still).toBe(true);
     // At the end: a call whose row is in the top third of the view.
     const id = await box.evaluate((el) => {
       const view = el.getBoundingClientRect();
@@ -2236,20 +2244,22 @@ test('the hooks note says why replies come a block at a time: not installed (Ins
   test.setTimeout(90_000);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
-  // Claude's text, written after the server started.
-  const hosted = await hostedWith(page, 'Rye', (base) =>
+  const said = (base: Record<string, unknown>, id: string, timestamp: string, text: string) =>
     line({
       ...base,
       type: 'assistant',
-      uuid: 'rye-a-1',
-      timestamp: iso(1),
+      uuid: `rye-a-${id}`,
+      timestamp,
       message: {
-        id: 'msg_rye_1',
+        id: `msg_rye_${id}`,
         role: 'assistant',
         model: 'claude-haiku-5-5',
-        content: [{ type: 'text', text: 'Rye makes a dense loaf.' }],
+        content: [{ type: 'text', text }],
       },
-    }),
+    });
+  // Claude's text, written after the server started and before this session: as in a branch.
+  const hosted = await hostedWith(page, 'Rye', (base) =>
+    said(base, '1', iso(0), 'Rye makes a dense loaf.'),
   );
   const root = dirname(dirname(hosted.shop));
   const settings = join(root, 'claude', 'settings.json');
@@ -2270,7 +2280,20 @@ test('the hooks note says why replies come a block at a time: not installed (Ins
     await expect(page.getByText('The chat hooks are installed.')).toBeVisible();
     expect(JSON.parse(readFileSync(settings, 'utf8')).hooks.MessageDisplay).toHaveLength(1);
 
-    // In place, yet Claude wrote since the server started and this session never called: said.
+    // In place, and no reply of its own yet: nothing is said of the one it came with.
+    await expect(chat.getByText('Rye makes a dense loaf.')).toBeVisible();
+    await expect(note).toHaveCount(0);
+
+    // In place, yet Claude wrote here and this session never called: said.
+    appendFileSync(
+      hosted.transcript,
+      said(
+        { sessionId: hosted.sid, cwd: hosted.shop, isSidechain: false, parentUuid: 'rye-a-1' },
+        '2',
+        new Date().toISOString(),
+        'Rye wants a long bake.',
+      ),
+    );
     await expect(note).toHaveAttribute('data-hooks-note', 'silent', { timeout: 15_000 });
     await expect(note).toContainText('Claude wrote its last reply without calling Vitrine’s hook');
 

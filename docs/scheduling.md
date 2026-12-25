@@ -98,7 +98,7 @@ The note is typed as one prompt: `[Vitrine wake-up w-3f2a9c1d · asked by this s
 - **The original is left alone.** Nothing is typed into it and it is not woken, so its turn, its question, the owner's draft or another terminal it runs in hold nothing up (`decide` is asked as for a session that does not run), and Wake now works then too. Past the cache's life it is put to sleep once the turn that asked ends, as for any wake-up, with the reason of a session that put itself to sleep.
 - **The link** has the kind `wake`, `made_by: wake` and the entry's id: the pages say "Woken as a branch of" (`ThreadSession.by`).
 - **The cache.** A branch reads its original's cache while that lives, whether the original sleeps or not, so the forecast, the spend check and the run go by the cache's clock alone.
-- **The caps** count it as the original's: the entry's target is the original (pending, a day's), and the run is an open run of the branch (at once, spend). A session's wake-ups per day are counted over the first session and every branch their wake-ups made, from whichever of them asks (`wakeFamily`, by the runs that made the branches); the day's spend is one sum over all runs. The chain goes on in both: in the branch from its own run, in the original from the branches its wake-ups made since the owner last touched it (`chainFor`), and the original's own open run stays open.
+- **The caps** count it as the original's: the entry's target is the original (pending, a day's), and the run is an open run of the branch (at once, spend). A session's pending wake-ups and those it set in a day are counted over the first session and every branch their wake-ups made, from whichever of them asks (`wakeFamily`, by the runs that made the branches; `pendingInFamily`, `setSince`); the day's spend is one sum over all runs. The chain goes on in both: in the branch from its own run, in the original from the branches its wake-ups made since the owner last touched it (`chainFor`), and the original's own open run stays open.
 - **Spend.** The copied replies are in the branch's transcript with their usage, and its history counts them once it is read; the run's baseline is what they come to at list price (`copiedSpendUsd` in `src/core/usage-tail.ts`: the lines with `forkedFrom`).
 - **Refused** when it is asked for with no transcript to copy. At the time, a transcript gone, a kind that may not start or a daemon that refuses holds it as failed, the Inbox says why, and no link is kept.
 
@@ -148,12 +148,12 @@ The prompt hook (`wakePromptNote`) recognises a prompt that begins with the mark
 
 ## Settings (Scheduling)
 
-Every one `helper: 'never'`; `vitrine settings set` refuses them from inside a Claude Code session (`$CLAUDE_CODE_SESSION_ID` or `$VITRINE_TERMINAL` set), and `vitrine settings reset` there leaves them alone.
+Every one `helper: 'never'`; `vitrine settings set` refuses them from inside a Claude Code session (`$CLAUDE_CODE_SESSION_ID` or `$VITRINE_TERMINAL` set), and `vitrine settings reset` there leaves them alone, as every setting only the owner changes ([architecture.md](architecture.md), "What a session's commands may not do").
 
 | Key | Default | Meaning |
 |---|---|---|
 | `schedulerRuns` | on | Off: every due wake-up is held with its note in the Inbox; pending ones show as paused |
-| `wakePendingPerSession` | 3 | Pending per session |
+| `wakePendingPerSession` | 3 | Pending per session, the branches its wake-ups made with it |
 | `wakePerSessionDay`, `wakePerDay` | 12, 40 | Set per session per day, all sessions per day |
 | `wakeMinMinutes`, `wakeMaxDays` | 5, 30 | Shortest delay, furthest ahead |
 | `wakeChainMax` | 5 | Wake-ups in a row without the owner |
@@ -262,7 +262,7 @@ vitrine routine list | show NAME | history NAME | run NAME | pause NAME | resume
 vitrine routine edit NAME [--at WHEN] [--repeat RULE] [--on-demand] [--rename NAME] [--timeout N] ...
 ```
 
-No `--at` is on demand. The prompt comes from `--prompt-file FILE` or standard input. Exit status: 0 done, 2 refused (inside a session, a cap), 1 anything else.
+No `--at` is on demand. The prompt comes from `--prompt-file FILE` or standard input; a session's proposal takes a file only from its working folder (`fileWithin` in `src/cli/common.ts`, as `vitrine compact --handoff-file`), since `routine show` prints it and neither asks for permission. Exit status: 0 done, 2 refused (inside a session, a cap), 1 anything else.
 
 ### A run
 

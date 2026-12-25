@@ -1866,6 +1866,8 @@ export interface AppSettings {
   coldSendAt?: number;
   /** The most one Ask may cost, in US dollars at list price (src/core/asks.ts). Default 1. */
   askSpendUsd?: number;
+  /** The most all of a day's Asks may cost together, in US dollars at list price. Default 5. */
+  askSpendDayUsd?: number;
   /**
    * Where handoffs are written: '' for `.claude/handoffs` in the project's main checkout, a path
    * relative to that checkout, or an absolute one (`~` allowed). Default ''.
@@ -2172,14 +2174,22 @@ export interface SettingOption {
 interface SettingBase {
   key: keyof AppSettings;
   group: SettingGroupId;
+  /**
+   * The titled section of its group it sits in, in plain words: every setting of a long group has
+   * one, none of a short group. Sections come in the order the registry first names them.
+   */
+  section?: string;
   label: string;
   /** One line: what it changes. */
   description: string;
   /**
    * never: the helper may not change it (retention, its own spending, waking sessions); absent:
-   * it may, and says so with Undo. Optional: older servers do not send it.
+   * it may, and says so with Undo. Optional: older servers do not send it. A Claude Code session
+   * may not change such a setting either (sessionMayChange in src/server/mac-only.ts).
    */
   helper?: 'never';
+  /** never: no Claude Code session may change it, though the helper may. Optional, as above. */
+  session?: 'never';
 }
 
 export interface ChoiceSettingDefinition extends SettingBase {
@@ -4248,11 +4258,20 @@ export interface ServerLoad {
    * first. Absent from an older server.
    */
   busiest?: ServerBusy[];
+  /**
+   * The ten parts of the answers asked for most (`sessions: checks`) that took the most time since
+   * the server started, the most first; their time is in their routes' too. Absent from an older
+   * server.
+   */
+  parts?: ServerBusy[];
 }
 
 /** What the server spent on one route or one periodic task since it started. */
 export interface ServerBusy {
-  /** A method and a route's pattern (`GET /api/sessions/:id`), or a task's name (`indexer step`). */
+  /**
+   * A method and a route's pattern (`GET /api/sessions/:id`), a task's name (`indexer step`), or a
+   * part's (`sessions: checks`).
+   */
   name: string;
   /** Milliseconds in all; a request's until its answer, what it waited for included. */
   ms: number;
@@ -5183,6 +5202,8 @@ export interface HostedArchiveResponse {
  */
 export interface SessionRemovalRequest {
   ids: string[];
+  /** Leave the conversations before a rewind (`before` of the answer) where they are. */
+  keepBefore?: boolean;
 }
 
 /** Why a session cannot be removed for good. */
@@ -5213,6 +5234,12 @@ export interface SessionRemovalResponse {
   workItems: number;
   /** True for the removal, false for the preview. */
   removed: boolean;
+  /**
+   * The conversations these sessions went on from by Rewind to here, kept as they were. They go
+   * too and are counted above (in `sessions`, `rows`, `files`), unless the request keeps them.
+   * Absent when there are none, and from older servers.
+   */
+  before?: RewoundSession[];
 }
 
 /** DELETE /api/work-items/:id (Mac-only): a work item removed for good. */
@@ -7918,10 +7945,16 @@ export interface SessionSender {
   title: string | null;
 }
 
-/** The command: session prompt, session keys, session new (start: without a first prompt), answer --now. */
-export type SessionSendVia = 'prompt' | 'keys' | 'new' | 'start' | 'answer';
+/**
+ * The command: session prompt, session keys, session new (start: without a first prompt), answer
+ * --now; session stop and session archive, which type nothing.
+ */
+export type SessionSendVia = 'prompt' | 'keys' | 'new' | 'start' | 'answer' | 'stop' | 'archive';
 
-/** A prompt or keys a session sent to a hosted session by command, in that one's Activity. */
+/**
+ * A prompt or keys a session sent to a hosted session by command, or that it stopped or archived
+ * it, in that one's Activity.
+ */
 export interface SessionSendRecord {
   id: string;
   at: number;

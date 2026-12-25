@@ -1,6 +1,6 @@
 // The Inbox against the e2e server: the seed's heavy-use notification, then notifications sent
 // through its API (from this machine, as a script in a session would), the sidebar's count after each action, a row opened (read), one
-// dismissed, every read one dismissed, a kind muted, the keyboard alone down to an empty Inbox; a
+// dismissed, every read one dismissed, all marked read under a filter and by its key, a kind muted, the keyboard alone down to an empty Inbox; a
 // new warning raised while a page is open shows once as a toast, on its session's card and as the
 // strip on its page, and an info never toasts; 390 px. It leaves the Inbox empty and every
 // setting at its default.
@@ -142,6 +142,47 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
   await expect(page.getByText('Nothing new')).toBeVisible();
   await expect(badge(page)).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test('Mark all read takes what the filters list, with Undo; its key is a letter in a field', async ({
+  page,
+  request,
+}) => {
+  await empty(request);
+  await send(request, { title: 'The lint job failed', kind: 'problem', severity: 'warning' });
+  await send(request, { title: 'Shipped the search', kind: 'done' });
+  await send(request, { title: 'Shipped the cart', kind: 'done', key: 'cart' });
+
+  // Under a filter: the warning alone; the two not listed stay unread.
+  await page.goto('/inbox?severity=warning');
+  const all = page.getByRole('button', { name: 'Mark all read', exact: true });
+  await expect(row(page, 'The lint job failed')).toBeVisible();
+  await expect(badge(page)).toHaveText('Unread in Inbox: 3');
+  await all.click();
+  await expect(page.getByText('Marked 1 notification read')).toBeVisible();
+  await expect(badge(page)).toHaveText('Unread in Inbox: 2');
+  // Nothing unread is listed: no button. It stays listed, read, and Undo makes it unread again.
+  await expect(all).toHaveCount(0);
+  await expect(row(page, 'The lint job failed')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(badge(page)).toHaveText('Unread in Inbox: 3');
+
+  // A letter typed in a field marks nothing; pressed on the page, every notice listed.
+  await page.goto('/inbox');
+  await expect(all).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+k');
+  const field = page.getByRole('dialog').getByRole('combobox');
+  await expect(field).toBeFocused();
+  await page.keyboard.press('a');
+  await expect(field).toHaveValue('a');
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveCount(0);
+  await expect(badge(page)).toHaveText('Unread in Inbox: 3');
+  await page.keyboard.press('a');
+  await expect(page.getByText('Marked 3 notifications read')).toBeVisible();
+  await expect(badge(page)).toHaveCount(0);
+  await expect(page.locator('li[data-notification]')).toHaveCount(3);
+  await empty(request);
 });
 
 test('a new warning: once as a toast, on its session’s card and page; info never toasts; 390 px', async ({
@@ -309,10 +350,21 @@ test('one session typed into another: one notice with a count and the way to bot
     latestAt: now,
     readAt: now,
   };
+  // One that archived it is a notice of its own.
+  const archived: InboxResponse['notifications'][number] = {
+    ...typed,
+    id: 'archived-by',
+    title: '“Fix the checkout” archived “Fix the cart”',
+    body: 'By a command. Nothing is deleted: Bring back returns it to the list.',
+    count: 1,
+  };
   await page.route('**/api/inbox', (route) =>
-    route.fulfill({ json: { notifications: [typed], unread: 0, now } satisfies InboxResponse }),
+    route.fulfill({
+      json: { notifications: [typed, archived], unread: 0, now } satisfies InboxResponse,
+    }),
   );
-  await page.goto('/inbox');
+  await page.goto('/inbox?kind=session-sent');
+  await expect(row(page, '” archived “')).toContainText('Session to session');
   const one = row(page, 'typed into');
   await expect(one).toContainText('×10');
   await expect(one).toContainText('Session to session');

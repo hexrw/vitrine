@@ -671,7 +671,9 @@ async function prompt(data: Data): Promise<string | null> {
   const child = spawn(args[0] ?? 'vitrine', args.slice(1), {
     detached: true,
     stdio: 'ignore',
-    env: process.env,
+    // As the prompt's session: inside another one's environment (claude started from a session's
+    // shell) --session would name a stranger (namedSession).
+    env: { ...process.env, CLAUDE_CODE_SESSION_ID: sid },
   });
   child.on('error', (error) => logError('classify', error));
   child.unref();

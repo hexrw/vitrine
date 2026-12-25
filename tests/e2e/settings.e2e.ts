@@ -661,6 +661,40 @@ test('carry on after the Mac slept: three choices in Scheduling, the cache’s o
   expect((await read()).afterSleep).toBe('cache');
 });
 
+test('a long group stands in titled sections; their names at its top jump to each', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings?group=sessions');
+  const main = page.getByRole('main');
+  const links = main.getByRole('navigation', { name: 'Sections of Sessions' });
+  await expect(links.getByRole('link').first()).toBeVisible();
+  // The list names every section, in the page's order.
+  const titles = await main.locator('[data-group="settings-sessions"] h3').allTextContents();
+  expect(titles.length).toBeGreaterThan(5);
+  await expect(links.getByRole('link')).toHaveText(titles);
+  const sleep = main.getByRole('heading', { level: 3, name: 'Sleep and archive', exact: true });
+  await expect(sleep).not.toBeInViewport();
+  await links.getByRole('link', { name: 'Sleep and archive', exact: true }).click();
+  await expect(sleep).toBeInViewport();
+  await expect(sleep).toBeFocused();
+  await expect(main.getByText('Sleep when idle for', { exact: true })).toBeInViewport();
+  // A search shows the group whole in its sections, without the list of them.
+  await main
+    .getByRole('searchbox', { name: 'Search the settings by name or description' })
+    .fill('Task-type classifier');
+  await expect(links).toHaveCount(0);
+  await expect(
+    main.getByRole('switch', { name: 'Task-type classifier', exact: true }),
+  ).toBeVisible();
+  // A phone has the headings; the list of them is for a wide window.
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('/settings?group=sessions');
+  await expect(sleep).toHaveCount(1);
+  await expect(links).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
+});
+
 test('voice input: three ways, the page says where the audio goes; languages added as tags', async ({
   page,
 }) => {

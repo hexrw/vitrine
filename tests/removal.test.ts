@@ -3,7 +3,8 @@
 // and what loses its link only; the refused ones keep everything; usage totals do not change, and
 // no answer of the Usage page's routes does (per project and ticket too, after a sync, a backfill
 // and a day's rollup), while the kept rows show the session nowhere else; a session that comes
-// back counts its usage once;
+// back counts its usage once; a rewound session takes the conversation before with it, and its
+// branches stay;
 // Vitrine's own files go and nothing outside its data folder; sync, the history import and the
 // backfill do not bring a removed session back, and a transcript written again does; placeholder
 // work items go with their last session; a removed work item stays gone on a mention and comes
@@ -42,6 +43,7 @@ import {
 import { sessionRemovedAt, workItemRemoved } from '../src/core/removed.ts';
 import * as schema from '../src/core/schema.ts';
 import { searchEngine } from '../src/core/search.ts';
+import { parentOf, recordLink } from '../src/core/session-links.ts';
 import { importHistory, syncLive } from '../src/core/sessions.ts';
 import { readSessionSpend } from '../src/core/spend.ts';
 import { storageReport } from '../src/core/storage.ts';
@@ -892,6 +894,91 @@ describe('work items', () => {
   });
 });
 
+describe('a rewound session', () => {
+  const id = (n: number) => `d0b2c3d4-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const rewind = (parentId: string, sessionId: string, at: number) =>
+    recordLink(db, { sessionId, parentId, kind: 'rewind', learned: 'vitrine', createdAt: at });
+  const has = (sid: string) => store.getSession(db, sid) !== null;
+
+  test('takes the conversations before its rewinds with it, archived or not; its branches stay', () => {
+    // 1 was rewound to 2, and 2 to 3; 4 is a branch of 3, 5 a branch of 1.
+    for (const n of [1, 2, 4, 5]) endedSession(id(n), { archived: false });
+    endedSession(id(3));
+    rewind(id(1), id(2), T0);
+    rewind(id(2), id(3), T0 + HOUR);
+    recordLink(db, { sessionId: id(4), parentId: id(3), learned: 'vitrine' });
+    recordLink(db, { sessionId: id(5), parentId: id(1), learned: 'vitrine' });
+
+    const preview = previewRemoval(db, [id(3)]);
+    expect(preview.sessions).toEqual([id(3), id(2), id(1)]);
+    expect(preview.before).toEqual([
+      { id: id(2), title: `Session ${id(2)}`, at: T0 + HOUR },
+      { id: id(1), title: `Session ${id(1)}`, at: T0 },
+    ]);
+    expect(preview.rows.sessions).toBe(3);
+    expect(preview.refused).toEqual([]);
+    expect(has(id(1))).toBe(true);
+
+    expect(removeSessions(db, [id(3)])).toEqual({ ...preview, removed: true });
+    expect([1, 2, 3, 4, 5].map((n) => has(id(n)))).toEqual([false, false, false, true, true]);
+    for (const n of [1, 2, 3]) expect(sessionRemovedAt(db, id(n))).not.toBeNull();
+    expect(parentOf(db, id(4))?.parentId).toBe(id(3));
+    expect(parentOf(db, id(5))?.parentId).toBe(id(1));
+  });
+
+  test('leaves them when asked to, and still names them', () => {
+    endedSession(id(11), { archived: false });
+    endedSession(id(12));
+    rewind(id(11), id(12), T0);
+    const preview = previewRemoval(db, [id(12)], { keepBefore: true });
+    expect(preview.sessions).toEqual([id(12)]);
+    expect(preview.before?.map((s) => s.id)).toEqual([id(11)]);
+    expect(preview.rows.sessions).toBe(1);
+    removeSessions(db, [id(12)], Date.now(), { keepBefore: true });
+    expect([has(id(11)), has(id(12))]).toEqual([true, false]);
+  });
+
+  test('leaves one that is a session of its own again', () => {
+    const alone = (n: number) => {
+      const preview = previewRemoval(db, [id(n)]);
+      expect(preview.sessions).toEqual([id(n)]);
+      expect(preview.before).toBeUndefined();
+    };
+    // Vitrine has a record of it.
+    const { cwd } = endedSession(id(21), { archived: false });
+    endedSession(id(22));
+    rewind(id(21), id(22), T0);
+    createHosted(db, { cwd, claudeSessionId: id(21), state: 'exited', origin: 'new' });
+    alone(22);
+    // Another session that stays went on from it too.
+    for (const n of [31, 33]) endedSession(id(n), { archived: false });
+    endedSession(id(32));
+    rewind(id(31), id(32), T0);
+    rewind(id(31), id(33), T0 + HOUR);
+    alone(32);
+    // It was named itself, and refused.
+    endedSession(id(41), { archived: false });
+    endedSession(id(42));
+    rewind(id(41), id(42), T0);
+    const both = previewRemoval(db, [id(41), id(42)]);
+    expect(both.sessions).toEqual([id(42)]);
+    expect(both.refused.map((r) => [r.id, r.reason])).toEqual([[id(41), 'not-archived']]);
+    expect(both.before).toBeUndefined();
+    // It runs.
+    db.sqlite.query("UPDATE sessions SET status = 'idle' WHERE id = ?").run(id(41));
+    alone(42);
+  });
+
+  test('named itself and archived, it goes as any other, once', () => {
+    endedSession(id(51));
+    endedSession(id(52));
+    rewind(id(51), id(52), T0);
+    const preview = previewRemoval(db, [id(52), id(51)]);
+    expect(preview.sessions.sort()).toEqual([id(51), id(52)]);
+    expect(preview.before).toBeUndefined();
+  });
+});
+
 // ------------------------------------------------------------------ routes
 
 describe('the routes', () => {
@@ -926,6 +1013,17 @@ describe('the routes', () => {
     expect((await res.json()) as SessionRemovalResponse).toEqual({ ...preview, removed: true });
     expect(store.getSession(db, e)).toBeNull();
     expect(store.getSession(db, g)).not.toBeNull();
+    // A rewound session: `keepBefore` leaves the conversation before the rewind.
+    const was = endedSession('a0b2c3d4-0000-4000-8000-000000000011', { archived: false }).id;
+    const now = endedSession('a0b2c3d4-0000-4000-8000-000000000012').id;
+    recordLink(db, { sessionId: now, parentId: was, kind: 'rewind', learned: 'vitrine' });
+    const going = async (body: unknown) =>
+      ((await (await post('remove-preview', body)).json()) as SessionRemovalResponse).sessions;
+    expect(await going({ ids: [now] })).toEqual([now, was]);
+    expect(await going({ ids: [now], keepBefore: true })).toEqual([now]);
+    const kept = await post('remove', { ids: [now], keepBefore: true });
+    expect(((await kept.json()) as SessionRemovalResponse).sessions).toEqual([now]);
+    expect(store.getSession(db, was)).not.toBeNull();
     expect((await post('remove', { ids: 'all' })).status).toBe(400);
     expect((await post('remove-preview', { ids: Array(501).fill(e) })).status).toBe(400);
   });

@@ -3,7 +3,7 @@
 // resumes, edits and reads the history; inside a session only list, show, history and propose work,
 // a proposal runs nothing and can never run a command.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Db, open } from '../src/core/db.ts';
 import { makeCli } from './run-cli.ts';
@@ -155,5 +155,44 @@ describe('vitrine routine', () => {
     const script = await asSession(['propose', 'Cleanup', '--command', 'rm -rf build']);
     expect(script.code).toBe(2);
     expect(script.err).toContain('cannot propose a routine that runs a command');
+  });
+
+  test('a session proposes from a file of its working folder alone; the owner adds from any', async () => {
+    const outside = join(cli.home, 'private.txt');
+    writeFileSync(outside, 'a line nobody asked to share\n');
+    symlinkSync(outside, join(FOLDER, 'linked.md'));
+    writeFileSync(join(FOLDER, 'weekly.md'), 'List the outdated dependencies.\n');
+    const before = rows().length;
+    for (const file of [outside, '../private.txt', 'linked.md']) {
+      const r = await asSession(['propose', 'From a file', '--prompt-file', file]);
+      expect([file, r.code]).toEqual([file, 2]);
+      expect(r.err).toContain(
+        `--prompt-file ${file}: inside a Claude Code session the prompt is a file in the working folder`,
+      );
+      expect(r.err).not.toContain('nobody asked');
+    }
+    const missing = await asSession(['propose', 'From a file', '--prompt-file', 'none.md']);
+    expect(missing.code).toBe(1);
+    expect(missing.err).toContain('cannot read none.md');
+    expect(rows()).toHaveLength(before);
+
+    const own = await asSession(['propose', 'Weekly list', '--prompt-file', 'weekly.md']);
+    expect(own.err).toBe('');
+    expect(own.code).toBe(0);
+    const owner = await asOwner(['add', 'From outside', '--prompt-file', outside]);
+    expect(owner.err).toBe('');
+    expect(owner.code).toBe(0);
+    expect(rows().slice(before)).toEqual([
+      expect.objectContaining({
+        name: 'Weekly list',
+        state: 'proposed',
+        prompt: 'List the outdated dependencies.',
+      }),
+      expect.objectContaining({
+        name: 'From outside',
+        state: 'active',
+        prompt: 'a line nobody asked to share',
+      }),
+    ]);
   });
 });

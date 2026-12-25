@@ -189,6 +189,20 @@ export function wakeFamily(db: Db, hostedId: string): Set<string> {
 }
 
 /**
+ * Wake-ups pending for a session as the cap counts them (`pendingPerSession`): with those of every
+ * session its wake-ups joined to it as branches (wakeFamily), so a chain of branches shares one cap.
+ * A session Vitrine does not run: those it set for the owner to pass on.
+ */
+export function pendingInFamily(
+  db: Db,
+  mine: { hostedId: string | null; sessionId: string },
+): number {
+  return mine.hostedId
+    ? openWakes(db, [...wakeFamily(db, mine.hostedId)]).length
+    : openWakesOf(db, mine.sessionId).length;
+}
+
+/**
  * Wake-ups set since `since`: by this hosted session (or Claude session), with those its wake-ups
  * joined to it as branches (`shared`: there are such), and by all.
  */

@@ -16,14 +16,28 @@ const SECRET = /secret|token|passw(or)?d|api[_-]?key|credential|private[_-]?key|
 export const isSecretColumn = (name: string) => SECRET.test(name) && !/(^|_)tokens$/i.test(name);
 
 /**
- * What the owner writes in a chat and has not sent (src/core/kept-drafts.ts) is theirs alone: `vitrine
- * sql`, which a session may run, refuses a statement that names its table, and the Data page masks
- * these columns. A table cannot be read without its name in the statement, quoted or not.
+ * What is the owner's alone: what they write in a chat and have not sent (src/core/kept-drafts.ts),
+ * and what they asked about a session with its answer (src/core/asks.ts). `vitrine sql`, which a
+ * session may run, refuses a statement that names such a table, and the Data page masks these
+ * columns and neither filters nor sorts by them, which would tell what they hold guess by guess. A
+ * table cannot be read without its name in the statement, quoted or not.
  */
-const PRIVATE_TABLE = /chat_drafts/i;
-const PRIVATE_COLUMNS: ReadonlySet<string> = new Set(['text', 'files', 'prepared', 'picks']);
+const PRIVATE: readonly { table: string; columns: readonly string[]; why: string }[] = [
+  {
+    table: 'chat_drafts',
+    columns: ['text', 'files', 'prepared', 'picks'],
+    why: 'a draft is its writer’s until it is sent',
+  },
+  {
+    table: 'session_asks',
+    columns: ['question', 'answer'],
+    why: 'what the owner asked about a session and the answer are theirs; Ask on the session’s page shows them',
+  },
+];
 export const isPrivateColumn = (table: string, column: string) =>
-  PRIVATE_TABLE.test(table) && PRIVATE_COLUMNS.has(column);
+  PRIVATE.some((p) => p.table === table && p.columns.includes(column));
+/** SQLite's own table of the file's raw pages, where it is built in: every row, under no table's name. */
+const RAW_PAGES = /sqlite_dbpage/i;
 
 export const ROWS_DEFAULT = 50;
 export const ROWS_MAX = 500;
@@ -98,6 +112,15 @@ export class DataError extends Error {}
 /** ?limit&offset&sort&dir&q&filter=COLUMN:OP:VALUE for a table's rows; throws DataError. */
 export function parseRowsQuery(params: URLSearchParams, table: DataTable): RowsQuery {
   const names = new Set(table.columns.map((c) => c.name));
+  const masked = new Set(table.columns.filter((c) => c.masked).map((c) => c.name));
+  /** A masked column's values must not show in which rows come back, or in what order. */
+  const shown = (what: string, column: string) => {
+    if (masked.has(column)) {
+      throw new DataError(
+        `${what}: ${column} is hidden here, so rows are not chosen or ordered by it`,
+      );
+    }
+  };
   const int = (key: string, fallback: number, max: number) => {
     const raw = params.get(key);
     if (raw === null || raw === '') return fallback;
@@ -116,6 +139,7 @@ export function parseRowsQuery(params: URLSearchParams, table: DataTable): RowsQ
     : int('offset', 0, Number.MAX_SAFE_INTEGER);
   const sort = params.get('sort') || null;
   if (sort !== null && !names.has(sort)) throw new DataError(`sort: no column ${sort}`);
+  if (sort !== null) shown('sort', sort);
   const dir = params.get('dir') ?? 'asc';
   if (dir !== 'asc' && dir !== 'desc') throw new DataError('dir: asc or desc');
   const filters = params.getAll('filter').map((text): Filter => {
@@ -126,6 +150,7 @@ export function parseRowsQuery(params: URLSearchParams, table: DataTable): RowsQ
       (o) => o === (second < 0 ? text.slice(first + 1) : text.slice(first + 1, second)),
     );
     if (!names.has(column)) throw new DataError(`filter: no column ${column}`);
+    shown('filter', column);
     if (!op) throw new DataError(`filter: COLUMN:OP:VALUE, OP one of ${FILTER_OPS.join(', ')}`);
     return { column, op, value: second < 0 ? '' : text.slice(second + 1) };
   });
@@ -163,8 +188,10 @@ export function checkStatement(
   syntaxError: (statement: string) => string | null = () => null,
 ): Checked {
   if (sql.length > 100_000) return { error: 'the statement is too long' };
-  if (PRIVATE_TABLE.test(sql)) {
-    return { error: 'chat_drafts is not read here: a draft is its writer’s until it is sent' };
+  const named = PRIVATE.find((p) => sql.toLowerCase().includes(p.table));
+  if (named) return { error: `${named.table} is not read here: ${named.why}` };
+  if (RAW_PAGES.test(sql)) {
+    return { error: 'sqlite_dbpage is not read here: name the table whose rows you want' };
   }
   let plain = '';
   let end = -1;

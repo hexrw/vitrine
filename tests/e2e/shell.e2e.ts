@@ -189,10 +189,17 @@ test('the page’s name is in the header once its own title has scrolled away, a
   // Nor the line that sets it off from the sidebar's button.
   const line = header.locator('[data-slot=separator]');
   await expect(line).toBeHidden();
+  // Nothing in the bar but that button: no glass is drawn round it.
+  const capsule = header.locator('[data-bar-glass]');
+  const edge = () => capsule.evaluate((el) => getComputedStyle(el).boxShadow);
+  await expect(capsule).toHaveAttribute('data-bar-glass', 'none');
+  expect(await edge()).toBe('none');
   const before = await header.boundingBox();
   const room = await name.boundingBox();
   await page.evaluate(() => window.scrollTo({ top: 500 }));
   await expect(name).toBeVisible();
+  await expect(capsule).toHaveAttribute('data-bar-glass', 'always');
+  expect(await edge()).not.toBe('none');
   await expect(line).toBeVisible();
   await expect(title).not.toBeInViewport();
   expect(await header.boundingBox()).toEqual(before);
@@ -281,12 +288,19 @@ test('the Guide: its pages, a search, a result opened, a link to another page', 
   await expect.poll(() => path(page)).toBe('/guide');
   await expect(page.getByRole('heading', { level: 1, name: 'Guide' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Remote access' })).toBeVisible();
+  // A card per section, two of them side by side; a row is one link, its description too.
+  const lefts = await page
+    .locator('[data-guide-section]')
+    .evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().left)));
+  expect(new Set(lefts).size).toBe(2);
+  const row = page.getByRole('main').getByRole('link', { name: 'Pair a phone or another device' });
+  expect((await row.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
 
   // The search `vitrine guide` runs; the words stay in the address.
   await page.getByRole('searchbox', { name: 'Search the guide' }).fill('how to pair a device');
   const found = page.getByRole('region', { name: 'Pages found' });
   const first = found.getByRole('link').first();
-  await expect(first).toHaveText('Pair a phone or another device');
+  await expect(first).toHaveAccessibleName('Pair a phone or another device');
   await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('how to pair a device');
   await first.click();
   await expect(

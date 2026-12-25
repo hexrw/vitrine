@@ -79,6 +79,7 @@ import {
   matches,
   matchesText,
   pageGroups,
+  sectionsOf,
   settingValue,
   stepGroup,
   valueText,
@@ -96,7 +97,7 @@ import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifica
 import { AppearancePreview, TerminalPreview } from './previews';
 import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-section';
 import { RemoteSection } from './remote-section';
-import { Group, Row, type RowReset } from './settings-group';
+import { Group, GroupSections, Row, type RowReset } from './settings-group';
 import { SidebarEditor } from './sidebar-editor';
 import { SLOT_WORDS, SlotSection } from './slot-section';
 import { UNINSTALL_WORDS, UninstallRow } from './uninstall-row';
@@ -249,6 +250,7 @@ function Setting({
     ? {
         setting: def.label,
         to: valueText(def, def.default, WORDS),
+        list: def.type === 'list',
         onReset: () => ctx.reset([def.key], SETTINGS.resetDone(def.label)),
       }
     : null;
@@ -356,7 +358,8 @@ function GroupReset({
   group: string;
   defs: readonly SettingDefinition[];
 }) {
-  const changed = changedOf(defs, ctx.settings);
+  // A paired device resets what it may change: a Mac-only one among them would refuse them all.
+  const changed = changedOf(defs, ctx.settings).filter((def) => !macOnlyHere(def.key));
   if (changed.length === 0) return null;
   return (
     <AlertDialog>
@@ -403,15 +406,14 @@ function GroupReset({
 
 /**
  * The settings this page places by hand, with their own decorations or controls. Any other
- * setting of a group (one added to the registry later) follows them, drawn by its type.
+ * setting of a group (one added to the registry later) follows them, drawn by its type. A group
+ * with sections needs none here: its settings stand in the registry's order (`rows` below).
  */
 /** A folder the start options' default folders take (src/shared/start-options.ts). */
 const startFolder = new RegExp(FOLDER_PATTERN);
 const languageTag = new RegExp(LANGUAGE_PATTERN);
 
 const PLACED = new Set<string>([
-  'keepMacAwake',
-  'keepAwakeOnBattery',
   'theme',
   'accent',
   'glass',
@@ -433,26 +435,10 @@ const PLACED = new Set<string>([
   'boardSort',
   'density',
   'hiddenProjects',
-  'sessionsGroup',
-  'sessionsOrder',
-  'sessionsDensity',
-  'sessionDefaultView',
-  'chatHookNotes',
-  'voiceInput',
-  'voiceLanguages',
-  'ticketStartsWork',
-  'ticketStartPrompt',
   'autoAccept',
   'autoAcceptWaitSeconds',
   'autoAcceptSessions',
   'autoAcceptNever',
-  'sessionNotifications',
-  'sessionEagerResume',
-  'sessionSleepAfterHours',
-  'sessionRestartWithinHours',
-  'sessionContinueAfterRestart',
-  'sessionArchiveAfterDays',
-  'sessionSelfControl',
   'trashRetentionDays',
   'videoRetentionDays',
   'todoExpiryDays',
@@ -465,8 +451,6 @@ const PLACED = new Set<string>([
   'compactRemindEvery',
   'compactContinue',
   'compactHandoffDir',
-  'masterCheckInTimes',
-  ...START_OPTION_SETTINGS,
 ]);
 
 /**
@@ -537,17 +521,26 @@ function groupShown(id: string, query: string, modes: ModeContext, extra = EXTRA
 const sectionShown = (ctx: Ctx, id: string): boolean =>
   groupShown(id, ctx.query, ctx.modes, ctx.extra) && (ctx.query !== '' || id === ctx.group);
 
-/** A group of the registry: its title, description, aside and Reset all. */
+/** Rows this page draws itself, by their setting. */
+type SettingRows = Partial<Record<keyof AppSettings, ReactNode>>;
+
+/**
+ * A group of the registry: its title, description, aside and Reset all. A long one's settings
+ * stand in its sections, all of them drawn from the registry: by type, or as `rows` says.
+ */
 function RegistryGroup({
   ctx,
   id,
   aside,
+  rows = {},
   children,
   after,
 }: {
   ctx: Ctx;
   id: SettingGroupId;
   aside?: ReactNode;
+  /** Of a group with sections: what stands for a setting's own row. */
+  rows?: SettingRows;
   children?: ReactNode;
   /** Rows after the settings drawn by type. */
   after?: ReactNode;
@@ -555,6 +548,15 @@ function RegistryGroup({
   const group = groupOf(id);
   const defs = defsOf(id);
   if (!group) return null;
+  const sections = sectionsOf(defs).map((section) => ({
+    title: section.title,
+    rows: section.defs.map((d) => (
+      <Fragment key={d.key}>
+        {d.key in rows ? rows[d.key] : <Setting ctx={ctx} setting={d.key} />}
+      </Fragment>
+    )),
+  }));
+  const inSections = sections.length > 0;
   return (
     <Group
       title={group.label}
@@ -571,13 +573,22 @@ function RegistryGroup({
           />
         </>
       }
+      sections={
+        inSections && (
+          <GroupSections
+            group={id}
+            label={group.label}
+            sections={sections}
+            plain={ctx.query !== ''}
+          />
+        )
+      }
     >
       {children}
-      {defs
-        .filter((d) => !PLACED.has(d.key))
-        .map((d) => (
-          <Setting key={d.key} ctx={ctx} setting={d.key} />
-        ))}
+      {!inSections &&
+        defs
+          .filter((d) => !PLACED.has(d.key))
+          .map((d) => <Setting key={d.key} ctx={ctx} setting={d.key} />)}
       {after}
     </Group>
   );
@@ -751,6 +762,7 @@ export function SettingsPage({
       <p className="mt-1 text-muted-foreground">{SETTINGS.lead}</p>
       {/* The index first in the tab order: beside the settings on a wide screen, above them on a narrow one. */}
       <div
+        data-settings=""
         className={cn('mt-5', indexed && 'xl:grid xl:grid-cols-[11rem_minmax(0,1fr)] xl:gap-x-10')}
       >
         {!indexed ? null : settings ? (
@@ -925,6 +937,44 @@ function Groups({
     checkInTimesDef.type === 'list' && checkInTimesDef.pattern ? checkInTimesDef.pattern : '.',
   );
 
+  // Until the daemon has been restarted it starts sessions without them: said on each row.
+  const note = startNote(startInfo);
+  const startRow = (key: keyof AppSettings): ReactNode => {
+    const def = defOf(key);
+    const description = note ? (
+      <>
+        {def.description} <span className="text-waiting-ink">{note}</span>
+      </>
+    ) : undefined;
+    if (def.type !== 'list') {
+      return <Setting ctx={ctx} setting={key} description={description} />;
+    }
+    const folders = settingValue(ctx.settings, def);
+    return (
+      <Setting ctx={ctx} setting={key} description={description}>
+        {(id) => (
+          <WordsEditor
+            id={id}
+            label={def.label}
+            words={Array.isArray(folders) ? folders : []}
+            max={def.maxItems}
+            placeholder={SETTINGS.folderPlaceholder}
+            check={(word) => (startFolder.test(word) ? null : SETTINGS.folderRefused(word))}
+            onChange={(next, word, added) =>
+              ctx.save(
+                { [key]: next } as Partial<AppSettings>,
+                added ? SETTINGS.wordAdded(word) : SETTINGS.wordRemoved(word),
+              )
+            }
+          />
+        )}
+      </Setting>
+    );
+  };
+  const startRows = Object.fromEntries(
+    START_OPTION_SETTINGS.map((key) => [key, startRow(key)]),
+  ) as SettingRows;
+
   const laidOut: Record<string, ReactNode> = {
     // The master's check-in times: times of day added and removed one by one (checked here first,
     // in plain words, and by the server).
@@ -932,26 +982,28 @@ function Groups({
       <RegistryGroup
         ctx={ctx}
         id="master"
-        after={
-          <Setting ctx={ctx} setting="masterCheckInTimes">
-            {(id) => (
-              <WordsEditor
-                id={id}
-                label={checkInTimesDef.label}
-                words={settings.masterCheckInTimes ?? ['09:00']}
-                max={checkInTimesDef.type === 'list' ? checkInTimesDef.maxItems : 6}
-                placeholder={SETTINGS.timePlaceholder}
-                check={(word) => (checkInTime.test(word) ? null : SETTINGS.timeRefused(word))}
-                onChange={(next, word, added) =>
-                  ctx.save(
-                    { masterCheckInTimes: next },
-                    added ? SETTINGS.wordAdded(word) : SETTINGS.wordRemoved(word),
-                  )
-                }
-              />
-            )}
-          </Setting>
-        }
+        rows={{
+          masterCheckInTimes: (
+            <Setting ctx={ctx} setting="masterCheckInTimes">
+              {(id) => (
+                <WordsEditor
+                  id={id}
+                  label={checkInTimesDef.label}
+                  words={settings.masterCheckInTimes ?? ['09:00']}
+                  max={checkInTimesDef.type === 'list' ? checkInTimesDef.maxItems : 6}
+                  placeholder={SETTINGS.timePlaceholder}
+                  check={(word) => (checkInTime.test(word) ? null : SETTINGS.timeRefused(word))}
+                  onChange={(next, word, added) =>
+                    ctx.save(
+                      { masterCheckInTimes: next },
+                      added ? SETTINGS.wordAdded(word) : SETTINGS.wordRemoved(word),
+                    )
+                  }
+                />
+              )}
+            </Setting>
+          ),
+        }}
       />
     ),
     // At the top: Advanced mode for the install, and this browser's own choice.
@@ -1114,104 +1166,82 @@ function Groups({
         </Row>
       </RegistryGroup>
     ),
+    // Drawn by its sections (the registry's); here only the rows that need more than their type.
     sessions: (
-      <RegistryGroup ctx={ctx} id="sessions">
-        <Setting ctx={ctx} setting="sessionsGroup" />
-        <Setting ctx={ctx} setting="sessionsOrder" />
-        <Setting ctx={ctx} setting="sessionsDensity" />
-        <Setting ctx={ctx} setting="sessionDefaultView" />
-        <Setting ctx={ctx} setting="chatHookNotes" />
-        <Setting
-          ctx={ctx}
-          setting="voiceInput"
-          description={
-            <>
-              {defOf('voiceInput').description}{' '}
-              <span data-voice-where="" className="text-foreground">
-                {SETTINGS.voiceWhere[ctx.settings.voiceInput ?? 'device']}
-              </span>
-            </>
-          }
-        />
-        <Setting ctx={ctx} setting="voiceLanguages">
-          {(id) => (
-            <WordsEditor
-              id={id}
-              label={defOf('voiceLanguages').label}
-              words={ctx.settings.voiceLanguages ?? []}
-              max={10}
-              placeholder={SETTINGS.languagePlaceholder}
-              check={(word) => (languageTag.test(word) ? null : SETTINGS.languageRefused(word))}
-              onChange={(next, word, added) =>
-                ctx.save(
-                  { voiceLanguages: next },
-                  added ? SETTINGS.wordAdded(word) : SETTINGS.wordRemoved(word),
-                )
+      <RegistryGroup
+        ctx={ctx}
+        id="sessions"
+        rows={{
+          voiceInput: (
+            <Setting
+              ctx={ctx}
+              setting="voiceInput"
+              description={
+                <>
+                  {defOf('voiceInput').description}{' '}
+                  <span data-voice-where="" className="text-foreground">
+                    {SETTINGS.voiceWhere[ctx.settings.voiceInput ?? 'device']}
+                  </span>
+                </>
               }
             />
-          )}
-        </Setting>
-        <Setting ctx={ctx} setting="ticketStartsWork" />
-        <Setting
-          ctx={ctx}
-          setting="ticketStartPrompt"
-          disabled={settingValue(ctx.settings, defOf('ticketStartsWork')) === false}
-        />
-        <Setting ctx={ctx} setting="sessionNotifications" />
-        <BrowserNotificationsRow
-          match={query !== '' && matchesText(BROWSER_NOTIFICATIONS_WORDS, query)}
-          query={query}
-        />
-        {ctx.herdr.installed && partShows('herdr', ctx.modes) && (
-          <HerdrImportRow
-            match={query !== '' && matchesText(HERDR_WORDS, query)}
-            query={query}
-            open={ctx.herdr.open}
-            onOpened={ctx.herdr.onOpened}
-          />
-        )}
-        <Setting ctx={ctx} setting="sessionSleepAfterHours" />
-        <Setting ctx={ctx} setting="sessionArchiveAfterDays" />
-        <Setting ctx={ctx} setting="sessionSelfControl" />
-        <Setting ctx={ctx} setting="sessionEagerResume" />
-        <Setting ctx={ctx} setting="sessionRestartWithinHours" />
-        <Setting ctx={ctx} setting="sessionContinueAfterRestart" />
-        <KeepMacAwakeRows ctx={ctx} />
-        {START_OPTION_SETTINGS.map((key) => {
-          const def = defOf(key);
-          // Until the daemon has been restarted it starts sessions without them: said on each row.
-          const note = startNote(startInfo);
-          const description = note ? (
-            <>
-              {def.description} <span className="text-waiting-ink">{note}</span>
-            </>
-          ) : undefined;
-          if (def.type !== 'list') {
-            return <Setting key={key} ctx={ctx} setting={key} description={description} />;
-          }
-          const folders = settingValue(ctx.settings, def);
-          return (
-            <Setting key={key} ctx={ctx} setting={key} description={description}>
+          ),
+          voiceLanguages: (
+            <Setting ctx={ctx} setting="voiceLanguages">
               {(id) => (
                 <WordsEditor
                   id={id}
-                  label={def.label}
-                  words={Array.isArray(folders) ? folders : []}
-                  max={def.maxItems}
-                  placeholder={SETTINGS.folderPlaceholder}
-                  check={(word) => (startFolder.test(word) ? null : SETTINGS.folderRefused(word))}
+                  label={defOf('voiceLanguages').label}
+                  words={ctx.settings.voiceLanguages ?? []}
+                  max={10}
+                  placeholder={SETTINGS.languagePlaceholder}
+                  check={(word) => (languageTag.test(word) ? null : SETTINGS.languageRefused(word))}
                   onChange={(next, word, added) =>
                     ctx.save(
-                      { [key]: next } as Partial<AppSettings>,
+                      { voiceLanguages: next },
                       added ? SETTINGS.wordAdded(word) : SETTINGS.wordRemoved(word),
                     )
                   }
                 />
               )}
             </Setting>
-          );
-        })}
-      </RegistryGroup>
+          ),
+          ticketStartPrompt: (
+            <Setting
+              ctx={ctx}
+              setting="ticketStartPrompt"
+              disabled={settingValue(ctx.settings, defOf('ticketStartsWork')) === false}
+            />
+          ),
+          sessionNotifications: (
+            <>
+              <Setting ctx={ctx} setting="sessionNotifications" />
+              <BrowserNotificationsRow
+                match={query !== '' && matchesText(BROWSER_NOTIFICATIONS_WORDS, query)}
+                query={query}
+              />
+            </>
+          ),
+          // Both of its settings and the line on what it does now.
+          keepMacAwake: <KeepMacAwakeRows ctx={ctx} />,
+          keepAwakeOnBattery: null,
+          // How new sessions run, then sessions brought in from herdr.
+          startBacking: (
+            <>
+              <Setting ctx={ctx} setting="startBacking" />
+              {ctx.herdr.installed && partShows('herdr', ctx.modes) && (
+                <HerdrImportRow
+                  match={query !== '' && matchesText(HERDR_WORDS, query)}
+                  query={query}
+                  open={ctx.herdr.open}
+                  onOpened={ctx.herdr.onOpened}
+                />
+              )}
+            </>
+          ),
+          ...startRows,
+        }}
+      />
     ),
     inbox: (
       <RegistryGroup ctx={ctx} id="inbox">
@@ -1226,6 +1256,7 @@ function Groups({
               ? {
                   setting: mutedDef.label,
                   to: valueText(mutedDef, mutedDef.default, WORDS),
+                  list: true,
                   onReset: () => ctx.reset([mutedDef.key], SETTINGS.resetDone(mutedDef.label)),
                 }
               : null
