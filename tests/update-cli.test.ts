@@ -194,6 +194,7 @@ describe('the steps', () => {
     const install = await runs('no-install', { installs: 3 });
     expect(install.code).toBe(3);
     expect(install.said.at(-1)).toContain('is not installed: run ./install.sh there');
+    expect(install.said.at(-1)).toContain('until then it runs the version it had');
     expect(install.said).not.toContain(VERSION);
   });
 });

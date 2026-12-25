@@ -158,7 +158,9 @@ export async function update({ root, yes, check }: UpdateOptions, io: UpdateIo):
   const code = await io.install(yes ? ['--yes'] : []);
   if (code !== 0) {
     io.say('');
-    io.say(`The new version is in ${root} but is not installed: run ./install.sh there.`);
+    io.say(
+      `The new version is in ${root} but is not installed: run ./install.sh there. The server restarts only at the install's end: until then it runs the version it had.`,
+    );
     return code;
   }
   io.say('');
