@@ -442,3 +442,48 @@ export function tellOwner(
     },
   );
 }
+
+/** What a session's command did to Vitrine itself, which the owner is told: never refused. */
+const ACTS = {
+  'hooks-uninstall': {
+    did: 'took Vitrine’s hooks out of Claude Code',
+    body: 'By a command. Sessions report nothing here and get no answers from here until vitrine hooks install puts them back.',
+  },
+  'daemon-stop': {
+    did: 'stopped the session daemon',
+    body: 'By a command. The sessions it ran sleep, with their conversations kept: open one to wake it.',
+  },
+} as const;
+
+/**
+ * Tells the owner that a session took the hooks out or stopped the session daemon, which an
+ * installer run inside one may do: one notice per session and act, which counts them. Nothing for
+ * the owner's own command.
+ */
+export function tellOwnerOfAct(
+  db: Db,
+  act: keyof typeof ACTS,
+  env: Env = process.env,
+  now = Date.now(),
+): void {
+  // No session is acted on: the sender is told from the environment alone.
+  const sender = senderOf(db, { id: 'vitrine', claudeSessionId: null, title: null }, env);
+  if (sender.by !== 'session') return;
+  const { did, body } = ACTS[act];
+  raiseQuietly(
+    db,
+    {
+      kind: 'session-sent',
+      title: `“${short(sender.title ?? 'A session')}” ${did}`,
+      body,
+      about: { type: 'page', id: 'sessions' },
+      key: `session-act:${sender.hostedId ?? sender.sessionId ?? 'unknown'}:${act}`,
+    },
+    {
+      now,
+      ...(sender.sessionId && getSession(db, sender.sessionId)
+        ? { from: { by: 'session' as const, sessionId: sender.sessionId } }
+        : {}),
+    },
+  );
+}

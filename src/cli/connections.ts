@@ -40,6 +40,7 @@ import { machineCredentials } from '../core/providers/credentials.ts';
 import { hostOf } from '../core/secrets.ts';
 import type { ConnectionProvider } from '../shared/types.ts';
 import { CliError, type CommandSpec, type Input } from './args.ts';
+import { refuseInSession } from './common.ts';
 
 const KINDS: readonly string[] = ['github', 'gitlab', 'jira', 'composio'];
 const isKind = (p: string | undefined): p is ConnectionProvider => !!p && KINDS.includes(p);
@@ -158,7 +159,12 @@ async function addComposio(input: Input): Promise<void> {
   );
 }
 
+/** A login is the owner's: a session uses those it is given, and names none itself. */
+const ownersLogins = () =>
+  refuseInSession('a login is something', 'Settings, Connections', 'vitrine connections');
+
 async function add(input: Input): Promise<void> {
+  ownersLogins();
   const kind = input.str('provider');
   if (!isKind(kind)) throw new CliError('Say which: github, gitlab, jira or composio.', 2);
   if (kind === 'composio') return await addComposio(input);
@@ -217,6 +223,7 @@ async function test(input: Input): Promise<void> {
 }
 
 async function remove(input: Input): Promise<void> {
+  ownersLogins();
   const site = input.str('site') ?? '';
   const logins = await loginsAt(input, site);
   const here = logins.filter((l) => l.credential.source === 'settings');
@@ -239,6 +246,7 @@ async function remove(input: Input): Promise<void> {
 }
 
 async function move(input: Input): Promise<void> {
+  ownersLogins();
   const site = input.str('site') ?? '';
   const outside = (await loginsAt(input, site)).filter(
     (l) => l.credential.source === 'env' || l.credential.source === 'file',

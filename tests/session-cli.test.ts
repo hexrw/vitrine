@@ -604,6 +604,12 @@ describe('vitrine session', () => {
     const s = await started('zeta');
     expect((await run('session', 'rename', s.id, 'Renamed one')).out).toContain('"Renamed one"');
     expect(getHosted(db, s.id)?.title).toBe('Renamed one');
+    const inside = await vitrine(box, ['session', 'rm', s.id], {
+      env: { CLAUDE_CODE_SESSION_ID: 'x' },
+    });
+    expect(inside.code).toBe(2);
+    expect(inside.err).toContain('only the owner removes a session for good');
+    expect(getHosted(db, s.id)).not.toBeNull();
     const rm = await run('session', 'rm', s.id.slice(0, 8));
     expect(rm.out).toContain('removed');
     expect(getHosted(db, s.id)).toBeNull();

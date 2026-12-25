@@ -14,7 +14,8 @@ const GL_TOKEN = 'glpat-cliTEST0123456789abcd';
 const EMAIL = 'me@example.com';
 const cli = makeCli('vitrine-connections-cli-', 'connections-cli');
 // VITRINE_PORT: doctor's probe of this machine's server (paths.ts localUrl) reaches no real one.
-const env = { VITRINE_TEST_JIRA_HTTP: '1', VITRINE_PORT: '9' };
+// In no session, as at the owner's shell: logins are the owner's.
+const env = { VITRINE_TEST_JIRA_HTTP: '1', VITRINE_PORT: '9', CLAUDE_CODE_SESSION_ID: '' };
 let jira: FakeJira;
 let forge: ReturnType<typeof Bun.serve>;
 let forgeHost = '';
@@ -50,6 +51,21 @@ afterAll(() => {
 });
 
 describe('vitrine connections', () => {
+  test('inside a session none is added, removed or moved; the list answers', async () => {
+    const inside = { env: { CLAUDE_CODE_SESSION_ID: 'connections-cli' } };
+    for (const args of [
+      ['add', 'github'],
+      ['add', 'composio', 'eu'],
+      ['remove', 'github.com'],
+      ['move', 'github.com'],
+    ]) {
+      const refused = await run(['connections', ...args], { stdin: GH_TOKEN, ...inside });
+      expect([args[0], refused.code]).toEqual([args[0], 2]);
+      expect(refused.err).toContain('a login is something only the owner changes: in Settings');
+    }
+    expect((await run(['connections'], inside)).code).toBe(0);
+  });
+
   test('add: tested first; a refused token keeps nothing; a token is never an argument', async () => {
     const refused = await run(['connections', 'add', 'jira', jira.url, '--email', EMAIL], {
       stdin: 'ATATT3xWrong0123456789',
@@ -136,8 +152,10 @@ describe('vitrine connections: Composio', () => {
     expect(off.code).toBe(1);
     expect(off.err).toContain('Composio is off');
     expect(composio.requests).toEqual([]);
-    // Only the owner turns it on: never from inside a Claude Code session (the runner's default).
-    const inside = await run(['settings', 'set', 'composio', 'true']);
+    // Only the owner turns it on: never from inside a Claude Code session.
+    const inside = await run(['settings', 'set', 'composio', 'true'], {
+      env: { CLAUDE_CODE_SESSION_ID: 'connections-cli' },
+    });
     expect(inside.code).toBe(2);
     expect(inside.err).toContain('composio is one of the Composio settings');
     const outside = { env: { CLAUDE_CODE_SESSION_ID: '' } };

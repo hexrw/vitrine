@@ -89,7 +89,7 @@ describe('the PreToolUse hook', () => {
     expect(await preTool(cli, 's1', 'git status && ls')).toBeNull();
     expect(await preTool(cli, 's1', 'npm run build', { tool_name: 'Read' })).toBeNull();
     expect(existsSync(join(cli.home, 'slot', 'slot.db'))).toBe(false);
-    await slot(cli, ['off'], 'setup');
+    await slot(cli, ['off'], '');
     expect(await preTool(cli, 's1', 'npm run build')).toBeNull();
     expect(existsSync(join(cli.home, 'slot', 'slot.db'))).toBe(false);
   });
@@ -362,7 +362,7 @@ describe('installing the hooks', () => {
     expect(on.hooks.SessionEnd?.[0]?.hooks[0]?.command).toBe(
       '/opt/vitrine hook session-end || true',
     );
-    await slot(cli, ['off'], 'setup');
+    await slot(cli, ['off'], '');
     await hooks('install');
     const off = JSON.parse(readFileSync(settings, 'utf8')) as { hooks: Record<string, unknown> };
     expect(Object.keys(off.hooks).sort()).toEqual([
@@ -376,7 +376,7 @@ describe('installing the hooks', () => {
       'UserPromptSubmit',
     ]);
     expect((off.hooks.PreToolUse as { matcher: string }[])[0]?.matcher).toBe('AskUserQuestion');
-    await slot(cli, ['on'], 'setup');
+    await slot(cli, ['on'], '');
     await hooks('install');
     await hooks('remove');
     expect(readFileSync(settings, 'utf8').includes('vitrine')).toBe(false);

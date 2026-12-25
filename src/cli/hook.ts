@@ -78,6 +78,7 @@ import * as t from '../core/schema.ts';
 import { selfCommand } from '../core/self-command.ts';
 import { dropSelf, dropsSelf, openSelfOf } from '../core/self-control.ts';
 import { linkFromHook } from '../core/session-links.ts';
+import { tellOwnerOfAct } from '../core/session-sends.ts';
 import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { getSession } from '../core/store.ts';
@@ -895,6 +896,10 @@ async function hooksCommand(input: Input): Promise<void> {
     const result = editSettingsFile(file, edit, { dryRun });
     const copy = result.backup ? ` (copy of the old one: ${result.backup})` : '';
     console.log(`${result.changed ? 'changed' : 'unchanged'}: ${file}${copy}`);
+    // Not refused: install.sh takes the hooks out by this, in a session too. The owner hears of it.
+    if (!install && result.changed && !dryRun && existsSync(dbPath())) {
+      tellOwnerOfAct(open(), 'hooks-uninstall');
+    }
     // Uninstalling leaves nothing of the install behind, the copy it made included.
     if (!install && existsSync(backup)) {
       if (!dryRun) rmSync(backup, { force: true });

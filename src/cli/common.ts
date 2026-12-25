@@ -36,6 +36,18 @@ export type ReadsAny = (typeof READS_ANY)[number];
 export const insideSession = (): boolean =>
   !!(process.env.CLAUDE_CODE_SESSION_ID || process.env[TERMINAL_ENV]);
 
+/**
+ * Ends the command inside a Claude Code session, with where the owner does it: `what` names what
+ * only they change ("a login is something"), `command` how they do it in their own terminal.
+ */
+export function refuseInSession(what: string, place: string, command: string): void {
+  if (!insideSession()) return;
+  die(
+    `${what} only the owner changes: in ${place}, or with ${command} outside a Claude Code session`,
+    2,
+  );
+}
+
 /** The Claude session that runs the command; null at a shell, or when it cannot be told. */
 function callerId(): string | null {
   if (process.env.CLAUDE_CODE_SESSION_ID) return process.env.CLAUDE_CODE_SESSION_ID;

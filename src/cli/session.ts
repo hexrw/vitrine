@@ -1,7 +1,7 @@
 // `vitrine session ...`: Claude Code sessions in terminals the session daemon keeps
 // (src/daemon/). The commands talk to the daemon over its socket; list, rename, rm and
 // import-herdr also work on the store alone when it is not running.
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { usd } from '../core/asks.ts';
 import { type Db, open } from '../core/db.ts';
@@ -24,11 +24,11 @@ import {
 } from '../core/hosted.ts';
 import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
-import { localUrl } from '../core/paths.ts';
+import { dbPath, localUrl } from '../core/paths.ts';
 import { forgetReadMark } from '../core/read-marks.ts';
 import { withSelfReasons } from '../core/self-control.ts';
 import { withThreads } from '../core/session-links.ts';
-import { runsInside } from '../core/session-sends.ts';
+import { runsInside, tellOwnerOfAct } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
@@ -167,6 +167,8 @@ async function stopDaemon(): Promise<void> {
   const info = await hello();
   if (!info) die(`not running (socket ${socketPath()})`, 1);
   writeIntent('command');
+  // Said first: a session that runs this in one of the daemon's own terminals ends with it.
+  if (existsSync(dbPath())) tellOwnerOfAct(open(), 'daemon-stop');
   try {
     process.kill(info.pid, 'SIGTERM');
   } catch (error) {
@@ -985,7 +987,12 @@ const cacheNote = (ask: SessionAsk): string =>
       ? '; read from its prompt cache'
       : '; its prompt cache was gone, so the whole conversation was read again';
 
+/** Why no session removes one, itself included: it cannot be undone, and takes the owner's draft along. */
+const OWNER_REMOVES =
+  'only the owner removes a session for good: with Remove in its menu, or with vitrine session rm outside a Claude Code session; vitrine session archive puts one away';
+
 async function rmCommand(input: Input): Promise<void> {
+  if (insideSession()) die(OWNER_REMOVES, 2);
   const db = open();
   const row = resolveRow(db, input.str('id'));
   try {
