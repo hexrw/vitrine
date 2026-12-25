@@ -189,7 +189,7 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect.poll(rows).toBeGreaterThan(inPage);
   await page.keyboard.press('Control+Backslash');
   await page.keyboard.press('f');
-  await expect(page.getByRole('button', { name: 'Full window' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Leave full window' })).toHaveCount(0);
   await expect.poll(rows).toBe(inPage);
   await expect(page.getByText('Fit to this window')).toHaveCount(0);
 
@@ -333,7 +333,13 @@ test('copying what Claude wrote: a selection clean or as shown, the Copy panel, 
       .toBe(reply);
     await expect(note).toContainText('Copied the last reply');
     await page.evaluate(() => navigator.clipboard.writeText(''));
-    await page.locator('[data-copy-reply]').click();
+    // Not a button in the bar: its menu's Copy has it.
+    await page
+      .locator('[data-terminal-bar]')
+      .getByRole('button', { name: /: more$/ })
+      .click();
+    await page.getByRole('menuitem', { name: 'Copy', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Last reply(?! as)/ }).click();
     await expect.poll(clipboard).toBe(reply);
     await page.locator('.xterm-helper-textarea').focus();
 

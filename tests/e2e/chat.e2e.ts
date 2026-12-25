@@ -931,8 +931,13 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     await expect(row).toHaveAttribute('aria-expanded', 'false');
     expect(Math.abs((await top()) - focusedTop)).toBeLessThanOrEqual(1);
 
-    // Copy reply from the bar, in the chat, with no reply yet: said where it can be seen.
-    await page.locator('[data-copy-reply]').click();
+    // The last reply from the bar's menu, in the chat, with no reply yet: said where it can be seen.
+    await page
+      .locator('[data-terminal-bar]')
+      .getByRole('button', { name: /: more$/ })
+      .click();
+    await page.getByRole('menuitem', { name: 'Copy', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Last reply(?! as)/ }).click();
     await expect(
       page.locator('[data-sonner-toast]').filter({ hasText: 'No reply to copy yet' }),
     ).toBeVisible();

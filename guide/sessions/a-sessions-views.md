@@ -37,4 +37,4 @@ In Advanced mode, **Activity** (a, or the bar's button) opens a panel beside the
 
 ## Copying a reply
 
-**Copy reply** in the bar (or ⌘⇧L) copies Claude's last reply as Markdown. **Copy from a reply** (⌘⇧X) lists each quote, code block, table and list of it to copy on its own.
+In the bar's menu, **Copy**, **Last reply** (or ⌘⇧L) copies Claude's last reply as Markdown. **From a reply** beside it (⌘⇧X) lists each quote, code block, table and list of it to copy on its own.

@@ -15,9 +15,7 @@ import {
   Archive,
   ArrowDownToLine,
   ChevronLeft,
-  ClipboardCopy,
   Ellipsis,
-  Maximize2,
   MessageSquareCode,
   Minimize2,
   Play,
@@ -26,7 +24,6 @@ import {
   SearchX,
   ServerOff,
   SquareTerminal,
-  TextQuote,
   Trash2,
   X,
 } from 'lucide-react';
@@ -1446,11 +1443,12 @@ export function TerminalsPage({
       {id && current && look ? (
         <>
           {/* The bar is the page's header while a session is open (docs/web.md, "The header"): one
-              row, never wrapped, a toolbar and one Tab stop. Its labels, the context's figures and the copy buttons show as the
-              pane's width allows (container queries, never the focus or a hover), the marks that
+              row, never wrapped, a toolbar and one Tab stop. What a person reaches for all day is in it;
+              copying, Full window and Stop are in its menu and the palette. Its labels and the
+              context's figures show as the pane's width allows (container queries, never the focus or a hover), the marks that
               may go wrap out of sight. The title takes the room its text needs first: the context's
-              share, the slot's words and those marks give way before it is cut with an ellipsis
-              (`shrink-[9999]`, then 100, then the title's 1). On a narrow window
+              share and those marks give way before it is cut with an ellipsis (`shrink-[9999]`,
+              then 100, then the title's 1). On a narrow window
               the buttons whose actions its "more" menu offers fold into it (lib/header.ts). */}
           <div
             data-terminal-bar=""
@@ -1519,7 +1517,20 @@ export function TerminalsPage({
                       look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
                     )}
                   >
-                    {`${barCan?.place === 'elsewhere' ? barCan.short : barState(current, now, limits)} · `}
+                    <span
+                      data-terminal-state=""
+                      // Working, in the green that holds as text; idle stays as grey as the rest.
+                      className={cn(
+                        current.state === 'running' &&
+                          current.status === 'busy' &&
+                          'font-medium text-(--icon-green)',
+                      )}
+                    >
+                      {barCan?.place === 'elsewhere'
+                        ? barCan.short
+                        : barState(current, now, limits)}
+                    </span>
+                    {' · '}
                     {focused && !screenless && kind.terminal ? (
                       <>
                         <span className="pointer-coarse:hidden">
@@ -1588,47 +1599,6 @@ export function TerminalsPage({
                 <TooltipContent className="max-w-72">{LIFECYCLE.interruptedNote}</TooltipContent>
               </Tooltip>
             )}
-            {!screenless && (
-              <>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      data-copy-reply=""
-                      aria-keyshortcuts="y"
-                      className="@max-3xl/pane:hidden"
-                      onClick={() => copyReply()}
-                    >
-                      <ClipboardCopy aria-hidden="true" />
-                      <span className="@max-6xl/pane:sr-only">{COPY.lastReplyShort}</span>
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {COPY.lastReply} (Y, {mac ? '⌘⇧L' : 'Ctrl+Shift+L'})
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      data-copy-pieces=""
-                      aria-haspopup="dialog"
-                      aria-keyshortcuts="c"
-                      className="pointer-coarse:size-11 @max-3xl/pane:hidden"
-                      aria-label={COPY.pieces}
-                      onClick={openCopy}
-                    >
-                      <TextQuote aria-hidden="true" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {COPY.pieces} (C, {mac ? '⌘⇧X' : 'Ctrl+Shift+X'})
-                  </TooltipContent>
-                </Tooltip>
-              </>
-            )}
             {chat && current.claudeSessionId && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1650,7 +1620,7 @@ export function TerminalsPage({
             <SdkControls session={current} daemon={daemon} />
             {partShows('slot', modes.ctx) && (
               <span className="contents max-sm:hidden">
-                <SlotIndicator view={slot.data} now={now} className="shrink-[9999] md:min-w-17" />
+                <SlotIndicator view={slot.data} now={now} compact />
               </span>
             )}
             {!kind.terminal && (
@@ -1692,24 +1662,24 @@ export function TerminalsPage({
                 <TooltipContent>{PANEL.toggle} (A)</TooltipContent>
               </Tooltip>
             )}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-pressed={full}
-                  aria-keyshortcuts="f"
-                  className={cn('pointer-coarse:size-11', !full && 'max-sm:hidden')}
-                  aria-label={full ? TERMINAL.leaveFullWindow : TERMINAL.fullWindow}
-                  onClick={() => setFull((f) => !f)}
-                >
-                  {full ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {full ? TERMINAL.leaveFullWindow : TERMINAL.fullWindow} (F)
-              </TooltipContent>
-            </Tooltip>
+            {full && (
+              // The way back, while the terminal has the whole window; the way there is in the menu.
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-keyshortcuts="f"
+                    className="pointer-coarse:size-11"
+                    aria-label={TERMINAL.leaveFullWindow}
+                    onClick={() => setFull(false)}
+                  >
+                    <Minimize2 aria-hidden="true" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{TERMINAL.leaveFullWindow} (F)</TooltipContent>
+              </Tooltip>
+            )}
             {/* Right before the menu, on the header's line on a session's page: its place there
                 too (the menu's edge 18 px from the window's, 6 px between them). */}
             <PaneSwitch

@@ -26,11 +26,11 @@ Ctrl+Z is not sent: nothing could bring a suspended Claude Code back. Option typ
 - Select with the mouse and copy with ⌘C (Ctrl+C elsewhere): you get Claude's text clean, without the borders and markers the terminal draws, a quote without its `>` marks.
 - ⌘⇧C copies the selection exactly as the screen shows it. The bar's menu can make that the default (**Selections copy as shown**).
 - When Claude Code takes the mouse (its fullscreen view), a plain drag selects inside Claude Code; hold Shift (or ⌥ on a Mac) while dragging to select in the terminal.
-- **Copy reply** (⌘⇧L, or y off the terminal) copies Claude's last reply as Markdown; **Copy from a reply** (⌘⇧X, or c) copies one quote, code block, table or list of it. On a phone, use the bar.
+- In the bar's menu, **Copy**: **Last reply** (⌘⇧L, or y off the terminal) copies Claude's last reply as Markdown; **From a reply** (⌘⇧X, or c) copies one quote, code block, table or list of it.
 
 ## The bar
 
-Above the terminal: the session's title and state, its cache and context, **Copy reply**, the view switch and its menu with every action. **Full window** gives the terminal the whole window; **Leave full window** goes back. With the keyboard the bar is one stop: Tab reaches it, ← and → move between its buttons (Home and End to the first and the last), and the next Tab leaves it.
+Above the terminal: the session's title and state (while it works, for how long), its cache and context, how many heavy slots are held, the view switch and its menu with every action. **Full window** in the menu (f) gives the terminal the whole window; **Leave full window** goes back. With the keyboard the bar is one stop: Tab reaches it, ← and → move between its buttons (Home and End to the first and the last), and the next Tab leaves it.
 
 ## Look
 

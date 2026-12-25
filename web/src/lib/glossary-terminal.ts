@@ -186,6 +186,8 @@ export const TERMINAL = {
   justNow: 'just now',
   // states
   working: 'Working',
+  /** The bar's, once it has worked for a minute: "Working, 2 min". */
+  workingFor: (span: string) => `Working, ${span}`,
   idle: 'Idle',
   starting: 'Starting',
   sleeping: 'Sleeping',
@@ -632,7 +634,6 @@ export const SDK_CONTROLS = {
 
 export const COPY = {
   lastReply: 'Copy last reply',
-  lastReplyShort: 'Copy reply',
   lastReplyAs: (format: 'markdown' | 'plain') =>
     format === 'plain' ? 'Copy last reply as plain text' : 'Copy last reply as Markdown',
   /** The panel, and what opens it. */
@@ -714,6 +715,8 @@ export const SLOT = {
   aboutMany: (n: number) =>
     `Up to ${n} heavy commands at a time on this machine: dev servers, end-to-end runs, test runs, builds and installs. The other sessions wait their turn.`,
   heldOf: (held: number, n: number) => `${held} of ${n} held`,
+  /** The same in an open session's bar, beside its icon. */
+  heldShort: (held: number, n: number) => `${held}/${n}`,
   allFree: (n: number) => `${n} slots free`,
   slotN: (n: number) => `Slot ${n}`,
   slotFree: 'Free',
