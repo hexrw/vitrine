@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { HostedSession } from '@shared/types';
+import type { HostedSession, ThreadSession } from '@shared/types';
 import { groupSessions, type StateKey, visibleIds } from './terminal-list';
 import {
   fromWords,
@@ -258,7 +258,7 @@ describe("the open session's bar", () => {
   });
 
   test('a branch its original’s own wake-up made says so, every other that it was branched', () => {
-    const of = { id: 'c-old', title: 'Old one' };
+    const of: ThreadSession = { id: 'c-old', title: 'Old one' };
     const woken = branch('w', 'old', 1, 'old', { branchOf: { ...of, by: 'wake' } });
     const from = links(woken).from;
     expect(from).toEqual({ ...of, hosted: null, by: 'wake' });
