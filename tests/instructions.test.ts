@@ -146,6 +146,28 @@ describe("the block's forms", () => {
     expect(formText(OWN, 'off', sources, ALL_ON).did).toBeNull();
   });
 
+  // The text itself, pinned: whoever installs with the setting untouched keeps the block they have.
+  // A change of instructions.md changes these sums, and every such install's block with them.
+  test('full is byte for byte the block an update writes over the one before', () => {
+    const sum = (flags: BlockFlags) =>
+      new Bun.CryptoHasher('sha256').update(inForm('full', flags)).digest('hex');
+    expect(sum({ ...ALL_OFF, improvements: true, questionTool: true })).toBe(
+      '7bd2de9212bfce317032663f5798408fdf40b6836e2c546b153f573e21982be9',
+    );
+    expect(sum(ALL_ON)).toBe('50b934b14495dc26671dc33c3e7919a4abc10d5fcb1ea1aac5656ee7f2f78326');
+  });
+
+  test('short keeps the rule to look in Vitrine first, whatever is on', () => {
+    for (const flags of [ALL_ON, ALL_OFF]) {
+      const [first] = instructionsBody(sources.short, flags)
+        .split('\n')
+        .filter((line) => line.startsWith('- '));
+      expect(first).toStartWith('- **Before you say a login,');
+      expect(first).toContain('run `vitrine access "<what you need>"`');
+      expect(first).toContain('every brief for a subagent');
+    }
+  });
+
   test('short is at most a third of full, with every feature on and with the defaults', () => {
     const defaults = { ...ALL_OFF, improvements: true, questionTool: true };
     for (const flags of [ALL_ON, ALL_OFF, defaults]) {
