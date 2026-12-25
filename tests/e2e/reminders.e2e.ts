@@ -77,7 +77,13 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
 
     // Snooze 10 minutes: it leaves To do; the clock moves on: it is back; Done.
     await due.getByRole('button', { name: 'Snooze' }).click();
+    // The row is out of reach while the menu closes, so it says nothing yet: the clock moves once
+    // the server has snoozed it.
+    const snoozed = page.waitForResponse(
+      (r) => r.request().method() !== 'GET' && r.url().includes('/api/reminders/'),
+    );
     await page.getByRole('menuitem', { name: '10 minutes' }).click();
+    expect((await snoozed).ok()).toBe(true);
     await expect(due).toHaveCount(0);
     writeFileSync(skew, String(2 * HOUR + 12 * 60_000));
     await expect(due).toBeVisible({ timeout: 15_000 });
