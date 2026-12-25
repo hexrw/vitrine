@@ -37,7 +37,7 @@ The copy may read, search and list files, and nothing else. It cannot run a comm
 - "A question cannot start with /": Claude Code would take it for a command and run it. Put a word before it, also before a path.
 - "Not asked: this machine’s managed Claude Code settings turn off the hook": your organization's settings allow only its own hooks, and without Vitrine's the copy could change things.
 - "Not asked: Claude Code has not been told to trust this session’s folder": answering would run that folder's own hooks and servers. Start a session there in a terminal, answer Claude Code's question about the folder, then ask again.
-- "Not asked: Claude Code’s hooks are turned off": your settings or the project's say `disableAllHooks`, and a hook is what keeps the copy from changing things.
+- "Not asked: Claude Code’s hooks are turned off": your settings or the project's say `"disableAllHooks": true`, and a hook is what keeps the copy from changing things.
 - **Ask** is grey until the session's conversation is known.
 
 In a terminal on the Mac: `vitrine session ask <id> "<question>"` prints the answer and its cost. Only you can ask this way: a session is refused, by the command and by Vitrine’s server.
