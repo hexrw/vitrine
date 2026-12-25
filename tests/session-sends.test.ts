@@ -309,7 +309,7 @@ describe('the owner’s notice', () => {
       archivedWhy,
     });
     const from = (...rows: ReturnType<typeof row>[]) => [...archivedFrom(db, rows)];
-    const cartIs = { by: 'session', sessionId: CART, title: 'Fix the cart' };
+    const cartIs = { by: 'session' as const, sessionId: CART, title: 'Fix the cart' };
     expect(from(row(T0 + 5))).toEqual([[0, cartIs]]);
     // The board's row knows its Claude session only.
     expect(from({ ...row(T0 + 5), hostedId: '' })).toEqual([[0, cartIs]]);

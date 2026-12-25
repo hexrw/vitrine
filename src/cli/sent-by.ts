@@ -1,7 +1,7 @@
 // What a command types into a hosted session, sent with who sends it, and a stop, an archive, a
-// rename, a wake or a bring back with who did it (docs/sessions.md, "Sent by command"; src/core/session-sends.ts). Nothing is refused
-// here: the send is recorded before it is typed, forgotten when the daemon refuses it, and told to
-// the owner when another session did it.
+// rename, a wake or a bring back with who did it (docs/sessions.md, "Sent by command";
+// src/core/session-sends.ts). Nothing is refused here: the send is recorded before it is typed,
+// forgotten when the daemon refuses it, and told to the owner when another session did it.
 import type { Db } from '../core/db.ts';
 import { getHosted, type HostedRow } from '../core/hosted.ts';
 import {
