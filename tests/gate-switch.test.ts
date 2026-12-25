@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 const ROOT = resolve(import.meta.dir, '..');
 const SERVE = 'src/server/serve.ts';
 const GATE = 'src/server/gate.ts';
+const UNINSTALL = 'src/cli/uninstall.ts';
 
 /** A file's code without its comments and types, as Bun runs it. */
 const code = (path: string) =>
@@ -59,10 +60,17 @@ describe('no switch for the gate outside the tests', () => {
   });
 
   test('the remote switch is made once, in serve(), from its test-only option', () => {
-    expect(where(/\bnew RemoteSwitch\b/, [SERVE])).toEqual([]);
+    expect(where(/\bnew RemoteSwitch\b/, [SERVE, UNINSTALL])).toEqual([]);
     expect(code(SERVE).match(/\bnew RemoteSwitch\([^,)]*/g)).toEqual([
       'new RemoteSwitch(remoteOn ?? null',
     ]);
+  });
+
+  test('the uninstaller makes one of its own, for no gate, and only turns it off', () => {
+    const uninstall = code(UNINSTALL);
+    expect(uninstall.match(/\bnew RemoteSwitch\b/g)).toHaveLength(1);
+    expect(uninstall.match(/\bturnO(n|ff)\b/g)).toEqual(['turnOff']);
+    expect(uninstall).not.toMatch(/\bserve\(/);
   });
 
   test('no caller of serve() passes remote or gateSkip', () => {

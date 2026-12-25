@@ -7,6 +7,9 @@
 // setting it changes is back at its default when it ends.
 import { expect, type Page, test } from '@playwright/test';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const panel = (page: Page) => page.getByRole('region', { name: 'Helper' });
 const input = (page: Page) => panel(page).getByRole('textbox', { name: 'Message the helper' });
@@ -19,8 +22,9 @@ async function open(page: Page) {
 
 /** Sends a message once the answer before it has ended (one answer at a time). */
 async function ask(page: Page, words: string) {
-  await expect(panel(page).getByRole('button', { name: 'Send' })).toBeVisible();
   await input(page).fill(words);
+  // Send waits for words, for the chat to be read and for the last answer to end.
+  await expect(panel(page).getByRole('button', { name: 'Send' })).toBeEnabled();
   await page.keyboard.press('Enter');
   await expect(input(page)).toHaveValue('');
 }
@@ -52,7 +56,10 @@ test('the helper: ask, open what it found, change and undo, a proposal, a reload
   await expect(row).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel(page)).toBeHidden();
+  // The panel draws its rows anew once it has read the chat; then it follows it.
+  const read = page.waitForResponse((r) => r.url().endsWith('/api/helper/stream'));
   await open(page);
+  await read;
   // ArrowUp from the empty input reaches the rows, the arrows move along them, Enter opens one.
   await page.keyboard.press('ArrowUp');
   await expect(panel(page).locator('[data-helper-row]').last()).toBeFocused();

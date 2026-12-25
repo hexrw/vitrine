@@ -586,7 +586,7 @@ export class TerminalBridge {
     app.get(`${HOSTED_PREFIX}/token`, (c) =>
       c.json({ token: this.#token() } satisfies HostedTokenResponse),
     );
-    // Before the routes it guards: what the command refuses a Claude Code session, they do too.
+    // Before every other route: what changes something here is the owner's, not a session's.
     ownerOnlyRoutes(app, this.#options.vaultFindSession);
 
     // Every record goes out with what the board knows of it (src/core/hosted-rows.ts).
@@ -898,7 +898,6 @@ export class TerminalBridge {
         db,
         gate: remote,
         pairing,
-        findSession: this.#options.vaultFindSession,
         notify: () => this.#options.hub?.notify(),
       });
     }

@@ -12,6 +12,9 @@ import type {
   SessionRemovalResponse,
 } from '../../src/shared/types.ts';
 import { hostedHeaders, startThread } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const TITLES = ['Group alpha: the cart', 'Group bravo: the search', 'Group charlie: the tax'];
 const MORE = 'Group delta: the invoices';

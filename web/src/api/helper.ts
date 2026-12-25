@@ -8,6 +8,7 @@ import type {
   HelperUndo,
 } from '@shared/types';
 import { parseEvent, splitLines } from '@/lib/helper';
+import { wordsBody } from '@/lib/words-body';
 import { ApiError, api, jsonBody } from './client';
 import { terminalToken } from './hosted';
 
@@ -34,7 +35,8 @@ const post = (body?: unknown): RequestInit => ({
 });
 
 export const helperState = () => helperApi<HelperState>('');
-export const sendHelper = (body: HelperSend) => helperApi<HelperState>('/messages', post(body));
+export const sendHelper = (body: HelperSend) =>
+  helperApi<HelperState>('/messages', { method: 'POST', ...wordsBody(body) });
 export const stopHelper = () => helperApi<HelperState>('/stop', post());
 export const newHelperConversation = () => helperApi<HelperState>('/new', post());
 export const continueHelper = (body: HelperContinue) =>

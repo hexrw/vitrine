@@ -17,7 +17,6 @@ import {
   SettingsError,
   setSettings,
 } from '../core/settings.ts';
-import { type FindSession, sessionByProcess } from '../core/vault/caller.ts';
 import { followSettings } from '../hooks/follow-settings.ts';
 import { SETTING_GROUPS, SETTINGS } from '../shared/settings-registry.ts';
 import type {
@@ -27,8 +26,7 @@ import type {
   SettingsResponse,
 } from '../shared/types.ts';
 import { boardTokenHeld, type Caller, callerOf, refusalFor } from './gate.ts';
-import { MAC_ONLY_SETTINGS, macOnlyRoute, sessionMayChange } from './mac-only.ts';
-import { madeBySession } from './remote/own-page.ts';
+import { MAC_ONLY_SETTINGS, macOnlyRoute } from './mac-only.ts';
 import { refused } from './skill-routes.ts';
 
 export interface SettingsRouteOptions {
@@ -41,8 +39,6 @@ export interface SettingsRouteOptions {
    * /api/settings/keep-awake, and told at once when a setting changed.
    */
   awake?: { state(): KeepAwakeState; changed(): void };
-  /** How the session behind a connection is found; tests hand their own. */
-  findSession?: FindSession;
 }
 
 /**
@@ -83,24 +79,13 @@ async function body(c: Context): Promise<unknown> {
   }
 }
 
-/** Who asks may not change it: a device a Mac-only setting, a session one that holds sessions. */
+/** A paired device may not change a Mac-only setting. A session changes none here (owner-table.ts). */
 class NotTheirs extends Error {}
-
-/** Why a session's request changes none of these settings; no names: every setting at once. */
-export const noSessionSets = (keys: readonly string[]): string =>
-  `A Claude Code session asked for this. Only the owner ${
-    keys.length > 0 ? `changes ${keys.join(', ')}` : 'puts every setting back at once'
-  }: ask them to, in Settings, or with vitrine settings in their own terminal.`;
 
 export function settingsRoutes(
   app: Hono,
   db: Db,
-  {
-    notify,
-    boardToken = () => secret('boardToken'),
-    awake,
-    findSession = sessionByProcess,
-  }: SettingsRouteOptions,
+  { notify, boardToken = () => secret('boardToken'), awake }: SettingsRouteOptions,
 ): void {
   for (const path of ['/api/settings', '/api/settings/*']) {
     app.use(path, async (c, next) => {
@@ -111,19 +96,6 @@ export function settingsRoutes(
       await next();
     });
   }
-
-  /**
-   * Why a session's request may not change these (null: every one), or null. The caller is traced
-   * only for a setting that holds sessions, so a change of looks costs no walk.
-   */
-  const sessionRefused = async (
-    c: Context,
-    keys: readonly string[] | null,
-  ): Promise<string | null> => {
-    const theirs = SETTINGS.filter((def) => keys?.includes(def.key) && !sessionMayChange(def));
-    if ((keys !== null && theirs.length === 0) || callerOf(c).kind === 'device') return null;
-    return (await madeBySession(c, findSession)) ? noSessionSets(theirs.map((d) => d.key)) : null;
-  };
 
   /** Runs a change; bad input answers 400 with what the setting takes. */
   const change = async (c: Context, run: () => Promise<SettingsResponse>) => {
@@ -162,9 +134,7 @@ export function settingsRoutes(
   app.patch('/api/settings', (c) =>
     change(c, async () => {
       const patch = parseSettingsPatch(await body(c));
-      const no =
-        macOnlySettingsRefused(callerOf(c), Object.keys(patch)) ??
-        (await sessionRefused(c, Object.keys(patch)));
+      const no = macOnlySettingsRefused(callerOf(c), Object.keys(patch));
       if (no) throw new NotTheirs(no);
       return followed(() => setSettings(db, patch));
     }),
@@ -174,9 +144,7 @@ export function settingsRoutes(
     change(c, async () => {
       const keys = parseResetKeys(await body(c));
       // Every setting, when no keys are named: the Mac-only ones among them.
-      const no =
-        macOnlySettingsRefused(callerOf(c), keys ?? [...MAC_ONLY_SETTINGS]) ??
-        (await sessionRefused(c, keys));
+      const no = macOnlySettingsRefused(callerOf(c), keys ?? [...MAC_ONLY_SETTINGS]);
       if (no) throw new NotTheirs(no);
       return followed(() => resetSettings(db, keys));
     }),

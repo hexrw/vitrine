@@ -9,6 +9,9 @@
 import { expect, type Page, test } from '@playwright/test';
 import { choosePage } from './column.ts';
 import { PROJECTS, SESSIONS, SKILLS_SEED } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const { notes, csv, linked, scratch, review, plugin } = SKILLS_SEED;
 

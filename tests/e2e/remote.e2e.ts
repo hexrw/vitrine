@@ -16,6 +16,9 @@ import type {
 } from '../../src/shared/types.ts';
 import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { ACTIONS, SESSIONS, SKILLS_SEED } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test('Remote access in Settings: off, the way in refusal and what to do, nothing to pair', async ({
   page,
@@ -291,7 +294,7 @@ test('In Advanced mode a paired computer is told what only the Mac may do', asyn
 
   // A whole page: Data, by its address, with no line about the modes.
   await page.goto(`${DEVICE_ORIGIN}/data`);
-  await expect(why).toHaveText('Only on the Mac.');
+  await expect(why.first()).toHaveText('Only on the Mac.');
   await expect(page.locator('[data-hidden-page]')).toHaveCount(0);
 
   // A button: Storage's backup.

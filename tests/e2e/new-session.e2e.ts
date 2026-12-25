@@ -30,6 +30,10 @@ import type {
   WorkItemsResponse,
 } from '../../src/shared/types.ts';
 import { WORK_ITEMS } from './fixture.ts';
+import { otherProcess } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -644,12 +648,13 @@ test('resuming: keys typed right after choosing Resume go to its search; a sessi
   const claude = join(dirname(dirname(shop)), 'claude');
   const running = '5a0f3c1e-77aa-4d2b-9c11-0000000000b1';
   transcript(claude, running, shop, 'Zeppelin hangar doors', 'Open the zeppelin hangar doors');
-  // Its Claude runs in another terminal: Claude Code's live file, for a process that runs (this one).
+  // Its Claude runs in another terminal: Claude Code's live file, for a process that runs.
+  const other = otherProcess();
   const live = join(claude, 'sessions', 'e2e-elsewhere.json');
   mkdirSync(dirname(live), { recursive: true });
   writeFileSync(
     live,
-    JSON.stringify({ pid: process.pid, sessionId: running, cwd: shop, status: 'idle' }),
+    JSON.stringify({ pid: other.pid, sessionId: running, cwd: shop, status: 'idle' }),
   );
 
   try {
@@ -692,6 +697,7 @@ test('resuming: keys typed right after choosing Resume go to its search; a sessi
     await expect(dialog.getByRole('button', { name: 'Resume', exact: true })).toBeDisabled();
   } finally {
     rmSync(live, { force: true });
+    other.end();
   }
   expect(problems).toEqual([]);
 });
@@ -945,7 +951,12 @@ test('start options: the part opens on the defaults, and a choice goes with the 
       )
       .not.toBeNull();
     // Opened before the board has it, as a page sent there at once may be: "not found" twice, and
-    // the page asks again by itself.
+    // the page asks again by itself. The board has it by now, so these two are all it is told.
+    await expect
+      .poll(async () => (await page.request.get(`/api/sessions/${sid}`)).status(), {
+        timeout: 15_000,
+      })
+      .toBe(200);
     let early = 0;
     await page.route(`**/api/sessions/${sid}`, (route) =>
       ++early > 2

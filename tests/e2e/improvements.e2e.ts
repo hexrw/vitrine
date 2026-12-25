@@ -11,9 +11,13 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
-import type { ProjectsResponse } from '../../src/shared/types.ts';
+import type { ImproveBatchesResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { choosePage } from './column.ts';
 import { BATCH, BATCH_EDITED, BATCH_TODO, SESSIONS, SUGGESTIONS } from './fixture.ts';
+import { hostedHeaders } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>
@@ -189,7 +193,22 @@ test('Improvements: with improveApply on, Apply names the file and writes the ap
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1440, height: 900 });
   // The global instructions: the e2e server's stand-in for Claude Code's folder (<root>/claude),
-  // never a real home file. The change the test above approved and edited goes under "Checks".
+  // never a real home file. The change the test above approved and edited goes under "Checks"; when
+  // this test runs from the seed (a retry, or alone) it is approved here.
+  const headers = { ...(await hostedHeaders(page)), 'sec-fetch-site': 'same-origin' };
+  const { batches } = (await (
+    await page.request.get('/api/improve/batches', { headers })
+  ).json()) as ImproveBatchesResponse;
+  const change = batches
+    .flatMap((b) => b.changes)
+    .find((c) => c.suggestion.text === BATCH.plain.text)?.suggestion;
+  if (change?.state === 'proposed') {
+    const approved = await page.request.post(`/api/improve/changes/${change.id}`, {
+      headers,
+      data: { decision: 'approve', text: BATCH_EDITED },
+    });
+    expect(approved.status()).toBe(200);
+  }
   const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
   const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
   if (!shop) throw new Error('no folder for shop');

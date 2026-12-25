@@ -12,6 +12,9 @@ import type {
   ProjectsResponse,
 } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const GIVEN = 'Gift message, as named by hand';
 const ID = SESSIONS.checkout.id;

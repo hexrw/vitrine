@@ -28,7 +28,7 @@ import { HOOK_HEADER, hookSecret } from '../src/hooks/chat-hooks.ts';
 import { ChangeHub, createApp } from '../src/server/app.ts';
 import { ChatLive } from '../src/server/chat-live.ts';
 import { takeDraft } from '../src/server/chat-routes.ts';
-import { NO_SESSION_ANSWERS } from '../src/server/owner-only.ts';
+import { NO_SESSION_ANSWERS } from '../src/server/owner-table.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import type {
   ChatAttachment,

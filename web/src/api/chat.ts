@@ -35,6 +35,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { addOlder, type HeldConversation, mergeConversation } from '@/lib/conversation';
 import { stayHidden } from '@/lib/reconnect';
+import { wordsBody } from '@/lib/words-body';
 import { api, jsonBody } from './client';
 import { eventStream } from './event-stream';
 import { hostedApi } from './hosted';
@@ -204,7 +205,7 @@ export function useChatRequests(enabled = true) {
 export const sendPrompt = (hostedId: string, text: string, sendId?: string, now = false) =>
   hostedApi<ChatPromptResponse>(`/${enc(hostedId)}/chat/prompt`, {
     method: 'POST',
-    body: jsonBody({ text, sendId, ...(now ? { now } : {}) } satisfies ChatPromptRequest),
+    ...wordsBody({ text, sendId, ...(now ? { now } : {}) } satisfies ChatPromptRequest),
   });
 
 /** A message that waits its turn, taken back (the Agent SDK); refused once Claude read it. */
