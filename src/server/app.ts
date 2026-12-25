@@ -69,7 +69,7 @@ import {
 import { inParts, part } from '../core/timed.ts';
 import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
-import type { FindSession } from '../core/vault/caller.ts';
+import { type FindSession, traceOverAt } from '../core/vault/caller.ts';
 import { whereSoon } from '../core/where-running.ts';
 import { archiveSessions } from '../daemon/archive.ts';
 import { DaemonError } from '../daemon/client.ts';
@@ -1180,6 +1180,7 @@ export function createApp({
     c.json({
       ...gateLog.summary(),
       ...(loadLog ? { load: loadLog.summary() } : {}),
+      traceOverAt: traceOverAt() ?? undefined,
     } satisfies GateResponse),
   );
 

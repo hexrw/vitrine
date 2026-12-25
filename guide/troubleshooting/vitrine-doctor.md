@@ -39,5 +39,6 @@ A line with `NOT` in it is something to fix.
 | The page has no password and listens beyond this computer | Others on the network can read your sessions. Set `VITRINE_HOST` back to `127.0.0.1`, or remove the line `"host"` from `config.json` in the data folder, and restart Vitrine |
 | The data dir is open to other accounts of this computer | Run the `chmod 700` it names |
 | lsof is missing | Install it: without it Vitrine cannot tell a session's request, or on a Mac another account's, from yours |
+| lsof did not say who asked | Once, while the computer was busy: nothing. If it says so again and again, run `lsof -nP -iTCP` in a terminal and see whether it hangs: until it answers, Vitrine cannot tell a session's request from yours |
 
 More: [A session will not start](a-session-will-not-start.md), [A phone cannot connect](a-phone-cannot-connect.md).

@@ -46,7 +46,7 @@
 // the log; every refusal is counted by name for `vitrine doctor` (GET /api/gate).
 import type { Context } from 'hono';
 import { type HostHeader, parseHost } from '../core/host-names.ts';
-import type { PeerAddress } from '../core/vault/caller.ts';
+import { type PeerAddress, TRACE_MS, TRACE_REST_MS } from '../core/vault/caller.ts';
 import { sameToken } from '../daemon/paths.ts';
 import type { GateCheckName, GateRefusedName, GateResponse } from '../shared/types.ts';
 import { macOnlyRoute, pathForms } from './mac-only.ts';
@@ -830,4 +830,24 @@ export function refusalSummary(r: GateResponse): string {
   const rest = r.refused - shown.reduce((sum, n) => sum + n.count, 0);
   const more = rest > 0 ? `; ${rest} more for other names` : '';
   return `${r.refused} refused ${started}: ${named.join(', ')}${more}`;
+}
+
+/**
+ * `vitrine doctor`'s line about lsof, where it is installed: when finding who made a request last
+ * ran over its limit (peerTracer, src/core/vault/caller.ts); null when it never did. Linux names
+ * an account by itself.
+ */
+export function traceSummary(
+  r: Pick<GateResponse, 'now' | 'traceOverAt'>,
+  platform: string = process.platform,
+): string | null {
+  if (r.traceOverAt === undefined) return null;
+  const passed =
+    platform === 'linux'
+      ? "a Claude Code session's request"
+      : "another account's request, or a Claude Code session's,";
+  return (
+    `did not say who asked within ${TRACE_MS / 1000} s ${ago(r.now - r.traceOverAt)}; ` +
+    `for ${TRACE_REST_MS / 1000} s after that ${passed} passed for yours`
+  );
 }

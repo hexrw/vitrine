@@ -60,7 +60,7 @@ import { hookBase } from '../hooks/chat-hooks.ts';
 import { installCheck } from '../hooks/install-check.ts';
 import { questionToolLine, readMcpEntry } from '../hooks/question-tool.ts';
 import { installedHooks, preToolSees } from '../hooks/settings.ts';
-import { refusalSummary } from '../server/gate.ts';
+import { refusalSummary, traceSummary } from '../server/gate.ts';
 import { planLimitsLines } from '../server/limits.ts';
 import { busiestLines, loadSummary, partsLines } from '../server/load-log.ts';
 import type { GateResponse, KeepAwakeResponse } from '../shared/types.ts';
@@ -341,6 +341,7 @@ async function gateLines(): Promise<{
   load: string;
   busiest: string[];
   parts: string[];
+  trace?: string | null;
 }> {
   try {
     const res = await fetch(`${localUrl()}/api/gate`, { signal: AbortSignal.timeout(3000) });
@@ -363,6 +364,7 @@ async function gateLines(): Promise<{
       load: loadSummary(answer),
       busiest: busiestLines(answer),
       parts: partsLines(answer),
+      trace: traceSummary(answer),
     };
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
@@ -498,8 +500,10 @@ async function doctor(input: Input): Promise<void> {
     'server',
     up ? `up at ${localUrl()}` : `NOT reachable at ${localUrl()} (start: vitrine serve)`,
   );
+  let slowTrace: string | null = null;
   if (up) {
     const said = await gateLines();
+    slowTrace = said.trace ?? null;
     line('gate', said.gate);
     line('load', said.load);
     said.busiest.forEach((text, i) => {
@@ -516,6 +520,7 @@ async function doctor(input: Input): Promise<void> {
     line(i === 0 ? 'host names' : '', text);
   });
   if (!lsofInstalled()) line('lsof', noLsofLine());
+  else if (slowTrace) line('lsof', slowTrace);
   line(
     'web ui',
     existsSync(join(webDir(), 'index.html'))
