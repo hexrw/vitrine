@@ -88,7 +88,7 @@ Each of these has cost a failed pull request or a bug.
 
 | Doc | Covers |
 |---|---|
-| `docs/architecture.md` | Processes and what talks to what, the data folder, the store and migrations |
+| `docs/architecture.md` | The parts and where each lives, processes and what talks to what, the data folder, the store and migrations |
 | `docs/sessions.md` | Hosted sessions: daemon, protocol, states, the browser bridge, the trust dialog, the Sessions page, New session, worktrees, cloning |
 | `docs/data-and-sync.md` | Transcripts and the indexer, projects, work items, pull requests, providers, what is stored and what is derived |
 | `docs/web.md` | Routes, features, design tokens, the glossary, lazy chunks and the budget, keys around the terminal |

@@ -1,27 +1,10 @@
 # Vitrine
 
-A local board of Claude Code sessions and what each one produced: videos, screenshots, diagrams, files and links. Agents publish with the `vitrine` command; you look at the result in a browser instead of reading a report.
+Vitrine is a local web page for your Claude Code sessions. It shows what each session produced (videos, screenshots, diagrams, files and links), so you look at the result in a browser instead of reading a report. It can also run Claude Code sessions itself, each in its own terminal.
 
-## Parts
-
-| Part | Where | Notes |
-|---|---|---|
-| Database | `data/vitrine.db` | SQLite: sessions, items, the work model, records, transcript activity |
-| File store | `data/files/<session-id>/` | Plain files, indexed by the `objects` table. Images get a JPEG thumbnail, videos a poster |
-| Command | `src/cli/`, built to `dist/vitrine` | TypeScript on Bun, compiled to one binary. Writes to the store directly |
-| Core | `src/core/` | Store, Claude Code session sync, ffmpeg helpers. Drizzle on `bun:sqlite` |
-| Server | `src/server/`, run by `vitrine serve` | Hono: JSON API, live updates over server-sent events, files with range requests, the built UI |
-| Session daemon | `src/daemon/`, run by `vitrine session daemon` | One terminal per hosted Claude Code session, kept apart from the server so a server restart never ends one. See [Sessions in terminals](#sessions-in-terminals) |
-| Provider sync | `src/core/sync.ts`, `src/core/providers/` | Titles, states, CI and reviews of pull requests and tickets from GitHub, GitLab and Jira, read-only |
-| UI | `web/`, built to `web/dist` | React and Vite. Mermaid draws diagrams in the browser |
-| Shared types | `src/shared/types.ts` | The contract between the server and the UI |
-| Capture | `capture/run.mjs` | Headless Chromium through Playwright under Node, for `record` and `shot` |
-| Agent instructions | `instructions.md`, `skills/` | Installed into `~/.claude` by `install.sh` |
-| Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control and how the work was confirmed, what the owner did with the session's action items and said of its checks; and `http` hooks to the server for the chat view (the reply's lines, the cards). Listed in [What it changes on your machine](#what-it-changes-on-your-machine) |
-| Helper | `src/server/helper/`, `src/core/agent/` | A small Claude conversation in the web server that finds sessions, opens pages, changes settings and proposes sessions. See [The helper](#the-helper) |
-| Master agent | `src/server/master/`, `src/core/agent/` | One chat in the web server that knows every session and manages them: starts, wakes, stops, puts to sleep, compacts, archives, keeps awake and renames, as cards you press or at once when you pick the session with @. See [The master agent](#the-master-agent) |
-| Ansible | `ansible/`, run by `./deploy` | Installs on this or other machines, with secrets from an encrypted vault |
-| User guide | `guide/` | The person's documentation, one task per page with front matter; searched and read by the helper and the master, and by `vitrine guide`. See [The user guide](#the-user-guide) |
+- It is for one person, on their own Mac or Linux machine, with their own Claude Code.
+- Installing adds a command, skills, instructions, hooks, allow rules, a tool and two background services. The install shows the list and asks first: [What it changes on your machine](#what-it-changes-on-your-machine).
+- It uses a little of your Claude plan: a small model reads the first prompts of each new session, and you can turn that off.
 
 ## Install on a machine
 
@@ -658,7 +641,7 @@ Everything's order and the Sessions list's grouping and order are the defaults f
 
 ## Development
 
-Working on Vitrine itself: start with [`CLAUDE.md`](CLAUDE.md) and [`docs/`](docs/).
+Working on Vitrine itself: start with [`CLAUDE.md`](CLAUDE.md) and [`docs/`](docs/). The parts and where each one lives: [docs/architecture.md](docs/architecture.md#parts).
 
 ```bash
 bun install && (cd web && bun install)
