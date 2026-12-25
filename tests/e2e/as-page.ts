@@ -6,6 +6,8 @@
 import { type APIRequestContext, request } from '@playwright/test';
 
 const READS: readonly string[] = ['GET', 'HEAD'];
+/** Claude Code's hooks, which no page may call: they refuse an `Origin`. */
+const HOOKS = '/api/hooks/';
 let asPage = false;
 
 /**
@@ -22,7 +24,8 @@ export async function requestsAsPage(from: string): Promise<void> {
   await context.dispose();
   const send = shared.fetch;
   shared.fetch = function (this: APIRequestContext, to, options) {
-    const { origin } = new URL(typeof to === 'string' ? to : to.url(), from);
+    const { origin, pathname } = new URL(typeof to === 'string' ? to : to.url(), from);
+    if (pathname.startsWith(HOOKS)) return send.call(this, to, options);
     const read = READS.includes(options?.method?.toUpperCase() ?? 'GET');
     const headers: Record<string, string> = read ? { referer: `${origin}/` } : { origin };
     for (const [name, value] of Object.entries(options?.headers ?? {})) {
