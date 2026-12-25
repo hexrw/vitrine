@@ -65,7 +65,7 @@ Drive the page as a person does: Playwright locators, `click`, `fill`, `press`, 
 
 ## Clean up
 
-1. Stop and remove the throwaway session: `vitrine session stop <id>`, then `vitrine session rm <id>`.
+1. Stop the throwaway session and put it away: `vitrine session stop <id>`, then `vitrine session archive <id>`. Only the owner removes one for good: name it in the report.
 2. Remove a worktree the check made, `git worktree remove <path>`, and its branch, `git branch -D live-check-<name>`.
 3. Close the browser and delete its profile folder.
 4. Last, compare the daemon and session pids with those taken at the start.
