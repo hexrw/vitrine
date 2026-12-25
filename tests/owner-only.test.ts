@@ -32,6 +32,7 @@ import {
   NO_SESSION_DELETES,
   NO_SESSION_DRAFTS,
   NO_SESSION_LOGINS,
+  NO_SESSION_QUERIES,
   NO_SESSION_READS,
   NO_SESSION_RECORDS,
   NO_SESSION_REMOTE,
@@ -235,10 +236,18 @@ describe('the table', () => {
       ['GET', '/api/master', NO_SESSION_READS],
       ['HEAD', '/api/helper/stream', NO_SESSION_READS],
       ['GET', TERMINAL_PATH, NO_SESSION_TERMINALS],
+      ['GET', '/api/data/tables/:table/rows', NO_SESSION_QUERIES],
+      ['GET', '/api/data/tables/:table/row', NO_SESSION_QUERIES],
     ] as const) {
       expect([method, path, sessionRefusal(method, path)]).toEqual([method, path, why]);
     }
-    for (const path of ['/api/sessions', '/api/hosted-sessions', '/api/routines', '/api/skills'])
+    for (const path of [
+      '/api/sessions',
+      '/api/hosted-sessions',
+      '/api/routines',
+      '/api/skills',
+      '/api/data/tables',
+    ])
       expect([path, sessionRefusal('GET', path)]).toEqual([path, null]);
   });
 

@@ -116,7 +116,7 @@ export const NO_SESSION_NOTIFIES = refusal(
 );
 export const NO_SESSION_QUERIES = refusal(
   'asks the store here',
-  'use vitrine sql, which reads the same store',
+  'use vitrine sql, which reads the same store but for their own conversations',
 );
 /** The rest, and a route no row names. */
 export const NO_SESSION_ACTS = refusal(
@@ -280,8 +280,13 @@ export const SESSION_TABLE: readonly SessionRow[] = [
   ),
   ...owner(NO_SESSION_NOTIFIES, ['POST', '/api/inbox']),
   ...owner(NO_SESSION_MARKS, ['writes', '/api/inbox/*']),
-  // A read, sent as a POST for its length.
-  ...owner(NO_SESSION_QUERIES, ['POST', '/api/data/query']),
+  // Reads of the store's rows, the owner's conversations among them; one is a POST for its length.
+  ...owner(
+    NO_SESSION_QUERIES,
+    ['POST', '/api/data/query'],
+    ['GET', '/api/data/tables/:table/rows'],
+    ['GET', '/api/data/tables/:table/row'],
+  ),
 
   // -------------------------------------------------------------------- this machine, and Settings
   ...owner(NO_SESSION_SETS, ['PATCH', '/api/settings'], ['POST', '/api/settings/reset']),

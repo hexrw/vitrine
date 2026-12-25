@@ -16,6 +16,22 @@ export function homeDir(): string {
   return resolve(process.env.VITRINE_HOME || join(rootDir(), 'data'));
 }
 
+/** The folders of the data folder the server runs a `claude` of its own in (see sessions.ts). */
+export const HELPER_FOLDER = 'vitrine-helper';
+export const MASTER_FOLDER = 'vitrine-master';
+export const IMPROVE_FOLDER = 'vitrine-improve';
+export const serverFolders = (): string[] =>
+  [HELPER_FOLDER, MASTER_FOLDER, IMPROVE_FOLDER].map((name) => join(homeDir(), name));
+
+/** A folder with its links followed, or as it is written when it is not there. */
+export function realFolder(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path.replace(/\/+$/, '');
+  }
+}
+
 export const filesDir = () => join(homeDir(), 'files');
 export const dbPath = () => join(homeDir(), 'vitrine.db');
 /** The copies of the database an update keeps before its schema moves (store-copy.ts). */

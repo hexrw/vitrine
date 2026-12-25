@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkStatement, isSecretColumn, queryInChild } from '../src/core/data.ts';
+import { checkStatement, isSecretColumn, OWNERS_CHATS, queryInChild } from '../src/core/data.ts';
 import { SqliteData, sqliteSyntaxError } from '../src/core/data-sqlite.ts';
 import { type Db, open } from '../src/core/db.ts';
 import { createRecord } from '../src/core/records.ts';
@@ -315,6 +315,46 @@ describe('free SQL', () => {
     });
     expect(checkStatement('INSERT INTO items DEFAULT VALUES')).toHaveProperty('error');
     expect(checkStatement('   ')).toHaveProperty('error');
+  });
+});
+
+describe('the owner’s conversations with the helper and the master', () => {
+  const tables = () =>
+    db.sqlite
+      .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((r) => r.name)
+      .filter((name) => /^(helper|master)_/.test(name));
+
+  test('each table of theirs is kept from a session, or is here for holding none of their words', () => {
+    const wordless = ['master_events', 'master_sends', 'master_watches'];
+    expect(tables().sort()).toEqual([...OWNERS_CHATS, ...wordless].sort());
+  });
+
+  test('a statement that names one is refused inside a session, and run for the owner', () => {
+    for (const sql of [
+      'SELECT role, text FROM master_messages',
+      'SELECT * FROM "Helper_Messages"',
+      'WITH m AS (SELECT * FROM [master_memories]) SELECT * FROM m',
+      'SELECT s.id, (SELECT json FROM main.master_digests d WHERE d.session_id = s.id) FROM sessions s',
+    ]) {
+      expect(checkStatement(sql, undefined, true)).toMatchObject({
+        error: expect.stringContaining('is not read inside a Claude Code session'),
+      });
+      expect(checkStatement(sql)).toMatchObject({ body: sql });
+    }
+    expect(checkStatement('SELECT id FROM sessions', undefined, true)).toMatchObject({
+      kind: 'select',
+    });
+  });
+
+  test('the page’s query is the owner’s, also where a session started the server', async () => {
+    const env = { ...process.env, CLAUDE_CODE_SESSION_ID: 'alpha', VITRINE_TERMINAL: 't1' };
+    const asked = await queryInChild('SELECT count(*) AS n FROM master_messages', 10, {
+      db: db.sqlite.filename,
+      env,
+    });
+    expect(asked).toMatchObject({ ok: true, rows: [[0]] });
   });
 });
 

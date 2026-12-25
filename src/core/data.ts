@@ -36,6 +36,23 @@ const PRIVATE: readonly { table: string; columns: readonly string[]; why: string
 ];
 export const isPrivateColumn = (table: string, column: string) =>
   PRIVATE.some((p) => p.table === table && p.columns.includes(column));
+/**
+ * The owner's conversations with the helper and the master, what the master keeps of them and does
+ * on their word. Theirs to read on the Data page and with `vitrine sql` in their own shell; inside
+ * a session `vitrine sql` refuses a statement that names one. The Data page's own reads are refused
+ * a session by their routes (src/server/owner-table.ts).
+ */
+export const OWNERS_CHATS: readonly string[] = [
+  'helper_conversations',
+  'helper_messages',
+  'master_conversations',
+  'master_messages',
+  'master_cards',
+  'master_actions',
+  'master_digests',
+  'master_memories',
+  'master_memory_versions',
+];
 /** SQLite's own table of the file's raw pages, where it is built in: every row, under no table's name. */
 const RAW_PAGES = /sqlite_dbpage/i;
 
@@ -181,15 +198,22 @@ export type Checked = { body: string; kind: 'select' | 'explain' } | { error: st
  * quoted text are skipped while looking, a trailing semicolon is dropped, and
  * writes hidden in a WITH are refused. A statement `syntaxError` cannot parse
  * gets that error instead. The read-only connection is what enforces it; this
- * says why early.
+ * says why early. `inSession`: a Claude Code session asks (OWNERS_CHATS).
  */
 export function checkStatement(
   sql: string,
   syntaxError: (statement: string) => string | null = () => null,
+  inSession = false,
 ): Checked {
   if (sql.length > 100_000) return { error: 'the statement is too long' };
   const named = PRIVATE.find((p) => sql.toLowerCase().includes(p.table));
   if (named) return { error: `${named.table} is not read here: ${named.why}` };
+  const chat = inSession && OWNERS_CHATS.find((table) => sql.toLowerCase().includes(table));
+  if (chat) {
+    return {
+      error: `${chat} is not read inside a Claude Code session: the owner's conversations with the helper and the master are theirs. Ask them, in your own chat, for what you need to know from there`,
+    };
+  }
   if (RAW_PAGES.test(sql)) {
     return { error: 'sqlite_dbpage is not read here: name the table whose rows you want' };
   }
@@ -268,7 +292,8 @@ export type QueryOutcome =
 
 /**
  * Runs a checked statement in `vitrine sql --json`, a child process with a
- * read-only connection, stopped after `timeoutMs` (504: "took longer than 5 s").
+ * read-only connection, stopped after `timeoutMs` (504: "took longer than 5 s"). It asks for the
+ * page, whatever this server was started from: in no session's name.
  */
 export async function queryInChild(
   sql: string,
@@ -284,7 +309,12 @@ export async function queryInChild(
     stdin: Buffer.from(sql),
     stdout: 'pipe',
     stderr: 'pipe',
-    env: { ...env, VITRINE_CLASSIFIER_MODEL: 'off' },
+    env: {
+      ...env,
+      VITRINE_CLASSIFIER_MODEL: 'off',
+      CLAUDE_CODE_SESSION_ID: undefined,
+      VITRINE_TERMINAL: undefined,
+    },
   });
   let timedOut = false;
   const timer = setTimeout(() => {
