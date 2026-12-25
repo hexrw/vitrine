@@ -1,0 +1,43 @@
+---
+title: Install, update or remove Vitrine
+summary: Install Vitrine on your own computer, bring it up to date, or take it off again and choose what happens to your data.
+section: Start here
+order: 110
+keywords: [install vitrine, set up vitrine, update vitrine, upgrade, new version, get the latest, which version, uninstall vitrine, remove vitrine, delete vitrine, take off]
+---
+
+Vitrine is installed from its folder, a clone of its repository. It is for a Mac or a Linux machine that you alone use: its page has no password, and another user account on the same computer is not kept out. Read [Read this before you install](https://github.com/hexrw/vitrine#read-this-before-you-install) first.
+
+## Install
+
+You need Bun 1.3 or newer, git, and Claude Code 2.1.326 or newer. Run `claude` once and log in before you start.
+
+1. In a terminal, clone the repository and go into its folder: `git clone https://github.com/hexrw/vitrine && cd vitrine`.
+2. Run `./install.sh`. The first build takes a while.
+3. Read the list it prints. It names everything it will write outside the folder ([the same list, explained](https://github.com/hexrw/vitrine#what-it-changes-on-your-machine)). Answer y to go on; any other answer changes nothing outside the folder.
+4. Run `vitrine doctor` to check the install ([Check Vitrine with vitrine doctor](../troubleshooting/vitrine-doctor.md)).
+5. Run `vitrine open`. The page opens in your browser on **Sessions**.
+
+If the terminal does not know `vitrine`, add `~/.local/bin` to your PATH and open a new terminal. The install prints the line to add.
+
+To see your last 30 days of sessions too, run `vitrine import-history`. On Linux, `sudo loginctl enable-linger "$USER"` keeps Vitrine running while you are logged out.
+
+## Update
+
+1. To be able to put your data back, make a copy first: `vitrine backup ~/vitrine-backup.tar` ([Back up and restore](../search-and-data/backup-and-restore.md)).
+2. In Vitrine's folder, run `git pull && ./install.sh`. Run both together: the pull alone already changes what your sessions read.
+3. If it lists changes and asks, read them and answer y. It asks nothing when nothing outside the folder changes.
+
+An open page may say "Vitrine’s server is not answering" for a moment, then goes on. Sessions in Vitrine's terminals keep running, unless the list names a restart of the session daemon. Then they go to sleep, and each one resumes when you open it.
+
+`vitrine --version` prints the version you have. Going back to an earlier one is not supported yet.
+
+## Remove
+
+1. If **Remote access** is on, turn it off first ([Turn off remote access](../remote/turn-off-remote-access.md)).
+2. In your own terminal, run `vitrine uninstall`. Inside a Claude Code session it is refused. The command also stands in **Settings**, under **Uninstall**.
+3. Read the list of what goes and what stays, and answer y. The sessions running in Vitrine's terminals end.
+
+Your data and Vitrine's folder stay. The command prints where they are and the line that deletes each. To delete the data in the same go, run `vitrine uninstall --delete-data` and type the folder's name when it asks.
+
+Related: [Start here](start-here.md).
