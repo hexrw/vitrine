@@ -72,6 +72,7 @@ import type {
   SessionStatus,
 } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
+import { tellOfAct } from './common.ts';
 import { lastSaid, sdkSeen } from './hosted-status.ts';
 import { askForSelf, cancelSelf, isOwn, SELF_FLAGS, statusSelf } from './self-control.ts';
 import { archiveAs, sendAs, sentFirst } from './sent-by.ts';
