@@ -45,7 +45,8 @@ export async function sendAs<T>(
     else forgetSend(db, id);
     throw error;
   }
-  tellOwner(db, target, sender, sending);
+  // As it is now: a rename gave it another title.
+  tellOwner(db, getHosted(db, target.id) ?? target, sender, sending);
   return result;
 }
 
