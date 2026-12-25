@@ -1,7 +1,9 @@
-// Who is asking the vault, against the real lsof (src/core/vault/caller.ts): a child process opens
+// Who is asking the vault, by this machine's own way (src/core/vault/caller.ts: lsof on a Mac,
+// /proc on Linux): a child process opens
 // a loopback connection to a server in this process, and the server finds the child's pid from
 // the peer address Bun hands it, as the vault's agent routes do. The parse is checked against
-// what this machine's lsof prints, over IPv4, IPv6 and a server bound to every address. Then what
+// what this machine says, over IPv4, IPv6 and a server bound to every address. Linux's way is
+// checked everywhere too, on a /proc of files a test writes. Then what
 // is said of a caller that is no longer there, which is not "no session" (src/server/peers.ts).
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -18,19 +20,21 @@ import {
   readLive,
 } from '../src/core/sessions.ts';
 import {
-  lsofInstalled,
   type ProcessSession,
   peerPid,
   pidFromLsof,
+  pidFromProc,
   sessionAbove,
   sessionByProcess,
   sessionOfCaller,
+  socketFromProc,
+  socketHolder,
+  traceWay,
 } from '../src/core/vault/caller.ts';
 
-const LSOF = Bun.which(systemCommand('lsof'));
 const CURL = Bun.which(systemCommand('curl'));
 
-describe.skipIf(!LSOF || !CURL)('the caller from the real lsof', () => {
+describe.skipIf(traceWay() === null || !CURL)('the caller, by this machine’s own way', () => {
   for (const [bind, connect] of [
     ['127.0.0.1', '127.0.0.1'],
     ['::1', '[::1]'],
@@ -118,7 +122,101 @@ describe('a caller that ends before its parents are read', () => {
   });
 });
 
-test.skipIf(!lsofInstalled())('a connection that is over is gone, by the real lsof', async () => {
+describe('the caller from Linux’s /proc', () => {
+  const HEAD =
+    '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n';
+  // 50150 is C3E6 and 4747 is 128B.
+  const row = (local: string, remote: string, state: string, inode: number) =>
+    `   1: ${local} ${remote} ${state} 00000000:00000000 00:00000000 00000000  1000        0 ${inode} 1 0000000000000000 20 4 30 10 -1\n`;
+  const SERVER = row('0100007F:128B', '0100007F:C3E6', '01', 900);
+  const CLIENT = row('0100007F:C3E6', '0100007F:128B', '01', 41234);
+  const peer = { address: '127.0.0.1', port: 50150, serverPort: 4747 };
+
+  /** A /proc whose processes hold these links as their open files. */
+  const procOf = (held: Record<number, string[]>) => {
+    const proc = mkdtempSync(join(tmpdir(), 'vitrine-proc-'));
+    mkdirSync(join(proc, 'net'));
+    writeFileSync(join(proc, 'uptime'), '1 1\n');
+    for (const [pid, links] of Object.entries(held)) {
+      mkdirSync(join(proc, pid, 'fd'), { recursive: true });
+      links.forEach((link, fd) => {
+        symlinkSync(link, join(proc, pid, 'fd', String(fd)));
+      });
+    }
+    return proc;
+  };
+
+  test('the socket: the client’s end, open, over IPv4 and IPv6; else the connection is over', () => {
+    expect(socketFromProc(HEAD + SERVER + CLIENT, peer)).toBe(41234);
+    const six = row(
+      '00000000000000000000000001000000:C3E6',
+      '00000000000000000000000001000000:128B',
+      '01',
+      77,
+    );
+    expect(socketFromProc(HEAD + six, { ...peer, address: '::1' })).toBe(77);
+    // The server bound to every address sees an IPv4 caller as an IPv6 one; its row is in tcp.
+    expect(socketFromProc(HEAD + CLIENT, { ...peer, address: '::ffff:127.0.0.1' })).toBe(41234);
+    expect(socketFromProc(HEAD + SERVER, peer)).toBe('gone');
+    // Closing: no process holds it any more.
+    expect(socketFromProc(HEAD + row('0100007F:C3E6', '0100007F:128B', '06', 0), peer)).toBe(
+      'gone',
+    );
+    // Another caller at the same port of another loopback address, or toward another server.
+    const other = row('0200007F:C3E6', '0100007F:128B', '01', 5);
+    expect(socketFromProc(HEAD + other + CLIENT, peer)).toBe(41234);
+    expect(socketFromProc(HEAD + other, peer)).toBe('gone');
+    expect(socketFromProc(HEAD + row('0100007F:C3E6', '0100007F:01BB', '01', 6), peer)).toBe(
+      'gone',
+    );
+    // Without the server's port a missing row says nothing.
+    expect(socketFromProc(HEAD, { address: '127.0.0.1', port: 50150 })).toBeNull();
+  });
+
+  test('its process: the one that holds it, never the server, and none it cannot read', async () => {
+    const proc = procOf({
+      200: ['/dev/null', 'socket:[4123]'],
+      900: ['socket:[41234]'],
+      1300: ['pipe:[41234]', '/tmp/x', 'socket:[41234]'],
+      1400: ['socket:[41234]'],
+    });
+    // One that ended, or another account's: no list of open files.
+    mkdirSync(join(proc, '1200'));
+    try {
+      expect(await socketHolder(41234, undefined, proc, 900)).toBe(1300);
+      expect(await socketHolder(41235, undefined, proc, 900)).toBeNull();
+      expect(await socketHolder(41234, AbortSignal.abort(), proc, 900)).toBeNull();
+    } finally {
+      rmSync(proc, { recursive: true, force: true });
+    }
+  });
+
+  test('no process has it: gone when the connection closed meanwhile, else not told', async () => {
+    const none = async () => null;
+    const open = HEAD + SERVER + CLIENT;
+    expect(await pidFromProc(open, peer, undefined, async () => 1300)).toBe(1300);
+    expect(await pidFromProc(open, peer, undefined, none, async () => open)).toBeNull();
+    expect(await pidFromProc(open, peer, undefined, none, async () => HEAD)).toBe('gone');
+    // Its port is another connection's by now.
+    const next = HEAD + row('0100007F:C3E6', '0100007F:128B', '01', 41299);
+    expect(await pidFromProc(open, peer, undefined, none, async () => next)).toBe('gone');
+  });
+
+  test('the way: /proc while it answers, else lsof, else none', () => {
+    const proc = procOf({});
+    try {
+      expect(traceWay(proc, () => true)).toBe('lsof');
+      expect(traceWay(proc, () => false)).toBeNull();
+      writeFileSync(join(proc, 'net', 'tcp'), HEAD);
+      expect(traceWay(proc, () => true)).toBe('proc');
+      expect(traceWay(null, () => true)).toBe('lsof');
+    } finally {
+      rmSync(proc, { recursive: true, force: true });
+    }
+  });
+});
+
+test.skipIf(traceWay() === null)('a connection that is over is gone, by that way', async () => {
   const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') });
   try {
     // Nothing connects from the server's own port toward it.

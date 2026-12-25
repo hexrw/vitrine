@@ -11,7 +11,12 @@ import {
   ALL_OFF,
   ALL_ON,
   type BlockFlags,
+  type BlockForm,
+  blockLine,
+  blockSources,
   blockText,
+  formOfText,
+  formText,
   instructionsBody,
 } from '../src/hooks/instructions.ts';
 
@@ -123,6 +128,76 @@ describe('the block', () => {
   });
 });
 
+describe("the block's forms", () => {
+  const OWN = '# My rules\n\nKeep it short.\n';
+  const sources = blockSources(ROOT);
+  const inForm = (form: BlockForm, flags = ALL_ON) => formText(OWN, form, sources, flags).text;
+
+  test('full is instructions.md, short instructions-short.md, off no block', () => {
+    expect(inForm('full')).toBe(blockText(OWN, 'add', instructionsBody(source, ALL_ON)).text);
+    expect(inForm('short')).toBe(
+      blockText(OWN, 'add', instructionsBody(sources.short, ALL_ON)).text,
+    );
+    expect(inForm('off')).toBe(OWN);
+    // From one form to another: replaced, and taken out whole.
+    const short = formText(inForm('full'), 'short', sources, ALL_ON);
+    expect(short).toEqual({ text: inForm('short'), did: 'updated' });
+    expect(formText(short.text, 'off', sources, ALL_ON)).toEqual({ text: OWN, did: 'removed' });
+    expect(formText(OWN, 'off', sources, ALL_ON).did).toBeNull();
+  });
+
+  test('short is at most a third of full, with every feature on and with the defaults', () => {
+    const defaults = { ...ALL_OFF, improvements: true, questionTool: true };
+    for (const flags of [ALL_ON, ALL_OFF, defaults]) {
+      expect(instructionsBody(sources.short, flags).length * 3).toBeLessThan(
+        instructionsBody(source, flags).length,
+      );
+    }
+  });
+
+  test('short names what the features need, each while it is on, and none of the habits', () => {
+    const all = instructionsBody(sources.short, ALL_ON);
+    expect(all).toContain('`vitrine --help`');
+    expect(all).toContain('`vitrine session archive --why');
+    for (const habit of ['card', 'vitrine verify', 'untracked', 'vitrine-compact', 'vitrine slot'])
+      expect(all).not.toContain(habit);
+    const without = (flags: Partial<BlockFlags>) =>
+      instructionsBody(sources.short, { ...ALL_ON, ...flags });
+    expect(all).toContain('`ask_owner`');
+    expect(without({ questionTool: false })).not.toContain('`ask_owner`');
+    expect(all).toContain('`vitrine vault run`');
+    expect(without({ vault: false })).not.toContain('vault');
+    for (const text of [all, instructionsBody(sources.short, ALL_OFF)]) {
+      expect(text).not.toContain('<!--');
+      const lines = text.trimEnd().split('\n');
+      const first = lines.findIndex((line) => line.startsWith('- '));
+      expect(first).toBe(4);
+      for (const line of lines.slice(first)) expect(line).toStartWith('- ');
+    }
+  });
+
+  test('the form a text holds is told from its block', () => {
+    for (const form of ['full', 'short', 'off'] as const) {
+      expect(formOfText(inForm(form), sources)).toBe(form);
+    }
+    // One an older version wrote, whatever it said: there was only the full form.
+    expect(formOfText(blockText(OWN, 'add', '## An older text\n').text, sources)).toBe('full');
+  });
+
+  test("the doctor's line: the form that is there, and the setting's when it differs", () => {
+    const memory = '/Users/me/.claude/CLAUDE.md';
+    const says = (there: BlockForm, wanted: BlockForm) =>
+      blockLine(memory, inForm(there), sources, wanted);
+    expect(says('full', 'full')).toBe(`full in ${memory}`);
+    expect(says('off', 'off')).toBe(`off: no Vitrine block in ${memory}`);
+    expect(says('off', 'full')).toBe(
+      `off: no Vitrine block in ${memory}; the setting (instructions) is full: ./install.sh writes it`,
+    );
+    expect(says('short', 'off')).toContain('the setting (instructions) is off');
+    expect(blockLine(memory, inForm('full'), null, 'full')).toBe(`full in ${memory}`);
+  });
+});
+
 describe('a switch of a feature writes the block again', () => {
   const claude = mkdtempSync(join(tmpdir(), 'vitrine-instructions-'));
   const memory = join(claude, 'CLAUDE.md');
@@ -202,6 +277,40 @@ describe('a switch of a feature writes the block again', () => {
     followSettings({ vault: true }, { vault: true, mailboxes: true }, places);
     followSettings({ vault: true, mailboxes: true }, { mailboxes: true }, places);
     expect(readFileSync(memory, 'utf8')).toBe(block(DEFAULTS));
+  });
+
+  test('the form: short, off and full again, each written at once', () => {
+    writeFileSync(memory, block(DEFAULTS));
+    const text = (form: BlockForm) => formText(OWN, form, blockSources(ROOT), DEFAULTS).text;
+    expect(followSettings({}, { instructions: 'short' }, places)).toEqual([
+      `the Vitrine block in ${memory} written in its short form`,
+    ]);
+    expect(readFileSync(memory, 'utf8')).toBe(text('short'));
+    // A switch of a feature keeps the form, and says nothing when the form does not name it.
+    expect(
+      followSettings(
+        { instructions: 'short' },
+        { instructions: 'short', improvements: false },
+        places,
+      ),
+    ).toEqual([]);
+    expect(followSlot(true, { instructions: 'short' }, places)).toEqual([]);
+    followSettings({ instructions: 'short' }, { instructions: 'short', vault: true }, places);
+    expect(readFileSync(memory, 'utf8')).toContain('`vitrine vault run`');
+    expect(followSettings({ instructions: 'short' }, { instructions: 'off' }, places)).toEqual([
+      `the Vitrine block taken out of ${memory}`,
+    ]);
+    expect(readFileSync(memory, 'utf8')).toBe(OWN);
+    // Off: a feature's switch writes none.
+    expect(
+      followSettings({ instructions: 'off' }, { instructions: 'off', vault: true }, places),
+    ).toEqual([]);
+    expect(readFileSync(memory, 'utf8')).toBe(OWN);
+    // Choosing a form writes it where none was.
+    expect(followSettings({ instructions: 'off' }, {}, places)).toEqual([
+      `the Vitrine block in ${memory} written in its full form`,
+    ]);
+    expect(readFileSync(memory, 'utf8')).toBe(text('full'));
   });
 
   test('instructions without the block stay as they are', () => {

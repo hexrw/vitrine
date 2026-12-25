@@ -1956,6 +1956,11 @@ export interface AppSettings {
   weekStart?: WeekStart;
   /** The task-type classifier runs on sessions' first prompts (src/core/classify.ts). Default true. */
   classifier?: boolean;
+  /**
+   * The form of Vitrine's block in Claude Code's global instructions (src/hooks/instructions.ts).
+   * Default 'full'.
+   */
+  instructions?: 'full' | 'short' | 'off';
   /** Sessions get the ask_owner tool (a user-scope MCP entry; docs/questions.md). Default true. */
   questionTool?: boolean;
   /** The PreToolUse hook refuses AskUserQuestion, pointing at ask_owner. Default false. */
@@ -4038,7 +4043,7 @@ export interface DataQueryResponse {
 //                         the server started, by the Host or Origin they gave; `vitrine doctor`
 //                         says it in one line. Its `load`: the slow requests, loop lags and slow
 //                         periodic tasks of the last hour (src/server/load-log.ts), another line.
-//                         Its `traceOverAt`: when a trace last ran over, the line about lsof
+//                         Its `traceOverAt`: when a trace last ran over, on its line "callers"
 
 /**
  * The gate's checks that refuse, by the reason code its log and count name (src/server/gate.ts,

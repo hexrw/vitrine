@@ -15,6 +15,7 @@ import { terminalToken } from '../src/daemon/paths.ts';
 import { HOOK_HEADER, hookSecret } from '../src/hooks/chat-hooks.ts';
 import {
   answerWhileOn,
+  callersLine,
   clip,
   DEVICE_COOKIE,
   decide,
@@ -379,6 +380,15 @@ describe('refusals in the log', () => {
     expect(traceSummary({ now, traceOverAt: 1_000_000 }, 'linux')).toBe(
       'did not say who asked within 1.5 s 5 min ago: that request passed for yours, whoever made it',
     );
+  });
+
+  test('the doctor names the way a caller is told by', () => {
+    expect(callersLine('proc', null)).toBe('told from /proc');
+    expect(callersLine('lsof', null)).toBe('told with lsof');
+    expect(callersLine('lsof', 'did not say who asked')).toBe(
+      'told with lsof, which did not say who asked',
+    );
+    expect(callersLine(null, null)).toStartWith('NOT told (lsof is not installed)');
   });
 });
 

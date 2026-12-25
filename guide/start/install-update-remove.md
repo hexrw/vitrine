@@ -25,8 +25,10 @@ To see your last 30 days of sessions too, run `vitrine import-history`. On Linux
 ## Update
 
 1. To be able to put your data and files back, make a copy first: `vitrine backup ~/vitrine-backup.tar` ([Back up and restore](../search-and-data/backup-and-restore.md)). An update that changes the database also keeps a copy of the database by itself, in `data/backups/` (the last three).
-2. In Vitrine's folder, run `git pull && ./install.sh`. Run both together: the pull alone already changes what your sessions read.
-3. If it lists changes and asks, read them and answer y. It asks nothing when nothing outside the folder changes.
+2. In your own terminal, run `vitrine update`. It shows what would come and asks; answer y. Inside a Claude Code session it is refused. `vitrine update --check` only says whether an update waits.
+3. If the install then lists changes and asks, read them and answer y. It asks nothing when nothing outside the folder changes. The last line is the version you have now.
+
+By hand, in Vitrine's folder: `git pull && ./install.sh`. Run both together: the pull alone already changes what your sessions read. Do it this way when you installed with a flag such as `--no-hooks`, and give the flag again.
 
 An open page may say "Vitrine’s server is not answering" for a moment, then goes on. Sessions in Vitrine's terminals keep running, unless the list names a restart of the session daemon. Then they go to sleep, and each one resumes when you open it.
 

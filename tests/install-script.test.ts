@@ -39,9 +39,26 @@ function machine(name: string, manager: 'answers' | 'silent') {
   }
   mkdirSync(home);
   mkdirSync(bin);
-  copyFileSync(resolve(import.meta.dir, '../install.sh'), join(root, 'install.sh'));
+  mkdirSync(join(root, 'src/hooks'), { recursive: true });
+  for (const file of [
+    'install.sh',
+    'src/hooks/instructions.ts',
+    'instructions.md',
+    'instructions-short.md',
+  ]) {
+    copyFileSync(resolve(import.meta.dir, '..', file), join(root, file));
+  }
   writeFileSync(join(root, 'web/dist/index.html'), '');
-  program(join(root, 'dist/vitrine'), 'exit 0');
+  // The built command: it keeps the setting of the block's form, and knows no other.
+  const form = join(base, 'form');
+  program(
+    join(root, 'dist/vitrine'),
+    `case "$*" in
+  "settings get instructions") cat '${form}' 2>/dev/null || echo full ;;
+  "settings set instructions "*) echo "$4" > '${form}' ;;
+  "settings get "*) exit 2 ;;
+esac`,
+  );
   symlinkSync(process.execPath, join(bin, 'bun'));
   program(join(bin, 'uname'), 'echo Linux');
   // Never reached here; no real one could be, whatever the script asks for.
@@ -56,6 +73,11 @@ function machine(name: string, manager: 'answers' | 'silent') {
       : `echo "$*" >> '${asked}'\necho 'Failed to connect to bus: No medium found' >&2\nexit 1`,
   );
   const units = join(home, '.config/systemd/user');
+  const run = (...args: string[]) =>
+    child(['/bin/sh', join(root, 'install.sh'), ...args], {
+      cwd: base,
+      env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` },
+    });
   return {
     root,
     home,
@@ -64,12 +86,19 @@ function machine(name: string, manager: 'answers' | 'silent') {
     asked: () => (existsSync(asked) ? readFileSync(asked, 'utf8').trim().split('\n') : []),
     /** The machine's own programs it reached for: none. */
     reached: () => existsSync(join(base, 'real.log')),
-    // Without the block and the hooks: neither is this file's, and both need the real sources.
-    install: (...args: string[]) =>
-      child(['/bin/sh', join(root, 'install.sh'), ...args, '--no-instructions', '--no-hooks'], {
-        cwd: base,
-        env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` },
-      }),
+    // Without the block and the hooks: the hooks need the real command.
+    install: (...args: string[]) => run(...args, '--no-instructions', '--no-hooks'),
+    run,
+    /** Claude Code's global instructions on this machine. */
+    memory: join(home, '.claude/CLAUDE.md'),
+    /** What the setting "Instructions for Claude" holds, as the stub keeps it; null: unset. */
+    form: () => (existsSync(form) ? readFileSync(form, 'utf8').trim() : null),
+    /** The setting as the owner chose it, in a store that is there. */
+    choose: (value: string) => {
+      mkdirSync(join(root, 'data'), { recursive: true });
+      writeFileSync(join(root, 'data/vitrine.db'), '');
+      writeFileSync(form, `${value}\n`);
+    },
   };
 }
 
@@ -132,5 +161,86 @@ describe('install.sh on Linux', () => {
     }
     expect(ran.out).toContain('what still runs of vitrine.service and vitrine-sessions.service');
     expect(ran.out).toContain('it was not stopped');
+  }, 30_000);
+});
+
+describe("Vitrine's block in Claude Code's instructions", () => {
+  const OWN = '# My rules\n\nKeep it short.\n';
+  const short = readFileSync(resolve(import.meta.dir, '../instructions-short.md'), 'utf8');
+  const HEADING = short.split('\n')[0] ?? '';
+  const args = ['--no-build', '--no-service', '--no-hooks', '--yes'];
+  /** A machine whose owner has instructions of their own. */
+  const owned = (name: string) => {
+    const m = machine(name, 'silent');
+    mkdirSync(join(m.home, '.claude'), { recursive: true });
+    writeFileSync(m.memory, OWN);
+    return m;
+  };
+  const listed = (out: string, words: string) =>
+    out.split('\n').some((l) => l.startsWith('  ') && l.includes(words));
+
+  test('full by default, and the list says so before it is written', async () => {
+    const m = owned('block-full');
+    const ran = await m.run(...args);
+    expect(ran.code).toBe(0);
+    expect(listed(ran.out, `a Vitrine block added to ${m.memory}, in its full form`)).toBe(true);
+    const text = readFileSync(m.memory, 'utf8');
+    expect(text).toStartWith(OWN);
+    expect(text).toContain('## Vitrine: show the work instead of describing it');
+    // Again: nothing to write, so nothing is listed.
+    expect((await m.run(...args)).out).not.toContain('Vitrine block');
+  }, 30_000);
+
+  test('the setting decides the form: short rewrites the block, off takes it out', async () => {
+    const m = owned('block-forms');
+    await m.run(...args);
+    m.choose('short');
+    const shortened = await m.run(...args);
+    expect(listed(shortened.out, 'updated, in its short form')).toBe(true);
+    const text = readFileSync(m.memory, 'utf8');
+    expect(text).toContain(`\n${HEADING}\n`);
+    expect(text).not.toContain('show the work instead of describing it');
+    m.choose('off');
+    const off = await m.run(...args);
+    expect(listed(off.out, `remove the Vitrine block from ${m.memory}`)).toBe(true);
+    expect(readFileSync(m.memory, 'utf8')).toBe(OWN);
+  }, 30_000);
+
+  test('--no-instructions turns the setting off, so an update without it writes no block', async () => {
+    const m = owned('block-none');
+    const ran = await m.run(...args, '--no-instructions');
+    expect(ran.code).toBe(0);
+    expect(m.form()).toBe('off');
+    expect(ran.out).toContain('changed: the setting "Instructions for Claude": off');
+    expect(readFileSync(m.memory, 'utf8')).toBe(OWN);
+    // The store is there from now on (the stub makes none itself).
+    m.choose('off');
+    const update = await m.run(...args);
+    expect(update.out).not.toContain('Vitrine block');
+    expect(readFileSync(m.memory, 'utf8')).toBe(OWN);
+  }, 30_000);
+
+  test('a dry run with --no-instructions changes neither the setting nor the file', async () => {
+    const m = owned('block-dry');
+    await m.run(...args);
+    const before = readFileSync(m.memory, 'utf8');
+    const ran = await m.run(
+      '--no-build',
+      '--no-service',
+      '--no-hooks',
+      '--dry-run',
+      '--no-instructions',
+    );
+    expect(ran.out).toContain('would change: the setting "Instructions for Claude": off');
+    expect(m.form()).toBeNull();
+    expect(readFileSync(m.memory, 'utf8')).toBe(before);
+  }, 30_000);
+
+  test('--uninstall --no-instructions leaves the block that is there', async () => {
+    const m = owned('block-kept');
+    await m.run(...args);
+    const before = readFileSync(m.memory, 'utf8');
+    await m.run('--uninstall', '--yes', '--no-service', '--no-hooks', '--no-instructions');
+    expect(readFileSync(m.memory, 'utf8')).toBe(before);
   }, 30_000);
 });

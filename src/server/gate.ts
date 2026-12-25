@@ -865,9 +865,8 @@ export function refusalSummary(r: GateResponse): string {
 }
 
 /**
- * `vitrine doctor`'s line about lsof, where it is installed: when finding who made a request last
- * ran over its limit (peerTracer, src/core/vault/caller.ts); null when it never did. Linux names
- * an account by itself.
+ * When finding who made a request last ran over its limit (peerTracer, src/core/vault/caller.ts),
+ * for `vitrine doctor`; null when it never did. Linux names an account by itself.
  */
 export function traceSummary(
   r: Pick<GateResponse, 'now' | 'traceOverAt'>,
@@ -880,4 +879,18 @@ export function traceSummary(
   if (platform === 'linux') return over;
   const rest = `${TRACE_REST_MS / 1000} s`;
   return `${over}, and for ${rest} after it another account could read the list of sessions`;
+}
+
+/**
+ * `vitrine doctor`'s line on how a request is traced to its process (traceWay), with what
+ * traceSummary said of it; `way` null: nothing here can tell.
+ */
+export function callersLine(way: TraceWay | null, slow: string | null): string {
+  if (way === null)
+    return (
+      "NOT told (lsof is not installed): another account's request, or a Claude Code session's, " +
+      'passes for yours'
+    );
+  const told = way === 'proc' ? 'told from /proc' : 'told with lsof';
+  return slow === null ? told : `${told}, which ${slow}`;
 }

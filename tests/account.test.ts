@@ -16,9 +16,9 @@ import {
   accountFromLsof,
   accountFromProc,
   type FindAccount,
-  lsofInstalled,
   type PeerAccount,
   sessionByProcess,
+  traceWay,
 } from '../src/core/vault/caller.ts';
 import { accountCheck, asksAccount } from '../src/server/account.ts';
 import { gate, OTHER_ACCOUNT, OUTSIDE_READS, verdictOf } from '../src/server/gate.ts';
@@ -78,9 +78,19 @@ describe('the account from /proc/net/tcp', () => {
     expect(read(server)).toBe('gone');
     expect(read('')).toBe('gone');
   });
+
+  test('the address counts too: another at 127.0.0.2 may hold the same port', () => {
+    const at2 = row('C3E6', '128B', '01', 33).replace('0100007F:C3E6', '0200007F:C3E6');
+    const from = (address: string) =>
+      accountFromProc(HEAD + at2 + row('C3E6', '128B', '01', ME), 50150, 4747, ME, address);
+    expect(from('127.0.0.1')).toBe('this');
+    expect(from('::ffff:127.0.0.1')).toBe('this');
+    expect(from('127.0.0.2')).toBe('other');
+    expect(from('127.0.0.3')).toBe('gone');
+  });
 });
 
-test.skipIf(process.platform !== 'linux' && !lsofInstalled())(
+test.skipIf(traceWay() === null)(
   'this process’s own connection is this account’s, by the machine’s own table',
   async () => {
     const server = Bun.serve({
@@ -238,9 +248,7 @@ describe('a caller that hangs up before it is looked at', () => {
     });
     try {
       await sendAndHangUp(server.port ?? 0, 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n');
-      expect(await found).toBe(
-        lsofInstalled() || process.platform === 'linux' ? 'gone' : 'unknown',
-      );
+      expect(await found).toBe(traceWay() === null ? 'unknown' : 'gone');
     } finally {
       server.stop(true);
     }
@@ -369,7 +377,7 @@ describe('the server, asked by each', () => {
     expect(await keepDays()).toBe(was + 1);
   });
 
-  test.skipIf(!lsofInstalled())(
+  test.skipIf(traceWay() === null)(
     'nor one only the owner changes, for this account’s caller that hung up before that',
     async () => {
       const spend = async () =>
@@ -385,7 +393,7 @@ describe('the server, asked by each', () => {
         Number(running.server.port),
         `PATCH /api/settings HTTP/1.1\r\nHost: 127.0.0.1:${running.server.port}\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
       );
-      // The wait, lsof's time and the write there would be.
+      // The wait, the trace's time and the write there would be.
       await Bun.sleep(1000);
       lagMs = 0;
       expect(await spend()).toBe(was);
@@ -440,7 +448,7 @@ describe('the server, asked by each', () => {
     expect(await opens()).toBe(false);
   });
 
-  test.skipIf(!lsofInstalled())(
+  test.skipIf(traceWay() !== 'lsof')(
     'a write and a terminal’s opening start lsof once, for both guards',
     async () => {
       // A stand-in on PATH that notes each start and hands over to the real one.

@@ -26,6 +26,7 @@ import { SETTINGS_COMMANDS } from './settings.ts';
 import { SLOT } from './slot.ts';
 import { SUGGEST } from './suggest.ts';
 import { UNINSTALL } from './uninstall.ts';
+import { UPDATE } from './update.ts';
 import { VAULT } from './vault.ts';
 import { WAKE } from './wake.ts';
 
@@ -36,7 +37,7 @@ const ORDER = [
   'action sweep', 'answer', 'notify', 'human', 'mark', 'type', 'icon', 'verified', 'section', 'card',
   'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys', 'guide',
   'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
-  'uninstall',
+  'update', 'uninstall',
   'settings', 'settings get', 'settings set', 'settings reset',
   'connections', 'connections add', 'connections test', 'connections remove', 'connections move',
   'hooks', 'hook', 'mcp',
@@ -53,7 +54,7 @@ const ORDER = [
 // biome-ignore format: a list
 export const COMMANDS: CommandSpec[] = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...VAULT, ...MAIL, ...UNINSTALL,
+  ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
   ...GUIDE,
   ...accessCommands(() => COMMANDS),
 ].sort(

@@ -699,6 +699,25 @@ test('a long group stands in titled sections; their names at its top jump to eac
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
 });
 
+test('instructions for Claude: full, short or off, in Sessions; the choice is kept', async ({
+  page,
+}) => {
+  await page.goto('/settings?group=sessions');
+  const main = page.getByRole('main');
+  const form = main.getByRole('radiogroup', { name: 'Instructions for Claude', exact: true });
+  await expect(form.getByRole('radio')).toHaveText(['Full', 'Short', 'Off']);
+  await expect(form.getByRole('radio', { name: 'Full', exact: true })).toBeChecked();
+  await choose(page, 'Instructions for Claude', 'Short');
+  await expect(form.getByRole('radio', { name: 'Short', exact: true })).toBeChecked();
+  const read = async () =>
+    ((await (await page.request.get('/api/settings')).json()) as SettingsResponse).settings;
+  expect((await read()).instructions).toBe('short');
+  await page.reload();
+  await expect(form.getByRole('radio', { name: 'Short', exact: true })).toBeChecked();
+  await resetAll(page.request);
+  expect((await read()).instructions).toBe('full');
+});
+
 test('voice input: three ways, the page says where the audio goes; languages added as tags', async ({
   page,
 }) => {
