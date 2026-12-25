@@ -1,5 +1,6 @@
-// Which Bun runs (or, in the compiled binary, built) this vitrine, the Bun the repository pins
-// (package.json devDependencies.bun; README.md, Development), and the releases doctor warns about.
+// Which Bun runs (or, in the compiled binary, built) this vitrine and the commit it was built from,
+// the Bun the repository pins (package.json devDependencies.bun; README.md, Development), and the
+// releases doctor warns about.
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import packageJson from '../../package.json' with { type: 'json' };
@@ -17,11 +18,26 @@ export function isCompiled(execPath = process.execPath): boolean {
   return !/^bun(-profile)?(\.exe)?$/.test(basename(execPath));
 }
 
-/** What `vitrine --version` prints. */
-export function versionLine(bun = Bun.version, compiled = isCompiled()): string {
-  return compiled
-    ? `vitrine ${packageJson.version}, built with Bun ${bun}`
-    : `vitrine ${packageJson.version} from source, run by Bun ${bun}`;
+/** Written into the binary by scripts/build-bin (`--define`); from source it does not exist. */
+declare const VITRINE_COMMIT: string | undefined;
+
+/**
+ * The short commit the binary was built from, with "+changes" when the checkout had uncommitted
+ * ones; null from source and in a build made outside a git checkout. Nothing is read or run.
+ */
+export function builtFrom(): string | null {
+  return typeof VITRINE_COMMIT === 'string' && VITRINE_COMMIT !== '' ? VITRINE_COMMIT : null;
+}
+
+/** What `vitrine --version` prints, and doctor's first line. */
+export function versionLine(
+  bun = Bun.version,
+  compiled = isCompiled(),
+  commit = builtFrom(),
+): string {
+  if (!compiled) return `vitrine ${packageJson.version} from source, run by Bun ${bun}`;
+  const from = commit === null ? '' : ` (${commit})`;
+  return `vitrine ${packageJson.version}${from}, built with Bun ${bun}`;
 }
 
 /** The Bun named in a `vitrine --version` line, or null (an older vitrine has no --version). */

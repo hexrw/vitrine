@@ -26,7 +26,7 @@ import type {
   SettingsRegistryResponse,
   SettingsResponse,
 } from '../shared/types.ts';
-import { boardTokenHeld, type Caller, callerOf } from './gate.ts';
+import { boardTokenHeld, type Caller, callerOf, refusalFor } from './gate.ts';
 import { MAC_ONLY_SETTINGS, macOnlyRoute, sessionMayChange } from './mac-only.ts';
 import { madeBySession } from './remote/own-page.ts';
 import { refused } from './skill-routes.ts';
@@ -63,7 +63,7 @@ export function writeRefused(
   if (caller.kind === 'local') return null;
   if (caller.kind === 'device' && !macOnlyRoute(req.method, new URL(req.url).pathname)) return null;
   if (caller.kind === 'outside' && boardTokenHeld(req, boardToken())) return null;
-  return `${what} only from this machine, or with the board access token`;
+  return refusalFor(caller, `${what} only from this machine, or with the board access token`);
 }
 
 /** Why a device may not change these settings (the Mac-only list), or null. */

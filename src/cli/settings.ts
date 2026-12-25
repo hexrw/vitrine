@@ -89,8 +89,8 @@ const OWNERS_GROUPS: Partial<Record<SettingDefinition['group'], string>> = {
 };
 const START_OPTIONS: ReadonlySet<string> = new Set(START_OPTION_SETTINGS);
 
-/** Refuses, inside a Claude Code session, a setting only the owner changes. */
-function ownersOnly(def: SettingDefinition): void {
+/** Refuses, inside a Claude Code session, a setting only the owner changes; `vitrine master` too. */
+export function ownersOnly(def: SettingDefinition): void {
   if (!insideSession() || sessionMayChange(def)) return;
   const group = OWNERS_GROUPS[def.group];
   const what = START_OPTIONS.has(def.key)

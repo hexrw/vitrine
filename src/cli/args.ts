@@ -379,7 +379,7 @@ export function mainHelp(commands: CommandSpec[]): string {
     '',
     ...wrap(
       "Run `vitrine <command> --help` for a command's arguments, options and examples, and " +
-        '`vitrine --version` for the Bun this vitrine was built with.',
+        '`vitrine --version` for the commit and the Bun this vitrine was built with.',
       WIDTH,
     ),
   );

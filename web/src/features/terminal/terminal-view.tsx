@@ -622,7 +622,7 @@ export function TerminalView({
   useEffect(() => {
     const term = termRef.current;
     if (!term || !viewKnown) return;
-    let focusedOnce = false;
+    let attachedOnce = false;
     term.reset();
     setPainted(false);
     setSession(null);
@@ -640,8 +640,8 @@ export function TerminalView({
           // Once per session shown: coming back after a drop leaves the focus where it is. One
           // that never ran here has no screen to type in.
           const screenless = s.state !== 'running' && s.startedAt === null;
-          if (callbacks.current.autoFocus && !focusedOnce && !screenless) term.focus();
-          focusedOnce = true;
+          if (callbacks.current.autoFocus && !attachedOnce && !screenless) term.focus();
+          attachedOnce = true;
         },
         size: (size) => {
           if (term.cols !== size.cols || term.rows !== size.rows) term.resize(size.cols, size.rows);
@@ -671,7 +671,7 @@ export function TerminalView({
         token: (fresh) => terminalToken(fresh),
         url: (token, size) => terminalUrl(window.location, sessionId, token, size),
         socket: (url) => new WebSocket(url),
-        size: () => (mayClaim('attach') ? fitSize() : null),
+        size: () => (mayClaim(attachedOnce ? 'again' : 'attach') ? fitSize() : null),
         probe: () => probeSession(sessionId),
         setTimer: (fn, ms) => window.setTimeout(fn, ms),
         clearTimer: (handle) => window.clearTimeout(handle as number),

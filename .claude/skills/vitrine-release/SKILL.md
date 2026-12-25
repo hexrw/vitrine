@@ -62,7 +62,7 @@ Afterwards `vitrine session daemon --check` shows a new pid and the sessions are
 ## Roll back
 
 - Code: revert the pull request on `main` and deploy. If it cannot wait: `git checkout <previous commit> && ./deploy` in the install's checkout, and `git checkout main && git pull --ff-only` once the revert is merged.
-- The store needs nothing for a code rollback: a previous build runs on a newer schema.
+- The store needs nothing for a code rollback: a previous build runs on a newer schema. The installer keeps a copy of the database in `data/backups/` before an update that migrates it.
 - Putting the backup back loses everything written since and needs both the server and the daemon stopped, which ends every hosted session: only with the owner's yes. Steps: `docs/releasing.md`, "Rolling back".
 
 ## Common mistakes

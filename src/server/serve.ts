@@ -15,6 +15,7 @@ import { watchTurns } from '../core/agent/driver.ts';
 import { sweepAttachments } from '../core/attachments.ts';
 import { policyOf, switchedOn, tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { sweepTemporary } from '../core/backup.ts';
+import { tightenDataFolder } from '../core/data-folder.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
 import {
   deviceBook,
@@ -23,7 +24,7 @@ import {
   sessionOfPath,
 } from '../core/devices.ts';
 import { pruneHistory } from '../core/history.ts';
-import { allowedNames, serverNames } from '../core/host-names.ts';
+import { allowedNames, listenWarning, serverNames } from '../core/host-names.ts';
 import { getHosted, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { foldTogether, sweepInbox } from '../core/inbox.ts';
@@ -44,11 +45,12 @@ import { ProviderSync } from '../core/sync.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
 import { setPartSink, setTaskSink, timed } from '../core/timed.ts';
 import { sweepTodo } from '../core/todo.ts';
-import type { FindSession } from '../core/vault/caller.ts';
+import { accountBehind, type FindAccount, type FindSession } from '../core/vault/caller.ts';
 import { onWhereChange, refreshWhere } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import { herdrInstalled, herdrPanes, importHerdr } from '../daemon/herdr.ts';
+import { accountCheck, asksAccount } from './account.ts';
 import { AfterSleep } from './after-sleep.ts';
 import { ChangeHub, createApp } from './app.ts';
 import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
@@ -228,6 +230,9 @@ export function watchChanges({
   };
 }
 
+/** How long a stop waits for the connections it ends. */
+const STOP_MS = 500;
+
 export interface ServeOptions {
   host?: string;
   port?: number;
@@ -251,6 +256,8 @@ export interface ServeOptions {
   way?: WayIn;
   /** How the Claude Code session behind a connection is found; tests hand their own. */
   findSession?: FindSession;
+  /** How the account behind a connection is found; tests hand their own. */
+  findAccount?: FindAccount;
   /** Keep this Mac awake's hold, power source and working sessions (tests hand fakes). */
   awake?: Pick<MacAwakeOptions, 'hold' | 'power' | 'working'>;
 }
@@ -276,9 +283,15 @@ export function serve({
   gateSkip,
   way,
   findSession,
+  findAccount = accountBehind,
   awake: awakeOptions,
 }: ServeOptions = {}): Running {
   const db = open();
+  const loose = tightenDataFolder();
+  if (loose)
+    console.warn(
+      `vitrine: the data folder was open to other accounts (mode ${loose.from.toString(8)}): now 700`,
+    );
   // What this start finds to tell: at most one notice of each kind in the Inbox.
   const started = Date.now();
   foldTogether(db, `start-${started}`, started + START_NOTICES_MS);
@@ -580,6 +593,8 @@ export function serve({
     }
   };
   const compress = compressor();
+  // Another account of this machine is no owner (src/server/account.ts).
+  const checkAccount = accountCheck({ find: findAccount, serverPort: () => server.port ?? port });
   const server: Bun.Server<BridgeSocket> = Bun.serve({
     hostname: host,
     port,
@@ -587,18 +602,25 @@ export function serve({
     fetch(req, srv) {
       // Every request meets the gate first, whatever it asks for (src/server/gate.ts); it keeps
       // who is asking for the routes behind it (callerOf).
-      const refused = gate(req, gateContext, srv.requestIP(req)?.address ?? null);
+      const peer = srv.requestIP(req);
+      const refused = gate(req, gateContext, peer?.address ?? null);
       if (refused) return refused;
-      const caller = verdictOf(req, () => null);
-      const answer = route(req, srv);
-      // A WebSocket upgrade answers nothing here; the bridge holds the socket (terminals.ts).
-      if (caller.kind === 'local' || answer === undefined) return answer;
-      // Beyond this machine what is sent is made smaller first, so that forDevice still holds the
-      // body that goes out.
-      const sent = compress(req, answer);
-      return caller.kind === 'device' ? forDevice(caller.device, req, sent) : sent;
+      if (peer && asksAccount(req, (path) => terminals.handles(path)))
+        return checkAccount(req, peer).then(() => answerTo(req, srv));
+      return answerTo(req, srv);
     },
   });
+  /** The answer to a request the gate let in, once it is known who asks. */
+  function answerTo(req: Request, srv: typeof server) {
+    const caller = verdictOf(req, () => null);
+    const answer = route(req, srv);
+    // A WebSocket upgrade answers nothing here; the bridge holds the socket (terminals.ts).
+    if (caller.kind === 'local' || answer === undefined) return answer;
+    // Beyond this machine what is sent is made smaller first, so that forDevice still holds the
+    // body that goes out.
+    const sent = compress(req, answer);
+    return caller.kind === 'device' ? forDevice(caller.device, req, sent) : sent;
+  }
   /** Where a request the gate let in goes. */
   function route(req: Request, srv: typeof server) {
     // The event stream is quiet between changes; keep Bun from closing it.
@@ -769,6 +791,8 @@ export function serve({
   remoteAccess.watch();
   const url = `http://${host}:${server.port}`;
   console.log(`vitrine on ${url}  data: ${homeDir()}`);
+  const beyond = listenWarning(host);
+  if (beyond) console.warn(`vitrine: WARNING: ${beyond}`);
   return {
     server,
     url,
@@ -799,7 +823,9 @@ export function serve({
       indexer.stop();
       sync.stop();
       hub.close();
-      await server.stop(true);
+      // The port closes at once. Bun 1.3.14 goes on counting each WebSocket the server closed itself
+      // (terminals.close, above), and then this promise never resolves: waited for a moment only.
+      await Promise.race([server.stop(true), Bun.sleep(STOP_MS)]);
       db.sqlite.close();
     },
   };

@@ -6,7 +6,7 @@ order: 230
 keywords: [sessions page, session list, list, rows, group, order, filter, needs you, asking now, cache ring, context, menu, right click, keys, terminals page, thread, branch, branches, fork, forked session, sent by, another session, who typed]
 ---
 
-The Sessions page lists the sessions Vitrine runs on the left and shows the open one beside it. It is the page Vitrine opens on (the setting **Opens on**).
+The Sessions page lists the sessions Vitrine runs on the left and shows the open one beside it. It is the page Vitrine opens on (the setting **Opens on**). Until a first session runs in Vitrine, it offers **New session** and a link to [Start here](../start/start-here.md).
 
 ## With no session open
 

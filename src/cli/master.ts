@@ -3,8 +3,8 @@
 // Off and On go through the server's one function (src/server/master/switch.ts) on the store, so
 // they work with or without the server running; a running server stops an answer being written
 // within seconds of Off (its events read). On brings back what Master acts was before Off. Inside
-// a Claude Code session On is refused: turning the master on is the owner's alone. Exit codes: 0
-// done, 2 refused, 1 otherwise.
+// a Claude Code session both are refused, as `vitrine settings set masterActs` is: whether the
+// master acts is the owner's alone. Exit codes: 0 done, 2 refused, 1 otherwise.
 import { open } from '../core/db.ts';
 import { getSettings } from '../core/settings.ts';
 import { checkInLine, checkInStatus } from '../server/master/checkin-log.ts';
@@ -18,9 +18,8 @@ import {
 import { settingOf } from '../shared/settings-registry.ts';
 import { clockText } from '../shared/time-format.ts';
 import type { MasterActs } from '../shared/types.ts';
-import { CliError, type CommandSpec, type Input } from './args.ts';
-
-const insideSession = () => !!(process.env.CLAUDE_CODE_SESSION_ID || process.env.VITRINE_TERMINAL);
+import type { CommandSpec, Input } from './args.ts';
+import { ownersOnly } from './settings.ts';
 
 /** A level's name, as Settings shows it. */
 function actsLabel(acts: MasterActs): string {
@@ -67,12 +66,8 @@ function status(input: Input): void {
 }
 
 function toggle(on: boolean): void {
-  if (on && insideSession()) {
-    throw new CliError(
-      'only the owner turns the master on: with the switch in the Master page’s header, or with vitrine master on outside a Claude Code session',
-      2,
-    );
-  }
+  const acts = settingOf('masterActs');
+  if (acts) ownersOnly(acts);
   const db = open();
   try {
     const done = switchActs(db, on, Date.now());
@@ -96,6 +91,9 @@ function toggle(on: boolean): void {
   }
 }
 
+const REFUSED =
+  'Refused inside a Claude Code session: whether the master acts is the owner’s alone.';
+
 export const MASTER: CommandSpec[] = [
   {
     name: 'master status',
@@ -112,6 +110,7 @@ export const MASTER: CommandSpec[] = [
     details: [
       'A running server stops the answer being written within seconds. Send as mine still types ' +
         'your own words. vitrine master on brings back what it was.',
+      REFUSED,
     ],
     run: () => toggle(false),
   },
@@ -119,7 +118,7 @@ export const MASTER: CommandSpec[] = [
     name: 'master on',
     group: 'run',
     summary: 'Master acts back to what it was before Off (When spoken to when nothing says)',
-    details: ['Refused inside a Claude Code session: turning the master on is the owner’s alone.'],
+    details: [REFUSED],
     run: () => toggle(true),
   },
 ];

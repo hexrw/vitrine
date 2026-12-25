@@ -759,6 +759,35 @@ test('links in rows a finger can press: a To do item’s session, a Usage sessio
   expect(await tall(page.locator('th[aria-sort] button').first())).toBeGreaterThanOrEqual(44);
 });
 
+test('To do: a session’s title over its items is one compact line, so the first item stands higher', async ({
+  page,
+}) => {
+  await page.goto('/todo');
+  const list = page.getByRole('main').locator('[data-page-list]');
+  const title = list.locator('h2[data-todo-session]').first();
+  await expect(title).toBeVisible();
+  await settled(page);
+  const box = async (at: Locator) => {
+    const b = await at.boundingBox();
+    if (!b) throw new Error('not drawn');
+    return b;
+  };
+  // The title's line is 24 px, as a line of an item's own title, and 2 px and the card's edge
+  // stand between it and the first item: 27 px. At a finger's height (44 px) it was 47.
+  expect((await box(title)).height).toBeLessThanOrEqual(24.5);
+  const top = (await box(list)).y;
+  expect((await box(list.locator('li[data-todo]').first())).y - top).toBeLessThanOrEqual(30);
+  // One line, its end cut; the link still takes a finger, and opens the session from its lower edge.
+  const link = title.locator('a[href^="/s/"]');
+  await expect(link).toHaveCSS('text-overflow', 'ellipsis');
+  await expect(link).toHaveCSS('white-space', 'nowrap');
+  const area = await box(link);
+  expect(area.height).toBeGreaterThanOrEqual(44);
+  const href = (await link.getAttribute('href')) ?? '';
+  await link.tap({ position: { x: 20, y: area.height - 3 } });
+  await expect(page).toHaveURL(new RegExp(`${href}$`));
+});
+
 test('To do: an open item comes in short, and unfolds with every button; a closed one is a line', async ({
   page,
 }) => {

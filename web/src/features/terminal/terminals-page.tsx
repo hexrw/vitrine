@@ -9,7 +9,7 @@
 import { settingOf } from '@shared/settings-registry';
 import type { AutoAcceptVia, HostedSession } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import {
   Activity as ActivityIcon,
   Archive,
@@ -1167,6 +1167,13 @@ export function TerminalsPage({
             ? TERMINAL.noneBody
             : TERMINAL.pickOne}
       </p>
+      {!refused && list.data && sessions.length === 0 && (
+        <p>
+          <Link to="/guide" search={{ page: 'start/start-here' }}>
+            {TERMINAL.noneGuide}
+          </Link>
+        </p>
+      )}
     </EmptyState>
   );
 

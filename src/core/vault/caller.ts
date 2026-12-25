@@ -6,6 +6,7 @@
 // `claude -p` started inside a session counts as its own session. When the walk finds nothing (no
 // lsof, a process outside any session), the route falls back to the session id the command sent
 // and records which of the two it was.
+import { readFile } from 'node:fs/promises';
 import { type LiveRecord, type ParentOf, parentPid } from '../hosted.ts';
 import { runCommand, systemCommand } from '../run.ts';
 import { readLive } from '../sessions.ts';
@@ -53,16 +54,106 @@ export function pidFromLsof(text: string, port: number, self: number = process.p
   return null;
 }
 
-/** The local process that opened a loopback connection, or null when lsof cannot tell. */
-export async function peerPid(peer: PeerAddress): Promise<number | null> {
-  if (!Number.isInteger(peer.port) || peer.port <= 0) return null;
+/** What lsof says of the connections with this port: their processes, users and ends. */
+async function lsofPort(port: number): Promise<string | null> {
+  if (!Number.isInteger(port) || port <= 0) return null;
   const ran = await runCommand(
-    [systemCommand('lsof'), '-nP', `-iTCP:${peer.port}`, '-sTCP:ESTABLISHED', '-F', 'pn'],
+    [systemCommand('lsof'), '-nP', `-iTCP:${port}`, '-sTCP:ESTABLISHED', '-F', 'pun'],
     { timeoutMs: LSOF_MS, stderr: 'ignore' },
   );
-  if (ran.failed || ran.timedOut) return null;
-  return pidFromLsof(ran.out, peer.port);
+  return ran.failed || ran.timedOut ? null : ran.out;
 }
+
+/** The local process that opened a loopback connection, or null when lsof cannot tell. */
+export async function peerPid(peer: PeerAddress): Promise<number | null> {
+  const listed = await lsofPort(peer.port);
+  return listed === null ? null : pidFromLsof(listed, peer.port);
+}
+
+/** Whether lsof is on this machine: without it no request is traced to its process. */
+export const lsofInstalled = (): boolean => Bun.which(systemCommand('lsof')) !== null;
+
+/**
+ * Whose process is at the far end of a loopback connection: this account's, another's, not known,
+ * or nobody's any more: the machine's table was read and the connection is over.
+ */
+export type PeerAccount = 'this' | 'other' | 'unknown' | 'gone';
+
+/** How the server finds that for a connection to its port; tests hand their own. */
+export type FindAccount = (peer: PeerAddress, serverPort: number) => Promise<PeerAccount>;
+
+/**
+ * The account from `lsof -F pun` output, where a process's lines begin with `p<pid>` and
+ * `u<user id>`. Without root, lsof lists this account's processes only, so another account's end
+ * is the one missing. It counts as missing only while the server's own end is listed: that proves
+ * lsof answered and the connection is still open. The far end is matched by both ports, since a
+ * process may hold the same port toward another address.
+ */
+export function accountFromLsof(
+  text: string,
+  peerPort: number,
+  serverPort: number,
+  uid: number,
+): PeerAccount {
+  let user: number | null = null;
+  let answered = false;
+  for (const line of text.split('\n')) {
+    if (line.startsWith('p')) user = null;
+    else if (line.startsWith('u')) user = Number(line.slice(1));
+    else if (line.startsWith('n')) {
+      const ends = /:(\d+)->.*:(\d+)$/.exec(line);
+      const local = Number(ends?.[1]);
+      const remote = Number(ends?.[2]);
+      if (local === peerPort && remote === serverPort) {
+        if (user === null) return 'unknown';
+        return user === uid ? 'this' : 'other';
+      }
+      if (local === serverPort && remote === peerPort) answered = true;
+    }
+  }
+  return answered ? 'other' : 'gone';
+}
+
+/** An open connection's state in /proc/net/tcp; the user of a closing one is not kept. */
+const ESTABLISHED = '01';
+
+/**
+ * The account from Linux's /proc/net/tcp and tcp6, which name the user of every socket of the
+ * machine. lsof would not do there: it cannot read a process that changed its user as it started,
+ * so the owner's own SSH forward (sshd) would pass for another account's. Root is not told apart
+ * from this account: it can read all this account can, and it runs the relays that bring the
+ * owner's own requests (WSL's from Windows).
+ */
+export function accountFromProc(
+  text: string,
+  peerPort: number,
+  serverPort: number,
+  uid: number,
+): PeerAccount {
+  const portOf = (address: string | undefined) => Number.parseInt(address?.split(':')[1] ?? '', 16);
+  for (const line of text.split('\n')) {
+    const [, local, remote, state, , , , user] = line.trim().split(/\s+/);
+    if (portOf(local) !== peerPort || portOf(remote) !== serverPort) continue;
+    const owner = Number(user);
+    if (owner === uid) return 'this';
+    if (state !== ESTABLISHED) return 'gone';
+    return Number.isInteger(owner) && owner !== 0 ? 'other' : 'unknown';
+  }
+  return 'gone';
+}
+
+/** Whether the account that runs this server opened a connection to it. */
+export const accountBehind: FindAccount = async (peer, serverPort) => {
+  const uid = process.geteuid?.();
+  if (uid === undefined) return 'unknown';
+  if (process.platform === 'linux') {
+    const read = (path: string) => readFile(path, 'utf8').catch(() => '');
+    const tables = (await Promise.all([read('/proc/net/tcp'), read('/proc/net/tcp6')])).join('\n');
+    return tables.trim() ? accountFromProc(tables, peer.port, serverPort, uid) : 'unknown';
+  }
+  const listed = await lsofPort(peer.port);
+  return listed === null ? 'unknown' : accountFromLsof(listed, peer.port, serverPort, uid);
+};
 
 /** How long a process has run (ms), from ps's `[[days-]hours:]minutes:seconds`; null when unknown. */
 export function elapsedMs(text: string): number | null {

@@ -847,6 +847,7 @@ describe('the server with remote access on (test only)', () => {
   let base = '';
   let token = '';
   let terminal = '';
+  let tracedAccounts = 0;
 
   beforeAll(() => {
     running = serve({
@@ -854,6 +855,12 @@ describe('the server with remote access on (test only)', () => {
       port: 0,
       remote: { name: TAILNET, login: OWNER },
       gateSkip: SKIP,
+      // The remote proxy's process belongs to another account (on a Mac, to the system), as every
+      // device's connection then does: it changes nothing for a device, paired or not.
+      findAccount: async () => {
+        tracedAccounts++;
+        return 'other';
+      },
       helper: {
         sdk: async () => {
           throw new Error('no helper runs in this test');
@@ -982,6 +989,8 @@ describe('the server with remote access on (test only)', () => {
     }
     expect(wrong).toEqual([]);
     expect(leaked).toEqual([]);
+    // Whose process carries it is not even asked (src/server/account.ts).
+    expect(tracedAccounts).toBe(0);
   }, 60_000);
 
   test("a device's stored file answers a Range request in part, through the held body", async () => {
