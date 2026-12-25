@@ -12,7 +12,7 @@
 import { readFile } from 'node:fs/promises';
 import { type LiveRecord, type ParentOf, parentPid } from '../hosted.ts';
 import { runCommand, systemCommand } from '../run.ts';
-import { liveProcesses, pidAlive } from '../sessions.ts';
+import { isServersFolder, liveProcesses, pidAlive } from '../sessions.ts';
 
 /**
  * The far end of a connection, as the server saw it. A request has one such object for as long as
@@ -212,12 +212,18 @@ export async function isAnother(
   return ran !== null && now - ran > written + START_SLACK_MS;
 }
 
-/** The nearest process at or above `pid` that Claude Code's live files name a session for. */
+/**
+ * The nearest process at or above `pid` that Claude Code's live files name a session for. A
+ * `claude` the server runs itself (the helper, the master, the improvements' reviewer) is no
+ * session: one in their folder, started by the process that asks (`self`). In that folder but
+ * started by another it is a session's like any other, and so is one in a folder only named so.
+ */
 export async function sessionAbove(
   pid: number,
   parentOf: ParentOf = parentPid,
   live: Iterable<LiveRecord> = liveProcesses(),
   another: (rec: LiveRecord) => Promise<boolean> = isAnother,
+  self: number = process.pid,
 ): Promise<ProcessSession | null> {
   const byPid = new Map<number, LiveRecord>();
   for (const rec of live) byPid.set(rec.pid, rec);
@@ -225,9 +231,11 @@ export async function sessionAbove(
   let at: number | null = pid;
   for (let depth = 0; at !== null && at > 1 && depth < MAX_DEPTH; depth++) {
     const rec = byPid.get(at);
-    if (rec && !(await another(rec)))
+    const parent = rec && isServersFolder(rec.cwd ?? null) ? await parentOf(at) : undefined;
+    const servers = parent !== undefined && parent === self;
+    if (rec && !servers && !(await another(rec)))
       return { sessionId: rec.sessionId, cwd: rec.cwd ?? null, pid: at };
-    at = await parentOf(at);
+    at = parent === undefined ? await parentOf(at) : parent;
   }
   return null;
 }
