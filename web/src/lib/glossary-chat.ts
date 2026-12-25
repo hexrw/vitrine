@@ -194,6 +194,9 @@ export const BOX = {
   interruptHint: 'Esc, as in the terminal',
   keys: 'Enter sends · Shift+Enter adds a line · ↑ earlier prompts · @ a file · / a command',
   sending: 'Sending…',
+  /** Under the prompt a session was started with, until Claude works on it. */
+  starting: 'Starting',
+  stopped: 'the session stopped before Claude read it',
   waking: 'Waking the session…',
   sent: 'Sent',
   queued: 'Waits its turn: sent while Claude worked',

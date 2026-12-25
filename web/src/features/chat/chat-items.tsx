@@ -249,7 +249,7 @@ export function SentBubble({
       text={text}
       tone={failed ? 'failed' : 'sent'}
       className="gap-1"
-      data-chat-sent={sent.state}
+      data-chat-sent={sent.starting ? 'starting' : sent.state}
     >
       <Attachments files={files} />
       <p
@@ -259,15 +259,19 @@ export function SentBubble({
           failed ? 'text-destructive' : 'text-muted-foreground',
         )}
       >
-        {sent.state === 'sending' && <Spinner className="size-3" aria-hidden="true" />}
+        {(sent.state === 'sending' || sent.starting) && (
+          <Spinner className="size-3" aria-hidden="true" />
+        )}
         <span>
           {failed
             ? `${BOX.failed}${sent.error ? `: ${sent.error}` : ''}`
             : sent.state === 'sending'
               ? BOX.sending
-              : sent.queued
-                ? BOX.queued
-                : BOX.sent}
+              : sent.starting
+                ? BOX.starting
+                : sent.queued
+                  ? BOX.queued
+                  : BOX.sent}
         </span>
         {failed && (
           <>

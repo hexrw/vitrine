@@ -69,6 +69,7 @@ import {
   waitingPrompts,
   windowStart,
 } from '@/lib/conversation';
+import { firstSent, transcriptHasFirst } from '@/lib/first-prompt';
 import { BOX, CARD, CARD_SHEET, CHAT } from '@/lib/glossary-chat';
 import { LIFECYCLE, REWIND, RUNS_IN } from '@/lib/glossary-terminal';
 import { hooksNote, lastTextAt, ownSince, SILENT_AFTER_MS } from '@/lib/hooks-note';
@@ -83,6 +84,7 @@ import { CannotType } from './cannot-type';
 import { ChatFind } from './chat-find';
 import { ItemRow, SentBubble, SystemLine } from './chat-items';
 import { ChatQuestions } from './chat-questions';
+import { firstPromptOf, forgetFirstPrompt } from './first-prompts';
 import { HooksNote } from './hooks-note';
 import { hasMenu, MessageMenu, MessageMore, messageTriggers, useMessageMenu } from './message-menu';
 import { NextPrompt } from './next-prompt';
@@ -245,8 +247,23 @@ export default function ChatView({
   // Through the Agent SDK, what waits for Claude to read it: above the box, not here too.
   const [withdrawals, setWithdrawals] = useState<Record<string, Withdrawal>>({});
   const queue = kind.sendNow && hosted ? queueView(live?.sdk, withdrawals) : null;
+  // The prompt New session started it with stays in view until the transcript shows it.
+  const hostedId = hosted?.id ?? null;
+  const landed = transcriptHasFirst(held);
+  const first =
+    hostedId && !landed
+      ? firstSent(firstPromptOf(hostedId), {
+          running: hosted?.state === 'running',
+          busy,
+          stopped: BOX.stopped,
+        })
+      : null;
+  useEffect(() => {
+    if (hostedId && landed) forgetFirstPrompt(hostedId);
+  }, [hostedId, landed]);
+  const mine = first ? [first, ...sent] : sent;
   const rows = withLines(
-    chatRows(held, live?.messages ?? [], outsideQueue(sent, queue), { now, busy }),
+    chatRows(held, live?.messages ?? [], outsideQueue(mine, queue), { now, busy }),
     live?.sdk?.lines,
   );
   // What runs for the session now (the Activity panel's State, the same query): above the box.
@@ -450,7 +467,7 @@ export default function ChatView({
   const asleep = asleepLine(hosted, state === 'asleep');
   // Without a terminal its Claude session is known only once the first message went.
   const canType = (Boolean(sessionId) || !kind.terminal) && canSend(state);
-  const history = promptHistory(items, sent);
+  const history = promptHistory(items, mine);
   /**
    * Sends a prompt (a failed one shows with Send again). Says false only when the server answered
    * with a refusal: an answer lost on the way (the page left, the network dropped) may have gone.
@@ -735,7 +752,7 @@ export default function ChatView({
           {held && held.from === null && start === 0 && held.items.length > 0 && (
             <p className="pb-4 text-center text-muted-foreground text-xs">{CHAT.start}</p>
           )}
-          {conversation.isPending && sessionId ? (
+          {conversation.isPending && sessionId && !first ? (
             <p role="status" className="flex items-center gap-2 text-muted-foreground text-sm">
               <Spinner className="size-3.5" aria-hidden="true" /> {CHAT.reading}
             </p>
@@ -748,7 +765,7 @@ export default function ChatView({
             />
           ) : trustNote && rows.length === 0 ? (
             trustNote
-          ) : (unwritten || rows.length === 0) && canType ? (
+          ) : first ? null : (unwritten || rows.length === 0) && canType ? (
             // A new session: nothing written yet, and where to write.
             <EmptyState data-chat-empty="" text={CHAT.emptyHere} />
           ) : unwritten || (!sessionId && (kind.terminal || rows.length === 0)) ? (
@@ -825,8 +842,14 @@ export default function ChatView({
                   ) : row.kind === 'sent' ? (
                     <SentBubble
                       sent={row.sent}
-                      onRetry={() => send(row.sent.text, row.sent)}
-                      onDismiss={() => setSent((list) => list.filter((s) => s.id !== row.sent.id))}
+                      onRetry={() => {
+                        if (hostedId && row.sent === first) forgetFirstPrompt(hostedId);
+                        void send(row.sent.text, row.sent);
+                      }}
+                      onDismiss={() => {
+                        if (hostedId && row.sent === first) forgetFirstPrompt(hostedId);
+                        setSent((list) => list.filter((s) => s.id !== row.sent.id));
+                      }}
                     />
                   ) : row.kind === 'line' ? (
                     <SystemLine line={row.line} now={now} />
