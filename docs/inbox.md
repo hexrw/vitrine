@@ -45,7 +45,7 @@ Stored in `notifications` (migration 19):
 
 **Muted kinds** (`inboxMuted`) are not stored at all: a raise returns `muted`. The setting lists the muted kinds, so a kind a later build adds comes in until the owner mutes it; its default is the kinds marked off.
 
-**Kinds only the owner clears** (`ownerOnly`: `remote-access`, a warning raised when remote access is turned on, goes off by itself, or a device is paired) cannot be muted. Marking one read, dismissing it or restoring its marks takes a request from the Inbox page on this Mac that no Claude Code session made (`src/server/remote/own-page.ts`); any other gets 403, `{ read: true }` leaves them, and the helper refuses them. A paired device may mark one read, never dismiss it. They expire with `inboxKeepDays` like the rest.
+**Kinds only the owner clears** (`ownerOnly`: `remote-access`, a warning raised when remote access is turned on, goes off by itself, or a device is paired) cannot be muted. Marking one read, dismissing it or restoring its marks takes a request from the Inbox page on this Mac (`src/server/remote/own-page.ts`), and a Claude Code session marks nothing in the Inbox at all (`src/server/owner-table.ts`); any other gets 403, `{ read: true }` leaves them, and the helper refuses them. A paired device may mark one read, never dismiss it. They expire with `inboxKeepDays` like the rest.
 
 **What sessions did by themselves** (`ownerMarks`: `session-sent`, `auto-accepted`) is the owner's to mark, dismiss and mute, on this Mac or a paired device: a request made below a Claude Code session gets 403, as does any change of `inboxMuted` by `PATCH /api/settings`, its `{ read: true }` leaves them, and the helper and the master refuse them. As with remote access's, this closes Vitrine's own doors to an agent led astray; a program of the same user can still write the store's file.
 
@@ -100,7 +100,7 @@ curl -s localhost:4747/api/inbox -H 'Content-Type: application/json' \
   -d '{"title":"Nightly backup failed","kind":"problem","session":"<session id>"}'
 ```
 
-The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`, `session`), checked and capped as the command's; the same rate limit. The route takes the settings' check: `Host` names this server, `Origin` and `Sec-Fetch-Site` are this server's own pages or absent, and the request comes from this machine without proxy headers, or carries the board access token. It answers 201 for a new notification, 200 for a fold or a muted kind, 400, 403, 404 (no such session or record) or 429.
+The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`, `session`), checked and capped as the command's; the same rate limit. The route takes the settings' check: `Host` names this server, `Origin` and `Sec-Fetch-Site` are this server's own pages or absent, and the request comes from this machine without proxy headers, or carries the board access token. A request made below a Claude Code session is refused: `vitrine notify` sends one as that session's. It answers 201 for a new notification, 200 for a fold or a muted kind, 400, 403, 404 (no such session or record) or 429.
 
 ## Kinds
 
