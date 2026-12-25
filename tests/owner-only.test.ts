@@ -21,7 +21,12 @@ import type { Reviewer } from '../src/server/improve/service.ts';
 import { MAC_ONLY_SETTINGS, macOnlyRoute, sessionMayChange } from '../src/server/mac-only.ts';
 import { masterRoutes } from '../src/server/master/routes.ts';
 import type { Master } from '../src/server/master/service.ts';
-import { ownerOnlyRoutes, rememberOwners } from '../src/server/owner-only.ts';
+import {
+  guardRoutes,
+  ownerGuard,
+  ownerOnlyRoutes,
+  rememberOwners,
+} from '../src/server/owner-only.ts';
 import {
   NO_SESSION_ACCEPTS,
   NO_SESSION_ACTS,
@@ -48,7 +53,7 @@ import {
   sessionRefusal,
   TERMINAL_PATH,
 } from '../src/server/owner-table.ts';
-import { CALLER_GONE, CALLER_GONE_STATUS, KNOWN_MS } from '../src/server/peers.ts';
+import { CALLER_GONE, CALLER_GONE_STATUS, KNOWN_MS, NOT_TOLD } from '../src/server/peers.ts';
 import { routineRoutes } from '../src/server/routine-routes.ts';
 import type { Scheduler } from '../src/server/scheduler.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
@@ -294,6 +299,47 @@ describe('the table', () => {
     // The route that would answer is the one asked about, however its path is spelled.
     expect(await said('POST', '/api/skills/x/%73witch')).toEqual([403, NO_SESSION_SKILLS]);
     expect(state.looks).toBe(2);
+  });
+
+  test('when it cannot be told who asks, a page goes through and a bare request is told to try again', async () => {
+    const few = new Hono();
+    const state = { looks: 0, fails: Number.POSITIVE_INFINITY, says: null as 'gone' | null };
+    guardRoutes(
+      few,
+      ownerGuard(
+        async () => {
+          state.looks += 1;
+          return state.looks <= state.fails ? state.says : null;
+        },
+        () => state.looks <= state.fails,
+      ),
+    );
+    for (const path of ['/api/inbox', '/api/brand/:new']) few.post(path, (c) => c.json({}));
+    few.get('/api/master', (c) => c.json({}));
+    const ask = async (method: string, path: string, headers: Record<string, string> = {}) => {
+      state.looks = 0;
+      const res = await few.request(path, { method, headers }, LOOPBACK);
+      const { error = null } = (await res.json()) as { error?: string };
+      return [res.status, error, state.looks];
+    };
+    // The trace failed, or says that a caller who is still here is gone.
+    for (const says of [null, 'gone'] as const) {
+      state.says = says;
+      expect(await ask('POST', '/api/brand/new')).toEqual([503, NOT_TOLD, 2]);
+      expect(await ask('GET', '/api/master')).toEqual([503, NOT_TOLD, 2]);
+      for (const headers of [
+        { Origin: 'http://localhost:4747' },
+        { 'Sec-Fetch-Site': 'same-origin' },
+        { Referer: 'http://vitrine.test:4747/' },
+      ]) {
+        expect(await ask('POST', '/api/brand/new', headers)).toEqual([200, null, 1]);
+      }
+      // A script of the owner's, which nobody watches.
+      expect(await ask('POST', '/api/inbox')).toEqual([200, null, 1]);
+    }
+    // Busy for a moment: the second look tells.
+    state.fails = 1;
+    expect(await ask('POST', '/api/brand/new')).toEqual([200, null, 2]);
   });
 
   test('what loosens a check is looked at each time, though the connection was the owner’s', async () => {
