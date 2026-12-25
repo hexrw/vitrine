@@ -1070,8 +1070,11 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await page.keyboard.press('ArrowUp');
     await frames();
     await page.keyboard.press('Space');
-    expect(((await sent).postDataJSON() as { ids: string[] }).ids).toHaveLength(4);
+    const order = await sent;
+    expect((order.postDataJSON() as { ids: string[] }).ids).toHaveLength(4);
     await expect.poll(shopOrder).toEqual([second, top]);
+    // Leaving before the server answered would take it back.
+    expect((await order.response())?.ok()).toBe(true);
     await page.reload();
     await expect.poll(shopOrder).toEqual([second, top]);
 
