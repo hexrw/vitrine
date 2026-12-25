@@ -17,14 +17,14 @@
 // (mac-only.ts). Claude Code's hooks come by routes of their own, with the hook secret
 // (chat-routes.ts); the helper and the master act inside this server, by no route.
 import type { Context, Hono } from 'hono';
-import { type FindSession, type PeerAddress, sessionByProcess } from '../core/vault/caller.ts';
+import { type FindSession, sessionByProcess } from '../core/vault/caller.ts';
 import { ANSWERS_PATH, DIALOGS_PATH } from './answer-routes.ts';
 import { KEPT_DRAFT_PATH } from './follow-routes.ts';
 import { callerOf } from './gate.ts';
 import { HELPER_PREFIX } from './helper/routes.ts';
 import { IMPROVE_PREFIX } from './improve/routes.ts';
 import { MASTER_PREFIX } from './master/routes.ts';
-import { CALLER_GONE, CALLER_GONE_STATUS } from './peers.ts';
+import { CALLER_GONE, CALLER_GONE_STATUS, rememberPeers } from './peers.ts';
 import { type Traced, tracedTo } from './remote/own-page.ts';
 import { ROUTINES_PREFIX } from './routine-routes.ts';
 
@@ -145,36 +145,6 @@ const OWNER_AREAS: readonly (readonly [prefix: string, why: string, reads?: stri
   [ROUTINES_PREFIX, NO_SESSION_ROUTINES],
   [IMPROVE_PREFIX, NO_SESSION_IMPROVES],
 ];
-
-/**
- * How long a connection that was no session's is not traced again: the page saves a draft, or
- * reads a running ask, each second over one connection, and each trace starts lsof and ps.
- */
-export const KNOWN_MS = 60_000;
-const KNOWN_MAX = 200;
-
-/** `find`, whose answer about a connection is kept for a while where `keeps` says so. */
-export function rememberPeers<T>(
-  find: (peer: PeerAddress) => Promise<T>,
-  keeps: (answer: T) => boolean,
-  now: () => number = Date.now,
-): (peer: PeerAddress) => Promise<T> {
-  const known = new Map<string, { at: number; answer: T }>();
-  return async (peer) => {
-    const key = `${peer.address} ${peer.port}`;
-    const kept = known.get(key);
-    if (kept && now() - kept.at < KNOWN_MS) return kept.answer;
-    const answer = await find(peer);
-    known.delete(key);
-    if (keeps(answer)) {
-      known.set(key, { at: now(), answer });
-      // The oldest is first: a Map keeps the order its keys were set in.
-      const oldest = known.keys().next();
-      if (known.size > KNOWN_MAX && !oldest.done) known.delete(oldest.value);
-    }
-    return answer;
-  };
-}
 
 /** `find`, not asked again for a while about a connection it found no session behind. */
 export const rememberOwners = (find: FindSession, now: () => number = Date.now): FindSession =>

@@ -15,8 +15,7 @@
 import type { FindAccount, PeerAccount, PeerAddress } from '../core/vault/caller.ts';
 import { asOtherAccount, asOutside, clip, verdictOf } from './gate.ts';
 import { macOnlyRoute } from './mac-only.ts';
-import { rememberPeers } from './owner-only.ts';
-import { hungUp } from './peers.ts';
+import { hungUp, rememberPeers } from './peers.ts';
 
 const READS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 /** Claude Code's hooks report here, each over a connection of its own, with their own secret. */

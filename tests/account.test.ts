@@ -21,7 +21,7 @@ import {
 } from '../src/core/vault/caller.ts';
 import { accountCheck, asksAccount } from '../src/server/account.ts';
 import { gate, OTHER_ACCOUNT, verdictOf } from '../src/server/gate.ts';
-import { KNOWN_MS } from '../src/server/owner-only.ts';
+import { KNOWN_MS } from '../src/server/peers.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 
 const ME = 501;

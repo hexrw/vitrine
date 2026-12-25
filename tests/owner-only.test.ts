@@ -22,7 +22,6 @@ import { MAC_ONLY_SETTINGS, macOnlyRoute, sessionMayChange } from '../src/server
 import { masterRoutes } from '../src/server/master/routes.ts';
 import type { Master } from '../src/server/master/service.ts';
 import {
-  KNOWN_MS,
   NO_SESSION_ASKS,
   NO_SESSION_DRAFTS,
   NO_SESSION_READS,
@@ -31,7 +30,7 @@ import {
   ownerOnlyRoutes,
   rememberOwners,
 } from '../src/server/owner-only.ts';
-import { CALLER_GONE, CALLER_GONE_STATUS } from '../src/server/peers.ts';
+import { CALLER_GONE, CALLER_GONE_STATUS, KNOWN_MS } from '../src/server/peers.ts';
 import { routineRoutes } from '../src/server/routine-routes.ts';
 import type { Scheduler } from '../src/server/scheduler.ts';
 import { noSessionSets } from '../src/server/settings-routes.ts';
@@ -194,7 +193,16 @@ describe('the owner’s own acts on a session', () => {
     now += 1;
     expect(await remembered(page)).toEqual(SESSION);
     expect(asked).toBe(4);
-    // Nor is a caller that is gone kept: its port may be anybody's next.
+    // Kept from when it was found, not from its last use: a port may change hands in between.
+    found = null;
+    const busy = { ...page, port: 50004 };
+    for (let at = 0; at < KNOWN_MS; at += 1000) {
+      expect(await remembered(busy)).toBeNull();
+      now += 1000;
+    }
+    found = SESSION;
+    expect(await remembered(busy)).toEqual(SESSION);
+    // A caller that is gone is not kept either: its port may be anybody's next.
     found = 'gone';
     expect(await remembered({ ...page, port: 50003 })).toBe('gone');
     found = SESSION;
