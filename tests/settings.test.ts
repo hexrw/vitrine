@@ -70,6 +70,15 @@ const refusal = (key: string, value: unknown): string => {
 };
 
 describe('the registry', () => {
+  test('no setting’s text names a folder of one program in the home folder', () => {
+    // ~/.claude is Claude Code's own, which every install has; any other is one person's setup.
+    for (const s of SETTINGS) {
+      const texts = `${s.description} ${s.hint ?? ''}`;
+      expect(texts.match(/~\/\.(?!claude\b(?!-))[\w-]+/g) ?? []).toEqual([]);
+    }
+    expect(def('planLimitsAccountsFile').description).toContain('/Users/me/');
+  });
+
   test('every setting has a group, a label, a description and a default it takes itself', () => {
     const groups = new Set(SETTING_GROUPS.map((g) => g.id));
     expect(new Set(SETTINGS.map((s) => s.key)).size).toBe(SETTINGS.length);

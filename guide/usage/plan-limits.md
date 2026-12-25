@@ -20,6 +20,6 @@ When a window reaches **Warn about a plan limit at** (90%), the Inbox raises one
 
 ## Several accounts
 
-Each account's last reading is kept when you switch Claude accounts, the one in use marked **active**. **Forget** drops an account's reading. **Accounts file** (Settings, **Usage**; off) can read every account's figures from an account switcher's cache file; those show "from the accounts file".
+Each account's last reading is kept when you switch Claude accounts, the one in use marked **active**. **Forget** drops an account's reading. **Accounts file** (Settings, **Usage**; off) can read every account's figures from the JSON file an account switcher keeps them in (the setting says what the file must hold); those show "from the accounts file".
 
 The helper and the master say "Close to your Claude usage limit." when you near one. Settings: [Settings: Usage](../settings/usage.md).
