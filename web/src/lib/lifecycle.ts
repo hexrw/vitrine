@@ -34,7 +34,7 @@ export function keepAwakeMark(
 
 /** Why it was archived, in words; null when it is not. */
 export function archivedWords(
-  s: Pick<HostedSession, 'archivedAt' | 'archivedWhy'>,
+  s: Pick<HostedSession, 'archivedAt' | 'archivedWhy' | 'archivedFrom'>,
   limits: LifecycleLimits = DEFAULT_LIMITS,
 ): string | null {
   if (!isArchived(s)) return null;
@@ -83,7 +83,10 @@ export function sleepWhy(
  * Null when it is not archived, or runs.
  */
 export function archivedChat(
-  s: Pick<HostedSession, 'state' | 'archivedAt' | 'archivedWhy' | 'liveElsewhere'> | null,
+  s: Pick<
+    HostedSession,
+    'state' | 'archivedAt' | 'archivedWhy' | 'archivedFrom' | 'liveElsewhere'
+  > | null,
   limits: LifecycleLimits = DEFAULT_LIMITS,
 ): { why: string; action: string; placeholder: string | null } | null {
   if (!s || !isArchived(s) || s.state === 'running') return null;

@@ -114,6 +114,8 @@ export interface Session {
   /** When it was archived and why; null when it is not, or was archived before these were kept. */
   archivedAt?: number | null;
   archivedWhy?: ArchivedWhy | null;
+  /** The session whose command archived it (`owner` in archivedWhy); absent when none did. */
+  archivedFrom?: SessionSender | null;
   // The fields below are always sent by the server; they are optional only so
   // fixtures written before them still compile.
   /** The project the session ran in (see ProjectRef); `project` is its name. */
@@ -4626,6 +4628,8 @@ export interface HostedSession {
   /** When it was archived, and why; null while it is not archived. */
   archivedAt?: number | null;
   archivedWhy?: ArchivedWhy | null;
+  /** The session whose command archived it (`owner` in archivedWhy); absent when none did. */
+  archivedFrom?: SessionSender | null;
   /** When the daemon resumed it by itself after a forced restart (rule C); null otherwise. */
   restartResumedAt?: number | null;
   /** That restart cut it off in the middle of a turn: "Interrupted while working". */
@@ -5047,7 +5051,8 @@ export interface SessionGroupRemoved {
 export type HostedSleptWhy = 'idle' | 'archived' | 'wake-up' | 'asked';
 
 /**
- * Why a session was archived: owner, the owner's Done (or the board's Archive); untouched, nobody
+ * Why a session was archived: owner, the owner's Done (or the board's Archive), or another
+ * session's `vitrine session archive`, which archivedFrom then names; untouched, nobody
  * touched it for sessionArchiveAfterDays; gone, it ran in a temporary folder that no longer exists;
  * self, it archived itself (vitrine session archive).
  */

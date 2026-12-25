@@ -7,6 +7,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { CarryOnView, HostedSession, ProjectRef, PullRequestRef } from '../shared/types.ts';
 import { carryOnView, heldCarryOns } from './after-sleep-store.ts';
 import { waitingCounts } from './answers.ts';
+import { withArchivedFrom } from './archived-from.ts';
 import { hostedAutoAccept } from './auto-accept.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { hookPointFile, sessionContext } from './compact.ts';
@@ -133,7 +134,7 @@ export function withBoardFacts(
   live: LiveSessions = readLive,
 ): HostedSession[] {
   const sessions = part('threads', () =>
-    withThreads(db, withSelfReasons(db, given.map(withSdkStatus))),
+    withThreads(db, withArchivedFrom(db, withSelfReasons(db, given.map(withSdkStatus)))),
   );
   const claudeIds = [
     ...new Set(sessions.map((s) => s.claudeSessionId).filter((id): id is string => !!id)),

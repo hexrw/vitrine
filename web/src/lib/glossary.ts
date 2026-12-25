@@ -141,6 +141,9 @@ export const ARCHIVED = {
     untouchedLong: 'Archived after a long time untouched',
     gone: 'Archived: its temporary folder is gone',
     self: 'Archived itself',
+    /** By another session's command (`vitrine session archive`). */
+    session: (title: string) => `Archived by the session “${title}”`,
+    another: 'Archived by another session',
   },
   /** Why, then when: "Archived by you, 3 Dec, 1:20 PM". */
   when: (why: string, at: string) => `${why}, ${at}`,

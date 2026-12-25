@@ -3,6 +3,7 @@
 // import-herdr also work on the store alone when it is not running.
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { withArchivedFrom } from '../core/archived-from.ts';
 import { usd } from '../core/asks.ts';
 import { type Db, open } from '../core/db.ts';
 import {
@@ -191,6 +192,10 @@ async function stopDaemon(): Promise<void> {
 
 /** A session that does not run sleeps, as the pages say it, with why (`sleepReason`). */
 function endedLine(s: HostedSession): string {
+  if (s.archivedFrom) {
+    const by = s.archivedFrom.title;
+    return `sleeping (archived by ${by ? `the session “${by}”` : 'another session'})`;
+  }
   const why = {
     idle: 'idle',
     archived: 'archived',
@@ -244,7 +249,7 @@ async function listCommand(input: Input): Promise<void> {
     return { ...s, liveElsewhere: !!rec, liveWhere: rec ? whereOf(rec) : null };
   });
   // Which were branched from another session, and from which (its id in the fourth column).
-  sessions = withThreads(db, sessions);
+  sessions = withThreads(db, withArchivedFrom(db, sessions));
   // By what they run in; the archived ones are then counted among those.
   if (sdk || terminal) sessions = sessions.filter((s) => hasTerminal(s) === terminal);
   // Archived sessions are out of the list unless asked for.

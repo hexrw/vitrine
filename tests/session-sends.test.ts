@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:tes
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { archivedFrom } from '../src/core/archived-from.ts';
 import { open } from '../src/core/db.ts';
 import { createHosted, type HostedRow } from '../src/core/hosted.ts';
 import { listInbox } from '../src/core/inbox.ts';
@@ -297,6 +298,27 @@ describe('the owner’s notice', () => {
     const back = senderOf(db, cart, { VITRINE_TERMINAL: docs.id, CLAUDE_CODE_SESSION_ID: DOCS });
     tellOwner(db, cart, back, { via: 'prompt', text: 'Done' }, T0 + 20);
     expect(listInbox(db).notifications).toHaveLength(2);
+  });
+
+  test('who archived it: the session of the send just before it; the owner’s own later one is theirs', () => {
+    recordSend(db, docs, fromCart(), { via: 'archive' }, T0);
+    const row = (archivedAt: number | null, archivedWhy: string | null = 'owner') => ({
+      hostedId: docs.id,
+      sessionId: DOCS,
+      archivedAt,
+      archivedWhy,
+    });
+    const from = (...rows: ReturnType<typeof row>[]) => [...archivedFrom(db, rows)];
+    const cartIs = { by: 'session', sessionId: CART, title: 'Fix the cart' };
+    expect(from(row(T0 + 5))).toEqual([[0, cartIs]]);
+    // The board's row knows its Claude session only.
+    expect(from({ ...row(T0 + 5), hostedId: '' })).toEqual([[0, cartIs]]);
+    // Brought back and archived again by the owner, archived by a rule, not archived.
+    expect(from(row(T0 + 60_000), row(T0 + 5, 'untouched'), row(null))).toEqual([]);
+    // The owner's command at a shell is kept too, as the owner's.
+    db.sqlite.exec('DELETE FROM session_sends;');
+    recordSend(db, docs, senderOf(db, docs, {}), { via: 'archive' }, T0);
+    expect(from(row(T0 + 5))).toEqual([]);
   });
 
   test('a stop and an archive: one each per pair, apart from what was typed, and in the Activity', () => {

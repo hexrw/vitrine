@@ -5,8 +5,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { withArchivedFrom } from '../src/core/archived-from.ts';
 import { type Db, open } from '../src/core/db.ts';
-import { createHosted, getHosted } from '../src/core/hosted.ts';
+import { createHosted, getHosted, toHosted } from '../src/core/hosted.ts';
 import { createRecord } from '../src/core/records.ts';
 import { createWake } from '../src/core/schedule-store.ts';
 import { latestSelf, openSelfOf } from '../src/core/self-control.ts';
@@ -93,7 +94,13 @@ describe('asked for', () => {
     expect((await run(['session', 'archive', otherId])).out).toContain(
       `archived ${otherId.slice(0, 8)}`,
     );
+    // The row's reason is the owner's; every answer that says why names the session that did it.
     expect(getHosted(db, otherId)?.archivedWhy).toBe('owner');
+    const other = getHosted(db, otherId);
+    if (!other) throw new Error('the other session has no record');
+    const [shown] = withArchivedFrom(db, [toHosted(other)]);
+    expect(shown?.archivedFrom).toMatchObject({ by: 'session' });
+    expect((await run(['session', 'list', '--archived'])).out).toContain('archived by ');
     await run(['session', 'unarchive', otherId]);
   });
 
