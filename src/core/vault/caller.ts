@@ -9,7 +9,7 @@
 import { readFile } from 'node:fs/promises';
 import { type LiveRecord, type ParentOf, parentPid } from '../hosted.ts';
 import { runCommand, systemCommand } from '../run.ts';
-import { pidAlive, readLive } from '../sessions.ts';
+import { liveProcesses, pidAlive } from '../sessions.ts';
 
 /** The far end of a connection, as the server saw it. */
 export interface PeerAddress {
@@ -209,11 +209,11 @@ export async function isAnother(
 export async function sessionAbove(
   pid: number,
   parentOf: ParentOf = parentPid,
-  live: Map<string, LiveRecord> = readLive(),
+  live: Iterable<LiveRecord> = liveProcesses(),
   another: (rec: LiveRecord) => Promise<boolean> = isAnother,
 ): Promise<ProcessSession | null> {
   const byPid = new Map<number, LiveRecord>();
-  for (const rec of live.values()) byPid.set(rec.pid, rec);
+  for (const rec of live) byPid.set(rec.pid, rec);
   if (byPid.size === 0) return null;
   let at: number | null = pid;
   for (let depth = 0; at !== null && at > 1 && depth < MAX_DEPTH; depth++) {
