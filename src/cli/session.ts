@@ -1,7 +1,7 @@
 // `vitrine session ...`: Claude Code sessions in terminals the session daemon keeps
 // (src/daemon/). The commands talk to the daemon over its socket; list, rename, rm and
 // import-herdr also work on the store alone when it is not running.
-import { existsSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { usd } from '../core/asks.ts';
 import { type Db, open } from '../core/db.ts';
@@ -24,11 +24,11 @@ import {
 } from '../core/hosted.ts';
 import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
-import { dbPath, localUrl } from '../core/paths.ts';
+import { localUrl } from '../core/paths.ts';
 import { forgetReadMark } from '../core/read-marks.ts';
 import { withSelfReasons } from '../core/self-control.ts';
 import { withThreads } from '../core/session-links.ts';
-import { runsInside, tellOwnerOfAct } from '../core/session-sends.ts';
+import { runsInside } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
@@ -168,7 +168,7 @@ async function stopDaemon(): Promise<void> {
   if (!info) die(`not running (socket ${socketPath()})`, 1);
   writeIntent('command');
   // Said first: a session that runs this in one of the daemon's own terminals ends with it.
-  if (existsSync(dbPath())) tellOwnerOfAct(open(), 'daemon-stop');
+  tellOfAct('daemon-stop');
   try {
     process.kill(info.pid, 'SIGTERM');
   } catch (error) {

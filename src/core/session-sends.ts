@@ -454,6 +454,7 @@ const ACTS = {
     body: 'By a command. The sessions it ran sleep, with their conversations kept: open one to wake it.',
   },
 } as const;
+export type OwnerToldAct = keyof typeof ACTS;
 
 /**
  * Tells the owner that a session took the hooks out or stopped the session daemon, which an
@@ -462,7 +463,7 @@ const ACTS = {
  */
 export function tellOwnerOfAct(
   db: Db,
-  act: keyof typeof ACTS,
+  act: OwnerToldAct,
   env: Env = process.env,
   now = Date.now(),
 ): void {

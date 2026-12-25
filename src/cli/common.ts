@@ -1,11 +1,12 @@
 // What the commands share: the session, the printed report, the page check, small helpers.
-import { realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
 import { buildCard, type Card, parseRef, refOf } from '../core/card.ts';
 import { type Db, open } from '../core/db.ts';
 import { getHosted, TERMINAL_ENV } from '../core/hosted.ts';
-import { sessionUrl } from '../core/paths.ts';
+import { dbPath, sessionUrl } from '../core/paths.ts';
 import { addEvidence, findRecord, getRecord } from '../core/records.ts';
+import { type OwnerToldAct, tellOwnerOfAct } from '../core/session-sends.ts';
 import { ensureSession, getSession, sessionItems, setSession } from '../core/store.ts';
 import type { Item, WorkRecord } from '../shared/types.ts';
 import { die, type Input, type OptionSpec } from './args.ts';
@@ -46,6 +47,19 @@ export function refuseInSession(what: string, place: string, command: string): v
     `${what} only the owner changes: in ${place}, or with ${command} outside a Claude Code session`,
     2,
   );
+}
+
+/**
+ * Tells the owner what a command run inside a session did to Vitrine itself (tellOwnerOfAct). It
+ * never holds that command up: with a store that cannot be opened only the notice is lost.
+ */
+export function tellOfAct(act: OwnerToldAct): void {
+  if (!insideSession() || !existsSync(dbPath())) return;
+  try {
+    tellOwnerOfAct(open(), act);
+  } catch (error) {
+    warn(`the owner was not told: ${error instanceof Error ? error.message : error}`);
+  }
 }
 
 /** The Claude session that runs the command; null at a shell, or when it cannot be told. */
