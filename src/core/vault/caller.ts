@@ -332,7 +332,6 @@ export function peerTracer({
   limitMs = TRACE_MS,
 }: TraceParts = {}): PeerTracer {
   const traces = new WeakMap<PeerAddress, PeerTrace>();
-  const lists = oneAtATime<Listed>();
   const walks = oneAtATime<Timed<ProcessSession | 'gone' | null>>();
   let overAt: number | null = null;
 
@@ -377,8 +376,9 @@ export function peerTracer({
     let session: Promise<ProcessSession | 'gone' | null> | undefined;
     let cut = false;
     const ask = async (): Promise<Listed> => {
-      // The rest is looked at outside the shared run, so that a write never joins a read's.
-      listing ??= mayRest && resting() ? Promise.resolve(AT_REST) : lists(port, () => listed(port));
+      // Never another request's run, though it is of the same port: a connection carries one
+      // request at a time, so that one's is over and the port may be another caller's by now.
+      listing ??= mayRest && resting() ? Promise.resolve(AT_REST) : listed(port);
       const answer = await listing;
       cut ||= answer.over;
       return answer;

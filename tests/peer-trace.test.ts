@@ -72,15 +72,31 @@ describe('one trace answers both guards', () => {
     expect(await answers({ above: async () => 'gone' })).toEqual(['this', 'gone']);
   });
 
-  test('two requests at the same moment share the run and the walk under way', async () => {
+  test('both guards of a request at the same moment share its run; two requests of a process, the walk', async () => {
     const { tracer, ran } = tracing();
+    const asked = peer();
     const [account, one, two] = await Promise.all([
-      tracer.of(peer()).account(),
-      tracer.of(peer()).session(),
+      tracer.of(asked).account(),
+      tracer.of(asked).session(),
       tracer.of(peer()).session(),
     ]);
     expect([account, one, two]).toEqual(['this', SESSION, SESSION]);
-    expect(ran).toEqual({ list: 1, above: 1 });
+    expect(ran).toEqual({ list: 2, above: 1 });
+  });
+
+  test('a request over a port whose last caller is still being looked at is not taken for that one', async () => {
+    // The first run began while the owner's page was there, and ends after the port went on.
+    const seen = [CLIENT + SERVER, SERVER];
+    const { tracer } = tracing({
+      list: async () => {
+        const text = seen.shift() ?? '';
+        await Bun.sleep(20);
+        return text;
+      },
+    });
+    const first = tracer.of(peer()).account();
+    const next = tracer.of(peer()).account();
+    expect(await Promise.all([first, next])).toEqual(['this', 'other']);
   });
 
   test('a later request over the same port is looked at anew: it may be another caller', async () => {
