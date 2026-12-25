@@ -137,7 +137,7 @@ import { inboxRoutes } from './inbox-routes.ts';
 import { KeptAnswer } from './kept-answer.ts';
 import type { PlanLimitsService } from './limits.ts';
 import type { LoadLog } from './load-log.ts';
-import { ownerRecordRoutes } from './owner-only.ts';
+import { ownerOnlyRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
 import { sectionRoutes } from './section-routes.ts';
 import { type SettingsRouteOptions, settingsRoutes, writeRefused } from './settings-routes.ts';
@@ -563,6 +563,9 @@ export function createApp({
     await versioned(c);
   });
 
+  // Before every route: what changes something here is the owner's, not a session's.
+  ownerOnlyRoutes(app, findSession);
+
   // `?brief=1`: the cards cut to what a phone shows first (src/core/board-brief.ts).
   // Every change event has each page ask again: unchanged, it comes from memory (kept-answer.ts).
   const boards = { whole: new KeptAnswer(), brief: new KeptAnswer() };
@@ -830,11 +833,8 @@ export function createApp({
 
   // ---------------------------------------------------------------- settings
 
-  // Before the routes that sign as the owner, and the suggestions' Delete: a session records with the
-  // command, as itself.
-  ownerRecordRoutes(app, findSession);
-  settingsRoutes(app, db, { notify: () => hub.notify(), findSession, ...(awake ? { awake } : {}) });
-  inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions), findSession });
+  settingsRoutes(app, db, { notify: () => hub.notify(), ...(awake ? { awake } : {}) });
+  inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   reminderRoutes(app, db, { notify: () => hub.notify() });
   suggestionRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   usageRoutes(app, db, { indexer, ...(planLimits ? { limits: planLimits } : {}) });

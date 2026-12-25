@@ -1,6 +1,7 @@
 // Hosted sessions through the API the app uses, for the specs that count what the Sessions list
 // shows. All specs share one server (docs/testing.md, "The e2e server and seed"), so a session
 // another spec or a routine left would change those counts.
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -19,6 +20,16 @@ export async function hostedHeaders(page: Page): Promise<Record<string, string>>
     token: string;
   };
   return { 'X-Vitrine-Token': token };
+}
+
+/**
+ * A process for a live file to name, as a Claude Code that runs elsewhere has one. Never this one:
+ * the browser runs below it, so the server would take the page's clicks for that session's.
+ */
+export function otherProcess(): { pid: number; end: () => void } {
+  const child = spawn('sleep', ['600'], { stdio: 'ignore' });
+  if (child.pid === undefined) throw new Error('sleep did not start');
+  return { pid: child.pid, end: () => void child.kill() };
 }
 
 /** Every hosted session the daemon holds, archived ones too. */

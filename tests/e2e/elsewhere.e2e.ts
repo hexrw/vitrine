@@ -12,7 +12,7 @@ import type {
   ProjectsResponse,
   SessionResponse,
 } from '../../src/shared/types.ts';
-import { hostedHeaders, hostedSessions } from './hosted.ts';
+import { hostedHeaders, hostedSessions, otherProcess } from './hosted.ts';
 
 test('a herdr record whose session runs in a terminal window: where it runs, not herdr', async ({
   page,
@@ -29,15 +29,16 @@ test('a herdr record whose session runs in a terminal window: where it runs, not
   const claude = join(root, 'claude');
   const sid = '5a0f3c1e-77aa-4d2b-9c11-0000000000c1';
 
-  // Claude Code's live file for a process that runs (this one), and the process table: this
-  // process in a shell in a kitty window.
+  // Claude Code's live file for a process that runs, and the process table: that process in a
+  // shell in a kitty window.
+  const other = otherProcess();
   const table = join(root, 'ps-table');
   writeFileSync(
     table,
     [
       '  744     1 ??       /Applications/kitty.app/Contents/MacOS/kitty',
       '  910   744 ttys003  -zsh',
-      `${process.pid}   910 ttys003  claude`,
+      `${other.pid}   910 ttys003  claude`,
       '',
     ].join('\n'),
   );
@@ -46,7 +47,7 @@ test('a herdr record whose session runs in a terminal window: where it runs, not
   writeFileSync(
     live,
     JSON.stringify({
-      pid: process.pid,
+      pid: other.pid,
       sessionId: sid,
       cwd: shop,
       startedAt: Date.now() - 600_000,
@@ -129,6 +130,7 @@ test('a herdr record whose session runs in a terminal window: where it runs, not
       await page.request.delete(`/api/hosted-sessions/${s.id}`, { headers });
     }
     for (const path of [live, table, herdr]) rmSync(path, { force: true });
+    other.end();
   }
   expect(problems).toEqual([]);
 });
@@ -145,7 +147,8 @@ test('a session not in Vitrine: why it cannot be written to while it runs elsewh
   const claude = join(dirname(dirname(shop)), 'claude');
   const sid = '5a0f3c1e-77aa-4d2b-9c11-0000000000c2';
 
-  // Its transcript, and Claude Code's live file for a process that runs (this one).
+  // Its transcript, and Claude Code's live file for a process that runs.
+  const other = otherProcess();
   const folder = join(claude, 'projects', shop.replace(/[^A-Za-z0-9]/g, '-'));
   mkdirSync(folder, { recursive: true });
   const common = {
@@ -172,7 +175,7 @@ test('a session not in Vitrine: why it cannot be written to while it runs elsewh
   writeFileSync(
     live,
     JSON.stringify({
-      pid: process.pid,
+      pid: other.pid,
       sessionId: sid,
       cwd: shop,
       startedAt: Date.now() - 600_000,
@@ -226,6 +229,7 @@ test('a session not in Vitrine: why it cannot be written to while it runs elsewh
     expect(made.map((s) => [s.id, s.cwd, s.origin])).toEqual([[id, shop, 'resume']]);
   } finally {
     rmSync(live, { force: true });
+    other.end();
     const headers = await hostedHeaders(page);
     for (const s of (await hostedSessions(page)).filter((x) => x.claudeSessionId === sid)) {
       await page.request.delete(`/api/hosted-sessions/${s.id}`, { headers });

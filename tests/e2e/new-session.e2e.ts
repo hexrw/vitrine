@@ -30,6 +30,7 @@ import type {
   WorkItemsResponse,
 } from '../../src/shared/types.ts';
 import { WORK_ITEMS } from './fixture.ts';
+import { otherProcess } from './hosted.ts';
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -644,12 +645,13 @@ test('resuming: keys typed right after choosing Resume go to its search; a sessi
   const claude = join(dirname(dirname(shop)), 'claude');
   const running = '5a0f3c1e-77aa-4d2b-9c11-0000000000b1';
   transcript(claude, running, shop, 'Zeppelin hangar doors', 'Open the zeppelin hangar doors');
-  // Its Claude runs in another terminal: Claude Code's live file, for a process that runs (this one).
+  // Its Claude runs in another terminal: Claude Code's live file, for a process that runs.
+  const other = otherProcess();
   const live = join(claude, 'sessions', 'e2e-elsewhere.json');
   mkdirSync(dirname(live), { recursive: true });
   writeFileSync(
     live,
-    JSON.stringify({ pid: process.pid, sessionId: running, cwd: shop, status: 'idle' }),
+    JSON.stringify({ pid: other.pid, sessionId: running, cwd: shop, status: 'idle' }),
   );
 
   try {
@@ -692,6 +694,7 @@ test('resuming: keys typed right after choosing Resume go to its search; a sessi
     await expect(dialog.getByRole('button', { name: 'Resume', exact: true })).toBeDisabled();
   } finally {
     rmSync(live, { force: true });
+    other.end();
   }
   expect(problems).toEqual([]);
 });
