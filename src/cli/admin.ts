@@ -19,7 +19,7 @@ import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data
 import { dataFolderLine } from '../core/data-folder.ts';
 import { SqliteData, sqliteSyntaxError } from '../core/data-sqlite.ts';
 import { open } from '../core/db.ts';
-import { allowedNames, extraHostNames, shownName } from '../core/host-names.ts';
+import { allowedNames, extraHostNames, listenWarning, shownName } from '../core/host-names.ts';
 import { applyDoctor } from '../core/improve-apply.ts';
 import { pruneDoctor } from '../core/improve-close.ts';
 import {
@@ -491,6 +491,8 @@ async function doctor(input: Input): Promise<void> {
     });
     line('mac awake', await awakeLine());
   }
+  const beyond = listenWarning(listenHost());
+  if (beyond) line('listens', beyond);
   hostNameLines().forEach((text, i) => {
     line(i === 0 ? 'host names' : '', text);
   });

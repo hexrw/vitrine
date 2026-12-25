@@ -8,6 +8,27 @@ import { allowedHostsSetting, listenHost, publicUrl } from './paths.ts';
 /** This machine's own names, which every install answers to. */
 export const LOOPBACK_NAMES: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '::1']);
 
+/** An address only this machine reaches, as a listen address may be written. */
+const LOOPBACK = /^(?:::ffff:)?127(?:\.\d{1,3}){3}$/;
+/** Every address of the machine. */
+const EVERYWHERE: ReadonlySet<string> = new Set(['0.0.0.0', '::', '0:0:0:0:0:0:0:0']);
+
+/**
+ * Said loudly as the server starts and by `vitrine doctor` when it listens beyond this machine
+ * (VITRINE_HOST, `host` in config.json, `vitrine serve --host`); null for a loopback address.
+ */
+export function listenWarning(host: string): string | null {
+  const name = host
+    .trim()
+    .replace(/^\[|\]$/g, '')
+    .toLowerCase();
+  if (LOOPBACK_NAMES.has(name) || LOOPBACK.test(name)) return null;
+  const where = EVERYWHERE.has(name)
+    ? `${name}, every network address of this computer`
+    : `${name}, beyond this computer`;
+  return `THE PAGE HAS NO PASSWORD and listens on ${where}: anyone whose device can reach that address can read what your sessions did. Listen on 127.0.0.1 instead (VITRINE_HOST, or host in config.json) and put something that asks who it is in front`;
+}
+
 export interface HostHeader {
   /** Lower case, no trailing dot; an IPv6 address without brackets. */
   name: string;

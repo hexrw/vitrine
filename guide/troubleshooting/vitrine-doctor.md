@@ -32,5 +32,8 @@ A line with `NOT` in it is something to fix.
 | A hook is missing | `vitrine hooks install` |
 | The daemon runs older code than the installed binary | Nothing is broken: it picks up the new code when it next restarts. `./install.sh --restart-sessions` restarts it now, which puts every running session to sleep |
 | ffmpeg or Playwright is missing | Recordings and screenshots need them; `vitrine setup-browser` sets up the browser |
+| The page has no password and listens beyond this computer | Others on the network can read your sessions. Set `VITRINE_HOST` back to `127.0.0.1`, or remove `host` from `config.json` in the data folder, and restart Vitrine |
+| The data dir is open to other accounts of this computer | Run the `chmod 700` it names |
+| lsof is missing | Install it: without it Vitrine cannot tell a session's request, or on a Mac another account's, from yours |
 
 More: [A session will not start](a-session-will-not-start.md), [A phone cannot connect](a-phone-cannot-connect.md).

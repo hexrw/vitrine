@@ -24,7 +24,7 @@ import {
   sessionOfPath,
 } from '../core/devices.ts';
 import { pruneHistory } from '../core/history.ts';
-import { allowedNames, serverNames } from '../core/host-names.ts';
+import { allowedNames, listenWarning, serverNames } from '../core/host-names.ts';
 import { getHosted, listHosted, toHosted } from '../core/hosted.ts';
 import { withBoardFacts } from '../core/hosted-rows.ts';
 import { foldTogether, sweepInbox } from '../core/inbox.ts';
@@ -788,6 +788,8 @@ export function serve({
   remoteAccess.watch();
   const url = `http://${host}:${server.port}`;
   console.log(`vitrine on ${url}  data: ${homeDir()}`);
+  const beyond = listenWarning(host);
+  if (beyond) console.warn(`vitrine: WARNING: ${beyond}`);
   return {
     server,
     url,
