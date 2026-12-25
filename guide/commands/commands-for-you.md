@@ -38,6 +38,7 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 | `vitrine sync --providers` | Reads pull requests and tickets once, now |
 | `vitrine import-history --days 30` | Adds past sessions from Claude Code's transcripts |
 | `vitrine setup-browser` | Installs the browser screenshots and recordings use |
+| `vitrine update` | Brings Vitrine up to date; `--check` only says whether an update waits ([Install, update or remove Vitrine](../start/install-update-remove.md)) |
 | `vitrine uninstall` | Takes Vitrine off this machine ([Install, update or remove Vitrine](../start/install-update-remove.md)) |
 
 ## Reminders and routines

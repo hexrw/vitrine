@@ -148,6 +148,14 @@ Claude Code makes its own connections, for its sessions and for the runs in the 
 ### Update
 
 ```bash
+vitrine update                    # from any folder, in your own terminal
+```
+
+It fetches, shows what would come and asks, then pulls and runs the install, and ends with the new version. `vitrine update --check` only says whether an update waits (exit status 0 none, 10 some), and `--yes` goes ahead without asking. It refuses when the folder has local changes or is on a branch that follows no remote one, and inside a Claude Code session. Nothing looks for updates by itself.
+
+By hand, in Vitrine's folder, also when you installed with a flag such as `--no-hooks` (give it again):
+
+```bash
 git pull && ./install.sh
 ```
 
