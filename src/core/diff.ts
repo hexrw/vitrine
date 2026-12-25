@@ -17,8 +17,9 @@
 // transcript shows it, else the folder's, else the first that has it.
 //
 // Only commands that read are run, with optional locks off (no index
-// refresh), no pager, no prompts, no external diff or textconv programs and
-// no fsmonitor, with a time limit and an output cap. A file's diff is only
+// refresh), no pager, no prompts and none of the programs a repository's own
+// configuration names (git.ts), nor external diff and textconv programs, with
+// a time limit and an output cap. A file's diff is only
 // ever produced for a path that is one of the diff's own files, in a
 // repository the diff lists, so nothing else can be read through it.
 import { existsSync, realpathSync, statSync } from 'node:fs';
@@ -34,6 +35,7 @@ import type {
   FileDiffResponse,
 } from '../shared/types.ts';
 import type { Db } from './db.ts';
+import { gitRead, gitReadEnv, gitTreeEnv, SUBMODULES_SHUT } from './git.ts';
 import { HOST } from './paths.ts';
 import * as t from './schema.ts';
 
@@ -53,28 +55,13 @@ const BASE_NAMES = ['main', 'master', 'staging', 'develop', 'dev', 'trunk'];
 
 // ----------------------------------------------------------------- running
 
+/** The code of a command that was not run, as git's own when it cannot go on. */
+const UNREAD = 128;
+
 interface GitResult {
   code: number;
   out: Buffer;
   truncated: boolean;
-}
-
-/** The environment git runs in: nothing that points it elsewhere, nothing that writes or asks. */
-function gitEnv(): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith('GIT_')) env[key] = value;
-  }
-  return {
-    ...env,
-    GIT_OPTIONAL_LOCKS: '0',
-    GIT_TERMINAL_PROMPT: '0',
-    GIT_PAGER: 'cat',
-    PAGER: 'cat',
-    GIT_ASKPASS: '',
-    SSH_ASKPASS: '',
-    LC_ALL: 'C',
-  };
 }
 
 export async function git(
@@ -82,16 +69,16 @@ export async function git(
   args: string[],
   { maxBytes = MAX_OUTPUT, input }: { maxBytes?: number; input?: string } = {},
 ): Promise<GitResult> {
-  const proc = Bun.spawn(
-    ['git', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', '--no-pager', ...args],
-    {
-      cwd,
-      env: gitEnv(),
-      stdin: input === undefined ? 'ignore' : new TextEncoder().encode(input),
-      stdout: 'pipe',
-      stderr: 'ignore',
-    },
-  );
+  // `git diff` may read the working tree, whose files go through filters.
+  const env = args[0] === 'diff' ? await gitTreeEnv(cwd) : gitReadEnv();
+  if (env === null) return { code: UNREAD, out: Buffer.alloc(0), truncated: false };
+  const proc = Bun.spawn(gitRead(['-c', 'core.quotePath=false', ...args]), {
+    cwd,
+    env,
+    stdin: input === undefined ? 'ignore' : new TextEncoder().encode(input),
+    stdout: 'pipe',
+    stderr: 'ignore',
+  });
   const timer = setTimeout(() => proc.kill(), GIT_TIMEOUT_MS);
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -309,7 +296,7 @@ const shortRef = (ref: string) => ref.replace(/^refs\/(?:heads|remotes)\//, '');
 
 /** The files changed between two commits (or a commit and the working tree). */
 async function diffFiles(top: string, range: string[]): Promise<DiffFile[] | null> {
-  const opts = ['-z', '-M', '--no-ext-diff', '--no-textconv', ...range];
+  const opts = ['-z', '-M', '--no-ext-diff', '--no-textconv', SUBMODULES_SHUT, ...range];
   const [names, nums] = await Promise.all([
     git(top, ['diff', '--name-status', ...opts]),
     git(top, ['diff', '--numstat', ...opts]),
@@ -813,7 +800,7 @@ export async function sessionFileDiff(
   if (file.binary) return answer({ state: 'ready', binary: true });
   const literal = (p: string) => `:(literal)${p}`;
   const paths = file.oldPath ? [literal(file.oldPath), literal(path)] : [literal(path)];
-  const opts = ['diff', '-M', '--no-ext-diff', '--no-textconv', '--no-color'];
+  const opts = ['diff', '-M', '--no-ext-diff', '--no-textconv', '--no-color', SUBMODULES_SHUT];
   let result: GitResult;
   if (uncommitted && file.status === 'untracked') {
     // Not in git yet: compared with nothing. git exits 1 when there is a difference.

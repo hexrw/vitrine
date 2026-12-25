@@ -41,6 +41,7 @@ import type {
 import { listWorkItems } from './browse.ts';
 import type { Db } from './db.ts';
 import { keyPrefix, ticketKey } from './forge.ts';
+import { gitAct, gitEnv, gitRead, gitReadEnv } from './git.ts';
 import { HostedError } from './hosted.ts';
 import { HOST } from './paths.ts';
 import { locate, throwawayFolder } from './projects.ts';
@@ -73,39 +74,27 @@ interface Ran {
   err: string;
 }
 
-/** git's environment: nothing that points it elsewhere, nothing that asks on a terminal. */
-function gitEnv(): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith('GIT_')) env[key] = value;
-  }
-  return {
-    ...env,
-    GIT_TERMINAL_PROMPT: '0',
-    GIT_PAGER: 'cat',
-    GIT_ASKPASS: '',
-    SSH_ASKPASS: '',
-    LC_ALL: 'C',
-  };
-}
-
-async function git(
+async function ran(
+  argv: string[],
   cwd: string,
-  args: string[],
-  timeoutMs = GIT_TIMEOUT_MS,
-  extraEnv: Record<string, string> = {},
+  env: Record<string, string>,
+  timeoutMs: number,
 ): Promise<Ran> {
-  const r = await runCommand(['git', '-c', 'core.fsmonitor=false', '--no-pager', ...args], {
-    cwd,
-    env: { ...gitEnv(), ...extraEnv },
-    timeoutMs,
-  });
+  const r = await runCommand(argv, { cwd, env, timeoutMs });
   if (r.failed) throw new Error(r.failed);
   return { code: r.code ?? -1, out: r.out.trim(), err: r.err.trim() };
 }
 
+/** Runs a git command that only reads. */
+const git = (cwd: string, args: string[], extraEnv: Record<string, string> = {}): Promise<Ran> =>
+  ran(gitRead(args), cwd, { ...gitReadEnv(), ...extraEnv }, GIT_TIMEOUT_MS);
+
+/** Runs one that changes the repository for the owner: a fetch, a new worktree. */
+const change = (cwd: string, args: string[], timeoutMs = GIT_TIMEOUT_MS): Promise<Ran> =>
+  ran(gitAct(args), cwd, gitEnv(), timeoutMs);
+
 const ok = async (cwd: string, args: string[], env: Record<string, string> = {}) => {
-  const r = await git(cwd, args, GIT_TIMEOUT_MS, env);
+  const r = await git(cwd, args, env);
   return r.code === 0 ? r.out : null;
 };
 
@@ -230,9 +219,7 @@ export async function repositoryRefs(checkout: string): Promise<Refs> {
 async function commitTimes(checkout: string, commits: string[]): Promise<Map<string, number>> {
   const times = new Map<string, number>();
   if (commits.length === 0) return times;
-  const out = await ok(checkout, ['log', '--no-walk=unsorted', '--format=%H %ct', ...commits], {
-    GIT_OPTIONAL_LOCKS: '0',
-  });
+  const out = await ok(checkout, ['log', '--no-walk=unsorted', '--format=%H %ct', ...commits]);
   for (const line of out?.split('\n') ?? []) {
     const [sha, seconds] = line.split(' ');
     const at = Number(seconds);
@@ -312,12 +299,7 @@ export async function repositoryOf(
   const home = homeFolder();
   const env = { GIT_CEILING_DIRECTORIES: home };
   const none = (problem: string | null = null) => ({ repository: null, problem });
-  const kind = await git(
-    path,
-    ['rev-parse', '--is-bare-repository', '--is-inside-git-dir'],
-    GIT_TIMEOUT_MS,
-    env,
-  );
+  const kind = await git(path, ['rev-parse', '--is-bare-repository', '--is-inside-git-dir'], env);
   if (kind.code !== 0) return none();
   const [bare, inGitDir] = kind.out.split('\n');
   if (bare === 'true') {
@@ -392,7 +374,11 @@ async function freshen(checkout: string, remoteRef: string): Promise<void> {
   }
   if (Date.now() - fetched < FETCH_STALE_MS) return;
   // A failed or slow fetch leaves the remote branch as it was: the worktree starts from that.
-  await git(checkout, ['fetch', '--quiet', '--no-tags', 'origin', '--', branch], FETCH_TIMEOUT_MS);
+  await change(
+    checkout,
+    ['fetch', '--quiet', '--no-tags', 'origin', '--', branch],
+    FETCH_TIMEOUT_MS,
+  );
 }
 
 /**
@@ -454,7 +440,7 @@ export async function createWorktree(
   const head = await baseCommit(checkout, base);
   if (!head) throw new HostedError(`Not a branch or commit here: ${base}`);
 
-  const made = await git(checkout, [
+  const made = await change(checkout, [
     'worktree',
     'add',
     '--no-track',
@@ -519,7 +505,7 @@ async function worktreeOnBranch(
       ? ['worktree', 'add', '--track', '-b', branch, '--', path, `origin/${branch}`]
       : null;
   if (!args) throw new HostedError(`No branch ${branch} here or on origin.`, 404);
-  const made = await git(checkout, args);
+  const made = await change(checkout, args);
   if (made.code !== 0) {
     throw new HostedError(
       `git could not make the worktree: ${made.err.split('\n').at(-1) ?? ''}`,

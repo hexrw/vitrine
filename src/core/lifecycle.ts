@@ -22,6 +22,7 @@ import type {
 } from '../shared/types.ts';
 import { sessionCaches } from './cache.ts';
 import { atomic, type Db } from './db.ts';
+import { gitRead, gitTreeEnv, SUBMODULES_SHUT } from './git.ts';
 import { getHosted, type HostedRow, listHosted } from './hosted.ts';
 import { throwawayFolder } from './projects.ts';
 import { dropOpenTodos, SESSION_ARCHIVED, SESSION_REMOVED } from './records.ts';
@@ -368,15 +369,20 @@ export function archiveFacts(db: Db, activeAt: (id: string) => number | undefine
 
 // ---------------------------------------------------------- D: what stays open
 
-/** `git status --porcelain` of a folder, read-only, its first `limit` lines; null when not a repository. */
+/**
+ * `git status --porcelain` of a folder, read-only, its first `limit` lines; null when not a
+ * repository. Of a submodule only another commit counts, not what changed inside it.
+ */
 export async function uncommitted(
   cwd: string,
   limit = 20,
 ): Promise<{ lines: string[]; count: number } | null> {
   if (!existsSync(cwd)) return null;
+  const env = await gitTreeEnv(cwd);
+  if (env === null) return null;
   const out = await runCommand(
-    ['git', '-C', cwd, '--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal'],
-    { timeoutMs: 5000, stderr: 'ignore' },
+    gitRead(['status', '--porcelain', '--untracked-files=normal', SUBMODULES_SHUT]),
+    { cwd, env, timeoutMs: 5000, stderr: 'ignore' },
   );
   if (out.code !== 0) return null;
   const lines = out.out.split('\n').filter((l) => l.trim() !== '');
