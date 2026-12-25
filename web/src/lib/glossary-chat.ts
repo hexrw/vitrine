@@ -425,11 +425,20 @@ export const CARD = {
   reason: 'Optional: Claude reads it',
   reasonLabel: 'Why you deny it',
   cancel: 'Cancel',
-  other: 'Other',
+  /** A question put away without an answer, with a word on why. */
+  skipWith: (n: number) => (n === 1 ? 'Skip the question…' : 'Skip the questions…'),
+  skip: 'Skip',
+  skipLabel: 'Why you skip it',
+  /** The last row under a question's options: it opens the field of the person's own words. */
+  other: 'Something else',
   otherLabel: (question: string) => `Your own answer to: ${question}`,
   otherPlaceholder: 'Your own answer',
   multi: 'Choose any',
   send: 'Send answers',
+  /** Beside Send answers: how many of the questions have one, and which are left. */
+  answered: (done: number, of: number, left: readonly string[]) =>
+    `${done} of ${of} answered${left.length > 0 ? `, left: ${left.join(', ')}` : ''}`,
+  answerFirst: 'Choose an answer first',
   approve: 'Approve',
   thenMode: 'Then',
   approveInto: (mode: string) => `Approve, then ${MODE_WORDS[mode] ?? mode}`,
@@ -511,6 +520,7 @@ export const CARD = {
     allow: 'Allowed once',
     always: 'Always allowed',
     deny: 'Denied',
+    skipped: 'Skipped',
     answers: 'Answered',
     approve: (mode: string) => `Plan approved, ${MODE_WORDS[mode] ?? mode}`,
     keepPlanning: 'Sent back to planning',

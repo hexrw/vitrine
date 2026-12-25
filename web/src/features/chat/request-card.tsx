@@ -8,7 +8,7 @@
 // through its own press (onAnswer). A request from the Agent SDK (`source`, docs/chat.md) is the
 // same card: only pages answer it, so nothing on it speaks of a terminal (lib/chat-cards.ts). On a
 // phone the chat draws it in a sheet (card-sheet.tsx): its actions (CardActions) stand in the
-// sheet's footer, its options are rows.
+// sheet's footer. A question's options are rows at every width.
 import type { AskedQuestion, ChatAnswer, ChatRequest, ChatRequestEnd } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, Circle, CircleDot, CircleSlash, Square, SquareCheck } from 'lucide-react';
@@ -37,6 +37,7 @@ import { VoiceButton } from '@/features/voice/voice-button';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import {
   type AnswerDraft,
+  answeredWords,
   answersOf,
   autoSecondsLeft,
   cardFoot,
@@ -45,8 +46,12 @@ import {
   endedAnswered,
   endWords,
   goneWords,
+  OTHER,
   offeredSuggestions,
+  otherOpen,
   type PlanMode,
+  picked,
+  pickedIn,
   planModes,
   suggestionWords,
 } from '@/lib/chat-cards';
@@ -141,15 +146,21 @@ function DenyBox({
   onDeny,
   label = CARD.denyWith,
   required = false,
+  field: fieldLabel = CARD.reasonLabel,
   placeholder = CARD.reason,
   confirm = CARD.deny,
+  tone = 'destructive',
 }: {
   pending: boolean;
   onDeny: (message: string) => void;
   label?: string;
   required?: boolean;
+  /** The field's label. */
+  field?: string;
   placeholder?: string;
   confirm?: string;
+  /** How the button that sends it is drawn. */
+  tone?: 'default' | 'destructive' | 'secondary';
 }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -165,7 +176,7 @@ function DenyBox({
   return (
     <div className="grid w-full gap-2">
       <Label htmlFor={field} className="font-normal text-xs">
-        {required ? CARD.change : CARD.reasonLabel}
+        {fieldLabel}
       </Label>
       <Textarea
         ref={box}
@@ -180,7 +191,7 @@ function DenyBox({
       <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
-          variant={required ? 'default' : 'destructive'}
+          variant={tone}
           disabled={pending || (required && !text.trim())}
           onClick={() => onDeny(text.trim())}
         >
@@ -350,28 +361,43 @@ const described = (o: { label: string; description: string | null }) =>
   Boolean(o.description && o.description.trim().toLowerCase() !== o.label.trim().toLowerCase());
 
 /**
- * An option on a phone: a row the width of the card with its mark, its label and what it means
- * beneath it, since nothing hovers there.
+ * An option: a row the width of the card with its mark, its label and what it means. On a phone the
+ * meaning stands beneath the label; in a wide card beside it, the meanings in one column.
  */
 const ROW = 'min-h-11 w-full justify-start gap-2.5 px-3 py-2.5 text-left';
+const DESK_ROW = 'w-full justify-start gap-2.5 px-2.5 py-1.5 text-left';
 function OptionRow({
-  option: o,
+  label,
+  description,
   chosen,
   several,
+  columns,
 }: {
-  option: AskedQuestion['options'][number];
+  label: string;
+  description: string | null;
   chosen: boolean;
   several: boolean;
+  /** Labels in one column and meanings in the next, where the card is wide enough. */
+  columns: boolean;
 }) {
   const Mark = several ? (chosen ? SquareCheck : Square) : chosen ? CircleDot : Circle;
   return (
     <>
       <Mark aria-hidden="true" className="mt-0.5 size-4 shrink-0 self-start" />
-      <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="[overflow-wrap:anywhere]">{o.label}</span>
-        {described(o) && (
+      <span
+        className={cn(
+          'grid min-w-0 flex-1 gap-0.5',
+          columns && '@lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] @lg:items-baseline @lg:gap-x-4',
+        )}
+      >
+        <span
+          className={cn('[overflow-wrap:anywhere]', columns && !description && '@lg:col-span-2')}
+        >
+          {label}
+        </span>
+        {description && (
           <span className="font-normal text-xs opacity-80 [overflow-wrap:anywhere]">
-            {o.description}
+            {description}
           </span>
         )}
       </span>
@@ -384,11 +410,14 @@ function OwnAnswer({
   question,
   text,
   disabled,
+  autoFocus = false,
   onText,
 }: {
   question: string;
   text: string;
   disabled: boolean;
+  /** It was just asked for: the caret goes into it. */
+  autoFocus?: boolean;
   onText: (text: string) => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
@@ -396,6 +425,7 @@ function OwnAnswer({
     <div className="flex items-center gap-1.5">
       <Input
         ref={field}
+        autoFocus={autoFocus}
         value={text}
         aria-label={CARD.otherLabel(question)}
         placeholder={CARD.otherPlaceholder}
@@ -407,120 +437,136 @@ function OwnAnswer({
   );
 }
 
+/**
+ * One question: its options as rows. The person's own words are a last row, Something else, which
+ * opens their field; on a phone the field stands open under the options.
+ */
+function Question({
+  question: q,
+  draft,
+  pending,
+  onDraft,
+}: {
+  question: AskedQuestion;
+  draft: AnswerDraft;
+  pending: boolean;
+  onDraft: (next: AnswerDraft) => void;
+}) {
+  const phone = usePhoneLayout();
+  const several = q.multiSelect;
+  const columns = !phone && q.options.some((o) => described(o));
+  const item = (value: string, label: string, description: string | null, chosen: boolean) => (
+    <ToggleGroupItem key={value} value={value} className={cn(CHOICE, phone ? ROW : DESK_ROW)}>
+      <OptionRow
+        label={label}
+        description={description}
+        chosen={chosen}
+        several={several}
+        columns={columns}
+      />
+    </ToggleGroupItem>
+  );
+  const items = (
+    <>
+      {q.options.map((o) =>
+        item(o.label, o.label, described(o) ? o.description : null, draft.chosen.includes(o.label)),
+      )}
+      {!phone && item(OTHER, CARD.other, null, otherOpen(draft))}
+    </>
+  );
+  // With the field always there (a phone), one choice takes the place of the words in it.
+  const pick = (values: string[]) => onDraft(picked(q, draft, values, phone));
+  const group = {
+    variant: 'outline',
+    size: 'sm',
+    spacing: 1,
+    'aria-label': q.question,
+    className: 'flex w-full flex-wrap justify-start',
+  } as const;
+  const values = phone ? draft.chosen : pickedIn(draft);
+  return (
+    <fieldset className="grid min-w-0 gap-1.5">
+      <legend className="mb-1.5 font-medium">
+        {q.header && <span className="mr-2 text-muted-foreground text-xs">{q.header}</span>}
+        {q.question}
+        {several && (
+          <span className="ml-2 font-normal text-muted-foreground text-xs">{CARD.multi}</span>
+        )}
+      </legend>
+      <div className="@container">
+        {several ? (
+          <ToggleGroup type="multiple" {...group} value={values} onValueChange={pick}>
+            {items}
+          </ToggleGroup>
+        ) : (
+          <ToggleGroup
+            type="single"
+            {...group}
+            value={values[0] ?? ''}
+            onValueChange={(value) => pick(value ? [value] : [])}
+          >
+            {items}
+          </ToggleGroup>
+        )}
+      </div>
+      {(phone || otherOpen(draft)) && (
+        <OwnAnswer
+          question={q.question}
+          text={draft.own}
+          disabled={pending}
+          autoFocus={!phone}
+          onText={(own) => onDraft({ ...draft, own, ...(several ? {} : { chosen: [] }) })}
+        />
+      )}
+    </fieldset>
+  );
+}
+
 function QuestionCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
-  const phone = usePhoneLayout();
   const questions = request.questions ?? [];
   const [drafts, setDrafts] = useState<AnswerDraft[]>(() =>
     questions.map(() => ({ chosen: [], own: '' })),
   );
   const answers = answersOf(questions, drafts);
-  const set = (i: number, next: Partial<AnswerDraft>) =>
-    setDrafts((all) => all.map((d, j) => (j === i ? { ...d, ...next } : d)));
+  const progress = answeredWords(questions, drafts);
+  const progressId = useId();
   return (
     <Frame request={request}>
-      {questions.map((q, i) => {
-        const draft = drafts[i] ?? { chosen: [], own: '' };
-        const labels = q.options.map((o) => o.label);
-        return (
-          <fieldset key={q.question} className="grid min-w-0 gap-1.5">
-            <legend className="mb-1.5 font-medium">
-              {q.header && <span className="mr-2 text-muted-foreground text-xs">{q.header}</span>}
-              {q.question}
-              {q.multiSelect && (
-                <span className="ml-2 font-normal text-muted-foreground text-xs">{CARD.multi}</span>
-              )}
-            </legend>
-            {q.multiSelect ? (
-              <ToggleGroup
-                type="multiple"
-                variant="outline"
-                size="sm"
-                spacing={1}
-                aria-label={q.question}
-                value={draft.chosen}
-                onValueChange={(value) =>
-                  set(i, { chosen: value.filter((v) => labels.includes(v)) })
-                }
-                className={cn('flex flex-wrap justify-start', phone && 'w-full')}
-              >
-                {q.options.map((o) => (
-                  <ToggleGroupItem
-                    key={o.label}
-                    value={o.label}
-                    title={o.description ?? undefined}
-                    className={cn(CHOICE, phone && ROW)}
-                  >
-                    {phone ? (
-                      <OptionRow
-                        option={o}
-                        chosen={draft.chosen.includes(o.label)}
-                        several={true}
-                      />
-                    ) : (
-                      o.label
-                    )}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            ) : (
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                size="sm"
-                spacing={1}
-                aria-label={q.question}
-                value={draft.chosen[0] ?? ''}
-                onValueChange={(value) => set(i, { chosen: value ? [value] : [], own: '' })}
-                className={cn('flex flex-wrap justify-start', phone && 'w-full')}
-              >
-                {q.options.map((o) => (
-                  <ToggleGroupItem
-                    key={o.label}
-                    value={o.label}
-                    title={o.description ?? undefined}
-                    className={cn(CHOICE, phone && ROW)}
-                  >
-                    {phone ? (
-                      <OptionRow option={o} chosen={draft.chosen[0] === o.label} several={false} />
-                    ) : (
-                      o.label
-                    )}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            )}
-            {!phone && q.options.some((o) => described(o)) && (
-              <ul className="grid gap-0.5 text-muted-foreground text-xs">
-                {q.options
-                  .filter((o) => described(o))
-                  .map((o) => (
-                    <li key={o.label}>
-                      {o.label}: {o.description}
-                    </li>
-                  ))}
-              </ul>
-            )}
-            <OwnAnswer
-              question={q.question}
-              text={draft.own}
-              disabled={pending}
-              onText={(own) => set(i, { own, ...(q.multiSelect ? {} : { chosen: [] }) })}
-            />
-          </fieldset>
-        );
-      })}
-      <CardActions className="flex flex-wrap items-start gap-2">
+      {questions.map((q, i) => (
+        <Question
+          key={q.question}
+          question={q}
+          draft={drafts[i] ?? { chosen: [], own: '' }}
+          pending={pending}
+          onDraft={(next) => setDrafts((all) => all.map((d, j) => (j === i ? next : d)))}
+        />
+      ))}
+      <CardActions className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           disabled={pending || answers === null}
+          aria-describedby={progress ? progressId : undefined}
           onClick={() => answers && void send({ kind: 'answers', answers })}
         >
           {pending && <Spinner className="size-3" aria-hidden="true" />}
           {CARD.send}
         </Button>
+        {progress && (
+          <span
+            id={progressId}
+            data-request-answered=""
+            className="text-muted-foreground text-xs tabular-nums"
+          >
+            {progress}
+          </span>
+        )}
         <DenyBox
           pending={pending}
+          label={CARD.skipWith(questions.length)}
+          field={CARD.skipLabel}
+          confirm={CARD.skip}
+          tone="secondary"
           onDeny={(message) => void send({ kind: 'deny', message: message || null })}
         />
       </CardActions>
@@ -583,6 +629,8 @@ function PlanCard({ request }: { request: ChatRequest }) {
           pending={pending}
           label={CARD.keepPlanning}
           required
+          tone="default"
+          field={CARD.change}
           placeholder={CARD.changePlaceholder}
           confirm={CARD.sendBack}
           onDeny={(message) => void send({ kind: 'keep-planning', message })}

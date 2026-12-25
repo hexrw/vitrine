@@ -11,8 +11,10 @@ keywords: [question, answer, choose, options, plan, approve plan, plan mode, kee
 When Claude asks you something with choices, the chat shows it as a card.
 
 1. Choose an answer, or several where it says **Choose any**.
-2. Or choose **Other** and type **Your own answer**.
-3. Press **Send answers**.
+2. Or choose **Something else** and type **Your own answer**. On a phone its field stands under the choices.
+3. Press **Send answers**. With several questions, the words beside it say how many are answered and which are left.
+
+To leave it unanswered, press **Skip the question…**; you can say why, and Claude reads it.
 
 ## A plan to approve
 

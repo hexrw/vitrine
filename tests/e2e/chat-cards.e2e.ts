@@ -40,7 +40,10 @@ const QUESTIONS = [
     question: 'What is your favourite colour?',
     header: 'Colour',
     multiSelect: false,
-    options: [{ label: 'Red' }, { label: 'Blue' }],
+    options: [
+      { label: 'Red', description: 'Warm, and easy to see from afar.' },
+      { label: 'Blue', description: 'Calm, and the colour of the links.' },
+    ],
   },
   {
     question: 'Which fruits do you like?',
@@ -155,10 +158,25 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await expect(card).toContainText('Claude asks you 2 questions');
     const send = card.getByRole('button', { name: 'Send answers' });
     await expect(send).toBeDisabled();
-    await card
-      .getByRole('radiogroup', { name: 'What is your favourite colour?' })
-      .getByRole('radio', { name: 'Blue' })
-      .click();
+    const answered = card.locator('[data-request-answered]');
+    await expect(answered).toHaveText('0 of 2 answered, left: Colour, Fruits');
+    await expect(card.getByRole('button', { name: 'Skip the questions…' })).toBeVisible();
+    // Each option is a row with its description inside, the width of the card.
+    const colours = card.getByRole('radiogroup', { name: 'What is your favourite colour?' });
+    const blue = colours.getByRole('radio', { name: 'Blue' });
+    await expect(blue).toContainText('Calm, and the colour of the links.');
+    const wide = await colours.evaluate((el) => el.getBoundingClientRect().width);
+    const row = await blue.evaluate((el) => el.getBoundingClientRect().width);
+    expect(Math.abs(wide - row)).toBeLessThanOrEqual(1);
+    // The last one opens the field of the person's own words, which takes the caret.
+    const own = card.getByRole('textbox', { name: /^Your own answer to: What is your fav/ });
+    await expect(own).toHaveCount(0);
+    await colours.getByRole('radio', { name: 'Something else' }).click();
+    await expect(own).toBeFocused();
+    await own.fill('Teal');
+    await expect(answered).toHaveText('1 of 2 answered, left: Fruits');
+    await blue.click();
+    await expect(own).toHaveCount(0);
     const fruits = card.getByRole('toolbar', { name: 'Which fruits do you like?' });
     await fruits.getByRole('button', { name: 'Apple' }).click();
     await fruits.getByRole('button', { name: 'Plum' }).click();
