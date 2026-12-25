@@ -15,6 +15,7 @@ import { watchTurns } from '../core/agent/driver.ts';
 import { sweepAttachments } from '../core/attachments.ts';
 import { policyOf, switchedOn, tellAccepted, verdictFor } from '../core/auto-accept.ts';
 import { sweepTemporary } from '../core/backup.ts';
+import { tightenDataFolder } from '../core/data-folder.ts';
 import { type Db, dataVersion, open, SCHEMA_VERSION } from '../core/db.ts';
 import {
   deviceBook,
@@ -283,6 +284,11 @@ export function serve({
   awake: awakeOptions,
 }: ServeOptions = {}): Running {
   const db = open();
+  const loose = tightenDataFolder();
+  if (loose)
+    console.warn(
+      `vitrine: the data folder was open to other accounts (mode ${loose.from.toString(8)}): now 700`,
+    );
   // What this start finds to tell: at most one notice of each kind in the Inbox.
   const started = Date.now();
   foldTogether(db, `start-${started}`, started + START_NOTICES_MS);

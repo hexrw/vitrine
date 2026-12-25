@@ -16,6 +16,7 @@ import { relayDoctorLine } from '../core/composio/relay.ts';
 import { allLogins, variablesOf, whereText } from '../core/connection-list.ts';
 import { composioLogin, connectionsFile, connectionsFileMode } from '../core/connections.ts';
 import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data.ts';
+import { dataFolderLine } from '../core/data-folder.ts';
 import { SqliteData, sqliteSyntaxError } from '../core/data-sqlite.ts';
 import { open } from '../core/db.ts';
 import { allowedNames, extraHostNames, shownName } from '../core/host-names.ts';
@@ -459,7 +460,7 @@ function issueKeysCommand(input: Input): void {
 
 async function doctor(input: Input): Promise<void> {
   line('root', rootDir());
-  line('data dir', homeDir());
+  line('data dir', dataFolderLine());
   const db = open();
   const counts = db.sqlite
     .query('SELECT (SELECT COUNT(*) FROM sessions) AS s, (SELECT COUNT(*) FROM items) AS i')

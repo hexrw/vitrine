@@ -797,7 +797,8 @@ if [ -z "$DRY" ]; then
   fi
 fi
 
-apply mkdir -p "$DATA"
+# for this account alone; one that is there keeps its mode (src/core/data-folder.ts)
+[ -d "$DATA" ] || apply mkdir -p -m 700 "$DATA"
 # a data folder elsewhere (VITRINE_HOME): data/ here links to it, so the vitrine command finds it
 # without the variable
 if [ "$DATA" != "$ROOT/data" ]; then

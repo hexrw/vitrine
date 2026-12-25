@@ -138,7 +138,7 @@ A Claude Code session has a shell and the `vitrine` command, and may be steered 
 
 ## Data folder
 
-`VITRINE_HOME`, by default `data/` in the checkout, mode 0700. Paths are built in `src/core/paths.ts`, `src/daemon/paths.ts` and `src/hooks/state.ts`.
+`VITRINE_HOME`, by default `data/` in the checkout, made with mode 0700 (`src/core/data-folder.ts`). A looser default folder is tightened to 0700 as the server starts, the folder only; one `VITRINE_HOME` names keeps its mode, and `vitrine doctor` says when other accounts can open it. Paths are built in `src/core/paths.ts`, `src/daemon/paths.ts` and `src/hooks/state.ts`.
 
 | Path | Holds |
 |---|---|

@@ -4,6 +4,7 @@ import { type Changes, Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
+import { makeDataFolder } from './data-folder.ts';
 import { thumbnailSize } from './media.ts';
 import { dbPath, filesDir } from './paths.ts';
 import { forgetThrowawayProjects } from './projects.ts';
@@ -946,6 +947,7 @@ const connect = (sqlite: Database) =>
 export type Db = ReturnType<typeof connect>;
 
 export function open(path = dbPath()): Db {
+  makeDataFolder();
   mkdirSync(filesDir(), { recursive: true });
   const sqlite = new Database(path, { create: true });
   sqlite.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 15000;');
