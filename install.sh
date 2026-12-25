@@ -29,7 +29,8 @@
 #   ./install.sh --yes           go ahead without asking (also VITRINE_INSTALL_YES=1)
 #   ./install.sh --uninstall     remove the links, the instructions, the hooks, the ask_owner
 #                                tool, the server and the session daemon of this folder, and the
-#                                settings copy the install made (data is kept); asks first too
+#                                settings copy the install made, and turn remote access off when
+#                                it is on (data is kept); asks first too
 #
 # The task-type classifier runs a small model on your own Claude login (claude -p) for each
 # session's first prompts; the setting "Task-type classifier" (Settings, Sessions; vitrine settings
@@ -508,6 +509,26 @@ playwright_cache() {
   fi
 }
 
+# Remote access while its switch is on (data/remote.json): turned off through the switch's own Off
+# (vitrine uninstall --remote-only), once the server is stopped. When that cannot be done,
+# REMOTE_LEFT is set and the uninstall ends with the command that does it by hand, the one Settings
+# shows (OFF_BY_HAND in src/server/remote/tailscale.ts).
+REMOTE_BY_HAND='tailscale serve --https=443 off'
+REMOTE_LEFT=
+remote_off() {
+  grep -Eq '"on":[[:space:]]*true' "$DATA/remote.json" 2>/dev/null || return 0
+  if [ -n "$DRY" ]; then
+    change "remote access turned off" "turn remote access off: Tailscale stops serving Vitrine on this machine's name"
+  elif [ ! -x "$BINARY" ]; then
+    REMOTE_LEFT=1
+  elif out=$(VITRINE_HOME=$DATA "$BINARY" uninstall --remote-only 2>&1); then
+    [ -z "$out" ] || change "$out"
+  else
+    REMOTE_LEFT=1
+    echo "note: remote access was not turned off: ${out#vitrine: }" >&2
+  fi
+}
+
 uninstall_steps() {
   # Only the server of this folder: its unit runs this folder's binary.
   if [ -z "$SERVICE" ]; then
@@ -550,6 +571,7 @@ uninstall_steps() {
       systemctl --user daemon-reload 2>/dev/null || true
     fi
   fi
+  [ -z "$SERVICE" ] || remote_off
   remove_link "$BIN_DIR/vitrine" "$BINARY"
   # inside this folder: not part of the plan
   [ -n "$PLAN" ] || remove_link "$ROOT/data" "$DATA"
@@ -586,8 +608,10 @@ if [ -n "$UNINSTALL" ]; then
   echo "  this folder: $ROOT"
   [ -n "$INSTRUCTIONS" ] || echo "  the Vitrine block in $MEMORY (--no-instructions)"
   [ -n "$HOOKS" ] || echo "  Vitrine's hooks and allow rules in $SETTINGS, and the ask_owner tool (--no-hooks)"
-  [ -n "$SERVICE" ] || echo "  the server and the session daemon (--no-service)"
+  [ -n "$SERVICE" ] || echo "  the server and the session daemon, and remote access if it is on (--no-service)"
   [ -z "$SERVICE" ] || [ -n "$SESSIONS" ] || echo "  the session daemon (--no-sessions)"
+  [ -z "$REMOTE_LEFT" ] ||
+    echo "  remote access: Tailscale may still serve this machine's port to your devices. Turn it off with: $REMOTE_BY_HAND"
   echo "Nothing else of Vitrine's is left. Delete what you no longer want of the above by hand."
   exit 0
 fi

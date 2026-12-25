@@ -8,8 +8,9 @@ import { lstat, readdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { homeDir, rootDir } from '../core/paths.ts';
+import { homeDir, listenPort, rootDir } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
+import type { Outcome, WayIn } from '../server/remote/way-in.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 
 const EXIT_REFUSED = 2;
@@ -153,6 +154,45 @@ export async function uninstall(opts: UninstallOptions, io: UninstallIo): Promis
   return 0;
 }
 
+/** install.sh's line once remote access is off, after its "changed: ". */
+export const REMOTE_OFF_LINE = 'remote access turned off (Tailscale no longer serves Vitrine)';
+
+/**
+ * Remote access at an uninstall, through the Off that Settings has (RemoteAccess.turnOff): null
+ * when it was off already, else whether the way in stopped, with why not. The server is stopped by
+ * then, so the switch is worked here, on its file.
+ */
+export async function remoteOff({
+  way,
+  file,
+}: {
+  way?: WayIn;
+  file?: string;
+} = {}): Promise<Outcome<null> | null> {
+  const [{ readStored, RemoteAccess, remoteFile }, { tailscale }, { RemoteSwitch }] =
+    await Promise.all([
+      import('../server/remote/switch.ts'),
+      import('../server/remote/tailscale.ts'),
+      import('../server/gate.ts'),
+    ]);
+  const kept = file ?? remoteFile();
+  const { on, name, login } = readStored(kept);
+  if (!on || !name || !login) return null;
+  const real = way ?? tailscale();
+  // The switch's answer also says whether it could be turned on again; only Off's own counts here.
+  let stopped: Outcome<null> = { ok: true, value: null };
+  const watched: WayIn = {
+    ...real,
+    async off(port) {
+      stopped = await real.off(port);
+      return stopped;
+    },
+  };
+  const gate = new RemoteSwitch({ name, login });
+  await new RemoteAccess({ way: watched, gate, port: listenPort, file: kept }).turnOff();
+  return stopped;
+}
+
 /** A folder as it is on disk: data/ in the checkout may be a link to VITRINE_HOME's. */
 function onDisk(path: string): string {
   try {
@@ -164,6 +204,12 @@ function onDisk(path: string): string {
 
 async function run(input: Input): Promise<void> {
   if (insideSession()) die(OWNER_ONLY, EXIT_REFUSED);
+  if (input.flag('remote-only')) {
+    const off = await remoteOff();
+    if (off && !off.ok) die(off.refusal.words, 1);
+    if (off) console.log(REMOTE_OFF_LINE);
+    return;
+  }
   const io: UninstallIo = {
     terminal: process.stdin.isTTY === true,
     async ask(prompt) {
@@ -212,7 +258,8 @@ export const UNINSTALL: CommandSpec[] = [
         'lists what it will remove outside the checkout and what stays, asks "Continue? [y/N]", ' +
         'then removes the command link, the skill links, the Vitrine block in CLAUDE.md, the hooks ' +
         'and allow rules, the ask_owner tool, the server and the session daemon (its sessions end; ' +
-        'their records stay in your data).',
+        'their records stay in your data). Remote access, when it is on, is turned off as ' +
+        'Settings does; when that fails, the command that does it is printed.',
       'Afterwards it says what is left, with the command that removes each: your data folder ' +
         '(its path and size), the checkout, and Playwright’s browsers when vitrine setup-browser ' +
         'downloaded them. --delete-data also deletes the data folder, once you type its name; ' +
@@ -227,6 +274,11 @@ export const UNINSTALL: CommandSpec[] = [
         name: 'delete-data',
         type: 'boolean',
         help: 'also delete the data folder, after you type its name (needs a terminal)',
+      },
+      {
+        name: 'remote-only',
+        type: 'boolean',
+        help: 'only turn remote access off, as install.sh --uninstall does; nothing when it is off',
       },
     ],
     examples: ['vitrine uninstall', 'vitrine uninstall --yes', 'vitrine uninstall --delete-data'],

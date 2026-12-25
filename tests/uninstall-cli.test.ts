@@ -11,10 +11,19 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { CliError } from '../src/cli/args.ts';
-import { sizeText, type UninstallIo, uninstall } from '../src/cli/uninstall.ts';
-import { makeCli } from './run-cli.ts';
+import {
+  REMOTE_OFF_LINE,
+  remoteOff,
+  sizeText,
+  type UninstallIo,
+  uninstall,
+} from '../src/cli/uninstall.ts';
+import { readStored } from '../src/server/remote/switch.ts';
+import { OFF_BY_HAND } from '../src/server/remote/tailscale.ts';
+import { refusal, type WayIn } from '../src/server/remote/way-in.ts';
+import { child, makeCli } from './run-cli.ts';
 
 const cli = makeCli('vitrine-uninstall-', 'session-uninstall-1');
 afterAll(() => rmSync(cli.home, { recursive: true, force: true }));
@@ -174,5 +183,155 @@ describe('--delete-data on a terminal', () => {
     expect(sizeText(2048)).toBe('2.0 kB');
     expect(sizeText(340_000_000)).toBe('340 MB');
     expect(sizeText(1_200_000_000)).toBe('1.2 GB');
+  });
+});
+
+describe('remote access at an uninstall', () => {
+  const stored = (on: boolean) =>
+    `${JSON.stringify({ on, name: 'mac.example.ts.net', login: 'ana@example.com', since: 1, warned: true, offReason: null }, null, 2)}\n`;
+  const file = join(cli.home, 'remote.json');
+
+  /** A way in that notes what was asked of it; `fails`: its Off does not go through. */
+  function fakeWay(fails = false) {
+    const calls: string[] = [];
+    const why = refusal('failed', 'The fake way did not stop.');
+    const way: WayIn = {
+      label: 'Fake way',
+      offByHand: 'fake-way off',
+      async check() {
+        return { ok: false, refusal: refusal('not-running', 'The fake way is not running.') };
+      },
+      async status() {
+        return { state: 'ours', name: 'mac.example.ts.net' };
+      },
+      async on() {
+        calls.push('on');
+        return { ok: false, refusal: why };
+      },
+      async off(port) {
+        calls.push(`off ${port}`);
+        return fails ? { ok: false, refusal: why } : { ok: true, value: null };
+      },
+    };
+    return { way, calls };
+  }
+
+  test('on: the switch goes off and the way in is stopped once', async () => {
+    writeFileSync(file, stored(true));
+    const { way, calls } = fakeWay();
+    expect(await remoteOff({ way, file })).toEqual({ ok: true, value: null });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toStartWith('off ');
+    expect(readStored(file).on).toBe(false);
+    // Off now: asked again, it does nothing.
+    expect(await remoteOff({ way, file })).toBeNull();
+    expect(calls).toHaveLength(1);
+  });
+
+  test('off, or never turned on: nothing is asked of the way in', async () => {
+    const { way, calls } = fakeWay();
+    writeFileSync(file, stored(false));
+    expect(await remoteOff({ way, file })).toBeNull();
+    rmSync(file);
+    expect(await remoteOff({ way, file })).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  test('a way in that does not stop answers why', async () => {
+    writeFileSync(file, stored(true));
+    const { way, calls } = fakeWay(true);
+    const off = await remoteOff({ way, file });
+    expect(off?.ok === false && off.refusal.words).toBe('The fake way did not stop.');
+    expect(calls).toHaveLength(1);
+  });
+
+  /** A program in place of tailscale's: it serves this port until its off form is run. */
+  function fakeProgram(offExit: number): { bin: string; ran: () => string[] } {
+    const bin = join(cli.home, 'fake-tailscale');
+    const log = join(cli.home, 'tailscale.log');
+    rmSync(log, { force: true });
+    const serving = JSON.stringify({
+      TCP: { '443': { HTTPS: true } },
+      Web: {
+        'mac.example.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4747' } } },
+      },
+    });
+    writeFileSync(
+      bin,
+      `#!/bin/sh\necho "$*" >> '${log}'\ncase "$*" in\n` +
+        `  'serve status --json') echo '${serving}' ;;\n` +
+        `  'serve --https=443 off') echo 'no' >&2; exit ${offExit} ;;\n  *) exit 1 ;;\nesac\n`,
+    );
+    chmodSync(bin, 0o755);
+    return {
+      bin,
+      ran: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []),
+    };
+  }
+  const env = (bin: string) => ({
+    CLAUDE_CODE_SESSION_ID: '',
+    VITRINE_PORT: '4747',
+    VITRINE_TAILSCALE_BIN: bin,
+  });
+
+  test('vitrine uninstall --remote-only: one line when it did, 1 when it could not, silence when off', async () => {
+    const works = fakeProgram(0);
+    writeFileSync(file, stored(true));
+    const did = await cli.run(['uninstall', '--remote-only'], { env: env(works.bin) });
+    expect(did).toMatchObject({ code: 0, out: `${REMOTE_OFF_LINE}\n` });
+    expect(works.ran().filter((line) => line === 'serve --https=443 off')).toHaveLength(1);
+
+    const quiet = fakeProgram(0);
+    const off = await cli.run(['uninstall', '--remote-only'], { env: env(quiet.bin) });
+    expect(off).toMatchObject({ code: 0, out: '', err: '' });
+    expect(quiet.ran()).toEqual([]);
+
+    const fails = fakeProgram(1);
+    writeFileSync(file, stored(true));
+    const no = await cli.run(['uninstall', '--remote-only'], { env: env(fails.bin) });
+    expect(no.code).toBe(1);
+    expect(no.out).toBe('');
+    expect(no.err).toStartWith('vitrine: ');
+
+    writeFileSync(file, stored(true));
+    const inside = await cli.run(['uninstall', '--remote-only'], {
+      env: { VITRINE_TAILSCALE_BIN: fails.bin },
+    });
+    expect(inside.code).toBe(2);
+  }, 30_000);
+
+  test("install.sh's step: the command to run by hand when it fails or there is no binary, nothing when off", async () => {
+    const source = readFileSync(resolve(import.meta.dir, '../install.sh'), 'utf8');
+    const fn =
+      /^REMOTE_BY_HAND=[\s\S]*?^remote_off\(\) \{\n[\s\S]*?\n\}\n/m.exec(source)?.[0] ?? '';
+    expect(fn).toContain(`REMOTE_BY_HAND='${OFF_BY_HAND}'`);
+    const bin = join(cli.home, 'fake-vitrine');
+    const step = async (exits: number | null, dry = '') => {
+      rmSync(bin, { force: true });
+      if (exits !== null) {
+        writeFileSync(bin, `#!/bin/sh\necho "said $*"\nexit ${exits}\n`);
+        chmodSync(bin, 0o755);
+      }
+      const script = join(cli.home, 'step.sh');
+      writeFileSync(
+        script,
+        `set -eu\nDATA='${cli.home}' BINARY='${bin}'\nchange() { echo "changed: $1"; }\n${fn}remote_off\necho "left: $REMOTE_LEFT"\n`,
+      );
+      return child(['/bin/sh', script], { env: { PATH: '/usr/bin:/bin', DRY: dry } });
+    };
+    writeFileSync(file, stored(true));
+    expect(await step(0)).toMatchObject({
+      code: 0,
+      out: 'changed: said uninstall --remote-only\nleft: \n',
+    });
+    const failed = await step(1);
+    expect(failed.out).toBe('left: 1\n');
+    expect(failed.err).toContain('remote access was not turned off: said');
+    expect((await step(null)).out).toBe('left: 1\n');
+    expect((await step(0, '1')).out).toBe('changed: remote access turned off\nleft: \n');
+    writeFileSync(file, stored(false));
+    expect((await step(1)).out).toBe('left: \n');
+    rmSync(file);
+    expect((await step(1)).out).toBe('left: \n');
   });
 });

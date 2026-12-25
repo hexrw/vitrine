@@ -13,6 +13,8 @@ keywords: [turn off, disable, remote access off, stop remote, close access, tail
 
 It reads "Off: nothing outside this Mac can reach Vitrine." Every paired device loses its connection at once, and a pairing code that was showing stops working. The devices stay listed under **Paired devices**: turn it on again and they get back in without pairing, unless you revoked them.
 
+Uninstalling Vitrine (`vitrine uninstall`) turns it off too.
+
 ## Without Vitrine
 
 If Vitrine cannot turn it off (the server is down, or Settings says Vitrine could not read what Tailscale serves on this Mac), run this in a terminal on the Mac, as **Turn it off without Vitrine** in Settings shows:
