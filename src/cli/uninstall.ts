@@ -4,7 +4,7 @@
 // with --delete-data removes the data folder once its name is typed. The owner's command: refused
 // inside a Claude Code session, like the other owner-only verbs.
 import { existsSync, realpathSync } from 'node:fs';
-import { lstat, readdir, rm } from 'node:fs/promises';
+import { lstat, readdir, readFile, rm, rmdir, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -193,6 +193,39 @@ export async function remoteOff({
   return stopped;
 }
 
+/**
+ * Whether a file of Claude Code's holds nothing once Vitrine's parts were taken out of it: an empty
+ * text, or for a settings file `{}` with nothing in it. A comment, a key or a word is somebody's.
+ */
+export function onlyLeftover(path: string, text: string): boolean {
+  const said = text.replace(/\s+/g, '');
+  return said === '' || (path.endsWith('.json') && said === '{}');
+}
+
+/**
+ * Removes those of `paths` that the uninstall left with nothing in them: a file by onlyLeftover, a
+ * folder without an entry. Returns the removed ones. A link stays, and so does what cannot be read:
+ * both are the person's.
+ */
+export async function removeLeftovers(paths: readonly string[]): Promise<string[]> {
+  const removed: string[] = [];
+  for (const path of paths) {
+    try {
+      const stat = await lstat(path);
+      if (stat.isDirectory()) {
+        // Refused by the system itself for a folder that holds anything.
+        await rmdir(path);
+      } else if (stat.isFile() && onlyLeftover(path, await readFile(path, 'utf8'))) {
+        await unlink(path);
+      } else continue;
+      removed.push(path);
+    } catch {
+      // not there, not empty or not readable: left as it is
+    }
+  }
+  return removed;
+}
+
 /** A folder as it is on disk: data/ in the checkout may be a link to VITRINE_HOME's. */
 function onDisk(path: string): string {
   try {
@@ -208,6 +241,11 @@ async function run(input: Input): Promise<void> {
     const off = await remoteOff();
     if (off && !off.ok) die(off.refusal.words, 1);
     if (off) console.log(REMOTE_OFF_LINE);
+    return;
+  }
+  const leftovers = input.strs('leftover');
+  if (leftovers.length > 0) {
+    for (const path of await removeLeftovers(leftovers)) console.log(path);
     return;
   }
   const io: UninstallIo = {
@@ -259,7 +297,8 @@ export const UNINSTALL: CommandSpec[] = [
         'then removes the command link, the skill links, the Vitrine block in CLAUDE.md, the hooks ' +
         'and allow rules, the ask_owner tool, the server and the session daemon (its sessions end; ' +
         'their records stay in your data). Remote access, when it is on, is turned off as ' +
-        'Settings does; when that fails, the command that does it is printed.',
+        'Settings does; when that fails, the command that does it is printed. A CLAUDE.md, a ' +
+        'settings.json, a skills folder and a command folder with nothing left in them go too.',
       'Afterwards it says what is left, with the command that removes each: your data folder ' +
         '(its path and size), the checkout, and Playwright’s browsers when vitrine setup-browser ' +
         'downloaded them. --delete-data also deletes the data folder, once you type its name; ' +
@@ -279,6 +318,15 @@ export const UNINSTALL: CommandSpec[] = [
         name: 'remote-only',
         type: 'boolean',
         help: 'only turn remote access off, as install.sh --uninstall does; nothing when it is off',
+      },
+      {
+        name: 'leftover',
+        type: 'string',
+        metavar: 'PATH',
+        multiple: true,
+        help:
+          'only remove this file or folder when it holds nothing (a settings file: {}), as ' +
+          'install.sh --uninstall does at its end; prints what it removed',
       },
     ],
     examples: ['vitrine uninstall', 'vitrine uninstall --yes', 'vitrine uninstall --delete-data'],

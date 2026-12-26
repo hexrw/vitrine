@@ -191,11 +191,19 @@ describe('the steps', () => {
     const pull = await runs('no-pull', { fails: 'pull' });
     expect(pull.code).toBe(1);
     expect(pull.did).not.toContain('install.sh');
-    const install = await runs('no-install', { installs: 3 });
-    expect(install.code).toBe(3);
+    const install = await runs('no-install', { installs: 1 });
+    expect(install.code).toBe(1);
     expect(install.said.at(-1)).toContain('is not installed: run ./install.sh there');
     expect(install.said.at(-1)).toContain('until then it runs the version it had');
     expect(install.said).not.toContain(VERSION);
+  });
+
+  test('an install whose server does not answer is loud, and not called unfinished', async () => {
+    const silent = await runs('silent', { installs: 3 });
+    expect(silent.code).toBe(3);
+    expect(silent.said.at(-1)).toContain('is installed, but NO SERVER ANSWERS');
+    expect(silent.said.join('\n')).not.toContain('is not installed');
+    expect(silent.said).not.toContain(VERSION);
   });
 });
 

@@ -8,7 +8,7 @@
 // Archive there holds. Remove for good takes an archived throwaway session out of the list, also
 // after a reload.
 import { execFile } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
@@ -217,6 +217,43 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
     expect(problems).toEqual([]);
   } finally {
     for (const m of made) await s.remove(m.id);
+  }
+});
+
+test('Wake on a machine without Claude Code: the bar says why nothing runs and how to get it', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const session = await s.start(s.shop, 'No claude here');
+  // The fake claude lies in the e2e server's folder, above the seeded projects.
+  let root = s.shop;
+  while (!existsSync(join(root, 'fake-claude'))) {
+    if (dirname(root) === root) throw new Error('no fake claude above the shop folder');
+    root = dirname(root);
+  }
+  const claude = join(root, 'fake-claude');
+  try {
+    await s.stop(session.id);
+    await expect.poll(() => stateOf(s.list, session.id), { timeout: 15_000 }).not.toBe('running');
+    renameSync(claude, `${claude}.away`);
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto(`/sessions/${session.id}`);
+    const wake = page.getByRole('button', { name: 'Wake', exact: true }).filter({ visible: true });
+    const problem = page.locator('[data-start-problem]');
+    await expect(problem).toHaveCount(0);
+    await wake.first().click();
+    await expect(problem).toContainText('Claude Code did not start: no claude command was found', {
+      timeout: 15_000,
+    });
+    await expect(problem).toContainText('https://claude.com/claude-code');
+    // Once it is there, the same button starts the session and the words go.
+    renameSync(`${claude}.away`, claude);
+    await wake.first().click();
+    await expect.poll(() => stateOf(s.list, session.id), { timeout: 15_000 }).toBe('running');
+    await expect(problem).toHaveCount(0);
+  } finally {
+    if (existsSync(`${claude}.away`)) renameSync(`${claude}.away`, claude);
+    await s.remove(session.id);
   }
 });
 

@@ -31,7 +31,7 @@ The line under the two settings says what it does now, such as "Keeping the Mac 
 
 - Both settings change only on the Mac: on a paired device they show read-only, marked **only on the Mac**. The helper and the master never change them.
 - While remote access is on and nothing keeps the Mac awake, Settings' **Remote access** group says "This Mac will sleep when idle, and then it cannot be reached:" with a link to this setting.
-- "Could not hold: …" says why it failed; `vitrine doctor` shows the same on its mac awake line.
+- "Could not hold: …" says why it failed; `vitrine doctor` shows the same on its awake line.
 - From a terminal: `vitrine settings set keepMacAwake remote` (or off, sessions, both, always) and `vitrine settings set keepAwakeOnBattery true`.
 - It is not a session's own **Keep awake**, which only keeps one session from being put to sleep: [Keep a session awake](../sessions/keep-awake.md).
 

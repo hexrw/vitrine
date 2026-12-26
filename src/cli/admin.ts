@@ -45,6 +45,14 @@ import {
 import { sectionsDoctor } from '../core/project-sections.ts';
 import { commandLine, runCommand } from '../core/run.ts';
 import { secretStatus, secretsFile, secretsFileMode, siteStatus } from '../core/secrets.ts';
+import {
+  askServer,
+  noAnswerText,
+  SERVER_WAIT_MS,
+  type ServerAnswer,
+  waitForServer,
+} from '../core/server-answers.ts';
+import { serverTools } from '../core/server-path.ts';
 import { importHistory, readLive, syncLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
@@ -400,7 +408,7 @@ async function awakeLine(): Promise<string> {
     const res = await fetch(`${localUrl()}/api/settings/keep-awake`, {
       signal: AbortSignal.timeout(3000),
     });
-    if (res.status === 404) return 'the server does not keep this Mac awake (an older build)';
+    if (res.status === 404) return 'the server does not keep this computer awake (an older build)';
     if (!res.ok) return `cannot read it (${res.status})`;
     return awakeDoctorLine(((await res.json()) as KeepAwakeResponse).keepAwake);
   } catch (error) {
@@ -488,6 +496,36 @@ function issueKeysCommand(input: Input): void {
   if (line) console.log(line);
 }
 
+/** The server's line: whether a Vitrine answers at this install's address. */
+function serverLine(answer: ServerAnswer): string {
+  if (answer === 'vitrine') return `up at ${localUrl()}`;
+  return answer === 'other'
+    ? `NOT Vitrine at ${localUrl()}: another program answers there (vitrine doctor --server says how to see which)`
+    : `NOT reachable at ${localUrl()} (start: vitrine serve)`;
+}
+
+/** `vitrine doctor --server`: waits for the server an install just started; exit 1 without one. */
+async function doctorServer(): Promise<void> {
+  const url = localUrl();
+  const answer = await waitForServer(url);
+  if (answer === 'vitrine') {
+    console.log(`Vitrine answers at ${url}`);
+    return;
+  }
+  console.log(
+    noAnswerText({
+      answer,
+      url,
+      port: listenPort(),
+      data: homeDir(),
+      waitMs: SERVER_WAIT_MS,
+      mac: process.platform === 'darwin',
+      ss: Bun.which('ss') !== null,
+    }),
+  );
+  process.exitCode = 1;
+}
+
 async function doctor(input: Input): Promise<void> {
   if (input.flag('claude')) {
     const { ok, text } = await checkInstalledClaude();
@@ -496,6 +534,7 @@ async function doctor(input: Input): Promise<void> {
     process.exitCode = 1;
     return;
   }
+  if (input.flag('server')) return doctorServer();
   line('version', versionLine());
   line('root', rootDir());
   line('data dir', dataFolderLine());
@@ -506,19 +545,10 @@ async function doctor(input: Input): Promise<void> {
   line('store', `${counts.s} sessions, ${counts.i} items`);
   // Counts alone, never a draft's or a question's words.
   for (const [label, words] of storeDoctor(db)) line(label, words);
-  let up = false;
-  try {
-    const res = await fetch(`${localUrl()}/api/sessions`, { signal: AbortSignal.timeout(3000) });
-    up = res.ok;
-  } catch {
-    up = false;
-  }
-  line(
-    'server',
-    up ? `up at ${localUrl()}` : `NOT reachable at ${localUrl()} (start: vitrine serve)`,
-  );
+  const answer = await askServer(localUrl());
+  line('server', serverLine(answer));
   let slowTrace: string | null = null;
-  if (up) {
+  if (answer === 'vitrine') {
     const said = await gateLines();
     slowTrace = said.trace ?? null;
     line('gate', said.gate);
@@ -529,7 +559,7 @@ async function doctor(input: Input): Promise<void> {
     said.parts.forEach((text, i) => {
       line(i === 0 ? 'parts' : '', text);
     });
-    line('mac awake', await awakeLine());
+    line('awake', await awakeLine());
   }
   const beyond = listenWarning(listenHost());
   if (beyond) line('listens', beyond);
@@ -635,7 +665,7 @@ async function doctor(input: Input): Promise<void> {
     daemon
       ? `daemon up (pid ${daemon.pid}, protocol ${daemon.protocol}), ` +
           `${daemon.running} of ${daemon.sessions} sessions running, socket ${daemon.socket}`
-      : `daemon NOT running on ${socketPath()} (./install.sh runs it as a service; by hand: vitrine session daemon)`,
+      : `daemon NOT running on ${socketPath()} (./install.sh runs it as a service where launchd or systemd answers; by hand: vitrine session daemon)`,
   );
   const installed = daemon ? await installedBinary() : null;
   if (daemon) for (const text of daemonVersionLines(daemon, installed)) line('', text);
@@ -665,6 +695,12 @@ async function doctor(input: Input): Promise<void> {
   );
   line('', `on PATH: ${Bun.which('bun') ?? 'none (setup-browser needs one)'}`);
   for (const tool of ['node', 'ffmpeg', 'ffprobe']) line(tool, Bun.which(tool) ?? 'missing');
+  // Those are this shell's; the server's own PATH is another on Linux (install.sh, service_path).
+  if (process.platform === 'linux') {
+    serverTools().forEach((text, i) => {
+      line(i === 0 ? 'tools' : '', text);
+    });
+  }
   if (!Bun.which('node')) return;
   const probe =
     "const{createRequire:c}=require('module');const p=require('path');" +
@@ -878,6 +914,13 @@ export const ADMIN: CommandSpec[] = [
         name: 'claude',
         type: 'boolean',
         help: 'only check Claude Code: nothing when it is fine, else what is wrong and exit status 1',
+      },
+      {
+        name: 'server',
+        type: 'boolean',
+        help:
+          `only wait up to ${SERVER_WAIT_MS / 1000} seconds for the server to answer: its address, ` +
+          'else the commonest causes and exit status 1',
       },
     ],
     session: true,

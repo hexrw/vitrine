@@ -4,6 +4,7 @@
 // only pages loaded on demand show them (the Sessions page, the palette, a session's terminal,
 // the settings), so the board's first load does not carry them. The same rule holds: one label
 // per concept, taken from here.
+import { CLAUDE_MISSING, COMMAND_NOT_FOUND } from '@shared/claude-missing';
 import type { RewindBlock } from '@shared/rewind-now';
 import type { HostedResumableHeld, HostedResumableSource, HostedState } from '@shared/types';
 import {
@@ -195,7 +196,14 @@ export const TERMINAL = {
   /** A row's second line for that state: what to do about it. */
   elsewhereRow: 'Running elsewhere: close it there first',
   exited: 'Exited',
-  crashed: (code: number | null) => (code === null ? 'Ended by a signal' : `Crashed, code ${code}`),
+  crashed: (code: number | null) =>
+    code === null
+      ? 'Ended by a signal'
+      : code === COMMAND_NOT_FOUND
+        ? `Claude Code not found, code ${COMMAND_NOT_FOUND}`
+        : `Crashed, code ${code}`,
+  /** Under the bar of a session that did not start for it, as the command says it. */
+  claudeMissing: CLAUDE_MISSING,
   /** Claude Code's folder trust dialog shows and waits on the owner. */
   asksTrust: 'Asks to trust this folder',
   /** The login shell shows something that waits on the owner (a start-up file's question). */

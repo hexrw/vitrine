@@ -585,4 +585,15 @@ describe('open', () => {
     expect(browserOpener('linux', { DISPLAY: ':0' }, () => null)).toBeNull();
     expect(browserOpener('darwin', {}, which)).toBe('/usr/bin/open');
   });
+
+  test("a session's page inside one, the board outside any", async () => {
+    // Nothing on PATH, so no browser of this machine opens.
+    const opened = (sid: string, ...args: string[]) =>
+      cli(['open', ...args], { env: { CLAUDE_CODE_SESSION_ID: sid, PATH: HOME } });
+    expect((await opened(SID)).out).toBe(`${BASE}/s/${SID}\n`);
+    expect((await opened(SID, '--board')).out).toBe(`${BASE}\n`);
+    const outside = await opened('');
+    expect(outside.code).toBe(0);
+    expect(outside.out).toBe(`${BASE}\n`);
+  });
 });

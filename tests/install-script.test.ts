@@ -58,8 +58,18 @@ function machine(name: string, manager: 'answers' | 'silent') {
   "settings get instructions") cat '${form}' 2>/dev/null || echo full ;;
   "settings set instructions "*) echo "$4" > '${form}' ;;
   "settings get "*) exit 2 ;;
+  "doctor --server") cat '${join(base, 'server')}'; [ ! -f '${join(base, 'down')}' ] ;;
 esac`,
   );
+  const answers = (up: boolean) => {
+    writeFileSync(
+      join(base, 'server'),
+      up ? 'Vitrine answers at http://localhost:4747\n' : 'Nothing answered there.\n',
+    );
+    if (up) rmSync(join(base, 'down'), { force: true });
+    else writeFileSync(join(base, 'down'), '');
+  };
+  answers(true);
   symlinkSync(process.execPath, join(bin, 'bun'));
   program(join(bin, 'uname'), 'echo Linux');
   // Never reached here; no real one could be, whatever the script asks for.
@@ -82,6 +92,7 @@ esac`,
   return {
     root,
     home,
+    bin,
     units,
     /** What systemctl was asked, one line per call. */
     asked: () => (existsSync(asked) ? readFileSync(asked, 'utf8').trim().split('\n') : []),
@@ -90,6 +101,8 @@ esac`,
     // Without the block and the hooks: the hooks need the real command.
     install: (...args: string[]) => run(...args, '--no-instructions', '--no-hooks'),
     run,
+    /** Whether the server answers once its service was started, as `vitrine doctor --server` says it. */
+    answers,
     /** Claude Code's global instructions on this machine. */
     memory: join(home, '.claude/CLAUDE.md'),
     /** What the setting "Instructions for Claude" holds, as the stub keeps it; null: unset. */
@@ -124,7 +137,43 @@ describe('install.sh on Linux', () => {
     expect(m.reached()).toBe(false);
     expect(ran.out).toContain('Open the board: http://localhost:4747');
     expect(ran.out).not.toContain('Run the server yourself');
+    // Asked once the service was started, before the install says it is done.
+    const lines = ran.out.split('\n');
+    const answered = lines.indexOf('Vitrine answers at http://localhost:4747');
+    expect(answered).toBeGreaterThan(-1);
+    expect(answered).toBeLessThan(lines.findIndex((l) => l.startsWith('Vitrine is installed.')));
   }, 30_000);
+
+  test('a server that does not answer: the install and an update say so and exit 3', async () => {
+    const m = machine('no-answer', 'answers');
+    m.answers(false);
+    const ran = await m.install('--no-build', '--yes');
+    expect(ran.code).toBe(3);
+    expect(ran.err).toContain(
+      "install.sh: the server's service was started, but Vitrine does not answer. Nothing answered there.",
+    );
+    expect(ran.out).not.toContain('Vitrine is installed');
+    // All the rest is in place.
+    expect(existsSync(join(m.units, 'vitrine-sessions.service'))).toBe(true);
+    // Again with nothing to change: still said, never "all is well".
+    const again = await m.install('--no-build', '--yes');
+    expect(again.code).toBe(3);
+    m.answers(true);
+    const fixed = await m.install('--no-build', '--yes');
+    expect(fixed.code).toBe(0);
+    expect(fixed.out).toContain('Vitrine answers at http://localhost:4747');
+  }, 60_000);
+
+  test('a dry run only says that it would check; without a service nothing is checked', async () => {
+    const m = machine('check-dry', 'answers');
+    m.answers(false);
+    const dry = await m.install('--no-build', '--dry-run');
+    expect(dry.code).toBe(0);
+    expect(dry.out).toContain('would check that Vitrine answers at http://localhost:4747');
+    const bare = await m.install('--no-build', '--yes', '--no-service');
+    expect(bare.code).toBe(0);
+    expect(`${bare.out}${bare.err}`).not.toMatch(/Vitrine (answers|does not answer)/);
+  }, 60_000);
 
   test('systemctl with no user session: a whole install without services, saying why', async () => {
     const m = machine('silent', 'silent');
@@ -163,6 +212,215 @@ describe('install.sh on Linux', () => {
     expect(ran.out).toContain('what still runs of vitrine.service and vitrine-sessions.service');
     expect(ran.out).toContain('it was not stopped');
   }, 30_000);
+
+  test('without Claude Code the install says that ask_owner is not in, and what to run later', async () => {
+    const m = machine('no-claude', 'silent');
+    const note = 'ask_owner not registered: no claude command on PATH; run vitrine hooks install';
+    program(
+      join(m.root, 'dist/vitrine'),
+      `case "$*" in
+  *--plan*) ;;
+  "hooks install "*) echo 'vitrine: ${note}' >&2; echo 'unchanged: settings.json' ;;
+  "settings get "*) exit 2 ;;
+esac`,
+    );
+    const ran = await m.run('--no-build', '--yes', '--no-instructions');
+    expect(ran.code).toBe(0);
+    expect(ran.err).toContain(`note: ${note}\n`);
+  }, 30_000);
+
+  test("the services' PATH: the folders of the person's tools and of snap, Linuxbrew and their own, never one open to everybody", async () => {
+    const m = machine('path', 'answers');
+    const folder = (path: string, tool?: string, mode = 0o755) => {
+      const dir = join(m.home, path);
+      mkdirSync(dir, { recursive: true });
+      if (tool) program(join(dir, tool), 'exit 0');
+      chmodSync(dir, mode);
+      return dir;
+    };
+    const gh = folder('apps/gh', 'gh');
+    const real = folder('versions/node-22/bin', 'node');
+    // A version manager's link for this shell alone.
+    symlinkSync(real, join(m.home, 'shell-1234'));
+    const open = folder('open', 'glab', 0o777);
+    const below = folder('open/below', 'ffmpeg');
+    const plain = folder('unrelated', 'some-program');
+    const own = [folder('.linuxbrew/bin'), folder('.cargo/bin'), folder('.bun/bin')];
+    const PATH = [m.bin, gh, join(m.home, 'shell-1234'), open, below, plain, '/usr/bin', '/bin'];
+    const install = (...args: string[]) =>
+      child(
+        [
+          '/bin/sh',
+          join(m.root, 'install.sh'),
+          '--no-build',
+          '--yes',
+          '--no-instructions',
+          '--no-hooks',
+          ...args,
+        ],
+        { cwd: m.home, env: { HOME: m.home, PATH: PATH.join(':') } },
+      );
+    expect((await install()).code).toBe(0);
+    for (const unit of ['vitrine.service', 'vitrine-sessions.service']) {
+      const text = readFileSync(join(m.units, unit), 'utf8');
+      const path = /^Environment="PATH=(.*)"$/m.exec(text)?.[1]?.split(':') ?? [];
+      expect(path[0]).toBe(join(m.home, '.local/bin'));
+      expect(path.slice(-3)).toEqual(['/usr/local/bin', '/usr/bin', '/bin']);
+      for (const dir of [gh, real, ...own]) expect(path).toContain(dir);
+      for (const dir of [open, below, plain, join(m.home, 'shell-1234')]) {
+        expect(path).not.toContain(dir);
+      }
+      expect(new Set(path).size).toBe(path.length);
+      // Folders that are not there are not named.
+      expect(path.filter((dir) => !existsSync(dir) && dir !== '/usr/local/bin')).toEqual([]);
+    }
+
+    // Another PATH alone: the server restarts with it, the session daemon at its next start.
+    rmSync(join(m.home, '.cargo'), { recursive: true });
+    const count = (line: string) => m.asked().filter((l) => l === line).length;
+    const daemons = count('--user restart vitrine-sessions.service');
+    const servers = count('--user restart vitrine.service');
+    const again = await install();
+    expect(again.code).toBe(0);
+    expect(readFileSync(join(m.units, 'vitrine-sessions.service'), 'utf8')).not.toContain('.cargo');
+    expect(count('--user restart vitrine.service')).toBe(servers + 1);
+    expect(count('--user restart vitrine-sessions.service')).toBe(daemons);
+  }, 60_000);
+
+  test('XDG_CONFIG_HOME: the units go there, one of an older install moves, an uninstall finds both', async () => {
+    const m = machine('xdg', 'answers');
+    const config = join(m.home, 'settings');
+    const units = join(config, 'systemd/user');
+    const names = ['vitrine.service', 'vitrine-sessions.service'];
+    const run = (env: Record<string, string>, ...args: string[]) =>
+      child(
+        [
+          '/bin/sh',
+          join(m.root, 'install.sh'),
+          '--yes',
+          '--no-instructions',
+          '--no-hooks',
+          ...args,
+        ],
+        { cwd: m.home, env: { HOME: m.home, PATH: `${m.bin}:/usr/bin:/bin`, ...env } },
+      );
+    const there = (folder: string) => names.map((name) => existsSync(join(folder, name)));
+    // As an install from before the variable was honoured left them.
+    expect((await run({}, '--no-build')).code).toBe(0);
+    expect(there(m.units)).toEqual([true, true]);
+    const moved = await run({ XDG_CONFIG_HOME: config }, '--no-build');
+    expect(moved.code).toBe(0);
+    expect(moved.out).toContain(`remove the unit ${join(m.units, 'vitrine.service')}`);
+    expect(there(units)).toEqual([true, true]);
+    expect(there(m.units)).toEqual([false, false]);
+
+    // Both places at once, and somebody else's unit under the same name.
+    writeFileSync(join(m.units, 'vitrine.service'), readFileSync(join(units, 'vitrine.service')));
+    writeFileSync(join(m.units, 'vitrine-sessions.service'), 'ExecStart="/opt/other/vitrine"\n');
+    const gone = await run({ XDG_CONFIG_HOME: config }, '--uninstall');
+    expect(gone.code).toBe(0);
+    expect(there(units)).toEqual([false, false]);
+    expect(there(m.units)).toEqual([false, true]);
+  }, 60_000);
+
+  test('an uninstall takes what it left empty, and nothing with something of the person’s in it', async () => {
+    /** An installed machine whose built command removes leftovers with the real code. */
+    const installed = async (name: string) => {
+      const m = machine(name, 'silent');
+      const main = resolve(import.meta.dir, '../src/cli/main.ts');
+      program(
+        join(m.root, 'dist/vitrine'),
+        `case "$*" in
+  *--plan*) echo 'remove hook Stop' ;;
+  "hooks "*) echo 'changed: settings.json' ;;
+  "settings get "*) exit 2 ;;
+  "uninstall "*) exec '${process.execPath}' '${main}' "$@" ;;
+esac`,
+      );
+      expect((await m.run('--no-build', '--yes')).code).toBe(0);
+      return m;
+    };
+    const bare = await installed('leftovers');
+    const claude = join(bare.home, '.claude');
+    writeFileSync(join(claude, 'settings.json'), '{}\n');
+    const all = [
+      bare.memory,
+      join(claude, 'settings.json'),
+      join(claude, 'skills'),
+      join(bare.home, '.local/bin'),
+    ];
+    const dry = await bare.run('--uninstall', '--dry-run');
+    expect(dry.out).toContain('would then remove those with nothing left in them: ');
+    for (const path of all) expect(existsSync(path)).toBe(true);
+    const gone = await bare.run('--uninstall', '--yes');
+    expect(gone.code).toBe(0);
+    for (const path of all) {
+      expect(gone.out).toContain(`changed: ${path} removed: nothing was left in it\n`);
+      expect(existsSync(path)).toBe(false);
+    }
+    expect(existsSync(claude)).toBe(true);
+
+    const owned = await installed('leftovers-owned');
+    const settings = join(owned.home, '.claude/settings.json');
+    writeFileSync(settings, '{ "model": "opus" }\n');
+    writeFileSync(owned.memory, `# Mine\n\n${readFileSync(owned.memory, 'utf8')}`);
+    mkdirSync(join(owned.home, '.claude/skills/mine'));
+    writeFileSync(join(owned.home, '.local/bin/tool'), '');
+    const kept = await owned.run('--uninstall', '--yes');
+    expect(kept.code).toBe(0);
+    expect(kept.out).not.toContain('nothing was left in it');
+    expect(readFileSync(settings, 'utf8')).toBe('{ "model": "opus" }\n');
+    expect(readFileSync(owned.memory, 'utf8')).toBe('# Mine\n');
+  }, 60_000);
+
+  // By /proc, which only a real Linux has.
+  test.if(process.platform === 'linux')(
+    'a server and a session daemon started by hand are named: at an update, and as left by an uninstall',
+    async () => {
+      const m = machine('by-hand', 'silent');
+      expect((await m.install('--no-build', '--yes')).code).toBe(0);
+      // Programs whose file is dist/vitrine, run as `vitrine serve` and `vitrine session daemon`:
+      // a shell on scripts of those names, which wait until they are stopped.
+      const binary = join(m.root, 'dist/vitrine');
+      const stub = readFileSync(binary);
+      rmSync(binary);
+      copyFileSync(realpathSync('/bin/sh'), binary);
+      const wait = 'echo ready\nwhile read -r _; do :; done\n';
+      for (const name of ['serve', 'session']) writeFileSync(join(m.home, name), wait);
+      const start = async (...args: string[]) => {
+        const proc = Bun.spawn([binary, ...args], { cwd: m.home, stdin: 'pipe', stdout: 'pipe' });
+        await proc.stdout.getReader().read();
+        return proc;
+      };
+      const server = await start('serve');
+      const daemon = await start('session', 'daemon');
+      try {
+        rmSync(binary);
+        writeFileSync(binary, stub);
+        chmodSync(binary, 0o755);
+        // Nothing new to run: nothing to say.
+        const same = await m.install('--no-build', '--yes');
+        expect(same.out).not.toContain('kill');
+        const moved = await child(
+          ['/bin/sh', join(m.root, 'install.sh'), '--no-build', '--yes', '--restart-sessions'],
+          { env: { HOME: m.home, PATH: `${m.bin}:/usr/bin:/bin`, VITRINE_PORT: '4748' } },
+        );
+        expect(moved.code).toBe(0);
+        expect(moved.out).toContain(`stop it (kill ${server.pid}), then run vitrine serve again`);
+        expect(moved.out).toContain(
+          `stop it (kill ${daemon.pid}), then run vitrine session daemon again`,
+        );
+        const gone = await m.install('--uninstall', '--yes');
+        expect(gone.code).toBe(0);
+        expect(gone.out).toContain(`the server, which still runs. Stop it: kill ${server.pid}\n`);
+        expect(gone.out).toContain(`Stop it, which ends the sessions in it: kill ${daemon.pid}\n`);
+      } finally {
+        server.kill();
+        daemon.kill();
+      }
+    },
+    30_000,
+  );
 });
 
 describe("Vitrine's block in Claude Code's instructions", () => {
