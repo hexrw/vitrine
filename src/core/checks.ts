@@ -311,14 +311,14 @@ export function verifiedText(records: readonly WorkRecord[], view: string): stri
     'Check it yourself',
     yourself.sort((a, b) => a.length - b.length),
   );
+  if (lines.length === 0) {
+    lines.push('Verified: nothing recorded yet. Record each check with vitrine verify.');
+  }
   const word = ownerVerdict(records);
   const lastPass = Math.max(0, ...done.filter((c) => c.state === 'passed').map((c) => c.createdAt));
   if (word && word.createdAt >= lastPass) {
     const by = word.createdBy === 'owner' ? 'Confirmed' : 'Recorded';
     section('Your word', [word.category === 'rejected' ? word.text : `${by}: ${word.text}`]);
-  }
-  if (lines.length === 0) {
-    lines.push('Verified: nothing recorded yet. Record each check with vitrine verify.');
   }
   // What was seen on the way and left (--out-of-scope), so the report says it unasked.
   section(

@@ -541,6 +541,18 @@ describe("the board's state and the owner's word", () => {
     expect(lines()).toContain('- Confirmed: Looks right');
   });
 
+  test('their word alone is no check: the text still asks for one', () => {
+    const sid = session('feature', [
+      { kind: 'human', text: 'They saw it on staging', category: 'checked', asked: true },
+    ]);
+    expect(verifiedText(listRecords(db, sid), 'http://x/s/9').split('\n')).toEqual([
+      'Verified: nothing recorded yet. Record each check with vitrine verify.',
+      'Your word:',
+      '- Recorded: They saw it on staging',
+      'view: http://x/s/9',
+    ]);
+  });
+
   test('"Looks right" and "Not right" through the API, until a newer passing check', async () => {
     const sid = session('feature', [check('Cart test', { checkYourself: 'Open /cart/42' })]);
     const app = createApp({ db, hub: new ChangeHub(1), webRoot: join(HOME, 'web') });
