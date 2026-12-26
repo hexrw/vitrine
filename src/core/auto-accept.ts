@@ -35,6 +35,13 @@ export const homeFolder = (): string => process.env.HOME || homedir();
 /** Tools that write or edit files; tools that run a command. */
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
 const COMMAND_TOOLS = new Set(['Bash', 'PowerShell']);
+/** Every tool that runs a shell command, Monitor among them. */
+export const SHELL_TOOLS: ReadonlySet<string> = new Set([...COMMAND_TOOLS, 'Monitor']);
+/** An input's switch that is on; a model writes it as a word now and then, which counts too. */
+export const isOn = (value: unknown): boolean => value === true || value === 'true';
+/** Whether a call asks to run a shell command outside Claude Code's sandbox. */
+export const leavesSandbox = (tool: string, input: Record<string, unknown>): boolean =>
+  SHELL_TOOLS.has(tool) && isOn(input.dangerouslyDisableSandbox);
 /** Tools that ask the person something: never answered by themselves. */
 const ASKS_PERSON = new Set(['AskUserQuestion', 'ExitPlanMode']);
 
@@ -65,6 +72,8 @@ interface Call {
   path: string | null;
   /** The input as text, for the owner's patterns on other tools. */
   text: string;
+  /** A shell command that asks to run outside Claude Code's sandbox. */
+  unsandboxed: boolean;
 }
 
 const HOME_PREFIX = '(?:~|\\$HOME|\\$\\{HOME\\}|/Users/[^/\\s]+|/home/[^/\\s]+)';
@@ -92,8 +101,8 @@ const command = (re: RegExp) => (call: Call) => call.command !== null && re.test
 
 /**
  * Prompts that always reach a person, whatever the setting. Small and general on purpose: what
- * cannot be taken back, what acts as someone else, what runs code from the network, and what
- * holds the owner's credentials or shapes every shell they open.
+ * cannot be taken back, what acts as someone else, what runs code from the network, what holds the
+ * owner's credentials or shapes every shell they open, and what asks to leave the sandbox.
  */
 export const NEVER: readonly NeverRule[] = [
   {
@@ -158,6 +167,11 @@ export const NEVER: readonly NeverRule[] = [
           `${HOME_PREFIX}/(?:${PROFILES.map((p) => p.replace('.', '\\.')).join('|')}|\\.config/fish/config\\.fish)(?![\\w.-])`,
         ).test(call.command)),
   },
+  {
+    id: 'outside-sandbox',
+    label: neverLabel('outside-sandbox'),
+    match: (call) => call.unsandboxed,
+  },
 ];
 
 function callOf(tool: string, input: Obj, cwd: string | null): Call {
@@ -169,7 +183,13 @@ function callOf(tool: string, input: Obj, cwd: string | null): Call {
   } catch {
     text = '';
   }
-  return { tool, command: COMMAND_TOOLS.has(tool) ? str(input.command) : null, path, text };
+  return {
+    tool,
+    command: COMMAND_TOOLS.has(tool) ? str(input.command) : null,
+    path,
+    text,
+    unsandboxed: leavesSandbox(tool, input),
+  };
 }
 
 // ----------------------------------------------------------------- the verdict

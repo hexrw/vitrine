@@ -227,7 +227,7 @@ So a session nobody watches does not stand still, the server can answer a held p
 | `autoAcceptSessions` | `hosted` (default: every session Vitrine runs), `switched` (only those switched on), `all` (also sessions Vitrine does not run) |
 | `autoAcceptNever` | The owner's own words, up to 50: a request whose command (else file path, else input) holds one always waits |
 
-Never accepted, whatever the setting: questions (`AskUserQuestion`), plan approval (`ExitPlanMode`), and a request that matches the built-in list (`NEVER_ACCEPT`), checked on the command and on the file path:
+Never accepted, whatever the setting: questions (`AskUserQuestion`), plan approval (`ExitPlanMode`), and a request that matches the built-in list (`NEVER_ACCEPT`), checked on the command, on the file path and on the call's own options:
 
 | Id | Waits when it |
 |---|---|
@@ -239,6 +239,7 @@ Never accepted, whatever the setting: questions (`AskUserQuestion`), plan approv
 | `outside-home` | writes a file outside the home folder (an edit tool's path, resolved against the session's folder) |
 | `credentials` | touches credentials (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.git-credentials`, `~/.config/gh`, `~/.docker/config.json`, `~/.kube/config`, `~/.npmrc`, `~/.pypirc`, keychains, the `security` command's writes and reads) |
 | `shell-profile` | changes the files every shell starts with (`~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.zlogin`, `~/.bashrc`, `~/.bash_profile`, `~/.bash_login`, `~/.profile`, fish's `config.fish`) |
+| `outside-sandbox` | runs a shell command (Bash, PowerShell, Monitor) with `dangerouslyDisableSandbox` (`leavesSandbox`, which the card's own line reads too) |
 
 The patterns match the command's words, not look-alikes: `rm -f build.log`, `git push -u origin feat`, `git commit -m "force push later"`, `grep -rn "sudo" docs`, `curl -o x.tgz … && tar xzf x.tgz` and a `.zshrc` inside a project all pass. `tests/auto-accept.test.ts` holds each pattern and its look-alikes.
 

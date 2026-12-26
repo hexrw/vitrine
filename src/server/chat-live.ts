@@ -13,7 +13,7 @@
 // Bounded: at most MAX_SESSIONS sessions (the longest quiet first, never one holding a request),
 // MESSAGES messages per session, MESSAGE_CHARS characters per message (its end kept).
 
-import type { AutoVerdict } from '../core/auto-accept.ts';
+import { type AutoVerdict, isOn, leavesSandbox, SHELL_TOOLS } from '../core/auto-accept.ts';
 import { clip, redact } from '../core/redact.ts';
 import { timed } from '../core/timed.ts';
 import { questionsOf, toolAction } from '../core/transcript.ts';
@@ -188,18 +188,13 @@ function detailOf(tool: string, input: Obj, action: string | null): string | nul
   }
 }
 
-/** The tools that run a shell command. */
-const SHELL_TOOLS = new Set(['Bash', 'PowerShell', 'Monitor']);
-
 /** The options of a shell command that change what allowing it means; null when it sets none. */
 function shellOf(tool: string, input: Obj): ChatShellOptions | null {
   if (!SHELL_TOOLS.has(tool)) return null;
-  // A model writes a boolean as a word now and then, which Claude Code takes as one.
-  const on = (v: unknown) => v === true || v === 'true';
   const { timeout } = input;
   const out: ChatShellOptions = {
-    ...(on(input.dangerouslyDisableSandbox) ? { unsandboxed: true } : {}),
-    ...(on(input.run_in_background) ? { background: true } : {}),
+    ...(leavesSandbox(tool, input) ? { unsandboxed: true } : {}),
+    ...(isOn(input.run_in_background) ? { background: true } : {}),
     ...(typeof timeout === 'number' && Number.isFinite(timeout) && timeout > 0
       ? { timeoutMs: timeout }
       : {}),
