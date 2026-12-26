@@ -11,6 +11,7 @@ import {
   hostedFor,
   hostedLook,
   hostedTitle,
+  laterView,
   noticesBetween,
   SHORT_NAME,
   shortName,
@@ -56,6 +57,42 @@ describe('startProblem', () => {
     expect(startProblem({ ...missing, exitCode: 3 })).toBeNull();
     expect(startProblem({ ...missing, exitReason: 'stopped' })).toBeNull();
     expect(startProblem({ ...missing, exitReason: null, exitCode: null })).toBeNull();
+  });
+});
+
+describe('laterView', () => {
+  const asleep = hosted({ state: 'exited', exitReason: 'stopped', startedAt: 1, exitedAt: 2 });
+  const runs = hosted({ startedAt: 5 });
+  const ended = hosted({
+    state: 'exited',
+    exitReason: 'crashed',
+    exitCode: 127,
+    startedAt: 5,
+    exitedAt: 6,
+  });
+
+  test('an end already heard of stays when the answer to its Wake says that it runs', () => {
+    expect(laterView(asleep, runs)).toBe(runs);
+    expect(laterView(runs, ended)).toBe(ended);
+    expect(laterView(ended, runs)).toBe(ended);
+  });
+
+  test('a later start is later, whichever arrives first', () => {
+    const again = hosted({ startedAt: 9 });
+    expect(laterView(ended, again)).toBe(again);
+    expect(laterView(again, ended)).toBe(again);
+    expect(laterView(again, asleep)).toBe(again);
+  });
+
+  test('nothing known, or another session: what is heard', () => {
+    expect(laterView(null, runs)).toBe(runs);
+    expect(laterView(ended, hosted({ id: 'h2', startedAt: null })).id).toBe('h2');
+    expect(laterView(hosted({ startedAt: null, state: 'sleeping' }), runs)).toBe(runs);
+  });
+
+  test('one that runs hears its newer status', () => {
+    const busy = hosted({ startedAt: 5, status: 'busy' });
+    expect(laterView(runs, busy)).toBe(busy);
   });
 });
 

@@ -36,7 +36,7 @@ import { cleanSelection, type ScreenRow, shownText } from '@/lib/clean-copy';
 import { ERRORS } from '@/lib/glossary-errors';
 import { REMOTE } from '@/lib/glossary-remote';
 import { COPY, KEY_ROW, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
-import { endedLabel, startProblem } from '@/lib/hosted';
+import { endedLabel, laterView, startProblem } from '@/lib/hosted';
 import { ctrlAfter, type RowEntry, rowKeyBytes, withCtrl } from '@/lib/phone-keys';
 import type { CopyFormat } from '@/lib/reply-pieces';
 import {
@@ -731,11 +731,9 @@ export function TerminalView({
       { id: sessionId, action: what },
       {
         onSuccess: (s) => {
-          setSession(s);
-          if (s.state === 'running') {
-            setExit(null);
-            termRef.current?.focus();
-          }
+          // The socket may have said by now that what this answer calls running has ended.
+          setSession((known) => laterView(known, s));
+          if (s.state === 'running') termRef.current?.focus();
         },
       },
     );
