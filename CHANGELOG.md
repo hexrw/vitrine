@@ -15,7 +15,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 - Tell a session to go to sleep or to archive itself, and it happens once its turn has ended. Until then its row says so, with **Cancel**.
 - A wake-up can go on in a branch, so a large session does not grow longer with its own checks.
 - **Speak** beside the message box turns speech into text there. Nothing is sent by itself.
-- Permission prompts, questions and plans are cards you can answer by key: ⌘Enter (Ctrl+Enter off a Mac) presses a card's main button.
+- Permission prompts, questions and plans are cards you can answer by key: ⌘Enter (Ctrl+Enter off a Mac) presses a card's main button. A command that asks to run outside Claude Code's sandbox says so and takes a click; it is never accepted by itself.
 - Four or more finished steps in a row fold into one line that opens in place. A new session's first prompt shows at once. The Overview tells the session's story day by day.
 - A session can run without a terminal, through Claude Code's Agent SDK, and move to a terminal and back. Off until you turn on **Sessions through the Agent SDK** in Settings.
 - The tabs of one browser share their live connections. Before, a few tabs open on chats could leave every further page waiting.
