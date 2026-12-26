@@ -13,6 +13,7 @@ import {
   type Page,
 } from '@playwright/test';
 import {
+  ACTIONS,
   CART_GOAL,
   CART_ITEMS,
   CART_REPORT_START,
@@ -491,6 +492,38 @@ test('search finds a phrase and opens the place it was found', async ({ page }) 
   const note = page.getByRole('figure', { name: having(CART_ITEMS.note) });
   await expect(note).toBeInViewport();
   await expect(note.getByText(NOTE_BODY)).toBeVisible();
+});
+
+test('the place a link names stays in view while what stands above it still loads', async ({
+  page,
+}) => {
+  const { id } = SESSIONS.cart;
+  const { items } = (await (await page.request.get(`/api/sessions/${id}`)).json()) as {
+    items: { id: number; title: string }[];
+  };
+  const found = items.find((item) => item.title === CART_ITEMS.note);
+  // What waits on the owner stands above the evidence: its answer comes once the note is there.
+  let answer = () => {};
+  const asked = new Promise<void>((done) => {
+    answer = done;
+  });
+  await page.route(/\/api\/todo(\?|$)/, async (route) => {
+    await asked;
+    await route.continue();
+  });
+  await page.goto(`/s/${id}#item-${found?.id}`);
+  const note = page.getByRole('figure', { name: having(CART_ITEMS.note) });
+  await expect(note).toBeInViewport({ ratio: 1 });
+  const waits = page.getByRole('main').locator('[aria-labelledby="waiting-title"]');
+  const asks = waits.getByText(ACTIONS.cart.title);
+  await expect(asks).toHaveCount(0);
+  answer();
+  await expect(asks.first()).toBeAttached();
+  await expect(note).toBeInViewport({ ratio: 1 });
+  // From the reader's first scroll on the place is theirs.
+  await page.mouse.move(640, 360);
+  await page.mouse.wheel(0, -5000);
+  await expect(note).not.toBeInViewport();
 });
 
 test('the day view, usage, projects and a work item', async ({ page }) => {
