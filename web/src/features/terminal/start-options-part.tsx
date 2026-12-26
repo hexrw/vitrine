@@ -36,6 +36,7 @@ import {
   startRequest,
   withStartOption,
 } from '@/lib/start-options';
+import { cn } from '@/lib/utils';
 
 const FOLDER = new RegExp(FOLDER_PATTERN);
 /** 44 px for a finger; a minimum, as the stock trigger's own height is the stronger rule. */
@@ -162,9 +163,18 @@ export function StartOptionsPart({
         </p>
       )}
       <CollapsibleContent className="grid min-w-0 gap-3 sm:ps-6">
-        {children}
-        {!fieldsOnly && (
+        {children && (
           // Two beside each other from 640 px: one under the other they filled the window.
+          <div
+            className={cn(
+              'grid min-w-0 items-start gap-x-5 gap-y-3',
+              !fieldsOnly && 'sm:grid-cols-2',
+            )}
+          >
+            {children}
+          </div>
+        )}
+        {!fieldsOnly && (
           <div
             className="grid min-w-0 items-start gap-x-5 gap-y-3 sm:grid-cols-2"
             data-testid="start-options-fields"
