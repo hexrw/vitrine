@@ -3,6 +3,7 @@
 // palette call an action by the name its menu gives it. A new key fails here until it has a menu
 // entry, or a line below saying where it lives instead.
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import type { HostedSession, TodoItem } from '@shared/types';
 import type { BoardEntry } from './board';
 import { type CardAction, cardMenu } from './board-menu';
@@ -18,6 +19,7 @@ import { EVERYTHING, IMPROVE_ACTIONS, ONLY_ON_MAC, SWITCHER } from './glossary';
 import { CHAT } from './glossary-chat';
 import { DECIDE, IMPROVE } from './glossary-improvements';
 import { ROW_MENU } from './glossary-menus';
+import { PANEL } from './glossary-panel';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
 import { AFTER_SLEEP, CAN, PHONE_FIT, TERMINAL } from './glossary-terminal';
 import { CONNECTIONS } from './glossary-tickets';
@@ -403,6 +405,37 @@ describe('Composio apps where a person looks', () => {
     );
     expect(COMPOSIO_CONNECT_PALETTE.search.q).toBe(COMPOSIO_PALETTE.label);
     expect(COMPOSIO_CONNECT_PALETTE.words).toContain('gmail');
+  });
+});
+
+describe('the needs-you panel: its buttons, its keys and the palette under one name', () => {
+  const panel = SHORTCUT_GROUPS.find((g) => g.scope === 'panel');
+  const labelled = (id: ShortcutId) => panel?.shortcuts.find((s) => s.id === id)?.label ?? '';
+
+  test('Skip and Open are said first by their keys, and the palette finds them', () => {
+    expect(labelled('panel.skip').startsWith(PANEL.skip)).toBe(true);
+    expect(labelled('panel.open').startsWith(PANEL.open)).toBe(true);
+    expect(panel?.title).toBe(PANEL.title);
+    expect(findShortcuts(PANEL.title).map((f) => f.shortcut.id)).toContain('panel.skip');
+  });
+
+  test('its card answers the chat’s own key, and a refusal has none', () => {
+    expect(bindingKeys('panel.answer')).toEqual(bindingKeys('terminals.answer'));
+    expect(KEYMAP.panel.map((b) => b.id)).toEqual([
+      'panel.answer',
+      'panel.skip',
+      'panel.open',
+      'panel.hide',
+    ]);
+    expect(KEYMAP.panel.some((b) => /deny/i.test(labelled(b.id)))).toBe(false);
+  });
+
+  test('To do leads to it and the palette does too, both to one address', () => {
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+    expect(read('../features/todo/todo-page.tsx')).toMatch(/to="\/panel"[\s\S]{0,200}PANEL\.from/);
+    expect(read('../features/palette/command-palette.tsx')).toMatch(
+      /label: PANEL\.title,[\s\S]{0,250}to: '\/panel'/,
+    );
   });
 });
 
