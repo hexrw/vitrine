@@ -1420,6 +1420,7 @@ export function TerminalsPage({
       }}
       selection={selected}
       asShown={asShown}
+      viewsAbove={phone}
     />
   );
   const box = (

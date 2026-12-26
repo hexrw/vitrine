@@ -901,3 +901,18 @@ describe('More, what is rarely needed', () => {
     expect(withMore(few)).toEqual(few);
   });
 });
+
+describe('a phone’s sheet, the views listed over it', () => {
+  test('repeats none of them, and keeps everything else', () => {
+    const s = hosted({ claudeSessionId: 'claude-1' });
+    for (const view of ['chat', 'terminal'] as const) {
+      const at = { ...ctx({ open: true, view }), selection: false, asShown: false };
+      const flat = (entries: MenuEntry<BarAction>[]) => flatEntries(entries).map((e) => e.id);
+      const desk = flat(barMenu(s, at));
+      const sheet = flat(barMenu(s, { ...at, viewsAbove: true }));
+      const views = ['showChat', 'showTerminal', 'sessionPage'];
+      expect(desk.filter((id) => views.includes(id))).toHaveLength(2);
+      expect(sheet).toEqual(desk.filter((id) => !views.includes(id)));
+    }
+  });
+});

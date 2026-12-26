@@ -407,7 +407,7 @@ function SingleEntries({
   session: HostedSession;
   ctx: SessionMenuContext;
   run: (s: HostedSession, id: SessionAction | BarAction, arg?: string) => void;
-  bar?: { selection: boolean; asShown: boolean };
+  bar?: { selection: boolean; asShown: boolean; viewsAbove?: boolean };
   /** What the row knows, said above the entries (RowEntries). */
   about?: readonly string[];
 }) {
@@ -599,6 +599,7 @@ export function BarMenuEntries({
   startRename,
   selection,
   asShown,
+  viewsAbove = false,
 }: {
   session: HostedSession;
   ctx: SessionMenuContext;
@@ -606,9 +607,13 @@ export function BarMenuEntries({
   startRename: (s: HostedSession) => void;
   selection: boolean;
   asShown: boolean;
+  /** The sheet lists the session's views over these entries: none repeats one. */
+  viewsAbove?: boolean;
 }) {
   const run = useSessionRunner(actions, startRename, 'bar');
-  return <SingleEntries session={session} ctx={ctx} run={run} bar={{ selection, asShown }} />;
+  return (
+    <SingleEntries session={session} ctx={ctx} run={run} bar={{ selection, asShown, viewsAbove }} />
+  );
 }
 
 /**

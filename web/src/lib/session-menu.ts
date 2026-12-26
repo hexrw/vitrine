@@ -586,15 +586,31 @@ function compactEntry(s: HostedSession): MenuEntry<SessionAction> {
 
 export type BarAction = SessionAction | 'copyPlain' | 'copyShown' | 'asShown';
 
+/** The entries that open one of the session's three views, by another name than the views' list. */
+const VIEW_ENTRIES: ReadonlySet<string> = new Set<SessionAction>([
+  'showChat',
+  'showTerminal',
+  'sessionPage',
+]);
+
+/** Without them, for a phone's sheet, whose first entries are Overview, Chat and Terminal. */
+function withoutViews(entries: readonly MenuEntry<BarAction>[]): MenuEntry<BarAction>[] {
+  return entries
+    .filter((e) => !VIEW_ENTRIES.has(e.id))
+    .map((e) => (e.sub ? { ...e, sub: e.sub.filter((x) => !VIEW_ENTRIES.has(x.id)) } : e));
+}
+
 /**
  * The terminal bar's menu for the open session: the row's entries, and what copying from its
  * terminal adds (the last reply as plain text, the selection as shown, how selections copy).
+ * `viewsAbove`: the views are listed over it (a phone's sheet), so no entry repeats one.
  */
 export function barMenu(
   s: HostedSession,
-  ctx: SessionMenuContext & { selection: boolean; asShown: boolean },
+  ctx: SessionMenuContext & { selection: boolean; asShown: boolean; viewsAbove?: boolean },
 ): MenuEntry<BarAction>[] {
-  const entries: MenuEntry<BarAction>[] = sessionMenu(s, { ...ctx, open: true });
+  const all: MenuEntry<BarAction>[] = sessionMenu(s, { ...ctx, open: true });
+  const entries = ctx.viewsAbove ? withoutViews(all) : all;
   if (screenless(s)) return entries;
   // Copying as shown is the terminal's own: disabled with why where there is none.
   const why = noTerminal(s);

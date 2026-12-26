@@ -199,6 +199,8 @@ test('Sessions is home: the list full width with its filter and New session; a r
       'true',
     );
     await expect(sheet.locator('[data-sheet-entry="terminal"]')).toBeVisible();
+    // The views are listed once: no Show the terminal under them.
+    await expect(sheet.getByText('Show the terminal')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
 
