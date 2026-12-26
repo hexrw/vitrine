@@ -56,7 +56,7 @@ function Step({
       <time
         dateTime={new Date(step.at).toISOString()}
         title={stamp(step.at, now)}
-        className="whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums"
+        className="self-start whitespace-nowrap pt-0.5 text-right text-muted-foreground text-xs tabular-nums"
       >
         {clockTime(step.at)}
       </time>

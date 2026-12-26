@@ -12,7 +12,7 @@ import { resetState } from './reset.ts';
 
 test.beforeAll(resetState);
 
-const panel = (page: Page) => page.getByRole('region', { name: 'Helper' });
+const panel = (page: Page) => page.getByRole('region', { name: 'Helper', exact: true });
 const input = (page: Page) => panel(page).getByRole('textbox', { name: 'Message the helper' });
 
 async function open(page: Page) {
@@ -186,6 +186,7 @@ test('beside a session’s chat the panel stands over the message box: Send stay
     await box.fill('');
     // Another page has no box under it: the corner again.
     await page.goto('/everything');
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeAttached();
     await open(page);
     await expect
       .poll(async () => {

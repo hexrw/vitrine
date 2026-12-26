@@ -494,7 +494,8 @@ test('Branch from here: a message’s button opens its menu as a sheet, a long p
     expect(kept).toBe(true);
     await expect(sheet).toHaveCount(0);
 
-    // The button: always there, a finger's size, whole inside its row and beside the text.
+    // The button: always there, a finger's size, whole inside its row and under the text's last
+    // line, which has the whole width.
     const more = reply.getByRole('button', { name: 'Laid out.: more' });
     await expect(more).toHaveCSS('opacity', '1');
     const button = await more.boundingBox();
@@ -502,8 +503,8 @@ test('Branch from here: a message’s button opens its menu as a sheet, a long p
     if (!button || !row) throw new Error('no button');
     expect(Math.round(button.height)).toBeGreaterThanOrEqual(44);
     expect(Math.round(button.width)).toBeGreaterThanOrEqual(44);
-    expect(button.x).toBeGreaterThanOrEqual(at.x + at.width - 1);
-    expect(button.y).toBeGreaterThanOrEqual(row.y - 1);
+    expect(button.x + button.width).toBeLessThanOrEqual(row.x + row.width + 1);
+    expect(button.y + button.height / 2).toBeGreaterThanOrEqual(at.y + at.height);
     expect(button.y + button.height).toBeLessThanOrEqual(row.y + row.height + 1);
     await more.tap();
     await sheet.locator('[data-sheet-entry="branchHere"]').tap();
@@ -1285,26 +1286,35 @@ test('the reconnect after a hide and show: a page on the Mac keeps its streams a
     );
   await expect.poll(async () => (await streams()).length).toBeGreaterThan(0);
   const before = await streams();
-  // Hidden, then shown again, as a phone's browser says it.
-  await page.evaluate(() => {
-    const say = (state: 'hidden' | 'visible') => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
-      Object.defineProperty(document, 'hidden', {
-        configurable: true,
-        get: () => state === 'hidden',
-      });
-      document.dispatchEvent(new Event('visibilitychange'));
-    };
-    say('hidden');
-    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
-    say('visible');
-    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-  });
-  await page.waitForTimeout(300);
-  const after = await streams();
+  // Hidden, then shown again; `left`: put away whole and brought back, as from the browser's cache.
+  const hideAndShow = async (left: boolean) => {
+    await page.evaluate((left) => {
+      const say = (state: 'hidden' | 'visible') => {
+        Object.defineProperty(document, 'visibilityState', {
+          configurable: true,
+          get: () => state,
+        });
+        Object.defineProperty(document, 'hidden', {
+          configurable: true,
+          get: () => state === 'hidden',
+        });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      say('hidden');
+      if (left) window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      say('visible');
+      if (left) window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    }, left);
+    await page.waitForTimeout(300);
+    return streams();
+  };
+  const live = (states: number[]) => states.filter((state) => state !== 2).length;
   // A page on the Mac (not a paired device), hidden for a moment, neither closed nor opened one.
-  expect(after.length).toBe(before.length);
-  expect(after.filter((state) => state === 2)).toHaveLength(before.filter((s) => s === 2).length);
+  expect(await hideAndShow(false)).toEqual(before);
+  // One that was left let its streams go to the browser's other tabs, and has as many again.
+  const after = await hideAndShow(true);
+  expect(after.length).toBe(before.length + live(before));
+  expect(live(after)).toBe(live(before));
 });
 
 /** The terminal's text as drawn, a line per row (xterm draws spaces as no-break spaces). */
