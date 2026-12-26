@@ -553,10 +553,18 @@ fn reload(app: &AppHandle) {
 
 /// A click in the menu of the item (menubar.rs) or in the Mac's menu bar (menu).
 fn on_menu(app: &AppHandle, id: &str) {
-    if let Some(act) = Act::of(id) {
-        return menubar::act(app, act);
+    match Act::of(id) {
+        Some(act) => menubar::act(app, act),
+        #[cfg(target_os = "macos")]
+        None => on_mac_menu(app, id),
+        #[cfg(not(target_os = "macos"))]
+        None => {}
     }
-    #[cfg(target_os = "macos")]
+}
+
+/// A click on one of the rows this app adds to the Mac's menu bar.
+#[cfg(target_os = "macos")]
+fn on_mac_menu(app: &AppHandle, id: &str) {
     match id {
         "reload" => {
             // It may wait two seconds for the server, which the menu must not.
