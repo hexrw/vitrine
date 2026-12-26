@@ -44,9 +44,13 @@ fn menu(app: &AppHandle, rows: &[Row]) -> tauri::Result<Menu<Wry>> {
                 let id = act
                     .as_ref()
                     .map_or_else(|| format!("tray:said {at}"), Act::id);
-                let mut item =
-                    MenuItemBuilder::with_id(id, waiting::for_menu(text)).enabled(act.is_some());
-                if *keys {
+                let mut text = waiting::for_menu(text);
+                // A Linux desktop draws the menu itself and is told of no keys, so they are words.
+                if *keys && cfg!(target_os = "linux") {
+                    text = format!("{text} ({})", rules::SHORTCUT);
+                }
+                let mut item = MenuItemBuilder::with_id(id, text).enabled(act.is_some());
+                if *keys && cfg!(not(target_os = "linux")) {
                     item = item.accelerator(rules::SHORTCUT);
                 }
                 menu.item(&item.build(app)?)

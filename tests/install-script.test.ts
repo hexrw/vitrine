@@ -606,11 +606,13 @@ fs.writeFileSync(app + '/Info.plist', '<string>app.vitrine.desktop</string>');
   program(join(bin, 'cargo'), 'exit 0');
   program(join(bin, 'rustc'), rust ? 'echo "rustc 1.94.0 (0123abcd 2026-03-05)"' : 'exit 1');
   program(join(bin, 'pkg-config'), 'exit 0');
+  program(join(bin, 'cc'), 'exit 0');
   program(join(bin, 'xcode-select'), 'exit 0');
   if (mac) program(join(bin, 'uname'), 'echo Darwin');
   const applications = join(base, 'Applications');
   return {
     ...m,
+    bin,
     desktop,
     applications,
     /** What the Tauri command was asked, one line per build. */
@@ -658,7 +660,7 @@ describe('install.sh --desktop', () => {
     expect(m.builds()).toEqual(['build --no-bundle']);
     expect(readFileSync(app, 'utf8')).toBe('app');
     const entry = join(m.home, '.local/share/applications/vitrine-desktop.desktop');
-    expect(readFileSync(entry, 'utf8')).toContain(`Exec="${app}" %u`);
+    expect(readFileSync(entry, 'utf8')).toContain(`Exec=${app} %u\n`);
     expect(readFileSync(entry, 'utf8')).toContain('MimeType=x-scheme-handler/vitrine;');
     const settings = join(m.home, '.config/app.vitrine.desktop/install.json');
     expect(JSON.parse(readFileSync(settings, 'utf8'))).toEqual({
@@ -702,6 +704,38 @@ describe('install.sh --desktop', () => {
     expect(m.builds()).toEqual([]);
     expect(linked(join(m.home, '.local/bin/vitrine'))).toBe(true);
     expect(m.asked()).toContain('--user restart vitrine.service');
+  }, 30_000);
+
+  test('the menu entry quotes the program only when its path needs it', async () => {
+    const m = desktopMachine('entry');
+    const folder = join(m.home, 'my programs');
+    const ran = await child(['/bin/sh', join(m.desktop, 'build')], {
+      cwd: m.home,
+      env: { HOME: m.home, PATH: `${m.bin}:/usr/bin:/bin`, VITRINE_BIN_DIR: folder, ...XDG },
+    });
+    expect(ran.code).toBe(0);
+    const entry = join(m.home, '.local/share/applications/vitrine-desktop.desktop');
+    expect(readFileSync(entry, 'utf8')).toContain(`Exec="${folder}/vitrine-desktop" %u\n`);
+  }, 30_000);
+
+  test('on Linux it names what else is missing: a C compiler, a Rust that is new enough', async () => {
+    const m = desktopMachine('no-compiler');
+    const check = () =>
+      child(['/bin/sh', join(m.desktop, 'build'), '--check'], {
+        cwd: m.home,
+        env: { HOME: m.home, PATH: `${m.bin}:/usr/bin:/bin`, CARGO_HOME: m.home, ...XDG },
+      });
+    expect((await check()).code).toBe(0);
+    program(join(m.bin, 'cc'), 'exit 127');
+    const bare = await check();
+    expect(bare.code).toBe(1);
+    expect(bare.out).toContain('A C compiler');
+    expect(bare.out).toContain('sudo apt install');
+    program(join(m.bin, 'rustc'), 'echo "rustc 1.75.0 (82e1608df 2023-12-21)"');
+    const old = await check();
+    expect(old.out).toContain('(this is 1.75.0): curl ');
+    program(join(m.bin, 'rustup'), 'exit 0');
+    expect((await check()).out).toContain('(this is 1.75.0): rustup update stable');
   }, 30_000);
 
   test('a dry run builds and writes nothing', async () => {

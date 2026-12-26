@@ -26,6 +26,11 @@ tauri-plugin-window-state = "=2.5.1"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication", "NSWorkspace"] }
 
+# GTK, which Tauri uses too: a window that comes up with the keyboard (take_keyboard in main.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+gdkx11 = "0.19"
+gtk = "0.19"
+
 [profile.release]
 opt-level = "s"
 lto = true
