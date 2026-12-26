@@ -34,13 +34,13 @@ A laptop used as a server, or a Mac mini that logs in by itself and that nobody 
 
 | Word | When | What an agent is told |
 |---|---|---|
-| `here` | Input in the last 2 minutes | Show no window, take no keyboard, make no sound, keep heavy work small |
-| `near` | Input in the last 15 minutes | Show no window and take no keyboard without saying so first; heavy work short |
-| `away` | Longer ago, or the lid is closed, or the screen is locked | Windows and heavy work disturb nobody, but nothing will be seen or answered |
+| `here` | Input in the last 2 minutes, the screen not locked | Show no window, take no keyboard, make no sound, keep heavy work small |
+| `near` | Input in the last 15 minutes, the lid not closed, the screen not locked | Show no window and take no keyboard without saying so first; heavy work short |
+| `away` | Longer ago; the lid closed with no input in the last 2 minutes; or the screen locked | Windows and heavy work disturb nobody, but nothing will be seen or answered |
 | `nobody` | A server | No screen, and nobody to ask at the machine |
 | `unknown` | Neither the last input nor the desktop's word could be read | Act as if they were here |
 
-A closed lid says `away` even while somebody works at an external display and keyboard with the lid shut.
+Input in the last 2 minutes wins over a closed lid, since a person may work at an outside screen and keyboard with the lid shut; a closed lid says `away` only once the last input is older than that or not known, and a locked screen says it at once.
 
 Input a program makes (an agent that types or clicks for a person, screen sharing) counts as input: macOS does not tell them apart here. The person using Vitrine from a paired phone does not.
 

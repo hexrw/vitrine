@@ -42,8 +42,8 @@ export const PRESENCE: CommandSpec[] = [
     details: [
       'Ask before anything that shows a window, takes the keyboard or the focus, plays a sound or ' +
         'loads the machine for long. The words: here (input in the last 2 minutes), near (in the ' +
-        'last 15), away (longer ago, the lid closed or the screen locked), nobody (a server) and ' +
-        'unknown (act as if they were here).',
+        'last 15), away (longer ago, the screen locked, or the lid closed with no input in the last ' +
+        '2 minutes), nobody (a server) and unknown (act as if they were here).',
       'Read when asked, never recorded. What this computer is can be set in Settings, Sessions, ' +
         'This computer. Exit 0 whatever the answer.',
     ],

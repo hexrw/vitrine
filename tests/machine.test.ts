@@ -112,10 +112,21 @@ describe('the one word', () => {
     expect(word({ idleSeconds: NEAR_SECONDS + 1 })).toBe('away');
   });
 
-  test('the lid closed or the screen locked: away, whatever was typed before', () => {
-    expect(word({ lid: 'closed', idleSeconds: 3 })).toBe('away');
-    expect(word({ locked: true, idleSeconds: 3 })).toBe('away');
+  test('the screen locked: away at once, whatever was typed before', () => {
+    expect(word({ locked: true, idleSeconds: 1 })).toBe('away');
     expect(word({ locked: true, idleSeconds: null })).toBe('away');
+    expect(word({ locked: true, lid: 'closed', idleSeconds: 1 })).toBe('away');
+  });
+
+  test('the lid closed: here while somebody types at an outside keyboard, else away', () => {
+    expect(word({ lid: 'closed', idleSeconds: 10 })).toBe('here');
+    expect(word({ lid: 'closed', idleSeconds: HERE_SECONDS })).toBe('here');
+    expect(word({ lid: 'closed', idleSeconds: HERE_SECONDS + 1 })).toBe('away');
+    expect(word({ lid: 'closed', idleSeconds: 5 * 60 })).toBe('away');
+    expect(word({ lid: 'open', idleSeconds: 5 * 60 })).toBe('near');
+    // No time known, whatever the desktop says of itself.
+    expect(word({ lid: 'closed', idleSeconds: null, idleHint: null })).toBe('away');
+    expect(word({ lid: 'closed', idleSeconds: null, idleHint: false })).toBe('away');
   });
 
   test('a lid or a lock that is not known changes nothing', () => {

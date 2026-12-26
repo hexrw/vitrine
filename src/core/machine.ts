@@ -70,19 +70,20 @@ export function detectComputer(r: MachineReads): { kind: MachineKind; why: Machi
 
 /**
  * Whether the person is at this computer, in one word: nobody at a server; away with the screen
- * locked or the lid closed, whatever was typed before; else by the last input. Unknown when
- * neither the last input nor the desktop's own word could be read.
+ * locked, whatever was typed before; else by the last input. Input this recent is a person at work
+ * with the lid closed too, at an outside screen and keyboard; a closed lid says away only once the
+ * last input is older than that, or not known. Unknown when neither the last input nor the
+ * desktop's own word could be read.
  */
 export function presenceWord(
   kind: MachineKind,
   r: Pick<MachineReads, 'idleSeconds' | 'idleHint' | 'lid' | 'locked'>,
 ): PresenceWord {
   if (kind === 'server') return 'nobody';
-  if (r.locked === true || r.lid === 'closed') return 'away';
-  if (r.idleSeconds !== null) {
-    if (r.idleSeconds <= HERE_SECONDS) return 'here';
-    return r.idleSeconds <= NEAR_SECONDS ? 'near' : 'away';
-  }
+  if (r.locked === true) return 'away';
+  if (r.idleSeconds !== null && r.idleSeconds <= HERE_SECONDS) return 'here';
+  if (r.lid === 'closed') return 'away';
+  if (r.idleSeconds !== null) return r.idleSeconds <= NEAR_SECONDS ? 'near' : 'away';
   if (r.idleHint === null) return 'unknown';
   return r.idleHint ? 'away' : 'here';
 }

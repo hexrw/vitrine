@@ -449,7 +449,7 @@ A mailbox the owner adds to the vault is read by sessions with `vitrine mail`, w
 
 ### Presence
 
-`vitrine presence` says whether you are at this computer now: here (input in the last 2 minutes), near (in the last 15), away (longer ago, the lid closed or the screen locked), nobody (a server) or unknown, with what this computer is, the lid, the screen and the power, and what that means for an agent. The installed instructions ask every session to run it before it shows a window, takes the keyboard, plays a sound or loads the machine for long; nothing enforces it. Vitrine decides by itself whether the computer is your own or a server; This computer (Settings, Sessions) says it by hand. It is read when asked and never recorded ([docs/machine.md](docs/machine.md)).
+`vitrine presence` says whether you are at this computer now: here (input in the last 2 minutes), near (in the last 15), away (longer ago, the screen locked, or the lid closed with no input in the last 2 minutes), nobody (a server) or unknown, with what this computer is, the lid, the screen and the power, and what that means for an agent. The installed instructions ask every session to run it before it shows a window, takes the keyboard, plays a sound or loads the machine for long; nothing enforces it. Vitrine decides by itself whether the computer is your own or a server; This computer (Settings, Sessions) says it by hand. It is read when asked and never recorded ([docs/machine.md](docs/machine.md)).
 
 ## The Inbox
 
