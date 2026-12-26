@@ -107,6 +107,8 @@ writeFileSync(
   `#!/bin/sh\necho "$@" > '${join(root, 'caffeinate-args')}'\nwhile kill -0 "$3" 2>/dev/null; do sleep 1; done\n`,
   { mode: 0o755 },
 );
+// ...and an ioreg that says nothing: no page here reads the real machine's idle time (docs/machine.md).
+writeFileSync(join(root, 'fake-ioreg'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 writeFileSync(join(root, 'fake-pmset'), `#!/bin/sh\necho "Now drawing from 'AC Power'"\n`, {
   mode: 0o755,
 });
@@ -137,6 +139,7 @@ Object.assign(process.env, {
   VITRINE_TAILSCALE_BIN: join(root, 'fake-tailscale'),
   VITRINE_AWAKE_BIN: join(root, 'fake-caffeinate'),
   VITRINE_PMSET_BIN: join(root, 'fake-pmset'),
+  VITRINE_IOREG_BIN: join(root, 'fake-ioreg'),
   VITRINE_SIPS_BIN: join(root, 'fake-sips'),
   // Where a session that runs elsewhere runs: the process table a spec writes to ps-table, else
   // none (only "Running elsewhere" is known), never this machine's own.

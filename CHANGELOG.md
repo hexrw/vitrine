@@ -2,6 +2,10 @@
 
 What changed in Vitrine, for the person who installs or updates it. How to update: [Update](README.md#update). Which version you have: `vitrine --version`.
 
+## Unreleased
+
+- Agents can ask whether you are at the computer before they show a window, take the keyboard or load the machine: `vitrine presence`. **This computer** in Settings, Sessions, says whether it is your own or a server; by default Vitrine decides by itself and shows what it found. It is read when asked and never recorded. The next install adds one line about it to Vitrine's block in your CLAUDE.md.
+
 ## 0.3.0
 
 26 December 2026. The first version meant for other people to install.

@@ -127,6 +127,24 @@ export const KEEP_MAC_AWAKE = {
   reading: 'Reading what it does now…',
 } as const;
 
+/** This computer's line on the Settings page: what was detected, and whether you are at it. */
+export const THIS_COMPUTER = {
+  detected: { own: 'Detected: your own computer.', server: 'Detected: a server.' },
+  /** It could not be told, so it counts as your own. */
+  undetected: 'Not detected, so it counts as your own computer.',
+  here: 'You are here',
+  near: 'You were here a moment ago',
+  away: 'You are away',
+  nobody: 'Nobody sits at it.',
+  unknown: 'Whether you are here cannot be read.',
+  lastInput: (ago: string) => `last input ${ago}`,
+  lidClosed: 'the lid is closed',
+  locked: 'the screen is locked',
+  /** The line while it is not read yet, and when it cannot be. */
+  reading: 'Reading what this computer is…',
+  failed: 'What this computer is could not be read.',
+} as const;
+
 export const TERMINAL_SAMPLE = {
   prompt: '~/shop',
   command: 'bun test cart',

@@ -11,6 +11,7 @@ import { SDK_OFF } from '../../src/shared/start-options.ts';
 import type {
   HostedSessionResponse,
   KeepAwakeResponse,
+  MachineResponse,
   ProjectsResponse,
   SettingsResponse,
 } from '../../src/shared/types.ts';
@@ -787,4 +788,44 @@ test('keep this Mac awake: its two rows in Sessions and the line under them, wit
   await resetAll(page.request);
   await expect(line).toHaveText('Off: Vitrine does not keep the Mac awake.');
   expect(await read()).toMatchObject({ holding: false, why: 'off', pid: null });
+});
+
+test('This computer says what was detected under it, and a server is nobody’s', async ({
+  page,
+}) => {
+  await resetAll(page.request);
+  // The route itself, on whatever machine the tests run: answered, by the setting.
+  const read = async () =>
+    ((await (await page.request.get('/api/machine')).json()) as MachineResponse).machine;
+  expect(await read()).toMatchObject({ choice: 'auto' });
+  // The page's words, on a laptop somebody uses now: the setting's answer is the server's own.
+  await page.route('**/api/machine', async (route) => {
+    const machine = await read();
+    const laptop = { detected: 'own', why: 'battery', lid: 'open', locked: false, idleSeconds: 12 };
+    const word = machine.choice === 'server' ? 'nobody' : 'here';
+    await route.fulfill({ json: { machine: { ...machine, ...laptop, word } } });
+  });
+  await page.goto('/settings?group=sessions');
+  const main = page.getByRole('main');
+  const chooser = main.getByRole('combobox', { name: 'This computer', exact: true });
+  await chooser.scrollIntoViewIfNeeded();
+  await expect(chooser).toHaveText('Decide by itself');
+  const line = main.locator('[data-machine-state]');
+  await expect(line).toHaveText('Detected: your own computer. You are here, last input 12 s ago.');
+  await chooser.click();
+  await expect(page.getByRole('option')).toHaveText([
+    'Decide by itself',
+    'My own computer',
+    'A server',
+  ]);
+  await page.getByRole('option', { name: 'A server', exact: true }).click();
+  await expect(line).toHaveText('Detected: your own computer. Nobody sits at it.');
+  expect(await read()).toMatchObject({ choice: 'server', kind: 'server', word: 'nobody' });
+  // On a phone's width the line wraps inside the page.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await line.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await resetAll(page.request);
 });

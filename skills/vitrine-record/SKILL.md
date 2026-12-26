@@ -19,6 +19,8 @@ A Vitrine recording is evidence for the user to watch on the board. It is not th
 
 ## Record the QA run itself
 
+`vitrine record` opens no window, unless `--headed` asks for one. Before that, or a browser of your own or a recording of the screen itself, run `vitrine presence`: when it says `here` or `near`, stay headless, or tell the person first.
+
 The script that checks the flow is the recording script. Write it once, run it with `--dry-run` while getting it right, then run the same command without `--dry-run` to publish.
 
 ```bash
