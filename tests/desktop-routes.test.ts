@@ -31,7 +31,9 @@ afterAll(() => {
 const ask = async (socket: string, headers: Record<string, string> = {}) => {
   const app = new Hono();
   desktopRoutes(app, db, { socket });
-  const res = await app.request('/api/desktop/status', { headers });
+  // As the server gives it: a caller on this computer (peerOf in src/server/gate.ts).
+  const env = { requestIP: () => ({ address: '127.0.0.1' }) };
+  const res = await app.request('/api/desktop/status', { headers }, env);
   expect(res.status).toBe(200);
   return (await res.json()) as DesktopStatusResponse;
 };
