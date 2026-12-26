@@ -7,7 +7,7 @@ import type { ChatAnswer, ChatAnswerResponse } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useCanGoBack, useRouter } from '@tanstack/react-router';
 import { ArrowLeft, CircleCheck } from 'lucide-react';
-import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
 import { boardQuery } from '@/api/queries';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
@@ -101,7 +101,7 @@ function OpenLink({ ask, ref }: { ask: Ask; ref: Ref<HTMLAnchorElement> }) {
 }
 
 /** Which session asks, and since when. */
-function Who({ ask, now }: { ask: Ask; now: number }) {
+function Who({ ask, now, id }: { ask: Ask; now: number; id: string }) {
   const title = todoSessionTitle(ask.session);
   const name = [title.ticket, title.name].filter(Boolean).join(' ');
   return (
@@ -112,7 +112,7 @@ function Who({ ask, now }: { ask: Ask; now: number }) {
           {PANEL.since(waitedFor(ask.since, now))}
         </span>
       </p>
-      <h2 className="truncate font-medium text-[0.9375rem]" title={name}>
+      <h2 id={id} className="truncate font-medium text-[0.9375rem]" title={name}>
         {name}
       </h2>
     </div>
@@ -152,7 +152,8 @@ export function PanelPage(): ReactNode {
   const more = queue.length > 1;
 
   const region = useRef<HTMLDivElement>(null);
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLElement>(null);
+  const who = useId();
   const open = useRef<HTMLAnchorElement>(null);
   // Each item takes the focus as it comes, on what holds its card and not on a button of it: the
   // last key of a person typing in another program presses nothing.
@@ -180,11 +181,11 @@ export function PanelPage(): ReactNode {
       )
         return false;
       if (!more) return false;
-      next();
+      return next();
     },
     'panel.open': () => {
       if (!open.current) return false;
-      open.current.click();
+      return open.current.click();
     },
   });
   useEffect(() => {
@@ -237,10 +238,11 @@ export function PanelPage(): ReactNode {
         </p>
         {ask ? (
           <>
-            <Who ask={ask} now={now} />
-            <div
+            <Who ask={ask} now={now} id={who} />
+            <section
               ref={box}
               tabIndex={-1}
+              aria-labelledby={who}
               data-panel-card=""
               // The page's own part scrolls, and a plan leaves room for its buttons.
               className="min-w-0 rounded-xl outline-none **:data-request-card:max-h-none **:data-plan-text:max-h-[34dvh]"
@@ -261,7 +263,7 @@ export function PanelPage(): ReactNode {
                   />
                 )}
               </SessionTab.Provider>
-            </div>
+            </section>
           </>
         ) : loaded ? (
           <Nothing />
