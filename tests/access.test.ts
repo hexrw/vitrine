@@ -37,7 +37,7 @@ import {
 import { NO_MAILBOX } from '../src/server/mail-agent-routes.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import type { AccessHit } from '../src/shared/types.ts';
-import { makeCli, type Run } from './run-cli.ts';
+import { forRuns, makeCli, type Run } from './run-cli.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-access-'));
 process.env.VITRINE_HOME = join(ROOT, 'data');
@@ -633,28 +633,32 @@ describe('mailboxes', () => {
     expect((await access(['jira'])).code).toBe(0);
   });
 
-  test('the asks of mail find them; a code ask finds the 2FA entries too, saying which is which', async () => {
-    for (const ask of [
-      'the sign-in link',
-      'the reset link',
-      'the confirmation mail',
-      'password reset for staging',
-      'e-mail code for billing',
-    ]) {
-      const run = await access([ask]);
-      expect(run.out).toContain('Shop inbox  [mailbox]');
-      expect(run.out).toContain('vitrine mail link --from <site>');
-      expect(run.out).not.toContain('[vault entry]');
-    }
-    const code = await access(['the verification code']);
-    expect(code.out).toContain('[mailbox]');
-    expect(code.out).toContain('staging admin  [vault entry]');
-    expect(code.out).toContain('Billing  [vault entry]');
-    expect(code.out).toContain(ACCESS_WHICH_CODE);
-    const login = await access(['staging admin login']);
-    expect(login.out).not.toContain('[mailbox]');
-    expect(login.out).not.toContain(ACCESS_WHICH_CODE);
-  });
+  test(
+    'the asks of mail find them; a code ask finds the 2FA entries too, saying which is which',
+    async () => {
+      for (const ask of [
+        'the sign-in link',
+        'the reset link',
+        'the confirmation mail',
+        'password reset for staging',
+        'e-mail code for billing',
+      ]) {
+        const run = await access([ask]);
+        expect(run.out).toContain('Shop inbox  [mailbox]');
+        expect(run.out).toContain('vitrine mail link --from <site>');
+        expect(run.out).not.toContain('[vault entry]');
+      }
+      const code = await access(['the verification code']);
+      expect(code.out).toContain('[mailbox]');
+      expect(code.out).toContain('staging admin  [vault entry]');
+      expect(code.out).toContain('Billing  [vault entry]');
+      expect(code.out).toContain(ACCESS_WHICH_CODE);
+      const login = await access(['staging admin login']);
+      expect(login.out).not.toContain('[mailbox]');
+      expect(login.out).not.toContain(ACCESS_WHICH_CODE);
+    },
+    forRuns(3),
+  );
 
   test("a shell reaches Global's mailbox alone, its commands without --box", async () => {
     const run = await access(['e-mail code'], { shell: true });
