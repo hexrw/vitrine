@@ -144,7 +144,9 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     await expect(chat.locator('[data-send-now]')).toHaveCount(0);
     await box.press('Enter');
     const now = chat.locator('[data-send-now]');
-    await expect(now).toBeDisabled();
+    // Nothing written: Interrupt stands in Send's place, and Send now has nothing to send.
+    await expect(chat.locator('[data-chat-interrupt]')).toBeVisible();
+    await expect(now).toHaveCount(0);
     await box.fill('this one waits');
     await box.press('Enter');
     await expect(chat.locator('[data-chat-queue], [data-chat-queued-count]').first()).toBeVisible();

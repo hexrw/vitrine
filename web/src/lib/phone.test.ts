@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ModeContext } from './modes';
 import {
   BAR_ENTRIES,
+  barePage,
   barHidden,
   barPlace,
   isPhoneLandscape,
@@ -160,6 +161,18 @@ describe('the shell', () => {
       bar: false,
       inset: 'min-w-0 bg-transparent',
     });
+  });
+  test('around the needs-you panel: nothing, on a phone too', () => {
+    for (const phone of [false, true]) {
+      expect(shellParts(phone, true)).toEqual({
+        sidebar: false,
+        toggle: false,
+        bar: false,
+        inset: 'min-w-0 bg-transparent',
+      });
+    }
+    expect(['/panel', '/panel/'].every(barePage)).toBe(true);
+    expect(['/', '/todo', '/panels', '/s/panel', '/sessions/panel'].some(barePage)).toBe(false);
   });
   test('on a phone: no column and no toggle, the bar, the page clear of it', () => {
     const phone = shellParts(true);

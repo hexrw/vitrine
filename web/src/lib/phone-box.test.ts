@@ -3,6 +3,7 @@ import { BOX, CHAT, PREPARED, SAVED } from './glossary-chat';
 import { MASTER_TEXT } from './glossary-master';
 import { LIFECYCLE } from './glossary-terminal';
 import {
+  deskPlusEntries,
   PHONE_PLACEHOLDER_MAX,
   phonePlaceholder,
   phoneStateLine,
@@ -140,5 +141,29 @@ describe('plusEntries', () => {
       pick: MASTER_TEXT.pick,
     });
     expect(entries.map((e) => [e.id, e.label])).toEqual([['pick', MASTER_TEXT.pick]]);
+  });
+});
+
+describe('deskPlusEntries', () => {
+  test('Attach, Saved prompts and Set aside with their keys, and the prepared ones when there are', () => {
+    const entries = deskPlusEntries(sessionBox('h1'), { empty: false, prepared: 2 });
+    expect(entries.map((e) => e.id)).toEqual(['attach', 'saved', 'setAside', 'prepared']);
+    expect(entries.map((e) => e.shortcut)).toEqual([
+      undefined,
+      'terminals.savedPrompts',
+      'terminals.setAside',
+      undefined,
+    ]);
+    const empty = deskPlusEntries(sessionBox('h1'), { empty: true, prepared: 0 });
+    expect(empty.find((e) => e.id === 'setAside')?.disabled).toBeTruthy();
+  });
+
+  test('where images go as images, Attach a file takes them too and says so', () => {
+    const [attach, ...rest] = deskPlusEntries(
+      { ...sessionBox('h1'), images: true },
+      { empty: true, prepared: 0 },
+    );
+    expect(attach?.note).toContain('Images up to');
+    expect(rest.some((e) => e.id === 'attachImage')).toBe(false);
   });
 });

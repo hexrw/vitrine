@@ -49,10 +49,11 @@ export function useSwitcherList(): ComponentType<{ onDone: () => void }> | null 
 /**
  * Opens the switcher on ⌘O or Ctrl+O from anywhere: its own listener, since the app-wide one
  * leaves the ⌘ and Ctrl keys to the browser (KEYMAP's `switcher` is listed). Ctrl+O in the
- * terminal stays Claude Code's.
+ * terminal stays Claude Code's. Not `on` a page without the header the switcher is in.
  */
-export function useSwitcherKey(): void {
+export function useSwitcherKey(on = true): void {
   useEffect(() => {
+    if (!on) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.shiftKey || event.isComposing) return;
       if (event.key.toLowerCase() !== 'o') return;
@@ -66,5 +67,5 @@ export function useSwitcherKey(): void {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [on]);
 }

@@ -1,4 +1,4 @@
-import type { SessionCard, TodoDialog, TodoImprovements, TodoItem, TodoView } from '@shared/types';
+import type { SessionCard, TodoImprovements, TodoItem, TodoView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
@@ -9,6 +9,7 @@ import {
   CircleCheck,
   Lightbulb,
   ListChecks,
+  MessageCircleQuestion,
   MessageSquareReply,
   RotateCcw,
   X,
@@ -42,12 +43,14 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WaitingAnswers } from '@/features/answers/waiting-answers';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { useWaiting } from '@/features/panel/use-waiting';
 import { Chips } from '@/features/session/insights/parts';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { answersOnTheirWay, waitingBySession } from '@/lib/answers';
 import { ago } from '@/lib/format';
 import { TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
+import { PANEL } from '@/lib/glossary-panel';
 import { REMINDERS } from '@/lib/glossary-reminders';
 import {
   ANSWER,
@@ -63,6 +66,7 @@ import {
 } from '@/lib/glossary-todo';
 import { displayTitle } from '@/lib/names';
 import { checkStateWords } from '@/lib/owners-word';
+import { type Ask, asksNow } from '@/lib/panel';
 import {
   CLOSED_STEP,
   defaultGroup,
@@ -276,16 +280,16 @@ function AnswersLeftBehind({ items }: { items: readonly TodoItem[] }) {
 /**
  * Claude Code's own dialogs that sessions wait on now: a question dialog with its answer box
  * (answered in the session's terminal after a check of its screen), a permission prompt or
- * anything else with a way to the session.
+ * anything else with a way to the session. The needs-you panel shows the same ones, one at a time.
  */
-function NativeDialogs({ dialogs }: { dialogs: readonly TodoDialog[] }) {
+function NativeDialogs({ asks }: { asks: readonly Ask[] }) {
   return (
     <section aria-label={ANSWER.dialogs} className="grid gap-2">
       <h2 className="text-muted-foreground type-section">
-        {ANSWER.dialogs} <span className="font-normal tabular-nums">{dialogs.length}</span>
+        {ANSWER.dialogs} <span className="font-normal tabular-nums">{asks.length}</span>
       </h2>
       <ul className="card divide-y overflow-hidden">
-        {dialogs.map((d) => (
+        {asks.map(({ dialog: d }) => (
           <li
             key={d.session.id}
             data-native-dialog={d.session.id}
@@ -509,6 +513,9 @@ export function TodoPage() {
       ...boardQuery,
       select: (board) => sessionsToCheck(board.sessions),
     }).data ?? [];
+  // What the needs-you panel counts too (lib/panel.ts).
+  const waiting = useWaiting(view === 'open');
+  const asks = view === 'open' && data ? asksNow(waiting.from) : [];
   const showChecks = view === 'open' && filter === 'all' && toCheck.length > 0;
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 
@@ -576,6 +583,14 @@ export function TodoPage() {
       actions={
         // On a phone the two show their icons only, so the header fits 390 px beside Close older.
         <div className="flex items-center gap-1.5">
+          {view === 'open' && (
+            <Button size="sm" variant="outline" className="phone:hidden" asChild>
+              <Link to="/panel">
+                <MessageCircleQuestion aria-hidden="true" className="sm:hidden" />
+                <span className="max-sm:sr-only">{PANEL.from}</span>
+              </Link>
+            </Button>
+          )}
           <Button size="sm" variant="outline" asChild>
             <Link to="/calendar">
               <CalendarDays aria-hidden="true" className="sm:hidden" />
@@ -632,9 +647,9 @@ export function TodoPage() {
       </div>
 
       {/* First: each of these sessions stands still until its dialog is answered. */}
-      {view === 'open' && (data?.dialogs?.length ?? 0) > 0 && (
+      {asks.length > 0 && (
         <div className="mt-4">
-          <NativeDialogs dialogs={data?.dialogs ?? []} />
+          <NativeDialogs asks={asks} />
         </div>
       )}
 

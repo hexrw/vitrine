@@ -36,6 +36,7 @@ import {
   type LucideIcon,
   Mail,
   MessageCircle,
+  MessageCircleQuestion,
   Mic,
   Monitor,
   Moon,
@@ -112,6 +113,7 @@ import {
 } from '@/lib/glossary';
 import { PAGE_ACTION } from '@/lib/glossary-menus';
 import { MODE } from '@/lib/glossary-mode';
+import { PANEL } from '@/lib/glossary-panel';
 import {
   AGENDA_PAGE,
   CALENDAR_PAGE,
@@ -822,6 +824,18 @@ export default function CommandPalette({
       hint: hintOf('goTodo'),
       run: then(() => void navigate({ to: '/todo' })),
     },
+    // A phone has To do for it.
+    ...(modes.phone
+      ? []
+      : [
+          {
+            id: 'panel',
+            label: PANEL.title,
+            words: 'waiting asking permission question plan allow answer one by one queue',
+            icon: MessageCircleQuestion,
+            run: then(() => void navigate({ to: '/panel' })),
+          },
+        ]),
     {
       id: 'skills',
       label: SKILLS_PAGE,

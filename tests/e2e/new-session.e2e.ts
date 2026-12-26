@@ -303,6 +303,19 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
       .poll(() => readFileSync(join(tree, 'claude.args'), 'utf8').split('\n'), { timeout: 15_000 })
       .toContain(secondPrompt);
 
+    // Its chat shows the prompt it was started with, though Claude Code has written no transcript
+    // yet; after a reload too.
+    const views = page.getByRole('radiogroup', { name: 'Chat or terminal' });
+    await views.getByRole('radio', { name: 'Chat' }).click();
+    const first = page.locator('[data-chat-view] [data-chat-sent]');
+    await expect(first).toContainText(secondPrompt);
+    await expect(first).toHaveAttribute('data-chat-sent', /^(starting|sent)$/);
+    await expect(page.locator('[data-chat-empty]')).toHaveCount(0);
+    await page.reload();
+    await expect(first).toContainText(secondPrompt);
+    await expect(page.locator('[data-chat-empty]')).toHaveCount(0);
+    await views.getByRole('radio', { name: 'Terminal' }).click();
+
     // New session here, from a shop row's menu: shop, its folder; a known ticket names it.
     const shopRow = group('shop').locator('li').filter({ hasText: 'Coupon fix' });
     await shopRow.hover();

@@ -1446,6 +1446,15 @@
 .prose-report.chat-prose > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6, dl) {
   max-width: 74ch;
 }
+/*
+ * The person's bubbles and a call's line end where the prose does, in the prose's own size (a ch is
+ * of the font it stands in); --chat-in: how far in from the column's edge the line starts.
+ */
+.chat-measure {
+  max-width: calc(74ch - var(--chat-in, 0px));
+  font-size: 15px;
+  line-height: 1.6;
+}
 
 /*
  * A block of code (components/code-block.tsx): a line naming it with its Copy button, then the
@@ -1531,6 +1540,8 @@
   opacity: 0;
   transition: opacity var(--duration-press) var(--ease-out-soft);
 }
+/* Beside a call's line, not in a block: always there. */
+[data-copy-beside] .code-copy,
 .code-copy:focus-visible,
 .code-copy[data-copied] {
   opacity: 1;
@@ -1587,8 +1598,8 @@
   --diff-expand-lineNumber--: var(--muted);
   --diff-expand-lineNumber-color--: var(--muted-foreground);
   --diff-empty-content--: var(--muted);
-  --diff-hunk-content--: var(--tint);
-  --diff-hunk-lineNumber--: var(--tint);
+  --diff-hunk-content--: var(--muted);
+  --diff-hunk-lineNumber--: var(--muted);
   --diff-hunk-content-color--: var(--muted-foreground);
 }
 

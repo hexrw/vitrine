@@ -189,10 +189,18 @@ export interface ShellParts {
 const INSET = 'min-w-0 bg-transparent';
 
 /**
- * The shell's parts: at a desk the column, its toggle and the page beside it, as before; on a
- * phone no column and no toggle, the bar at the bottom, and the page kept clear of it.
+ * A page shown without the column, the bars and the app-wide keys that lead to other pages: the
+ * needs-you panel, which a small window of its own shows.
  */
-export function shellParts(phone: boolean): ShellParts {
+export const barePage = (pathname: string): boolean => /^\/panel\/?$/.test(pathname);
+
+/**
+ * The shell's parts: at a desk the column, its toggle and the page beside it, as before; on a
+ * phone no column and no toggle, the bar at the bottom, and the page kept clear of it. None of them
+ * around a `bare` page.
+ */
+export function shellParts(phone: boolean, bare = false): ShellParts {
+  if (bare) return { sidebar: false, toggle: false, bar: false, inset: INSET };
   if (!phone) return { sidebar: true, toggle: true, bar: false, inset: INSET };
   return { sidebar: false, toggle: false, bar: true, inset: `${INSET} pb-(--phone-bar)` };
 }
