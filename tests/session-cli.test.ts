@@ -619,7 +619,7 @@ describe('vitrine session', () => {
     const binary = join(root, 'dist', 'vitrine');
     // An installed binary that answers its protocol, and, when given, the Bun it was built with.
     const doctor = async (protocol: number, bun?: string) => {
-      const version = bun ? `vitrine 0.2.0, built with Bun ${bun}` : protocol;
+      const version = bun ? `vitrine 0.3.0, built with Bun ${bun}` : protocol;
       writeFileSync(
         binary,
         `#!/bin/sh\nif [ "$1" = --version ]; then echo "${version}"; else echo ${protocol}; fi\n`,

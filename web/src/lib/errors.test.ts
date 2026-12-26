@@ -20,7 +20,7 @@ const ctx = (over: Partial<ErrorContext> = {}): ErrorContext => ({
   route: '/s/$id',
   params: { id: 'abc123' },
   at: AT,
-  build: { version: '0.2.0', commit: '1a2b3c4' },
+  build: { version: '0.3.0', commit: '1a2b3c4' },
   userAgent: CHROME,
   ...over,
 });
@@ -185,7 +185,7 @@ describe('the details', () => {
       ['Request', 'PATCH /api/settings → 500, the server said: internal error'],
       ['Server error id', '3f9a1c2b'],
       ['When', '2026-12-11 13:03:22 UTC'],
-      ['App', 'Vitrine 0.2.0, build 1a2b3c4'],
+      ['App', 'Vitrine 0.3.0, build 1a2b3c4'],
       ['Browser', 'Chrome 143 on macOS'],
     ]);
   });
@@ -216,11 +216,11 @@ describe('the details', () => {
       ctx({
         surface: 'part',
         name: 'The Activity panel',
-        build: { version: '0.2.0', commit: null },
+        build: { version: '0.3.0', commit: null },
       }),
     );
     expect(view.details.where).toBe('/s/abc123 (route /s/$id; id abc123) in the Activity panel');
-    expect(view.details.app).toBe('Vitrine 0.2.0');
+    expect(view.details.app).toBe('Vitrine 0.3.0');
   });
 });
 
@@ -235,7 +235,7 @@ describe('Copy details', () => {
         "Error: TypeError: Cannot read properties of undefined (reading 'title')",
         'Where: /s/abc123 (route /s/$id; id abc123)',
         'When: 2026-12-11 13:03:22 UTC',
-        'App: Vitrine 0.2.0, build 1a2b3c4',
+        'App: Vitrine 0.3.0, build 1a2b3c4',
         'Browser: Chrome 143 on macOS',
         '',
         'Stack trace:',

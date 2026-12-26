@@ -3,7 +3,7 @@ title: Install, update or remove Vitrine
 summary: Install Vitrine on your own computer, bring it up to date, or take it off again and choose what happens to your data.
 section: Start here
 order: 110
-keywords: [install vitrine, set up vitrine, update vitrine, upgrade, new version, get the latest, which version, uninstall vitrine, remove vitrine, delete vitrine, take off]
+keywords: [install vitrine, set up vitrine, update vitrine, upgrade, new version, get the latest, which version, changelog, release notes, what changed, uninstall vitrine, remove vitrine, delete vitrine, take off]
 ---
 
 Vitrine is installed from its folder, a clone of its repository. It is for a Mac or a Linux machine that you alone use: its page has no password, and another user account on the same computer can read what your sessions did. Read [Read this before you install](https://github.com/hexrw/vitrine#read-this-before-you-install) first.
@@ -32,7 +32,7 @@ By hand, in Vitrine's folder: `git pull && ./install.sh`. Run both together: the
 
 An open page may say "Vitrine’s server is not answering" for a moment, then goes on. Sessions in Vitrine's terminals keep running, unless the list names a restart of the session daemon. Then they go to sleep, and each one resumes when you open it.
 
-`vitrine --version` prints the version you have and, in brackets, the commit it was built from. An earlier one still opens your data after you go back to it, without what the newer one added, and `vitrine doctor` warns about it.
+`vitrine --version` prints the version you have and, in brackets, the commit it was built from. What each version changed, and what you may notice after an update: [the changelog](https://github.com/hexrw/vitrine/blob/main/CHANGELOG.md). An earlier version still opens your data after you go back to it, without what the newer one added, and `vitrine doctor` warns about it.
 
 ## Remove
 

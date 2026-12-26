@@ -1,0 +1,98 @@
+# Changelog
+
+What changed in Vitrine, for the person who installs or updates it. How to update: [Update](README.md#update). Which version you have: `vitrine --version`.
+
+## 0.3.0
+
+26 December 2026. The first version meant for other people to install.
+
+### Sessions and the chat
+
+- **Branch** copies a session's conversation, whole or up to a message you pick, into a session of its own. The original stays as it was. Its branches fold under it in the list.
+- **Rewind to here**, in the menu of one of your prompts, takes the session back to just before that prompt. The conversation as it was is kept beside it. Files are not put back.
+- **Ask** puts a question to a session without waking it. A copy of its conversation answers; it can read and change nothing, and has a spending cap.
+- The chat says who sent a prompt when another session did, and the Inbox tells you when a session writes to one it did not start.
+- Tell a session to go to sleep or to archive itself, and it happens once its turn has ended. Until then its row says so, with **Cancel**.
+- A wake-up can go on in a branch, so a large session does not grow longer with its own checks.
+- **Speak** beside the message box turns speech into text there. Nothing is sent by itself.
+- Permission prompts, questions and plans are cards you can answer by key: ⌘Enter (Ctrl+Enter off a Mac) presses a card's main button.
+- Four or more finished steps in a row fold into one line that opens in place. A new session's first prompt shows at once. The Overview tells the session's story day by day.
+- A session can run without a terminal, through Claude Code's Agent SDK, and move to a terminal and back. Off until you turn on **Sessions through the Agent SDK** in Settings.
+- The tabs of one browser share their live connections. Before, a few tabs open on chats could leave every further page waiting.
+
+### To do, Inbox and the pages
+
+- To do lists what Claude Code asks first, then the other items under the title of their session.
+- **Answer one by one** on To do opens a panel with one waiting session at a time, the longest wait first.
+- The Sessions page opens on what waits on you and what works now. "Needs you" means the same and counts the same on every page.
+- **Guide**, at the foot of the sidebar, holds the user guide with a search.
+- The Inbox puts a day's housekeeping of one kind in one row. **Mark all read** marks only what the filters list.
+- Settings shows one group at a time, and Usage starts with what was spent.
+- The dark theme has stronger contrast for chart axes, key hints and the edges of fields.
+
+### Phone and other devices
+
+- Remote access is off until you turn it on. It goes through Tailscale, inside your own private network, and each device is paired with a code that works once, for 5 minutes.
+- A paired device works on your sessions as you do at the Mac: chat, terminal, permission prompts, new sessions, To do and the Inbox. It cannot open the vault, the Data page or a backup, pair or revoke a device, or change the settings marked **only on the Mac**.
+- A pairing ends after 90 days, or after 30 days without use. Settings lists what each device changed and opened, with **Revoke**.
+- What you have read, the text you have not sent and your prepared prompts follow you from one device to another.
+- On a phone, what Claude asks rises as a sheet over the chat with its buttons in view. To do, Everything, the Inbox and the Guide have a phone layout.
+- A paired computer starts in the simple view and can turn on **Advanced mode** for its own browser.
+- The iPhone app is a window onto your Mac's Vitrine. It is in no store: you build it with Xcode and put it on the phone by cable ([docs/ios.md](docs/ios.md)).
+
+### Safety
+
+- A Claude Code session cannot act as you through Vitrine's page. A request that changes something is refused when it comes from a session, and so is opening a terminal. The commands refuse the same way what only you decide: the settings that hold sessions back, your logins, an answer in your name.
+- That is a door closed for agents led astray by something they read. It is no wall against a hostile program that runs as you. The full list of what it does not stop: [What a session is refused](docs/sessions.md#what-a-session-is-refused).
+- A session cannot read your conversations with the helper and the master through the page or `vitrine sql`.
+- What one session does to another by command (a prompt, stop, archive, rename, wake) is recorded and shown to you.
+- Another user account on the same computer changes nothing and gets no terminal, vault, mailbox, SQL page or backup.
+- The data folder is readable by your account alone. If you named another folder with `VITRINE_HOME`, it keeps its rights, and `vitrine doctor` says when other accounts can open it.
+- A picture from another site in a session's text shows as its words and a link, so reading it asks that site for nothing.
+- Showing a session's changes runs no program that its repository names.
+
+### Install, update, uninstall
+
+- The install lists everything it will write outside Vitrine's folder and asks before it writes any of it. An update lists only what changes.
+- `vitrine update` shows what would come, asks, then pulls and installs. `vitrine update --check` only says whether an update waits. Nothing looks for updates by itself.
+- An update that changes the database keeps a copy of it first, in `data/backups/` (the last three).
+- **Instructions for Claude** in Settings decides what Vitrine writes into your `CLAUDE.md`: Full, Short or Off.
+- `./install.sh --desktop` also builds the desktop app for macOS and Linux: a window of its own, what waits on you in the menu bar, and a shortcut that opens the panel from any program ([Open Vitrine in its own window](guide/start/the-desktop-app.md)).
+- On Linux Vitrine tells a session's request from yours without `lsof`. Where systemd does not answer, the install adds no services and says how to start Vitrine yourself.
+- `vitrine doctor` checks that Claude Code is there and new enough, and names the commit Vitrine was built from.
+- `vitrine uninstall` lists what goes and what stays, then asks. Your data stays unless you add `--delete-data`.
+
+### For people who build on it
+
+- Every end-to-end spec file starts from the seeded state: the test server can be reset ([docs/testing.md](docs/testing.md)).
+- A new route must say who may call it, or `tests/gate.test.ts` fails.
+
+### Changes you may notice
+
+- **A sleeping session stays asleep when you open its address from outside Vitrine**, such as a bookmark or a link in another app. Press **Wake**, or its row in the list.
+- **Changes leaves out edits inside a git submodule** until they are committed there. Run `git status` in the submodule to see them.
+- **A board behind a proxy can only be read** until the proxy sends the board access token. Set `VITRINE_BOARD_TOKEN` and add it in the proxy ([On a server](README.md#on-a-server)).
+- **Deleting for good works only on the Mac.** On a paired device, archive the session or move the item to the trash, and delete it later at the Mac.
+- **Stop is no longer a button in the open session's bar.** Choose it in the session's menu or the palette (⌘K).
+- **21 more settings change only on the Mac**, among them the spending caps, the master's freedom to act and the mailboxes. A paired device shows them read-only: change them at the Mac.
+- **Clicks are refused in a browser that a session started**, since they count as the session's. Quit that browser and open it yourself.
+
+### Known limits
+
+- The page has no password. Anyone who can use your user account can read it and type into your sessions. Install Vitrine only on a computer that you alone use.
+- Another user account on the same computer can still open the page's address and read what your sessions did.
+- The guard on sessions has gaps, such as a process that detached from its session, and any program that runs as you can read and write the database file.
+- The desktop app is new. It needs Rust, and its first build takes several minutes. Some Linux desktops show no tray icon, and on Wayland you set the shortcut yourself.
+- There are no ready-made builds, signed or notarised. Vitrine and the desktop app are built on your own computer.
+- Linux is tried less than macOS. Notifications, screenshots and recordings, and the services on a desktop session are the least tested there. Windows is not supported.
+- Notifications show on the computer Vitrine runs on. A phone gets none, in the browser or in the iPhone app.
+- With a free Apple account the iPhone app stops opening after 7 days, until you build it and install it again.
+
+## Before 0.3.0
+
+The number stood at 0.2.0 from 2 December 2026 while Vitrine grew, so there are no notes for single versions. Vitrine already was:
+
+- a local page that shows what each Claude Code session produced: videos, screenshots, diagrams, files, links and records;
+- a place to run Claude Code sessions, each in its own terminal, with a chat view, wake-ups and routines;
+- To do, the Inbox, Search and Usage over all sessions;
+- the helper and the master, two chats about your sessions, and a vault for logins and 2FA codes.
