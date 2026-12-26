@@ -6,7 +6,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { type FakeComposio, startFakeComposio } from './composio-stub.ts';
 import { type FakeJira, startFakeJira } from './jira-stub.ts';
-import { makeCli } from './run-cli.ts';
+import { forRuns, makeCli } from './run-cli.ts';
 
 const JIRA_TOKEN = 'ATATT3xFfGF0_cliTestToken_0123456789';
 const GH_TOKEN = 'ghp_cliTEST0123456789abcdefABCDEF';
@@ -20,13 +20,6 @@ let jira: FakeJira;
 let forge: ReturnType<typeof Bun.serve>;
 let forgeHost = '';
 const seen: string[] = [];
-
-/**
- * The limit of a case that runs the command `runs` times: each opens the store and exits, 0.4 s on
- * a CI runner (2 cores) as it is, up to 1.7 s while the runner is busy, so 3 s each with room.
- * Bun's own 5 s would be one second a run for five.
- */
-const forRuns = (runs: number) => runs * 3000;
 
 const run = async (args: string[], opts: { stdin?: string; env?: Record<string, string> } = {}) => {
   const ran = await cli.run(args, { ...opts, env: { ...env, ...opts.env } });
