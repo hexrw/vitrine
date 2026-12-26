@@ -9,13 +9,16 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { CliError } from '../src/cli/args.ts';
 import {
+  onlyLeftover,
   REMOTE_OFF_LINE,
   remoteOff,
+  removeLeftovers,
   sizeText,
   type UninstallIo,
   uninstall,
@@ -333,5 +336,77 @@ describe('remote access at an uninstall', () => {
     expect((await step(1)).out).toBe('left: \n');
     rmSync(file);
     expect((await step(1)).out).toBe('left: \n');
+  });
+});
+
+describe('what the uninstall leaves with nothing in it', () => {
+  test('a file holds nothing: empty, or {} for a settings file; anything else is somebody’s', () => {
+    for (const text of ['', '\n', ' \n\t\n']) {
+      expect(onlyLeftover('/Users/me/.claude/CLAUDE.md', text)).toBe(true);
+      expect(onlyLeftover('/Users/me/.claude/settings.json', text)).toBe(true);
+    }
+    expect(onlyLeftover('/Users/me/.claude/settings.json', '{}\n')).toBe(true);
+    expect(onlyLeftover('/Users/me/.claude/settings.json', '{\n  \n}\n')).toBe(true);
+    for (const text of ['{ "model": "opus" }', '{ "hooks": {} }', '{ /* mine */ }', '[]', '{']) {
+      expect(onlyLeftover('/Users/me/.claude/settings.json', text)).toBe(false);
+    }
+    expect(onlyLeftover('/Users/me/.claude/CLAUDE.md', '# Mine\n')).toBe(false);
+    expect(onlyLeftover('/Users/me/.claude/CLAUDE.md', '{}')).toBe(false);
+  });
+
+  /** A home folder's four places, as an uninstall leaves them. */
+  function left(name: string) {
+    const base = join(cli.home, name);
+    const at = {
+      memory: join(base, 'claude/CLAUDE.md'),
+      settings: join(base, 'claude/settings.json'),
+      skills: join(base, 'claude/skills'),
+      bin: join(base, 'bin'),
+    };
+    mkdirSync(at.skills, { recursive: true });
+    mkdirSync(at.bin);
+    writeFileSync(at.memory, '');
+    writeFileSync(at.settings, '{}\n');
+    return at;
+  }
+
+  test('empty ones go; one with anything in it, a link and a missing one stay', async () => {
+    const empty = left('left-empty');
+    const all = Object.values(empty);
+    expect(await removeLeftovers([...all, join(cli.home, 'no-such')])).toEqual(all);
+    for (const path of all) expect(existsSync(path)).toBe(false);
+    expect(existsSync(join(cli.home, 'left-empty/claude'))).toBe(true);
+
+    const kept = left('left-kept');
+    writeFileSync(kept.memory, '# My rules\n');
+    writeFileSync(kept.settings, '{ "model": "opus" }\n');
+    mkdirSync(join(kept.skills, 'mine'));
+    writeFileSync(join(kept.bin, 'tool'), '');
+    expect(await removeLeftovers(Object.values(kept))).toEqual([]);
+    expect(readFileSync(kept.settings, 'utf8')).toBe('{ "model": "opus" }\n');
+    for (const path of Object.values(kept)) expect(existsSync(path)).toBe(true);
+
+    // Kept elsewhere by its owner (a dotfiles folder), empty or not.
+    const real = left('left-linked');
+    const links = [join(cli.home, 'linked.md'), join(cli.home, 'linked-skills')] as const;
+    symlinkSync(real.memory, links[0]);
+    symlinkSync(real.skills, links[1]);
+    expect(await removeLeftovers(links)).toEqual([]);
+    expect(existsSync(real.memory)).toBe(true);
+  });
+
+  test('vitrine uninstall --leftover prints what went and runs no script', async () => {
+    const c = checkout('leftover');
+    const at = left('left-cli');
+    writeFileSync(at.memory, 'Mine.\n');
+    const args = [at.memory, at.settings, at.bin].flatMap((path) => ['--leftover', path]);
+    const run = await cli.run(['uninstall', ...args], { env: owner(c.root) });
+    expect(run).toMatchObject({ code: 0, out: `${at.settings}\n${at.bin}\n` });
+    expect(c.args()).toBeNull();
+    const inside = await cli.run(['uninstall', '--leftover', at.skills], {
+      env: { VITRINE_ROOT: c.root },
+    });
+    expect(inside.code).toBe(2);
+    expect(existsSync(at.skills)).toBe(true);
   });
 });

@@ -689,6 +689,31 @@ desktop_steps() {
   fi
 }
 
+# What the uninstall leaves with nothing in it: Claude Code's CLAUDE.md, its settings ({}) and its
+# skills folder, and the folder of the command. Each goes only when it holds nothing at all, which
+# the command decides (removeLeftovers in src/cli/uninstall.ts), and only after an uninstall that
+# removed something. The list before the question names them (LEFTOVERS).
+LEFTOVERS="$CLAUDE_DIR/skills, $BIN_DIR"
+[ -z "$INSTRUCTIONS" ] || LEFTOVERS="$MEMORY, $LEFTOVERS"
+[ -z "$HOOKS" ] || LEFTOVERS="$SETTINGS, $LEFTOVERS"
+leftovers() {
+  { [ -z "$PLAN" ] && [ "$CHANGES" -gt 0 ]; } || return 0
+  if [ -n "$DRY" ]; then
+    echo "would then remove those with nothing left in them: $LEFTOVERS"
+    return 0
+  fi
+  [ -x "$BINARY" ] || return 0
+  set -- --leftover "$CLAUDE_DIR/skills" --leftover "$BIN_DIR"
+  [ -z "$INSTRUCTIONS" ] || set -- "$@" --leftover "$MEMORY"
+  [ -z "$HOOKS" ] || set -- "$@" --leftover "$SETTINGS"
+  gone=$(VITRINE_HOME=$DATA "$BINARY" uninstall "$@" 2>/dev/null) || return 0
+  while IFS= read -r path; do
+    [ -z "$path" ] || change "$path removed: nothing was left in it"
+  done <<EOF
+$gone
+EOF
+}
+
 uninstall_steps() {
   # Only the server of this folder: its unit runs this folder's binary.
   if [ -z "$SERVICE" ]; then
@@ -746,6 +771,7 @@ uninstall_steps() {
   [ -z "$names" ] || echo "plan: remove the skill links in $CLAUDE_DIR/skills: $names"
   [ -z "$INSTRUCTIONS" ] || block remove "Vitrine block removed from $MEMORY"
   [ -z "$HOOKS" ] || hooks uninstall "Vitrine hooks removed from $SETTINGS"
+  leftovers
 }
 
 if [ -n "$UNINSTALL" ]; then
@@ -754,6 +780,7 @@ if [ -n "$UNINSTALL" ]; then
     if [ -n "$PLANNED" ]; then
       echo "Vitrine will remove, outside $ROOT:"
       printf '%s\n' "$PLANNED" | sed 's/^/  /'
+      echo "  then those with nothing left in them: $LEFTOVERS"
       echo "It keeps your data ($DATA), Playwright's browsers and this folder."
       confirm
     fi

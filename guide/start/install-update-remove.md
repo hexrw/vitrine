@@ -38,7 +38,7 @@ An open page may say "Vitrine’s server is not answering" for a moment, then go
 ## Remove
 
 1. In your own terminal, run `vitrine uninstall`. Inside a Claude Code session it is refused. The command also stands in **Settings**, under **Uninstall**.
-2. Read the list of what goes and what stays, and answer y. The sessions running in Vitrine's terminals end. **Remote access** is turned off when it is on; if that fails, the command that does it is printed ([Turn off remote access](../remote/turn-off-remote-access.md)).
+2. Read the list of what goes and what stays, and answer y. The sessions running in Vitrine's terminals end. A file or folder of Claude Code's that Vitrine leaves empty goes too; one with anything of yours in it stays. **Remote access** is turned off when it is on; if that fails, the command that does it is printed ([Turn off remote access](../remote/turn-off-remote-access.md)).
 
 Your data and Vitrine's folder stay. The command prints where they are and the line that deletes each. To delete the data in the same go, run `vitrine uninstall --delete-data` and type the folder's name when it asks.
 

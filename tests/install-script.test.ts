@@ -229,6 +229,56 @@ esac`,
     expect(ran.err).toContain(`note: ${note}\n`);
   }, 30_000);
 
+  test('an uninstall takes what it left empty, and nothing with something of the person’s in it', async () => {
+    /** An installed machine whose built command removes leftovers with the real code. */
+    const installed = async (name: string) => {
+      const m = machine(name, 'silent');
+      const main = resolve(import.meta.dir, '../src/cli/main.ts');
+      program(
+        join(m.root, 'dist/vitrine'),
+        `case "$*" in
+  *--plan*) echo 'remove hook Stop' ;;
+  "hooks "*) echo 'changed: settings.json' ;;
+  "settings get "*) exit 2 ;;
+  "uninstall "*) exec '${process.execPath}' '${main}' "$@" ;;
+esac`,
+      );
+      expect((await m.run('--no-build', '--yes')).code).toBe(0);
+      return m;
+    };
+    const bare = await installed('leftovers');
+    const claude = join(bare.home, '.claude');
+    writeFileSync(join(claude, 'settings.json'), '{}\n');
+    const all = [
+      bare.memory,
+      join(claude, 'settings.json'),
+      join(claude, 'skills'),
+      join(bare.home, '.local/bin'),
+    ];
+    const dry = await bare.run('--uninstall', '--dry-run');
+    expect(dry.out).toContain('would then remove those with nothing left in them: ');
+    for (const path of all) expect(existsSync(path)).toBe(true);
+    const gone = await bare.run('--uninstall', '--yes');
+    expect(gone.code).toBe(0);
+    for (const path of all) {
+      expect(gone.out).toContain(`changed: ${path} removed: nothing was left in it\n`);
+      expect(existsSync(path)).toBe(false);
+    }
+    expect(existsSync(claude)).toBe(true);
+
+    const owned = await installed('leftovers-owned');
+    const settings = join(owned.home, '.claude/settings.json');
+    writeFileSync(settings, '{ "model": "opus" }\n');
+    writeFileSync(owned.memory, `# Mine\n\n${readFileSync(owned.memory, 'utf8')}`);
+    mkdirSync(join(owned.home, '.claude/skills/mine'));
+    writeFileSync(join(owned.home, '.local/bin/tool'), '');
+    const kept = await owned.run('--uninstall', '--yes');
+    expect(kept.code).toBe(0);
+    expect(kept.out).not.toContain('nothing was left in it');
+    expect(readFileSync(settings, 'utf8')).toBe('{ "model": "opus" }\n');
+    expect(readFileSync(owned.memory, 'utf8')).toBe('# Mine\n');
+  }, 60_000);
+
   // By /proc, which only a real Linux has.
   test.if(process.platform === 'linux')(
     'a server and a session daemon started by hand are named: at an update, and as left by an uninstall',
