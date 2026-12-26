@@ -11,7 +11,7 @@ The desktop app is a window onto the Vitrine that already runs on this computer.
 
 ## Add it
 
-It is built on your own computer, so it needs Rust and, on a Mac, Apple's Command Line Tools.
+It is built on your own computer, so it needs Rust and, on a Mac, Apple's Command Line Tools. On Linux it needs a C compiler, WebKitGTK 4.1 and the library for tray icons; on Ubuntu or Debian, `sudo apt install build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev` installs them.
 
 1. In Vitrine's folder, run `./install.sh --desktop`. The first build takes several minutes.
 2. If it says something is missing, run the command it prints for it, then `./install.sh --desktop` again. The rest of Vitrine is installed either way.

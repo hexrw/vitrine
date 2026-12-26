@@ -82,7 +82,7 @@ missing() {
   # The compiler too: the libraries' packages do not bring one, and Rust links with it.
   elif ! cc --version >/dev/null 2>&1 || ! pkg-config --exists webkit2gtk-4.1 2>/dev/null ||
     ! { pkg-config --exists ayatana-appindicator3-0.1 || pkg-config --exists appindicator3-0.1; } 2>/dev/null; then
-    echo "A C compiler, WebKitGTK 4.1 and the tray icon's library. On Debian or Ubuntu: sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev (others: https://v2.tauri.app/start/prerequisites/)"
+    echo "A C compiler, WebKitGTK 4.1 and the tray icon's library. On Debian or Ubuntu: sudo apt install build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev (others: https://v2.tauri.app/start/prerequisites/)"
   fi
 }
 

@@ -30,7 +30,7 @@ Every version is pinned, Tauri's in `Cargo.toml` and `Cargo.lock`. Not tracked: 
 desktop/build              # the app alone, for a Vitrine that is installed
 ```
 
-It needs Rust (the version is `rust-version` in `Cargo.toml`) and, on a Mac, Apple's Command Line Tools; on Linux, WebKitGTK 4.1, the appindicator library and their development packages. `desktop/build --check` names what is missing and how to get it. The first build compiles some 400 crates, two at a time and at a low priority: about four minutes on an M-series Mac. `src-tauri/target/` then holds about 1 GB (2 GB with a debug build), which makes the next one quick and can be deleted. The app itself is under 5 MB.
+It needs Rust (the version is `rust-version` in `Cargo.toml`) and, on a Mac, Apple's Command Line Tools; on Linux, a C compiler and the development packages of WebKitGTK 4.1 and the appindicator library ([Linux](#linux) has the command). `desktop/build --check` names what is missing and how to get it. The first build compiles some 400 crates, two at a time and at a low priority: about four minutes on an M-series Mac. `src-tauri/target/` then holds about 1 GB (2 GB with a debug build), which makes the next one quick and can be deleted. The app itself is about 6 MB on a Mac and 7 MB on Linux.
 
 On a Mac the app goes to `/Applications/Vitrine.app` (`~/Applications` when the first is not yours to write), signed for this machine only. On Linux the program is `~/.local/bin/vitrine-desktop`, with a menu entry, which also names it as the program for `vitrine://` links, and an icon. It is built where it runs, so nothing is downloaded and macOS does not ask about it.
 
@@ -49,7 +49,7 @@ On a Mac the app goes to `/Applications/Vitrine.app` (`~/Applications` when the 
 | Up to ten sessions that ask now, by project and title, each with what it asks; the newest wait first, as To do has them | Opens the session: on the Sessions page when Vitrine runs it, else its record |
 | How many more there are "in To do" | Opens To do |
 | "Working: N" and up to five of them | Opens the session |
-| "Needs you panel", with its shortcut when the app has it | Shows the panel |
+| "Needs you panel", with its shortcut when the app has it (in words on Linux, where the desktop draws the menu and is told of no keys) | Shows the panel |
 | "Open Vitrine", "Quit Vitrine" | Shows the window; ends the app |
 
 The app asks the status route every 5 seconds while a session asks or works and every 15 otherwise, and at once when its window gets the focus. It keeps no event stream open. When nothing answers, the menu says "Vitrine is not running" and there is no number. A Vitrine older than the app is asked for an update there. Everything is in the menu, since Linux reports no click on the icon. Some Linux desktops (GNOME without its AppIndicator extension) show no tray icons; launching the app again then brings the window back.
@@ -77,10 +77,27 @@ Anything else, or one of these with something hanging on it, is dropped (`link` 
 | This Vitrine, also when a link asks for a new window | In the main window, in place |
 | Another site (`http`, `https`), `mailto:` | The default browser or mail program |
 | Any other scheme in a page (`file:`, `ssh:`, `vitrine:`) | Nowhere |
-| A download | Your Downloads folder, numbered when the name is taken |
+| A download | Your Downloads folder, numbered when the name is taken; `~/Downloads` on a Linux desktop that names none |
 | A file dropped on the window | The page, as in a browser |
 
-The web view asks about every load, a frame's too, and does not say which it is. So a load from another site is always refused, and only a new window's request reaches the browser. On a Mac a link with `target=_blank` first asks to load like any other, so `start.js` turns a click on a link to another site into `window.open`, once the page's own handlers have run. A session's own HTML page that shows a frame from another site, or a link in one, stays empty in the app; open that page in a browser.
+The web view asks about every load, a frame's too, and does not say which it is. So a load from another site is always refused, and only a new window's request reaches the browser. On a Mac a link with `target=_blank` first asks to load like any other, so `start.js` turns a click on a link to another site into `window.open`, once the page's own handlers have run. On Linux it leaves out only a link that names a target, for which WebKitGTK asks for the new window itself. A session's own HTML page that shows a frame from another site, or a link in one, stays empty in the app; open that page in a browser.
+
+## Linux
+
+On Debian or Ubuntu, with Rust from rustup (the distribution's own is often too old):
+
+```sh
+sudo apt install build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
+```
+
+That is all the build needs; Tauri's own list for Linux (https://v2.tauri.app/start/prerequisites/, which has the other distributions too) names more, for things this app does not use. To open `vitrine://` links the desktop needs `xdg-utils`.
+
+- **The keyboard.** A window that comes up there asks for it past the window library (`take_keyboard` in `main.rs`). The library drops the request for a window it has not shown yet, and dates the others by the app's last key, which a window manager that guards the focus refuses.
+- **The shortcut on X11.** X11 takes the keyboard from the window in front to deliver a global shortcut's keys. Pressed over the panel they first hide it as a click elsewhere does, and the shortcut that follows within 0.3 seconds is left out, or it would show the panel again (`hidden_by_these_keys` in `rules.rs`).
+- **The menu entry.** The program's path has no quotes around it unless it needs them: outside GNOME and KDE `xdg-open` reads the entry itself and takes them for a part of the name.
+- **No tray.** The app cannot tell whether a desktop shows its icon. Closing the window hides it all the same, and launching the app again brings it back.
+
+Tried on Ubuntu 24.04 (arm64) in a container, on X11 without a graphics card (Xvfb), under Openbox and Metacity: the build and the install, the page and the panel as drawn, the shortcut, links, clicks and downloads, a second launch, the server going up while the app waits, and the tray item over D-Bus with a stand-in for the desktop's side. Nothing had to be set for it to draw. Not tried: a real desktop's tray (GNOME needs its AppIndicator extension), Wayland, a graphics card's drivers, x86. With some drivers WebKitGTK is known to leave a window empty; starting the app with `WEBKIT_DISABLE_DMABUF_RENDERER=1` is the usual way round it.
 
 ## Security
 
