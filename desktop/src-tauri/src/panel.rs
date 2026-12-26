@@ -11,7 +11,7 @@ use tauri::{AppHandle, LogicalPosition, Manager, WebviewUrl, WebviewWindowBuilde
 use crate::front::Program;
 use crate::rules::{self, Area, By, Screen, Turn, Why, PANEL_SIZE};
 use crate::waiting::Seen;
-use crate::{downloads, opens, show, start_script, Desk, PANEL};
+use crate::{downloads, opens, show, start_script, take_keyboard, Desk, PANEL};
 
 pub struct State {
     /// Whether the panel is on the screen, and since when it is as it is.
@@ -69,7 +69,9 @@ pub fn make(app: &AppHandle) -> tauri::Result<()> {
         .title("Needs you")
         .inner_size(PANEL_SIZE.0, PANEL_SIZE.1)
         .visible(false)
-        .focused(false)
+        // Hidden, it takes no keyboard on Linux either way; made without, it would not get it the
+        // first time it shows.
+        .focused(cfg!(target_os = "linux"))
         .decorations(false)
         .resizable(false)
         .always_on_top(true)
@@ -133,7 +135,7 @@ fn reveal(app: &AppHandle, by: By, reload: bool) {
     #[cfg(target_os = "macos")]
     let _ = app.show();
     let _ = window.show();
-    let _ = window.set_focus();
+    take_keyboard(&window);
     let url = window.url().map(String::from).unwrap_or_default();
     desk.say(format_args!(
         "panel shown by {by:?}, reload {reload}, at {url}"
