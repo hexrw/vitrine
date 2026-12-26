@@ -297,6 +297,18 @@ pub enum Why {
     Closed,
 }
 
+/// How soon after the panel hid the shortcut is heard, when its keys are what hid it.
+const SAME_KEYS: Duration = Duration::from_millis(300);
+
+/// Whether the shortcut that asks for the panel is the one that has just hidden it. X11 takes the
+/// keyboard from the window in front to hand a global shortcut's keys to the program that has it. So
+/// over the panel it first counts as a loss of the focus, which hides the panel, and is heard right
+/// after that: to show it again then would make the shortcut one that never hides it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn hidden_by_these_keys(by: By, hidden: Option<Why>, hidden_for: Duration) -> bool {
+    by == By::Shortcut && hidden == Some(Why::Focus) && hidden_for < SAME_KEYS
+}
+
 /// Who gets the keyboard on a Mac as the panel hides. On Linux the window manager sees to it.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -744,6 +756,21 @@ mod tests {
         assert_eq!(turn(By::Shortcut, true, soon, true), Turn::Hide);
         assert_eq!(turn(By::Shortcut, true, soon, false), Turn::Hide);
         assert_eq!(turn(By::Shortcut, false, late, false), Turn::Nothing);
+    }
+
+    #[test]
+    fn the_shortcut_whose_keys_hid_the_panel_does_not_show_it_again() {
+        let (at_once, later) = (Duration::from_millis(5), Duration::from_millis(300));
+        let focus = Some(Why::Focus);
+        assert!(hidden_by_these_keys(By::Shortcut, focus, at_once));
+        // Another press, or a click elsewhere a moment ago.
+        assert!(!hidden_by_these_keys(By::Shortcut, focus, later));
+        for hidden in [None, Some(Why::Shortcut), Some(Why::Escape)] {
+            assert!(!hidden_by_these_keys(By::Shortcut, hidden, at_once));
+        }
+        for by in [By::Menu, By::Link] {
+            assert!(!hidden_by_these_keys(by, focus, at_once));
+        }
     }
 
     #[test]
