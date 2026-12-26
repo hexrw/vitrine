@@ -195,7 +195,13 @@ export const TERMINAL = {
   /** A row's second line for that state: what to do about it. */
   elsewhereRow: 'Running elsewhere: close it there first',
   exited: 'Exited',
-  crashed: (code: number | null) => (code === null ? 'Ended by a signal' : `Crashed, code ${code}`),
+  /** 127 is a shell's code for a command it did not find: here `claude`. */
+  crashed: (code: number | null) =>
+    code === null
+      ? 'Ended by a signal'
+      : code === 127
+        ? 'Claude Code not found, code 127'
+        : `Crashed, code ${code}`,
   /** Claude Code's folder trust dialog shows and waits on the owner. */
   asksTrust: 'Asks to trust this folder',
   /** The login shell shows something that waits on the owner (a start-up file's question). */

@@ -12,6 +12,9 @@ import { runCommand } from '../run.ts';
 /** The oldest Claude Code the helper runs: the SDK's options it passes need it. */
 export const MIN_CLAUDE = '2.1.326';
 
+/** What to do where Claude Code is not found. */
+export const GET_CLAUDE = `Install ${MIN_CLAUDE} or newer (https://claude.com/claude-code), then run claude once to log in`;
+
 const PLACES = () => [
   join(homedir(), '.local', 'bin', 'claude'),
   join(homedir(), '.claude', 'local', 'claude'),
@@ -109,7 +112,7 @@ export function claudeReport(
   if (!path) {
     return {
       ok: false,
-      text: `Claude Code was NOT found: Vitrine shows and runs its sessions. Install ${MIN_CLAUDE} or newer (https://claude.com/claude-code), then run claude once to log in`,
+      text: `Claude Code was NOT found: Vitrine shows and runs its sessions. ${GET_CLAUDE}`,
     };
   }
   const where = onPath ? path : `${path}, which is NOT on PATH`;

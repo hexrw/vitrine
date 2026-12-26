@@ -3,6 +3,7 @@
 // import-herdr also work on the store alone when it is not running.
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { GET_CLAUDE } from '../core/agent/claude.ts';
 import { withArchivedFrom } from '../core/archived-from.ts';
 import { usd } from '../core/asks.ts';
 import { type Db, open } from '../core/db.ts';
@@ -191,6 +192,9 @@ async function stopDaemon(): Promise<void> {
 
 // -------------------------------------------------------------------- list
 
+/** A shell's exit code for a command it did not find: here `claude`. */
+const NOT_FOUND = 127;
+
 /** A session that does not run sleeps, as the pages say it, with why (`sleepReason`). */
 function endedLine(s: HostedSession): string {
   if (s.archivedFrom) {
@@ -204,7 +208,12 @@ function endedLine(s: HostedSession): string {
     asked: 'asked for it',
     stopped: 'stopped by you',
     untrusted: 'folder not trusted',
-    crashed: s.exitCode !== null ? `crashed, code ${s.exitCode}` : 'ended by a signal',
+    crashed:
+      s.exitCode === NOT_FOUND
+        ? `Claude Code not found, code ${NOT_FOUND}`
+        : s.exitCode !== null
+          ? `crashed, code ${s.exitCode}`
+          : 'ended by a signal',
     exited: 'Claude Code exited',
     // The session daemon stopped, or it never ran here: nobody stopped the session itself.
     restart: null,
@@ -504,7 +513,26 @@ async function trustCheck(id: string, answer: boolean): Promise<void> {
     );
   } else if (outcome === 'trusted') {
     console.log("trusted the folder (Claude Code's trust dialog asked)");
+  } else if (outcome === 'ended') {
+    const why = startFailure(getHosted(open(), id));
+    if (why) die(why, 1);
   }
+}
+
+/** Why a session that ended before Claude was up did not start, and what to do; null for none. */
+export function startFailure(
+  row: Pick<HostedRow, 'id' | 'exitReason' | 'exitCode'> | null,
+): string | null {
+  if (row?.exitReason !== 'crashed') return null;
+  const ref = short(row.id);
+  if (row.exitCode === NOT_FOUND) {
+    return (
+      'Claude Code did not start: no claude command was found on the PATH your login shell sets up. ' +
+      `${GET_CLAUDE}. This session then starts with: vitrine session wake ${ref}`
+    );
+  }
+  const how = row.exitCode === null ? 'a signal ended it' : `it ended with code ${row.exitCode}`;
+  return `Claude Code did not start: ${how}. What it printed: vitrine session read ${ref}`;
 }
 
 // ------------------------------------------------------------------ attach
