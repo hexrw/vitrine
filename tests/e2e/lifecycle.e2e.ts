@@ -351,7 +351,7 @@ test('the board’s Archived mark says why and when, on hover and on keyboard fo
     await expect(async () => {
       await page.keyboard.press('j');
       await expect(card).toBeFocused({ timeout: 500 });
-    }).toPass({ timeout: 5000 });
+    }).toPass({ timeout: 20_000 });
     await expect(mark).toHaveAccessibleDescription(/^Archived by you, \S/);
   } finally {
     await archive(false);

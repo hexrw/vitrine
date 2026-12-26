@@ -1284,7 +1284,13 @@ test('the reconnect after a hide and show: a page on the Mac keeps its streams a
     page.evaluate(() =>
       (window as unknown as { __streams: EventSource[] }).__streams.map((s) => s.readyState),
     );
-  await expect.poll(async () => (await streams()).length).toBeGreaterThan(0);
+  // Open (1), not still connecting (0): what is compared below is each stream's state.
+  await expect
+    .poll(async () => {
+      const states = await streams();
+      return states.length > 0 && states.every((state) => state === 1);
+    })
+    .toBe(true);
   const before = await streams();
   // Hidden, then shown again; `left`: put away whole and brought back, as from the browser's cache.
   const hideAndShow = async (left: boolean) => {
@@ -1305,16 +1311,21 @@ test('the reconnect after a hide and show: a page on the Mac keeps its streams a
       say('visible');
       if (left) window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
     }, left);
-    await page.waitForTimeout(300);
-    return streams();
   };
-  const live = (states: number[]) => states.filter((state) => state !== 2).length;
-  // A page on the Mac (not a paired device), hidden for a moment, neither closed nor opened one.
-  expect(await hideAndShow(false)).toEqual(before);
+  // A page on the Mac (not a paired device), hidden for a moment, neither closed nor opened one:
+  // anything that would is given time to run.
+  await hideAndShow(false);
+  await page.waitForTimeout(300);
+  expect(await streams()).toEqual(before);
   // One that was left let its streams go to the browser's other tabs, and has as many again.
-  const after = await hideAndShow(true);
-  expect(after.length).toBe(before.length + live(before));
-  expect(live(after)).toBe(live(before));
+  await hideAndShow(true);
+  await expect
+    .poll(async () => {
+      const states = await streams();
+      const closed = states.filter((state) => state === 2).length;
+      return { closed, live: states.length - closed };
+    })
+    .toEqual({ closed: before.length, live: before.length });
 });
 
 /** The terminal's text as drawn, a line per row (xterm draws spaces as no-break spaces). */
