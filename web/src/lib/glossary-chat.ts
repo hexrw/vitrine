@@ -437,6 +437,9 @@ export const CARD = {
   questions: (n: number) => (n === 1 ? 'Claude asks you' : `Claude asks you ${n} questions`),
   plan: 'Claude has a plan for you to approve',
   allowOnce: 'Allow once',
+  /** Under a command longer than its box: brings the next part of it. */
+  readOn: 'Read on',
+  moreBelow: 'There is more below.',
   /** The card holds only the start of a very long command, input or plan. */
   cut: 'Too long to show whole here: read the rest in the session before you answer.',
   always: {

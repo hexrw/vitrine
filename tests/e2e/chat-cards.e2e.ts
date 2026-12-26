@@ -476,6 +476,20 @@ test('the needs-you panel: what waits one at a time, by its keys alone, at 420 p
   await expect(open).toHaveAttribute('href', new RegExp(SESSIONS.search.id));
 
   // Its key allows it once it has stood for half a second, and the next one comes.
+  // Longer than its box, the command is read to its end first: until then the key only reads on.
+  const readOn = held.getByRole('button', { name: 'Read on' });
+  await page.waitForTimeout(600);
+  await expect(held.getByRole('button', { name: 'Allow once' }).locator('kbd')).toHaveCount(0);
+  let presses = 0;
+  while ((await readOn.count()) > 0 && presses < 60) {
+    await page.keyboard.press('ControlOrMeta+Enter');
+    presses++;
+    await page.waitForTimeout(50);
+  }
+  expect(presses).toBeGreaterThan(3);
+  // At its end the half second starts again.
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(held.locator('pre')).toHaveText(long);
   await page.waitForTimeout(600);
   await page.keyboard.press('ControlOrMeta+Enter');
   expect(await decision(allowed)).toEqual({ behavior: 'allow' });

@@ -18,6 +18,7 @@ import type {
 } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowDown,
   Check,
   Circle,
   CircleDot,
@@ -33,6 +34,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -84,7 +86,7 @@ const CHOICE =
 /** A plan's mode: the one taken in the tint, with a check; Approve is the card's filled button. */
 const MODE = cn(
   CHOICE,
-  'h-8 data-[state=on]:bg-tint data-[state=on]:text-tint-ink data-[state=on]:hover:bg-tint',
+  'h-8 data-[state=on]:bg-card data-[state=on]:bg-linear-to-r data-[state=on]:from-tint data-[state=on]:to-tint data-[state=on]:text-tint-ink data-[state=on]:hover:bg-card',
 );
 
 /** Where a card's answer goes instead of the request's own endpoint, and a note under its title. */
@@ -311,6 +313,124 @@ function AutoLine({
   );
 }
 
+/**
+ * A box of text that scrolls. `cut`: it holds more than it shows; `more`: some of that is below;
+ * `read`: its end was in view once. `on` brings the next part.
+ */
+function useReading() {
+  const box = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  const [more, setMore] = useState(false);
+  const [read, setRead] = useState(false);
+  const measure = useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    const below = el.scrollHeight - el.clientHeight - el.scrollTop;
+    setCut(el.scrollHeight - el.clientHeight > 1);
+    setMore(below > 1);
+    if (below <= 1 && el.clientHeight > 0) setRead(true);
+  }, []);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    // The box as the window changes, its text as code in it is coloured and pictures load.
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    if (el.firstElementChild) watch.observe(el.firstElementChild);
+    measure();
+    return () => watch.disconnect();
+  }, [measure]);
+  const on = () => {
+    const el = box.current;
+    // Two lines of what was read stay in view.
+    el?.scrollBy({ top: Math.max(el.clientHeight - 36, 36) });
+  };
+  return { box, measure, cut, more, read, on };
+}
+
+/** Over a box's last lines while there is more below. */
+function Fade(props: { 'data-plan-more'?: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      {...props}
+      className="pointer-events-none absolute inset-x-0 bottom-0 h-8 rounded-b-lg bg-linear-to-t from-card to-transparent"
+    />
+  );
+}
+
+/**
+ * What a call would do, in the card: a command, or the rest of a tool's input. Longer than its box,
+ * it fades and Read on brings the next part; until its end was in view the card's key does that
+ * too (`keyed`), and allows nothing.
+ */
+function Asked({
+  reading,
+  keyed,
+  code = false,
+  children,
+}: {
+  reading: ReturnType<typeof useReading>;
+  keyed: boolean;
+  /** A command or an address: in a box of its own, as code. */
+  code?: boolean;
+  children: string;
+}) {
+  const Text = code ? 'pre' : 'p';
+  const inSheet = useInCardSheet();
+  const { box, measure, cut, more, on } = reading;
+  return (
+    <div className="grid min-w-0 gap-1">
+      <div className="relative min-w-0">
+        <div
+          ref={box}
+          data-asked=""
+          // Reached by the keyboard while it scrolls, so the arrows read it.
+          tabIndex={cut ? 0 : -1}
+          onScroll={measure}
+          className={cn(
+            'min-w-0 overflow-auto rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            code
+              ? 'max-h-[max(10rem,24dvh)] bg-card px-2.5 py-2'
+              : 'max-h-32 text-muted-foreground',
+            // The sheet scrolls, not a box inside it.
+            inSheet && 'max-h-none',
+          )}
+        >
+          <Text
+            className={cn(
+              'whitespace-pre-wrap [overflow-wrap:anywhere]',
+              code ? 'font-mono text-[0.75rem] leading-[1.45]' : 'text-xs',
+            )}
+          >
+            {children}
+          </Text>
+        </div>
+        {more && code && <Fade />}
+      </div>
+      {more && (
+        <p className="flex items-center gap-1.5 text-xs">
+          <Button
+            variant="link"
+            size="xs"
+            data-read-on=""
+            className="h-6 p-0 text-xs"
+            onClick={() => {
+              // The button goes at the end: the text has the focus from here.
+              box.current?.focus({ preventScroll: true });
+              on();
+            }}
+          >
+            <ArrowDown aria-hidden="true" /> {CARD.readOn}
+            {keyed && <CardKeyHint />}
+          </Button>
+          <span className="text-muted-foreground">{CARD.moreBelow}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The card holds only the start of what is asked: said where it is answered. */
 function CutLine() {
   return (
@@ -323,13 +443,22 @@ function CutLine() {
 function PermissionCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
   const suggestions = offeredSuggestions(request.suggestions, isPairedDevice());
-  const inSheet = useInCardSheet();
   // The Agent SDK asks for a card that leads with Deny.
   const no = request.defaultToNo === true;
-  // Nor does a key allow what the card does not show whole.
-  const byKey = !no && !request.cut;
+  // Nor does a key allow what the card does not hold whole, or what was not in view to its end:
+  // it reads on until then.
+  const target = useReading();
+  const detail = useReading();
+  const unread =
+    request.target && !target.read ? target : request.detail && !detail.read ? detail : null;
+  const keyed = !no && !request.cut;
+  const byKey = keyed && unread === null;
   const keyName = useCardKeyName();
-  useCardKey(() => void send({ kind: 'allow' }), !pending && byKey, CARD.allowOnce);
+  useCardKey(
+    () => (unread ? unread.on() : void send({ kind: 'allow' })),
+    !pending && keyed,
+    unread ? CARD.readOn : CARD.allowOnce,
+  );
   const allow = (
     <Button
       size="sm"
@@ -353,20 +482,14 @@ function PermissionCard({ request }: { request: ChatRequest }) {
     <Frame request={request}>
       <AutoLine request={request} pending={pending} onAccept={() => void send({ kind: 'allow' })} />
       {request.target && (
-        <pre
-          className={cn(
-            'max-h-40 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-card px-2.5 py-2 font-mono text-[0.75rem] leading-[1.45] [overflow-wrap:anywhere]',
-            // The sheet scrolls, not a box inside it.
-            inSheet && 'max-h-none',
-          )}
-        >
+        <Asked code reading={target} keyed={keyed && unread === target}>
           {request.target}
-        </pre>
+        </Asked>
       )}
       {request.detail && (
-        <p className="whitespace-pre-wrap text-muted-foreground text-xs [overflow-wrap:anywhere]">
+        <Asked reading={detail} keyed={keyed && unread === detail}>
           {request.detail}
-        </p>
+        </Asked>
       )}
       {request.cut && <CutLine />}
       <CardActions className="flex flex-wrap items-start gap-2">
@@ -644,25 +767,7 @@ function QuestionCard({ request }: { request: ChatRequest }) {
  * there is more to scroll to, and then a button that opens the whole of it (`onWhole`).
  */
 function PlanText({ plan, onWhole }: { plan: string; onWhole: () => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [cut, setCut] = useState(false);
-  const [more, setMore] = useState(false);
-  const measure = useCallback(() => {
-    const el = box.current;
-    if (!el) return;
-    setCut(el.scrollHeight - el.clientHeight > 1);
-    setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 1);
-  }, []);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    // The box as the window changes, its text as code in it is coloured and pictures load.
-    const watch = new ResizeObserver(measure);
-    watch.observe(el);
-    if (el.firstElementChild) watch.observe(el.firstElementChild);
-    measure();
-    return () => watch.disconnect();
-  }, [measure]);
+  const { box, measure, cut, more } = useReading();
   return (
     <div className="grid min-w-0 gap-1.5">
       <div className="relative min-w-0">
@@ -676,13 +781,7 @@ function PlanText({ plan, onWhole }: { plan: string; onWhole: () => void }) {
             <Markdown text={plan} />
           </div>
         </div>
-        {more && (
-          <div
-            aria-hidden="true"
-            data-plan-more=""
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-8 rounded-b-lg bg-linear-to-t from-card to-transparent"
-          />
-        )}
+        {more && <Fade data-plan-more="" />}
       </div>
       {cut && (
         <Button
@@ -791,7 +890,7 @@ function PlanCard({ request }: { request: ChatRequest }) {
             <DialogHeader>
               <DialogTitle>{cardHeading(request)}</DialogTitle>
             </DialogHeader>
-            <div className="min-h-0 min-w-0 overflow-auto text-[0.9375rem]">
+            <div className="min-h-0 min-w-0 overflow-auto pb-8 text-[0.9375rem] [mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)]">
               <Markdown text={request.plan} />
             </div>
             <div className="grid gap-3 text-[0.875rem]">{actions}</div>
