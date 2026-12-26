@@ -6,26 +6,35 @@ order: 100
 keywords: [what is vitrine, overview, introduction, getting started, pages, simple view, advanced mode, hidden pages, missing page, where is, sidebar, menu]
 ---
 
-Vitrine is an app on your own Mac (or Linux machine) for your Claude Code sessions. It runs sessions for you, each in its own terminal that keeps going when you close the browser, and it shows what each session did: its conversation, what it changed, the videos and screenshots it published, the questions it has for you. You open it in a browser, usually at `http://localhost:4747`.
+Vitrine is an app on your own Mac (or Linux machine) for your Claude Code sessions. It runs sessions for you, each in its own terminal that keeps going when you close the browser, and it shows what each session did: its conversation, what it changed, the videos and screenshots it published, the questions it has for you. You open it in a browser, usually at `http://localhost:4747`. To install it, bring it up to date or take it off: [Install, update or remove Vitrine](install-update-remove.md).
 
 ## The pages
 
-In the column on the left (the sidebar); on a phone, in the bar at the bottom and its **More** ([Vitrine on a phone](../remote/vitrine-on-a-phone.md)). The simple view shows the ones you need first:
+At the top of the column on the left (the sidebar): **Inbox**, **To do**, **Sessions** and **Search** by name, the others as icons while there is room, and the rest in **More pages** (the three dots). On a phone they are in the bar at the bottom and its **More** ([Vitrine on a phone](../remote/vitrine-on-a-phone.md)). The simple view shows the ones you need first:
 
 | Page | For |
 |---|---|
 | **Sessions** | The sessions Vitrine runs: start one, read and write in its chat or terminal ([The Sessions page](../sessions/the-sessions-page.md)) |
 | **To do** | What sessions wait on you for: questions, action items, permission prompts ([To do and questions](../todo/to-do-and-questions.md)) |
 | **Inbox** | What happened and is worth knowing ([The Inbox](../todo/the-inbox.md)) |
-| **Search** | Every session's words, titles and tickets |
+| **Search** | Every session's words, titles and tickets ([Search](../search-and-data/search.md)) |
 | **Usage** | What your sessions used and cost, and your plan's limits ([Usage and cost](../usage/usage-and-cost.md)) |
+| **Guide** | At the foot of the sidebar. How to do something in Vitrine: every page of this guide, with a search |
 | **Settings** | At the foot of the sidebar ([Settings](../settings/mode.md)) |
 
-Two agents are always at hand: the helper, a quick chat on every page (⌘J; [The helper](../agents/the-helper.md)), and the master, which knows and manages every session ([The master](../agents/the-master.md)).
+The helper is a quick chat on every page (⌘J; [The helper](../agents/the-helper.md)). In Advanced mode there is also the master, one chat that knows and manages every session ([The master](../agents/the-master.md)).
 
 ## Advanced mode
 
-**Advanced mode** shows every page: **Everything** (the full history of what sessions produced), **Day by day**, **Projects**, Skills, **Routines**, Improvements and the rest.
+**Advanced mode** shows every page:
+
+- **Everything**, as an icon at the top of the sidebar: the full history of what sessions produced ([Everything](../search-and-data/everything.md)).
+- Under **More pages**: **Calendar**, **Routines**, **Improvements**, **Skills**, **Day by day**, **Projects** and **Usage**. In a wider sidebar the first of them stand as icons too.
+- At the foot, as icons or in the **More pages** there: **Master**, **Storage and backup**, **Trash** and **Data** (every table of Vitrine's store, read-only).
+
+The **Vault** page shows in both views once the vault is on ([The vault and 2FA codes](../vault/the-vault.md)).
+
+Advanced mode also shows more groups in Settings and more in a session's menu, such as **Compact** and the **Activity** panel.
 
 To turn it on, do one of these:
 
@@ -33,7 +42,7 @@ To turn it on, do one of these:
 2. Or open the palette (⌘K) and choose **Turn on Advanced mode**.
 3. Or open **Settings**, group **Mode**, and turn on **Advanced mode** for every browser. Under **Only in this browser**, **Advanced mode here** or **Simple view here** keeps a choice for this browser alone.
 
-**Back to the simple view** turns it off again. A phone always shows the simple view.
+**Back to the simple view** turns it off again. A phone always shows the simple view, and so does a paired tablet.
 
 Hidden pages keep working: opened by their address, such a page says "This page is part of Advanced mode." and offers the switch.
 
@@ -41,5 +50,6 @@ Hidden pages keep working: opened by their address, such a page says "This page 
 
 - The palette (⌘K) lists every page and action; type a few letters.
 - ? shows the **Keyboard shortcuts**.
-- G then a letter goes to a page: G I To do, G N the Inbox, G M the master.
+- G then a letter goes to a page: G C Sessions, G I To do, G N the Inbox, G Y Usage, G S Settings. **More pages** shows each page's keys beside its name.
+- ⌘B hides and shows the sidebar. While it is hidden, **Switch session** in the header (⌘O) lists the sessions.
 - Ask the helper (⌘J): "take me to settings", "how do I pair my phone".

@@ -20,5 +20,5 @@ Go through these in order:
 | A pairing screen, with a code refused | [Pair a phone or another device](../remote/pair-a-device.md#if-it-does-not-work) |
 | **Cannot reach your Mac** (iPhone app) | [The iPhone app](../iphone/the-iphone-app.md#cannot-reach-your-mac) |
 | **Vitrine did not answer** | Wake the Mac; check that Vitrine runs there (`vitrine doctor`) |
-| The pairing screen again, after it worked before | The device was revoked, forgotten or unused for 30 days: pair it again |
+| The pairing screen again, after it worked before | The device was revoked, forgotten, unused for 30 days or paired 90 days ago: pair it again |
 | Nothing loads at all | [When the Mac cannot be reached](../remote/when-the-mac-cannot-be-reached.md) |

@@ -114,6 +114,8 @@ export interface Session {
   /** When it was archived and why; null when it is not, or was archived before these were kept. */
   archivedAt?: number | null;
   archivedWhy?: ArchivedWhy | null;
+  /** The session whose command archived it (`owner` in archivedWhy); absent when none did. */
+  archivedFrom?: SessionSender | null;
   // The fields below are always sent by the server; they are optional only so
   // fixtures written before them still compile.
   /** The project the session ran in (see ProjectRef); `project` is its name. */
@@ -275,6 +277,8 @@ export interface SessionCard extends Session {
  */
 export interface CheckBrief {
   state: 'verified' | 'read' | 'checked' | 'wrong';
+  /** `checked` on the session's word: it recorded that the owner checked it, who did not say so here. */
+  recorded?: boolean;
   /** Reported done (a summary, a goal met or a line for the owner to check) and not looked at yet. */
   waiting: boolean;
   /** Checks by how they were confirmed. */
@@ -1512,6 +1516,14 @@ export interface SessionResponse {
    * and those of the last week, newest first, for the Scheduled block; absent from older servers.
    */
   carryOns?: CarryOnView[];
+  /** What it was branched from; null for a session that is no branch. Absent from older servers. */
+  branchOf?: ThreadSession | null;
+  /** The sessions branched from it that Vitrine has, in the order they were made. */
+  branches?: ThreadSession[];
+  /** The sessions it went on from by Rewind to here, the newest first; absent when there is none. */
+  rewoundFrom?: RewoundSession[];
+  /** The session that went on in its place after a rewind; absent when none did. */
+  rewoundTo?: RewoundSession;
 }
 
 /**
@@ -1778,6 +1790,14 @@ export interface AppSettings {
    * 'folded'.
    */
   chatHookNotes?: ChatHookNotes;
+  /**
+   * The microphone button in the boxes whose text goes to an agent: the system's dictation and
+   * recognition the browser runs on the device; also a browser's own that may send the audio to
+   * its maker; or no button. Default 'device'.
+   */
+  voiceInput?: VoiceInput;
+  /** The languages spoken, as tags, the first one the browser has; empty: the browser's own. */
+  voiceLanguages?: string[];
   /** The helper (HelperState): its button, key and endpoints. Default true. */
   helper?: boolean;
   /** The helper's model, a Claude Code alias. Default 'haiku'. */
@@ -1848,6 +1868,10 @@ export interface AppSettings {
    */
   coldSendWarn?: boolean;
   coldSendAt?: number;
+  /** The most one Ask may cost, in US dollars at list price (src/core/asks.ts). Default 1. */
+  askSpendUsd?: number;
+  /** The most all of a day's Asks may cost together, in US dollars at list price. Default 5. */
+  askSpendDayUsd?: number;
   /**
    * Where handoffs are written: '' for `.claude/handoffs` in the project's main checkout, a path
    * relative to that checkout, or an absolute one (`~` allowed). Default ''.
@@ -1932,6 +1956,11 @@ export interface AppSettings {
   weekStart?: WeekStart;
   /** The task-type classifier runs on sessions' first prompts (src/core/classify.ts). Default true. */
   classifier?: boolean;
+  /**
+   * The form of Vitrine's block in Claude Code's global instructions (src/hooks/instructions.ts).
+   * Default 'full'.
+   */
+  instructions?: 'full' | 'short' | 'off';
   /** Sessions get the ask_owner tool (a user-scope MCP entry; docs/questions.md). Default true. */
   questionTool?: boolean;
   /** The PreToolUse hook refuses AskUserQuestion, pointing at ask_owner. Default false. */
@@ -2084,12 +2113,14 @@ export type SidebarItem =
   | 'data'
   | 'storage'
   | 'trash'
+  | 'guide'
   | 'settings';
 export type BoardSortSetting = 'active' | 'evidence' | 'started';
 export type SessionsGroupSetting = 'project' | 'state' | 'ticket' | 'none';
 /** The chat view or the terminal of a session (docs/chat.md). */
 export type SessionDefaultView = 'terminal' | 'chat';
 export type ChatHookNotes = 'folded' | 'open' | 'hidden';
+export type VoiceInput = 'device' | 'browser' | 'off';
 export type SessionsOrderSetting = 'attention' | 'active' | 'cache' | 'name' | 'created' | 'manual';
 export type HelperModel = 'haiku' | 'sonnet' | 'opus';
 /** off: the master answers nothing and acts on nothing; spoken: it runs when the owner writes to it. */
@@ -2152,14 +2183,22 @@ export interface SettingOption {
 interface SettingBase {
   key: keyof AppSettings;
   group: SettingGroupId;
+  /**
+   * The titled section of its group it sits in, in plain words: every setting of a long group has
+   * one, none of a short group. Sections come in the order the registry first names them.
+   */
+  section?: string;
   label: string;
   /** One line: what it changes. */
   description: string;
   /**
    * never: the helper may not change it (retention, its own spending, waking sessions); absent:
-   * it may, and says so with Undo. Optional: older servers do not send it.
+   * it may, and says so with Undo. Optional: older servers do not send it. A Claude Code session
+   * may not change such a setting either (sessionMayChange in src/server/mac-only.ts).
    */
   helper?: 'never';
+  /** never: no Claude Code session may change it, though the helper may. Optional, as above. */
+  session?: 'never';
 }
 
 export interface ChoiceSettingDefinition extends SettingBase {
@@ -4003,7 +4042,8 @@ export interface DataQueryResponse {
 //   GET /api/gate      -> GateResponse: the requests the gate (src/server/gate.ts) refused since
 //                         the server started, by the Host or Origin they gave; `vitrine doctor`
 //                         says it in one line. Its `load`: the slow requests, loop lags and slow
-//                         periodic tasks of the last hour (src/server/load-log.ts), another line
+//                         periodic tasks of the last hour (src/server/load-log.ts), another line.
+//                         Its `traceOverAt`: when a trace last ran over, on its line "callers"
 
 /**
  * The gate's checks that refuse, by the reason code its log and count name (src/server/gate.ts,
@@ -4048,6 +4088,11 @@ export interface GateResponse {
   now: number;
   /** What kept the server busy in the last hour; absent from an older server. */
   load?: ServerLoad | null;
+  /**
+   * When finding who made a request last took longer than its limit (src/core/vault/caller.ts; ms
+   * since 1970); absent when it never did since the server started.
+   */
+  traceOverAt?: number;
 }
 
 // ---------------------------------------------------------------- remote access
@@ -4206,6 +4251,11 @@ export interface RemoteWhoamiResponse {
    * it is this Vitrine's own page. Absent from an older server and for any other caller.
    */
   port?: number;
+  /**
+   * The Mac's time zone (IANA), for a paired device alone: the clock times written into a prompt's
+   * marker are in it. Absent from an older server and for any other caller.
+   */
+  zone?: string;
 }
 
 /** What kept the server busy in the last hour, as its log says it (src/server/load-log.ts). */
@@ -4223,11 +4273,20 @@ export interface ServerLoad {
    * first. Absent from an older server.
    */
   busiest?: ServerBusy[];
+  /**
+   * The ten parts of the answers asked for most (`sessions: checks`) that took the most time since
+   * the server started, the most first; their time is in their routes' too. Absent from an older
+   * server.
+   */
+  parts?: ServerBusy[];
 }
 
 /** What the server spent on one route or one periodic task since it started. */
 export interface ServerBusy {
-  /** A method and a route's pattern (`GET /api/sessions/:id`), or a task's name (`indexer step`). */
+  /**
+   * A method and a route's pattern (`GET /api/sessions/:id`), a task's name (`indexer step`), or a
+   * part's (`sessions: checks`).
+   */
   name: string;
   /** Milliseconds in all; a request's until its answer, what it waited for included. */
   ms: number;
@@ -4349,6 +4408,7 @@ export interface BackupManifest {
 //   POST   /api/hosted-sessions/:id/stop                         -> HostedSessionResponse
 //   POST   /api/hosted-sessions/:id/wake                         -> HostedSessionResponse
 //   POST   /api/hosted-sessions/:id/backing HostedSwitchRequest  -> HostedSessionResponse
+//   POST   /api/hosted-sessions/:id/branch  HostedBranchRequest  -> HostedBranchResponse (201)
 //            (between a terminal and the Agent SDK, once the new process runs; 409 with why when
 //            it cannot be now, or how a switch that failed left it; on this machine only)
 //   POST   /api/hosted-sessions/:id/compact HostedCompactRequest -> HostedSessionResponse
@@ -4447,6 +4507,25 @@ export interface LiveWhere {
   since: number | null;
 }
 
+/** A session of a thread as another one's row or page names it (docs/sessions.md, "Threads"). */
+export interface ThreadSession {
+  /** Its Claude session's id. */
+  id: string;
+  /** Its title; null when Vitrine does not have the session. */
+  title: string | null;
+  /**
+   * What made the branch between the two, when it was not the owner: wake, a wake-up of the
+   * original's own (`vitrine wake --as branch`). Absent for every other branch, for a session of a
+   * rewind and from older servers.
+   */
+  by?: 'wake';
+}
+
+/** A session of a rewind (docs/sessions.md, "Rewind to here"), and when it was. */
+export interface RewoundSession extends ThreadSession {
+  at: number;
+}
+
 export interface HostedSession {
   id: string;
   title: string | null;
@@ -4508,6 +4587,11 @@ export interface HostedSession {
    * Null when none; absent from older servers.
    */
   boardTitle?: string | null;
+  /**
+   * The start of its first prompt, on one line, as its transcript has it: what the Sessions list
+   * calls it while nothing has given it a title. Null once it has one, and while none is known.
+   */
+  firstPrompt?: string | null;
   /** Ticket keys the board knows for it: its Claude session's own ticket first, each once. */
   tickets?: string[];
   /** Its Claude session's own pull request, else the one it opened (as on its board card). */
@@ -4556,6 +4640,8 @@ export interface HostedSession {
   /** When it was archived, and why; null while it is not archived. */
   archivedAt?: number | null;
   archivedWhy?: ArchivedWhy | null;
+  /** The session whose command archived it (`owner` in archivedWhy); absent when none did. */
+  archivedFrom?: SessionSender | null;
   /** When the daemon resumed it by itself after a forced restart (rule C); null otherwise. */
   restartResumedAt?: number | null;
   /** That restart cut it off in the middle of a turn: "Interrupted while working". */
@@ -4602,6 +4688,18 @@ export interface HostedSession {
    * the web server; absent from older ones and for a session no routine ran.
    */
   routine?: HostedRoutineMark | null;
+  // Its thread (docs/sessions.md, "Threads"), added by the web server for a session branched from
+  // another one; absent for every other session and from older servers.
+  /** The Claude session it was branched from, kept when Vitrine does not have that one. */
+  parentId?: string | null;
+  /** The same, with its title (null when Vitrine does not have it). */
+  branchOf?: ThreadSession | null;
+  /** The thread's first session, by its Claude session id: `parentId` unless that is a branch too. */
+  threadRoot?: string | null;
+  /** When it was branched, as near as is known. */
+  branchedAt?: number | null;
+  /** The sessions it went on from by Rewind to here, kept as they were, the newest first. */
+  rewoundFrom?: RewoundSession[];
   /**
    * The start options it was made with (src/shared/start-options.ts), applied at each start of
    * its terminal: only those other than Claude Code's own default; null or absent when none (and
@@ -4819,7 +4917,8 @@ export interface WakeUpView {
   note: string;
   /**
    * How the session will be woken: same (as it is), compacted (compacted before it sleeps), fresh
-   * (a new session in the same folder). A later build may send another word: show it as same.
+   * (a new session in the same folder), branch (a branch of it, itself left as it is). A later build
+   * may send another word: show it as same.
    */
   as: string;
   /** Who chose how: the session with --as, or the context rule. */
@@ -4964,7 +5063,8 @@ export interface SessionGroupRemoved {
 export type HostedSleptWhy = 'idle' | 'archived' | 'wake-up' | 'asked';
 
 /**
- * Why a session was archived: owner, the owner's Done (or the board's Archive); untouched, nobody
+ * Why a session was archived: owner, the owner's Done (or the board's Archive), or another
+ * session's `vitrine session archive`, which archivedFrom then names; untouched, nobody
  * touched it for sessionArchiveAfterDays; gone, it ran in a temporary folder that no longer exists;
  * self, it archived itself (vitrine session archive).
  */
@@ -5007,6 +5107,106 @@ export interface HostedSwitchRequest {
   to: HostedBacking;
 }
 
+/**
+ * POST /api/hosted-sessions/:id/branch: copies the session's conversation into a session of its
+ * own and starts it in the same folder, as the same kind, with the same model; the original is
+ * only read. `:id` is a hosted session's id or a Claude session's, one Vitrine does not run
+ * included. Refused in words (409): no conversation yet, a transcript that is gone, a first reply
+ * not finished, what a new session of its kind is refused for.
+ */
+export interface HostedBranchRequest {
+  /** The message the copy ends at, included: a transcript line's id. Absent: its end. */
+  at?: string | null;
+  /** The new session's title; absent: the original's with "(branch)". */
+  name?: string | null;
+  /** The first prompt; absent: the copy waits for one. */
+  prompt?: string | null;
+}
+
+export interface HostedBranchResponse {
+  session: HostedSession;
+  /** The Claude session it was copied from. */
+  parentId: string;
+  /** The message the copy ends at; null: the whole conversation. */
+  at: string | null;
+  /** The original was in the middle of a turn, so the copy ends at its last finished reply. */
+  cut: boolean;
+}
+
+/**
+ * Ask (docs/sessions.md): a question to a session, answered by a copy of it that is never saved.
+ * timeout: ended at its limit of five minutes. failed: `error` says why.
+ */
+export type SessionAskState = 'running' | 'answered' | 'stopped' | 'timeout' | 'failed';
+
+export interface SessionAsk {
+  id: string;
+  /** The Claude session asked. */
+  sessionId: string;
+  question: string;
+  state: SessionAskState;
+  /** Markdown; null until it is answered, or when it was not. */
+  answer: string | null;
+  error: string | null;
+  model: string | null;
+  /** At list price; null when nothing was counted. */
+  costUsd: number | null;
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number } | null;
+  /** The conversation came from the session's prompt cache; false: it was read again in full. */
+  cacheRead: boolean | null;
+  createdAt: number;
+  endedAt: number | null;
+}
+
+/**
+ * POST /api/hosted-sessions/:id/ask: starts one and answers at once (202); its answer is in the
+ * list. `:id` as Branch takes it. Refused in words (409): one is being asked of this session, two
+ * are on this machine, no transcript, or its cache is gone and reading it again costs over the cap.
+ */
+export interface SessionAskRequest {
+  question: string;
+}
+
+/** Also POST /api/hosted-sessions/:id/ask/stop: ends the one that runs, and answers once it is over. */
+export interface SessionAskResponse {
+  ask: SessionAsk;
+}
+
+/** GET /api/hosted-sessions/:id/asks: the newest 20, the newest first. */
+export interface SessionAsksResponse {
+  asks: SessionAsk[];
+  /** The most one may cost, in US dollars (the `askSpendUsd` setting). */
+  capUsd: number;
+}
+
+/**
+ * POST /api/hosted-sessions/:id/rewind: the session goes on from just before one of the owner's
+ * prompts, in a copy of its conversation that ends there; the conversation as it was is kept as a
+ * session of its own. Files stay as they are. Refused in words (409) while Claude works or waits
+ * on the owner, while the terminal's input box holds unsent text, and for a first prompt.
+ */
+export interface HostedRewindRequest {
+  /** The prompt: its transcript line's id. */
+  at: string;
+}
+
+export interface HostedRewindResponse {
+  session: HostedSession;
+  /** The Claude session as it was before. */
+  parentId: string;
+  /** The message the copy ends at. */
+  at: string;
+  /** The prompt as it was typed, for the box. */
+  prompt: string;
+  /** Images it held: they stay in the session before. */
+  images: number;
+}
+
+/**
+ * POST /api/hosted-sessions/:id/restore-files: types /rewind into a running session's terminal,
+ * where Claude Code's own menu restores files; refused as a rewind is. Answers HostedSessionResponse.
+ */
+
 /** POST /api/hosted-sessions/archive: archive (or bring back) hosted sessions by id. */
 export interface HostedArchiveRequest {
   ids: string[];
@@ -5025,6 +5225,8 @@ export interface HostedArchiveResponse {
  */
 export interface SessionRemovalRequest {
   ids: string[];
+  /** Leave the conversations before a rewind (`before` of the answer) where they are. */
+  keepBefore?: boolean;
 }
 
 /** Why a session cannot be removed for good. */
@@ -5055,6 +5257,12 @@ export interface SessionRemovalResponse {
   workItems: number;
   /** True for the removal, false for the preview. */
   removed: boolean;
+  /**
+   * The conversations these sessions went on from by Rewind to here, kept as they were. They go
+   * too and are counted above (in `sessions`, `rows`, `files`), unless the request keeps them.
+   * Absent when there are none, and from older servers.
+   */
+  before?: RewoundSession[];
 }
 
 /** DELETE /api/work-items/:id (Mac-only): a work item removed for good. */
@@ -5104,6 +5312,8 @@ export interface HostedSessionsResponse {
   daemon: boolean;
   /** The groups the owner made on the Sessions list (SessionGroup). Absent from older servers. */
   groups?: SessionGroup[];
+  /** Up to when the owner read each session, on any device. Absent from older servers. */
+  readMarks?: ReadMarks;
 }
 
 export interface HostedSessionResponse {
@@ -6408,6 +6618,8 @@ export interface SessionCallsResponse {
   autoAcceptSwitches?: AutoAcceptSwitchRecord[];
   /** What the master agent did to it, newest first (docs/master.md). Absent from older servers. */
   masterActions?: MasterActionRecord[];
+  /** What sessions sent to it by command, newest first (docs/sessions.md). Absent from older servers. */
+  sends?: SessionSendRecord[];
 }
 
 /** What a live session does now, as its newest calls say. */
@@ -7739,6 +7951,50 @@ export interface ChatPromptItem extends ChatItemBase {
   queued: boolean;
   /** Images the prompt holds (pasted): served by .../conversation/image?at=pos&n=. */
   images: number;
+  /**
+   * The session that sent it by command (docs/sessions.md, "Sent by command"); absent for the
+   * owner's own, the page's, a wake-up's and the master's, and from an older server.
+   */
+  sentBy?: SessionSender;
+}
+
+/** The session that sent a prompt or keys to a hosted session by command. */
+export interface SessionSender {
+  /** self: the session itself; session: another one. */
+  by: 'self' | 'session';
+  /** Its page (`/s/<id>`); null when the store holds no such session. */
+  sessionId: string | null;
+  /** Its title now, or as it was when it sent; null when never known. */
+  title: string | null;
+}
+
+/**
+ * The command: session prompt, session keys, session new (start: without a first prompt), answer
+ * --now; session stop, archive, rename, wake and unarchive, which type nothing.
+ */
+export type SessionSendVia =
+  | 'prompt'
+  | 'keys'
+  | 'new'
+  | 'start'
+  | 'answer'
+  | 'stop'
+  | 'archive'
+  | 'rename'
+  | 'wake'
+  | 'unarchive';
+
+/**
+ * A prompt or keys a session sent to a hosted session by command, or that it stopped, archived,
+ * renamed, woke or brought it back, in that one's Activity.
+ */
+export interface SessionSendRecord {
+  id: string;
+  at: number;
+  via: SessionSendVia;
+  from: SessionSender;
+  /** The names of the keys, an empty one for each typed character; null for a prompt. */
+  keys: string[] | null;
 }
 
 /** A block of Claude's text, as Markdown. */
@@ -7800,10 +8056,14 @@ export interface ChatNoteItem extends ChatItemBase {
   kind: 'note';
   /**
    * context: what a UserPromptSubmit hook added to the prompt before it (Vitrine's answers that
-   * waited for this prompt, its reminders, another hook's words), as Claude read it.
+   * waited for this prompt, its reminders, another hook's words), as Claude read it. rewound:
+   * messages the owner went back over (Claude Code's /rewind) were here; they are not sent.
    */
-  note: 'compact' | 'clear' | 'mode' | 'model' | 'interrupt' | 'context';
-  /** compact: tokens after it; mode: the new mode; model: the new model; context: its text. */
+  note: 'compact' | 'clear' | 'mode' | 'model' | 'interrupt' | 'context' | 'rewound';
+  /**
+   * compact: tokens after it; mode: the new mode; model: the new model; context: its text;
+   * rewound: how many messages.
+   */
   value: string | null;
 }
 
@@ -7977,6 +8237,8 @@ export interface ChatRequest {
   target: string | null;
   /** Claude's description of a command; the tool's input as JSON for others. */
   detail: string | null;
+  /** `target`, `detail` or `plan` holds only the start: the rest is read in the session. */
+  cut?: boolean;
   suggestions: ChatSuggestion[];
   questions: AskedQuestion[] | null;
   plan: string | null;
@@ -8430,6 +8692,8 @@ export interface ReminderCreate {
   projectId?: string | null;
   url?: string | null;
   via?: 'page' | 'palette' | 'menu' | 'api';
+  /** The zone its later times and its day follow (IANA); the Mac's when absent. */
+  tz?: string;
 }
 
 /** What Edit changes; absent fields stay. A new time moves the occurrence still to come. */
@@ -10162,3 +10426,167 @@ export interface SavedPromptInput {
 
 /** A saved prompt changed (PATCH): any of its fields. */
 export type SavedPromptPatch = Partial<SavedPromptInput>;
+
+/** A page of the user guide in a list (docs/guide.md). Its id is its path: `remote/pair-a-device`. */
+export interface GuidePageRef {
+  id: string;
+  title: string;
+  summary: string;
+}
+
+/** GET /api/guide: every page, by section, in the guide's order. */
+export interface GuideResponse {
+  sections: { section: string; pages: GuidePageRef[] }[];
+}
+
+/** GET /api/guide/search?q=: the pages `vitrine guide` finds for the words, best first. */
+export interface GuideSearchResponse {
+  /** `heading`: the part of the page that matches best, or null. */
+  hits: (GuidePageRef & { heading: string | null })[];
+}
+
+/** GET /api/guide/page?id=: one page whole, its text as Markdown; 404 for an id the guide lacks. */
+export interface GuidePageResponse extends GuidePageRef {
+  section: string;
+  body: string;
+}
+
+// --------------------------------------------------- what follows the owner
+// Read marks and drafts, kept by the server so that they are the same on the Mac and on the phone
+// (docs/remote.md, "What follows you"; src/core/read-marks.ts, src/core/kept-drafts.ts). On the
+// terminal bridge, with its checks and the terminal token; a paired device may use them all:
+//   POST /api/hosted-sessions/read-marks          ReadMarksInput  → ReadMarksResponse
+//        (the marks themselves come with GET /api/hosted-sessions, readMarks)
+//   GET  /api/hosted-sessions/:id/chat/kept-draft                 → KeptDraftResponse
+//   PUT  /api/hosted-sessions/:id/chat/kept-draft KeptDraftInput  → KeptDraftResponse
+//        (`:id` is `master` for the Master page's box: MASTER_DRAFT, src/shared/kept-draft.ts)
+// GET /api/events tells the other open pages, by events of their own beside `change`, which make no
+// page ask its lists again: `read` (ReadMarksEvent) and `draft` (DraftEvent).
+
+/** Up to when the owner looked at what, in ms by the server's clock; a later look wins. */
+export interface ReadMarks {
+  /** By hosted session id; a session never looked at since marks began has none. */
+  sessions: Record<string, number>;
+  /** When the marks began: nothing older is news. */
+  since: number;
+  /** When the home pane was last left or marked seen; null before the first time. */
+  home: number | null;
+}
+
+/** Marks to keep (POST), by the sender's clock: `now` is what that clock says as it sends them. */
+export interface ReadMarksInput {
+  now: number;
+  sessions?: Record<string, number>;
+  home?: number;
+  /** When a browser that kept marks of its own began to: sent up once with them. */
+  since?: number;
+}
+
+/** The marks sent, as the server keeps them now (only the sessions sent, those it knows). */
+export interface ReadMarksResponse {
+  marks: ReadMarks;
+}
+
+/** The data of a `read` event: the marks that moved. */
+export interface ReadMarksEvent {
+  sessions: Record<string, number>;
+  home: number | null;
+}
+
+/** A file attached in a chat's box, kept by the server (ChatAttachment) and not sent yet. */
+export interface KeptDraftFile {
+  path: string;
+  name: string;
+  original: string;
+  bytes: number;
+}
+
+/** A prompt written and set aside in the box, to send later. */
+export interface KeptPreparedPrompt {
+  id: string;
+  text: string;
+  /** Files attached when it was set aside, still kept by the server. */
+  files: KeptDraftFile[];
+  /** When it was set aside (ms). */
+  at: number;
+}
+
+/** What is written in a hosted session's chat, or the Master page's, and not sent, as the server keeps it. */
+export interface KeptDraft {
+  text: string;
+  /** Where the caret was, within the text. */
+  caret: number;
+  files: KeptDraftFile[];
+  /** The prepared prompts, in their order. */
+  prepared: KeptPreparedPrompt[];
+  /** The sessions picked with @ on the Master page (hosted ids); absent when there are none. */
+  picks?: string[];
+  /** The version of the text, its files and picks: when they last changed (ms); 0 for a box left empty. */
+  textAt: number;
+  /** The page that last changed the text (KeptDraftInput.page). */
+  page: string;
+}
+
+export interface KeptDraftResponse {
+  /** Null while nothing is written or set aside. */
+  draft: KeptDraft | null;
+}
+
+/** What a page saves (PUT): the box (`text`, with its caret, files and picks), the prepared prompts, or both. */
+export interface KeptDraftInput {
+  /**
+   * The page's own id, `<browser>-<page load>`: told back in the `draft` event and with the draft, so
+   * that a page tells its own saves from another device's.
+   */
+  page: string;
+  text?: string;
+  caret?: number;
+  files?: KeptDraftFile[];
+  picks?: string[];
+  prepared?: KeptPreparedPrompt[];
+  /** The prepared prompts this page has had: a kept one it never had was set aside elsewhere, and stays. */
+  known?: string[];
+}
+
+/** The data of a `draft` event: whose draft changed and by which page; never what it says. */
+export interface DraftEvent {
+  /** The hosted session, or `master`. */
+  id: string;
+  page: string;
+}
+
+/**
+ * GET /api/desktop/status: what the desktop app asks before it opens its window, and again every
+ * few seconds for its menu bar item (docs/desktop.md). The last three are left out by an older
+ * server, and for a caller from outside: they hold what sessions ask.
+ */
+export interface DesktopStatusResponse {
+  /** This Vitrine's version (package.json). */
+  version: string;
+  /** Whether the session daemon answers. */
+  daemon: boolean;
+  /** How many things wait on the owner: the number "Needs you" shows (src/shared/needs-you.ts). */
+  count?: number;
+  /** The sessions asking now, in To do's order: the newest wait first. */
+  asking?: DesktopAsking[];
+  /** The sessions at work: how many, and the latest active of them (at most 10). */
+  working?: { total: number; sessions: DesktopSession[] };
+}
+
+/** A session in the desktop app's menu. */
+export interface DesktopSession {
+  /** The Claude session's id; the hosted session's own while Claude has not started there. */
+  id: string;
+  /** The hosted session (Sessions page) that runs it; null when Vitrine does not run it. */
+  hostedId: string | null;
+  project: string | null;
+  title: string;
+}
+
+export interface DesktopAsking extends DesktopSession {
+  kind: NeedsKind;
+  /** What it asks, in one line of at most 80 characters. */
+  text: string;
+  /** Since when it waits; null when unknown. */
+  since: number | null;
+}

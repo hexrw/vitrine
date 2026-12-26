@@ -1401,6 +1401,7 @@ describe('the endpoints', () => {
     host: '127.0.0.1',
     socket: join(root, 'no-daemon.sock'),
     boardToken: () => undefined,
+    vaultFindSession: async () => null,
     master,
   });
   const server = Bun.serve({
@@ -1823,6 +1824,26 @@ describe('answering for the owner', () => {
     script = calling([['answer_permission', { request: 'r1', decision: 'deny', reason: 'no' }]]);
     const again = cardsOf(await ask(master, 'deny it')).at(-1);
     await expect(master.press(again?.id ?? '')).rejects.toThrow(/stale/);
+  });
+
+  test('a plan card pressed on a paired device: only into the mode that asks', async () => {
+    REQUESTS = [
+      request({ id: 'r2', sessionId: C.idle, kind: 'plan', tool: 'ExitPlanMode', plan: '1. Do' }),
+    ];
+    const master = masterWith();
+    script = calling([['answer_plan', { request: 'r2', decision: 'approve', mode: 'auto' }]], 'ok');
+    const plan = cardsOf(await ask(master, 'approve its plan', ['h-idle'])).at(-1);
+    const device = { kind: 'device', device: 'phone-1' } as const;
+    // The master's own suggestion and the owner's choice there, by the same rule.
+    for (const choice of [{}, { answer: { kind: 'approve', mode: 'acceptEdits' } as const }]) {
+      await expect(master.press(plan?.id ?? '', false, choice, device)).rejects.toThrow(
+        /is chosen only at the Mac/,
+      );
+    }
+    expect(answered).toEqual([]);
+    const asks = { kind: 'approve', mode: 'default' } as const;
+    await master.press(plan?.id ?? '', false, { answer: asks }, device);
+    expect(answered).toEqual([{ id: 'r2', answer: asks }]);
   });
 
   test('the stop switch stales open send and answer cards; nothing is sent or answered', async () => {

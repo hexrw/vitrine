@@ -47,7 +47,7 @@
   --secondary: rgb(118 118 128 / 0.12);
   --secondary-foreground: #1d1d1f;
   --muted: #ebebf0;
-  --muted-foreground: #6a6a70;
+  --muted-foreground: #646469;
   --accent: rgb(118 118 128 / 0.12);
   --accent-foreground: #1d1d1f;
   --destructive: #d70015;
@@ -94,6 +94,8 @@
    */
   --glass: rgb(250 250 252 / 0.72);
   --glass-thick: rgb(252 252 254 / 0.86);
+  /* A dialog with fields to fill: solid, so nothing behind it colours them. */
+  --glass-form: rgb(252 252 254);
   /*
    * The phone's sidebar sheet: it lies over the board's pictures, which may be
    * black, so it is denser still; its smallest text keeps 4.5:1 over any of them.
@@ -215,6 +217,7 @@
 
   --glass: rgb(28 28 30 / 0.78);
   --glass-thick: rgb(36 36 38 / 0.84);
+  --glass-form: rgb(36 36 38);
   --glass-sheet: rgb(36 36 38 / 0.9);
   --glass-edge: rgb(255 255 255 / 0.12);
   --glass-line: rgb(255 255 255 / 0.1);
@@ -390,6 +393,7 @@
 :root[data-glass="solid"] {
   --glass: #ffffff;
   --glass-thick: #ffffff;
+  --glass-form: #ffffff;
   --glass-sheet: #ffffff;
   --glass-blur: none;
   --glass-blur-thick: none;
@@ -397,6 +401,7 @@
 :root.dark[data-glass="solid"] {
   --glass: #1c1c1e;
   --glass-thick: #2c2c2e;
+  --glass-form: #2c2c2e;
   --glass-sheet: #2c2c2e;
 }
 
@@ -423,10 +428,9 @@
 :root {
   --list-title-size: 0.8125rem;
   --list-title-lh: calc(var(--spacing) * 4.25);
-  --list-line-size: 0.6875rem;
-  --list-line-lh: calc(var(--spacing) * 3.5);
+  --list-line-size: 0.75rem;
+  --list-line-lh: calc(var(--spacing) * 3.75);
   --list-line-h: calc(var(--spacing) * 3.75);
-  --list-meter-size: 0.65625rem;
   --list-mark: calc(var(--spacing) * 5.5);
   --list-mark-x: calc(var(--spacing) * 3.5);
   --list-indent: calc(var(--spacing) * 10.5);
@@ -438,7 +442,7 @@
   --list-handle-h: calc(var(--spacing) * 6);
   --list-heading-h: calc(var(--spacing) * 5);
   --list-heading-size: 0.75rem;
-  --list-count-size: 0.6875rem;
+  --list-count-size: 0.75rem;
   --list-heading-button: calc(var(--spacing) * 5);
   --list-button-h: calc(var(--spacing) * 7);
   --list-segment-h: calc(var(--spacing) * 6);
@@ -464,7 +468,6 @@
   --list-line-size: 0.75rem;
   --list-line-lh: calc(var(--spacing) * 4);
   --list-line-h: calc(var(--spacing) * 4.5);
-  --list-meter-size: 0.6875rem;
   --list-mark: calc(var(--spacing) * 7);
   --list-mark-x: calc(var(--spacing) * 4);
   --list-indent: calc(var(--spacing) * 13);
@@ -793,6 +796,10 @@
   [data-slot="textarea"] {
     --radius: 1rem;
   }
+  /* An empty checkbox is its edge: the state marks' grey, 3:1 on the page and on a card. */
+  [data-slot="checkbox"] {
+    --input: var(--mark-quiet);
+  }
   /*
    * Weight. Buttons, badges, chips and pills take the type scale's two weights: regular, and
    * semibold for the filled button, a view's one primary. The registry writes them medium, so the
@@ -823,8 +830,8 @@
     --primary: var(--link);
   }
   /*
-   * A page's actions in the header are quiet buttons of one style (outline), a filled one only for
-   * the page's create action. One that is a link (a page, a project's GitHub) reads in the
+   * A page's actions in the header are quiet buttons of one style (outline), its create action
+   * too: the filled button in view is the column's New session. One that is a link (a page, a project's GitHub) reads in the
    * buttons' ink like its neighbours, not in the links' blue.
    */
   [data-app-header] a[data-variant]:not([data-variant="link"], [data-variant="default"]) {
@@ -841,7 +848,8 @@
    * thumb, so the rest take ::after. A segmented control's own box carries a button's data-variant
    * and data-size too, and is left out: its area would cover its segments. In the base layer: a
    * control placed `absolute` or `fixed` keeps its place, and one that draws its own larger area
-   * (`after:-inset-3.5`) keeps that.
+   * (`after:-inset-3.5`) keeps that. A dialog's Close, and a sheet's, which the registry gives no
+   * slot of its own, are placed `absolute` already, so only the area is theirs.
    */
   html[data-phone]
     :where(
@@ -862,7 +870,9 @@
       [data-slot="toggle"],
       [data-slot="select-trigger"],
       [data-slot="switch"],
-      [data-slot="checkbox"]
+      [data-slot="checkbox"],
+      [data-slot="sheet-content"] > button,
+      [data-slot="dialog-close"]
     )::after,
   html[data-phone] :where([data-slot="tabs-trigger"])::before {
     content: "";
@@ -923,6 +933,9 @@
   [data-slot="dialog-content"],
   [data-slot="alert-dialog-content"] {
     --radius: 1.875rem;
+  }
+  [data-slot="dialog-content"]:has(form) {
+    --background: var(--glass-form);
   }
   [data-slot="hover-card-content"] {
     --radius: 1.125rem;
@@ -1021,12 +1034,47 @@
   --tw-ring-offset-width: 2px;
   --tw-ring-offset-shadow: 0 0 0 2px var(--card);
 }
+/* A tab not chosen holds 4.5:1 on its list in light: the registry's ink at 60% read 4.2:1. */
+[data-slot="tabs-list"][data-variant="default"]
+  [data-slot="tabs-trigger"][data-state="inactive"]:not(:hover) {
+  color: var(--muted-foreground);
+}
+/*
+ * A field's edge in dark holds 3:1 on the page, a card and a card inside a card (the registry's
+ * read 1.5:1). Only a field that keeps the registry's edge (`border-input`): one given another, or
+ * none, has lost that class (cn). Its fill stays the registry's; focused or refused, the edge is
+ * that state's. A
+ * select's arrow, at half strength in the registry, holds 3:1 in both themes
+ * (lib/contrast.test.ts).
+ */
+.dark
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]).border-input:not(
+    :focus-visible,
+    [aria-invalid="true"]
+  ) {
+  border-color: color-mix(in srgb, var(--mark-quiet) 75%, transparent);
+}
+/* An empty checkbox is empty in dark too: the registry fills it from its edge's colour. */
+.dark [data-slot="checkbox"][data-state="unchecked"] {
+  background-color: transparent;
+}
+[data-slot="select-trigger"] > svg.opacity-50 {
+  opacity: 0.8;
+}
 [data-slot="tabs-content"]:focus-visible,
 [data-slot="resizable-handle"]:focus-visible {
   outline: 2px solid var(--ring);
 }
 .truncate > a:focus-visible {
   outline-offset: -2px;
+}
+
+/*
+ * A muted fill on a card (a code block, a picture's stand-in, a day of another month): in dark the
+ * token is the card's own colour, so on a card it takes the fill's grey, or it would not show.
+ */
+.dark .card {
+  --muted: var(--fill);
 }
 
 /*
@@ -1406,6 +1454,15 @@
 .prose-report.chat-prose > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6, dl) {
   max-width: 74ch;
 }
+/*
+ * The person's bubbles and a call's line end where the prose does, in the prose's own size (a ch is
+ * of the font it stands in); --chat-in: how far in from the column's edge the line starts.
+ */
+.chat-measure {
+  max-width: calc(74ch - var(--chat-in, 0px));
+  font-size: 15px;
+  line-height: 1.6;
+}
 
 /*
  * A block of code (components/code-block.tsx): a line naming it with its Copy button, then the
@@ -1491,6 +1548,8 @@
   opacity: 0;
   transition: opacity var(--duration-press) var(--ease-out-soft);
 }
+/* Beside a call's line, not in a block: always there. */
+[data-copy-beside] .code-copy,
 .code-copy:focus-visible,
 .code-copy[data-copied] {
   opacity: 1;
@@ -1547,8 +1606,8 @@
   --diff-expand-lineNumber--: var(--muted);
   --diff-expand-lineNumber-color--: var(--muted-foreground);
   --diff-empty-content--: var(--muted);
-  --diff-hunk-content--: var(--tint);
-  --diff-hunk-lineNumber--: var(--tint);
+  --diff-hunk-content--: var(--muted);
+  --diff-hunk-lineNumber--: var(--muted);
   --diff-hunk-content-color--: var(--muted-foreground);
 }
 
@@ -1739,6 +1798,7 @@
   :root {
     --glass: var(--card);
     --glass-thick: var(--card);
+    --glass-form: var(--card);
     --glass-sheet: var(--card);
     --glass-blur: none;
     --glass-blur-thick: none;
@@ -1771,6 +1831,7 @@
     --glass-line: rgb(0 0 0 / 0.35);
     --glass: var(--card);
     --glass-thick: var(--card);
+    --glass-form: var(--card);
     --glass-sheet: var(--card);
     --glass-blur: none;
     --glass-blur-thick: none;
@@ -1826,7 +1887,6 @@
 :root[data-sidebar-variant="a"] [data-column-list] [data-row-room],
 :root[data-sidebar-variant="a"] [data-column-list] [data-row-state],
 :root[data-sidebar-variant="a"] [data-column-list] [data-row-facts],
-:root[data-sidebar-variant="a"] [data-column-list] [data-row-context],
 :root[data-sidebar-variant="a"] [data-column-list] [data-browser-badge] {
   display: none;
 }
@@ -1870,7 +1930,7 @@
   opacity: 0.7;
 }
 :root[data-sidebar-variant="b"] [data-column-list] {
-  --list-heading-size: 0.6875rem;
+  --list-heading-size: 0.75rem;
 }
 :root[data-sidebar-variant="b"] [data-column-list] [data-group-row] {
   margin-top: calc(var(--spacing) * 2.5);
@@ -1913,6 +1973,10 @@ html[data-phone] [data-terminal-bar] [data-terminal-line] {
 /* Fields at 16 px on a phone: Safari zooms into a smaller one when it takes the focus. */
 html[data-phone] :is(input, textarea, select, [contenteditable="true"]) {
   font-size: 16px;
+}
+/* Settings' fields are 44 px tall on a phone: a field has no pseudo-element to widen its area. */
+html[data-phone] [data-settings] [data-slot="input"] {
+  min-height: 2.75rem;
 }
 /* The permission, question and plan cards span the width, their buttons at least 44 px tall. */
 html[data-phone] :is([data-card], [data-answer-box], [data-question-card]) {

@@ -31,6 +31,7 @@ import {
 import { getSettings } from '../core/settings.ts';
 import { ensureSession } from '../core/store.ts';
 import { terminalToken } from '../daemon/paths.ts';
+import { ASK_ENV } from '../hooks/ask-guard.ts';
 import type {
   ComposioAgentCallResponse,
   ComposioAgentTool,
@@ -568,6 +569,11 @@ export async function serveMcp(io: McpIo): Promise<void> {
       }
       case 'tools/call': {
         if (!isRequest) return;
+        // The copy of a session that answers an Ask (src/server/ask.ts): it asks and calls nothing.
+        if (process.env[ASK_ENV]) {
+          failure(id, -32603, 'not available while a question is asked of a copy of a session');
+          return;
+        }
         const done = call(id, params)
           .catch((error) =>
             failure(id, -32603, error instanceof Error ? error.message : String(error)),

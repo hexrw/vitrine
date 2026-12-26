@@ -451,6 +451,7 @@ describe('the API', () => {
     db,
     hub: new ChangeHub(1),
     webRoot: join(root, 'web'),
+    findSession: async () => null,
     skillPlaces: () => places,
     skillToken: () => TOKEN,
   });

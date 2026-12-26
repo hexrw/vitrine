@@ -2,6 +2,7 @@
 // button. Copy to, Move to and Delete open the dialogs of the skill's own page, and are disabled
 // with the page's reason where it refuses them.
 import type { SkillActions, SkillRefusal, SkillSummary } from '@shared/types';
+import { ONLY_ON_MAC } from './glossary';
 import { ROW_MENU } from './glossary-menus';
 import { REFUSAL, SKILLS } from './glossary-skills';
 import type { MenuEntry } from './row-menu';
@@ -28,14 +29,18 @@ export interface SkillMenuContext {
   actions?: SkillActions | null;
   /** Why what it allows could not be read. */
   actionsError?: string | null;
+  /** A paired device: skills change only on the Mac (src/server/mac-only.ts). */
+  away?: boolean;
 }
 
 export function skillMenu(skill: SkillSummary, ctx: SkillMenuContext): MenuEntry<SkillAction>[] {
   const on = skill.off !== true;
   const manage = ctx.actions !== undefined;
   const why = (refusal: SkillRefusal | null | undefined): string | null =>
-    ctx.actionsError ||
-    (ctx.actions ? (refusal ? REFUSAL[refusal] : null) : SKILLS.checkingActions);
+    ctx.away
+      ? ONLY_ON_MAC
+      : ctx.actionsError ||
+        (ctx.actions ? (refusal ? REFUSAL[refusal] : null) : SKILLS.checkingActions);
   const entries: (MenuEntry<SkillAction> | null)[] = [
     { id: 'open', label: ROW_MENU.open, group: 'open', keys: ['Enter'] },
     { id: 'openTab', label: ROW_MENU.openTab, group: 'open' },
@@ -50,6 +55,7 @@ export function skillMenu(skill: SkillSummary, ctx: SkillMenuContext): MenuEntry
               ? SKILLS.turnOff(skill.name)
               : SKILLS.turnOn(skill.name),
           group: 'state',
+          disabled: ctx.away ? ONLY_ON_MAC : null,
         }
       : null,
     manage

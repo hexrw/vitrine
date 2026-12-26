@@ -1,5 +1,6 @@
 // The vitrine command: every command but the heavy slot's hooks (main.ts loads this module).
 import { versionLine } from '../core/bun-version.ts';
+import { ASK_ENV } from '../hooks/ask-guard.ts';
 import { accessCommands } from './access.ts';
 import { ACTIONS } from './actions.ts';
 import { ADMIN } from './admin.ts';
@@ -25,6 +26,7 @@ import { SETTINGS_COMMANDS } from './settings.ts';
 import { SLOT } from './slot.ts';
 import { SUGGEST } from './suggest.ts';
 import { UNINSTALL } from './uninstall.ts';
+import { UPDATE } from './update.ts';
 import { VAULT } from './vault.ts';
 import { WAKE } from './wake.ts';
 
@@ -35,7 +37,7 @@ const ORDER = [
   'action sweep', 'answer', 'notify', 'human', 'mark', 'type', 'icon', 'verified', 'section', 'card',
   'ls', 'edit', 'rm', 'url', 'open', 'sql', 'issue-keys', 'guide',
   'serve', 'sync', 'import-history', 'reindex', 'backup', 'restore', 'setup-browser', 'doctor',
-  'uninstall',
+  'update', 'uninstall',
   'settings', 'settings get', 'settings set', 'settings reset',
   'connections', 'connections add', 'connections test', 'connections remove', 'connections move',
   'hooks', 'hook', 'mcp',
@@ -46,13 +48,13 @@ const ORDER = [
   'mail boxes', 'mail folders', 'mail list', 'mail search', 'mail read', 'mail code', 'mail link',
   'master status', 'master on', 'master off',
   'session list', 'session new', 'session attach', 'session prompt', 'session keys',
-  'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session wake', 'session rename', 'session rm',
+  'session wait', 'session read', 'session stop', 'session sleep', 'session archive', 'session unarchive', 'session switch', 'session branch', 'session ask', 'session wake', 'session rename', 'session rm',
   'session import-herdr', 'session daemon',
 ];
 // biome-ignore format: a list
 export const COMMANDS: CommandSpec[] = [
   ...PUBLISH, ...CAPTURE, ...BATCH, ...RECORDS, ...ACTIONS, ...NOTIFY, ...ADMIN, ...HOOK, ...SLOT,
-  ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...VAULT, ...MAIL, ...UNINSTALL,
+  ...SESSION, ...SETTINGS_COMMANDS, ...CONNECTIONS_COMMANDS, ...COMPACT, ...SECTION_COMMANDS, ...ICON, ...WAKE, ...REMIND, ...ROUTINE, ...MCP, ...SUGGEST, ...MASTER, ...VAULT, ...MAIL, ...UPDATE, ...UNINSTALL,
   ...GUIDE,
   ...accessCommands(() => COMMANDS),
 ].sort(
@@ -113,6 +115,11 @@ async function main(argv: string[]): Promise<void> {
   if (input === 'help') {
     console.log(commandHelp(spec));
     return;
+  }
+  // The copy of a session that answers an Ask (src/server/ask.ts) records and changes nothing:
+  // its hooks return at once, and its tool server only lists its tools, as the session's does.
+  if (process.env[ASK_ENV] && spec.name !== 'hook' && spec.name !== 'mcp') {
+    throw new CliError('not available while a question is asked of a copy of a session', 2, null);
   }
   await spec.run(input);
 }

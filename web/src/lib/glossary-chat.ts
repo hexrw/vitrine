@@ -5,6 +5,19 @@
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** A tool call by its kind, one and several (ChatTool), in a folded run's line. */
+const FOLD_KINDS: Record<string, readonly [string, string]> = {
+  bash: ['command', 'commands'],
+  edit: ['edit', 'edits'],
+  write: ['file written', 'files written'],
+  read: ['read', 'reads'],
+  search: ['search', 'searches'],
+  fetch: ['page fetched', 'pages fetched'],
+  agent: ['subagent', 'subagents'],
+  tasks: ['task update', 'task updates'],
+};
+const FOLD_OTHER: readonly [string, string] = ['other step', 'other steps'];
+
 export const CHAT = {
   /** The two views of a session, and the switch between them. */
   chat: 'Chat',
@@ -51,6 +64,10 @@ export const CHAT = {
   wakeUp: (asked: string, due: string) => `Its own wake-up, asked for at ${asked}, due ${due}`,
   /** A prompt Vitrine typed after the Mac slept mid-response (docs/scheduling.md), not the owner's. */
   carryOn: (at: string) => `Vitrine, after the Mac slept mid-response at ${at}`,
+  /** A prompt a session sent by command (docs/sessions.md), not the owner's; its title follows. */
+  sentBy: 'Sent by the session',
+  sentBySelf: 'Sent by this session itself',
+  sentByAnother: 'Sent by another session',
   claude: 'Claude',
   images: (n: number) => plural(n, 'image', 'images'),
   image: (n: number) => `Image ${n}`,
@@ -78,6 +95,14 @@ export const CHAT = {
     opened: (what: string | null, auto: boolean) =>
       `Shown for ${what ?? 'Claude Code’s screen'}${auto ? ', sent from the chat' : ''}. The chat comes back once it closes.`,
     back: 'Back to the chat',
+  },
+  /** Finished tool calls in a row, in one line that opens to them (lib/call-fold.ts). */
+  fold: {
+    steps: (n: number) => `${n} steps:`,
+    kinds: (tool: string, n: number) => {
+      const [one, many] = FOLD_KINDS[tool] ?? FOLD_OTHER;
+      return plural(n, one, many);
+    },
   },
   /** The lines above the box: what runs for the session now. */
   strips: {
@@ -122,6 +147,13 @@ export const CHAT = {
     mode: (mode: string) => `Mode: ${mode}`,
     model: (model: string) => `Model: ${model}`,
     interrupt: 'Interrupted',
+    /** Where messages were that the owner went back over with Claude Code's /rewind. */
+    rewound: (count: string | null) =>
+      count === '1'
+        ? '1 earlier message was rewound'
+        : count
+          ? `${Number(count).toLocaleString()} earlier messages were rewound`
+          : 'Earlier messages were rewound',
     /** After a limit's line of a session through the Agent SDK. */
     resets: (when: string) => `resets ${when}`,
   },
@@ -182,15 +214,18 @@ export const BOX = {
   interrupt: 'Interrupt',
   interruptHint: 'Esc, as in the terminal',
   keys: 'Enter sends · Shift+Enter adds a line · ↑ earlier prompts · @ a file · / a command',
+  /** The same while a card waits and nothing is written: the key presses the card's main button. */
+  keysCard: (key: string, action: string) => `${key} presses ${action} while nothing is written`,
   sending: 'Sending…',
+  /** Under the prompt a session was started with, until Claude works on it. */
+  starting: 'Starting',
+  stopped: 'the session stopped before Claude read it',
   waking: 'Waking the session…',
   sent: 'Sent',
   queued: 'Waits its turn: sent while Claude worked',
   failed: 'Not sent',
   retry: 'Send again',
   dismiss: 'Dismiss',
-  notHosted:
-    'Vitrine does not run this session, so it cannot type into it. Write in its own terminal; questions and permissions can be answered here.',
   noDaemon: 'The session daemon is not running: nothing can be sent.',
   waiting: 'Claude waits on a dialog: answer it first.',
   /** Claude Code's folder trust dialog (CHAT.trust): the box is off until it is answered. */
@@ -208,6 +243,15 @@ export const BOX = {
   /** A waiting message taken back with Withdraw (QUEUE): it is here again. */
   withdrawn: 'Taken back before Claude read it: your message is here, to change or send again.',
   sendFailed: 'Could not send',
+  /** Another device changed this session's draft while a text is being written here. */
+  elsewhere: {
+    changed: 'Changed on another device.',
+    use: 'Use that text',
+    /** It was sent or cleared there. */
+    gone: 'Sent or cleared on another device.',
+    empty: 'Clear it here too',
+    keep: 'Keep this text',
+  },
   /** Files attached in the box, sent as @path. */
   attach: {
     action: 'Attach a file',
@@ -219,7 +263,10 @@ export const BOX = {
     imageHint: 'PNG, JPEG, HEIC, GIF or WebP, up to 3.75 MB each and 10 to a message',
     fileHint: 'PDFs and text files up to 10 MB: Claude reads them by their path',
     remove: (name: string) => `Remove ${name}`,
-    adding: 'Attaching…',
+    /** The bar of a file on its way, and the share sent beside it; all sent, the server keeps it. */
+    sending: (name: string) => `Attaching ${name}`,
+    share: (percent: number, size: string) =>
+      percent < 100 ? `${percent}% of ${size}` : 'Attaching…',
     failed: 'Not attached',
     again: 'Try again',
     againFor: (name: string) => `Try again: ${name}`,
@@ -304,8 +351,8 @@ export const PREPARED = {
   cannotSend: 'The session cannot take a prompt now.',
   /** Send now failed: the prompt is back in the list. */
   notSent: 'Not sent: it is back in the prepared prompts.',
-  /** Kept in this browser, with the draft. */
-  kept: 'Kept in this browser with the session’s draft; nothing is sent by itself.',
+  /** Kept with the draft, which follows the owner. */
+  kept: 'Kept with the session’s draft, on every device; nothing is sent by itself.',
 } as const;
 
 /** Saved prompts: the owner's own texts, kept by the server, put into any session's box. */
@@ -390,6 +437,11 @@ export const CARD = {
   questions: (n: number) => (n === 1 ? 'Claude asks you' : `Claude asks you ${n} questions`),
   plan: 'Claude has a plan for you to approve',
   allowOnce: 'Allow once',
+  /** Under a command longer than its box: brings the next part of it. */
+  readOn: 'Read on',
+  moreBelow: 'There is more below.',
+  /** The card holds only the start of a very long command, input or plan. */
+  cut: 'Too long to show whole here: read the rest in the session before you answer.',
   always: {
     rules: (rules: string[], behavior: string | null) =>
       `${behavior === 'deny' ? 'Always deny' : behavior === 'ask' ? 'Always ask for' : 'Always allow'} ${rules.join(', ')}`,
@@ -404,15 +456,28 @@ export const CARD = {
   reason: 'Optional: Claude reads it',
   reasonLabel: 'Why you deny it',
   cancel: 'Cancel',
-  other: 'Other',
+  /** A question put away without an answer, with a word on why. */
+  skipWith: (n: number) => (n === 1 ? 'Skip the question…' : 'Skip the questions…'),
+  skip: 'Skip',
+  skipLabel: 'Why you skip it',
+  /** The last row under a question's options: it opens the field of the person's own words. */
+  other: 'Something else',
   otherLabel: (question: string) => `Your own answer to: ${question}`,
   otherPlaceholder: 'Your own answer',
   multi: 'Choose any',
   send: 'Send answers',
+  /** Beside Send answers: how many of the questions have one, and which are left. */
+  answered: (done: number, of: number, left: readonly string[]) =>
+    `${done} of ${of} answered${left.length > 0 ? `, left: ${left.join(', ')}` : ''}`,
+  answerFirst: 'Choose an answer first',
   approve: 'Approve',
   thenMode: 'Then',
   approveInto: (mode: string) => `Approve, then ${MODE_WORDS[mode] ?? mode}`,
+  /** On a paired device, beside the one mode it may approve a plan into. */
+  modesAtMac: 'Auto and accept edits are chosen at the Mac.',
   keepPlanning: 'Keep planning…',
+  /** Under a plan longer than the card has room for: it opens in a wide dialog. */
+  wholePlan: 'Read the whole plan',
   change: 'What to change',
   changePlaceholder: 'Claude reads it and plans again',
   sendBack: 'Keep planning',
@@ -488,6 +553,7 @@ export const CARD = {
     allow: 'Allowed once',
     always: 'Always allowed',
     deny: 'Denied',
+    skipped: 'Skipped',
     answers: 'Answered',
     approve: (mode: string) => `Plan approved, ${MODE_WORDS[mode] ?? mode}`,
     keepPlanning: 'Sent back to planning',
@@ -558,9 +624,8 @@ export const HOOKS = {
   notHeard: (since: string) => `No session has called them since this server started (${since}).`,
   refused: (when: string) => `A call with another install’s secret was refused ${when}.`,
   /** From a terminal: every hook of Vitrine's, these two among them. */
-  terminal: 'Or, in a terminal on this machine (installs all of Vitrine’s hooks):',
+  terminal: 'Or, in a terminal on the Mac (installs all of Vitrine’s hooks):',
   copy: 'Copy the command',
-  copied: 'Command copied',
   /** When a reply still comes whole although they are in place. */
   stillWhole: 'If a reply still comes a block at a time',
   causes: [

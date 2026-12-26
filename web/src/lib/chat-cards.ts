@@ -1,6 +1,7 @@
 // The cards for what Claude Code asks the owner (features/chat/request-card.tsx), as plain data:
 // the answers a question card sends, an "always" choice and what became of a request in words,
 // and which card a page shows (the held request, one lost to a restart, or how the last ended).
+import { remoteAnswerRefusal } from '@shared/sdk-control';
 import type { AskedQuestion, ChatRequest, ChatRequestEnd, ChatSuggestion } from '@shared/types';
 import { CARD } from './glossary-chat';
 
@@ -8,6 +9,47 @@ import { CARD } from './glossary-chat';
 export interface AnswerDraft {
   chosen: string[];
   own: string;
+  /**
+   * Whether Something else is chosen, where it is a row that opens the field of their own words:
+   * put away, the words are kept and do not count. Absent where the field always shows (a phone).
+   */
+  other?: boolean;
+}
+
+/** The value of the row Something else, which no option's label can be. */
+export const OTHER = '\u0000other';
+
+/** Whether the row Something else is chosen, so its field shows. */
+export const otherOpen = (draft: AnswerDraft): boolean => draft.other ?? draft.own.trim() !== '';
+
+/** The rows chosen for a question, Something else among them. */
+export const pickedIn = (draft: AnswerDraft): string[] => [
+  ...draft.chosen,
+  ...(otherOpen(draft) ? [OTHER] : []),
+];
+
+/**
+ * A question's draft with these rows chosen. `field`: the field of their own words always shows
+ * and is no row; one choice then takes the place of the words in it.
+ */
+export function picked(
+  q: AskedQuestion,
+  draft: AnswerDraft,
+  values: readonly string[],
+  field: boolean,
+): AnswerDraft {
+  const chosen = values.filter((v) => q.options.some((o) => o.label === v));
+  if (!field) return { ...draft, chosen, other: values.includes(OTHER) };
+  return { chosen, own: q.multiSelect ? draft.own : '' };
+}
+
+/** The answer to one question as it is sent; empty while it has none. */
+function answerOf(q: AskedQuestion, draft: AnswerDraft | undefined): string {
+  if (!draft) return '';
+  const own = draft.other === false ? '' : draft.own.trim();
+  if (!q.multiSelect) return own || draft.chosen[0] || '';
+  const labels = q.options.map((o) => o.label).filter((l) => draft.chosen.includes(l));
+  return [...labels, own].filter(Boolean).join(', ');
 }
 
 /**
@@ -21,17 +63,52 @@ export function answersOf(
 ): Record<string, string> | null {
   const out: Record<string, string> = {};
   for (const [i, q] of questions.entries()) {
-    const draft = drafts[i] ?? { chosen: [], own: '' };
-    const own = draft.own.trim();
-    let value: string;
-    if (q.multiSelect) {
-      const labels = q.options.map((o) => o.label).filter((l) => draft.chosen.includes(l));
-      value = [...labels, own].filter(Boolean).join(', ');
-    } else value = own || draft.chosen[0] || '';
+    const value = answerOf(q, drafts[i]);
     if (!value) return null;
     out[q.question] = value;
   }
   return questions.length > 0 ? out : null;
+}
+
+/**
+ * What stands beside Send answers: how many of the questions have an answer, and which are left by
+ * their short names; for one question, that it needs an answer. Null when nothing need be said.
+ */
+export function answeredWords(
+  questions: readonly AskedQuestion[],
+  drafts: readonly AnswerDraft[],
+): string | null {
+  const left = questions.filter((q, i) => answerOf(q, drafts[i]) === '');
+  if (questions.length <= 1) return left.length > 0 ? CARD.answerFirst : null;
+  const names = left.map((q) => q.header).filter((h): h is string => Boolean(h));
+  return CARD.answered(
+    questions.length - left.length,
+    questions.length,
+    names.length === left.length ? names : [],
+  );
+}
+
+const PLAN_MODES = ['auto', 'acceptEdits', 'default'] as const;
+export type PlanMode = (typeof PLAN_MODES)[number];
+
+/**
+ * The modes a plan may be approved into, the first the one the card starts on. `away` (a paired
+ * device): only those the server takes from there, the ones that ask.
+ */
+export function planModes(away: boolean): readonly PlanMode[] {
+  if (!away) return PLAN_MODES;
+  return PLAN_MODES.filter((mode) => remoteAnswerRefusal({ kind: 'approve', mode }) === null);
+}
+
+/** A request's "always" choices a page may press; `away` as planModes takes it. */
+export function offeredSuggestions(
+  suggestions: readonly ChatSuggestion[],
+  away: boolean,
+): readonly ChatSuggestion[] {
+  if (!away) return suggestions;
+  return suggestions.filter(
+    (s) => remoteAnswerRefusal({ kind: 'always', suggestion: s.index }, suggestions) === null,
+  );
 }
 
 /** An "always" choice in words: what it does, and where it is saved. */
@@ -80,12 +157,13 @@ export function cardNotes(r: ChatRequest): string[] {
   return out;
 }
 
-/**
- * The card's last line: for a hook's request, that the terminal shows the same question; for the
- * Agent SDK's, which of how many this is (`pending`, the live state's count), else nothing.
- */
+/** Its heading's tooltip: for a hook's request, that the terminal shows the same question. */
+export const cardHint = (r: ChatRequest): string | undefined =>
+  fromSdk(r) ? undefined : CARD.terminalToo;
+
+/** The card's last line, of the Agent SDK's requests: which of how many this is (`pending`). */
 export function cardFoot(r: ChatRequest, pending: number | undefined): string | null {
-  if (!fromSdk(r)) return CARD.terminalToo;
+  if (!fromSdk(r)) return null;
   return pending !== undefined && pending > 1 ? CARD.nth(pending) : null;
 }
 
@@ -117,7 +195,7 @@ export function endWords(ended: ChatRequestEnd): string {
     case 'always':
       return CARD.answer.always;
     case 'deny':
-      return CARD.answer.deny;
+      return ended.kind === 'question' ? CARD.answer.skipped : CARD.answer.deny;
     case 'answers':
       return CARD.answer.answers;
     case 'approve':

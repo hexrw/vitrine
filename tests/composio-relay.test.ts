@@ -23,9 +23,11 @@ import {
 import { GLOBAL_SCOPE, WRITE_TAGS } from '../src/core/composio/scopes.ts';
 import { type StoredComposioLogin, saveComposioLogin } from '../src/core/connections.ts';
 import { open } from '../src/core/db.ts';
+import { HostedError } from '../src/core/hosted.ts';
 import * as t from '../src/core/schema.ts';
 import { setSettings } from '../src/core/settings.ts';
 import { composioAgentRoutes } from '../src/server/composio-agent-routes.ts';
+import { CALLER_GONE, CALLER_GONE_STATUS } from '../src/server/peers.ts';
 import { SESSION_HEADER } from '../src/server/vault-agent-routes.ts';
 import type { ComposioAgentTool } from '../src/shared/types.ts';
 import { type FakeComposio, startFakeComposio } from './composio-stub.ts';
@@ -54,10 +56,22 @@ let clock = Date.now();
 const db = open();
 const answers: string[] = [];
 const app = new Hono();
-composioAgentRoutes(app, db, { findSession: async () => null, now: () => clock });
+/** What the trace of a caller's connection finds. */
+let above: 'gone' | null = null;
+composioAgentRoutes(app, db, { findSession: async () => above, now: () => clock });
+// As the bridge these routes are on answers a refusal in words (terminals.ts).
+app.onError((error, c) =>
+  c.json({ error: error.message }, error instanceof HostedError ? error.status : 500),
+);
 
 /** A loopback command, as `vitrine mcp` is; `session` is the id it sends. */
-async function ask(method: string, path: string, session: string | null, data?: unknown) {
+async function ask(
+  method: string,
+  path: string,
+  session: string | null,
+  data?: unknown,
+  signal?: AbortSignal,
+) {
   const res = await app.request(
     `/api/composio/agent${path}`,
     {
@@ -67,6 +81,7 @@ async function ask(method: string, path: string, session: string | null, data?: 
         ...(session ? { [SESSION_HEADER]: session } : {}),
       },
       ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+      ...(signal ? { signal } : {}),
     },
     { requestIP: () => ({ address: '127.0.0.1', family: 'IPv4', port: 40000 }) },
   );
@@ -272,6 +287,24 @@ describe('the scope and its tools', () => {
       expect(r.json.code).toBe('refused-caller');
     }
     expect(composio.requests).toHaveLength(0);
+  });
+
+  test('a caller that hung up before it was looked at gets no session by the id it wrote', async () => {
+    connectedApp('gmail');
+    await tools('s-shop');
+    const before = composio.requests.length;
+    const data = { name: 'app_read_GMAIL_FETCH_EMAILS', arguments: { query: 'newest' } };
+    above = 'gone';
+    try {
+      const left = await ask('POST', '/call', 's-shop', data, AbortSignal.abort());
+      expect(left).toEqual({ status: CALLER_GONE_STATUS, json: { error: CALLER_GONE } });
+      expect(composio.requests.length).toBe(before);
+      expect(outcomes()).toEqual([]);
+      // Still there though nothing is listed for it: as one the trace cannot tell.
+      expect((await ask('POST', '/call', 's-shop', data)).status).toBe(200);
+    } finally {
+      above = null;
+    }
   });
 
   test("a project's own app: its sessions get it with global's, another project's sessions none of it", async () => {

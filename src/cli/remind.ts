@@ -36,20 +36,10 @@ import { whenText } from '../shared/time-format.ts';
 import type { ReminderEntry } from '../shared/types.ts';
 import { parseDuration } from '../shared/when.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
+import { namedSession } from './common.ts';
 import { fromNow } from './wake.ts';
 
 const EXIT_REFUSED = 2;
-
-/** The Claude session that runs the command, when it runs in one; null for the owner. */
-function sessionOf(input: Input): string | null {
-  const sid =
-    input.str('session') || process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
-  if (!sid) return null;
-  if (!/^[\w.-]+$/.test(sid) || /^\.+$/.test(sid)) {
-    die(`not a usable session id: ${JSON.stringify(sid)} (letters, digits, - _ and . only)`, 1);
-  }
-  return sid;
-}
 
 function timeOf(input: Input, now: number): { at: number; repeat: Repeat | null } {
   const inText = input.str('in');
@@ -77,7 +67,7 @@ const NOTICES: Record<string, number> = {
 };
 
 function set(input: Input): void {
-  const sid = sessionOf(input);
+  const sid = namedSession(input);
   const now = Date.now();
   const time = timeOf(input, now);
   let repeat = time.repeat;
@@ -172,7 +162,7 @@ function line(v: ReminderEntry, now: number): string {
 }
 
 function list(input: Input): void {
-  const sid = sessionOf(input);
+  const sid = namedSession(input, 'remind --list');
   const db = open();
   try {
     const now = Date.now();
@@ -195,7 +185,7 @@ function list(input: Input): void {
 
 /** The one reminder an id (or a prefix of it) names, among those the caller may change. */
 function chosen(input: Input, ref: string): string {
-  const sid = sessionOf(input);
+  const sid = namedSession(input);
   const db = open();
   try {
     const found = matchReminders(db, ref, sid);
@@ -223,7 +213,7 @@ function done(input: Input): void {
 }
 
 function cancel(input: Input): void {
-  const sid = sessionOf(input);
+  const sid = namedSession(input);
   const id = chosen(input, input.str('cancel') ?? '');
   const db = open();
   try {

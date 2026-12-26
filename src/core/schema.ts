@@ -2058,3 +2058,147 @@ export const savedPrompts = sqliteTable(
   },
   (table) => [index('saved_prompts_scope').on(table.scope)],
 );
+
+// Threads (src/core/session-links.ts; docs/sessions.md, "Threads"): a session made by copying
+// another's conversation (a branch, a fork in Claude Code's words) and what it was copied from.
+export const sessionLinks = sqliteTable(
+  'session_links',
+  {
+    /** The branch: a Claude session's id (sessions.id; not a foreign key, it may not be known yet). */
+    sessionId: text('session_id').primaryKey(),
+    /** The Claude session it was copied from; kept when Vitrine does not have that session. */
+    parentId: text('parent_id').notNull(),
+    /** The thread's first session: the parent's root, or the parent. Rewritten as links arrive. */
+    rootId: text('root_id').notNull(),
+    /** The last message copied; null when not known. */
+    atUuid: text('at_uuid'),
+    /** LinkKind (src/core/session-links.ts). */
+    kind: text('kind').notNull().default('branch'),
+    /** LinkSource: how it was learned. */
+    learned: text('learned').notNull().default('transcript'),
+    /** Who made it (owner, routine, wake, session); null when it was not made by Vitrine. */
+    madeBy: text('made_by'),
+    /** The routine or the schedule entry that made it. */
+    madeByRef: text('made_by_ref'),
+    /** When it was branched, as near as is known. */
+    createdAt: integer('created_at').notNull().default(0),
+  },
+  (table) => [
+    index('session_links_parent').on(table.parentId),
+    index('session_links_root').on(table.rootId),
+  ],
+);
+
+/** The sessions whose transcript's head was read for a link to its end (src/core/lineage.ts). */
+export const lineageReads = sqliteTable('lineage_reads', {
+  sessionId: text('session_id').primaryKey(),
+  readAt: integer('read_at').notNull().default(0),
+});
+
+// What was sent to a hosted session by command, and who sent it (src/core/session-sends.ts;
+// docs/sessions.md, "Sent by command"). Neither the prompt nor a typed character is kept.
+export const sessionSends = sqliteTable(
+  'session_sends',
+  {
+    id: text('id').primaryKey(),
+    /** The session it was sent to: its hosted record, and its Claude session then. */
+    hostedId: text('hosted_id').notNull().default(''),
+    sessionId: text('session_id'),
+    /**
+     * The command: prompt, keys, new (a session's first prompt), start (none), answer, stop,
+     * archive, rename, wake, unarchive.
+     */
+    via: text('via').notNull().default('prompt'),
+    /** owner (a shell outside any session), self (the session itself), session (another one). */
+    sender: text('sender').notNull().default('session'),
+    fromSessionId: text('from_session_id'),
+    fromHostedId: text('from_hosted_id'),
+    /** The sender's title then, for when its session is gone. */
+    fromTitle: text('from_title'),
+    /** A prompt's hash; null for keys. */
+    textHash: text('text_hash'),
+    /** A JSON array of key names, an empty one for each typed character; null for a prompt. */
+    keys: text('keys'),
+    /** The transcript's item (ChatPromptItem.id) the prompt was found as. */
+    itemId: text('item_id'),
+    createdAt: integer('created_at').notNull().default(0),
+  },
+  (table) => [
+    index('session_sends_hosted').on(table.hostedId, table.createdAt),
+    index('session_sends_session').on(table.sessionId, table.createdAt),
+  ],
+);
+
+// Ask (src/core/asks.ts; docs/sessions.md, "Ask"): the questions put to a session without waking
+// it, answered by a copy of it that is never saved. The newest 20 of each session and all of today's are kept.
+export const sessionAsks = sqliteTable(
+  'session_asks',
+  {
+    /** The copy's own session id too, so that its process is never taken for a session. */
+    id: text('id').primaryKey(),
+    /** The Claude session asked. */
+    sessionId: text('session_id').notNull().default(''),
+    question: text('question').notNull().default(''),
+    /** SessionAskState: running, answered, stopped, timeout, failed. */
+    state: text('state').notNull().default('running'),
+    answer: text('answer'),
+    /** Why there is no answer, in words. */
+    error: text('error'),
+    model: text('model'),
+    /** At list price (src/core/prices.ts). */
+    costUsd: real('cost_usd'),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    cacheReadTokens: integer('cache_read_tokens'),
+    cacheWriteTokens: integer('cache_write_tokens'),
+    /** 1: the conversation came from the prompt cache; 0: it was read again. */
+    cacheRead: integer('cache_read'),
+    /** The Vitrine process that runs it; null once it is over. */
+    runnerPid: integer('runner_pid'),
+    createdAt: integer('created_at').notNull().default(0),
+    endedAt: integer('ended_at'),
+  },
+  (table) => [
+    index('session_asks_session').on(table.sessionId, table.createdAt),
+    index('session_asks_state').on(table.state),
+  ],
+);
+
+// What follows the owner from one device to the next (docs/remote.md, "What follows you").
+
+/** When the owner last looked at each hosted session, on any device (src/core/read-marks.ts). */
+export const readMarks = sqliteTable('read_marks', {
+  hostedId: text('hosted_id').primaryKey(),
+  /** Seen up to this moment (ms). */
+  seenAt: integer('seen_at').notNull().default(0),
+});
+
+/**
+ * The owner's own moments: `home`, when the home pane was last left or marked seen; `since`, when
+ * the marks began (nothing older is news).
+ */
+export const ownerMarks = sqliteTable('owner_marks', {
+  name: text('name').primaryKey(),
+  at: integer('at').notNull().default(0),
+});
+
+/**
+ * What is written in a hosted session's chat and not sent (src/core/kept-drafts.ts), the Master
+ * page's too under the key `master`: the owner's alone. `vitrine sql` refuses a statement that names this table (src/core/data.ts).
+ */
+export const chatDrafts = sqliteTable('chat_drafts', {
+  hostedId: text('hosted_id').primaryKey(),
+  text: text('text').notNull().default(''),
+  caret: integer('caret').notNull().default(0),
+  /** A JSON array of the attached files the server keeps: name, original, bytes. */
+  files: text('files').notNull().default('[]'),
+  /** A JSON array of the prepared prompts: id, text, files, at. */
+  prepared: text('prepared').notNull().default('[]'),
+  /** The page that last changed the text or its files (KeptDraftInput.page). */
+  page: text('page').notNull().default(''),
+  /** When the text, its files or its picks last changed (ms): the version a page is level with. */
+  textAt: integer('text_at').notNull().default(0),
+  updatedAt: integer('updated_at').notNull().default(0),
+  /** A JSON array of the sessions picked with @ on the Master page. */
+  picks: text('picks').notNull().default('[]'),
+});

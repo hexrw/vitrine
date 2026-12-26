@@ -304,11 +304,16 @@ describe('the UI', () => {
       expect(await res.text()).toContain('<title>Vitrine</title>');
       expect(res.headers.get('Cache-Control')).toBe('no-cache');
       expect(res.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+      // No picture from elsewhere, and no other site puts the page in a frame.
+      expect(res.headers.get('Content-Security-Policy')).toBe(
+        "img-src 'self' data: blob:; frame-ancestors 'self'",
+      );
     }
   });
 
   test('hashed assets are cached for good', async () => {
     const res = await get('/assets/app-1a2b3c.js');
+    expect(res.headers.get('Content-Security-Policy')).toBeNull();
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
     expect(res.headers.get('Content-Type')).toBe('text/javascript; charset=utf-8');
@@ -371,7 +376,9 @@ describe('live updates', () => {
     expect(res.headers.get('Content-Type')).toContain('text/event-stream');
     const reader = res.body!.getReader();
     expect(hub.clients).toBe(1);
-    const heartbeat = await readUntil(reader, ': ping\n\n');
+    // One as it opens, then one each interval: an event, which a page can see.
+    const beat = 'event: beat\ndata: 50\n\n';
+    const heartbeat = await readUntil(reader, beat + beat);
     expect(heartbeat).not.toContain('event: change');
     await send('PATCH', `/api/sessions/${SID}`, { summary: 'Changed.' });
     const text = await readUntil(reader, 'event: change');

@@ -10,7 +10,7 @@ import type {
   SessionStatus,
 } from '@shared/types';
 import { CARD_SIZE, cardHeight, type RowSize } from './app';
-import { NEEDS_YOU } from './glossary';
+import { ASKING } from './glossary';
 import { type Counts, totalCount } from './kinds';
 import { lastActive, sessionName } from './names';
 
@@ -48,7 +48,7 @@ export const STATUSES: readonly SessionStatus[] = ['waiting', 'busy', 'idle', 'e
 
 export const STATUS_LABEL: Record<SessionStatus, string> = {
   busy: 'Working',
-  waiting: NEEDS_YOU,
+  waiting: ASKING,
   idle: 'Idle',
   ended: 'Ended',
 };
@@ -319,7 +319,7 @@ export const SECTIONS: readonly SectionId[] = ['pinned', 'waiting', 'busy', 'idl
 
 export const SECTION_LABEL: Record<SectionId, string> = {
   pinned: 'Pinned',
-  waiting: NEEDS_YOU,
+  waiting: ASKING,
   busy: 'Working',
   idle: 'Idle',
   ended: 'Ended',
@@ -357,7 +357,7 @@ export interface BoardSection {
   /** In the board's order. */
   entries: BoardEntry[];
   state: SectionState;
-  /** Needs you always shows: what waits on the owner is never folded away. */
+  /** Asking now always shows: what waits on the owner is never folded away. */
   collapsible: boolean;
 }
 
@@ -365,7 +365,7 @@ const QUIET: readonly SectionId[] = ['idle', 'ended'];
 
 /**
  * The board as sections: pinned entries first whatever their status, then one section per
- * status. A section with nothing in it is left out. Pinned, Needs you and Working are open and
+ * status. A section with nothing in it is left out. Pinned, Asking now and Working are open and
  * Idle and Ended `auto` until the owner chooses; when they closed every one, the first status
  * section opens, so the board never shows headings alone.
  */
@@ -481,6 +481,35 @@ function hasWords(entry: BoardEntry): boolean {
   if (entry.status === 'waiting' || entry.kind === 'ticket' || entryWords(entry)) return true;
   const done = leadOf(entry)?.activity;
   return !!done && done.prompts + done.commits + done.files > 0;
+}
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** What a card without pictures says in its frame. */
+export interface CardFace {
+  /** Its summary, else what it was first asked. */
+  text: string | null;
+  /** What it did ("2 prompts", "1 commit"), in a tall row or when it has no words. */
+  done: string[];
+  /** Its branch, when there is nothing else to say. */
+  branch: string | null;
+}
+
+/** That frame's words, or null when there are none: the card then has no frame. */
+export function cardFace(entry: BoardEntry, tall: boolean): CardFace | null {
+  const s = leadOf(entry);
+  const text = entryWords(entry);
+  const activity = s?.activity ?? null;
+  const done =
+    activity && (tall || !text)
+      ? [
+          activity.prompts > 0 && count(activity.prompts, 'prompt', 'prompts'),
+          activity.commits > 0 && count(activity.commits, 'commit', 'commits'),
+          activity.files > 0 && count(activity.files, 'file', 'files'),
+        ].filter((part): part is string => typeof part === 'string')
+      : [];
+  const branch = text || done.length > 0 ? null : (s?.branch ?? activity?.branch ?? null);
+  return text || done.length > 0 || branch ? { text, done, branch } : null;
 }
 
 /** A row of the card grid, and how tall its cards are (see CARD_SIZE). */

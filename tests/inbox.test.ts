@@ -41,12 +41,14 @@ import {
   noteResumed,
   noteSchema,
 } from '../src/server/inbox-events.ts';
+import { NO_SESSION_MARKS, NO_SESSION_SETS, toPage } from '../src/server/owner-table.ts';
 import type {
   BoardResponse,
   InboxChangeResponse,
   InboxResponse,
   InboxSendResponse,
 } from '../src/shared/types.ts';
+import { deviceRequest, LOOPBACK } from './device-request.ts';
 import { makeCli } from './run-cli.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-inbox-'));
@@ -498,7 +500,7 @@ describe('the first kinds, each raised once by its event', () => {
     expect(kinds('archived')[0]).toMatchObject({
       title:
         'Archived 1 session nobody touched for 30 days and 1 session whose temporary folder is gone',
-      body: 'Untouched: docs.\nFolder gone: quiet.\nNothing is deleted: opening one brings it back.',
+      body: 'Untouched: docs.\nFolder gone: quiet.\nNothing is deleted: Bring back, or a prompt sent to one, brings it back.',
     });
     setSettings(db, { inboxMuted: [] });
     expect(
@@ -774,6 +776,56 @@ describe('the API', () => {
     session = null;
     expect((await dismissing({ read: true }, page)).body.changed).toBe(1);
     expect(listInbox(db).notifications).toEqual([]);
+  });
+
+  test('a session clears and mutes nothing, what it did by itself least; the owner does, anywhere', async () => {
+    const sent = (kind: 'session-sent' | 'auto-accepted') =>
+      raiseNotification(db, { kind, title: `A ${kind}` }).id ?? '';
+    const asking = (path: string, body: object, headers: Record<string, string> = {}) =>
+      send<{ error?: string; changed?: number }>('POST', `/api/inbox/${path}`, body, headers);
+    const mute = (kinds: string[]) =>
+      send<{ error?: string }>('PATCH', '/api/settings', { inboxMuted: kinds });
+    const page = { 'Sec-Fetch-Site': 'same-origin' };
+    for (const kind of ['session-sent', 'auto-accepted'] as const) {
+      clear();
+      const id = sent(kind);
+      session = 'c0ffee00-0000-4000-8000-000000000001';
+      try {
+        const marks = [{ id, readAt: 1, dismissedAt: 1 }];
+        for (const [path, body] of [
+          ['read', { ids: [id], read: true }],
+          ['dismiss', { ids: [id] }],
+          ['restore', { marks }],
+        ] as const) {
+          const no = await asking(path, body, page);
+          expect([path, no.status, no.body.error]).toEqual([path, 403, toPage(NO_SESSION_MARKS)]);
+        }
+        expect(await mute([kind])).toMatchObject({
+          status: 403,
+          body: { error: NO_SESSION_SETS },
+        });
+        markRead(db, [id], true, T0, true);
+        expect((await asking('dismiss', { read: true })).body.error).toBe(NO_SESSION_MARKS);
+        // Vitrine's own agents mark through the core: it leaves the notice alone.
+        expect(dismiss(db, [id]).changed).toBe(0);
+      } finally {
+        session = null;
+      }
+      expect(listInbox(db).notifications.map((n) => n.id)).toEqual([id]);
+      // The owner at a shell of their own, on the page, and on a paired device.
+      expect((await asking('dismiss', { ids: [id] })).body.changed).toBe(1);
+      const next = sent(kind);
+      expect((await asking('dismiss', { ids: [next] }, page)).body.changed).toBe(1);
+      const last = sent(kind);
+      const device = await app.fetch(
+        deviceRequest('/api/inbox/dismiss', { method: 'POST', body: { ids: [last] } }),
+        LOOPBACK,
+      );
+      expect(await device.json()).toEqual({ changed: 1 });
+      expect((await mute([kind])).status).toBe(200);
+      expect(raiseNotification(db, { kind, title: 'again' }).outcome).toBe('muted');
+      resetSettings(db, ['inboxMuted']);
+    }
   });
 
   test('Undo after Dismiss puts a notification back as it was, read or not', async () => {

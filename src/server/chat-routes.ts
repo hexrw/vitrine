@@ -19,6 +19,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { Context, Hono } from 'hono';
 import { hostedFor } from '../core/answers.ts';
+import { askOf } from '../core/asks.ts';
 import {
   ATTACHMENT_MAX,
   AttachmentError,
@@ -56,6 +57,7 @@ import { locateTranscript } from '../core/indexer.ts';
 import { unarchive } from '../core/lifecycle.ts';
 import { claudeDir, listenHost, listenPort } from '../core/paths.ts';
 import { readScreenDialog } from '../core/screen-dialog.ts';
+import { withSenders } from '../core/session-sends.ts';
 import { isVitrineFolder, readLive } from '../core/sessions.ts';
 import * as store from '../core/store.ts';
 import { call } from '../daemon/client.ts';
@@ -68,6 +70,8 @@ import {
   hookSecret,
 } from '../hooks/chat-hooks.ts';
 import { editSettingsFile, SettingsError } from '../hooks/settings.ts';
+import { HEARTBEAT_MS, heartbeat } from '../shared/heartbeat.ts';
+import { remoteAnswerRefusal } from '../shared/sdk-control.ts';
 import type {
   ChatAnswer,
   ChatAnswerResponse,
@@ -80,11 +84,13 @@ import type {
   ChatRequest,
   ChatScreenResponse,
   ChatWithdrawResponse,
+  ConversationResponse,
   HostedAutoAccept,
   HostedSession,
   ScreenDialog,
 } from '../shared/types.ts';
 import { ChatAnswerError, type ChatLive } from './chat-live.ts';
+import { followRoutes } from './follow-routes.ts';
 import { callerOf } from './gate.ts';
 import { savedPromptRoutes } from './saved-prompt-routes.ts';
 import { sdkCall } from './sdk-sessions.ts';
@@ -100,7 +106,6 @@ const EVENT = /^[A-Za-z]{1,40}$/;
 /** A hook's body at most (a PermissionRequest for a Write carries the file's text). */
 export const HOOK_BODY_MAX = 4 << 20;
 export const PROMPT_MAX = 100_000;
-const HEARTBEAT_MS = 25_000;
 
 /**
  * What a session run through the Agent SDK says there already: its hooks fire all the same, but
@@ -276,14 +281,18 @@ export function chatRoutes(
     if (!SESSION_ID.test(id)) return c.json({ error: 'no such session' }, 404);
     const locate = locator(db, id);
     const before = c.req.query('before');
-    if (before !== undefined) return c.json(olderConversation(id, Number(before), { locate }));
+    // A prompt another session sent by command says so (src/core/session-sends.ts).
+    const signed = (answer: ConversationResponse): ConversationResponse => ({
+      ...answer,
+      items: withSenders(db, id, answer.items),
+    });
+    if (before !== undefined) {
+      return c.json(signed(olderConversation(id, Number(before), { locate })));
+    }
     const after = Number(c.req.query('after') ?? 0);
-    return c.json(
-      conversation(id, Number.isFinite(after) ? after : 0, {
-        locate,
-        call: c.req.query('call') ?? null,
-      }),
-    );
+    const call = c.req.query('call') ?? null;
+    const answer = conversation(id, Number.isFinite(after) ? after : 0, { locate, call });
+    return c.json(call === null ? signed(answer) : answer);
   });
 
   // Where words are in the conversation, read back from the end (or from `before`).
@@ -367,7 +376,7 @@ export function chatRoutes(
         };
         const push = (state: unknown) => send(`event: live\ndata: ${JSON.stringify(state)}\n\n`);
         const unsubscribe = live.subscribe(id, push);
-        const beat = setInterval(() => send(': ping\n\n'), HEARTBEAT_MS);
+        const beat = setInterval(() => send(heartbeat()), HEARTBEAT_MS);
         stop = () => {
           if (!open) return;
           open = false;
@@ -380,7 +389,7 @@ export function chatRoutes(
             controller.close();
           } catch {}
         });
-        send('retry: 2000\n\n');
+        send(`retry: 2000\n\n${heartbeat()}`);
         push(live.state(id));
       },
       cancel() {
@@ -418,6 +427,8 @@ export function chatRoutes(
       return c.body(null, 200);
     }
     if (SDK_SAYS.has(event) && runsThroughSdk(db, input)) return c.body(null, 200);
+    // The copy of a session that answers an Ask (ask.ts): nothing of it is shown or held.
+    if (askOf(db, String(input.session_id))) return c.body(null, 200);
     const reply = await live.hook(event, input, c.req.raw.signal);
     return reply
       ? new Response(JSON.stringify(reply), { headers: { 'Content-Type': 'application/json' } })
@@ -481,6 +492,8 @@ export interface ChatBridgeOptions {
   socket: string;
   /** Tells the pages that a session's records changed. */
   notify: (sessions: string[]) => void;
+  /** Tells the pages one small thing by an event of its own (ChangeHub.tell). */
+  tell?: (name: string, data: unknown) => void;
 }
 
 /** The chat view's writes, mounted on the terminal bridge (src/server/terminals.ts). */
@@ -488,7 +501,7 @@ export function chatBridgeRoutes(
   app: Hono,
   db: Db,
   live: ChatLive,
-  { socket, notify }: ChatBridgeOptions,
+  { socket, notify, tell }: ChatBridgeOptions,
   body: (req: Request) => Promise<Record<string, unknown>>,
 ): void {
   const opts = { socket };
@@ -691,6 +704,12 @@ export function chatBridgeRoutes(
     if (!REQUEST_ID.test(id) || !answer || typeof answer !== 'object') {
       return c.json({ error: 'expected { answer }' }, 400);
     }
+    // A mode that asks less is the owner's to choose at the Mac, by a card too (sdk/control's rule).
+    if (callerOf(c).kind !== 'local') {
+      const asked = live.requests().find((r) => r.id === id);
+      const refused = remoteAnswerRefusal(answer as ChatAnswer, asked?.suggestions);
+      if (refused) return c.json({ error: refused }, 403);
+    }
     try {
       const result = await live.respond(id, answer as ChatAnswer);
       return c.json(result satisfies ChatAnswerResponse);
@@ -702,4 +721,6 @@ export function chatBridgeRoutes(
 
   // Saved prompts: the owner's own texts for the box (saved-prompt-routes.ts).
   savedPromptRoutes(app, db, body);
+  // The read marks and each session's draft, which follow the owner (follow-routes.ts).
+  followRoutes(app, db, (name, data) => tell?.(name, data), body);
 }

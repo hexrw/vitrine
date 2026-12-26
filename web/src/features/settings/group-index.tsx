@@ -1,7 +1,9 @@
-// The Settings page's group index: every group of the page, in its order, beside the settings on
-// a wide screen and as a chooser at the top of a narrow one. It follows the scroll, jumps to a
-// group (its heading takes the focus) and comes first in the tab order; ] and [ step through the
-// groups (the page's keys, listed in the ? overlay and offered in the palette).
+// The Settings page's group index: every group of the page, in its order, beside the one group
+// shown on a wide screen, as a chooser at the top of a narrow one, and on a phone as a page of its
+// own (GroupList). Choosing a group shows it, its heading taking the focus; while a search shows
+// several, it follows the scroll and jumps to one. It comes first in the tab order; ] and [ step
+// through the groups (the page's keys, listed in the ? overlay and offered in the palette).
+import { ChevronRight } from 'lucide-react';
 import { type ReactNode, useRef } from 'react';
 import {
   Select,
@@ -11,18 +13,20 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { SETTINGS } from '@/lib/glossary-settings';
-import type { PageGroup } from '@/lib/settings-page';
+import { anchorOf, groupHref, type PageGroup } from '@/lib/settings-page';
 import { cn } from '@/lib/utils';
-
-/** A group's id on the page, for the index to jump to. */
-export const anchorOf = (id: string): string => `settings-${id}`;
 
 /**
  * Scrolls a group to the top and gives its heading the focus, so the next Tab goes on inside it.
  * A near group glides there; a far one is there at once, as a long glide takes seconds.
  */
-export function jumpToGroup(id: string): void {
-  const section = document.getElementById(anchorOf(id));
+export const jumpToGroup = (id: string): void => jumpTo(anchorOf(id), 'h2');
+
+/** The same for a section of a long group, by its id in the page (lib/settings-page.ts). */
+export const jumpToSection = (anchor: string): void => jumpTo(anchor, 'h3');
+
+function jumpTo(anchor: string, heading: 'h2' | 'h3'): void {
+  const section = document.getElementById(anchor);
   if (!section) return;
   // Reduce motion: "on" always, "off" never, else as the system asks.
   const motion = document.documentElement.dataset.motion;
@@ -31,7 +35,61 @@ export function jumpToGroup(id: string): void {
     (motion !== 'off' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const near = Math.abs(section.getBoundingClientRect().top) < window.innerHeight * 1.5;
   section.scrollIntoView({ block: 'start', behavior: near && !still ? 'smooth' : 'auto' });
-  section.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+  section.querySelector<HTMLElement>(heading)?.focus({ preventScroll: true });
+}
+
+/** A group just shown: its heading takes the focus and is in view. */
+export function focusGroup(id: string): void {
+  const heading = document.getElementById(anchorOf(id))?.querySelector<HTMLElement>('h2');
+  heading?.scrollIntoView({ block: 'nearest' });
+  heading?.focus({ preventScroll: true });
+}
+
+/**
+ * A link to one setting (`?q=<its name>`) shows its whole group: the setting's row comes into
+ * view, the one of that name before one that only mentions it.
+ */
+export function showMatch(words: string): void {
+  const rows = [...document.querySelectorAll<HTMLElement>('[data-group] [data-match]')].filter(
+    (row) => row.offsetParent !== null,
+  );
+  const name = words.toLowerCase();
+  const row = rows.find((r) => r.textContent?.trim().toLowerCase().startsWith(name)) ?? rows[0];
+  if (!row) return;
+  const box = row.getBoundingClientRect();
+  if (box.top < 0 || box.bottom > window.innerHeight) row.scrollIntoView({ block: 'center' });
+}
+
+/** A phone's Settings with no group chosen: the groups, one row each. */
+export function GroupList({
+  groups,
+  onJump,
+}: {
+  groups: readonly PageGroup[];
+  onJump: (id: string) => void;
+}): ReactNode {
+  return (
+    <nav aria-label={SETTINGS.groupsLabel}>
+      <ul className="card divide-y overflow-hidden">
+        {groups.map((g) => (
+          <li key={g.id}>
+            <a
+              href={groupHref(g.id)}
+              data-group-link={g.id}
+              onClick={(event) => {
+                event.preventDefault();
+                onJump(g.id);
+              }}
+              className="flex min-h-12 items-center gap-3 px-4 py-2.5 text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-fill"
+            >
+              <span className="min-w-0 flex-1">{g.label}</span>
+              <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
 }
 
 export function GroupIndex({
@@ -39,7 +97,7 @@ export function GroupIndex({
   current,
   onJump,
 }: {
-  /** The groups the search leaves on the page. */
+  /** The page's groups, or those the search leaves on it. */
   groups: readonly PageGroup[];
   current: string | null;
   onJump: (id: string) => void;
@@ -59,7 +117,7 @@ export function GroupIndex({
           {groups.map((g) => (
             <li key={g.id}>
               <a
-                href={`#${anchorOf(g.id)}`}
+                href={groupHref(g.id)}
                 aria-current={g.id === at ? 'location' : undefined}
                 onClick={(event) => {
                   event.preventDefault();

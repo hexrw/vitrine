@@ -9,14 +9,14 @@ keywords: [prepared prompt, set aside, queue prompts, later, draft, saved prompt
 ## Prepared prompts: write now, send later
 
 1. Write a prompt in the chat box.
-2. Press **Set aside** beside **Send** (or ⌘⇧Enter; on a phone, **Set aside this prompt** under the + beside the box). The box empties and the prompt joins the session's **Prepared prompts**, listed at the box.
+2. Press the + beside the box and choose **Set aside this prompt** (or press ⌘⇧Enter). The box empties and the prompt joins the session's **Prepared prompts**, listed at the box.
 3. When the session is ready, press **Send now** on the one you want. **Edit** puts it back in the box; **Move up**, **Move down** and **Delete** reorder or drop it.
 
-Nothing is sent by itself. Up to 20 per session, kept in this browser with the session's draft: another browser or a phone does not have them.
+Nothing is sent by itself. Up to 20 per session, kept with the session's draft: they are there in every browser and on a paired phone.
 
 ## Saved prompts: your own reusable texts
 
-1. Press the bookmark beside the box, **Saved prompts** (or ⌘⇧S; on a phone, under the + beside the box).
+1. Press the + beside the box and choose **Saved prompts** (or press ⌘⇧S).
 2. Search, then choose one: its text goes into the box at the caret. Edit it if you like, then send it as usual.
 
 To save one:

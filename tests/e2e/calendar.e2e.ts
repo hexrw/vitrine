@@ -13,6 +13,10 @@ import type {
   WakeUpView,
 } from '../../src/shared/types.ts';
 import { ROUTINES_SEED } from './fixture';
+import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -81,7 +85,7 @@ test('the four views, Today and the period, a new entry from a slot, layers, the
   };
   await page.route(/\/api\/hosted-sessions(\?.*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
-    const res = await route.fetch();
+    const res = await wholeAnswer(route);
     const body = (await res.json()) as HostedSessionsResponse;
     for (const s of body.sessions) if (s.id === session.id) s.wakeUps = [wake];
     await route.fulfill({ response: res, json: body });
@@ -128,6 +132,15 @@ test('the four views, Today and the period, a new entry from a slot, layers, the
     await expect(page.locator(`[data-reminder="${note.reminderId}"]`)).toBeVisible();
     await page.keyboard.press('m');
     await expect(page.locator('[data-calendar-month]')).toBeVisible();
+    // In dark a muted fill on a card is not the card's own colour, so a day of another month shows.
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    const greys = await page.locator('[data-calendar-month]').evaluate((card) => {
+      const of = (name: string) => getComputedStyle(card).getPropertyValue(name).trim();
+      return { muted: of('--muted'), card: of('--card') };
+    });
+    expect(greys.muted).not.toBe(greys.card);
+    await page.emulateMedia({ colorScheme: null });
     const day = page.locator(`[data-calendar-month] [data-day="${key}"]`);
     await expect(day.locator(`[data-calendar-entry="${note.id}"]`)).toBeVisible();
     await expect(day.locator(`[data-calendar-entry="${event.id}"]`)).toBeVisible();
@@ -265,4 +278,32 @@ test('the four views, Today and the period, a new entry from a slot, layers, the
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
   }
   expect(problems).toEqual([]);
+});
+
+test('on a phone an agenda row gives its text the width, its actions under it', async ({
+  page,
+}) => {
+  const title = 'Ask the print shop for a second proof of the autumn catalogue cover';
+  const made = await page.request.post('/api/reminders', {
+    data: { kind: 'reminder', title, at: dayAt(new Date(), 1, 10).getTime() },
+  });
+  expect(made.ok()).toBe(true);
+  const id = (await reminders(page)).find((i) => i.title === title)?.reminderId ?? '';
+  try {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.goto('/calendar?view=agenda');
+    const row = page.locator(`[data-reminder="${id}"]`);
+    await expect(row).toBeVisible();
+    const text = await row.locator('[data-reminder-text]').boundingBox();
+    const button = await row.getByRole('button', { name: 'Snooze' }).boundingBox();
+    // The page's own actions are quiet: the one filled button in view is New session's.
+    await expect(page.locator('[data-app-header] [data-variant="default"]')).toHaveCount(0);
+    expect(text?.width ?? 0).toBeGreaterThanOrEqual(200);
+    expect(button?.y ?? 0).toBeGreaterThanOrEqual((text?.y ?? 0) + (text?.height ?? 0));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      393,
+    );
+  } finally {
+    await page.request.post(`/api/reminders/${encodeURIComponent(id)}/cancel`);
+  }
 });

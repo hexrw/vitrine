@@ -6,6 +6,7 @@
 // Interrupt as Esc; a phone's width. Then a long conversation read back from its top: an older
 // page shows the moment it comes, with the row being read kept where it was; on the session's own
 // page, Show asks for it at once, its newest part only.
+import { execFile } from 'node:child_process';
 import {
   appendFileSync,
   existsSync,
@@ -15,19 +16,26 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { expect, type Page, type Response, test } from '@playwright/test';
 import type {
+  ChatHooksResponse,
   HostedSession,
   HostedSessionResponse,
   HostedSessionsResponse,
   InboxResponse,
+  KeptDraftResponse,
   ProjectsResponse,
   SkillSource,
   SkillSummary,
   SkillsResponse,
 } from '../../src/shared/types.ts';
+import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
 import { pillOnChosen } from './segmented.ts';
+
+test.beforeAll(resetState);
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>
@@ -101,8 +109,17 @@ async function hostedWith(
   };
 }
 
-/** `count` commands, each with an output of `outputLines` lines, as transcript lines. */
-function commands(base: Record<string, unknown>, word: string, count: number, outputLines = 18) {
+/**
+ * `count` commands, each with an output of `outputLines` lines, as transcript lines. Every third
+ * one failed, so that no four finished ones stand in a row and fold (lib/call-fold.ts).
+ */
+function commands(
+  base: Record<string, unknown>,
+  word: string,
+  count: number,
+  outputLines = 18,
+  failEvery = 3,
+) {
   const output = Array.from({ length: outputLines }, (_, i) => `${word} line ${i}`).join('\n');
   let text = '';
   for (let n = 1; n <= count; n++) {
@@ -134,12 +151,25 @@ function commands(base: Record<string, unknown>, word: string, count: number, ou
         timestamp: iso(n),
         message: {
           role: 'user',
-          content: [{ type: 'tool_result', tool_use_id: `toolu_${word}_${step}`, content: output }],
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: `toolu_${word}_${step}`,
+              content: output,
+              is_error: failEvery > 0 && n % failEvery === 0,
+            },
+          ],
         },
         toolUseResult: { stdout: output, stderr: '', interrupted: false, isImage: false },
       });
   }
   return text;
+}
+
+/** An entry of the menu behind the "+" beside the chat's box, by its label. */
+async function fromPlus(page: Page, label: string) {
+  await page.getByRole('button', { name: 'More for this message' }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${label}`) }).click();
 }
 
 /** The chat of the open session, chosen with Chat | Terminal. */
@@ -342,7 +372,22 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     await box.fill('hello chat');
     await box.press('Enter');
     await expect(box).toHaveValue('');
-    await expect(chat.locator('[data-chat-sent]', { hasText: 'hello chat' })).toBeVisible();
+    const said = chat.locator('[data-chat-sent]', { hasText: 'hello chat' });
+    await expect(said).toBeVisible();
+    // Both voices in one size, and the bubble ends where Claude's prose does.
+    const measured = (el: Element) => ({
+      right: el.getBoundingClientRect().right,
+      size: getComputedStyle(el).fontSize,
+      line: getComputedStyle(el).lineHeight,
+    });
+    const bubble = await said.locator(':scope > div').first().evaluate(measured);
+    const prose = await chat
+      .locator('[data-chat-text] .prose-report > p')
+      .first()
+      .evaluate(measured);
+    expect(Math.abs(bubble.right - prose.right)).toBeLessThanOrEqual(24);
+    expect([bubble.size, bubble.line]).toEqual(['15px', '24px']);
+    expect([prose.size, prose.line]).toEqual(['15px', '24px']);
     await views.getByRole('radio', { name: 'Terminal' }).click();
     await shows(page, 'reply: hello chat');
     expect((await screen(page)).split('reply: hello chat').length - 1).toBe(1);
@@ -367,12 +412,35 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     await views.getByRole('radio', { name: 'Terminal' }).click();
     await shows(page, 'reply: and rye', 20_000);
 
-    // Interrupt sends Esc: the turn stops as in the terminal.
+    // Interrupt sends Esc: the turn stops as in the terminal. The page learns a moment late that the
+    // turn before has ended: until then the button is that turn's, and its Esc would reach the
+    // terminal between the next prompt's text and its Enter.
     await views.getByRole('radio', { name: 'Chat' }).click();
+    await expect(interrupt).toHaveCount(0, { timeout: 15_000 });
+    // Interrupt takes Send's place: nothing in the row moves as Claude starts. Something written
+    // brings Send back, with Interrupt before it.
+    const speak = chat.getByRole('button', { name: 'Speak', exact: true });
+    const sendButton = chat.getByRole('button', { name: 'Send', exact: true });
+    const idle = { box: await box.boundingBox(), speak: await speak.boundingBox() };
+    const sendAt = await sendButton.boundingBox();
     await box.fill('work 20');
     await box.press('Enter');
     await expect(interrupt).toBeVisible({ timeout: 15_000 });
+    await expect(sendButton).toHaveCount(0);
+    const working = { box: await box.boundingBox(), speak: await speak.boundingBox() };
+    expect([working.box?.x, working.box?.width, working.speak?.x]).toEqual([
+      idle.box?.x,
+      idle.box?.width,
+      idle.speak?.x,
+    ]);
+    expect((await interrupt.boundingBox())?.x).toBe(sendAt?.x);
+    await box.fill('half a thought');
+    await expect(sendButton).toBeEnabled();
+    await expect(interrupt).toHaveCount(1);
+    await box.fill('');
+    await expect(sendButton).toHaveCount(0);
     await interrupt.click();
+    await expect(box).toBeFocused();
     await views.getByRole('radio', { name: 'Terminal' }).click();
     await shows(page, 'Interrupted · What should Claude do instead?');
 
@@ -513,7 +581,15 @@ test('a long conversation: an older page shows as it comes, the row being read s
         timestamp: iso(n),
         message: {
           role: 'user',
-          content: [{ type: 'tool_result', tool_use_id: `toolu_${step}`, content: output }],
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: `toolu_${step}`,
+              content: output,
+              // Every third one failed: no four finished ones in a row, which would fold.
+              is_error: n % 3 === 0,
+            },
+          ],
         },
         toolUseResult: { stdout: output, stderr: '', interrupted: false, isImage: false },
       });
@@ -543,6 +619,9 @@ test('a long conversation: an older page shows as it comes, the row being read s
       .first()
       .evaluate((box) => {
         box.scrollTop = 0;
+        // A person's own scroll is told of in the frame that makes it. This one would be a frame
+        // later, and a redraw in between puts the view back at the end, which is still followed.
+        box.dispatchEvent(new Event('scroll'));
         const row = box.querySelector('[data-chat-rows] > li');
         return {
           text: row?.textContent ?? '',
@@ -673,7 +752,8 @@ test('code in the chat: colours by language, Copy by mouse and keys, markup kept
   mkdirSync(folder, { recursive: true });
   const base = { sessionId: sid, cwd: shop, isSidechain: false, parentUuid: null };
   // A command and an output carrying markup, fences in three languages (one unknown), a long line.
-  const command = 'cd /tmp/shop && grep -n "rye" bread.txt | head -3';
+  // Two lines: a command its row says whole has no block of its own.
+  const command = 'cd /tmp/shop && grep -n "rye" bread.txt | head -3\necho "the end"';
   const output = `1:<img src=x onerror="window.__xss=1">rye\n2:${'w'.repeat(400)}`;
   const reply = [
     'The loader:',
@@ -835,11 +915,11 @@ test('code in the chat: colours by language, Copy by mouse and keys, markup kept
         .locator('[data-chat-rows]')
         .evaluate((el) => Math.round(el.getBoundingClientRect().width));
     const set = (chatWidth: string) => page.request.patch('/api/settings', { data: { chatWidth } });
-    expect((await set('narrow')).ok()).toBe(true);
-    await expect.poll(column).toBe(688);
-    // Changed outside the page, one right after another: the page asks for the later ones in one
-    // round 10 s after the first (lib/change-rounds.ts).
+    // Changed outside the page: it asks for such changes at most every 10 s (lib/change-rounds.ts),
+    // and what the session's start wrote may have taken the round just before.
     const round = { timeout: 15_000 };
+    expect((await set('narrow')).ok()).toBe(true);
+    await expect.poll(column, round).toBe(688);
     expect((await set('wide')).ok()).toBe(true);
     await expect.poll(column, round).toBeGreaterThan(900);
     const wide = await column();
@@ -874,18 +954,26 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     const chat = await showChat(page);
     await expect(chat.getByText('echo spelt-0040 | tr a-z A-Z')).toBeVisible();
     const box = chat.locator(':scope > div').first();
+    // Rows just shown take their real height once drawn, and the view follows its end until then.
+    const still = () =>
+      box.evaluate((el) => {
+        const at = () => `${el.scrollTop} of ${el.scrollHeight}`;
+        const was = at();
+        return new Promise<boolean>((done) => setTimeout(() => done(at() === was), 300));
+      });
+    await expect.poll(still).toBe(true);
     // At the end: a call whose row is in the top third of the view.
     const id = await box.evaluate((el) => {
       const view = el.getBoundingClientRect();
-      const rows = [...el.querySelectorAll('[data-chat-call] > button')];
+      const rows = [...el.querySelectorAll('[data-chat-call] button[aria-expanded]')];
       const row = rows.find((b) => {
         const top = b.getBoundingClientRect().top - view.top;
         return top > 40 && top < view.height / 3;
       });
-      return row?.parentElement?.getAttribute('data-chat-call') ?? null;
+      return row?.closest('[data-chat-call]')?.getAttribute('data-chat-call') ?? null;
     });
     expect(id).not.toBeNull();
-    const row = chat.locator(`[data-chat-call="${id}"] > button`);
+    const row = chat.locator(`[data-chat-call="${id}"] button[aria-expanded]`).first();
     const top = () =>
       row.evaluate((el) => {
         const view = el.closest('[data-chat-view] > div')?.getBoundingClientRect().top ?? 0;
@@ -894,14 +982,24 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     const before = await top();
     await row.click();
     const opened = chat.locator(`[data-chat-call="${id}"] [data-code-block]`);
-    await expect(opened.first()).toHaveAttribute('data-coloured', '', { timeout: 15_000 });
+    // The output alone: the row says the whole command, and has its Copy beside it.
+    await expect(opened).toHaveCount(1);
+    await expect(
+      chat.locator(`[data-chat-call="${id}"]`).getByRole('button', { name: 'Copy the command' }),
+    ).toBeVisible();
     // The row clicked has not moved, and what it opened shows under it, in view.
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
     await page.waitForTimeout(400);
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
     await expect(opened.last()).toBeInViewport();
-    // The end is out of view now: the way back to it shows.
-    await expect(chat.getByRole('button', { name: 'Jump to the end' })).toBeVisible();
+    // The end is out of view now: the way back to it shows, above the middle of the box.
+    const back = chat.getByRole('button', { name: 'Jump to the end' }).filter({ visible: true });
+    await expect(back).toBeVisible();
+    const middle = async (l: typeof back) => {
+      const at = await l.boundingBox();
+      return (at?.x ?? 0) + (at?.width ?? 0) / 2;
+    };
+    expect(Math.abs((await middle(back)) - (await middle(chat)))).toBeLessThanOrEqual(2);
     // By keys: closing it with Enter leaves the row where it is too.
     await row.focus();
     const focusedTop = await top();
@@ -909,8 +1007,13 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     await expect(row).toHaveAttribute('aria-expanded', 'false');
     expect(Math.abs((await top()) - focusedTop)).toBeLessThanOrEqual(1);
 
-    // Copy reply from the bar, in the chat, with no reply yet: said where it can be seen.
-    await page.locator('[data-copy-reply]').click();
+    // The last reply from the bar's menu, in the chat, with no reply yet: said where it can be seen.
+    await page
+      .locator('[data-terminal-bar]')
+      .getByRole('button', { name: /: more$/ })
+      .click();
+    await page.getByRole('menuitem', { name: 'Copy', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Last reply(?! as)/ }).click();
     await expect(
       page.locator('[data-sonner-toast]').filter({ hasText: 'No reply to copy yet' }),
     ).toBeVisible();
@@ -1066,7 +1169,9 @@ test('keys: Tab lands on the newest row, the arrows move between rows, a skip li
       toBox++;
     } while (!(await focusAt(page)).box && toBox < 6);
     expect(toBox).toBeLessThanOrEqual(3);
-    // Shift+Tab from the box comes back into the rows at the row read last.
+    // Shift+Tab from the box, past the + before it, comes back into the rows at the row read last.
+    await page.keyboard.press('Shift+Tab');
+    expect(await focusAt(page)).toMatchObject({ name: 'More for this message' });
     await page.keyboard.press('Shift+Tab');
     expect(await focusAt(page)).toMatchObject({ of: (at as { of: number }).of });
     // A first stop of the page: Skip to the message box.
@@ -1076,6 +1181,49 @@ test('keys: Tab lands on the newest row, the arrows move between rows, a skip li
     await skip.focus();
     await page.keyboard.press('Enter');
     await expect(chat.locator('[data-chat-input]')).toBeFocused();
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('finished calls in a row are one line that opens in place, and find opens it at a call', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Durum', (base) => commands(base, 'durum', 24, 18, 0));
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const calls = chat.locator('[data-chat-call]');
+    const fold = chat.locator('[data-chat-fold="24"]');
+    const line = fold.getByRole('button', { name: '24 steps: 24 commands' });
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
+    await expect(calls).toHaveCount(0);
+    expect((await fold.boundingBox())?.height ?? 99).toBeLessThan(40);
+    // It opens in place, by mouse and by keys, and closes again.
+    await line.click();
+    await expect(calls).toHaveCount(24);
+    await expect(line).toHaveAttribute('aria-expanded', 'true');
+    await expect(line).toBeInViewport();
+    await page.keyboard.press('Enter');
+    await expect(calls).toHaveCount(0);
+    await expect(line).toBeFocused();
+    // Find reaches a call inside it: the line opens, and the call has the focus.
+    await page.getByRole('button', { name: 'Find in the conversation' }).click();
+    await chat.getByRole('textbox', { name: 'Find in the conversation' }).fill('durum-0007');
+    await page.keyboard.press('Enter');
+    const results = chat.getByRole('list', { name: 'Found' });
+    await results.getByRole('button').filter({ hasText: 'durum-0007' }).first().click();
+    const found = chat.locator('[data-chat-rows] > li', { hasText: 'echo durum-0007' });
+    await expect(found.locator(':scope > article')).toBeFocused();
+    await expect(found).toBeInViewport();
+    // Nothing of it is kept across a reload.
+    await page.reload();
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
   } finally {
     await hosted.remove();
   }
@@ -1121,6 +1269,7 @@ test('room: hiding the sidebar gives the chat the pane at 1440, by the bar, the 
       .locator('[data-terminal-bar]')
       .getByRole('button', { name: 'Einkorn: more' })
       .click();
+    await page.getByRole('menuitem', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: /Hide the sidebar/ }).click();
     await expect(list).toBeHidden();
     // Kept in this browser.
@@ -1538,7 +1687,9 @@ test('the / menu reaches every skill and command, the session’s skills first, 
     await expect(menu.getByRole('option').last()).toContainText('/stats');
 
     // From the / key to the 300 entries drawn, and from ↓ to the next one highlighted: five times.
-    const timings: { open: number; arrow: number }[] = [];
+    // `plain` is what this machine takes now to draw the same 300 entries from their markup, with
+    // none of the app's code.
+    const timings: { open: number; arrow: number; plain: number }[] = [];
     for (let n = 0; n < 5; n++) {
       await box.fill('');
       await page.evaluate(() => {
@@ -1584,12 +1735,36 @@ test('the / menu reaches every skill and command, the session’s skills first, 
             requestAnimationFrame(() => done(performance.now() - from));
           }),
       );
-      timings.push({ open: Math.round(open), arrow: Math.round(arrow) });
+      const plain = await page.evaluate(
+        () =>
+          new Promise<number>((done) => {
+            const markup = document.querySelector('[data-composer-menu]')?.outerHTML ?? '';
+            requestAnimationFrame(() => {
+              const from = performance.now();
+              const copy = document.createElement('div');
+              copy.innerHTML = markup;
+              document.body.append(copy);
+              copy.getBoundingClientRect();
+              requestAnimationFrame(() => {
+                copy.remove();
+                done(performance.now() - from);
+              });
+            });
+          }),
+      );
+      timings.push({
+        open: Math.round(open),
+        arrow: Math.round(arrow),
+        plain: Math.round(plain),
+      });
     }
     console.log(`/ menu with 300 entries: ${JSON.stringify(timings)}`);
     // The best of the five: a machine shared with other work stretches single runs (on 2 cores
     // beside another job, 143 to 523 ms), not the fastest one, while slower drawing slows them all.
-    expect(Math.min(...timings.map((t) => t.open))).toBeLessThan(250);
+    // 250 ms, or five times the plain drawing where the machine itself is slow at it (the best of
+    // five was 91 ms in one CI run and 218 ms in the next, the menu unchanged).
+    const plain = Math.min(...timings.map((t) => t.plain));
+    expect(Math.min(...timings.map((t) => t.open))).toBeLessThan(Math.max(250, 5 * plain));
     expect(Math.min(...timings.map((t) => t.arrow))).toBeLessThan(100);
   } finally {
     await page.unroute('**/api/skills');
@@ -1625,7 +1800,7 @@ test('attachments: picked or pasted, shown above the box, removable, sent as @pa
     const attached = chat.getByRole('list', { name: 'Attached to this message' });
     // By mouse: Attach a file opens the picker.
     const chooser = page.waitForEvent('filechooser');
-    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await fromPlus(page, 'Attach a file');
     await (await chooser).setFiles([
       { name: 'red.png', mimeType: 'image/png', buffer: PNG },
       {
@@ -1655,7 +1830,7 @@ test('attachments: picked or pasted, shown above the box, removable, sent as @pa
     await expect(attached.locator('[data-attached="ready"]')).toHaveCount(2);
     // A file of another kind is refused by the server, saying why.
     const other = page.waitForEvent('filechooser');
-    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await fromPlus(page, 'Attach a file');
     await (await other).setFiles([
       {
         name: 'tool',
@@ -1778,7 +1953,7 @@ test('an upload that fails offers Try again; Remove stops one that is still goin
     const attached = chat.getByRole('list', { name: 'Attached to this message' });
     const pick = async (name: string) => {
       const chooser = page.waitForEvent('filechooser');
-      await chat.getByRole('button', { name: 'Attach a file' }).click();
+      await fromPlus(page, 'Attach a file');
       await (await chooser).setFiles([
         { name, mimeType: 'text/markdown', buffer: Buffer.from('# Notes') },
       ]);
@@ -1800,6 +1975,135 @@ test('an upload that fails offers Try again; Remove stops one that is still goin
     await expect(attached.locator('[data-attached]')).toHaveCount(1);
   } finally {
     await hosted.remove();
+  }
+});
+
+test('an upload on a slow line shows the share sent', async ({ page }) => {
+  test.setTimeout(90_000);
+  const hosted = await hostedWith(page, 'Millet', (base) => commands(base, 'millet', 2));
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const attached = chat.getByRole('list', { name: 'Attached to this message' });
+    // 8 MB at 400 kB a second: about twenty seconds, long enough to look at it.
+    const cdp = await page.context().newCDPSession(page);
+    const line = (uploadThroughput: number) =>
+      cdp.send('Network.emulateNetworkConditions', {
+        offline: false,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput,
+      });
+    await cdp.send('Network.enable');
+    await line(400_000);
+    const chooser = page.waitForEvent('filechooser');
+    await fromPlus(page, 'Attach a file');
+    await (await chooser).setFiles([
+      { name: 'long.md', mimeType: 'text/markdown', buffer: Buffer.alloc(8 * 1024 * 1024, 'a') },
+    ]);
+    const bar = attached.getByRole('progressbar', { name: 'Attaching long.md' });
+    await expect(bar).toHaveAttribute('aria-valuetext', /^[1-9]\d?% of 8\.0 MB$/);
+    await expect(attached).toContainText('% of 8.0 MB');
+    // The line is quick again: it arrives, and the bar goes.
+    await line(-1);
+    await expect(attached.locator('[data-attached="ready"]')).toHaveCount(1, { timeout: 40_000 });
+    await expect(bar).toHaveCount(0);
+    await expect(attached).toContainText('8.0 MB');
+  } finally {
+    await hosted.remove();
+  }
+});
+
+test.describe('a paired device in another zone than the Mac', () => {
+  test.use({ timezoneId: 'Asia/Tokyo', locale: 'en-US' });
+
+  test('a wake-up’s times are written in the reader’s zone', async ({ page, baseURL }) => {
+    test.setTimeout(60_000);
+    const hosted = await hostedWith(page, 'Teff', (base) =>
+      line({
+        ...base,
+        type: 'user',
+        uuid: 'teff-wake',
+        // 14:00:05 in Prague, the Mac's zone here; 22:00:05 in Tokyo.
+        timestamp: '2026-12-17T13:00:05.000Z',
+        message: {
+          role: 'user',
+          content:
+            '[Vitrine wake-up w-3f2a9c1d · asked by this session at 12:02 · due 14:00] Check the deploy',
+        },
+      }),
+    );
+    try {
+      await asDevice(page, baseURL, 'Europe/Prague');
+      await page.goto(`${DEVICE_ORIGIN}/sessions/${hosted.session.id}?pane=chat`);
+      const wakeUp = page.locator('[data-chat-wake-up]');
+      await expect(wakeUp).toContainText('Check the deploy');
+      await expect(wakeUp).toContainText(/asked for at (08:02\sPM|20:02), due (10:00\sPM|22:00)/);
+    } finally {
+      await hosted.remove();
+    }
+  });
+});
+
+test('a draft follows to another device; changed there under the caret here, it is offered', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const barley = await hostedWith(page, 'Barley', (base) => commands(base, 'barley', 2));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/sessions/${barley.session.id}`);
+  const device = await browser.newContext({
+    baseURL: new URL(page.url()).origin,
+    viewport: { width: 1440, height: 900 },
+  });
+  try {
+    const box = (await showChat(page)).locator('[data-chat-input]');
+    await box.fill('Begun on the Mac');
+    const stored = async () => {
+      const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+        token: string;
+      };
+      const res = await page.request.get(
+        `/api/hosted-sessions/${barley.session.id}/chat/kept-draft`,
+        { headers: { 'X-Vitrine-Token': token } },
+      );
+      return ((await res.json()) as KeptDraftResponse).draft?.text ?? '';
+    };
+    await expect.poll(stored).toBe('Begun on the Mac');
+
+    // Opened on the other device, the box holds it.
+    const phone = await device.newPage();
+    await phone.goto(`/sessions/${barley.session.id}`);
+    const there = (await showChat(phone)).locator('[data-chat-input]');
+    await expect(there).toHaveValue('Begun on the Mac');
+
+    // Written on there while the caret is in the box here: this text stays, theirs is offered.
+    await box.focus();
+    await there.fill('Begun on the Mac, ended on the phone');
+    const line = page.locator('[data-other-draft]');
+    await expect(line).toContainText('Changed on another device.');
+    await expect(box).toHaveValue('Begun on the Mac');
+    await line.getByRole('button', { name: 'Use that text' }).click();
+    await expect(box).toHaveValue('Begun on the Mac, ended on the phone');
+    await expect(line).toHaveCount(0);
+
+    // Set aside here, the prompt is in the list there, and the text there may go too.
+    await there.focus();
+    await fromPlus(page, 'Set aside this prompt');
+    await expect(box).toHaveValue('');
+    await expect(
+      phone.getByRole('list', { name: 'Prepared prompts' }).locator('[data-prepared-line]'),
+    ).toHaveText(['Begun on the Mac, ended on the phone']);
+    const lineThere = phone.locator('[data-other-draft]');
+    await expect(lineThere).toContainText('Sent or cleared on another device.');
+    await lineThere.getByRole('button', { name: 'Clear it here too' }).click();
+    await expect(there).toHaveValue('');
+    await expect.poll(stored).toBe('');
+  } finally {
+    await device.close();
+    await barley.remove();
   }
 });
 
@@ -1834,7 +2138,7 @@ test('a draft stays: its text, caret and files kept per session through Terminal
     await box.fill(DRAFT);
     await box.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(7, 7));
     const chooser = page.waitForEvent('filechooser');
-    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await fromPlus(page, 'Attach a file');
     await (await chooser).setFiles([{ name: 'mill.png', mimeType: 'image/png', buffer: PNG }]);
     await expect(attached.locator('[data-attached="ready"]')).toHaveCount(1);
     const kept = async () => {
@@ -2017,8 +2321,8 @@ test('a screen of Claude Code’s own: marked in the / menu, the terminal shown 
     expect(((await refused.json()) as { error: string }).error).toContain(
       'Claude Code shows “Settings” in the terminal, so the message was not typed',
     );
-    // The notice's controls are reached by Tab from the box backwards.
-    await page.keyboard.press('Shift+Tab');
+    // The notice's controls are reached by Tab from the box backwards, past the + before it.
+    for (let n = 0; n < 2; n++) await page.keyboard.press('Shift+Tab');
     await expect(notice.getByRole('button', { name: 'Close it (Esc)' })).toBeFocused();
 
     // Close it sends Esc: the screen and the notice go; the text waiting can go now.
@@ -2070,20 +2374,26 @@ test('the hooks note says why replies come a block at a time: not installed (Ins
   test.setTimeout(90_000);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
-  // Claude's text, written after the server started.
-  const hosted = await hostedWith(page, 'Rye', (base) =>
+  const said = (base: Record<string, unknown>, id: string, timestamp: string, text: string) =>
     line({
       ...base,
       type: 'assistant',
-      uuid: 'rye-a-1',
-      timestamp: iso(1),
+      uuid: `rye-a-${id}`,
+      timestamp,
       message: {
-        id: 'msg_rye_1',
+        id: `msg_rye_${id}`,
         role: 'assistant',
         model: 'claude-haiku-5-5',
-        content: [{ type: 'text', text: 'Rye makes a dense loaf.' }],
+        content: [{ type: 'text', text }],
       },
-    }),
+    });
+  // Claude's text, written after the server started and before this session: as in a branch. The
+  // server is newer than this file's T0, so its own start says when.
+  const { startedAt } = (await (
+    await page.request.get('/api/chat/hooks')
+  ).json()) as ChatHooksResponse;
+  const hosted = await hostedWith(page, 'Rye', (base) =>
+    said(base, '1', new Date(startedAt + 1).toISOString(), 'Rye makes a dense loaf.'),
   );
   const root = dirname(dirname(hosted.shop));
   const settings = join(root, 'claude', 'settings.json');
@@ -2104,7 +2414,20 @@ test('the hooks note says why replies come a block at a time: not installed (Ins
     await expect(page.getByText('The chat hooks are installed.')).toBeVisible();
     expect(JSON.parse(readFileSync(settings, 'utf8')).hooks.MessageDisplay).toHaveLength(1);
 
-    // In place, yet Claude wrote since the server started and this session never called: said.
+    // In place, and no reply of its own yet: nothing is said of the one it came with.
+    await expect(chat.getByText('Rye makes a dense loaf.')).toBeVisible();
+    await expect(note).toHaveCount(0);
+
+    // In place, yet Claude wrote here and this session never called: said.
+    appendFileSync(
+      hosted.transcript,
+      said(
+        { sessionId: hosted.sid, cwd: hosted.shop, isSidechain: false, parentUuid: 'rye-a-1' },
+        '2',
+        new Date().toISOString(),
+        'Rye wants a long bake.',
+      ),
+    );
     await expect(note).toHaveAttribute('data-hooks-note', 'silent', { timeout: 15_000 });
     await expect(note).toContainText('Claude wrote its last reply without calling Vitrine’s hook');
 
@@ -2227,9 +2550,9 @@ test('what the next prompt carries: the answers waiting for it above the box, wi
     await expect(line('Slash the top?')).toHaveCount(0);
     await expect(next).toContainText('Your next prompt carries 2 answers');
 
-    // By keys: from the box back to the last answer's Edit; Enter opens it, Enter saves.
+    // By keys: from the box back, past the +, to the last answer's Edit; Enter opens it, Enter saves.
     await box.focus();
-    for (let n = 0; n < 3; n++) await page.keyboard.press('Shift+Tab');
+    for (let n = 0; n < 4; n++) await page.keyboard.press('Shift+Tab');
     const bake = line('Bake at what temperature?');
     await expect(bake.getByRole('button', { name: 'Edit' })).toBeFocused();
     await page.keyboard.press('Enter');
@@ -2330,7 +2653,7 @@ test('prepared and saved prompts: two set aside, the second sent, the first kept
 
     // Set aside by the button, then by the key: the box empties each time, nothing is sent.
     await box.fill('Check the oven timer');
-    await chat.getByRole('button', { name: 'Set aside', exact: true }).click();
+    await fromPlus(page, 'Set aside this prompt');
     await expect(box).toHaveValue('');
     await box.fill('List the flour orders');
     await box.press('ControlOrMeta+Shift+Enter');
@@ -2354,7 +2677,7 @@ test('prepared and saved prompts: two set aside, the second sent, the first kept
 
     // A Send now that fails puts it back in the list, in its place, and says so.
     await box.fill('Weigh the rye');
-    await chat.getByRole('button', { name: 'Set aside', exact: true }).click();
+    await fromPlus(page, 'Set aside this prompt');
     await expect(row('Weigh the rye')).toHaveCount(1);
     await page.route(
       '**/chat/prompt',
@@ -2393,7 +2716,7 @@ test('prepared and saved prompts: two set aside, the second sent, the first kept
     await expect(page).toHaveURL(new RegExp(`/sessions/${barley.session.id}`));
     await expect(box).toHaveValue('');
     await expect(list).toHaveCount(0);
-    await chat.getByRole('button', { name: 'Saved prompts' }).click();
+    await fromPlus(page, 'Saved prompts');
     const picker = page.getByRole('dialog', { name: 'Saved prompts' });
     await expect(picker.getByRole('group', { name: 'This project: shop' })).toBeVisible();
     await picker.locator('[data-saved-prompt="Oven check"]').click();
@@ -2418,6 +2741,160 @@ test('prepared and saved prompts: two set aside, the second sent, the first kept
     await barley.remove();
   }
   expect(problems).toEqual([]);
+});
+
+/**
+ * A browser that recognises speech on this device, spoken to by the test: `say(words, settled)`.
+ * Nothing listens and no microphone is asked for.
+ */
+function fakeRecogniser() {
+  type Said = { 0: { transcript: string }; isFinal: boolean };
+  let results: Said[] = [];
+  let live: Recogniser | null = null;
+  class Recogniser {
+    onstart: (() => void) | null = null;
+    onresult: ((event: { results: Said[] }) => void) | null = null;
+    onend: (() => void) | null = null;
+    static available() {
+      return Promise.resolve('available');
+    }
+    start() {
+      results = [];
+      live = this;
+      setTimeout(() => this.onstart?.(), 0);
+    }
+    stop() {
+      setTimeout(() => this.onend?.(), 0);
+    }
+    abort() {
+      setTimeout(() => this.onend?.(), 0);
+    }
+  }
+  Object.defineProperty(Recogniser.prototype, 'processLocally', { value: false, writable: true });
+  const say = (transcript: string, isFinal: boolean) => {
+    if (results.length > 0 && !results[results.length - 1]?.isFinal) results.pop();
+    results.push({ 0: { transcript }, isFinal });
+    live?.onresult?.({ results });
+  };
+  Object.assign(window, { SpeechRecognition: Recogniser, say });
+}
+
+test('speaking a prompt: the words settle at the caret, Enter stops and sends nothing, Esc takes them back; Speak in New session too', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  await page.addInitScript(fakeRecogniser);
+  const say = (words: string, settled: boolean) =>
+    page.evaluate(
+      ([w, s]) =>
+        (window as unknown as { say: (w: string, s: boolean) => void }).say(String(w), s === true),
+      [words, settled],
+    );
+  const rye = await hostedWith(page, 'Rye', (base) => commands(base, 'rye', 1));
+  const prompts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/chat/prompt')) prompts.push(r.url());
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${rye.session.id}`);
+    const chat = await showChat(page);
+    const box = chat.locator('[data-chat-input]');
+    const panel = page.locator('[data-voice-panel]');
+    await box.fill('Please today');
+    await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(6, 6));
+
+    // The button: it listens, says where the audio goes, and the box keeps the focus.
+    await chat.getByRole('button', { name: 'Speak', exact: true }).click();
+    await expect(panel).toContainText('Listening in');
+    await expect(panel).toContainText('Stays on this device');
+    await expect(box).toBeFocused();
+    await say('check the', false);
+    await expect(panel.locator('[data-voice-interim]')).toHaveText('check the');
+    await expect(box).toHaveValue('Please today');
+    await say('check the oven', true);
+    await expect(box).toHaveValue('Please check the oven today');
+
+    // Enter ends it, with what was still settling; nothing is sent.
+    await say('timer', false);
+    await box.press('Enter');
+    await expect(panel).toHaveCount(0);
+    await expect(box).toHaveValue('Please check the oven timer today');
+    await expect(chat.getByRole('button', { name: 'Speak', exact: true })).toBeVisible();
+    expect(prompts).toEqual([]);
+
+    // The key; Esc takes back what this run put in, and only that.
+    await box.press('ControlOrMeta+Shift+U');
+    await expect(panel).toContainText('Listening in');
+    await say('and the lamp', true);
+    await expect(box).toHaveValue('Please check the oven timer and the lamp today');
+    await box.press('Escape');
+    await expect(box).toHaveValue('Please check the oven timer today');
+    await expect(panel).toHaveCount(0);
+
+    // The Enter that confirms a composition (Safari sends it after its end) sends nothing.
+    await box.evaluate((el) =>
+      el.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          keyCode: 229,
+          bubbles: true,
+          cancelable: true,
+        } as KeyboardEventInit),
+      ),
+    );
+    await expect(box).toHaveValue('Please check the oven timer today');
+    expect(prompts).toEqual([]);
+
+    // New session's first prompt: Esc ends the listening and leaves the dialog open.
+    await page.goto('/sessions');
+    await page.locator('[data-new-session]').first().click();
+    const dialog = page.getByRole('dialog', { name: 'New session' });
+    const first = dialog.getByRole('textbox', { name: 'First prompt' });
+    await dialog.getByRole('button', { name: 'Speak', exact: true }).click();
+    await expect(panel).toContainText('Listening in');
+    await say('count the jars', true);
+    await expect(first).toHaveValue('count the jars');
+    await first.press('Escape');
+    await expect(first).toHaveValue('');
+    await expect(dialog).toBeVisible();
+  } finally {
+    await rye.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('Speak where the browser does not listen: the box takes the focus, and how to dictate is said once', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    Object.assign(window, { SpeechRecognition: undefined, webkitSpeechRecognition: undefined });
+  });
+  const spelt = await hostedWith(page, 'Spelt', (base) => commands(base, 'spelt', 1));
+  try {
+    await page.goto(`/sessions/${spelt.session.id}`);
+    const chat = await showChat(page);
+    const box = chat.locator('[data-chat-input]');
+    const speak = chat.getByRole('button', { name: 'Speak', exact: true });
+    const hint = page.getByText('Speak with this device’s dictation');
+    await speak.click();
+    await expect(box).toBeFocused();
+    await expect(hint).toBeVisible();
+    await expect(page.locator('[data-voice-panel]')).toHaveCount(0);
+
+    // Said on this device already: after a reload the button only puts the focus in the box.
+    await page.reload();
+    await expect(box).toBeVisible();
+    await speak.click();
+    await expect(box).toBeFocused();
+    await expect(speak).toHaveAttribute('data-voice', 'unsupported');
+    await expect(hint).toHaveCount(0);
+  } finally {
+    await spelt.remove();
+  }
 });
 
 test('the chat in windows of other sizes leaves the session at its size; the Terminal view there sizes it once asked', async ({
@@ -2535,13 +3012,12 @@ test.describe('on a phone', () => {
       }),
     );
     /**
-     * How many lines of the fake's terminal are exactly this reply: after its prompt mark ("> ")
-     * when the prompt came while the fake still worked (its echo then stood on a line of its own).
+     * How many lines of the fake's terminal end with exactly this reply. Before it may stand its
+     * prompt mark ("> ") and the echo of a prompt that came while the fake still worked.
      */
     const replies = async (text: string) =>
-      (await screen(page))
-        .split('\n')
-        .filter((l) => l.trim().replace(/^> /, '') === `reply: ${text}`).length;
+      (await screen(page)).split('\n').filter((l) => /reply: (.*)$/.exec(l.trim())?.[1] === text)
+        .length;
     try {
       await page.goto(`/sessions/${hosted.session.id}?pane=terminal`);
       await shows(page, /fake claude \S+ ready/);
@@ -2581,7 +3057,8 @@ test.describe('on a phone', () => {
       await expect(chat.locator('[data-chat-sent]', { hasText: 'rye two' })).toHaveCount(1);
 
       // What the fake session received: each prompt once. Typed twice, a reply line would show
-      // twice, or once for the two run together, and no line would be this reply alone.
+      // twice, or once for the two run together, and no line would be this reply alone. The page is
+      // left while the second is on its way: it arrives all the same.
       await page.goto(`/sessions/${hosted.session.id}?pane=terminal`);
       await expect.poll(() => replies('rye two'), { timeout: 20_000 }).toBe(1);
       await page.waitForTimeout(2000);
@@ -2592,4 +3069,126 @@ test.describe('on a phone', () => {
     }
     expect(problems).toEqual([]);
   });
+});
+
+test('a prompt another session sent by command says which one above it, and the owner is told once', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const typed = (base: Record<string, unknown>, uuid: string, content: string, at: string) =>
+    line({
+      ...base,
+      type: 'user',
+      uuid,
+      timestamp: at,
+      promptSource: 'typed',
+      origin: { kind: 'human' },
+      message: { role: 'user', content },
+    });
+  const from = await hostedWith(page, 'Barley', (b) => typed(b, 'u-b1', 'What is barley?', iso(0)));
+  const to = await hostedWith(page, 'Oats', (b) => typed(b, 'u-o1', 'What are oats?', iso(0)));
+  const notices = async () =>
+    ((await (await page.request.get('/api/inbox')).json()) as InboxResponse).notifications.filter(
+      (n) => n.kind === 'session-sent' && n.fromSession?.id === from.sid,
+    );
+  try {
+    // The command as Barley's Bash tool runs it: with that session's environment.
+    const root = dirname(dirname(to.shop));
+    const send = (...args: string[]) =>
+      promisify(execFile)(
+        join(process.cwd(), 'scripts', 'pinned-bun'),
+        [join(process.cwd(), 'src', 'cli', 'main.ts'), 'session', ...args],
+        {
+          cwd: to.shop,
+          env: {
+            PATH: process.env.PATH ?? '',
+            ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+            HOME: root,
+            VITRINE_HOME: join(root, 'vitrine'),
+            CLAUDE_CONFIG_DIR: join(root, 'claude'),
+            VITRINE_PROVIDER_SYNC: 'off',
+            VITRINE_TERMINAL: from.session.id,
+            CLAUDE_CODE_SESSION_ID: from.sid,
+          },
+        },
+      );
+    await send('prompt', to.session.id, 'Compare them with barley');
+    await send('keys', to.session.id, 'esc');
+    // Claude Code writes the prompt it took to its transcript; the fake leaves that to the test.
+    const base = { sessionId: to.sid, cwd: to.shop, isSidechain: false, parentUuid: null };
+    appendFileSync(
+      to.transcript,
+      typed(base, 'u-o2', 'Compare them with barley', new Date().toISOString()),
+    );
+
+    await page.goto(`/sessions/${to.session.id}?pane=chat`);
+    const prompts = page.locator('[data-chat-view] [data-chat-prompt]');
+    const sent = prompts.filter({ hasText: 'Compare them with barley' });
+    await expect(sent.locator('[data-chat-sent-by="session"]')).toContainText(
+      'Sent by the session',
+    );
+    await expect(
+      prompts.filter({ hasText: 'What are oats?' }).locator('[data-chat-sent-by]'),
+    ).toHaveCount(0);
+
+    const told = await notices();
+    expect(told.map((n) => [n.title, n.count])).toEqual([['“Barley” typed into “Oats”', 2]]);
+
+    await sent.getByRole('link', { name: 'Barley' }).click();
+    await expect(page).toHaveURL(new RegExp(`/s/${from.sid}`));
+  } finally {
+    const ids = (await notices()).map((n) => n.id);
+    if (ids.length > 0) await page.request.post('/api/inbox/dismiss', { data: { ids } });
+    await from.remove();
+    await to.remove();
+  }
+});
+
+test('arriving on a chat at a desk, the keys are in its message box: loaded, reloaded, just started', async ({
+  page,
+}) => {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const listed = async () =>
+    (
+      (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse
+    ).sessions.map((s) => s.id);
+  const before = await listed();
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const cwd = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd, title: 'Arrive here', cols: 80, rows: 24 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+  const box = page.locator('[data-chat-view] [data-chat-input]');
+  try {
+    await page.goto('/sessions');
+    await page.evaluate(() => localStorage.setItem('vitrine.sessions.pane', 'chat'));
+    await page.goto(`/sessions/${session.id}`);
+    await expect(box).toBeFocused();
+    await page.reload();
+    await expect(box).toBeFocused();
+    // Started from the dialog: the new session's box, not the page's hidden heading.
+    await page.locator('[data-new-session]').first().click();
+    const dialog = page.getByRole('dialog', { name: 'New session' });
+    await dialog.getByRole('button', { name: 'Start session' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).not.toHaveURL(new RegExp(`/sessions/${session.id}`));
+    await expect(box).toBeFocused();
+    // A row of the list opened by a click keeps the focus, so j and k go on from it.
+    await page.locator(`[data-session-link][href$="/${session.id}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}`));
+    await expect(box).not.toBeFocused();
+  } finally {
+    for (const id of await listed()) {
+      if (!before.includes(id))
+        await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
+    }
+  }
 });

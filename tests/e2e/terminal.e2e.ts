@@ -17,7 +17,10 @@ import type {
   ProjectsResponse,
 } from '../../src/shared/types.ts';
 import { eachTestFromNoSessions } from './hosted.ts';
+import { resetState } from './reset.ts';
 import { pillOnChosen } from './segmented.ts';
+
+test.beforeAll(resetState);
 
 test.use({
   launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] },
@@ -99,6 +102,11 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect(page).toHaveURL(/\/sessions$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
   await expect(page.getByText('No session runs in Vitrine yet')).toBeVisible();
+  // A first visit: the way to the guide's first page.
+  await page.getByRole('link', { name: 'New to Vitrine? Read Start here in the guide' }).click();
+  await expect(page).toHaveURL(/\/guide\?page=start(\/|%2F)start-here$/);
+  await expect(page.locator('[data-guide-page="start/start-here"]')).toBeVisible();
+  await page.goto('/sessions');
 
   // herdr is not on this machine: nothing offers its import, here or in Settings.
   await expect(page.getByRole('button', { name: 'Import from herdr' })).toHaveCount(0);
@@ -117,6 +125,7 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect(
     dialog.getByRole('group', { name: 'Where' }).getByText(/\/work\/shop$/),
   ).toBeVisible();
+  await dialog.getByTestId('start-options').click();
   await dialog.getByRole('textbox', { name: 'Title' }).fill('Coupon fix in a terminal');
   await dialog.getByRole('textbox', { name: 'First prompt' }).fill('look at the cart');
   await dialog.getByRole('button', { name: 'Start session' }).click();
@@ -180,7 +189,7 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
   await expect.poll(rows).toBeGreaterThan(inPage);
   await page.keyboard.press('Control+Backslash');
   await page.keyboard.press('f');
-  await expect(page.getByRole('button', { name: 'Full window' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Leave full window' })).toHaveCount(0);
   await expect.poll(rows).toBe(inPage);
   await expect(page.getByText('Fit to this window')).toHaveCount(0);
 
@@ -232,12 +241,19 @@ test('a session in a browser terminal: start, type, reload, copy, paste, stop, r
 
   // Stop, then wake: claude starts again in the same terminal. A session stopped while open
   // stays asleep until asked for.
-  await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(
-    page.getByText(/^Sleeping, stopped by you, (just now|\S+ ago): this is its last screen/),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Wake', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  // Stop is in the menu, not a button in the bar; the toast names the session and wakes it again.
+  await expect(bar.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+  await bar.getByRole('button', { name: /: more$/ }).click();
+  await page.getByRole('menuitem', { name: 'Stop', exact: true }).click();
+  const lastScreen = page.getByText(
+    /^Sleeping, stopped by you, (just now|\S+ ago): this is its last screen/,
+  );
+  await expect(lastScreen).toBeVisible();
+  const slept = page.locator('[data-sonner-toast]', {
+    hasText: 'Put to sleep: Coupon fix in a terminal',
+  });
+  await slept.getByRole('button', { name: 'Wake', exact: true }).click();
+  await expect(lastScreen).toHaveCount(0);
   await expect
     .poll(async () => ((await screen(page)).match(/fake claude \S+ ready/g) ?? []).length, {
       timeout: 15_000,
@@ -304,16 +320,26 @@ test('copying what Claude wrote: a selection clean or as shown, the Copy panel, 
     expect(quote).toMatch(/^Lighthouses have guided .* beloved landmarks\.$/);
 
     // The last reply, from the terminal's key (the page has it once the copy holds it) and from
-    // the bar: its Markdown.
+    // the bar: its Markdown. A reply written just after the page asked for them is asked for at the
+    // next round, 10 s later (ROUND_MS, web/src/lib/change-rounds.ts).
     await expect
-      .poll(async () => {
-        await key('Shift+l');
-        return clipboard();
-      })
+      .poll(
+        async () => {
+          await key('Shift+l');
+          return clipboard();
+        },
+        { timeout: 15_000 },
+      )
       .toBe(reply);
     await expect(note).toContainText('Copied the last reply');
     await page.evaluate(() => navigator.clipboard.writeText(''));
-    await page.locator('[data-copy-reply]').click();
+    // Not a button in the bar: its menu's Copy has it.
+    await page
+      .locator('[data-terminal-bar]')
+      .getByRole('button', { name: /: more$/ })
+      .click();
+    await page.getByRole('menuitem', { name: 'Copy', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Last reply(?! as)/ }).click();
     await expect.poll(clipboard).toBe(reply);
     await page.locator('.xterm-helper-textarea').focus();
 
@@ -935,7 +961,7 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(headings.filter({ hasText: /^shop, 2 sessions$/ })).toHaveCount(1);
     await expect(headings.filter({ hasText: /^catalog, 1 session$/ })).toHaveCount(1);
     await expect(row('Coupon fix')).toHaveAttribute('data-active', 'true');
-    // Ordered by what needs you, rows do not drag.
+    // Ordered by what asks first, rows do not drag.
     await expect(nav.getByRole('button', { name: /^Drag to reorder/ })).toHaveCount(0);
 
     // A session that is slow to start shows Claude Code's folder trust dialog after its record's
@@ -948,9 +974,9 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(row('Vendor import')).toContainText('Asks to trust this folder', {
       timeout: 15_000,
     });
-    await expect(headings.first()).toHaveText(/^vendor.*1.*needs you/);
+    await expect(headings.first()).toHaveText(/^vendor.*1.*asking now/);
     const quick = (name: string) => nav.getByRole('radio', { name: new RegExp(`^${name}`) });
-    await expect(quick('Needs you')).toHaveText(/Needs you\W*1$/);
+    await expect(quick('Asking now')).toHaveText(/Asking now\W*1$/);
 
     // Claude asks a question in a session whose terminal is open in another page only.
     const other = await context.newPage();
@@ -958,8 +984,8 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await shows(other, /fake claude \S+ ready/);
     await other.keyboard.type('ask');
     await other.keyboard.press('Enter');
-    await expect(row('Cart totals')).toContainText('Needs you · permission to run Bash');
-    await expect(quick('Needs you')).toHaveText(/Needs you\W*2$/);
+    await expect(row('Cart totals')).toContainText('Asking now · permission to run Bash');
+    await expect(quick('Asking now')).toHaveText(/Asking now\W*2$/);
     await other.close();
 
     // The keys go back to the page; / filters by text (here a ticket-less title), Esc clears.
@@ -974,7 +1000,7 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
 
     // The quick filter: what needs the owner, what runs here (all four), everything.
-    await quick('Needs you').click();
+    await quick('Asking now').click();
     await expect(nav.locator('[data-session-link]')).toHaveCount(2);
     await expect(row('Vendor import')).toBeVisible();
     await expect(row('Cart totals')).toBeVisible();
@@ -986,7 +1012,7 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await expect(nav.locator('[data-session-link]')).toHaveCount(4);
     // Its pill lies on the chosen segment, each as wide as its words and count.
     const filter = nav.getByRole('radiogroup', { name: 'Show' });
-    for (const name of ['All', 'Running', 'Needs you', 'All']) {
+    for (const name of ['All', 'Running', 'Asking now', 'All']) {
       await quick(name).click();
       await expect.poll(() => pillOnChosen(filter)).toBe('ok');
     }
@@ -1057,8 +1083,11 @@ test('a list of sessions: grouped by project, filtered, ordered, folded, and liv
     await page.keyboard.press('ArrowUp');
     await frames();
     await page.keyboard.press('Space');
-    expect(((await sent).postDataJSON() as { ids: string[] }).ids).toHaveLength(4);
+    const order = await sent;
+    expect((order.postDataJSON() as { ids: string[] }).ids).toHaveLength(4);
     await expect.poll(shopOrder).toEqual([second, top]);
+    // Leaving before the server answered would take it back.
+    expect((await order.response())?.ok()).toBe(true);
     await page.reload();
     await expect.poll(shopOrder).toEqual([second, top]);
 

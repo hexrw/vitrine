@@ -15,6 +15,9 @@ import type {
   SettingsResponse,
 } from '../../src/shared/types.ts';
 import { SEEDED_SETTINGS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -86,7 +89,7 @@ test('appearance: at once, after a reload before first paint, and in another tab
   browser,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/settings');
+  await page.goto('/settings?group=appearance');
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   const before = await look(page);
   const comfortable = await rowHeight(page);
@@ -117,8 +120,10 @@ test('appearance: at once, after a reload before first paint, and in another tab
   // (They ease to their new size.)
   await expect.poll(() => rowHeight(page)).toBeCloseTo(28 * 1.25 * 0.875, 0);
 
+  // The other tab asks for the first change at once and for those right after it in one round, up
+  // to ten seconds later (change-rounds.ts, ROUND_MS): the last of the four may take all of that.
   await expect
-    .poll(() => look(tab), { timeout: 10_000 })
+    .poll(() => look(tab), { timeout: 15_000 })
     .toMatchObject({
       dark: true,
       accent: 'pink',
@@ -254,8 +259,11 @@ test('the terminal takes a new font size while open, keeping what it shows', asy
     const fontSize = () => rows.evaluate((el) => getComputedStyle(el).fontSize);
     expect(await fontSize()).toBe('13px');
     // Changed elsewhere (the command, another tab): this terminal follows, its screen kept.
+    await patch(page.request, { terminalFontSize: 15 });
+    await expect.poll(fontSize).toBe('15px');
+    // And again right after: within the settings' own short round (2 s), not the lists' 10 s.
     await patch(page.request, { terminalFontSize: 17, terminalCursor: 'bar' });
-    await expect.poll(fontSize, { timeout: 10_000 }).toBe('17px');
+    await expect.poll(fontSize, { timeout: 6000 }).toBe('17px');
     await expect(rows).toContainText(/fake claude \S+ ready/);
   } finally {
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
@@ -267,14 +275,15 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
   browser,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/settings');
-  // The sidebar's top row of page icons, by their names.
+  await page.goto('/settings?group=layout');
+  // The sidebar's top row, by its icons' names: the main pages, in the owner's order.
   const pages = () =>
     page
       .locator('[data-slot="sidebar-header"] [data-column-icon]')
       .evaluateAll((icons) => icons.map((icon) => icon.getAttribute('aria-label') ?? ''));
-  const firstThree = async () => (await pages()).slice(0, 3);
-  await expect.poll(firstThree).toEqual(['Everything', 'Inbox', 'To do']);
+  const firstThree = async () =>
+    (await pages()).filter((name) => name !== 'Everything').slice(0, 3);
+  await expect.poll(firstThree).toEqual(['Inbox', 'To do', 'Sessions']);
 
   // To do one place up, from the keyboard, on its handle.
   const handle = page.getByRole('button', { name: 'Move To do' });
@@ -296,7 +305,7 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
   await frames();
   await page.keyboard.press('Space');
   await saved;
-  await expect.poll(firstThree).toEqual(['Everything', 'To do', 'Inbox']);
+  await expect.poll(firstThree).toEqual(['To do', 'Inbox', 'Sessions']);
 
   // Day by day hidden; Settings cannot be: it is not in the lists, it stays at the sidebar's foot.
   await page.getByRole('switch', { name: 'Show Day by day in the sidebar' }).click();
@@ -309,7 +318,11 @@ test('the sidebar: a page moved from the keyboard and one hidden; the start page
   ).toBeInViewport();
 
   // `/` opens the start page the owner chose.
+  const kept = page.waitForResponse(
+    (r) => r.url().endsWith('/api/settings') && !!r.request().postData()?.includes('startPage'),
+  );
   await choose(page, 'Opens on', 'To do');
+  expect((await kept).ok()).toBe(true);
   const context = await browser.newContext({ baseURL: baseURL() });
   const fresh = await context.newPage();
   await fresh.goto('/');
@@ -346,13 +359,17 @@ test('the search finds settings by name and description; the page fits 390 px', 
 });
 
 test('every group of the registry shows; the helper’s settings change here', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings');
   const main = page.getByRole('main');
+  const shownTitles = main.locator('section[data-group] h2').filter({ visible: true });
+  // One group at a time, each from its line in the index.
+  const index = page.getByRole('navigation', { name: 'Groups of settings' });
   for (const group of SETTING_GROUPS) {
-    await expect(
-      main.getByRole('heading', { level: 2, name: group.label, exact: true }),
-    ).toBeVisible();
+    await index.getByRole('link', { name: group.label, exact: true }).click();
+    await expect(shownTitles).toHaveText([group.label]);
   }
+  await index.getByRole('link', { name: 'Helper', exact: true }).click();
   // Only the owner may change the helper's model (the helper's own tool may not): here they can.
   await choose(page, 'Helper model', 'Sonnet');
   const read = async () =>
@@ -369,10 +386,12 @@ test('every group of the registry shows; the helper’s settings change here', a
 test('the classifier’s and the vault’s switches show; the last group ends with Uninstall', async ({
   page,
 }) => {
-  await page.goto('/settings');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings?group=vault');
   const main = page.getByRole('main');
   const vault = main.getByRole('region', { name: 'Vault', exact: true });
   await expect(vault.getByRole('switch', { name: 'Vault', exact: true })).toBeVisible();
+  await page.goto('/settings?group=sessions');
   const classifier = main.getByRole('switch', { name: 'Task-type classifier', exact: true });
   await expect(classifier).toBeChecked();
   const saved = page.waitForResponse(
@@ -382,9 +401,19 @@ test('the classifier’s and the vault’s switches show; the last group ends wi
   await saved;
   const settings = (await (await page.request.get('/api/settings')).json()) as SettingsResponse;
   expect(settings.settings.classifier).toBe(false);
+  const groups = page.getByRole('navigation', { name: 'Groups of settings' });
+  await groups.getByRole('link').last().click();
   const uninstall = main.locator('[data-uninstall]');
   await expect(uninstall.getByRole('button')).toBeVisible();
   await expect(main.getByText('vitrine uninstall', { exact: true })).toBeVisible();
+  // A copy the browser refuses says so, with the text to copy by hand.
+  await page.evaluate(() => {
+    document.execCommand = () => false;
+    navigator.clipboard.writeText = () => Promise.reject(new Error('refused'));
+  });
+  await uninstall.getByRole('button').click();
+  const refused = page.locator('[data-sonner-toast]').filter({ hasText: 'refused the clipboard' });
+  await expect(refused).toContainText('vitrine uninstall');
 });
 
 test('the group index: every group, a jump by mouse and by key lands in the group', async ({
@@ -395,14 +424,20 @@ test('the group index: every group, a jump by mouse and by key lands in the grou
   const index = page.getByRole('navigation', { name: 'Groups of settings' });
   const links = index.getByRole('link');
   await expect(links.first()).toBeVisible();
-  // Every group of the registry is in it by itself, in the page's order.
+  // Every group of the page is in it, in the page's order; the page shows one of them.
   const headings = await page
     .getByRole('main')
     .locator('section[data-group] h2')
-    .evaluateAll((h) =>
-      h.filter((x) => x.closest('[hidden]') === null).map((x) => x.textContent ?? ''),
-    );
+    .evaluateAll((h) => h.map((x) => x.textContent ?? ''));
   await expect(links).toHaveText(headings);
+  const shown = page.getByRole('main').locator('section[data-group]').filter({ visible: true });
+  await expect(shown).toHaveCount(1);
+  await expect(index.locator('[aria-current]')).toHaveText(headings[0] ?? '');
+  // Its title stands above its card, both on the same edge.
+  const title = await shown.locator('h2').boundingBox();
+  const panel = await shown.locator('.card').first().boundingBox();
+  expect(Math.abs((title?.x ?? 0) - (panel?.x ?? 99))).toBeLessThan(1);
+  expect((title?.y ?? 999) + (title?.height ?? 0)).toBeLessThanOrEqual(panel?.y ?? 0);
   for (const group of SETTING_GROUPS)
     await expect(links.getByText(group.label, { exact: true })).toHaveCount(1);
 
@@ -411,13 +446,15 @@ test('the group index: every group, a jump by mouse and by key lands in the grou
   await page.keyboard.press('Tab');
   await expect(links.first()).toBeFocused();
 
-  // A click jumps there and the group's heading takes the focus; the index follows.
+  // A click shows that group alone and its heading takes the focus; the address names it.
   const lastGroup = headings.at(-1) ?? '';
   await links.getByText(lastGroup, { exact: true }).click();
   const heading = (name: string) =>
     page.getByRole('main').getByRole('heading', { level: 2, name, exact: true });
   await expect(heading(lastGroup)).toBeFocused();
   await expect(heading(lastGroup)).toBeInViewport();
+  await expect(shown).toHaveCount(1);
+  await expect(page).toHaveURL(/\/settings\?group=[a-z-]+$/);
   await expect(index.locator('[aria-current]')).toHaveText(lastGroup);
   // [ and ] step through the groups; the overlay lists them.
   await page.keyboard.press('[');
@@ -430,7 +467,7 @@ test('the group index: every group, a jump by mouse and by key lands in the grou
   await expect(page.getByRole('dialog').getByText('Next group of settings')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // A phone: the chooser at the top, the same jump.
+  // A narrow window: the chooser at the top, the same jump.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   const chooser = page.getByRole('combobox', { name: 'Groups of settings' });
@@ -444,7 +481,7 @@ test('the search shows a matching group whole, its matches marked; one clear but
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/settings');
+  await page.goto('/settings?group=appearance');
   const search = page.getByRole('searchbox', {
     name: 'Search the settings by name or description',
   });
@@ -499,6 +536,23 @@ test('the search finds the page’s own sections by their rows and common names,
   await expect(providers.locator('[data-match]', { hasText: 'GitHub CLI' })).toBeVisible();
 });
 
+test('a link to a setting: its group, or the search with its row in view', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const main = page.getByRole('main');
+  const shown = main.locator('section[data-group]').filter({ visible: true });
+  // By the group's id, and by the hash older links carry.
+  for (const link of ['/settings?group=chat-hooks', '/settings#settings-chat-hooks']) {
+    await page.goto(link);
+    await expect(shown).toHaveCount(1);
+    await expect(shown).toHaveAttribute('id', 'settings-chat-hooks');
+  }
+  // By a setting's name (the palette's, the helper's), deep in a long group: its row is in view.
+  await page.goto(`/settings?q=${encodeURIComponent('Task-type classifier')}`);
+  await expect(
+    main.getByRole('switch', { name: 'Task-type classifier', exact: true }),
+  ).toBeInViewport();
+});
+
 test('the group index: hovering a group looks unlike the current one', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings');
@@ -538,7 +592,7 @@ test('new sessions’ start options: their rows, the folders checked here, the d
   page,
 }) => {
   try {
-    await page.goto('/settings');
+    await page.goto('/settings?group=sessions');
     const main = page.getByRole('main');
     for (const label of [
       'New sessions: permissions',
@@ -590,7 +644,7 @@ test('carry on after the Mac slept: three choices in Scheduling, the cache’s o
   page,
 }) => {
   await resetAll(page.request);
-  await page.goto('/settings');
+  await page.goto('/settings?group=scheduling');
   const main = page.getByRole('main');
   const chooser = main.getByRole('combobox', { name: 'Carry on after the Mac slept', exact: true });
   await chooser.scrollIntoViewIfNeeded();
@@ -611,11 +665,97 @@ test('carry on after the Mac slept: three choices in Scheduling, the cache’s o
   expect((await read()).afterSleep).toBe('cache');
 });
 
+test('a long group stands in titled sections; their names at its top jump to each', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings?group=sessions');
+  const main = page.getByRole('main');
+  const links = main.getByRole('navigation', { name: 'Sections of Sessions' });
+  await expect(links.getByRole('link').first()).toBeVisible();
+  // The list names every section, in the page's order.
+  const titles = await main.locator('[data-group="settings-sessions"] h3').allTextContents();
+  expect(titles.length).toBeGreaterThan(5);
+  await expect(links.getByRole('link')).toHaveText(titles);
+  const sleep = main.getByRole('heading', { level: 3, name: 'Sleep and archive', exact: true });
+  await expect(sleep).not.toBeInViewport();
+  await links.getByRole('link', { name: 'Sleep and archive', exact: true }).click();
+  await expect(sleep).toBeInViewport();
+  await expect(sleep).toBeFocused();
+  await expect(main.getByText('Sleep when idle for', { exact: true })).toBeInViewport();
+  // A search shows the group whole in its sections, without the list of them.
+  await main
+    .getByRole('searchbox', { name: 'Search the settings by name or description' })
+    .fill('Task-type classifier');
+  await expect(links).toHaveCount(0);
+  await expect(
+    main.getByRole('switch', { name: 'Task-type classifier', exact: true }),
+  ).toBeVisible();
+  // A phone has the headings; the list of them is for a wide window.
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('/settings?group=sessions');
+  await expect(sleep).toHaveCount(1);
+  await expect(links).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
+});
+
+test('instructions for Claude: full, short or off, in Sessions; the choice is kept', async ({
+  page,
+}) => {
+  await page.goto('/settings?group=sessions');
+  const main = page.getByRole('main');
+  const form = main.getByRole('radiogroup', { name: 'Instructions for Claude', exact: true });
+  await expect(form.getByRole('radio')).toHaveText(['Full', 'Short', 'Off']);
+  await expect(form.getByRole('radio', { name: 'Full', exact: true })).toBeChecked();
+  await choose(page, 'Instructions for Claude', 'Short');
+  await expect(form.getByRole('radio', { name: 'Short', exact: true })).toBeChecked();
+  const read = async () =>
+    ((await (await page.request.get('/api/settings')).json()) as SettingsResponse).settings;
+  expect((await read()).instructions).toBe('short');
+  await page.reload();
+  await expect(form.getByRole('radio', { name: 'Short', exact: true })).toBeChecked();
+  await resetAll(page.request);
+  expect((await read()).instructions).toBe('full');
+});
+
+test('voice input: three ways, the page says where the audio goes; languages added as tags', async ({
+  page,
+}) => {
+  await page.goto('/settings?group=sessions');
+  const main = page.getByRole('main');
+  const chooser = main.getByRole('combobox', { name: 'Voice input', exact: true });
+  const where = main.locator('[data-voice-where]');
+  await chooser.scrollIntoViewIfNeeded();
+  await expect(chooser).toHaveText('On this device');
+  await expect(where).toContainText('only where the browser recognises speech on this device');
+  await chooser.click();
+  await expect(page.getByRole('option')).toHaveText([
+    'On this device',
+    'Also the browser’s own service',
+    'Off',
+  ]);
+  await page.getByRole('option', { name: 'Also the browser’s own service', exact: true }).click();
+  await expect(where).toContainText('may send what you say to its maker');
+
+  const languages = main.getByRole('list', { name: 'Voice languages' });
+  const field = main.getByPlaceholder('Such as en-US');
+  await field.fill('English, please');
+  await field.press('Enter');
+  await expect(main.getByText('is not a language tag')).toBeVisible();
+  await field.fill('cs-CZ');
+  await field.press('Enter');
+  await expect(languages).toContainText('cs-CZ');
+  const read = async () =>
+    ((await (await page.request.get('/api/settings')).json()) as SettingsResponse).settings;
+  await expect.poll(async () => (await read()).voiceLanguages).toEqual(['cs-CZ']);
+  expect((await read()).voiceInput).toBe('browser');
+});
+
 test('keep this Mac awake: its two rows in Sessions and the line under them, with the fake hold', async ({
   page,
 }) => {
   await resetAll(page.request);
-  await page.goto('/settings');
+  await page.goto('/settings?group=sessions');
   const main = page.getByRole('main');
   const chooser = main.getByRole('combobox', { name: 'Keep this Mac awake', exact: true });
   await chooser.scrollIntoViewIfNeeded();
@@ -624,7 +764,7 @@ test('keep this Mac awake: its two rows in Sessions and the line under them, wit
     main.getByRole('switch', { name: 'Keep this Mac awake on battery too', exact: true }),
   ).not.toBeChecked();
   const line = main.locator('[data-keep-awake-state]');
-  await expect(line).toHaveText('Off: Vitrine does not keep this Mac awake.');
+  await expect(line).toHaveText('Off: Vitrine does not keep the Mac awake.');
   await chooser.click();
   await expect(page.getByRole('option')).toHaveText([
     'Off',
@@ -639,12 +779,12 @@ test('keep this Mac awake: its two rows in Sessions and the line under them, wit
   await page.getByRole('option', { name: 'Always', exact: true }).click();
   await saved;
   // The e2e server's fake hold (VITRINE_AWAKE_BIN) on its fake mains power (VITRINE_PMSET_BIN).
-  await expect(line).toHaveText('Keeping this Mac awake: always.');
+  await expect(line).toHaveText('Keeping the Mac awake: always.');
   const read = async () =>
     ((await (await page.request.get('/api/settings/keep-awake')).json()) as KeepAwakeResponse)
       .keepAwake;
   expect(await read()).toMatchObject({ choice: 'always', holding: true, why: 'always' });
   await resetAll(page.request);
-  await expect(line).toHaveText('Off: Vitrine does not keep this Mac awake.');
+  await expect(line).toHaveText('Off: Vitrine does not keep the Mac awake.');
   expect(await read()).toMatchObject({ holding: false, why: 'off', pid: null });
 });

@@ -10,6 +10,9 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
 import type { ProjectsResponse } from '../../src/shared/types.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>
@@ -207,7 +210,11 @@ test('project sections: defined on the project page by mouse and by keys, shown 
   await page.getByRole('menuitem', { name: 'Remove…' }).click();
   const confirm = page.getByRole('alertdialog', { name: `Remove ${NOTES}?` });
   await expect(confirm).toContainText('What the 1 session filled stays on its page');
+  // The list is out of reach while the dialog closes, so it says nothing yet; leaving before the
+  // server answered would take the removal back.
+  const removed = page.waitForResponse((r) => r.request().method() === 'DELETE');
   await confirm.getByRole('button', { name: 'Remove' }).click();
+  expect((await removed).ok()).toBe(true);
   await expect(part(page).getByRole('listitem').filter({ hasText: NOTES })).toHaveCount(0);
   await page.goto(`/s/${SESSION}`);
   await showEntry(page, NOTES);

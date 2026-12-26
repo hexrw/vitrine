@@ -3,6 +3,7 @@ import type { HostedAutoAccept, HostedSession, Session } from '@shared/types';
 import { grouped, keyHint, MENU_GROUPS, type MenuEntry } from './row-menu';
 import type { GroupChoices } from './session-groups';
 import {
+  type BarAction,
   barMenu,
   choiceMenu,
   flatEntries,
@@ -10,6 +11,7 @@ import {
   pageMenu,
   type SessionMenuContext,
   sessionMenu,
+  withMore,
 } from './session-menu';
 
 const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
@@ -67,6 +69,8 @@ describe('a row’s menu, by state', () => {
       'changeIcon',
       'remind',
       'newHere',
+      'branch',
+      'ask',
       'choose',
       'done',
       'copy',
@@ -96,6 +100,31 @@ describe('a row’s menu, by state', () => {
     expect(
       entry(sessionMenu(hosted({ claudeSessionId: null }), ctx()), 'changeIcon')?.disabled,
     ).toBe('Its Claude session is not known yet');
+  });
+
+  test('Branch beside New session here in every state, disabled with why when it cannot run', () => {
+    for (const s of [hosted(), hosted({ status: 'busy' }), hosted({ archivedAt: 1 })]) {
+      const menu = sessionMenu(s, ctx());
+      expect(ids(menu)[ids(menu).indexOf('newHere') + 1]).toBe('branch');
+      expect(entry(menu, 'branch')).toMatchObject({ label: 'Branch', disabled: null });
+    }
+    const why = (s: HostedSession, over: Partial<SessionMenuContext> = {}) =>
+      entry(sessionMenu(s, ctx(over)), 'branch')?.disabled;
+    expect(why(hosted(), { daemon: false })).toBe('The session daemon is not running');
+    expect(why(hosted({ claudeSessionId: null }))).toBe('Its Claude session is not known yet');
+    // A paired device may branch, as it may start a session.
+    expect(why(hosted(), { away: true })).toBeNull();
+  });
+
+  test('Ask beside Branch in every state, the daemon down included; not without a Claude session', () => {
+    for (const s of [hosted(), hosted({ status: 'busy' }), hosted({ archivedAt: 1 })]) {
+      const menu = sessionMenu(s, ctx({ daemon: false, away: true }));
+      expect(ids(menu)[ids(menu).indexOf('branch') + 1]).toBe('ask');
+      expect(entry(menu, 'ask')).toMatchObject({ label: 'Ask', disabled: null });
+    }
+    expect(entry(sessionMenu(hosted({ claudeSessionId: null }), ctx()), 'ask')?.disabled).toBe(
+      'Its Claude session is not known yet',
+    );
   });
 
   test('waiting on the owner: Answer comes right after the ways to open it', () => {
@@ -199,6 +228,14 @@ describe('a row’s menu, by state', () => {
     expect(entry(menu, 'cancelWakeUp')?.name).toBe('Cancel the wake-up');
     const busy = sessionMenu(hosted({ status: 'busy', wakeUps: [wakeUp] }), ctx());
     expect(entry(busy, 'wakeUpNow')?.disabled).toBe('it is working');
+    // One in a branch interrupts nothing.
+    const branch = { ...wakeUp, as: 'branch' };
+    const both = sessionMenu(hosted({ status: 'busy', wakeUps: [branch] }), ctx());
+    expect(entry(both, 'wakeUpNow')).toMatchObject({
+      label: 'Wake now with its note',
+      note: 'Starts a branch of the session with its note now, whatever the caps',
+      disabled: null,
+    });
     expect(ids(sessionMenu(hosted(), ctx()))).not.toContain('cancelWakeUp');
   });
 
@@ -467,6 +504,11 @@ describe('the chat view’s entries', () => {
       checked: true,
       disabled: 'On for every session, in Settings',
     });
+    // A paired device cannot turn it, whatever the setting: shown as it stands, with why.
+    for (const a of [auto(), auto({ kinds: 'nothing' }), auto({ scope: 'hosted' })])
+      expect(
+        entry(sessionMenu(hosted({ autoAccept: a }), ctx({ away: true })), 'autoAccept')?.disabled,
+      ).toBe('Only on the Mac.');
     // Absent from a server that does not send it, and on an archived session.
     expect(entry(sessionMenu(hosted(), ctx()), 'autoAccept')).toBeUndefined();
     const archived = hosted({ state: 'sleeping', status: null, archivedAt: 5, autoAccept: auto() });
@@ -617,7 +659,13 @@ describe('moving rows between their project’s groups', () => {
   test('Move to group: a submenu of the groups it may go to, then New group…', () => {
     const menu = sessionMenu(hosted(), ctx({ groups: choices() }));
     const at = ids(menu).indexOf('newHere');
-    expect(ids(menu).slice(at, at + 3)).toEqual(['newHere', 'moveToGroup', 'choose']);
+    expect(ids(menu).slice(at, at + 5)).toEqual([
+      'newHere',
+      'branch',
+      'ask',
+      'moveToGroup',
+      'choose',
+    ]);
     const move = entry(menu, 'moveToGroup');
     expect(move?.group).toBe('organise');
     expect(move?.sub?.map((e) => [e.id, e.arg ?? null, e.label])).toEqual([
@@ -815,8 +863,56 @@ describe('the session page’s menu (/s/$id)', () => {
     expect(ids(undefined, { archived: false, prUrl: 'javascript:alert(1)' })).not.toContain(
       'openPr',
     );
-    // Opening an archived session's page brings it back: Remove for good lives on the lists.
+    // An archived session's page offers Bring back: Remove for good lives on the lists.
     expect(ids(undefined, { archived: true, prUrl: null }).at(-1)).toBe('bringBack');
     expect(ids(undefined, { archived: true, prUrl: null })).not.toContain('removeForGood');
+  });
+});
+
+describe('More, what is rarely needed', () => {
+  const rare = ['list', 'remind', 'newHere', 'choose'];
+  const states: [string, MenuEntry<BarAction>[]][] = [
+    ['running', sessionMenu(hosted(), ctx())],
+    ['open', sessionMenu(hosted({ status: 'busy' }), ctx({ open: true, list: 'shown' }))],
+    ['asleep', sessionMenu(hosted({ state: 'sleeping', status: null }), ctx())],
+    ['archived', sessionMenu(hosted({ state: 'sleeping', archivedAt: 1 }), ctx())],
+  ];
+
+  test('holds them in every state, last before the destructive ones, as they are', () => {
+    for (const [state, entries] of states) {
+      const drawn = withMore(entries);
+      const more = drawn.find((e) => e.id === 'more');
+      expect([state, more?.label]).toEqual([state, 'More']);
+      expect(more?.sub).toEqual(entries.filter((e) => rare.includes(e.id)));
+      expect(drawn.filter((e) => rare.includes(e.id))).toEqual([]);
+      expect(drawn[drawn.findIndex((e) => e.id === 'more') + 1]?.id).toBe('remove');
+      // Nothing is lost, and nothing else moves.
+      expect(ids(drawn).filter((id) => id !== 'more')).toEqual(
+        ids(entries).filter((id) => !rare.includes(id)),
+      );
+    }
+  });
+
+  test('a submenu is one level deep, and one entry makes none', () => {
+    for (const [, entries] of states) {
+      for (const e of entries.filter((x) => rare.includes(x.id))) expect(e.sub).toBeUndefined();
+    }
+    const few = sessionMenu(hosted(), ctx()).filter((e) => ['open', 'choose'].includes(e.id));
+    expect(withMore(few)).toEqual(few);
+  });
+});
+
+describe('a phone’s sheet, the views listed over it', () => {
+  test('repeats none of them, and keeps everything else', () => {
+    const s = hosted({ claudeSessionId: 'claude-1' });
+    for (const view of ['chat', 'terminal'] as const) {
+      const at = { ...ctx({ open: true, view }), selection: false, asShown: false };
+      const flat = (entries: MenuEntry<BarAction>[]) => flatEntries(entries).map((e) => e.id);
+      const desk = flat(barMenu(s, at));
+      const sheet = flat(barMenu(s, { ...at, viewsAbove: true }));
+      const views = ['showChat', 'showTerminal', 'sessionPage'];
+      expect(desk.filter((id) => views.includes(id))).toHaveLength(2);
+      expect(sheet).toEqual(desk.filter((id) => !views.includes(id)));
+    }
   });
 });

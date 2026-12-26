@@ -5,12 +5,15 @@ import type {
   HerdrImportResponse,
   HerdrStatusResponse,
   HostedBaseResponse,
+  HostedBranchRequest,
+  HostedBranchResponse,
   HostedFoldersResponse,
   HostedPlaceResponse,
   HostedRecentFoldersResponse,
   HostedRepliesResponse,
   HostedResumableResponse,
   HostedResumableSearchResponse,
+  HostedRewindResponse,
   HostedSession,
   HostedSessionCreate,
   HostedSessionResponse,
@@ -21,11 +24,13 @@ import type {
   HostedTokenResponse,
   HostedWorktreeCreate,
   HostedWorktreeResponse,
+  SessionAskResponse,
+  SessionAsksResponse,
   StartOptionsResponse,
   TicketSourceName,
 } from '@shared/types';
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ApiError, api, jsonBody } from './client';
+import { ApiError, api, type Fetch, jsonBody } from './client';
 
 let token: Promise<string> | null = null;
 
@@ -45,19 +50,19 @@ const wrongToken = (error: unknown) =>
   error instanceof ApiError && error.status === 403 && /terminal token/.test(error.message);
 
 /** A call to /api/hosted-sessions<path> with the token; a token the server no longer takes is asked for again once. */
-export function hostedApi<T>(path: string, init: RequestInit = {}): Promise<T> {
-  return bridgeApi<T>(`/api/hosted-sessions${path}`, init);
+export function hostedApi<T>(path: string, init: RequestInit = {}, send?: Fetch): Promise<T> {
+  return bridgeApi<T>(`/api/hosted-sessions${path}`, init, send);
 }
 
 /**
  * A call to an endpoint behind the terminal bridge's checks (hosted sessions, the helper, Jira
  * connections) with the token; a token the server no longer takes is asked for again once.
  */
-export async function bridgeApi<T>(url: string, init: RequestInit = {}): Promise<T> {
+export async function bridgeApi<T>(url: string, init: RequestInit = {}, send?: Fetch): Promise<T> {
   const call = async (fresh: boolean) => {
     const headers = new Headers(init.headers);
     headers.set('X-Vitrine-Token', await terminalToken(fresh));
-    return api<T>(url, { ...init, headers });
+    return api<T>(url, { ...init, headers }, send);
   };
   try {
     return await call(false);
@@ -71,7 +76,10 @@ export const HOSTED_KEY = ['hosted-sessions'] as const;
 
 export const hostedSessionsQuery = queryOptions({
   queryKey: HOSTED_KEY,
-  queryFn: ({ signal }) => hostedApi<HostedSessionsResponse>('', { signal }),
+  // No signal: on a slow first load the pending page's column asks for it, and that column is
+  // swapped for the app's own while the answer is on its way. With a signal the request would be
+  // cancelled with the last component that shows it, and asked again by the next.
+  queryFn: () => hostedApi<HostedSessionsResponse>(''),
   // The server's change events say when a record or Claude's status changed. Without the
   // daemon nothing changes them, so ask now and then until it is back.
   refetchInterval: (query) => (query.state.data?.daemon === false ? 5000 : false),
@@ -275,6 +283,67 @@ export function useCreateHosted() {
       hostedApi<HostedSessionResponse>('', post(input)).then((r) => r.session),
     onSuccess: (session) => patchList(client, session),
     onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+/** Copies a session's conversation, whole or up to a message, and starts the copy (Branch). */
+export function useBranchHosted() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ref, ...input }: HostedBranchRequest & { ref: string }) =>
+      hostedApi<HostedBranchResponse>(`/${encodeURIComponent(ref)}/branch`, post(input)),
+    onSuccess: (made) => patchList(client, made.session),
+    onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+const asksKey = (ref: string) => ['session-asks', ref];
+
+/** What a session was asked (Ask), the newest first; read each second while one is answered. */
+export const asksQuery = (ref: string) =>
+  queryOptions({
+    queryKey: asksKey(ref),
+    queryFn: ({ signal }) =>
+      hostedApi<SessionAsksResponse>(`/${encodeURIComponent(ref)}/asks`, { signal }),
+    refetchInterval: (query) =>
+      query.state.data?.asks.some((ask) => ask.state === 'running') ? 1000 : false,
+  });
+
+/** Puts a question to a session without waking it; its answer comes in the list (asksQuery). */
+export function useAskSession(ref: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (question: string) =>
+      hostedApi<SessionAskResponse>(`/${encodeURIComponent(ref)}/ask`, post({ question })),
+    onSettled: () => client.invalidateQueries({ queryKey: asksKey(ref) }),
+  });
+}
+
+/** Ends the question being answered, its process with it. */
+export function useStopAsk(ref: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => hostedApi<SessionAskResponse>(`/${encodeURIComponent(ref)}/ask/stop`, post()),
+    onSettled: () => client.invalidateQueries({ queryKey: asksKey(ref) }),
+  });
+}
+
+/** The session goes on from just before a prompt, in a copy (Rewind to here). */
+export function useRewindHosted() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, at }: { id: string; at: string }) =>
+      hostedApi<HostedRewindResponse>(`/${encodeURIComponent(id)}/rewind`, post({ at })),
+    onSuccess: (done) => patchList(client, done.session),
+    onSettled: () => client.invalidateQueries({ queryKey: HOSTED_KEY }),
+  });
+}
+
+/** Opens Claude Code's own menu that restores files, in the session's terminal. */
+export function useRestoreFiles() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      hostedApi<HostedSessionResponse>(`/${encodeURIComponent(id)}/restore-files`, post({})),
   });
 }
 

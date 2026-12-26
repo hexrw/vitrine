@@ -35,10 +35,12 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { addOlder, type HeldConversation, mergeConversation } from '@/lib/conversation';
 import { stayHidden } from '@/lib/reconnect';
+import { wordsBody } from '@/lib/words-body';
 import { api, jsonBody } from './client';
 import { eventStream } from './event-stream';
 import { hostedApi } from './hosted';
 import { holdStream } from './page-shown';
+import { uploadFetch } from './upload';
 
 const BUSY_MS = 1500;
 const QUIET_MS = 10_000;
@@ -109,14 +111,21 @@ export const findInConversation = (id: string, q: string, before: number | null)
 export const readAround = (id: string, end: number) =>
   api<ConversationResponse>(`${conversationPath(id)}?before=${end}`);
 
-/** A file attached in the prompt box, kept by the server for the prompt's @path; `signal` stops it. */
-export const attachFile = (hostedId: string, file: File, signal: AbortSignal) =>
-  hostedApi<ChatAttachment>(`/${enc(hostedId)}/chat/attachments`, {
-    method: 'POST',
-    body: file,
-    signal,
-    headers: { 'X-Vitrine-Name': enc(file.name) },
-  });
+/**
+ * A file attached in the prompt box, kept by the server for the prompt's @path; `signal` stops it,
+ * `onPercent` hears the share sent.
+ */
+export const attachFile = (
+  hostedId: string,
+  file: File,
+  signal: AbortSignal,
+  onPercent: (percent: number) => void,
+) =>
+  hostedApi<ChatAttachment>(
+    `/${enc(hostedId)}/chat/attachments`,
+    { method: 'POST', body: file, signal, headers: { 'X-Vitrine-Name': enc(file.name) } },
+    uploadFetch(onPercent),
+  );
 
 /** Taken out of the box before sending. */
 export const dropAttachment = (hostedId: string, name: string) =>
@@ -196,7 +205,7 @@ export function useChatRequests(enabled = true) {
 export const sendPrompt = (hostedId: string, text: string, sendId?: string, now = false) =>
   hostedApi<ChatPromptResponse>(`/${enc(hostedId)}/chat/prompt`, {
     method: 'POST',
-    body: jsonBody({ text, sendId, ...(now ? { now } : {}) } satisfies ChatPromptRequest),
+    ...wordsBody({ text, sendId, ...(now ? { now } : {}) } satisfies ChatPromptRequest),
   });
 
 /** A message that waits its turn, taken back (the Agent SDK); refused once Claude read it. */

@@ -10,7 +10,7 @@ Vitrine reads pull requests and tickets from GitHub, GitLab and Jira: titles, st
 
 ## Add a connection
 
-1. Open **Settings** and find **Connections** (under pull requests and tickets).
+1. Open **Settings** and choose the group "Pull requests and tickets" (Advanced mode); **Connections** is in it.
 2. Press **Add a connection**.
 3. Choose the provider and fill in what it asks:
    - GitHub: a **Token** (with the **Host** for GitHub Enterprise).
@@ -23,7 +23,7 @@ Each login shows where it comes from, who it is and which projects use it (**Use
 
 ## Ticket sources of a project
 
-New session's **Ticket** field searches each project's tickets as you type. On the project's page, under **Ticket sources**:
+New session's **Ticket** field, under **Start options**, searches each project's tickets as you type. On the project's page, under **Ticket sources**:
 
 - **GitHub**: the repository's issues and pull requests.
 - **Jira**: a **Site** and a **Project key**, or a **JQL filter**.
@@ -35,7 +35,7 @@ A line under each says what it searches, or why not. **Connect a Jira site** or 
 
 ```bash
 vitrine connections
-pbpaste | vitrine connections add github
+pbpaste | vitrine connections add github     # in your own terminal: refused inside a session
 vitrine connections test
 ```
 

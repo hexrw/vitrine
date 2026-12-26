@@ -6,6 +6,9 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { eachTestFromNoSessions } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -62,6 +65,20 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
     const firstRow = page.locator('[data-session-link]').first();
     await expect(firstRow).toBeVisible();
     counts.row = await tabsTo(page, firstRow);
+    // On the row the keyboard is on, what a hover says shows beside it, and a screen reader hears
+    // it as the row's description; Esc closes it, and the next row shows its own.
+    const facts = page.locator('[data-row-tip]');
+    await expect(facts).toBeVisible();
+    await expect(facts).toContainText(/Last active /);
+    await expect(firstRow).toHaveAccessibleDescription(/Last active /);
+    await page.keyboard.press('Escape');
+    await expect(facts).toHaveCount(0);
+    await expect(firstRow).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('[data-session-link]').nth(1)).toBeFocused();
+    await expect(facts).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(facts).toHaveCount(0);
 
     await page.goto(`/sessions/${one}`);
     await expect(page.locator('[data-terminal-title]')).toHaveText('Reach one');
@@ -80,8 +97,8 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
     await page.keyboard.press('Tab');
     await expect(keys).toBeFocused();
 
-    // The bar over it is a toolbar and one Tab stop. As a stop per button (the views' switch was
-    // one) it took nine here and ten over a chat, so the box is at least six presses nearer.
+    // The bar over it is a toolbar and one Tab stop, not a stop per button (the views' switch being
+    // one), so the box is at least three presses nearer.
     const bar = page.getByRole('toolbar', { name: 'Session bar' });
     const buttons = await bar.evaluate((el) => {
       const shown = [...el.querySelectorAll('button:not([disabled]), [tabindex="0"]')].filter(
@@ -90,18 +107,18 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
       const views = shown.filter((b) => b.getAttribute('role') === 'radio').length;
       return shown.length - Math.max(0, views - 1);
     });
-    expect(buttons - 1).toBeGreaterThanOrEqual(6);
+    expect(buttons - 1).toBeGreaterThanOrEqual(3);
     const inBar = bar.locator(':focus');
     expect(await tabsTo(page, bar)).not.toBeNull();
     await page.keyboard.press('End');
     await expect(bar.getByRole('button', { name: 'Reach one: more' })).toBeFocused();
     await page.keyboard.press('ArrowLeft');
-    await expect(bar.getByRole('button', { name: 'Full window' })).toBeFocused();
+    await expect(bar.getByRole('radio', { name: 'Terminal' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(inBar).toHaveCount(0);
     // Back in the bar: where it was left; Home goes to its first button.
     expect(await tabsTo(page, bar)).not.toBeNull();
-    await expect(bar.getByRole('button', { name: 'Full window' })).toBeFocused();
+    await expect(bar.getByRole('radio', { name: 'Terminal' })).toBeFocused();
     await page.keyboard.press('Home');
     await expect(bar.getByRole('button').first()).toBeFocused();
 

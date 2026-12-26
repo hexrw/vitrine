@@ -3,6 +3,8 @@
 // import-herdr also work on the store alone when it is not running.
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { withArchivedFrom } from '../core/archived-from.ts';
+import { usd } from '../core/asks.ts';
 import { type Db, open } from '../core/db.ts';
 import {
   conversationText,
@@ -21,9 +23,13 @@ import {
   updateHosted,
   withSdkStatus,
 } from '../core/hosted.ts';
+import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
 import { localUrl } from '../core/paths.ts';
+import { forgetReadMark } from '../core/read-marks.ts';
 import { withSelfReasons } from '../core/self-control.ts';
+import { withThreads } from '../core/session-links.ts';
+import { runsInside, titleNow } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
@@ -42,7 +48,11 @@ import {
 import { writeIntent } from '../daemon/restart.ts';
 import { daemonSdk } from '../daemon/sdk-load.ts';
 import { watchTrust } from '../daemon/trust.ts';
+import { startAsk, stopAsks } from '../server/ask.ts';
+import { branchSession } from '../server/branch.ts';
 import { startKind, switchRefusal } from '../server/start-kind.ts';
+import { keyName } from '../shared/session-sends.ts';
+import { cleanTitle } from '../shared/session-title.ts';
 import { sleepReason } from '../shared/sleep-reason.ts';
 import {
   ADD_DIRS_OPTION,
@@ -57,13 +67,19 @@ import {
 } from '../shared/start-options.ts';
 import type {
   HostedBacking,
+  HostedBranchResponse,
   HostedSession,
   HostedStartOptions,
+  SessionAsk,
   SessionStatus,
 } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
+import { tellOfAct } from './common.ts';
 import { lastSaid, sdkSeen } from './hosted-status.ts';
 import { askForSelf, cancelSelf, isOwn, SELF_FLAGS, statusSelf } from './self-control.ts';
+import { archiveAs, doneAs, sendAs, sentFirst } from './sent-by.ts';
+
+export { runsInside };
 
 const ID_ARG = {
   name: 'id',
@@ -154,6 +170,8 @@ async function stopDaemon(): Promise<void> {
   const info = await hello();
   if (!info) die(`not running (socket ${socketPath()})`, 1);
   writeIntent('command');
+  // Said first: a session that runs this in one of the daemon's own terminals ends with it.
+  tellOfAct('daemon-stop');
   try {
     process.kill(info.pid, 'SIGTERM');
   } catch (error) {
@@ -175,6 +193,10 @@ async function stopDaemon(): Promise<void> {
 
 /** A session that does not run sleeps, as the pages say it, with why (`sleepReason`). */
 function endedLine(s: HostedSession): string {
+  if (s.archivedFrom) {
+    const by = s.archivedFrom.title;
+    return `sleeping (archived by ${by ? `the session “${by}”` : 'another session'})`;
+  }
   const why = {
     idle: 'idle',
     archived: 'archived',
@@ -227,6 +249,8 @@ async function listCommand(input: Input): Promise<void> {
     const rec = elsewhere(s);
     return { ...s, liveElsewhere: !!rec, liveWhere: rec ? whereOf(rec) : null };
   });
+  // Which were branched from another session, and from which (its id in the fourth column).
+  sessions = withThreads(db, withArchivedFrom(db, sessions));
   // By what they run in; the archived ones are then counted among those.
   if (sdk || terminal) sessions = sessions.filter((s) => hasTerminal(s) === terminal);
   // Archived sessions are out of the list unless asked for.
@@ -256,7 +280,7 @@ async function listCommand(input: Input): Promise<void> {
     statusLine(s),
     short(s.claudeSessionId),
     s.viewers > 0 ? String(s.viewers) : '',
-    `${s.title ?? ''}  ${s.cwd}`,
+    `${s.title ?? ''}${s.parentId ? ` (branch of ${short(s.parentId)})` : ''}  ${s.cwd}`,
   ]);
   if (archived > 0 && !input.flag('archived') && !input.flag('all')) {
     rows.push(['', '', `${archived} archived (--archived lists them)`, '', '', '']);
@@ -284,14 +308,17 @@ async function archiveCommand(input: Input, archived: boolean): Promise<void> {
   const db = open();
   const refs = input.strs('id');
   if (!archived) {
-    const ids = refs.map((ref) => resolveRow(db, ref).id);
-    await archiveSessions(db, ids, false);
+    const back = refs.map((ref) => resolveRow(db, ref));
+    const ids = back.map((row) => row.id);
+    // One in the list already is brought back by nobody, and its own is no other's doing.
+    const away = back.filter((row) => row.archivedAt != null && !runsInside(row));
+    await archiveAs(db, away, () => archiveSessions(db, ids, false), 'unarchive');
     for (const id of ids) console.log(`brought back ${short(id)}`);
     return;
   }
-  if (input.flag('cancel')) return cancelSelf(db, input);
-  if (input.flag('status')) return statusSelf(db, input);
   const rows = refs.map((ref) => resolveRow(db, ref));
+  if (input.flag('cancel')) return cancelSelf(db, input, rows);
+  if (input.flag('status')) return statusSelf(db, input, rows);
   const others = rows.filter((row) => !isOwn(row));
   if (others.length === 0) return askForSelf(db, input, 'archive');
   // --why never archives another session: the allow rule for it (src/hooks/settings.ts) lets a
@@ -308,16 +335,28 @@ async function archiveCommand(input: Input, archived: boolean): Promise<void> {
     );
   }
   const ids = others.map((row) => row.id);
-  await archiveSessions(db, ids, true);
+  // One archived already is archived by nobody now.
+  const fresh = others.filter((row) => row.archivedAt == null);
+  await archiveAs(db, fresh, () => archiveSessions(db, ids, true));
   for (const id of ids) console.log(`archived ${short(id)}`);
 }
 
-/** The session that runs it goes to sleep once its turn has ended (self-control.ts). */
+/**
+ * The session that runs it goes to sleep once its turn has ended (self-control.ts). An id is only
+ * for the owner's --status and --cancel.
+ */
 function sleepCommand(input: Input): void {
   const db = open();
-  if (input.flag('cancel')) cancelSelf(db, input);
-  else if (input.flag('status')) statusSelf(db, input);
-  else askForSelf(db, input, 'sleep');
+  const ref = input.str('id');
+  const named = ref ? [resolveRow(db, ref)] : [];
+  if (input.flag('cancel')) cancelSelf(db, input, named);
+  else if (input.flag('status')) statusSelf(db, input, named);
+  else if (ref) {
+    die(
+      'an id goes with --status or --cancel only; to put another session to sleep: ' +
+        `vitrine session stop ${ref}`,
+    );
+  } else askForSelf(db, input, 'sleep');
 }
 
 // --------------------------------------------------------------------- new
@@ -361,6 +400,7 @@ async function newCommand(input: Input): Promise<void> {
     ticket: input.str('ticket')?.trim() || null,
     start: !input.flag('no-start'),
   });
+  const askedAt = Date.now();
   const session = await daemon(() =>
     call('create', {
       cwd: folder,
@@ -374,6 +414,8 @@ async function newCommand(input: Input): Promise<void> {
       sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
     }),
   );
+  const started = getHosted(open(), session.id);
+  if (started) sentFirst(open(), started, prompt, askedAt);
   const pid = session.pid === null ? '' : ` (pid ${session.pid})`;
   console.log(`started ${session.id}${pid} in ${session.cwd}`);
   if (prompt && prompt !== typed) console.log(`starts on the ticket: ${prompt}`);
@@ -496,7 +538,12 @@ export class AltScreen {
   }
 }
 
+/** Why no session attaches, to itself neither: what is typed there is recorded nowhere. */
+const OWNER_ATTACHES =
+  'only the owner opens a session in a terminal, with vitrine session attach outside a Claude Code session: to send it something use vitrine session prompt or keys, which record who sent it; to see its screen, vitrine session read';
+
 async function attachCommand(input: Input): Promise<void> {
+  if (insideSession()) die(OWNER_ATTACHES, 1);
   const stdin = process.stdin;
   if (!stdin.isTTY || !process.stdout.isTTY) die('attach needs a terminal (stdin and stdout)', 1);
   const row = resolveRow(open(), input.str('id'));
@@ -627,14 +674,17 @@ export function keyBytes(name: string): string {
 }
 
 async function keysCommand(input: Input): Promise<void> {
-  const row = resolveRow(open(), input.str('id'));
-  const data = input
-    .strs('key')
-    .map((k) => keyBytes(k))
-    .join('');
+  const db = open();
+  const row = resolveRow(db, input.str('id'));
+  const given = input.strs('key');
+  const data = given.map((k) => keyBytes(k)).join('');
   // Without a terminal only a lone Esc means something: it interrupts the turn.
   if (!hasTerminal(row) && data !== '\x1b') die(SDK_NO_TERMINAL, 1);
-  await daemon(() => call('send', { id: row.id, data }));
+  await daemon(() =>
+    sendAs(db, row, { via: 'keys', keys: given.map(keyName) }, () =>
+      call('send', { id: row.id, data }),
+    ),
+  );
 }
 
 /** The daemon presses Enter just before it answers `prompt`: this much earlier at most. */
@@ -651,7 +701,11 @@ async function promptCommand(input: Input): Promise<void> {
   const timeout = timeoutMs(input);
   const acceptMs = Math.max(0, (input.num('accept-timeout') ?? ACCEPT_DEFAULT_S) * 1000);
   const claudeBefore = row.claudeSessionId;
-  await daemon(() => call('prompt', { id: row.id, text, force: input.flag('force') }));
+  await daemon(() =>
+    sendAs(db, row, { via: 'prompt', text }, () =>
+      call('prompt', { id: row.id, text, force: input.flag('force') }),
+    ),
+  );
   // When Enter was pressed: the daemon records it; one that does not is close enough by now.
   const enteredAt = Math.max(Date.now() - ENTER_SLACK_MS, getHosted(db, row.id)?.promptedAt ?? 0);
   updateHosted(db, row.id, { promptedAt: enteredAt });
@@ -819,7 +873,9 @@ async function stopCommand(input: Input): Promise<void> {
   // Its own terminal: stopped now, the command would end with it in the middle of its turn.
   if (isOwn(row)) return askForSelf(db, input, 'sleep');
   const running = row.state === 'running';
-  const session = await daemon(() => call('stop', { id: row.id }));
+  const stop = () => call('stop', { id: row.id });
+  // One that does not run is not stopped by this: no record of who.
+  const session = await daemon(() => (running ? sendAs(db, row, { via: 'stop' }, stop) : stop()));
   // Asked to stop, it stopped: the code Claude Code ends with when hung up (129) is no news.
   if (running && session.state !== 'running') console.log(`${short(session.id)} stopped`);
   else if (running) console.log(`${short(session.id)} still running`);
@@ -827,13 +883,17 @@ async function stopCommand(input: Input): Promise<void> {
 }
 
 async function wakeCommand(input: Input): Promise<void> {
-  const row = resolveRow(open(), input.str('id'));
-  const session = await daemon(() =>
+  const db = open();
+  const row = resolveRow(db, input.str('id'));
+  const wake = () =>
     call('wake', {
       id: row.id,
       ...sizeOfTerminal(),
       sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
-    }),
+    });
+  // One that runs is not woken by this: no record of who.
+  const session = await daemon(() =>
+    row.state === 'running' ? wake() : doneAs(db, row, { via: 'wake' }, wake),
   );
   console.log(
     `${short(session.id)} running (pid ${session.pid})` +
@@ -845,19 +905,15 @@ async function wakeCommand(input: Input): Promise<void> {
 const NOT_ITSELF =
   'A session cannot switch itself: that would stop the Claude Code that runs this command. Ask the owner to do it.';
 
-/** Whether the command runs inside this very session. */
-export function runsInside(
-  row: Pick<HostedRow, 'id' | 'claudeSessionId'>,
-  env: Record<string, string | undefined> = process.env,
-): boolean {
-  if (env[TERMINAL_ENV] === row.id) return true;
-  return row.claudeSessionId !== null && env.CLAUDE_CODE_SESSION_ID === row.claudeSessionId;
-}
+/** Why it switches no other: what a session runs in is the owner's choice, as --sdk is. */
+const OWNER_SWITCHES =
+  'only the owner moves a session between a terminal and the Agent SDK: with vitrine session switch outside a Claude Code session';
 
 async function switchCommand(input: Input): Promise<void> {
   const row = resolveRow(open(), input.str('id'));
   const to: HostedBacking = input.str('to') === 'sdk' ? 'chat' : 'terminal';
   if (runsInside(row)) die(NOT_ITSELF, 1);
+  if (insideSession()) die(OWNER_SWITCHES, 1);
   const settings = getSettings(open());
   const refused = await switchRefusal({ to, cwd: row.cwd, settings, hello: () => hello() });
   if (refused) die(refused, 1);
@@ -870,7 +926,87 @@ async function switchCommand(input: Input): Promise<void> {
   );
 }
 
+/** Whether the command runs in a Claude Code session or in a terminal Vitrine gave one. */
+const insideSession = (env: Record<string, string | undefined> = process.env): boolean =>
+  !!(env.CLAUDE_CODE_SESSION_ID || env[TERMINAL_ENV]);
+
+/** Why a session branches none, itself included: a branch starts a Claude Code, which costs. */
+const OWNER_BRANCHES =
+  'only the owner branches a session: with Branch in its menu, or with vitrine session branch outside a Claude Code session';
+
+async function branchCommand(input: Input): Promise<void> {
+  if (insideSession()) die(OWNER_BRANCHES, 2);
+  let done: HostedBranchResponse;
+  try {
+    done = await daemon(() =>
+      branchSession(
+        { db: open(), sshAuthSock: process.env.SSH_AUTH_SOCK ?? null },
+        {
+          ref: input.str('id') ?? '',
+          at: input.str('at') ?? null,
+          name: input.str('name') ?? null,
+          prompt: input.str('prompt') ?? null,
+        },
+      ),
+    );
+  } catch (error) {
+    if (error instanceof HostedError) die(error.message, 1);
+    throw error;
+  }
+  const { session, parentId, cut } = done;
+  console.log(`branched ${short(parentId)} as ${session.id}: ${session.title ?? session.cwd}`);
+  if (cut) console.log('it was in the middle of a turn: the copy ends at its last finished reply');
+  if (session.backing === 'chat') {
+    console.log(`runs through the Agent SDK, without a terminal: open it at ${localUrl()}`);
+    return;
+  }
+  console.log(`attach: vitrine session attach ${short(session.id)}`);
+}
+
+/** Why no session asks another: an answer costs, and an agent could ask in a loop. */
+const OWNER_ASKS =
+  'only the owner asks a session this way: with Ask in its menu, or with vitrine session ask outside a Claude Code session';
+
+async function askCommand(input: Input): Promise<void> {
+  if (insideSession()) die(OWNER_ASKS, 2);
+  let started: ReturnType<typeof startAsk>;
+  try {
+    started = startAsk(
+      { db: open() },
+      { ref: input.str('id') ?? '', question: input.str('question') ?? '' },
+    );
+  } catch (error) {
+    if (error instanceof HostedError) die(error.message, 1);
+    throw error;
+  }
+  // Its process has a group of its own, which Ctrl-C does not reach.
+  const interrupted = () => void stopAsks();
+  process.on('SIGINT', interrupted);
+  process.on('SIGTERM', interrupted);
+  const ask = await started.done;
+  process.off('SIGINT', interrupted);
+  process.off('SIGTERM', interrupted);
+  // The answer alone on standard output; what it cost beside it.
+  if (ask.answer !== null) console.log(ask.answer);
+  if (ask.costUsd !== null)
+    console.error(`cost ${usd(ask.costUsd)} at list price${cacheNote(ask)}`);
+  if (ask.state === 'stopped') die('stopped before the answer came', 130);
+  if (ask.answer === null) die(ask.error ?? 'no answer came', 1);
+}
+
+const cacheNote = (ask: SessionAsk): string =>
+  ask.cacheRead === null
+    ? ''
+    : ask.cacheRead
+      ? '; read from its prompt cache'
+      : '; its prompt cache was gone, so the whole conversation was read again';
+
+/** Why no session removes one, itself included: it cannot be undone, and takes the owner's draft along. */
+const OWNER_REMOVES =
+  'only the owner removes a session for good: with Remove in its menu, or with vitrine session rm outside a Claude Code session; vitrine session archive puts one away';
+
 async function rmCommand(input: Input): Promise<void> {
+  if (insideSession()) die(OWNER_REMOVES, 2);
   const db = open();
   const row = resolveRow(db, input.str('id'));
   try {
@@ -881,7 +1017,10 @@ async function rmCommand(input: Input): Promise<void> {
     // No daemon: nothing runs, the record alone goes.
     deleteHosted(db, row.id);
   }
-  // Removed for good: its open questions and action items are dropped, with why.
+  // Removed for good: its open questions and action items are dropped, with why; up to when it was
+  // read and what was written in its chat go.
+  forgetReadMark(db, row.id);
+  forgetDraft(db, row.id);
   const dropped = dropForRemoved(db, row.claudeSessionId);
   console.log(
     `removed ${short(row.id)} (${row.title ?? row.cwd})` +
@@ -893,13 +1032,19 @@ async function renameCommand(input: Input): Promise<void> {
   const db = open();
   const row = resolveRow(db, input.str('id'));
   const title = input.str('title') ?? null;
-  try {
-    await call('rename', { id: row.id, title });
-  } catch (error) {
-    if (error instanceof DaemonError) die(error.message, 1);
-    if (!(error instanceof DaemonUnavailable)) throw error;
-    renameHosted(db, row.id, title);
-  }
+  const rename = async () => {
+    try {
+      await call('rename', { id: row.id, title });
+    } catch (error) {
+      if (!(error instanceof DaemonUnavailable)) throw error;
+      renameHosted(db, row.id, title);
+    }
+  };
+  const was = titleNow(db, row.claudeSessionId) ?? row.title;
+  // Given the title it has, it is not renamed: no record of who.
+  await daemon(() =>
+    row.title === cleanTitle(title) ? rename() : doneAs(db, row, { via: 'rename', was }, rename),
+  );
   console.log(`${short(row.id)} is now "${getHosted(db, row.id)?.title ?? ''}"`);
 }
 
@@ -964,6 +1109,9 @@ export const SESSION: CommandSpec[] = [
       "Each session's short id, what it runs in (terminal, or sdk: through the Agent SDK), state (running, exited, sleeping) or, while running, Claude's " +
         'own status (busy, waiting, idle), its Claude session id, attached viewers, title and ' +
         'folder. Without the session daemon, the records alone.',
+      'A session branched from another (its conversation copied into a session of its own) says ' +
+        '"branch of" and the first characters of the Claude session id it was copied from; with ' +
+        '--json that id is parentId.',
     ],
     options: [
       { name: 'json', type: 'boolean', help: 'print { daemon, sessions: HostedSession[] }' },
@@ -1088,6 +1236,7 @@ export const SESSION: CommandSpec[] = [
       'Shows the screen and scrollback, then live output; what you type goes to the session. ' +
         "The session takes this terminal's size while you type in it. A sleeping session wakes; " +
         'an exited one shows its last screen unless --wake. Detaching leaves it running.',
+      'Refused inside a Claude Code session: prompt and keys send, and read shows the screen.',
     ],
     args: [ID_ARG],
     options: [
@@ -1203,7 +1352,8 @@ export const SESSION: CommandSpec[] = [
     details: [
       'Prints "stopped" once it has ended. The record keeps how its last process ended: ' +
         'stopped when asked to, or the exit code of one that ended on its own (session list).',
-      'Given its own id, a session goes to sleep once its turn has ended, as with session sleep.',
+      'Given its own id, a session goes to sleep once its turn has ended, as with session sleep. ' +
+        'Given another one’s, from inside a session, who stopped it is recorded and the owner told.',
     ],
     args: [ID_ARG],
     run: stopCommand,
@@ -1220,13 +1370,27 @@ export const SESSION: CommandSpec[] = [
         'When a new prompt comes before that, the session is not put to sleep and the request is ' +
         'dropped: the newer word wins.',
       'Another session: vitrine session stop ID. The setting sessionSelfControl turns it off.',
+      'The owner, at a shell outside any session, gives --status or --cancel the id of the session ' +
+        'it is about, whichever of sleep and archive it scheduled. Inside a session both are about ' +
+        'that session.',
       'Exit status: 0 scheduled, 2 the setting is off, 3 not a session Vitrine runs, 1 anything else.',
+    ],
+    args: [
+      {
+        name: 'id',
+        count: '?',
+        help: "with --status or --cancel, outside a session: the session's id (or its first characters)",
+      },
     ],
     options: [
       { name: 'why', type: 'string', metavar: 'TEXT', help: 'one line on why (optional)' },
       ...SELF_FLAGS,
     ],
-    examples: ['vitrine session sleep', 'vitrine session sleep --cancel'],
+    examples: [
+      'vitrine session sleep',
+      'vitrine session sleep --cancel',
+      'vitrine session sleep --status 3f2a',
+    ],
     run: sleepCommand,
   },
   {
@@ -1236,8 +1400,8 @@ export const SESSION: CommandSpec[] = [
     details: [
       'The conversation goes on: its Claude Code ends and resumes as the other kind, or, when it ' +
         'sleeps, wakes as that kind. Refused while Claude works or waits for an answer, with ' +
-        'text in the input box, or with something running in the background; a session cannot ' +
-        'switch itself. --to sdk needs the setting sdkSessions; --to terminal never does.',
+        'text in the input box, or with something running in the background; refused inside a ' +
+        'Claude Code session, for itself and for any other. --to sdk needs the setting sdkSessions; --to terminal never does.',
       'Permissions granted for the session only are asked for again.',
     ],
     args: [ID_ARG],
@@ -1253,6 +1417,49 @@ export const SESSION: CommandSpec[] = [
     ],
     examples: ['vitrine session switch 3f2a --to sdk'],
     run: switchCommand,
+  },
+  {
+    name: 'session branch',
+    group: 'sessions',
+    summary: 'Start a copy of a session’s conversation as a session of its own',
+    details: [
+      'The original goes on untouched. The copy starts in the same folder, in a terminal or ' +
+        'through the Agent SDK as the original runs, with its model and start options. Files are ' +
+        'not copied: both sessions work in the same folder.',
+      'While the original works, the copy ends at its last finished reply. --at ends it at an ' +
+        'earlier message, by the id of its line in the transcript.',
+      'Only the owner branches: refused inside a Claude Code session.',
+    ],
+    args: [ID_ARG],
+    options: [
+      { name: 'at', type: 'string', metavar: 'UUID', help: 'the message the copy ends at' },
+      {
+        name: 'name',
+        type: 'string',
+        metavar: 'NAME',
+        help: 'its title (default: the original’s, with "(branch)")',
+      },
+      { name: 'prompt', type: 'string', short: 'p', metavar: 'TEXT', help: 'its first prompt' },
+    ],
+    examples: ['vitrine session branch 3f2a --name "Try the other layout"'],
+    run: branchCommand,
+  },
+  {
+    name: 'session ask',
+    group: 'sessions',
+    summary: 'Ask a session something without waking it or writing anything to it',
+    details: [
+      'Claude Code answers from a copy of the conversation that is never saved: the session, its ' +
+        'transcript and its state stay as they are, whether it runs, sleeps or is archived. The ' +
+        'answer goes to standard output, what it cost to standard error.',
+      'It may read files and change nothing: every tool but Read, Grep, Glob and LS is refused to ' +
+        'it. It has five minutes, and costs at most askSpendUsd (vitrine settings).',
+      'One question per session at a time, and two at once on this machine. Ctrl-C ends it.',
+      'Only the owner asks: refused inside a Claude Code session.',
+    ],
+    args: [ID_ARG, { name: 'question', help: 'the question, in quotes' }],
+    examples: ['vitrine session ask 3f2a "What is left to do on the cart?"'],
+    run: askCommand,
   },
   {
     name: 'session wake',
@@ -1274,7 +1481,7 @@ export const SESSION: CommandSpec[] = [
       'Nothing is deleted. Bring back in the browser, or session unarchive, brings one back. ' +
         'session list --archived lists them. Archiving drops the open questions and action items ' +
         'the session has for the owner (they stay readable, and can be reopened) and cancels its ' +
-        'wake-ups.',
+        'wake-ups. A session that archives another one is recorded with it and the owner told.',
       'With no id, or its own, a session archives itself, when the person tells it to wrap up and ' +
         'archive, never on its own judgment and not from a subagent: finish and record the work, ' +
         'run it with --why first and no ids, end the turn. (That form and session sleep are the ' +

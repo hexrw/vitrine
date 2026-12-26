@@ -15,7 +15,7 @@ import type {
   WorkRecord,
 } from '../shared/types.ts';
 import type { Db } from './db.ts';
-import { labelOf, listRecords } from './records.ts';
+import { labelOf, recordsOfKinds } from './records.ts';
 import * as t from './schema.ts';
 import type { TaskTypeDef } from './task-types.ts';
 
@@ -256,8 +256,9 @@ function latest(list: readonly VerificationRecord[]): VerificationRecord[] {
 /**
  * The block a reply that reports work done can end with: what was verified and how (Ran,
  * Seen, Read only, watched failing first), what did not pass, what was not checked and why,
- * what the owner can do to check it themselves (shortest first), what was seen and left out,
- * and the session's page.
+ * what the owner can do to check it themselves (shortest first), their word on it while no
+ * passing check is newer (Confirmed on the page, or Recorded by the session from what they said
+ * elsewhere), what was seen and left out, and the session's page.
  */
 export function verifiedText(records: readonly WorkRecord[], view: string): string {
   const checks = ofKind(records, 'verification').sort(byTime);
@@ -313,6 +314,12 @@ export function verifiedText(records: readonly WorkRecord[], view: string): stri
   if (lines.length === 0) {
     lines.push('Verified: nothing recorded yet. Record each check with vitrine verify.');
   }
+  const word = ownerVerdict(records);
+  const lastPass = Math.max(0, ...done.filter((c) => c.state === 'passed').map((c) => c.createdAt));
+  if (word && word.createdAt >= lastPass) {
+    const by = word.createdBy === 'owner' ? 'Confirmed' : 'Recorded';
+    section('Your word', [word.category === 'rejected' ? word.text : `${by}: ${word.text}`]);
+  }
   // What was seen on the way and left (--out-of-scope), so the report says it unasked.
   section(
     'Left out',
@@ -365,12 +372,15 @@ export function checkBriefs(db: Db, ids: readonly string[] | null): Map<string, 
       .all()
       .map((r) => r.sessionId),
   );
+  // One read for all of them: the board asks again at every change.
+  const records = recordsOfKinds(db, [...withRecords], DONE_KINDS);
   for (const s of sessions) {
     if (!withRecords.has(s.id)) continue;
-    const records = listRecords(db, s.id).filter((r) =>
-      (DONE_KINDS as readonly string[]).includes(r.kind),
+    const brief = checkBrief(
+      records.get(s.id) ?? [],
+      s.summary,
+      (s.status as SessionStatus) ?? 'ended',
     );
-    const brief = checkBrief(records, s.summary, (s.status as SessionStatus) ?? 'ended');
     if (brief) out.set(s.id, brief);
   }
   return out;
@@ -404,6 +414,7 @@ export function checkBrief(
   if (!state) return null;
   return {
     state,
+    ...(state === 'checked' && verdict?.createdBy !== 'owner' ? { recorded: true } : {}),
     waiting:
       (state === 'verified' || state === 'read') &&
       status !== 'busy' &&

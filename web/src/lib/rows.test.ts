@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { DecisionRecord, HumanActionRecord, Item, ItemKind, WorkRecord } from '@shared/types';
 import {
   type EvidenceRow,
+  indexFact,
   parseRowMemory,
   type RecordRow,
   rememberRows,
@@ -329,5 +330,15 @@ describe('remembering open rows', () => {
     let all = {};
     for (let i = 0; i < 5; i++) all = rememberRows(all, `s${i}`, { open: [], grid: [], at: i }, 3);
     expect(Object.keys(all).sort()).toEqual(['s2', 's3', 's4']);
+  });
+});
+
+describe('indexFact: one number per entry of the index', () => {
+  test('the count, else the short fact, else the summary’s first number with its word', () => {
+    expect(indexFact({ summary: 'Two answers', count: 2 })).toBe('2');
+    expect(indexFact({ summary: '1 ticket · 1 pull request', short: '2', count: null })).toBe('2');
+    expect(indexFact({ summary: '2 prompts · 14 commits · 3 files' })).toBe('2 prompts');
+    expect(indexFact({ summary: '4 files in 2 repositories, 120 lines' })).toBe('4 files');
+    expect(indexFact({ summary: 'No changes' })).toBe('No changes');
   });
 });

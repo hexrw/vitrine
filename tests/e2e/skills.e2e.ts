@@ -7,7 +7,11 @@
 // Undo; moved into the shop after a confirm, and back with Undo; copied, the copy deleted and
 // emptied from the Trash for good; deleted and restored from the Trash; and the same at 390 px.
 import { expect, type Page, test } from '@playwright/test';
+import { choosePage } from './column.ts';
 import { PROJECTS, SESSIONS, SKILLS_SEED } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const { notes, csv, linked, scratch, review, plugin } = SKILLS_SEED;
 
@@ -31,7 +35,7 @@ test('skills: grouped by source, searched, one open with its file and the sessio
   page.on('pageerror', (e) => errors.push(e.message));
 
   await page.goto('/everything');
-  await page.getByRole('link', { name: 'Skills', exact: true }).click();
+  await choosePage(page, 'Skills');
   await expect(page).toHaveURL(/\/skills$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Skills' })).toBeAttached();
 

@@ -55,20 +55,25 @@ function markerNote(db: Db, id: string, now: number): string | null {
   const firedAt = run?.firedAt ?? now;
   const late = firedAt - due > entry.lateMs;
   const gap = late ? gapAround(db, due) : null;
+  const target = entry.targetId ? getHosted(db, entry.targetId) : null;
   const parts: string[] = [
     p.as === 'fresh'
       ? `Vitrine: this is a wake-up the session you continue asked for at ${clock(entry.createdAt)}, not a message from the owner, and it carries no approval of theirs: permission prompts and the accept setting apply as to any prompt. You start fresh: read its handoff and card first.`
       : `Vitrine: this is the wake-up you asked for at ${clock(entry.createdAt)} (${id}), not a message from the owner, and it carries no approval of theirs: permission prompts and the accept setting apply as to any prompt.`,
+    ...(p.as === 'branch'
+      ? [
+          `You carry on in a branch, a session of its own: a copy of session "${target?.title ?? 'untitled'}"${entry.createdByRef ? ` (${entry.createdByRef})` : ''} up to its last finished reply. That one was not woken, stays as it was and does not hear what you find; both work in the same folder.`,
+        ]
+      : []),
     late
       ? `Due ${clock(due)}, delivered ${clock(firedAt)}, ${span(firedAt - due)} late${gap ? (gap.why === 'asleep' ? ': the Mac was asleep' : ': Vitrine was not running') : ''}.`
       : `Due ${clock(due)}, delivered on time.`,
   ];
   if (run?.why === 'owner') parts.push('The owner woke it now with Wake now.');
   else if (entry.targetId) {
-    const row = getHosted(db, entry.targetId);
     parts.push(
-      (row?.lastAttachedAt ?? 0) > entry.createdAt
-        ? 'The owner opened this session since you asked.'
+      (target?.lastAttachedAt ?? 0) > entry.createdAt
+        ? `The owner opened ${p.as === 'branch' ? 'the original' : 'this session'} since you asked.`
         : 'Nothing shows the owner was here since you asked.',
     );
   }

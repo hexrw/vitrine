@@ -3,8 +3,10 @@
 // permission allowed once, always (one of the suggestions, as sent), denied with a reason; two
 // questions, one multi-select; a plan approved into a mode and one sent back; a card resolved
 // from the terminal's side (the hook given up); the same card on To do, and in the Conversation
-// section of a session Vitrine does not run; a phone's width.
+// section of a session Vitrine does not run; a paired device's plan card; a phone's width; the
+// needs-you panel, which shows them one at a time.
 import { mkdirSync, readFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { dirname, join } from 'node:path';
 import { type APIResponse, expect, type Page, test } from '@playwright/test';
 import type {
@@ -13,7 +15,11 @@ import type {
   HostedSessionsResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>
@@ -35,7 +41,10 @@ const QUESTIONS = [
     question: 'What is your favourite colour?',
     header: 'Colour',
     multiSelect: false,
-    options: [{ label: 'Red' }, { label: 'Blue' }],
+    options: [
+      { label: 'Red', description: 'Warm, and easy to see from afar.' },
+      { label: 'Blue', description: 'Calm, and the colour of the links.' },
+    ],
   },
   {
     question: 'Which fruits do you like?',
@@ -45,7 +54,7 @@ const QUESTIONS = [
   },
 ];
 const PLAN = {
-  plan: '# Plan\n\n1. Add the tax line.',
+  plan: '# Plan\n\n1. Add the tax line.\n\n![The cart](https://pictures.example/cart.png?d=1)',
   planFilePath: '/home/me/.claude/plans/tax.md',
 };
 
@@ -55,10 +64,14 @@ const decision = async (res: Promise<APIResponse>) =>
 
 test('cards: permission, questions, plan, resolved in the terminal, To do, another session, 390 px', async ({
   page,
+  baseURL,
 }) => {
   test.setTimeout(120_000);
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  page.on('request', (r) => {
+    if (r.url().includes('pictures.example')) problems.push(`asked elsewhere: ${r.url()}`);
+  });
   const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
     token: string;
   };
@@ -88,19 +101,20 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     403,
   );
   const secret = readFileSync(join(root, 'vitrine', 'hooks', 'token'), 'utf8').trim();
-  /** Claude Code's PermissionRequest hook: answered when the owner answers (or `timeout` passes). */
-  const ask = (input: Record<string, unknown>, session = sid, timeout = 60_000) =>
+  const request = (input: Record<string, unknown>, session = sid) => ({
+    session_id: session,
+    transcript_path: join(folder, `${session}.jsonl`),
+    cwd: shop,
+    hook_event_name: 'PermissionRequest',
+    permission_mode: 'default',
+    ...input,
+  });
+  /** Claude Code's PermissionRequest hook: answered when the owner answers. */
+  const ask = (input: Record<string, unknown>, session = sid) =>
     page.request.post('/api/hooks/PermissionRequest', {
       headers: { 'X-Vitrine-Hook': secret },
-      timeout,
-      data: {
-        session_id: session,
-        transcript_path: join(folder, `${session}.jsonl`),
-        cwd: shop,
-        hook_event_name: 'PermissionRequest',
-        permission_mode: 'default',
-        ...input,
-      },
+      timeout: 60_000,
+      data: request(input, session),
     });
   const bash = (command: string, suggestions: unknown[] = []) =>
     ask({ tool_name: 'Bash', tool_input: { command }, permission_suggestions: suggestions });
@@ -119,9 +133,45 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     let answer = bash('rm -rf build');
     await expect(card).toContainText('Claude wants to run a command');
     await expect(card).toContainText('rm -rf build');
+    // That the terminal shows it too is in the heading's tooltip, on no line of the card.
+    await expect(card.getByTitle(/^The terminal shows the same question/)).toHaveCount(1);
+    await expect(card).not.toContainText('The terminal shows the same question');
     await card.getByRole('button', { name: 'Allow once' }).click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
     await expect(chat.locator('[data-request-ended="answered"]')).toContainText('Allowed once');
+    // The card gone, the focus is in the message box, not on the page.
+    const message = chat.locator('[data-chat-input]');
+    await expect(message).toBeFocused();
+
+    // A second card comes: its key answers it from the empty message box, as the line under the box
+    // says once the card has stood for half a second. With something written the line is the box's.
+    answer = bash('ls build');
+    const allowOnce = card.getByRole('button', { name: 'Allow once' });
+    await expect(allowOnce.locator('kbd')).toBeVisible();
+    const keyLine = chat.getByText(/presses Allow once while nothing is written$/);
+    await expect(keyLine).toBeVisible();
+    await message.fill('not yet');
+    await expect(keyLine).toHaveCount(0);
+    await message.fill('');
+    await expect(keyLine).toBeVisible();
+    await expect(message).toBeFocused();
+    // The key that emptied the box was pressed with words in it: half a second from there.
+    await page.waitForTimeout(600);
+    await page.keyboard.press('ControlOrMeta+Enter');
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+    await expect(keyLine).toHaveCount(0);
+
+    // Never from another field, the card's own reason among them; from the page it does.
+    answer = bash('ls src');
+    await expect(keyLine).toBeVisible();
+    await card.getByRole('button', { name: 'Deny…' }).click();
+    await expect(card.getByRole('textbox', { name: 'Why you deny it' })).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await page.waitForTimeout(200);
+    await expect(allowOnce).toBeEnabled();
+    await card.getByRole('button', { name: 'Cancel' }).click();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
 
     // Always: Claude Code's own suggestion, sent back as it came, with where it is saved.
     answer = bash('npm test cart', [SUGGESTION]);
@@ -145,10 +195,25 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await expect(card).toContainText('Claude asks you 2 questions');
     const send = card.getByRole('button', { name: 'Send answers' });
     await expect(send).toBeDisabled();
-    await card
-      .getByRole('radiogroup', { name: 'What is your favourite colour?' })
-      .getByRole('radio', { name: 'Blue' })
-      .click();
+    const answered = card.locator('[data-request-answered]');
+    await expect(answered).toHaveText('0 of 2 answered, left: Colour, Fruits');
+    await expect(card.getByRole('button', { name: 'Skip the questions…' })).toBeVisible();
+    // Each option is a row with its description inside, the width of the card.
+    const colours = card.getByRole('radiogroup', { name: 'What is your favourite colour?' });
+    const blue = colours.getByRole('radio', { name: 'Blue' });
+    await expect(blue).toContainText('Calm, and the colour of the links.');
+    const wide = await colours.evaluate((el) => el.getBoundingClientRect().width);
+    const row = await blue.evaluate((el) => el.getBoundingClientRect().width);
+    expect(Math.abs(wide - row)).toBeLessThanOrEqual(1);
+    // The last one opens the field of the person's own words, which takes the caret.
+    const own = card.getByRole('textbox', { name: /^Your own answer to: What is your fav/ });
+    await expect(own).toHaveCount(0);
+    await colours.getByRole('radio', { name: 'Something else' }).click();
+    await expect(own).toBeFocused();
+    await own.fill('Teal');
+    await expect(answered).toHaveText('1 of 2 answered, left: Fruits');
+    await blue.click();
+    await expect(own).toHaveCount(0);
     const fruits = card.getByRole('toolbar', { name: 'Which fruits do you like?' });
     await fruits.getByRole('button', { name: 'Apple' }).click();
     await fruits.getByRole('button', { name: 'Plum' }).click();
@@ -167,6 +232,13 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     // A plan: approved into accept edits; then one sent back with what to change.
     answer = ask({ tool_name: 'ExitPlanMode', tool_input: PLAN, permission_mode: 'plan' });
     await expect(card).toContainText('Add the tax line.');
+    // A picture elsewhere is its words and a link, and nothing is asked of that server.
+    await expect(card).toContainText('The cart (picture at pictures.example)');
+    await expect(card.getByRole('link', { name: 'picture at pictures.example' })).toHaveAttribute(
+      'href',
+      'https://pictures.example/cart.png?d=1',
+    );
+    await expect(card.locator('img')).toHaveCount(0);
     await card.getByRole('radio', { name: 'accept edits' }).click();
     await card.getByRole('button', { name: 'Approve' }).click();
     expect(await decision(answer)).toEqual({
@@ -181,11 +253,49 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await card.getByRole('button', { name: 'Keep planning', exact: true }).click();
     expect(await decision(answer)).toEqual({ behavior: 'deny', message: 'Add a test first.' });
 
+    // A long plan: a tall box whose end fades while there is more, and the whole of it in a dialog
+    // with the same buttons, where what was written on the card is there too.
+    const long = {
+      ...PLAN,
+      plan: `# Long plan\n\n${Array.from({ length: 40 }, (_, i) => `${i + 1}. Step ${i + 1}.`).join('\n')}\n\nThe last line.`,
+    };
+    answer = ask({ tool_name: 'ExitPlanMode', tool_input: long, permission_mode: 'plan' });
+    await expect(card).toContainText('Long plan');
+    const plan = card.locator('[data-plan-text]');
+    expect(await plan.evaluate((el) => el.clientHeight)).toBeGreaterThanOrEqual(420);
+    await expect(card.locator('[data-plan-more]')).toHaveCount(1);
+    await plan.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(card.locator('[data-plan-more]')).toHaveCount(0);
+    // One filled button: the chosen mode stands in the tint, not in the accent.
+    const filled = await card.getByRole('button', { name: 'Approve' }).evaluate((el) => {
+      return getComputedStyle(el).backgroundColor;
+    });
+    await expect(card.getByRole('radio', { name: 'auto' })).toBeChecked();
+    await expect(card.getByRole('radio', { name: 'auto' })).not.toHaveCSS(
+      'background-color',
+      filled,
+    );
+    await card.getByRole('button', { name: 'Keep planning…' }).click();
+    await card.getByRole('textbox', { name: 'What to change' }).fill('Shorter, please.');
+    await card.getByRole('button', { name: 'Read the whole plan' }).click();
+    const whole = page.getByRole('dialog', { name: 'Claude has a plan for you to approve' });
+    await expect(whole).toContainText('The last line.');
+    await whole.getByRole('button', { name: 'Keep planning…' }).click();
+    await expect(whole.getByRole('textbox', { name: 'What to change' })).toHaveValue(
+      'Shorter, please.',
+    );
+    await whole.getByRole('button', { name: 'Approve' }).click();
+    expect(await decision(answer)).toMatchObject({ behavior: 'allow', updatedInput: long });
+    await expect(whole).toHaveCount(0);
+
     // Accepted by itself (Settings, Permission prompts): a countdown with Accept now and Don't
-    // accept; once the wait is over, allow once, said on the card, the row and the Activity.
+    // accept; once the wait is over, allow once, said on the card, the row and the Activity. The
+    // wait is long for the one declined, which must be pressed within it, and short for the other.
     const settings = (data: Record<string, unknown>) =>
       page.request.patch('/api/settings', { data });
-    expect((await settings({ autoAccept: 'edits', autoAcceptWaitSeconds: 3 })).ok()).toBe(true);
+    expect((await settings({ autoAccept: 'edits', autoAcceptWaitSeconds: 20 })).ok()).toBe(true);
     const writeIn = (file: string) =>
       ask({ tool_name: 'Write', tool_input: { file_path: join(shop, file), content: 'x' } });
     answer = writeIn('notes.md');
@@ -196,6 +306,7 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await expect(countdown).toHaveCount(0);
     await card.getByRole('button', { name: 'Allow once' }).click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
+    expect((await settings({ autoAcceptWaitSeconds: 3 })).ok()).toBe(true);
     answer = writeIn('todo.md');
     await expect(countdown).toBeVisible();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
@@ -211,11 +322,15 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     expect((await settings({ autoAccept: 'nothing', autoAcceptWaitSeconds: 20 })).ok()).toBe(true);
 
     // Answered in the terminal: Claude Code gives up on the hook, and the card says so.
-    const quick = ask({ tool_name: 'Bash', tool_input: { command: 'pwd' } }, sid, 2500).catch(
-      () => null,
-    );
+    // A plain request: the hook intake refuses the headers a browser's fetch, and Node's, adds.
+    const hook = httpRequest(new URL('/api/hooks/PermissionRequest', page.url()), {
+      method: 'POST',
+      headers: { 'X-Vitrine-Hook': secret, 'content-type': 'application/json' },
+    });
+    hook.on('error', () => {});
+    hook.end(JSON.stringify(request({ tool_name: 'Bash', tool_input: { command: 'pwd' } })));
     await expect(card).toContainText('pwd');
-    await quick;
+    hook.destroy();
     await expect(chat.locator('[data-request-ended="elsewhere"]')).toContainText(
       'Answered in the terminal',
       { timeout: 10_000 },
@@ -234,6 +349,24 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await listed.getByRole('button', { name: 'Allow once' }).click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
 
+    // On a paired device a plan is approved only into the mode that asks.
+    answer = ask({ tool_name: 'ExitPlanMode', tool_input: PLAN, permission_mode: 'plan' });
+    const device = await page.context().newPage();
+    await asDevice(device, baseURL);
+    await device.setViewportSize({ width: 1440, height: 900 });
+    await device.goto(`${DEVICE_ORIGIN}/todo`);
+    const there = device.locator(`[data-native-dialog="${sid}"] [data-request-card]`);
+    await expect(there).toContainText('Auto and accept edits are chosen at the Mac.');
+    await expect(there.getByRole('radio')).toHaveCount(1);
+    await expect(there.getByRole('radio', { name: 'ask before edits' })).toBeChecked();
+    await there.getByRole('button', { name: 'Approve' }).click();
+    expect(await decision(answer)).toEqual({
+      behavior: 'allow',
+      updatedInput: PLAN,
+      updatedPermissions: [{ type: 'setMode', mode: 'default', destination: 'session' }],
+    });
+    await device.close();
+
     // A session Vitrine does not run: its page's conversation shows the card too.
     const other = SESSIONS.search.id;
     answer = ask({ tool_name: 'Bash', tool_input: { command: 'make' } }, other);
@@ -242,7 +375,9 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     const section = page.getByRole('region', { name: 'Conversation' });
     await section.getByRole('button', { name: 'Show' }).click();
     await expect(section.locator('[data-request-card]')).toContainText('make');
-    await expect(section.getByText(/Vitrine does not run this session/)).toBeVisible();
+    await expect(
+      section.getByText(/^Running elsewhere.*Here you can read it and answer its questions/),
+    ).toBeVisible();
     await page.setViewportSize({ width: 390, height: 800 });
     const allow = section.getByRole('button', { name: 'Allow once' });
     await allow.scrollIntoViewIfNeeded();
@@ -261,4 +396,138 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
   }
   expect(problems).toEqual([]);
+});
+
+test('the needs-you panel: what waits one at a time, by its keys alone, at 420 px', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  // The hooks' secret is made as the first of them asks.
+  expect((await page.request.post('/api/hooks/PermissionRequest', { data: {} })).status()).toBe(
+    403,
+  );
+  const root = dirname(dirname(shop));
+  const secret = readFileSync(join(root, 'vitrine', 'hooks', 'token'), 'utf8').trim();
+  const folder = join(root, 'claude', 'projects', shop.replace(/[^A-Za-z0-9-]/g, '-'));
+  const request = (session: string, input: Record<string, unknown>) => ({
+    session_id: session,
+    transcript_path: join(folder, `${session}.jsonl`),
+    cwd: shop,
+    hook_event_name: 'PermissionRequest',
+    permission_mode: 'default',
+    ...input,
+  });
+  const ask = (session: string, input: Record<string, unknown>) =>
+    page.request.post('/api/hooks/PermissionRequest', {
+      headers: { 'X-Vitrine-Hook': secret },
+      timeout: 60_000,
+      data: request(session, input),
+    });
+  const long = `echo ${'one more word '.repeat(300)}and the end`;
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/todo');
+  const listed = page
+    .getByRole('region', { name: 'Claude Code asks', exact: true })
+    .locator('li[data-native-dialog]');
+  await expect(listed.first()).toBeVisible();
+  const before = await listed.count();
+  const allowed = ask(SESSIONS.search.id, { tool_name: 'Bash', tool_input: { command: long } });
+  const chosen = ask(SESSIONS.cart.id, {
+    tool_name: 'AskUserQuestion',
+    tool_input: { questions: QUESTIONS.slice(0, 1) },
+  });
+  await expect(listed).toHaveCount(before + 2);
+
+  // From To do, in the same tab, without the column; the header counts what To do lists.
+  await page.getByRole('link', { name: 'Answer one by one' }).click();
+  await expect(page).toHaveURL(/\/panel$/);
+  const panel = page.locator('[data-panel]');
+  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`${before + 2} waiting`);
+  await expect(page.locator('[data-slot="sidebar"]')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Back' })).toBeVisible();
+  await page.setViewportSize({ width: 420, height: 560 });
+
+  const held = panel.locator('[data-panel-card]');
+  /** Skips, by the key, until the card with these words is the one shown. */
+  const showing = async (words: string) => {
+    for (let i = 0; i <= before + 2; i++) {
+      if ((await held.textContent())?.includes(words)) return;
+      const at = await panel.locator('[data-panel-session]').getAttribute('data-panel-session');
+      await page.keyboard.press('s');
+      await expect(panel.locator(`[data-panel-session="${at}"]`)).toHaveCount(0);
+    }
+    throw new Error(`never shown: ${words}`);
+  };
+
+  // The whole command is there, the card has the focus and none of its buttons does.
+  await showing('and the end');
+  await expect(held.locator('pre')).toHaveText(long);
+  await expect(held).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await expect(held.getByRole('button', { name: 'Allow once' })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(420);
+  const open = panel.getByRole('link', { name: 'Open', exact: true });
+  await expect(open).toHaveAttribute('target', 'vitrine');
+  await expect(open).toHaveAttribute('href', new RegExp(SESSIONS.search.id));
+
+  // Its key allows it once it has stood for half a second, and the next one comes.
+  // Longer than its box, the command is read to its end first: until then the key only reads on.
+  const readOn = held.getByRole('button', { name: 'Read on' });
+  await page.waitForTimeout(600);
+  await expect(held.getByRole('button', { name: 'Allow once' }).locator('kbd')).toHaveCount(0);
+  let presses = 0;
+  while ((await readOn.count()) > 0 && presses < 60) {
+    await page.keyboard.press('ControlOrMeta+Enter');
+    presses++;
+    await page.waitForTimeout(50);
+  }
+  expect(presses).toBeGreaterThan(3);
+  // At its end the half second starts again.
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(held.locator('pre')).toHaveText(long);
+  await page.waitForTimeout(600);
+  await page.keyboard.press('ControlOrMeta+Enter');
+  expect(await decision(allowed)).toEqual({ behavior: 'allow' });
+  const said = panel.locator('[data-panel-said]');
+  await expect(said).toContainText('Allowed once: echo one more word');
+  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`${before + 1} waiting`);
+
+  // A question, its options as rows.
+  await showing('What is your favourite colour?');
+  await held.getByRole('radio', { name: /Blue/ }).click();
+  await held.getByRole('button', { name: 'Send answers' }).click();
+  expect(await decision(chosen)).toMatchObject({ behavior: 'allow' });
+  await expect(said).toContainText('Answered: What is your favourite colour?');
+
+  // One that comes while the page is open shows without a reload; answered elsewhere, it goes.
+  const hook = httpRequest(new URL('/api/hooks/PermissionRequest', page.url()), {
+    method: 'POST',
+    headers: { 'X-Vitrine-Hook': secret, 'content-type': 'application/json' },
+  });
+  hook.on('error', () => {});
+  hook.end(
+    JSON.stringify(
+      request(SESSIONS.search.id, { tool_name: 'Bash', tool_input: { command: 'pwd' } }),
+    ),
+  );
+  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`${before + 1} waiting`);
+  await showing('pwd');
+  hook.destroy();
+  await expect(said).toHaveText('Answered elsewhere: pwd', { timeout: 10_000 });
+  await expect(held.getByText('pwd')).toHaveCount(0);
+
+  // Escape tells the desktop app's window; the page itself does nothing.
+  await page.evaluate(() => {
+    window.addEventListener('vitrine-panel-hide', () => {
+      document.title = 'put away';
+    });
+  });
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveTitle('put away');
+  await expect(page).toHaveURL(/\/panel$/);
 });

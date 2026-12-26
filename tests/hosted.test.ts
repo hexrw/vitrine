@@ -38,6 +38,7 @@ import {
   ShellEnvCache,
 } from '../src/daemon/shell-env.ts';
 import { trustKey } from '../src/daemon/trust.ts';
+import { child } from './run-cli.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-hosted-'));
 process.env.VITRINE_HOME = HOME;
@@ -651,7 +652,10 @@ describe('herdr pane list', () => {
   test('a herdr that does not answer is stopped at the deadline, and the error says so', async () => {
     const herdr = join(HOME, 'hung-herdr');
     const pids = join(HOME, 'hung-herdr.pids');
-    writeFileSync(herdr, `#!/bin/sh\necho $$ >> "${pids}"\nexec sleep 600\n`, { mode: 0o755 });
+    const body = `[ "$1" = first-run ] && exit\necho $$ >> "${pids}"\nexec sleep 600\n`;
+    writeFileSync(herdr, `#!/bin/sh\n${body}`, { mode: 0o755 });
+    // macOS checks a new program the first time it runs, which alone may take longer than 300 ms.
+    await child([herdr, 'first-run']);
     process.env.VITRINE_HERDR_BIN = herdr;
     try {
       await expect(herdrPanes(300)).rejects.toThrow('herdr pane list did not answer within 300 ms');

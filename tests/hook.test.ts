@@ -4,17 +4,21 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ICON_NOTE, TODO_NOTE_MAX } from '../src/cli/hook.ts';
+import { giveAnswer } from '../src/core/answers.ts';
 import { type Db, open } from '../src/core/db.ts';
+import { createHosted, getHosted, TERMINAL_ENV, updateHosted } from '../src/core/hosted.ts';
 import {
   MASTER_CLAIMED_NOTE,
   MASTER_FIRST_LINE,
   MASTER_NOTE,
   recordSend,
 } from '../src/core/master-sends.ts';
-import { closeRecord, createRecord, updateRecord } from '../src/core/records.ts';
+import { closeRecord, createRecord, getRecord, updateRecord } from '../src/core/records.ts';
+import { parentOf } from '../src/core/session-links.ts';
 import { setSettings } from '../src/core/settings.ts';
 import * as store from '../src/core/store.ts';
 import { DAY_MS, openOf } from '../src/core/todo.ts';
+import { ASK_GUARD } from '../src/hooks/ask-guard.ts';
 import {
   OPEN_NOTE_EVERY_PROMPTS,
   openNote,
@@ -90,6 +94,27 @@ describe('session-start', () => {
       (await hook('session-start', { ...base('brand-new', 'SessionStart'), source: 'startup' }))
         .out,
     ).toBe('');
+  });
+
+  test('a fork in a hosted terminal is recorded as a branch of what ran there before', async () => {
+    const [before, after] = ['cart-prices', 'cart-prices-fork'];
+    // The hook's own parent stands for the terminal's process.
+    const row = createHosted(store$(), {
+      cwd: REPO,
+      claudeSessionId: before,
+      state: 'running',
+      origin: 'new',
+    });
+    updateHosted(store$(), row.id, { pid: process.pid });
+    const env = { [TERMINAL_ENV]: row.id };
+    const start = (sid: string, source: string) =>
+      hook('session-start', { ...base(sid, 'SessionStart'), source }, env);
+    expect((await start(before, 'resume')).code).toBe(0);
+    expect(parentOf(store$(), before)).toBeNull();
+    expect((await start(after, 'fork')).code).toBe(0);
+    expect(getHosted(store$(), row.id)?.claudeSessionId).toBe(after);
+    expect(parentOf(store$(), after)).toMatchObject({ parentId: before, learned: 'hook' });
+    updateHosted(store$(), row.id, { state: 'exited', pid: null });
   });
 
   test("injects a typed session's short card, at start and after compaction", async () => {
@@ -390,6 +415,55 @@ describe('post-tool', () => {
     ).toBe('');
   });
 
+  test('a copy of a session that answers an Ask is recorded nowhere, whatever its hooks say', async () => {
+    const asked = { VITRINE_ASK: '1' };
+    const tables = () =>
+      (
+        store$()
+          .sqlite.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+          .all() as { name: string }[]
+      ).map(({ name }) => [name, store$().sqlite.query(`SELECT * FROM "${name}"`).all()]);
+    const before = JSON.stringify(tables());
+    const slotBefore = existsSync(join(cli.home, 'slot', 'slot.db'));
+    const copy = { session_id: 'ask-copy-1', cwd: cli.home, transcript_path: '' };
+    const events: [string, Record<string, unknown>][] = [
+      ['session-start', { ...copy, source: 'resume' }],
+      ['prompt', { ...copy, prompt: 'What is left to do on the cart?' }],
+      ['post-tool', bash('ask-copy-1', "ssh web-9 'sudo reboot'")],
+      ['stop', copy],
+      ['session-end', { ...copy, reason: 'other' }],
+    ];
+    for (const [event, input] of events) {
+      expect(await hook(event, input, asked)).toMatchObject({ code: 0, out: '' });
+    }
+    // Its tools meet the guard: those that read go on, the others are refused, as is what cannot
+    // be read; a heavy command among them takes no slot.
+    const preTool = (stdin: string) => cli.run(['hook', 'pre-tool'], { stdin, env: asked });
+    const calls = (tool_name: string, tool_input: object) =>
+      preTool(JSON.stringify({ ...copy, tool_name, tool_input }));
+    expect(await calls('Read', { file_path: '/Users/me/shop/cart.ts' })).toMatchObject({
+      code: 0,
+      out: '',
+    });
+    for (const refused of [
+      await calls('Bash', { command: 'bun run build' }),
+      await preTool('{not json'),
+    ]) {
+      expect(refused.code).toBe(0);
+      expect(JSON.parse(refused.out)).toMatchObject({
+        hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: ASK_GUARD },
+      });
+    }
+    expect(existsSync(join(cli.home, 'slot', 'slot.db'))).toBe(slotBefore);
+    expect(JSON.stringify(tables())).toBe(before);
+    expect(existsSync(join(cli.home, 'hooks', 'ask-copy-1'))).toBe(false);
+    // Nor does a vitrine command that it runs change anything.
+    const goal = await cli.run(['goal', 'Finish the cart'], { env: asked });
+    expect(goal.code).toBe(2);
+    expect(goal.err).toContain('a copy of a session');
+    expect(JSON.stringify(tables())).toBe(before);
+  });
+
   test("the classifier's and the helper's own runs, and bad input, get nothing and fail nothing", async () => {
     const write = bash('guarded', "ssh web-9 'sudo reboot'");
     expect(await hook('post-tool', write, { VITRINE_CLASSIFIER: '1' })).toMatchObject({
@@ -621,6 +695,51 @@ describe('prompt and the classifier', () => {
           })
         ).out,
       ).toContain('outside git or Ansible');
+    } finally {
+      rmSync(file, { force: true });
+    }
+  });
+
+  test('a prompt named for another session takes nothing that waits for it', async () => {
+    const sid = 'waits-for-its-own';
+    store.ensureSession(store$(), sid);
+    const q = createRecord(store$(), sid, { kind: 'question', text: 'Which branch?' }, 'agent');
+    giveAnswer(store$(), q.id, 'Use the release branch', 'next');
+    const typed = `${MASTER_FIRST_LINE} Go on with the tests, please.`;
+    recordSend(store$(), {
+      actionId: 'send-to-its-own',
+      sessionId: sid,
+      hostedId: 'h-own',
+      text: typed,
+      now: Date.now(),
+    });
+    const wait = () => {
+      const record = getRecord(store$(), q.id);
+      return record?.kind === 'question' ? record.delivery?.state : null;
+    };
+    const say = (prompt: string) =>
+      hook(
+        'prompt',
+        { ...base(sid, 'UserPromptSubmit'), prompt },
+        { VITRINE_CLASSIFIER_MODEL: 'off' },
+      );
+    // This test process plays the `claude` above the hook.
+    const file = join(cli.claude, 'sessions', `${process.pid}.json`);
+    const runs = (sessionId: string) =>
+      writeFileSync(file, JSON.stringify({ pid: process.pid, sessionId, cwd: REPO }));
+    mkdirSync(join(cli.claude, 'sessions'), { recursive: true });
+    try {
+      runs('somebody-else');
+      expect((await say('What is new?')).out).toBe('');
+      expect(wait()).toBe('waiting');
+      // Said of a prompt that may be its own (just after /clear), and the send is not used up.
+      expect((await say(typed)).context?.additionalContext).toBe(MASTER_NOTE);
+      expect(wait()).toBe('waiting');
+      runs(sid);
+      const own = await say(typed);
+      expect(own.context?.additionalContext).toContain(MASTER_NOTE);
+      expect(own.context?.additionalContext).toContain('Use the release branch');
+      expect(wait()).toBe('delivered');
     } finally {
       rmSync(file, { force: true });
     }

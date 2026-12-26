@@ -27,6 +27,8 @@ Retention periods, its own model, limits or switch, the classifier, the heavy sl
 
 After **Start afresh after** (15 minutes) without a message, the next one starts a new conversation. Earlier ones are in the panel's menu (**Earlier conversations**, **Continue it**). It runs on a small model, so a message costs a fraction of a cent; past **Daily limit** it says so and waits.
 
-**Helper** in Settings, **Helper** turns it off.
+**Helper** in Settings, **Helper** (Advanced mode) turns it off.
+
+The helper answers how-to questions from this guide. To read it yourself, open **Guide**: at the foot of the sidebar or under **More pages**, in the palette (⌘K), or with the book in the helper's header. It has every page and a search.
 
 For managing many sessions at once, use [The master](the-master.md).

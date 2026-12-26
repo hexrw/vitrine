@@ -2,6 +2,7 @@ import type { Theme } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from '@tanstack/react-router';
 import {
+  BookOpen,
   Bot,
   CalendarDays,
   CalendarRange,
@@ -30,6 +31,7 @@ import {
   Vault,
 } from 'lucide-react';
 import {
+  Fragment,
   type KeyboardEvent,
   lazy,
   type PointerEvent,
@@ -40,7 +42,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { usePatchSettings } from '@/api/mutations';
 import { boardQuery, settingsQuery } from '@/api/queries';
 import { setColumnSlot } from '@/components/column-slot';
 import { LazyPopover } from '@/components/lazy-popover';
@@ -58,6 +59,7 @@ import { helperOnMac, setHelperOpen } from '@/features/helper/helper-store';
 import { setShortcutsOpen } from '@/features/shortcuts/help-store';
 import { useMode } from '@/hooks/use-mode';
 import { useRootScale } from '@/hooks/use-root-scale';
+import { useSaveSetting } from '@/hooks/use-save-setting';
 import { boardTally } from '@/lib/board';
 import {
   COLUMN_MIN,
@@ -66,17 +68,18 @@ import {
   columnIcons,
   footRow,
   nextTheme,
-  topRow,
+  WORDED,
+  wordRow,
 } from '@/lib/column';
 import {
   ASK_HELPER,
+  ASKING,
   COLUMN,
   EVERYTHING,
   IMPROVEMENTS_PAGE,
   INBOX_ABOUT,
   INBOX_PAGE,
   MASTER,
-  NEEDS_YOU,
   SESSIONS_ABOUT,
   SESSIONS_PAGE,
   SKILLS_ABOUT,
@@ -129,6 +132,7 @@ export const ICON: Record<Page, LucideIcon> = {
   data: Database,
   storage: HardDrive,
   trash: Trash2,
+  guide: BookOpen,
   settings: Settings,
   search: Search,
   master: Bot,
@@ -152,10 +156,14 @@ export const NAME: Record<Page, string> = {
   data: COLUMN.data,
   storage: COLUMN.storage,
   trash: COLUMN.trash,
+  guide: COLUMN.guide,
   settings: COLUMN.settings,
   search: COLUMN.search,
   master: MASTER,
 };
+
+/** The word beside a main page's icon: its name, Search's shortened. */
+const word = (page: Page): string => (page === 'search' ? COLUMN.searchWord : NAME[page]);
 
 /** Each page's key, as the ? overlay lists it (lib/keymap.ts). */
 const KEYS: Partial<Record<Page, string>> = {
@@ -189,9 +197,15 @@ const ABOUT: Partial<Record<Page, string>> = {
 /** An icon's link: its name for screen readers, the current page marked. */
 const ICON_LINK =
   'relative inline-flex size-7 shrink-0 items-center justify-center rounded-md text-sidebar-foreground no-underline outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground data-[active=true]:shadow-[inset_0_0_0_1px_var(--sidebar-ring)] pointer-coarse:size-10 [&>svg]:size-4';
+/** An icon with its word beside it: as tall, as wide as the word needs (lib/column.ts wordRow). */
+const ICON_WORD = 'w-auto gap-1 px-1.5 text-xs pointer-coarse:w-auto pointer-coarse:px-3';
 /** A count on an icon's corner. */
 const ICON_BADGE =
   'pointer-events-none -top-1 -right-1 h-4 min-w-4 rounded-full px-1 text-[0.625rem] leading-none group-data-[collapsible=icon]:flex';
+/** The same in a row that has words: smaller and higher, so it stands over a word and not on it. */
+const WORD_BADGE = cn(ICON_BADGE, '-top-1.5 h-3.5 min-w-3.5');
+/** The same count in a row of More. */
+const ROW_BADGE = 'static h-5 min-w-5 rounded-full px-1.5 text-xs';
 
 interface LinkBits {
   className?: string;
@@ -243,6 +257,8 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
       return <Link to="/storage" {...bits} />;
     case 'trash':
       return <Link to="/trash" {...bits} />;
+    case 'guide':
+      return <Link to="/guide" {...bits} />;
     case 'settings':
       return <Link to="/settings" {...bits} />;
     case 'search':
@@ -254,19 +270,44 @@ function PageLink({ page, ...bits }: LinkBits & { page: Page }): ReactNode {
   }
 }
 
-/** The row's width as the column changes (0 until measured). */
-function useRowWidth(): [(el: HTMLElement | null) => void, number] {
+interface RowSize {
+  /** The row's width in px; 0 until measured. */
+  width: number;
+  /** An icon's side at the usual text size: 28 px, 40 under a finger (ICON_LINK). */
+  icon: number;
+  /** What each main page's word adds to its icon, in px, in the row's own type. */
+  words: Partial<Record<ColumnIcon, number>> | null;
+}
+
+/** How wide the main pages' words are, drawn in the row's font at 12 px and the text size. */
+function wordWidths(el: HTMLElement): RowSize['words'] {
+  const pen = document.createElement('canvas').getContext('2d');
+  if (!pen) return null;
+  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  pen.font = `${0.75 * rem}px ${getComputedStyle(el).fontFamily}`;
+  // The gap before the word (gap-1), and the part of a pixel the browser may round up.
+  const add = (page: ColumnIcon) => Math.ceil(pen.measureText(word(page)).width + 0.25 * rem);
+  return Object.fromEntries(WORDED.map((page) => [page, add(page)]));
+}
+
+/** The row's measures, taken again as the column changes. */
+function useRowSize(): [(el: HTMLElement | null) => void, RowSize] {
   const [el, setEl] = useState<HTMLElement | null>(null);
-  const [width, setWidth] = useState(0);
+  const [size, setSize] = useState<RowSize>({ width: 0, icon: 28, words: null });
   useLayoutEffect(() => {
     if (!el) return;
-    const update = () => setWidth(Math.round(el.clientWidth));
+    const update = () =>
+      setSize({
+        width: Math.round(el.clientWidth),
+        icon: window.matchMedia?.('(pointer: coarse)').matches ? 40 : 28,
+        words: wordWidths(el),
+      });
     update();
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
   }, [el]);
-  return [setEl, width];
+  return [setEl, size];
 }
 
 /** An icon with its tooltip: the page's name, what it is about, its key. */
@@ -364,11 +405,14 @@ function MorePages({
   pages,
   active,
   side,
+  badge,
   onChoose,
 }: {
   pages: readonly Page[];
   active: Record<Page, boolean>;
   side: 'bottom' | 'right' | 'top';
+  /** A page's count: beside its name here, and on this button, which stands for its icon. */
+  badge: (page: Page, look?: string) => ReactNode;
   onChoose: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -410,6 +454,7 @@ function MorePages({
                 >
                   <Icon aria-hidden="true" />
                   <span className="flex-1">{NAME[page]}</span>
+                  {badge(page, ROW_BADGE)}
                   {KEYS[page] && (
                     <kbd className="font-sans text-muted-foreground text-xs">{KEYS[page]}</kbd>
                   )}
@@ -419,12 +464,19 @@ function MorePages({
           })}
         </ul>
       </LazyPopover>
+      {/* One count at most: the first page in it that has one. */}
+      <div className="contents [&>*+*]:hidden">
+        {pages.map((page) => (
+          <Fragment key={page}>{badge(page)}</Fragment>
+        ))}
+      </div>
     </li>
   );
 }
 
 /**
- * The app's one column: a row of page icons at its top (what does not fit goes in More), the
+ * The app's one column: a row of page icons at its top, the main pages with their word beside it
+ * while the column is wide enough (what does not fit goes in More), the
  * Sessions list below (drawn into its box by the Sessions page, or on any other page by the
  * shell's host: components/column-slot.ts), and at its foot Settings, the Master agent, the helper,
  * the shortcuts, the theme and the system pages. Hidden (⌘B, the page bar's button), it folds to a
@@ -447,9 +499,9 @@ export function AppSidebar({
   const { setOpenMobile, openMobile, isMobile, state } = useSidebar();
   const board = useQuery(boardQuery);
   const settings = useQuery(settingsQuery).data?.settings;
-  const patchSettings = usePatchSettings();
+  const saveSetting = useSaveSetting();
   const scale = useRootScale();
-  const [rowRef, rowWidth] = useRowWidth();
+  const [rowRef, row] = useRowSize();
 
   const tally = boardTally((board.data?.sessions ?? []).filter((s) => !s.archived));
   const search = location.search as Record<string, unknown>;
@@ -471,6 +523,7 @@ export function AppSidebar({
     data: path === '/data',
     storage: path === '/storage',
     trash: path === '/trash',
+    guide: path === '/guide',
     settings: path === '/settings',
     search: path === '/search',
     master: path === '/master',
@@ -492,7 +545,8 @@ export function AppSidebar({
   const improvements = settings?.improvements !== false;
   // The vault's page shows in the column only while its setting is on (docs/vault.md).
   const vault = settings?.vault === true;
-  // The simple mode's column (lib/modes.ts): Sessions, To do, the Inbox, Usage, Search, Settings.
+  // The simple mode's column (lib/modes.ts): Sessions, To do, the Inbox, Usage, Search, the Guide,
+  // Settings.
   const modes = useMode();
   const icons = columnIcons(
     layout.main.filter(
@@ -508,20 +562,24 @@ export function AppSidebar({
   // The switch between the modes; a phone is always simple and has none.
   const switchable = !modes.phone;
   const advanced = modes.mode === 'advanced';
-  const size = 28 * scale;
+  const size = row.icon * scale;
   const gap = 2 * scale;
   const fixed = 3 + (masterShown ? 1 : 0) + (helper ? 1 : 0) + (switchable ? 1 : 0);
-  const measured = !collapsed && rowWidth > 0;
-  const top = measured ? topRow(icons, rowWidth, size, gap) : { shown: icons, more: [] };
-  const foot = measured ? footRow(system, fixed, rowWidth, size, gap) : { shown: system, more: [] };
+  const measured = !collapsed && row.width > 0;
+  const top = measured
+    ? wordRow(icons, row.words, row.width, size, gap)
+    : { shown: icons, more: [], worded: [] };
+  const foot = measured
+    ? footRow(system, fixed, row.width, size, gap)
+    : { shown: system, more: [] };
+  const worded: readonly Page[] = top.worded;
 
-  const badge = (page: Page) => {
+  const corner = worded.length > 0 ? WORD_BADGE : ICON_BADGE;
+  const badge = (page: Page, look = corner) => {
     if (page === 'board' && tally.waiting > 0)
       return (
-        <SidebarMenuBadge
-          className={cn(ICON_BADGE, 'bg-waiting-wash font-semibold text-waiting-ink')}
-        >
-          <span className="sr-only">{NEEDS_YOU}: </span>
+        <SidebarMenuBadge className={cn(look, 'bg-waiting-wash font-semibold text-waiting-ink')}>
+          <span className="sr-only">{ASKING}: </span>
           {tally.waiting}
         </SidebarMenuBadge>
       );
@@ -540,7 +598,7 @@ export function AppSidebar({
       <Suspense fallback={null}>
         <Lazy
           className={cn(
-            ICON_BADGE,
+            look,
             page !== 'sessions' &&
               page !== 'usage' &&
               'bg-primary font-semibold text-primary-foreground',
@@ -552,7 +610,7 @@ export function AppSidebar({
   const tip = (page: Page) => {
     const name =
       page === 'board' && tally.waiting > 0
-        ? `${EVERYTHING}, ${NEEDS_YOU}: ${tally.waiting}`
+        ? `${EVERYTHING}, ${ASKING}: ${tally.waiting}`
         : NAME[page];
     const about = ABOUT[page];
     const keys = KEYS[page];
@@ -571,9 +629,10 @@ export function AppSidebar({
             data-active={active[page]}
             data-column-icon={page}
             onClick={close}
-            className={ICON_LINK}
+            className={cn(ICON_LINK, worded.includes(page) && ICON_WORD)}
           >
             <Icon aria-hidden="true" />
+            {worded.includes(page) && <span>{word(page)}</span>}
           </PageLink>
         </Tip>
         {badge(page)}
@@ -623,7 +682,13 @@ export function AppSidebar({
           <ul ref={rowRef} aria-label={COLUMN.pages} className={ROW} {...rowKeys}>
             {top.shown.map((page) => icon(page, side))}
             {top.more.length > 0 && (
-              <MorePages pages={top.more} active={active} side={side} onChoose={close} />
+              <MorePages
+                pages={top.more}
+                active={active}
+                side={side}
+                badge={badge}
+                onChoose={close}
+              />
             )}
           </ul>
         </SidebarHeader>
@@ -681,7 +746,7 @@ export function AppSidebar({
                   size="icon-sm"
                   aria-label={themeWords}
                   className={footButton}
-                  onClick={() => patchSettings.mutate({ theme: nextTheme(theme) })}
+                  onClick={() => saveSetting({ theme: nextTheme(theme) })}
                 >
                   <ThemeIcon aria-hidden="true" />
                 </Button>
@@ -713,7 +778,13 @@ export function AppSidebar({
             )}
             {foot.shown.map((page) => icon(page, footSide))}
             {foot.more.length > 0 && (
-              <MorePages pages={foot.more} active={active} side={footSide} onChoose={close} />
+              <MorePages
+                pages={foot.more}
+                active={active}
+                side={footSide}
+                badge={badge}
+                onChoose={close}
+              />
             )}
           </ul>
         </SidebarFooter>

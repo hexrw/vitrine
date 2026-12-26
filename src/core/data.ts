@@ -15,6 +15,47 @@ const SECRET = /secret|token|passw(or)?d|api[_-]?key|credential|private[_-]?key|
 /** Token counts (input_tokens) are not tokens. */
 export const isSecretColumn = (name: string) => SECRET.test(name) && !/(^|_)tokens$/i.test(name);
 
+/**
+ * What is the owner's alone: what they write in a chat and have not sent (src/core/kept-drafts.ts),
+ * and what they asked about a session with its answer (src/core/asks.ts). `vitrine sql`, which a
+ * session may run, refuses a statement that names such a table, and the Data page masks these
+ * columns and neither filters nor sorts by them, which would tell what they hold guess by guess. A
+ * table cannot be read without its name in the statement, quoted or not.
+ */
+const PRIVATE: readonly { table: string; columns: readonly string[]; why: string }[] = [
+  {
+    table: 'chat_drafts',
+    columns: ['text', 'files', 'prepared', 'picks'],
+    why: 'a draft is its writer’s until it is sent',
+  },
+  {
+    table: 'session_asks',
+    columns: ['question', 'answer'],
+    why: 'what the owner asked about a session and the answer are theirs; Ask on the session’s page shows them',
+  },
+];
+export const isPrivateColumn = (table: string, column: string) =>
+  PRIVATE.some((p) => p.table === table && p.columns.includes(column));
+/**
+ * The owner's conversations with the helper and the master, what the master keeps of them and does
+ * on their word. Theirs to read on the Data page and with `vitrine sql` in their own shell; inside
+ * a session `vitrine sql` refuses a statement that names one. The Data page's own reads are refused
+ * a session by their routes (src/server/owner-table.ts).
+ */
+export const OWNERS_CHATS: readonly string[] = [
+  'helper_conversations',
+  'helper_messages',
+  'master_conversations',
+  'master_messages',
+  'master_cards',
+  'master_actions',
+  'master_digests',
+  'master_memories',
+  'master_memory_versions',
+];
+/** SQLite's own table of the file's raw pages, where it is built in: every row, under no table's name. */
+const RAW_PAGES = /sqlite_dbpage/i;
+
 export const ROWS_DEFAULT = 50;
 export const ROWS_MAX = 500;
 export const QUERY_ROWS_DEFAULT = 1000;
@@ -88,6 +129,15 @@ export class DataError extends Error {}
 /** ?limit&offset&sort&dir&q&filter=COLUMN:OP:VALUE for a table's rows; throws DataError. */
 export function parseRowsQuery(params: URLSearchParams, table: DataTable): RowsQuery {
   const names = new Set(table.columns.map((c) => c.name));
+  const masked = new Set(table.columns.filter((c) => c.masked).map((c) => c.name));
+  /** A masked column's values must not show in which rows come back, or in what order. */
+  const shown = (what: string, column: string) => {
+    if (masked.has(column)) {
+      throw new DataError(
+        `${what}: ${column} is hidden here, so rows are not chosen or ordered by it`,
+      );
+    }
+  };
   const int = (key: string, fallback: number, max: number) => {
     const raw = params.get(key);
     if (raw === null || raw === '') return fallback;
@@ -106,6 +156,7 @@ export function parseRowsQuery(params: URLSearchParams, table: DataTable): RowsQ
     : int('offset', 0, Number.MAX_SAFE_INTEGER);
   const sort = params.get('sort') || null;
   if (sort !== null && !names.has(sort)) throw new DataError(`sort: no column ${sort}`);
+  if (sort !== null) shown('sort', sort);
   const dir = params.get('dir') ?? 'asc';
   if (dir !== 'asc' && dir !== 'desc') throw new DataError('dir: asc or desc');
   const filters = params.getAll('filter').map((text): Filter => {
@@ -116,6 +167,7 @@ export function parseRowsQuery(params: URLSearchParams, table: DataTable): RowsQ
       (o) => o === (second < 0 ? text.slice(first + 1) : text.slice(first + 1, second)),
     );
     if (!names.has(column)) throw new DataError(`filter: no column ${column}`);
+    shown('filter', column);
     if (!op) throw new DataError(`filter: COLUMN:OP:VALUE, OP one of ${FILTER_OPS.join(', ')}`);
     return { column, op, value: second < 0 ? '' : text.slice(second + 1) };
   });
@@ -146,13 +198,25 @@ export type Checked = { body: string; kind: 'select' | 'explain' } | { error: st
  * quoted text are skipped while looking, a trailing semicolon is dropped, and
  * writes hidden in a WITH are refused. A statement `syntaxError` cannot parse
  * gets that error instead. The read-only connection is what enforces it; this
- * says why early.
+ * says why early. `inSession`: a Claude Code session asks (OWNERS_CHATS).
  */
 export function checkStatement(
   sql: string,
   syntaxError: (statement: string) => string | null = () => null,
+  inSession = false,
 ): Checked {
   if (sql.length > 100_000) return { error: 'the statement is too long' };
+  const named = PRIVATE.find((p) => sql.toLowerCase().includes(p.table));
+  if (named) return { error: `${named.table} is not read here: ${named.why}` };
+  const chat = inSession && OWNERS_CHATS.find((table) => sql.toLowerCase().includes(table));
+  if (chat) {
+    return {
+      error: `${chat} is not read inside a Claude Code session: the owner's conversations with the helper and the master are theirs. Ask them, in your own chat, for what you need to know from there`,
+    };
+  }
+  if (RAW_PAGES.test(sql)) {
+    return { error: 'sqlite_dbpage is not read here: name the table whose rows you want' };
+  }
   let plain = '';
   let end = -1;
   for (let i = 0; i < sql.length; i++) {
@@ -228,7 +292,8 @@ export type QueryOutcome =
 
 /**
  * Runs a checked statement in `vitrine sql --json`, a child process with a
- * read-only connection, stopped after `timeoutMs` (504: "took longer than 5 s").
+ * read-only connection, stopped after `timeoutMs` (504: "took longer than 5 s"). It asks for the
+ * page, whatever this server was started from: in no session's name.
  */
 export async function queryInChild(
   sql: string,
@@ -244,7 +309,12 @@ export async function queryInChild(
     stdin: Buffer.from(sql),
     stdout: 'pipe',
     stderr: 'pipe',
-    env: { ...env, VITRINE_CLASSIFIER_MODEL: 'off' },
+    env: {
+      ...env,
+      VITRINE_CLASSIFIER_MODEL: 'off',
+      CLAUDE_CODE_SESSION_ID: undefined,
+      VITRINE_TERMINAL: undefined,
+    },
   });
   let timedOut = false;
   const timer = setTimeout(() => {

@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { usePatchSettings, useSetHidden, useSetPinned } from '@/api/mutations';
+import { useSetHidden, useSetPinned } from '@/api/mutations';
 import { useNowPoller } from '@/api/now';
 import { boardQuery, settingsQuery } from '@/api/queries';
 import { PageFrame, PageTitle } from '@/components/page-frame';
@@ -19,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { isPairedDevice } from '@/features/remote/caller';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
+import { useSaveSetting } from '@/hooks/use-save-setting';
 import { useStored } from '@/hooks/use-stored';
 import {
   type BoardEntry,
@@ -41,7 +42,7 @@ import {
   sortEntries,
   toEntries,
 } from '@/lib/board';
-import { EVERYTHING, REMOVE_FOR_GOOD } from '@/lib/glossary';
+import { askingWords, EVERYTHING, REMOVE_FOR_GOOD } from '@/lib/glossary';
 import {
   type BoardSearch,
   type BoardSearchInput,
@@ -102,7 +103,7 @@ export function BoardPage({
 }) {
   const { data, error, refetch, isFetching } = useQuery(boardQuery);
   const settings = useQuery(settingsQuery).data?.settings;
-  const patchSettings = usePatchSettings();
+  const saveSetting = useSaveSetting();
   const now = useNow();
   // The order this browser chose, else the owner's default; choosing the default stores nothing.
   const [chosenSort, setChosenSort] = useStored('vitrine.board.sort', parseSort, (v) => v ?? '');
@@ -345,7 +346,7 @@ export function BoardPage({
           sort={sort}
           density={density}
           onSort={setSort}
-          onDensity={(next) => patchSettings.mutate({ density: next })}
+          onDensity={(next) => saveSetting({ density: next })}
           onChange={onSearchChange}
         />
       )}
@@ -364,13 +365,14 @@ function Tally({ tally }: { tally: BoardTally }) {
   return (
     <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
       <span className="inline-flex items-center gap-1.5">
-        <span aria-hidden="true" className="size-2 rounded-full bg-waiting" />
+        {/* The orange dot only while a session asks: orange is "waiting on you" and nothing else. */}
         {tally.waiting === 0 ? (
-          'Nothing needs you'
+          askingWords(0)
         ) : (
-          <span className="font-medium text-foreground">
-            {tally.waiting} {tally.waiting === 1 ? 'needs' : 'need'} you
-          </span>
+          <>
+            <span aria-hidden="true" className="size-2 rounded-full bg-waiting" />
+            <span className="font-medium text-foreground">{askingWords(tally.waiting)}</span>
+          </>
         )}
       </span>
       <span className="inline-flex items-center gap-1.5">
@@ -400,9 +402,9 @@ export function BoardSkeleton({ bare = false }: { bare?: boolean }) {
         <>
           <Skeleton className="h-7 w-40" />
           <div className="mt-4 mb-5 flex gap-3">
-            <Skeleton className="h-8 w-44 rounded-full" />
-            <Skeleton className="h-8 w-64 rounded-full" />
-            <Skeleton className="h-8 w-56 rounded-full" />
+            <Skeleton className="h-8 w-44 rounded-full phone:h-11 phone:flex-1" />
+            <Skeleton className="h-8 w-64 rounded-full phone:h-11 phone:w-28" />
+            <Skeleton className="h-8 w-56 rounded-full phone:hidden" />
           </div>
         </>
       )}

@@ -1,55 +1,135 @@
 // What the commands share: the session, the printed report, the page check, small helpers.
-import { statSync } from 'node:fs';
-import { basename } from 'node:path';
+import { existsSync, realpathSync, statSync } from 'node:fs';
+import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
 import { buildCard, type Card, parseRef, refOf } from '../core/card.ts';
 import { type Db, open } from '../core/db.ts';
-import { sessionUrl } from '../core/paths.ts';
-import { sectionNamed } from '../core/project-sections.ts';
+import { getHosted, TERMINAL_ENV } from '../core/hosted.ts';
+import { dbPath, sessionUrl } from '../core/paths.ts';
 import { addEvidence, findRecord, getRecord } from '../core/records.ts';
+import { type OwnerToldAct, tellOwnerOfAct } from '../core/session-sends.ts';
 import { ensureSession, getSession, sessionItems, setSession } from '../core/store.ts';
 import type { Item, WorkRecord } from '../shared/types.ts';
 import { die, type Input, type OptionSpec } from './args.ts';
 
-export function sessionId(input: Input): string {
-  const sid =
-    input.str('session') || process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
-  if (!sid) {
-    die('no session id: pass --session ID (inside Claude Code it is $CLAUDE_CODE_SESSION_ID)');
+/**
+ * What a Claude Code session may still name another session for: the commands that only read (one
+ * with several uses, with the option that makes it read). Everything else a session runs is about
+ * that session alone: compact, wake, remind and suggest have an allow rule, so believing --session
+ * there let a session write another's handoff, or cancel its wake-ups, with no prompt
+ * (docs/architecture.md, "What a session's commands may not do"). The owner, at a shell outside
+ * any session, names any session for all of them.
+ */
+export const READS_ANY = [
+  'card',
+  'verified',
+  'ls',
+  'url',
+  'open',
+  'action list',
+  'compact --status',
+  'wake --list',
+  'remind --list',
+  'suggest list',
+] as const;
+export type ReadsAny = (typeof READS_ANY)[number];
+
+/** Whether the command runs inside a Claude Code session, its own or one Vitrine runs. */
+export const insideSession = (): boolean =>
+  !!(process.env.CLAUDE_CODE_SESSION_ID || process.env[TERMINAL_ENV]);
+
+/**
+ * Ends the command inside a Claude Code session, with where the owner does it: `what` names what
+ * only they change ("a login is something"), `command` how they do it in their own terminal.
+ */
+export function refuseInSession(what: string, place: string, command: string): void {
+  if (!insideSession()) return;
+  die(
+    `${what} only the owner changes: in ${place}, or with ${command} outside a Claude Code session`,
+    2,
+  );
+}
+
+/**
+ * Tells the owner what a command run inside a session did to Vitrine itself (tellOwnerOfAct). It
+ * never holds that command up: with a store that cannot be opened only the notice is lost.
+ */
+export function tellOfAct(act: OwnerToldAct): void {
+  if (!insideSession() || !existsSync(dbPath())) return;
+  try {
+    tellOwnerOfAct(open(), act);
+  } catch (error) {
+    warn(`the owner was not told: ${error instanceof Error ? error.message : error}`);
   }
+}
+
+/** The Claude session that runs the command; null at a shell, or when it cannot be told. */
+function callerId(): string | null {
+  if (process.env.CLAUDE_CODE_SESSION_ID) return process.env.CLAUDE_CODE_SESSION_ID;
+  const terminal = process.env[TERMINAL_ENV];
+  if (!terminal) return null;
+  const db = open();
+  try {
+    return getHosted(db, terminal)?.claudeSessionId ?? null;
+  } finally {
+    db.sqlite.close();
+  }
+}
+
+/**
+ * The session a command is about: --session, else the environment's; null when none is named (the
+ * owner at a shell). Inside a session, another one's id is refused unless `reads` says which
+ * reading use this is.
+ */
+export function namedSession(input: Input, reads?: ReadsAny): string | null {
+  const given = input.str('session');
+  const sid = given || process.env.VITRINE_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
+  if (!sid) return null;
   if (!/^[\w.-]+$/.test(sid) || /^\.+$/.test(sid)) {
     die(`not a usable session id: ${JSON.stringify(sid)} (letters, digits, - _ and . only)`);
+  }
+  if (!reads && insideSession() && sid !== callerId()) {
+    die(
+      `${input.command}: inside a Claude Code session this is about that session alone, not session ${sid}: ` +
+        `${given ? 'leave --session out' : 'unset VITRINE_SESSION'}. The owner names another session, ` +
+        'in their own terminal outside any session, or does it on that session’s page in Vitrine',
+    );
   }
   return sid;
 }
 
-/** The store, with a row for this session (created on its first publish). */
-export function openSession(input: Input): { db: Db; sid: string } {
-  const sid = sessionId(input);
-  const db = open();
-  ensureSession(db, sid, { cwd: process.cwd() });
-  guardSections(db, sid, [input.str('section')]);
-  return { db, sid };
+/** namedSession, for a command that needs one. */
+export function sessionId(input: Input, reads?: ReadsAny): string {
+  const sid = namedSession(input, reads);
+  if (!sid) {
+    die('no session id: pass --session ID (inside Claude Code it is $CLAUDE_CODE_SESSION_ID)');
+  }
+  return sid;
 }
 
 /**
- * Inside a Claude Code session, a project section is filled only by its own session: a section
- * named for another session that is one of its project's sections is refused.
+ * Refuses, inside a Claude Code session, a change to what the owner said themselves in Vitrine:
+ * the question they answered (its words, their answer, or opening it again) and their own word on
+ * the work ("Looks right", "Not right"). Both show as theirs, so a session that changed one would
+ * speak for them. Evidence may still be added.
  */
-export function guardSections(
-  db: Db,
-  sid: string,
-  names: readonly (string | null | undefined)[],
-): void {
-  const own = process.env.CLAUDE_CODE_SESSION_ID;
-  if (!own || own === sid) return;
-  const project = getSession(db, sid)?.projectId ?? null;
-  for (const name of names) {
-    if (name && sectionNamed(db, project, name)) {
-      die(
-        `--section ${name}: that is a project section of session ${sid}; a session fills only its own`,
-      );
-    }
-  }
+export function keepOwnersWord(command: string, record: WorkRecord, patch: object): void {
+  if (!insideSession() || Object.keys(patch).every((key) => key === 'evidence')) return;
+  const answered = record.kind === 'question' && record.closedBy === 'owner';
+  const said = record.kind === 'human' && record.createdBy === 'owner';
+  if (!answered && !said) return;
+  const what = answered ? 'the owner answered this question' : 'the owner wrote this';
+  die(
+    `${command}: ${refOf(record)} is not changed inside a Claude Code session: ${what} in Vitrine, and it shows as their word. ` +
+      'They change it on the session’s page; what they tell you in the chat is a record of its own (vitrine human)',
+  );
+}
+
+/** The store, with a row for this session (created on its first publish). */
+export function openSession(input: Input, reads?: ReadsAny): { db: Db; sid: string } {
+  const sid = sessionId(input, reads);
+  const db = open();
+  ensureSession(db, sid, { cwd: process.cwd() });
+  return { db, sid };
 }
 
 export function printView(sid: string): void {
@@ -76,6 +156,38 @@ export function isFile(path: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** True when `path` is `dir` or inside it. */
+const inside = (dir: string, path: string) => {
+  const rel = relative(dir, path);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+};
+
+/**
+ * A regular file given to a command that keeps its text, by its real path when that is in one of
+ * `folders`; else what is wrong with it. For commands with an allow rule: without the check a
+ * session reads any file of the owner's through them, past Claude Code's own rules on reading.
+ */
+export function fileWithin(
+  given: string,
+  folders: readonly string[],
+): { path: string } | { wrong: 'missing' | 'outside' } {
+  let path: string;
+  try {
+    path = realpathSync(resolve(given));
+    if (!statSync(path).isFile()) return { wrong: 'missing' };
+  } catch {
+    return { wrong: 'missing' };
+  }
+  const real = folders.map((folder) => {
+    try {
+      return realpathSync(folder);
+    } catch {
+      return resolve(folder);
+    }
+  });
+  return real.some((folder) => inside(folder, path)) ? { path } : { wrong: 'outside' };
 }
 
 /** The text itself, or standard input when it is "-". */

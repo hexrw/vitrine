@@ -48,7 +48,7 @@ export function compareVersions(a: string, b: string): number {
 const versions = new Map<string, { stamp: string; version: string | null }>();
 
 /** `claude --version`'s number, read once per binary until it changes; null when it says none. */
-export async function claudeVersion(path: string): Promise<string | null> {
+export async function claudeVersion(path: string, timeoutMs = 15_000): Promise<string | null> {
   let stamp = '';
   try {
     const st = statSync(path);
@@ -60,7 +60,7 @@ export async function claudeVersion(path: string): Promise<string | null> {
   if (known?.stamp === stamp) return known.version;
   let version: string | null = null;
   try {
-    const ran = await runCommand([path, '--version'], { timeoutMs: 15_000 });
+    const ran = await runCommand([path, '--version'], { timeoutMs });
     version = /(\d+\.\d+\.\d+)/.exec(ran.out)?.[1] ?? null;
   } catch {
     version = null;
@@ -89,6 +89,48 @@ export async function checkClaude(): Promise<ClaudeCheck> {
     };
   }
   return { ok: true, path, version };
+}
+
+/** How long the doctor and the installer wait for `claude --version`. */
+const REPORT_MS = 5_000;
+
+/** Claude Code on this machine in one line; `ok` when Vitrine can use it as it is. */
+export interface ClaudeReport {
+  ok: boolean;
+  text: string;
+}
+
+/** The line for what was found: `path` null when none was, `version` null when it did not answer. */
+export function claudeReport(
+  path: string | null,
+  version: string | null,
+  onPath: boolean,
+): ClaudeReport {
+  if (!path) {
+    return {
+      ok: false,
+      text: `Claude Code was NOT found: Vitrine shows and runs its sessions. Install ${MIN_CLAUDE} or newer (https://claude.com/claude-code), then run claude once to log in`,
+    };
+  }
+  const where = onPath ? path : `${path}, which is NOT on PATH`;
+  if (!version) return { ok: false, text: `Claude Code did not answer: ${where} --version` };
+  if (compareVersions(version, MIN_CLAUDE) < 0) {
+    return {
+      ok: false,
+      text: `Claude Code ${version} is too old (${where}): Vitrine needs ${MIN_CLAUDE} or newer. Update it with claude update`,
+    };
+  }
+  return {
+    ok: onPath,
+    text: `Claude Code ${version} (${where}); ${MIN_CLAUDE} or newer is needed`,
+  };
+}
+
+/** Looks for claude and asks its version, for `vitrine doctor` and install.sh's list. */
+export async function checkInstalledClaude(timeoutMs = REPORT_MS): Promise<ClaudeReport> {
+  const path = findClaude();
+  const version = path ? await claudeVersion(path, timeoutMs) : null;
+  return claudeReport(path, version, claudeBinary() !== null);
 }
 
 /** What claude says when it has no login it can use, or its API key is refused. */

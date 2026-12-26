@@ -3,7 +3,8 @@
 // pending wake-up shows on its row and in its bar with its time and what it will re-read at list
 // price; Cancel from the row's menu with the mouse and with the keys; and a due wake-up wakes the
 // session and types its note, marked as its own, the server's clock moved forward through its test
-// clock (clock-skew) rather than waited for. And a session that archives itself
+// clock (clock-skew) rather than waited for. One asked for in a branch starts the branch, and the
+// pages of both say so. And a session that archives itself
 // (`vitrine session archive`, docs/sessions.md, "A session ends itself"): shown while its turn runs,
 // taken back from the row's menu and on its page, then done once the turn has ended, with one
 // notification in the Inbox.
@@ -16,7 +17,12 @@ import type {
   HostedSessionResponse,
   HostedSessionsResponse,
   ProjectsResponse,
+  SessionResponse,
 } from '../../src/shared/types.ts';
+import { startThread } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -48,10 +54,34 @@ async function api(page: Page) {
       return ((await res.json()) as HostedSessionResponse).session;
     },
     remove: (id: string) => page.request.delete(`/api/hosted-sessions/${id}`, { headers }),
+    /** Interrupt: the turn under way ends. */
+    stop: (id: string) => page.request.post(`/api/hosted-sessions/${id}/chat/stop`, { headers }),
     keepAwake: (id: string) =>
       page.request.post(`/api/hosted-sessions/${id}/keep-awake`, { headers, data: { on: true } }),
     find: async (id: string) => (await list()).find((x) => x.id === id),
   };
+}
+
+/** `vitrine wake` as the session's Bash tool runs it: in its folder, with its environment. */
+function wakeIn(shop: string, hosted: string, claudeId: string, args: string[]) {
+  const root = dirname(dirname(shop));
+  return run(
+    join(process.cwd(), 'scripts', 'pinned-bun'),
+    [join(process.cwd(), 'src', 'cli', 'main.ts'), 'wake', ...args],
+    {
+      cwd: shop,
+      env: {
+        PATH: process.env.PATH ?? '',
+        ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+        HOME: root,
+        VITRINE_HOME: join(root, 'vitrine'),
+        CLAUDE_CONFIG_DIR: join(root, 'claude'),
+        VITRINE_PROVIDER_SYNC: 'off',
+        VITRINE_TERMINAL: hosted,
+        CLAUDE_CODE_SESSION_ID: claudeId,
+      },
+    },
+  );
 }
 
 test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due one wakes the session', async ({
@@ -132,25 +162,7 @@ test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due o
   // clock would put it to sleep for its wake-up at the next tick, under the open menu.
   await s.keepAwake(made.id);
 
-  // `vitrine wake` as the session's Bash tool runs it: in its folder, with its environment.
-  const wake = (args: string[]) =>
-    run(
-      join(process.cwd(), 'scripts', 'pinned-bun'),
-      [join(process.cwd(), 'src', 'cli', 'main.ts'), 'wake', ...args],
-      {
-        cwd: s.shop,
-        env: {
-          PATH: process.env.PATH ?? '',
-          ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
-          HOME: root,
-          VITRINE_HOME: join(root, 'vitrine'),
-          CLAUDE_CONFIG_DIR: join(root, 'claude'),
-          VITRINE_PROVIDER_SYNC: 'off',
-          VITRINE_TERMINAL: made.id,
-          CLAUDE_CODE_SESSION_ID: claudeId,
-        },
-      },
-    );
+  const wake = (args: string[]) => wakeIn(s.shop, made.id, claudeId, args);
 
   try {
     const first = await wake(['--in', '2h', 'Check the deploy of PR 412']);
@@ -246,6 +258,57 @@ test('a wake-up on the row and the bar, Cancel by mouse and by keys, and a due o
   }
 });
 
+test('a wake-up in a branch: Wake now starts the branch with the note, and each page says how it came', async ({
+  page,
+}) => {
+  const HEAD = 'Nightly import watch';
+  const s = await api(page);
+  const thread = await startThread(page, 'e2e3a4eb', HEAD, []);
+  try {
+    // Without it the clock would put it to sleep for its wake-up, under the open menu.
+    await s.keepAwake(thread.head.hosted);
+    const set = await wakeIn(s.shop, thread.head.hosted, thread.head.claude, [
+      '--in',
+      '3h',
+      '--as',
+      'branch',
+      'Check the nightly import',
+    ]);
+    expect(set.stdout).toContain('as a branch');
+    await page.goto('/sessions');
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const row = nav.locator(`[data-session-link][href$="/${thread.head.hosted}"]`);
+    await expect(row.locator('[data-wake-up-mark]')).toHaveAccessibleName(
+      /^Wakes .+, as a branch, with its own note: “Check the nightly import”\. A branch gets the note; the session itself is not woken\./,
+    );
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Wake now with its note' }).click();
+    await expect(
+      page.locator('[data-sonner-toast]', { hasText: 'A branch started with its note' }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(row.locator('[data-wake-up-mark]')).toHaveCount(0);
+    // The server reads whose branch it is, and what made it, from its transcript, a moment later.
+    await expect
+      .poll(
+        async () => {
+          const res = await page.request.get(`/api/sessions/${thread.head.claude}`);
+          return ((await res.json()) as SessionResponse).branches?.map((b) => b.by) ?? [];
+        },
+        { timeout: 30_000 },
+      )
+      .toEqual(['wake']);
+
+    // The original's page names the branch, the branch's the original.
+    await page.goto(`/s/${thread.head.claude}`);
+    const line = page.locator('[data-thread-line]');
+    await expect(line).toContainText(`${HEAD} (branch) (woken as a branch)`, { timeout: 15_000 });
+    await line.getByRole('link', { name: `${HEAD} (branch)` }).click();
+    await expect(line).toContainText(`Woken as a branch of ${HEAD}`);
+  } finally {
+    await thread.cleanup();
+  }
+});
+
 test('a session archives itself: shown while its turn runs, Cancel, then archived with a notification', async ({
   page,
 }) => {
@@ -292,11 +355,18 @@ test('a session archives itself: shown while its turn runs, Cancel, then archive
     );
   const archiveItself = () =>
     vitrine(['session', 'archive', '--why', 'Coupon form shipped, pull request merged']);
-  /** A turn of the fake claude: it works that many seconds, as a turn that asks would. */
-  const works = async (seconds: number) => {
+  /**
+   * A turn of the fake claude, as a turn that asks would be: `work 25`, the longest it can, ended
+   * by `ends`; `busy 10` ends by itself.
+   */
+  const works = async (prompt: 'work 25' | 'busy 10') => {
     await expect.poll(async () => (await s.find(made.id))?.status).toBe('idle');
-    await vitrine(['session', 'prompt', made.id, `busy ${seconds}`]);
+    await vitrine(['session', 'prompt', made.id, prompt]);
     await expect.poll(async () => (await s.find(made.id))?.status).toBe('busy');
+  };
+  const ends = async () => {
+    expect((await s.stop(made.id)).ok()).toBe(true);
+    await expect.poll(async () => (await s.find(made.id))?.status).toBe('idle');
   };
 
   try {
@@ -304,8 +374,8 @@ test('a session archives itself: shown while its turn runs, Cancel, then archive
     await page.goto(`/sessions/${made.id}`);
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
     const row = nav.locator(`[data-session-link][href$="/${made.id}"]`);
-    const mark = row.locator('[data-self-control]');
-    await works(25);
+    const mark = nav.locator(`[data-session-row="${made.id}"] [data-self-control]`);
+    await works('work 25');
     expect((await archiveItself()).stdout).toContain(
       'This session is archived once this turn has ended: end your turn now.',
     );
@@ -320,7 +390,20 @@ test('a session archives itself: shown while its turn runs, Cancel, then archive
     ).toBeVisible();
     await expect(mark).toHaveCount(0);
 
-    // Asked again: its page says so in the Scheduled block, with the same Cancel.
+    // Or from the button beside the words, on its row and in its bar.
+    await archiveItself();
+    const bar = page.getByRole('toolbar', { name: 'Session bar' });
+    await expect(bar.getByRole('button', { name: 'Cancel archiving itself' })).toBeVisible();
+    await nav.getByRole('button', { name: /^Cancel archiving itself: / }).click();
+    await expect(mark).toHaveCount(0);
+    await expect(bar.getByRole('button', { name: 'Cancel archiving itself' })).toHaveCount(0);
+    await archiveItself();
+    await bar.getByRole('button', { name: 'Cancel archiving itself' }).click();
+    await expect(mark).toHaveCount(0);
+    await ends();
+
+    // Asked again, in the next turn: its page says so in the Scheduled block, with the same Cancel.
+    await works('work 25');
     await archiveItself();
     await page.goto(`/s/${claudeId}`);
     const block = page.getByRole('region', { name: 'Scheduled' });
@@ -328,8 +411,10 @@ test('a session archives itself: shown while its turn runs, Cancel, then archive
     await block.getByRole('button', { name: 'Cancel archiving itself' }).click();
     await expect(block).toHaveCount(0);
     expect((await s.find(made.id))?.archivedAt ?? null).toBeNull();
+    await ends();
 
     // Asked for once more and left alone: the turn ends, and it is archived and asleep.
+    await works('busy 10');
     await archiveItself();
     await expect
       .poll(async () => (await s.find(made.id))?.archivedWhy ?? null, { timeout: 45_000 })

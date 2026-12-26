@@ -331,6 +331,8 @@ const keyOf = (p: LiveProcess) => `${p.pid}:${p.startedAt ?? ''}`;
 
 const kept = new Map<string, LiveWhere>();
 const listeners = new Set<() => void>();
+/** Moves whenever a place is kept or forgotten. */
+let places = 0;
 const waiting = new Map<string, LiveProcess>();
 let reading: Promise<void> | null = null;
 /** When `ps` last failed: no new read is started for a while after, so a list never keeps trying. */
@@ -354,6 +356,9 @@ export function whereSoon(proc: LiveProcess | null | undefined): LiveWhere | nul
   }
   return null;
 }
+
+/** Changes when whereOf may answer something new. */
+export const whereVersion = (): number => places;
 
 /** Told once a read in the background found something new. */
 export function onWhereChange(listener: () => void): () => void {
@@ -390,6 +395,7 @@ async function fill(procs: readonly LiveProcess[], timeoutMs?: number): Promise<
     const place = placeOf(table, p);
     if (place) {
       kept.set(keyOf(p), place);
+      places++;
       changed = true;
     }
   }
@@ -422,6 +428,7 @@ export async function refreshWhere(
   for (const key of [...kept.keys()]) {
     if (!now.has(key)) {
       kept.delete(key);
+      places++;
       changed = true;
     }
   }

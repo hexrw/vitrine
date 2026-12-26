@@ -15,7 +15,7 @@ import {
   groupTodo,
   historyOf,
   keepSelected,
-  openTodoCount,
+  parseGroupBy,
   purgeText,
   sessionEnded,
   sessionsToCheck,
@@ -127,6 +127,27 @@ describe('grouping', () => {
     expect(groupTodo([], 'none')).toEqual([]);
   });
 
+  test('by session, its title said once, in the order of each session’s newest item', () => {
+    const cart = session('s-cart', { givenTitle: 'Fix the cart total', ticket: 'SHOP-42' });
+    const search = session('s-search', { givenTitle: 'Search the menu' });
+    const items = [item(action('a'), cart), item(action('b'), search), item(question('c'), cart)];
+    const groups = groupTodo(items, 'session');
+    expect(groups.map((g) => [g.label, g.items.map((i) => i.record.id)])).toEqual([
+      ['SHOP-42 Fix the cart total', ['a', 'c']],
+      ['Search the menu', ['b']],
+    ]);
+    expect(groups.map((g) => g.session?.id)).toEqual(['s-cart', 's-search']);
+    expect(groupTodo([], 'session')).toEqual([]);
+  });
+
+  test('open items start under their session, closed ones newest first; a choice wins', () => {
+    expect(parseGroupBy(undefined, 'open')).toBe('session');
+    expect(parseGroupBy(undefined, 'closed')).toBe('none');
+    expect(parseGroupBy('none', 'open')).toBe('none');
+    expect(parseGroupBy('ticket', 'closed')).toBe('ticket');
+    expect(parseGroupBy('person', 'open')).toBe('session');
+  });
+
   test('by project, in the order of each group’s newest item, the rest last', () => {
     const groups = groupTodo(ITEMS, 'project');
     expect(groups.map((g) => [g.label, g.items.map((i) => i.record.id)])).toEqual([
@@ -164,16 +185,7 @@ describe('the clock', () => {
     expect(purgeText(null, NOW)).toBeNull();
   });
 
-  test('the badge counts open questions and action items on every card', () => {
-    const cards = [
-      { openQuestions: 1, openActions: 2 },
-      { openQuestions: 0 },
-      {},
-    ] as unknown as SessionCard[];
-    expect(openTodoCount(cards)).toBe(3);
-  });
-
-  test('sessions waiting for a check: listed newest first, and counted by the badge', () => {
+  test('sessions waiting for a check: listed newest first', () => {
     const cards = [
       { id: 'old', openActions: 1, checks: { waiting: true, at: 1 } },
       { id: 'new', checks: { waiting: true, at: 5 } },
@@ -182,7 +194,6 @@ describe('the clock', () => {
       { id: 'plain' },
     ] as unknown as SessionCard[];
     expect(sessionsToCheck(cards).map((s) => s.id)).toEqual(['new', 'old']);
-    expect(openTodoCount(cards)).toBe(3);
   });
 
   test('a selection keeps only what is still listed', () => {

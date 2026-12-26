@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { isStale, isStatus, LARGE_MS, LIVE_KEYS, parseChange, refetchIn } from './live';
+import { isQuick, isStale, LARGE_MS, LIVE_KEYS, parseChange, refetchIn } from './live';
 
 describe('parseChange', () => {
   test('reads the sessions a change names', () => {
@@ -53,6 +53,14 @@ describe('isStale', () => {
     expect(refetchIn(['slot'], 0, 1000, { hidden: false })).toBe(0);
   });
 
+  test('the settings: a session’s change never moves them, a write of one names no session', () => {
+    expect(isStale(['settings'], ['a'])).toBe(false);
+    expect(isStale(['settings'], [])).toBe(false);
+    expect(isStale(['settings'], null)).toBe(true);
+    // Whether the Mac is kept awake follows the sessions that work.
+    expect(isStale(['settings', 'keep-awake'], ['a'])).toBe(true);
+  });
+
   test('a change of the slot alone asks the slot again and nothing else', () => {
     expect(isStale(['slot'], null, ['slot'])).toBe(true);
     for (const key of LIVE_KEYS.filter((k) => k !== 'slot')) {
@@ -72,9 +80,10 @@ describe('isStale', () => {
   });
 });
 
-test('isStatus: the hosted sessions’ list alone, not what else is live', () => {
-  expect(LIVE_KEYS.filter((key) => isStatus([key]))).toEqual(['hosted-sessions']);
-  expect(isStatus([])).toBe(false);
+test('isQuick: the hosted sessions’ list and the settings themselves, not what else is live', () => {
+  expect(LIVE_KEYS.filter((key) => isQuick([key]))).toEqual(['settings', 'hosted-sessions']);
+  expect(isQuick(['settings', 'keep-awake'])).toBe(false);
+  expect(isQuick([])).toBe(false);
 });
 
 describe('refetchIn', () => {

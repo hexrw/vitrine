@@ -4,6 +4,9 @@
 // one heading.
 import { expect, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const TICKET = 'PRJ-4242';
 // A row shows the key in its own span, then a space, then the rest of the title (session-list.tsx).
@@ -55,15 +58,16 @@ test('the app opens on Sessions; Everything holds the board, old links keep thei
     await expect(page).toHaveURL(/\/sessions$/);
     await expect(home).toBeVisible();
 
-    // The pane's link leads to Everything, which the column names and marks as the page.
+    // The pane's link leads to Everything, which the column marks as the page (its icon, or More
+    // when that holds it).
     await home.getByRole('link', { name: 'Everything they produced' }).click();
     await expect(page).toHaveURL(/\/everything$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Everything' })).toBeVisible();
     await expect(
-      page
-        .locator('[data-slot="sidebar-header"]')
-        .getByRole('link', { name: 'Everything', exact: true }),
-    ).toHaveAttribute('data-active', 'true');
+      page.locator(
+        '[data-slot="sidebar-header"] :is([data-column-icon="board"], button[aria-label="More pages"])[data-active="true"]',
+      ),
+    ).toBeVisible();
 
     // An old link to the board, with a project and a grouping: the same view under /everything.
     await page.goto('/?project=shop&group=sessions');

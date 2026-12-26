@@ -3,6 +3,7 @@
 // palette call an action by the name its menu gives it. A new key fails here until it has a menu
 // entry, or a line below saying where it lives instead.
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import type { HostedSession, TodoItem } from '@shared/types';
 import type { BoardEntry } from './board';
 import { type CardAction, cardMenu } from './board-menu';
@@ -14,11 +15,13 @@ import {
   composioAppMenu,
 } from './composio-apps';
 import { CONNECTIONS_PALETTE, CONNECTIONS_WORDS } from './connections';
-import { EVERYTHING, IMPROVE_ACTIONS, SWITCHER } from './glossary';
+import { EVERYTHING, IMPROVE_ACTIONS, ONLY_ON_MAC, SWITCHER } from './glossary';
 import { CHAT } from './glossary-chat';
 import { DECIDE, IMPROVE } from './glossary-improvements';
+import { ROW_MENU } from './glossary-menus';
+import { PANEL } from './glossary-panel';
 import { NEW_ROUTINE, ROUTINE_ACTIONS, ROUTINES_PAGE } from './glossary-routines';
-import { AFTER_SLEEP, PHONE_FIT } from './glossary-terminal';
+import { AFTER_SLEEP, CAN, PHONE_FIT, TERMINAL } from './glossary-terminal';
 import { CONNECTIONS } from './glossary-tickets';
 import { DROP, MARK_ANSWERED, MARK_DONE, OPEN_WHERE, REOPEN } from './glossary-todo';
 import {
@@ -30,12 +33,14 @@ import {
   NEW_ENTRY,
   VAULT_PAGE,
 } from './glossary-vault';
-import { changeMenu, improvementMenu } from './improvements';
+import { VOICE } from './glossary-voice';
+import { canApply, changeMenu, improvementMenu, offersApply } from './improvements';
 import { inboxMenu } from './inbox-menu';
 import { KEYMAP, type ShortcutId, type ShortcutScope } from './keymap';
 import { parseSettingsSearch } from './route-search';
 import { routineMenu, rowButtons } from './routines';
 import { bindingKeys, type MenuEntry } from './row-menu';
+import { sessionCan } from './session-can';
 import {
   barMenu,
   choiceMenu,
@@ -65,15 +70,15 @@ const ROW_SCOPES: readonly ShortcutScope[] = [
 const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'terminals.next': 'moves the choice: a click on a row',
   'terminals.prev': 'moves the choice: a click on a row',
-  'terminals.needsYou': 'moves the choice: the Needs you filter beside the list',
+  'terminals.needsYou': 'moves the choice: the Asking now filter beside the list',
   'terminals.search': 'the filter field over the list',
   'terminals.new': 'the New session button over the list',
   'terminals.leave': 'a click outside the terminal',
   'terminals.paste': 'the browser’s Paste',
   'terminals.copy': 'the browser’s Copy',
-  'terminals.setAside': 'the Set aside button beside the chat’s Send (on a phone, its + sheet)',
-  'terminals.savedPrompts':
-    'the Saved prompts button beside the chat’s box (on a phone, its + sheet)',
+  'terminals.setAside': 'the + beside the chat’s box (on a phone, a sheet)',
+  'terminals.answer': 'the main button of the card that waits in the chat, which shows the key',
+  'terminals.savedPrompts': 'the + beside the chat’s box (on a phone, a sheet)',
   'board.next': 'moves the focus: the cards themselves',
   'board.prev': 'moves the focus: the cards themselves',
   'board.down': 'moves the focus: the cards themselves',
@@ -92,6 +97,7 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'inbox.next': 'moves the focus: the rows themselves',
   'inbox.prev': 'moves the focus: the rows themselves',
   'inbox.dismissRead': 'the Dismiss read button in the header',
+  'inbox.readAll': 'the Mark all read button over the list',
   'inbox.unread': 'the Show filter over the list',
   'improvements.next': 'moves the focus: the rows themselves',
   'improvements.prev': 'moves the focus: the rows themselves',
@@ -402,6 +408,37 @@ describe('Composio apps where a person looks', () => {
   });
 });
 
+describe('the needs-you panel: its buttons, its keys and the palette under one name', () => {
+  const panel = SHORTCUT_GROUPS.find((g) => g.scope === 'panel');
+  const labelled = (id: ShortcutId) => panel?.shortcuts.find((s) => s.id === id)?.label ?? '';
+
+  test('Skip and Open are said first by their keys, and the palette finds them', () => {
+    expect(labelled('panel.skip').startsWith(PANEL.skip)).toBe(true);
+    expect(labelled('panel.open').startsWith(PANEL.open)).toBe(true);
+    expect(panel?.title).toBe(PANEL.title);
+    expect(findShortcuts(PANEL.title).map((f) => f.shortcut.id)).toContain('panel.skip');
+  });
+
+  test('its card answers the chat’s own key, and a refusal has none', () => {
+    expect(bindingKeys('panel.answer')).toEqual(bindingKeys('terminals.answer'));
+    expect(KEYMAP.panel.map((b) => b.id)).toEqual([
+      'panel.answer',
+      'panel.skip',
+      'panel.open',
+      'panel.hide',
+    ]);
+    expect(KEYMAP.panel.some((b) => /deny/i.test(labelled(b.id)))).toBe(false);
+  });
+
+  test('To do leads to it and the palette does too, both to one address', () => {
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+    expect(read('../features/todo/todo-page.tsx')).toMatch(/to="\/panel"[\s\S]{0,200}PANEL\.from/);
+    expect(read('../features/palette/command-palette.tsx')).toMatch(
+      /label: PANEL\.title,[\s\S]{0,250}to: '\/panel'/,
+    );
+  });
+});
+
 describe('Settings’ Connections in the palette', () => {
   const entries = Object.values(CONNECTIONS_PALETTE);
 
@@ -599,6 +636,19 @@ describe('a change card: its menu, its buttons, its keys and the palette under o
       { on: true, how: 'file', applied: true },
     );
     expect(applied.map((e) => e.id)).toEqual(['undoApply', 'copy']);
+    // On a paired device both say that only the Mac may, and the key does nothing.
+    const away = { ...facts, away: true };
+    const there = changeMenu({ ...approvedEntry, state: 'approved' }, away);
+    expect(there.map((e) => [e.id, e.disabled ?? null])).toEqual([
+      ['apply', ONLY_ON_MAC],
+      ['undo', null],
+      ['copy', null],
+    ]);
+    expect(offersApply({ state: 'approved' }, away)).toBe(true);
+    expect(canApply({ state: 'approved' }, away)).toBe(false);
+    expect(
+      changeMenu({ ...approvedEntry, state: 'applied' }, { ...away, applied: true })[0],
+    ).toMatchObject({ id: 'undoApply', disabled: ONLY_ON_MAC });
   });
 
   test('Review now and Approve the rest: the page’s buttons and the palette use one name', () => {
@@ -739,6 +789,22 @@ describe('the header’s session switcher', () => {
   });
 });
 
+describe('speaking into a box', () => {
+  test('its button, its key and the palette call it Speak; ⌘⇧U speaks into the box from anywhere', () => {
+    expect(label('speak').startsWith(VOICE.speak)).toBe(true);
+    expect(findShortcuts(VOICE.speak).map((f) => f.shortcut.id)).toContain('speak');
+    expect(bindingKeys('speak')).toEqual(['Mod+Shift+u']);
+    expect(KEYMAP.everywhere.find((b) => b.id === 'speak')?.listed).toBe(true);
+  });
+
+  test('no other key of any screen is ⌘⇧U', () => {
+    const others = Object.values(KEYMAP)
+      .flat()
+      .filter((b) => b.id !== 'speak' && b.keys.some((k) => k.toLowerCase() === 'mod+shift+u'));
+    expect(others).toEqual([]);
+  });
+});
+
 describe("a phone's header menu: the views", () => {
   test('named as the switch names them, the one in view checked, in the open group', () => {
     const entries = viewEntries('chat', true);
@@ -830,6 +896,26 @@ describe('Carry on after the Mac slept, where a person looks', () => {
   });
 });
 
+describe('what is copied for the Mac, on a paired device', () => {
+  const labels = (away: boolean) => {
+    const ctx = { daemon: true, open: false, chosen: false, unseen: false, away };
+    const row = sessionMenu(hosted(), ctx).flatMap((e) => e.sub ?? []);
+    const page = pageMenu({ archived: false, prUrl: null }, { rename: false, resume: true, away });
+    const board = cardMenu(card(), { hostedId: null, away });
+    return [...row, ...page, ...board]
+      .filter((e) => e.id === 'copyResume' || e.id === 'copyPath')
+      .map((e) => e.label);
+  };
+
+  test('the resume command and the folder say that they are of use there', () => {
+    expect(labels(false)).toContain(ROW_MENU.copyResume);
+    expect(labels(false).filter((label) => label.includes('Mac'))).toEqual([]);
+    const away = labels(true);
+    expect(away).toHaveLength(labels(false).length);
+    expect(away.filter((label) => !/on the Mac$/.test(label))).toEqual([]);
+  });
+});
+
 describe('what only the Mac may do, on a paired device', () => {
   const at = (over: Partial<HostedSession>, away: boolean) =>
     sessionMenu(hosted(over), {
@@ -861,5 +947,32 @@ describe('what only the Mac may do, on a paired device', () => {
       );
     expect(many(false)).toContain('removeForGoodAll');
     expect(many(true)).not.toContain('removeForGoodAll');
+  });
+});
+
+describe('Continue in Vitrine, for a session that is not in Vitrine', () => {
+  const known = { cwd: '/Users/me/Work/shop', host: null, archived: false };
+  const doors = (can: ReturnType<typeof sessionCan>) => [
+    cardMenu(card(), { hostedId: null, can }).find((e) => e.id === 'continueHere'),
+    pageMenu({ archived: false, prUrl: null }, { rename: false, resume: false, can }).find(
+      (e) => e.id === 'continueHere',
+    ),
+  ];
+
+  test('ended: in its card’s menu and its page’s, under one name', () => {
+    for (const entry of doors(sessionCan({ session: { ...known, status: 'ended' } }))) {
+      expect(entry).toMatchObject({ label: CAN.continueHere, disabled: null });
+    }
+  });
+
+  test('still running elsewhere: shown in both, disabled, saying to close it there first', () => {
+    for (const entry of doors(sessionCan({ session: { ...known, status: 'busy' } }))) {
+      expect(entry?.disabled).toBe(TERMINAL.elsewhereRow);
+    }
+  });
+
+  test('in Vitrine already: in neither', () => {
+    const can = sessionCan({ hosted: { state: 'sleeping', archivedAt: null } });
+    expect(doors(can)).toEqual([undefined, undefined]);
   });
 });

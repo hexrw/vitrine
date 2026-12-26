@@ -1,14 +1,14 @@
-// The To do page's logic: which items a filter keeps, how they group by project or ticket,
+// The To do page's logic: which items a filter keeps, how they group by session, project or ticket,
 // what the copy button copies, when an item expires, and what changed between two versions
 // of a record. Plain data only.
 import type {
   ActionKind,
   RecordAuthor,
   RecordVersion,
-  SessionCard,
   SettledBy,
   TodoItem,
   TodoSession,
+  TodoView,
   WorkRecord,
 } from '@shared/types';
 import { deliveryWord } from './answers';
@@ -25,9 +25,10 @@ import {
   TODO_GROUP_LABEL,
   TODO_STATE,
 } from './glossary-todo';
+import { displayTitle } from './names';
 
 export type TodoFilter = 'all' | ActionKind | 'question';
-export type TodoGroupBy = 'none' | 'project' | 'ticket';
+export type TodoGroupBy = 'session' | 'none' | 'project' | 'ticket';
 
 export const TODO_FILTERS: readonly TodoFilter[] = [
   'all',
@@ -49,8 +50,19 @@ export const GROUP_BY_LABEL: Record<TodoGroupBy, string> = TODO_GROUP_LABEL;
 
 export const parseFilter = (value: unknown): TodoFilter =>
   TODO_FILTERS.find((f) => f === value) ?? 'all';
-export const parseGroupBy = (value: unknown): TodoGroupBy =>
-  value === 'project' || value === 'ticket' ? value : 'none';
+
+export const TODO_GROUPS: readonly TodoGroupBy[] = ['session', 'none', 'project', 'ticket'];
+
+/**
+ * How a view lists its items when nobody chose: open ones under the session that asks, its title
+ * said once; closed ones newest first, a line each.
+ */
+export const defaultGroup = (view: TodoView): TodoGroupBy => (view === 'open' ? 'session' : 'none');
+export const parseGroupBy = (value: unknown, view: TodoView): TodoGroupBy =>
+  TODO_GROUPS.find((g) => g === value) ?? defaultGroup(view);
+
+/** How many closed items show at first, and how many more each "Show more" adds. */
+export const CLOSED_STEP = 20;
 
 /** What an item asks for: an action's kind, or a question. */
 export const kindOf = (item: TodoItem): ActionKind | 'question' =>
@@ -71,8 +83,20 @@ export interface TodoGroup {
   key: string;
   /** Null for the one group of an ungrouped list. */
   label: string | null;
+  /** The session its items are of, when they are grouped by it: the heading's link. */
+  session?: TodoSession;
   items: TodoItem[];
 }
+
+/** A session's title as To do says it: its ticket apart, then its name. */
+export const todoSessionTitle = (session: TodoSession) =>
+  displayTitle({
+    id: session.id,
+    givenTitle: session.givenTitle,
+    name: session.name ?? session.summary,
+    cwd: null,
+    ticket: session.ticket,
+  });
 
 /**
  * Groups in the order of their newest item (the list comes newest first), those without a
@@ -82,6 +106,20 @@ export function groupTodo(items: readonly TodoItem[], by: TodoGroupBy): TodoGrou
   if (by === 'none')
     return items.length > 0 ? [{ key: 'all', label: null, items: [...items] }] : [];
   const groups = new Map<string, TodoGroup>();
+  if (by === 'session') {
+    for (const item of items) {
+      const { session } = item;
+      const group = groups.get(session.id);
+      if (group) {
+        group.items.push(item);
+        continue;
+      }
+      const { ticket, name } = todoSessionTitle(session);
+      const label = ticket ? `${ticket} ${name}` : name;
+      groups.set(session.id, { key: `session-${session.id}`, label, session, items: [item] });
+    }
+    return [...groups.values()];
+  }
   let none: TodoGroup | null = null;
   for (const item of items) {
     const s = item.session;
@@ -132,20 +170,7 @@ export function purgeText(purgeAt: number | null, now: number): string | null {
     : `Deleted for good in ${days} ${days === 1 ? 'day' : 'days'}`;
 }
 
-/** Sessions reported done that wait for the owner's look, newest first: To do's list and its count. */
-export function sessionsToCheck(sessions: readonly SessionCard[]): SessionCard[] {
-  return sessions
-    .filter((s) => s.checks?.waiting && !s.archived)
-    .sort((a, b) => (b.checks?.at ?? 0) - (a.checks?.at ?? 0));
-}
-
-/** What waits in To do across the board's sessions: questions, action items, sessions to check. */
-export function openTodoCount(sessions: readonly SessionCard[]): number {
-  return sessions.reduce(
-    (n, s) => n + (s.openQuestions ?? 0) + (s.openActions ?? 0),
-    sessionsToCheck(sessions).length,
-  );
-}
+export { sessionsToCheck } from '@shared/needs-you';
 
 export const AUTHOR: Record<RecordAuthor, string> = AUTHOR_LABEL;
 

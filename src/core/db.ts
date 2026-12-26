@@ -4,6 +4,7 @@ import { type Changes, Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
+import { makeDataFolder } from './data-folder.ts';
 import { thumbnailSize } from './media.ts';
 import { dbPath, filesDir } from './paths.ts';
 import { forgetThrowawayProjects } from './projects.ts';
@@ -745,7 +746,66 @@ export const MIGRATIONS: readonly Migration[] = [
      scope TEXT NOT NULL DEFAULT 'global', created_at INTEGER NOT NULL DEFAULT 0,
      updated_at INTEGER NOT NULL DEFAULT 0, uses INTEGER NOT NULL DEFAULT 0, used_at INTEGER);
    CREATE INDEX IF NOT EXISTS saved_prompts_scope ON saved_prompts (scope);`,
+  // Threads (src/core/session-links.ts; docs/sessions.md, "Threads"): which session a branch was
+  // copied from, and which transcripts' heads were read for it, so each is read once. Tables of
+  // their own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS session_links (
+     session_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL, root_id TEXT NOT NULL, at_uuid TEXT,
+     kind TEXT NOT NULL DEFAULT 'branch', learned TEXT NOT NULL DEFAULT 'transcript',
+     made_by TEXT, made_by_ref TEXT, created_at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS session_links_parent ON session_links (parent_id);
+   CREATE INDEX IF NOT EXISTS session_links_root ON session_links (root_id);
+   CREATE TABLE IF NOT EXISTS lineage_reads (
+     session_id TEXT PRIMARY KEY, read_at INTEGER NOT NULL DEFAULT 0);`,
+  // What was sent to a hosted session by command, and who sent it (src/core/session-sends.ts;
+  // docs/sessions.md, "Sent by command"): the target, the command, the caller its environment
+  // named, a prompt's hash and the transcript's item it was found as, the names of keys. A table of
+  // its own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS session_sends (
+     id TEXT PRIMARY KEY, hosted_id TEXT NOT NULL DEFAULT '', session_id TEXT,
+     via TEXT NOT NULL DEFAULT 'prompt', sender TEXT NOT NULL DEFAULT 'session',
+     from_session_id TEXT, from_hosted_id TEXT, from_title TEXT, text_hash TEXT, keys TEXT,
+     item_id TEXT, created_at INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX IF NOT EXISTS session_sends_hosted ON session_sends (hosted_id, created_at);
+   CREATE INDEX IF NOT EXISTS session_sends_session ON session_sends (session_id, created_at);`,
+  // Ask (src/core/asks.ts; docs/sessions.md, "Ask"): the questions put to a session without waking
+  // it, the newest 20 of each, with the answer, its cost and its tokens; a running one names the
+  // process that runs it. A table of its own; nothing the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS session_asks (
+     id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', question TEXT NOT NULL DEFAULT '',
+     state TEXT NOT NULL DEFAULT 'running', answer TEXT, error TEXT, model TEXT, cost_usd REAL,
+     input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER,
+     cache_write_tokens INTEGER, cache_read INTEGER, runner_pid INTEGER,
+     created_at INTEGER NOT NULL DEFAULT 0, ended_at INTEGER);
+   CREATE INDEX IF NOT EXISTS session_asks_session ON session_asks (session_id, created_at);
+   CREATE INDEX IF NOT EXISTS session_asks_state ON session_asks (state);`,
+  // What follows the owner from one device to the next (docs/remote.md, "What follows you"): when
+  // each hosted session was last looked at (src/core/read-marks.ts), the owner's own moments (`home`,
+  // the home pane last left; `since`, when marks began, now: nothing older is news), and what is
+  // written in a session's chat and not sent (src/core/kept-drafts.ts). Tables of their own; nothing
+  // the daemon reads changes.
+  `CREATE TABLE IF NOT EXISTS read_marks (
+     hosted_id TEXT PRIMARY KEY, seen_at INTEGER NOT NULL DEFAULT 0);
+   CREATE TABLE IF NOT EXISTS owner_marks (
+     name TEXT PRIMARY KEY, at INTEGER NOT NULL DEFAULT 0);
+   INSERT OR IGNORE INTO owner_marks (name, at)
+     VALUES ('since', CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+   CREATE TABLE IF NOT EXISTS chat_drafts (
+     hosted_id TEXT PRIMARY KEY, text TEXT NOT NULL DEFAULT '', caret INTEGER NOT NULL DEFAULT 0,
+     files TEXT NOT NULL DEFAULT '[]', prepared TEXT NOT NULL DEFAULT '[]',
+     page TEXT NOT NULL DEFAULT '', text_at INTEGER NOT NULL DEFAULT 0,
+     updated_at INTEGER NOT NULL DEFAULT 0);`,
+  // The Master page's draft is kept with the sessions' (src/core/kept-drafts.ts, MASTER_DRAFT): the
+  // sessions picked with @ in it. Nothing the daemon reads changes.
+  (db) => addDraftPicks(db.sqlite),
 ];
+
+/** chat_drafts' column of the Master page's picks, added when missing. */
+function addDraftPicks(sqlite: Database): void {
+  const columns = sqlite.query('PRAGMA table_info(chat_drafts)').all() as { name: string }[];
+  if (!columns.some((c) => c.name === 'picks'))
+    sqlite.exec("ALTER TABLE chat_drafts ADD COLUMN picks TEXT NOT NULL DEFAULT '[]'");
+}
 
 /** removed_sessions' columns of step 47, each added when missing. */
 function addRemovedColumns(sqlite: Database): void {
@@ -886,17 +946,43 @@ const connect = (sqlite: Database) =>
 
 export type Db = ReturnType<typeof connect>;
 
+/** How long a statement waits for another process to be done with the store. */
+const BUSY_MS = 15_000;
+
+/**
+ * Write-ahead logging, which a new store is switched to once. SQLite takes the switch's lock from
+ * within a read, where it answers "database is locked" at once instead of waiting busy_timeout, so
+ * that two processes switching the same store cannot wait for each other: asked again here.
+ */
+function useWal(sqlite: Database): void {
+  const until = Date.now() + BUSY_MS;
+  for (;;) {
+    try {
+      sqlite.exec('PRAGMA journal_mode = WAL');
+      return;
+    } catch (error) {
+      const code = error instanceof Error && 'code' in error ? String(error.code) : '';
+      if (!code.startsWith('SQLITE_BUSY') || Date.now() > until) throw error;
+      Bun.sleepSync(10);
+    }
+  }
+}
+
 export function open(path = dbPath()): Db {
+  makeDataFolder();
   mkdirSync(filesDir(), { recursive: true });
   const sqlite = new Database(path, { create: true });
-  sqlite.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 15000;');
+  // The wait first: every statement after it, the switch to WAL included, may meet another process.
+  sqlite.exec(`PRAGMA busy_timeout = ${BUSY_MS}`);
+  useWal(sqlite);
   const db = connect(sqlite);
   migrate(db);
   sqlite.exec('PRAGMA foreign_keys = ON');
   return db;
 }
 
-const userVersion = (sqlite: Database) =>
+/** How many migrations a database has run. */
+export const userVersion = (sqlite: Database): number =>
   (sqlite.query('PRAGMA user_version').get() as { user_version: number }).user_version;
 
 function migrate(db: Db) {
@@ -946,4 +1032,14 @@ export const newId = (): string => Bun.randomUUIDv7();
 /** Changes whenever another process writes to the database. */
 export function dataVersion(db: Db): number {
   return (db.sqlite.query('PRAGMA data_version').get() as { data_version: number }).data_version;
+}
+
+/**
+ * Changes whenever anything is written to the database: by another connection (dataVersion, which
+ * leaves out this connection's own commits) or by this one, whose changed rows SQLite counts. A
+ * write that is rolled back moves it too. Costs two reads of a counter, no table.
+ */
+export function storeVersion(db: Db): string {
+  const { own } = db.sqlite.query('SELECT total_changes() AS own').get() as { own: number };
+  return `${dataVersion(db)}:${own}`;
 }

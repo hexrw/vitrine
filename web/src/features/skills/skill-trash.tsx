@@ -21,6 +21,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { OnMac } from '@/features/remote/on-mac';
 import { ago } from '@/lib/format';
 import { SKILLS, SOURCE_KIND } from '@/lib/glossary-skills';
 
@@ -143,49 +144,53 @@ function TrashRow({
           {SKILLS.trashGoes(Math.round((entry.expiresAt - now) / 86_400_000))}
         </p>
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={busy}
-          aria-label={SKILLS.restoreNamed(entry.name)}
-          className="pointer-coarse:h-11"
-          onClick={restore}
-        >
-          <RotateCcw aria-hidden="true" />
-          {SKILLS.restore}
-        </Button>
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              aria-label={SKILLS.emptyNamed(entry.name)}
-              className="text-destructive pointer-coarse:h-11"
-            >
-              <Trash2 aria-hidden="true" />
-              {SKILLS.emptyOne}
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent size="sm">
-            <AlertDialogHeader>
-              <AlertDialogTitle>{SKILLS.emptyTitle(entry.name)}</AlertDialogTitle>
-              <AlertDialogDescription>{SKILLS.emptyBody}</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel className="pointer-coarse:h-11">{SKILLS.cancel}</AlertDialogCancel>
-              <AlertDialogAction
-                variant="destructive"
-                className="pointer-coarse:h-11"
-                onClick={empty}
+      <OnMac>
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            aria-label={SKILLS.restoreNamed(entry.name)}
+            className="pointer-coarse:h-11"
+            onClick={restore}
+          >
+            <RotateCcw aria-hidden="true" />
+            {SKILLS.restore}
+          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                aria-label={SKILLS.emptyNamed(entry.name)}
+                className="text-destructive pointer-coarse:h-11"
               >
-                {SKILLS.emptyAction}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </div>
+                <Trash2 aria-hidden="true" />
+                {SKILLS.emptyOne}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent size="sm">
+              <AlertDialogHeader>
+                <AlertDialogTitle>{SKILLS.emptyTitle(entry.name)}</AlertDialogTitle>
+                <AlertDialogDescription>{SKILLS.emptyBody}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel className="pointer-coarse:h-11">
+                  {SKILLS.cancel}
+                </AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  className="pointer-coarse:h-11"
+                  onClick={empty}
+                >
+                  {SKILLS.emptyAction}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      </OnMac>
     </li>
   );
 }

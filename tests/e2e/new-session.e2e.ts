@@ -14,7 +14,7 @@
 // right after choosing Resume, by a click or the arrow keys, go to its search; a session whose
 // Claude runs in another terminal is held back, and chosen, says to close it there.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { SDK_OFF } from '../../src/shared/start-options.ts';
@@ -30,6 +30,10 @@ import type {
   WorkItemsResponse,
 } from '../../src/shared/types.ts';
 import { WORK_ITEMS } from './fixture.ts';
+import { otherProcess } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -133,6 +137,22 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
       'true',
     );
 
+    // What Claude starts on comes first, with the focus; the ticket and the title are in Start
+    // options, closed.
+    const firstPrompt = dialog.getByRole('textbox', { name: 'First prompt' });
+    await expect(firstPrompt).toBeFocused();
+    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toHaveCount(0);
+    await expect(dialog.getByTestId('start-options-summary')).toContainText(/^No ticket · /);
+    const above = await firstPrompt.boundingBox();
+    const place = await dialog.getByRole('radio', { name: 'Folder' }).boundingBox();
+    expect(above?.y ?? 9999).toBeLessThan(place?.y ?? 0);
+    // Reached by the keyboard alone: from the fold, Enter opens it and Tab goes to the ticket.
+    await dialog.getByTestId('start-options').focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toBeFocused();
+
     // A new worktree, from the origin's default branch, for a ticket typed by its key: the key
     // names the worktree (in lower case) and the session.
     await dialog.getByRole('radio', { name: 'New worktree' }).click();
@@ -210,6 +230,7 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     // The ticket again: its worktree is chosen, and says so; the session running there is what
     // Enter opens (one session per ticket), and nothing new starts.
     const pickKio7 = async () => {
+      await dialog.getByTestId('start-options').click();
       await dialog.getByRole('combobox', { name: 'Ticket' }).focus();
       await page.keyboard.type('kio-7');
       // Known by now (its session ran in a worktree named after it), or taken as typed.
@@ -282,6 +303,19 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
       .poll(() => readFileSync(join(tree, 'claude.args'), 'utf8').split('\n'), { timeout: 15_000 })
       .toContain(secondPrompt);
 
+    // Its chat shows the prompt it was started with, though Claude Code has written no transcript
+    // yet; after a reload too.
+    const views = page.getByRole('radiogroup', { name: 'Chat or terminal' });
+    await views.getByRole('radio', { name: 'Chat' }).click();
+    const first = page.locator('[data-chat-view] [data-chat-sent]');
+    await expect(first).toContainText(secondPrompt);
+    await expect(first).toHaveAttribute('data-chat-sent', /^(starting|sent)$/);
+    await expect(page.locator('[data-chat-empty]')).toHaveCount(0);
+    await page.reload();
+    await expect(first).toContainText(secondPrompt);
+    await expect(page.locator('[data-chat-empty]')).toHaveCount(0);
+    await views.getByRole('radio', { name: 'Terminal' }).click();
+
     // New session here, from a shop row's menu: shop, its folder; a known ticket names it.
     const shopRow = group('shop').locator('li').filter({ hasText: 'Coupon fix' });
     await shopRow.hover();
@@ -291,12 +325,14 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
     await expect(rowMenu).toBeVisible();
     await page.waitForTimeout(1000);
     await expect(rowMenu).toBeVisible();
+    await page.getByRole('menuitem', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: 'New session here' }).click();
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('shop');
     await expect(dialog.getByRole('radio', { name: 'Folder' })).toHaveAttribute(
       'aria-checked',
       'true',
     );
+    await dialog.getByTestId('start-options').click();
     await dialog.getByRole('combobox', { name: 'Ticket' }).click();
     await page.getByRole('option', { name: new RegExp(WORK_ITEMS.checkout.key) }).click();
     const named = `${WORK_ITEMS.checkout.key} ${WORK_ITEMS.checkout.title}`;
@@ -379,6 +415,8 @@ test('new sessions: a new worktree for a ticket from a project heading, then one
       .getByRole('main')
       .getByRole('button', { name: 'New session', exact: true });
     await newHere.click();
+    // Opened on a ticket, the dialog shows it and stands on it, where Enter starts.
+    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toBeFocused();
     await expect(projectBox).toContainText('Choose a project');
     await expect(page).toHaveURL(new RegExp(`/w/${checkout.id}$`));
     await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toContainText(
@@ -623,12 +661,13 @@ test('resuming: keys typed right after choosing Resume go to its search; a sessi
   const claude = join(dirname(dirname(shop)), 'claude');
   const running = '5a0f3c1e-77aa-4d2b-9c11-0000000000b1';
   transcript(claude, running, shop, 'Zeppelin hangar doors', 'Open the zeppelin hangar doors');
-  // Its Claude runs in another terminal: Claude Code's live file, for a process that runs (this one).
+  // Its Claude runs in another terminal: Claude Code's live file, for a process that runs.
+  const other = otherProcess();
   const live = join(claude, 'sessions', 'e2e-elsewhere.json');
   mkdirSync(dirname(live), { recursive: true });
   writeFileSync(
     live,
-    JSON.stringify({ pid: process.pid, sessionId: running, cwd: shop, status: 'idle' }),
+    JSON.stringify({ pid: other.pid, sessionId: running, cwd: shop, status: 'idle' }),
   );
 
   try {
@@ -671,6 +710,7 @@ test('resuming: keys typed right after choosing Resume go to its search; a sessi
     await expect(dialog.getByRole('button', { name: 'Resume', exact: true })).toBeDisabled();
   } finally {
     rmSync(live, { force: true });
+    other.end();
   }
   expect(problems).toEqual([]);
 });
@@ -687,6 +727,7 @@ test('the ticket field: GitHub and Jira searched as typed, chosen by mouse and b
   await page.goto(`/sessions?new&project=${shop.id}`);
   const dialog = page.getByRole('dialog', { name: 'New session' });
   await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('shop');
+  await dialog.getByTestId('start-options').click();
   const ticket = dialog.getByRole('combobox', { name: 'Ticket' });
   const title = dialog.getByRole('textbox', { name: 'Title' });
   const clear = dialog.getByRole('button', { name: 'Clear the ticket' });
@@ -823,9 +864,9 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     .projects;
   const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
   if (!shop) throw new Error('no folder for shop');
-  // Outside every project (an earlier case makes the work folder one): Other folder, as typed.
-  const folder = join(dirname(dirname(shop)), 'start-options-sandbox');
-  mkdirSync(folder, { recursive: true });
+  // Outside every project (an earlier case makes the work folder one): Other folder, as typed. New
+  // on each run: a session that ran in it makes it a project.
+  const folder = mkdtempSync(join(dirname(dirname(shop)), 'start-options-'));
   const made: HostedSession[] = [];
   try {
     // The daemon the e2e server runs is this build's: it applies start options.
@@ -847,13 +888,22 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     await expect(dialog.getByRole('button', { name: 'Start session' })).toBeEnabled();
     const summary = dialog.getByTestId('start-options-summary');
     // Closed, one line of what applies: the defaults, Claude Code's own; no restart line.
-    await expect(summary).toHaveText('Permissions: Claude Code’s default · Effort: default');
+    await expect(summary).toHaveText(
+      'No ticket · Permissions: Claude Code’s default · Effort: default',
+    );
     await expect(dialog.getByTestId('start-options-note')).toHaveCount(0);
     await expect(dialog.getByRole('combobox', { name: 'Permissions' })).toHaveCount(0);
     await dialog.getByTestId('start-options').click();
     const permissions = dialog.getByRole('combobox', { name: 'Permissions' });
     await expect(permissions).toContainText('Claude Code’s own default');
     await expect(dialog.getByTestId('start-runs-in')).toHaveCount(0);
+    // Two fields beside each other at a desk, so the open part leaves room for the rest.
+    const [left, right] = [
+      await dialog.getByRole('combobox', { name: 'Model' }).boundingBox(),
+      await permissions.boundingBox(),
+    ];
+    expect(Math.abs((left?.y ?? 0) - (right?.y ?? 999))).toBeLessThanOrEqual(1);
+    expect(right?.x ?? 0).toBeGreaterThan((left?.x ?? 0) + (left?.width ?? 0));
     await expect(dialog.getByRole('combobox', { name: 'Effort' })).toContainText(
       'Claude Code’s own default',
     );
@@ -863,19 +913,23 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     await folders.fill(folder);
     await folders.press('Enter');
     await expect(summary).toHaveText(
-      'Permissions: Claude Code’s default · Effort: default · Other folders: 1',
+      'No ticket · Permissions: Claude Code’s default · Effort: default · Other folders: 1',
     );
     await dialog.getByRole('button', { name: `Remove “${folder}”` }).click();
-    await expect(summary).toHaveText('Permissions: Claude Code’s default · Effort: default');
+    await expect(summary).toHaveText(
+      'No ticket · Permissions: Claude Code’s default · Effort: default',
+    );
     await permissions.click();
     await page.getByRole('option', { name: 'Plan only' }).click();
-    await expect(summary).toHaveText('Permissions: Plan only · Effort: default');
+    await expect(summary).toHaveText('No ticket · Permissions: Plan only · Effort: default');
     // The model, Claude Code's own default until one is chosen.
     const model = dialog.getByRole('combobox', { name: 'Model' });
     await expect(model).toContainText('Claude Code’s own default');
     await model.click();
     await page.getByRole('option', { name: 'Sonnet' }).click();
-    await expect(summary).toHaveText('Model: Sonnet · Permissions: Plan only · Effort: default');
+    await expect(summary).toHaveText(
+      'No ticket · Model: Sonnet · Permissions: Plan only · Effort: default',
+    );
 
     const sent = page.waitForRequest(
       (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/hosted-sessions',
@@ -916,6 +970,19 @@ test('start options: the part opens on the defaults, and a choice goes with the 
         { timeout: 15_000 },
       )
       .not.toBeNull();
+    // Opened before the board has it, as a page sent there at once may be: "not found" twice, and
+    // the page asks again by itself. The board has it by now, so these two are all it is told.
+    await expect
+      .poll(async () => (await page.request.get(`/api/sessions/${sid}`)).status(), {
+        timeout: 15_000,
+      })
+      .toBe(200);
+    let early = 0;
+    await page.route(`**/api/sessions/${sid}`, (route) =>
+      ++early > 2
+        ? route.fallback()
+        : route.fulfill({ status: 404, json: { error: 'no such session' } }),
+    );
     await page.goto(`/s/${sid}`);
     await expect(page.getByTestId('session-start-options')).toHaveText(
       'Start options: Permissions: Plan only · Effort: default',

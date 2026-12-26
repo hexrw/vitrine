@@ -22,6 +22,10 @@ import {
   PULL_REQUESTS,
   SESSIONS,
 } from './fixture.ts';
+import { startThread } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const index = (page: Page) => page.getByRole('tablist', { name: 'On this page' });
 const entry = (page: Page, name: string) =>
@@ -46,12 +50,19 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   await expect(hero.locator('[data-kind="video"]')).toBeVisible();
   await expect(hero).toContainText(CART_ITEMS.video);
 
+  // The header: Pin and one menu, which has the resume command.
+  const header = page.locator('header[data-app-header]');
+  await expect(header.getByRole('button', { name: /^Copy resume/ })).toHaveCount(0);
+  await header.getByRole('button', { name: 'More for this session' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Copy resume command' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
   // The story is the default: its steps in time order, the goal and the owner's word among them.
   await expect(entry(page, 'Story')).toHaveAttribute('aria-selected', 'true');
   const story = main.locator('[data-story]');
   await expect(story).toBeVisible();
   const times = await story
-    .locator(':scope > li time')
+    .locator('li[data-story-step] time')
     .evaluateAll((els) => els.map((el) => Date.parse(el.getAttribute('datetime') ?? '')));
   expect(times.length).toBeGreaterThan(2);
   expect(times).toEqual([...times].sort((a, b) => a - b));
@@ -62,6 +73,21 @@ test('the Overview: the answer block, the story in time order, the index, no vie
     story.locator('[data-story-step="owner"]').filter({ hasText: HUMAN_ACTION }),
   ).toHaveCount(1);
   await expect(story.locator('[data-story-step="check"]').first()).toBeVisible();
+  // Each day has its heading, and a step's time is one line without the day.
+  const days = await story.locator('[data-story-day]').count();
+  await expect(story.getByRole('heading', { level: 2 })).toHaveCount(days);
+  expect(
+    await story
+      .locator('li[data-story-step] time')
+      .evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height < 24)),
+  ).toBe(true);
+  // What it published is named once, under its picture.
+  const published = story
+    .locator('[data-story-step="item"]')
+    .filter({ has: page.locator('figure') });
+  for (const text of await published.locator('p').first().allTextContents()) {
+    expect(text).not.toContain(': ');
+  }
 
   // An entry of the index shows its block in the story's place; Story brings the story back.
   const verified = main.getByRole('region', { name: 'Verified', exact: true });
@@ -70,6 +96,12 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   await expect(verified).toBeVisible();
   await expect(story).toHaveCount(0);
   await expect(page).toHaveURL(/#verified/);
+  // One number per entry, nothing cut: the rest is the entry's tooltip.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const cut = await main
+    .locator('[data-overview-index] [data-entry] span')
+    .evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).length);
+  expect(cut).toBe(0);
   // By keys too: the index is a tab list, the arrows move through it.
   await entry(page, 'Verified').focus();
   await page.keyboard.press('Home');
@@ -159,6 +191,22 @@ test('a hosted session: Overview, Chat and Terminal in one switch, by keys', asy
       'aria-checked',
       'true',
     );
+
+    // The switch has one form and one place: nothing moves under the pointer between the views.
+    const place = () =>
+      page.locator('[data-pane-switch]').evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.x), width: Math.round(r.width) };
+      });
+    for (const width of [1440, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/sessions/${session.id}`);
+      await expect(views(page).getByRole('radio', { name: 'Chat' })).toBeVisible();
+      const inPane = await place();
+      await page.goto(`/s/${sid}`);
+      await expect(overview).toHaveAttribute('aria-checked', 'true');
+      expect(await place()).toEqual(inPane);
+    }
   } finally {
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
   }
@@ -176,6 +224,26 @@ async function addRecord(page: Page, data: Record<string, unknown>): Promise<str
   expect(res.status()).toBe(201);
   return ((await res.json()) as RecordResponse).record.id;
 }
+
+test('a thread: a session’s page lists its branches, a branch’s says what it was branched from', async ({
+  page,
+}) => {
+  const HEAD = 'Page thread the cart layout';
+  const BRANCH = 'Page thread the wide one';
+  const thread = await startThread(page, 'e2e7b4eb', HEAD, [BRANCH]);
+  try {
+    await page.goto(`/s/${thread.head.claude}`);
+    const line = page.locator('[data-thread-line]');
+    await expect(line.getByRole('list', { name: 'Branches' })).toBeVisible({ timeout: 15_000 });
+    await line.getByRole('link', { name: BRANCH }).click();
+    await expect(page).toHaveURL(new RegExp(`/s/${thread.branches[0]?.claude}`));
+    await expect(line).toContainText(`Branched from ${HEAD}`);
+    await line.getByRole('link', { name: HEAD }).click();
+    await expect(page).toHaveURL(new RegExp(`/s/${thread.head.claude}`));
+  } finally {
+    await thread.cleanup();
+  }
+});
 
 test('the Overview answers its questions in place, by click and by keyboard, and To do follows', async ({
   page,

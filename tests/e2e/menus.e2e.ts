@@ -12,6 +12,9 @@ import type {
   ProjectsResponse,
 } from '../../src/shared/types.ts';
 import { OPEN_QUESTION } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -207,9 +210,10 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
       expect(remove && remove.y >= 0 && remove.y + remove.height <= 900 - 8).toBe(true);
       await page.keyboard.press('Escape');
     }
-    // A running session's menu, Claude idle in it, leaves room for three more entries of 32 px in
-    // the 868 px it may take (the window less 2rem): 772 px at most. At rest it takes 741 px: 16
-    // entries of 32 px, 3 of 64 px with a line under the name, 3 separators and the menu's edge.
+    // A running session's menu, Claude idle in it, leaves room for three more entries of 32 px (as
+    // Interrupt and Mark as read, while it works unread) in the 868 px it may take (the window less
+    // 2rem): 772 px at most. At rest it takes about 709 px: 15 entries of 32 px, 3 of 64 px with a
+    // line under the name, 3 separators and the menu's edge.
     await expect.poll(async () => (await field(two.id))?.status, { timeout: 15_000 }).toBe('idle');
     const openIdle = async () => {
       await rowOf(two.id).click({ button: 'right' });
@@ -236,6 +240,15 @@ test('a row’s menu: Done, Bring back, Keep awake, Shift+F10, the more button, 
     console.log(`row menu of a running session at 1440×900: ${height} px of 868`);
 
     expect(868 - height).toBeGreaterThanOrEqual(3 * 32);
+    // What is rarely needed is one step further, under More, with its key.
+    await menu.getByRole('menuitem', { name: 'More', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'New session here' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Remind me…' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Choose' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'x',
+    );
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
     // The terminal bar's menu has the same Copy submenu, with what copying from its terminal adds.
@@ -387,7 +400,7 @@ test('the quick filters keep their words and counts at the list’s narrowest wi
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/sessions');
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
-    await expect(nav.getByRole('radio', { name: /^Needs you/ })).toBeVisible();
+    await expect(nav.getByRole('radio', { name: /^Asking now/ })).toBeVisible();
     const cut = await nav.locator('[data-quick]').evaluateAll((items) =>
       items
         .flatMap((item) => [...item.querySelectorAll<HTMLElement>('span:not(.sr-only)')])
@@ -398,6 +411,59 @@ test('the quick filters keep their words and counts at the list’s narrowest wi
     const sideways = await nav.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(sideways).toBeLessThanOrEqual(0);
   } finally {
+    await s.remove(made.id);
+  }
+});
+
+test('a session marked read on one device shows nothing new on another', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(60_000);
+  const s = await api(page);
+  const made = await s.start('Read there');
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const field = async () => (await s.list()).find((x) => x.id === made.id);
+  await expect.poll(async () => (await field())?.status, { timeout: 15_000 }).toBe('idle');
+  // A turn that ends well after the start, with no page on the session: news on every device.
+  const sent = await page.request.post(`/api/hosted-sessions/${made.id}/chat/prompt`, {
+    headers: { 'X-Vitrine-Token': token },
+    data: { text: 'slow 6' },
+  });
+  expect(sent.ok()).toBe(true);
+  await expect.poll(async () => (await field())?.status, { timeout: 15_000 }).toBe('busy');
+  await expect.poll(async () => (await field())?.status, { timeout: 20_000 }).toBe('idle');
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/sessions');
+  const other = await browser.newContext({
+    baseURL: new URL(page.url()).origin,
+    viewport: { width: 1440, height: 900 },
+  });
+  try {
+    const there = await other.newPage();
+    await there.goto('/sessions');
+    const row = (on: Page) =>
+      on
+        .getByRole('navigation', { name: 'Sessions running in Vitrine' })
+        .locator('li', { has: on.locator(`[data-session-link][href$="/${made.id}"]`) })
+        .last();
+    const NEWS = 'New since you last looked';
+    await expect(row(page)).toContainText(NEWS);
+    await expect(row(there)).toContainText(NEWS);
+
+    await row(page).locator('[data-session-link]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Mark as read' }).click();
+    await expect(row(page)).not.toContainText(NEWS);
+    // The open page there hears of it, and one loaded later has it from the server.
+    await expect(row(there)).not.toContainText(NEWS);
+    await there.reload();
+    await expect(row(there)).toBeVisible();
+    await expect(row(there)).not.toContainText(NEWS);
+  } finally {
+    await other.close();
     await s.remove(made.id);
   }
 });

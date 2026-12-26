@@ -43,6 +43,7 @@ import {
   type ExitInfo,
   type LinkState,
   type Probe,
+  probeTerminal,
   TerminalConnection,
 } from '@/lib/terminal-connection';
 import { terminalKey } from '@/lib/terminal-keys';
@@ -141,16 +142,12 @@ function selectedRows(term: Terminal): ScreenRow[] | null {
 }
 
 /** What the REST API says about a session whose socket was refused. */
-async function probeSession(id: string): Promise<Probe> {
-  try {
-    const list = await hostedApi<{ sessions: HostedSession[]; daemon: boolean }>('');
-    if (!list.sessions.some((s) => s.id === id)) return 'removed';
-    return list.daemon ? 'ok' : 'daemon-down';
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 403) return { refused: error.message };
-    return 'ok';
-  }
-}
+const probeSession = (id: string): Promise<Probe> =>
+  probeTerminal(id, {
+    list: () => hostedApi<{ sessions: HostedSession[]; daemon: boolean }>(''),
+    terminal: () => hostedApi<unknown>(`/${encodeURIComponent(id)}/terminal`),
+    refused: (error) => (error instanceof ApiError && error.status === 403 ? error.message : null),
+  });
 
 export interface TerminalViewHandle {
   focus(): void;
@@ -201,6 +198,8 @@ export interface TerminalViewProps {
    * nothing (docs/sessions.md, "A: waking on open"); null when it is not archived.
    */
   bringBack?: (() => void) | null;
+  /** A tab opened on it from outside Vitrine, which wakes nothing: said under why it sleeps. */
+  leftAsleep?: boolean;
   className?: string;
   ref?: Ref<TerminalViewHandle>;
 }
@@ -226,6 +225,7 @@ export function TerminalView({
   onCopyKey,
   asleep = null,
   bringBack = null,
+  leftAsleep = false,
   className,
   ref,
 }: TerminalViewProps) {
@@ -622,7 +622,7 @@ export function TerminalView({
   useEffect(() => {
     const term = termRef.current;
     if (!term || !viewKnown) return;
-    let focusedOnce = false;
+    let attachedOnce = false;
     term.reset();
     setPainted(false);
     setSession(null);
@@ -640,8 +640,8 @@ export function TerminalView({
           // Once per session shown: coming back after a drop leaves the focus where it is. One
           // that never ran here has no screen to type in.
           const screenless = s.state !== 'running' && s.startedAt === null;
-          if (callbacks.current.autoFocus && !focusedOnce && !screenless) term.focus();
-          focusedOnce = true;
+          if (callbacks.current.autoFocus && !attachedOnce && !screenless) term.focus();
+          attachedOnce = true;
         },
         size: (size) => {
           if (term.cols !== size.cols || term.rows !== size.rows) term.resize(size.cols, size.rows);
@@ -671,7 +671,7 @@ export function TerminalView({
         token: (fresh) => terminalToken(fresh),
         url: (token, size) => terminalUrl(window.location, sessionId, token, size),
         socket: (url) => new WebSocket(url),
-        size: () => (mayClaim('attach') ? fitSize() : null),
+        size: () => (mayClaim(attachedOnce ? 'again' : 'attach') ? fitSize() : null),
         probe: () => probeSession(sessionId),
         setTimer: (fn, ms) => window.setTimeout(fn, ms),
         clearTimer: (handle) => window.clearTimeout(handle as number),
@@ -910,6 +910,11 @@ export function TerminalView({
               className={cn('min-w-0 flex-1 text-sm', elsewhere && 'font-medium')}
             >
               {waking ?? endedNote(ended, exit, elsewhere, neverRan, asleep, where, !!bringBack)}
+              {leftAsleep && !waking && !elsewhere && (
+                <span className="block text-muted-foreground text-xs" data-left-asleep="">
+                  {TERMINAL.leftAsleep}
+                </span>
+              )}
             </p>
             {(action.error || ended.wakeError) && (
               <p className="basis-full text-destructive text-sm sm:order-last">

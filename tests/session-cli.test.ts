@@ -13,6 +13,9 @@ import {
   statusOf,
   updateHosted,
 } from '../src/core/hosted.ts';
+import { listInbox } from '../src/core/inbox.ts';
+import { recordLink } from '../src/core/session-links.ts';
+import { sendsOf } from '../src/core/session-sends.ts';
 import { readLive } from '../src/core/sessions.ts';
 import { PROTOCOL, SDK_NO_TERMINAL } from '../src/daemon/protocol.ts';
 import { ticketStartPrompt } from '../src/shared/ticket-start.ts';
@@ -194,6 +197,151 @@ describe('vitrine session', () => {
     const bad = await run('session', 'keys', s.id, 'nosuchkey');
     expect(bad.code).toBe(2);
     expect(bad.err).toContain("unknown key 'nosuchkey'");
+  });
+
+  test('sent from inside another session: recorded with the sender, the owner told once; from a shell, not', async () => {
+    const from = await started('sender');
+    const to = await started('target');
+    const env = {
+      VITRINE_TERMINAL: from.id,
+      CLAUDE_CODE_SESSION_ID: from.claudeSessionId ?? '',
+    };
+    const as = (...args: string[]) => vitrine(box, args, { env });
+    const told = () =>
+      listInbox(db).notifications.filter((n) => n.kind === 'session-sent' && n.count > 0);
+    const sid = to.claudeSessionId ?? '';
+    expect((await run('session', 'prompt', to.id, 'quote')).code).toBe(0);
+    expect(sendsOf(db, sid)).toEqual([]);
+    expect(told()).toEqual([]);
+    expect((await as('session', 'prompt', to.id, 'quote')).code).toBe(0);
+    expect((await as('session', 'keys', to.id, 'x', 'backspace')).code).toBe(0);
+    expect(sendsOf(db, sid).map((s) => [s.via, s.keys, s.from.title])).toEqual([
+      ['keys', ['', 'Backspace'], 'sender'],
+      ['prompt', null, 'sender'],
+    ]);
+    expect(told().map((n) => [n.count, n.fromSession?.id])).toEqual([
+      [2, from.claudeSessionId ?? ''],
+    ]);
+    // A key the command does not know sends nothing, and says nothing.
+    expect((await as('session', 'keys', to.id, 'nosuchkey')).code).toBe(2);
+    expect(sendsOf(db, sid)).toHaveLength(2);
+  });
+
+  test('stop and archive from inside another session: done, recorded with the sender, the owner told; switch and attach refused', async () => {
+    const from = await started('stopper');
+    const to = await started('stopped');
+    const env = {
+      VITRINE_TERMINAL: from.id,
+      CLAUDE_CODE_SESSION_ID: from.claudeSessionId ?? '',
+    };
+    const as = (...args: string[]) => vitrine(box, args, { env });
+    const sid = to.claudeSessionId ?? '';
+    const told = () =>
+      listInbox(db)
+        .notifications.filter((n) => n.fromSession?.id === from.claudeSessionId)
+        .map((n) => n.title)
+        .sort();
+    const switched = await as('session', 'switch', to.id, '--to', 'sdk');
+    expect(switched.code).toBe(1);
+    expect(switched.err).toContain('only the owner moves a session between a terminal and');
+    expect(getHosted(db, to.id)?.state).toBe('running');
+    // From a shell it is asked as ever: refused only for its own reasons.
+    const owner = await run('session', 'switch', to.id, '--to', 'sdk');
+    expect(owner.err).not.toContain('only the owner');
+    // Attach types with no record of who: refused for its own terminal too, and to watch only.
+    for (const args of [[to.id], [from.id], [to.id, '--read-only']]) {
+      const attached = await as('session', 'attach', ...args);
+      expect(attached.code).toBe(1);
+      expect(attached.err).toContain('only the owner opens a session in a terminal');
+      expect(attached.err).toContain('vitrine session read');
+    }
+    expect((await run('session', 'attach', to.id)).err).toContain('needs a terminal');
+    expect(sendsOf(db, sid)).toEqual([]);
+
+    expect((await as('session', 'stop', to.id)).out).toContain('stopped');
+    expect(sendsOf(db, sid).map((s) => [s.via, s.from.title])).toEqual([['stop', 'stopper']]);
+    // Asleep already: nothing is stopped, nothing recorded.
+    expect((await as('session', 'stop', to.id)).out).toContain('was not running');
+    expect(sendsOf(db, sid)).toHaveLength(1);
+    expect((await as('session', 'archive', to.id)).out).toContain('archived');
+    expect((await as('session', 'archive', to.id)).code).toBe(0);
+    expect(sendsOf(db, sid).map((s) => s.via)).toEqual(['archive', 'stop']);
+    expect(told()).toEqual(['“stopper” archived “stopped”', '“stopper” stopped “stopped”']);
+
+    // The owner's own, at a shell: done, and told to nobody.
+    const other = await started('owners-own');
+    expect((await run('session', 'stop', other.id)).code).toBe(0);
+    expect((await run('session', 'archive', other.id)).code).toBe(0);
+    expect(sendsOf(db, other.claudeSessionId ?? '')).toEqual([]);
+    expect(told()).toHaveLength(2);
+  });
+
+  test('rename, wake and unarchive of another session: recorded and told once each; of itself, or when nothing changes, not', async () => {
+    const from = await started('renamer');
+    const to = await started('renamed');
+    const env = {
+      VITRINE_TERMINAL: from.id,
+      CLAUDE_CODE_SESSION_ID: from.claudeSessionId ?? '',
+    };
+    const as = (...args: string[]) => vitrine(box, args, { env });
+    const sid = to.claudeSessionId ?? '';
+    const told = () =>
+      listInbox(db).notifications.filter((n) => n.fromSession?.id === from.claudeSessionId);
+    expect((await as('session', 'rename', to.id, 'Cart totals')).code).toBe(0);
+    expect(getHosted(db, to.id)?.title).toBe('Cart totals');
+    // The title it has, and one that runs: nothing is done, nothing kept.
+    expect((await as('session', 'rename', to.id, 'Cart totals')).code).toBe(0);
+    expect((await as('session', 'wake', to.id)).code).toBe(0);
+    expect(sendsOf(db, sid).map((s) => [s.via, s.from.title])).toEqual([['rename', 'renamer']]);
+    expect(told().map((n) => n.title)).toEqual(['“renamer” renamed “Cart totals”']);
+    expect(told()[0]?.body).toContain('It was “renamed”.');
+
+    // The owner stops it at a shell; the session wakes it.
+    expect((await run('session', 'stop', to.id)).code).toBe(0);
+    expect((await as('session', 'wake', to.id)).out).toContain('running');
+    expect((await run('session', 'archive', to.id)).code).toBe(0);
+    expect((await as('session', 'unarchive', to.id)).out).toContain('brought back');
+    expect((await as('session', 'unarchive', to.id)).code).toBe(0);
+    expect(sendsOf(db, sid).map((s) => s.via)).toEqual(['unarchive', 'wake', 'rename']);
+    expect(
+      told()
+        .map((n) => [n.title, n.count])
+        .sort(),
+    ).toEqual([
+      ['“renamer” brought back “Cart totals”', 1],
+      ['“renamer” renamed “Cart totals”', 1],
+      ['“renamer” woke “Cart totals”', 1],
+    ]);
+
+    // Itself: done, with no record.
+    expect((await as('session', 'rename', from.id, 'Its own title')).code).toBe(0);
+    expect(getHosted(db, from.id)?.title).toBe('Its own title');
+    expect(sendsOf(db, from.claudeSessionId ?? '')).toEqual([]);
+  });
+
+  test('a session types into one it started: recorded, the owner not told', async () => {
+    const from = await started('parent');
+    const env = {
+      VITRINE_TERMINAL: from.id,
+      CLAUDE_CODE_SESSION_ID: from.claudeSessionId ?? '',
+    };
+    const made = await vitrine(box, ['session', 'new', folder('child'), '-t', 'child'], { env });
+    expect(made.code).toBe(0);
+    const id = /started (\S+)/.exec(made.out)?.[1] ?? '';
+    const child = await until(
+      async () =>
+        (await listJson()).sessions.find(
+          (s) => s.id === id && s.status === 'idle' && s.claudeSessionId,
+        ),
+      'the child to be ready',
+    );
+    expect((await vitrine(box, ['session', 'prompt', id, 'quote'], { env })).code).toBe(0);
+    expect(sendsOf(db, child.claudeSessionId ?? '').map((s) => [s.via, s.from.title])).toEqual([
+      ['prompt', 'parent'],
+      ['start', 'parent'],
+    ]);
+    const told = listInbox(db).notifications.filter((n) => n.kind === 'session-sent');
+    expect(told.filter((n) => n.fromSession?.id === from.claudeSessionId)).toEqual([]);
   });
 
   test('wait follows Claude: waiting on the owner, a timeout, and exited', async () => {
@@ -499,6 +647,12 @@ describe('vitrine session', () => {
     const s = await started('zeta');
     expect((await run('session', 'rename', s.id, 'Renamed one')).out).toContain('"Renamed one"');
     expect(getHosted(db, s.id)?.title).toBe('Renamed one');
+    const inside = await vitrine(box, ['session', 'rm', s.id], {
+      env: { CLAUDE_CODE_SESSION_ID: 'x' },
+    });
+    expect(inside.code).toBe(2);
+    expect(inside.err).toContain('only the owner removes a session for good');
+    expect(getHosted(db, s.id)).not.toBeNull();
     const rm = await run('session', 'rm', s.id.slice(0, 8));
     expect(rm.out).toContain('removed');
     expect(getHosted(db, s.id)).toBeNull();
@@ -656,7 +810,59 @@ describe('vitrine session', () => {
     }
   });
 
+  test('session list says what a branch was copied from, --json with its id', async () => {
+    const parentId = 'bbbbbbbb-7777-4000-8000-000000000001';
+    const row = createHosted(db, {
+      cwd: folder('branched'),
+      title: 'The other layout',
+      claudeSessionId: 'bbbbbbbb-7777-4000-8000-000000000002',
+      state: 'sleeping',
+      origin: 'new',
+    });
+    recordLink(db, { sessionId: row.claudeSessionId ?? '', parentId, learned: 'transcript' });
+    expect((await run('session', 'list')).out).toContain('The other layout (branch of bbbbbbbb)');
+    const listed = (await listJson()).sessions;
+    expect(listed.find((s) => s.id === row.id)).toMatchObject({ parentId, threadRoot: parentId });
+    expect(listed.some((s) => s.id !== row.id && s.parentId)).toBe(false);
+  });
+
+  test('session branch is the owner’s, says why it cannot, and is in the help', async () => {
+    const row = createHosted(db, {
+      cwd: folder('to-branch'),
+      state: 'sleeping',
+      origin: 'new',
+    });
+    const refused = await run('session', 'branch', row.id);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain('Nothing to branch yet');
+    const inside = await vitrine(box, ['session', 'branch', row.id], {
+      env: { CLAUDE_CODE_SESSION_ID: 'x' },
+    });
+    expect(inside.code).toBe(2);
+    expect(inside.err).toContain('only the owner branches a session');
+    expect((await run('--help')).out).toContain('session branch');
+  });
+
+  test('session ask is the owner’s, says why it cannot, and is in the help', async () => {
+    const row = createHosted(db, { cwd: folder('to-ask'), state: 'sleeping', origin: 'new' });
+    const refused = await run('session', 'ask', row.id, 'What is left?');
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain('Nothing to ask yet');
+    const inside = await vitrine(box, ['session', 'ask', row.id, 'What is left?'], {
+      env: { CLAUDE_CODE_SESSION_ID: 'x' },
+    });
+    expect(inside.code).toBe(2);
+    expect(inside.err).toContain('only the owner asks a session');
+    expect((await run('--help')).out).toContain('session ask');
+  });
+
   test('archive puts a running session to sleep and out of the list; unarchive brings it back', async () => {
+    const archivedNow = async () => {
+      const said = await run('session', 'list', '--archived', '--json');
+      return (JSON.parse(said.out) as { sessions: HostedSession[] }).sessions;
+    };
+    // Those another test here archived.
+    const before = new Set((await archivedNow()).map((x) => x.id));
     const s = await started('archived-one');
     const archived = await run('session', 'archive', s.id.slice(0, 8));
     expect(archived.code).toBe(0);
@@ -669,11 +875,9 @@ describe('vitrine session', () => {
     expect((await listJson()).sessions.some((x) => x.id === s.id)).toBe(false);
     const table = (await run('session', 'list')).out;
     expect(table).toMatch(/\d+ archived \(--archived lists them\)/);
-    const only = JSON.parse((await run('session', 'list', '--archived', '--json')).out) as {
-      sessions: HostedSession[];
-    };
-    expect(only.sessions.map((x) => x.id)).toEqual([s.id]);
-    expect(only.sessions[0]).toMatchObject({ archivedWhy: 'owner', sleptWhy: 'archived' });
+    const only = (await archivedNow()).filter((x) => !before.has(x.id));
+    expect(only.map((x) => x.id)).toEqual([s.id]);
+    expect(only[0]).toMatchObject({ archivedWhy: 'owner', sleptWhy: 'archived' });
     expect((await run('session', 'list', '--archived')).out).toContain('sleeping (archived)');
     expect((await run('session', 'unarchive', s.id)).out).toContain('brought back');
     expect(getHosted(db, s.id)).toMatchObject({ archivedAt: null, state: 'sleeping' });

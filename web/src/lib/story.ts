@@ -5,7 +5,9 @@
 // Pure, so the web tests run it without a DOM.
 import { type DecisionGroup, decisionGroup } from '@shared/record-view';
 import type { CommitInfo, Item, WorkRecord } from '@shared/types';
+import { dayTitle, isoDay } from './days';
 import { STORY } from './glossary-story';
+import { onlyRecorded } from './owners-word';
 
 export type StoryKind =
   | 'asked'
@@ -132,7 +134,12 @@ function recordEvent(r: WorkRecord): StoryEvent | null {
     case 'human':
       // Taken back, or recorded by mistake: not part of the story.
       if (r.state === 'retracted') return null;
-      return event({ ...base, kind: 'owner', state: r.category, tone: 'you' });
+      return event({
+        ...base,
+        kind: 'owner',
+        state: onlyRecorded(r) ? 'recorded' : r.category,
+        tone: 'you',
+      });
     default:
       return null;
   }
@@ -254,6 +261,28 @@ export function groupStory(events: readonly StoryEvent[]): StoryStep[] {
 /** The story of a session: its events, oldest first, neighbours of one kind folded. */
 export const storyOf = (sources: StorySources): StoryStep[] => groupStory(storyEvents(sources));
 
+/** One day of the story: its steps, under a small heading that names the day. */
+export interface StoryDay {
+  day: string;
+  title: string;
+  steps: StoryStep[];
+}
+
+/** The steps by the day each happened on, in this machine's time, their order kept. */
+export function storyDays(steps: readonly StoryStep[], now: number, locale?: string): StoryDay[] {
+  const today = isoDay(now);
+  const days: StoryDay[] = [];
+  for (const step of steps) {
+    const day = isoDay(step.at);
+    const last = days.at(-1);
+    if (last?.day === day) last.steps.push(step);
+    else days.push({ day, title: dayTitle(day, today, locale), steps: [step] });
+  }
+  return days;
+}
+
+const NONE: ReadonlySet<number> = new Set();
+
 export interface StepLine {
   /** What happened, in a few words: "You asked", "Made 6 commits", "Checked". */
   lead: string;
@@ -335,13 +364,18 @@ export function openQuestionId(step: StoryStep): string | null {
 }
 
 /** A step in one line: what happened and its first line; the rest of a folded step beneath. */
-export function stepLine(step: StoryStep): StepLine {
+export function stepLine(step: StoryStep, shown: ReadonlySet<number> = NONE): StepLine {
   const [first, ...others] = step.events;
-  const text = first?.text ?? '';
+  // An item shown under the step has its name there.
+  const named = (e: StoryEvent) => e.kind !== 'item' || !e.itemIds.some((id) => shown.has(id));
+  const text = first && named(first) ? first.text : '';
   return {
     lead: leadOf(step),
     text: step.kind === 'asked' ? `“${text}”` : oneLine(text),
     answer: first?.answer ? oneLine(first.answer) : null,
-    rest: others.map((e) => oneLine(e.text)).filter((t) => t !== ''),
+    rest: others
+      .filter(named)
+      .map((e) => oneLine(e.text))
+      .filter((t) => t !== ''),
   };
 }

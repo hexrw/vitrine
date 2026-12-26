@@ -18,6 +18,8 @@ export interface Ran {
   stdout: Buffer;
   /** The deadline passed: the command was stopped, or no longer waited for. */
   timedOut: boolean;
+  /** `signal` stopped it before it ended. */
+  aborted?: boolean;
   /** Why it could not be started (no such file and the like); null when it started. */
   failed: string | null;
 }
@@ -40,6 +42,8 @@ export interface RunOptions {
   graceMs?: number;
   /** Most bytes kept of each stream; the rest is read and dropped. */
   maxBytes?: number;
+  /** Stops it before its deadline, as the deadline would. */
+  signal?: AbortSignal;
 }
 
 const GRACE_MS = 2000;
@@ -92,6 +96,7 @@ export async function runCommand(argv: string[], options: RunOptions): Promise<R
     group = true,
     graceMs = GRACE_MS,
     maxBytes = MAX_BYTES,
+    signal,
   } = options;
   let proc: Bun.Subprocess;
   try {
@@ -135,18 +140,30 @@ export async function runCommand(argv: string[], options: RunOptions): Promise<R
     giveUp = resolve;
   });
   const timers: ReturnType<typeof setTimeout>[] = [];
+  let aborted = false;
+  const end = () => {
+    kill('SIGTERM');
+    timers.push(
+      setTimeout(() => {
+        kill('SIGKILL');
+        timers.push(setTimeout(giveUp, DRAIN_MS));
+      }, graceMs),
+    );
+  };
   timers.push(
     setTimeout(() => {
+      if (aborted) return;
       timedOut = true;
-      kill('SIGTERM');
-      timers.push(
-        setTimeout(() => {
-          kill('SIGKILL');
-          timers.push(setTimeout(giveUp, DRAIN_MS));
-        }, graceMs),
-      );
+      end();
     }, timeoutMs),
   );
+  const abort = () => {
+    if (timedOut || aborted) return;
+    aborted = true;
+    end();
+  };
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort', abort, { once: true });
   try {
     const [outBytes, errBytes] = await Promise.all([
       collect(proc.stdout, maxBytes, gaveUp),
@@ -154,16 +171,18 @@ export async function runCommand(argv: string[], options: RunOptions): Promise<R
       Promise.race([proc.exited, gaveUp]),
     ]);
     return {
-      code: timedOut ? null : proc.exitCode,
+      code: timedOut || aborted ? null : proc.exitCode,
       signal: proc.signalCode == null ? null : String(proc.signalCode),
       out: outBytes.toString('utf8'),
       err: errBytes.toString('utf8'),
       stdout: outBytes,
       timedOut,
+      ...(aborted ? { aborted } : {}),
       failed: null,
     };
   } finally {
     for (const timer of timers) clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
   }
 }
 

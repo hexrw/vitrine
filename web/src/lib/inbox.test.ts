@@ -3,10 +3,13 @@ import type { InboxNotification, InboxToast } from '@shared/types';
 import {
   appPath,
   filterInbox,
+  foldDay,
   groupByDay,
   inboxCounts,
+  lineIds,
   namedLines,
   parseInboxSearch,
+  senderOfNotice,
   stepTo,
   stripNotices,
   toastKey,
@@ -90,6 +93,40 @@ describe('by day', () => {
       ['Yesterday', ['c', 'd']],
       ['Tuesday 1 December', ['e']],
     ]);
+  });
+});
+
+describe('foldDay: a day’s housekeeping of one kind as one row', () => {
+  const day = {
+    day: '2026-12-10',
+    items: [
+      note('a1', at(10, 12), { kind: 'archived' }),
+      note('n1', at(10, 11)),
+      note('a2', at(10, 10), { kind: 'archived', count: 3 }),
+      note('n2', at(10, 9)),
+      note('p1', at(10, 8), { kind: 'plugin-update' }),
+      note('r1', at(10, 7), { kind: 'resumed', severity: 'warning' }),
+      note('r2', at(10, 6), { kind: 'resumed', severity: 'warning' }),
+    ],
+  };
+  const lines = foldDay(day);
+  const drawn = lines.map((l) => (l.fold === null ? l.item.id : [l.kind, l.count]));
+
+  test('two or more stand where the newest stood, counting what each holds; the rest as they were', () => {
+    expect(drawn).toEqual([['archived', 4], 'n1', 'n2', 'p1', 'r1', 'r2']);
+  });
+
+  test('notes, one of a kind and warnings never fold', () => {
+    expect(foldDay({ day: day.day, items: day.items.filter((n) => n.id !== 'a2') })).toHaveLength(
+      6,
+    );
+    expect(foldDay({ day: day.day, items: [] })).toEqual([]);
+  });
+
+  test('the keys step over a closed fold and into an open one', () => {
+    const fold = 'fold:2026-12-10:archived';
+    expect(lineIds(lines, new Set())).toEqual([fold, 'n1', 'n2', 'p1', 'r1', 'r2']);
+    expect(lineIds(lines, new Set([fold])).slice(0, 4)).toEqual([fold, 'a1', 'a2', 'n1']);
   });
 });
 
@@ -180,5 +217,27 @@ describe('a notice several folded into', () => {
   test('any other notice, and one from an older server, keeps its text as it is', () => {
     expect(namedLines(note('one', 0, { body: 'A\nB' }))).toBeNull();
     expect(namedLines(note('none', 0, { body: 'A', members: [] }))).toBeNull();
+  });
+});
+
+describe('the session that sent a notice', () => {
+  const cart = { id: 's-cart', label: 'Fix the cart' };
+  const about = (id: string): InboxNotification['about'] => ({
+    type: 'session',
+    id,
+    label: id,
+    path: `/s/${id}`,
+  });
+
+  test('about another session: its name and its page', () => {
+    const n = note('sent', 0, { from: 'session', fromSession: cart, about: about('s-docs') });
+    expect(senderOfNotice(n)).toEqual({ label: 'Fix the cart', path: '/s/s-cart' });
+  });
+
+  test('about itself, from Vitrine or from a session that is gone: none', () => {
+    const own = { from: 'session', fromSession: cart, about: about('s-cart') } as const;
+    expect(senderOfNotice(note('own', 0, own))).toBeNull();
+    expect(senderOfNotice(note('app', 0, { from: 'vitrine', fromSession: null }))).toBeNull();
+    expect(senderOfNotice(note('gone', 0, { from: 'session', fromSession: null }))).toBeNull();
   });
 });

@@ -16,8 +16,8 @@
 // web server nor a newer session daemon; one request per session is open at a time, and a run
 // takes its request with an update only one process can win, so nothing is sent twice.
 import { spawn } from 'node:child_process';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { readFileSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   checkHandoff,
   compactionSince,
@@ -45,13 +45,13 @@ import { getHosted, hasTerminal, liveRecordOf, statusOf } from '../core/hosted.t
 import { locateTranscript } from '../core/indexer.ts';
 import { sessionUrl } from '../core/paths.ts';
 import { runCommand } from '../core/run.ts';
+import { selfCommand } from '../core/self-command.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { addItem, getSession } from '../core/store.ts';
 import { call } from '../daemon/client.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
-import { sessionId } from './common.ts';
-import { selfCommand } from './hook.ts';
+import { fileWithin, sessionId } from './common.ts';
 import { statusNow } from './hosted-status.ts';
 
 /** The prompt that follows a compaction when Claude asked to go on. */
@@ -134,38 +134,22 @@ export async function readStdin(): Promise<Uint8Array | null> {
   return size === 0 ? null : Buffer.concat(chunks);
 }
 
-/** True when `path` is `dir` or inside it. */
-const inside = (dir: string, path: string) => {
-  const rel = relative(dir, path);
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-};
-
 /**
  * A handoff file Claude already has: a regular file in the working folder or the handoffs folder
  * (it is copied into the handoffs folder and onto the board, so it is never read from elsewhere).
  */
 function handoffFile(given: string, dir: string): Uint8Array {
-  let path: string;
-  try {
-    path = realpathSync(resolve(given));
-    if (!statSync(path).isFile()) throw new Error('not a file');
-  } catch {
-    return die(`no such file: ${given}`, 1);
-  }
-  const folders = [process.cwd(), dir].map((d) => {
-    try {
-      return realpathSync(d);
-    } catch {
-      return resolve(d);
-    }
-  });
-  if (!folders.some((folder) => inside(folder, path))) {
+  const file = fileWithin(given, [process.cwd(), dir]);
+  if ('wrong' in file) {
     die(
-      `${given}: a handoff file must be in the working folder or the handoffs folder; pass ` +
-        'the handoff as a here-document instead',
+      file.wrong === 'missing'
+        ? `no such file: ${given}`
+        : `${given}: a handoff file must be in the working folder or the handoffs folder; pass ` +
+            'the handoff as a here-document instead',
       1,
     );
   }
+  const { path } = file;
   if (statSync(path).size > HANDOFF_MAX_BYTES) {
     die(
       `the handoff is over ${HANDOFF_MAX_BYTES / 1000} kB: keep facts, paths, ids and next steps`,
@@ -302,7 +286,7 @@ function cancel(input: Input): void {
 }
 
 function status(input: Input): void {
-  const sid = sessionId(input);
+  const sid = sessionId(input, 'compact --status');
   const rows = listRequests(open(), sid, 5);
   if (rows.length === 0) {
     console.log('no compaction asked for in this session');

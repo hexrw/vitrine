@@ -305,6 +305,11 @@ describe('the prompt box', () => {
   test('its states: where it can send, and why not', () => {
     expect(boxState(null, true)).toBe('not-hosted');
     expect(boxState({ state: 'running', status: 'idle' }, false)).toBe('no-daemon');
+    // Asleep here, its Claude session running elsewhere: a message would be refused.
+    const away = { status: null, liveElsewhere: true };
+    expect(boxState({ state: 'sleeping', ...away }, true)).toBe('not-hosted');
+    expect(boxState({ state: 'sleeping', ...away }, false)).toBe('not-hosted');
+    expect(boxState({ state: 'running', status: 'idle', liveElsewhere: true }, true)).toBe('ready');
     expect(boxState({ state: 'asleep', status: null }, true)).toBe('asleep');
     expect(boxState({ state: 'running', status: 'busy' }, true)).toBe('busy');
     expect(boxState({ state: 'running', status: 'waiting' }, true)).toBe('waiting');

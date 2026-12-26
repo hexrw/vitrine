@@ -23,6 +23,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { onlyOnMac } from '@/features/remote/caller';
+import { OnMac } from '@/features/remote/on-mac';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { fileUrl } from '@/lib/files';
@@ -101,6 +103,8 @@ export function TrashPage() {
   const purge = usePurge();
   const [busy, setBusy] = useState<number | null>(null);
   const items = data?.items ?? [];
+  // Deleting for good cannot be undone: a paired device restores, and the Mac deletes.
+  const away = onlyOnMac();
   // When an item leaves the list (restored or deleted), the focus goes to its neighbour's
   // Restore, or to the page's heading when it was the last.
   const [leaving, setLeaving] = useState<{ id: number; next: number | null } | null>(null);
@@ -152,7 +156,12 @@ export function TrashPage() {
             action="Empty the trash"
             onConfirm={() => onPurge(null)}
           >
-            <Button variant="outline" size="sm" disabled={purge.isPending}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={purge.isPending || away !== null}
+              title={away ?? undefined}
+            >
               <Trash2 aria-hidden="true" />
               Empty the trash
             </Button>
@@ -165,9 +174,19 @@ export function TrashPage() {
         {data
           ? `Removed items stay here ${data.retentionDays} days, then they and their files are deleted for good.`
           : 'Removed items stay here for a while before they are deleted for good.'}{' '}
-        <Link to="/settings" className="no-underline hover:underline">
+        <Link
+          to="/settings"
+          search={{ group: 'retention' }}
+          className="no-underline hover:underline"
+        >
           Change how long
         </Link>
+        {away !== null && items.length > 0 && (
+          <>
+            {' '}
+            Deleting for good: <OnMac>{null}</OnMac>
+          </>
+        )}
       </p>
       {!data ? (
         <div
@@ -225,7 +244,13 @@ export function TrashPage() {
                   action="Delete for good"
                   onConfirm={() => onPurge(item)}
                 >
-                  <Button variant="ghost" size="sm" className="text-destructive">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive"
+                    disabled={away !== null}
+                    title={away ?? undefined}
+                  >
                     Delete for good
                   </Button>
                 </Confirm>

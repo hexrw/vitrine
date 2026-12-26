@@ -1,12 +1,25 @@
-import type { SessionCard, TodoDialog, TodoImprovements, TodoItem, TodoView } from '@shared/types';
+import type { SessionCard, TodoImprovements, TodoItem, TodoView } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { BellPlus, CalendarDays, Check, CircleCheck, Lightbulb, ListChecks, X } from 'lucide-react';
+import {
+  BellPlus,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  CircleCheck,
+  Lightbulb,
+  ListChecks,
+  MessageCircleQuestion,
+  MessageSquareReply,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
 import { useCloseOlder } from '@/api/todo';
 import { EmptyLine } from '@/components/empty-state';
+import { FilterMenu } from '@/components/filter-menu';
 import { oneTabStop } from '@/components/one-tab-stop';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { SkipTarget } from '@/components/skip-links';
@@ -24,18 +37,20 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { WaitingAnswers } from '@/features/answers/waiting-answers';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { useWaiting } from '@/features/panel/use-waiting';
 import { Chips } from '@/features/session/insights/parts';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
-import { waitingBySession } from '@/lib/answers';
+import { answersOnTheirWay, waitingBySession } from '@/lib/answers';
 import { ago } from '@/lib/format';
-import { CHECK_STATE, TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
+import { TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
+import { PANEL } from '@/lib/glossary-panel';
 import { REMINDERS } from '@/lib/glossary-reminders';
 import {
   ANSWER,
@@ -43,11 +58,18 @@ import {
   IMPROVE_TODO,
   MARK_DONE,
   OPEN_CHECKS,
+  REOPEN,
+  SHOW_MORE_CLOSED,
   TODO_EMPTY,
+  TODO_FILTER,
   TODO_VIEW,
 } from '@/lib/glossary-todo';
 import { displayTitle } from '@/lib/names';
+import { checkStateWords } from '@/lib/owners-word';
+import { type Ask, asksNow } from '@/lib/panel';
 import {
+  CLOSED_STEP,
+  defaultGroup,
   FILTER_LABEL,
   filterCounts,
   filterTodo,
@@ -57,13 +79,16 @@ import {
   parseFilter,
   parseGroupBy,
   sessionsToCheck,
+  settledText,
+  TODO_GROUPS,
   type TodoGroupBy,
 } from '@/lib/todo';
+import { cn } from '@/lib/utils';
 import { WaitingDialogBox } from '../answers/waiting-dialog';
 import { openRemind } from '../reminders/remind-store';
 import { ReminderList } from '../reminders/reminder-rows';
 import { Source, TodoRow } from './todo-row';
-import { focusNextTodo, useTodoChange, useTodoRun } from './todo-run';
+import { focusNextTodo, type TodoRunner, useTodoChange, useTodoRun } from './todo-run';
 
 const DAY = 86_400_000;
 
@@ -84,85 +109,137 @@ function checkCounts(s: SessionCard): string {
 
 /**
  * Sessions that reported their work done and that the owner has not looked at: each opens its
- * Verified block, where "Looks right" and "Not right" are.
+ * Verified block, where "Looks right" and "Not right" are. One line that opens, so a long list of
+ * them does not push the items below the first screen.
  */
-function WaitingForCheck({ sessions, now }: { sessions: readonly SessionCard[]; now: number }) {
+function WaitingForCheck({
+  sessions,
+  now,
+  startOpen,
+}: {
+  sessions: readonly SessionCard[];
+  now: number;
+  /** Nothing else is listed: the checks are what there is to do. */
+  startOpen: boolean;
+}) {
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? startOpen;
   return (
-    <section aria-label={WAITING_FOR_CHECK} className="grid gap-2">
-      <h2 className="px-1 text-muted-foreground type-section">
-        {WAITING_FOR_CHECK} <span className="font-normal tabular-nums">{sessions.length}</span>
-      </h2>
-      <ul className="card divide-y overflow-hidden">
-        {sessions.map((s) => {
-          const title = displayTitle(s);
-          return (
-            <li
-              key={s.id}
-              data-check-session={s.id}
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5"
-            >
-              <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
-                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
-                  <Badge variant="secondary" className="gap-1">
-                    <CircleCheck aria-hidden="true" className="size-3" />
-                    {s.checks ? CHECK_STATE[s.checks.state] : ''}
-                  </Badge>
-                  <span>{checkCounts(s)}</span>
-                </p>
-                <h3 className="break-words type-card-title leading-6">
-                  <Link
-                    to="/s/$id"
-                    params={{ id: s.id }}
-                    hash="verified"
-                    className="text-foreground no-underline hover:underline"
-                  >
-                    {title.ticket && (
-                      <span className="mr-1.5 text-muted-foreground">{title.ticket}</span>
-                    )}
-                    {title.name}
-                  </Link>
-                </h3>
-                <p className="flex flex-wrap gap-x-3 text-muted-foreground text-xs">
-                  {s.project && <span>{s.project}</span>}
-                  {s.checks && <span>{ago(s.checks.at, now)}</span>}
-                </p>
-              </div>
-              <Button asChild size="sm" variant="secondary" className="sm:ml-auto">
-                <Link to="/s/$id" params={{ id: s.id }} hash="verified">
-                  {OPEN_CHECKS}
-                </Link>
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <Collapsible open={open} onOpenChange={setChosen} asChild>
+      <section aria-label={WAITING_FOR_CHECK} className="card overflow-hidden">
+        <h2 className="text-muted-foreground type-section">
+          <CollapsibleTrigger className="flex min-h-11 w-full items-center gap-2 px-4 text-left outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-5">
+            <CircleCheck aria-hidden="true" className="size-4 shrink-0" />
+            <span>{WAITING_FOR_CHECK}</span>{' '}
+            <span className="font-normal tabular-nums">{sessions.length}</span>
+            <ChevronDown
+              aria-hidden="true"
+              className={cn('ml-auto size-4 shrink-0 transition-transform', open && 'rotate-180')}
+            />
+          </CollapsibleTrigger>
+        </h2>
+        <CollapsibleContent asChild>
+          <ul className="divide-y border-t">
+            {sessions.map((s) => {
+              const title = displayTitle(s);
+              return (
+                <li
+                  key={s.id}
+                  data-check-session={s.id}
+                  className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5"
+                >
+                  <div className="grid min-w-0 flex-[1_1_18rem] gap-1">
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+                      <Badge variant="secondary" className="gap-1">
+                        <CircleCheck aria-hidden="true" className="size-3" />
+                        {s.checks ? checkStateWords(s.checks) : ''}
+                      </Badge>
+                      <span>{checkCounts(s)}</span>
+                    </p>
+                    <h3 className="break-words type-card-title leading-6">
+                      <Link
+                        to="/s/$id"
+                        params={{ id: s.id }}
+                        hash="verified"
+                        className="text-foreground no-underline hover:underline"
+                      >
+                        {title.ticket && (
+                          <span className="mr-1.5 text-muted-foreground">{title.ticket}</span>
+                        )}
+                        {title.name}
+                      </Link>
+                    </h3>
+                    <p className="flex flex-wrap gap-x-3 text-muted-foreground text-xs">
+                      {s.project && <span>{s.project}</span>}
+                      {s.checks && <span>{ago(s.checks.at, now)}</span>}
+                    </p>
+                  </div>
+                  <Button asChild size="sm" variant="secondary" className="sm:ml-auto">
+                    <Link to="/s/$id" params={{ id: s.id }} hash="verified">
+                      {OPEN_CHECKS}
+                    </Link>
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
   );
 }
 
-/** Answers given here that wait for their session's next prompt (or are being sent), per session. */
+/**
+ * Answers given here that wait for their session's next prompt (or are being sent), per session.
+ * One stands as its row; more are one line that opens, so they do not push the items below the
+ * first screen (`answersOnTheirWay`).
+ */
 function AnswersOnTheirWay({ items }: { items: readonly TodoItem[] }) {
-  const groups = waitingBySession(items);
-  if (groups.length === 0) return null;
-  const total = groups.reduce((n, g) => n + g.items.length, 0);
+  const [chosen, setChosen] = useState(false);
+  const { groups, total, folds } = answersOnTheirWay(items);
+  if (total === 0) return null;
+  const rows = groups.map((group) => {
+    const first = group.items[0];
+    if (!first) return null;
+    return (
+      <li key={group.sessionId} className="grid gap-2 px-4 py-3.5 sm:px-5">
+        <p className="text-muted-foreground text-xs">
+          <Source session={first.session} />
+        </p>
+        <WaitingAnswers items={group.items} target={first.session} />
+      </li>
+    );
+  });
+  if (!folds) {
+    return (
+      <section aria-label={ANSWER.waitingShort(total)} className="grid gap-2">
+        <h2 className="text-muted-foreground type-section">{ANSWER.waitingShort(total)}</h2>
+        <ul className="card divide-y overflow-hidden">{rows}</ul>
+      </section>
+    );
+  }
   return (
-    <section aria-label={ANSWER.waitingShort(total)} className="grid gap-2">
-      <h2 className="px-1 text-muted-foreground type-section">{ANSWER.waitingShort(total)}</h2>
-      <ul className="card divide-y overflow-hidden">
-        {groups.map((group) => {
-          const first = group.items[0];
-          if (!first) return null;
-          return (
-            <li key={group.sessionId} className="grid gap-2 px-4 py-3.5 sm:px-5">
-              <p className="text-muted-foreground text-xs">
-                <Source session={first.session} />
-              </p>
-              <WaitingAnswers items={group.items} target={first.session} />
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <Collapsible open={chosen} onOpenChange={setChosen} asChild>
+      <section
+        aria-label={ANSWER.waitingShort(total)}
+        data-answers-fold=""
+        className="card overflow-hidden"
+      >
+        <h2 className="text-muted-foreground type-section">
+          <CollapsibleTrigger className="flex min-h-11 w-full items-center gap-2 px-4 text-left outline-none hover:bg-fill focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-5">
+            <MessageSquareReply aria-hidden="true" className="size-4 shrink-0" />
+            <span>{ANSWER.waitingFold(total)}</span>
+            <ChevronDown
+              aria-hidden="true"
+              className={cn('ml-auto size-4 shrink-0 transition-transform', chosen && 'rotate-180')}
+            />
+          </CollapsibleTrigger>
+        </h2>
+        <CollapsibleContent asChild>
+          <ul className="divide-y border-t">{rows}</ul>
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
   );
 }
 
@@ -176,8 +253,8 @@ function AnswersLeftBehind({ items }: { items: readonly TodoItem[] }) {
   const total = groups.reduce((n, g) => n + g.items.length, 0);
   return (
     <section aria-label={ANSWER.left(total)} data-answers-left="" className="grid gap-2">
-      <h2 className="px-1 text-muted-foreground type-section">{ANSWER.left(total)}</h2>
-      <p className="px-1 text-muted-foreground text-xs">{ANSWER.leftNote}</p>
+      <h2 className="text-muted-foreground type-section">{ANSWER.left(total)}</h2>
+      <p className="text-muted-foreground text-xs">{ANSWER.leftNote}</p>
       <ul className="card divide-y overflow-hidden">
         {groups.map((group) => {
           const first = group.items[0];
@@ -203,16 +280,16 @@ function AnswersLeftBehind({ items }: { items: readonly TodoItem[] }) {
 /**
  * Claude Code's own dialogs that sessions wait on now: a question dialog with its answer box
  * (answered in the session's terminal after a check of its screen), a permission prompt or
- * anything else with a way to the session.
+ * anything else with a way to the session. The needs-you panel shows the same ones, one at a time.
  */
-function NativeDialogs({ dialogs }: { dialogs: readonly TodoDialog[] }) {
+function NativeDialogs({ asks }: { asks: readonly Ask[] }) {
   return (
     <section aria-label={ANSWER.dialogs} className="grid gap-2">
-      <h2 className="px-1 text-muted-foreground type-section">
-        {ANSWER.dialogs} <span className="font-normal tabular-nums">{dialogs.length}</span>
+      <h2 className="text-muted-foreground type-section">
+        {ANSWER.dialogs} <span className="font-normal tabular-nums">{asks.length}</span>
       </h2>
       <ul className="card divide-y overflow-hidden">
-        {dialogs.map((d) => (
+        {asks.map(({ dialog: d }) => (
           <li
             key={d.session.id}
             data-native-dialog={d.session.id}
@@ -243,7 +320,7 @@ function ImprovementsWaiting({
 }) {
   return (
     <section aria-label={IMPROVE_TODO.section} className="grid gap-2">
-      <h2 className="px-1 text-muted-foreground type-section">
+      <h2 className="text-muted-foreground type-section">
         {IMPROVE_TODO.section} <span className="font-normal tabular-nums">{entries.length}</span>
       </h2>
       <ul className="card divide-y overflow-hidden">
@@ -340,16 +417,83 @@ function CloseOlder({ items, now }: { items: readonly TodoItem[]; now: number })
   );
 }
 
+/**
+ * A closed item: one line, its title and how it was settled, with Reopen at a desk (in its menu on
+ * a phone); the line opens the whole item under it.
+ */
+function ClosedTodo({
+  item,
+  now,
+  named,
+  run,
+  busy,
+}: {
+  item: TodoItem;
+  now: number;
+  named: boolean;
+  run: TodoRunner;
+  busy: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const { text, closedAt } = item.record;
+  const settled = settledText(item.record);
+  return (
+    <TodoRow
+      item={item}
+      view="closed"
+      now={now}
+      named={named}
+      run={run}
+      busy={busy}
+      open={open}
+      line={
+        <>
+          <button
+            type="button"
+            aria-expanded={open}
+            data-todo-closed=""
+            onClick={() => setOpen(!open)}
+            className="flex min-h-8 min-w-0 flex-1 items-center gap-3 rounded-lg text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring phone:min-h-11 phone:flex-col phone:items-start phone:justify-center phone:gap-0"
+          >
+            <span className="line-clamp-1 min-w-0 max-w-full flex-1 break-words phone:flex-none">
+              {text}
+            </span>
+            {settled && closedAt !== null && (
+              <span className="line-clamp-1 max-w-full shrink-0 text-muted-foreground text-xs">
+                {settled.label} {ago(closedAt, now)}
+              </span>
+            )}
+          </button>
+          {!open && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              className="phone:hidden"
+              onClick={() => run(item, 'reopen')}
+            >
+              <RotateCcw aria-hidden="true" />
+              {REOPEN}
+            </Button>
+          )}
+        </>
+      }
+    />
+  );
+}
+
 /** The items are one Tab stop: ↑ ↓ move between them, Tab walks the one in focus, then out. */
 const TODO_KEYS = oneTabStop({
-  items: '[data-todo]',
-  keepTab: '[data-todo]',
+  // A session's heading, a link to it, is on the arrows' way; Tab enters the list at an item.
+  items: '[data-todo], [data-todo-session]',
+  current: '[data-todo]',
+  keepTab: '[data-todo], [data-todo-session]',
 });
 
 /**
  * What every session needs the owner to do outside the chat (post a comment, send a message,
- * do something by hand), and the questions they asked: newest change first, grouped by project
- * or ticket, filtered by kind. Each item's draft copies in one click; marking it done here is
+ * do something by hand), and the questions they asked: newest change first, under the session that
+ * asks (or in one list, or by project or ticket), filtered by kind. Each item's draft copies in one click; marking it done here is
  * the owner's doing, and its session is told. The closed view holds what was done, dropped or
  * expired until it goes for good.
  */
@@ -360,7 +504,7 @@ export function TodoPage() {
   const navigate = useNavigate({ from: '/todo' });
   const view: TodoView = search.view ?? 'open';
   const filter = parseFilter(search.kind);
-  const groupBy = parseGroupBy(search.group);
+  const groupBy = parseGroupBy(search.group, view);
   const { data } = useQuery(todoQuery(view));
   const expiryDays = useQuery(settingsQuery).data?.settings.todoExpiryDays ?? data?.expiryDays;
   // Sessions reported done that wait for the owner's look, newest first, from the board's cards.
@@ -369,11 +513,18 @@ export function TodoPage() {
       ...boardQuery,
       select: (board) => sessionsToCheck(board.sessions),
     }).data ?? [];
+  // What the needs-you panel counts too (lib/panel.ts).
+  const waiting = useWaiting(view === 'open');
+  const asks = view === 'open' && data ? asksNow(waiting.from) : [];
   const showChecks = view === 'open' && filter === 'all' && toCheck.length > 0;
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 
   const all = data?.items ?? [];
-  const items = filterTodo(all, filter);
+  // The closed list comes twenty lines at a time.
+  const [limit, setLimit] = useState(CLOSED_STEP);
+  const kept = filterTodo(all, filter);
+  const items = view === 'closed' ? kept.slice(0, limit) : kept;
+  const left = kept.length - items.length;
   const groups = groupTodo(items, groupBy);
   const chosen = keepSelected(selected, items);
   // A selection drops what left the list (closed here or by a session) and resets with the view.
@@ -385,10 +536,11 @@ export function TodoPage() {
     void navigate({
       search: (prev) => {
         const next = { ...prev, ...patch };
+        const to: TodoView = next.view === 'closed' ? 'closed' : 'open';
         return {
-          view: next.view === 'closed' ? 'closed' : undefined,
+          view: to === 'closed' ? to : undefined,
           kind: next.kind === 'all' ? undefined : next.kind,
-          group: next.group === 'none' ? undefined : next.group,
+          group: next.group === defaultGroup(to) ? undefined : next.group,
         };
       },
       replace: true,
@@ -413,6 +565,16 @@ export function TodoPage() {
       return next;
     });
   const allChosen = items.length > 0 && chosen.length === items.length;
+  const expires = (
+    <>
+      {expiryDays
+        ? `An open item nobody changes for ${expiryDays} days expires.`
+        : 'An open item nobody changes for a while expires.'}{' '}
+      <Link to="/settings" search={{ group: 'retention' }} className="no-underline hover:underline">
+        Change how long
+      </Link>
+    </>
+  );
 
   return (
     <PageFrame
@@ -421,6 +583,14 @@ export function TodoPage() {
       actions={
         // On a phone the two show their icons only, so the header fits 390 px beside Close older.
         <div className="flex items-center gap-1.5">
+          {view === 'open' && (
+            <Button size="sm" variant="outline" className="phone:hidden" asChild>
+              <Link to="/panel">
+                <MessageCircleQuestion aria-hidden="true" className="sm:hidden" />
+                <span className="max-sm:sr-only">{PANEL.from}</span>
+              </Link>
+            </Button>
+          )}
           <Button size="sm" variant="outline" asChild>
             <Link to="/calendar">
               <CalendarDays aria-hidden="true" className="sm:hidden" />
@@ -438,55 +608,58 @@ export function TodoPage() {
       <PageTitle>{TODO_PAGE}</PageTitle>
       <p className="mt-1 max-w-[70ch] text-muted-foreground">
         What sessions need you to do outside the chat, and the questions they asked.{' '}
-        {expiryDays
-          ? `An open item nobody changes for ${expiryDays} days expires.`
-          : 'An open item nobody changes for a while expires.'}{' '}
-        <Link to="/settings" className="no-underline hover:underline">
-          Change how long
-        </Link>
+        <span className="max-sm:hidden">{expires}</span>
       </p>
 
-      <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
-        <Tabs
-          value={view}
-          onValueChange={(next) => set({ view: next === 'closed' ? 'closed' : 'open' })}
-        >
-          <TabsList aria-label="Open or closed">
-            <TabsTrigger value="open">{TODO_VIEW.open}</TabsTrigger>
-            <TabsTrigger value="closed">{TODO_VIEW.closed}</TabsTrigger>
-          </TabsList>
-        </Tabs>
+      {/* One row: open or closed, and the rest behind Filters, so the items come first. */}
+      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
         <Chips
-          label="Group"
-          value={groupBy}
-          options={(['none', 'project', 'ticket'] as const).map((g) => ({
-            value: g,
-            label: GROUP_BY_LABEL[g],
-          }))}
-          onChange={(group) => set({ group })}
+          label={TODO_FILTER.view}
+          value={view}
+          options={(['open', 'closed'] as const).map((v) => ({ value: v, label: TODO_VIEW[v] }))}
+          onChange={(next) => set({ view: next })}
+        />
+        <FilterMenu
+          groups={[
+            {
+              label: TODO_FILTER.kind,
+              value: filter,
+              none: 'all',
+              options: filterCounts(all).map((f) => ({
+                value: f.filter,
+                label: FILTER_LABEL[f.filter],
+                count: f.count,
+              })),
+              onChange: (kind) => set({ kind }),
+            },
+            {
+              label: TODO_FILTER.group,
+              value: groupBy,
+              none: defaultGroup(view),
+              options: TODO_GROUPS.map((g) => ({
+                value: g,
+                label: GROUP_BY_LABEL[g],
+              })),
+              onChange: (group) => set({ group: parseGroupBy(group, view) }),
+            },
+          ]}
         />
       </div>
-      {all.length > 0 && (
-        <Chips
-          label="Kind"
-          value={filter}
-          options={filterCounts(all).map((f) => ({
-            value: f.filter,
-            label: (
-              <>
-                {FILTER_LABEL[f.filter]}{' '}
-                <span className="text-muted-foreground tabular-nums">{f.count}</span>
-              </>
-            ),
-          }))}
-          onChange={(kind) => set({ kind })}
-          className="mt-3"
-        />
+
+      {/* First: each of these sessions stands still until its dialog is answered. */}
+      {asks.length > 0 && (
+        <div className="mt-4">
+          <NativeDialogs asks={asks} />
+        </div>
       )}
 
       {showChecks && (
         <div className="mt-4">
-          <WaitingForCheck sessions={toCheck} now={now} />
+          <WaitingForCheck
+            sessions={toCheck}
+            now={now}
+            startOpen={data !== undefined && items.length === 0}
+          />
         </div>
       )}
 
@@ -512,12 +685,6 @@ export function TodoPage() {
       {view === 'open' && (data?.improvements?.length ?? 0) > 0 && (
         <div className="mt-4">
           <ImprovementsWaiting entries={data?.improvements ?? []} now={now} />
-        </div>
-      )}
-
-      {view === 'open' && (data?.dialogs?.length ?? 0) > 0 && (
-        <div className="mt-4">
-          <NativeDialogs dialogs={data?.dialogs ?? []} />
         </div>
       )}
 
@@ -601,34 +768,79 @@ export function TodoPage() {
           {TODO_EMPTY[view]}
         </EmptyLine>
       ) : (
-        <div className="mt-3 grid gap-6" data-page-list="" {...TODO_KEYS}>
+        <div
+          className="mt-3 grid gap-6 phone:gap-3"
+          data-page-list="[data-todo] :is(button, a[href])"
+          {...TODO_KEYS}
+        >
           <SkipTarget />
           {groups.map((group) => (
-            <section key={group.key} aria-label={group.label ?? TODO_PAGE} className="grid gap-2">
-              {group.label && (
-                <h2 className="px-1 text-muted-foreground type-section">
-                  {group.label}{' '}
-                  <span className="font-normal tabular-nums">{group.items.length}</span>
+            <section
+              key={group.key}
+              aria-label={group.label ?? TODO_PAGE}
+              className="grid gap-2 phone:gap-0.5"
+            >
+              {group.session ? (
+                // On a phone one 24 px line, so the first item stands higher. Its link stays 44 px
+                // tall for a finger: it reaches past the line, into the gaps around it, above the
+                // card's edge (z-1).
+                <h2
+                  data-todo-session={group.session.id}
+                  className="flex min-w-0 items-center gap-2 type-section phone:relative phone:z-1 phone:h-6"
+                >
+                  <Source session={group.session} inMenu />
+                  {group.items.length > 1 && (
+                    <span className="font-normal text-muted-foreground tabular-nums">
+                      {group.items.length}
+                    </span>
+                  )}
                 </h2>
+              ) : (
+                group.label && (
+                  <h2 className="text-muted-foreground type-section">
+                    {group.label}{' '}
+                    <span className="font-normal tabular-nums">{group.items.length}</span>
+                  </h2>
+                )
               )}
               <ul className="card divide-y overflow-hidden">
-                {group.items.map((item) => (
-                  <TodoRow
-                    key={item.record.id}
-                    item={item}
-                    view={view}
-                    now={now}
-                    selected={selected.has(item.record.id)}
-                    onSelect={(on) => toggle(item.record.id, on)}
-                    run={run}
-                    busy={busy === item.record.id}
-                  />
-                ))}
+                {group.items.map((item) =>
+                  view === 'closed' ? (
+                    <ClosedTodo
+                      key={item.record.id}
+                      item={item}
+                      now={now}
+                      named={!group.session}
+                      run={run}
+                      busy={busy === item.record.id}
+                    />
+                  ) : (
+                    <TodoRow
+                      key={item.record.id}
+                      item={item}
+                      view={view}
+                      now={now}
+                      named={!group.session}
+                      selected={selected.has(item.record.id)}
+                      onSelect={(on) => toggle(item.record.id, on)}
+                      run={run}
+                      busy={busy === item.record.id}
+                    />
+                  ),
+                )}
               </ul>
             </section>
           ))}
         </div>
       )}
+      {/* After the list, not in it: the list is one Tab stop. */}
+      {left > 0 && (
+        <Button variant="outline" className="mt-3" onClick={() => setLimit(limit + CLOSED_STEP)}>
+          {SHOW_MORE_CLOSED(Math.min(left, CLOSED_STEP))}
+        </Button>
+      )}
+      {/* At a phone's width it stands here, so that the first item is in the first screen. */}
+      <p className="mt-4 text-muted-foreground sm:hidden">{expires}</p>
     </PageFrame>
   );
 }

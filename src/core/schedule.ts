@@ -25,13 +25,15 @@ export type ScheduleState = 'active' | 'queued' | 'held' | 'done' | 'cancelled';
 
 /**
  * How a session asked to be woken. An open set: a stored value this build does not know is read
- * as same, and a later one (a branch of the session) needs no migration.
+ * as same, and a later one needs no migration.
  *   same       the same conversation, as it is
  *   compacted  compacted once the turn that asked ends, the note kept in its handoff
  *   fresh      a new session in the same folder, given the note, the handoff and the card
+ *   branch     a branch of the session, copied at the time and given the note; the session itself is
+ *              neither woken nor changed. Only ever asked for, never the context rule's choice.
  */
-export type WakeAs = 'same' | 'compacted' | 'fresh';
-export const WAKE_AS: readonly WakeAs[] = ['same', 'compacted', 'fresh'];
+export type WakeAs = 'same' | 'compacted' | 'fresh' | 'branch';
+export const WAKE_AS: readonly WakeAs[] = ['same', 'compacted', 'fresh', 'branch'];
 export const isWakeAs = (value: unknown): value is WakeAs =>
   typeof value === 'string' && (WAKE_AS as readonly string[]).includes(value);
 
@@ -164,11 +166,13 @@ export function newWakeRefusal(
   input: {
     now: number;
     at: number;
-    /** This session's wake-ups pending now. */
+    /** This session's wake-ups pending now, with those of its family (pendingInFamily). */
     pending: number;
     /** Wake-ups set today: by this session, by all. */
     sessionToday: number;
     allToday: number;
+    /** `pending` and `sessionToday` hold those of the sessions its wake-ups in a branch joined to it. */
+    shared?: boolean;
     /** The chain number the new one would have. */
     chain: number;
   },
@@ -193,16 +197,18 @@ export function newWakeRefusal(
       why: `the furthest a wake-up may be is ${plural(Math.round(limits.maxMs / DAY), 'day')} ahead`,
     };
   }
+  // The branches its wake-ups made count as the session itself.
+  const joined = input.shared ? ' and those joined to it by a wake-up in a branch' : '';
   if (input.pending >= limits.pendingPerSession) {
     return {
       setting: 'wakePendingPerSession',
-      why: `this session has ${plural(input.pending, 'wake-up')} pending, the most a session may have: cancel one first`,
+      why: `this session${joined} ${joined ? 'have' : 'has'} ${plural(input.pending, 'wake-up')} pending, the most a session may have: ${joined ? 'cancel one of yours, or wait until one has come' : 'cancel one first'}`,
     };
   }
   if (input.sessionToday >= limits.perSessionDay) {
     return {
       setting: 'wakePerSessionDay',
-      why: `this session set ${plural(input.sessionToday, 'wake-up')} today, the most a session may`,
+      why: `this session${joined} set ${plural(input.sessionToday, 'wake-up')} today, the most a session may`,
     };
   }
   if (input.allToday >= limits.perDay) {
@@ -424,9 +430,14 @@ const clock = (ms: number) => {
  */
 export function wakeMarker(
   entry: { id: string; createdAt: number; dueAt: number },
-  fresh = false,
+  as: WakeAs = 'same',
 ): string {
-  const who = fresh ? 'asked by the session this one continues' : 'asked by this session';
+  const who =
+    as === 'fresh'
+      ? 'asked by the session this one continues'
+      : as === 'branch'
+        ? 'asked by the session this one was branched from'
+        : 'asked by this session';
   return `[Vitrine wake-up ${entry.id} · ${who} at ${clock(entry.createdAt)} · due ${clock(entry.dueAt)}]`;
 }
 

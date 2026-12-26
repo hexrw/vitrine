@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { usePatchSettings } from '@/api/mutations';
 import { settingsQuery } from '@/api/queries';
 import { setOwnMode, useOnPhone, useOwnMode } from '@/features/mode/mode-store';
 import { isPairedDevice } from '@/features/remote/caller';
@@ -11,6 +10,7 @@ import {
   type OwnMode,
   ownChoice,
 } from '@/lib/modes';
+import { useSaveSetting } from './use-save-setting';
 
 export interface ModeState {
   /** What the table (lib/modes.ts) is read with here. */
@@ -20,7 +20,7 @@ export interface ModeState {
   setting: boolean | undefined;
   /** This browser's own choice. */
   own: OwnMode;
-  /** The device is a phone: always simple, and the switch cannot change it. */
+  /** The device always shows the simple view (a phone): the switch cannot change it. */
   phone: boolean;
   /** The quick switch: Advanced mode on or off in this browser (lib/modes.ts ownChoice). */
   turn: (on: boolean) => void;
@@ -39,17 +39,18 @@ export function useMode(): ModeState {
   const settings = useQuery(settingsQuery).data?.settings;
   const own = useOwnMode();
   const phone = useOnPhone();
-  const patch = usePatchSettings();
+  const saveSetting = useSaveSetting();
   const setting = settings?.advancedMode;
-  const mode = modeOf({ setting, own, phone });
+  const paired = isPairedDevice();
+  const mode = modeOf({ setting, own, phone, paired });
   return {
-    ctx: modeContext(mode, settings?.vault === true, isPairedDevice()),
+    ctx: modeContext(mode, settings?.vault === true, paired, phone),
     mode,
     setting,
     own,
     phone,
-    turn: (on) => setOwnMode(ownChoice(setting, on)),
-    turnInstall: (on) => patch.mutate({ advancedMode: on }),
+    turn: (on) => setOwnMode(ownChoice(setting, on, paired)),
+    turnInstall: (on) => saveSetting({ advancedMode: on }),
     keepHere: setOwnMode,
   };
 }

@@ -1,12 +1,15 @@
 // The Inbox against the e2e server: the seed's heavy-use notification, then notifications sent
 // through its API (from this machine, as a script in a session would), the sidebar's count after each action, a row opened (read), one
-// dismissed, every read one dismissed, a kind muted, the keyboard alone down to an empty Inbox; a
+// dismissed, every read one dismissed, all marked read under a filter and by its key, a kind muted, the keyboard alone down to an empty Inbox; a
 // new warning raised while a page is open shows once as a toast, on its session's card and as the
 // strip on its page, and an info never toasts; 390 px. It leaves the Inbox empty and every
 // setting at its default.
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
 import type { InboxResponse, InboxSend } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const send = async (request: APIRequestContext, body: InboxSend) => {
   const res = await request.post('/api/inbox', { data: body });
@@ -77,6 +80,21 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
     row(page, 'CI is red on main').getByRole('link', { name: `SHOP-42 ${SESSIONS.cart.name}` }),
   ).toBeVisible();
 
+  // A day's title starts on the page title's edge; kind and severity are behind Filters.
+  const edges = [
+    await page.getByRole('heading', { level: 1 }).boundingBox(),
+    await page.getByRole('heading', { level: 2 }).first().boundingBox(),
+  ].map((box) => box?.x ?? -1);
+  expect(Math.abs((edges[0] ?? 0) - (edges[1] ?? 99))).toBeLessThan(1);
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Warnings', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Filters, 1 on' })).toBeVisible();
+  await expect(page).toHaveURL(/severity=warning/);
+  await expect(row(page, 'Deployed the shop to staging')).toHaveCount(0);
+  await page.goto('/inbox');
+  await expect(row(page, 'Deployed the shop to staging')).toHaveCount(1);
+
   // Opened, it shows its text and is read.
   await row(page, 'CI is red on main').locator('[data-inbox-row]').click();
   await expect(row(page, 'CI is red on main')).toContainText('The cart test fails.');
@@ -126,6 +144,47 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
   expect(errors).toEqual([]);
 });
 
+test('Mark all read takes what the filters list, with Undo; its key is a letter in a field', async ({
+  page,
+  request,
+}) => {
+  await empty(request);
+  await send(request, { title: 'The lint job failed', kind: 'problem', severity: 'warning' });
+  await send(request, { title: 'Shipped the search', kind: 'done' });
+  await send(request, { title: 'Shipped the cart', kind: 'done', key: 'cart' });
+
+  // Under a filter: the warning alone; the two not listed stay unread.
+  await page.goto('/inbox?severity=warning');
+  const all = page.getByRole('button', { name: 'Mark all read', exact: true });
+  await expect(row(page, 'The lint job failed')).toBeVisible();
+  await expect(badge(page)).toHaveText('Unread in Inbox: 3');
+  await all.click();
+  await expect(page.getByText('Marked 1 notification read')).toBeVisible();
+  await expect(badge(page)).toHaveText('Unread in Inbox: 2');
+  // Nothing unread is listed: no button. It stays listed, read, and Undo makes it unread again.
+  await expect(all).toHaveCount(0);
+  await expect(row(page, 'The lint job failed')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(badge(page)).toHaveText('Unread in Inbox: 3');
+
+  // A letter typed in a field marks nothing; pressed on the page, every notice listed.
+  await page.goto('/inbox');
+  await expect(all).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+k');
+  const field = page.getByRole('dialog').getByRole('combobox');
+  await expect(field).toBeFocused();
+  await page.keyboard.press('a');
+  await expect(field).toHaveValue('a');
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveCount(0);
+  await expect(badge(page)).toHaveText('Unread in Inbox: 3');
+  await page.keyboard.press('a');
+  await expect(page.getByText('Marked 3 notifications read')).toBeVisible();
+  await expect(badge(page)).toHaveCount(0);
+  await expect(page.locator('li[data-notification]')).toHaveCount(3);
+  await empty(request);
+});
+
 test('a new warning: once as a toast, on its session’s card and page; info never toasts; 390 px', async ({
   page,
   request,
@@ -156,6 +215,16 @@ test('a new warning: once as a toast, on its session’s card and page; info nev
   // Once: the page that opened later does not toast it again.
   await page.waitForTimeout(1500);
   await expect(toast).toHaveCount(0);
+  // Refused, it comes back and the page says so.
+  await page.route('**/api/inbox/dismiss', (route) =>
+    route.fulfill({ status: 403, json: { error: 'not from here' } }),
+  );
+  await strip.getByRole('button', { name: 'Dismiss: The staging disk is almost full' }).click();
+  await expect(
+    page.locator('[data-sonner-toast]', { hasText: 'Could not change it' }),
+  ).toBeVisible();
+  await expect(strip).toContainText('The staging disk is almost full');
+  await page.unroute('**/api/inbox/dismiss');
   await strip.getByRole('button', { name: 'Dismiss: The staging disk is almost full' }).click();
   await expect(strip).toHaveCount(0);
   await expect(badge(page)).toHaveText('Unread in Inbox: 1');
@@ -210,4 +279,113 @@ test('several folded into one: opened, each it names is a link to its own page',
   await expect(one).toContainText('and 8 more');
   await named.getByRole('link', { name: 'Held: the cart' }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.cart.id}$`));
+});
+
+test('a day’s housekeeping of one kind is one row with a count; opened, every notice in it', async ({
+  page,
+}) => {
+  // Vitrine's own notices come from its sweeps: the page's answer is the test's own.
+  const now = Date.now();
+  const notice = (
+    id: string,
+    fields: Partial<InboxResponse['notifications'][number]>,
+  ): InboxResponse['notifications'][number] => ({
+    id,
+    kind: 'archived',
+    title: id,
+    body: null,
+    severity: 'info',
+    about: null,
+    sessionId: null,
+    from: 'vitrine',
+    fromSession: null,
+    count: 1,
+    createdAt: now,
+    latestAt: now,
+    readAt: now,
+    ...fields,
+  });
+  await page.route('**/api/inbox', (route) =>
+    route.fulfill({
+      json: {
+        notifications: [
+          notice('Archived the cart', { about: null }),
+          notice('Archived two others', { count: 2, latestAt: now - 1 }),
+          notice('Nightly backup', { kind: 'done', latestAt: now - 2 }),
+        ],
+        unread: 0,
+        now,
+      } satisfies InboxResponse,
+    }),
+  );
+  await page.goto('/inbox');
+  const main = page.getByRole('main');
+  const fold = main.getByRole('button', { name: /^Archived: 3 times/ });
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(main.locator('li[data-notification]')).toHaveCount(1);
+  await fold.click();
+  await expect(main.locator('li[data-notification]')).toHaveCount(3);
+  await expect(row(page, 'Archived two others')).toBeVisible();
+  // The arrows go from the row into what it holds.
+  await page.keyboard.press('ArrowDown');
+  await expect(row(page, 'Archived the cart').locator('[data-inbox-row]')).toBeFocused();
+  // That kind alone, chosen in Filters: none folded.
+  await page.goto('/inbox?kind=archived');
+  await expect(main.locator('li[data-notification]')).toHaveCount(2);
+  await expect(main.locator('[data-inbox-fold]')).toHaveCount(0);
+});
+
+test('one session typed into another: one notice with a count and the way to both', async ({
+  page,
+}) => {
+  // The real path is chat.e2e.ts's; here the notice as the page draws it.
+  const now = Date.now();
+  const typed: InboxResponse['notifications'][number] = {
+    id: 'typed-into',
+    kind: 'session-sent',
+    title: '“Fix the checkout” typed into “Fix the cart”',
+    body: 'By a command. The latest: a prompt.',
+    severity: 'notice',
+    about: {
+      type: 'session',
+      id: SESSIONS.cart.id,
+      label: 'Fix the cart',
+      path: `/s/${SESSIONS.cart.id}`,
+    },
+    sessionId: SESSIONS.cart.id,
+    from: 'session',
+    fromSession: { id: SESSIONS.checkout.id, label: 'Fix the checkout' },
+    count: 10,
+    createdAt: now,
+    latestAt: now,
+    readAt: now,
+  };
+  // One that archived it is a notice of its own.
+  const archived: InboxResponse['notifications'][number] = {
+    ...typed,
+    id: 'archived-by',
+    title: '“Fix the checkout” archived “Fix the cart”',
+    body: 'By a command. Nothing is deleted: Bring back returns it to the list.',
+    count: 1,
+  };
+  await page.route('**/api/inbox', (route) =>
+    route.fulfill({
+      json: { notifications: [typed, archived], unread: 0, now } satisfies InboxResponse,
+    }),
+  );
+  await page.goto('/inbox?kind=session-sent');
+  await expect(row(page, '” archived “')).toContainText('Session to session');
+  const one = row(page, 'typed into');
+  await expect(one).toContainText('×10');
+  await expect(one).toContainText('Session to session');
+  await expect(one.getByRole('link', { name: 'Fix the cart' })).toHaveAttribute(
+    'href',
+    `/s/${SESSIONS.cart.id}`,
+  );
+  await one
+    .getByRole('button', { name: /typed into/ })
+    .first()
+    .click();
+  await one.getByRole('link', { name: 'Sent by Fix the checkout' }).click();
+  await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.checkout.id}$`));
 });

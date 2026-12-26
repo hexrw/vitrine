@@ -14,6 +14,9 @@ import type {
   HostedSessionResponse,
   ProjectsResponse,
 } from '../../src/shared/types.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const MIN = 60_000;
 const encode = (cwd: string) => cwd.replace(/[^A-Za-z0-9-]/g, '-');
@@ -135,33 +138,32 @@ test("each session's cache: its mark and words, the order soonest to expire, the
     await page.clock.install({ time: now });
     await page.goto(`/sessions/${alive.id}`);
 
-    // Each row's mark, once the transcripts have been read: alive, running out with its minutes,
-    // expired and quiet, or nothing at all; the words on hover and for screen readers.
-    await expect(mark(page, 'Coupon totals')).toHaveAttribute('data-cache-mark', 'alive', {
+    // At rest a row shows its cache only once it runs out, with the minutes left; the others say
+    // theirs in the row's description (and its tooltip).
+    const link = (title: string) =>
+      page
+        .getByRole('navigation', { name: 'Sessions running in Vitrine' })
+        .locator('[data-session-link]', { hasText: title });
+    await expect(mark(page, 'Cart rounding')).toHaveAttribute('data-cache-mark', 'ending', {
       timeout: 30_000,
     });
-    await expect(mark(page, 'Tax report')).toHaveAttribute('data-cache-mark', 'expired', {
-      timeout: 30_000,
-    });
-    await expect(mark(page, 'Coupon totals')).toHaveAttribute(
-      'title',
-      /^Cache alive for 5\d min · 412 k tokens cached$/,
-    );
-    await expect(mark(page, 'Coupon totals')).toContainText(/Cache alive for 5\d min/);
-    await expect(mark(page, 'Cart rounding')).toHaveAttribute('data-cache-mark', 'ending');
     await expect(mark(page, 'Cart rounding')).toHaveAttribute(
       'title',
-      /^Cache running out: [56] min left · 412 k tokens cached$/,
+      /^Cache running out: [56] min left · 412 k tokens cached\nClaude reads a conversation cheaply/,
     );
     await expect(mark(page, 'Cart rounding').locator('span[aria-hidden="true"]')).toHaveText(
       /^[56]m$/,
     );
-    await expect(mark(page, 'Search ranking')).toHaveAttribute('data-cache-mark', 'alive');
-    await expect(mark(page, 'Tax report')).toHaveAttribute(
-      'title',
-      /^Cache expired 2 h ago · next prompt re-reads 412 k tokens$/,
+    await expect(link('Coupon totals')).toHaveAccessibleDescription(
+      /Cache alive for 5\d min · 412 k tokens cached/,
     );
-    await expect(mark(page, 'Fresh start')).toHaveCount(0);
+    await expect(link('Tax report')).toHaveAccessibleDescription(
+      /Cache expired 2 h ago · next prompt re-reads 412 k tokens/,
+      { timeout: 30_000 },
+    );
+    for (const title of ['Coupon totals', 'Search ranking', 'Tax report', 'Fresh start']) {
+      await expect(mark(page, title)).toHaveCount(0);
+    }
 
     // The terminal's bar: the minutes left, and the words in a tooltip that focus opens.
     const bar = page.locator('[data-terminal-bar] [data-cache-mark]');
@@ -186,6 +188,13 @@ test("each session's cache: its mark and words, the order soonest to expire, the
     await expect
       .poll(order)
       .toEqual(['Cart rounding', 'Search ranking', 'Coupon totals', 'Tax report', 'Fresh start']);
+
+    // Ordered by it, every row shows its cache: alive, running out, expired and quiet, or nothing.
+    await expect(mark(page, 'Coupon totals')).toHaveAttribute('data-cache-mark', 'alive');
+    await expect(mark(page, 'Search ranking')).toHaveAttribute('data-cache-mark', 'alive');
+    await expect(mark(page, 'Tax report')).toHaveAttribute('data-cache-mark', 'expired');
+    await expect(mark(page, 'Tax report')).toContainText(/Cache expired 2 h ago/);
+    await expect(mark(page, 'Fresh start')).toHaveCount(0);
 
     // Two minutes on, the next one is in its last ten minutes too: the mark turns by itself.
     await page.clock.fastForward('02:00');

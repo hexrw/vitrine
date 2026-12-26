@@ -7,11 +7,15 @@
 // session open, its bar is the page's one header row (docs/web.md, "The header").
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
+import { choosePage, column } from './column.ts';
+import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
 const LIST = 'Sessions running in Vitrine';
-const column = (page: Page) => page.getByRole('navigation', { name: 'Vitrine', exact: true });
 const list = (page: Page) => page.getByRole('navigation', { name: LIST });
 const row = (page: Page, title: string) =>
   list(page).locator('[data-session-link]', { hasText: title });
@@ -98,38 +102,134 @@ test('the board, To do and Settings show the icons and the list in one column; a
   }
 });
 
-/**
- * Clicks a page's link in the column: in its row, or in the More menu that takes the pages its
- * row has no room for (at 1440 px, Projects and Usage). Resolves to what marks the page as the one
- * shown: its icon in the row, or the More button that holds it.
- */
-async function choosePage(page: Page, name: string): Promise<Locator> {
-  // The row is drawn once Search, which always stays in it, shows.
-  await expect(
-    column(page).getByRole('link', { name: 'Search everything', exact: true }),
-  ).toBeVisible();
-  const inRow = column(page).getByRole('link', { name, exact: true });
-  if ((await inRow.count()) > 0) {
-    await inRow.click();
-    return inRow;
-  }
-  const mores = column(page).getByRole('button', { name: 'More pages', exact: true });
-  for (let i = 0; i < (await mores.count()); i++) {
-    const more = mores.nth(i);
-    await more.click();
-    const link = page
-      .getByRole('list', { name: 'More pages' })
-      .getByRole('link', { name: new RegExp(`^${name}`) });
-    await expect(page.getByRole('list', { name: 'More pages' })).toBeVisible();
-    if ((await link.count()) > 0) {
-      await link.click();
-      return more;
+test('a slow first load asks each of the column’s answers once; a session’s change leaves the settings', async ({
+  page,
+}) => {
+  // A stream that says only what the test says, so nothing else asks again.
+  await page.addInitScript(() => {
+    const streams = new Set<EventTarget>();
+    class Quiet extends EventTarget {
+      constructor() {
+        super();
+        streams.add(this);
+        const source = Object.assign(this, {
+          onopen: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+        });
+        setTimeout(() => source.onopen?.(), 0);
+      }
+      close() {
+        streams.delete(this);
+      }
     }
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('list', { name: 'More pages' })).toHaveCount(0);
+    Object.assign(window, {
+      EventSource: Quiet,
+      tellChange: (data: string) => {
+        for (const one of streams) one.dispatchEvent(new MessageEvent('change', { data }));
+      },
+    });
+  });
+  const asked: Record<string, number> = {};
+  const count = (path: string) => asked[path] ?? 0;
+  const cancelled: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    asked[pathname] = count(pathname) + 1;
+  });
+  page.on('requestfailed', (request) => cancelled.push(new URL(request.url()).pathname));
+  // The board late enough for the pending page to show (a second), the hosted sessions later still:
+  // the pending page's column asks for them, the app's own shows them.
+  const late = (path: string, ms: number) =>
+    page.route(
+      (url) => url.pathname === path,
+      async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, ms));
+        await route.continue();
+      },
+    );
+  await late('/api/sessions', 1800);
+  await late('/api/hosted-sessions', 2500);
+  const answered = page.waitForResponse(
+    (res) => new URL(res.url()).pathname === '/api/hosted-sessions',
+  );
+  await page.goto('/sessions');
+  await expect(page.getByRole('status', { name: 'Loading' }).first()).toBeVisible();
+  await answered;
+  await expect(list(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  for (const path of ['/api/settings', '/api/sessions', '/api/hosted-sessions']) {
+    expect(count(path), path).toBe(1);
   }
-  throw new Error(`${name} is neither in the column's row nor in its More menus`);
-}
+  expect(cancelled.filter((path) => path === '/api/hosted-sessions')).toEqual([]);
+
+  // A session's change asks the sessions again, never the settings; one that names none asks both.
+  const tell = (sessions: string[] | null) =>
+    page.evaluate(
+      (data) => (window as unknown as { tellChange: (data: string) => void }).tellChange(data),
+      JSON.stringify({ at: Date.now(), sessions }),
+    );
+  await tell(['a-session']);
+  await expect.poll(() => count('/api/hosted-sessions')).toBe(2);
+  expect(count('/api/settings')).toBe(1);
+  await tell(null);
+  await expect.poll(() => count('/api/settings')).toBe(2);
+});
+
+test('the page’s name is in the header once its own title has scrolled away, and nothing moves', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.goto('/settings?group=sessions');
+  const title = page.getByRole('heading', { level: 1, name: 'Settings' });
+  const header = page.locator('header[data-app-header]');
+  const name = header.locator('[data-page-name]');
+  await expect(title).toBeVisible();
+  await expect(name).toHaveText('Settings');
+  await expect(name).toBeHidden();
+  // Nor the line that sets it off from the sidebar's button.
+  const line = header.locator('[data-slot=separator]');
+  await expect(line).toBeHidden();
+  // Nothing in the bar but that button: no glass is drawn round it.
+  const capsule = header.locator('[data-bar-glass]');
+  const edge = () => capsule.evaluate((el) => getComputedStyle(el).boxShadow);
+  await expect(capsule).toHaveAttribute('data-bar-glass', 'none');
+  expect(await edge()).toBe('none');
+  const before = await header.boundingBox();
+  const room = await name.boundingBox();
+  await page.evaluate(() => window.scrollTo({ top: 500 }));
+  await expect(name).toBeVisible();
+  await expect(capsule).toHaveAttribute('data-bar-glass', 'always');
+  expect(await edge()).not.toBe('none');
+  await expect(line).toBeVisible();
+  await expect(title).not.toBeInViewport();
+  expect(await header.boundingBox()).toEqual(before);
+  expect(await name.boundingBox()).toEqual(room);
+  await page.evaluate(() => window.scrollTo({ top: 0 }));
+  await expect(name).toBeHidden();
+
+  // A session's page keeps its title in the bar: that is where it is read as the page scrolls.
+  await page.goto(`/s/${SESSIONS.cart.id}`);
+  await expect(name).toBeVisible();
+});
+
+test('a theme the server did not save is drawn back, and the page says so', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  const theme = page.getByRole('button', { name: /^Theme: / });
+  const was = (await theme.getAttribute('aria-label')) ?? '';
+  await page.route('**/api/settings', (route) =>
+    route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 500, json: { error: 'internal error', id: '0a1b2c3d' } })
+      : route.fallback(),
+  );
+  await theme.click();
+  const toast = page.locator('[data-sonner-toast]', { hasText: 'Could not save the setting' });
+  await expect(toast).toBeVisible();
+  await expect(toast.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(theme).toHaveAttribute('aria-label', was);
+  // The browser's own line for the answer above, and nothing of the page's.
+  expect(problems.splice(0)).toEqual([expect.stringContaining('status of 500')]);
+});
 
 test('every page icon goes to its page, by a click and by its key', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -169,6 +269,73 @@ test('every page icon goes to its page, by a click and by its key', async ({ pag
   await expect.poll(() => path(page)).toBe('/search');
 });
 
+test('the main pages have their word beside the icon, the others are in More; folded, icons alone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/todo');
+  const icons = column(page).locator('[data-slot="sidebar-header"] [data-column-icon]');
+  await expect(icons.filter({ hasText: /./ })).toHaveText(['Inbox', 'To do', 'Sessions', 'Search']);
+  // One line, inside the column: nothing cut, nothing over the edge.
+  const row = column(page).getByRole('list', { name: 'Pages', exact: true });
+  expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  const tops = await icons.evaluateAll((all) =>
+    all.map((el) => Math.round(el.getBoundingClientRect().top)),
+  );
+  expect(new Set(tops).size).toBe(1);
+  // The narrowest column keeps the four, as icons where a word has no room.
+  await page.evaluate(() => localStorage.setItem('vitrine.sessions.listWidth', '280'));
+  await page.reload();
+  for (const main of ['inbox', 'todo', 'sessions', 'search']) {
+    await expect(column(page).locator(`[data-column-icon="${main}"]`)).toBeVisible();
+  }
+  expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  // Folded to its strip: every page's icon and no word.
+  await blur(page);
+  await page.keyboard.press(`${mod}+b`);
+  await expect(list(page)).toBeHidden();
+  await expect(icons.first()).toHaveAttribute('data-column-icon', 'board');
+  expect((await icons.allTextContents()).join('')).toBe('');
+});
+
+test('the Guide: its pages, a search, a result opened, a link to another page', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  await choosePage(page, 'Guide');
+  await expect.poll(() => path(page)).toBe('/guide');
+  await expect(page.getByRole('heading', { level: 1, name: 'Guide' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Remote access' })).toBeVisible();
+  // A card per section, two of them side by side; a row is one link, its description too.
+  const lefts = await page
+    .locator('[data-guide-section]')
+    .evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().left)));
+  expect(new Set(lefts).size).toBe(2);
+  const row = page.getByRole('main').getByRole('link', { name: 'Pair a phone or another device' });
+  expect((await row.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+  // The search `vitrine guide` runs; the words stay in the address.
+  await page.getByRole('searchbox', { name: 'Search the guide' }).fill('how to pair a device');
+  const found = page.getByRole('region', { name: 'Pages found' });
+  const first = found.getByRole('link').first();
+  await expect(first).toHaveAccessibleName('Pair a phone or another device');
+  await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('how to pair a device');
+  await first.click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Pair a phone or another device' }),
+  ).toBeVisible();
+
+  // A link in the text opens the page it names, here, and Back returns to what was found.
+  const article = page.locator('[data-guide-page="remote/pair-a-device"]');
+  await article.getByRole('link', { name: 'Turn on remote access' }).first().click();
+  await expect(page.locator('[data-guide-page="remote/turn-on-remote-access"]')).toBeVisible();
+  await page.goBack();
+  await expect(article).toBeVisible();
+  await page.goBack();
+  await expect(first).toBeVisible();
+});
+
 test('⌘B and L fold the column to its strip of icons and back; the pane takes the room', async ({
   page,
 }) => {
@@ -203,6 +370,43 @@ test('⌘B and L fold the column to its strip of icons and back; the pane takes 
     await expect(list(page)).toBeVisible();
   } finally {
     await session.remove();
+  }
+});
+
+// Six connections are all a browser opens to one address over HTTP/1.1, and a stream keeps one
+// (lib/stream-plan.ts): the tabs share theirs (docs/web.md, "Many tabs, few connections").
+test('two tabs hold one stream of changes: both hear a change, and so does the one left', async ({
+  page,
+  context,
+}) => {
+  /** How many times a page opened the stream. */
+  const opened = (of: Page) => {
+    const streams = { count: 0 };
+    of.on('response', (res) => {
+      if (new URL(res.url()).pathname === '/api/events') streams.count++;
+    });
+    return streams;
+  };
+  const first = await context.newPage();
+  const [firsts, seconds] = [opened(first), opened(page)];
+  const sessions = [await hosted(page, 'Tabs alpha')];
+  try {
+    for (const tab of [first, page]) {
+      await tab.setViewportSize({ width: 1440, height: 900 });
+      await tab.goto('/todo');
+      await expect(row(tab, 'Tabs alpha')).toBeVisible();
+    }
+    sessions.push(await hosted(page, 'Tabs bravo'));
+    for (const tab of [first, page]) await expect(row(tab, 'Tabs bravo')).toBeVisible();
+    expect([firsts.count, seconds.count]).toEqual([1, 0]);
+
+    await first.close();
+    await expect.poll(() => seconds.count).toBe(1);
+    sessions.push(await hosted(page, 'Tabs charlie'));
+    await expect(row(page, 'Tabs charlie')).toBeVisible();
+    expect(seconds.count).toBe(1);
+  } finally {
+    for (const session of sessions) await session.remove();
   }
 });
 
@@ -257,7 +461,7 @@ test('the list is compact by default; List density in Settings makes it comforta
   const session = await hosted(page, 'Shell four');
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/settings');
+    await page.goto('/settings?group=sessions');
     const one = list(page).locator('[data-session-row]').filter({ hasText: 'Shell four' });
     await expect(one).toBeVisible();
     // A one-line title's row: its height, its two lines' type, its mark and where the mark sits,
@@ -283,7 +487,7 @@ test('the list is compact by default; List density in Settings makes it comforta
     expect(await size()).toEqual({
       row: 34,
       title: '13px',
-      line: '11px',
+      line: '12px',
       mark: 22,
       markTop: 6,
       heading: 20,

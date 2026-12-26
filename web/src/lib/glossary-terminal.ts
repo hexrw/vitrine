@@ -4,12 +4,14 @@
 // only pages loaded on demand show them (the Sessions page, the palette, a session's terminal,
 // the settings), so the board's first load does not carry them. The same rule holds: one label
 // per concept, taken from here.
+import type { RewindBlock } from '@shared/rewind-now';
 import type { HostedResumableHeld, HostedResumableSource, HostedState } from '@shared/types';
 import {
   ARCHIVED,
+  ASKING,
+  askingWords,
   CACHE,
   COLUMN,
-  NEEDS_YOU,
   NEW_SESSION,
   SESSIONS_ABOUT,
   SESSIONS_PAGE,
@@ -112,6 +114,8 @@ export const TERMINAL = {
   noneTitle: 'No session runs in Vitrine yet',
   noneBody:
     'Start Claude Code in a folder, resume one of the board’s sessions, or bring the sessions over from herdr.',
+  /** Under it, a link to the guide's first page. */
+  noneGuide: 'New to Vitrine? Read Start here in the guide',
   noneOpen: 'No session open',
   /** The list, empty: what will be in it, told apart from the board. */
   noneList:
@@ -121,17 +125,17 @@ export const TERMINAL = {
   shown: (n: number, of: number) => `${n} of ${of}`,
   // the quick filter over the list
   quickLabel: 'Show',
-  quick: { all: 'All', running: 'Running', needs: NEEDS_YOU, archived: 'Archived' },
+  quick: { all: 'All', running: 'Running', needs: ASKING, archived: 'Archived' },
   /** The quick filter alone lets nothing through. */
   quickEmpty: {
     all: '',
     running: 'No session runs here now.',
-    needs: 'Nothing needs you now.',
+    needs: `${askingWords(0)}.`,
     archived:
       'Nothing is archived. Done, in a session’s menu or with E, archives it: it leaves the list, the board and the counts, sleeps, and waits here until Bring back. Nothing is deleted.',
   },
   showAll: 'Show all',
-  needCount: (n: number) => (n === 1 ? '1 needs you' : `${n} need you`),
+  needCount: askingWords,
   // the list's filters, groups and order
   filterPlaceholder: 'Filter sessions',
   filterLabel: 'Filter by title, folder, ticket or project',
@@ -155,7 +159,7 @@ export const TERMINAL = {
   ticketGroup: (key: string, title: string) => `${key}: ${title}`,
   orderBy: 'Order',
   order: {
-    attention: 'Needs you first',
+    attention: 'Asking first',
     active: 'Latest activity',
     cache: CACHE.order,
     name: 'Name',
@@ -163,7 +167,7 @@ export const TERMINAL = {
     manual: 'By hand',
   },
   state: {
-    needs: NEEDS_YOU,
+    needs: ASKING,
     working: 'Working',
     idle: 'Idle',
     elsewhere: ELSEWHERE,
@@ -182,6 +186,8 @@ export const TERMINAL = {
   justNow: 'just now',
   // states
   working: 'Working',
+  /** The bar's, once it has worked for a minute: "Working, 2 min". */
+  workingFor: (span: string) => `Working, ${span}`,
   idle: 'Idle',
   starting: 'Starting',
   sleeping: 'Sleeping',
@@ -221,6 +227,8 @@ export const TERMINAL = {
   // what a state means
   connecting: 'Connecting to the terminal',
   reconnecting: 'Reconnecting',
+  /** A tab opened on it by a link or a command from outside: the page wakes nothing then. */
+  leftAsleep: 'Opened from outside Vitrine, so it was left asleep.',
   sleepingNote: 'Sleeping: this is its last screen. Waking resumes the Claude session.',
   /** The last screen of a sleeping session, with why and since when it sleeps. */
   sleepingSince: (why: string, when: string | null) =>
@@ -288,8 +296,14 @@ export const TERMINAL = {
   cancel: 'Cancel',
   // the new session dialog
   /** What Enter does, as the dialog stands (the New tab's action, or resuming). */
-  newDescription: (does: NewAction | 'resume' | 'reopen' | 'clone') =>
-    `A Claude Code session that Vitrine keeps running. ${ENTER_DOES[does]}`,
+  newDescription: 'A Claude Code session that Vitrine keeps running.',
+  /** What Enter does there, said after it at a desk: a phone starts it with the button. */
+  newEnter: (does: NewAction | 'resume' | 'reopen' | 'clone') => ENTER_DOES[does],
+  /** Said after it where the first prompt shows, whose own Enter is a new line. */
+  newFromPrompt: (does: NewAction | 'resume' | 'reopen' | 'clone') =>
+    does === 'start' || does === 'new-worktree' || does === 'another'
+      ? 'In the first prompt ⌘Enter does.'
+      : null,
   newTab: 'New',
   resumeTab: 'Resume',
   newIn: (project: string) => `${NEW_SESSION} in ${project}`,
@@ -340,7 +354,6 @@ export const TERMINAL = {
     prefix ? `e.g. ${prefix.toLowerCase()}-123` : 'e.g. fix-login',
   worktreeBase: 'From',
   worktreeWhere: (path: string, branch: string) => `${path}, on a new branch ${branch}`,
-  what: 'What',
   ticket: 'Ticket',
   noTicket: 'No ticket',
   findTicket: 'A key or words',
@@ -367,6 +380,8 @@ export const TERMINAL = {
   noTicketSource: 'Only the tickets its sessions named: no ticket source is set.',
   pullRequest: 'Pull request',
   recentPrompts: 'Recent',
+  /** The rest of them on a phone, which shows the latest. */
+  moreRecent: (n: number) => `${n} more`,
   takePrompt: (prompt: string) => `Use the prompt: ${prompt}`,
   makingWorktree: 'Making the worktree',
   enterStarts: 'starts',
@@ -541,11 +556,6 @@ export const TERMINAL = {
   },
   // the session page
   hostedHere: 'Runs in a Vitrine terminal',
-  resumeInVitrine: 'Resume in Vitrine',
-  resumeInVitrineNote:
-    'This session has ended. Resuming it starts claude --resume in its folder, in a terminal Vitrine keeps.',
-  liveElsewhere: (where: string) =>
-    `${where}. Close it there to open it in Vitrine; ${TWO_PROCESSES}`,
   otherHost: (host: string) =>
     `This session ran on ${host}; Vitrine can resume only this machine’s.`,
   // notifications
@@ -626,7 +636,6 @@ export const SDK_CONTROLS = {
 
 export const COPY = {
   lastReply: 'Copy last reply',
-  lastReplyShort: 'Copy reply',
   lastReplyAs: (format: 'markdown' | 'plain') =>
     format === 'plain' ? 'Copy last reply as plain text' : 'Copy last reply as Markdown',
   /** The panel, and what opens it. */
@@ -708,6 +717,8 @@ export const SLOT = {
   aboutMany: (n: number) =>
     `Up to ${n} heavy commands at a time on this machine: dev servers, end-to-end runs, test runs, builds and installs. The other sessions wait their turn.`,
   heldOf: (held: number, n: number) => `${held} of ${n} held`,
+  /** The same in an open session's bar, beside its icon. */
+  heldShort: (held: number, n: number) => `${held}/${n}`,
   allFree: (n: number) => `${n} slots free`,
   slotN: (n: number) => `Slot ${n}`,
   slotFree: 'Free',
@@ -866,9 +877,9 @@ export const LIFECYCLE = {
   doneTitle: (name: string) => `Done with “${name}”?`,
   doneTitleMany: (n: number) => `Done with ${n} sessions?`,
   doneBody:
-    'Archiving takes it out of the list, the board and the counts, and puts it to sleep if it runs. Nothing is deleted: opening it again brings it back.',
+    'Archiving takes it out of the list, the board and the counts, and puts it to sleep if it runs. Nothing is deleted: Bring back, or a prompt sent to it, brings it back.',
   doneBodyMany:
-    'Archiving takes them out of the list, the board and the counts, and puts those that run to sleep. Nothing is deleted: opening one again brings it back.',
+    'Archiving takes them out of the list, the board and the counts, and puts those that run to sleep. Nothing is deleted: Bring back, or a prompt sent to one, brings it back.',
   doneChecking: 'Looking at what it leaves open',
   doneNothingOpen: 'Nothing is left open.',
   doneLeftOpen: 'Left open',
@@ -891,6 +902,9 @@ export const LIFECYCLE = {
   archivedToast: (name: string) => `Archived: ${name}`,
   archivedToastMany: (n: number) => `Archived ${n} sessions`,
   backToast: (name: string) => `Back: ${name}`,
+  /** After Stop, with Wake beside it. */
+  sleptToast: (name: string) => `Put to sleep: ${name}`,
+  sleptToastMany: (n: number) => `Put ${n} sessions to sleep`,
   undo: 'Undo',
   /** Beside Undo after Done: where it went. */
   showArchived: 'Show archived',
@@ -999,6 +1013,142 @@ export const GROUPS = {
   failed: 'The groups could not be changed',
 } as const;
 
+/** What stands for a branch's parent that Vitrine does not have: made elsewhere, or removed. */
+const NO_PARENT = 'a session Vitrine does not have';
+
+/**
+ * Threads (docs/sessions.md, "Threads"): a session and its branches, those made by copying its
+ * conversation into a session of their own. Never the git branch, which pages that show both call
+ * so.
+ */
+export const THREADS = {
+  /** A thread's fold under its first session's row, and what a screen reader adds to it. */
+  count: (n: number) => (n === 1 ? '1 branch' : `${n} branches`),
+  of: (title: string) => `of ${title}`,
+  /** Under the row of a branch whose thread is not in its place. */
+  branchOf: (title: string | null) => `branch of ${title ?? NO_PARENT}`,
+  /** The same for one its original's own wake-up made (`vitrine wake --as branch`). */
+  wokenOf: (title: string | null) => `woken as a branch of ${title ?? NO_PARENT}`,
+  /** On a branch's page and bar, before the session it was copied from. */
+  from: 'Branched from',
+  wokenFrom: 'Woken as a branch of',
+  /** On the original's page, after the title of a branch its own wake-up made. */
+  woken: 'woken as a branch',
+  /** On a session's page and bar: those copied from it. */
+  branches: 'Branches',
+  unknown: NO_PARENT,
+  /** After Rewind to here: the conversation as it was, under the session that went on. */
+  before: 'before rewind',
+  beforeCount: (n: number) => `${n} before rewind`,
+  /** The same on a page and in the bar, before its title. */
+  rewoundFrom: 'Before rewind',
+  /** On the page of the one left as it was, before the title of the session that went on. */
+  rewoundTo: (when: string) => `Rewound at ${when}: continued in`,
+  /** A branch's handle in the owner's own order. */
+  dragOff: 'Branches stay under their session, in the order they were made',
+} as const;
+
+/**
+ * Branch: a copy of a session's conversation as a session of its own (docs/sessions.md). A git
+ * branch is always called that; this word alone is the session's.
+ */
+export const BRANCH = {
+  action: 'Branch',
+  /** On a message of the chat: the copy ends there. */
+  fromHere: 'Branch from here',
+  title: (name: string | null) => (name ? `Branch “${name}”` : 'Branch this session'),
+  body: 'A copy of the conversation starts as a session of its own. This one stays as it is. Files are not copied: both work in the same folder.',
+  name: 'Name',
+  /** While the original's title is not known here: the server names it after it. */
+  namePlaceholder: 'The original’s title, with (branch)',
+  prompt: 'First prompt (optional)',
+  promptPlaceholder: 'What this one does differently',
+  upTo: (words: string) => `Up to: ${words}`,
+  /** A message that is images alone, in place of its first words. */
+  noWords: 'a message with images',
+  cut: 'It is in the middle of a turn: the copy ends at its last finished reply.',
+  /** An earlier message may have no prompt cache of its own. */
+  earlierCost:
+    'From an earlier message, the first turn may read the whole conversation up to it again.',
+  start: 'Branch',
+  cancel: 'Cancel',
+  made: (title: string | null) =>
+    title ? `Branched from “${title}”` : 'Branched into a new session',
+  /** In the toast, when the original was in the middle of a turn. */
+  madeCut: 'It was in the middle of a turn: the copy ends at its last finished reply.',
+  openOriginal: 'Open original',
+  failed: 'Could not branch the session',
+} as const;
+
+/**
+ * Ask: a question to a session, answered by a copy of it that is never saved (docs/sessions.md).
+ * A session's own questions for the owner are answered, never asked (To do).
+ */
+export const ASK = {
+  action: 'Ask',
+  title: (name: string | null) => (name ? `Ask “${name}”` : 'Ask this session'),
+  body: 'A copy of the conversation answers and is not saved: it can read files, never change anything. This session is not woken, and nothing is written to it.',
+  question: 'Question',
+  placeholder: 'What is left to do?',
+  /** While the session is in the middle of a turn. */
+  working: 'It is in the middle of a turn: the answer knows what its transcript holds so far.',
+  cap: (most: string) => `At most ${most}.`,
+  send: 'Ask',
+  running: (seconds: string) => `Answering… ${seconds}`,
+  stop: 'Stop',
+  stopped: 'Stopped before the answer came.',
+  noAnswer: 'No answer',
+  /** What Copy copied, after "Copied". */
+  answer: 'the answer',
+  /** Said to a screen reader as the answer comes. */
+  answered: 'Answered',
+  copy: 'Copy',
+  cost: (amount: string) => `${amount} at list price`,
+  cacheRead: 'read from its prompt cache',
+  cacheGone: 'read the whole conversation again',
+  earlier: 'Asked before',
+  failed: 'Could not ask the session',
+  stopFailed: 'Could not stop it',
+  listFailed: 'Could not read what it was asked before',
+} as const;
+
+/**
+ * Rewind to here (docs/sessions.md): a session goes on from just before one of the owner's prompts,
+ * in a copy. Restore files is Claude Code's own menu, in the terminal.
+ */
+export const REWIND = {
+  action: 'Rewind to here',
+  title: 'Rewind to before this prompt?',
+  body: (words: string) =>
+    `The session goes on in a copy of the conversation that ends just before “${words}”, and the prompt comes back to the box to change and send again. The conversation as it is now stays under the session as “${THREADS.before}”, and files are not changed.`,
+  /** While the prompt cache is gone. */
+  cost: 'Its prompt cache is gone: the next prompt has Claude read the conversation up to there again.',
+  go: 'Rewind',
+  cancel: 'Cancel',
+  failed: 'Could not rewind the session',
+  /** Under the box, over the prompt that came back. */
+  back: 'The prompt you rewound to: change it and send it again.',
+  backImages:
+    'The prompt you rewound to. Its images stay in the session before: attach them again.',
+  done: 'Rewound. The conversation as it was is kept.',
+  openBefore: 'Open it',
+  /** Why not now. */
+  blocked: {
+    starting: 'Claude is still starting',
+    working: 'Claude is working: once it has finished',
+    waits: 'Claude waits on a question: answer it first',
+    draft: 'The terminal’s input box holds unsent text',
+  } satisfies Record<RewindBlock, string>,
+  restore: 'Restore files…',
+  restoreTitle: 'Restore files in Claude Code’s menu?',
+  restoreBody:
+    'This types /rewind in the terminal and shows it: Claude Code’s own menu there offers to restore the files it edited since a prompt. Vitrine does not change files itself.',
+  restoreGo: 'Open the menu',
+  restoreFailed: 'Could not open Claude Code’s menu',
+  noTerminal: 'Only in a session that runs in a terminal',
+  asleep: 'The session is asleep: wake it first',
+} as const;
+
 /**
  * A session's wake-ups (docs/scheduling.md): the times it asked to be woken with a note to itself
  * (vitrine wake). The mark on its row and bar, the Scheduled block on its page, its menus' entries,
@@ -1032,11 +1182,14 @@ export const WAKE_UP = {
     'wake-spend': 're-reading it would cost more than a wake-up may',
     failed: 'the note could not be typed',
   } as Record<string, string>,
+  /** The same for one in a branch. */
+  branchFailed: 'the branch could not be made',
   /** How it wakes. */
   as: {
     same: 'as it is',
     compacted: 'compacted first',
     fresh: 'as a fresh session',
+    branch: 'as a branch',
   } as Record<string, string>,
   /** What the wake will read again. */
   rereads: (tokens: string) => `re-reads ${tokens}`,
@@ -1054,6 +1207,7 @@ export const WAKE_UP = {
   warmCost: 'The cache will still be alive then: the wake is cheap.',
   compactCost: 'It is compacted first, so the wake reads little.',
   freshCost: 'A fresh session starts in its folder with the note and its handoff.',
+  branchCost: 'A branch gets the note; the session itself is not woken.',
   more: (n: number) => (n === 1 ? '1 more wake-up' : `${n} more wake-ups`),
   setBy: (who: string, when: string) =>
     `Set by ${who === 'session' ? 'this session' : who} ${when}`,
@@ -1061,10 +1215,12 @@ export const WAKE_UP = {
   /** The menus' entries. */
   wakeNow: 'Wake now with its note',
   wakeNowNote: 'Types its note into the session now, whatever the caps',
+  wakeBranchNote: 'Starts a branch of the session with its note now, whatever the caps',
   cancel: (when: string) => `Cancel the wake-up at ${when}`,
   cancelName: 'Cancel the wake-up',
   cancelled: 'Wake-up cancelled',
   woken: 'Woken with its note',
+  wokenBranch: 'A branch started with its note',
   failed: 'Could not do it',
   /** The Done dialog: archiving cancels them. */
   leftover: (n: number) =>
@@ -1085,6 +1241,8 @@ export const SELF_CONTROL = {
   note: 'A prompt you send first cancels it.',
   asked: (when: string) => `Asked for by this session ${when}`,
   cancel: { sleep: 'Cancel going to sleep', archive: 'Cancel archiving itself' },
+  /** The small button beside the mark, on the row and the bar; its name is `cancel`'s. */
+  cancelShort: 'Cancel',
   cancelled: { sleep: 'It stays awake', archive: 'It is not archived' },
   failed: 'Could not cancel it',
 } as const;
@@ -1157,6 +1315,37 @@ export const KEY_ROW = {
   paste: { label: 'Paste', name: 'Paste from the clipboard' },
   /** The browser gave nothing to paste, or refused. */
   pasteRefused: 'Nothing to paste: the browser gave no text from the clipboard',
+} as const;
+
+/**
+ * What can be done with a session by where it runs, and why not the rest (session-can.ts): the
+ * same words in the chat's box, the list's row, the open session's bar, its page and the menus.
+ */
+export const CAN = {
+  /** Starts an ended session again in Vitrine, with its conversation. */
+  continueHere: 'Continue in Vitrine',
+  continuing: 'Continuing in Vitrine…',
+  continueNote: 'Starts it again here, in its folder, with its conversation',
+  /** Not started: what failed, and the way to choose its folder and options. */
+  continueFailed: 'Could not continue it in Vitrine',
+  chooseHow: 'Choose how',
+  /** Over the owner's threshold (Settings, Sessions): what the first message costs. */
+  cost: (tokens: string) => `Its first message here reads all ${tokens} tokens again.`,
+  /** The whole line: where it runs (whereFull), then what can be done here. */
+  elsewhere: (where: string) =>
+    `${where}. Here you can read it and answer its questions; write to it in its own terminal, or close it there to go on in Vitrine.`,
+  /** A row's and a bar's: where (wherePhrase), when known, then the same in short. */
+  elsewhereShort: (where: string | null) =>
+    `${ELSEWHERE}${where ? `: ${where}` : ''} · read and answer here`,
+  sleepingShort: 'Sleeping: a message wakes it',
+  archivedShort: 'Archived: a message brings it back',
+  ended: 'This session has ended. Continue in Vitrine starts it again here, to write to it.',
+  endedOnly: 'This session has ended.',
+  endedShort: 'Ended',
+  archived: 'This session has ended and is archived: bring it back to continue it in Vitrine.',
+  archivedFirst: 'Archived: bring it back first',
+  noFolder: 'Its folder is not known, so it cannot start again here.',
+  otherMachineShort: 'On another machine',
 } as const;
 
 /**

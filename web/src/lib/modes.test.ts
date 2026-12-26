@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { SETTING_GROUPS } from '@shared/settings-registry';
 import { SIDEBAR_ITEMS } from '@shared/sidebar-items';
 import type { HostedSession } from '@shared/types';
+import { messageMenu } from './branch';
 import { COMPOSIO_PALETTE } from './composio';
 import { COMPOSIO_CONNECT_PALETTE, composioAppMenu } from './composio-apps';
 import { CONNECTIONS_PALETTE } from './connections';
@@ -22,6 +23,7 @@ import {
   MENUS,
   type MenuName,
   type ModeContext,
+  macPage,
   menuIn,
   modeContext,
   modeOf,
@@ -38,10 +40,12 @@ import {
   shows,
   startIn,
 } from './modes';
-import { moreEntries } from './phone';
+import { isPhoneLayout, moreEntries } from './phone';
 import { preparedMenu } from './prepared-prompts';
+import { reminderMenu } from './reminder-menu';
 import type { MenuEntry } from './row-menu';
 import { savedMenu } from './saved-prompts';
+import { sessionCan } from './session-can';
 import {
   barMenu,
   choiceMenu,
@@ -89,12 +93,14 @@ const BUILT: Record<string, MenuName | keyof typeof PAGE_MENUS> = {
   pageMenu: 'page',
   todoMenu: 'todo',
   inboxMenu: 'inbox',
+  reminderMenu: 'reminder',
   cardMenu: 'card',
   skillMenu: 'skill',
   routineMenu: 'routine',
   entryMenu: 'vaultEntry',
   composioAppMenu: 'composioApp',
   preparedMenu: 'prepared',
+  messageMenu: 'message',
   savedMenu: 'saved',
   improvementMenu: 'improvement',
   changeMenu: 'change',
@@ -200,6 +206,17 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
     ),
     ...pageMenu({ archived: true, prUrl: null }, { rename: false, resume: false }),
     ...pageMenu({ archived: false, prUrl: null }, { rename: false, resume: false, carryOn: true }),
+    // Continue in Vitrine: an ended session that is not in Vitrine.
+    ...pageMenu(
+      { archived: false, prUrl: null },
+      {
+        rename: false,
+        resume: false,
+        can: sessionCan({
+          session: { status: 'ended', cwd: '/Users/me/Work/shop', host: null, archived: false },
+        }),
+      },
+    ),
   ]),
   todo: (['open', 'closed'] as const).flatMap((view) =>
     withSubs(
@@ -210,6 +227,17 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
         } as unknown as Parameters<typeof todoMenu>[0],
         { view, selected: false, history: false, busy: false } as Parameters<typeof todoMenu>[1],
       ),
+    ),
+  ),
+  reminder: withSubs(
+    reminderMenu(
+      {
+        kind: 'reminder',
+        state: 'due',
+        repeat: null,
+        links: { hostedId: 'h1', sessionId: 'c1', url: null },
+      } as unknown as Parameters<typeof reminderMenu>[0],
+      1,
     ),
   ),
   inbox: withSubs(
@@ -227,6 +255,34 @@ const MENU_ENTRIES: Record<MenuName, string[]> = {
       composioAppMenu({ id: 'a1', own: true, state }),
     ),
   ),
+  message: withSubs([
+    ...messageMenu(
+      {
+        kind: 'text',
+        id: '0c9d1f7e-1111-4000-8000-000000000001:0',
+        pos: 0,
+        sub: 0,
+        at: 1,
+        text: 'Rounded.',
+        messageId: 'm1',
+      },
+      { daemon: true },
+    ),
+    ...messageMenu(
+      {
+        kind: 'prompt',
+        id: '0c9d1f7e-1111-4000-8000-000000000002:0',
+        pos: 10,
+        sub: 0,
+        at: 2,
+        text: 'And the total',
+        command: null,
+        queued: false,
+        images: 0,
+      },
+      { daemon: true, hosted: hosted() },
+    ),
+  ]),
   prepared: withSubs([
     ...preparedMenu({ index: 0, count: 2 }, { sendRefusal: null, saved: true }),
     ...preparedMenu({ index: 1, count: 2 }, { sendRefusal: 'Not now.', saved: false }),
@@ -298,7 +354,7 @@ describe('the table answers for everything the app offers', () => {
 });
 
 describe('what the simple mode shows', () => {
-  test('the column: Sessions, To do, the Inbox, Usage, Search, Settings and the foot’s buttons', () => {
+  test('the column: Sessions, To do, the Inbox, Usage, Search, the Guide, Settings and the foot’s buttons', () => {
     const shown = Object.keys(COLUMN).filter((p) => columnShows(p as keyof typeof COLUMN, SIMPLE));
     expect(shown.sort()).toEqual(
       [
@@ -306,6 +362,7 @@ describe('what the simple mode shows', () => {
         'todo',
         'sessions',
         'usage',
+        'guide',
         'settings',
         'search',
         'helper',
@@ -396,13 +453,28 @@ describe('what the simple mode shows', () => {
       'leaveGroup',
       'compact',
       'autoAccept',
+      'ask',
     ])
       expect(simple).not.toContain(id);
+    // Ask is Advanced mode's, and a phone's and a paired device's in the simple mode too.
+    for (const [paired, phone] of [
+      [true, false],
+      [false, true],
+    ] as const) {
+      const there = withSubs(
+        menuIn(entries, 'session', modeContext('simple', true, paired, phone)),
+      );
+      expect(there).toContain('ask');
+      expect(there).not.toContain('compact');
+    }
+    expect(withSubs(menuIn(entries, 'session', modeContext('simple', true, false)))).not.toContain(
+      'ask',
+    );
     expect(simple).toContain('rename');
     expect(menuIn(entries, 'session', ADVANCED)).toEqual(entries);
     expect(MENUS.session.carryOn).toBe('both');
     expect(MENUS.page.carryOn).toBe('both');
-    // Fit to this phone is a paired device's, and a device is always in the simple mode.
+    // Fit to this phone is a paired device's, in either mode.
     expect(MENUS.session.fitPhone).toBe('both');
     for (const e of menuIn(entries, 'session', SIMPLE))
       if (e.sub) expect(e.sub.length).toBeGreaterThan(0);
@@ -454,6 +526,27 @@ describe('which mode a screen is in', () => {
     expect(modeOf({ setting: true, own: 'advanced', phone: true })).toBe('simple');
   });
 
+  test('the Mac’s mode never decides a paired computer’s: it starts simple, and keeps what was chosen there', () => {
+    for (const setting of [true, false, undefined]) {
+      const there = (own: 'simple' | 'advanced' | null) =>
+        modeOf({ setting, own, phone: false, paired: true });
+      expect(there(null)).toBe('simple');
+      expect(there('advanced')).toBe('advanced');
+      expect(there('simple')).toBe('simple');
+    }
+  });
+
+  test('a paired computer’s switch is only its own choice, never tied to the Mac’s mode', () => {
+    for (const setting of [true, false, undefined]) {
+      // Kept even where the install says the same, so the Mac turning it off changes nothing there.
+      expect(ownChoice(setting, true, true)).toBe('advanced');
+      expect(ownChoice(setting, false, true)).toBeNull();
+    }
+    // The Mac's own reads its setting and its own browser's choice, as before.
+    expect(modeOf({ setting: true, own: null, phone: false, paired: false })).toBe('advanced');
+    expect(modeOf({ setting: false, own: null, phone: false, paired: false })).toBe('simple');
+  });
+
   test('a quick switch keeps a choice for this browser, and drops it once it matches the install', () => {
     expect(ownChoice(false, true)).toBe('advanced');
     expect(ownChoice(undefined, true)).toBe('advanced');
@@ -503,6 +596,50 @@ describe('on a paired device', () => {
     expect(pageShows('/vault', ctx)).toBe(false);
     const listed = moreEntries(ctx, { master: true, helper: true });
     expect(listed.some((e) => e.kind === 'page' && e.page === 'vault')).toBe(false);
+  });
+  test('the desk’s layout on a paired laptop changes nothing of what it may do', () => {
+    // The layout asks the screen and the pointer alone; the vault stays out of its column.
+    expect(isPhoneLayout({ coarse: false, width: 1440, short: 900 })).toBe(false);
+    const ctx = modeContext(modeOf({ setting: true, own: null, phone: true }), true, true);
+    expect(ctx).toEqual({ mode: 'simple', vault: false, device: true, paired: true });
+    expect(columnShows('vault', ctx)).toBe(false);
+    expect(columnShows('board', ctx)).toBe(false);
+  });
+  test('a paired computer in Advanced mode has every page but the Mac’s own', () => {
+    const ctx = modeContext('advanced', true, true);
+    const macs = (Object.keys(PAGES) as (keyof typeof PAGES)[]).filter((p) => !pageShows(p, ctx));
+    expect(macs).toEqual(['/vault', '/data']);
+    expect(macs.map(macPage)).toEqual([true, true]);
+    expect([macPage('/projects'), macPage('/nowhere'), macPage(undefined)]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    for (const page of ['board', 'projects', 'skills', 'improvements', 'storage'] as const)
+      expect(columnShows(page, ctx)).toBe(true);
+    expect([columnShows('data', ctx), columnShows('vault', ctx)]).toEqual([false, false]);
+    const hidden = Object.keys(PALETTE).filter((id) => !paletteShows(id, ctx));
+    expect(hidden.filter((id) => !id.startsWith('vault'))).toEqual([
+      'data',
+      'connection-add',
+      'composio-connect',
+      'master-check-in',
+      'improve-apply-all',
+      'improve-prune-now',
+    ]);
+    expect(keyAnswers('goData', ctx)).toBe(false);
+    expect(keyAnswers('goVault', ctx)).toBe(false);
+    expect(keyAnswers('goProjects', ctx)).toBe(true);
+    expect(settingsGroupShows('vault', ctx)).toBe(false);
+    expect(settingsGroupShows('master', ctx)).toBe(true);
+  });
+  test('at the Mac, Advanced mode shows them all, and the simple mode none of the Mac’s own but the vault', () => {
+    const mac = modeContext('advanced', false, false);
+    for (const path of Object.keys(PAGES)) expect(pageShows(path, mac)).toBe(true);
+    for (const id of Object.keys(PALETTE)) expect(paletteShows(id, mac)).toBe(true);
+    // A phone that is not paired (a server listening beyond this machine) is the Mac's rule.
+    for (const ctx of [modeContext('simple', true, false), modeContext('simple', true, true)])
+      expect(pageShows('/data', ctx)).toBe(false);
   });
   test('at the Mac the simple mode lists it while it is on', () => {
     expect(columnShows('vault', modeContext('simple', true, false))).toBe(true);

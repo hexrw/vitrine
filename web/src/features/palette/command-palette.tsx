@@ -5,6 +5,7 @@ import {
   ArrowDownToLine,
   BellPlus,
   Bookmark,
+  BookOpen,
   Bot,
   Brain,
   Cable,
@@ -35,6 +36,8 @@ import {
   type LucideIcon,
   Mail,
   MessageCircle,
+  MessageCircleQuestion,
+  Mic,
   Monitor,
   Moon,
   MoonStar,
@@ -55,7 +58,6 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { herdrStatusQuery, hostedSessionsQuery } from '@/api/hosted';
-import { usePatchSettings } from '@/api/mutations';
 import { searchQuery } from '@/api/page-queries';
 import { boardQuery, projectsQuery, settingsQuery } from '@/api/queries';
 import { lockVault } from '@/api/vault';
@@ -79,8 +81,10 @@ import {
 import { useSidebar } from '@/components/ui/sidebar';
 import { useBoxActions } from '@/features/conversation/box-actions';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { useSpeak } from '@/features/voice/voice-boxes';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
+import { useSaveSetting } from '@/hooks/use-save-setting';
 import { type BoardEntry, filterSessions, toEntries } from '@/lib/board';
 import { COMPOSIO_PALETTE } from '@/lib/composio';
 import { COMPOSIO_CONNECT_PALETTE } from '@/lib/composio-apps';
@@ -88,8 +92,10 @@ import { CONNECTIONS_PALETTE } from '@/lib/connections';
 import { ago } from '@/lib/format';
 import {
   ASK_HELPER,
+  ASKING,
   CHECK_IN_FAILED,
   CHECK_IN_NOW,
+  COLUMN,
   EVERYTHING,
   GROUP_BY,
   GROUP_LABEL,
@@ -99,7 +105,6 @@ import {
   LAYOUT_LABEL,
   MASTER,
   MASTER_MEMORY,
-  NEEDS_YOU,
   PALETTE_NAME,
   SESSIONS_PAGE,
   SKILLS_PAGE,
@@ -108,6 +113,7 @@ import {
 } from '@/lib/glossary';
 import { PAGE_ACTION } from '@/lib/glossary-menus';
 import { MODE } from '@/lib/glossary-mode';
+import { PANEL } from '@/lib/glossary-panel';
 import {
   AGENDA_PAGE,
   CALENDAR_PAGE,
@@ -128,6 +134,7 @@ import {
   VAULT_PAGE,
   VAULT_PALETTE_WORDS,
 } from '@/lib/glossary-vault';
+import { VOICE } from '@/lib/glossary-voice';
 import { hitTarget, KIND_TITLE } from '@/lib/hits';
 import { hostedLook, hostedTitle, rowTitle, shortPath } from '@/lib/hosted';
 import { cardMark, hitMark, type MarkOf, projectMark } from '@/lib/icons';
@@ -215,7 +222,7 @@ export default function CommandPalette({
   const now = useNow();
   const projects = useQuery(projectsQuery).data?.projects ?? [];
   const sidebar = useSidebar();
-  const settings = usePatchSettings();
+  const saveSetting = useSaveSetting();
   const appSettings = useQuery(settingsQuery).data?.settings;
   const modes = useMode();
   const helperOn = appSettings?.helper !== false;
@@ -273,6 +280,8 @@ export default function CommandPalette({
   const page = usePageActions();
   // The chat's prompt box on screen: Set aside this prompt, Prepared prompts, Saved prompts.
   const box = useBoxActions();
+  // A box on screen with a microphone button.
+  const speak = useSpeak();
   const runBox = (run: () => void) => () => {
     ranPageAction.current = true;
     onOpenChange(false);
@@ -305,7 +314,7 @@ export default function CommandPalette({
       handFocus(before.current);
       void navigate({ to: '/sessions/{-$id}', params: { id: undefined }, search });
     });
-  const theme = (value: Theme) => then(() => settings.mutate({ theme: value }));
+  const theme = (value: Theme) => then(() => saveSetting({ theme: value }));
   // A page's key, as the key map has it: the palette never says another key than the overlay.
   const hintOf = (id: ShortcutId) => keyHint({ shortcut: id }, mac);
   // What the mode shows (lib/modes.ts): the list below is every entry, each answered there.
@@ -472,6 +481,13 @@ export default function CommandPalette({
       icon: HardDrive,
       hint: hintOf('goStorage'),
       run: then(() => void navigate({ to: '/storage' })),
+    },
+    {
+      id: 'guide',
+      label: COLUMN.guide,
+      words: 'help manual how to documentation docs instructions',
+      icon: BookOpen,
+      run: then(() => void navigate({ to: '/guide' })),
     },
     {
       id: 'settings',
@@ -787,6 +803,19 @@ export default function CommandPalette({
           },
         ]
       : []),
+    ...(speak
+      ? [
+          {
+            id: 'prompt-speak',
+            label: VOICE.speak,
+            words: 'voice dictate dictation microphone talk say prompt chat box',
+            icon: Mic,
+            hint: hintOf('speak'),
+            // Once the palette has let the focus go, so the box keeps it.
+            run: runBox(() => window.setTimeout(speak, 0)),
+          },
+        ]
+      : []),
     {
       id: 'todo',
       label: TODO_PAGE,
@@ -795,6 +824,18 @@ export default function CommandPalette({
       hint: hintOf('goTodo'),
       run: then(() => void navigate({ to: '/todo' })),
     },
+    // A phone has To do for it.
+    ...(modes.phone
+      ? []
+      : [
+          {
+            id: 'panel',
+            label: PANEL.title,
+            words: 'waiting asking permission question plan allow answer one by one queue',
+            icon: MessageCircleQuestion,
+            run: then(() => void navigate({ to: '/panel' })),
+          },
+        ]),
     {
       id: 'skills',
       label: SKILLS_PAGE,
@@ -1013,7 +1054,7 @@ export default function CommandPalette({
               <CommandEmpty>Nothing matches.</CommandEmpty>
             )}
             {waiting.length > 0 && (
-              <CommandGroup heading={NEEDS_YOU}>{waiting.map(item)}</CommandGroup>
+              <CommandGroup heading={ASKING}>{waiting.map(item)}</CommandGroup>
             )}
             {page && pageShown.length > 0 && (
               <CommandGroup heading={page.title}>

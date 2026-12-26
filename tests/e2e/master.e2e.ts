@@ -9,8 +9,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
-import type { HostedSessionResponse, HostedSessionsResponse } from '@shared/types';
+import type {
+  HostedSessionResponse,
+  HostedSessionsResponse,
+  KeptDraftResponse,
+} from '@shared/types';
 import { CHECK_IN_TEXT } from './master-sdk.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message the master' });
 const chat = (page: Page) => page.getByRole('list', { name: 'Master' });
@@ -34,6 +41,11 @@ const hostedIds = async (page: Page) =>
 let before = new Set<string>();
 test.beforeEach(async ({ page }) => {
   before = new Set(await hostedIds(page));
+  // The box's draft is the server's: what a test before this one left is not this one's.
+  await page.request.put('/api/hosted-sessions/master/chat/kept-draft', {
+    headers: await token(page),
+    data: { page: 'spec', text: '' },
+  });
 });
 test.afterEach(async ({ page }) => {
   const headers = await token(page);
@@ -80,7 +92,16 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   await page.getByRole('link', { name: 'Master', exact: true }).click();
   await expect(page).toHaveURL(/\/master$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Master' })).toBeVisible();
-  await expect(page.getByText(/writes to sessions marked as its own, never as you/)).toBeVisible();
+  // How it writes to sessions is said in the page's menu, whatever the chat holds.
+  await page.getByRole('main').getByRole('button', { name: 'More', exact: true }).click();
+  await expect(
+    page.getByRole('menu').getByText(/writes to sessions marked as its own, never as you/),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  // The box stands at the window's foot from the start, not under the last message.
+  const foot = await box(page).boundingBox();
+  const tall = page.viewportSize()?.height ?? 0;
+  expect(foot ? tall - foot.y - foot.height : tall).toBeLessThan(120);
   await page.goto('/everything');
   // The shortcuts' module loads after the first paint: wait until ? answers.
   const overlay = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
@@ -271,19 +292,63 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   expect(problems).toEqual([]);
 });
 
+test('what is written to the master follows to another device; changed there under the caret here, it is offered', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto('/master');
+  const device = await browser.newContext({
+    baseURL: new URL(page.url()).origin,
+    viewport: { width: 1440, height: 900 },
+  });
+  try {
+    /** What the server keeps: written a moment after the last key, then told to the other pages. */
+    const kept = async () => {
+      const res = await page.request.get('/api/hosted-sessions/master/chat/kept-draft', {
+        headers: await token(page),
+      });
+      return ((await res.json()) as KeptDraftResponse).draft?.text ?? '';
+    };
+    await box(page).fill('Begun on the Mac');
+    await expect.poll(kept).toBe('Begun on the Mac');
+    const other = await device.newPage();
+    await other.goto('/master');
+    await expect(box(other)).toHaveValue('Begun on the Mac');
+
+    // Written on there while the caret is in the box here: this text stays, theirs is offered.
+    await box(page).focus();
+    await box(other).fill('Begun on the Mac, ended elsewhere');
+    await expect.poll(kept).toBe('Begun on the Mac, ended elsewhere');
+    const line = page.locator('[data-other-draft]');
+    await expect(line).toContainText('Changed on another device.');
+    await expect(box(page)).toHaveValue('Begun on the Mac');
+    await line.getByRole('button', { name: 'Use that text' }).click();
+    await expect(box(page)).toHaveValue('Begun on the Mac, ended elsewhere');
+    await expect(line).toHaveCount(0);
+  } finally {
+    await device.close();
+  }
+});
+
 test('Check in now posts a check-in into the chat, marked as one, with check-ins off', async ({
   page,
 }) => {
   test.setTimeout(60_000);
   await page.goto('/master');
-  const line = page.getByRole('status', { name: 'Check-ins' });
-  await expect(line).toContainText('Check-ins are off');
-  await page.getByRole('button', { name: 'Check in now' }).click();
+  // In the page's menu: when the next is, or that they are off, and Check in now.
+  const menu = page.getByRole('menu');
+  const more = page.getByRole('main').getByRole('button', { name: 'More', exact: true });
+  await more.click();
+  await expect(menu).toContainText('Check-ins are off');
+  await menu.getByRole('menuitem', { name: 'Check in now' }).click();
   // One entry marked as the check-in the owner asked for, with the fake model's text.
   const entry = chat(page).locator('[data-master-checkin="owner"]').last();
   await expect(entry).toContainText('Check-in you asked for');
   await expect(entry).toContainText(CHECK_IN_TEXT);
-  await expect(line).toContainText('was sent');
+  await more.click();
+  await expect(menu).toContainText('was sent');
+  await page.keyboard.press('Escape');
 });
 
 test('Act right away: chosen in the header’s menu, a start done at once with its line and Stop and archive it', async ({

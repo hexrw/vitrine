@@ -6,9 +6,13 @@
 // the address; the conversation kept across a reload; the panel as a sheet at 390 px. Every
 // setting it changes is back at its default when it ends.
 import { expect, type Page, test } from '@playwright/test';
+import type { HostedSessionResponse, ProjectsResponse } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
 
-const panel = (page: Page) => page.getByRole('region', { name: 'Helper' });
+test.beforeAll(resetState);
+
+const panel = (page: Page) => page.getByRole('region', { name: 'Helper', exact: true });
 const input = (page: Page) => panel(page).getByRole('textbox', { name: 'Message the helper' });
 
 async function open(page: Page) {
@@ -19,8 +23,9 @@ async function open(page: Page) {
 
 /** Sends a message once the answer before it has ended (one answer at a time). */
 async function ask(page: Page, words: string) {
-  await expect(panel(page).getByRole('button', { name: 'Send' })).toBeVisible();
   await input(page).fill(words);
+  // Send waits for words, for the chat to be read and for the last answer to end.
+  await expect(panel(page).getByRole('button', { name: 'Send' })).toBeEnabled();
   await page.keyboard.press('Enter');
   await expect(input(page)).toHaveValue('');
 }
@@ -52,7 +57,10 @@ test('the helper: ask, open what it found, change and undo, a proposal, a reload
   await expect(row).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel(page)).toBeHidden();
+  // The panel draws its rows anew once it has read the chat; then it follows it.
+  const read = page.waitForResponse((r) => r.url().endsWith('/api/helper/stream'));
   await open(page);
+  await read;
   // ArrowUp from the empty input reaches the rows, the arrows move along them, Enter opens one.
   await page.keyboard.press('ArrowUp');
   await expect(panel(page).locator('[data-helper-row]').last()).toBeFocused();
@@ -141,6 +149,54 @@ test('the helper: ask, open what it found, change and undo, a proposal, a reload
   expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= 390).toBe(true);
   // Nothing in it is wider than the sheet.
   expect(await panel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test('beside a session’s chat the panel stands over the message box: Send stays free', async ({
+  page,
+}) => {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const cwd = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd, title: 'Helper beside', cols: 80, rows: 24 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/sessions');
+    await page.evaluate(() => localStorage.setItem('vitrine.sessions.pane', 'chat'));
+    await page.goto(`/sessions/${session.id}`);
+    const box = page.locator('[data-chat-view] [data-chat-input]');
+    await expect(box).toBeVisible({ timeout: 15_000 });
+    await open(page);
+    const gap = async () => {
+      const [under, over] = [await box.boundingBox(), await panel(page).boundingBox()];
+      return under && over ? under.y - (over.y + over.height) : null;
+    };
+    await expect.poll(gap).toBeGreaterThanOrEqual(0);
+    // It follows the box as what is written grows it, and the box takes a click beside it.
+    await box.click();
+    await box.fill('one\ntwo\nthree\nfour\nfive');
+    await expect.poll(gap).toBeGreaterThanOrEqual(0);
+    await box.fill('');
+    // Another page has no box under it: the corner again.
+    await page.goto('/everything');
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeAttached();
+    await open(page);
+    await expect
+      .poll(async () => {
+        const at = await panel(page).boundingBox();
+        return at ? Math.round(900 - at.y - at.height) : null;
+      })
+      .toBe(16);
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
+  }
 });
 
 test('a how-to question is answered from the guide, its searches and reads shown as steps', async ({

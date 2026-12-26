@@ -1,6 +1,7 @@
 // Commands that run and maintain Vitrine itself.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { checkInstalledClaude } from '../core/agent/claude.ts';
 import { BackupError, backupName, restoreBackup, writeBackup } from '../core/backup.ts';
 import {
   bunLines,
@@ -8,6 +9,7 @@ import {
   daemonBunLine,
   isCompiled,
   pinnedBun,
+  versionLine,
 } from '../core/bun-version.ts';
 import { classifierModel, classifierOff, claudeBinary } from '../core/classify.ts';
 import { connectedApps } from '../core/composio/apps.ts';
@@ -16,9 +18,10 @@ import { relayDoctorLine } from '../core/composio/relay.ts';
 import { allLogins, variablesOf, whereText } from '../core/connection-list.ts';
 import { composioLogin, connectionsFile, connectionsFileMode } from '../core/connections.ts';
 import { checkStatement, QUERY_ROWS_DEFAULT, QUERY_ROWS_MAX } from '../core/data.ts';
+import { dataFolderLine } from '../core/data-folder.ts';
 import { SqliteData, sqliteSyntaxError } from '../core/data-sqlite.ts';
 import { open } from '../core/db.ts';
-import { allowedNames, extraHostNames, shownName } from '../core/host-names.ts';
+import { allowedNames, extraHostNames, listenWarning, shownName } from '../core/host-names.ts';
 import { applyDoctor } from '../core/improve-apply.ts';
 import { pruneDoctor } from '../core/improve-close.ts';
 import {
@@ -46,20 +49,30 @@ import { importHistory, readLive, syncLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { reindex, sessionItems } from '../core/store.ts';
+import { copyBeforeUpdate, copyLine } from '../core/store-copy.ts';
+import { storeDoctor } from '../core/store-doctor.ts';
 import { hostLine, ProviderSync } from '../core/sync.ts';
+import { traceWay } from '../core/vault/caller.ts';
 import { hello } from '../daemon/client.ts';
 import { socketPath } from '../daemon/paths.ts';
 import { PROTOCOL } from '../daemon/protocol.ts';
 import { hookBase } from '../hooks/chat-hooks.ts';
+import { blockForm } from '../hooks/follow-settings.ts';
 import { installCheck } from '../hooks/install-check.ts';
+import {
+  type BlockForm,
+  type BlockSources,
+  blockLine,
+  blockSources,
+} from '../hooks/instructions.ts';
 import { questionToolLine, readMcpEntry } from '../hooks/question-tool.ts';
 import { installedHooks, preToolSees } from '../hooks/settings.ts';
-import { refusalSummary } from '../server/gate.ts';
+import { callersLine, refusalSummary, traceSummary } from '../server/gate.ts';
 import { planLimitsLines } from '../server/limits.ts';
-import { busiestLines, loadSummary } from '../server/load-log.ts';
+import { busiestLines, loadSummary, partsLines } from '../server/load-log.ts';
 import type { GateResponse, KeepAwakeResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
-import { isFile, missingLine, warn } from './common.ts';
+import { insideSession, isFile, missingLine, warn } from './common.ts';
 import { mailboxCounts, mailboxesDoctorLine } from './mail.ts';
 
 async function serveCommand(input: Input): Promise<void> {
@@ -120,7 +133,7 @@ async function sqlCommand(input: Input): Promise<void> {
     console.log(JSON.stringify({ error }));
     process.exitCode = 1;
   };
-  const checked = checkStatement(sql, sqliteSyntaxError);
+  const checked = checkStatement(sql, sqliteSyntaxError, insideSession());
   if ('error' in checked) {
     fail(checked.error);
     return;
@@ -216,6 +229,14 @@ function daemonVersionLines(
 }
 
 async function backupCommand(input: Input): Promise<void> {
+  const dryRun = input.flag('dry-run');
+  if (input.flag('before-update')) {
+    if (input.str('file')) die('backup: --before-update names its copy itself: leave the file out');
+    const made = copyBeforeUpdate({ dryRun });
+    if (made) console.log(copyLine(made));
+    return;
+  }
+  if (dryRun) die('backup: --dry-run goes with --before-update');
   const out = resolve(input.str('file') ?? backupName());
   const m = await writeBackup(open(), homeDir(), out);
   console.log(
@@ -311,24 +332,47 @@ function hostNameLines(): string[] {
   return lines;
 }
 
+/** Which form of Vitrine's block is in Claude Code's global instructions, against the setting's. */
+function instructionsLine(wanted: BlockForm): string {
+  const memory = join(claudeDir(), 'CLAUDE.md');
+  let sources: BlockSources | null = null;
+  try {
+    sources = blockSources(rootDir());
+  } catch {
+    // The checkout is gone or moved: whether there is a block can still be said.
+  }
+  try {
+    return blockLine(memory, isFile(memory) ? readFileSync(memory, 'utf8') : '', sources, wanted);
+  } catch (error) {
+    return `cannot read ${memory}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
 /**
  * What the server's gate refused since it started, and for which names (src/server/gate.ts); and
  * what kept it busy in the last hour and since it started (src/server/load-log.ts), from the same
  * answer.
  */
-async function gateLines(): Promise<{ gate: string; load: string; busiest: string[] }> {
+async function gateLines(): Promise<{
+  gate: string;
+  load: string;
+  busiest: string[];
+  parts: string[];
+  trace?: string | null;
+}> {
   try {
     const res = await fetch(`${localUrl()}/api/gate`, { signal: AbortSignal.timeout(3000) });
     if (res.status === 404) {
       const older = 'the server does not count them (an older build)';
       const gate = 'the server does not count refusals (an older build)';
-      return { gate, load: older, busiest: [] };
+      return { gate, load: older, busiest: [], parts: [] };
     }
     if (!res.ok) {
       return {
         gate: `cannot read what it refused (${res.status})`,
         load: `cannot read it (${res.status})`,
         busiest: [],
+        parts: [],
       };
     }
     const answer = (await res.json()) as GateResponse;
@@ -336,6 +380,8 @@ async function gateLines(): Promise<{ gate: string; load: string; busiest: strin
       gate: refusalSummary(answer),
       load: loadSummary(answer),
       busiest: busiestLines(answer),
+      parts: partsLines(answer),
+      trace: traceSummary(answer),
     };
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
@@ -343,6 +389,7 @@ async function gateLines(): Promise<{ gate: string; load: string; busiest: strin
       gate: `cannot read what it refused: ${why}`,
       load: `cannot read it: ${why}`,
       busiest: [],
+      parts: [],
     };
   }
 }
@@ -442,13 +489,23 @@ function issueKeysCommand(input: Input): void {
 }
 
 async function doctor(input: Input): Promise<void> {
+  if (input.flag('claude')) {
+    const { ok, text } = await checkInstalledClaude();
+    if (ok) return;
+    console.log(text);
+    process.exitCode = 1;
+    return;
+  }
+  line('version', versionLine());
   line('root', rootDir());
-  line('data dir', homeDir());
+  line('data dir', dataFolderLine());
   const db = open();
   const counts = db.sqlite
     .query('SELECT (SELECT COUNT(*) FROM sessions) AS s, (SELECT COUNT(*) FROM items) AS i')
     .get() as { s: number; i: number };
   line('store', `${counts.s} sessions, ${counts.i} items`);
+  // Counts alone, never a draft's or a question's words.
+  for (const [label, words] of storeDoctor(db)) line(label, words);
   let up = false;
   try {
     const res = await fetch(`${localUrl()}/api/sessions`, { signal: AbortSignal.timeout(3000) });
@@ -460,18 +517,26 @@ async function doctor(input: Input): Promise<void> {
     'server',
     up ? `up at ${localUrl()}` : `NOT reachable at ${localUrl()} (start: vitrine serve)`,
   );
+  let slowTrace: string | null = null;
   if (up) {
     const said = await gateLines();
+    slowTrace = said.trace ?? null;
     line('gate', said.gate);
     line('load', said.load);
     said.busiest.forEach((text, i) => {
       line(i === 0 ? 'busiest' : '', text);
     });
+    said.parts.forEach((text, i) => {
+      line(i === 0 ? 'parts' : '', text);
+    });
     line('mac awake', await awakeLine());
   }
+  const beyond = listenWarning(listenHost());
+  if (beyond) line('listens', beyond);
   hostNameLines().forEach((text, i) => {
     line(i === 0 ? 'host names' : '', text);
   });
+  line('callers', callersLine(traceWay(), slowTrace));
   line(
     'web ui',
     existsSync(join(webDir(), 'index.html'))
@@ -546,6 +611,7 @@ async function doctor(input: Input): Promise<void> {
       asking.composio === true,
     ),
   );
+  line('instructions', instructionsLine(blockForm(asking)));
   line(
     'question tool',
     questionToolLine(
@@ -585,6 +651,7 @@ async function doctor(input: Input): Promise<void> {
   (await planLimitsLines(db)).forEach((text, i) => {
     line(i === 0 ? 'limits' : '', text);
   });
+  line('claude code', (await checkInstalledClaude()).text);
   const model = classifierModel();
   line(
     'classifier',
@@ -710,6 +777,10 @@ export const ADMIN: CommandSpec[] = [
       'A tar holding manifest.json (versions and counts), a consistent copy of the database ' +
         'and the files it lists. Safe while the server runs. The board offers the same archive ' +
         'as a download (GET /api/backup).',
+      '--before-update is what install.sh runs: when this build would move the database to a ' +
+        'newer schema, it copies the database alone into <data>/backups/ first, keeps the last ' +
+        'three such copies and prints where the new one is. It does nothing otherwise, and stops ' +
+        '(exit status 1) when the copy fails.',
     ],
     args: [
       {
@@ -718,7 +789,23 @@ export const ADMIN: CommandSpec[] = [
         help: 'where to write it (default: vitrine-backup-<host>-<time>.tar here)',
       },
     ],
-    examples: ['vitrine backup', 'vitrine backup ~/Backups/vitrine.tar'],
+    options: [
+      {
+        name: 'before-update',
+        type: 'boolean',
+        help: 'copy the database only, and only when this build would move its schema on',
+      },
+      {
+        name: 'dry-run',
+        type: 'boolean',
+        help: 'with --before-update: say what would be copied, write nothing',
+      },
+    ],
+    examples: [
+      'vitrine backup',
+      'vitrine backup ~/Backups/vitrine.tar',
+      'vitrine backup --before-update --dry-run',
+    ],
     run: backupCommand,
   },
   {
@@ -785,6 +872,13 @@ export const ADMIN: CommandSpec[] = [
         'secrets are set (never their values) and the tools capture needs. ' +
         "With a session id, the page line names what this session's page still lacks, as " +
         'the last line of vitrine ls does.',
+    ],
+    options: [
+      {
+        name: 'claude',
+        type: 'boolean',
+        help: 'only check Claude Code: nothing when it is fine, else what is wrong and exit status 1',
+      },
     ],
     session: true,
     run: doctor,

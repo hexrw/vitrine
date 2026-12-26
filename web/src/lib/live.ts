@@ -38,22 +38,23 @@ export const LIVE_KEYS = [
 ] as const;
 
 /**
- * Keys only a change that names no session makes stale: the heavy slot, whose file the hook and
- * `vitrine slot` write and whose change the server tells without naming a session. A busy
- * session's transcript changes every second or two and never moves it.
+ * Whether only a change that names no session makes the answer stale: the heavy slot, whose file
+ * the hook and `vitrine slot` write, and the settings themselves (a write of one, here or by another
+ * process, names none). A busy session's transcript changes every second or two and moves neither;
+ * the settings, a small answer, were asked again on each. What hangs under the settings' key does
+ * follow the sessions (Keep this Mac awake).
  */
-const UNNAMED_KEYS: readonly string[] = ['slot'];
+const unnamedOnly = ([kind, id]: readonly unknown[]): boolean =>
+  kind === 'slot' || (kind === 'settings' && id === undefined);
 
 /**
- * Keys that hold the sessions' statuses (busy, waiting, idle). Claude's live files and the session
- * daemon change them without naming a session, so such changes ask for these in rounds of their own,
- * shorter than the rest's (lib/change-rounds.ts).
+ * The small answers a person waits for: the hosted sessions' list, whose statuses (busy, waiting,
+ * idle) Claude's live files and the session daemon change without naming a session, and the
+ * settings themselves, changed in another tab or by `vitrine settings`. Changes that name no
+ * session ask for these in rounds of their own, shorter than the rest's (lib/change-rounds.ts).
  */
-const STATUS_KEYS: readonly string[] = ['hosted-sessions'];
-
-/** Whether a cached answer holds the sessions' statuses. */
-export const isStatus = ([kind]: readonly unknown[]): boolean =>
-  typeof kind === 'string' && STATUS_KEYS.includes(kind);
+export const isQuick = ([kind, id]: readonly unknown[]): boolean =>
+  kind === 'hosted-sessions' || (kind === 'settings' && id === undefined);
 
 /** Keys of one session's answers: [key, sessionId]. */
 const SESSION_KEYS: readonly string[] = [
@@ -92,7 +93,7 @@ export function parseChange(data: string): {
  * Whether a cached answer is stale after a change. `sessions` names the
  * sessions that changed (null: anything may have): their own answers go
  * stale, other sessions' stay; the board and every list go stale either way,
- * the heavy slot only when no session is named. `only` names the kinds that
+ * the heavy slot and the settings only when no session is named. `only` names the kinds that
  * alone changed (a change of the heavy slot): those, and nothing else.
  */
 export function isStale(
@@ -104,7 +105,7 @@ export function isStale(
   if (typeof kind !== 'string' || !(LIVE_KEYS as readonly string[]).includes(kind)) return false;
   if (only) return only.includes(kind);
   if (sessions === null) return true;
-  if (UNNAMED_KEYS.includes(kind)) return false;
+  if (unnamedOnly(queryKey)) return false;
   if (!SESSION_KEYS.includes(kind)) return true;
   return typeof id === 'string' && sessions.includes(id);
 }

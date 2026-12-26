@@ -1,27 +1,21 @@
 # Vitrine
 
-A local board of Claude Code sessions and what each one produced: videos, screenshots, diagrams, files and links. Agents publish with the `vitrine` command; you look at the result in a browser instead of reading a report.
+Vitrine is a local web page for your Claude Code sessions. It shows what each session produced (videos, screenshots, diagrams, files and links), so you look at the result in a browser instead of reading a report. It can also run Claude Code sessions itself, each in its own terminal.
 
-## Parts
+- It is for one person, on their own Mac or Linux machine, with their own Claude Code.
+- Installing adds a command, skills, instructions, hooks, allow rules, a tool and two background services. The install shows the list and asks first: [What it changes on your machine](#what-it-changes-on-your-machine).
+- It uses a little of your Claude plan: a small model reads the first prompts of each new session. Everything that runs without being asked, with its cap: [What runs by itself](#what-runs-by-itself).
+- The page has no password, so it is not safe yet on a computer you share: [Read this before you install](#read-this-before-you-install).
 
-| Part | Where | Notes |
-|---|---|---|
-| Database | `data/vitrine.db` | SQLite: sessions, items, the work model, records, transcript activity |
-| File store | `data/files/<session-id>/` | Plain files, indexed by the `objects` table. Images get a JPEG thumbnail, videos a poster |
-| Command | `src/cli/`, built to `dist/vitrine` | TypeScript on Bun, compiled to one binary. Writes to the store directly |
-| Core | `src/core/` | Store, Claude Code session sync, ffmpeg helpers. Drizzle on `bun:sqlite` |
-| Server | `src/server/`, run by `vitrine serve` | Hono: JSON API, live updates over server-sent events, files with range requests, the built UI |
-| Session daemon | `src/daemon/`, run by `vitrine session daemon` | One terminal per hosted Claude Code session, kept apart from the server so a server restart never ends one. See [Sessions in terminals](#sessions-in-terminals) |
-| Provider sync | `src/core/sync.ts`, `src/core/providers/` | Titles, states, CI and reviews of pull requests and tickets from GitHub, GitLab and Jira, read-only |
-| UI | `web/`, built to `web/dist` | React and Vite. Mermaid draws diagrams in the browser |
-| Shared types | `src/shared/types.ts` | The contract between the server and the UI |
-| Capture | `capture/run.mjs` | Headless Chromium through Playwright under Node, for `record` and `shot` |
-| Agent instructions | `instructions.md`, `skills/` | Installed into `~/.claude` by `install.sh` |
-| Hooks | `src/hooks/`, run by `vitrine hook` | Claude Code hooks `install.sh` adds to `~/.claude/settings.json`: the card after compaction, the task-type classifier, reminders to record changes outside version control and how the work was confirmed, what the owner did with the session's action items and said of its checks; and `http` hooks to the server for the chat view (the reply's lines, the cards). Listed in [What it changes on your machine](#what-it-changes-on-your-machine) |
-| Helper | `src/server/helper/`, `src/core/agent/` | A small Claude conversation in the web server that finds sessions, opens pages, changes settings and proposes sessions. See [The helper](#the-helper) |
-| Master agent | `src/server/master/`, `src/core/agent/` | One chat in the web server that knows every session and manages them: starts, wakes, stops, puts to sleep, compacts, archives, keeps awake and renames, as cards you press or at once when you pick the session with @. See [The master agent](#the-master-agent) |
-| Ansible | `ansible/`, run by `./deploy` | Installs on this or other machines, with secrets from an encrypted vault |
-| User guide | `guide/` | The person's documentation, one task per page with front matter; searched and read by the helper and the master, and by `vitrine guide`. See [The user guide](#the-user-guide) |
+## Read this before you install
+
+- Vitrine runs on your computer, under your user account, for you alone.
+- It adds instructions, skills, hooks, allow rules and a tool to Claude Code. Every Claude Code session you run on this computer reads the instructions, also the ones you start outside Vitrine, so each one uses slightly more of your plan.
+- It keeps a local copy of what your sessions did, in `data/` in this folder. That includes any secret that was shown on their screens.
+- The page has no password. Anyone who can use your user account can read it and type into your sessions, and typing into a session runs commands as you.
+- Another user account on the same computer is kept out only in part. It gets no terminal, vault, mailbox, SQL page or backup and changes no setting. It can still open the page's address, read what your sessions did and mark a To do entry done. Install Vitrine only on a computer that you alone use.
+- Remote access is off until you turn it on. A paired phone can then do nearly everything your keyboard can, so pair only your own devices and revoke one you lose ([docs/remote.md](docs/remote.md#what-a-device-can-and-cannot-do)).
+- The vault is off until you turn it on. While it is unlocked, a program running as you that sets out to get at it can, and your sessions run as you ([docs/vault.md](docs/vault.md#limits)).
 
 ## Install on a machine
 
@@ -35,7 +29,7 @@ Supported systems: macOS and Linux, where `install.sh` runs the two services as 
 |---|---|---|
 | macOS or Linux | The services are launchd agents or systemd user units | |
 | Bun 1.3 or newer | Runs the install; the build fetches the exact Bun `package.json` pins | `bun --version`; `curl -fsSL https://bun.sh/install \| bash` |
-| Claude Code 2.1.326 or newer, logged in | The sessions Vitrine shows and runs, and the small model calls below | `claude --version`; run `claude` once to log in |
+| Claude Code 2.1.326 or newer, logged in | The sessions Vitrine shows and runs, and the small model calls below | `claude --version`; run `claude` once to log in. The install warns when it is missing or too old, and `vitrine doctor` has a line about it |
 | git | To clone and update this folder | `git --version` |
 | Node | Only for screenshots and recordings (`vitrine shot`, `vitrine record`) | `node --version` |
 | ffmpeg (optional) | Thumbnails, posters, video lengths, cropping and smaller videos | `ffmpeg -version` |
@@ -64,8 +58,9 @@ vitrine import-history      # optional: add the last 30 days of sessions
 | `--no-service` | Everything except the server and the session daemon |
 | `--no-sessions` | Everything except the session daemon |
 | `--restart-sessions` | Restarts the session daemon even when nothing requires it, so it runs the new build; its running sessions end and come back sleeping |
-| `--no-instructions` | Leaves `~/.claude/CLAUDE.md` alone: no Vitrine block written, updated or removed |
+| `--no-instructions` | No Vitrine block in `~/.claude/CLAUDE.md`, now and after updates: turns the setting **Instructions for Claude** off, and takes out a block that is there. With `--uninstall` it leaves that block |
 | `--no-hooks` | Leaves `~/.claude/settings.json` and the `ask_owner` entry alone: no Vitrine hooks or rules added, updated or removed |
+| `--desktop` | Also builds the desktop app, a window of its own for the page ([docs/desktop.md](docs/desktop.md)); needs Rust. Remembered for the next updates |
 | `--dry-run` | Changes nothing and asks nothing; prints a `would change:` line for each change |
 | `--uninstall` | Removes what the install wrote outside this folder (below). Keeps your data |
 
@@ -79,7 +74,7 @@ Outside this folder, and only after you say yes. The install prints this list wi
 |---|---|---|
 | The `vitrine` command | `~/.local/bin/vitrine`, a link to `dist/vitrine` (`VITRINE_BIN_DIR` moves it) | You and your sessions run it |
 | Skills | One link per folder of `skills/` in `~/.claude/skills` | They teach Claude Code how to publish, record, ask and keep the card |
-| Instructions | A marked block in `~/.claude/CLAUDE.md`, from `instructions.md`: about a dozen short rules (look in Vitrine before saying something is missing, show the work on the session's page, keep its card, ask, verify); the lines about the vault, the mailboxes, the heavy slot, improvements and the question tool only while each is on, written again when one is switched | Every Claude Code session on this machine reads it; the skills it names carry the detail |
+| Instructions | A marked block in `~/.claude/CLAUDE.md`, from `instructions.md`: about a dozen short rules (look in Vitrine before saying something is missing, show the work on the session's page, keep its card, ask, verify); the lines about the vault, the mailboxes, the heavy slot, improvements and the question tool only while each is on, written again when one is switched. **Instructions for Claude** (Settings, Sessions) makes it short (only what Vitrine's own features need) or takes it out, at any time | Every Claude Code session on this machine reads it; the skills it names carry the detail |
 | Hooks and allow rules | `~/.claude/settings.json`, copied first to `settings.json.vitrine-backup` | Listed below. Everything else in the file stays as it was |
 | The `ask_owner` tool | A user-scope MCP server named `vitrine` in `~/.claude.json` (`claude mcp add --scope user`) | Sessions ask you questions on the board ([docs/questions.md](docs/questions.md)) |
 | Two background services | launchd agents `com.vitrine.server` and `com.vitrine.sessions` in `~/Library/LaunchAgents` (macOS); systemd user units `vitrine.service` and `vitrine-sessions.service` (Linux) | The web app at `http://localhost:4747` (it opens on Sessions; the board is Everything, `/everything`), listening on `127.0.0.1:4747` only ([On a server](#on-a-server)), and the terminals of the sessions Vitrine runs |
@@ -113,14 +108,53 @@ Allow rules in `permissions.allow`, so a session does these without a permission
 | `Bash(vitrine routine *)` | Propose a routine; it runs nothing until you accept it ([Routines](#routines)) |
 | `mcp__vitrine__ask_owner` | Ask you a question on the board |
 | `Bash(vitrine suggest *)` | Suggest an improvement ([docs/improvements.md](docs/improvements.md)) |
-| `Bash(vitrine vault *)` | Use a login or 2FA code you keep in the vault, each use recorded; only while the vault is on (Settings, Vault), and switching it off takes the rule out ([docs/vault.md](docs/vault.md)) |
+| `Bash(vitrine vault code *)` | Get a 2FA code from the vault, each use recorded. The vault's five rules are there only while the vault is on (Settings, Vault), and switching it off takes them out; `vitrine vault run`, which starts a command with a login, has none, so Claude Code asks as for any command ([docs/vault.md](docs/vault.md)) |
+| `Bash(vitrine vault find *)` | Find an entry of the vault by name or site; never a value |
+| `Bash(vitrine vault list *)` | List the entries it may use; never a value |
+| `Bash(vitrine vault get *)` | Print one value of an entry, recorded as a reveal |
+| `Bash(vitrine vault add *)` | Store a login it made; your Inbox says so |
 | `Bash(vitrine access *)` | Look for a login, a code, a token or a tool in Vitrine before saying it is missing ([docs/access.md](docs/access.md)) |
 | `Bash(vitrine mail *)` | Read a code, a sign-in or reset link or a mail from a mailbox you added, read-only, each read recorded; only while Mailboxes is on (Settings, Vault), and switching it off takes the rule out ([docs/mail.md](docs/mail.md)) |
 | `mcp__vitrine__app_read_*` | Call a reading tool of an app you connected through Composio, each call recorded without its arguments or its result; only while Composio is on (Settings, Composio), and switching it off takes the rule out ([docs/composio.md](docs/composio.md)) |
 
 `vitrine hooks` shows what is installed, `vitrine hooks install --plan` what an install would change, and `vitrine hooks install|uninstall` changes it by hand.
 
+### What runs by itself
+
+What Vitrine runs on your Claude plan, through your own `claude` login. Every setting is on the Settings page, in the group in brackets. Dollar caps are at API list prices; on a plan these runs count against the plan's limits, so there a dollar cap is only a guide.
+
+| What | Setting and default | Runs without being asked | Cap |
+|---|---|---|---|
+| Picks a new session's task type from its first prompts, with Haiku | **Task-type classifier** (Sessions): on | Yes | Three runs a session |
+| The helper, a chat on every page | **Helper** (Helper): on, with Haiku | No, only when you write to it | **Daily limit**: $1 |
+| The master agent, a chat about all your sessions | **Master** (Master): on, with Sonnet. **Master acts**: When spoken to. **Check-ins**: off | Only a few notes from a conversation when you start a new one (about $0.001) | **Master daily limit**: $3 |
+| Ask: a question to a session that adds nothing to its conversation | **Spend per question** and **Spend per day, all questions** (Sessions) | No, only when you ask one | $1 a question, $5 a day |
+| Carries on a session that the computer's sleep stopped in the middle of an answer | **Carry on after the Mac slept** (Scheduling): Only while the cache is still valid | Yes, one prompt | **Spend per wake-up**: $5 |
+| Wake-ups: a session asks to be woken later and goes on then | **Let Vitrine wake and start sessions by itself** (Scheduling): on | Yes, when a session has set one. It needs no permission prompt for that | 5 in a row, 12 a session a day, 40 a day in all; $5 each, $25 a day |
+| Routines: sessions on a schedule | The same setting: on | Only routines you added or accepted; a new install has none | 30 runs a day, 60 minutes and $5 a run, the same $25 a day |
+| Reviews the improvements that sessions suggest | **Review suggestions** (Improvements): off, with Opus | Only once you turn it on | $1.50 a batch, 4 batches and $5 a week |
+| Reads how much of your plan is used | **Read plan limits** (Usage): on. **Refresh plan limits by themselves**: off | Only along with a run above. The refresh asks every 10 minutes while a page is open | Sends Claude nothing to answer |
+
+Vitrine itself contacts only these hosts:
+
+| Host | When |
+|---|---|
+| `esm.sh` | The first time an icon set is needed. The request names the set and nothing else. **Fetch icons** (Settings, Sessions) turns it off |
+| GitHub, GitLab | To read titles and states of the pull requests and issues your sessions name, while a page is open. It uses the login that `gh` or `glab` already keeps on this computer, or a token you add. New session also lists, searches and clones your repositories, and fetches a branch from the project's own git remote |
+| Jira | Only once you add a site |
+| Composio, your mail server, your Vaultwarden server | Only once you turn the feature on and add a login |
+
+Claude Code makes its own connections, for its sessions and for the runs in the first table. The install downloads Vitrine's packages, and `vitrine setup-browser` downloads Chromium.
+
 ### Update
+
+```bash
+vitrine update                    # from any folder, in your own terminal
+```
+
+It fetches, shows what would come and asks, then pulls and runs the install, and ends with the new version. `vitrine update --check` only says whether an update waits (exit status 0 none, 10 some), and `--yes` goes ahead without asking. It refuses when the folder has local changes or is on a branch that follows no remote one, and inside a Claude Code session. Nothing looks for updates by itself.
+
+By hand, in Vitrine's folder, also when you installed with a flag such as `--no-hooks` (give it again):
 
 ```bash
 git pull && ./install.sh
@@ -130,6 +164,19 @@ Run the install right after the pull: the skills are links into this folder, so 
 
 The session daemon keeps running the build it started with, so the sessions in its terminals go on. The install restarts it by itself only when its protocol changed, and names that restart in its list before it asks. `./install.sh --restart-sessions` restarts it now, to run the new build: every terminal it runs ends, and those sessions come back sleeping and resume when you open or prompt them. `vitrine doctor` says when the daemon runs older code.
 
+### Versions and reporting a problem
+
+`vitrine --version` prints one line: the version, the commit it was built from and the Bun that built it, such as `vitrine 0.2.0 (1a2b3c4d), built with Bun 1.3.14`. The version number does not change with every update; the commit does, and `+changes` after it means the folder had changes of its own when Vitrine was built. `vitrine doctor` starts with the same line.
+
+```bash
+vitrine --version
+vitrine doctor
+```
+
+Send the output of both to the person who gave you Vitrine, with what you did and what you saw. Read the output of `vitrine doctor` first and take out what is private: it prints folder paths with your user name, the GitHub, GitLab and Jira hosts and accounts you use, and your projects' names.
+
+When an update changes the database's schema, the install first keeps a copy of the database in `data/backups/` (the last three). An older Vitrine still runs on a database that a newer one changed: it leaves out what it does not know, and `vitrine doctor` warns about it. To keep the stored files too, run `vitrine backup ~/vitrine-backup.tar` before the update ([Back up and restore](guide/search-and-data/backup-and-restore.md)).
+
 ### Uninstall and what stays
 
 ```bash
@@ -137,7 +184,7 @@ vitrine uninstall                 # from any folder, in your own terminal
 ./install.sh --uninstall          # the same, from the checkout
 ```
 
-`vitrine uninstall` runs the uninstall of the checkout it was built in. It lists what it will remove and what stays, and asks the same way (`--yes` goes ahead without asking; without a terminal and without `--yes` it stops with exit 2, and inside a Claude Code session it is refused): the command link, the skill links, the `CLAUDE.md` block, the hooks and allow rules with `settings.json.vitrine-backup`, the `ask_owner` entry, and both services (the sessions running in the daemon end). It leaves, and prints where: your data (`data/`, or `VITRINE_HOME`), Playwright's browsers if `vitrine setup-browser` downloaded them (`~/Library/Caches/ms-playwright` on macOS, `~/.cache/ms-playwright` on Linux, shared with any other project using Playwright), and this folder. `vitrine uninstall` then prints each of those with its size where it counts and the `rm -rf` that removes it; `vitrine uninstall --delete-data` also deletes the data folder once you type its name (never with `--yes` alone). Nothing else of Vitrine's stays on the machine. Settings ends with the same command to copy.
+`vitrine uninstall` runs the uninstall of the checkout it was built in. It lists what it will remove and what stays, and asks the same way (`--yes` goes ahead without asking; without a terminal and without `--yes` it stops with exit 2, and inside a Claude Code session it is refused): the command link, the skill links, the `CLAUDE.md` block, the hooks and allow rules with `settings.json.vitrine-backup`, the `ask_owner` entry, both services (the sessions running in the daemon end), and the desktop app with its settings when there is one; remote access, when it is on, is turned off, or the command that does it printed. It leaves, and prints where: your data (`data/`, or `VITRINE_HOME`), Playwright's browsers if `vitrine setup-browser` downloaded them (`~/Library/Caches/ms-playwright` on macOS, `~/.cache/ms-playwright` on Linux, shared with any other project using Playwright), and this folder. `vitrine uninstall` then prints each of those with its size where it counts and the `rm -rf` that removes it; `vitrine uninstall --delete-data` also deletes the data folder once you type its name (never with `--yes` alone). Nothing else of Vitrine's stays on the machine. Settings ends with the same command to copy.
 
 ### For the repository's own deploy
 
@@ -155,16 +202,9 @@ Needs `ansible-core` on the machine running it, and the vault password. On anoth
 
 ### Secrets
 
-Tokens for the provider sync (see [Pull requests and tickets](#pull-requests-and-tickets)): a GitHub token, a GitLab token and URL, a Jira URL, account email and API token, and more Jira sites and GitLab hosts each with their own; and a board access token for a login when the board is not bound to loopback, which nothing uses yet. None of them is ever stored in the database.
+You need no token or password to install Vitrine. Logins for GitHub, GitLab and Jira are added later, on the Settings page under **Connections** ([Pull requests and tickets](#pull-requests-and-tickets)), and are never stored in the database.
 
-| Step | Where |
-|---|---|
-| Kept | `ansible/group_vars/all/vault.yml`, encrypted with ansible-vault and committed. CI fails when it is not encrypted |
-| Vault password | `$VITRINE_VAULT_PASSWORD`, else the macOS Keychain item `vitrine-ansible-vault`, else `~/.config/vitrine/vault-password` |
-| On the machine | `data/secrets.env`, mode 0600, only the secrets that are set. Never printed by the playbook |
-| Read | At each use; a variable in the environment (`VITRINE_GITHUB_TOKEN` and so on) wins over the file. `vitrine doctor` shows which are set, never the values |
-
-Change one with `cd ansible && ansible-vault edit group_vars/all/vault.yml`, then `./deploy`.
+How the deploy above keeps its own secrets: [`ansible/README.md`](ansible/README.md#secrets).
 
 ## On a server
 
@@ -178,10 +218,25 @@ Once, as an admin with sudo (`./deploy system -K` does the first two):
 ```bash
 sudo npx playwright install-deps chromium   # in the Vitrine folder: Chromium's system libraries
 sudo loginctl enable-linger "$USER"         # keep the server up while logged out
-sudo tailscale serve --bg 4747              # the board on the tailnet, over HTTPS
+sudo tailscale serve --bg 4747              # the board on the tailnet, over HTTPS, to read
 ```
 
-The board has no login. Keep it on `127.0.0.1`, the default, and let something that decides who gets in sit in front of it: `tailscale serve` on a tailnet, or a reverse proxy (Caddy, nginx) with authentication. Never set `VITRINE_HOST` to `0.0.0.0` or a LAN address. `VITRINE_URL` is the address printed to agents and opened by you. The server answers only to its own names (`localhost`, `127.0.0.1`, `[::1]`, the host of `VITRINE_URL`) and 421 to any other: a proxy that passes another name through adds it with `VITRINE_ALLOWED_HOSTS=board.example.com ./install.sh` (kept in `config.json` as `allowedHosts`); `vitrine doctor` lists them. Everything is headless; `vitrine open` prints the address when there is no display.
+The board has no login. Keep it on `127.0.0.1`, the default, and let something that decides who gets in sit in front of it: `tailscale serve` on a tailnet, or a reverse proxy (Caddy, nginx) with authentication. Never set `VITRINE_HOST` to `0.0.0.0` or a LAN address: anyone who can reach it could read the board, which a warning in the server's log and the `listens` line of `vitrine doctor` then say. `VITRINE_URL` is the address printed to agents and opened by you. The server answers only to its own names (`localhost`, `127.0.0.1`, `[::1]`, the host of `VITRINE_URL`) and 421 to any other: a proxy that passes another name through adds it with `VITRINE_ALLOWED_HOSTS=board.example.com ./install.sh` (kept in `config.json` as `allowedHosts`); `vitrine doctor` lists them. Everything is headless; `vitrine open` prints the address when there is no display.
+
+Behind a proxy the board is read-only until the proxy sends the board access token: whoever may write there gives your agents orders in your name. Put a long random value in `data/secrets.env` as `VITRINE_BOARD_TOKEN`, and have the proxy add it, after its own login, to every request it lets in; anyone the proxy lets in then acts as you, terminals included. In Caddy:
+
+```
+board.example.com {
+	basic_auth {
+		me <hash from: caddy hash-password>
+	}
+	reverse_proxy 127.0.0.1:4747 {
+		header_up X-Vitrine-Board-Token "<the token>"
+	}
+}
+```
+
+`tailscale serve` cannot add a header, so by itself it shows the board and changes nothing.
 
 The systemd user unit restarts the server when it fails (`Restart=on-failure`, after 5 s) and gets a `PATH` with the folders `bun`, `node` and `ffmpeg` were found in at install time.
 
@@ -258,7 +313,7 @@ vitrine wake --list            # this session's; --all for every session's
 vitrine wake --cancel w-3f2a9c1d
 ```
 
-The answer tells the session how large its context is, whether its prompt cache will still be alive then and what the wake will read again at list price. A wake inside the cache's life keeps the session up; a later one puts it to sleep when its turn ends; a context over the costly-send threshold (Settings, Sessions) is compacted first, the note kept in the handoff. `--as same|compacted|fresh` chooses otherwise (fresh: a new session in the same folder gets the note and the handoff).
+The answer tells the session how large its context is, whether its prompt cache will still be alive then and what the wake will read again at list price. A wake inside the cache's life keeps the session up; a later one puts it to sleep when its turn ends; a context over the costly-send threshold (Settings, Sessions) is compacted first, the note kept in the handoff. `--as same|compacted|fresh|branch` chooses otherwise (fresh: a new session in the same folder gets the note and the handoff; branch: a copy of the session made at the time gets the note and does the work, and the session itself is neither woken nor made longer).
 
 At the time Vitrine types the note into the session, marked as its own wake-up, never as yours: it waits for a session that works or holds your draft and never types over a question it asks you. The Sessions list shows a clock and the time on the session's row and what the wake will re-read in its bar; the session's page has a Scheduled block; Wake now and Cancel are in its menus and the palette. A wake-up that cannot be delivered (a cap, scheduling off, the Mac asleep for over a week, the session open elsewhere) waits for you, its note in the Inbox. Caps and the switch are in Settings, Scheduling: 3 pending per session, 12 a day per session and 40 for all, at least 5 minutes ahead and at most 30 days, 5 in a row without a word from you, $5 per wake-up and $25 a day at list price, 3 woken sessions working at once. Only you change them; sessions cannot. Wake-ups run only while this Mac is awake. A session Vitrine does not run cannot be woken; `--remind-owner` puts its note in your Inbox at the time. How it works: [docs/scheduling.md](docs/scheduling.md).
 
@@ -306,7 +361,7 @@ vitrine action "Post the review reply on the pull request" --kind comment \
 vitrine action a1 --draft "Thanks, fixed."           # a new version of a1, never a second item
 vitrine action a1 done                                # the owner said it is done
 vitrine action list                                   # what is open for the owner, and answers not delivered yet
-vitrine answer q1 "Remove it" --session ID --next     # the owner answers: --now types it in, --next waits for their prompt
+vitrine answer q1 "Remove it" --session ID --next     # the owner answers, never a session: --now types it in, --next waits for their prompt
 vitrine answer --withdraw q1 --session ID             # takes back an answer that still waits; the question opens again
 vitrine action sweep                                  # expire, purge, then list what went stale
 vitrine human "Approved dropping the old endpoint" --approved --asked --re q1
@@ -338,7 +393,7 @@ The session's page opens with a **Verified** block, collapsed to one line (what 
 
 When a session needs the owner to do something outside the conversation (post a comment, send a message, do a step by hand, review or approve something, provide something), it records an action item: a title in the imperative, a kind (`--kind manual`, `comment`, `message`, `review`, `provide`), where (`--where`, a URL or a place), to whom (`--to`), the exact text to use (`--draft`, kept as written; `-` reads standard input) and why (`--why`). One item per thing: `vitrine action a1 ...` changes it, and a `--key` given again (in the same session, or another session of the same ticket) updates the item that has it instead of adding one; a new item prints the session's other open ones. Every change is a new version; earlier ones stay readable.
 
-The **To do** page (`/todo`, `G I`, with the count of open items beside it in the sidebar) lists every open action item and open question across sessions, newest change first, grouped by project or ticket and filtered by kind. Each row shows its draft with a copy button, its place as a link, its session (and its terminal when Vitrine runs it), its age and when it expires; Mark done, Drop and, in the closed view, Reopen; and its versions with what each changed. Selected rows close together, and "Close older items" drops everything nobody changed in N days. Each open question has an answer box (Enter sends, Shift+Enter is a new line, the session's suggested answers fill it): Answer while the session's prompt cache is warm, sent at once (a sleeping session is woken first); Send with the next prompt or Send now and wake, with the tokens it re-reads, once the cache has expired; the next prompt only for a session Vitrine does not run. An answer kept for the next prompt shows on To do, the session's page, its board card, row and terminal bar ("2 answers waiting to be sent with the next prompt") with Send now, Edit and Withdraw, and the toast's Undo withdraws it. To do also lists Claude Code's own dialogs that sessions wait on: a question dialog in a session Vitrine runs is answered from there, typed into its terminal after a check of its screen; a permission prompt links to its session. The session's page and the Activity panel's Waiting group have the same boxes. The session's page and its board card show its open action items beside its questions.
+The **To do** page (`/todo`, `G I`, with the count of open items beside it in the sidebar) lists every open action item and open question across sessions, newest change first, grouped by project or ticket and filtered by kind. Each row shows its draft with a copy button, its place as a link, its session (and its terminal when Vitrine runs it), its age and when it expires; Mark done, Drop and, in the closed view, Reopen; and its versions with what each changed. Selected rows close together, and "Close older items" drops everything nobody changed in N days. Each open question has an answer box (Enter sends, Shift+Enter is a new line, the session's suggested answers fill it): Answer while the session's prompt cache is warm, sent at once (a sleeping session is woken first); Send with the next prompt or Send now and wake, with the tokens it re-reads, once the cache has expired; the next prompt only for a session Vitrine does not run. An answer kept for the next prompt shows on To do, the session's page, its board card, row and terminal bar ("2 answers waiting to be sent with the next prompt") with Send now, Edit and Withdraw (on To do, more than one fold into one line that opens to them), and the toast's Undo withdraws it. To do also lists Claude Code's own dialogs that sessions wait on: a question dialog in a session Vitrine runs is answered from there, typed into its terminal after a check of its screen; a permission prompt links to its session. The session's page and the Activity panel's Waiting group have the same boxes. The session's page and its board card show its open action items beside its questions.
 
 Open action items and open questions expire `todoExpiryDays` (Settings, default 30) after their last change, and leave the list for the closed view; closed action items and expired questions go for good after the trash's retention. The server sweeps at start and every hour; `vitrine action sweep` does the same by hand. When the owner prompts a session whose open items nobody changed for `todoRemindAfterDays` (default 3, 0 never), Vitrine's prompt hook tells it so in one line, at most once a day, with `vitrine action list` to list them, so the session closes or updates them. Records of fact (decisions, checks, what the owner did, changes outside version control) never expire.
 
@@ -366,7 +421,7 @@ A recording shows what the script does without help from it. The script's `step(
 
 | Upkeep | Does |
 |---|---|
-| `vitrine doctor` | Checks folders, store, server, built UI, Bun, Node, ffmpeg and Playwright, Vitrine's hooks (what `vitrine hooks install` writes, naming any that are missing), the project sections' files (missing, too long, or of no section), and what this session's page lacks; says how many requests the server refused under a foreign Host or Origin since it started, and for which names, and which routes and background tasks took it the most time |
+| `vitrine doctor` | Checks folders, store (its schema's number, and how many read marks, drafts, asks and links between sessions it keeps: counts, never their words), server, built UI, Claude Code (its version, and whether it is new enough), Bun, Node, ffmpeg and Playwright, Vitrine's hooks (what `vitrine hooks install` writes, naming any that are missing), the project sections' files (missing, too long, or of no section), and what this session's page lacks; says how many requests the server refused under a foreign Host or Origin since it started, and for which names, and which routes and background tasks took it the most time |
 | `vitrine reindex` | Gives images stored before thumbnails existed their thumbnail and size |
 | `vitrine sync` | Reads Claude Code's live session files once |
 | `vitrine sync --providers` | Reads pull requests and tickets from GitHub, GitLab and Jira once (`--all`: every one, not only what is due) |
@@ -422,7 +477,7 @@ Vitrine can run Claude Code sessions itself, each in a real terminal that outliv
 | When claude exits | The terminal ends with it and its last screen stays; `wake` resumes the same Claude session in the same terminal view. No shell is left behind: a record is one Claude session, and a reboot never restarts sessions you ended |
 | Session record | `hosted_sessions`: folder, title, the Claude session id, backing (`terminal`; the chat is a second view of the same terminal, [docs/chat.md](docs/chat.md)), state (`running`, `exited`, `sleeping`), order, created, started, exited and last-opened times, how it was made (`new`, `resume`, `herdr`), when a prompt was last submitted, and how the last process ended (`stopped` when asked to, `exited` with code 0, `untrusted` when Claude Code ended at its folder trust dialog, `crashed` with another code or a signal) |
 | Claude session id | Vitrine's SessionStart hook reports it for the terminal named by `$VITRINE_TERMINAL`, again after `/clear`, a resume or a fork changes it; only the terminal's own claude counts (the record's process must be the hook's parent or grandparent, and Claude's live session file of that process, once written, must name the same session), so a claude started inside the session (a `claude -p` a tool call runs) never takes the record over. The daemon also reads it from Claude's live session file of the terminal's process |
-| Life cycle | A session is **Running**, **Sleeping** (its process closed; opening it resumes it where it was, however it stopped), **Archived** (out of the list, the board and the counts; nothing deleted) or **Removed**. Opening a sleeping session wakes it: a click or Enter on its row, a link, or the page loaded in a visible tab; `j`/`k` only show its last screen until the choice rests on it for a moment. Wakes go one at a time through one queue in the daemon ("Waking, 2 ahead"), so tabs a browser restores never start many sessions at once. A running session nobody touched (typed in, prompted, opened) and that wrote nothing for `sessionSleepAfterHours` (default 6) goes to sleep, never while it works, waits on you, has unsent text in its prompt box, runs something in the background or has **Keep awake** on (its menus). **Done** (`e`, its menus, or several rows chosen with Cmd/Ctrl or Shift click) shows what it leaves open (a pull request not merged, uncommitted changes, open questions and action items, a live prompt cache), then archives it, with Undo; the **Archived** toggle on the Sessions page and the Archived switch on the board list them with why and when. Opening one, in the Sessions page or on its session page, leaves it archived, starts nothing and offers **Bring back**; a prompt sent to it brings it back too. Sessions untouched for `sessionArchiveAfterDays` (default 30) archive by themselves, unless they have an open question or action item for you; one whose temporary folder is gone is archived at once. Told to ("wrap up and archive", "go to sleep"), a session does it to itself once its turn has ended (`vitrine session archive --why`, `vitrine session sleep`; `sessionSelfControl`, on). Details: `docs/sessions.md`, "Life cycle" |
+| Life cycle | A session is **Running**, **Sleeping** (its process closed; opening it resumes it where it was, however it stopped), **Archived** (out of the list, the board and the counts; nothing deleted) or **Removed**. Opening a sleeping session wakes it: a click or Enter on its row, a link in Vitrine, or its page reloaded in a visible tab (a new tab opened on it from outside Vitrine leaves it asleep and says so); `j`/`k` only show its last screen until the choice rests on it for a moment. Wakes go one at a time through one queue in the daemon ("Waking, 2 ahead"), so tabs a browser restores never start many sessions at once. A running session nobody touched (typed in, prompted, opened) and that wrote nothing for `sessionSleepAfterHours` (default 6) goes to sleep, never while it works, waits on you, has unsent text in its prompt box, runs something in the background or has **Keep awake** on (its menus). **Done** (`e`, its menus, or several rows chosen with Cmd/Ctrl or Shift click) shows what it leaves open (a pull request not merged, uncommitted changes, open questions and action items, a live prompt cache), then archives it, with Undo; the **Archived** toggle on the Sessions page and the Archived switch on the board list them with why and when. Opening one, in the Sessions page or on its session page, leaves it archived, starts nothing and offers **Bring back**; a prompt sent to it brings it back too. Sessions untouched for `sessionArchiveAfterDays` (default 30) archive by themselves, unless they have an open question or action item for you; one whose temporary folder is gone is archived at once. Told to ("wrap up and archive", "go to sleep"), a session does it to itself once its turn has ended (`vitrine session archive --why`, `vitrine session sleep`; `sessionSelfControl`, on). Details: `docs/sessions.md`, "Life cycle" |
 | Restore | When the daemon starts after a stop on purpose (a deploy, `install.sh`, `vitrine session daemon --stop`), the sessions that were running come back sleeping and resume only when opened or prompted. After a forced stop (a crash, a kill, a power loss, the computer restarting), it also resumes up to `sessionEagerResume` (default 3, 0 for none) of them by itself, one at a time: only those cut off less than `sessionRestartWithinHours` ago (default 12, at most 24) whose prompt cache is still alive, those cut off while working first. Such a session says "Resumed after a restart"; one cut off in the middle of a turn shows "Interrupted while working" and a Continue button (`sessionContinueAfterRestart` sends it by itself) |
 | Duplicates | A session whose Claude session id still runs anywhere else (another terminal, herdr) is never started: two processes on one session would corrupt it |
 | Limits | Output reaches viewers only after the emulator parsed it, so a snapshot is always exactly what a viewer was sent. An emulator more than 2 MB behind skips output until it catches up and writes how much it skipped; a viewer more than 2 MB behind (1 MB for a browser) gets nothing until it drains, then a fresh snapshot. The PTY is read in small chunks, each terminal parses in its own time slices, so a flooding program slows only itself |
@@ -431,7 +486,7 @@ Vitrine can run Claude Code sessions itself, each in a real terminal that outliv
 | Sessions page | `/sessions` (`/terminals`, its former address, redirects there) is where the sessions running in Vitrine are worked with, each in its terminal; Everything (`/everything`, the board) keeps every session's work. `/` opens this page with nothing open, the home pane, unless **Opens on** names another page. It lists the sessions grouped by project (or by state, by ticket, or not at all), what needs you first then by latest activity (or by name, creation or your own drag order), with filters by project, state and text (title, folder, ticket, project); the choice and folded groups are kept in the browser. Rows show the ticket, a state mark (filled while it runs here, an outline otherwise), the pull request, the session's prompt cache, the time since the session last did something (its transcript's last entry when it does not run) and a dot for what happened since you last looked; a session whose Claude session runs elsewhere says Running elsewhere and where, as its process shows it ("in WezTerm", "in tmux inside iTerm2", "over SSH"; [docs/sessions.md](docs/sessions.md)). The cache mark is a ring that drains with the time left before the cache expires and the next prompt pays for the whole context again: blue while alive, orange with the minutes left in its last ten minutes, red in its last three, a dashed grey ring once expired; hovering it says how long it lives and how many tokens it holds. The terminal bar, the board's cards and the session page show it too. Order by **Cache: soonest to expire**, or filter to **Cache alive**, to see which sessions to get back to first; how it is worked out from the transcript, and what it cannot know: [docs/data-and-sync.md](docs/data-and-sync.md). Every action on a session is in its row's menu (a right-click, the menu key or Shift+F10, a long press, or the row's "more" button), each with its key: open it, in a new tab, full window, Activity; Answer, Send answers now; Wake or Stop, Compact (with an optional focus, while it is idle), Keep awake; Rename, New session here, Mark as read, Choose, Done or Bring back; copy its last reply, its id, its resume command or its path; Remove. With several rows chosen, the menu acts on all of them. The terminal bar's menu has the same for the open session, and the palette (⌘K) lists them. The board's cards and list rows, the Inbox, To do and Skills rows have menus of their own the same way. Keys: `j`/`k` move, `w` jumps to the next session that needs you, `/` filters, `o` folds a group, `x` chooses a row, `e` is Done, `r` renames. The sidebar and the window title count what needs you. Rows follow sessions whose terminal is not open: the server tells the page when a starting session's folder trust dialog shows, or its login shell waits for an answer |
 | Keys | In the terminal each key goes to Claude Code as a terminal sends it. Shift+Enter (or Option+Enter, Ctrl+J) starts a new line, Ctrl+Enter or Ctrl+X Ctrl+S sends queued messages now, and on a Mac ⌘← ⌘→ ⌘⌫ go to the line's start or end and delete back to its start. Ctrl+\ leaves the terminal. When Claude Code takes the mouse (its fullscreen view), a plain drag selects inside Claude Code; hold Shift (or ⌥ on a Mac) while dragging to select in the terminal. Ctrl+Z is not sent: no shell there could bring a suspended Claude back. Option types characters (π, ∫) rather than acting as Alt, and the browser and macOS keep some keys; `docs/web.md` lists them with the other ways to do the same |
 | Chat | The pane shows the session's terminal or its chat: Chat \| Terminal in the bar, or `T`, switches; the terminal keeps running under the chat. The chat is the conversation from the transcript (your prompts and pasted images, Claude's text, each tool call as a line that opens to its command and output, diff, lines read, search, a subagent's own steps, task list, plan, questions and answers), code in colour by its language (a command as shell, a file by its name, a fence by its tag, a tool's input as JSON) with a Copy button on every block, in a column as wide as **Chat width** says while Claude's text keeps a readable line length, the reply's lines as Claude Code draws them, and a box that types into the session: Enter sends, Shift+Enter adds a line, the up arrow brings earlier prompts back, a message sent while Claude works waits its turn, Interrupt sends Esc (a message interrupted before Claude answered comes back to the box). **Set aside** (beside Send, ⌘⇧Enter) keeps what the box holds in the session's prepared prompts, listed at the box to send one at a time with Send now, put back with Edit, reorder or delete; they stay in this browser with the session's draft, and nothing is sent by itself. **Saved prompts** (the bookmark beside the box, ⌘⇧S) puts a prompt you saved, for the project or everywhere, into the box at the caret. The view and Interrupt are also in the bar's and the row's "more" menus. What Claude asks (a permission, questions, a plan to approve) shows as a card answered from here, while the terminal shows its own dialog; the first answer counts. A session's page has the same conversation, and its cards, for sessions Vitrine does not run too. The view a browser opens on follows the setting **Open a session on** until it chooses. Details: [docs/chat.md](docs/chat.md) |
-| Copying | What Claude wrote comes out without what the terminal draws around it. Selected with the mouse, ⌘C (Ctrl+C elsewhere) or the browser's Copy gives the selection clean: the span of Claude's reply it shows, as Claude wrote it in Markdown (a quote without its `>` marks), else the screen's text without the quote bar (`▎`), the reply and result markers, panel borders, shared indentation and the line breaks of wrapping. ⌘⇧C copies it as the screen shows it; the terminal bar's menu can make that the default. ⌘⇧L (or `y` off the terminal, or Copy reply in the bar) copies Claude's last reply as Markdown; the menu also has it as plain text. ⌘⇧X (`c`) opens the Copy panel: each quote, code block, table and list of the latest reply on its own, and the whole reply, as Markdown or plain text; numbers copy a piece, the arrows step to earlier replies. On a phone the panel is the way, from the bar |
+| Copying | What Claude wrote comes out without what the terminal draws around it. Selected with the mouse, ⌘C (Ctrl+C elsewhere) or the browser's Copy gives the selection clean: the span of Claude's reply it shows, as Claude wrote it in Markdown (a quote without its `>` marks), else the screen's text without the quote bar (`▎`), the reply and result markers, panel borders, shared indentation and the line breaks of wrapping. ⌘⇧C copies it as the screen shows it; the terminal bar's menu can make that the default. ⌘⇧L (or `y` off the terminal, or Copy, Last reply in the bar's menu) copies Claude's last reply as Markdown; the menu also has it as plain text. ⌘⇧X (`c`) opens the Copy panel: each quote, code block, table and list of the latest reply on its own, and the whole reply, as Markdown or plain text; numbers copy a piece, the arrows step to earlier replies. On a phone the panel is the way, from the bar's menu |
 | Activity | What the session does, as it does it. `a` or the bar's Activity button opens a panel beside the terminal (a sheet where the terminal would get narrower than about 58 columns, from the bottom on a phone); open or closed beside the terminal is remembered in the browser. Tool calls lists its calls newest first, one line each (what it ran, edited, read, searched or fetched, the subagent it started), with its state (running, done, failed, no result) and how long it took or has run; a click shows its input and the start of its result. A subagent's calls sit under the Agent call that started it. Browser lists the pages the session opened, its steps in words (opened, clicked, typed into, took a screenshot) and the screenshots its calls brought back, which open large. A session's page shows the same in its Activity row. While a session works, its row, its terminal bar, its board card and its page say what it is doing now (running a command, editing files, waiting for a subagent...), and "Using a browser" shows while it drives a browser and for a minute after its last browser call. The rule for what counts is in `docs/sessions.md`, "Activity" |
 | State | What Claude Code keeps for a session, at the top of the Activity panel and of a session page's Activity row, one line per group that opens onto its details: what it waits on (a permission prompt, a dialog, prompts queued behind the turn), the goal set with `/goal` (its condition, active, achieved or cleared, the latest verdict, turns and tokens), plan mode and the plan (rendered, waiting for approval or approved), Claude's task list, what runs in the background (commands, monitors, workflows, subagents, teammates), scheduled prompts and wakeups with their next time, the permission mode, model, effort, fast mode and output style, how full the context is with compactions, rewind points and cost, and the environment (folder, worktree, added folders, name, MCP servers used or failing, skills, memory files, team). It follows the session as the calls do. A running session's row and terminal bar wear small marks for an active goal (its condition on hover), plan mode, bypass permissions, something scheduled and background work. What Vitrine reads, and what it cannot, is in `docs/sessions.md`, "State" |
 | Updates | `./install.sh` and `./deploy` restart the daemon only when its unit changed, it is not running, its protocol changed, or with `--restart-sessions` (`vitrine_restart_sessions` in Ansible); a restart ends every terminal and the sessions come back sleeping. A new build alone, or a server change, never restarts it: it keeps running the code it started with |
@@ -452,6 +507,8 @@ vitrine session wait 3f2a --until idle --next   # the next idle, not the current
 vitrine session read 3f2a --lines 40      # --conversation: without the input box and status lines
 vitrine session stop 3f2a                 # wake resumes it; rm forgets it
 vitrine session switch 3f2a --to sdk      # goes on without a terminal; --to terminal brings it back
+vitrine session branch 3f2a               # a copy of the conversation as a session of its own; --at ends it earlier
+vitrine session ask 3f2a "What is left?"  # answered by a copy that is never saved; the session is not touched
 vitrine session archive 3f2a 9c1d         # out of the list and the board, asleep; unarchive brings back
 vitrine session archive --why "Shipped"   # run by a session on itself: archived once its turn has ended
 vitrine session sleep                     # the same, asleep; --cancel takes either back
@@ -460,6 +517,8 @@ vitrine session list --sdk                # only those without a terminal; --ter
 vitrine session daemon --stop             # stop the daemon on purpose: nothing resumes by itself
 vitrine session import-herdr --dry-run    # see below
 ```
+
+When a session runs `prompt` or `keys` on another one, that one's chat and Activity say which session sent it, and the Inbox has one notice for the pair, unless it started that session itself.
 
 A session id is the record's id or a prefix of it, or its Claude session id or a prefix of that; inside a hosted terminal `$VITRINE_TERMINAL` is the session's own id. `wait` and `prompt --wait` follow Claude Code's own status from its live session file, never the screen: `busy`, `waiting` (on you), `idle`, and `exited`.
 
@@ -484,12 +543,12 @@ The web server relays: REST under `/api/hosted-sessions` and a WebSocket per ope
 | Who may | Check |
 |---|---|
 | Use it at all | The server listens on loopback, or a board access token (`VITRINE_BOARD_TOKEN`) is configured; otherwise every terminal endpoint answers 403 and the server says so when it starts |
-| Reach it | The request comes from this machine (a loopback peer without proxy headers such as `X-Forwarded-For` or Tailscale's), or carries the board access token (`Authorization: Bearer`). Through `tailscale serve` or a reverse proxy, terminals stay closed without it |
+| Reach it | The request comes from this machine (a loopback peer without proxy headers such as `X-Forwarded-For` or Tailscale's) and from the account that runs Vitrine, or carries the board access token (`Authorization: Bearer`). Through `tailscale serve` or a reverse proxy, terminals stay closed without it |
 | Name it | The Host header is `localhost`, `127.0.0.1`, `[::1]`, the host of `VITRINE_URL` or a name in `VITRINE_ALLOWED_HOSTS`, so a page that rebinds its own name to 127.0.0.1 is refused. The server checks this for every request, not only these ([docs/architecture.md](docs/architecture.md#how-a-request-is-checked)) |
 | Be this board | Origin, when sent, is this server (required on the WebSocket); a browser's `Sec-Fetch-Site` is `same-origin` or `none` |
 | Hold the token | `X-Vitrine-Token` (or `?token=` on the WebSocket) is the per-install terminal token in `<data>/terminals/token` (0600), which only `GET /api/hosted-sessions/token` hands out, under the checks above |
 
-Threat model: typing into a terminal runs any command as you, so a terminal endpoint is as powerful as your shell. The checks keep out other sites in your browser (cross-origin requests, DNS rebinding), other machines (loopback only, unless you configure the board access token and put something that authenticates in front), and other local users (the token, the socket and the screens are readable by you alone). They do not keep out a process already running as you: it can read the token or connect to the socket, as it could run your shell anyway. Such a process can also turn remote access on; Vitrine refuses it to a Claude Code session, and an Inbox warning only you can clear says each time it goes on and each device paired. Saved screens (`<data>/terminals/screens/`) hold whatever the terminals showed, secrets included.
+Threat model: typing into a terminal runs any command as you, so a terminal endpoint is as powerful as your shell. The checks keep out other sites in your browser (cross-origin requests, DNS rebinding), other machines (loopback only, unless you configure the board access token and put something that authenticates in front), and other accounts of this computer, as far as this: the terminals, the token, the vault, the mailboxes, the SQL page, the backup and the settings refuse a request from another account's process, and the data folder is yours alone. Another account can still open the board's other pages in its browser and read what your sessions did, or mark a To do entry done, as a visitor through a reverse proxy can, so do not run Vitrine on a computer whose other accounts you do not trust. When Vitrine cannot tell whose process asks (on a Mac `lsof` is missing or does not answer; on Linux it is root's), it lets the request in; `vitrine doctor` says which way it tells them, or that it has none. The checks do not keep out a process already running as you: it can read the token or connect to the socket, as it could run your shell anyway. Such a process can also do what the page does, turning remote access on included; Vitrine refuses that to a Claude Code session ([docs/sessions.md](docs/sessions.md#what-a-session-is-refused)), and an Inbox warning only you can clear says each time it goes on and each device paired. Saved screens (`<data>/terminals/screens/`) hold whatever the terminals showed, secrets included.
 
 ### Moving over from herdr
 
@@ -600,7 +659,7 @@ vitrine settings set sidebarHidden days,usage
 vitrine settings reset accent          # or every setting, without a key
 ```
 
-A value a setting does not take is refused, naming what it takes. The same through the API: `GET /api/settings`, `PATCH /api/settings` (one or several), `POST /api/settings/reset` (`{ "keys": [...] }`, or every setting), `GET /api/settings/registry`. Writes must come from this server's own pages on this machine (or carry the board access token). The registry, `src/shared/settings-registry.ts`, is the one list of them:
+A value a setting does not take is refused, naming what it takes. Inside a Claude Code session `vitrine settings set` and `reset` refuse the settings that hold sessions (accepting permission prompts, spending and scheduling limits, how sessions start, the master, the vault, muted notices): you change those here or in your own terminal. The same through the API: `GET /api/settings`, `PATCH /api/settings` (one or several), `POST /api/settings/reset` (`{ "keys": [...] }`, or every setting), `GET /api/settings/registry`. Writes must come from this server's own pages on this machine (or carry the board access token), and a session's are refused: it uses the command. The registry, `src/shared/settings-registry.ts`, is the one list of them:
 
 | Group | Key: default |
 |---|---|
@@ -608,8 +667,9 @@ A value a setting does not take is refused, naming what it takes. The same throu
 | Terminal | `terminalFont`: system (SF Mono, Menlo, JetBrains Mono, Fira Code, Cascadia Code, Source Code Pro, IBM Plex Mono, custom), `terminalFontName`: none, `terminalFontSize`: 13 px, `terminalLineHeight`: 1.15, `terminalCursor`: block (bar, underline), `terminalCursorBlink`: on, `terminalScrollback`: 10,000 lines, `terminalTheme`: app (paper, graphite, midnight) |
 | Layout | `startPage`: sessions (todo, board: Everything), `sidebarOrder`: the usual order (Inbox where Unread was), `sidebarHidden`: none (Settings always shows, at the sidebar's foot) |
 | Everything | `defaultView`: board by ticket, `boardSort`: last active, `density`: comfortable cards, `hiddenProjects`: none |
-| Sessions | `sessionsGroup`: project, `sessionsOrder`: needs you first, `sessionsDensity`: compact (comfortable: the list's rows, headings and text a size larger), `iconFetch`: on (fetch icon sets from esm.sh; [docs/icons.md](docs/icons.md)), `sessionNotifications`: on, `sessionSleepAfterHours`: 6, `sessionArchiveAfterDays`: 30, `sessionSelfControl`: on (a session may put itself to sleep or archive itself when you tell it to), `sessionEagerResume`: 3, `sessionRestartWithinHours`: 12, `sessionContinueAfterRestart`: off, `keepMacAwake`: off (or while a session is working, while remote access is on, either, always: the web server holds the Mac's idle sleep off then, [docs/remote.md](docs/remote.md#while-the-mac-sleeps); Mac-only), `keepAwakeOnBattery`: off (hold it on battery too), `startPermissionMode`: Claude Code's own default (or manual, plan, acceptEdits, auto, dontAsk, bypassPermissions: `claude --permission-mode` for every new session), `startEffort`: Claude Code's own default (or low, medium, high, xhigh, max), `startAddDirs`: none (up to 8 absolute folders, `--add-dir`; the three are the owner's alone and apply once the session daemon runs a build that has them: [docs/sessions.md](docs/sessions.md#start-options)), `sessionDefaultView`: chat (terminal), `chatHookNotes`: folded (the notes Vitrine's hooks add under a prompt in the chat, in one line that opens; open, hidden; your answers show either way), `ticketStartsWork`: on (a new session made for a ticket, with no first prompt typed, starts on it at once with `ticketStartPrompt`: "Start work on {key}: {title}. Read the ticket first ({url}), check what it says against the code, then tell me your plan and begin.", a value not known leaving out its part), `coldSendWarn`: on (ask before a send that reads a context larger than `coldSendAt`, 500,000 tokens, again because its cache is gone) |
+| Sessions | `sessionsGroup`: project, `sessionsOrder`: needs you first, `sessionsDensity`: compact (comfortable: the list's rows, headings and text a size larger), `iconFetch`: on (fetch icon sets from esm.sh; [docs/icons.md](docs/icons.md)), `sessionNotifications`: on, `sessionSleepAfterHours`: 6, `sessionArchiveAfterDays`: 30, `sessionSelfControl`: on (a session may put itself to sleep or archive itself when you tell it to), `sessionEagerResume`: 3, `sessionRestartWithinHours`: 12, `sessionContinueAfterRestart`: off, `keepMacAwake`: off (or while a session is working, while remote access is on, either, always: the web server holds the Mac's idle sleep off then, [docs/remote.md](docs/remote.md#while-the-mac-sleeps); Mac-only), `keepAwakeOnBattery`: off (hold it on battery too), `startPermissionMode`: Claude Code's own default (or manual, plan, acceptEdits, auto, dontAsk, bypassPermissions: `claude --permission-mode` for every new session), `startEffort`: Claude Code's own default (or low, medium, high, xhigh, max), `startAddDirs`: none (up to 8 absolute folders, `--add-dir`; the three are the owner's alone and apply once the session daemon runs a build that has them: [docs/sessions.md](docs/sessions.md#start-options)), `sessionDefaultView`: chat (terminal), `chatHookNotes`: folded (the notes Vitrine's hooks add under a prompt in the chat, in one line that opens; open, hidden; your answers show either way), `ticketStartsWork`: on (a new session made for a ticket, with no first prompt typed, starts on it at once with `ticketStartPrompt`: "Start work on {key}: {title}. Read the ticket first ({url}), check what it says against the code, then tell me your plan and begin.", a value not known leaving out its part), `coldSendWarn`: on (ask before a send that reads a context larger than `coldSendAt`, 500,000 tokens, again because its cache is gone), `askSpendUsd`: 1 (the most one question to a session, Ask, may cost, in US dollars), `askSpendDayUsd`: 5 (the most a day's questions may cost together) |
 | Permission prompts | `autoAccept`: nothing (edits, edits-commands, everything), `autoAcceptWaitSeconds`: 20 (0 to 600), `autoAcceptSessions`: hosted (switched, all), `autoAcceptNever`: none (your own words). See [Accepting prompts by itself](docs/chat.md#accepting-prompts-by-itself) |
+| Instructions | `instructions`: full (short, off): Vitrine's block in `~/.claude/CLAUDE.md`. Shown under Sessions |
 | Questions | `questionTool`: on, `questionToolOnly`: off, `questionWaitSeconds`: 75 (10 to 100). See [Questions for the owner](docs/questions.md) |
 | Classifier | `classifier`: on (sends each session's first prompts to a small model through your own `claude` login to pick its task type; `VITRINE_CLASSIFIER_MODEL=off` keeps it off). Shown under Sessions |
 | Retention | `trashRetentionDays`: 30, `videoRetentionDays`: keep for good, `todoExpiryDays`: 30, `todoRemindAfterDays`: 3, `skillsTrashDays`: 30 |
@@ -654,7 +714,7 @@ Everything's order and the Sessions list's grouping and order are the defaults f
 
 ## Development
 
-Working on Vitrine itself: start with [`CLAUDE.md`](CLAUDE.md) and [`docs/`](docs/).
+Working on Vitrine itself: start with [`CLAUDE.md`](CLAUDE.md) and [`docs/`](docs/). The parts and where each one lives: [docs/architecture.md](docs/architecture.md#parts).
 
 ```bash
 bun install && (cd web && bun install)

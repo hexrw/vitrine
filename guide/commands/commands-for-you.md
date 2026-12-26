@@ -16,7 +16,7 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 | `vitrine doctor` | Checks the install ([Check Vitrine with vitrine doctor](../troubleshooting/vitrine-doctor.md)) |
 | `vitrine access "<what>"` | Whether Vitrine has a login, a code, a token or a tool ([vitrine access](../vault/vitrine-access.md)) |
 | `vitrine connections` | The GitHub, GitLab, Jira and Composio logins, and where each comes from |
-| `vitrine sql "SELECT …"` | One read-only statement on the store |
+| `vitrine sql "SELECT …"` | One read-only statement on the store; what you have written and not sent, and what you asked with Ask, are not read there |
 
 ## Settings
 
@@ -25,9 +25,9 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 | `vitrine settings` | Every setting, its value, and the default when changed |
 | `vitrine settings get <key>` | One setting's value |
 | `vitrine settings set <key> <value>` | Changes one, such as `vitrine settings set terminalFontSize 15` |
-| `vitrine settings reset [key]` | One setting, or every one, back to its default |
-| `vitrine master off`, `vitrine master on`, `vitrine master status` | The master's stop switch |
-| `vitrine slot status`, `vitrine slot count`, `vitrine slot on`, `vitrine slot off` | The heavy slot ([The heavy slot](../slot/the-heavy-slot.md)) |
+| `vitrine settings reset [key]` | One setting, or every one, back to its default. A session that runs `vitrine settings set` or `vitrine settings reset` is refused the settings that hold sessions, such as accepting permission prompts or spending limits |
+| `vitrine master off`, `vitrine master on`, `vitrine master status` | The master's stop switch. A session may only ask its status |
+| `vitrine slot status`, `vitrine slot count`, `vitrine slot on`, `vitrine slot off` | The heavy slot ([The heavy slot](../slot/the-heavy-slot.md)). A session may only ask its status and count |
 
 ## Keep it running
 
@@ -38,7 +38,8 @@ Vitrine's command is `vitrine`. Most commands are for sessions to publish their 
 | `vitrine sync --providers` | Reads pull requests and tickets once, now |
 | `vitrine import-history --days 30` | Adds past sessions from Claude Code's transcripts |
 | `vitrine setup-browser` | Installs the browser screenshots and recordings use |
-| `vitrine uninstall` | Takes Vitrine off this machine |
+| `vitrine update` | Brings Vitrine up to date; `--check` only says whether an update waits ([Install, update or remove Vitrine](../start/install-update-remove.md)) |
+| `vitrine uninstall` | Takes Vitrine off this machine ([Install, update or remove Vitrine](../start/install-update-remove.md)) |
 
 ## Reminders and routines
 

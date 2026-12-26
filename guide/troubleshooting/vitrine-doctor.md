@@ -14,13 +14,15 @@ vitrine doctor
 
 ## What it checks
 
+- The version, with the commit it was built from: the line to send when you report a problem.
 - The folders and the store, the server, the built web app.
+- Claude Code: whether it is found, its version, and whether that is new enough.
 - Bun, Node, ffmpeg and Playwright (for recordings and screenshots).
 - The session service (the daemon that runs the sessions' terminals): whether it runs, and whether it runs the installed version.
-- Vitrine's hooks in Claude Code's settings, naming any that are missing (`vitrine hooks install` puts them back).
+- Vitrine's hooks in Claude Code's settings, naming any that are missing (`vitrine hooks install` puts them back), and which form of its instructions is in your CLAUDE.md: full, short or off (**Instructions for Claude** in **Settings**).
 - The project sections' files, the logins for GitHub, GitLab and Jira, Composio, the heavy slot, the mailboxes.
 - How many requests the server refused from a foreign address since it started.
-- What kept the server busy: slow requests in the last hour, and on the lines marked busiest the requests and background tasks that took the most time since it started.
+- What kept the server busy: slow requests in the last hour, and on the lines marked busiest the requests and background tasks that took the most time since it started. The lines marked parts say which steps of the session lists that time went to.
 
 A line with `NOT` in it is something to fix.
 
@@ -29,8 +31,14 @@ A line with `NOT` in it is something to fix.
 | It says | What to do |
 |---|---|
 | The server is not running | Start Vitrine again: run `./install.sh` in its folder, which restarts it |
+| A warning that the store is from a newer Vitrine | An older version runs on a newer one's data. It works, and what the newer version added is not shown. Update again (`vitrine update`) to see it |
+| Claude Code is too old | `claude update` |
 | A hook is missing | `vitrine hooks install` |
 | The daemon runs older code than the installed binary | Nothing is broken: it picks up the new code when it next restarts. `./install.sh --restart-sessions` restarts it now, which puts every running session to sleep |
 | ffmpeg or Playwright is missing | Recordings and screenshots need them; `vitrine setup-browser` sets up the browser |
+| The page has no password and listens beyond this computer | Others on the network can read your sessions. Set `VITRINE_HOST` back to `127.0.0.1`, or remove the line `"host"` from `config.json` in the data folder, and restart Vitrine |
+| The data dir is open to other accounts of this computer | Run the `chmod 700` it names |
+| callers: NOT told | Install lsof: without it Vitrine cannot tell a session's request, or another account's, from yours. Linux seldom needs it: Vitrine reads `/proc` there |
+| callers: told with lsof, which did not say who asked | Once, while the computer was busy: nothing. If it says so again and again, run `lsof -nP -iTCP` in a terminal and see whether it hangs: until it answers, Vitrine cannot tell a session's request from yours |
 
 More: [A session will not start](a-session-will-not-start.md), [A phone cannot connect](a-phone-cannot-connect.md).

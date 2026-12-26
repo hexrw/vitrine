@@ -31,6 +31,8 @@ export const ROW_MENU = {
   markRead: 'Mark as read',
   /** A reminder linked to this session (docs/scheduling.md, "Reminders and events"). */
   remind: 'Remind me…',
+  /** A session's submenu of what is rarely needed (lib/session-menu.ts, withMore). */
+  moreMenu: 'More',
   /** The row's Copy submenu, and the short words of its entries there (each named in full too). */
   copyMenu: 'Copy',
   copyIn: { id: 'The id', resume: 'Resume command', path: 'Folder path' },
@@ -38,6 +40,12 @@ export const ROW_MENU = {
   copyPath: 'Copy the path',
   copyName: 'Copy the name',
   copyResume: 'Copy resume command',
+  /** The same on a paired device, whose clipboard is not the Mac's: where each is of use. */
+  onMac: {
+    copyIn: { resume: 'Resume command, for a terminal on the Mac', path: 'Folder path on the Mac' },
+    copyPath: 'Copy the path on the Mac',
+    copyResume: 'Copy resume command, for a terminal on the Mac',
+  },
   /** The session page's menu: its address, and its pull request. */
   copyLink: 'Copy link',
   openPr: 'Open the pull request',
@@ -54,6 +62,7 @@ export const ROW_MENU = {
     name: 'the name',
     key: 'the ticket key',
     draft: 'the draft',
+    command: 'the command',
   },
   // why an entry cannot run now
   noDaemon: 'The session daemon is not running',

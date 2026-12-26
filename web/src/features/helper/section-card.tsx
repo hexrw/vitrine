@@ -8,6 +8,7 @@ import { addSection, changeSection, removeSection } from '@/api/sections';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { OnMac } from '@/features/remote/on-mac';
 import { HELPER_TEXT } from '@/lib/glossary-helper';
 
 type SectionProposal = Extract<HelperCard, { kind: 'project-section' }>;
@@ -56,16 +57,18 @@ export function SectionCard({ card, go }: { card: SectionProposal; go: (path: st
         <p className="text-muted-foreground text-xs">{words.reach}</p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <Button
-          size="sm"
-          className="h-7"
-          variant={card.action === 'remove' ? 'destructive' : 'default'}
-          disabled={apply.isPending || apply.isSuccess}
-          onClick={() => apply.mutate()}
-        >
-          {apply.isPending && <Spinner className="size-3.5" />}
-          {words.button[card.action]}
-        </Button>
+        <OnMac>
+          <Button
+            size="sm"
+            className="h-7"
+            variant={card.action === 'remove' ? 'destructive' : 'default'}
+            disabled={apply.isPending || apply.isSuccess}
+            onClick={() => apply.mutate()}
+          >
+            {apply.isPending && <Spinner className="size-3.5" />}
+            {words.button[card.action]}
+          </Button>
+        </OnMac>
         {apply.isSuccess ? (
           <Button
             variant="link"

@@ -165,7 +165,7 @@ export function RoutinesPage() {
       crumb={ROUTINES_PAGE}
       underBoard={false}
       actions={
-        <Button size="sm" onClick={openNew}>
+        <Button size="sm" variant="outline" onClick={openNew}>
           <Plus aria-hidden="true" />
           {ROUTINES.newRoutine}
         </Button>

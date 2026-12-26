@@ -18,6 +18,9 @@ import {
 import { TICKET_START_TEMPLATE } from './ticket-start.ts';
 import type { AppSettings, SettingDefinition, SettingGroup, SettingOption } from './types.ts';
 
+/** A language tag: en, en-US, zh-Hant-TW. */
+export const LANGUAGE_PATTERN = '^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$';
+
 export const SETTING_GROUPS: SettingGroup[] = [
   {
     id: 'mode',
@@ -133,6 +136,7 @@ const SIDEBAR_OPTIONS: SettingOption[] = [
   { value: 'data', label: 'Data' },
   { value: 'storage', label: 'Storage and backup' },
   { value: 'trash', label: 'Trash' },
+  { value: 'guide', label: 'Guide' },
   { value: 'settings', label: 'Settings' },
 ];
 
@@ -173,6 +177,7 @@ const startChoice = (
   description: string,
 ): Definition => ({
   group: 'sessions',
+  section: 'Starting a session',
   type: 'choice',
   label,
   description,
@@ -264,7 +269,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     type: 'choice',
     label: 'Chat width',
     description:
-      'How wide a session’s chat may grow. Its text keeps a comfortable line length; code, output, diffs and tables use the width. It never grows past its pane: on the Sessions page the list takes room beside it, and Hide the list (L) gives the chat that room.',
+      'How wide a session’s chat may grow. Its text keeps a comfortable line length; code, output, diffs and tables use the width. It never grows past its pane: on the Sessions page the sidebar takes room beside it, and Hide the sidebar (L) gives the chat that room.',
     default: 'wide',
     options: [
       { value: 'narrow', label: 'Narrow' },
@@ -498,6 +503,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // -------------------------------------------------------------------- sessions
   sessionsGroup: {
     group: 'sessions',
+    section: 'The list',
     type: 'choice',
     label: 'Group by',
     description: 'The Sessions list’s grouping in a browser that has not chosen its own.',
@@ -511,12 +517,13 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionsOrder: {
     group: 'sessions',
+    section: 'The list',
     type: 'choice',
     label: 'Order',
     description: 'The Sessions list’s order in a browser that has not chosen its own.',
     default: 'attention',
     options: [
-      { value: 'attention', label: 'Needs you first' },
+      { value: 'attention', label: 'Asking first' },
       { value: 'active', label: 'Latest activity' },
       { value: 'cache', label: 'Cache: soonest to expire' },
       { value: 'name', label: 'Name' },
@@ -526,6 +533,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionsDensity: {
     group: 'sessions',
+    section: 'The list',
     type: 'choice',
     label: 'List density',
     description:
@@ -538,6 +546,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionDefaultView: {
     group: 'sessions',
+    section: 'Chat',
     type: 'choice',
     label: 'Open a session on',
     description:
@@ -550,6 +559,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   chatHookNotes: {
     group: 'sessions',
+    section: 'Chat',
     type: 'choice',
     label: 'Show the notes Vitrine’s hooks add',
     description:
@@ -561,8 +571,37 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       { value: 'hidden', label: 'Hidden' },
     ],
   },
+  voiceInput: {
+    group: 'sessions',
+    section: 'Voice',
+    type: 'choice',
+    label: 'Voice input',
+    description:
+      'The microphone button in the boxes you write to Claude in. What you say becomes text in the box; you send it. “Also the browser’s own service” lets a browser that cannot recognise speech on this device send the audio to its maker. Vitrine keeps no audio and sends none itself.',
+    default: 'device',
+    options: [
+      { value: 'device', label: 'On this device' },
+      { value: 'browser', label: 'Also the browser’s own service' },
+      { value: 'off', label: 'Off' },
+    ],
+    helper: 'never',
+  },
+  voiceLanguages: {
+    group: 'sessions',
+    section: 'Voice',
+    type: 'list',
+    label: 'Voice languages',
+    description:
+      'The languages you speak, as tags such as en-US, the one you use most first: the button listens in the first one the browser can recognise. None: the browser’s own languages. This device’s dictation has its own list, in the system’s keyboard settings.',
+    default: [],
+    ordered: true,
+    pattern: LANGUAGE_PATTERN,
+    itemWords: 'language tags such as en-US',
+    maxItems: 10,
+  },
   iconFetch: {
     group: 'sessions',
+    section: 'The list',
     type: 'boolean',
     label: 'Fetch icons',
     description:
@@ -571,14 +610,16 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionNotifications: {
     group: 'sessions',
+    section: 'When a session wants you',
     type: 'boolean',
     label: 'System notifications',
     description:
-      'A notification from this computer when a session Vitrine runs needs you, or finishes a turn after working a while.',
+      'A notification on the Mac when a session Vitrine runs needs you, or finishes a turn after working a while.',
     default: true,
   },
   sessionSleepAfterHours: {
     group: 'sessions',
+    section: 'Sleep and archive',
     type: 'number',
     label: 'Sleep when idle for',
     description:
@@ -591,6 +632,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionEagerResume: {
     group: 'sessions',
+    section: 'After a restart',
     type: 'number',
     label: 'Resume after a forced restart',
     description:
@@ -604,6 +646,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionRestartWithinHours: {
     group: 'sessions',
+    section: 'After a restart',
     type: 'number',
     label: 'Only if cut off within',
     description:
@@ -616,6 +659,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionContinueAfterRestart: {
     group: 'sessions',
+    section: 'After a restart',
     type: 'boolean',
     label: 'Continue interrupted work by itself',
     description:
@@ -627,6 +671,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // helper's or the master's.
   keepMacAwake: {
     group: 'sessions',
+    section: 'The Mac’s own sleep',
     type: 'choice',
     label: 'Keep this Mac awake',
     description:
@@ -643,6 +688,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   keepAwakeOnBattery: {
     group: 'sessions',
+    section: 'The Mac’s own sleep',
     type: 'boolean',
     label: 'Keep this Mac awake on battery too',
     description:
@@ -652,6 +698,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   ticketStartsWork: {
     group: 'sessions',
+    section: 'Starting a session',
     type: 'boolean',
     label: 'Start work on the ticket',
     description:
@@ -660,6 +707,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   ticketStartPrompt: {
     group: 'sessions',
+    section: 'Starting a session',
     type: 'text',
     label: 'Ticket’s first prompt',
     description:
@@ -681,6 +729,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   ),
   startAddDirs: {
     group: 'sessions',
+    section: 'Starting a session',
     type: 'list',
     label: 'New sessions: other folders',
     description: `Folders besides its own that Claude may also read and edit in every new session (claude --add-dir): absolute paths, each must exist when a session starts, at most ${ADD_DIRS_OPTION.max}.`,
@@ -693,6 +742,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sdkSessions: {
     group: 'sessions',
+    section: 'Starting a session',
     type: 'boolean',
     label: 'Sessions through the Agent SDK',
     description:
@@ -702,6 +752,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   startBacking: {
     group: 'sessions',
+    section: 'Starting a session',
     type: 'choice',
     label: 'New sessions: runs in',
     description:
@@ -712,6 +763,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   coldSendWarn: {
     group: 'sessions',
+    section: 'Costs',
     type: 'boolean',
     label: 'Ask before a costly send',
     description:
@@ -720,6 +772,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   coldSendAt: {
     group: 'sessions',
+    section: 'Costs',
     type: 'number',
     label: 'Ask from',
     description:
@@ -730,12 +783,41 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     step: 10_000,
     unit: 'tokens',
   },
+  askSpendUsd: {
+    group: 'sessions',
+    section: 'Costs',
+    type: 'number',
+    label: 'Spend per question',
+    description:
+      'The most one question to a session (Ask) may cost, at list price; past it Claude ends without an answer. While the session’s prompt cache is alive a question costs cents; once it is gone the whole conversation is read again, and a question that would cost more than this just for that is refused.',
+    default: 1,
+    min: 0.1,
+    max: 50,
+    step: 0.1,
+    unit: 'USD',
+    helper: 'never',
+  },
+  askSpendDayUsd: {
+    group: 'sessions',
+    section: 'Costs',
+    type: 'number',
+    label: 'Spend per day, all questions',
+    description:
+      'The most all questions to sessions (Ask) may cost together in a day, at list price. Once it is reached, no session is asked until midnight. A question that was stopped or ran out of time counts as the most one may cost.',
+    default: 5,
+    min: 0.5,
+    max: 500,
+    step: 0.5,
+    unit: 'USD',
+    helper: 'never',
+  },
   sessionArchiveAfterDays: {
     group: 'sessions',
+    section: 'Sleep and archive',
     type: 'number',
     label: 'Archive when untouched for',
     description:
-      'A session nobody has worked in, prompted or opened for this many days is archived, unless it has an open question or action item for you. Opening it brings it back. 0: never.',
+      'A session nobody has worked in, prompted or opened for this many days is archived, unless it has an open question or action item for you. Opening it leaves it archived; Bring back, or a prompt sent to it, brings it back. 0: never.',
     default: 30,
     min: 0,
     max: 3650,
@@ -744,11 +826,13 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   sessionSelfControl: {
     group: 'sessions',
+    section: 'Sleep and archive',
     type: 'boolean',
     label: 'Sessions may put themselves to sleep and archive themselves',
     description:
       'They do it when you tell them to (“wrap up and archive”, “go to sleep when you are done”), once their turn has ended. A prompt you send first cancels it; Bring back brings an archived one back. Off: only you do.',
     default: true,
+    session: 'never',
   },
 
   // ------------------------------------------------------------------- retention
@@ -877,6 +961,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // instruction must not reach them.
   master: {
     group: 'master',
+    section: 'Basics',
     type: 'boolean',
     label: 'Master',
     description:
@@ -886,6 +971,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterModel: {
     group: 'master',
+    section: 'Basics',
     type: 'choice',
     label: 'Master model',
     description:
@@ -900,6 +986,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterActs: {
     group: 'master',
+    section: 'What it may do',
     type: 'choice',
     label: 'Master acts',
     description:
@@ -914,6 +1001,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterConfirm: {
     group: 'master',
+    section: 'What it may do',
     type: 'choice',
     label: 'When the master acts',
     description:
@@ -927,6 +1015,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterEventsPerHour: {
     group: 'master',
+    section: 'Limits',
     type: 'number',
     label: 'Master entries on events an hour',
     description:
@@ -940,6 +1029,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterEventsPerDay: {
     group: 'master',
+    section: 'Limits',
     type: 'number',
     label: 'Master entries on events a day',
     description:
@@ -953,6 +1043,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterDailyBudgetUsd: {
     group: 'master',
+    section: 'Limits',
     type: 'number',
     label: 'Master daily limit',
     description:
@@ -966,6 +1057,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterSendsPerSessionHour: {
     group: 'master',
+    section: 'Limits',
     type: 'number',
     label: 'Master sends per session an hour',
     description:
@@ -979,6 +1071,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterKeepDays: {
     group: 'master',
+    section: 'Memory',
     type: 'number',
     label: 'Keep earlier master conversations for',
     description:
@@ -992,6 +1085,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterMemory: {
     group: 'master',
+    section: 'Memory',
     type: 'boolean',
     label: 'Master memory',
     description:
@@ -1001,6 +1095,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterMemoryNotes: {
     group: 'master',
+    section: 'Memory',
     type: 'boolean',
     label: 'Notes when a conversation closes',
     description:
@@ -1010,6 +1105,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterOwnRules: {
     group: 'master',
+    section: 'Memory',
     type: 'boolean',
     label: 'Master keeps its own instructions',
     description:
@@ -1019,6 +1115,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterCheckIns: {
     group: 'master',
+    section: 'Check-ins',
     type: 'boolean',
     label: 'Check-ins',
     description:
@@ -1028,6 +1125,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   masterCheckInTimes: {
     group: 'master',
+    section: 'Check-ins',
     type: 'list',
     label: 'Check-in times',
     description:
@@ -1222,7 +1320,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     type: 'text',
     label: 'Accounts file',
     description:
-      'For people who switch between several Claude accounts with a tool that keeps every account’s limits in a file: that file, read-only, at most once a minute, so the Usage page shows each account. The switcher Vitrine reads keeps it at ~/.claude-swap-backup/cache/usage.json. Empty: off.',
+      'For people who switch between several Claude accounts with a tool that keeps every account’s limits in a file: that file, read-only, at most once a minute, so the Usage page shows each account. A JSON file with accounts, each with its email, fetchedAt (when it was read) and lastGood, which holds five_hour and seven_day, each a pct (0 to 100) and a resets_at. Example: /Users/me/switcher/usage.json. Empty: off.',
     default: '',
     pattern: '^(~|/)[^\\u0000-\\u001f]*$',
     maxLength: 512,
@@ -1289,6 +1387,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // ------------------------------------------------------------------ scheduling
   schedulerRuns: {
     group: 'scheduling',
+    section: 'All scheduled work',
     type: 'boolean',
     label: 'Let Vitrine wake and start sessions by itself',
     description:
@@ -1298,9 +1397,11 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   wakePendingPerSession: {
     group: 'scheduling',
+    section: 'Wake-ups',
     type: 'number',
     label: 'Wake-ups pending per session',
-    description: 'How many wake-ups one session may have waiting at once.',
+    description:
+      'How many wake-ups one session may have waiting at once. A branch its own wake-up made counts with it.',
     default: 3,
     min: 1,
     max: 20,
@@ -1310,9 +1411,11 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   wakePerSessionDay: {
     group: 'scheduling',
+    section: 'Wake-ups',
     type: 'number',
     label: 'Wake-ups per session per day',
-    description: 'How many wake-ups one session may set in a day.',
+    description:
+      'How many wake-ups one session may set in a day. A branch its own wake-up made counts with it.',
     default: 12,
     min: 1,
     max: 100,
@@ -1322,6 +1425,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   wakePerDay: {
     group: 'scheduling',
+    section: 'Wake-ups',
     type: 'number',
     label: 'Wake-ups per day, all sessions',
     description: 'How many wake-ups all sessions together may set in a day.',
@@ -1334,6 +1438,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   wakeMinMinutes: {
     group: 'scheduling',
+    section: 'Wake-ups',
     type: 'number',
     label: 'Shortest delay',
     description:
@@ -1347,6 +1452,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   wakeMaxDays: {
     group: 'scheduling',
+    section: 'Wake-ups',
     type: 'number',
     label: 'Furthest ahead',
     description: 'A wake-up further away than this is refused.',
@@ -1359,6 +1465,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   wakeChainMax: {
     group: 'scheduling',
+    section: 'Wake-ups',
     type: 'number',
     label: 'Wake-ups in a row',
     description:
@@ -1372,6 +1479,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   wakeSpendUsd: {
     group: 'scheduling',
+    section: 'Wake-ups',
     type: 'number',
     label: 'Spend per wake-up',
     description:
@@ -1385,6 +1493,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   scheduledSpendDayUsd: {
     group: 'scheduling',
+    section: 'All scheduled work',
     type: 'number',
     label: 'Spend per day, all scheduled work',
     description:
@@ -1398,6 +1507,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   scheduledAtOnce: {
     group: 'scheduling',
+    section: 'All scheduled work',
     type: 'number',
     label: 'Woken sessions working at once',
     description: 'A wake-up due while this many woken sessions work waits its turn.',
@@ -1410,6 +1520,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   scheduledStartsPer10Min: {
     group: 'scheduling',
+    section: 'All scheduled work',
     type: 'number',
     label: 'Wake-ups per 10 minutes',
     description:
@@ -1423,6 +1534,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   afterSleep: {
     group: 'scheduling',
+    section: 'All scheduled work',
     type: 'choice',
     label: 'Carry on after the Mac slept',
     description:
@@ -1437,6 +1549,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   routineRunsPerDay: {
     group: 'scheduling',
+    section: 'Routines',
     type: 'number',
     label: 'Routine runs a day',
     description:
@@ -1450,6 +1563,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   routineMaxWorkMinutes: {
     group: 'scheduling',
+    section: 'Routines',
     type: 'number',
     label: 'Longest routine run',
     description:
@@ -1463,6 +1577,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   routineSpendUsd: {
     group: 'scheduling',
+    section: 'Routines',
     type: 'number',
     label: 'Spend per routine run',
     description:
@@ -1476,6 +1591,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   routineScriptMinutes: {
     group: 'scheduling',
+    section: 'Routines',
     type: 'number',
     label: 'Longest script run',
     description:
@@ -1489,6 +1605,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   routineWhenReads: {
     group: 'scheduling',
+    section: 'Routines',
     type: 'number',
     label: 'Schedules read by the model a day',
     description:
@@ -1502,6 +1619,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   reminderPerSessionDay: {
     group: 'scheduling',
+    section: 'Reminders',
     type: 'number',
     label: 'Reminders per session a day',
     description:
@@ -1515,6 +1633,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   reminderPerDay: {
     group: 'scheduling',
+    section: 'Reminders',
     type: 'number',
     label: 'Reminders from sessions a day',
     description: 'How many reminders and events all sessions together may make for you in a day.',
@@ -1527,6 +1646,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   weekStart: {
     group: 'scheduling',
+    section: 'Calendar',
     type: 'choice',
     label: 'Week starts on',
     description: 'The first day of a week, for the agenda’s “This week” and the calendar.',
@@ -1536,10 +1656,13 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
       { value: 'monday', label: 'Monday' },
       { value: 'sunday', label: 'Sunday' },
     ],
+    // As the whole Scheduling group (docs/scheduling.md): `vitrine settings` refuses it there.
+    session: 'never',
   },
   // ------------------------------------------- the task-type classifier (src/core/classify.ts)
   classifier: {
     group: 'sessions',
+    section: 'The list',
     type: 'boolean',
     label: 'Task-type classifier',
     description:
@@ -1547,9 +1670,26 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     default: true,
     helper: 'never',
   },
+  // ------------------------- Vitrine's block in CLAUDE.md (src/hooks/follow-settings.ts writes it)
+  instructions: {
+    group: 'sessions',
+    section: 'Instructions',
+    type: 'choice',
+    label: 'Instructions for Claude',
+    description:
+      'What Vitrine writes into your CLAUDE.md, which every Claude Code session on this computer reads. Full: how to show work, keep the session’s card, ask and verify. Short: only what Vitrine’s own features need. Off: nothing; its hooks and skills stay. New sessions read the change.',
+    default: 'full',
+    options: [
+      { value: 'full', label: 'Full' },
+      { value: 'short', label: 'Short' },
+      { value: 'off', label: 'Off' },
+    ],
+    helper: 'never',
+  },
   // -------------------------------------------------------- questions (docs/questions.md)
   questionTool: {
     group: 'sessions',
+    section: 'Questions',
     type: 'boolean',
     label: 'Question tool',
     description:
@@ -1559,6 +1699,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   questionToolOnly: {
     group: 'sessions',
+    section: 'Questions',
     type: 'boolean',
     label: 'Only Vitrine’s questions',
     description:
@@ -1568,6 +1709,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   questionWaitSeconds: {
     group: 'sessions',
+    section: 'Questions',
     type: 'number',
     label: 'Wait for an answer',
     description:
@@ -1583,6 +1725,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   // --------------------------------------------------------------- improvements
   improvements: {
     group: 'improvements',
+    section: 'Suggestions',
     type: 'boolean',
     label: 'Let sessions suggest improvements',
     description:
@@ -1592,6 +1735,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveReviewer: {
     group: 'improvements',
+    section: 'Suggestions',
     type: 'boolean',
     label: 'Review suggestions',
     description:
@@ -1601,6 +1745,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveModel: {
     group: 'improvements',
+    section: 'Suggestions',
     type: 'choice',
     label: 'Reviewer model',
     description:
@@ -1614,6 +1759,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveBatchMin: {
     group: 'improvements',
+    section: 'Batches',
     type: 'number',
     label: 'Batch once this many wait',
     description:
@@ -1627,6 +1773,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveMaxWaitDays: {
     group: 'improvements',
+    section: 'Batches',
     type: 'number',
     label: 'Or once the oldest waited',
     description:
@@ -1640,6 +1787,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveMinHours: {
     group: 'improvements',
+    section: 'Batches',
     type: 'number',
     label: 'Hours between batches',
     description: 'No batch starts by itself sooner than this after the last one started.',
@@ -1652,6 +1800,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveRunsPerWeek: {
     group: 'improvements',
+    section: 'Batches',
     type: 'number',
     label: 'Batches a week',
     description:
@@ -1665,6 +1814,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveRunUsd: {
     group: 'improvements',
+    section: 'Spending',
     type: 'number',
     label: 'Spend per batch',
     description:
@@ -1678,6 +1828,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveBudgetWeekUsd: {
     group: 'improvements',
+    section: 'Spending',
     type: 'number',
     label: 'Spend per week',
     description:
@@ -1691,6 +1842,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveRunAt: {
     group: 'improvements',
+    section: 'Batches',
     type: 'text',
     label: 'Start batches at',
     description:
@@ -1703,6 +1855,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improveApply: {
     group: 'improvements',
+    section: 'Applying',
     type: 'boolean',
     label: 'Apply approved changes',
     description:
@@ -1712,6 +1865,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
   },
   improvePrune: {
     group: 'improvements',
+    section: 'Applying',
     type: 'boolean',
     label: 'Prune loop-added rules',
     description:

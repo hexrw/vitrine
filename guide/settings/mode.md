@@ -3,9 +3,19 @@ title: "Settings: Mode"
 summary: How much of Vitrine shows: Sessions, To do, the Inbox and the basics, or every page with Advanced mode.
 section: Settings
 order: 1701
-keywords: [mode, settings, preferences, options, advanced mode]
+keywords: [mode, settings, preferences, options, advanced mode, settings page, find a setting, missing setting, reset a setting, groups of settings]
 ---
 
 Open **Settings** (at the foot of the sidebar), choose **Mode**, or type a setting's name in **Search settings**. A setting changed from its default shows a way back to it. From a terminal: `vitrine settings set <key> <value>`.
 
 - **Advanced mode** (`advancedMode`): Every page: Everything, Day by day, Projects, Skills, Routines, Improvements and the rest. Off, Vitrine shows Sessions, To do, the Inbox, Search, Usage and the Settings a newcomer needs. A phone always shows those only. Default: off.
+
+Under **Only in this browser**, choose **Simple view here**, **Advanced mode here** or **As the install says** for this browser alone.
+
+## The Settings page
+
+- It shows one group at a time. Choose it in the list **Groups** at the side, or in a narrower window in the menu at the top; [ and ] go to the group before and the next one. A phone lists the groups first, and **All groups** goes back to the list.
+- **Search settings** looks through every group at once and shows each one with a match. In the simple view it does not find the settings of Advanced mode: turn that on first.
+- A change is saved at once, for every browser that opens this Vitrine.
+- A changed setting has a way back to its default beside it, and **Reset all** puts the whole group back, after asking.
+- On a paired device, some settings show their value only, marked **only on the Mac**.

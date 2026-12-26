@@ -355,17 +355,21 @@ export function lifecycleRoutes(
   });
 
   // Remove for good (docs/sessions.md, "Removing for good"; Mac-only): what would go, which may
-  // not and why, and the removal itself. Only ended, archived sessions go.
+  // not and why, and the removal itself. Only ended, archived sessions go, each with the
+  // conversations before its rewinds unless `keepBefore` is true.
   app.post(`${PREFIX}/remove-preview`, async (c) => {
-    const chosen = ids((await body(c.req.raw)).ids);
+    const b = await body(c.req.raw);
+    const chosen = ids(b.ids);
     if (!chosen) return c.json({ error: 'expected { ids: string[] }' }, 400);
-    return c.json(previewRemoval(db, chosen) satisfies SessionRemovalResponse);
+    const keepBefore = b.keepBefore === true;
+    return c.json(previewRemoval(db, chosen, { keepBefore }) satisfies SessionRemovalResponse);
   });
 
   app.post(`${PREFIX}/remove`, async (c) => {
-    const chosen = ids((await body(c.req.raw)).ids);
+    const b = await body(c.req.raw);
+    const chosen = ids(b.ids);
     if (!chosen) return c.json({ error: 'expected { ids: string[] }' }, 400);
-    const done = await removeForGood(db, chosen, opts);
+    const done = await removeForGood(db, chosen, opts, { keepBefore: b.keepBefore === true });
     notify(done.sessions);
     return c.json(done satisfies SessionRemovalResponse);
   });
@@ -435,8 +439,9 @@ export async function removeForGood(
   db: Db,
   chosen: readonly string[],
   opts: LifecycleOptions,
+  { keepBefore = false }: { keepBefore?: boolean } = {},
 ): Promise<SessionRemovalResponse> {
-  const done = removeSessions(db, chosen);
+  const done = removeSessions(db, chosen, Date.now(), { keepBefore });
   for (const id of done.hosted) {
     try {
       await call('remove', { id }, opts);

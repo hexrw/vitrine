@@ -7,11 +7,13 @@ import {
   deliverNow,
   giveAnswer,
   goneSessions,
+  type PromptSender,
   undeliveredAnswers,
   withdrawAnswer,
 } from '../core/answers.ts';
 import { parseRef, refOf } from '../core/card.ts';
 import { type Db, open } from '../core/db.ts';
+import { getHosted } from '../core/hosted.ts';
 import { findByKey, getRecord, RecordError, updateRecord, versionCounts } from '../core/records.ts';
 import { getSession } from '../core/store.ts';
 import {
@@ -34,7 +36,15 @@ import { answerChoice } from '../shared/answers.ts';
 import { ACTION_KINDS, type ActionRecord, type QuestionRecord } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { ASK_TURNED_BACK, checkAsk } from './ask-check.ts';
-import { openSession, resolveRef, sessionId, textOrStdin } from './common.ts';
+import {
+  insideSession,
+  keepOwnersWord,
+  openSession,
+  resolveRef,
+  sessionId,
+  textOrStdin,
+} from './common.ts';
+import { sendAs } from './sent-by.ts';
 
 const VERBS = ['open', 'done', 'dropped'] as const;
 type Verb = (typeof VERBS)[number];
@@ -168,6 +178,7 @@ async function action(input: Input): Promise<void> {
       show(db, record, now);
       return;
     }
+    keepOwnersWord('action', record, patch);
     const before = versionCounts(db, [record.id]).get(record.id) ?? 1;
     const updated = guard(() => updateRecord(db, record.id, patch, 'agent')) as TodoRecord | null;
     if (!updated) die('no such record', 1);
@@ -259,7 +270,7 @@ function answerLine(db: Db, q: QuestionRecord, withSession: boolean, travels = t
 }
 
 function list(input: Input): void {
-  const { db, sid } = openSession(input);
+  const { db, sid } = openSession(input, 'action list');
   const all = input.flag('all');
   const now = Date.now();
   const open = all ? allOpen(db) : openOf(db, sid);
@@ -323,7 +334,25 @@ function withdraw(input: Input, ref: string): void {
   console.log(`withdrew the answer to ${refOf(q)}: the question is open again`);
 }
 
+/** Types an answer sent now, under the name of whoever runs the command (sent-by.ts). */
+function answerSender(db: Db): PromptSender {
+  const daemon = promptSender();
+  return {
+    prompt: async (id, text) => {
+      const row = getHosted(db, id);
+      if (!row) return daemon.prompt(id, text);
+      await sendAs(db, row, { via: 'answer', text }, () => daemon.prompt(id, text));
+    },
+  };
+}
+
+/** Why no session answers a question, its own included: the answer would arrive as the owner's. */
+const OWNER_ANSWERS =
+  'only the owner answers a session’s question: on To do, on the session’s page, or with vitrine answer outside a Claude Code session. ' +
+  'An answer they gave you in the chat is recorded with vitrine human "<their words>" --asked --re q1';
+
 async function answer(input: Input): Promise<void> {
+  if (insideSession()) die(OWNER_ANSWERS, 2);
   const ref = input.str('question') ?? '';
   if (input.flag('withdraw')) return withdraw(input, ref);
   const text = (await textOrStdin(input.str('text') ?? '')).trim();
@@ -343,7 +372,7 @@ async function answer(input: Input): Promise<void> {
   let record: QuestionRecord;
   try {
     record = giveAnswer(db, q.id, text, via);
-    if (via === 'now') record = await deliverNow(db, q.id, promptSender());
+    if (via === 'now') record = await deliverNow(db, q.id, answerSender(db));
   } catch (error) {
     if (error instanceof AnswerError || error instanceof RecordError)
       die(`answer: ${error.message}`);
@@ -499,6 +528,8 @@ export const ACTIONS: CommandSpec[] = [
         'shows the answers not delivered yet. --withdraw takes an answer that still waits ' +
         'back: the question is open again (as Withdraw in the chat and on To do); an answer ' +
         'left for a session that is gone (archived, or its folder removed) is withdrawn so.',
+      'The owner’s alone: refused inside a Claude Code session, for its own questions too (exit 2). ' +
+        'A session records what the owner told it in the chat with vitrine human --re q1.',
     ],
     session: true,
     args: [

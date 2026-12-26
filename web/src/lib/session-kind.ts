@@ -83,15 +83,18 @@ export function runsInLine(s: OfKind): string | null {
 
 /**
  * The line above the box of one that sleeps and that opening did not wake, `sends` while the box
- * takes a message; null for one whose opening wakes it. An archived one has a line of its own.
+ * takes a message; null for one whose opening wakes it, unless it was `leftAsleep`: a tab opened
+ * on it from outside Vitrine. An archived one has a line of its own.
  */
 export const asleepLine = (
   s: Pick<HostedSession, 'backing' | 'state' | 'archivedAt'> | null | undefined,
   sends: boolean,
-): string | null =>
-  s?.state === 'sleeping' && sends && s.archivedAt == null && !kindOffer(s).wakeOnOpen
-    ? RUNS_IN.asleep
-    : null;
+  leftAsleep = false,
+): string | null => {
+  if (!s || s.state === 'running' || !sends || s.archivedAt != null) return null;
+  if (!kindOffer(s).wakeOnOpen) return s.state === 'sleeping' ? RUNS_IN.asleep : null;
+  return leftAsleep ? TERMINAL.leftAsleep : null;
+};
 
 /**
  * The command that goes on with it in a terminal outside Vitrine: only while it sleeps here (two

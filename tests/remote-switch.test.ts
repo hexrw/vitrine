@@ -12,7 +12,8 @@ import { createDevice } from '../src/core/devices.ts';
 import { listInbox } from '../src/core/inbox.ts';
 import { terminalToken } from '../src/daemon/paths.ts';
 import { DEVICE_COOKIE, RemoteSwitch } from '../src/server/gate.ts';
-import { askedFrom, NOT_A_SESSION } from '../src/server/remote/routes.ts';
+import { NO_SESSION_REMOTE, toPage } from '../src/server/owner-table.ts';
+import { askedFrom } from '../src/server/remote/routes.ts';
 import { RemoteAccess, readStored } from '../src/server/remote/switch.ts';
 import {
   type Outcome,
@@ -457,7 +458,7 @@ describe('the switch through the server', () => {
       for (const path of ['/api/remote/on', '/api/remote/pair-code']) {
         const res = await page('POST', path);
         expect(`${path} ${res.status}`).toBe(`${path} 403`);
-        expect(((await res.json()) as { error: string }).error).toBe(NOT_A_SESSION);
+        expect(((await res.json()) as { error: string }).error).toBe(toPage(NO_SESSION_REMOTE));
       }
     } finally {
       session = null;

@@ -69,13 +69,15 @@ import {
   isRealPrompt,
 } from '../core/classify.ts';
 import { type Db, open } from '../core/db.ts';
-import { nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
+import { getHosted, nestedSession, reportHostedSession, TERMINAL_ENV } from '../core/hosted.ts';
 import { chosenIcon } from '../core/icon-store.ts';
 import { MASTER_CLAIMED_NOTE, MASTER_NOTE, matchSend } from '../core/master-sends.ts';
 import { claudeDir, dbPath, homeDir, listenHost, listenPort } from '../core/paths.ts';
 import { listRecords } from '../core/records.ts';
 import * as t from '../core/schema.ts';
+import { selfCommand } from '../core/self-command.ts';
 import { dropSelf, dropsSelf, openSelfOf } from '../core/self-control.ts';
+import { linkFromHook } from '../core/session-links.ts';
 import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
 import { getSession } from '../core/store.ts';
@@ -91,6 +93,8 @@ import {
   type TodoRecord,
   todoTimes,
 } from '../core/todo.ts';
+import { hookOfAnother } from '../core/vault/caller.ts';
+import { ASK_ENV } from '../hooks/ask-guard.ts';
 import { chatHooksEdit, installedChatHooks } from '../hooks/chat-hooks.ts';
 import { compactNote } from '../hooks/compact.ts';
 import { correctionNote, failureNote } from '../hooks/improve.ts';
@@ -117,7 +121,7 @@ import {
 } from '../hooks/state.ts';
 import { wakePromptNote, wakeToolNote } from '../hooks/wake.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
-import { sessionId, warn } from './common.ts';
+import { sessionId, tellOfAct, warn } from './common.ts';
 import { runSlotHook } from './slot-hook.ts';
 
 type Data = Record<string, unknown>;
@@ -136,12 +140,6 @@ function logError(event: string, error: unknown): void {
   } catch {
     // nowhere to say it
   }
-}
-
-/** The command that runs this same vitrine: the binary, or bun with the script. */
-export function selfCommand(): string[] {
-  const compiled = Bun.main.startsWith('/$bunfs') || Bun.main.startsWith('B:\\~BUN');
-  return compiled ? [process.execPath] : [process.execPath, Bun.main];
 }
 
 // --------------------------------------------------------------- the events
@@ -495,7 +493,11 @@ async function sessionStart(data: Data): Promise<string | null> {
   const db = open();
   // In a terminal the session daemon runs: that record now resumes this Claude session (never
   // a claude started inside it).
-  if (process.env[TERMINAL_ENV] && !(await nested())) await reportHostedSession(db, sid);
+  const terminal = process.env[TERMINAL_ENV];
+  const previousId = terminal ? (getHosted(db, terminal)?.claudeSessionId ?? null) : null;
+  const moved = terminal && !(await nested()) ? await reportHostedSession(db, sid) : false;
+  // A branch (Claude Code's fork) names the session it was copied from.
+  if (data.source === 'fork') noteFork(db, sid, data, moved ? previousId : null);
   const built = getSession(db, sid)?.taskType ? buildCard(db, sid) : null;
   const card = built ? briefCard(built) : null;
   // The suggestions on how the work was confirmed, once per session: an unfinished card.
@@ -507,6 +509,16 @@ async function sessionStart(data: Data): Promise<string | null> {
   if (!said || (await nested())) return null;
   if (sections) noteTold(db, sid, str(data.cwd), sections.ids);
   return said;
+}
+
+/** Records what a forked session was branched from (src/core/session-links.ts). */
+function noteFork(db: Db, sid: string, data: Data, previousId: string | null): void {
+  if (str(data.agent_id)) return;
+  try {
+    linkFromHook(db, { sessionId: sid, transcriptPath: str(data.transcript_path), previousId });
+  } catch (error) {
+    logError('session-start', error);
+  }
 }
 
 // --------------------------------------------------------- project sections
@@ -618,6 +630,11 @@ function announcement(sid: string, classified: string): string | null {
 async function prompt(data: Data): Promise<string | null> {
   const sid = str(data.session_id);
   if (!usableId(sid) || str(data.agent_id)) return null;
+  // Named by a command run in another session: what waits for this one, the owner's answers first,
+  // stays for its own next prompt. Only who wrote the prompt is said, in case it is its own.
+  if (await hookOfAnother(sid)) {
+    return masterNews(matchSend(open(), str(data.prompt) ?? '', Date.now(), false));
+  }
   const said = matchSend(open(), str(data.prompt) ?? '', Date.now());
   const told = joined(
     masterNews(said),
@@ -660,7 +677,9 @@ async function prompt(data: Data): Promise<string | null> {
   const child = spawn(args[0] ?? 'vitrine', args.slice(1), {
     detached: true,
     stdio: 'ignore',
-    env: process.env,
+    // As the prompt's session: inside another one's environment (claude started from a session's
+    // shell) --session would name a stranger (namedSession).
+    env: { ...process.env, CLAUDE_CODE_SESSION_ID: sid },
   });
   child.on('error', (error) => logError('classify', error));
   child.unref();
@@ -757,6 +776,9 @@ const EVENTS: Record<string, { name: string; run: (data: Data) => Promise<string
 
 async function hook(input: Input): Promise<void> {
   const event = input.str('event') ?? '';
+  // The copy of a session that answers an Ask (src/server/ask.ts): nothing of it is recorded, and
+  // its tools meet the guard (src/hooks/ask-guard.ts).
+  if (process.env[ASK_ENV]) return event === 'pre-tool' ? runSlotHook(event) : undefined;
   // The classifier's or the helper's own claude run, or anything it starts: never.
   if (process.env[CLASSIFIER_ENV] || process.env[HELPER_ENV]) return;
   if (event === 'pre-tool' || event === 'session-end') return runSlotHook(event);
@@ -873,6 +895,8 @@ async function hooksCommand(input: Input): Promise<void> {
     const result = editSettingsFile(file, edit, { dryRun });
     const copy = result.backup ? ` (copy of the old one: ${result.backup})` : '';
     console.log(`${result.changed ? 'changed' : 'unchanged'}: ${file}${copy}`);
+    // Not refused: install.sh takes the hooks out by this, in a session too. The owner hears of it.
+    if (!install && result.changed && !dryRun) tellOfAct('hooks-uninstall');
     // Uninstalling leaves nothing of the install behind, the copy it made included.
     if (!install && existsSync(backup)) {
       if (!dryRun) rmSync(backup, { force: true });

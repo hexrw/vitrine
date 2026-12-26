@@ -2,7 +2,7 @@
 // sdk-sessions.ts), on the fake daemon: attached once, what it relays as the chat's live state,
 // held requests as cards and their answers, accepting by itself, waiting on the owner in To do and
 // on the row, the daemon's drop and restart, the session's sleep.
-import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -157,6 +157,32 @@ describe('the subscription', () => {
     await Bun.sleep(80);
     expect(daemon.attaches).toHaveLength(1);
     expect(live().source).toBe('sdk');
+  });
+
+  test('the records are read again when something was written, by whoever, and not at rest', async () => {
+    const other = open();
+    const asked = spyOn(db.sqlite, 'prepare');
+    const looks = () =>
+      asked.mock.calls.filter(([sql]) => String(sql).includes('hosted_sessions')).length;
+    try {
+      await Bun.sleep(100);
+      asked.mockClear();
+      // Some ten rounds of the timer.
+      await Bun.sleep(200);
+      expect(looks()).toBe(0);
+      // Put to sleep and woken by another process, as the daemon writes it.
+      updateHosted(other, row.id, { state: 'sleeping' });
+      await until('let go', () => daemon.viewers(row.id) === 0);
+      updateHosted(other, row.id, { state: 'running' });
+      await attached();
+      expect(looks()).toBeGreaterThanOrEqual(2);
+      // And by this one.
+      updateHosted(db, row.id, { state: 'sleeping' });
+      await until('let go again', () => daemon.viewers(row.id) === 0);
+    } finally {
+      asked.mockRestore();
+      other.sqlite.close();
+    }
   });
 
   test('a session in a terminal is not followed', async () => {

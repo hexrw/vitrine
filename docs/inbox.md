@@ -45,7 +45,9 @@ Stored in `notifications` (migration 19):
 
 **Muted kinds** (`inboxMuted`) are not stored at all: a raise returns `muted`. The setting lists the muted kinds, so a kind a later build adds comes in until the owner mutes it; its default is the kinds marked off.
 
-**Kinds only the owner clears** (`ownerOnly`: `remote-access`, a warning raised when remote access is turned on, goes off by itself, or a device is paired) cannot be muted. Marking one read, dismissing it or restoring its marks takes a request from the Inbox page on this Mac that no Claude Code session made (`src/server/remote/own-page.ts`); any other gets 403, `{ read: true }` leaves them, and the helper refuses them. A paired device may mark one read, never dismiss it. They expire with `inboxKeepDays` like the rest.
+**Kinds only the owner clears** (`ownerOnly`: `remote-access`, a warning raised when remote access is turned on, goes off by itself, or a device is paired) cannot be muted. Marking one read, dismissing it or restoring its marks takes a request from the Inbox page on this Mac (`src/server/remote/own-page.ts`), and a Claude Code session marks nothing in the Inbox at all (`src/server/owner-table.ts`); any other gets 403, `{ read: true }` leaves them, and the helper refuses them. A paired device may mark one read, never dismiss it. They expire with `inboxKeepDays` like the rest.
+
+**What sessions did by themselves** (`ownerMarks`: `session-sent`, `auto-accepted`) is the owner's to mark, dismiss and mute, on this Mac or a paired device: a request made below a Claude Code session gets 403, as does any change of `inboxMuted` by `PATCH /api/settings`, its `{ read: true }` leaves them, and the helper and the master refuse them. As with remote access's, this closes Vitrine's own doors to an agent led astray; a program of the same user can still write the store's file.
 
 **Untrusted text.** What a session or a script sends is kept as plain text: control characters and the marks that turn or hide text (bidirectional overrides, zero-width characters) removed, the title on one line, both capped. The page renders it as text, never as HTML or Markdown. Links are built by the server from the type and id it stored (`/s/<id>`, `/p/<id>`, `/settings?q=<label>`, `/skills/plugins/<id>`, `/todo`), never taken from a request, and the page follows only paths inside the app.
 
@@ -85,7 +87,7 @@ vitrine notify "Backup finished" --kind done        # outside a session: from ou
 | `--body TEXT` | A few lines; `-` reads standard input |
 | `--key KEY` | Letters, digits and `. _ : -`, at most 80: a later send with it from this session folds into the same one |
 | `--about WHAT` | `session` (default in a session), `project` (the session's), `none`, `todo:a1` (an action item or question of this session), `setting:KEY`, `plugin:NAME@MARKETPLACE`, `page:NAME` |
-| `--session ID` | As every command: default `$VITRINE_SESSION`, then `$CLAUDE_CODE_SESSION_ID`; without one it is sent from outside |
+| `--session ID` | As every command: default `$VITRINE_SESSION`, then `$CLAUDE_CODE_SESSION_ID`; without one it is sent from outside. Inside a session, another session's id is refused |
 
 A session sends at most 10 in 10 minutes (folds count); everything from outside shares one such allowance. Past it the command exits 1 and says so; bad input exits 2; a muted kind prints `muted` and exits 0. The command writes the store directly, as `vitrine action` does.
 
@@ -98,7 +100,7 @@ curl -s localhost:4747/api/inbox -H 'Content-Type: application/json' \
   -d '{"title":"Nightly backup failed","kind":"problem","session":"<session id>"}'
 ```
 
-The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`, `session`), checked and capped as the command's; the same rate limit. The route takes the settings' check: `Host` names this server, `Origin` and `Sec-Fetch-Site` are this server's own pages or absent, and the request comes from this machine without proxy headers, or carries the board access token. It answers 201 for a new notification, 200 for a fold or a muted kind, 400, 403, 404 (no such session or record) or 429.
+The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`, `session`), checked and capped as the command's; the same rate limit. The route takes the settings' check: `Host` names this server, `Origin` and `Sec-Fetch-Site` are this server's own pages or absent, and the request comes from this machine without proxy headers, or carries the board access token. A request made below a Claude Code session is refused: `vitrine notify` sends one as that session's. It answers 201 for a new notification, 200 for a fold or a muted kind, 400, 403, 404 (no such session or record) or 429.
 
 ## Kinds
 
@@ -122,6 +124,7 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `wake-owner` | Wake-up for you | notice | yes | The scheduler: a session Vitrine does not run asked with `vitrine wake --remind-owner`; its note at the time (`wake-owner:<id>`) |
 | `reminder-due` | Reminder | notice | yes | The scheduler (`fireReminders` in `src/core/reminders.ts`): a reminder came due; it waits in To do; once per occurrence (`reminder-due:<entry>`), pointing at To do ([scheduling.md](scheduling.md), "Reminders and events") |
 | `event-start` | Event | notice | yes | The scheduler: an event starts, or its notice ahead came; once per occurrence (`event-start:<entry>`), pointing at its session or the agenda |
+| `session-sent` | Session to session | notice | yes | The commands that type into a session (`src/cli/sent-by.ts`): another session, not the one that started it, sent it a prompt or keys, or stopped, archived, renamed, woke or brought it back; folded per sender and target (`session-sent:<sender>:<target>`, with `:stop`, `:archive`, `:rename`, `:wake` or `:unarchive` after it for those), about the target, with the sender as `from_session_id` ([sessions.md](sessions.md), "Sent by command"); or it took the hooks out of Claude Code or stopped the session daemon (`tellOwnerOfAct`, `session-act:<sender>:<act>`) |
 | `remote-access` | Remote access | warning | always | `warnOwner` in `src/server/remote/routes.ts`: remote access was turned on, a device was paired, or it went off by itself; only the owner clears it |
 | `remote-device` | Paired devices | notice | yes | `tell` in `src/server/remote/routes.ts`: a device was revoked, from Settings or by itself |
 | `heavy-use` | Heavy use | notice at the first step, warning above | yes | `checkHeavy` in `src/core/heavy.ts`: a session working now, or one of its subagents, reached a step of its usual cost ([usage.md](usage.md)); one per session and day (`heavy-use:<session>:<day>`), raised again on each sweep that passes a step and rewritten from every flag of the session, its own first; only while a page is open, every minute. Its test is in `tests/heavy.test.ts` |
@@ -138,6 +141,8 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 
 `/inbox` (`G N`, the sidebar's Inbox with its unread count, the palette): newest first, by day; an unread row has a dot and a bolder title. Each row shows its kind's icon (a warning in the warning colour), its title, its kind, what it is about as a link, a count when folded, its time, Dismiss and its "more" button. Its menu (that button, a right-click, the menu key, Shift+F10 or a long press; `lib/inbox-menu.ts`) holds read it here, open what it is about, mark read or unread, dismiss, copy the text and mute this kind, each with its key. Opening a row shows its body, when it first and last came, who sent it, and its actions; opening it, or going to what it is about, marks it read. Filters in the address: `show=unread`, `kind`, `severity=notice|warning`. The header's **Dismiss read** dismisses every read one. A dismiss's toast, of one row or of every read one, has Undo: `POST /api/inbox/restore` puts each one's read and dismissed marks back as the page had them (`restoreMarks` in `src/core/inbox.ts`, as the helper's Undo does).
 
+Within a day, two or more notices of one kind of Vitrine's own housekeeping (`HOUSEKEEPING` in `web/src/lib/inbox.ts`: archived, slept, resumed, plugin updates, the store, the daemon, accepted by itself; never a warning) show as one row with a count, where the newest stood (`foldDay`). Opened, it lists each as a row of its own; its Dismiss dismisses them all, with Undo. That is the page's drawing only: the store, the read marks and every count stay per notice, and with one kind chosen in Filters nothing is folded.
+
 | Key | |
 |---|---|
 | `j`, `k` | Next, previous row |
@@ -146,6 +151,7 @@ The body is an `InboxSend` (`title`, `body`, `kind`, `severity`, `key`, `about`,
 | `r` | Read or unread |
 | `e` | Dismiss (the focus moves to the next row; the toast has Undo) |
 | `c` | Dismiss every read one |
+| `a` | Mark every one read |
 | `m` | Mute its kind (the toast has Undo) |
 | `u` | Only unread, or everything |
 

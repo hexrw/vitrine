@@ -11,6 +11,10 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { ProjectsResponse, TodoResponse } from '../../src/shared/types.ts';
+import { hostedHeaders } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>
@@ -129,6 +133,25 @@ async function focusInView(option: Locator) {
   await expect(option).toBeInViewport({ ratio: 1 });
   await option.focus();
 }
+
+// An answer waits for its session's next prompt, which never comes here, and To do lists it above
+// the items: withdrawn (the question opens again), then dropped, so To do in later specs stays as
+// seeded.
+test.afterEach(async ({ page }) => {
+  const { items, waiting = [] } = (await (
+    await page.request.get('/api/todo')
+  ).json()) as TodoResponse;
+  const ids = (list: TodoResponse['items']) =>
+    list.filter((i) => i.session.id === SESSION).map((i) => i.record.id);
+  const headers = await hostedHeaders(page);
+  for (const id of ids(waiting)) {
+    await page.request.delete(`/api/hosted-sessions/answers/${id}`, { headers });
+  }
+  const left = [...ids(items), ...ids(waiting)];
+  if (left.length > 0) {
+    await page.request.post('/api/todo/close', { data: { ids: left, state: 'dropped' } });
+  }
+});
 
 /** An option's tooltip while it shows (a closed one may linger as it fades). */
 const tip = (page: Page, text: string) =>

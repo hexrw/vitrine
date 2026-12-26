@@ -9,15 +9,13 @@
 import { settingOf } from '@shared/settings-registry';
 import type { AutoAcceptVia, HostedSession } from '@shared/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import {
   Activity as ActivityIcon,
   Archive,
   ArrowDownToLine,
   ChevronLeft,
-  ClipboardCopy,
   Ellipsis,
-  Maximize2,
   MessageSquareCode,
   Minimize2,
   Play,
@@ -25,9 +23,7 @@ import {
   Search,
   SearchX,
   ServerOff,
-  Square,
   SquareTerminal,
-  TextQuote,
   Trash2,
   X,
 } from 'lucide-react';
@@ -67,7 +63,7 @@ import {
   useOpenHosted,
   useWakeUpAction,
 } from '@/api/lifecycle';
-import { doingFrom, useNowData, useNowPoller } from '@/api/now';
+import { doingFrom, useNowData, useRunningPoller } from '@/api/now';
 import { boardQuery, settingsQuery, todoQuery } from '@/api/queries';
 import { switchBacking } from '@/api/sdk';
 import { useGroupWrites } from '@/api/session-groups';
@@ -103,6 +99,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnswersMark, sendWaitingNow } from '@/features/answers/waiting-answers';
+import { onBranched } from '@/features/branch/branch-store';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import { PaneSwitch, type PaneView, usePaneView } from '@/features/chat/pane-switch';
 import { SdkPanel } from '@/features/chat/sdk-panel';
@@ -110,6 +107,7 @@ import { PartBoundary } from '@/features/errors/error-host';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { IconPickerHost } from '@/features/icons/picker-host';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
+import { isPairedDevice } from '@/features/remote/caller';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { SessionSwitcher, type SwitcherCurrent } from '@/features/switcher/session-switcher';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
@@ -139,14 +137,17 @@ import {
 import { ANSWER } from '@/lib/glossary-todo';
 import { homeShows, needsCards } from '@/lib/home';
 import {
+  askingCount,
   automaticTitle,
   hostedLook,
   hostedTitle,
-  needsYouCount,
   rowTitle,
   sawSession,
   sawSessions,
+  shortName,
   shortPath,
+  stoppable,
+  UNDO_TOAST_MS,
   waitingWords,
 } from '@/lib/hosted';
 import { switchRefusal } from '@/lib/kind-switch';
@@ -164,12 +165,14 @@ import { removalTargets } from '@/lib/remove-for-good';
 import { type CopyFormat, plainText } from '@/lib/reply-pieces';
 import { takeFocus } from '@/lib/return-focus';
 import { focusAfter } from '@/lib/row-menu';
+import { sessionCan } from '@/lib/session-can';
 import { groupChoices, innerKey, keysAround, moveGroup, newGroupName } from '@/lib/session-groups';
 import { kindOffer, noTerminal, paneOf, removeWords } from '@/lib/session-kind';
 import { LIST_VIEW_KEY, listShown } from '@/lib/session-switcher';
 import { type SessionView, viewEntries } from '@/lib/session-views';
 import { slotRole } from '@/lib/slot';
 import {
+  barState,
   DEFAULT_VIEW,
   groupKeyOf,
   hasFilters,
@@ -188,8 +191,15 @@ import {
   viewWord,
   visibleIds,
 } from '@/lib/terminal-list';
+import {
+  type ThreadView,
+  threadIds,
+  toggleThread,
+  unfoldAround,
+  withBranches,
+} from '@/lib/threads';
 import { cn } from '@/lib/utils';
-import { nextWakeUp } from '@/lib/wake-ups';
+import { nextWakeUp, wokenWords } from '@/lib/wake-ups';
 import { RemoveForGoodDialog } from '../session/remove-for-good-dialog';
 import { Keys, onMac } from '../shortcuts/keys-view';
 import { ACTIVITY_KEY, ActivityDock, DOCK_WIDTH, TERMINAL_MIN, useWidth } from './activity-dock';
@@ -206,13 +216,15 @@ import { NewSessionDialog } from './new-session-dialog';
 import { usePhoneFit } from './phone-fit-store';
 import { RenameField } from './rename-field';
 import { SdkControls } from './sdk-controls';
-import { SelfControlMark } from './self-control-mark';
+import { SelfControlLine } from './self-control-mark';
 import { type GroupActions, rowLink, SessionList, type SessionListActions } from './session-list';
 import { BarMenuEntries, OfferSessionActions } from './session-menu';
 import { SlotIndicator } from './slot-indicator';
 import { StateMark } from './state-mark';
 import { StateMarks } from './state-marks';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
+import { ThreadMark } from './thread-mark';
+import { useArrivalFocus } from './use-arrival-focus';
 import { useSeen } from './use-seen';
 import { useWakeOnOpen } from './use-wake-on-open';
 import { WakeUpMark } from './wake-up-mark';
@@ -462,6 +474,14 @@ export function TerminalsPage({
   const paneView: PaneView = paneOf(current, pane ?? (forScreen ? 'terminal' : storedPane));
   const chat = paneView === 'chat';
   const paneKnown = pane !== null || forScreen || paneChosen || !settingsRead.isPending;
+  // Arrived at in its chat, at a desk: the keys are in the message box.
+  const finger = phone || (window.matchMedia?.('(pointer: coarse)').matches ?? false);
+  const arrive = useArrivalFocus({
+    id,
+    onPage: !listOnly,
+    chat: finger ? false : paneKnown ? chat : null,
+    box: chatInput,
+  });
   // Fit to this phone, offered by the terminal on a paired device (phone-fit-store.ts).
   const phoneFit = usePhoneFit(current?.id);
   const screenGone =
@@ -516,11 +536,21 @@ export function TerminalsPage({
     },
     query,
   );
-  // The Archived view's rows shown under the filter: what Remove for good offers to take.
-  const archivedShown = view.filters.quick === 'archived' ? sorted.filter(isArchived) : [];
-  const shownIds = visibleIds(groups);
-  const needs = needsYouCount(sessions);
-  const { isUnseen, markRead } = useSeen(list.data?.sessions, current);
+  // The Archived view's rows shown under the filter: what Remove for good offers to take, on the
+  // Mac only (src/server/mac-only.ts), so a paired device has none.
+  const archivedShown =
+    view.filters.quick === 'archived' && !isPairedDevice() ? sorted.filter(isArchived) : [];
+  const { isUnseen, isNewBranch, markRead } = useSeen(current);
+  // The branches of a session fold under its row (lib/threads.ts).
+  const threads: ThreadView = {
+    collapsed: view.collapsed,
+    order: view.order,
+    open: current?.id ?? null,
+    filtering,
+    isNew: isNewBranch,
+  };
+  const shownIds = visibleIds(groups, (run) => threadIds(run, threads));
+  const needs = askingCount(sessions);
   const now = useNow();
   const filterInput = useRef<HTMLInputElement>(null);
   const setFilters = (filters: ListView['filters']) => setView({ ...view, filters });
@@ -613,7 +643,8 @@ export function TerminalsPage({
   };
 
   // Opening a sleeping session wakes it: at once for a click, Enter, a link or the page loaded on
-  // it; after the choice rests for j and k (none while rows are being chosen).
+  // it; after the choice rests for j and k (none while rows are being chosen); not when a link or
+  // a command from outside Vitrine opened the tab on it.
   const wakeOnOpen = useWakeOnOpen(
     id,
     kind.wakeOnOpen ? current : undefined,
@@ -665,12 +696,14 @@ export function TerminalsPage({
           if (undo) focusNext(ids);
           const words = archived
             ? one
-              ? LIFECYCLE.archivedToast(hostedTitle(one))
+              ? LIFECYCLE.archivedToast(shortName(hostedTitle(one)))
               : LIFECYCLE.archivedToastMany(ids.length)
             : one
-              ? LIFECYCLE.backToast(hostedTitle(one))
+              ? LIFECYCLE.backToast(shortName(hostedTitle(one)))
               : LIFECYCLE.backToastMany(ids.length);
           toast.success(words, {
+            // Long enough to reach Undo; the one after Undo itself goes as any other.
+            duration: undo ? UNDO_TOAST_MS : undefined,
             action: undo
               ? { label: LIFECYCLE.undo, onClick: () => archive(targets, !archived, false) }
               : undefined,
@@ -684,6 +717,37 @@ export function TerminalsPage({
         onError: fail(archived ? LIFECYCLE.archiveFailed : LIFECYCLE.bringBackFailed),
       },
     );
+  };
+  /**
+   * Stop: puts the ones that run to sleep, as the list has them now (one that fell asleep since its
+   * menu opened has nothing to stop). The toast names it, or how many, and Wake takes it back.
+   */
+  const putToSleep = (targets: readonly HostedSession[]) => {
+    const run = (list: readonly HostedSession[], what: 'stop' | 'wake') =>
+      Promise.all(
+        list.map((s) =>
+          action.mutateAsync({ id: s.id, action: what }).then(
+            () => [s],
+            (error: Error) => {
+              fail(`${TERMINAL[what]}: ${hostedTitle(s)}`)(error);
+              return [];
+            },
+          ),
+        ),
+      ).then((done) => done.flat());
+    void run(stoppable(targets, sessions), 'stop').then((slept) => {
+      const one = slept[0];
+      if (!one) return;
+      toast.success(
+        slept.length === 1
+          ? LIFECYCLE.sleptToast(shortName(hostedTitle(one)))
+          : LIFECYCLE.sleptToastMany(slept.length),
+        {
+          duration: UNDO_TOAST_MS,
+          action: { label: TERMINAL.wake, onClick: () => void run(slept, 'wake') },
+        },
+      );
+    });
   };
   /** Done on the rows chosen, else on the open session. */
   const doneWith = (fallback: HostedSession | undefined) => {
@@ -726,11 +790,7 @@ export function TerminalsPage({
         { id: s.id, title },
         { onError: fail(`${TERMINAL.rename}: ${hostedTitle(s)}`) },
       ),
-    stop: (s) =>
-      action.mutate(
-        { id: s.id, action: 'stop' },
-        { onError: fail(`${TERMINAL.stop}: ${hostedTitle(s)}`) },
-      ),
+    stop: (targets) => putToSleep(targets),
     wake: (s) =>
       action.mutate(
         { id: s.id, action: 'wake' },
@@ -786,7 +846,7 @@ export function TerminalsPage({
       wakeUpAction.mutate(
         { id: next.id, action: what },
         {
-          onSuccess: () => toast.success(what === 'now' ? WAKE_UP.woken : WAKE_UP.cancelled),
+          onSuccess: () => toast.success(what === 'now' ? wokenWords(next) : WAKE_UP.cancelled),
           onError: fail(`${WAKE_UP.failed}: ${hostedTitle(s)}`),
         },
       );
@@ -829,7 +889,7 @@ export function TerminalsPage({
     },
     clearChoice: () => setChosen([]),
     moveToGroup: (list, group) => {
-      const sessions = list.map((s) => s.id);
+      const sessions = withBranches(groups, list, threads).map((s) => s.id);
       if (sessions.length === 0) return;
       const name = group ? (sessionGroups?.find((g) => g.id === group)?.name ?? null) : null;
       groupWrites.move.mutate(
@@ -847,7 +907,11 @@ export function TerminalsPage({
         .filter((g) => g.projectKey === project)
         .map((g) => g.name);
       groupWrites.create.mutate(
-        { projectKey: project, name: newGroupName(taken), sessions: list.map((s) => s.id) },
+        {
+          projectKey: project,
+          name: newGroupName(taken),
+          sessions: withBranches(groups, list, threads).map((s) => s.id),
+        },
         {
           // Shown where it was made, its name ready to be typed over.
           onSuccess: ({ group }) => {
@@ -944,12 +1008,25 @@ export function TerminalsPage({
     // Its heading, and its group's when it is in one, unfold so its row shows.
     const around = keysAround(groups, next.id);
     const keys = around.length > 0 ? around : [groupKeyOf(next, view.group)];
-    if (keys.some((k) => view.collapsed.includes(k))) {
-      setView({ ...view, collapsed: view.collapsed.filter((k) => !keys.includes(k)) });
+    const unfolded = unfoldAround(groups, next.id, threads);
+    if (unfolded.length !== view.collapsed.length || keys.some((k) => unfolded.includes(k))) {
+      setView({ ...view, collapsed: unfolded.filter((k) => !keys.includes(k)) });
     }
     wakeOnOpen.mark('step');
     chooseSession(next.id, inList());
   };
+  // A branch made here: its thread unfolds, with its heading and group, so its new row shows.
+  useEffect(() =>
+    onBranched((_made, { session }) => {
+      setFocusOnAttach(true);
+      if (!session) return;
+      const unfolded = unfoldAround(groups, session.id, threads);
+      const keys = keysAround(groups, session.id);
+      if (unfolded.length !== view.collapsed.length || keys.some((k) => unfolded.includes(k))) {
+        setView({ ...view, collapsed: unfolded.filter((k) => !keys.includes(k)) });
+      }
+    }),
+  );
   // o: folds the group of the heading in focus, else the chosen session's.
   const foldGroup = () => {
     if (view.group === 'none') return false;
@@ -1042,6 +1119,8 @@ export function TerminalsPage({
   // The heavy slot: who holds it and who waits, in the bar and on their rows.
   const slot = useQuery({ ...slotQuery, enabled: list.data !== undefined });
   const look = current ? hostedLook(current) : null;
+  // Running elsewhere, the bar says what can be done with it here, as its row and its chat do.
+  const barCan = current ? sessionCan({ hosted: current, daemon }) : null;
   // Resumed by itself after a forced restart, maybe cut off in the middle of a turn.
   const restart = current ? restartWords(current) : null;
   // Brought over and never run here: no terminal to type in, so none to leave.
@@ -1063,7 +1142,7 @@ export function TerminalsPage({
   const panelOpen = activityShown && (docked ? activityOpen : sheetOpen);
   const setPanelOpen = (on: boolean) => (docked ? setActivityOpen(on) : setSheetOpen(on));
   // What each running session does now (its newest calls), for its row and the bar.
-  useNowPoller(sessions.some((s) => s.state === 'running'));
+  useRunningPoller(sessions.filter((s) => s.state === 'running'));
   const nowData = useNowData();
   const doingOf = (s: HostedSession) =>
     s.state === 'running' ? doingFrom(nowData, s.claudeSessionId) : null;
@@ -1126,6 +1205,13 @@ export function TerminalsPage({
             ? TERMINAL.noneBody
             : TERMINAL.pickOne}
       </p>
+      {!refused && list.data && sessions.length === 0 && (
+        <p>
+          <Link to="/guide" search={{ page: 'start/start-here' }}>
+            {TERMINAL.noneGuide}
+          </Link>
+        </p>
+      )}
     </EmptyState>
   );
 
@@ -1149,7 +1235,7 @@ export function TerminalsPage({
           >
             <Plus aria-hidden="true" />
             {TERMINAL.newSession}
-            <Kbd aria-hidden="true" className="ml-auto bg-white/20 text-current max-md:hidden">
+            <Kbd aria-hidden="true" className="ml-auto bg-black/20 text-current max-md:hidden">
               N
             </Kbd>
           </Button>
@@ -1236,6 +1322,10 @@ export function TerminalsPage({
             now={now}
             isUnseen={isUnseen}
             onToggleGroup={toggleGroup}
+            threads={threads}
+            onToggleThread={(head, folded) =>
+              setView({ ...view, collapsed: toggleThread(view.collapsed, head, folded) })
+            }
             slotRoleOf={(s) => slotRole(slot.data, s)}
             doingOf={doingOf}
             chosen={chosen}
@@ -1342,6 +1432,7 @@ export function TerminalsPage({
       }}
       selection={selected}
       asShown={asShown}
+      viewsAbove={phone}
     />
   );
   const box = (
@@ -1351,7 +1442,9 @@ export function TerminalsPage({
       className={cn(
         // A container: the bar fits what it shows to the pane's width (the list beside it takes
         // a part of the window). Clipped, not hidden: a control taking the focus never scrolls it.
-        'card @container/pane flex min-h-0 min-w-0 flex-1 flex-col overflow-clip',
+        '@container/pane flex min-h-0 min-w-0 flex-1 flex-col overflow-clip',
+        // The home pane's blocks are cards of their own, on the page as on To do.
+        !home && 'card',
         !id && !home && 'max-md:hidden',
         // On a phone the Sessions page is the list, full width: no home pane over it.
         !id && 'phone:hidden',
@@ -1363,18 +1456,19 @@ export function TerminalsPage({
       {id && current && look ? (
         <>
           {/* The bar is the page's header while a session is open (docs/web.md, "The header"): one
-              row, never wrapped, a toolbar and one Tab stop. Its labels, the context's figures and the copy buttons show as the
-              pane's width allows (container queries, never the focus or a hover), the marks that
+              row, never wrapped, a toolbar and one Tab stop. What a person reaches for all day is in it;
+              copying, Full window and Stop are in its menu and the palette. Its labels and the
+              context's figures show as the pane's width allows (container queries, never the focus or a hover), the marks that
               may go wrap out of sight. The title takes the room its text needs first: the context's
-              share, the slot's words and those marks give way before it is cut with an ellipsis
-              (`shrink-[9999]`, then 100, then the title's 1). On a narrow window
+              share and those marks give way before it is cut with an ellipsis (`shrink-[9999]`,
+              then 100, then the title's 1). On a narrow window
               the buttons whose actions its "more" menu offers fold into it (lib/header.ts). */}
           <div
             data-terminal-bar=""
             role="toolbar"
             aria-label={TERMINAL.bar}
             {...BAR_KEYS}
-            className="flex h-10 shrink-0 flex-nowrap items-center gap-x-2 border-b px-2 pointer-coarse:h-12 @xl/pane:px-3"
+            className="flex h-10 shrink-0 flex-nowrap items-center gap-x-2 border-b px-2 pointer-coarse:h-12 @xl/pane:pr-[5px] @xl/pane:pl-3 @xl/pane:pointer-coarse:pr-3"
           >
             {!full && (
               // On a phone, Back leads to the page whose header has it.
@@ -1429,13 +1523,27 @@ export function TerminalsPage({
                     comes and goes (a click that blurs the terminal lands where it was aimed). */}
                   <span
                     data-terminal-line=""
+                    title={barCan?.place === 'elsewhere' ? (barCan.type ?? undefined) : undefined}
                     className={cn(
                       // Its length asks for no room: the title's alone does (BarTitle).
                       'block h-4 truncate text-xs leading-4 contain-inline-size [&_kbd]:h-4 [&_kbd]:bg-fill',
                       look.needsYou ? 'text-waiting-ink' : 'text-muted-foreground',
                     )}
                   >
-                    {`${look.label} · `}
+                    <span
+                      data-terminal-state=""
+                      // Working, in the green that holds as text; idle stays as grey as the rest.
+                      className={cn(
+                        current.state === 'running' &&
+                          current.status === 'busy' &&
+                          'font-medium text-(--icon-green)',
+                      )}
+                    >
+                      {barCan?.place === 'elsewhere'
+                        ? barCan.short
+                        : barState(current, now, limits)}
+                    </span>
+                    {' · '}
                     {focused && !screenless && kind.terminal ? (
                       <>
                         <span className="pointer-coarse:hidden">
@@ -1463,12 +1571,20 @@ export function TerminalsPage({
               />
               <AutoAcceptMark auto={current.autoAccept} />
               <KeepAwakeMark label={keepAwakeMark(current, limits)} className="px-1" />
-              <SelfControlMark session={current} className="px-1" />
               <WakeUpMark session={current} now={now} wide className="px-1" />
               <HeavyMark heavy={current.heavy} className="px-1" />
             </div>
+            {/* Kept: what it scheduled for itself, with its Cancel. */}
+            <SelfControlLine
+              session={current}
+              onCancel={() => actions.cancelSelf(current)}
+              pending={cancelSelfControl.isPending}
+              words="@max-3xl/pane:hidden"
+              className="shrink-0"
+            />
             {/* Kept: a button (it opens the answers waiting), then the cache and the context. */}
             <AnswersMark count={current.answersWaiting} sessionId={current.claudeSessionId} />
+            <ThreadMark session={current} sessions={sessions} />
             <CacheMark cache={current.cache} minutes="alive" focusable className="px-1" />
             <ContextMeter
               context={current.context}
@@ -1496,60 +1612,6 @@ export function TerminalsPage({
                 <TooltipContent className="max-w-72">{LIFECYCLE.interruptedNote}</TooltipContent>
               </Tooltip>
             )}
-            {current.state === 'running' && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="pointer-coarse:h-11 pointer-coarse:min-w-11 max-sm:hidden"
-                title={TERMINAL.stop}
-                disabled={!daemon || action.isPending}
-                onClick={() => actions.stop(current)}
-              >
-                <Square aria-hidden="true" />
-                <span className="@max-6xl/pane:sr-only">{TERMINAL.stop}</span>
-              </Button>
-            )}
-            {!screenless && (
-              <>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      data-copy-reply=""
-                      aria-keyshortcuts="y"
-                      className="@max-3xl/pane:hidden"
-                      onClick={() => copyReply()}
-                    >
-                      <ClipboardCopy aria-hidden="true" />
-                      <span className="@max-6xl/pane:sr-only">{COPY.lastReplyShort}</span>
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {COPY.lastReply} (Y, {mac ? '⌘⇧L' : 'Ctrl+Shift+L'})
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      data-copy-pieces=""
-                      aria-haspopup="dialog"
-                      aria-keyshortcuts="c"
-                      className="pointer-coarse:size-11 @max-3xl/pane:hidden"
-                      aria-label={COPY.pieces}
-                      onClick={openCopy}
-                    >
-                      <TextQuote aria-hidden="true" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {COPY.pieces} (C, {mac ? '⌘⇧X' : 'Ctrl+Shift+X'})
-                  </TooltipContent>
-                </Tooltip>
-              </>
-            )}
             {chat && current.claudeSessionId && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1571,7 +1633,7 @@ export function TerminalsPage({
             <SdkControls session={current} daemon={daemon} />
             {partShows('slot', modes.ctx) && (
               <span className="contents max-sm:hidden">
-                <SlotIndicator view={slot.data} now={now} className="shrink-[9999] md:min-w-17" />
+                <SlotIndicator view={slot.data} now={now} compact />
               </span>
             )}
             {!kind.terminal && (
@@ -1594,13 +1656,6 @@ export function TerminalsPage({
                 <TooltipContent>{RUNS_IN.sdk} (T)</TooltipContent>
               </Tooltip>
             )}
-            <PaneSwitch
-              view={paneView}
-              onView={setPaneView}
-              onOverview={current.claudeSessionId ? () => openOverview(current) : null}
-              terminal={kind.terminal}
-              inToolbar
-            />
             {activityShown && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1620,24 +1675,34 @@ export function TerminalsPage({
                 <TooltipContent>{PANEL.toggle} (A)</TooltipContent>
               </Tooltip>
             )}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-pressed={full}
-                  aria-keyshortcuts="f"
-                  className={cn('pointer-coarse:size-11', !full && 'max-sm:hidden')}
-                  aria-label={full ? TERMINAL.leaveFullWindow : TERMINAL.fullWindow}
-                  onClick={() => setFull((f) => !f)}
-                >
-                  {full ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {full ? TERMINAL.leaveFullWindow : TERMINAL.fullWindow} (F)
-              </TooltipContent>
-            </Tooltip>
+            {full && (
+              // The way back, while the terminal has the whole window; the way there is in the menu.
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-keyshortcuts="f"
+                    className="pointer-coarse:size-11"
+                    aria-label={TERMINAL.leaveFullWindow}
+                    onClick={() => setFull(false)}
+                  >
+                    <Minimize2 aria-hidden="true" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{TERMINAL.leaveFullWindow} (F)</TooltipContent>
+              </Tooltip>
+            )}
+            {/* Right before the menu, on the header's line on a session's page: its place there
+                too (the menu's edge 18 px from the window's, 6 px between them). */}
+            <PaneSwitch
+              view={paneView}
+              onView={setPaneView}
+              onOverview={current.claudeSessionId ? () => openOverview(current) : null}
+              terminal={kind.terminal}
+              inToolbar
+              className="-mr-0.5"
+            />
             {phone ? (
               // On a phone the bar's one menu is a sheet holding the views and the session's
               // actions (docs/web.md, "On a phone").
@@ -1799,6 +1864,7 @@ export function TerminalsPage({
                       onCopyKey={copyKey}
                       asleep={current.state === 'running' ? null : sleepFacts(current, now, limits)}
                       bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
+                      leftAsleep={wakeOnOpen.leftAsleep}
                     />
                   </PartBoundary>
                 </div>
@@ -1824,6 +1890,7 @@ export function TerminalsPage({
                       onTerminal={kind.terminal ? showForScreen : undefined}
                       find={findAsk}
                       bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
+                      leftAsleep={wakeOnOpen.leftAsleep ? wakeOnOpen.wakeNow : null}
                     />
                   </Suspense>
                 </PartBoundary>
@@ -1880,6 +1947,7 @@ export function TerminalsPage({
         }}
         onStarted={(s) => {
           setNewSeed(null);
+          arrive(s.id);
           go(s.id, true);
         }}
       />

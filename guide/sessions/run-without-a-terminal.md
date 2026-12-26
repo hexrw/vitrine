@@ -29,7 +29,7 @@ If it cannot start, the line under **Runs in** says why, for the folder before y
 
 The other start options are the same as for a terminal. Bypass permissions is greyed out.
 
-An icon named "Runs through the Agent SDK" marks it in the list and on the board, and its page says "Runs in: The Agent SDK" under its folder. To list only these sessions, press **Filters** and choose **Without a terminal**.
+An icon named "Runs through the Agent SDK" marks it on the board, and in the list while nothing more pressing stands on its row, and its page says "Runs in: The Agent SDK" under its folder. To list only these sessions, press **Filters** and choose **Without a terminal**.
 
 ## What is different
 
@@ -73,16 +73,18 @@ The same conversation goes on, in the other kind.
 - In a session that runs without a terminal, choose **Continue in a terminal** in its menu.
 - In a session in a terminal, choose **Open elsewhere**, then **Continue without a terminal** in its menu. It is greyed out while **Sessions through the Agent SDK** is off.
 
+Only the Mac switches a session: on a paired device neither is in the menu.
+
 When it cannot switch now, for example while Claude works or waits for your answer, a line above the session says why.
 
 ## Go on with it in a terminal outside Vitrine
 
-1. Let the session sleep, or press **Stop** in its bar.
+1. Let the session sleep, or choose **Stop** in its menu.
 2. Press the **Runs through the Agent SDK** button in the bar, or T.
 3. Press **Copy** beside the command, and run it in a terminal on the Mac.
 
 The command shows only while the session sleeps, so that two copies of Claude Code never write the same conversation. End it in the terminal before you send a message in Vitrine again.
 
-To move the session itself into a terminal in Vitrine, run `vitrine session switch <id> --to terminal` on the Mac while Claude is idle. `--to sdk` moves one the other way. The conversation goes on; permissions you gave for the session only are asked for again.
+To move the session itself into a terminal in Vitrine, run `vitrine session switch <id> --to terminal` on the Mac while Claude is idle, in your own terminal: inside a session it is refused. `--to sdk` moves one the other way. The conversation goes on; permissions you gave for the session only are asked for again.
 
 Related: [Start a session](start-a-session.md), [A session's three views](a-sessions-views.md), [Sleep and wake](sleep-and-wake.md), [Send a message](../chat/send-a-message.md).

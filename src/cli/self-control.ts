@@ -2,7 +2,8 @@
 // and `vitrine session archive` or `session stop` on the session that runs them, do. Ending a
 // session in the middle of the turn that asks would cut its own command off, so nothing happens at
 // once: the entry is kept (src/core/self-control.ts) and the server does it once the turn has
-// ended. As with `vitrine wake`, only a session Vitrine runs, and only for itself.
+// ended. As with `vitrine wake`, only a session Vitrine runs, and only for itself. The owner, at a
+// shell outside any session, names the session whose entry --status shows and --cancel takes back.
 // Exit codes: 0 scheduled, 2 the setting is off, 3 not a session Vitrine runs, 1 otherwise.
 import type { Db } from '../core/db.ts';
 import { type HostedRow, TERMINAL_ENV } from '../core/hosted.ts';
@@ -86,12 +87,40 @@ export function askForSelf(db: Db, input: Input, action: SelfControlAction): voi
   );
 }
 
-/** Takes back what this session asked for, whichever of the two it was. */
-export function cancelSelf(db: Db, input: Input): void {
-  const dropped = dropSelf(db, sessionId(input), 'session', 'session');
+type Named = Pick<HostedRow, 'id' | 'claudeSessionId' | 'title'>;
+
+/**
+ * Whose entry --status and --cancel are about: inside a session, its own and no other's (the allow
+ * rule for `vitrine session sleep` lets a session run it with no permission prompt); for the owner
+ * at a shell, the session they name.
+ */
+function aboutWhom(input: Input, named: readonly Named[]): { sid: string | null; name: string } {
+  const [row, more] = named;
+  if (more) die('--status and --cancel are about one session: name one');
+  const inside = !!(process.env.CLAUDE_CODE_SESSION_ID || process.env[TERMINAL_ENV]);
+  if (row && !(inside && isOwn(row))) {
+    if (inside) {
+      die(
+        'inside a session, --status and --cancel are about that session: leave the id out. ' +
+          'What another session scheduled is taken back by the owner, at a shell or on the Sessions page',
+      );
+    }
+    return { sid: row.claudeSessionId, name: row.title || row.id.slice(0, 8) };
+  }
+  if (!row && !inside && !input.str('session') && !process.env.VITRINE_SESSION) {
+    die('outside a session, name the one it is about: vitrine session sleep --status ID');
+  }
+  return { sid: sessionId(input), name: 'this session' };
+}
+
+/** Takes back what a session asked for, whichever of the two it was. */
+export function cancelSelf(db: Db, input: Input, named: readonly Named[] = []): void {
+  const { sid, name } = aboutWhom(input, named);
+  const by = named.length > 0 && !process.env.CLAUDE_CODE_SESSION_ID ? 'owner' : 'session';
+  const dropped = sid ? dropSelf(db, sid, by, by) : null;
   console.log(
     dropped
-      ? `taken back: this session stays (${NAME[selfView(dropped).action]}, asked at ${clock(dropped.createdAt)})`
+      ? `taken back: ${name} stays (${NAME[selfView(dropped).action]}, asked at ${clock(dropped.createdAt)})`
       : 'nothing scheduled',
   );
 }
@@ -107,16 +136,17 @@ const DROPPED: Partial<Record<string, string>> = {
 };
 
 function outcome(row: ScheduleRow): string {
-  if (row.state === 'active') return 'scheduled: done once this turn has ended';
+  if (row.state === 'active') return 'scheduled: done once its turn has ended';
   if (row.state === 'done') return `done${row.lastAt ? ` at ${clock(row.lastAt)}` : ''}`;
   return DROPPED[row.why ?? ''] ?? 'dropped';
 }
 
-/** What this session asked for last, and what became of it. */
-export function statusSelf(db: Db, input: Input): void {
-  const [row] = latestSelf(db, sessionId(input));
+/** What a session asked for last, and what became of it. */
+export function statusSelf(db: Db, input: Input, named: readonly Named[] = []): void {
+  const { sid, name } = aboutWhom(input, named);
+  const [row] = sid ? latestSelf(db, sid) : [];
   if (!row) {
-    console.log('this session has not asked to sleep or to be archived');
+    console.log(`${name} has not asked to sleep or to be archived`);
     return;
   }
   const { action, why, at } = selfView(row);
@@ -128,11 +158,11 @@ export const SELF_FLAGS: OptionSpec[] = [
   {
     name: 'cancel',
     type: 'boolean',
-    help: 'take back what this session asked for, before it is done',
+    help: 'take back what this session asked for, before it is done (the owner: of the session named)',
   },
   {
     name: 'status',
     type: 'boolean',
-    help: 'what this session asked for last, and what became of it',
+    help: 'what this session asked for last, and what became of it (the owner: the session named)',
   },
 ];

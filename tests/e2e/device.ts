@@ -9,8 +9,16 @@ import type { RemoteWhoamiResponse } from '../../src/shared/types.ts';
 
 export const DEVICE_ORIGIN = 'https://mac.example.ts.net';
 
-/** Every page opened after it on DEVICE_ORIGIN is a paired phone's; `baseURL` is the server's. */
-export async function asDevice(page: Page, baseURL: string | undefined): Promise<void> {
+/**
+ * Every page opened after it on DEVICE_ORIGIN is a paired device's; `baseURL` is the server's,
+ * `zone` the time zone the Mac says it is in, `macOnlySettings` what it says only the Mac changes.
+ */
+export async function asDevice(
+  page: Page,
+  baseURL: string | undefined,
+  zone?: string,
+  macOnlySettings: readonly string[] = [],
+): Promise<void> {
   const server = new URL(baseURL ?? '').origin;
   await page.addInitScript(() => {
     class SilentStream extends EventTarget {
@@ -41,8 +49,9 @@ export async function asDevice(page: Page, baseURL: string | undefined): Promise
         json: {
           caller: 'device',
           device: { id: 'd1', name: 'iPhone, Safari', pairedAt: Date.now() - 86_400_000 },
-          macOnlySettings: [],
+          macOnlySettings: [...macOnlySettings],
           port: Number(new URL(server).port),
+          ...(zone ? { zone } : {}),
         } satisfies RemoteWhoamiResponse,
       });
     }

@@ -104,6 +104,7 @@ const LABELS = (() => {
   const words = files.flatMap((f) => literals(readFileSync(f, 'utf8')));
   for (const def of SETTINGS) {
     words.push(def.label);
+    if (def.section) words.push(def.section);
     if (def.type === 'choice') words.push(...def.options.map((o) => o.label));
   }
   words.push(...SETTING_GROUPS.map((g) => g.label));
@@ -217,8 +218,11 @@ const ASKED: [query: string, page: string][] = [
   ['why did my session stop when the mac slept', 'scheduling/after-the-mac-slept'],
   ['start a session with bypass permissions', 'sessions/start-a-session'],
   ['save a prompt', 'chat/prepared-and-saved-prompts'],
+  ['dictate a prompt', 'chat/send-a-message'],
   ['delete a session', 'sessions/remove-a-session'],
   ['what is the heavy slot', 'slot/the-heavy-slot'],
+  ['update vitrine', 'start/install-update-remove'],
+  ['how do I uninstall vitrine', 'start/install-update-remove'],
 ];
 
 describe('search and read', () => {

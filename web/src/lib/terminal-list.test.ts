@@ -1,21 +1,20 @@
 import { describe, expect, test } from 'bun:test';
 import type { CacheStatus, HostedSession, ProjectRef } from '@shared/types';
-import { hostedTitle, keyAt, needsYouCount, rowTitle } from './hosted';
+import { askingCount, hostedTitle, keyAt, rowTitle } from './hosted';
 import {
   aliveCount,
+  barState,
   DEFAULT_VIEW,
   filterSessions,
   groupKeyOf,
   groupSessions,
   hasFilters,
-  markSeen,
   NO_FILTERS,
   NO_TICKET,
   nextNeedingYou,
   noneShown,
   noTerminalChoice,
   oneLine,
-  parseSeen,
   parseView,
   projectChoices,
   quickCounts,
@@ -36,7 +35,7 @@ import {
 } from './terminal-list';
 
 const LABEL: Record<StateKey, string> = {
-  needs: 'Needs you',
+  needs: 'Asking now',
   working: 'Working',
   idle: 'Idle',
   elsewhere: 'Running elsewhere',
@@ -117,7 +116,7 @@ describe('states', () => {
       hosted('d', { state: 'running', status: 'busy', dialog: 'trust' }),
       hosted('e', { state: 'exited', status: null }),
     ];
-    expect(needsYouCount(list)).toBe(2);
+    expect(askingCount(list)).toBe(2);
     expect(stateChoices(list, LABEL).map((c) => [c.key, c.count])).toEqual([
       ['needs', 2],
       ['working', 1],
@@ -415,7 +414,7 @@ describe('groups', () => {
   test('by state, most urgent first; empty states left out', () => {
     const groups = groupSessions(sortSessions(list, 'active'), 'state', 'active', [], LABEL);
     expect(groups.map((g) => [g.label, ids(g.sessions)])).toEqual([
-      ['Needs you', ['notes']],
+      ['Asking now', ['notes']],
       ['Idle', ['search']],
       // However it stopped, a session that does not run sleeps.
       ['Sleeping', ['coupon', 'cart']],
@@ -432,7 +431,7 @@ describe('groups', () => {
       LABEL,
     );
     expect(groups.map((g) => g.label)).toEqual([
-      'Needs you',
+      'Asking now',
       'Idle',
       'Running elsewhere',
       'Sleeping',
@@ -569,14 +568,8 @@ describe('new since you last looked', () => {
     expect(unseen({ ...done, status: 'busy' }, undefined, SINCE)).toBe(false);
     expect(unseen({ ...done, state: 'exited' }, undefined, SINCE)).toBe(false);
     expect(unseen({ ...done, startedAt: 48_000 }, undefined, SINCE)).toBe(false);
-    // Before this browser kept marks: no mark.
+    // Before the marks began: no news.
     expect(unseen(done, undefined, 100_000)).toBe(false);
-  });
-
-  test('the marks keep only listed sessions', () => {
-    expect(markSeen({ a: 1, gone: 2 }, 'b', 5, ['a', 'b'])).toEqual({ a: 1, b: 5 });
-    expect(parseSeen('{"a":3,"b":"x"}')).toEqual({ a: 3 });
-    expect(parseSeen('nonsense')).toEqual({});
   });
 });
 
@@ -708,7 +701,7 @@ describe('titles and times', () => {
     expect(rowDetail(hosted('a', { project: SHOP }), false).text).toBe('shop');
     expect(
       row({ state: 'running', status: 'waiting', waitingFor: 'permission to run Bash' }),
-    ).toEqual({ text: 'Needs you · permission to run Bash', tone: 'needs' });
+    ).toEqual({ text: 'Asking now · permission to run Bash', tone: 'needs' });
     expect(
       row({ state: 'running', status: null, dialog: 'shell', dialogText: 'Update? [Y/n]' }),
     ).toEqual({
@@ -757,6 +750,38 @@ describe('titles and times', () => {
         false,
       ),
     ).toEqual({ text: 'Interrupted while working · b', tone: 'needs' });
+  });
+
+  test('the bar names the state as the row does: why it sleeps and since when, or its label', () => {
+    const now = 100 * 3_600_000;
+    const bar = (over: Partial<HostedSession>) =>
+      barState(hosted('a', { startedAt: 1, ...over }), now, {
+        sleepAfterHours: 6,
+        archiveAfterDays: 30,
+      });
+    expect(bar({ state: 'exited', exitReason: 'stopped', exitedAt: now - 5000 })).toBe(
+      'Sleeping, stopped by you · just now',
+    );
+    expect(bar({ sleptWhy: 'idle', sleptAt: now - 3 * 3_600_000 })).toBe(
+      'Slept after 6 h idle · 3h ago',
+    );
+    expect(bar({ archivedAt: now, archivedWhy: 'gone' })).toBe(
+      'Archived: its temporary folder is gone · just now',
+    );
+    // Brought over and never run here: nothing to say of how it stopped.
+    expect(bar({ startedAt: null })).toBe('Sleeping');
+    expect(bar({ state: 'running', status: 'idle' })).toBe('Idle');
+    // Working: for how long, by when Claude's status began; not before a minute, nor unknown.
+    const working = (statusAt?: number | null) =>
+      bar({ state: 'running', status: 'busy', statusAt });
+    expect(working(now - 2 * 60_000 - 5000)).toBe('Working, 2 min');
+    expect(working(now - 65 * 60_000)).toBe('Working, 1 h 5 min');
+    expect(working(now - 59_000)).toBe('Working');
+    expect(working(now + 5000)).toBe('Working');
+    expect(working(null)).toBe('Working');
+    expect(working()).toBe('Working');
+    expect(bar({ state: 'running', status: 'idle', statusAt: now - 3_600_000 })).toBe('Idle');
+    expect(bar({ wakeAhead: 2, sleptWhy: 'idle', sleptAt: now })).toBe('Waking, 2 ahead');
   });
 
   test('how long ago, in a few characters', () => {
@@ -816,7 +841,7 @@ describe('when the filters let nothing through', () => {
       'Nothing is archived. Done, in a session’s menu or with E, archives it: it leaves the list, the board and the counts, sleeps, and waits here until Bring back. Nothing is deleted.',
     );
     expect(noneShown({ ...NO_FILTERS, quick: 'needs' })).toEqual({
-      text: 'Nothing needs you now.',
+      text: 'No session is asking now.',
       quickOnly: 'needs',
     });
     // Other filters too: one Clear filters for all of them.

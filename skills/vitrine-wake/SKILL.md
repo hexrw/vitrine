@@ -30,7 +30,9 @@ It says how large your context is, whether the prompt cache will still be alive 
 - Beyond it: the session sleeps when your turn ends and the wake reads the context again.
 - A context over the person's costly-send threshold: Vitrine compacts it once your turn ends, your note kept in the handoff.
 
-Choose otherwise with `--as`: `same` (as it is), `compacted` (pass a handoff as a here-document, as `vitrine compact` takes, to keep more than the note), or `fresh` (a new session in this folder gets the note, the handoff and your card).
+Choose otherwise with `--as`: `same` (as it is), `compacted` (pass a handoff as a here-document, as `vitrine compact` takes, to keep more than the note), `fresh` (a new session in this folder gets the note, the handoff and your card), or `branch` (a copy of this session, made at the time, gets the note and does the work as a session of its own).
+
+Take `branch` when this session is large and the person still reads or uses it, and the check is a side job: it knows all you know, costs what waking you would, and leaves this conversation as it is, even while the person works in it. You do not hear what it finds, so say in the note where the result goes (the ticket, the person's Inbox). When you need the result to go on here, wake as you are.
 
 A refusal names its cap and setting: leave it, or ask the person. In a session Vitrine does not run, `--remind-owner` passes your note to the person's Inbox instead.
 

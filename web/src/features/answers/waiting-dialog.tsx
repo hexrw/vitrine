@@ -22,10 +22,12 @@ function DialogWait({ dialog: d }: { dialog: TodoDialog }) {
   );
 }
 
-export function WaitingDialogBox({
+/** A dialog whose request is not held: its answer box where it has one, else what it waits for. */
+export function ScreenDialogBox({
   dialog: d,
   wait,
   className,
+  onAnswered,
 }: {
   dialog: TodoDialog;
   /**
@@ -34,26 +36,49 @@ export function WaitingDialogBox({
    */
   wait?: ReactNode;
   className?: string;
+  /** Told once its answer is in the session, in place of the toast (the needs-you panel). */
+  onAnswered?: () => void;
 }) {
   const waiting = wait ?? <DialogWait dialog={d} />;
+  if (d.kind === 'question' && d.asking) {
+    return (
+      <DialogAnswerBox
+        sessionId={d.session.id}
+        asking={d.asking}
+        target={d.session}
+        className={className}
+        onAnswered={onAnswered}
+      />
+    );
+  }
+  if (d.kind === 'other' && d.session.hostedState === 'running') {
+    return (
+      <SessionDialogBox
+        sessionId={d.session.id}
+        className={className}
+        fallback={waiting}
+        onAnswered={onAnswered}
+      />
+    );
+  }
+  return waiting;
+}
+
+export function WaitingDialogBox({
+  dialog,
+  wait,
+  className,
+}: {
+  dialog: TodoDialog;
+  /** As ScreenDialogBox takes it. */
+  wait?: ReactNode;
+  className?: string;
+}) {
   return (
     <HeldRequest
-      sessionId={d.session.id}
+      sessionId={dialog.session.id}
       className={className}
-      fallback={
-        d.kind === 'question' && d.asking ? (
-          <DialogAnswerBox
-            sessionId={d.session.id}
-            asking={d.asking}
-            target={d.session}
-            className={className}
-          />
-        ) : d.kind === 'other' && d.session.hostedState === 'running' ? (
-          <SessionDialogBox sessionId={d.session.id} className={className} fallback={waiting} />
-        ) : (
-          waiting
-        )
-      }
+      fallback={<ScreenDialogBox dialog={dialog} wait={wait} className={className} />}
     />
   );
 }

@@ -38,6 +38,8 @@ export const ENDED_MS = 60_000;
 export const TARGET_CHARS = 2000;
 export const DETAIL_CHARS = 3000;
 const PLAN_CHARS = 20_000;
+/** A card holds a command, an address or a tool's input whole up to this; past it, it says so. */
+export const CARD_CHARS = 20_000;
 const ANSWER_CHARS = 4000;
 const REASON_CHARS = 2000;
 /** Modes a plan may be approved into (setMode with destination session). */
@@ -162,26 +164,33 @@ function askedOf(input: Obj): AskedQuestion[] {
   }));
 }
 
-function detailOf(tool: string, input: Obj): string | null {
+/** A card's text, redacted, and whether the card holds only its start. */
+function onCard(text: string, max: number): { text: string; cut: boolean } {
+  // A little more than is shown is redacted, so a secret cut at the edge is still caught.
+  const shown = redact(text.slice(0, max * 2));
+  return { text: clip(shown, max), cut: text.length > max * 2 || shown.length > max };
+}
+
+/** What the card says under `action`: a command's description, else the rest of the tool's input. */
+function detailOf(tool: string, input: Obj, action: string | null): string | null {
   if (tool === 'Bash') return str(input.description);
   const rest = { ...input };
-  for (const key of ['command', 'file_path', 'url', 'query', 'pattern', 'plan', 'questions']) {
-    delete rest[key];
+  // Said by the action already; under another name than the action's it stays, so nothing is hidden.
+  for (const key of ['command', 'file_path', 'url', 'query', 'pattern']) {
+    if (rest[key] === action) delete rest[key];
   }
   if (Object.keys(rest).length === 0) return null;
-  let json: string;
   try {
-    json = JSON.stringify(rest, null, 2) ?? '';
+    return JSON.stringify(rest, null, 2) ?? '';
   } catch {
     return null;
   }
-  return clip(redact(json.slice(0, DETAIL_CHARS * 2)), DETAIL_CHARS);
 }
 
 /** What a card shows of the call it asks about, whoever asks (a hook, the Agent SDK). */
 export type RequestCard = Pick<
   ChatRequest,
-  'kind' | 'tool' | 'target' | 'detail' | 'suggestions' | 'questions' | 'plan'
+  'kind' | 'tool' | 'target' | 'detail' | 'suggestions' | 'questions' | 'plan' | 'cut'
 >;
 
 /** The card of a tool call; `suggestions` as they came, their index kept. */
@@ -189,11 +198,16 @@ export function cardOf(tool: string, input: Obj, suggestions: readonly unknown[]
   const kind: ChatRequest['kind'] =
     tool === 'AskUserQuestion' ? 'question' : tool === 'ExitPlanMode' ? 'plan' : 'permission';
   const action = toolAction(tool, input);
+  const words = kind === 'permission' ? detailOf(tool, input, action) : null;
+  const target = kind === 'permission' && action ? onCard(action, CARD_CHARS) : null;
+  const detail = words === null ? null : onCard(words, CARD_CHARS);
+  const planText = kind === 'plan' ? (str(input.plan) ?? '') : null;
+  const cut = target?.cut || detail?.cut || (planText !== null && planText.length > PLAN_CHARS);
   return {
     kind,
     tool,
-    target: kind === 'permission' && action ? clip(redact(action), TARGET_CHARS) : null,
-    detail: kind === 'permission' ? detailOf(tool, input) : null,
+    target: target?.text ?? null,
+    detail: detail?.text ?? null,
     suggestions:
       kind === 'permission'
         ? suggestions.flatMap((s, i) => {
@@ -202,7 +216,8 @@ export function cardOf(tool: string, input: Obj, suggestions: readonly unknown[]
           })
         : [],
     questions: kind === 'question' ? askedOf(input) : null,
-    plan: kind === 'plan' ? clip(str(input.plan) ?? '', PLAN_CHARS) : null,
+    plan: planText === null ? null : clip(planText, PLAN_CHARS),
+    ...(cut ? { cut: true } : {}),
   };
 }
 
@@ -528,7 +543,7 @@ export class ChatLive {
       id: request.id,
       kind: request.kind,
       tool: request.tool,
-      target: request.target,
+      target: request.target && clip(request.target, TARGET_CHARS),
       how,
       answer,
       at: this.#options.now(),

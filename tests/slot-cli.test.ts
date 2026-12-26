@@ -89,7 +89,7 @@ describe('the PreToolUse hook', () => {
     expect(await preTool(cli, 's1', 'git status && ls')).toBeNull();
     expect(await preTool(cli, 's1', 'npm run build', { tool_name: 'Read' })).toBeNull();
     expect(existsSync(join(cli.home, 'slot', 'slot.db'))).toBe(false);
-    await slot(cli, ['off'], 'setup');
+    await slot(cli, ['off'], '');
     expect(await preTool(cli, 's1', 'npm run build')).toBeNull();
     expect(existsSync(join(cli.home, 'slot', 'slot.db'))).toBe(false);
   });
@@ -267,6 +267,40 @@ describe('vitrine slot', () => {
       detail: 'its session ended',
     });
   });
+
+  test('a session-end named for a session that goes on frees nothing', async () => {
+    const cli = fresh();
+    const sessions = join(cli.claude, 'sessions');
+    mkdirSync(sessions, { recursive: true });
+    const runs = (pid: number, sessionId: string) =>
+      writeFileSync(
+        join(sessions, `${pid}.json`),
+        JSON.stringify({ pid, sessionId, cwd: REPO, updatedAt: Date.now() }),
+      );
+    // This test process plays the `claude` above the hook, another process the holder's.
+    const holder = Bun.spawn(['sleep', '60'], { stdio: ['ignore', 'ignore', 'ignore'] });
+    runs(process.pid, 'caller');
+    runs(holder.pid, 'holder');
+    await preTool(cli, 'holder', 'npm run build');
+    const end = () =>
+      cli.run(['hook', 'session-end'], {
+        stdin: JSON.stringify({
+          session_id: 'holder',
+          hook_event_name: 'SessionEnd',
+          reason: 'other',
+        }),
+        env: QUIET,
+      });
+    try {
+      await end();
+      expect((await state(cli)).history.some((h) => h.what === 'released')).toBe(false);
+    } finally {
+      holder.kill();
+      await holder.exited;
+    }
+    await end();
+    expect((await state(cli)).history[0]).toMatchObject({ what: 'released' });
+  });
 });
 
 describe('what a release stops', () => {
@@ -328,7 +362,7 @@ describe('installing the hooks', () => {
     expect(on.hooks.SessionEnd?.[0]?.hooks[0]?.command).toBe(
       '/opt/vitrine hook session-end || true',
     );
-    await slot(cli, ['off'], 'setup');
+    await slot(cli, ['off'], '');
     await hooks('install');
     const off = JSON.parse(readFileSync(settings, 'utf8')) as { hooks: Record<string, unknown> };
     expect(Object.keys(off.hooks).sort()).toEqual([
@@ -342,7 +376,7 @@ describe('installing the hooks', () => {
       'UserPromptSubmit',
     ]);
     expect((off.hooks.PreToolUse as { matcher: string }[])[0]?.matcher).toBe('AskUserQuestion');
-    await slot(cli, ['on'], 'setup');
+    await slot(cli, ['on'], '');
     await hooks('install');
     await hooks('remove');
     expect(readFileSync(settings, 'utf8').includes('vitrine')).toBe(false);

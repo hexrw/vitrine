@@ -1,21 +1,23 @@
-// How many action items, questions and sessions to check wait on the owner, on the sidebar's To do
-// entry. Loaded once the sidebar is drawn, so the board's first load does not carry it; it counts
-// from the board's cards, which the sidebar has already loaded and the server's change events
-// refresh.
+// How much waits on the owner, on the sidebar's To do entry and the phone's bar: the number "Needs
+// you" shows on the home pane (lib/needs-you.ts). Loaded once the sidebar is drawn, so the board's
+// first load does not carry it; it counts from the board's cards and the hosted sessions, which
+// the column has already loaded and the server's change events refresh.
 import { useQuery } from '@tanstack/react-query';
+import { hostedSessionsQuery } from '@/api/hosted';
 import { boardQuery } from '@/api/queries';
 import { SidebarMenuBadge } from '@/components/ui/sidebar';
-import { TODO_PAGE } from '@/lib/glossary';
-import { openTodoCount } from '@/lib/todo';
+import { NEEDS_YOU } from '@/lib/glossary';
+import { needsYou } from '@/lib/needs-you';
 
 export default function TodoBadge({ className }: { className?: string }) {
   const sessions = useQuery(boardQuery).data?.sessions;
-  const open = sessions ? openTodoCount(sessions) : 0;
-  if (open === 0) return null;
+  const hosted = useQuery({ ...hostedSessionsQuery, retry: false }).data?.sessions;
+  const count = sessions ? needsYou(sessions, hosted ?? []).count : 0;
+  if (count === 0) return null;
   return (
     <SidebarMenuBadge className={className}>
-      <span className="sr-only">Open in {TODO_PAGE}: </span>
-      {open}
+      <span className="sr-only">{NEEDS_YOU}: </span>
+      {count}
     </SidebarMenuBadge>
   );
 }

@@ -1,0 +1,144 @@
+// What only the owner does, whoever holds the terminal token (docs/sessions.md, "What a session is
+// refused"): a request made below a Claude Code session is answered 403, in words, on every route
+// that owner-table.ts does not leave to a session. That is every route that changes something,
+// one no row names included, and the few reads a row refuses.
+// The command refuses these inside a session by its environment, or does them recorded as that
+// session's (a prompt, a stop, an archive, a new session); a command there can fetch the token and
+// call the routes instead, so the routes trace the caller to its process, as remote access's do
+// (remote/own-page.ts).
+//
+// It closes Vitrine's own door to an agent led astray by what it read. It is no wall: a process
+// that left its session passes, and so does a page's request whose caller cannot be told, so that
+// the owner is never locked out. One without a page's headers is told to try again then, since a
+// session can make the trace fail; it can write such a header too. A caller that hung up before it was looked at is refused: what it asked would be done
+// though nobody waits for the answer. A paired device is no process here and meets its own rules
+// (mac-only.ts). Claude Code's hooks come by routes of their own, with the hook secret
+// (chat-routes.ts); the helper and the master act inside this server, by no route.
+import type { Context, Hono } from 'hono';
+import { matchedRoutes } from 'hono/route';
+import {
+  type FindSession,
+  type PeerAddress,
+  sessionByProcess,
+  traceUntold,
+} from '../core/vault/caller.ts';
+import { peerAddress, type TakenBy, verdictOf } from './gate.ts';
+import { sessionRefusal, TERMINAL_PATH, toPage } from './owner-table.ts';
+import {
+  CALLER_GONE,
+  CALLER_GONE_STATUS,
+  NOT_TOLD,
+  NOT_TOLD_STATUS,
+  rememberPeers,
+} from './peers.ts';
+import { tracedFrom } from './remote/own-page.ts';
+
+/**
+ * Routes whose caller is looked at each time, whatever is known of its connection: they loosen a
+ * check or clear what tells the owner of it, and no page asks for them each second. A terminal too:
+ * a page opens its WebSocket over a connection of its own, so what is known of the port is of
+ * whoever had it before.
+ */
+const EACH_TIME: ReadonlySet<string> = new Set([
+  '/api/settings',
+  '/api/settings/reset',
+  '/api/remote/on',
+  '/api/remote/pair-code',
+  '/api/inbox/read',
+  '/api/inbox/dismiss',
+  '/api/inbox/restore',
+  TERMINAL_PATH,
+]);
+
+/**
+ * Whether a request carries what a browser puts on a page's: `Origin` on each write and WebSocket,
+ * `Sec-Fetch-Site` on every request to a trusted address, `Referer` on a page's read elsewhere (a
+ * plain http name). A command sends none by itself. No proof: whoever knows them can write them.
+ */
+const fromPage = (req: Request): boolean =>
+  ['origin', 'sec-fetch-site', 'referer'].some((name) => req.headers.has(name));
+
+/**
+ * What the owner's own scripts call unattended (README.md, docs/inbox.md): nobody would read that
+ * it was not done, so it passes as before when the caller cannot be told.
+ */
+const SCRIPTS_CALL: ReadonlySet<string> = new Set(['POST /api/inbox']);
+
+/** `find`, not asked again for a while about a connection it found no session behind. */
+export const rememberOwners = (
+  find: FindSession,
+  now: () => number = Date.now,
+  untold: (peer: PeerAddress) => boolean = traceUntold,
+): FindSession => rememberPeers(find, (found) => found === null, now, untold);
+
+/** The path of the route that will answer, as registered; where none will, the one asked for. */
+const routeAsked = (c: Context, method: string): string =>
+  matchedRoutes(c).find((route) => route.method === method)?.path ?? c.req.path;
+
+/** Why a request goes no further, and the status that says so. */
+export interface OwnerRefusal {
+  error: string;
+  status: 403 | typeof CALLER_GONE_STATUS | typeof NOT_TOLD_STATUS;
+}
+
+/** Asks of a request, by the route it is for (its method and its path as registered). */
+export type OwnerGuard = (
+  req: Request,
+  server: TakenBy | undefined,
+  route: { method: string; path: string },
+) => Promise<OwnerRefusal | null>;
+
+/**
+ * The guard itself. The table is asked first, so what a session may do, a read and a paired device
+ * cost no trace. `untold`: whether the trace of a caller failed (traceUntold).
+ */
+export function ownerGuard(
+  findSession: FindSession = sessionByProcess,
+  untold: (peer: PeerAddress) => boolean = traceUntold,
+): OwnerGuard {
+  const remembered = rememberOwners(findSession, Date.now, untold);
+  return async (req, server, { method, path }) => {
+    const why = sessionRefusal(method, path);
+    if (why === null) return null;
+    const peer = peerAddress(req, server);
+    if (verdictOf(req, () => peer?.address ?? null).kind === 'device') return null;
+    const find = EACH_TIME.has(path) ? findSession : remembered;
+    /** Who asks; `untold` when that failed: no answer, or one that says a caller still here is gone. */
+    const look = async (at: PeerAddress | null) => {
+      const seen: { said?: Awaited<ReturnType<FindSession>> } = {};
+      const by = await tracedFrom(req, at, async (far) => {
+        seen.said = await find(far);
+        return seen.said;
+      });
+      if (by !== null || at === null) return by;
+      return seen.said === undefined || seen.said === 'gone' || untold(at) ? 'untold' : null;
+    };
+    let by = await look(peer);
+    if (by === 'untold') {
+      if (peer === null || fromPage(req) || SCRIPTS_CALL.has(`${method} ${path}`)) return null;
+      // Once more, as another request: a busy moment is over by then, a loop that stops lsof is not.
+      by = await look({ ...peer });
+    }
+    if (by === 'untold') return { error: NOT_TOLD, status: NOT_TOLD_STATUS };
+    if (by === 'gone') return { error: CALLER_GONE, status: CALLER_GONE_STATUS };
+    if (by !== 'session') return null;
+    return { error: fromPage(req) ? toPage(why) : why, status: 403 };
+  };
+}
+
+/** Put before every route of an app: a session's request ends here, before its route starts. */
+export function guardRoutes(app: Hono, guard: OwnerGuard): void {
+  app.use('*', async (c, next) => {
+    // Hono answers a HEAD with the GET route.
+    const method = c.req.method === 'HEAD' ? 'GET' : c.req.method;
+    const refused = await guard(c.req.raw, c.env as TakenBy | undefined, {
+      method,
+      path: routeAsked(c, method),
+    });
+    if (refused) return c.json({ error: refused.error }, refused.status);
+    await next();
+  });
+}
+
+export const ownerOnlyRoutes = (app: Hono, findSession?: FindSession): void =>
+  guardRoutes(app, ownerGuard(findSession));

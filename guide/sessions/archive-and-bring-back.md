@@ -18,13 +18,13 @@ A running session is put to sleep first, and its pending wake-ups are cancelled.
 
 ## Tell a session to archive itself
 
-Tell it so in the chat: "wrap up and archive". It finishes and records its work, and Vitrine archives it once its turn has ended. Until then its row says "Archives after this turn", and its page says it under **Scheduled**. To keep it, send it another prompt, or choose **Cancel archiving itself** in its menu or on its page. When Vitrine cannot do it within an hour of the turn's end, because the Mac slept or text waits in its box, it drops it and the session stays.
+Tell it so in the chat: "wrap up and archive". It finishes and records its work, and Vitrine archives it once its turn has ended. Until then its row says "Archives after this turn", and its page says it under **Scheduled**. To keep it, send it another prompt, press **Cancel** beside those words, or choose **Cancel archiving itself** in its menu or on its page. When Vitrine cannot do it within an hour of the turn's end, because the Mac slept or text waits in its box, it drops it and the session stays.
 
 The [Inbox](../todo/the-inbox.md) then tells you which session archived itself and what it finished; **Bring back** is on its page. A session does not archive itself while it has a question open for you, a wake-up pending or a compaction scheduled, and it does it only when you tell it to. **Sessions may put themselves to sleep and archive themselves** (`sessionSelfControl`) turns it off. A routine's prompt may tell its session to archive itself when it is done.
 
 ## Find archived sessions
 
-On the Sessions page, press **Archived** beside the filter: each archived session shows with why and when ("Archived by you", "Archived itself", "Archived after 30 days untouched", "Archived: its temporary folder is gone").
+On the Sessions page, press **Archived** beside the filter: each archived session shows with why and when ("Archived by you", "Archived itself", "Archived after 30 days untouched", "Archived: its temporary folder is gone"). One that another session archived by a command says which: "Archived by the session “Fix the cart”".
 
 ## Bring one back
 

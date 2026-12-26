@@ -1,7 +1,9 @@
 #!/bin/sh
 # Builds the vitrine binary with the Bun this checkout pins (scripts/pinned-bun), then checks the
 # binary says it was built with that Bun. A missing or wrong pinned Bun fails the build; the
-# machine's Bun is never used.
+# machine's Bun is never used. The commit of this checkout goes into the binary ("+changes" when
+# the tree is not clean), so `vitrine --version` says it without asking git; outside a git checkout
+# there is none and the version stands alone.
 #
 #   scripts/build-bin [outfile]      default: dist/vitrine
 set -eu
@@ -11,9 +13,17 @@ OUT=${1:-$ROOT/dist/vitrine}
 PIN=$("$ROOT/scripts/pinned-bun" --pin)
 BUN=$("$ROOT/scripts/pinned-bun" --path)
 
+COMMIT=
+if [ -e "$ROOT/.git" ]; then
+  COMMIT=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null) || COMMIT=
+  if [ -n "$COMMIT" ] && [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
+    COMMIT="$COMMIT+changes"
+  fi
+fi
+
 rm -f "$OUT"
 cd "$ROOT"
-"$BUN" build --compile --minify src/cli/main.ts --outfile "$OUT"
+"$BUN" build --compile --minify --define "VITRINE_COMMIT=\"$COMMIT\"" src/cli/main.ts --outfile "$OUT"
 SAYS=$("$OUT" --version 2>&1) || SAYS="exit $?: $SAYS"
 case $SAYS in
   *"built with Bun $PIN") echo "$SAYS" ;;

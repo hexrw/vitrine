@@ -5,7 +5,9 @@
 # Before it writes anything outside this folder, it lists what it is about to write there (an
 # update lists only what changes) and asks "Continue? [y/N]". It asks nothing when nothing there
 # changes; without a terminal to ask on it stops (exit 2) unless given --yes. The build, inside
-# this folder, comes first.
+# this folder, comes first, and before it, when the update moves the database to a newer schema, a
+# copy of the database in data/backups/ (the last three are kept). A copy that fails stops the
+# update before the build and the restart.
 #
 #   ./install.sh                 build when the sources changed since the last build (packages,
 #                                the UI and the vitrine binary), link the command and skills,
@@ -19,15 +21,22 @@
 #                                it runs the newly built code (running sessions end and come
 #                                back sleeping)
 #   ./install.sh --no-instructions
-#                                leave ~/.claude/CLAUDE.md alone (no Vitrine block
-#                                written, updated or removed)
+#                                no Vitrine block in ~/.claude/CLAUDE.md, now and after
+#                                updates: turns the setting "Instructions for Claude" off
+#                                and takes a block there out (with --uninstall: leaves the
+#                                block that is there)
 #   ./install.sh --no-hooks      leave ~/.claude/settings.json alone (no Vitrine hooks
 #                                added, updated or removed)
+#   ./install.sh --desktop       the desktop app too: a window of its own for the page, built here
+#                                with Rust (docs/desktop.md); kept for the next updates, which build
+#                                it again only when desktop/ changed
 #   ./install.sh --dry-run       change nothing, print what would change (asks nothing)
 #   ./install.sh --yes           go ahead without asking (also VITRINE_INSTALL_YES=1)
 #   ./install.sh --uninstall     remove the links, the instructions, the hooks, the ask_owner
-#                                tool, the server and the session daemon of this folder, and the
-#                                settings copy the install made (data is kept); asks first too
+#                                tool, the server and the session daemon of this folder, the
+#                                settings copy the install made and the desktop app with its
+#                                settings, and turn remote access off when it is on (data is
+#                                kept); asks first too
 #
 # The task-type classifier runs a small model on your own Claude login (claude -p) for each
 # session's first prompts; the setting "Task-type classifier" (Settings, Sessions; vitrine settings
@@ -76,6 +85,7 @@ SESSIONS=1
 RESTART_SESSIONS=
 INSTRUCTIONS=1
 HOOKS=1
+DESKTOP=
 DRY=
 # Set while the steps run only to list what they would write outside this folder.
 PLAN=
@@ -91,6 +101,7 @@ for arg in "$@"; do
     --restart-sessions) RESTART_SESSIONS=1 ;;
     --no-instructions) INSTRUCTIONS= ;;
     --no-hooks) HOOKS= ;;
+    --desktop) DESKTOP=1 ;;
     --dry-run) DRY=1 ;;
     --yes) YES=1 ;;
     -h | --help)
@@ -111,6 +122,22 @@ done
 # before the install has fetched it.
 BUN=$(command -v bun || true)
 [ -n "$BUN" ] || { echo "vitrine needs bun: https://bun.sh" >&2; exit 1; }
+
+# What runs the two services: launchd on macOS, systemd where this user's own service manager
+# answers, else none, with NO_SERVICE saying why. Asked before anything is written: systemctl alone
+# is not enough, since in a container, over some SSH logins and on an old WSL it is there with no
+# user session behind it, and its first command would stop the install half-way.
+NO_SERVICE="no launchd or systemd here"
+if [ "$(uname)" = Darwin ]; then
+  MANAGER=launchd
+elif ! command -v systemctl >/dev/null 2>&1; then
+  MANAGER=none
+elif systemctl --user show-environment >/dev/null 2>&1; then
+  MANAGER=systemd
+else
+  MANAGER=none
+  NO_SERVICE="systemd is here, but your user's service manager does not answer (systemctl --user show-environment), as in a container or a login without a session"
+fi
 
 # One line per change. People read it, and so does the Ansible role (ansible/roles/vitrine).
 # change <what> [<what, for the plan>]: while planning, a "plan: " line in plain words instead.
@@ -172,7 +199,19 @@ write_file() {
   fi
 }
 
-# block add|remove <what>: the marked block in Claude's instructions, from instructions.md with
+# setting <key> <otherwise>: a setting of this install's store; <otherwise> without a store or a
+# built command yet, or when the command does not know it.
+setting() {
+  if [ -x "$BINARY" ] && [ -f "$DATA/vitrine.db" ]; then
+    VITRINE_HOME=$DATA "$BINARY" settings get "$1" 2>/dev/null || echo "$2"
+  else
+    echo "$2"
+  fi
+}
+
+# block add|remove <what>: the marked block in Claude's instructions, in the form the setting
+# "Instructions for Claude" names (full, from instructions.md; short, from instructions-short.md;
+# off, which takes a block there out), with
 # the parts it marks for a setting kept only while the setting is on (src/hooks/instructions.ts):
 # the vault's sentences while the vault is on, the mailboxes' sentence while they and the vault
 # are on, the heavy slot's line while the slot is on (its
@@ -180,26 +219,28 @@ write_file() {
 # words while the question tool is on, the Composio apps' sentence while Composio is on. Without a
 # store yet, each setting's default.
 block() {
+  form=off
   vault=false
   mailboxes=false
   improvements=true
   questions=true
   composio=false
-  if [ "$1" = add ] && [ -x "$BINARY" ] && [ -f "$DATA/vitrine.db" ]; then
-    vault=$(VITRINE_HOME=$DATA "$BINARY" settings get vault 2>/dev/null) || vault=false
-    mailboxes=$(VITRINE_HOME=$DATA "$BINARY" settings get mailboxes 2>/dev/null) || mailboxes=false
-    improvements=$(VITRINE_HOME=$DATA "$BINARY" settings get improvements 2>/dev/null) || improvements=true
-    questions=$(VITRINE_HOME=$DATA "$BINARY" settings get questionTool 2>/dev/null) || questions=true
-    composio=$(VITRINE_HOME=$DATA "$BINARY" settings get composio 2>/dev/null) || composio=false
+  if [ "$1" = add ]; then
+    form=$(setting instructions full)
+    vault=$(setting vault false)
+    mailboxes=$(setting mailboxes false)
+    improvements=$(setting improvements true)
+    questions=$(setting questionTool true)
+    composio=$(setting composio false)
   fi
   # shellcheck disable=SC2016 # JavaScript, not shell
-  out=$(cd / && ACTION=$1 MEMORY=$MEMORY ROOT=$ROOT DATA=$DATA VAULT=$vault IMPROVEMENTS=$improvements \
+  out=$(cd / && FORM=$form MEMORY=$MEMORY ROOT=$ROOT DATA=$DATA VAULT=$vault IMPROVEMENTS=$improvements \
     QUESTIONS=$questions MAILBOXES=$mailboxes COMPOSIO=$composio DRY=$DRY "$BUN" -e '
     const fs = require("node:fs");
-    const { ACTION, MEMORY: path, ROOT, DATA, VAULT, IMPROVEMENTS, QUESTIONS, MAILBOXES, COMPOSIO } =
+    const { FORM, MEMORY: path, ROOT, DATA, VAULT, IMPROVEMENTS, QUESTIONS, MAILBOXES, COMPOSIO } =
       process.env;
     const { DRY } = process.env;
-    const { blockText, instructionsBody } = require(`${ROOT}/src/hooks/instructions.ts`);
+    const { blockSources, formText } = require(`${ROOT}/src/hooks/instructions.ts`);
     let text = "";
     try {
       text = fs.readFileSync(path, "utf8");
@@ -217,18 +258,33 @@ block() {
       questionTool: QUESTIONS !== "false",
       composio: COMPOSIO === "true",
     };
-    const source = ACTION === "add" ? fs.readFileSync(`${ROOT}/instructions.md`, "utf8") : "";
-    const next = blockText(text, ACTION, instructionsBody(source, flags));
+    const next = formText(text, FORM, blockSources(ROOT), flags);
     if (next.did) {
       if (!DRY) fs.writeFileSync(path, next.text);
       console.log(next.did);
     }
   ')
   case $out in
-    added) change "$2" "a Vitrine block added to $MEMORY: it tells every Claude Code session on this machine how to use Vitrine" ;;
-    updated) change "$2" "the Vitrine block in $MEMORY updated (from instructions.md)" ;;
+    added) change "$2" "a Vitrine block added to $MEMORY, in its $form form: it tells every Claude Code session on this machine how to use Vitrine (Settings, Sessions, \"Instructions for Claude\": full, short or off)" ;;
+    updated) change "$2" "the Vitrine block in $MEMORY updated, in its $form form" ;;
     removed) change "$2" "remove the Vitrine block from $MEMORY" ;;
   esac
+}
+
+# --no-instructions: no block, and the setting "Instructions for Claude" off in this install's
+# store, so an update without the flag writes none either. Set inside a Claude Code session it is
+# refused (only the owner changes it), which is said and stops nothing.
+no_instructions() {
+  block remove "Vitrine block removed from $MEMORY (--no-instructions)"
+  [ -x "$BINARY" ] || return 0
+  [ "$(setting instructions full)" != off ] || return 0
+  if [ -n "$DRY" ]; then
+    run_change "the setting \"Instructions for Claude\": off (--no-instructions)"
+  elif out=$(VITRINE_HOME=$DATA "$BINARY" settings set instructions off 2>&1); then
+    run_change "the setting \"Instructions for Claude\": off (--no-instructions)"
+  else
+    echo "note: the setting \"Instructions for Claude\" is not off, so an update without --no-instructions writes the block: $out" >&2
+  fi
 }
 
 # hooks install|uninstall <what>: Vitrine's hooks in Claude Code's settings.json, through the
@@ -436,13 +492,51 @@ sessions_restart_reason() {
   [ -z "$wanted" ] || [ "$running" = "$wanted" ] || echo "its protocol changed from $running to $wanted"
 }
 
+# keep_store <the vitrine command>: before an update moves the database's schema on, a copy of the
+# database in data/backups/ (src/core/store-copy.ts decides, copies and names it). Before the build,
+# with the new sources: once the new binary is in place, any hook of any session opens the database
+# with it, and so migrates it. A copy that fails stops the update here. KEPT is the line about the
+# copy, empty when none was due.
+KEPT=
+KEPT_OUTSIDE=
+keep_store() {
+  [ -f "$DATA/vitrine.db" ] || return 0
+  status=0
+  KEPT=$(cd "$ROOT" && VITRINE_HOME=$DATA VITRINE_ROOT=$ROOT "$@" backup --before-update ${DRY:+--dry-run} 2>&1) || status=$?
+  if [ "$status" -eq 2 ]; then
+    # --no-build with a binary from before this option
+    echo "note: $BINARY is older than this folder, so the database is not copied; ./install.sh without --no-build does" >&2
+    KEPT=
+    return 0
+  elif [ "$status" -ne 0 ]; then
+    if [ -n "$DRY" ]; then
+      echo "note: whether the database is copied first could not be told: ${KEPT#vitrine: }" >&2
+      KEPT=
+      return 0
+    fi
+    echo "install.sh: stopped, and the server was not restarted: ${KEPT#vitrine: }" >&2
+    exit 1
+  fi
+  [ -n "$KEPT" ] || return 0
+  change "$KEPT"
+  case $DATA in "$ROOT"/*) ;; *) KEPT_OUTSIDE=" but the copy of the database" ;; esac
+}
+
+# claude_warning [<indent>]: one line when Claude Code is missing, too old or does not answer, as
+# vitrine doctor says it (src/core/agent/claude.ts); the install goes on.
+claude_warning() {
+  [ -x "$BINARY" ] || return 0
+  if out=$(VITRINE_HOME=$DATA "$BINARY" doctor --claude 2>/dev/null); then return 0; fi
+  [ -z "$out" ] || echo "${1:-}warning: $out"
+}
+
 # confirm: goes on when the person says yes, or with --yes. Without a terminal to ask on, stops
 # (exit 2) and says how to go ahead; a "no" stops (exit 1). Nothing outside this folder has been
 # written by then.
 confirm() {
   [ -z "$YES" ] || return 0
   if [ ! -t 0 ]; then
-    echo "install.sh: stopped before changing anything outside $ROOT: there is no terminal to ask on. Run it again with --yes (or VITRINE_INSTALL_YES=1) to go ahead." >&2
+    echo "install.sh: stopped before changing anything outside $ROOT$KEPT_OUTSIDE: there is no terminal to ask on. Run it again with --yes (or VITRINE_INSTALL_YES=1) to go ahead." >&2
     exit 2
   fi
   printf 'Continue? [y/N] '
@@ -451,7 +545,7 @@ confirm() {
   case $answer in
     [yY] | [yY][eE][sS]) ;;
     *)
-      echo "Stopped: nothing changed outside $ROOT."
+      echo "Stopped: nothing changed outside $ROOT$KEPT_OUTSIDE."
       exit 1
       ;;
   esac
@@ -476,6 +570,78 @@ playwright_cache() {
   fi
 }
 
+# Remote access while its switch is on (data/remote.json): turned off through the switch's own Off
+# (vitrine uninstall --remote-only), once the server is stopped. When that cannot be done,
+# REMOTE_LEFT is set and the uninstall ends with the command that does it by hand, the one Settings
+# shows (OFF_BY_HAND in src/server/remote/tailscale.ts).
+REMOTE_BY_HAND='tailscale serve --https=443 off'
+REMOTE_LEFT=
+remote_off() {
+  grep -Eq '"on":[[:space:]]*true' "$DATA/remote.json" 2>/dev/null || return 0
+  if [ -n "$DRY" ]; then
+    change "remote access turned off" "turn remote access off: Tailscale stops serving Vitrine on this machine's name"
+  elif [ ! -x "$BINARY" ]; then
+    REMOTE_LEFT=1
+  elif out=$(VITRINE_HOME=$DATA "$BINARY" uninstall --remote-only 2>&1); then
+    [ -z "$out" ] || change "$out"
+  else
+    REMOTE_LEFT=1
+    echo "note: remote access was not turned off: ${out#vitrine: }" >&2
+  fi
+}
+
+# remove_unit <unit file>: stops and removes a systemd user unit. When the user's service manager
+# does not answer, the file and its start at login go, and UNITS_LEFT names what may still run.
+UNITS_LEFT=
+remove_unit() {
+  unit_name=$(basename "$1")
+  if [ "$MANAGER" = systemd ]; then
+    systemctl --user disable --now "$unit_name" 2>/dev/null || true
+    rm -f "$1"
+    systemctl --user daemon-reload 2>/dev/null || true
+  else
+    rm -f "$1" "$(dirname "$1")/default.target.wants/$unit_name"
+    UNITS_LEFT="${UNITS_LEFT:+$UNITS_LEFT and }$unit_name"
+  fi
+}
+
+# desktop_app <option>: desktop/build with this install's settings.
+desktop_app() { VITRINE_HOME=$DATA VITRINE_BIN_DIR=$BIN_DIR "$ROOT/desktop/build" "$@"; }
+
+# The desktop app, when --desktop was given now or before (WANTS). An update leaves it out with
+# --no-build, and does not put back one the person removed. What it needs and does not find, or a
+# build that fails, is a note: the rest of the install stands.
+desktop_steps() {
+  [ "$WANTS" = desktop ] || return 0
+  if [ -z "$DESKTOP" ]; then
+    [ -n "$BUILD" ] || return 0
+    if ! desktop_app --installed >/dev/null 2>&1; then
+      [ -n "$PLAN" ] || echo "the desktop app is not installed any more; ./install.sh --desktop builds it again"
+      return 0
+    fi
+  fi
+  due=$(desktop_app --due 2>/dev/null) || due=
+  [ -n "$due" ] || return 0
+  if ! lacks=$(desktop_app --check 2>&1); then
+    [ -n "$PLAN" ] || {
+      echo "note: the desktop app was not built. It needs:"
+      printf '%s\n' "$lacks" | sed 's/^/  /'
+      echo "  then run ./install.sh --desktop again. The rest of the install does not need it."
+    } >&2
+    return 0
+  fi
+  if [ -n "$PLAN" ]; then
+    echo "plan: the desktop app:"
+    printf '%s\n' "$due" | sed 's/^/plan:   /'
+  elif [ -n "$DRY" ]; then
+    change "the desktop app"
+  elif desktop_app >&2; then
+    change "the desktop app ($(desktop_app --installed))"
+  else
+    echo "note: the desktop app was not built or installed (the reason is above); the rest of the install does not need it" >&2
+  fi
+}
+
 uninstall_steps() {
   # Only the server of this folder: its unit runs this folder's binary.
   if [ -z "$SERVICE" ]; then
@@ -490,11 +656,7 @@ uninstall_steps() {
     fi
   elif [ -f "$UNIT" ] && grep -qF "\"$BINARY\"" "$UNIT"; then
     change "server removed (systemd user unit: vitrine.service)" "stop and remove the server (systemd user unit $UNIT)"
-    if [ -z "$DRY" ]; then
-      systemctl --user disable --now vitrine.service 2>/dev/null || true
-      rm -f "$UNIT"
-      systemctl --user daemon-reload 2>/dev/null || true
-    fi
+    [ -n "$DRY" ] || remove_unit "$UNIT"
   fi
   if [ -z "$SERVICE" ] || [ -z "$SESSIONS" ]; then
     :
@@ -513,10 +675,13 @@ uninstall_steps() {
       "stop and remove the session daemon (systemd user unit $SUNIT): the sessions running in it end; their records stay in your data"
     if [ -z "$DRY" ]; then
       mark_sessions_stop
-      systemctl --user disable --now vitrine-sessions.service 2>/dev/null || true
-      rm -f "$SUNIT"
-      systemctl --user daemon-reload 2>/dev/null || true
+      remove_unit "$SUNIT"
     fi
+  fi
+  [ -z "$SERVICE" ] || remote_off
+  if [ -x "$ROOT/desktop/build" ] && app=$(desktop_app --installed 2>/dev/null); then
+    change "desktop app removed ($app)" "remove the desktop app $app and its settings folder"
+    apply desktop_app --uninstall
   fi
   remove_link "$BIN_DIR/vitrine" "$BINARY"
   # inside this folder: not part of the plan
@@ -554,8 +719,12 @@ if [ -n "$UNINSTALL" ]; then
   echo "  this folder: $ROOT"
   [ -n "$INSTRUCTIONS" ] || echo "  the Vitrine block in $MEMORY (--no-instructions)"
   [ -n "$HOOKS" ] || echo "  Vitrine's hooks and allow rules in $SETTINGS, and the ask_owner tool (--no-hooks)"
-  [ -n "$SERVICE" ] || echo "  the server and the session daemon (--no-service)"
+  [ -n "$SERVICE" ] || echo "  the server and the session daemon, and remote access if it is on (--no-service)"
   [ -z "$SERVICE" ] || [ -n "$SESSIONS" ] || echo "  the session daemon (--no-sessions)"
+  [ -z "$UNITS_LEFT" ] ||
+    echo "  what still runs of $UNITS_LEFT, if anything: $NO_SERVICE, so it was not stopped. Stop the processes that run $BINARY by hand"
+  [ -z "$REMOTE_LEFT" ] ||
+    echo "  remote access: Tailscale may still serve this machine's port to your devices. Turn it off with: $REMOTE_BY_HAND"
   echo "Nothing else of Vitrine's is left. Delete what you no longer want of the above by hand."
   exit 0
 fi
@@ -572,9 +741,12 @@ if [ -n "$BUILD" ]; then
       {
         (cd / && "$BUN" install --cwd "$ROOT" --frozen-lockfile)
         (cd / && "$BUN" install --cwd "$ROOT/web" --frozen-lockfile)
-        (cd "$ROOT" && scripts/pinned-bun run build)
       } >&2
+      keep_store "$ROOT/scripts/pinned-bun" "$ROOT/src/cli/main.ts"
+      (cd "$ROOT" && scripts/pinned-bun run build) >&2
       printf '%s\n' "$want" > "$STAMP"
+    else
+      keep_store "$ROOT/scripts/pinned-bun" "$ROOT/src/cli/main.ts"
     fi
     BUILT=1
   fi
@@ -583,15 +755,24 @@ if [ ! -x "$BINARY" ] && { [ -z "$DRY" ] || [ -z "$BUILT" ]; }; then
   echo "$BINARY is missing: run ./install.sh without --no-build" >&2
   exit 1
 fi
+# Nothing to build: the binary already there may still be newer than the database.
+[ -n "$BUILT" ] || keep_store "$BINARY"
+# A dry run makes no copy, so it must not open the database with a newer binary either.
+BEHIND=
+if [ -n "$DRY" ] && [ -n "$KEPT" ] && [ -x "$BINARY" ] &&
+  [ -n "$(VITRINE_HOME=$DATA "$BINARY" backup --before-update --dry-run 2>/dev/null)" ]; then
+  BEHIND=1
+fi
 [ -f "$ROOT/web/dist/index.html" ] || [ -n "$BUILT" ] ||
   echo "note: the UI is not built (web/dist); the board shows a notice until it is" >&2
 
 # settings: environment first, then what was saved last time, then defaults. config <dry>: prints
-# "<host>:<port> <url or -> <classifier model or -> same|changed", and writes config.json when it
-# changed, unless dry.
+# "<host>:<port> <url or -> <classifier model or -> same|noted|changed desktop|-", and writes
+# config.json when it changed, unless dry. "noted": only the desktop app was added, which the
+# server does not read.
 config() {
   # shellcheck disable=SC2016 # JavaScript, not shell
-  (cd / && VITRINE_CONFIG=$DATA/config.json DRY=$1 "$BUN" -e '
+  (cd / && VITRINE_CONFIG=$DATA/config.json DRY=$1 DESKTOP=$DESKTOP "$BUN" -e '
   const fs = require("node:fs");
   const env = process.env;
   let old = null;
@@ -612,14 +793,18 @@ config() {
   if (hosts && hosts.length > 0) config.allowedHosts = hosts;
   const model = env.VITRINE_CLASSIFIER_MODEL || saved.classifierModel;
   if (model) config.classifierModel = model;
-  const text = `${JSON.stringify(config, null, 2)}\n`;
+  const print = (value) => `${JSON.stringify(value, null, 2)}\n`;
+  const without = print(config);
+  if (env.DESKTOP || saved.desktop === true) config.desktop = true;
+  const text = print(config);
   if (text !== old && !env.DRY) fs.writeFileSync(env.VITRINE_CONFIG, text);
-  const same = text === old ? "same" : "changed";
-  console.log(`${config.host}:${config.port} ${config.url ?? "-"} ${config.classifierModel ?? "-"} ${same}`);
+  const state = text === old ? "same" : without === old ? "noted" : "changed";
+  const wants = config.desktop ? "desktop" : "-";
+  console.log(`${config.host}:${config.port} ${config.url ?? "-"} ${config.classifierModel ?? "-"} ${state} ${wants}`);
   ')
 }
 CONFIG=$(config 1)
-read -r LISTEN URL MODEL STATE <<EOF
+read -r LISTEN URL MODEL STATE WANTS <<EOF
 $CONFIG
 EOF
 [ "$URL" != - ] || URL=
@@ -655,16 +840,20 @@ done
 [ -z "$names" ] || echo "plan: skills, linked into $CLAUDE_DIR/skills: $names"
 
 # the block in the global Claude instructions
-if [ -n "$INSTRUCTIONS" ]; then
+if [ -n "$BEHIND" ]; then
+  echo "the Vitrine block and the hooks are not compared here: that reads the settings, which would move the database's schema before its copy is made"
+elif [ -n "$INSTRUCTIONS" ]; then
   block add "Vitrine block in $MEMORY"
 else
-  echo "left $MEMORY alone (--no-instructions)"
+  no_instructions
 fi
 
 # the hooks in Claude Code's settings: the session's card, the task-type classifier, reminders
 # to record changes made outside version control; the heavy slot's two while "Coordinate heavy
 # commands" is on (vitrine hooks install reads the setting, and takes them out once it is off)
-if [ -n "$HOOKS" ]; then
+if [ -n "$BEHIND" ]; then
+  :
+elif [ -n "$HOOKS" ]; then
   hooks install "Vitrine hooks in $SETTINGS"
 else
   echo "left $SETTINGS alone (--no-hooks)"
@@ -693,7 +882,7 @@ elif [ "$(uname)" = Darwin ]; then
       launchd_start "$PLIST" || exit 1
     fi
   fi
-elif command -v systemctl >/dev/null 2>&1; then
+elif [ "$MANAGER" = systemd ]; then
   if write_file "$UNIT" "$(unit "$SERVICE_PATH")" \
     "the server: systemd user unit $UNIT; the board at $OPEN (listening on $LISTEN)"; then
     RESTART=1
@@ -712,7 +901,7 @@ elif command -v systemctl >/dev/null 2>&1; then
   [ -e "/var/lib/systemd/linger/$(id -un)" ] ||
     echo "to keep it running while logged out: sudo loginctl enable-linger $(id -un)"
 else
-  echo "no launchd or systemd here. Run the server yourself: vitrine serve"
+  echo "$NO_SERVICE. Run the server yourself: vitrine serve"
 fi
 
 # The session daemon: (re)started only when its unit changed, it is not running, its protocol
@@ -739,7 +928,7 @@ elif [ "$(uname)" = Darwin ]; then
       launchd_start "$SPLIST" || exit 1
     fi
   fi
-elif command -v systemctl >/dev/null 2>&1; then
+elif [ "$MANAGER" = systemd ]; then
   if write_file "$SUNIT" "$(sessions_unit "$SERVICE_PATH")" \
     "the session daemon: systemd user unit $SUNIT; it runs the terminals of the sessions Vitrine starts"; then
     SRESTART="its systemd unit changed"
@@ -761,12 +950,13 @@ elif command -v systemctl >/dev/null 2>&1; then
     apply systemctl --user restart vitrine-sessions.service
   fi
 else
-  echo "no launchd or systemd here. Run the session daemon yourself: vitrine session daemon"
+  echo "$NO_SERVICE. Run the session daemon yourself: vitrine session daemon"
 fi
 if [ -n "$SERVICE" ] && [ -n "$SESSIONS" ] && [ -z "$SRESTART" ] && [ -n "$BUILT" ]; then
   echo "note: the session daemon keeps running the code it started with; ./install.sh --restart-sessions applies the new build (running sessions end and come back sleeping)"
 fi
 
+desktop_steps
 }
 
 # The server restarts after a build or a settings change (and when its unit changes, above).
@@ -784,6 +974,9 @@ if [ -z "$DRY" ]; then
       echo "This update changes the following outside $ROOT:"
     fi
     printf '%s\n' "$PLANNED" | sed 's/^/  /'
+    [ -z "$KEPT" ] || echo "  already made: $KEPT"
+    [ -z "$SERVICE" ] || [ "$MANAGER" != none ] || echo "  no server or session daemon: $NO_SERVICE"
+    claude_warning "  "
     if [ -n "$FRESH" ]; then
       if [ "$MODEL" = off ]; then
         echo "  the task-type classifier stays off (VITRINE_CLASSIFIER_MODEL=off)"
@@ -797,7 +990,8 @@ if [ -z "$DRY" ]; then
   fi
 fi
 
-apply mkdir -p "$DATA"
+# for this account alone; one that is there keeps its mode (src/core/data-folder.ts)
+[ -d "$DATA" ] || apply mkdir -p -m 700 "$DATA"
 # a data folder elsewhere (VITRINE_HOME): data/ here links to it, so the vitrine command finds it
 # without the variable
 if [ "$DATA" != "$ROOT/data" ]; then
@@ -810,16 +1004,20 @@ fi
 if [ "$STATE" = changed ]; then
   config "$DRY" >/dev/null
   change "$DATA/config.json (listen on $LISTEN${URL:+, url $URL})"
+elif [ "$STATE" = noted ]; then
+  config "$DRY" >/dev/null
+  change "$DATA/config.json (the desktop app is wanted)"
 fi
 
 setup_steps
+[ -z "$DRY" ] || claude_warning
 
 [ "$CHANGES" -gt 0 ] || echo "nothing to change"
 [ "$(uname)" = Darwin ] ||
   echo "on Linux, Chromium's system libraries need an admin once: sudo npx playwright install-deps chromium (in $ROOT)"
 if [ -n "$FRESH" ] && [ -z "$DRY" ]; then
   echo
-  if [ -n "$SERVICE" ]; then
+  if [ -n "$SERVICE" ] && [ "$MANAGER" != none ]; then
     echo "Vitrine is installed. Open the board: $OPEN"
   else
     echo "Vitrine is installed. Start the server with vitrine serve, then open the board: $OPEN"
@@ -834,6 +1032,8 @@ else
   echo "for record and shot, run once: vitrine setup-browser"
   echo "check the install with: vitrine doctor"
 fi
+[ "$WANTS" = desktop ] ||
+  echo "for a window of its own instead of a browser tab (built here, needs Rust): ./install.sh --desktop"
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *)

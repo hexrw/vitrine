@@ -5,7 +5,7 @@
 // dialog going on in the cloned folder (its own repository trusted) and the session starting
 // there. A failed clone says why and leaves nothing behind. A repository already here offers its
 // folder instead; someone else's, pasted as a URL, is not trusted once cloned.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type {
@@ -14,6 +14,9 @@ import type {
   ProjectsResponse,
 } from '../../src/shared/types.ts';
 import { GITHUB } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -97,6 +100,9 @@ test('new session from GitHub: a repository cloned into the folder confirmed, th
     await expect(dialog.getByRole('checkbox', { name: 'Trust this folder' })).toBeChecked();
     expect(readFileSync(join(pantry, 'README.md'), 'utf8')).toBe('# pantry\n');
     expect(hidden()).toEqual([]);
+    // Cloned, the focus goes to what Claude starts on.
+    await expect(dialog.getByRole('textbox', { name: 'First prompt' })).toBeFocused();
+    await dialog.getByTestId('start-options').click();
     await dialog.getByRole('textbox', { name: 'Title' }).fill('Pantry setup');
     await dialog.getByRole('button', { name: 'Start session' }).click();
     await expect(dialog).toHaveCount(0);
@@ -136,7 +142,7 @@ test('new session from GitHub: a repository cloned into the folder confirmed, th
     await expect(dialog.getByText('example/shop is on this machine already.')).toBeVisible();
     await dialog.getByRole('button', { name: 'Use this folder' }).click();
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('shop');
-    await expect(dialog.getByRole('combobox', { name: 'Ticket' })).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: 'First prompt' })).toBeVisible();
 
     // Someone else's repository, pasted as owner/name: once cloned, Claude Code's own question shows.
     await dialog.getByRole('combobox', { name: 'Project' }).click();
@@ -157,6 +163,11 @@ test('new session from GitHub: a repository cloned into the folder confirmed, th
   } finally {
     for (const s of made) {
       await page.request.delete(`/api/hosted-sessions/${s.id}`, { headers });
+    }
+    // Its clones too: a second try on the same server (CI's retry) is offered pantry again, not
+    // pantry-2.
+    for (const name of ['pantry', 'greenhouse']) {
+      rmSync(join(work, name), { recursive: true, force: true });
     }
   }
   expect(problems).toEqual([]);

@@ -6,6 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { isPairedDevice } from '@/features/remote/caller';
 import { useMode } from '@/hooks/use-mode';
 import { MODE } from '@/lib/glossary-mode';
 import { matchesText } from '@/lib/settings-page';
@@ -24,21 +25,23 @@ export const OWN_MODE_WORDS = `${MODE.ownLabel} ${MODE.ownAbout} ${MODE.phone}`;
 /**
  * Settings' Mode group, under the install's Advanced mode switch: a choice kept in this browser
  * alone (lib/modes.ts), which the column's foot and the palette also set. A phone says it is
- * always simple.
+ * always simple. A paired device follows no install: simple until Advanced mode is chosen here.
  */
 export function OwnModeRow({ query }: { query: string }): ReactNode {
   const id = useId();
   const { own, phone, keepHere } = useMode();
+  const paired = isPairedDevice();
+  const why = paired ? MODE.device : MODE.phone;
   return (
     <Row
       title={MODE.ownLabel}
-      description={phone ? `${MODE.ownAbout} ${MODE.phone}` : MODE.ownAbout}
+      description={phone ? `${MODE.ownAbout} ${why}` : MODE.ownAbout}
       htmlFor={id}
       match={query !== '' && matchesText(OWN_MODE_WORDS, query)}
       query={query}
     >
       <Select
-        value={own ?? FOLLOW}
+        value={own ?? (paired ? 'simple' : FOLLOW)}
         onValueChange={(value) =>
           keepHere(value === 'simple' || value === 'advanced' ? value : null)
         }
@@ -47,7 +50,7 @@ export function OwnModeRow({ query }: { query: string }): ReactNode {
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {CHOICES.map((c) => (
+          {CHOICES.filter((c) => !paired || c.value !== FOLLOW).map((c) => (
             <SelectItem key={c.value} value={c.value}>
               {c.label}
             </SelectItem>

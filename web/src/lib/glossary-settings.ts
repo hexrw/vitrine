@@ -1,6 +1,7 @@
 // The glossary's part for the Settings page: its own words around the settings. Each setting's
 // name, description and choices come from the registry (src/shared/settings-registry.ts), so
 // the command, the API and this page call a setting the same thing. Loaded only with the page.
+import { SETTING_NOT_SAVED } from './glossary';
 
 export const SETTINGS_PAGE = 'Settings';
 
@@ -27,6 +28,16 @@ export const SETTINGS = {
   wordsFull: (max: number) => `At most ${max}: remove one to add another.`,
   wordRemove: (word: string) => `Remove “${word}”`,
   wordsNone: 'None yet.',
+  /** Where the audio goes, for the Voice input chosen. */
+  voiceWhere: {
+    device:
+      'Now: Vitrine’s button listens only where the browser recognises speech on this device. Elsewhere it puts you in the box for this device’s dictation, whose own settings say where that audio goes.',
+    browser:
+      'Now: a browser that cannot recognise speech on this device may send what you say to its maker.',
+    off: 'Now: no button. This device’s dictation still works in every box.',
+  },
+  languagePlaceholder: 'Such as en-US',
+  languageRefused: (word: string) => `“${word}” is not a language tag: write it as en or en-US.`,
   wordAdded: (word: string) => `“${word}” added`,
   wordRemoved: (word: string) => `“${word}” removed`,
   lead: 'Saved for every browser that opens this Vitrine; a change shows in every open tab.',
@@ -37,12 +48,18 @@ export const SETTINGS = {
   /** The group index: the groups beside the page (a chooser at its top on a narrow screen). */
   groups: 'Groups',
   groupsLabel: 'Groups of settings',
+  /** The list of a long group's sections, at its top on a wide screen. */
+  sectionsLabel: (group: string) => `Sections of ${group}`,
+  /** On a phone, over one group: back to the list of them. */
+  allGroups: 'All groups',
   goToGroup: (group: string) => `Go to ${group}`,
   nextGroup: 'Next group',
   prevGroup: 'Previous group',
   noMatch: (query: string) => `No setting matches “${query}”.`,
   reset: 'Reset',
   resetTo: (value: string) => `Reset to ${value}`,
+  /** The same for a setting that is a list, whose items are in the button's tooltip. */
+  resetToDefaults: 'Reset to defaults',
   resetLabel: (setting: string, value: string) => `Reset ${setting} to ${value}`,
   resetAll: 'Reset all',
   resetAllLabel: (group: string) => `Reset all ${group} settings`,
@@ -52,7 +69,7 @@ export const SETTINGS = {
   resetDone: (setting: string) => `${setting}: back to the default`,
   resetAllDone: (group: string) => `${group}: every setting back to its default`,
   saved: (setting: string, value: string) => `${setting}: ${value}`,
-  notSaved: 'Could not save the setting',
+  notSaved: SETTING_NOT_SAVED,
   notValid: (takes: string) => `Not saved: enter ${takes}.`,
   on: 'On',
   off: 'Off',
@@ -94,8 +111,8 @@ export const SETTINGS = {
  * sleep. The setting's own name and choices come from the registry.
  */
 export const KEEP_MAC_AWAKE = {
-  off: 'Off: Vitrine does not keep this Mac awake.',
-  holding: (what: string) => `Keeping this Mac awake: ${what}.`,
+  off: 'Off: Vitrine does not keep the Mac awake.',
+  holding: (what: string) => `Keeping the Mac awake: ${what}.`,
   working: (n: number) => (n === 1 ? '1 session working' : `${n} sessions working`),
   remote: 'remote access is on',
   always: 'always',

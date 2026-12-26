@@ -1,18 +1,20 @@
 // Live updates: the server's event stream marks cached data stale; nothing polls. What is on screen
 // is asked again: after a change that names sessions the large answers at most every 10 s and the
-// rest at once (lib/live.ts, refetchIn), after changes that name none the sessions' statuses at most
-// every 2 s and everything else at most every 10 s (lib/change-rounds.ts), nothing while the page is
+// rest at once (lib/live.ts, refetchIn), after changes that name none the sessions' statuses and the
+// settings at most every 2 s and everything else at most every 10 s (lib/change-rounds.ts), nothing while the page is
 // hidden; an unchanged answer comes back as 304 with no body (api/client.ts).
 
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import { notificationsShown } from '@/features/terminal/notify-store';
-import { ChangeRounds, ROUND_MS, STATUS_ROUND_MS } from '@/lib/change-rounds';
-import { isStale, isStatus, LIVE_KEYS, parseChange, refetchIn } from '@/lib/live';
+import { ChangeRounds, QUICK_ROUND_MS, ROUND_MS } from '@/lib/change-rounds';
+import { isQuick, isStale, LIVE_KEYS, parseChange, refetchIn } from '@/lib/live';
 import { stayHidden } from '@/lib/reconnect';
 import { ApiError, ownWrites } from './client';
+import { draftsHeard } from './draft-news';
 import { after, eventStream } from './event-stream';
 import { holdStream } from './page-shown';
+import { marksHeard, sendOldMarks } from './read-marks';
 
 type Connection = 'connecting' | 'live' | 'lost';
 
@@ -70,9 +72,9 @@ function refreshNamed(
 }
 
 const anything = (key: Keys) => isStale(key, null);
-/** The two rounds' shares of it: the sessions' statuses, and everything else. */
-const statuses = (key: Keys) => anything(key) && isStatus(key);
-const others = (key: Keys) => anything(key) && !isStatus(key);
+/** The two rounds' shares of it: the sessions' statuses and the settings, and everything else. */
+const quick = (key: Keys) => anything(key) && isQuick(key);
+const others = (key: Keys) => anything(key) && !isQuick(key);
 
 /**
  * A round's share of what is live, asked again now. Marked here too, whatever marked it before: an
@@ -132,9 +134,11 @@ export function useLiveUpdates(): void {
         now: () => Date.now(),
         after,
       });
-    const rounds = [round(STATUS_ROUND_MS, statuses), round(ROUND_MS, others)];
+    const rounds = [round(QUICK_ROUND_MS, quick), round(ROUND_MS, others)];
     const askAll = () => {
       for (const each of rounds) each.askNow();
+      // Another device may have written in an open session's box meanwhile.
+      draftsHeard(null);
     };
     /** The connection failed since the stream was last open. */
     let gap = false;
@@ -147,6 +151,11 @@ export function useLiveUpdates(): void {
         markStale(queryClient, anything);
         const own = ownWrites.recent();
         for (const each of rounds) each.changed(own);
+      },
+      // What another open page of the owner's read or wrote: no answer is asked again for it.
+      also: {
+        read: (event) => marksHeard(String(event.data)),
+        draft: (event) => draftsHeard(String(event.data)),
       },
       onOpen: (again) => {
         // After a gap, whatever happened in between is unknown: refresh. A page shown again while
@@ -161,6 +170,7 @@ export function useLiveUpdates(): void {
       },
     });
     stream.open();
+    sendOldMarks();
     const release = holdStream({
       close: () => stream.close(),
       // The refetch below asks for what was missed: the reopened stream's first open does not.

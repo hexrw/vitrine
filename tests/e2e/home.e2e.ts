@@ -1,25 +1,33 @@
 // The Sessions page's home pane against the seeded store (seed.ts, fixture.ts): with nothing open
-// it shows Needs you first, one line each, whose action opens To do's row under it (a question
-// answered here is gone from To do), the sentence with the store's counts, the wall of what is new with the newest video large, each tile a link
+// it shows Needs you first, by session, one line each, whose action unfolds To do's row under it (a
+// question answered here is gone from To do), what works now beside it, the sentence with the store's counts, the wall of what is new with the newest video large, each tile a link
 // to its session's Overview at the item, Mark all seen (kept over a reload), one column at 390, and
 // a session opened from the column in its place. It asks its own question, so the seeded ones stay as later specs expect.
 import { expect, type Page, test } from '@playwright/test';
 import type {
+  BoardResponse,
   HostedSessionResponse,
+  HostedSessionsResponse,
   ProjectsResponse,
   RecordResponse,
   TodoResponse,
 } from '../../src/shared/types.ts';
-import { CART_ITEMS, SESSIONS } from './fixture.ts';
+import { ACTIONS, CART_ITEMS, SESSIONS } from './fixture.ts';
+import { hostedHeaders } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const QUESTION = 'Show the gift message on the receipt as well?';
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** What needs the owner, as To do counts it: Claude Code's dialogs and the open items. */
+/** What needs the owner, as To do lists it: Claude Code's dialogs, the open items, the checks. */
 async function needsCount(page: Page): Promise<number> {
   const todo = (await (await page.request.get('/api/todo?view=open')).json()) as TodoResponse;
-  return todo.items.length + (todo.dialogs?.length ?? 0);
+  const board = (await (await page.request.get('/api/sessions')).json()) as BoardResponse;
+  const checks = board.sessions.filter((s) => s.checks?.waiting && !s.archived);
+  return todo.items.length + (todo.dialogs?.length ?? 0) + checks.length;
 }
 
 test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a session in its place', async ({
@@ -46,13 +54,26 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
   expect(asked.status()).toBe(201);
   const questionId = ((await asked.json()) as RecordResponse).record.id;
 
+  // The since-mark is the owner's, kept by the server: a spec that left the pane before this one has
+  // moved it. The pane opens here as before the first time, until it is marked.
+  let marked = false;
+  await page.route('**/api/hosted-sessions', async (route) => {
+    if (route.request().method() !== 'GET' || marked) return route.fallback();
+    const response = await route.fetch();
+    // Unchanged since it was last asked: the page holds what it was given here.
+    if (response.status() !== 200) return route.fulfill({ response });
+    const list = (await response.json()) as HostedSessionsResponse;
+    if (list.readMarks) list.readMarks.home = null;
+    await route.fulfill({ response, json: list });
+  });
+
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/sessions');
     const home = page.locator('[data-home]');
     await expect(home).toBeVisible();
 
-    // The sentence: what To do counts, and (never marked in this browser) the last day's pictures.
+    // The sentence: what To do counts, and (never marked) the last day's pictures.
     const sentence = home.locator('[data-home-sentence]');
     // Read again until both agree: a session's dialog may come or go meanwhile.
     const agrees = async () => {
@@ -62,15 +83,47 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
       return said === null ? !/needs? you\./.test(text) : text.includes(said);
     };
     await expect.poll(agrees).toBe(true);
+    // The column's To do count says the same number.
+    const count = page.locator('[data-sidebar="menu-badge"]', { hasText: 'Needs you' });
+    await expect
+      .poll(async () => (await count.textContent()) === `Needs you: ${await needsCount(page)}`)
+      .toBe(true);
     await expect(sentence).toContainText(/new pictures and videos in the last day\./);
 
-    // Needs you: the question asked above on one line, its session and its words; Answer opens To
-    // do's own controls under it; answered here, it is gone from the pane and from To do.
+    // Needs you: a block per session, its title once over its lines. The question asked above on
+    // one line; Answer unfolds To do's own controls under it; answered here, it is gone from the
+    // pane and from To do.
     const card = home.locator('li[data-todo]').filter({ hasText: QUESTION });
     await expect(card).toBeVisible();
+    const block = home
+      .locator('[data-home-block]')
+      .filter({ has: page.locator('li[data-todo]', { hasText: QUESTION }) });
+    await expect(block).toHaveCount(1);
     await expect(
-      card.getByRole('link', { name: new RegExp(literal(SESSIONS.checkout.name)) }).first(),
+      block.getByRole('link', { name: new RegExp(literal(SESSIONS.checkout.name)) }),
+    ).toHaveCount(1);
+    expect(await block.locator('[data-todo], [data-home-line]').count()).toBeGreaterThan(1);
+    // An action item's button says what it does, unfolding its text here: Open only leads away.
+    const item = home.locator('li[data-todo]').filter({ hasText: ACTIONS.cart.title });
+    const details = item.getByRole('button', { name: `Details: ${ACTIONS.cart.title}` });
+    await details.click();
+    await expect(item.getByRole('button', { name: 'Mark done' })).toBeVisible();
+    await expect(page).toHaveURL(/\/sessions$/);
+    await item.getByRole('button', { name: `Hide: ${ACTIONS.cart.title}` }).click();
+    await expect(item.getByRole('button', { name: 'Mark done' })).toBeHidden();
+    await expect(home.getByRole('button', { name: /^Open:/ })).toHaveCount(0);
+    // What works now is in the first screen, beside what waits.
+    const working = home.getByRole('region', { name: /^Working now/ });
+    await expect(
+      working.getByRole('link', { name: new RegExp(literal(SESSIONS.cart.name)) }),
     ).toBeVisible();
+    const workingAt = await working.boundingBox();
+    const blockAt = await home.locator('[data-home-needs]').boundingBox();
+    expect(workingAt && blockAt && workingAt.x >= blockAt.x + blockAt.width).toBe(true);
+    expect(workingAt && workingAt.y < 300).toBe(true);
+    // Its blocks are cards on the page, not cards inside a card.
+    expect(await home.evaluate((el) => el.closest('.card') === null)).toBe(true);
+    await expect(home.locator('[data-home-needs] .card').first()).toBeVisible();
     const line = await card.boundingBox();
     expect(line && line.height < 60).toBe(true);
     const answer = card.getByRole('button', { name: `Answer: ${QUESTION}` });
@@ -129,11 +182,15 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // Mark all seen empties the wall, and a reload keeps it empty.
+    marked = true;
+    const saved = page.waitForResponse((r) => r.url().endsWith('/api/hosted-sessions/read-marks'));
     await home.getByRole('button', { name: 'Mark all seen' }).click();
+    await saved;
     await expect(tiles).toHaveCount(0);
     await expect(home).toContainText('Nothing new since you last looked.');
     await page.reload();
     await expect(page.locator('[data-home]')).toBeVisible();
+    await expect(page.locator('[data-home-sentence]')).toBeVisible();
     await expect(page.locator('[data-home-tile]')).toHaveCount(0);
     await expect(page.locator('[data-home-sentence]')).not.toContainText('new pictures');
 
@@ -161,5 +218,56 @@ test('the home pane: the sentence, Needs you, the wall, Mark all seen, and a ses
     await page.request.delete(`/api/hosted-sessions/${hosted.id}`, { headers });
     // Answered already when the spec got that far; closed here when it did not.
     await page.request.post('/api/todo/close', { data: { ids: [questionId], state: 'done' } });
+  }
+});
+
+test('a page nobody touches moves no mark: the home pane and a session count as looked at once the pointer moves', async ({
+  page,
+}) => {
+  const headers = await hostedHeaders(page);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  const started = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd: shop, title: 'Looked at', cols: 100, rows: 30 },
+  });
+  expect(started.status()).toBe(201);
+  const { id } = ((await started.json()) as HostedSessionResponse).session;
+  const marks = async () => {
+    const res = await page.request.get('/api/hosted-sessions', { headers });
+    const kept = ((await res.json()) as HostedSessionsResponse).readMarks;
+    return { home: kept?.home ?? 0, session: kept?.sessions[id] ?? 0 };
+  };
+  const pane = page.locator('[data-home]');
+  /** Opened by a script in the page, as nobody at the keyboard does it. */
+  const openByScript = async () => {
+    await page.locator(`[data-session-link][href$="/${id}"]`).evaluate((a: HTMLElement) => {
+      a.click();
+    });
+    await expect(page).toHaveURL(new RegExp(`/sessions/${id}$`));
+    await expect(pane).toHaveCount(0);
+  };
+  try {
+    const before = await marks();
+    expect(before.session).toBe(0);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/sessions');
+    await expect(pane).toBeVisible();
+    await openByScript();
+    // What a page has to say goes as it is left, so nothing is still on its way after this.
+    await page.goto('/sessions');
+    await expect(pane).toBeVisible();
+    expect(await marks()).toEqual(before);
+
+    // The pointer moves: leaving the pane marks it, and the session on screen is marked.
+    await page.mouse.move(300, 300);
+    await page.mouse.move(340, 320);
+    await openByScript();
+    await expect
+      .poll(async () => (await marks()).home, { timeout: 15_000 })
+      .toBeGreaterThan(before.home);
+    await expect.poll(async () => (await marks()).session, { timeout: 15_000 }).toBeGreaterThan(0);
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
   }
 });

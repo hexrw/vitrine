@@ -11,9 +11,11 @@ import type {
   ChatLiveLine,
   ChatNoteItem,
   ChatPromptItem,
+  SessionSender,
   ToolCall,
 } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import {
   AlarmClock,
   Check,
@@ -21,10 +23,11 @@ import {
   CircleDot,
   CircleSlash,
   FileText,
+  MessagesSquare,
   MoonStar,
   X,
 } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { attachmentUrl, conversationImageUrl, useConversation } from '@/api/chat';
 import { settingsQuery } from '@/api/queries';
 import { CodeBlock, CopyButton } from '@/components/code-block';
@@ -34,11 +37,13 @@ import { Spinner } from '@/components/ui/spinner';
 import { OwnerBubble } from '@/features/conversation/owner-bubble';
 import { EndNote, ReplyBlock } from '@/features/conversation/reply-block';
 import { StepLine } from '@/features/conversation/step-line';
+import { macZone } from '@/features/remote/caller';
 import Markdown from '@/features/session/insights/markdown';
 import { loadDiffViewer } from '@/lazy';
 import { callLine, took } from '@/lib/activity';
 import { carryOnPrompt } from '@/lib/after-sleep';
 import { attachmentsIn } from '@/lib/attachments';
+import { type CallFold, foldWords, OPEN_TOOLS } from '@/lib/call-fold';
 import { languageOfCall, prettyJson, readParts } from '@/lib/code';
 import type { SentPrompt } from '@/lib/conversation';
 import { isHttpUrl } from '@/lib/files';
@@ -46,7 +51,9 @@ import { formatClock } from '@/lib/format';
 import { CALL_STATE } from '@/lib/glossary-activity';
 import { BOX, CHAT, MODE_WORDS, NEXT } from '@/lib/glossary-chat';
 import { hookNotesView } from '@/lib/hook-notes';
+import { macInstant } from '@/lib/mac-clock';
 import { contextParts } from '@/lib/next-prompt';
+import { senderLine } from '@/lib/session-sends';
 import { cn } from '@/lib/utils';
 import { wakeUpPrompt, whenWords } from '@/lib/wake-ups';
 
@@ -140,11 +147,50 @@ function Attachments({ files }: { files: ReturnType<typeof attachmentsIn>['files
   );
 }
 
-export function PromptBubble({ item, sessionId }: { item: ChatPromptItem; sessionId: string }) {
+/** Above a prompt a session sent by command: which one, with the way to its page. */
+function SenderLine({ from }: { from: SessionSender }) {
+  const { words, title, page } = senderLine(from);
+  const shown = title ?? words;
+  return (
+    <p
+      data-chat-sent-by={from.by}
+      className="flex max-w-full items-center gap-1.5 text-muted-foreground text-xs"
+    >
+      <MessagesSquare aria-hidden="true" className="size-3.5 shrink-0" />
+      {title !== null && <span className="shrink-0">{words}</span>}
+      {page !== null ? (
+        <Link
+          to="/s/$id"
+          params={{ id: page }}
+          className="min-w-0 truncate underline-offset-2 hover:underline"
+        >
+          {shown}
+        </Link>
+      ) : (
+        <span className="min-w-0 truncate">{shown}</span>
+      )}
+    </p>
+  );
+}
+
+export function PromptBubble({
+  item,
+  sessionId,
+  more = null,
+}: {
+  item: ChatPromptItem;
+  sessionId: string;
+  /** Its menu's button, beside its time. */
+  more?: ReactNode;
+}) {
   // A prompt Vitrine typed for the session's own wake-up, or to carry on after the Mac slept:
-  // said for what it is, without its marker, never as the owner's.
-  const wakeUp = wakeUpPrompt(item.text);
-  const carryOn = wakeUp ? null : carryOnPrompt(item.text);
+  // said for what it is, without its marker, never as the owner's. One a session sent by command
+  // is that session's, whatever marker its words carry.
+  const wakeUp = item.sentBy ? null : wakeUpPrompt(item.text);
+  const carryOn = wakeUp || item.sentBy ? null : carryOnPrompt(item.text);
+  // The marker's times are the Mac's clock: written here as every other time.
+  const here = (written: string) =>
+    item.at === null ? written : clock(macInstant(written, item.at, macZone()));
   const { text, files } = attachmentsIn(wakeUp?.note ?? carryOn?.note ?? item.text);
   return (
     <OwnerBubble
@@ -154,15 +200,17 @@ export function PromptBubble({ item, sessionId }: { item: ChatPromptItem; sessio
       data-chat-wake-up={wakeUp ? '' : undefined}
       data-chat-carry-on={carryOn ? '' : undefined}
       above={
-        wakeUp ? (
+        item.sentBy ? (
+          <SenderLine from={item.sentBy} />
+        ) : wakeUp ? (
           <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
             <AlarmClock aria-hidden="true" className="size-3.5" />
-            {CHAT.wakeUp(wakeUp.asked, wakeUp.due)}
+            {CHAT.wakeUp(here(wakeUp.asked), here(wakeUp.due))}
           </p>
         ) : carryOn ? (
           <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
             <MoonStar aria-hidden="true" className="size-3.5" />
-            {CHAT.carryOn(carryOn.at)}
+            {CHAT.carryOn(here(carryOn.at))}
           </p>
         ) : (
           <p className="sr-only">{CHAT.you}</p>
@@ -171,8 +219,15 @@ export function PromptBubble({ item, sessionId }: { item: ChatPromptItem; sessio
     >
       <Attachments files={files} />
       {item.images > 0 && <Images sessionId={sessionId} at={item.pos} count={item.images} />}
-      {item.at !== null && (
-        <span className="text-muted-foreground text-xs tabular-nums">{clock(item.at)}</span>
+      {(more || item.at !== null) && (
+        <span className="flex items-center gap-1 text-muted-foreground text-xs tabular-nums pointer-coarse:items-start">
+          {/* Taller than the time beside it. On a touch screen it reaches up over the bubble's
+              edge, not its text, and has its room below: the row clips what leaves it. */}
+          {more && (
+            <span className="-my-2 flex pointer-coarse:-mt-3.5 pointer-coarse:mb-0">{more}</span>
+          )}
+          {item.at !== null && clock(item.at)}
+        </span>
       )}
     </OwnerBubble>
   );
@@ -195,7 +250,7 @@ export function SentBubble({
       text={text}
       tone={failed ? 'failed' : 'sent'}
       className="gap-1"
-      data-chat-sent={sent.state}
+      data-chat-sent={sent.starting ? 'starting' : sent.state}
     >
       <Attachments files={files} />
       <p
@@ -205,15 +260,19 @@ export function SentBubble({
           failed ? 'text-destructive' : 'text-muted-foreground',
         )}
       >
-        {sent.state === 'sending' && <Spinner className="size-3" aria-hidden="true" />}
+        {(sent.state === 'sending' || sent.starting) && (
+          <Spinner className="size-3" aria-hidden="true" />
+        )}
         <span>
           {failed
             ? `${BOX.failed}${sent.error ? `: ${sent.error}` : ''}`
             : sent.state === 'sending'
               ? BOX.sending
-              : sent.queued
-                ? BOX.queued
-                : BOX.sent}
+              : sent.starting
+                ? BOX.starting
+                : sent.queued
+                  ? BOX.queued
+                  : BOX.sent}
         </span>
         {failed && (
           <>
@@ -250,15 +309,17 @@ function ContextLine({ text }: { text: string }) {
   const view = hookNotesView(text, show);
   if (view.person === null && view.session.length === 0) return null;
   return (
-    <div data-chat-context="" className="grid justify-items-end gap-1 pl-[12%] text-xs">
-      {view.person !== null && <PersonNotes text={view.person} />}
-      {view.session.length > 0 && (
-        <SessionNotes
-          notes={view.session.map((n) => n.text)}
-          vitrineOnly={view.vitrineOnly}
-          startOpen={view.open}
-        />
-      )}
+    <div data-chat-context="" className="chat-measure">
+      <div className="grid justify-items-end gap-1 pl-[12%] text-xs">
+        {view.person !== null && <PersonNotes text={view.person} />}
+        {view.session.length > 0 && (
+          <SessionNotes
+            notes={view.session.map((n) => n.text)}
+            vitrineOnly={view.vitrineOnly}
+            startOpen={view.open}
+          />
+        )}
+      </div>
     </div>
   );
 }
@@ -340,7 +401,9 @@ export function NoteLine({ item }: { item: ChatNoteItem }) {
           ? CHAT.note.mode(MODE_WORDS[item.value ?? ''] ?? item.value ?? '')
           : item.note === 'model'
             ? CHAT.note.model(item.value ?? '')
-            : CHAT.note.interrupt;
+            : item.note === 'rewound'
+              ? CHAT.note.rewound(item.value)
+              : CHAT.note.interrupt;
   return (
     <p
       data-chat-note={item.note}
@@ -525,7 +588,7 @@ function AgentSteps({
       ) : items.length === 0 ? (
         <p className="text-muted-foreground text-xs">{CHAT.call.noSteps}</p>
       ) : (
-        <ol className="grid min-w-0 gap-0.5 border-fill border-l-2 pl-2">
+        <ol className="grid min-w-0 gap-0.5 border-fill border-l-2 pl-2 [--chat-in:2.125rem]">
           {items.map((item) =>
             item.kind === 'call' ? (
               <li key={item.id}>
@@ -547,10 +610,13 @@ function CallDetails({
   item,
   sessionId,
   cwd,
+  command,
 }: {
   item: ChatCallItem;
   sessionId: string;
   cwd: string | null;
+  /** The command in a block of its own: its line does not say the whole of it. */
+  command: boolean;
 }) {
   const out =
     item.output !== null ? (
@@ -559,7 +625,7 @@ function CallDetails({
   const parts: ReactNode[] = [];
   switch (item.tool) {
     case 'bash':
-      if (item.target) {
+      if (item.target && command) {
         parts.push(
           <CodeBlock
             key="cmd"
@@ -686,8 +752,20 @@ function CallDetails({
   );
 }
 
-/** Calls whose details show at once: what they carry is the message itself. */
-export const OPEN_TOOLS = new Set(['plan', 'question']);
+/** Finished calls in a row as one line (lib/call-fold.ts); open, they stand under it. */
+export function CallsFold({ fold, onToggle }: { fold: CallFold; onToggle: () => void }) {
+  return (
+    <div className="chat-measure min-w-0" data-chat-fold={fold.calls.length}>
+      <StepLine
+        verb={CHAT.fold.steps(fold.calls.length)}
+        what={foldWords(fold.calls)}
+        mark={<StateMark state="done" />}
+        open={fold.open}
+        onToggle={onToggle}
+      />
+    </div>
+  );
+}
 
 export function CallRow({
   item,
@@ -712,48 +790,71 @@ export function CallRow({
   const line = callLine(asToolCall(item), cwd);
   const time = took(asToolCall(item), now);
   const full = [line.verb, line.what].filter(Boolean).join(' ');
+  // Opened, a command is said again only when its line cut it or it has several lines; else the
+  // line has its Copy beside it.
+  const words = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const said = open && words.current?.querySelector('[data-step-words]');
+    if (said) setCut(said.scrollWidth > said.clientWidth);
+  }, [open]);
+  const target = item.tool === 'bash' ? item.target : null;
+  const command = target !== null && (cut || target.includes('\n'));
   return (
     <div className="min-w-0" data-chat-call={item.id} data-tool={item.tool}>
-      <StepLine
-        verb={line.verb}
-        what={line.what || null}
-        code={line.code}
-        failed={item.state === 'failed'}
-        mark={<StateMark state={item.state} />}
-        nested={nested}
-        open={open}
-        onToggle={toggle}
-        label={CHAT.call.open(full)}
-        trailing={
-          <>
-            {item.tool === 'edit' && item.added !== null && (
-              <span
-                className="shrink-0 text-xs tabular-nums"
-                title={CHAT.call.changes(item.added, item.removed ?? 0)}
-              >
-                <span className="text-[#1c6b33] dark:text-[#7ee2a0]">
-                  {CHAT.call.added(item.added)}
-                </span>{' '}
-                <span className="text-destructive">{CHAT.call.removed(item.removed ?? 0)}</span>
-              </span>
-            )}
-            {item.background && (
-              <span className="shrink-0 text-muted-foreground text-xs">{CHAT.call.background}</span>
-            )}
-            {time && (
-              <span
-                className={cn(
-                  'shrink-0 text-xs tabular-nums',
-                  item.state === 'running' ? 'font-medium text-mark-busy' : 'text-muted-foreground',
+      <div ref={words} className="chat-measure flex items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <StepLine
+            verb={line.verb}
+            what={line.what || null}
+            code={line.code}
+            failed={item.state === 'failed'}
+            mark={<StateMark state={item.state} />}
+            nested={nested}
+            open={open}
+            onToggle={toggle}
+            label={CHAT.call.open(full)}
+            trailing={
+              <>
+                {item.tool === 'edit' && item.added !== null && (
+                  <span
+                    className="shrink-0 text-xs tabular-nums"
+                    title={CHAT.call.changes(item.added, item.removed ?? 0)}
+                  >
+                    <span className="text-[#1c6b33] dark:text-[#7ee2a0]">
+                      {CHAT.call.added(item.added)}
+                    </span>{' '}
+                    <span className="text-destructive">{CHAT.call.removed(item.removed ?? 0)}</span>
+                  </span>
                 )}
-              >
-                {time}
-              </span>
-            )}
-          </>
-        }
-      />
-      {open && <CallDetails item={item} sessionId={sessionId} cwd={cwd} />}
+                {item.background && (
+                  <span className="shrink-0 text-muted-foreground text-xs">
+                    {CHAT.call.background}
+                  </span>
+                )}
+                {time && (
+                  <span
+                    className={cn(
+                      'shrink-0 text-xs tabular-nums',
+                      item.state === 'running'
+                        ? 'font-medium text-mark-busy'
+                        : 'text-muted-foreground',
+                    )}
+                  >
+                    {time}
+                  </span>
+                )}
+              </>
+            }
+          />
+        </div>
+        {open && target && !command && (
+          <span data-copy-beside="" className="flex shrink-0">
+            <CopyButton text={target} copies={CHAT.call.copies.command} />
+          </span>
+        )}
+      </div>
+      {open && <CallDetails item={item} sessionId={sessionId} cwd={cwd} command={command} />}
     </div>
   );
 }
@@ -766,22 +867,34 @@ export function ItemRow({
   now,
   open,
   onToggle,
+  more = null,
 }: {
   item: ChatItem;
   sessionId: string;
   cwd: string | null;
   now: number;
+  /** A prompt's or a reply's menu button. */
+  more?: ReactNode;
   open?: boolean;
   onToggle?: (open: boolean) => void;
 }) {
   switch (item.kind) {
     case 'prompt':
-      return <PromptBubble item={item} sessionId={sessionId} />;
+      return <PromptBubble item={item} sessionId={sessionId} more={more} />;
     case 'text':
       return (
-        <ReplyBlock text={item.text} speaker={CHAT.claude} data-chat-text="">
-          {item.cut && <EndNote text={CHAT.cut} className="mt-1" />}
-        </ReplyBlock>
+        <>
+          <ReplyBlock text={item.text} speaker={CHAT.claude} data-chat-text="">
+            {item.cut && <EndNote text={CHAT.cut} className="mt-1" />}
+          </ReplyBlock>
+          {more && (
+            // On a touch screen the button is always there: under the last line, as a prompt's, so
+            // the text keeps the whole width.
+            <span className="absolute -top-0.5 right-0 flex rounded-lg pointer-coarse:static pointer-coarse:-mt-2 pointer-coarse:justify-end">
+              {more}
+            </span>
+          )}
+        </>
       );
     case 'call':
       return (

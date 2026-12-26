@@ -6,13 +6,15 @@
 import { compactBlock } from '@shared/compact-now';
 import type { HostedSession, Session, SessionDefaultView } from '@shared/types';
 import { isHttpUrl } from './files';
-import { REMOVE_FOR_GOOD } from './glossary';
+import { ONLY_ON_MAC, REMOVE_FOR_GOOD } from './glossary';
 import { PANEL } from './glossary-activity';
 import { BOX, CHAT } from './glossary-chat';
 import { ROW_MENU } from './glossary-menus';
 import {
   AFTER_SLEEP,
+  ASK,
   AUTO,
+  BRANCH,
   COMPACT_NOW,
   COPY,
   GROUPS,
@@ -27,6 +29,7 @@ import { type SwitchAction, switchEntry } from './kind-switch';
 import { isArchived } from './lifecycle';
 import type { MenuEntry } from './row-menu';
 import { type ChosenControls, sdkControls } from './sdk-controls';
+import { continueEntry, type SessionCan, sessionCan } from './session-can';
 import type { GroupChoices } from './session-groups';
 import { noTerminal, paneOf, removeWords } from './session-kind';
 import { nextWakeUp, whenWords } from './wake-ups';
@@ -64,6 +67,8 @@ export type SessionAction =
   | 'rename'
   | 'changeIcon'
   | 'newHere'
+  | 'branch'
+  | 'ask'
   | 'moveToGroup'
   | 'newGroup'
   | 'leaveGroup'
@@ -143,6 +148,8 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
   const noScreen = screenless(s);
   const look = hostedLook(s);
   const removal = removeWords(s);
+  const can = sessionCan({ hosted: s, daemon: ctx.daemon });
+  const copyWords = ctx.away ? ROW_MENU.onMac : ROW_MENU;
   const entries: (MenuEntry<SessionAction> | null)[] = [
     // open and view
     ctx.open && running
@@ -208,18 +215,9 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           group: 'state',
           disabled: ctx.daemon ? null : ROW_MENU.noDaemon,
         }
-      : archived
-        ? null
-        : {
-            id: 'wake',
-            label: TERMINAL.wake,
-            group: 'state',
-            disabled: !ctx.daemon
-              ? ROW_MENU.noDaemon
-              : s.liveElsewhere
-                ? TERMINAL.elsewhereRow
-                : null,
-          },
+      : can.wake
+        ? { id: 'wake', label: TERMINAL.wake, group: 'state', disabled: can.wake.disabled }
+        : null,
     // Only while Claude works: Esc, as the chat's box's Interrupt.
     running && s.status === 'busy'
       ? {
@@ -251,7 +249,7 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
           group: 'state',
           checked: s.keepAwake === true,
         },
-    archived ? null : autoAcceptEntry(s),
+    archived ? null : autoAcceptEntry(s, ctx.away === true),
     // Through the Agent SDK: its permission mode and its model, as its header's menus.
     ...(archived
       ? []
@@ -274,6 +272,24 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
     },
     REMIND_ENTRY,
     { id: 'newHere', label: TERMINAL.newHere, group: 'organise' },
+    // A copy of its conversation as a session of its own; the dialog asks for its name.
+    {
+      id: 'branch',
+      label: BRANCH.action,
+      group: 'organise',
+      disabled: !ctx.daemon
+        ? ROW_MENU.noDaemon
+        : s.claudeSessionId
+          ? null
+          : ROW_MENU.noClaudeSession,
+    },
+    // A question answered by a copy that is never saved; it needs no session daemon.
+    {
+      id: 'ask',
+      label: ASK.action,
+      group: 'organise',
+      disabled: s.claudeSessionId ? null : ROW_MENU.noClaudeSession,
+    },
     ...groupEntries(ctx.groups),
     ctx.unseen ? { id: 'markRead', label: ROW_MENU.markRead, group: 'organise' } : null,
     {
@@ -319,12 +335,17 @@ export function sessionMenu(s: HostedSession, ctx: SessionMenuContext): MenuEntr
         { id: 'copyId', label: ROW_MENU.copyIn.id, name: ROW_MENU.copyId, group: 'copy' },
         {
           id: 'copyResume',
-          label: ROW_MENU.copyIn.resume,
-          name: ROW_MENU.copyResume,
+          label: copyWords.copyIn.resume,
+          name: copyWords.copyResume,
           group: 'copy',
           disabled: s.claudeSessionId ? null : ROW_MENU.noClaudeSession,
         },
-        { id: 'copyPath', label: ROW_MENU.copyIn.path, name: ROW_MENU.copyPath, group: 'copy' },
+        {
+          id: 'copyPath',
+          label: copyWords.copyIn.path,
+          name: copyWords.copyPath,
+          group: 'copy',
+        },
       ],
     },
     // destructive, last: Remove terminal takes the terminal (removeWords: what it does for one
@@ -445,13 +466,19 @@ function viewEntry(shown: SessionDefaultView, why: string | null): MenuEntry<Ses
  * The session's own switch, "Accept prompts by itself" (Settings, Permission prompts): absent
  * from a server that does not send it; while the setting accepts nothing, not a switch but the
  * way to that setting, saying so (a switch would be kept and do nothing); ticked and disabled when
- * the setting covers every session without the switch.
+ * the setting covers every session without the switch. A paired device cannot turn it (`away`).
  */
-function autoAcceptEntry(s: HostedSession): MenuEntry<SessionAction> | null {
+function autoAcceptEntry(s: HostedSession, away: boolean): MenuEntry<SessionAction> | null {
   const auto = s.autoAccept;
   if (!auto) return null;
   if (auto.kinds === 'nothing') {
-    return { id: 'autoAccept', label: AUTO.switchLabel, group: 'state', note: AUTO.switchOff };
+    return {
+      id: 'autoAccept',
+      label: AUTO.switchLabel,
+      group: 'state',
+      note: AUTO.switchOff,
+      disabled: away ? ONLY_ON_MAC : null,
+    };
   }
   const all = auto.scope !== 'switched';
   return {
@@ -459,7 +486,7 @@ function autoAcceptEntry(s: HostedSession): MenuEntry<SessionAction> | null {
     label: AUTO.switchLabel,
     group: 'state',
     checked: all || auto.switch,
-    disabled: all ? AUTO.switchAll : null,
+    disabled: away ? ONLY_ON_MAC : all ? AUTO.switchAll : null,
   };
 }
 
@@ -479,8 +506,8 @@ function cancelSelfEntry(s: HostedSession): MenuEntry<SessionAction> | null {
 }
 
 /**
- * Its next wake-up (docs/scheduling.md): Wake now types its note at once, whatever the caps;
- * Cancel takes it back. None when it has none.
+ * Its next wake-up (docs/scheduling.md): Wake now types its note at once, whatever the caps, or
+ * starts its branch, whatever the session does; Cancel takes it back. None when it has none.
  */
 function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<SessionAction>[] {
   const w = nextWakeUp(s);
@@ -488,21 +515,24 @@ function wakeUpEntries(s: HostedSession, ctx: SessionMenuContext): MenuEntry<Ses
   const running = s.state === 'running';
   const busy = running && s.status === 'busy';
   const waits = running && s.status === 'waiting';
+  const branch = w.as === 'branch';
   return [
     {
       id: 'wakeUpNow',
       label: WAKE_UP.wakeNow,
       group: 'state',
-      note: WAKE_UP.wakeNowNote,
+      note: branch ? WAKE_UP.wakeBranchNote : WAKE_UP.wakeNowNote,
       disabled: !ctx.daemon
         ? ROW_MENU.noDaemon
-        : s.liveElsewhere
-          ? TERMINAL.elsewhereRow
-          : busy
-            ? (WAKE_UP.why.working ?? null)
-            : waits
-              ? (WAKE_UP.why['waits-on-you'] ?? null)
-              : null,
+        : branch
+          ? null
+          : s.liveElsewhere
+            ? TERMINAL.elsewhereRow
+            : busy
+              ? (WAKE_UP.why.working ?? null)
+              : waits
+                ? (WAKE_UP.why['waits-on-you'] ?? null)
+                : null,
     },
     {
       id: 'cancelWakeUp',
@@ -556,15 +586,31 @@ function compactEntry(s: HostedSession): MenuEntry<SessionAction> {
 
 export type BarAction = SessionAction | 'copyPlain' | 'copyShown' | 'asShown';
 
+/** The entries that open one of the session's three views, by another name than the views' list. */
+const VIEW_ENTRIES: ReadonlySet<string> = new Set<SessionAction>([
+  'showChat',
+  'showTerminal',
+  'sessionPage',
+]);
+
+/** Without them, for a phone's sheet, whose first entries are Overview, Chat and Terminal. */
+function withoutViews(entries: readonly MenuEntry<BarAction>[]): MenuEntry<BarAction>[] {
+  return entries
+    .filter((e) => !VIEW_ENTRIES.has(e.id))
+    .map((e) => (e.sub ? { ...e, sub: e.sub.filter((x) => !VIEW_ENTRIES.has(x.id)) } : e));
+}
+
 /**
  * The terminal bar's menu for the open session: the row's entries, and what copying from its
  * terminal adds (the last reply as plain text, the selection as shown, how selections copy).
+ * `viewsAbove`: the views are listed over it (a phone's sheet), so no entry repeats one.
  */
 export function barMenu(
   s: HostedSession,
-  ctx: SessionMenuContext & { selection: boolean; asShown: boolean },
+  ctx: SessionMenuContext & { selection: boolean; asShown: boolean; viewsAbove?: boolean },
 ): MenuEntry<BarAction>[] {
-  const entries: MenuEntry<BarAction>[] = sessionMenu(s, { ...ctx, open: true });
+  const all: MenuEntry<BarAction>[] = sessionMenu(s, { ...ctx, open: true });
+  const entries = ctx.viewsAbove ? withoutViews(all) : all;
   if (screenless(s)) return entries;
   // Copying as shown is the terminal's own: disabled with why where there is none.
   const why = noTerminal(s);
@@ -600,6 +646,36 @@ export function barMenu(
     );
     return { ...e, sub };
   });
+}
+
+/** What a session's menu draws: its actions, and the submenu that runs none itself. */
+export type DrawnAction = BarAction | 'more';
+
+/**
+ * What a person rarely needs from a session's menu, in any state: none of it is about what the
+ * session does or waits on, and each has another door (L and ⌘B; the palette's Remind me; New
+ * session, and + on a group's heading; X and a ⌘ click). The menu keeps them under More, so the
+ * entries a session's state brings have room (it is near the window's height).
+ */
+const RARELY: ReadonlySet<string> = new Set<SessionAction>(['list', 'remind', 'newHere', 'choose']);
+
+/**
+ * The menu as it is drawn: the rare entries under More, the last before the destructive ones, each
+ * with its key and name. A single one stays where it is. The palette lists them on their own.
+ */
+export function withMore(entries: readonly MenuEntry<BarAction>[]): MenuEntry<DrawnAction>[] {
+  const rare = entries.filter((e) => RARELY.has(e.id));
+  if (rare.length < 2) return [...entries];
+  const more: MenuEntry<DrawnAction> = {
+    id: 'more',
+    label: ROW_MENU.moreMenu,
+    group: 'organise',
+    sub: rare,
+  };
+  const rest: MenuEntry<DrawnAction>[] = entries.filter((e) => !RARELY.has(e.id));
+  const last = rest.findIndex((e) => e.group === 'danger' || e.group === 'erase');
+  rest.splice(last < 0 ? rest.length : last, 0, more);
+  return rest;
 }
 
 export type ChoiceAction =
@@ -751,6 +827,7 @@ export type PageAction =
   | 'changeIcon'
   | 'remind'
   | 'carryOn'
+  | 'continueHere'
   | 'archive'
   | 'bringBack';
 
@@ -758,18 +835,34 @@ export type PageAction =
  * The session page's menu (/s/$id, its "more" button), in the order it shows: Rename where the
  * page renames the title in place (its R), the resume command where no button beside the menu
  * copies it, its link, its pull request, Change icon…, the row's Remind me…, Carry on while a
- * carry-on is held after the Mac slept (its Scheduled block's button), then Archive or Bring back.
+ * carry-on is held after the Mac slept (its Scheduled block's button), Continue in Vitrine for one
+ * not in Vitrine (disabled, saying why, while it runs elsewhere), then Archive or Bring back.
  * features/session/session-actions.tsx runs them.
  */
 export function pageMenu(
   s: Pick<Session, 'archived' | 'prUrl'>,
-  offer: { rename: boolean; resume: boolean; carryOn?: boolean },
+  offer: {
+    rename: boolean;
+    resume: boolean;
+    carryOn?: boolean;
+    /** What can be done with it (session-can.ts), and what continuing it here costs. */
+    can?: SessionCan | null;
+    cost?: string | null;
+    /** This page is a paired device's: what is of use on the Mac only is named so. */
+    away?: boolean;
+  },
 ): MenuEntry<PageAction>[] {
   const entries: (MenuEntry<PageAction> | null)[] = [
     offer.rename
       ? { id: 'rename', label: TERMINAL.rename, group: 'organise', shortcut: 'session.rename' }
       : null,
-    offer.resume ? { id: 'copyResume', label: ROW_MENU.copyResume, group: 'copy' } : null,
+    offer.resume
+      ? {
+          id: 'copyResume',
+          label: (offer.away ? ROW_MENU.onMac : ROW_MENU).copyResume,
+          group: 'copy',
+        }
+      : null,
     { id: 'copyLink', label: ROW_MENU.copyLink, group: 'copy' },
     isHttpUrl(s.prUrl) ? { id: 'openPr', label: ROW_MENU.openPr, group: 'open' } : null,
     { id: 'changeIcon', label: ROW_MENU.changeIcon, group: 'organise' },
@@ -777,6 +870,7 @@ export function pageMenu(
     offer.carryOn
       ? { id: 'carryOn', label: AFTER_SLEEP.carryOn, group: 'state', note: AFTER_SLEEP.carryOnNote }
       : null,
+    continueEntry(offer.can, offer.cost),
     // No Remove for good here: an archived session's page offers Bring back (its archived line
     // and this menu); the Sessions page's Archived view and the board's offer Remove for good.
     s.archived

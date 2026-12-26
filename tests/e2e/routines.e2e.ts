@@ -9,6 +9,9 @@ import { expect, type Page, test } from '@playwright/test';
 import type { ProjectsResponse, RoutinesResponse } from '../../src/shared/types.ts';
 import { ROUTINES_SEED } from './fixture.ts';
 import { hostedHeaders, hostedSessions } from './hosted.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const { review, backup, proposal } = ROUTINES_SEED;
 

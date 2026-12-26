@@ -7,21 +7,26 @@ keywords: [answer on my phone, question on phone, permission on phone, later, pu
 since: 2026-12
 ---
 
-A paired device, and any phone or touch screen less than 640 pixels wide, shows Vitrine in a layout made for one hand. On a phone it is always the simple view. A desk and a tablet keep the desk's layout, unless paired. To pair a phone first: [Pair a phone or another device](pair-a-device.md).
+A phone, and any touch screen less than 640 pixels wide, shows Vitrine in a layout made for one hand. On a phone it is always the simple view. A computer and a tablet keep the desk's layout, paired or not. To pair a phone first: [Pair a phone or another device](pair-a-device.md).
 
 ## The bar at the bottom
 
-The sidebar gives way to a bar at the bottom of the screen: **Sessions**, **To do** with its open count, **Inbox** with its unread count, and **More**. The current place is marked. The bar hides while the keyboard is up or while you write in a chat's box.
+The sidebar gives way to a bar at the bottom of the screen: **Sessions**, **To do** with the count of what needs you, **Inbox** with its unread count, and **More**. The current place is marked. The bar hides while the keyboard is up or while you write in a chat's box.
 
-**More** opens a sheet, **More pages and actions**: **New session**, **Search**, the palette (the list of every session, page and action you can type in), the other pages the simple view shows (such as **Usage**), the master and the helper where they are on, **Settings**, and **Refresh**, which asks again for everything on screen, as a phone has no pull to refresh.
+**More** opens a sheet, **More pages and actions**. Its **Pages** are **Search**, **Settings** and the other pages the simple view shows (**Usage** and this **Guide**), with the master where it is on. Its **Actions** are **New session**, **Ask the helper** where it is on, the palette (the list of every session, page and action you can type in), the theme, and **Refresh**, which asks again for everything on screen, as a phone has no pull to refresh.
 
 ## Sessions is home
 
-Vitrine opens on **Sessions**: the list at full width, with **All**, **Running** and **Needs you** at its top, and **New session**. A row opens that session on its chat.
+Vitrine opens on **Sessions**: the list at full width, with **All**, **Running** and **Asking now** at its top, and **New session**. A row opens that session on its chat.
 
 ## In a session
 
 A session fills the screen. Its header keeps the way back, its title (a long one on two lines) and one menu, **Views and actions**: the views (**Overview**, **Chat**, **Terminal**) above the session's own actions. The message box stays at the bottom, above the keyboard.
+
+## What follows you
+
+- A session you read on the Mac shows nothing new on the phone, and the other way round.
+- A message you began on the Mac is in the box when you open the session on the phone, with its attached files and **Prepared prompts**. More: [What follows you between devices](what-follows-you.md).
 
 ## When a session waits on you
 
@@ -50,8 +55,9 @@ The terminal shows at the Mac's size, so you may need to scroll it or pinch to z
 
 - Every row's menu opens as a sheet from the bottom, with the same entries as at the desk. A long press on a row opens it too.
 - Nothing needs hovering: a row's "more" button, a code block's Copy and the like always show.
+- On **Everything** a card has one button, beside its title: its menu, which also holds **Pin to the top**. The search field and **Filters** stand over the cards; **Filters** opens a sheet with the project, **Group by**, **Layout** and the rest.
 - To do and the Inbox show each item the full width; answer in place as at the desk.
-- Swipe a row to the left to settle it: on To do **Mark done**, **Mark answered** or, once its session has ended, **Drop**; in the Inbox **Dismiss**. The strip beside the row says which, and turns to the accent colour when letting go will do it. **Undo** shows for 5 seconds after. While a session waits for a question's answer at that moment, the swipe shows the button and you tap it.
+- Swipe a row to the left to settle it: on To do **Mark done**, **Mark answered** or, once its session has ended, **Drop**; in the Inbox **Dismiss**, which is in the row's menu too. The strip beside the row says which, and turns to the accent colour when letting go will do it. **Undo** shows for 5 seconds after. While a session waits for a question's answer at that moment, the swipe shows the button and you tap it.
 
 ## Links to the Mac
 

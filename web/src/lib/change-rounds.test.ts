@@ -2,10 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import {
   ChangeRounds,
   isWrite,
+  listsChange,
   OWN_MS,
   OwnWrites,
+  QUICK_ROUND_MS,
   ROUND_MS,
-  STATUS_ROUND_MS,
 } from './change-rounds';
 
 /** Rounds on a fake clock; `asked` holds the time of each. */
@@ -63,19 +64,19 @@ describe('ChangeRounds', () => {
   });
 
   test('the statuses: at most one round every 2 s, the first at once, the last after the last change', () => {
-    const { rounds, asked, pass } = make(STATUS_ROUND_MS);
+    const { rounds, asked, pass } = make(QUICK_ROUND_MS);
     for (let i = 0; i < 60; i++) {
       rounds.changed();
       pass(1000);
     }
     pass(ROUND_MS);
-    expect(asked).toEqual(Array.from({ length: 31 }, (_, i) => i * STATUS_ROUND_MS));
+    expect(asked).toEqual(Array.from({ length: 31 }, (_, i) => i * QUICK_ROUND_MS));
     // A status that changes right after a round waits 2 s at most, not the 10 s of the rest.
     const before = asked.length;
     rounds.changed();
     pass(100);
     rounds.changed();
-    pass(STATUS_ROUND_MS - 100);
+    pass(QUICK_ROUND_MS - 100);
     expect(asked.length).toBe(before + 2);
   });
 
@@ -160,5 +161,12 @@ describe('OwnWrites', () => {
       true,
       true,
     ]);
+  });
+
+  test('a read mark and a draft are no change of what the pages list', () => {
+    expect(listsChange('/api/hosted-sessions/read-marks')).toBe(false);
+    expect(listsChange('/api/hosted-sessions/h1/chat/kept-draft')).toBe(false);
+    expect(listsChange('/api/hosted-sessions/h1/chat/prompt')).toBe(true);
+    expect(listsChange('/api/hosted-sessions')).toBe(true);
   });
 });

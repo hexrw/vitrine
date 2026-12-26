@@ -9,6 +9,9 @@ import type {
   ProjectsResponse,
   RemindersResponse,
 } from '../../src/shared/types.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -48,7 +51,13 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     await expect(dialog.getByLabel('What and when')).toBeFocused();
     await page.keyboard.type('in 2h Check the deploy');
     await expect(dialog.locator('[data-remind-understood]')).toContainText('Check the deploy');
+    // It goes with the page's own zone, which a repeat then follows.
+    const sent = page.waitForRequest(
+      (r) => r.method() === 'POST' && r.url().endsWith('/api/reminders'),
+    );
     await page.keyboard.press('Enter');
+    const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect((await sent).postDataJSON()).toMatchObject({ tz: zone });
     await expect(dialog).toHaveCount(0);
     const [made] = await agenda(page);
     expect(made).toMatchObject({ title: 'Check the deploy', state: 'upcoming' });
@@ -68,7 +77,13 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
 
     // Snooze 10 minutes: it leaves To do; the clock moves on: it is back; Done.
     await due.getByRole('button', { name: 'Snooze' }).click();
+    // The row is out of reach while the menu closes, so it says nothing yet: the clock moves once
+    // the server has snoozed it.
+    const snoozed = page.waitForResponse(
+      (r) => r.request().method() !== 'GET' && r.url().includes('/api/reminders/'),
+    );
     await page.getByRole('menuitem', { name: '10 minutes' }).click();
+    expect((await snoozed).ok()).toBe(true);
     await expect(due).toHaveCount(0);
     writeFileSync(skew, String(2 * HOUR + 12 * 60_000));
     await expect(due).toBeVisible({ timeout: 15_000 });
@@ -97,6 +112,7 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     remindedOf = { id: session.id, headers: { 'X-Vitrine-Token': token } };
     await page.goto('/sessions');
     await page.getByText('Fix the cart').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Remind me…' }).click();
     await expect(dialog).toContainText('Linked to session Fix the cart');
     await page.keyboard.type('in 5h Answer the review');
@@ -111,9 +127,14 @@ test('quick entry by keys, the agenda, due in To do, Snooze then Done, an event 
     await expect(page.getByText('Answer the review')).toBeVisible();
     const wide = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(wide).toBeLessThanOrEqual(390);
-    await expect(
-      page.locator(`[data-reminder="${linked?.reminderId}"]`).getByRole('button', { name: 'Done' }),
-    ).toBeVisible();
+    const coming = page.locator(`[data-reminder="${linked?.reminderId}"]`);
+    await expect(coming.getByRole('button', { name: 'Snooze' })).toBeVisible();
+    // Done weighs on a row only once it is due; before that it is in the row's menu with the rest.
+    await expect(coming.getByRole('button', { name: 'Done' })).toHaveCount(0);
+    await coming.getByRole('button', { name: /: more$/ }).click();
+    for (const name of [/^Done/, /^Open/, /^Edit/, /^Cancel the reminder/]) {
+      await expect(page.getByRole('menuitem', { name })).toBeVisible();
+    }
   } finally {
     writeFileSync(skew, '0');
     if (remindedOf) {

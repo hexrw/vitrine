@@ -3,6 +3,7 @@ import { lazy, Suspense, useState } from 'react';
 import { LazyPopover } from '@/components/lazy-popover';
 import { Button } from '@/components/ui/button';
 import type { ProjectCount } from '@/lib/board';
+import { cn } from '@/lib/utils';
 
 // The searchable list (cmdk) loads when the pointer or focus comes to the button, not with the board.
 const loadList = () => import('./project-list');
@@ -16,10 +17,15 @@ export function ProjectPicker({
   projects,
   value,
   onChange,
+  modal,
+  className,
 }: {
   projects: readonly ProjectCount[];
   value: string;
   onChange: (project: string) => void;
+  /** Inside a sheet (the board's controls on a phone). */
+  modal?: boolean;
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const label = value || 'All projects';
@@ -28,6 +34,7 @@ export function ProjectPicker({
     <LazyPopover
       open={open}
       onOpenChange={setOpen}
+      modal={modal}
       align="start"
       className="w-72 p-0"
       onWarm={() => void loadList()}
@@ -35,9 +42,13 @@ export function ProjectPicker({
         <Button
           {...props}
           variant="secondary"
+          size="sm"
           role="combobox"
           aria-label={`Project: ${label}`}
-          className="min-w-0 flex-1 justify-between font-normal sm:w-56 sm:flex-none"
+          className={cn(
+            'min-w-28 flex-1 justify-between font-normal sm:w-56 sm:flex-none',
+            className,
+          )}
         >
           <span className="truncate">{label}</span>
           <ChevronsUpDown aria-hidden="true" className="opacity-50" />

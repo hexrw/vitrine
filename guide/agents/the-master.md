@@ -6,11 +6,13 @@ order: 610
 keywords: [master, master agent, manage sessions, orchestrator, act right away, cards, @ mention, pick a session, send as mine, events, check-ins, stop the master]
 ---
 
-The master is one long-lived chat on its own page: **Master** at the foot of the sidebar, G then M, or the palette. It knows every session and manages the ones Vitrine runs.
+The master is one long-lived chat on its own page: **Master** at the foot of the sidebar, G then M, or the palette. It is part of Advanced mode, so a phone does not list it, and a paired computer does once you turn on **Advanced mode** there. It knows every session and manages the ones Vitrine runs.
 
 ## Ask it
 
 Write in **Message the master**: "what is waiting on me?", "which sessions are working?", "start a session in Shop on PRJ-123", "how do I pair my phone?". It answers how-to questions from this guide.
+
+What you write and have not sent follows you: open the page on another device and it is in the box there, with the sessions you picked.
 
 To act on one session, pick it with @ (**Pick a session**) and ask: "@Billing stop", "@Docs rename to Docs v2".
 
@@ -36,7 +38,7 @@ Pick a session with @, write, and press **Send as mine**: your own words are typ
 ## On events and check-ins
 
 - **Master acts** set to **Also on events**: it posts a line by itself when a session waits on you, crashes or was cut off by a restart, costs far more than usual, or has answers waiting while its cache is about to go, each with a card to press. It never writes to a session by itself.
-- **Check-ins** (off by default): a short summary at **Check-in times** (09:00): what needs you, what finished, what is stuck. **Check in now** asks for one.
+- **Check-ins** (off by default): a short summary at **Check-in times** (09:00): what needs you, what finished, what is stuck. **Check in now** in the page's menu (its **More** button) asks for one; above it stands when the next is due.
 
 ## Stop it
 

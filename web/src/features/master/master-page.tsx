@@ -28,6 +28,8 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
@@ -37,6 +39,7 @@ import { EmptyState } from '@/features/conversation/empty-state';
 import { JumpToEnd, useFollowEnd } from '@/features/conversation/follow-end';
 import { loadDraft, PromptBox } from '@/features/conversation/prompt-box';
 import { useOfferActions } from '@/features/palette/page-actions';
+import { macOnlyHere, onlyOnMac } from '@/features/remote/caller';
 import { useNow } from '@/hooks/use-now';
 import { MASTER } from '@/lib/glossary';
 import { CHECKIN_TEXT, MASTER_TEXT, MEMORY_TEXT } from '@/lib/glossary-master';
@@ -145,6 +148,7 @@ export function MasterPage(): ReactNode {
   // The menu's switch and the palette's entry, through the one function Settings uses too: on asks
   // first, once in this browser session.
   const rightAwaySwitch = useRightAwaySwitch();
+  const rightAwayWhy = macOnlyHere('masterConfirm') ? onlyOnMac() : null;
   const setRightAway = (on: boolean) =>
     rightAwaySwitch.turn(on, () =>
       patchSettings.mutate(
@@ -152,8 +156,11 @@ export function MasterPage(): ReactNode {
         { onError: (e) => setError(e instanceof Error ? e.message : String(e)) },
       ),
     );
-  // Scheduled check-ins: the quiet line (off, or the next time) and the last one's outcome.
+  // Scheduled check-ins, in the page's menu: when the next is (or that they are off)
+  // and how the last one ended.
   const checkIns = checkInLine(state?.checkIns);
+  /** Why no check-in can be asked for now; null when one can. */
+  const checkInWhy = onlyOnMac() ?? (answering ? MASTER_TEXT.thinking : null);
   const checkInNow = () =>
     void run(masterCheckIn).then((ok) => {
       if (ok) follow.atEnd.current = true;
@@ -179,7 +186,7 @@ export function MasterPage(): ReactNode {
         id: 'master-right-away',
         label: MASTER_TEXT.rightAway,
         hint: null,
-        disabled: null,
+        disabled: rightAwayWhy,
         checked: rightAway,
         note: MASTER_TEXT.rightAwayHint,
         run: () => setRightAway(!rightAway),
@@ -218,7 +225,7 @@ export function MasterPage(): ReactNode {
                 <MoreHorizontal aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" className="max-w-72">
               <DropdownMenuItem
                 disabled={Boolean(answering) || messages.length === 0}
                 onSelect={() => void run(newMasterConversation)}
@@ -230,18 +237,41 @@ export function MasterPage(): ReactNode {
               </DropdownMenuItem>
               <DropdownMenuCheckboxItem
                 checked={rightAway}
-                title={MASTER_TEXT.rightAwayHint}
+                disabled={rightAwayWhy !== null}
+                title={rightAwayWhy ?? MASTER_TEXT.rightAwayHint}
                 onCheckedChange={(on) => setRightAway(on === true)}
               >
                 {MASTER_TEXT.rightAway}
               </DropdownMenuCheckboxItem>
+              {/* Read now and then, so here and not round the chat: the check-ins, and how it writes. */}
+              {checkIns && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="font-normal text-muted-foreground text-xs">
+                    {checkIns}
+                  </DropdownMenuLabel>
+                  <DropdownMenuItem
+                    disabled={checkInWhy !== null}
+                    title={checkInWhy ?? CHECKIN_TEXT.nowHint}
+                    onSelect={checkInNow}
+                  >
+                    {CHECKIN_TEXT.now}
+                  </DropdownMenuItem>
+                </>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="font-normal text-muted-foreground text-xs">
+                {MASTER_TEXT.writes}
+              </DropdownMenuLabel>
             </DropdownMenuContent>
           </DropdownMenu>
           {rightAwaySwitch.dialog}
         </div>
       }
     >
-      <ConversationColumn className="flex flex-col gap-4">
+      {/* As tall as the window under the header (its 44 px, 52 for a finger, and the page's gaps), so
+          the box stands at the window's foot from the first message on, as in a session's chat. */}
+      <ConversationColumn className="flex min-h-[calc(100dvh-7.25rem)] flex-col gap-4 pointer-coarse:min-h-[calc(100dvh-7.75rem)] phone:min-h-[calc(100dvh-var(--phone-bar)-env(safe-area-inset-top)-5.75rem)]!">
         <header>
           <PageTitle>{MASTER_TEXT.title}</PageTitle>
           <p className="mt-1 text-muted-foreground text-sm">
@@ -259,27 +289,6 @@ export function MasterPage(): ReactNode {
             <p role="status" className="mt-2 text-sm text-waiting-ink">
               {MASTER_TEXT.actsOff}
             </p>
-          )}
-          {checkIns && (
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <p
-                role="status"
-                aria-label={CHECKIN_TEXT.name}
-                className="text-muted-foreground text-xs"
-              >
-                {checkIns}
-              </p>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7"
-                title={CHECKIN_TEXT.nowHint}
-                disabled={Boolean(answering)}
-                onClick={checkInNow}
-              >
-                {CHECKIN_TEXT.now}
-              </Button>
-            </div>
           )}
         </header>
 
@@ -301,6 +310,8 @@ export function MasterPage(): ReactNode {
                 </Button>
               ))}
             </div>
+            {/* Said once, before the first message; then it is in the page's menu. */}
+            <p className="text-muted-foreground text-xs">{MASTER_TEXT.writes}</p>
           </EmptyState>
         )}
         {/* Drawn while empty too: the end is followed from the first message. */}
@@ -326,7 +337,7 @@ export function MasterPage(): ReactNode {
           )}
         </ol>
 
-        <div className="sticky bottom-0 -mx-1 grid gap-2 rounded-2xl bg-background/90 p-1 pb-3 backdrop-blur">
+        <div className="sticky bottom-0 -mx-1 mt-auto grid gap-2 rounded-2xl bg-background/90 p-1 pb-3 backdrop-blur">
           {follow.showJump && (
             <JumpToEnd onJump={follow.jump} className="absolute right-1 -top-11" />
           )}
@@ -376,7 +387,6 @@ export function MasterPage(): ReactNode {
             onText={setText}
             fill={fill}
           />
-          <p className="text-muted-foreground text-xs">{MASTER_TEXT.writes}</p>
         </div>
       </ConversationColumn>
     </PageFrame>

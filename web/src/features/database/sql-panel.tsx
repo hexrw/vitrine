@@ -99,7 +99,7 @@ export function SqlPanel() {
           <Button size="sm" onClick={submit} disabled={run.isPending || !sql.trim()}>
             {run.isPending ? <Spinner /> : <Play aria-hidden="true" />}
             Run
-            <Kbd className="ml-1 bg-white/20 text-current">⌘↵</Kbd>
+            <Kbd className="ml-1 bg-black/20 text-current">⌘↵</Kbd>
           </Button>
           <p id={`${id}-note`} className="text-muted-foreground text-xs">
             Read-only: one SELECT, WITH or EXPLAIN statement. At most 1,000 rows, stopped after 5

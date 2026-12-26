@@ -515,8 +515,15 @@ describe('an unasked run', () => {
 describe('vitrine master', () => {
   const owner = { CLAUDE_CODE_SESSION_ID: '', VITRINE_TERMINAL: '' };
 
-  test('off, status, on: through the same switch, on refused inside a session', async () => {
-    let run = await cli.run(['master', 'off'], { env: owner });
+  test('off, status, on: through the same switch, both refused inside a session', async () => {
+    // In the words of `vitrine settings set masterActs`, the setting they stand for.
+    const refused = 'masterActs is a setting only the owner changes: in Settings, or with vitrine';
+    let run = await cli.run(['master', 'off'], { env: { CLAUDE_CODE_SESSION_ID: 'a-session' } });
+    expect(run.code).toBe(2);
+    expect(run.err).toContain(refused);
+    expect(getSettings(db).masterActs).toBe('events');
+
+    run = await cli.run(['master', 'off'], { env: owner });
     expect(run.code).toBe(0);
     expect(run.out).toContain('Master acts: Off (it was Also on events)');
     expect(getSettings(db).masterActs).toBe('off');
@@ -527,7 +534,7 @@ describe('vitrine master', () => {
 
     run = await cli.run(['master', 'on'], { env: { CLAUDE_CODE_SESSION_ID: 'a-session' } });
     expect(run.code).toBe(2);
-    expect(run.err).toContain('only the owner turns the master on');
+    expect(run.err).toContain(refused);
     expect(getSettings(db).masterActs).toBe('off');
 
     run = await cli.run(['master', 'on'], { env: owner });

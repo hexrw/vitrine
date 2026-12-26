@@ -26,6 +26,8 @@ A small Claude conversation of the app's own, on every page: it finds sessions, 
 
 ## Endpoints and checks
 
+A write here is refused, in words, to a request made below a Claude Code session (`src/server/owner-only.ts`): the helper takes it for the owner's word.
+
 `/api/helper` (`GET` the state, `GET /stream`, `POST /messages`, `/stop`, `/new`, `/continue`, `/undo`; shapes in `src/shared/types.ts`) sits on the terminal bridge, so every request passes the hosted sessions' checks before it reaches the helper: `Host` names this server, `Origin` and `Sec-Fetch-Site` are this server's own pages, the request comes from this machine without proxy headers (or carries the board access token), and it carries the per-install terminal token in `X-Vitrine-Token`. A message spends the owner's usage and can change their settings, so the app's own write check (which lets a request with no `Origin` through) is not enough. The stream has no idle timeout. With the `helper` setting off every route answers 403 and does nothing, and the page shows no button and no key.
 
 ## Its tools
@@ -72,6 +74,7 @@ Settings are read from `src/shared/settings-registry.ts` at run time: a new sett
 
 - One current conversation per install. When the owner's last message in it is older than `helperQuietMinutes` (default 15; 0 keeps one conversation), the next message starts a new one. With `helperAfterQuiet` at "Empty" it starts with nothing; at "With a summary" its first message carries a few lines made from what is stored (the last exchanges and the settings changed), with no model call. A quiet line at its head says which happened, with a link back to the earlier one; "Keep this one" under the last message keeps the current one going.
 - One answer at a time: the server refuses a message while one is being written (409). A message written meanwhile waits on the page, one at most, shown under the input with Edit and Withdraw, and goes when the answer ends (back to the input when it cannot go then). Esc or Stop stops the answer and puts the waiting message back in the input, unsent; Esc with no answer running closes the panel.
+- The panel stands in the window's corner; beside a session's chat and on the Master page it stands over the message box, so Send stays free, and follows the box as it grows (`use-message-box.ts`, `helperBottom`).
 - The panel's menu lists the last ten conversations; choosing one makes it current again, and the next message resumes its Claude session.
 - A conversation survives a reload and a server restart: the box reads the store, and the next message resumes the Claude session by id. An answer a restart cut off is marked so ("Cut off when the server restarted"); the next message works as usual. When a conversation's transcript is gone, the next message starts a new Claude session with a summary of what is stored.
 - The hourly sweep removes conversations not used for `helperKeepDays` (default 7) and the transcripts that old in the helper folder's own transcript folder under Claude Code's `projects/`, nothing else.

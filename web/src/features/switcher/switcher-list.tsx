@@ -22,7 +22,7 @@ import {
   CommandSeparator,
 } from '@/components/ui/command';
 import { StateMark } from '@/features/terminal/state-mark';
-import { readSeen } from '@/features/terminal/use-seen';
+import { useReadMarks } from '@/features/terminal/use-seen';
 import { useNow } from '@/hooks/use-now';
 import { useStored } from '@/hooks/use-stored';
 import { NEW_SESSION, SWITCHER } from '@/lib/glossary';
@@ -55,8 +55,8 @@ export default function SwitcherList({ onDone }: { onDone: () => void }): ReactN
     order: settings?.sessionsOrder ?? DEFAULT_VIEW.order,
   });
   const cards = useQuery({ ...boardQuery, enabled: view.group === 'ticket' }).data?.sessions;
-  // The unread marks as this browser keeps them now (features/terminal/use-seen.ts).
-  const [isUnseen] = useState(readSeen);
+  // Which sessions have news since the owner last looked, on any device.
+  const { isUnseen } = useReadMarks();
   const now = useNow();
   const [typed, setTyped] = useState('');
   const { groups } = listShown({

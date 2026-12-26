@@ -20,7 +20,11 @@ import type {
   SessionRemovalResponse,
   SessionResponse,
 } from '../../src/shared/types.ts';
+import { asDevice, DEVICE_ORIGIN } from './device.ts';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ launchOptions: { args: ['--disable-webgl', '--disable-webgl2'] } });
 
@@ -91,7 +95,10 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
     const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
     const rows = nav.locator('[data-session-link]');
     const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
-    await expect(rows.filter({ hasText: 'Gamma notes' })).toContainText('Sleeping, stopped by you');
+    // The row says that it sleeps; why is in its description (its tooltip).
+    const asleep = rows.filter({ hasText: 'Gamma notes' });
+    await expect(asleep.locator('[data-row-state]')).toHaveText('Sleeping');
+    await expect(asleep).toHaveAccessibleDescription(/^Sleeping, stopped by you, /);
 
     // j and k move the choice over sleeping rows: each shows its last screen, none wakes.
     const order = await rows.evaluateAll((links) =>
@@ -105,6 +112,12 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
       await page.keyboard.press('j');
       await expect(page).toHaveURL(new RegExp(`/sessions/${id}$`));
       await expect(rowOf(id)).toHaveAttribute('data-active', 'true');
+      // Its bar gives the reason its row does.
+      if (id === first) {
+        await expect(page.locator('[data-terminal-line]')).toContainText(
+          'Sleeping, stopped by you',
+        );
+      }
       // A person's pace between two keys, well under the time the choice must rest to wake.
       await page.waitForTimeout(150);
     }
@@ -163,7 +176,8 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
     // and asleep: its bar says why, with Bring back in place of Wake. Bring back brings it back.
     const archivedToggle = nav.getByRole('button', { name: /^Archived, \d+$/ });
     await archivedToggle.click();
-    await expect(rowOf(second)).toContainText('Archived by you');
+    await expect(rowOf(second).locator('[data-row-state]')).toHaveText('Archived');
+    await expect(rowOf(second)).toHaveAccessibleDescription(/^Archived by you, /);
     await rowOf(second).click();
     const note = page.locator('[data-ended-note]');
     await expect(note).toContainText('Archived by you');
@@ -201,6 +215,57 @@ test('open wakes; j and k pass sleeping rows by; Keep awake; Done, Undo, Archive
     const sideways = await nav.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(sideways).toBeLessThanOrEqual(0);
     expect(problems).toEqual([]);
+  } finally {
+    for (const m of made) await s.remove(m.id);
+  }
+});
+
+test('a tab opened on a sleeping session from outside leaves it asleep and says so; its row wakes it', async ({
+  page,
+}) => {
+  const s = await api(page);
+  const made: HostedSession[] = [];
+  for (const title of ['Outside notes', 'Inside notes']) made.push(await s.start(s.shop, title));
+  const [outside, inside] = made;
+  if (!outside || !inside) throw new Error('not started');
+  try {
+    for (const m of made) await s.stop(m.id);
+    for (const m of made) {
+      await expect.poll(() => stateOf(s.list, m.id), { timeout: 15_000 }).not.toBe('running');
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+    // The tab's first page, with no link behind it: as `open <address>` loads it.
+    await page.goto(`/sessions/${outside.id}`);
+    const why = page
+      .getByText('Opened from outside Vitrine, so it was left asleep.')
+      .filter({ visible: true });
+    await expect(why).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Wake', exact: true }).filter({ visible: true }).first(),
+    ).toBeVisible();
+    // Loading it used to start its terminal: give anything that would time to run.
+    await page.waitForTimeout(1500);
+    expect(await stateOf(s.list, outside.id)).not.toBe('running');
+
+    // A click from the list wakes: another session's row, then its own.
+    const nav = page.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
+    await rowOf(outside.id).click();
+    await expect.poll(() => stateOf(s.list, outside.id), { timeout: 15_000 }).toBe('running');
+    await expect(why).toHaveCount(0);
+    await rowOf(inside.id).click();
+    await expect.poll(() => stateOf(s.list, inside.id), { timeout: 15_000 }).toBe('running');
+
+    // The same in a new tab on its chat, a phone's first view: the line has a Wake of its own.
+    await s.stop(inside.id);
+    await expect.poll(() => stateOf(s.list, inside.id), { timeout: 15_000 }).not.toBe('running');
+    const chat = await page.context().newPage();
+    await chat.goto(`/sessions/${inside.id}?pane=chat`);
+    const line = chat.locator('[data-chat-asleep]');
+    await expect(line).toContainText('Opened from outside Vitrine, so it was left asleep.');
+    await line.getByRole('button', { name: 'Wake', exact: true }).click();
+    await expect.poll(() => stateOf(s.list, inside.id), { timeout: 15_000 }).toBe('running');
+    await expect(line).toHaveCount(0);
   } finally {
     for (const m of made) await s.remove(m.id);
   }
@@ -335,6 +400,7 @@ test('an archived session’s Chat view says it is archived, with Bring back; se
 
 test('Remove for good: an archived throwaway session leaves the list, also after a reload', async ({
   page,
+  baseURL,
 }) => {
   const s = await api(page);
   const made = await s.start(s.shop, 'Throwaway to remove');
@@ -359,6 +425,16 @@ test('Remove for good: an archived throwaway session leaves the list, also after
     const rowOf = (id: string) => nav.locator(`[data-session-link][href$="/${id}"]`);
     await nav.getByRole('button', { name: /^Archived, \d+$/ }).click();
     await expect(rowOf(made.id)).toHaveCount(1);
+    await expect(nav.locator('[data-remove-for-good-button]')).toBeVisible();
+    // A paired device lists it too, without the step only the Mac may take.
+    const device = await page.context().newPage();
+    await asDevice(device, baseURL);
+    await device.goto(`${DEVICE_ORIGIN}/sessions`);
+    const there = device.getByRole('navigation', { name: 'Sessions running in Vitrine' });
+    await there.getByRole('button', { name: /^Archived, \d+$/ }).click();
+    await expect(there.locator(`[data-session-link][href$="/${made.id}"]`)).toHaveCount(1);
+    await expect(there.locator('[data-remove-for-good-button]')).toHaveCount(0);
+    await device.close();
     // Its row's menu: Remove terminal, then behind a separator Delete its records for good…, last;
     // the confirmation with what goes and that it stays on disk.
     await rowOf(made.id).click({ button: 'right' });

@@ -2,13 +2,15 @@
 // notification sent from outside, and the owner's marks.
 //
 // Sending (POST /api/inbox) takes the settings' check: this server's name in Host, its own pages
-// or no browser at all, and this machine directly or the board access token; a script in a session
-// reaches it with curl, another site's page does not. It is rate-limited per session like
-// `vitrine notify`. The owner's marks (read, dismiss) take the app's own write check, as To do's do.
+// or no browser at all, and this machine directly or the board access token; a script on this Mac
+// reaches it with curl, another site's page does not, and a session is told `vitrine notify`
+// (owner-table.ts), whose limits hold here too. The owner's marks (read, dismiss) take the app's own
+// write check, as To do's do, and are no session's either.
 import type { Context, Hono } from 'hono';
 import type { Db } from '../core/db.ts';
 import {
   anyOwnerOnly,
+  type ByOwner,
   dismiss,
   InboxError,
   type InboxMarks,
@@ -18,7 +20,7 @@ import {
   sendNotification,
 } from '../core/inbox.ts';
 import { secret } from '../core/secrets.ts';
-import { type FindSession, sessionByProcess } from '../core/vault/caller.ts';
+import { OWNER_KINDS } from '../shared/inbox-kinds.ts';
 import type {
   InboxChangeResponse,
   InboxResponse,
@@ -26,7 +28,7 @@ import type {
   InboxSendResponse,
 } from '../shared/types.ts';
 import { callerOf } from './gate.ts';
-import { fromOwnPage, madeBySession } from './remote/own-page.ts';
+import { fromOwnPage } from './remote/own-page.ts';
 import { writeRefused } from './settings-routes.ts';
 
 export interface InboxRouteOptions {
@@ -34,13 +36,11 @@ export interface InboxRouteOptions {
   notify: (sessions?: readonly string[]) => void;
   /** The board access token; the secrets' when not given. */
   boardToken?: () => string | undefined;
-  /** How the session behind a connection is found; tests hand their own. */
-  findSession?: FindSession;
 }
 
 /** Why a mark on a notice of a kind only the owner clears is refused. */
 export const OWNER_MARKS =
-  'Remote access’s own notices are cleared only by you, in the Inbox on this Mac.';
+  'Remote access’s own notices are cleared only by you, in the Inbox on the Mac.';
 
 const SESSION_ID = /^[\w.-]{1,128}$/;
 const ID = /^[\w-]{1,64}$/;
@@ -108,15 +108,13 @@ function marksOf(value: unknown): InboxMarks[] | null {
 export function inboxRoutes(
   app: Hono,
   db: Db,
-  {
-    notify,
-    boardToken = () => secret('boardToken'),
-    findSession = sessionByProcess,
-  }: InboxRouteOptions,
+  { notify, boardToken = () => secret('boardToken') }: InboxRouteOptions,
 ): void {
-  /** The owner, on the Inbox page on this Mac, and no session's request in its name. */
-  const byOwner = async (c: Context): Promise<boolean> =>
-    fromOwnPage(c) && !(await madeBySession(c, findSession));
+  /** Where the owner marks from: the Inbox page of this Mac, or elsewhere. No session comes here. */
+  const byOwner = (c: Context): ByOwner => (fromOwnPage(c) ? true : 'elsewhere');
+  /** Why these may not be marked from there, or null. */
+  const refusal = (ids: readonly string[], by: ByOwner): string | null =>
+    by !== true && anyOwnerOnly(db, ids, OWNER_KINDS) ? OWNER_MARKS : null;
 
   app.get('/api/inbox', (c) => {
     const session = c.req.query('session');
@@ -153,8 +151,9 @@ export function inboxRoutes(
       return c.json({ error: 'expected { ids: [notification ids], read: true or false }' }, 400);
     }
     // A paired device's Inbox marks a notice read as it opens it; it does not dismiss this kind.
-    const owner = anyOwnerOnly(db, ids) && (callerOf(c).kind === 'device' || (await byOwner(c)));
-    if (!owner && anyOwnerOnly(db, ids)) return c.json({ error: OWNER_MARKS }, 403);
+    const owner = callerOf(c).kind === 'device' || byOwner(c);
+    const no = refusal(ids, owner);
+    if (no) return c.json({ error: no }, 403);
     const result = markRead(db, ids, body.read, Date.now(), owner);
     if (result.changed > 0) notify(result.sessions);
     return c.json({ changed: result.changed } satisfies InboxChangeResponse);
@@ -167,9 +166,10 @@ export function inboxRoutes(
     if (!allRead && (!ids || Object.keys(body ?? {}).some((k) => k !== 'ids'))) {
       return c.json({ error: 'expected { ids: [notification ids] } or { read: true }' }, 400);
     }
-    // Dismissing every read one leaves the owner-only kinds alone unless the owner asks.
-    const owner = (allRead || anyOwnerOnly(db, ids ?? [])) && (await byOwner(c));
-    if (!owner && anyOwnerOnly(db, ids ?? [])) return c.json({ error: OWNER_MARKS }, 403);
+    // Dismissing every read one leaves alone the kinds who asks may not clear.
+    const owner = byOwner(c);
+    const no = refusal(ids ?? [], owner);
+    if (no) return c.json({ error: no }, 403);
     const result = dismiss(db, allRead ? null : ids, Date.now(), owner);
     if (result.changed > 0) notify(result.sessions);
     return c.json({ changed: result.changed } satisfies InboxChangeResponse);
@@ -182,12 +182,11 @@ export function inboxRoutes(
     if (!marks || Object.keys(body ?? {}).some((k) => k !== 'marks')) {
       return c.json({ error: 'expected { marks: [{ id, readAt, dismissedAt }] }' }, 400);
     }
-    const own = anyOwnerOnly(
-      db,
-      marks.map((m) => m.id),
-    );
-    if (own && !(await byOwner(c))) return c.json({ error: OWNER_MARKS }, 403);
-    const result = restoreMarks(db, marks, own);
+    const marked = marks.map((m) => m.id);
+    const owner = byOwner(c);
+    const no = refusal(marked, owner);
+    if (no) return c.json({ error: no }, 403);
+    const result = restoreMarks(db, marks, owner);
     if (result.changed > 0) notify(result.sessions);
     return c.json({ changed: result.changed } satisfies InboxChangeResponse);
   });

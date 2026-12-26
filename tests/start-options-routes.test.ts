@@ -99,6 +99,7 @@ const bridge = new TerminalBridge({
   socket,
   token: () => TOKEN,
   boardToken: () => BOARD,
+  vaultFindSession: async () => null,
 });
 const server = Bun.serve({
   hostname: '127.0.0.1',

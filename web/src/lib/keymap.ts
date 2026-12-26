@@ -8,6 +8,7 @@ export type ShortcutScope =
   | 'terminals'
   | 'skills'
   | 'inbox'
+  | 'panel'
   | 'calendar'
   | 'routines'
   | 'improvements'
@@ -22,6 +23,7 @@ export type ShortcutId =
   | 'helper'
   | 'sidebar'
   | 'switcher'
+  | 'speak'
   | 'goBoard'
   | 'goUnread'
   | 'goSettings'
@@ -90,6 +92,7 @@ export type ShortcutId =
   | 'terminals.interrupt'
   | 'terminals.setAside'
   | 'terminals.savedPrompts'
+  | 'terminals.answer'
   | 'terminals.choose'
   | 'terminals.done'
   | 'terminals.rename'
@@ -97,6 +100,10 @@ export type ShortcutId =
   | 'skills.prev'
   | 'skills.search'
   | 'skills.toggleGroup'
+  | 'panel.answer'
+  | 'panel.skip'
+  | 'panel.open'
+  | 'panel.hide'
   | 'inbox.next'
   | 'inbox.prev'
   | 'inbox.open'
@@ -104,6 +111,7 @@ export type ShortcutId =
   | 'inbox.read'
   | 'inbox.dismiss'
   | 'inbox.dismissRead'
+  | 'inbox.readAll'
   | 'inbox.mute'
   | 'inbox.unread'
   | 'calendar.today'
@@ -179,6 +187,7 @@ export const SCOPES: readonly ShortcutScope[] = [
   'terminals',
   'skills',
   'inbox',
+  'panel',
   'calendar',
   'routines',
   'improvements',
@@ -195,6 +204,8 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'helper', keys: ['Mod+j'], listed: true },
     { id: 'sidebar', keys: ['Mod+b'], listed: true },
     { id: 'switcher', keys: ['Mod+o'], listed: true },
+    // Into the box with the focus, else the page's (features/voice/voice-boxes.ts answers it).
+    { id: 'speak', keys: ['Mod+Shift+u'], listed: true },
     { id: 'goBoard', keys: ['g b'] },
     { id: 'goUnread', keys: ['g u'] },
     { id: 'goSettings', keys: ['g s'] },
@@ -271,6 +282,8 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     // In the chat's box (it answers them): set the prompt aside, open the saved prompts.
     { id: 'terminals.setAside', keys: ['Mod+Shift+Enter'], listed: true },
     { id: 'terminals.savedPrompts', keys: ['Mod+Shift+s'], listed: true },
+    // The main button of the card that waits in the chat (features/chat/card-keys.tsx answers it).
+    { id: 'terminals.answer', keys: ['Mod+Enter'], listed: true },
     { id: 'terminals.choose', keys: ['x'] },
     { id: 'terminals.done', keys: ['e'] },
     { id: 'terminals.rename', keys: ['r'] },
@@ -289,8 +302,17 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'inbox.read', keys: ['r'] },
     { id: 'inbox.dismiss', keys: ['e'] },
     { id: 'inbox.dismissRead', keys: ['c'] },
+    { id: 'inbox.readAll', keys: ['a'] },
     { id: 'inbox.mute', keys: ['m'] },
     { id: 'inbox.unread', keys: ['u'] },
+  ],
+  panel: [
+    // The card's main button, as in the chat (features/chat/card-keys.tsx answers it).
+    { id: 'panel.answer', keys: ['Mod+Enter'], listed: true },
+    { id: 'panel.skip', keys: ['ArrowDown', 's'] },
+    { id: 'panel.open', keys: ['o'] },
+    // The page answers it itself, from an empty field too.
+    { id: 'panel.hide', keys: ['Escape'], listed: true },
   ],
   calendar: [
     { id: 'calendar.today', keys: ['t'] },

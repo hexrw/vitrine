@@ -111,7 +111,7 @@ export function TimelineStrip({ activity }: { activity: ActivityResponse | undef
     return (
       <p className="flex h-[4.25rem] items-center rounded-xl bg-fill px-4 text-muted-foreground text-sm">
         {activity.state === 'missing'
-          ? 'No transcript of this session on this machine, so no timeline.'
+          ? 'No transcript of this session on the Mac, so no timeline.'
           : activity.state === 'indexing'
             ? 'Reading the transcript…'
             : 'Nothing on the timeline yet.'}

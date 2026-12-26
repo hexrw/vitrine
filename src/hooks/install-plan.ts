@@ -6,7 +6,14 @@
 // the same lists.
 import { parse } from 'jsonc-parser';
 import { CHAT_HOOKS, installedChatHooks } from './chat-hooks.ts';
-import { ALLOW_RULES, hookSpecs, installedHooks, installedRules, SLOT_HOOKS } from './settings.ts';
+import {
+  ALLOW_RULES,
+  hookSpecs,
+  installedHooks,
+  installedRules,
+  RETIRED_RULES,
+  SLOT_HOOKS,
+} from './settings.ts';
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -59,9 +66,10 @@ export function settingsPlan(
         `${oursBefore.has(event) ? 'update' : 'add'} ${words.get(event) ?? `hook ${event}`}`,
       );
   }
-  const rulesBefore = new Set(installedRules(before));
-  const rulesAfter = new Set(installedRules(after));
-  for (const rule of ALLOW_RULES) {
+  const rules = [...ALLOW_RULES, ...RETIRED_RULES];
+  const rulesBefore = new Set(installedRules(before, rules));
+  const rulesAfter = new Set(installedRules(after, rules));
+  for (const rule of rules) {
     if (rulesAfter.has(rule) && !rulesBefore.has(rule)) lines.push(`add allow rule ${rule}`);
     if (rulesBefore.has(rule) && !rulesAfter.has(rule)) lines.push(`remove allow rule ${rule}`);
   }

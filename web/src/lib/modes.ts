@@ -7,9 +7,12 @@
 // being recorded; the hooks, the heavy slot and archiving run as before.
 //
 // Advanced mode is the `advancedMode` setting (src/shared/settings-registry.ts); a browser may
-// keep its own choice, and a phone is always simple (lib/device.ts). Loads with the column: types only
+// keep its own choice, and a phone is always simple, paired or not (lib/device.ts). Loads with the column: types only
 // from the modules it names.
+
 import type { SettingGroupId, SidebarItem } from '@shared/types';
+import type { ReminderAction } from './agenda';
+import type { MessageAction } from './branch';
 import type { ComposioAppAction } from './composio-apps';
 import type { InboxAction } from './inbox-menu';
 import type { ShortcutId, ShortcutScope } from './keymap';
@@ -21,10 +24,12 @@ import type { TodoAction } from './todo-menu';
 export type Mode = 'simple' | 'advanced';
 
 /**
- * Where something belongs: in both modes, in Advanced mode only, or in Advanced mode and, while
- * the vault is on (its setting), in the simple mode too.
+ * Where something belongs: in both modes, in Advanced mode only, in Advanced mode and, while the
+ * vault is on (its setting), in the simple mode too, in Advanced mode and on a phone or a paired
+ * device whatever its mode, or in Advanced mode at the Mac only ('mac': all it does is on the
+ * Mac-only list, src/server/mac-only.ts, so no paired device is offered it).
  */
-export type Belongs = 'both' | 'advanced' | 'vault';
+export type Belongs = 'both' | 'advanced' | 'vault' | 'device' | 'mac';
 
 type Table<K extends string> = Readonly<Record<K, Belongs>>;
 
@@ -32,12 +37,23 @@ type Table<K extends string> = Readonly<Record<K, Belongs>>;
 export interface ModeContext {
   mode: Mode;
   vault: boolean;
+  /** This is a phone or a paired device; absent: neither. */
+  device?: boolean;
+  /** This is a paired device, whatever its screen; absent: it is not. */
+  paired?: boolean;
 }
 
 /** The vault opens only on the Mac, so on a paired device it counts as off whatever its setting. */
-export const modeContext = (mode: Mode, vaultOn: boolean, paired: boolean): ModeContext => ({
+export const modeContext = (
+  mode: Mode,
+  vaultOn: boolean,
+  paired: boolean,
+  phone = false,
+): ModeContext => ({
   mode,
   vault: vaultOn && !paired,
+  device: paired || phone,
+  ...(paired ? { paired } : {}),
 });
 
 /** Every route of web/src/router.tsx, by its path. */
@@ -55,10 +71,13 @@ export const PAGES = {
   // The old address of Sessions, which sends on to it.
   '/terminals/{-$id}': 'both',
   '/todo': 'both',
+  // What waits on the owner, one at a time: To do's own cards, reached from To do and the palette.
+  '/panel': 'both',
   '/inbox': 'both',
   '/search': 'both',
   '/settings': 'both',
   '/usage': 'both',
+  '/guide': 'both',
   '/vault': 'vault',
   '/calendar': 'advanced',
   '/agenda': 'advanced',
@@ -71,7 +90,7 @@ export const PAGES = {
   '/p/$id': 'advanced',
   '/skills/{-$id}': 'advanced',
   '/skills/plugins/{-$plugin}': 'advanced',
-  '/data': 'advanced',
+  '/data': 'mac',
   '/storage': 'advanced',
   '/trash': 'advanced',
 } as const satisfies Table<string>;
@@ -96,9 +115,11 @@ export const COLUMN: Table<SidebarItem | ColumnPart> = {
   days: 'advanced',
   projects: 'advanced',
   usage: 'both',
-  data: 'advanced',
+  data: 'mac',
   storage: 'advanced',
   trash: 'advanced',
+  // How to do something in the app: a newcomer's page as much as anyone's.
+  guide: 'both',
   settings: 'both',
   search: 'both',
   master: 'advanced',
@@ -127,21 +148,22 @@ export const PALETTE = {
   days: 'advanced',
   projects: 'advanced',
   usage: 'both',
-  data: 'advanced',
+  data: 'mac',
   storage: 'advanced',
+  guide: 'both',
   settings: 'both',
   // Settings' Remote access, and Pair a device there: in both modes, as the group is.
   'remote-access': 'both',
   'remote-pair': 'both',
   // Settings' Connections (the providers' section): Advanced mode's.
   connections: 'advanced',
-  'connection-add': 'advanced',
+  'connection-add': 'mac',
   // Settings' Composio group and its apps' Connect: Advanced mode's.
   composio: 'advanced',
-  'composio-connect': 'advanced',
+  'composio-connect': 'mac',
   master: 'advanced',
   'master-memory': 'advanced',
-  'master-check-in': 'advanced',
+  'master-check-in': 'mac',
   helper: 'both',
   // Reminders live on the Calendar page.
   remind: 'advanced',
@@ -152,8 +174,8 @@ export const PALETTE = {
   improvements: 'advanced',
   'improve-review-now': 'advanced',
   'improve-approve-rest': 'advanced',
-  'improve-apply-all': 'advanced',
-  'improve-prune-now': 'advanced',
+  'improve-apply-all': 'mac',
+  'improve-prune-now': 'mac',
   vault: 'vault',
   'vault-lock': 'vault',
   'vault-new-entry': 'vault',
@@ -166,7 +188,10 @@ export const PALETTE = {
   'prompt-set-aside': 'both',
   'prompt-prepared': 'both',
   'prompt-saved': 'both',
+  'prompt-speak': 'both',
   todo: 'both',
+  // The needs-you panel; on a phone To do serves, and the palette leaves it out.
+  panel: 'both',
   skills: 'advanced',
   trash: 'advanced',
   sidebar: 'both',
@@ -198,8 +223,10 @@ export const MENUS: {
   page: Table<PageAction>;
   todo: Table<TodoAction>;
   inbox: Table<InboxAction>;
+  reminder: Table<ReminderAction>;
   composioApp: Table<ComposioAppAction>;
   prepared: Table<PreparedAction>;
+  message: Table<MessageAction>;
   saved: Table<SavedAction>;
 } = {
   // The Sessions list's rows and the open session's bar.
@@ -214,7 +241,7 @@ export const MENUS: {
     // The Activity panel.
     activity: 'advanced',
     full: 'both',
-    // Fit to this phone: only ever on a paired device, which is always in the simple mode.
+    // Fit to this phone: only ever on a paired device, in either mode.
     fitPhone: 'both',
     list: 'both',
     sessionPage: 'both',
@@ -246,6 +273,10 @@ export const MENUS: {
     rename: 'both',
     changeIcon: 'both',
     newHere: 'both',
+    // A copy of the conversation as a session of its own.
+    branch: 'both',
+    // A question answered by a copy that is never saved: a phone asks too, always simple as it is.
+    ask: 'device',
     // Grouping the list.
     moveToGroup: 'advanced',
     newGroup: 'advanced',
@@ -301,6 +332,7 @@ export const MENUS: {
     changeIcon: 'both',
     remind: 'advanced',
     carryOn: 'both',
+    continueHere: 'both',
     archive: 'both',
     bringBack: 'both',
   },
@@ -317,8 +349,18 @@ export const MENUS: {
     copyDraft: 'both',
   },
   inbox: { open: 'both', go: 'both', read: 'both', dismiss: 'both', copy: 'both', mute: 'both' },
+  // A reminder's or an event's row: the Calendar's agenda, To do, a session's page.
+  reminder: { done: 'both', snooze: 'both', open: 'both', edit: 'both', cancel: 'both' },
   // A Composio app's row, in Settings' Composio group, which is Advanced mode's.
   composioApp: { reconnect: 'advanced', scope: 'advanced', mode: 'advanced', remove: 'advanced' },
+  // A message of the chat.
+  message: {
+    branchHere: 'both',
+    rewindHere: 'both',
+    // Claude Code's own menu, in the terminal: Advanced mode's.
+    restoreFiles: 'advanced',
+    copyText: 'both',
+  },
   // A prepared prompt's menu and a saved prompt's, at the chat's box: basic chat.
   prepared: {
     sendNow: 'both',
@@ -359,6 +401,7 @@ export const KEY_SCOPES: Table<ShortcutScope> = {
   terminals: 'both',
   skills: 'advanced',
   inbox: 'both',
+  panel: 'both',
   calendar: 'advanced',
   routines: 'advanced',
   improvements: 'advanced',
@@ -378,6 +421,7 @@ export const KEYS: Readonly<Partial<Record<ShortcutId, Belongs>>> = {
   helper: 'both',
   sidebar: 'both',
   switcher: 'both',
+  speak: 'both',
   search: 'both',
   goSettings: 'both',
   goTerminals: 'both',
@@ -390,7 +434,7 @@ export const KEYS: Readonly<Partial<Record<ShortcutId, Belongs>>> = {
   goTrash: 'advanced',
   goDays: 'advanced',
   goProjects: 'advanced',
-  goData: 'advanced',
+  goData: 'mac',
   goStorage: 'advanced',
   goSkills: 'advanced',
   goMaster: 'advanced',
@@ -449,8 +493,22 @@ export const PARTS: Table<'activity' | 'slot' | 'listView' | 'herdr'> = {
 };
 
 /** Whether something that belongs where it does shows; one with no answer shows in Advanced mode only. */
-export const shows = (belongs: Belongs | undefined, ctx: ModeContext): boolean =>
-  ctx.mode === 'advanced' || belongs === 'both' || (belongs === 'vault' && ctx.vault);
+export function shows(belongs: Belongs | undefined, ctx: ModeContext): boolean {
+  if (belongs === 'both') return true;
+  // The Mac's alone, and the vault, which opens only there: never on a paired device.
+  if (ctx.paired && (belongs === 'mac' || belongs === 'vault')) return false;
+  return (
+    ctx.mode === 'advanced' ||
+    (belongs === 'vault' && ctx.vault) ||
+    (belongs === 'device' && ctx.device === true)
+  );
+}
+
+/** Whether a page opens only on the Mac: on a paired device it says so itself. */
+export const macPage = (path: string | undefined): boolean => {
+  const belongs = (PAGES as Readonly<Record<string, Belongs>>)[path ?? ''];
+  return belongs === 'mac' || belongs === 'vault';
+};
 
 /** Whether a route (its path, as router.tsx names it) shows; the root and not found always do. */
 export function pageShows(path: string | undefined, ctx: ModeContext): boolean {
@@ -471,7 +529,7 @@ export function menuIn<E extends { id: string; sub?: readonly E[] }>(
   menu: MenuName,
   ctx: ModeContext,
 ): E[] {
-  if (ctx.mode === 'advanced') return [...entries];
+  if (ctx.mode === 'advanced' && !ctx.paired) return [...entries];
   const table = MENUS[menu] as Readonly<Record<string, Belongs>>;
   return entries.flatMap((e) => {
     if (!shows(table[e.id], ctx)) return [];
@@ -526,23 +584,33 @@ export interface ModeInputs {
   setting: boolean | undefined;
   /** This browser's own choice. */
   own: OwnMode;
-  /** The device is a phone (lib/device.ts): decided by the device, not the window's width. */
+  /** The device always shows the simple view (lib/device.ts alwaysSimple): a phone, first of all. */
   phone: boolean;
+  /** A device paired through remote access: the install's setting is the Mac's own mode, not its. */
+  paired?: boolean;
 }
 
-/** The mode here: a phone is always simple; else this browser's choice, else the install's. */
-export function modeOf({ setting, own, phone }: ModeInputs): Mode {
+/** What a browser with no choice of its own shows: the install's setting; simple on a paired device. */
+const startsAdvanced = (setting: boolean | undefined, paired: boolean): boolean =>
+  !paired && setting === true;
+
+/**
+ * The mode here: a phone is always simple; else this browser's choice, else the install's. A paired
+ * computer starts simple whatever the install says, and is in Advanced mode only by its own choice.
+ */
+export function modeOf({ setting, own, phone, paired = false }: ModeInputs): Mode {
   if (phone) return 'simple';
   if (own) return own;
-  return setting === true ? 'advanced' : 'simple';
+  return startsAdvanced(setting, paired) ? 'advanced' : 'simple';
 }
 
 /**
  * What a quick switch (the column's foot, the palette, the line on a hidden page) keeps: this
  * browser's own choice, or none once it matches the install's setting again, so the browser goes
- * back to following the install. Settings changes the install's setting itself.
+ * back to following the install. Settings changes the install's setting itself. A paired device
+ * follows nothing: Advanced mode there is always kept as its own choice.
  */
-export function ownChoice(setting: boolean | undefined, on: boolean): OwnMode {
-  if (on === (setting === true)) return null;
+export function ownChoice(setting: boolean | undefined, on: boolean, paired = false): OwnMode {
+  if (on === startsAdvanced(setting, paired)) return null;
   return on ? 'advanced' : 'simple';
 }

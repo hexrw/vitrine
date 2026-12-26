@@ -28,6 +28,8 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { onlyOnMac } from '@/features/remote/caller';
+import { OnMac } from '@/features/remote/on-mac';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { ago, bytes } from '@/lib/format';
@@ -266,6 +268,7 @@ function Retention({ settings }: { settings: AppSettings }) {
 function EmptyTrashButton({ items, size }: { items: number; size: number }) {
   const purge = usePurge();
   const queryClient = useQueryClient();
+  const away = onlyOnMac();
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
@@ -273,6 +276,8 @@ function EmptyTrashButton({ items, size }: { items: number; size: number }) {
         <Button
           variant="outline"
           size="sm"
+          disabled={away !== null}
+          title={away ?? undefined}
           aria-disabled={items === 0 || purge.isPending}
           onClick={(event) => {
             if (items === 0 || purge.isPending) event.preventDefault();
@@ -457,8 +462,9 @@ function StorageBody({
                 folder belong to no item; nothing deletes them.
               </p>
             )}
-            <div className="flex flex-wrap gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <EmptyTrashButton items={data.trash.items} size={data.trash.bytes} />
+              <OnMac>{null}</OnMac>
               <Button asChild variant="ghost" size="sm">
                 <Link to="/trash" className="no-underline">
                   Open the trash
@@ -478,12 +484,14 @@ function StorageBody({
               download while the server runs.
             </p>
             <div>
-              <Button asChild size="sm">
-                <a href="/api/backup" download className="no-underline">
-                  <Download aria-hidden="true" />
-                  Download backup
-                </a>
-              </Button>
+              <OnMac>
+                <Button asChild size="sm">
+                  <a href="/api/backup" download className="no-underline">
+                    <Download aria-hidden="true" />
+                    Download backup
+                  </a>
+                </Button>
+              </OnMac>
             </div>
             <div className="grid min-w-0 grid-cols-1 gap-1.5">
               <p className="text-muted-foreground">

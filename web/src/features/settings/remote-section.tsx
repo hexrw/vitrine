@@ -5,6 +5,7 @@
 // devices change only on the Mac (the server refuses a device; this page does not offer it).
 import type { RemoteDevice, RemotePairCodeResponse, RemoteStatusResponse } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense, useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import {
@@ -38,7 +39,7 @@ import { loadRemoteAddress } from '@/lazy';
 import { whenLabel } from '@/lib/format-when';
 import { REMOTE } from '@/lib/glossary-remote';
 import { codeParts } from '@/lib/inline-code';
-import { KEEP_MAC_AWAKE_ANCHOR, KEEP_MAC_AWAKE_LABEL, remoteMacSleeps } from '@/lib/keep-awake';
+import { KEEP_MAC_AWAKE_LABEL, remoteMacSleeps } from '@/lib/keep-awake';
 import {
   codeTries,
   countdown,
@@ -114,15 +115,9 @@ function MacSleepsLine({ on }: { on: boolean }) {
     <p className="px-5 py-3 text-muted-foreground text-sm" data-mac-sleeps>
       {REMOTE.macWillSleep}{' '}
       <Button asChild variant="link" size="sm" className="h-auto p-0 text-link text-sm">
-        <a
-          href={`#${KEEP_MAC_AWAKE_ANCHOR}`}
-          onClick={(event) => {
-            event.preventDefault();
-            document.getElementById(KEEP_MAC_AWAKE_ANCHOR)?.scrollIntoView({ block: 'center' });
-          }}
-        >
+        <Link to="/settings" search={{ q: KEEP_MAC_AWAKE_LABEL }}>
           {KEEP_MAC_AWAKE_LABEL}
-        </a>
+        </Link>
       </Button>
     </p>
   );
@@ -311,7 +306,8 @@ function DeviceItem({
   const last = openedLine(device, when);
   return (
     <li className="px-4 py-3" data-device={device.id}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* On a phone each part has 44 px of its own: Revoke's area ends above the records' rows. */}
+      <div className="flex flex-wrap items-center justify-between gap-2 phone:pb-1.5">
         <div className="min-w-0">
           <p className="font-medium text-sm">{device.name}</p>
           <p className="text-muted-foreground text-sm">{deviceLine(device, now, when)}</p>
@@ -383,7 +379,12 @@ function Records({
   return (
     <Collapsible>
       <CollapsibleTrigger asChild>
-        <Button variant="link" size="sm" className="h-auto p-0 text-link text-sm">
+        <Button
+          variant="link"
+          size="sm"
+          data-device-records=""
+          className="h-auto p-0 text-link text-sm phone:min-h-11 phone:w-full phone:justify-start"
+        >
           {title}
         </Button>
       </CollapsibleTrigger>

@@ -142,22 +142,26 @@ describe('vitrine slot count', () => {
         '  the rule: one slot per 16 GB of memory and per 4 performance cores, whichever gives ' +
         'fewer, at least 1 and at most 4\n',
     );
-    const set = await slot(cli, ['count', '3'], 'x');
+    const inside = await slot(cli, ['count', '3'], 'x');
+    expect(inside.code).toBe(2);
+    expect(inside.err).toContain('the number of heavy slots is a setting only the owner changes');
+    expect((await slot(cli, ['off'], 'x')).code).toBe(2);
+    const set = await slot(cli, ['count', '3'], '');
     expect(set.out).toBe(
       'heavy slot: 3 at a time (set by hand)\n  automatic would give 1 on this machine\n',
     );
-    const bad = await slot(cli, ['count', '9'], 'x');
+    const bad = await slot(cli, ['count', '9'], '');
     expect(bad.code).toBe(2);
     expect(bad.err).toContain('slot count: auto, or a whole number from 1 to 8');
     const json = JSON.parse((await slot(cli, ['count', '--json'], 'x')).out) as SlotCount;
     expect(json).toMatchObject({ value: 3, setting: 3, max: 8, auto: { value: 1, memoryGb: 16 } });
-    expect((await slot(cli, ['count', 'auto'], 'x')).out).toStartWith('heavy slot: 1 at a time');
+    expect((await slot(cli, ['count', 'auto'], '')).out).toStartWith('heavy slot: 1 at a time');
   });
 
   test('lowered below the holds: nobody stopped, said so', async () => {
     const cli = fresh(3);
     for (const s of ['sa', 'sb', 'sc']) await preTool(cli, s, 'npm run build');
-    const lowered = await slot(cli, ['count', '1'], 'x');
+    const lowered = await slot(cli, ['count', '1'], '');
     expect(lowered.out).toContain(
       '3 hold one now: nobody is stopped, and no new hold is granted until fewer than 1 hold',
     );

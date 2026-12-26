@@ -3,6 +3,9 @@
 // keys; the Memory page from the Master page's menu lists them; Edit by the mouse, Pin and Delete
 // by the keys; a new conversation's first answer uses the pinned memory; 390 px, light and dark.
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message the master' });
 const card = (page: Page, text: string) =>

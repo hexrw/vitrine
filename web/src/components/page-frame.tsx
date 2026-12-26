@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import type * as React from 'react';
-import { Fragment } from 'react';
+import { Fragment, useContext } from 'react';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -12,7 +12,9 @@ import {
 import { lastBoardSearch } from '@/features/board/last-search';
 import type { SwitcherCurrent } from '@/features/switcher/session-switcher';
 import { useMode } from '@/hooks/use-mode';
+import { TitleSlot, useTitlePlace } from '@/hooks/use-title-place';
 import { EVERYTHING, SESSIONS_PAGE } from '@/lib/glossary';
+import { barGlass, nameInBar } from '@/lib/header';
 import { pageShows } from '@/lib/modes';
 import { cn } from '@/lib/utils';
 import { AppHeader } from './app-header';
@@ -29,6 +31,7 @@ export function PageFrame({
   crumb,
   underBoard = true,
   parents,
+  back,
   actions,
   session = null,
   width = 'list',
@@ -40,6 +43,8 @@ export function PageFrame({
   underBoard?: boolean;
   /** The pages above this one, as links, when it sits under another page than Everything. */
   parents?: readonly React.ReactElement[];
+  /** The way back in the bar where it is too narrow for `parents`, which fold away: a phone's. */
+  back?: React.ReactNode;
   actions?: React.ReactNode;
   /** The session the page shows: with the session switcher shown, its button is the title. */
   session?: SwitcherCurrent | null;
@@ -50,13 +55,22 @@ export function PageFrame({
   const trail = parents ?? [];
   // The simple mode has no Everything: the pages under it sit under Sessions (lib/modes.ts).
   const home = pageShows('/everything', useMode().ctx);
+  // The page's name shows in the bar once the page's own title has scrolled away. Until then it
+  // keeps its room, unseen and unsaid, so nothing in the bar moves.
+  const [title, titleRef] = useTitlePlace();
+  const unsaid = !nameInBar({ session: session !== null, title }) && 'invisible';
+  // No page above it is named either: the bar has no words at all.
+  const above = trail.length > 0 || !!(crumb && underBoard);
+  const unnamed = !!unsaid && !above;
+  const glass = barGlass({ session: session !== null, title, actions: !!actions, parents: above });
   return (
     // On a phone the page's one scrolling region, the header held at its top (app.css, "Scrolling
     // on a phone"); at a desk no box at all, and the document scrolls.
     <div data-page-scroll="page" data-scroll-restoration-id="page" className="contents">
-      <AppHeader actions={actions} session={session}>
+      <AppHeader actions={actions} session={session} unnamed={unnamed} glass={glass}>
         <Breadcrumb>
           <BreadcrumbList className="flex-nowrap">
+            {back && <BreadcrumbItem className="shrink-0 sm:hidden">{back}</BreadcrumbItem>}
             {trail.map((link, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: a breadcrumb trail never reorders
               <Fragment key={i}>
@@ -65,11 +79,16 @@ export function PageFrame({
                     {link}
                   </BreadcrumbLink>
                 </BreadcrumbItem>
-                <BreadcrumbSeparator className="max-sm:hidden" />
+                <BreadcrumbSeparator
+                  className={cn('max-sm:hidden', i === trail.length - 1 && unsaid)}
+                />
               </Fragment>
             ))}
             {trail.length === 0 && (underBoard || !crumb) && (
-              <BreadcrumbItem className={crumb ? 'shrink-0 max-sm:hidden' : undefined}>
+              <BreadcrumbItem
+                data-page-name={crumb ? undefined : ''}
+                className={cn(crumb ? 'shrink-0 max-sm:hidden' : unsaid)}
+              >
                 {crumb ? (
                   <BreadcrumbLink asChild>
                     {home ? (
@@ -98,9 +117,9 @@ export function PageFrame({
             {crumb && (
               <>
                 {trail.length === 0 && underBoard && (
-                  <BreadcrumbSeparator className="max-sm:hidden" />
+                  <BreadcrumbSeparator className={cn('max-sm:hidden', unsaid)} />
                 )}
-                <BreadcrumbItem className="min-w-0">
+                <BreadcrumbItem data-page-name="" className={cn('min-w-0', unsaid)}>
                   <BreadcrumbPage className="truncate font-medium">{crumb}</BreadcrumbPage>
                 </BreadcrumbItem>
               </>
@@ -116,7 +135,7 @@ export function PageFrame({
             width === 'reading' ? 'max-w-(--page-reading)' : 'max-w-(--page-list)',
           )}
         >
-          {children}
+          <TitleSlot.Provider value={titleRef}>{children}</TitleSlot.Provider>
         </div>
       </div>
     </div>
@@ -133,6 +152,7 @@ export function PageTitle({
 }) {
   return (
     <h1
+      ref={useContext(TitleSlot)}
       tabIndex={-1}
       className={cn(
         'break-words font-semibold text-[1.1875rem] leading-6 tracking-[-0.015em] outline-none sm:text-[1.375rem] sm:leading-7',

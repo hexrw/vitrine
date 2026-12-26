@@ -440,7 +440,11 @@ describe('the server with a session daemon', () => {
 
   beforeAll(async () => {
     daemon = await startDaemon(box);
-    const bridge = new TerminalBridge({ db, host: '127.0.0.1' });
+    const bridge = new TerminalBridge({
+      db,
+      host: '127.0.0.1',
+      vaultFindSession: async () => null,
+    });
     server = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,

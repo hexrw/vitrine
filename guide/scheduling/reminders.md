@@ -10,7 +10,7 @@ A reminder is something for you to do at a time: it lands in To do until you mar
 
 ## Make one
 
-1. Press **Remind me…**: in To do, on the **Calendar** page, in a session's menu (linked to that session), or in the palette.
+1. Press **Remind me…**: at the top of To do, on the **Calendar** page, or in Advanced mode in a session's menu, under **More** (linked to that session), and in the palette.
 2. In **What and when**, type one line with the time first or last: "tomorrow 9 Review the release notes", "Check the deploy at 17:00", "in 2h call back", "every weekday 9 Standup notes". It shows how it read it (**Understood as**) before you save.
 3. Or open **Details**: **Kind**, **Title**, **Date**, **Time**, **Repeats**, **Notify**, **Notes**, **Link**.
 4. Press **Save**.
@@ -19,12 +19,12 @@ Or ask the helper: "remind me at 5 to check the deploy".
 
 ## When it comes due
 
-A reminder shows in To do under **Reminders**: press **Done**, **Snooze** (**This evening**, **Tomorrow morning**, **Pick a time…**), **Edit** or **Cancel**. Keys: D done, S snooze, E edit, Delete cancel.
+A reminder shows in To do under **Reminders**: press **Done** or **Snooze** (**This evening**, **Tomorrow morning**, **Pick a time…**). **Edit**, **Cancel** and, while it is not due yet, **Done** are in the row's menu (its "more" button, or a right-click). Keys: D done, S snooze, E edit, Delete cancel.
 
 One that came due while the Mac was asleep or Vitrine was not running still comes, late, saying why ("came late: the Mac was asleep").
 
 ## The Calendar
 
-The **Calendar** page (G then L, or the palette) shows reminders and events by agenda, **Month**, **Week** or **Day**, with **Layers** for sessions' **Wake-ups**, **Routine runs** and action items' expiry. Click an empty day or half hour to make an entry there; **New event…** makes an event.
+The **Calendar** page (under **More pages**, the three dots at the top of the sidebar, G then L, or the palette; Advanced mode) shows reminders and events by agenda, **Month**, **Week** or **Day**, with **Layers** for sessions' **Wake-ups**, **Routine runs** and action items' expiry. Click an empty day or half hour to make an entry there; **New event…** makes an event. From the simple view, **Calendar** at the top of To do opens the page.
 
 Sessions can set reminders for you too (`vitrine remind`), within a daily cap (Settings, **Scheduling**). Each shows who made it.

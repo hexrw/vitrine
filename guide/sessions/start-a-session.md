@@ -10,14 +10,16 @@ Vitrine runs each session in its own terminal, which keeps running when you clos
 
 ## Start one
 
-1. Press **New session**: on the Sessions page, in the palette (⌘K), from a project's heading, or with **New session here** in a session's menu (same project and folder).
+1. Press **New session**: on the Sessions page, in the palette (⌘K), from a project's heading, or with **New session here** in a session's menu, under **More** (same project and folder).
 2. Under **Project**, pick a project, or **Another folder…** for any folder (`~/Work/shop`), or **From GitHub…** to clone a repository first.
-3. On the **New** tab, under **Where**, keep the project's folder, or choose one of its worktrees or make a new one.
-4. Under **What**, all optional:
+3. On the **New** tab, write the **First prompt**: what Claude starts on. It is optional. The project's latest first prompts, when it has some, stand under the field: press one to use it. The chat shows it at once, with "Starting" under it until Claude works on it.
+4. Under **Where**, keep the project's folder, or choose one of its worktrees or make a new one.
+5. **Start options**, closed under the fields, hold two more, both optional:
    - **Ticket**: type a key or words to find one in the project's ticket sources ([Tickets and connections](../projects/tickets-and-connections.md)).
    - **Title**: the folder's name, or the ticket's key and title, until you change it.
-   - **First prompt**: what Claude starts on.
-5. Press **Start session**, or Enter.
+6. Press **Start session**, or Enter; in the first prompt, where Enter starts a new line, ⌘Enter.
+
+Opened from a ticket, the dialog shows the ticket and stands on it: Enter starts.
 
 The session appears in the list and its chat or terminal opens. Which of the two opens first is the setting **Open a session on**.
 
@@ -27,11 +29,11 @@ With a ticket chosen and no first prompt typed, the session starts working on th
 
 ## Start options
 
-**Start options**, closed under the fields, say how Claude Code starts: its permission mode, its effort and other folders it may work in. They come filled with your defaults from Settings, **Sessions** (**New sessions: permissions**, **New sessions: effort**, **New sessions: other folders**); a change here applies to this session only and is kept with it, every time it wakes.
+Under the ticket and the title, **Start options** say how Claude Code starts: its permission mode, its effort and other folders it may work in. They come filled with your defaults from Settings, **Sessions** (**New sessions: permissions**, **New sessions: effort**, **New sessions: other folders**); a change here applies to this session only and is kept with it, every time it wakes.
 
 **Model** starts this session on **Opus**, **Sonnet** or **Haiku** instead of Claude Code’s own default. It is for this start only: once the session has slept, it wakes on the default. In a running session’s terminal, `/model` changes it.
 
-The first row, **Runs in**, shows only while **Sessions through the Agent SDK** is on (Settings, **Sessions**; off by default). **A terminal** is how sessions run unless you choose otherwise. **The Agent SDK** runs this one [without a terminal](run-without-a-terminal.md); while it is greyed out, the line under the row says why.
+The first of them, **Runs in**, shows only while **Sessions through the Agent SDK** is on (Settings, **Sessions**; off by default). **A terminal** is how sessions run unless you choose otherwise. **The Agent SDK** runs this one [without a terminal](run-without-a-terminal.md); while it is greyed out, the line under the row says why.
 
 ## A folder Claude Code has not seen
 

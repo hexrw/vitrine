@@ -6,9 +6,20 @@
 // order) because it changes what the board shows. Then what the records say of each other: the
 // check that met a criterion, a check watched failing first, findings and what was left out; and
 // one shot at two widths.
+import { execFile } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
-import type { SessionResponse } from '../../src/shared/types.ts';
+import type {
+  ProjectsResponse,
+  RecordKind,
+  SessionResponse,
+  WorkRecord,
+} from '../../src/shared/types.ts';
 import { CART_ITEMS, CHECKS, SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
@@ -25,6 +36,39 @@ const showEntry = (page: Page, name: string) =>
     .getByRole('tablist', { name: 'On this page' })
     .getByRole('tab', { name: new RegExp(`^${name}`) })
     .click();
+
+/** The sessions these tests record on. */
+const RECORDED = [SESSIONS.cart.id, SESSIONS.invoices.id, SESSIONS.search.id];
+/** A record is never deleted: the state that takes back what a test wrote. */
+const TAKEN_BACK: Partial<Record<RecordKind, string>> = {
+  human: 'retracted',
+  verification: 'blocked',
+  criterion: 'dropped',
+};
+
+async function recordsOf(page: Page, sessionId: string): Promise<WorkRecord[]> {
+  const res = await page.request.get(`/api/sessions/${sessionId}`);
+  return ((await res.json()) as SessionResponse).work?.records ?? [];
+}
+
+let before = new Set<string>();
+test.beforeEach(async ({ page }) => {
+  before = new Set();
+  for (const id of RECORDED) for (const r of await recordsOf(page, id)) before.add(r.id);
+});
+// Passed or not, the sessions wait for the owner's check as they did: "Not right" on the cart,
+// "Looks right" on the invoices and the search's checks and criteria are taken back, so the spec
+// can run again on the same server.
+test.afterEach(async ({ page }) => {
+  for (const id of RECORDED) {
+    for (const r of await recordsOf(page, id)) {
+      const state = TAKEN_BACK[r.kind];
+      if (before.has(r.id) || !state) continue;
+      const res = await page.request.patch(`/api/records/${r.id}`, { data: { state } });
+      expect(res.ok(), `taken back: ${r.kind} ${r.id}`).toBe(true);
+    }
+  }
+});
 
 test('verified: the block, a line to copy, Not right with a note, the board and To do', async ({
   page,
@@ -91,10 +135,12 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   await mark.scrollIntoViewIfNeeded();
   await expect(mark).toBeInViewport();
   await page.setViewportSize({ width: 1280, height: 720 });
-  const filter = page.getByRole('button', { name: /^Waiting for your check/ });
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  const filter = page.getByRole('menuitemcheckbox', { name: /^Waiting for your check/ });
   await expect(filter).toContainText('1');
   await filter.click();
   await expect(page).toHaveURL(/check=true/);
+  await page.keyboard.press('Escape');
   const invoices = main.getByRole('link', { name: having(SESSIONS.invoices.name) }).first();
   await expect(invoices).toContainText('Verified');
   await expect(main.getByRole('link', { name: having(SESSIONS.cart.name) })).toHaveCount(0);
@@ -102,10 +148,15 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   // To do: the same session, in its own group; it opens the checks, ready to answer.
   await page.goto('/todo');
   const group = page.getByRole('main').getByRole('region', { name: 'Waiting for your check' });
+  // One folded line while there are items to do; open by itself when the checks are all there is.
+  await expect(group.getByRole('button', { name: /^Waiting for your check/ })).toBeVisible();
+  if ((await group.getByRole('listitem').count()) === 0) {
+    await group.getByRole('button', { name: /^Waiting for your check/ }).click();
+  }
   await expect(group.getByRole('listitem')).toHaveCount(1);
   await expect(group).toContainText(SESSIONS.invoices.name);
-  const badge = page.locator('[data-sidebar="menu-badge"]', { hasText: 'Open in To do' });
-  await expect(badge).toHaveText(/^Open in To do: \d+$/);
+  const badge = page.locator('[data-sidebar="menu-badge"]', { hasText: 'Needs you' });
+  await expect(badge).toHaveText(/^Needs you: \d+$/);
   const open = Number(((await badge.textContent()) ?? '').replace(/\D/g, ''));
   await group.getByRole('link', { name: 'Look at the checks' }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${SESSIONS.invoices.id}#verified$`));
@@ -121,10 +172,57 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   await theirs.getByRole('button', { name: 'Looks right' }).click();
   await expect(theirs).toContainText('You checked it: looks right');
   // It no longer waits, so the sidebar's count is one lower.
-  if (open > 1) await expect(badge).toHaveText(`Open in To do: ${open - 1}`);
+  if (open > 1) await expect(badge).toHaveText(`Needs you: ${open - 1}`);
   else await expect(badge).toHaveCount(0);
 
   expect(errors, 'console errors').toEqual([]);
+});
+
+/** Runs the `vitrine` command as this session would, on the server's store. */
+async function asSession(page: Page, sessionId: string, args: string[]) {
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const root = dirname(dirname(shop));
+  return promisify(execFile)(
+    join(process.cwd(), 'scripts', 'pinned-bun'),
+    [join(process.cwd(), 'src', 'cli', 'main.ts'), ...args],
+    {
+      cwd: shop,
+      env: {
+        PATH: process.env.PATH ?? '',
+        ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+        HOME: root,
+        VITRINE_HOME: join(root, 'vitrine'),
+        CLAUDE_CONFIG_DIR: join(root, 'claude'),
+        CLAUDE_CODE_SESSION_ID: sessionId,
+        VITRINE_PROVIDER_SYNC: 'off',
+        VITRINE_CLASSIFIER_MODEL: 'off',
+      },
+    },
+  );
+}
+
+test('a check the session recorded as the owner’s is told as its record, until the owner says so', async ({
+  page,
+}) => {
+  const { id } = SESSIONS.invoices;
+  await asSession(page, id, ['human', 'They counted the rows of March', '--checked', '--asked']);
+  await page.goto(`/s/${id}#verified`);
+  const verified = block(page);
+  const word = verified.locator('[data-verdict]');
+  await expect(word).toContainText('The session recorded that you checked it');
+  await expect(word).toContainText('They counted the rows of March');
+  await expect(verified).not.toContainText('You checked it: looks right');
+  await expect(verified.getByRole('button', { name: /^Verified/ })).toContainText(
+    'Recorded as checked by you',
+  );
+  const { stdout } = await asSession(page, id, ['verified']);
+  expect(stdout).toContain('- Recorded: They counted the rows of March');
+
+  await verified.getByRole('button', { name: 'Looks right' }).click();
+  await expect(word).toContainText('You checked it: looks right');
+  await expect(verified).not.toContainText('Recorded as checked by you');
 });
 
 /** Adds a record to a session, as the page's own writes do; its id. */
@@ -155,7 +253,11 @@ test('criteria: each says what will show it met, and the check that did', async 
     state: 'met',
     doneWhen: 'bun run bench search passes',
   });
-  await record(page, id, { kind: 'criterion', text: 'Typing stays smooth', state: 'met' });
+  const unchecked = await record(page, id, {
+    kind: 'criterion',
+    text: 'Typing stays smooth',
+    state: 'met',
+  });
   await record(page, id, {
     kind: 'verification',
     text: 'The search benchmark',
@@ -169,7 +271,7 @@ test('criteria: each says what will show it met, and the check that did', async 
   const first = criteria.locator(`[data-record="${met}"]`);
   await expect(first).toContainText('Done when: bun run bench search passes');
   await expect(first).toContainText('Met by: The search benchmark (Ran)');
-  const bare = criteria.getByRole('listitem').filter({ hasText: 'Typing stays smooth' }).first();
+  const bare = criteria.locator(`[data-record="${unchecked}"]`);
   await expect(bare).toContainText('Met, without a check');
   // Its check is one press away, in the Verified block.
   await first.getByRole('link', { name: 'The search benchmark' }).click();
@@ -178,7 +280,7 @@ test('criteria: each says what will show it met, and the check that did', async 
 
 test('a check says how it was watched failing first', async ({ page }) => {
   const { id } = SESSIONS.search;
-  await record(page, id, {
+  const check = await record(page, id, {
     kind: 'verification',
     text: 'The search ranking test',
     state: 'passed',
@@ -186,7 +288,9 @@ test('a check says how it was watched failing first', async ({ page }) => {
     red: 'without the fix the exact match came third',
   });
   await page.goto(`/s/${id}#verified`);
-  const item = block(page).getByRole('listitem').filter({ hasText: 'The search ranking test' });
+  // By its id: an earlier run's check has the same words.
+  const item = block(page).locator(`[data-record="${check}"]`);
+  await expect(item).toContainText('The search ranking test');
   await expect(item).toContainText(
     'Watched failing first: without the fix the exact match came third',
   );

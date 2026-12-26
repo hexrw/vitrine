@@ -2,7 +2,9 @@
 // by itself, but closes the stream for good when it is answered with an error status, and that is
 // what a proxy in front of a stopped server does (502, through remote access). So a stream closed
 // for good is opened again here, after a wait that grows from 1 s to 30 s, until the server says
-// this device is no longer let in. Pure: api/event-stream.ts runs it on the browser's EventSource.
+// this device is no longer let in. A connection may also hang with no error (a phone that left its
+// Wi-Fi): on a paired device a stream whose heartbeats stopped (src/shared/heartbeat.ts) counts as
+// closed for good. Pure: api/event-stream.ts runs it on the browser's EventSource.
 
 /** EventSource's readyState once it will not retry by itself. */
 export const CLOSED = 2;
@@ -14,6 +16,9 @@ const LONGEST_WAIT_MS = 30_000;
 export const retryWait = (tries: number): number =>
   Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** Math.min(tries, 10));
 
+/** How long a stream may be quiet: two heartbeats missed, and half of one for a slow road. */
+export const quietLimit = (beatMs: number): number => beatMs * 2.5;
+
 /** What a KeptStream needs of an EventSource. */
 export interface StreamSource {
   readonly readyState: number;
@@ -21,8 +26,13 @@ export interface StreamSource {
 }
 
 export interface KeptStreamOptions {
-  /** Opens one connection, and says when it opened and each time it failed. */
-  connect(opened: () => void, failed: () => void): StreamSource;
+  /**
+   * Opens one connection, and says when it opened, each time it failed, and each heartbeat with
+   * the time until the next.
+   */
+  connect(opened: () => void, failed: () => void, beat: (ms: number) => void): StreamSource;
+  /** Whether a stream whose heartbeats stopped is opened again. */
+  watched?(): boolean;
   /** Whether the server still lets this device in; asked before each new try. */
   letIn(): Promise<boolean>;
   /** The stream is open. `again`: after a gap since open(), so what happened meanwhile is unknown. */
@@ -33,6 +43,7 @@ export interface KeptStreamOptions {
   onRefused?(): void;
   /** Runs `then` after `ms`; the returned function calls it off. */
   after(ms: number, then: () => void): () => void;
+  now?(): number;
 }
 
 export class KeptStream {
@@ -40,6 +51,10 @@ export class KeptStream {
   private source: StreamSource | null = null;
   /** Calls off the wait before the next try; null when none runs. */
   private callOff: (() => void) | null = null;
+  /** Calls off the watch for the next heartbeats; null when none runs. */
+  private unwatch: (() => void) | null = null;
+  /** The time between heartbeats, once one came. */
+  private beatMs: number | null = null;
   /** Counts connections and closes, so that a late word from an earlier one is not heard. */
   private turn = 0;
   private tries = 0;
@@ -66,8 +81,7 @@ export class KeptStream {
     this.turn++;
     this.callOff?.();
     this.callOff = null;
-    this.source?.close();
-    this.source = null;
+    this.drop();
   }
 
   /** Ends a wait between two tries: it tries now. */
@@ -79,24 +93,62 @@ export class KeptStream {
     this.connect();
   }
 
+  private drop(): void {
+    this.watch(null);
+    this.source?.close();
+    this.source = null;
+  }
+
+  /** Heartbeats are due from now on, every `beatMs`: without them the stream is opened again. */
+  private watch(beatMs: number | null): void {
+    this.unwatch?.();
+    this.unwatch = null;
+    if (beatMs === null || !this.options.watched?.()) return;
+    const now = this.options.now ?? Date.now;
+    const due = now() + quietLimit(beatMs);
+    this.unwatch = this.options.after(quietLimit(beatMs), () => {
+      this.unwatch = null;
+      // Far too late: the page itself slept, and what came meanwhile may not have been read yet.
+      if (now() - due > beatMs) this.watch(beatMs);
+      else this.lost();
+    });
+  }
+
+  /** The connection is of no use any more: another is made, after a wait. */
+  private lost(): void {
+    const { turn } = this;
+    this.options.onLost?.();
+    // Closed by what heard it: nothing is tried any more.
+    if (turn !== this.turn) return;
+    this.drop();
+    void this.comeBack(++this.turn);
+  }
+
   private connect(): void {
     const turn = ++this.turn;
+    // A connection that never opens says no more than one that hangs.
+    this.watch(this.beatMs);
     this.source = this.options.connect(
       () => {
         if (turn !== this.turn) return;
         const again = this.opened;
         this.opened = true;
         this.tries = 0;
+        // An older server sends no heartbeat, a newer one its first at once.
+        this.watch(null);
         this.options.onOpen?.(again);
       },
       () => {
         if (turn !== this.turn) return;
-        this.options.onLost?.();
+        if (this.source?.readyState === CLOSED) return this.lost();
         // Not closed: the browser tries again by itself.
-        if (this.source?.readyState !== CLOSED) return;
-        this.source.close();
-        this.source = null;
-        void this.comeBack(++this.turn);
+        this.watch(this.beatMs);
+        this.options.onLost?.();
+      },
+      (ms) => {
+        if (turn !== this.turn) return;
+        this.beatMs = ms;
+        this.watch(ms);
       },
     );
   }

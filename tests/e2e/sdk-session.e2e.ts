@@ -6,7 +6,15 @@
 // opening it wakes nothing; its mark in the list. No terminal anywhere, and no terminal socket.
 // Then, each on a session of its own: the header's mode and model, the / menu, an image in a
 // message, the ways to the other kind.
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import type {
@@ -19,6 +27,10 @@ import type {
   StartOptionsResponse,
 } from '../../src/shared/types.ts';
 import { hostedHeaders, hostedSessions } from './hosted.ts';
+import { resetState } from './reset.ts';
+import { wholeAnswer } from './whole-answer.ts';
+
+test.beforeAll(resetState);
 
 const NAME = 'Notes without a terminal';
 const KIND = 'Runs through the Agent SDK';
@@ -37,9 +49,9 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
   const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
   if (!shop) throw new Error('no folder for shop');
   const root = dirname(dirname(shop));
-  const made = join(root, 'sdk-notes');
-  mkdirSync(made, { recursive: true });
-  const folder = realpathSync(made);
+  // A folder no earlier run used: once a session ran in it, it is a project, and the dialog opens
+  // on that project instead of on Another folder.
+  const folder = realpathSync(mkdtempSync(join(root, 'sdk-notes-')));
   // Where Claude Code keeps which folders it was told to trust.
   const trustFile = join(root, 'claude', '.claude.json');
   const before = existsSync(trustFile) ? readFileSync(trustFile, 'utf8') : null;
@@ -60,8 +72,8 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     const dialog = page.getByRole('dialog', { name: 'New session' });
     await expect(dialog.getByRole('combobox', { name: 'Project' })).toContainText('Another folder');
     await dialog.getByRole('textbox', { name: 'Folder' }).fill(folder);
-    await dialog.getByRole('textbox', { name: 'Title' }).fill(NAME);
     await dialog.getByTestId('start-options').click();
+    await dialog.getByRole('textbox', { name: 'Title' }).fill(NAME);
     await dialog.getByRole('combobox', { name: 'Runs in' }).click();
     await page.getByRole('option', { name: 'The Agent SDK' }).click();
     // Said once the kind and the folder are chosen, before Start; Start then refuses in the same words.
@@ -132,7 +144,9 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     await expect(chat.locator('[data-send-now]')).toHaveCount(0);
     await box.press('Enter');
     const now = chat.locator('[data-send-now]');
-    await expect(now).toBeDisabled();
+    // Nothing written: Interrupt stands in Send's place, and Send now has nothing to send.
+    await expect(chat.locator('[data-chat-interrupt]')).toBeVisible();
+    await expect(now).toHaveCount(0);
     await box.fill('this one waits');
     await box.press('Enter');
     await expect(chat.locator('[data-chat-queue], [data-chat-queued-count]').first()).toBeVisible();
@@ -188,8 +202,7 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     const asleep = chat.locator('[data-chat-asleep]');
     await expect(asleep).toHaveCount(0);
     await page.route('**/api/hosted-sessions', async (route) => {
-      const asked = { ...route.request().headers(), 'sec-fetch-site': 'same-origin' };
-      const answer = await route.fetch({ headers: asked });
+      const answer = await wholeAnswer(route, { 'sec-fetch-site': 'same-origin' });
       const list = (await answer.json()) as HostedSessionsResponse;
       for (const s of list.sessions) if (s.id === id && s.state === 'exited') s.state = 'sleeping';
       await route.fulfill({ response: answer, json: list });
@@ -211,6 +224,8 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     expect(sockets.filter((path) => path.endsWith('/terminal'))).toEqual([]);
     expect(problems).toEqual([]);
   } finally {
+    // The list is read again as the session goes: an answer still on its way ends with the page.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     if (id) await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
     await page.request.patch('/api/settings', { data: { sdkSessions: false } });
     if (before === null) rmSync(trustFile, { force: true });
@@ -229,8 +244,11 @@ async function onOwnSession(
   const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
   if (!shop) throw new Error('no folder for shop');
   const root = dirname(dirname(shop));
-  mkdirSync(join(root, name), { recursive: true });
-  const folder = realpathSync(join(root, name));
+  // Beside the shop, not above it: a clone goes where most projects are (usualParent,
+  // src/core/clone.ts), which clone.e2e.ts expects to be the shop's folder.
+  const beside = join(dirname(shop), name);
+  mkdirSync(beside, { recursive: true });
+  const folder = realpathSync(beside);
   const trustFile = join(root, 'claude', '.claude.json');
   const before = existsSync(trustFile) ? readFileSync(trustFile, 'utf8') : null;
   const known = before ? (JSON.parse(before) as { projects?: Record<string, unknown> }) : {};

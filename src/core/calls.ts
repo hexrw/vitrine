@@ -55,6 +55,7 @@ import {
   stateLineKind,
   userLineMatters,
 } from './session-state.ts';
+import { part } from './timed.ts';
 import { toolAction } from './transcript.ts';
 
 /** Bytes read from the end of the session's own transcript the first time. */
@@ -400,6 +401,17 @@ function onLine(state: SessionCalls, cursor: FileCursor, line: Buffer, offset: n
 
 /** Reads what was written to a file since the last read. False when the file was replaced. */
 function readNew(state: SessionCalls, cursor: FileCursor, budget: { left: number }): boolean {
+  // Most files stand as they were (an idle session's, a finished subagent's): read to their end
+  // already and no longer than then, they are not opened.
+  try {
+    const { size, mtimeMs } = statSync(cursor.path);
+    if (size === cursor.size && size === cursor.offset) {
+      cursor.mtimeMs = mtimeMs;
+      return true;
+    }
+  } catch {
+    return true; // gone: what was read stays
+  }
   let fd: number;
   try {
     fd = openSync(cursor.path, 'r');
@@ -608,7 +620,7 @@ function refresh(state: SessionCalls, now: number, minMs: number): SessionCalls 
   }
   if (now - state.scannedAt >= SCAN_MS) {
     state.scannedAt = now;
-    scanAgents(state);
+    part('subagents looked for', () => scanAgents(state));
   }
   for (const cursor of state.files.values()) {
     if (cursor.agentId === null) continue;
@@ -642,13 +654,18 @@ function stateOf(
   sessions.delete(sessionId);
   sessions.set(sessionId, state);
   state.askedAt = now;
-  return refresh(state, now, minMs);
+  const held = state;
+  return part('new lines', () => refresh(held, now, minMs));
 }
 
 // ---------------------------------------------------------------- answering
 
-/** A call as the page gets it: its state as of now (a subagent still at work, a session ended). */
-function shown(state: SessionCalls, call: Call, live: boolean): ToolCall {
+/** A call's state as of now (a subagent still at work, a session ended), and when it ended. */
+function endOf(
+  state: SessionCalls,
+  call: Call,
+  live: boolean,
+): { state: ToolCallState; endAt: number | null } {
   let callState: ToolCallState = call.state;
   let endAt = call.endAt;
   if (call.background && call.child && call.state === 'done') {
@@ -662,8 +679,13 @@ function shown(state: SessionCalls, call: Call, live: boolean): ToolCall {
     }
   }
   if (callState === 'running' && !live) callState = 'stopped';
+  return { state: callState, endAt };
+}
+
+/** A call as the page gets it, with its state as of now. */
+function shown(state: SessionCalls, call: Call, live: boolean): ToolCall {
   const { imageLine: _line, background: _background, ...rest } = call;
-  return { ...rest, state: callState, endAt };
+  return { ...rest, ...endOf(state, call, live) };
 }
 
 export interface CallsOptions {
@@ -827,7 +849,7 @@ export function sessionNow(
   let browserAt: number | null = null;
   let browserRunning = false;
   for (const call of state.calls.values()) {
-    const view = shown(state, call, true);
+    const view = endOf(state, call, true);
     if (call.agent === null) {
       if ((call.at ?? 0) >= (newest?.at ?? 0)) newest = call;
       if (view.state === 'running' && (call.at ?? 0) >= (running?.at ?? 0)) running = call;
@@ -839,7 +861,7 @@ export function sessionNow(
     }
   }
   const pick = running ?? newest;
-  const view = pick ? shown(state, pick, true) : null;
+  const view = pick ? endOf(state, pick, true) : null;
   return {
     call:
       pick && view

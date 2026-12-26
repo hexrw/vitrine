@@ -15,6 +15,7 @@ import { terminalToken } from '../src/daemon/paths.ts';
 import { HOOK_HEADER, hookSecret } from '../src/hooks/chat-hooks.ts';
 import {
   answerWhileOn,
+  callersLine,
   clip,
   DEVICE_COOKIE,
   decide,
@@ -28,20 +29,42 @@ import {
   LINES_IN_ALL,
   LINES_PER_VALUE,
   ONLY_ON_MAC,
+  OUTSIDE_READS,
   RemoteSwitch,
   refusalSummary,
+  traceSummary,
   type Verdict,
 } from '../src/server/gate.ts';
 import {
+  covers,
   DEVICE_MAY,
+  DEVICE_MAY_SETTINGS,
   MAC_ONLY,
   MAC_ONLY_SETTINGS,
   macOnlyRoute,
   routeAnswer,
 } from '../src/server/mac-only.ts';
+import {
+  isRead,
+  NO_SESSION_READS,
+  NO_SESSION_TERMINALS,
+  SESSION_TABLE,
+  sessionAnswer,
+  sessionRefusal,
+  toPage,
+} from '../src/server/owner-table.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 import { SETTINGS } from '../src/shared/settings-registry.ts';
 import type { KeepAwakeResponse } from '../src/shared/types.ts';
+import {
+  DECIDE_ALL,
+  DECIDE_DEVICE,
+  DECIDE_READ,
+  DEVICE_WRITES,
+  EVERY_METHOD,
+  SESSION_NEVER_READS,
+  SESSION_READS,
+} from './gate-routes.ts';
 import { makeCli } from './run-cli.ts';
 
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-gate-'));
@@ -346,6 +369,27 @@ describe('refusals in the log', () => {
         'http://evil.example (Origin, 1), no Host (1)',
     );
   });
+
+  test('the doctor says when finding who asked last ran over its limit, and nothing else', () => {
+    const now = 1_000_000 + 5 * 60_000;
+    expect(traceSummary({ now })).toBeNull();
+    expect(traceSummary({ now, traceOverAt: 1_000_000 }, 'darwin')).toBe(
+      'did not say who asked within 1.5 s 5 min ago: that request passed for yours, whoever ' +
+        'made it, and for 30 s after it another account could read the list of sessions',
+    );
+    expect(traceSummary({ now, traceOverAt: 1_000_000 }, 'linux')).toBe(
+      'did not say who asked within 1.5 s 5 min ago: that request passed for yours, whoever made it',
+    );
+  });
+
+  test('the doctor names the way a caller is told by', () => {
+    expect(callersLine('proc', null)).toBe('told from /proc');
+    expect(callersLine('lsof', null)).toBe('told with lsof');
+    expect(callersLine('lsof', 'did not say who asked')).toBe(
+      'told with lsof, which did not say who asked',
+    );
+    expect(callersLine(null, null)).toStartWith('NOT told (lsof is not installed)');
+  });
 });
 
 /**
@@ -571,6 +615,8 @@ describe('the ten checks, one request each', () => {
       ['POST', '/api/hosted-sessions/remove-preview'],
       ['POST', '/api/hosted-sessions/remove'],
       ['DELETE', '/api/work-items/0190a0b0-0000-7000-8000-000000000001'],
+      ['DELETE', '/api/trash'],
+      ['DELETE', '/api/trash/7'],
     ] as const) {
       expect(`${method} ${path} ${by(remote(path, {}, method))}`).toBe(
         `${method} ${path} 403 mac-only`,
@@ -578,6 +624,9 @@ describe('the ten checks, one request each', () => {
     }
     expect(by(remote('/api/skills'))).toBe('device');
     expect(by(remote('/api/slot/config'))).toBe('device');
+    // The trash is a device's to read; what is in it goes back from there too.
+    expect(by(remote('/api/trash'))).toBe('device');
+    expect(by(remote('/api/items/7/restore', {}, 'POST'))).toBe('device');
     expect(by(local('/api/backup'))).toBe('local');
   });
 
@@ -694,8 +743,47 @@ describe('the ten checks, one request each', () => {
 });
 
 describe('the Mac-only list', () => {
-  test('every Mac-only setting is one the helper never changes either', () => {
+  test('every setting is Mac-only or says why a device may change it, never both', () => {
+    const answers = SETTINGS.map(({ key }) => [
+      key,
+      [MAC_ONLY_SETTINGS.has(key), DEVICE_MAY_SETTINGS.has(key)].filter(Boolean).length,
+    ]);
+    expect(answers.filter(([, n]) => n !== 1)).toEqual([]);
+    expect(MAC_ONLY_SETTINGS.size + DEVICE_MAY_SETTINGS.size).toBe(SETTINGS.length);
+    for (const [key, why] of DEVICE_MAY_SETTINGS) {
+      expect(`${key} ${why.length > 20}`).toBe(`${key} true`);
+    }
+  });
+
+  test('what loosens a check or lifts a budget is the Mac’s; what a phone sets every day is not', () => {
+    for (const key of [
+      'mailboxes',
+      'sessionSelfControl',
+      'askSpendUsd',
+      'askSpendDayUsd',
+      'masterActs',
+      'composioCallsPerDay',
+    ] as const) {
+      expect(`${key} ${MAC_ONLY_SETTINGS.has(key)}`).toBe(`${key} true`);
+    }
+    // Every budget, by its unit; the floor of the heavy-use notice spends nothing.
+    const budgets = SETTINGS.filter((s) => s.type === 'number' && s.unit === 'USD' && s.helper);
+    expect(budgets.length).toBeGreaterThan(7);
+    expect(budgets.filter((s) => !MAC_ONLY_SETTINGS.has(s.key)).map((s) => s.key)).toEqual([]);
+    for (const { key, group } of SETTINGS) {
+      if (['mode', 'appearance', 'terminal', 'layout', 'board', 'retention'].includes(group)) {
+        expect(`${key} ${DEVICE_MAY_SETTINGS.has(key)}`).toBe(`${key} true`);
+      }
+    }
+    for (const key of ['voiceInput', 'inboxMuted', 'schedulerRuns', 'wakePerDay'] as const) {
+      expect(`${key} ${DEVICE_MAY_SETTINGS.has(key)}`).toBe(`${key} true`);
+    }
+  });
+
+  test('every Mac-only setting is one the helper never changes either, but one', () => {
     for (const key of MAC_ONLY_SETTINGS) {
+      // The helper turns it off or on for the owner at the Mac; a device's words it refuses.
+      if (key === 'sessionSelfControl') continue;
       expect(`${key} ${SETTINGS.find((s) => s.key === key)?.helper}`).toBe(`${key} never`);
     }
   });
@@ -751,6 +839,24 @@ describe('the Mac-only list', () => {
       expect(routeAnswer('POST', `/api/hosted-sessions/:id/sdk/${what}`)).toBe('device');
       expect(macOnlyRoute('POST', `/api/hosted-sessions/h1/sdk/${what}`)).toBe(false);
     }
+    // Branch starts a session, as New session does: a device may, never looser than the defaults.
+    expect(routeAnswer('POST', '/api/hosted-sessions/:id/branch')).toBe('device');
+    expect(macOnlyRoute('POST', '/api/hosted-sessions/h1/branch')).toBe(false);
+    // Ask is a prompt's kin: a device that may send a session one may ask it, read the answers and
+    // stop it. What one may cost is the owner's setting.
+    for (const [method, what] of [
+      ['POST', 'ask'],
+      ['POST', 'ask/stop'],
+      ['GET', 'asks'],
+    ] as const) {
+      expect(routeAnswer(method, `/api/hosted-sessions/:id/${what}`)).toBe('device');
+      expect(macOnlyRoute(method, `/api/hosted-sessions/h1/${what}`)).toBe(false);
+    }
+    // Rewind to here and Restore files type into a session a device may prompt.
+    for (const what of ['rewind', 'restore-files']) {
+      expect(routeAnswer('POST', `/api/hosted-sessions/:id/${what}`)).toBe('device');
+      expect(macOnlyRoute('POST', `/api/hosted-sessions/h1/${what}`)).toBe(false);
+    }
     // Saved prompts are the owner's own texts: a device lists, uses, saves, changes and deletes them.
     const saved = '/api/hosted-sessions/chat/saved-prompts';
     expect(routeAnswer('GET', saved)).toBe('device');
@@ -759,6 +865,16 @@ describe('the Mac-only list', () => {
     expect(routeAnswer('DELETE', `${saved}/:id`)).toBe('device');
     expect(routeAnswer('POST', `${saved}/:id/used`)).toBe('device');
     expect(macOnlyRoute('DELETE', `${saved}/sp-1`)).toBe(false);
+    // What follows the owner: a device marks sessions read, and reads and saves a draft, as it may
+    // send a prompt to that session.
+    expect(routeAnswer('POST', '/api/hosted-sessions/read-marks')).toBe('device');
+    expect(macOnlyRoute('POST', '/api/hosted-sessions/read-marks')).toBe(false);
+    for (const method of ['GET', 'PUT']) {
+      expect(routeAnswer(method, '/api/hosted-sessions/:id/chat/kept-draft')).toBe('device');
+      expect(macOnlyRoute(method, '/api/hosted-sessions/h1/chat/kept-draft')).toBe(false);
+      // The Master page's draft, on the same route.
+      expect(macOnlyRoute(method, '/api/hosted-sessions/master/chat/kept-draft')).toBe(false);
+    }
     expect(routeAnswer('GET', '/api/nothing-like-it')).toBeNull();
     for (const [, path] of [...MAC_ONLY, ...DEVICE_MAY]) {
       expect(path === '*' || path.startsWith('/')).toBe(true);
@@ -779,6 +895,7 @@ describe('the server with remote access on (test only)', () => {
   let base = '';
   let token = '';
   let terminal = '';
+  let tracedAccounts = 0;
 
   beforeAll(() => {
     running = serve({
@@ -786,6 +903,12 @@ describe('the server with remote access on (test only)', () => {
       port: 0,
       remote: { name: TAILNET, login: OWNER },
       gateSkip: SKIP,
+      // The remote proxy's process belongs to another account (on a Mac, to the system), as every
+      // device's connection then does: it changes nothing for a device, paired or not.
+      findAccount: async () => {
+        tracedAccounts++;
+        return 'other';
+      },
       helper: {
         sdk: async () => {
           throw new Error('no helper runs in this test');
@@ -864,10 +987,50 @@ describe('the server with remote access on (test only)', () => {
     return [...seen.values()];
   };
 
+  /** Every route that answers one method: no `app.use`, and `app.all` has its own test. */
+  const own = () => running.routes.filter((r) => r.method !== 'ALL');
+  const named = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
+
+  test('app.all answers "not found" and nothing else', () => {
+    const all = running.routes.filter((r) => r.method === 'ALL' && !r.before).map((r) => r.path);
+    const undecided = all.filter((path) => !EVERY_METHOD.includes(path));
+    expect(undecided.map((path) => `${path}: ${DECIDE_ALL}`)).toEqual([]);
+    expect(EVERY_METHOD.filter((path) => !all.includes(path))).toEqual([]);
+  });
+
+  test('every read is named as one a session may make, or one it may not', () => {
+    const reads = [
+      ...new Set(
+        own()
+          .filter((r) => isRead(r.method))
+          .map((r) => r.path),
+      ),
+    ];
+    const undecided = reads.filter(
+      (path) => !SESSION_READS.includes(path) && !SESSION_NEVER_READS.includes(path),
+    );
+    expect(undecided.map((path) => `GET ${path}: ${DECIDE_READ}`)).toEqual([]);
+    // The table says the same, and each name is a route's, once.
+    const lists = [...SESSION_READS, ...SESSION_NEVER_READS];
+    expect(lists.filter((path) => !reads.includes(path))).toEqual([]);
+    expect(lists.filter((path, i) => lists.indexOf(path) !== i)).toEqual([]);
+    expect(SESSION_READS.filter((path) => sessionRefusal('GET', path) !== null)).toEqual([]);
+    expect(SESSION_NEVER_READS.filter((path) => sessionRefusal('GET', path) === null)).toEqual([]);
+  });
+
+  test('every write a device reaches through a wide area is named', () => {
+    const writes = own()
+      .filter((r) => !isRead(r.method) && routeAnswer(r.method, r.path) === 'device')
+      // A rule of its own names the method and the path: that is a decision already.
+      .filter((r) => !DEVICE_MAY.some(([how, path]) => how === r.method && path === r.path))
+      .map(named);
+    const undecided = writes.filter((route) => !DEVICE_WRITES.includes(route));
+    expect(undecided.map((route) => `${route}: ${DECIDE_DEVICE}`)).toEqual([]);
+    expect(DEVICE_WRITES.filter((route) => !writes.includes(route))).toEqual([]);
+  });
+
   test('every route is answered for: Mac-only, or an area a device may use', () => {
-    const gaps = running.routes
-      // app.use and app.all register under ALL: middleware and the 404s, no route of their own.
-      .filter((r) => r.method !== 'ALL')
+    const gaps = own()
       .filter((r) => routeAnswer(r.method, r.path) === null)
       .map((r) => `${r.method} ${r.path}`);
     expect(gaps).toEqual([]);
@@ -879,6 +1042,31 @@ describe('the server with remote access on (test only)', () => {
         ),
     );
     expect(stale).toEqual([]);
+  });
+
+  test('every route that is no read is answered for: the owner’s, a session’s, or one with its own proof', () => {
+    // A new route needs a row in src/server/owner-table.ts: `owner` when in doubt.
+    const routes = own();
+    const gaps = routes
+      .filter((r) => !isRead(r.method) && sessionAnswer(r.method, r.path) === null)
+      .map((r) => `${r.method} ${r.path}`);
+    expect(gaps).toEqual([]);
+    // One answer each: no two rows name the same route.
+    const twice = routes
+      .filter(
+        (r) =>
+          SESSION_TABLE.filter(({ rule }) => rule[1] === r.path && covers(rule, r.method, r.path))
+            .length > 1,
+      )
+      .map((r) => `${r.method} ${r.path}`);
+    expect(twice).toEqual([]);
+    // Each row names a route that exists, and one a session may use names it alone.
+    const stale = SESSION_TABLE.filter(
+      ({ rule }) => !routes.some((r) => covers(rule, r.method, r.path)),
+    );
+    expect(stale).toEqual([]);
+    const wide = SESSION_TABLE.filter(({ who, rule }) => who !== 'owner' && rule[1].endsWith('*'));
+    expect(wide).toEqual([]);
   });
 
   test('every route meets the gate: without a paired device, only the shell and pairing answer', async () => {
@@ -906,6 +1094,8 @@ describe('the server with remote access on (test only)', () => {
       const text = await peek(res);
       const refused = res.status === 403 && text.endsWith(JSON.stringify({ error: ONLY_ON_MAC }));
       if (macOnlyRoute(method, path) !== refused) wrong.push(`${method} ${path} ${res.status}`);
+      // A device is no caller from outside: it needs no board token.
+      if (text.includes(OUTSIDE_READS)) wrong.push(`${method} ${path} as from outside`);
       for (const [name, value] of Object.entries(secrets)) {
         // The terminal token's own route hands it to a paired device's page, by design.
         if (name === 'terminal' && path === '/api/hosted-sessions/token' && !refused) continue;
@@ -914,6 +1104,8 @@ describe('the server with remote access on (test only)', () => {
     }
     expect(wrong).toEqual([]);
     expect(leaked).toEqual([]);
+    // Whose process carries it is not even asked (src/server/account.ts).
+    expect(tracedAccounts).toBe(0);
   }, 60_000);
 
   test("a device's stored file answers a Range request in part, through the held body", async () => {
@@ -948,7 +1140,10 @@ describe('the server with remote access on (test only)', () => {
     expect(stream.headers.get('content-type')).toStartWith('text/event-stream');
     const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
     const piece = await reader.read();
-    expect(new TextDecoder().decode(piece.value)).toContain(': connected');
+    const opening = new TextDecoder().decode(piece.value);
+    expect(opening).toContain(': connected');
+    // The heartbeat a device's page watches for reaches it at once and as it is.
+    expect(opening).toContain('event: beat\ndata: ');
     await reader.cancel();
   });
 
@@ -1003,6 +1198,11 @@ describe('the server with remote access on (test only)', () => {
     const refused = await patch({ autoAccept: 'everything', theme: 'dark' });
     expect(refused.status).toBe(403);
     expect(((await refused.json()) as { error: string }).error).toContain('autoAccept');
+    const loose = await patch({ mailboxes: true, askSpendUsd: 50 });
+    expect(loose.status).toBe(403);
+    expect(((await loose.json()) as { error: string }).error).toBe(
+      'mailboxes, askSpendUsd change only on this machine',
+    );
     expect((await patch({ theme: 'dark' })).status).toBe(200);
     const db = open();
     const rows = db.sqlite
@@ -1013,6 +1213,12 @@ describe('the server with remote access on (test only)', () => {
     db.sqlite.close();
     expect(rows).toContainEqual({ method: 'PATCH', path: '/api/settings', status: 403 });
     expect(rows).toContainEqual({ method: 'PATCH', path: '/api/settings', status: 200 });
+  });
+
+  test('the user guide: a device reads its pages and searches it', async () => {
+    for (const path of ['', '/search?q=pair', '/page?id=remote/pair-a-device']) {
+      expect((await device('GET', `/api/guide${path}`)).status).toBe(200);
+    }
   });
 
   test('Keep this Mac awake: a device reads what it does, never changes its settings', async () => {
@@ -1068,6 +1274,87 @@ describe('the server with remote access on (test only)', () => {
     const mine = await fetch(`${base}/api/sessions`);
     expect(mine.status).toBe(200);
   });
+});
+
+/** The real server, every request of which comes from below a Claude Code session. */
+describe('the server asked by a Claude Code session', () => {
+  let running: Running;
+  let base = '';
+
+  beforeAll(() => {
+    running = serve({
+      host: '127.0.0.1',
+      port: 0,
+      findAccount: async () => 'this',
+      findSession: async () => ({
+        sessionId: 'c0ffee00-0000-4000-8000-000000000002',
+        cwd: null,
+        pid: 300,
+      }),
+      helper: {
+        sdk: async () => {
+          throw new Error('no helper runs in this test');
+        },
+        claude: async () => ({ ok: false, why: 'no claude in this test' }),
+      },
+      master: {
+        sdk: async () => {
+          throw new Error('no master runs in this test');
+        },
+        claude: async () => ({ ok: false, why: 'no claude in this test' }),
+      },
+    });
+    base = `http://127.0.0.1:${running.server.port}`;
+  });
+
+  afterAll(async () => {
+    await running?.stop();
+  });
+
+  test('each route that is no read refuses it in the table’s words, but those left to it', async () => {
+    const headers = {
+      'Content-Type': 'application/json',
+      'Sec-Fetch-Site': 'same-origin',
+      'X-Vitrine-Token': terminalToken(),
+    };
+    const wrong: string[] = [];
+    for (const { method, path } of running.routes) {
+      if (method === 'ALL' || isRead(method)) continue;
+      const row = sessionAnswer(method, path);
+      const asked = path.replace(/:\w+(\{[^}]*\})?\??/g, 'x').replace(/\*/g, 'x');
+      const res = await fetch(`${base}${asked}`, { method, headers, body: '{' });
+      const text = await res.text();
+      const right =
+        row?.who === 'owner'
+          ? res.status === 403 && text === JSON.stringify({ error: toPage(row.why) })
+          : !text.includes('A Claude Code session asked for this. Only the owner');
+      if (!right) wrong.push(`${method} ${path} ${res.status} ${text.slice(0, 80)}`);
+    }
+    expect(wrong).toEqual([]);
+    // A write no route answers is refused before `app.all` says "not found".
+    for (const path of ['/api/no-such/route', '/no-such/route', '/api/hosted-sessions/x/no/such']) {
+      const res = await fetch(`${base}${path}`, { method: 'POST', headers, body: '{' });
+      expect([path, res.status]).toEqual([path, 403]);
+      await res.body?.cancel();
+    }
+    // Each read it may not make is refused in the table's words; a WebSocket's upgrade is below.
+    for (const path of SESSION_NEVER_READS.filter((p) => !p.endsWith('/terminal'))) {
+      const res = await fetch(`${base}${path.replace(/:\w+/g, 'x')}`, { headers });
+      expect([path, res.status, await res.json()]).toEqual([
+        path,
+        403,
+        { error: toPage(sessionRefusal('GET', path) ?? '') },
+      ]);
+    }
+    // It reads the board, and not the owner's conversations.
+    expect((await fetch(`${base}/api/sessions`)).status).toBe(200);
+    const chat = await fetch(`${base}/api/master`, { headers });
+    expect(await chat.json()).toEqual({ error: toPage(NO_SESSION_READS) });
+    // A terminal is no route of an app: its upgrade asks for itself, before it looks for the session.
+    const terminal = await fetch(`${base}/api/hosted-sessions/x/terminal?wake=1`, { headers });
+    expect(terminal.status).toBe(403);
+    expect(await terminal.json()).toEqual({ error: toPage(NO_SESSION_TERMINALS) });
+  }, 30_000);
 });
 
 describe('the server', () => {
@@ -1177,7 +1464,9 @@ describe('the server', () => {
     const cors: string[] = [];
     for (const { method, path } of inventory()) {
       const res = await send(method, path, { Host: own });
-      if (await fromGate(res)) stopped.push(`${method} ${path} ${res.status}`);
+      // Nor does this machine need the board token.
+      const asOutside = res.status === 403 && (await res.clone().text()).includes(OUTSIDE_READS);
+      if (asOutside || (await fromGate(res))) stopped.push(`${method} ${path} ${res.status}`);
       for (const header of res.headers.keys()) {
         if (header.startsWith('access-control-')) cors.push(`${method} ${path} ${header}`);
       }
@@ -1302,9 +1591,38 @@ describe('the server', () => {
       await local.body?.cancel();
       const away = await send(method, path, proxied);
       expect(`${path} ${away.status}`).toBe(`${path} 403`);
-      expect(((await away.json()) as { error: string }).error).toContain('only from this machine');
+      expect(((await away.json()) as { error: string }).error).toContain(
+        method === 'GET' ? 'only from this machine' : OUTSIDE_READS,
+      );
     }
   });
+
+  test('from outside, every route that is no read needs the board token', async () => {
+    // The bridge's own token too: without it the gate refuses its writes before anybody is asked.
+    const proxied = {
+      Host: own,
+      'X-Forwarded-For': '203.0.113.9',
+      'X-Vitrine-Token': terminalToken(),
+    };
+    const words = JSON.stringify({ error: OUTSIDE_READS });
+    const wrong: string[] = [];
+    for (const { method, path } of inventory()) {
+      if (isRead(method)) continue;
+      const answers = [
+        await send(method, path, proxied),
+        await send(method, path, { ...proxied, 'X-Vitrine-Board-Token': `${BOARD}x` }),
+        await send(method, path, { ...proxied, 'X-Vitrine-Board-Token': BOARD }),
+      ];
+      const said = await Promise.all(
+        answers.map(async (res) => res.status === 403 && (await res.text()) === words),
+      );
+      if (said.join() !== 'true,true,false') wrong.push(`${method} ${path} ${said}`);
+    }
+    expect(wrong).toEqual([]);
+    const read = await send('GET', '/api/sessions', proxied);
+    expect(read.status).toBe(200);
+    await read.body?.cancel();
+  }, 60_000);
 
   test('the vitrine command reaches the server; doctor names the extra host names', async () => {
     const cli = makeCli('vitrine-gate-cli-', 'gate-cli');

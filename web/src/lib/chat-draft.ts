@@ -1,41 +1,35 @@
-// What is written in a chat's prompt box and not sent yet, kept per hosted session in this browser
-// (docs/chat.md, "The draft"): its text, where the caret was, and the files attached and kept by
-// the server. The box reads it when it is drawn (back from the terminal, another session, a
-// reload) and writes it on every change; an empty box (sent or cleared) leaves nothing. Only the
-// chat's own box: the terminal's input is never read or written for it. The Master page's box
-// keeps its draft here too (lib/prompt-box.ts, MASTER_DRAFT), with the sessions picked with @.
-// A session's prepared prompts (docs/chat.md, "Prepared and saved prompts"; lib/prepared-prompts.ts)
-// are kept with its draft, so they share its lifetime and limits.
+// What is written in a chat's prompt box and not sent yet, as this browser keeps it (docs/chat.md,
+// "The draft"): its text, where the caret was, and the files attached and kept by the server. A
+// session's draft is the server's, the same on every device (lib/draft-sync.ts); this is the copy the
+// box is drawn from at once (back from the terminal, another session, a reload) and that holds while
+// the server is away, written on every change. An empty box (sent or cleared) leaves nothing once the
+// server has it. Only the chat's own box: the terminal's input is never read or written for it. The
+// Master page's box is kept the same way (lib/prompt-box.ts, MASTER_DRAFT), with the sessions
+// picked with @. A session's prepared prompts (docs/chat.md, "Prepared and saved prompts";
+// lib/prepared-prompts.ts) are kept with its draft, so they share its lifetime and limits.
 // Plain data.
+import { DRAFT_DAYS, parseFiles, parsePrepared } from '@shared/kept-draft';
+import type { KeptDraftFile, KeptPreparedPrompt } from '@shared/types';
+
+export { DRAFT_DAYS, PREPARED_CHARS, PREPARED_MAX, parsePrepared } from '@shared/kept-draft';
 
 /** Where this browser keeps them (localStorage). */
 export const DRAFTS_KEY = 'vitrine.chat.drafts';
 
-/** A draft not touched for this long is dropped (the server's attachments are not kept longer). */
-export const DRAFT_DAYS = 30;
 const DAY_MS = 86_400_000;
 
 /** A file attached and kept by the server (src/shared/types.ts ChatAttachment), not sent yet. */
-export interface DraftFile {
-  path: string;
-  name: string;
-  original: string;
-  bytes: number;
-}
-
-/** At most this many prepared prompts a session. */
-export const PREPARED_MAX = 20;
-/** A prepared prompt's text is at most this long (the prompt route's own limit). */
-export const PREPARED_CHARS = 20_000;
+export type DraftFile = KeptDraftFile;
 
 /** A prompt written and set aside in the box, to send later (lib/prepared-prompts.ts). */
-export interface PreparedPrompt {
-  id: string;
-  text: string;
-  /** Files attached when it was set aside, still kept by the server. */
-  files: DraftFile[];
-  /** When it was set aside (ms). */
-  at: number;
+export type PreparedPrompt = KeptPreparedPrompt;
+
+/** How a browser's copy stands to the server's draft. */
+export interface DraftLevel {
+  /** The server's version (KeptDraft.textAt, 0 for none) the text comes from; absent: never level. */
+  from?: number;
+  /** What the server does not have yet; an emptied box too, until the server has emptied its own. */
+  unsent?: boolean;
 }
 
 export interface ChatDraft {
@@ -47,48 +41,23 @@ export interface ChatDraft {
   picks?: string[];
   /** The prepared prompts, in their order; absent when there are none. */
   prepared?: PreparedPrompt[];
+  /** The server's version it comes from, and whether it holds more (DraftLevel). */
+  from?: number;
+  unsent?: true;
   /** When it last changed (ms). */
   at: number;
 }
 
+/** A copy's level, as it is stored. */
+const levelOf = (from: unknown, unsent: unknown): Pick<ChatDraft, 'from' | 'unsent'> => ({
+  ...(typeof from === 'number' ? { from } : {}),
+  ...(unsent === true ? { unsent } : {}),
+});
+
+/** An emptied box the server still holds something for: kept until it knows, never drawn. */
+const emptied = (level: DraftLevel) => level.unsent === true && (level.from ?? 0) > 0;
+
 export type ChatDrafts = Record<string, ChatDraft>;
-
-const isFile = (value: unknown): value is DraftFile => {
-  if (!value || typeof value !== 'object') return false;
-  const v = value as Record<string, unknown>;
-  return (
-    typeof v.path === 'string' &&
-    v.path !== '' &&
-    typeof v.name === 'string' &&
-    v.name !== '' &&
-    typeof v.original === 'string' &&
-    typeof v.bytes === 'number'
-  );
-};
-
-/** A stored list of prepared prompts read back: malformed ones left out, the limits kept. */
-export function parsePrepared(value: unknown): PreparedPrompt[] {
-  if (!Array.isArray(value)) return [];
-  const out: PreparedPrompt[] = [];
-  const seen = new Set<string>();
-  for (const item of value) {
-    if (!item || typeof item !== 'object') continue;
-    const v = item as Record<string, unknown>;
-    if (typeof v.id !== 'string' || v.id === '' || seen.has(v.id)) continue;
-    if (typeof v.text !== 'string' || v.text.length > PREPARED_CHARS) continue;
-    const files = Array.isArray(v.files) ? v.files.filter(isFile) : [];
-    if (v.text.trim() === '' && files.length === 0) continue;
-    seen.add(v.id);
-    out.push({
-      id: v.id,
-      text: v.text,
-      files: files.map(({ path, name, original, bytes }) => ({ path, name, original, bytes })),
-      at: typeof v.at === 'number' ? v.at : 0,
-    });
-    if (out.length === PREPARED_MAX) break;
-  }
-  return out;
-}
 
 const clamp = (caret: number, text: string) =>
   Number.isInteger(caret) ? Math.max(0, Math.min(caret, text.length)) : text.length;
@@ -108,13 +77,15 @@ export function parseDrafts(raw: string | null, now: number): ChatDrafts {
     if (!value || typeof value !== 'object') continue;
     const v = value as Record<string, unknown>;
     const text = typeof v.text === 'string' ? v.text : '';
-    const files = Array.isArray(v.files) ? v.files.filter(isFile) : [];
+    const files = parseFiles(v.files);
+    const level = levelOf(v.from, v.unsent);
     const picks = Array.isArray(v.picks)
       ? v.picks.filter((p): p is string => typeof p === 'string' && p !== '')
       : [];
     const prepared = parsePrepared(v.prepared);
     const at = typeof v.at === 'number' ? v.at : 0;
-    if (text === '' && files.length === 0 && picks.length === 0 && prepared.length === 0) continue;
+    const empty = text === '' && files.length === 0 && picks.length === 0 && prepared.length === 0;
+    if (empty && !emptied(level)) continue;
     if (at < now - DRAFT_DAYS * DAY_MS) continue;
     out[id] = {
       text,
@@ -122,6 +93,7 @@ export function parseDrafts(raw: string | null, now: number): ChatDrafts {
       files,
       ...(picks.length > 0 ? { picks } : {}),
       ...(prepared.length > 0 ? { prepared } : {}),
+      ...level,
       at,
     };
   }
@@ -133,7 +105,7 @@ export function parseDrafts(raw: string | null, now: number): ChatDrafts {
  * prompt) removed, and only the `max` most recently changed kept. With `known` (the ids of the
  * prepared prompts the writing page has had), a stored prepared prompt it never had was set aside
  * in another tab on the same session and is kept after the page's own: two tabs never drop each
- * other's.
+ * other's. `level`: how it stands to the server's draft (absent for a box the server keeps none for).
  */
 export function keepDraft(
   all: ChatDrafts,
@@ -145,6 +117,7 @@ export function keepDraft(
     picks?: readonly string[];
     prepared?: readonly PreparedPrompt[];
     known?: ReadonlySet<string>;
+    level?: DraftLevel;
   },
   now: number,
   max = 50,
@@ -154,8 +127,9 @@ export function keepDraft(
   const known = draft.known;
   const others = known ? (was?.prepared ?? []).filter((p) => !known.has(p.id)) : [];
   const prepared = parsePrepared([...(draft.prepared ?? []), ...others]);
-  if (draft.text === '' && draft.files.length === 0 && picks.length === 0 && prepared.length === 0)
-    return rest;
+  const empty =
+    draft.text === '' && draft.files.length === 0 && picks.length === 0 && prepared.length === 0;
+  if (empty && !emptied(draft.level ?? {})) return rest;
   const next: ChatDrafts = {
     ...rest,
     [id]: {
@@ -169,10 +143,30 @@ export function keepDraft(
       })),
       ...(picks.length > 0 ? { picks: [...picks] } : {}),
       ...(prepared.length > 0 ? { prepared } : {}),
+      ...levelOf(draft.level?.from, draft.level?.unsent),
       at: now,
     },
   };
   const ids = Object.keys(next).sort((a, b) => (next[b]?.at ?? 0) - (next[a]?.at ?? 0));
   for (const old of ids.slice(max)) delete next[old];
   return next;
+}
+
+/**
+ * The drafts with one copy's level changed, once the server answered: only while the copy still
+ * holds the text that went. An emptied box the server emptied too leaves nothing.
+ */
+export function levelDraft(
+  all: ChatDrafts,
+  id: string,
+  text: string,
+  level: DraftLevel,
+): ChatDrafts {
+  const { [id]: was, ...rest } = all;
+  if (!was || was.text !== text) return all;
+  const { from: _from, unsent: _unsent, ...draft } = was;
+  const empty =
+    was.text === '' && was.files.length === 0 && !was.picks?.length && !was.prepared?.length;
+  if (empty && !emptied(level)) return rest;
+  return { ...rest, [id]: { ...draft, ...levelOf(level.from, level.unsent) } };
 }

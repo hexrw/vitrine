@@ -1,33 +1,37 @@
 // What a switch of a setting changes outside the store, at once. The vault (docs/vault.md) and the
-// mailboxes (docs/mail.md): each one's allow rule in Claude Code's settings.json (ruleEdit, only
+// mailboxes (docs/mail.md): each one's allow rules in Claude Code's settings.json (ruleEdit, only
 // where Vitrine's hooks are). The Vitrine block of the global instructions (refreshBlock, only
 // where the block is) holds the parts marked for the vault, the mailboxes, the heavy slot,
 // improvements, the question tool and Composio's apps only while each is on, as install.sh writes
-// it, so a switch
-// of any of them writes the block again. Run by the settings'
+// it, so a switch of any of them writes the block again. The `instructions` setting is the block's
+// form: a change of it writes the block in that form, there before or not, or takes it out
+// (writeForm). Run by the settings'
 // routes (src/server/settings-routes.ts) and `vitrine settings set|reset`; the heavy slot's switch
 // (`vitrine slot on|off`, the slot's config route) runs followSlot.
 import { join } from 'node:path';
 import { claudeDir, rootDir } from '../core/paths.ts';
 import { readConfig } from '../core/slot-config.ts';
 import type { AppSettings } from '../shared/types.ts';
-import { type BlockFlags, refreshBlock } from './instructions.ts';
-import { COMPOSIO_RULE, editSettingsFile, MAIL_RULE, ruleEdit, VAULT_RULE } from './settings.ts';
+import { type BlockFlags, type BlockForm, refreshBlock, writeForm } from './instructions.ts';
+import { COMPOSIO_RULE, editSettingsFile, MAIL_RULE, ruleEdit, VAULT_RULES } from './settings.ts';
 
 export interface FollowPlaces {
   /** Claude Code's folder: settings.json and CLAUDE.md (tests: a temporary one). */
   claude?: string;
-  /** The checkout whose instructions.md the block is written from. */
+  /** The checkout whose instructions.md or instructions-short.md the block is written from. */
   root?: string;
   /** Whether the heavy slot is on; read from its config when not given. */
   slot?: boolean;
 }
 
-/** The settings the block's marked parts follow. */
+/** The settings the block follows: its form, and its marked parts' features. */
 export type BlockSettings = Pick<
   AppSettings,
-  'vault' | 'mailboxes' | 'improvements' | 'questionTool' | 'composio'
+  'instructions' | 'vault' | 'mailboxes' | 'improvements' | 'questionTool' | 'composio'
 >;
+
+/** The block's form from the settings: full when unset. */
+export const blockForm = (settings: BlockSettings): BlockForm => settings.instructions ?? 'full';
 
 /** The block's features from the settings (each at its default when unset) and the slot's switch. */
 export const blockFlags = (settings: BlockSettings, slot: boolean): BlockFlags => ({
@@ -43,12 +47,33 @@ export const blockFlags = (settings: BlockSettings, slot: boolean): BlockFlags =
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Writes the block again with `flags`; its line, or none when the block is not there or the same. */
-function rewriteBlock(flags: BlockFlags, claude: string, root: string, what: string): string[] {
+function rewriteBlock(
+  form: BlockForm,
+  flags: BlockFlags,
+  claude: string,
+  root: string,
+  what: string,
+): string[] {
   const memory = join(claude, 'CLAUDE.md');
   try {
-    return refreshBlock(memory, join(root, 'instructions.md'), flags)
+    return refreshBlock(memory, root, form, flags)
       ? [`the Vitrine block in ${memory} ${what}`]
       : [];
+  } catch (error) {
+    return [`${memory} left as it is: ${message(error)}`];
+  }
+}
+
+/** Writes the block in the form just chosen, or takes it out; its line, or none when it was so. */
+function changeForm(form: BlockForm, flags: BlockFlags, claude: string, root: string): string[] {
+  const memory = join(claude, 'CLAUDE.md');
+  try {
+    if (writeForm(memory, root, form, flags) === null) return [];
+    return [
+      form === 'off'
+        ? `the Vitrine block taken out of ${memory}`
+        : `the Vitrine block in ${memory} written in its ${form} form`,
+    ];
   } catch (error) {
     return [`${memory} left as it is: ${message(error)}`];
   }
@@ -68,18 +93,19 @@ export function followSettings(
   const lines: string[] = [];
   // Each allow rule follows its own setting: the vault's `vault`, the mailboxes' `mailboxes`, the
   // relayed reading tools' `composio`.
-  const rules: [string, boolean | undefined, boolean | undefined][] = [
-    [VAULT_RULE, before.vault, after.vault],
-    [MAIL_RULE, before.mailboxes, after.mailboxes],
-    [COMPOSIO_RULE, before.composio, after.composio],
+  const switches: [readonly string[], boolean | undefined, boolean | undefined][] = [
+    [VAULT_RULES, before.vault, after.vault],
+    [[MAIL_RULE], before.mailboxes, after.mailboxes],
+    [[COMPOSIO_RULE], before.composio, after.composio],
   ];
-  for (const [rule, from, to] of rules) {
+  for (const [rules, from, to] of switches) {
     const on = to === true;
     if ((from === true) === on) continue;
     const settings = join(claude, 'settings.json');
     try {
-      if (editSettingsFile(settings, ruleEdit(rule, on)).changed) {
-        lines.push(`${on ? 'added' : 'removed'} the allow rule ${rule} in ${settings}`);
+      if (editSettingsFile(settings, ruleEdit(rules, on)).changed) {
+        const named = `the allow rule${rules.length === 1 ? '' : 's'} ${rules.join(', ')}`;
+        lines.push(`${on ? 'added' : 'removed'} ${named} in ${settings}`);
       }
     } catch (error) {
       lines.push(`${settings} left as it is: ${message(error)}`);
@@ -92,9 +118,16 @@ export function followSettings(
     was.questionTool !== now.questionTool ? said(now.questionTool, 'the ask_owner tool') : null,
     was.composio !== now.composio ? said(now.composio, 'the Composio apps') : null,
   ].filter((part): part is string => part !== null);
-  if (changed.length === 0) return lines;
+  const form = blockForm(after);
+  const reformed = form !== blockForm(before);
+  if (!reformed && changed.length === 0) return lines;
   const flags = { ...now, slot: slot ?? readConfig().enabled };
-  return [...lines, ...rewriteBlock(flags, claude, root, changed.join(', '))];
+  return [
+    ...lines,
+    ...(reformed
+      ? changeForm(form, flags, claude, root)
+      : rewriteBlock(form, flags, claude, root, changed.join(', '))),
+  ];
 }
 
 /** The heavy slot switched `on` or off: the block's line about it follows. */
@@ -103,5 +136,11 @@ export function followSlot(
   settings: BlockSettings,
   { claude = claudeDir(), root = rootDir() }: FollowPlaces = {},
 ): string[] {
-  return rewriteBlock(blockFlags(settings, on), claude, root, said(on, 'the heavy slot'));
+  return rewriteBlock(
+    blockForm(settings),
+    blockFlags(settings, on),
+    claude,
+    root,
+    said(on, 'the heavy slot'),
+  );
 }

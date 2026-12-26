@@ -325,26 +325,41 @@ export function MenuEntries<Id extends string>({
   entries,
   run,
   heading,
+  about,
   icons,
 }: {
   entries: readonly MenuEntry<Id>[];
   run: (id: Id, arg?: string) => void;
   /** Said above the entries: "3 chosen". */
   heading?: string;
+  /** What is known of the row, one line each, above the entries (a session's row, by touch). */
+  about?: readonly string[];
   icons?: Partial<Record<Id, LucideIcon>>;
 }) {
   const mac = onMac();
   const kit = useContext(Kit);
   // In a sheet (a phone's menus): the same entries as the sheet's buttons.
   const inSheet = useInSheet();
-  if (inSheet) return <SheetEntries entries={entries} run={run} heading={heading} icons={icons} />;
+  if (inSheet) {
+    return (
+      <SheetEntries entries={entries} run={run} heading={heading} about={about} icons={icons} />
+    );
+  }
   const groups = grouped(entries);
   return (
     <>
       {heading && <kit.Label className="text-muted-foreground text-xs">{heading}</kit.Label>}
+      {about && about.length > 0 && (
+        <kit.Label
+          data-row-about=""
+          className="max-w-80 whitespace-pre-line font-normal text-muted-foreground text-xs"
+        >
+          {about.join('\n')}
+        </kit.Label>
+      )}
       {groups.map((group, i) => (
         <Fragment key={group[0]?.group ?? i}>
-          {(i > 0 || heading) && <kit.Separator />}
+          {(i > 0 || heading || about) && <kit.Separator />}
           <kit.Group>
             {group.map((entry) => (
               <Entry

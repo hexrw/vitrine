@@ -5,13 +5,14 @@
 // their pattern (src/server/route-names.ts); and the periodic tasks' timing (src/core/timed.ts)
 // with and without a sink.
 import { afterEach, describe, expect, test } from 'bun:test';
-import { setTaskSink, timed } from '../src/core/timed.ts';
+import { inParts, part, setPartSink, setTaskSink, timed } from '../src/core/timed.ts';
 import {
   BUSY_EVERY_MS,
   BUSY_FLOOR_MS,
   busiestLines,
   LoadLog,
   loadSummary,
+  partsLines,
 } from '../src/server/load-log.ts';
 import { RouteNames } from '../src/server/route-names.ts';
 
@@ -24,7 +25,10 @@ function logged() {
   return { clock, lines, log };
 }
 
-afterEach(() => setTaskSink(null));
+afterEach(() => {
+  setTaskSink(null);
+  setPartSink(null);
+});
 
 describe('slow requests', () => {
   test('one over a second is a line with its method, path and time; a faster one is not', () => {
@@ -173,13 +177,29 @@ describe('a route by its pattern', () => {
     );
   });
 
-  test('a path no route has is named by the longest star above it, never by itself', () => {
-    expect(names.nameOf('GET', '/files/shop/cart plan.pdf')).toBe('GET /files/*');
-    expect(names.nameOf('GET', '/api/sessions/4f1c/secret-title')).toBe('GET /api/*');
-    expect(names.nameOf('GET', '/api/sessions/')).toBe('GET /api/*');
-    expect(names.nameOf('GET', '/session/4f1c')).toBe('GET /*');
+  test('what a catch-all answers goes by what it is, never by its own path', () => {
+    expect(names.nameOf('GET', '/files/shop/cart plan.pdf')).toBe('GET attachment');
+    expect(names.nameOf('GET', '/api/sessions/4f1c/secret-title')).toBe('GET unmatched /api');
+    expect(names.nameOf('GET', '/api/sessions/')).toBe('GET unmatched /api');
+    for (const file of ['/assets/index-D0s2.js', '/assets/old/x.css', '/icon-192.png'])
+      expect(names.nameOf('GET', file)).toBe('GET static asset');
+    for (const page of ['/', '/s/4f1c', '/s/4f1c.png', '/todo', '/shop-title'])
+      expect(names.nameOf('GET', page)).toBe('GET page');
+    expect(names.nameOf('HEAD', '/')).toBe('HEAD page');
     expect(names.nameOf('BREW', '/api/sessions')).toBe('other /api/sessions');
     expect(new RouteNames([]).nameOf('GET', '/api/sessions/4f1c')).toBe('GET other');
+  });
+
+  test('a star of one area keeps its pattern, the longest first', () => {
+    const areas = new RouteNames([...ROUTES, { path: '/api/vault/*' }]);
+    expect(areas.nameOf('GET', '/api/vault/entries/x')).toBe('GET /api/vault/*');
+  });
+
+  test('one request counts once', () => {
+    const { log } = logged();
+    log.nameRoutes(ROUTES);
+    log.request('GET', '/assets/index-D0s2.js', () => null);
+    expect(log.summary().busiest?.map((b) => [b.name, b.runs])).toEqual([['GET static asset', 1]]);
   });
 });
 
@@ -236,6 +256,22 @@ describe('what each route and task took in all', () => {
     ]);
   });
 
+  test("a part's time adds up apart: it is in its route's already", () => {
+    const { clock, lines, log } = logged();
+    for (let i = 0; i < 12; i++) log.part(`sessions: part ${i}`, 700 + i);
+    log.part('sessions: part 3', 40);
+    log.requestDone('GET', '/api/sessions', 9000);
+    const { busiest, parts } = log.summary();
+    expect(busiest?.map((b) => b.name)).toEqual(['GET other']);
+    expect(parts).toHaveLength(10);
+    expect(parts?.[0]).toEqual({ name: 'sessions: part 3', ms: 743, runs: 2 });
+    expect(parts?.[1]).toEqual({ name: 'sessions: part 11', ms: 711, runs: 1 });
+    // Nor is it in the log's line.
+    clock.now += BUSY_EVERY_MS;
+    log.tellBusiest();
+    expect(lines.at(-1)).toBe('vitrine: busiest in 10 min, 9000 ms in all: GET other 9000 ms (1)');
+  });
+
   test("the doctor's table has a line each, and none from an older server", () => {
     const gate = { since: T0, refused: 0, names: [], others: 0, now: T0 };
     const load = { slowRequests: 0, loopLags: 0, slowTasks: 0, since: T0 };
@@ -256,5 +292,86 @@ describe('what each route and task took in all', () => {
       'GET /api/sessions     12 s in 300 runs, 41.0 ms each',
       'indexer step         45 ms in 1 run, 45.0 ms each',
     ]);
+    expect(partsLines({ ...gate, load })).toEqual([]);
+    const parts = [{ name: 'sessions: checks', ms: 900, runs: 300 }];
+    expect(partsLines({ ...gate, load: { ...load, parts } })).toEqual([
+      'sessions: checks   900 ms in 300 runs, 3.0 ms each',
+    ]);
+  });
+});
+
+describe("the parts of a route's answer", () => {
+  /** What the sink was told: names and times. */
+  const listen = () => {
+    const told: [string, number][] = [];
+    setPartSink((name, ms) => told.push([name, ms]));
+    return told;
+  };
+
+  test('count under the route being answered, and only while one is', () => {
+    const work = () => part('rows', () => 7);
+    expect(inParts('sessions', work)).toBe(7);
+    const told = listen();
+    expect(work()).toBe(7);
+    expect(told).toEqual([]);
+    inParts('sessions', () => {
+      work();
+      // Another answer made inside it has its own; then this one goes on.
+      inParts('calls/now', work);
+      part('encode', () => null);
+    });
+    expect(work()).toBe(7);
+    expect(told.map(([name]) => name)).toEqual([
+      'sessions: rows',
+      'calls/now: rows',
+      'sessions: encode',
+    ]);
+  });
+
+  test('one that fails counts, fails as before and leaves no route behind', () => {
+    const told = listen();
+    const fails = () =>
+      part('rows', () => {
+        throw new Error('no');
+      });
+    expect(() => inParts('sessions', fails)).toThrow('no');
+    part('rows', () => 1);
+    expect(told.map(([name]) => name)).toEqual(['sessions: rows']);
+  });
+
+  test('one that answers later is timed until it does, and failing later still fails', async () => {
+    const told = listen();
+    const list = inParts('hosted-sessions', () =>
+      part('list', async () => {
+        await Bun.sleep(30);
+        return 7;
+      }),
+    );
+    expect(told).toEqual([]);
+    expect(await list).toBe(7);
+    expect(told[0]?.[0]).toBe('hosted-sessions: list');
+    expect(told[0]?.[1]).toBeGreaterThan(20);
+    const lost = inParts('hosted-sessions', () =>
+      part('list', () => Promise.reject(Error('gone'))),
+    );
+    await expect(lost).rejects.toThrow('gone');
+    await Bun.sleep(1);
+    expect(told).toHaveLength(2);
+  });
+
+  test("are no longer together than their route's request", () => {
+    const log = new LoadLog({ write: () => {} });
+    log.nameRoutes([{ path: '/api/sessions' }]);
+    setPartSink((name, ms) => log.part(name, ms));
+    log.request('GET', '/api/sessions', () =>
+      inParts('sessions', () => {
+        part('rows', () => Bun.sleepSync(6));
+        part('encode', () => Bun.sleepSync(3));
+      }),
+    );
+    const { busiest = [], parts = [] } = log.summary();
+    expect(parts.map((p) => p.name)).toEqual(['sessions: rows', 'sessions: encode']);
+    expect(parts[0]?.ms).toBeGreaterThan(5);
+    expect(parts.reduce((sum, p) => sum + p.ms, 0)).toBeLessThanOrEqual(busiest[0]?.ms ?? 0);
   });
 });

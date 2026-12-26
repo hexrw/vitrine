@@ -29,10 +29,11 @@ import {
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { parse } from 'jsonc-parser';
-import { readState } from '../hooks/state.ts';
+import { stateFile } from '../hooks/state.ts';
 import type { CompactHost } from './compact-store.ts';
 import type { Db } from './db.ts';
 import { getHosted, type HostedRow, lifecycleOf, TERMINAL_ENV } from './hosted.ts';
+import { KeptFiles } from './kept-file.ts';
 import { claudeDir } from './paths.ts';
 import { locate } from './projects.ts';
 import { contextWindow, replyMeta, stateLineKind } from './session-state.ts';
@@ -226,11 +227,25 @@ export function sessionWindow(
 
 const FROM: readonly CompactPoint['from'][] = ['env', 'settings', 'default', 'off'];
 
+/** The file hookPoint reads for a session. */
+export const hookPointFile = (sessionId: string): string | null =>
+  stateFile(sessionId, 'compact.json');
+
+/** What each session's hooks saved, as parsed; null when there is none or it cannot be read. */
+const saidByHooks = new KeptFiles<Json | null>((path) => {
+  try {
+    return obj(JSON.parse(readFileSync(path, 'utf8')));
+  } catch {
+    return null;
+  }
+});
+
 /** The point the session's hooks found last, when it is for this model. */
 function hookPoint(sessionId: string, model: string | null): CompactPoint | null {
   if (!model) return null;
   try {
-    const saved = obj(JSON.parse(readState(sessionId, 'compact.json') ?? 'null'));
+    const path = hookPointFile(sessionId);
+    const saved = path ? saidByHooks.get(path) : null;
     const size = saved?.window;
     const autoAt = saved?.autoAt;
     if (saved?.model !== model || typeof size !== 'number' || !(size > 0)) return null;
@@ -248,6 +263,7 @@ function hookPoint(sessionId: string, model: string | null): CompactPoint | null
 /** Forgets the points kept (tests). */
 export function forgetPoints(): void {
   points.clear();
+  saidByHooks.clear();
 }
 
 // ------------------------------------------------------------ how full the context is

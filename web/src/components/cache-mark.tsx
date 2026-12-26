@@ -9,6 +9,7 @@ import type { CacheStatus } from '@shared/types';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useNow } from '@/hooks/use-now';
 import { type CacheState, cacheShare, cacheShort, cacheState, cacheWords } from '@/lib/cache';
+import { CACHE } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
 
 const R = 5.5;
@@ -29,13 +30,9 @@ const INK: Record<CacheState, string> = {
   expired: 'text-muted-foreground',
 };
 
-function Ring({ state, share }: { state: CacheState; share: number }) {
+function Ring({ state, share, ink }: { state: CacheState; share: number; ink: string }) {
   return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 14 14"
-      className={cn('size-3.5 shrink-0 -rotate-90', RING[state])}
-    >
+    <svg aria-hidden="true" viewBox="0 0 14 14" className={cn('size-3.5 shrink-0 -rotate-90', ink)}>
       {state === 'expired' ? (
         <circle
           cx="7"
@@ -78,19 +75,22 @@ function Ring({ state, share }: { state: CacheState; share: number }) {
  * The mark. `minutes`: when the minutes left show beside the ring: once it runs out (rows and
  * cards), whenever it is alive (the terminal's bar). `words`: the sentence beside it instead (the
  * session page). `focusable`: the sentence in a tooltip that keyboard focus opens too, for a place
- * outside a link.
+ * outside a link. `quiet`: its last minutes in the muted inks, on the row of a session that sleeps
+ * (session-row.ts factTone).
  */
 export function CacheMark({
   cache,
   minutes = 'ending',
   words = false,
   focusable = false,
+  quiet = false,
   className,
 }: {
   cache: CacheStatus | null | undefined;
   minutes?: 'ending' | 'alive';
   words?: boolean;
   focusable?: boolean;
+  quiet?: boolean;
   className?: string;
 }) {
   const now = useNow();
@@ -101,7 +101,9 @@ export function CacheMark({
     !words && state !== 'expired' && (minutes === 'alive' || state !== 'alive')
       ? cacheShort(cache, now)
       : null;
-  const ring = <Ring state={state} share={cacheShare(cache, now)} />;
+  // Quiet takes the warning colours away and nothing else: a live cache keeps its own.
+  const inked: CacheState = quiet && state !== 'alive' ? 'expired' : state;
+  const ring = <Ring state={state} share={cacheShare(cache, now)} ink={RING[inked]} />;
   // The sentence wraps where the line ends, the ring beside its first line.
   if (words) {
     return (
@@ -120,7 +122,7 @@ export function CacheMark({
   const look = cn(
     'inline-flex min-h-lh shrink-0 items-center gap-1 rounded-full font-medium text-(length:--text-xs) tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
     focusable && 'leading-none',
-    INK[state],
+    INK[inked],
     className,
   );
   const left = short && <span aria-hidden="true">{short}</span>;
@@ -140,12 +142,15 @@ export function CacheMark({
             {left}
           </span>
         </TooltipTrigger>
-        <TooltipContent>{sentence}</TooltipContent>
+        <TooltipContent className="max-w-72">
+          <p>{sentence}</p>
+          <p>{CACHE.why}</p>
+        </TooltipContent>
       </Tooltip>
     );
   }
   return (
-    <span data-cache-mark={state} title={sentence} className={look}>
+    <span data-cache-mark={state} title={`${sentence}\n${CACHE.why}`} className={look}>
       {ring}
       {left}
       <span className="sr-only">{sentence}</span>

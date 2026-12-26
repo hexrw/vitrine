@@ -43,7 +43,7 @@ beforeAll(() => {
   db = open();
   hub = new ChangeHub(1);
   hub.subscribe((at) => changes.push(at));
-  app = createApp({ db, hub, webRoot: join(HOME, 'web') });
+  app = createApp({ db, hub, webRoot: join(HOME, 'web'), findSession: async () => null });
 });
 
 afterAll(() => {
@@ -70,6 +70,15 @@ const refusal = (key: string, value: unknown): string => {
 };
 
 describe('the registry', () => {
+  test('no setting’s text names a folder of one program in the home folder', () => {
+    // ~/.claude is Claude Code's own, which every install has; any other is one person's setup.
+    for (const s of SETTINGS) {
+      const texts = `${s.description} ${s.type === 'text' ? s.hint : ''}`;
+      expect(texts.match(/~\/\.(?!claude\b(?!-))[\w-]+/g) ?? []).toEqual([]);
+    }
+    expect(def('planLimitsAccountsFile').description).toContain('/Users/me/');
+  });
+
   test('every setting has a group, a label, a description and a default it takes itself', () => {
     const groups = new Set(SETTING_GROUPS.map((g) => g.id));
     expect(new Set(SETTINGS.map((s) => s.key)).size).toBe(SETTINGS.length);
@@ -134,6 +143,8 @@ describe('the registry', () => {
       textSize: 'default',
       chatWidth: 'wide',
       chatHookNotes: 'folded',
+      voiceInput: 'device',
+      voiceLanguages: [],
       reduceMotion: 'system',
       terminalFontSize: 13,
       terminalLineHeight: 1.15,
@@ -158,6 +169,10 @@ describe('each type is checked, and a refusal names what it takes', () => {
     expect(checkSetting(def('chatHookNotes'), 'hidden')).toBe('hidden');
     expect(refusal('chatHookNotes', 'loud')).toBe('chatHookNotes: one of folded, open, hidden');
     expect(changeableSettings()).toContain('chatHookNotes');
+    // Where the owner's voice may go is the owner's to say: never the helper's.
+    expect(checkSetting(def('voiceInput'), 'browser')).toBe('browser');
+    expect(refusal('voiceInput', 'cloud')).toBe('voiceInput: one of device, browser, off');
+    expect(changeableSettings()).not.toContain('voiceInput');
     expect(checkSetting(def('sessionsDensity'), 'comfortable')).toBe('comfortable');
     expect(refusal('sessionsDensity', 'tiny')).toBe('sessionsDensity: one of compact, comfortable');
   });
@@ -209,6 +224,14 @@ describe('each type is checked, and a refusal names what it takes', () => {
     expect(refusal('sidebarHidden', 'days')).toContain('sidebarHidden: a list of');
     expect(checkSetting(def('hiddenProjects'), ['a', 'b', 'a'])).toEqual(['a', 'b']);
     expect(refusal('hiddenProjects', [''])).toBe('hiddenProjects: a list of at most 1000 ids');
+    expect(checkSetting(def('voiceLanguages'), ['cs', 'en-US', 'zh-Hant-TW'])).toEqual([
+      'cs',
+      'en-US',
+      'zh-Hant-TW',
+    ]);
+    expect(refusal('voiceLanguages', ['English, please'])).toBe(
+      'voiceLanguages: a list of at most 10 language tags such as en-US',
+    );
   });
 
   test('a stored list from a newer build keeps the items this one knows', () => {

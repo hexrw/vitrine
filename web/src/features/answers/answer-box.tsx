@@ -19,10 +19,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CardActions, useInCardSheet } from '@/features/conversation/card-frame';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { VoiceButton } from '@/features/voice/voice-button';
 import { useNow } from '@/hooks/use-now';
 import { phoneNow } from '@/hooks/use-phone';
 import { loadQuestionRich } from '@/lazy';
-import { type AnswerButton, type AnswerPlan, answerPlan, enterMeans } from '@/lib/answers';
+import { type AnswerButton, type AnswerPlan, answerPlan } from '@/lib/answers';
+import { enterMeans } from '@/lib/composing';
 import { ANSWER, QUESTION_CARD } from '@/lib/glossary-todo';
 import {
   type ChoiceView,
@@ -260,12 +262,22 @@ export function AnswerComposer({
             {ANSWER.keys}
           </p>
         )}
+        {freeText && (
+          <VoiceButton
+            field={field}
+            text={text}
+            disabled={pending}
+            className="size-8 phone:size-11"
+          />
+        )}
         {plan.buttons.map((button) => (
           <Button
             key={button.action}
             type="button"
             size="sm"
-            variant={button.primary ? 'default' : 'outline'}
+            // Filled once there is an answer to send, so a list of questions holds one filled
+            // button at most: the one being answered.
+            variant={button.primary && answer !== '' ? 'default' : 'outline'}
             title={button.hint}
             disabled={!ready}
             onClick={() => send(button)}

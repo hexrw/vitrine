@@ -63,12 +63,15 @@ export function SheetEntries<Id extends string>({
   entries,
   run,
   heading,
+  about,
   icons,
 }: {
   entries: readonly MenuEntry<Id>[];
   run: (id: Id, arg?: string) => void;
   /** Said above the entries: "3 chosen", "View". */
   heading?: string;
+  /** What is known of the row, one line each, above the entries. */
+  about?: readonly string[];
   icons?: Partial<Record<Id, LucideIcon>>;
 }) {
   const close = useContext(InSheet);
@@ -80,6 +83,14 @@ export function SheetEntries<Id extends string>({
   return (
     <div className="grid border-b py-1 last:border-b-0">
       {heading && <p className="px-3 pt-1 pb-1 text-muted-foreground text-xs">{heading}</p>}
+      {about && about.length > 0 && (
+        <p
+          data-row-about=""
+          className="mb-1 whitespace-pre-line border-b px-3 pb-2 text-muted-foreground text-xs"
+        >
+          {about.join('\n')}
+        </p>
+      )}
       {grouped(entries).map((group, i) => (
         <div
           // biome-ignore lint/suspicious/noArrayIndexKey: the groups keep their order

@@ -57,6 +57,8 @@ export function parseInboxSearch(search: Record<string, unknown>): InboxSearch {
 export interface SettingsSearch {
   /** Words for the Settings page's search: a link to one setting (the helper's). */
   q?: string;
+  /** The group it shows (its id: "sessions", "providers"); the search, while there is one, wins. */
+  group?: string;
   /**
    * What of the page to open at once, then forgotten (the palette's): the herdr import; the
    * Connections row's Add buttons; Composio's Connect an app.
@@ -69,6 +71,9 @@ export function parseSettingsSearch(raw: Record<string, unknown>): SettingsSearc
   const q = typeof raw.q === 'string' ? raw.q.slice(0, 100) : '';
   return {
     ...(q.trim() ? { q } : {}),
+    ...(typeof raw.group === 'string' && /^[a-z-]{1,40}$/.test(raw.group)
+      ? { group: raw.group }
+      : {}),
     ...(raw.open === 'herdr' || raw.open === 'connection' || raw.open === 'composio-connect'
       ? { open: raw.open }
       : {}),
@@ -232,18 +237,20 @@ export interface TodoSearch {
   view?: 'open' | 'closed';
   /** What kind of item: manual, comment, message, review, provide, question. */
   kind?: string;
-  /** project or ticket groups the list. */
-  group?: 'project' | 'ticket';
+  /** How the list is grouped, where it is not the view's own way (lib/todo.ts defaultGroup). */
+  group?: 'session' | 'none' | 'project' | 'ticket';
 }
 
 const TODO_KINDS = ['manual', 'comment', 'message', 'review', 'provide', 'question'];
+const TODO_GROUPS_NAMED = ['session', 'none', 'project', 'ticket'] as const;
 
 /** The To do page's address: the closed view, a kind, a grouping; anything else is dropped. */
 export function parseTodoSearch(raw: Record<string, unknown>): TodoSearch {
   const out: TodoSearch = {};
   if (raw.view === 'closed') out.view = 'closed';
   if (typeof raw.kind === 'string' && TODO_KINDS.includes(raw.kind)) out.kind = raw.kind;
-  if (raw.group === 'project' || raw.group === 'ticket') out.group = raw.group;
+  const group = TODO_GROUPS_NAMED.find((g) => g === raw.group);
+  if (group) out.group = group;
   return out;
 }
 

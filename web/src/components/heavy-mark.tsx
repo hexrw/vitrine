@@ -4,14 +4,18 @@
 // when the session is not flagged, so a calm session costs nothing.
 import type { HeavyMark as Mark } from '@shared/types';
 import { Flame } from 'lucide-react';
+import { HEAVY } from '@/lib/glossary';
 import { heavyLabel, heavyText, heavyTone } from '@/lib/heavy-mark';
 import { cn } from '@/lib/utils';
 
 export function HeavyMark({
   heavy,
+  quiet = false,
   className,
 }: {
   heavy: Mark | null | undefined;
+  /** Muted whatever its step: the row of a session that sleeps (session-row.ts factTone). */
+  quiet?: boolean;
   className?: string;
 }) {
   if (!heavy || heavy.step < 1) return null;
@@ -20,11 +24,15 @@ export function HeavyMark({
     <span
       role="img"
       aria-label={label}
-      title={label}
+      title={`${label}\n${HEAVY.why}`}
       data-heavy-mark={heavy.step}
       className={cn(
         'inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-xs tabular-nums',
-        heavyTone(heavy) === 'warning' ? 'text-destructive' : 'text-waiting-ink',
+        quiet
+          ? 'text-muted-foreground'
+          : heavyTone(heavy) === 'warning'
+            ? 'text-destructive'
+            : 'text-waiting-ink',
         className,
       )}
     >

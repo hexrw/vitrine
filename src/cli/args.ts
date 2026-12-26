@@ -101,7 +101,9 @@ const SESSION: OptionSpec = {
   name: 'session',
   type: 'string',
   metavar: 'ID',
-  help: 'session id (default: $VITRINE_SESSION, then $CLAUDE_CODE_SESSION_ID)',
+  help:
+    'session id (default: $VITRINE_SESSION, then $CLAUDE_CODE_SESSION_ID); inside a Claude Code ' +
+    'session another one’s only for a command that reads',
 };
 const HELP: OptionSpec = {
   name: 'help',
@@ -377,7 +379,7 @@ export function mainHelp(commands: CommandSpec[]): string {
     '',
     ...wrap(
       "Run `vitrine <command> --help` for a command's arguments, options and examples, and " +
-        '`vitrine --version` for the Bun this vitrine was built with.',
+        '`vitrine --version` for the commit and the Bun this vitrine was built with.',
       WIDTH,
     ),
   );

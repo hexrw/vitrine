@@ -638,6 +638,7 @@ describe('the settings and the route', () => {
       db,
       hub,
       webRoot: join(HOME, 'web'),
+      findSession: async () => null,
       awake: {
         state: () => said,
         changed: () => {
@@ -660,7 +661,7 @@ describe('the settings and the route', () => {
     expect(patched.status).toBe(200);
     expect(told).toBe(1);
     // With no keeper (an app of its own), off.
-    const bare = createApp({ db, hub, webRoot: join(HOME, 'web') });
+    const bare = createApp({ db, hub, webRoot: join(HOME, 'web'), findSession: async () => null });
     const off = await bare.request('/api/settings/keep-awake', {}, LOCAL);
     expect(((await off.json()) as KeepAwakeResponse).keepAwake).toEqual(AWAKE_OFF);
     hub.close();

@@ -7,6 +7,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -23,8 +24,9 @@ import {
   HOOKS,
   installHooks,
   MAIL_RULE,
+  RETIRED_RULES,
   uninstallHooks,
-  VAULT_RULE,
+  VAULT_RULES,
 } from '../src/hooks/settings.ts';
 import { child, makeCli, stubClaude } from './run-cli.ts';
 
@@ -62,22 +64,32 @@ describe('settingsPlan', () => {
 
   test("the vault's rule only while the vault is on: an update with it off lists its removal", () => {
     const off = settingsPlan('', full('', true, false), { bin: BIN, slot: true, ask: true });
-    expect(off).not.toContain(`add allow rule ${VAULT_RULE}`);
+    for (const rule of VAULT_RULES) expect(off).not.toContain(`add allow rule ${rule}`);
     for (const rule of allowRules()) expect(off).toContain(`add allow rule ${rule}`);
     // An install from before the rule followed the setting, deployed again with the vault off.
     const before = full('');
-    expect(settingsPlan(before, full(before, true, false), { bin: BIN, slot: true })).toEqual([
-      `remove allow rule ${VAULT_RULE}`,
-    ]);
-    expect(settingsPlan(full(before, true, false), before, { bin: BIN, slot: true })).toEqual([
-      `add allow rule ${VAULT_RULE}`,
-    ]);
+    expect(settingsPlan(before, full(before, true, false), { bin: BIN, slot: true })).toEqual(
+      VAULT_RULES.map((rule) => `remove allow rule ${rule}`),
+    );
+    expect(settingsPlan(full(before, true, false), before, { bin: BIN, slot: true })).toEqual(
+      VAULT_RULES.map((rule) => `add allow rule ${rule}`),
+    );
+  });
+
+  test('an update from a version that wrote a rule none writes now lists its removal', () => {
+    const now = full('');
+    for (const rule of RETIRED_RULES) {
+      const before = now.replace('"mcp__vitrine__ask_owner"', `$&,\n      ${JSON.stringify(rule)}`);
+      expect(settingsPlan(before, full(before), { bin: BIN, slot: true, ask: true })).toEqual([
+        `remove allow rule ${rule}`,
+      ]);
+    }
   });
 
   test("the mailboxes' rule only while reading them is on: switched off, an update lists its removal", () => {
     const off = settingsPlan('', full('', true, true, false), { bin: BIN, slot: true, ask: true });
     expect(off).not.toContain(`add allow rule ${MAIL_RULE}`);
-    expect(off).toContain(`add allow rule ${VAULT_RULE}`);
+    for (const rule of VAULT_RULES) expect(off).toContain(`add allow rule ${rule}`);
     const before = full('');
     const without = full(before, true, true, false);
     expect(settingsPlan(before, without, { bin: BIN, slot: true })).toEqual([
@@ -162,9 +174,9 @@ describe('vitrine hooks install --plan', () => {
     for (const event of [...HOOKS.map((s) => s.event), 'MessageDisplay', 'PermissionRequest']) {
       expect(lines.some((l) => adds(l, event))).toBe(true);
     }
-    // The vault is off in a new store: its rule is not written.
+    // The vault is off in a new store: its rules are not written.
     for (const rule of allowRules()) expect(lines).toContain(`add allow rule ${rule}`);
-    expect(lines).not.toContain(`add allow rule ${VAULT_RULE}`);
+    for (const rule of VAULT_RULES) expect(lines).not.toContain(`add allow rule ${rule}`);
     // Nor the mailboxes': reading them is off in a new store.
     expect(lines).not.toContain(`add allow rule ${MAIL_RULE}`);
     expect(lines).toContain(`copy ${settings} to ${copy} first`);
@@ -191,6 +203,121 @@ describe('vitrine hooks install --plan', () => {
       `remove ${realpathSync(settings)}.vitrine-backup, the copy made at install`,
     );
     expect(readFileSync(settings, 'utf8')).toBe(installed);
+  });
+});
+
+describe("install.sh's keep_store", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'vitrine-keep-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const source = readFileSync(resolve(import.meta.dir, '../install.sh'), 'utf8');
+  const fn = /^keep_store\(\) \{\n[\s\S]*?\n\}\n/m.exec(source)?.[0] ?? '';
+  const data = join(dir, 'data');
+  mkdirSync(data);
+  // A vitrine that notes its arguments and answers as the test says.
+  writeFileSync(
+    join(dir, 'vitrine'),
+    `#!/bin/sh\necho "$@" > "${dir}/args"\necho "$SAYS"\nexit "$EXITS"\n`,
+  );
+  chmodSync(join(dir, 'vitrine'), 0o755);
+  writeFileSync(
+    join(dir, 'keep.sh'),
+    [
+      'set -eu',
+      `ROOT=${dir} DATA=${data} BINARY=${dir}/vitrine KEPT= KEPT_OUTSIDE=`,
+      'change() { echo "changed: $1"; }',
+      `${fn}keep_store "$BINARY"`,
+      'echo "went on: $KEPT"',
+      '',
+    ].join('\n'),
+  );
+  const keep = async (says: string, exits: number, dry = '') => {
+    rmSync(join(dir, 'args'), { force: true });
+    const ran = await child(['/bin/sh', join(dir, 'keep.sh')], {
+      env: { PATH: '/usr/bin:/bin', SAYS: says, EXITS: String(exits), DRY: dry },
+    });
+    const args = join(dir, 'args');
+    return { ...ran, args: existsSync(args) ? readFileSync(args, 'utf8').trim() : null };
+  };
+
+  test('runs before the build puts the new binary in place, and before the plan', () => {
+    const build = source.indexOf('scripts/pinned-bun run build) >&2');
+    const kept = source.lastIndexOf('keep_store "$ROOT/scripts/pinned-bun"', build);
+    expect(kept).toBeGreaterThan(source.indexOf('install --cwd "$ROOT/web" --frozen-lockfile'));
+    expect(build).toBeGreaterThan(kept);
+    expect(source.indexOf('|| keep_store "$BINARY"')).toBeGreaterThan(build);
+    expect(source.indexOf('PLANNED=$(plan_of setup_steps)')).toBeGreaterThan(
+      source.indexOf('|| keep_store "$BINARY"'),
+    );
+  });
+
+  test('without a store it asks nothing; with one it says the copy, or nothing when none is due', async () => {
+    const first = await keep('never', 1);
+    expect(first).toMatchObject({ code: 0, out: 'went on: \n', args: null });
+    writeFileSync(join(data, 'vitrine.db'), '');
+    const due = await keep('a copy of the database, /x.db', 0);
+    expect(due.args).toBe('backup --before-update');
+    expect(due.out).toBe(
+      'changed: a copy of the database, /x.db\nwent on: a copy of the database, /x.db\n',
+    );
+    expect(await keep('', 0)).toMatchObject({ code: 0, out: 'went on: \n' });
+  });
+
+  test('a failed copy stops the install with one line; a dry run only says so', async () => {
+    writeFileSync(join(data, 'vitrine.db'), '');
+    const failed = await keep('vitrine: the database could not be copied', 1);
+    expect(failed.code).toBe(1);
+    expect(failed.out).toBe('');
+    expect(failed.err).toBe(
+      'install.sh: stopped, and the server was not restarted: the database could not be copied\n',
+    );
+    const dry = await keep('vitrine: the database could not be copied', 1, '1');
+    expect(dry.args).toBe('backup --before-update --dry-run');
+    expect(dry).toMatchObject({ code: 0, out: 'went on: \n' });
+    expect(dry.err).toContain('the database could not be copied');
+  });
+
+  test('a binary from before the option is noted and the install goes on', async () => {
+    writeFileSync(join(data, 'vitrine.db'), '');
+    const old = await keep('unknown option --before-update', 2);
+    expect(old).toMatchObject({ code: 0, out: 'went on: \n' });
+    expect(old.err).toContain('older than this folder');
+  });
+});
+
+describe("install.sh's claude_warning", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'vitrine-claude-warning-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const source = readFileSync(resolve(import.meta.dir, '../install.sh'), 'utf8');
+  const fn = /^claude_warning\(\) \{\n[\s\S]*?\n\}\n/m.exec(source)?.[0] ?? '';
+  const bin = join(dir, 'vitrine');
+  const warn = async (body: string) => {
+    writeFileSync(bin, `#!/bin/sh\n${body}\n`);
+    chmodSync(bin, 0o755);
+    const script = join(dir, 'warn.sh');
+    writeFileSync(
+      script,
+      `set -eu\nDATA='${dir}' BINARY='${bin}'\n${fn}claude_warning "  "\necho on\n`,
+    );
+    return child(['/bin/sh', script], { env: { PATH: '/usr/bin:/bin' } });
+  };
+
+  test('one line when something is wrong, none when not, and the install goes on either way', async () => {
+    expect(await warn('exit 0')).toMatchObject({ code: 0, out: 'on\n' });
+    const old = await warn('echo "Claude Code 2.0.1 is too old ($*)"; exit 1');
+    expect(old).toMatchObject({
+      code: 0,
+      out: '  warning: Claude Code 2.0.1 is too old (doctor --claude)\non\n',
+    });
+    // A binary from before the option: its usage goes to stderr.
+    expect(await warn('echo usage >&2; exit 2')).toMatchObject({ code: 0, out: 'on\n', err: '' });
+  });
+
+  test('is said in the list before the question, and in a dry run', () => {
+    const list = source.indexOf('PLANNED=$(plan_of setup_steps)');
+    const said = source.indexOf('claude_warning "  "', list);
+    expect(said).toBeGreaterThan(list);
+    expect(source.indexOf('\n    confirm\n', list)).toBeGreaterThan(said);
+    expect(source).toContain('[ -z "$DRY" ] || claude_warning\n');
   });
 });
 

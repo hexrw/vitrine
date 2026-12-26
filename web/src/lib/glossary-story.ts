@@ -39,6 +39,8 @@ export const STORY = {
     rejected: 'You turned down',
     cancelled: 'You cancelled',
     checked: 'You checked',
+    /** A check of theirs that only the session's record tells of. */
+    recorded: 'Recorded that you checked',
     manual: 'You did',
     supplied: 'You supplied',
     instructed: 'You decided',
@@ -86,4 +88,10 @@ export const INDEX = {
   steps: (n: number) => (n === 1 ? '1 step' : `${n} steps`),
   /** The rest of the work rows: the first prompt, the report, the plan, the records by kind. */
   work: 'Work',
+};
+
+/** A video whose format this browser does not play (components/cannot-play.tsx). */
+export const CANNOT_PLAY = {
+  words: 'This video cannot be played here.',
+  download: 'Download the video',
 };

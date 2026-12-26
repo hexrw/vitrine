@@ -4,6 +4,11 @@ import type { HumanActionCategory } from '@shared/types';
 import type { SummarySource } from './overview';
 import type { BoardGroup, BoardLayout } from './search';
 
+/** Why an act is not offered on a paired device: what the server answers it (src/server/gate.ts). */
+export const ONLY_ON_MAC = 'Only on the Mac.';
+/** A setting's change the server refused or never got. */
+export const SETTING_NOT_SAVED = 'Could not save the setting';
+
 /** The board's layout of sections, top to bottom (the default layout of Everything). */
 export const BOARD = 'Board';
 /**
@@ -11,6 +16,14 @@ export const BOARD = 'Board';
  * page), and the root of the breadcrumbs of the pages under it: a session, a ticket.
  */
 export const EVERYTHING = 'Everything';
+
+/** A picture in a session's Markdown that this Vitrine does not keep: named, never loaded. */
+export const PICTURE = {
+  /** One with no words of its own. */
+  unnamed: 'Picture',
+  /** Beside its words, the link that opens it: where it is. */
+  at: (host: string) => `picture at ${host}`,
+};
 
 /** A block of code (components/code-block.tsx): in Markdown everywhere and in the chat's calls. */
 export const CODE = {
@@ -56,10 +69,21 @@ export const SUMMARY_FROM: Record<SummarySource, string | null> = {
 };
 
 /**
- * What waits on the owner: a waiting session (the board's section, its status, the sidebar)
- * and, on a session's page, its request and its open questions.
+ * Everything that waits on the owner: what sessions ask now, their open questions and action
+ * items, and the ones that wait for a check. Counted in one place (lib/needs-you.ts) for the To do
+ * count and the home pane; on a session's page, that session's own.
  */
 export const NEEDS_YOU = 'Needs you';
+
+/**
+ * A session's state while it asks something right now (a question, a permission, the folder's
+ * trust): the Sessions list's filter and groups, the board's section, the sidebar's orange count.
+ * Narrower than NEEDS_YOU, which also counts what a session left open and went on from.
+ */
+export const ASKING = 'Asking now';
+/** How many ask now: a heading's count, the board's title line. */
+export const askingWords = (n: number): string =>
+  n === 0 ? 'No session is asking now' : `${n} asking now`;
 
 /** The links first in the page, shown on focus: past the sidebar to the page, or to its list. */
 export const SKIP = {
@@ -80,12 +104,15 @@ export const COLUMN = {
   foot: 'Settings and help',
   more: 'More pages',
   search: 'Search everything',
+  /** The word beside Search's icon, short for its name. */
+  searchWord: 'Search',
   days: 'Day by day',
   projects: 'Projects',
   usage: 'Usage',
   data: 'Data',
   storage: 'Storage and backup',
   trash: 'Trash',
+  guide: 'Guide',
   settings: 'Settings',
   shortcuts: 'Keyboard shortcuts',
   hide: 'Hide the sidebar',
@@ -114,6 +141,9 @@ export const ARCHIVED = {
     untouchedLong: 'Archived after a long time untouched',
     gone: 'Archived: its temporary folder is gone',
     self: 'Archived itself',
+    /** By another session's command (`vitrine session archive`). */
+    session: (title: string) => `Archived by the session “${title}”`,
+    another: 'Archived by another session',
   },
   /** Why, then when: "Archived by you, 3 Dec, 1:20 PM". */
   when: (why: string, at: string) => `${why}, ${at}`,
@@ -148,6 +178,13 @@ export const REMOVE_FOR_GOOD = {
   rows: (n: number) => `${n} ${n === 1 ? 'row' : 'rows'} in the store`,
   workItems: (n: number) =>
     `${n} ${n === 1 ? 'ticket' : 'tickets'} made only from a mention, left with nothing, go too`,
+  /** The conversations before a rewind, which go too unless unchecked; what they are, below. */
+  before: (n: number) =>
+    n === 1
+      ? 'Remove the conversation before its rewind too'
+      : `Remove the ${n} conversations before a rewind too`,
+  beforeNote: 'The same conversation as it was. Branches stay: they are sessions of their own.',
+  beforeLine: (title: string, when: string) => `${title}, rewound ${when}`,
   refusedHeading: 'Not removed',
   why: {
     running: 'it still runs',
@@ -181,7 +218,7 @@ export const ANSWER_HERE = {
   label: (name: string) => `Answer: ${name}`,
 };
 /** A card pinned to the top of the board (p, its pin and its menu). */
-export const PIN = { pin: 'Pin to the top', unpin: 'Unpin' };
+export const PIN = { pin: 'Pin to the top', unpin: 'Unpin', mark: 'Pinned' };
 /** What the owner decided in Claude Code and what the session recorded they did. */
 export const YOUR_DECISIONS = 'Your decisions';
 /** The decisions the session itself recorded making. */
@@ -192,6 +229,8 @@ export const ACTIVITY = 'Activity';
 export const TICKETS = GROUP_LABEL.tickets;
 export const PULL_REQUESTS = 'Pull requests';
 
+/** Said of a check of the owner's that only the session's record tells of (`vitrine human --checked`). */
+export const CHECK_RECORDED = 'The session recorded that you checked it';
 /** Something the owner did, as the session recorded it. */
 export const HUMAN_ACTION: Record<HumanActionCategory, string> = {
   approved: 'Approved',
@@ -212,10 +251,26 @@ export const CHECK_STATE = {
   verified: 'Verified',
   read: 'Read only',
   checked: 'Checked by you',
+  /** On the session's word: it recorded that the owner checked it. */
+  recorded: 'Recorded as checked by you',
   wrong: 'Not right',
 } as const;
 /** Sessions reported done that the owner has not looked at: a board filter and a To do group. */
 export const WAITING_FOR_CHECK = 'Waiting for your check';
+/** A page's filters behind one button (components/filter-menu.tsx), and how many are on. */
+export const FILTERS = {
+  name: 'Filters',
+  count: (n: number) => (n > 0 ? `Filters, ${n} on` : 'Filters'),
+} as const;
+
+/** What the board's Filters keep, beside Waiting for your check, and its controls' names. */
+export const BOARD_FILTER = {
+  evidence: 'With something to show',
+  archived: 'Archived',
+  unread: 'Unread',
+  project: 'Project',
+  layout: 'Layout',
+} as const;
 
 /** Whether the session asked for it. */
 export const ASKED = 'asked by the session';
@@ -238,6 +293,8 @@ export const CACHE = {
   cached: (n: string) => `${n} tokens cached`,
   reread: (n: string) => `next prompt re-reads ${n} tokens`,
   underMinute: 'under a minute',
+  /** What the ring is, for someone who never heard of a prompt cache: under its words on hover. */
+  why: 'Claude reads a conversation cheaply only for a while after its last message; after that, the next message pays for all of it again.',
   /** The order that puts the caches closest to expiring first. */
   order: 'Cache: soonest to expire',
   /** The filter that keeps the sessions whose cache is alive. */
@@ -266,6 +323,11 @@ export const PHONE = {
   /** The bar's last entry, which opens the sheet of the rest. */
   more: 'More',
   moreTitle: 'More pages and actions',
+  /** That sheet's two groups. */
+  morePages: 'Pages',
+  moreActions: 'Actions',
+  /** The palette there, in one line. */
+  palette: 'Go to or search anything',
   /** Asks again for everything on screen: a phone has no pull to refresh. */
   refresh: 'Refresh',
   /** The header's one menu on a phone, holding the views and the session's actions. */
@@ -317,6 +379,8 @@ export const HEAVY = {
   factor: (times: string) => `${times}x usual`,
   label: (factor: string) => `Heavy use: ${factor} for your sessions`,
   agentLabel: (factor: string) => `Heavy use: a subagent at ${factor} for its kind`,
+  /** What the flame means, under its words on hover. */
+  why: 'It uses far more tokens than your sessions usually do, so your plan’s limits come sooner.',
 };
 
 /**
@@ -399,6 +463,8 @@ export const CHECK_IN_FAILED = 'No check-in';
 export const PLAIN_ERROR = {
   title: 'This page could not be shown',
   hint: 'Reload to try again. If Vitrine’s server stopped, start it with vitrine serve.',
+  /** The same on a paired device. */
+  hintOnDevice: 'Reload to try again. The Mac may be asleep, or Vitrine stopped.',
   reload: 'Reload',
   part: 'This part of the page could not be shown.',
 };

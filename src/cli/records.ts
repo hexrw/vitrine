@@ -48,6 +48,7 @@ import {
   EVIDENCE,
   isFile,
   itemIdsOf,
+  keepOwnersWord,
   missingLine,
   openSession,
   printHints,
@@ -503,6 +504,7 @@ function mark(input: Input): void {
   }
   if (evidence.length > 0) patch.evidence = [...new Set([...record.evidence, ...evidence])];
   if (Object.keys(patch).length === 0) die('mark: give a state, -e ID or a field to change');
+  keepOwnersWord('mark', record, patch);
   const updated = guard(() => updateRecord(db, record.id, patch, 'agent'));
   printRecord('marked', updated, ` ${updated?.state ?? ''}${evidenceText(evidence)}`);
 }
@@ -626,7 +628,7 @@ function detail(r: WorkRecord, byId: Map<string, WorkRecord>, c: Card): string {
 }
 
 function card(input: Input): void {
-  const { db, sid } = openSession(input);
+  const { db, sid } = openSession(input, 'card');
   const c = buildCard(db, sid);
   console.log(typeLine(c));
   const byId = new Map(c.records.map((r) => [r.id, r]));
@@ -669,7 +671,7 @@ function card(input: Input): void {
 // --------------------------------------------------------------- verified
 
 function verified(input: Input): void {
-  const { db, sid } = openSession(input);
+  const { db, sid } = openSession(input, 'verified');
   console.log(verifiedText(listRecords(db, sid), sessionUrl(sid)));
 }
 

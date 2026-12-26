@@ -4,6 +4,9 @@
 // after app.e2e.ts (files run in name order) because it changes what the board shows.
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { ACTIONS, OPEN_QUESTION, SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 /** Picks an entry of the session page's index beside the story (Overview), by its name. */
 const showEntry = (page: Page, name: string) =>
@@ -17,12 +20,119 @@ test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The count beside To do in the sidebar. */
-const badge = (page: Page) =>
-  page.locator('[data-sidebar="menu-badge"]', { hasText: 'Open in To do' });
+const badge = (page: Page) => page.locator('[data-sidebar="menu-badge"]', { hasText: 'Needs you' });
 
 /** An item of the list, by its title (not a dialog of Claude Code's that asks the same). */
 const item = (page: Page, title: string): Locator =>
   page.getByRole('main').locator('li[data-todo]').filter({ hasText: title });
+
+test('the first item stands in the first screen, the filters in one row with a count of those on', async ({
+  page,
+}) => {
+  const first = page.getByRole('main').locator('li[data-todo]').first();
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 393, height: 852 },
+  ]) {
+    await page.setViewportSize(size);
+    await page.goto('/todo');
+    await expect(first).toBeVisible();
+    expect((await first.boundingBox())?.y ?? size.height).toBeLessThan(size.height - 100);
+    const view = await page.getByRole('radiogroup', { name: 'Open or closed' }).boundingBox();
+    const more = await page.getByRole('button', { name: /^Filters/ }).boundingBox();
+    expect(Math.abs((view?.y ?? 0) - (more?.y ?? 99))).toBeLessThan(6);
+  }
+
+  // The kind and the grouping are behind Filters, which counts them.
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: /^Questions/ }).click();
+  await expect(page).toHaveURL(/kind=question/);
+  await expect(page.getByRole('menuitemradio', { name: 'By session' })).toBeChecked();
+  await page.getByRole('menuitemradio', { name: 'By project' }).click();
+  await expect(page).toHaveURL(/group=project/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Filters, 2 on' })).toBeVisible();
+});
+
+test('several answers waiting for the next prompt fold into one line, one stays a row', async ({
+  page,
+}) => {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const asked: string[] = [];
+  /** A question on a session nobody runs, answered for its next prompt. */
+  const answer = async (text: string) => {
+    const res = await page.request.post(`/api/sessions/${SESSIONS.checkout.id}/records`, {
+      data: { kind: 'question', text },
+    });
+    expect(res.status()).toBe(201);
+    const id = ((await res.json()) as { record: { id: string } }).record.id;
+    asked.push(id);
+    const kept = await page.request.post('/api/hosted-sessions/answers', {
+      headers,
+      data: { question: id, text: 'Yes', via: 'next' },
+    });
+    expect(kept.ok()).toBe(true);
+  };
+  const main = page.getByRole('main');
+  const rows = main.locator('[data-waiting-answer]');
+  const line = main.getByRole('button', { name: '3 answers wait to go with the next prompt' });
+  try {
+    await answer('Keep the cart for a week?');
+    await page.goto('/todo');
+    await expect(rows).toHaveCount(1);
+    await expect(main.locator('[data-answers-fold]')).toHaveCount(0);
+
+    await answer('Show the total twice?');
+    await answer('Send the receipt at once?');
+    for (const size of [
+      { width: 1440, height: 900 },
+      { width: 393, height: 852 },
+    ]) {
+      await page.setViewportSize(size);
+      await page.goto('/todo');
+      await expect(line).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      // One line high, so the items still begin on the first screen under all that stands above.
+      const fold = await main.locator('[data-answers-fold]').boundingBox();
+      expect(fold?.height ?? size.height).toBeLessThan(60);
+      const first = await main.locator('li[data-todo]').first().boundingBox();
+      expect(first?.y ?? size.height).toBeLessThan(size.height);
+    }
+
+    // It opens to the rows, each with its own way back.
+    await line.click();
+    await expect(rows).toHaveCount(3);
+    await expect(rows.getByRole('button', { name: 'Withdraw' })).toHaveCount(3);
+  } finally {
+    for (const id of asked)
+      await page.request.delete(`/api/hosted-sessions/answers/${id}`, { headers });
+    if (asked.length > 0) {
+      await page.request.post('/api/todo/close', { data: { ids: asked, state: 'dropped' } });
+    }
+  }
+});
+
+test('what Claude Code asks comes first, in the first screen', async ({ page }) => {
+  const main = page.getByRole('main');
+  const asks = main.getByRole('region', { name: 'Claude Code asks', exact: true });
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 393, height: 852 },
+  ]) {
+    await page.setViewportSize(size);
+    await page.goto('/todo');
+    await expect(asks).toBeVisible();
+    await expect(main.getByRole('region').first()).toHaveAccessibleName('Claude Code asks');
+    const dialog = await asks.locator('li[data-native-dialog]').first().boundingBox();
+    expect(dialog?.y ?? size.height).toBeLessThan(size.height * 0.6);
+    // The folded checks stand under it, not over it.
+    const checks = await main.getByRole('region', { name: 'Waiting for your check' }).boundingBox();
+    expect(checks?.y ?? 0).toBeGreaterThan(dialog?.y ?? size.height);
+  }
+});
 
 test('to do: items from two sessions, a draft copied, its history, done, and the closed view', async ({
   page,
@@ -35,18 +145,33 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
 
   await page.goto('/todo');
   await expect(page.getByRole('heading', { level: 1, name: 'To do' })).toBeVisible();
-  // Two open action items, the open question and the invoices waiting for a check: four.
-  await expect(badge(page)).toHaveText('Open in To do: 4');
+  // Two open action items, the open question, the dialog checkout waits on and the invoices waiting
+  // for a check: five.
+  await expect(badge(page)).toHaveText('Needs you: 5');
+  // The check is one folded line above the items.
+  await expect(page.locator('[data-check-session]')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Waiting for your check/ }).click();
   await expect(page.locator('[data-check-session]')).toHaveCount(1);
   const reply = item(page, ACTIONS.cart.title);
   const message = item(page, ACTIONS.checkout.title);
-  await expect(
-    reply.getByRole('link', { name: new RegExp(literal(SESSIONS.cart.name)) }),
-  ).toBeVisible();
-  await expect(
-    message.getByRole('link', { name: new RegExp(literal(SESSIONS.checkout.name)) }),
-  ).toBeVisible();
+  // Each item stands under its session's title, said once and a link to its page.
+  const under = (name: string) =>
+    page.getByRole('main').getByRole('region', { name: new RegExp(literal(name)) });
+  for (const [name, one] of [
+    [SESSIONS.cart.name, ACTIONS.cart.title],
+    [SESSIONS.checkout.name, ACTIONS.checkout.title],
+  ] as const) {
+    await expect(under(name).locator('li[data-todo]').filter({ hasText: one })).toBeVisible();
+    await expect(under(name).getByRole('link', { name: new RegExp(literal(name)) })).toHaveCount(1);
+  }
   await expect(message).toContainText(`to ${ACTIONS.checkout.to}`);
+  // The keys: Skip to the list lands on an item, and the arrows go by its session's heading too.
+  const first = page.getByRole('main').locator('li[data-todo]').first();
+  await first.getByRole('checkbox').focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator('[data-todo-session]').first().getByRole('link').first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(first.getByRole('checkbox')).toBeFocused();
   await expect(item(page, OPEN_QUESTION)).toBeVisible();
 
   // The draft, exactly as written: leading spaces, the blank line and the last newline.
@@ -66,16 +191,23 @@ test('to do: items from two sessions, a draft copied, its history, done, and the
   // Done: it leaves the list; the count and the session follow.
   await reply.getByRole('button', { name: 'Mark done' }).click();
   await expect(reply).toHaveCount(0);
-  await expect(badge(page)).toHaveText('Open in To do: 3');
+  await expect(badge(page)).toHaveText('Needs you: 4');
 
   // The closed view: the item just done, and the one nobody touched, expired.
-  await page.getByRole('tab', { name: 'Closed' }).click();
+  await page.getByRole('radio', { name: 'Closed' }).click();
   await expect(page).toHaveURL(/view=closed/);
   await expect(item(page, ACTIONS.cart.title)).toContainText(/Done in Vitrine /);
   await expect(item(page, ACTIONS.expired.title)).toContainText('Expired');
-  await expect(
-    item(page, ACTIONS.expired.title).getByRole('button', { name: 'Reopen' }),
-  ).toBeVisible();
+  const expired = item(page, ACTIONS.expired.title);
+  await expect(expired.getByRole('button', { name: 'Reopen' })).toBeVisible();
+  // One line each; the line opens the rest of the item under it, and folds it again.
+  expect((await expired.boundingBox())?.height ?? 99).toBeLessThanOrEqual(60);
+  const line = expired.locator('[data-todo-closed]');
+  await line.click();
+  await expect(expired.getByRole('button', { name: /^History/ })).toBeVisible();
+  await expect(expired.getByRole('button', { name: 'Reopen' })).toHaveCount(1);
+  await line.click();
+  await expect(expired.getByRole('button', { name: /^History/ })).toBeHidden();
 
   await page.goto(`/s/${SESSIONS.cart.id}`);
   await showEntry(page, 'Work');

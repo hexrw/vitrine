@@ -1,21 +1,22 @@
 import { describe, expect, test } from 'bun:test';
-import type { HostedSession, Milestone, TodoDialog, TodoItem } from '@shared/types';
+import type { HostedSession, Milestone, SessionCard, TodoDialog, TodoItem } from '@shared/types';
 import {
-  homeLines,
+  homeBlocks,
   homeSentence,
   homeShows,
   type NeedsCard,
   needsCards,
+  needsLines,
   newItems,
-  nextSeen,
-  parseSeen,
   sinceOf,
+  stoppedOrDue,
   WALL_CAP,
   WALL_DAYS,
   type WallItem,
   wallLayout,
   wallRange,
 } from './home';
+import { needsYou } from './needs-you';
 
 const DAY = 86_400_000;
 const NOW = new Date(2026, 11, 18, 15, 0).getTime();
@@ -102,7 +103,10 @@ describe('what waits, one line each', () => {
     ({
       kind: 'item',
       key: 'r1',
-      item: { record: { id: 'r1', state: 'open', updatedAt: NOW - MIN, ...record } },
+      item: {
+        session: { id: 's2' },
+        record: { id: 'r1', state: 'open', updatedAt: NOW - MIN, ...record },
+      },
     }) as unknown as NeedsCard;
   const hosted = (id: string, over: object) =>
     ({
@@ -112,8 +116,8 @@ describe('what waits, one line each', () => {
       exitReason: null,
       ...over,
     }) as unknown as HostedSession;
-  const words = (cards: NeedsCard[], sessions: HostedSession[] = []) =>
-    homeLines(cards, sessions, NOW).map((l) => [l.what, l.text]);
+  const card = (id: string, over: object = {}) => ({ id, ...over }) as unknown as SessionCard;
+  const words = (cards: NeedsCard[]) => needsLines(cards, [], []).map((l) => [l.what, l.text]);
 
   test('a dialog says what it asks: the command, else Claude’s words, or the question', () => {
     expect(words([dialog({ tool: 'Bash', action: 'git push' })])).toEqual([
@@ -127,7 +131,7 @@ describe('what waits, one line each', () => {
 
   test('an item says its kind and its text, since its last change, and opens its card', () => {
     const question = item({ kind: 'question', text: 'Keep it?' });
-    const [line] = homeLines([question], [], NOW);
+    const [line] = needsLines([question], [], []);
     expect(line).toMatchObject({ what: 'Question', text: 'Keep it?', at: NOW - MIN });
     expect(line?.card).toBe(question);
     expect(line?.hosted).toBeNull();
@@ -138,8 +142,7 @@ describe('what waits, one line each', () => {
 
   test('a session that crashed in the last day, not one stopped, older or archived', () => {
     const crashed = { state: 'exited', exitReason: 'crashed', exitCode: 1 };
-    const lines = homeLines(
-      [],
+    const lines = stoppedOrDue(
       [
         hosted('old', { ...crashed, exitedAt: NOW - 2 * DAY }),
         hosted('first', { ...crashed, exitedAt: NOW - 9 * MIN }),
@@ -162,8 +165,7 @@ describe('what waits, one line each', () => {
       why: null,
       note: 'Check CI',
     });
-    const lines = homeLines(
-      [],
+    const lines = stoppedOrDue(
       [
         hosted('later', { wakeUps: [wake(NOW + 5 * MIN, 'active')] }),
         hosted('due', { wakeUps: [wake(NOW - MIN, 'active')] }),
@@ -177,46 +179,73 @@ describe('what waits, one line each', () => {
     expect(lines.map((l) => l.at)).toEqual([NOW - MIN, NOW]);
   });
 
-  test('the order: dialogs and items, a session’s own screen, crashed, wake-ups; each once', () => {
-    const lines = homeLines(
-      [dialog({}), item({ kind: 'question', text: 'Keep it?' })],
+  // One world, as the server tells it three ways: To do's list, the board's cards, the hosted ones.
+  const CARDS = [
+    item({ kind: 'question', text: 'Keep it?' }),
+    dialog({ kind: 'question', waitingFor: 'Which branch?' }),
+  ];
+  const BOARD = [
+    card('s1', { status: 'waiting' }),
+    card('s2', { status: 'idle', openQuestions: 1 }),
+    card('s3', { status: 'ended', checks: { state: 'verified', waiting: true, at: NOW - DAY } }),
+    card('s4', { status: 'ended', checks: { state: 'read', waiting: true, at: NOW - MIN } }),
+    card('gone', { archived: true, checks: { state: 'read', waiting: true, at: NOW } }),
+  ];
+  const RUN = [
+    // Its dialog has its card already.
+    hosted('h1', { claudeSessionId: 's1', status: null, dialog: 'trust' }),
+    hosted('t', {
+      status: null,
+      dialog: 'shell',
+      dialogText: 'Update now? [y/n]',
+      startedAt: NOW - MIN,
+    }),
+    hosted('w', { wakeUps: [{ at: NOW - MIN, state: 'active', why: null, note: '' }] }),
+    hosted('c', { state: 'exited', exitReason: 'crashed', exitCode: 1, exitedAt: NOW }),
+  ];
+
+  test('the order: what asks now, the open items, the checks newest first; each once', () => {
+    const lines = needsLines(CARDS, BOARD, RUN);
+    expect(lines.map((l) => l.key)).toEqual([
+      'dialog-s1',
+      'screen-t',
+      'r1',
+      'check-s4',
+      'check-s3',
+    ]);
+    expect(lines[1]?.text).toBe('Update now? [y/n]');
+    expect(lines[3]).toMatchObject({ what: 'Waiting for your check', text: 'Read only' });
+  });
+
+  test('as many lines as "Needs you" counts everywhere else', () => {
+    const lines = needsLines(CARDS, BOARD, RUN);
+    expect(needsYou(BOARD, RUN)).toEqual({ asking: 2, items: 1, checks: 2, count: lines.length });
+  });
+
+  test('what stopped or came due is not among them: crashed first, then the wake-ups', () => {
+    expect(stoppedOrDue(RUN, NOW).map((l) => l.key)).toEqual(['stopped-c', 'wake-w']);
+  });
+
+  test('by session: one block each, where its most urgent line stands, its lines in order', () => {
+    const lines = needsLines(
       [
-        hosted('w', { wakeUps: [{ at: NOW - MIN, state: 'active', why: null, note: '' }] }),
-        hosted('c', { state: 'exited', exitReason: 'crashed', exitCode: 1, exitedAt: NOW }),
-        // Its dialog has its card already.
-        hosted('h1', { dialog: 'trust' }),
-        hosted('t', { dialog: 'shell', dialogText: 'Update now? [y/n]', startedAt: NOW - MIN }),
+        item({ kind: 'question', text: 'Keep it?' }),
+        { ...item({ kind: 'action', actionKind: 'comment', text: 'Reply' }), key: 'r2' },
+        dialog({ session: { id: 's2' } }),
       ],
-      NOW,
+      [card('s3', { checks: { state: 'read', waiting: true, at: NOW } }), card('s2')],
+      [],
     );
-    expect(lines.map((l) => l.key)).toEqual(['dialog-s1', 'r1', 'screen-t', 'stopped-c', 'wake-w']);
-    expect(lines[2]?.text).toBe('Update now? [y/n]');
+    const blocks = homeBlocks(lines);
+    expect(blocks.map((b) => [b.key, b.lines.map((l) => l.key)])).toEqual([
+      ['s2', ['dialog-s1', 'r1', 'r2']],
+      ['s3', ['check-s3']],
+    ]);
+    expect(homeBlocks([])).toEqual([]);
   });
 });
 
 describe('the since-mark', () => {
-  test('read back: a moment, never later than now; anything else is no mark', () => {
-    expect(parseSeen(String(NOW - 5000), NOW)).toBe(NOW - 5000);
-    expect(parseSeen(String(NOW + 5000), NOW)).toBe(NOW);
-    expect(parseSeen(null, NOW)).toBeNull();
-    expect(parseSeen('', NOW)).toBeNull();
-    expect(parseSeen('soon', NOW)).toBeNull();
-    expect(parseSeen('-3', NOW)).toBeNull();
-  });
-
-  test('showing the pane (a reload) leaves it; leaving and Mark all seen move it to now', () => {
-    const seen = NOW - DAY;
-    expect(nextSeen(seen, 'show', NOW)).toBe(seen);
-    expect(nextSeen(null, 'show', NOW)).toBeNull();
-    expect(nextSeen(seen, 'leave', NOW)).toBe(NOW);
-    expect(nextSeen(seen, 'markAll', NOW)).toBe(NOW);
-    expect(nextSeen(null, 'markAll', NOW)).toBe(NOW);
-  });
-
-  test('it never goes back', () => {
-    expect(nextSeen(NOW + 1000, 'leave', NOW)).toBe(NOW + 1000);
-  });
-
   test('the wall looks back to the mark, the last day without one, a week at most', () => {
     expect(sinceOf(NOW - 3600_000, NOW)).toBe(NOW - 3600_000);
     expect(sinceOf(null, NOW)).toBe(NOW - DAY);

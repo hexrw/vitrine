@@ -11,12 +11,13 @@
 //            the fields only a new session takes show then, or once anything is typed in them),
 //            or a new worktree made as `claude --worktree <name>` makes one, from a base the server
 //            checks as it is typed;
-//   What     a ticket: the project's own (open ones first where states are known, else most
-//            recently active) and what its ticket sources (GitHub, Jira) find as it is typed
-//            (ticket-field.tsx; an unknown key typed is taken; cleared with its button, Backspace or
-//            No ticket), which names the session and the worktree, and picks the worktree it
-//            already has; or a title; a first prompt, with
-//            the project's recent first prompts one click away; whether to trust the folder.
+//   What     a first prompt, first and with the focus (unless the dialog opens on a ticket), with
+//            the project's recent first prompts one click away; and under Start options
+//            (start-options-part.tsx) a ticket: the project's own (open ones first where states are
+//            known, else most recently active) and what its ticket sources (GitHub, Jira) find as it
+//            is typed (ticket-field.tsx; an unknown key typed is taken; cleared with its button,
+//            Backspace or No ticket), which names the session and the worktree, and picks the
+//            worktree it already has; or a title; and whether to trust the folder.
 // Where and What are the New tab's. The Resume tab lists this machine's Claude Code sessions
 // (src/core/resumable.ts): the project's, every project's grouped by project (All projects, a
 // choice on this tab), or the folder's typed. A search finds a title, summary, first prompt, ticket
@@ -107,9 +108,14 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { keepFirstPrompt } from '@/features/chat/first-prompts';
+import { VoiceButton } from '@/features/voice/voice-button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { useSettled } from '@/hooks/use-settled';
+import { useStayInView } from '@/hooks/use-stay-in-view';
+import { modEnter } from '@/lib/composing';
 import { ago } from '@/lib/format';
 import { TERMINAL } from '@/lib/glossary-terminal';
 import { folderName, hostedTitle, shortPath } from '@/lib/hosted';
@@ -241,7 +247,8 @@ export function NewSessionDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        // Where the person goes on: the ticket (the resume search on Resume), however it opened;
+        // Where the person goes on: the first prompt, the ticket it was opened on, or the resume
+        // search on Resume, however it opened;
         // a menu it was opened from must not leave the focus on the first tab.
         onOpenAutoFocus={(event) => {
           const first = event.currentTarget;
@@ -268,7 +275,14 @@ export function NewSessionDialog({
         >
           <DialogHeader>
             <DialogTitle>{TERMINAL.newSession}</DialogTitle>
-            <DialogDescription>{TERMINAL.newDescription(does)}</DialogDescription>
+            <DialogDescription>
+              {TERMINAL.newDescription}
+              {/* A phone's keyboard starts nothing: its button does. */}
+              <span className="phone:hidden">
+                {' '}
+                {TERMINAL.newEnter(does)} {TERMINAL.newFromPrompt(does)}
+              </span>
+            </DialogDescription>
           </DialogHeader>
           {/* A new form per opening: nothing typed carries over. */}
           {open && (
@@ -780,10 +794,14 @@ function NewTab({
         ? clonedHere.trust
         : trustByDefault(placePath ?? (otherPath || null), projectsData?.projects ?? [], host));
 
-  // Once cloned, the person goes on at the ticket, where Enter starts the session.
+  // Once cloned, the person goes on at what the session starts on.
   useEffect(() => {
-    if (cloned) document.getElementById(ids.ticket)?.focus();
-  }, [cloned, ids.ticket]);
+    if (cloned) document.getElementById(ids.prompt)?.focus();
+  }, [cloned, ids.prompt]);
+  // Opened on a ticket (its page, its group on the list), the dialog goes on at that ticket, where
+  // Enter starts it.
+  const onTicket = !!seed.ticket && !seed.resume;
+  useStayInView(onTicket, ids.ticket, form);
 
   const createWorktree = useCreateWorktree();
   const create = useCreateHosted();
@@ -811,6 +829,12 @@ function NewTab({
         });
   const opening = action === 'open';
   useLayoutEffect(() => onAction(action), [action, onAction]);
+  // The first prompt goes as opening becomes what Enter does: the focus it held goes to Open it,
+  // where Enter still opens.
+  const openButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (opening && document.activeElement === document.body) openButton.current?.focus();
+  }, [opening]);
   // Start another here moves the focus to the first prompt once it shows.
   const toPrompt = useRef(false);
   const promptEdited = useRef(following.edited);
@@ -855,7 +879,13 @@ function NewTab({
         ...startOptions.request(),
         ...(size ? { cols: size.cols, rows: size.rows } : {}),
       },
-      { onSuccess: onStarted },
+      {
+        onSuccess: (session) => {
+          // The chat shows it until the transcript does (features/chat/first-prompts.ts).
+          keepFirstPrompt(session.id, following.text);
+          onStarted(session);
+        },
+      },
     );
   };
   const enter = () => form.current?.requestSubmit();
@@ -897,6 +927,10 @@ function NewTab({
   const otherFolder = choice.otherFolder;
 
   const recent = mode === 'project' ? (info.data?.recentPrompts ?? []) : [];
+  const phone = usePhoneLayout();
+  /** On a phone: every recent first prompt shows, not the latest alone. */
+  const [everyRecent, setEveryRecent] = useState(false);
+  const recentShown = phone && !everyRecent ? recent.slice(0, 1) : recent;
   const placeholder = ticket
     ? ticket.title
       ? TERMINAL.titleFromTicket
@@ -917,6 +951,84 @@ function NewTab({
         else void submit();
       }}
     >
+      {/* What Claude starts on comes first, with the focus. */}
+      {mode !== 'github' && !opening && (
+        <Part label={TERMINAL.firstPrompt} htmlFor={ids.prompt}>
+          <div className="relative">
+            <Textarea
+              ref={promptBox}
+              id={ids.prompt}
+              rows={2}
+              // Where the person goes on; a dialog opened on a ticket stays on it, where Enter starts.
+              data-first-focus={onTicket ? undefined : ''}
+              value={prompt}
+              placeholder={TERMINAL.firstPromptPlaceholder}
+              onChange={(event) => setPrompt(event.target.value)}
+              onKeyDown={(event) => {
+                if (modEnter(event.nativeEvent)) {
+                  event.preventDefault();
+                  enter();
+                }
+              }}
+              className="min-h-16 pr-11 pointer-coarse:text-base phone:min-h-28"
+            />
+            <VoiceButton
+              field={promptBox}
+              text={prompt}
+              className="absolute right-1 bottom-1 size-9"
+            />
+          </div>
+          {promptIsTickets(following, ticketWords) && (
+            // One quiet line: what the words do, and where they are set.
+            <p className="text-muted-foreground text-xs">
+              {TERMINAL.ticketStarts}{' '}
+              <Link
+                to="/settings"
+                search={{ q: TICKET_WORDS }}
+                className="rounded-sm text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                {TERMINAL.ticketStartsWhere}
+              </Link>
+              .
+            </p>
+          )}
+          {recent.length > 0 && (
+            // The latest first prompts, one line each: a click takes one. A phone shows the latest
+            // alone until the rest are asked for, so Where stays in sight.
+            <ul aria-label={TERMINAL.recentPrompts} className="grid min-w-0 gap-0.5">
+              {recentShown.map((text) => (
+                <li key={text} className="min-w-0">
+                  <button
+                    type="button"
+                    title={text}
+                    aria-label={TERMINAL.takePrompt(text)}
+                    aria-pressed={prompt === text}
+                    onClick={() => setPrompt(text)}
+                    className="flex h-7 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-[0.8125rem] text-muted-foreground outline-none transition-colors hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:bg-tint aria-pressed:text-tint-ink pointer-coarse:h-11"
+                  >
+                    <History aria-hidden="true" className="size-3.5 shrink-0 opacity-70" />
+                    <span className="min-w-0 truncate">{text.replace(/\s+/g, ' ')}</span>
+                  </button>
+                </li>
+              ))}
+              {recentShown.length < recent.length && (
+                <li>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="px-2 text-muted-foreground"
+                    onClick={() => setEveryRecent(true)}
+                  >
+                    {TERMINAL.moreRecent(recent.length - 1)}
+                  </Button>
+                </li>
+              )}
+            </ul>
+          )}
+        </Part>
+      )}
+
       {/* Where */}
       {mode === 'project' && project && (
         <Part label={TERMINAL.where} htmlFor={ids.where} as="group">
@@ -1001,14 +1113,24 @@ function NewTab({
         </Part>
       )}
 
-      {/* What: the ticket (which also picks the worktree), and what only a new session takes. */}
+      {/* The rest: the ticket (which also picks the worktree) and the title lead the start options.
+          Opening the session already there takes none of them but the ticket, which chose it. */}
       {mode !== 'github' && (
-        <Part label={TERMINAL.what} as="group">
-          <div className="grid min-w-0 gap-3.5">
+        <div className="grid min-w-0 gap-3.5">
+          {!opening && <Trust id={ids.trust} checked={trust} onChange={setTrust} />}
+          <StartOptionsPart
+            state={startOptions}
+            refusal={refusal ?? folderWhy}
+            startOpen={onTicket || !!seed.title}
+            filled={[ticket?.key ?? TERMINAL.noTicket, titleTyped?.trim()]
+              .filter(Boolean)
+              .join(' · ')}
+            fieldsOnly={opening}
+          >
             <Field id={ids.ticket} label={TERMINAL.ticket}>
               <TicketField
                 id={ids.ticket}
-                autoFocus={!seed.resume}
+                autoFocus={onTicket}
                 projectId={mode === 'project' ? projectId : null}
                 sources={ticketSources}
                 tickets={ticketList}
@@ -1023,74 +1145,19 @@ function NewTab({
               />
             </Field>
             {!opening && (
-              <>
-                <Field id={ids.title} label={TERMINAL.title}>
-                  <Input
-                    id={ids.title}
-                    autoComplete="off"
-                    value={titleTyped ?? ''}
-                    placeholder={placeholder}
-                    onChange={(event) => setTitle(event.target.value)}
-                    className={TEXT_FIELD}
-                  />
-                </Field>
-                <Field id={ids.prompt} label={TERMINAL.firstPrompt}>
-                  <Textarea
-                    ref={promptBox}
-                    id={ids.prompt}
-                    rows={2}
-                    value={prompt}
-                    placeholder={TERMINAL.firstPromptPlaceholder}
-                    onChange={(event) => setPrompt(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                        event.preventDefault();
-                        enter();
-                      }
-                    }}
-                    className="min-h-16 pointer-coarse:text-base"
-                  />
-                  {promptIsTickets(following, ticketWords) && (
-                    // One quiet line: what the words do, and where they are set.
-                    <p className="text-muted-foreground text-xs">
-                      {TERMINAL.ticketStarts}{' '}
-                      <Link
-                        to="/settings"
-                        search={{ q: TICKET_WORDS }}
-                        className="rounded-sm text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
-                      >
-                        {TERMINAL.ticketStartsWhere}
-                      </Link>
-                      .
-                    </p>
-                  )}
-                  {recent.length > 0 && (
-                    // The latest first prompts, one line each: a click takes one.
-                    <ul aria-label={TERMINAL.recentPrompts} className="grid min-w-0 gap-0.5">
-                      {recent.map((text) => (
-                        <li key={text} className="min-w-0">
-                          <button
-                            type="button"
-                            title={text}
-                            aria-label={TERMINAL.takePrompt(text)}
-                            aria-pressed={prompt === text}
-                            onClick={() => setPrompt(text)}
-                            className="flex h-7 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-[0.8125rem] text-muted-foreground outline-none transition-colors hover:bg-fill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:bg-tint aria-pressed:text-tint-ink pointer-coarse:h-11"
-                          >
-                            <History aria-hidden="true" className="size-3.5 shrink-0 opacity-70" />
-                            <span className="min-w-0 truncate">{text.replace(/\s+/g, ' ')}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </Field>
-                <Trust id={ids.trust} checked={trust} onChange={setTrust} />
-                <StartOptionsPart state={startOptions} refusal={refusal ?? folderWhy} />
-              </>
+              <Field id={ids.title} label={TERMINAL.title}>
+                <Input
+                  id={ids.title}
+                  autoComplete="off"
+                  value={titleTyped ?? ''}
+                  placeholder={placeholder}
+                  onChange={(event) => setTitle(event.target.value)}
+                  className={TEXT_FIELD}
+                />
+              </Field>
             )}
-          </div>
-        </Part>
+          </StartOptionsPart>
+        </div>
       )}
 
       {error && !refusal && (
@@ -1131,7 +1198,14 @@ function NewTab({
             >
               {TERMINAL.startAnother}
             </Button>
-            <Button type="submit" form={formId} disabled={busy} className="pointer-coarse:h-11">
+            <Button
+              ref={openButton}
+              type="submit"
+              form={formId}
+              disabled={busy}
+              data-first-focus=""
+              className="pointer-coarse:h-11"
+            >
               {TERMINAL.openIt}
               <CornerDownLeft aria-hidden="true" className="opacity-60" />
             </Button>

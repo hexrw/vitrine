@@ -21,6 +21,7 @@ import {
   ClipboardType,
   Copy,
   Cpu,
+  Ellipsis,
   Eye,
   FolderInput,
   FolderKanban,
@@ -32,6 +33,7 @@ import {
   LayoutGrid,
   type LucideIcon,
   Maximize2,
+  MessageCircleQuestion,
   MessageSquare,
   MessageSquareCode,
   MessageSquareReply,
@@ -47,6 +49,7 @@ import {
   ShieldCheck,
   ShieldQuestion,
   Smartphone,
+  Split,
   Square,
   SquareArrowOutUpRight,
   SquareCheck,
@@ -60,6 +63,7 @@ import { settingsQuery } from '@/api/queries';
 import { MenuEntries, RowMenu, type RowMenuControl } from '@/components/row-menu';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { sendNowPlan } from '@/lib/answers';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { LIFECYCLE } from '@/lib/glossary-terminal';
@@ -67,13 +71,14 @@ import { hostedTitle } from '@/lib/hosted';
 import { SWITCH_TO } from '@/lib/kind-switch';
 import { menuIn } from '@/lib/modes';
 import { resumeCommand } from '@/lib/names';
-import { keyHint } from '@/lib/row-menu';
+import { keyHint, type MenuEntry } from '@/lib/row-menu';
 import type { GroupChoices } from '@/lib/session-groups';
 import {
   type BarAction,
   barMenu,
   type ChoiceAction,
   choiceMenu,
+  type DrawnAction,
   flatEntries,
   type HeadingAction,
   type HeadingMenuTarget,
@@ -81,7 +86,10 @@ import {
   type SessionAction,
   type SessionMenuContext,
   sessionMenu,
+  withMore,
 } from '@/lib/session-menu';
+import { openAsk } from '../ask/ask-store';
+import { openBranch } from '../branch/branch-store';
 import { openIconPicker } from '../icons/picker-host';
 import { useOfferActions } from '../palette/page-actions';
 import { openRemind } from '../reminders/remind-store';
@@ -91,9 +99,11 @@ import { onMac } from '../shortcuts/keys-view';
 import { copyText } from './clipboard';
 import { toggleFit } from './phone-fit-store';
 import type { SessionListActions } from './session-list';
+import { type RowView, useRowFacts } from './use-row-facts';
 import { useChosenControls, useLastModel, useSdkControl } from './use-sdk-control';
 
-export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
+export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
+  more: Ellipsis,
   open: SquareTerminal,
   focus: Keyboard,
   showChat: MessageSquare,
@@ -125,6 +135,8 @@ export const SESSION_ICONS: Partial<Record<BarAction, LucideIcon>> = {
   rename: Pencil,
   changeIcon: Shapes,
   newHere: Plus,
+  branch: Split,
+  ask: MessageCircleQuestion,
   remind: BellPlus,
   moveToGroup: FolderInput,
   newGroup: FolderPlus,
@@ -232,7 +244,7 @@ export function useSessionRunner(
         actions.wake(s);
         return;
       case 'stop':
-        actions.stop(s);
+        actions.stop([s]);
         return;
       case 'interrupt':
         actions.interrupt(s);
@@ -290,6 +302,12 @@ export function useSessionRunner(
         return;
       case 'newHere':
         actions.newSession({ project: s.project?.id ?? null, folder: s.cwd });
+        return;
+      case 'branch':
+        openBranch({ ref: s.id, title: hostedTitle(s), session: s, point: null });
+        return;
+      case 'ask':
+        openAsk({ ref: s.id, title: hostedTitle(s), session: s });
         return;
       case 'remind':
         openRemind({ hostedId: s.id, sessionTitle: hostedTitle(s) });
@@ -384,28 +402,55 @@ function SingleEntries({
   ctx,
   run,
   bar,
+  about,
 }: {
   session: HostedSession;
   ctx: SessionMenuContext;
   run: (s: HostedSession, id: SessionAction | BarAction, arg?: string) => void;
-  bar?: { selection: boolean; asShown: boolean };
+  bar?: { selection: boolean; asShown: boolean; viewsAbove?: boolean };
+  /** What the row knows, said above the entries (RowEntries). */
+  about?: readonly string[];
 }) {
   const sendNow = useSendNow(session);
   const modes = useMode();
   const full = { ...ctx, ...useKindContext(session), sendNow };
-  // The simple mode leaves some out (lib/modes.ts MENUS).
-  const entries = menuIn(
-    bar ? barMenu(session, { ...full, ...bar }) : sessionMenu(session, full),
-    'session',
-    modes.ctx,
+  // The simple mode leaves some out (lib/modes.ts MENUS); the rare ones go under More.
+  const entries = withMore(
+    menuIn<MenuEntry<BarAction>>(
+      bar ? barMenu(session, { ...full, ...bar }) : sessionMenu(session, full),
+      'session',
+      modes.ctx,
+    ),
   );
   return (
-    <MenuEntries<SessionAction | BarAction>
+    <MenuEntries<DrawnAction>
       entries={entries}
-      run={(id, arg) => run(session, id, arg)}
+      run={(id, arg) => {
+        if (id !== 'more') run(session, id, arg);
+      }}
       icons={SESSION_ICONS}
+      about={about}
     />
   );
+}
+
+/**
+ * A row's entries. Under a finger, which has no hover and no focus to show the row's tooltip, what
+ * it says comes first.
+ */
+function RowEntries({
+  view,
+  ...entries
+}: {
+  session: HostedSession;
+  ctx: SessionMenuContext;
+  run: (s: HostedSession, id: SessionAction | BarAction, arg?: string) => void;
+  view: RowView;
+}) {
+  const { details } = useRowFacts(entries.session, view);
+  const phone = usePhoneLayout();
+  const finger = phone || (window.matchMedia?.('(pointer: coarse)').matches ?? false);
+  return <SingleEntries {...entries} about={finger ? details : undefined} />;
 }
 
 export interface SessionMenuProps {
@@ -424,6 +469,8 @@ export interface SessionMenuProps {
   startRename: (s: HostedSession) => void;
   /** The groups the rows can move to (lib/session-groups.ts); absent: none offered. */
   groupsFor?: (sessions: readonly HostedSession[]) => GroupChoices | undefined;
+  /** How the list shows a row, for what the row knows about its session. */
+  viewOf: (s: HostedSession) => RowView;
 }
 
 /**
@@ -442,6 +489,7 @@ export function SessionRowMenu({
   actions,
   startRename,
   groupsFor,
+  viewOf,
 }: SessionMenuProps) {
   const modes = useMode();
   const run = useSessionRunner(actions, startRename, 'row');
@@ -474,8 +522,9 @@ export function SessionRowMenu({
         }
         const open = s.id === selected;
         return (
-          <SingleEntries
+          <RowEntries
             session={s}
+            view={viewOf(s)}
             run={run}
             ctx={{
               daemon,
@@ -517,7 +566,7 @@ function runChoice(
       for (const s of live) if (s.state !== 'running' && !s.liveElsewhere) actions.wake(s);
       return;
     case 'stopAll':
-      for (const s of live) if (s.state === 'running') actions.stop(s);
+      actions.stop(live);
       return;
     case 'keepAwakeAll': {
       const on = !live.every((s) => s.keepAwake === true);
@@ -550,6 +599,7 @@ export function BarMenuEntries({
   startRename,
   selection,
   asShown,
+  viewsAbove = false,
 }: {
   session: HostedSession;
   ctx: SessionMenuContext;
@@ -557,9 +607,13 @@ export function BarMenuEntries({
   startRename: (s: HostedSession) => void;
   selection: boolean;
   asShown: boolean;
+  /** The sheet lists the session's views over these entries: none repeats one. */
+  viewsAbove?: boolean;
 }) {
   const run = useSessionRunner(actions, startRename, 'bar');
-  return <SingleEntries session={session} ctx={ctx} run={run} bar={{ selection, asShown }} />;
+  return (
+    <SingleEntries session={session} ctx={ctx} run={run} bar={{ selection, asShown, viewsAbove }} />
+  );
 }
 
 /**

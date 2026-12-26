@@ -8,7 +8,7 @@ import { viewer } from '@/features/remote/caller';
 import { useMode } from '@/hooks/use-mode';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
-import { ASKED, HUMAN_ACTION, UNASKED } from '@/lib/glossary';
+import { ASKED, UNASKED } from '@/lib/glossary';
 import {
   CHECK_LABEL,
   DECISION_GROUP,
@@ -20,6 +20,7 @@ import { ROW_MENU } from '@/lib/glossary-menus';
 import { ACTION_KIND, AUTHOR_LABEL, MARK_ANSWERED, MARK_DONE, REOPEN } from '@/lib/glossary-todo';
 import { KIND_LABEL } from '@/lib/kinds';
 import { menuIn } from '@/lib/modes';
+import { humanActionWords } from '@/lib/owners-word';
 import { todoMenu, todoViewOf } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
 import { labelOf } from '@/lib/verified';
@@ -113,9 +114,7 @@ function CriterionDetails({ record, all }: { record: CriterionRecord; all: Recor
       )}
       {proof?.by === 'owner' && (
         <p className="break-words">
-          <span className="text-muted-foreground">
-            {HUMAN_ACTION[proof.record.category] ?? proof.record.category}:{' '}
-          </span>
+          <span className="text-muted-foreground">{humanActionWords(proof.record)}: </span>
           {proof.record.text}
         </p>
       )}
@@ -182,7 +181,7 @@ function Details({ record, all }: { record: WorkRecord; all: RecordContext }) {
     case 'human':
       return (
         <p className="text-muted-foreground">
-          {HUMAN_ACTION[record.category] ?? record.category}, {record.asked ? ASKED : UNASKED}
+          {humanActionWords(record)}, {record.asked ? ASKED : UNASKED}
         </p>
       );
     case 'action':

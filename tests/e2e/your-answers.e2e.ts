@@ -16,6 +16,9 @@ import type {
   RecordVersionsResponse,
 } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 const MIN = 60_000;
 const encode = (cwd: string) => cwd.replace(/[^A-Za-z0-9-]/g, '-');
@@ -197,7 +200,9 @@ test('answering questions from To do and from a session page, each way', async (
     // A session Vitrine does not run: the next prompt only, and why; withdrawn, it is open again.
     const plainRow = row(page, 'Show the gift message on the receipt?');
     await expect(box(plainRow)).toContainText('Vitrine does not run this session');
-    await expect(box(plainRow).getByRole('button')).toHaveCount(1);
+    // One way to answer, beside Speak.
+    await expect(box(plainRow).getByRole('button', { name: 'Speak', exact: true })).toBeVisible();
+    await expect(box(plainRow).getByRole('button')).toHaveCount(2);
     await box(plainRow).getByRole('textbox').fill('Yes, under the total');
     await box(plainRow).getByRole('textbox').press('Enter');
     const plainLine = page.locator(`[data-waiting-answer="${plain}"]`);

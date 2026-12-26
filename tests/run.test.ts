@@ -1,7 +1,7 @@
 // runCommand, the one way Vitrine runs a command and waits for it: the deadline always stops the
 // command and everything it started, the promise always settles, and full pipes never deadlock.
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '../src/core/run.ts';
@@ -42,6 +42,25 @@ describe('runCommand', () => {
     expect(ran).toMatchObject({ code: null, timedOut: true, failed: null, out: 'waiting\n' });
     expect(pidsIn(pids)).toHaveLength(2);
     expect(await gone(pidsIn(pids))).toBe(true);
+  });
+
+  test('a signal stops it before the deadline, with what it started; one aborted already too', async () => {
+    const pids = join(HOME, 'aborted.pids');
+    const stop = new AbortController();
+    const running = runCommand(
+      ['/bin/sh', '-c', `echo $$ > "${pids}"; sleep 600 & echo $! >> "${pids}"; wait`],
+      { timeoutMs: 15_000, signal: stop.signal },
+    );
+    for (let i = 0; i < 100 && !existsSync(pids); i++) await Bun.sleep(20);
+    await Bun.sleep(100);
+    stop.abort();
+    expect(await running).toMatchObject({ code: null, timedOut: false, aborted: true });
+    expect(await gone(pidsIn(pids))).toBe(true);
+    const late = await runCommand(['/bin/sh', '-c', 'sleep 600'], {
+      timeoutMs: 15_000,
+      signal: stop.signal,
+    });
+    expect(late).toMatchObject({ timedOut: false, aborted: true });
   });
 
   test('a command that ignores SIGTERM is killed after the grace time', async () => {

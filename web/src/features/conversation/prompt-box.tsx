@@ -10,8 +10,9 @@
 // A file after @ and a command or skill after a / at the start are offered as typed (a menu
 // above the box, composer-menu.tsx), by keys and by mouse. A file picked, pasted or dropped is
 // kept by the server and shown above the box until sent, as `@path` after what is written.
-// What is written, the caret and the files kept stay this session's draft in this browser until
-// sent or cleared (lib/chat-draft.ts): back from the terminal, another session or a reload.
+// What is written, the caret and the files kept stay this session's draft until sent or cleared,
+// back from the terminal, another session or a reload (lib/chat-draft.ts) and on another device
+// (use-kept-draft.ts).
 // While the terminal shows a screen of Claude Code's own (`held`, said above the box by the
 // chat), nothing is sent: what is written stays here, and Enter says so.
 //
@@ -32,7 +33,7 @@
 // works) carries Interrupt once something is written; attached files and the prepared prompts'
 // count share one strip that scrolls sideways. At a desk the row is as it was.
 import { imagesRefusal } from '@shared/sdk-control';
-import type { ProjectRef } from '@shared/types';
+import type { KeptDraft, ProjectRef } from '@shared/types';
 import {
   ArrowUp,
   AtSign,
@@ -63,13 +64,21 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 import { attachFile, attachmentUrl, dropAttachment, readDraft } from '@/api/chat';
+import { MenuEntries } from '@/components/row-menu';
 import { SheetEntries, SheetMenu } from '@/components/sheet-menu';
 import { SkipToBox } from '@/components/skip-links';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useColdConfirm } from '@/features/chat/cold-confirm';
 import { ComposerMenu, type MenuChoice, useMenuChoices } from '@/features/chat/composer-menu';
+import { VoiceButton } from '@/features/voice/voice-button';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { loadSavedPrompts } from '@/lazy';
@@ -88,14 +97,17 @@ import {
   type ChatDraft,
   DRAFTS_KEY,
   type DraftFile,
+  type DraftLevel,
   keepDraft,
   type PreparedPrompt,
   parseDrafts,
 } from '@/lib/chat-draft';
 import { defaultActive, insertToken, menuFor, menuPick, tokenAt } from '@/lib/composer';
+import { composing } from '@/lib/composing';
 import { type BoxState, canSend, historyStep } from '@/lib/conversation';
 import { BOX, CHAT, PREPARED, SAVED } from '@/lib/glossary-chat';
 import {
+  deskPlusEntries,
   type PlusId,
   phonePlaceholder,
   plusEntries,
@@ -115,7 +127,6 @@ import {
   takeOut,
 } from '@/lib/prepared-prompts';
 import { type BoxConfig, boxOffer, mentionAt, pickMatches, withoutMention } from '@/lib/prompt-box';
-import { keyHint } from '@/lib/row-menu';
 import { insertAtCaret } from '@/lib/saved-prompts';
 import { InFlight } from '@/lib/send-once';
 import { cn } from '@/lib/utils';
@@ -123,6 +134,7 @@ import { useOfferBoxActions } from './box-actions';
 import { JumpToEnd } from './follow-end';
 import { PreparedList } from './prepared-list';
 import { PickButton, PickedChips, SessionMenu, type SessionPick } from './session-picker';
+import { useKeptDraft } from './use-kept-draft';
 
 // The saved prompts' picker and save dialog: their own chunk, loaded when first opened.
 const SavedPicker = lazy(() => loadSavedPrompts().then((m) => ({ default: m.SavedPicker })));
@@ -149,6 +161,8 @@ interface Attached {
   /** A picture of an image, while it waits to be sent. */
   preview: string | null;
   state: 'adding' | 'ready' | 'failed';
+  /** The share sent while it is added, in whole percent. */
+  sent?: number;
   error?: string;
   /** The file of an upload that failed on the way, kept for Try again. */
   again?: File;
@@ -177,6 +191,7 @@ export const loadDraft = (key: string): ChatDraft | null =>
 /**
  * Writes a conversation's draft; says whether this browser kept it, and the prepared prompts as
  * written (with `known`, those another tab set aside on the same session added: keepDraft).
+ * `level`: how it stands to the server's draft (use-kept-draft.ts).
  */
 function saveDraft(
   key: string,
@@ -186,6 +201,7 @@ function saveDraft(
   picks: readonly string[],
   prepared: readonly PreparedPrompt[],
   known?: ReadonlySet<string>,
+  level?: DraftLevel,
 ): { kept: boolean; prepared: PreparedPrompt[] } {
   const kept = keptFiles(files);
   const all = parseDrafts(readStored(DRAFTS_KEY), Date.now());
@@ -195,13 +211,33 @@ function saveDraft(
   const next = keepDraft(
     all,
     key,
-    { text, caret, files: kept, picks, prepared, known },
+    { text, caret, files: kept, picks, prepared, known, level },
     Date.now(),
   );
   return {
     kept: writeStored(DRAFTS_KEY, JSON.stringify(next)),
     prepared: next[key]?.prepared ?? [],
   };
+}
+
+/** Puts a text before a conversation's draft, for the box that is drawn next. */
+export function putInDraft(key: string, text: string): void {
+  const all = parseDrafts(readStored(DRAFTS_KEY), Date.now());
+  const was = all[key];
+  const whole = was?.text.trim() ? `${text}\n${was.text}` : text;
+  const next = keepDraft(
+    all,
+    key,
+    {
+      text: whole,
+      caret: whole.length,
+      files: was?.files ?? [],
+      picks: was?.picks,
+      prepared: was?.prepared,
+    },
+    Date.now(),
+  );
+  writeStored(DRAFTS_KEY, JSON.stringify(next));
 }
 
 /** The files the server keeps, as a draft holds them. */
@@ -234,7 +270,50 @@ const revoke = (preview: string | null) => {
   if (preview?.startsWith('blob:')) URL.revokeObjectURL(preview);
 };
 
-/** A file above the box: its picture or mark, its name and size, Try again if it failed, Remove. */
+/** Another device changed this session's draft while a text stands under the caret here. */
+function OtherText({
+  other,
+  onUse,
+  onKeep,
+}: {
+  other: KeptDraft;
+  onUse: () => void;
+  onKeep: () => void;
+}) {
+  const gone = other.text === '' && other.files.length === 0;
+  const words = BOX.elsewhere;
+  return (
+    <div
+      role="status"
+      data-other-draft=""
+      className="flex min-w-0 flex-wrap items-center gap-x-2 px-1 text-muted-foreground text-xs leading-5"
+    >
+      <span className="min-w-0 truncate" title={gone ? undefined : other.text}>
+        {gone ? words.gone : words.changed}
+      </span>
+      <Button
+        variant="link"
+        size="sm"
+        className="h-auto min-h-6 px-0 text-xs pointer-coarse:min-h-11"
+        data-use-other=""
+        onClick={onUse}
+      >
+        {gone ? words.empty : words.use}
+      </Button>
+      <Button
+        variant="link"
+        size="sm"
+        className="h-auto min-h-6 px-0 text-muted-foreground text-xs pointer-coarse:min-h-11"
+        data-keep-own=""
+        onClick={onKeep}
+      >
+        {words.keep}
+      </Button>
+    </div>
+  );
+}
+
+/** A file above the box: its picture or mark, its name and size, the share sent, Try again if it failed, Remove. */
 function AttachedChip({
   file,
   onRemove,
@@ -247,6 +326,8 @@ function AttachedChip({
   className?: string;
 }) {
   const failed = file.state === 'failed';
+  const adding = file.state === 'adding';
+  const sent = file.sent ?? 0;
   return (
     <li
       data-attached={file.state}
@@ -264,10 +345,22 @@ function AttachedChip({
       <span className="grid min-w-0 leading-tight">
         <span className="truncate font-medium">{file.original}</span>
         <span className={cn('truncate', failed ? 'text-destructive' : 'text-muted-foreground')}>
-          {failed ? `${A.failed}: ${file.error ?? ''}` : sizeWords(file.bytes)}
+          {failed
+            ? `${A.failed}: ${file.error ?? ''}`
+            : adding
+              ? A.share(sent, sizeWords(file.bytes))
+              : sizeWords(file.bytes)}
         </span>
+        {adding && (
+          <Progress
+            value={sent}
+            aria-label={A.sending(file.original)}
+            aria-valuenow={sent}
+            aria-valuetext={A.share(sent, sizeWords(file.bytes))}
+            className="mt-0.5 h-0.5"
+          />
+        )}
       </span>
-      {file.state === 'adding' && <Spinner className="size-3 shrink-0" aria-label={A.adding} />}
       {file.again && (
         <Button
           variant="outline"
@@ -298,6 +391,8 @@ export interface BoxWords {
   label: string;
   placeholder: string;
   keys: string;
+  /** In place of `keys` while the box holds nothing: what ⌘Enter does then. */
+  keysEmpty: string;
   stop: string;
   stopHint: string;
   /** On a phone: the placeholder, one line (at most 28 characters). */
@@ -407,6 +502,8 @@ export function PromptBox({
   // The phone's row (lib/phone-box.ts) and its "+" sheet.
   const phone = usePhoneLayout();
   const [plusOpen, setPlusOpen] = useState(false);
+  /** An entry of the desk's "+" menu was chosen: the menu closes onto the message. */
+  const plusRan = useRef(false);
 
   // Files attached, kept by the server as they are added; sent as @path with the message.
   const [files, setFiles] = useState<Attached[]>(() =>
@@ -428,7 +525,8 @@ export function PromptBox({
   ) => {
     const stop = new AbortController();
     uploads.current.set(key, stop);
-    attachFile(to, file, stop.signal).then(
+    const percent = (sent: number) => changeFile(key, { sent });
+    attachFile(to, file, stop.signal, percent).then(
       (kept) => {
         // Removed just as its answer came: the server keeps nothing of it.
         if (!uploads.current.delete(key)) {
@@ -494,7 +592,7 @@ export function PromptBox({
     if (refusal) changeFile(chip.key, { error: refusal });
     else {
       if (goesAsImage(file.type)) images?.push(file.size);
-      changeFile(chip.key, { state: 'adding', error: undefined, again: undefined });
+      changeFile(chip.key, { state: 'adding', sent: 0, error: undefined, again: undefined });
       upload(hostedId, chip, file, images);
     }
     own.current?.focus();
@@ -628,10 +726,43 @@ export function PromptBox({
   const pickAt = useRef<{ from: number; to: number } | null>(null);
   const [saving, setSaving] = useState<{ text: string; files: number } | null>(null);
 
-  // Kept as it changes (the caret too), so it is there when the box is drawn again.
+  // A draft is the server's too, the same on every device (use-kept-draft.ts), the Master page's with
+  // the sessions picked in it: another device's text goes into a box nobody writes in, and is offered
+  // in a line beside a text under the caret.
   const picks = sessions?.picks ?? NONE;
+  const following = useKeptDraft(
+    box.draft,
+    { box: { text, caret, files: keptFiles(files), prepared, picks }, copy: initial },
+    {
+      cursor: () => document.hasFocus() && document.activeElement === own.current,
+      take: (kept) => {
+        for (const f of files) if (f.state === 'ready') revoke(f.preview);
+        // A file still on its way to the server stays: it is in no draft yet.
+        setFiles([
+          ...(hostedId ? draftFiles(hostedId, kept.files) : []),
+          ...files.filter((f) => f.state !== 'ready'),
+        ]);
+        sessions?.onPicks(kept.picks ?? []);
+        setText(kept.text);
+        setAt(null);
+        setRestored(false);
+        typed.current = '';
+        // Setting the selection of a box that is not in use would bring the caret into it.
+        if (document.activeElement === own.current) placeCaret.current = kept.caret;
+        else setCaret(kept.caret);
+      },
+      prepare: (list) => {
+        if (box.prepare) setPrepared(list);
+      },
+    },
+  );
+  const tell = useRef(following.changed);
+  tell.current = following.changed;
+
+  // Kept as it changes (the caret too), so it is there when the box is drawn again.
   useEffect(() => {
     if (!box.draft) return;
+    const level = tell.current({ text, caret, files: keptFiles(files), prepared, picks });
     const out = saveDraft(
       box.draft,
       text,
@@ -640,6 +771,7 @@ export function PromptBox({
       picks,
       prepared,
       box.prepare ? known.current : undefined,
+      level,
     );
     // Prepared prompts another tab set aside on this session: kept by the write, shown here too.
     if (box.prepare && out.prepared.length !== prepared.length) setPrepared(out.prepared);
@@ -739,10 +871,12 @@ export function PromptBox({
       : null,
   );
 
-  if (state === 'not-hosted' || state === 'no-daemon') {
+  // Not in Vitrine: the chat says why in the box's place (features/chat/cannot-type.tsx).
+  if (state === 'not-hosted') return null;
+  if (state === 'no-daemon') {
     return (
       <p role="status" className="px-1 text-muted-foreground text-xs leading-5">
-        {state === 'not-hosted' ? BOX.notHosted : BOX.noDaemon}
+        {BOX.noDaemon}
       </p>
     );
   }
@@ -938,8 +1072,8 @@ export function PromptBox({
   boxActions.current = { sendNow, setAside: setAsideNow, showPrepared, openPicker };
   const openFiles = () => picker.current?.click();
   const openImages = () => imagePicker.current?.click();
-  // The "+" sheet on a phone runs the desk buttons' own functions. The file picker opens from the
-  // tap itself (a browser opens it only then); the others once the sheet has let the focus go, so
+  // The "+" menu, at a desk and in a phone's sheet, runs these. The file picker opens from the
+  // press itself (a browser opens it only then); the others once the menu has let the focus go, so
   // what they focus (the box, a dialog, the prepared prompts) keeps it.
   const runPlus = (id: PlusId) => {
     if (id === 'attach' || id === 'attachImage') {
@@ -976,7 +1110,7 @@ export function PromptBox({
   };
 
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (composing(event.nativeEvent)) return;
     const el = event.currentTarget;
     // ⌘⇧Enter (Ctrl+Shift+Enter off a Mac) sets the prompt aside; ⌘⇧S opens the saved prompts.
     const mod = (event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey;
@@ -1114,7 +1248,7 @@ export function PromptBox({
   const hasFiles = (types: readonly string[]) => types.includes('Files');
   const keysLine = (
     <p id={hint} className="px-1 text-xs text-muted-foreground max-sm:sr-only phone:sr-only">
-      {words?.keys ?? BOX.keys}
+      {(text.trim() || files.length > 0 ? null : words?.keysEmpty) ?? words?.keys ?? BOX.keys}
     </p>
   );
   const input = (
@@ -1127,6 +1261,7 @@ export function PromptBox({
       value={text}
       disabled={state === 'trust'}
       data-chat-input=""
+      data-box-files={files.length > 0 ? '' : undefined}
       aria-label={words?.label ?? BOX.label}
       aria-describedby={hint}
       aria-keyshortcuts={extra || offer.now ? 'Alt+Enter' : undefined}
@@ -1164,9 +1299,18 @@ export function PromptBox({
       }}
       className={
         phone
-          ? 'max-h-[164px] min-h-11 min-w-0 flex-1 resize-none rounded-[22px] bg-card px-4 py-[9px] leading-6'
+          ? 'max-h-[164px] min-h-11 resize-none rounded-[22px] bg-card py-[9px] pr-10 pl-4 leading-6'
           : 'max-h-48 min-h-10 resize-none rounded-xl bg-card py-2.5 text-[0.9375rem] md:text-[0.9375rem]'
       }
+    />
+  );
+  // Speak into the box: beside it at a desk, at its end inside it on a phone.
+  const voice = (
+    <VoiceButton
+      field={own}
+      text={text}
+      disabled={state === 'trust'}
+      className={phone ? 'absolute right-0 bottom-0 size-11 rounded-full' : 'size-10 rounded-xl'}
     />
   );
   const fileInput = [
@@ -1199,6 +1343,11 @@ export function PromptBox({
   const row = { busy: state === 'busy', empty };
   const stopWord = words?.stop ?? BOX.interrupt;
   const stopHint = words?.stopHint ?? BOX.interruptHint;
+  /** Interrupt at a desk: its button goes as Claude stops, so the text box takes the focus. */
+  const stopHere = () => {
+    onInterrupt();
+    own.current?.focus();
+  };
   const plus = phone
     ? plusEntries(box, {
         empty,
@@ -1207,6 +1356,9 @@ export function PromptBox({
         now: offer.now,
       })
     : [];
+  const deskPlus = phone
+    ? []
+    : deskPlusEntries(box, { empty, prepared: box.prepare ? prepared.length : 0 });
   const lineText = phoneLine ?? (row.busy ? (words?.working ?? CHAT.working) : null);
   const lineStop = stopOnLine(row);
   const note = waitsNote({ ...row, queues: box.terminal || box.now });
@@ -1298,7 +1450,10 @@ export function PromptBox({
           <Plus aria-hidden="true" className="size-5" />
         </Button>
       )}
-      {input}
+      <div className="relative min-w-0 flex-1">
+        {input}
+        {voice}
+      </div>
       {rightControl(row) === 'stop' ? (
         <Button
           size="icon"
@@ -1391,6 +1546,19 @@ export function PromptBox({
           </p>
         )
       )}
+      {following.other && (
+        <OtherText
+          other={following.other}
+          onUse={() => {
+            following.takeOther();
+            own.current?.focus();
+          }}
+          onKeep={() => {
+            following.keepOwn();
+            own.current?.focus();
+          }}
+        />
+      )}
       {box.prepare && (
         <PreparedList
           list={prepared}
@@ -1429,92 +1597,109 @@ export function PromptBox({
               className="size-10 shrink-0 rounded-xl shadow-none sm:hidden"
             />
           )}
+          {deskPlus.length > 0 && (
+            <DropdownMenu
+              onOpenChange={(open) => {
+                if (open) plusRan.current = false;
+              }}
+            >
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-10 shrink-0 rounded-xl text-muted-foreground"
+                  aria-label={BOX.phone.plus}
+                  title={BOX.phone.plus}
+                  data-desk-plus=""
+                >
+                  <Plus aria-hidden="true" className="size-5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="start"
+                side="top"
+                aria-label={BOX.phone.plus}
+                className="min-w-56 max-w-[min(22rem,calc(100vw-1rem))]"
+                onCloseAutoFocus={(event) => {
+                  // An entry done: back to the message, unless it opened a dialog, which has the
+                  // focus. Closed without one: the button, as every menu.
+                  if (!plusRan.current) return;
+                  event.preventDefault();
+                  const at = document.activeElement;
+                  if (at === null || at === document.body) own.current?.focus();
+                }}
+              >
+                <MenuEntries<PlusId>
+                  entries={deskPlus}
+                  run={(id) => {
+                    plusRan.current = true;
+                    runPlus(id);
+                  }}
+                  icons={PLUS_ICONS}
+                />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {sessions && <PickButton label={sessions.words.pick} onPress={pressAt} />}
           {input}
-          {state === 'busy' && (
+          {voice}
+          {stopOnLine(row) && (
             <Button
               variant="outline"
-              className="h-10 shrink-0 gap-1.5 rounded-xl"
-              title={words?.stopHint ?? BOX.interruptHint}
+              size="icon"
+              className="size-10 shrink-0 rounded-xl"
+              aria-label={stopWord}
+              title={`${stopWord}: ${stopHint}`}
               data-chat-interrupt=""
-              onClick={onInterrupt}
+              onClick={stopHere}
             >
-              <Square aria-hidden="true" className="size-3 fill-current" />
-              <span className="max-sm:sr-only">{words?.stop ?? BOX.interrupt}</span>
+              <Square aria-hidden="true" className="size-3.5 fill-current" />
             </Button>
           )}
-          {box.attach && (
-            <>
-              {fileInput}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-10 shrink-0 rounded-xl text-muted-foreground"
-                aria-label={A.action}
-                title={`${A.action}: ${box.images ? A.hintImages : A.hint}`}
-                data-attach=""
-                onClick={openFiles}
-              >
-                <Paperclip aria-hidden="true" />
-              </Button>
-            </>
-          )}
-          {box.saved && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-10 shrink-0 rounded-xl text-muted-foreground"
-              aria-label={SAVED.picker}
-              aria-keyshortcuts="Meta+Shift+S Control+Shift+S"
-              aria-haspopup="dialog"
-              title={`${SAVED.picker}: ${SAVED.pickerHint} (${keyHint({ shortcut: 'terminals.savedPrompts' }, mac)})`}
-              data-saved-prompts=""
-              onClick={openPicker}
-            >
-              <Bookmark aria-hidden="true" />
-            </Button>
-          )}
-          {box.prepare && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-10 shrink-0 rounded-xl text-muted-foreground"
-              aria-label={PREPARED.setAside}
-              aria-keyshortcuts="Meta+Shift+Enter Control+Shift+Enter"
-              title={`${PREPARED.setAside}: ${PREPARED.setAsideHint} (${keyHint({ shortcut: 'terminals.setAside' }, mac)})`}
-              data-set-aside=""
-              disabled={!text.trim() && ready.length === 0}
-              onClick={setAsideNow}
-            >
-              <ListPlus aria-hidden="true" />
-            </Button>
-          )}
-          {offer.now && (
+          {offer.now === 'ready' && (
             <Button
               variant="outline"
               className="h-10 shrink-0 gap-1.5 rounded-xl"
               title={`${BOX.sendNowHint} (${mac ? '⌥Enter' : 'Alt+Enter'})`}
               aria-keyshortcuts="Alt+Enter"
               data-send-now=""
-              disabled={offer.now === 'empty' || adding}
+              disabled={adding}
               onClick={sendNow}
             >
               <ChevronsUp aria-hidden="true" />
               {BOX.sendNow}
             </Button>
           )}
-          {/* Send anyway while the cold confirm asks: the same button, the same size. */}
-          <Button
-            ref={box.cold === 'send' ? cold.sendRef : undefined}
-            size="icon"
-            className="size-10 shrink-0 rounded-xl"
-            aria-label={(box.cold === 'send' && cold.send?.label) || BOX.send}
-            title={(box.cold === 'send' && cold.send?.title) || BOX.send}
-            disabled={(!text.trim() && ready.length === 0) || adding || !sendable}
-            onClick={send}
-          >
-            <ArrowUp aria-hidden="true" />
-          </Button>
+          {/* One place, as on a phone: Interrupt while Claude works and nothing is written, so
+              nothing in the row moves as it starts; else Send (Send anyway while the cold confirm
+              asks: the same button, the same size). */}
+          {rightControl(row) === 'stop' ? (
+            <Button
+              size="icon"
+              className="size-10 shrink-0 rounded-xl bg-foreground text-background hover:bg-foreground/90"
+              aria-label={stopWord}
+              title={`${stopWord}: ${stopHint}`}
+              data-chat-interrupt=""
+              // The second click of a double click on Send is no Interrupt.
+              onClick={(event) => {
+                if (event.detail < 2) stopHere();
+              }}
+            >
+              <Square aria-hidden="true" className="size-3.5 fill-current" />
+            </Button>
+          ) : (
+            <Button
+              ref={box.cold === 'send' ? cold.sendRef : undefined}
+              size="icon"
+              className="size-10 shrink-0 rounded-xl"
+              aria-label={(box.cold === 'send' && cold.send?.label) || BOX.send}
+              title={(box.cold === 'send' && cold.send?.title) || BOX.send}
+              disabled={empty || adding || !sendable}
+              onClick={send}
+            >
+              <ArrowUp aria-hidden="true" />
+            </Button>
+          )}
         </div>
       )}
       {extra ? (
@@ -1538,7 +1723,7 @@ export function PromptBox({
         keysLine
       )}
       {cold.strip}
-      {phone && box.attach && fileInput}
+      {box.attach && fileInput}
       {phone && plus.length > 0 && (
         <SheetMenu open={plusOpen} onOpenChange={setPlusOpen} label={BOX.phone.plus}>
           <SheetEntries<PlusId> entries={plus} run={runPlus} icons={PLUS_ICONS} />

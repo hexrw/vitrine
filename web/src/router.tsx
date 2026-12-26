@@ -24,12 +24,15 @@ import {
 } from '@/api/queries';
 import { chunk, NotFoundPage, RootError, RouteError } from '@/features/errors/error-host';
 import { onPhone } from '@/features/mode/mode-store';
+import { isPairedDevice } from '@/features/remote/caller';
+import { movedInside, noteArrival } from '@/features/terminal/arrival';
 import { readStored } from '@/hooks/use-stored';
 import { parseStartPage, START_KEY, startRedirect } from '@/lib/appearance';
 import { sessionsOfTicket } from '@/lib/board';
 import { crossFades } from '@/lib/cross-fade';
 import { parseDataSearch } from '@/lib/data-search';
 import { addDays, isoDay } from '@/lib/days';
+import { parseGuideSearch } from '@/lib/guide';
 import { modeOf, OWN_MODE_KEY, parseOwnMode, startIn } from '@/lib/modes';
 import { parseBoardSearch } from '@/lib/search';
 // Keeps the on-demand chunks' shared modules in the first load (see lazy.ts).
@@ -92,6 +95,7 @@ const startRoute = createRoute({
       setting: settings?.advancedMode,
       own: parseOwnMode(readStored(OWN_MODE_KEY)),
       phone: onPhone(),
+      paired: isPairedDevice(),
     });
     const to = startIn(startRedirect(start), mode);
     if (to === '/todo') throw redirect({ to: '/todo', replace: true });
@@ -174,6 +178,20 @@ const todoRoute = createRoute({
   component: lazyRouteComponent(
     chunk(() => import('@/routes/todo-route')),
     'TodoRoute',
+  ),
+});
+
+/**
+ * The needs-you panel: what waits on the owner, one at a time, without the column and the bars
+ * (docs/web.md, "The needs-you panel"). Nothing in its address says what it shows or does.
+ */
+const panelRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/panel',
+  loader: ({ context }) => context.queryClient.prefetchQuery(todoQuery('open')),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/panel-route')),
+    'PanelRoute',
   ),
 });
 
@@ -366,10 +384,23 @@ const dataRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/data',
   validateSearch: parseDataSearch,
-  loader: ({ context }) => context.queryClient.prefetchQuery(dataTablesQuery),
+  // The store is read only on the Mac: a paired device does not ask for it.
+  loader: ({ context }) =>
+    isPairedDevice() ? undefined : context.queryClient.prefetchQuery(dataTablesQuery),
   component: lazyRouteComponent(
     chunk(() => import('@/routes/data-route')),
     'DataRoute',
+  ),
+});
+
+/** The user guide: `/guide`, a search in it (`?q=`), one page of it (`?page=&part=`). */
+const guideRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/guide',
+  validateSearch: parseGuideSearch,
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/guide-route')),
+    'GuideRoute',
   ),
 });
 
@@ -450,6 +481,7 @@ const routeTree = rootRoute.addChildren([
   ticketRoute,
   settingsRoute,
   todoRoute,
+  panelRoute,
   calendarRoute,
   routinesRoute,
   improvementsRoute,
@@ -467,6 +499,7 @@ const routeTree = rootRoute.addChildren([
   workItemRoute,
   dataRoute,
   storageRoute,
+  guideRoute,
   terminalsRoute,
   oldTerminalsRoute,
   skillsRoute,
@@ -539,6 +572,7 @@ function pressesEndTheFade(running: () => ViewTransition | null): void {
 
 export function createAppRouter(queryClient: QueryClient) {
   handleSkippedTransitions();
+  noteArrival();
   const router = createRouter({
     routeTree,
     context: { queryClient },
@@ -557,6 +591,7 @@ export function createAppRouter(queryClient: QueryClient) {
   // None within one page (lib/cross-fade.ts): another session on the Sessions page showed the one
   // left behind, its draft in the box, for the length of the fade.
   router.subscribe('onBeforeNavigate', ({ fromLocation, toLocation }) => {
+    if (fromLocation && fromLocation.pathname !== toLocation.pathname) movedInside();
     if (!crossFades(fromLocation?.pathname ?? null, toLocation.pathname)) {
       router.shouldViewTransition = false;
     }

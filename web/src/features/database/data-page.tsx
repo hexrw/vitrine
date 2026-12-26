@@ -28,6 +28,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { InlineError } from '@/features/errors/error-box';
+import { isPairedDevice } from '@/features/remote/caller';
+import { OnMac } from '@/features/remote/on-mac';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import {
   clampPage,
@@ -260,16 +262,18 @@ function TableBrowser({
             visibility={visibility}
             onVisibilityChange={setVisibility}
             onOpenRow={rowKeyOf(table, data.rows[0] ?? {}) !== null ? onOpenRow : undefined}
-            headerExtra={(column) => (
-              <ColumnFilter
-                column={column.name}
-                current={filters.find((f) => f.column === column.name) ?? null}
-                onApply={(next) => {
-                  const rest = filters.filter((f) => f.column !== column.name);
-                  setFilters(next ? [...rest, next] : rest);
-                }}
-              />
-            )}
+            headerExtra={(column) =>
+              column.column.masked ? null : (
+                <ColumnFilter
+                  column={column.name}
+                  current={filters.find((f) => f.column === column.name) ?? null}
+                  onApply={(next) => {
+                    const rest = filters.filter((f) => f.column !== column.name);
+                    setFilters(next ? [...rest, next] : rest);
+                  }}
+                />
+              )
+            }
           />
           {data.rows.length === 0 && (
             <p className="text-muted-foreground text-sm">
@@ -315,13 +319,26 @@ function TableBrowser({
   );
 }
 
+/** The Data page: on a paired device a line, since the whole store is read only on the Mac. */
+export function DataPage() {
+  useDocumentTitle('Data');
+  if (!isPairedDevice()) return <DataTables />;
+  return (
+    <PageFrame crumb="Data" underBoard={false}>
+      <PageTitle>Data</PageTitle>
+      <p className="mt-1">
+        <OnMac>{null}</OnMac>
+      </p>
+    </PageFrame>
+  );
+}
+
 /**
  * The database as it is, read-only: every table with its rows, one row with
  * the rows it points at and those pointing at it, and a SQL tab for one
  * SELECT at a time. Nothing here can change the database.
  */
-export function DataPage() {
-  useDocumentTitle('Data');
+function DataTables() {
   const id = useId();
   const search = useSearch({ from: '/data' });
   const navigate = useNavigate({ from: '/data' });

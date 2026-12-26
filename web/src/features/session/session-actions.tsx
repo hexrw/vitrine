@@ -1,12 +1,11 @@
-import type { CarryOnView, HostedSession, Session } from '@shared/types';
+import type { CarryOnView, HostedSession, LiveWhere, Session } from '@shared/types';
 import {
   Archive,
   ArchiveRestore,
   BellPlus,
-  Check,
-  Copy,
   Ellipsis,
   GitPullRequest,
+  History,
   Link as LinkIcon,
   type LucideIcon,
   MoonStar,
@@ -15,7 +14,7 @@ import {
   Shapes,
   SquareTerminal,
 } from 'lucide-react';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useState } from 'react';
 import { toast } from 'sonner';
 import { usePatchSession } from '@/api/mutations';
 import { MenuEntries } from '@/components/row-menu';
@@ -29,11 +28,11 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { openIconPicker } from '@/features/icons/picker-host';
 import { openRemind } from '@/features/reminders/remind-store';
+import { isPairedDevice } from '@/features/remote/caller';
 import { useMode } from '@/hooks/use-mode';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { isHttpUrl } from '@/lib/files';
@@ -47,8 +46,7 @@ import { type SessionView, viewEntries } from '@/lib/session-views';
 import { onMac } from '../shortcuts/keys-view';
 import { useOpenPane } from './session-views';
 import { useCarryOnAction } from './use-carry-on';
-
-type CopyState = 'idle' | 'copied' | 'failed';
+import { useContinueHere, useSessionCan } from './use-continue-here';
 
 const PAGE_ICONS: Record<PageAction, LucideIcon> = {
   rename: Pencil,
@@ -58,6 +56,7 @@ const PAGE_ICONS: Record<PageAction, LucideIcon> = {
   changeIcon: Shapes,
   remind: BellPlus,
   carryOn: MoonStar,
+  continueHere: History,
   archive: Archive,
   bringBack: ArchiveRestore,
 };
@@ -113,49 +112,12 @@ export function PinButton({ session }: { session: Session }) {
   );
 }
 
-/** Copies `cd <cwd> && claude --resume <id>`; shows it to copy by hand when the clipboard refuses. */
-export function CopyResumeButton({ session }: { session: Session }) {
-  const [state, setState] = useState<CopyState>('idle');
-  const command = resumeCommand(session);
-
-  useEffect(() => {
-    if (state !== 'copied') return;
-    const timer = setTimeout(() => setState('idle'), 2500);
-    return () => clearTimeout(timer);
-  }, [state]);
-
-  return (
-    <>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          void copy(command, 'the resume command').then((ok) => setState(ok ? 'copied' : 'failed'));
-        }}
-      >
-        {state === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-        <span className="max-sm:sr-only">
-          {state === 'copied' ? (
-            'Copied'
-          ) : (
-            <>
-              Copy resume<span className="max-xl:sr-only"> command</span>
-            </>
-          )}
-        </span>
-      </Button>
-      {state === 'failed' && (
-        <Input
-          readOnly
-          aria-label="Resume command"
-          value={command}
-          onFocus={(event) => event.currentTarget.select()}
-          className="h-8 w-56 min-w-0 font-mono"
-        />
-      )}
-    </>
-  );
-}
+/**
+ * Copies `cd <cwd> && claude --resume <id>`, from the page's menu and the palette; the toast shows
+ * it to copy by hand when the clipboard refuses.
+ */
+export const copyResumeCommand = (session: Session): void =>
+  void copy(resumeCommand(session), 'the resume command');
 
 /**
  * Archives a session, or brings it back (with the Vitrine terminal that runs it, which goes to
@@ -190,25 +152,25 @@ export function useHideSession(session: Session) {
 
 /**
  * A session's other actions, in a menu (lib/session-menu.ts, pageMenu): rename it, copy its link
- * or resume command, open its pull request, change its icon, set a reminder linked to it, archive
- * it or bring it back.
+ * or resume command, open its pull request, change its icon, set a reminder linked to it, continue
+ * it in Vitrine, archive it or bring it back.
  */
 export function SessionMenu({
   session,
   hosted = null,
-  resume = false,
   onRename,
   carryOn = null,
+  liveWhere = null,
 }: {
   session: Session;
   /** The hosted session that runs it: on a phone the menu offers its Chat and Terminal views. */
   hosted?: HostedSession | null;
-  /** Offers the resume command too, where no button beside the menu does. */
-  resume?: boolean;
   /** Offers Rename, where the page can rename the title in place (its R key). */
   onRename?: () => void;
   /** Its carry-on held after the Mac slept: Carry on, as its Scheduled block's button. */
   carryOn?: CarryOnView | null;
+  /** Where its Claude session runs outside Vitrine, when the page knows (SessionResponse.liveWhere). */
+  liveWhere?: LiveWhere | null;
 }) {
   const modes = useMode();
   const hide = useHideSession(session);
@@ -217,6 +179,8 @@ export function SessionMenu({
   const panes = useOpenPane(hosted);
   const patch = usePatchSession(session.id);
   const carry = useCarryOnAction();
+  const { can, cost } = useSessionCan(session, liveWhere);
+  const goOn = useContinueHere();
   // Rename closes the menu itself, in the same render that draws the field (an entry's select
   // renders at once): the menu's focus trap is gone before the field takes the focus.
   const [open, setOpen] = useState(false);
@@ -227,7 +191,7 @@ export function SessionMenu({
         onRename?.();
         return;
       case 'copyResume':
-        void copy(resumeCommand(session), 'the resume command');
+        copyResumeCommand(session);
         return;
       case 'copyLink':
         void copy(`${window.location.origin}/s/${session.id}`, 'the link');
@@ -247,6 +211,9 @@ export function SessionMenu({
       case 'carryOn':
         if (carryOn) carry.run(carryOn.id);
         return;
+      case 'continueHere':
+        goOn.run(session);
+        return;
       case 'archive':
       case 'bringBack':
         hide.toggle();
@@ -262,8 +229,11 @@ export function SessionMenu({
   const entries = menuIn(
     pageMenu(session, {
       rename: onRename !== undefined,
-      resume,
+      resume: true,
       carryOn: carryOn?.state === 'held',
+      can,
+      cost,
+      away: isPairedDevice(),
     }),
     'page',
     modes.ctx,
@@ -351,16 +321,32 @@ export function SessionMenu({
             );
           }
           const hiding = entry.id === 'archive' || entry.id === 'bringBack';
+          // Dimmed, still reached by a screen reader, saying why (as components/row-menu.tsx).
+          const off = Boolean(entry.disabled);
+          const below = entry.disabled ?? (entry.id === 'continueHere' ? entry.note : null);
           return (
             <Fragment key={entry.id}>
               {hiding && <DropdownMenuSeparator />}
               <DropdownMenuItem
                 disabled={hiding && hide.pending}
+                aria-disabled={off || undefined}
+                {...(off ? { 'data-disabled': '' } : {})}
+                className={below ? 'items-start' : undefined}
                 aria-keyshortcuts={entry.shortcut ? keyShortcut(entry, onMac()) : undefined}
-                onSelect={() => run(entry.id)}
+                onSelect={(event) => {
+                  if (off) event.preventDefault();
+                  else run(entry.id);
+                }}
               >
                 <Icon aria-hidden="true" />
-                {entry.label}
+                {below ? (
+                  <span className="grid min-w-0 max-w-64 flex-1">
+                    <span className="truncate">{entry.label}</span>
+                    <span className="text-muted-foreground text-xs leading-4">{below}</span>
+                  </span>
+                ) : (
+                  entry.label
+                )}
                 {entry.shortcut && (
                   <DropdownMenuShortcut
                     aria-hidden="true"

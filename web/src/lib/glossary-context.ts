@@ -2,6 +2,8 @@
 // gone, wherever they show: the Sessions list's rows, the bars, the chat's send confirm, the
 // terminal's notice and To do's answer box. Small, so the pages that need them carry it cheaply.
 
+import { CACHE } from './glossary';
+
 /** How full a session's context is (lib/context.ts). */
 export const CONTEXT = {
   word: 'Context',
@@ -10,9 +12,14 @@ export const CONTEXT = {
   longNoWindow: (tokens: string) => `Context ${tokens} tokens`,
   /** What the bar's figure adds to the tokens ("571k of 1M · 57%"); a narrow bar leaves it out. */
   windowShare: (window: string, percent: number) => ` of ${window} · ${percent}%`,
+  /** What its warning colours mean, in the tooltip: past the first compaction reminder, near the end. */
+  pastReminder: 'Past the first compaction reminder',
+  nearlyFull: 'Nearly full: Claude Code will soon compact it by itself',
   /** How fresh it is: the transcript's last write. */
   asOf: (ago: string) => `as of ${ago} ago`,
   asOfNow: 'as of now',
+  /** What the small bar is, under its numbers on hover. */
+  why: 'How much of the conversation Claude holds at once. Near the end of the room it is compacted into a summary.',
 } as const;
 
 /**
@@ -26,7 +33,7 @@ export const COLD = {
   asleepNoSize: 'It sleeps: waking it reads the whole conversation again.',
   unknown: 'Its cache may have expired: sending now may re-read its whole context.',
   /** Why it costs, for someone who never heard of a prompt cache. */
-  why: 'Claude reads a conversation cheaply only for a while after its last message; after that, the next message pays for all of it again.',
+  why: CACHE.why,
   sendAnyway: 'Send anyway',
   compactFirst: 'Compact first',
   back: 'Back',

@@ -67,6 +67,29 @@ export interface SocketLike {
 /** What the REST API says when a socket closed before it opened. */
 export type Probe = 'ok' | 'removed' | 'daemon-down' | { refused: string };
 
+/** What the page asks after a refused handshake. */
+export interface ProbeCalls {
+  list(): Promise<{ sessions: readonly { id: string }[]; daemon: boolean }>;
+  /** The terminal's address without a socket: its refusal has words, a socket's has none. */
+  terminal(): Promise<unknown>;
+  /** The words of an answer that will not change by asking again; null for any other error. */
+  refused(error: unknown): string | null;
+}
+
+/** Why a session's socket was refused; 'ok' when nothing says so, and it is tried again. */
+export async function probeTerminal(id: string, calls: ProbeCalls): Promise<Probe> {
+  try {
+    const list = await calls.list();
+    if (!list.sessions.some((s) => s.id === id)) return 'removed';
+    if (!list.daemon) return 'daemon-down';
+    await calls.terminal();
+    return 'ok';
+  } catch (error) {
+    const words = calls.refused(error);
+    return words === null ? 'ok' : { refused: words };
+  }
+}
+
 export interface ConnectionDeps {
   /** The terminal token; `fresh` after a refused handshake (the token may have changed). */
   token(fresh: boolean): Promise<string>;

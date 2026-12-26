@@ -29,6 +29,7 @@ import {
   TRASHED_ITEM,
   WORK_ITEMS,
 } from './fixture.ts';
+import { resetState } from './reset.ts';
 
 interface Guard {
   /** Expects console errors and failed requests matching this, for the rest of the test. */
@@ -71,6 +72,8 @@ const test = base.extend<{ guard: Guard }>({
     { auto: true },
   ],
 });
+
+test.beforeAll(resetState);
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Matches an accessible name that contains `text`. */
@@ -164,7 +167,7 @@ const baseURL = () => String(test.info().project.use.baseURL);
 
 test('the board shows each session in its group, with the unread ones marked', async ({ page }) => {
   await board(page);
-  const waiting = await group(page, 'Needs you');
+  const waiting = await group(page, 'Asking now');
   await expect(card(waiting, SESSIONS.checkout.name)).toContainText(OPEN_QUESTION);
   const working = await group(page, 'Working');
   await expect(card(working, SESSIONS.cart.name)).toBeVisible();
@@ -223,6 +226,49 @@ test('the board shows each session in its group, with the unread ones marked', a
   await expect(card(page.getByRole('main'), SESSIONS.search.name)).toHaveCount(0);
 });
 
+test('Everything: the toolbar’s controls share a height, the filters one menu; no frame without words', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/everything');
+  const bar = page.getByRole('main').getByRole('search');
+  const filters = bar.getByRole('button', { name: /^Filters/ });
+  await expect(filters).toBeVisible();
+  const controls = [
+    bar.getByRole('radiogroup', { name: 'Layout' }),
+    bar.getByRole('searchbox', { name: 'Find a session' }),
+    bar.getByRole('combobox', { name: /^Project/ }),
+    bar.getByRole('button', { name: /^Unread/ }),
+    filters,
+  ];
+  for (const one of controls) expect((await one.boundingBox())?.height).toBe(32);
+
+  // On in the menu, counted on the button, kept in the address as before.
+  await filters.click();
+  await page.getByRole('menuitemcheckbox', { name: 'With something to show' }).click();
+  await expect(page).toHaveURL(/evidence=true/);
+  await page.keyboard.press('Escape');
+  await expect(bar.getByRole('button', { name: 'Filters, 1 on' })).toBeVisible();
+  await bar.getByRole('button', { name: 'Filters, 1 on' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'With something to show' }).click();
+  await page.keyboard.press('Escape');
+  await expect(filters).toHaveAccessibleName('Filters');
+
+  // Every frame drawn holds a picture, words or a ticket's sessions.
+  const empty = await page
+    .locator('[data-card-frame]')
+    .evaluateAll(
+      (frames) =>
+        frames.filter(
+          (f) =>
+            !f.querySelector('img') &&
+            !f.textContent?.trim() &&
+            !f.closest('.card')?.querySelector('ul'),
+        ).length,
+    );
+  expect(empty).toBe(0);
+});
+
 test('a session opens on its overview with every row collapsed', async ({ page }) => {
   await openSession(page, SESSIONS.cart.id);
   const main = page.getByRole('main');
@@ -247,6 +293,24 @@ test('a session opens on its overview with every row collapsed', async ({ page }
   // Every row is closed, so no tile has loaded yet.
   await expect(main.locator('[aria-expanded="true"]')).toHaveCount(0);
   await expect(main.getByRole('button', { name: having(CART_ITEMS.before) })).toHaveCount(0);
+});
+
+test('a video this browser cannot play says so and offers its file', async ({ page }) => {
+  // What Safari makes of some WebM files: an answer that is no video it knows.
+  await page.route('**/files/**', (route) =>
+    route.request().resourceType() === 'media'
+      ? route.fulfill({ contentType: 'video/webm', body: 'not a video' })
+      : route.fallback(),
+  );
+  await openSession(page, SESSIONS.cart.id);
+  const flow = await expand(page, 'Flow');
+  await flow.getByRole('button', { name: `Play: ${CART_ITEMS.video}` }).click();
+  const player = page.getByRole('dialog');
+  await expect(player.getByText('This video cannot be played here.')).toBeVisible();
+  const file = player.getByRole('link', { name: 'Download the video' });
+  await expect(file).toHaveAttribute('href', /^\/files\/.+\?download=1$/);
+  // The big Play goes: pressing it would do nothing.
+  await expect(player.getByRole('button', { name: `Play ${CART_ITEMS.video}` })).toHaveCount(0);
 });
 
 test('rows load their tiles; the lightbox opens and steps; a video plays', async ({ page }) => {
@@ -355,9 +419,12 @@ test('removing an item moves it to the trash; Undo and Restore bring it back', a
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(tile).toBeVisible();
 
-  // Once more, then back from the trash page.
+  // Once more, then back from the trash page. The tile is out of reach while the menu closes, so it
+  // says nothing yet; leaving before the server answered would take the removal back.
   await itemMenu(items, INVOICE_ITEM).click();
+  const removed = page.waitForResponse((r) => r.request().method() === 'DELETE');
   await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+  expect((await removed).ok()).toBe(true);
   await expect(tile).toHaveCount(0);
   await page.goto('/trash');
   await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
@@ -469,7 +536,7 @@ test('the day view, usage, projects and a work item', async ({ page }) => {
 });
 
 test('settings: theme and density are kept', async ({ page, browser, guard }) => {
-  await page.goto('/settings');
+  await page.goto('/settings?group=appearance');
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   const main = page.getByRole('main');
   /** Picks a setting and waits for the server to keep it. */
@@ -485,18 +552,20 @@ test('settings: theme and density are kept', async ({ page, browser, guard }) =>
   };
   await choose('Theme', 'Dark');
   await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+  await page.goto('/settings?group=board');
   await choose('Card density', 'Compact');
 
   // Kept by the server: a browser that never saw the change opens with them.
   const context = await browser.newContext({ baseURL: baseURL() });
   guard.watch(context);
   const fresh = await context.newPage();
-  await fresh.goto('/settings');
+  await fresh.goto('/settings?group=appearance');
   const freshMain = fresh.getByRole('main');
   await expect(
     freshMain.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }),
   ).toBeChecked();
   await expect(fresh.locator('html')).toHaveClass(/\bdark\b/);
+  await fresh.goto('/settings?group=board');
   await expect(
     freshMain
       .getByRole('radiogroup', { name: 'Card density' })
@@ -504,8 +573,9 @@ test('settings: theme and density are kept', async ({ page, browser, guard }) =>
   ).toBeChecked();
   await context.close();
 
-  await choose('Theme', 'System');
   await choose('Card density', 'Comfortable');
+  await page.goto('/settings?group=appearance');
+  await choose('Theme', 'System');
   await page.reload();
   await expect(
     page
@@ -552,6 +622,13 @@ test('the data page browses a table, runs a SELECT and refuses a write', async (
   await expect(main.getByRole('alert')).toContainText('The rows could not be read');
   await expect(main.getByRole('button', { name: 'Try again' })).toBeVisible();
   await expect(main.getByText('Details', { exact: true })).toBeVisible();
+
+  // What the owner asked about a session is hidden here, and its columns choose and order nothing.
+  await page.goto('/data?table=session_asks');
+  const asks = page.getByRole('table', { name: /Rows of session_asks/ });
+  await expect(asks.getByRole('button', { name: 'Filter by model' })).toBeVisible();
+  await expect(asks.getByRole('button', { name: 'question', exact: true })).toBeDisabled();
+  await expect(asks.getByRole('button', { name: 'Filter by question' })).toHaveCount(0);
 });
 
 test('the storage page and the trash', async ({ page }) => {

@@ -3,7 +3,7 @@ title: Resume a session
 summary: Bring back an ended Claude Code session, from Vitrine or from a terminal elsewhere, in a Vitrine terminal.
 section: Sessions
 order: 220
-keywords: [resume, continue session, reopen session, old session, ended session, claude --resume, pick up, wake]
+keywords: [resume, continue in vitrine, cannot type, cannot write, continue session, reopen session, old session, ended session, claude --resume, pick up, wake]
 ---
 
 Any Claude Code session on this machine can be resumed in Vitrine, also one started in another terminal.
@@ -19,11 +19,24 @@ Sessions that cannot be resumed here are listed under **Not offered** with why; 
 
 ## From a session's page
 
-A session Vitrine does not run shows **Resume in Vitrine** on its page. Press it.
+A session that ended in another terminal shows **Continue in Vitrine**: on its page, in its chat where the box would be, in its card's and its page's menu, and in the palette (⌘K). Press it: Claude Code starts again in the session's folder with its conversation, with the options a new session starts with, and Vitrine opens it. When the conversation is long, a line says how much its first message reads again.
+
+If it cannot start (its folder is gone, say), the message offers **Choose how**, which opens the **Resume** tab with that session chosen.
+
+## What you can do with a session, by where it runs
+
+| The session | Read it | Answer its questions | Write to it | To go on |
+|---|---|---|---|---|
+| Runs in Vitrine | Yes | Yes | Yes | |
+| Sleeps in Vitrine, or is archived | Yes | Yes | Yes: a message wakes it, or brings it back | **Wake**, or **Bring back** |
+| Runs in another terminal | Yes | Yes: an answer goes with your next prompt there | No, only in its own terminal | Quit Claude Code there first |
+| Ended in another terminal | Yes | Yes: an answer waits for your next prompt | No | **Continue in Vitrine** |
+
+A session that cannot be written to says why where its box would be. On a phone, a row of the Sessions list says it on its second line.
 
 ## Running elsewhere
 
-A session still running in another terminal cannot be resumed here: two processes on one session would damage it. Its row says **Running elsewhere: close it there first** and where it runs ("in WezTerm", "over SSH"). Quit Claude Code there, then resume or wake it here.
+A session still running in another terminal cannot be resumed here: two processes on one session would damage it. Its row says **Running elsewhere: close it there first** and where it runs ("in WezTerm", "over SSH"). Quit Claude Code there, then continue or wake it here. Until then **Continue in Vitrine** and **Wake** show disabled; Vitrine never ends a session of another program.
 
 ## Sleeping sessions
 

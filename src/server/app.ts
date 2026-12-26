@@ -23,13 +23,13 @@ import {
 } from '../core/data.ts';
 import { SqliteData } from '../core/data-sqlite.ts';
 import { dayView, MAX_RANGE_DAYS } from '../core/days.ts';
-import { atomic, type Db } from '../core/db.ts';
+import { atomic, type Db, storeVersion } from '../core/db.ts';
 import { needsYou, sessionDecisions } from '../core/decisions.ts';
 import { waitingDialogs } from '../core/dialogs.ts';
 import { sessionDiff, sessionFileDiff } from '../core/diff.ts';
 import { getHosted } from '../core/hosted.ts';
 import { IconSource } from '../core/icon-source.ts';
-import { inboxSummary } from '../core/inbox.ts';
+import { inboxSummary, TOAST_WINDOW_MS } from '../core/inbox.ts';
 import { Indexer, locateTranscript } from '../core/indexer.ts';
 import { claudeDir, HOST, homeDir, webDir } from '../core/paths.ts';
 import { sessionPlan } from '../core/plan.ts';
@@ -49,6 +49,7 @@ import { openWakesOf, wakeForecast, wakeView } from '../core/schedule-store.ts';
 import { searchEngine } from '../core/search.ts';
 import { secret } from '../core/secrets.ts';
 import { openSelfOf, selfView } from '../core/self-control.ts';
+import { threadFacts } from '../core/session-links.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import type { SkillPlaces } from '../core/skills.ts';
@@ -65,9 +66,10 @@ import {
   saveSources,
   sourcePlan,
 } from '../core/ticket-sources.ts';
+import { inParts, part } from '../core/timed.ts';
 import { closeOlder, closeTodo, listTodo } from '../core/todo.ts';
 import { sessionUsage, USAGE_ROWS_MAX, usageRollup } from '../core/usage.ts';
-import type { FindSession } from '../core/vault/caller.ts';
+import { type FindSession, traceOverAt } from '../core/vault/caller.ts';
 import { whereSoon } from '../core/where-running.ts';
 import { archiveSessions } from '../daemon/archive.ts';
 import { DaemonError } from '../daemon/client.ts';
@@ -75,6 +77,7 @@ import { renameSession } from '../daemon/rename.ts';
 import { hookSecret } from '../hooks/chat-hooks.ts';
 import { followSlot } from '../hooks/follow-settings.ts';
 import { slotHookStatus } from '../hooks/settings.ts';
+import { HEARTBEAT_MS, heartbeat } from '../shared/heartbeat.ts';
 import type {
   ActivityResponse,
   BoardResponse,
@@ -125,13 +128,17 @@ import type {
 import { callRoutes } from './call-routes.ts';
 import { ChatLive } from './chat-live.ts';
 import { chatRoutes } from './chat-routes.ts';
+import { desktopRoutes } from './desktop-routes.ts';
 import { internalError } from './errors.ts';
 import { GateLog, sameOrigin } from './gate.ts';
+import { guideRoutes } from './guide-routes.ts';
 import { releaseHeadBody } from './head.ts';
 import { iconRoutes } from './icon-routes.ts';
 import { inboxRoutes } from './inbox-routes.ts';
+import { KeptAnswer } from './kept-answer.ts';
 import type { PlanLimitsService } from './limits.ts';
 import type { LoadLog } from './load-log.ts';
+import { ownerOnlyRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
 import { sectionRoutes } from './section-routes.ts';
 import { type SettingsRouteOptions, settingsRoutes, writeRefused } from './settings-routes.ts';
@@ -144,6 +151,8 @@ import { usageRoutes } from './usage-routes.ts';
  * answers that alone changed (ChangeEvent.only), else null.
  */
 type Listener = (at: number, sessions: string[] | null, only: string[] | null) => void;
+/** An event of its own beside `change` (`tell`): its name and its data. */
+type Told = (name: string, data: unknown) => void;
 
 /**
  * Tells connected browsers that something changed. Bursts of notifications
@@ -153,6 +162,7 @@ type Listener = (at: number, sessions: string[] | null, only: string[] | null) =
  */
 export class ChangeHub {
   readonly #listeners = new Set<Listener>();
+  readonly #told = new Set<Told>();
   readonly #watchers = new Set<(clients: number) => void>();
   #timer: ReturnType<typeof setTimeout> | null = null;
   /** The sessions of the notifications waiting; null once one named none. */
@@ -203,6 +213,20 @@ export class ChangeHub {
     return () => {
       if (this.#listeners.delete(listener)) this.#announce();
     };
+  }
+
+  /**
+   * Tells the connected browsers one small thing by an event of its own, at once: a read mark, whose
+   * draft changed. It is no `change`, so no page asks its answers again for it.
+   */
+  tell(name: string, data: unknown): void {
+    for (const told of this.#told) told(name, data);
+  }
+
+  /** Calls `fn` with what `tell` is given; it does not count as a client. */
+  onTold(fn: Told): () => void {
+    this.#told.add(fn);
+    return () => this.#told.delete(fn);
   }
 
   /** Calls `fn` with the number of listeners whenever it changes. */
@@ -373,6 +397,16 @@ function isFile(path: string): boolean {
   }
 }
 
+/**
+ * What the page may load and who may frame it. Pictures: this server's own (stored files, chat
+ * attachments, the icons), `blob:` (a picture just attached, before it is sent) and `data:` (the
+ * icons drawn as masks); so nothing a session wrote is fetched from elsewhere as its words are
+ * read. Frames: no other site puts the page in one and lures a click onto Allow. Scripts, styles,
+ * workers and connections are not named: the page's inline theme script, the terminal's own style
+ * elements and the colours' worker would each need an exception.
+ */
+export const PAGE_POLICY = "img-src 'self' data: blob:; frame-ancestors 'self'";
+
 /** A file of the built UI; extension-less paths fall back to index.html. */
 function sendUi(c: Context, webRoot: string): Response {
   if (!existsSync(webRoot)) {
@@ -391,9 +425,11 @@ function sendUi(c: Context, webRoot: string): Response {
   }
   if (!realpathSync(target).startsWith(root + sep)) return notFound();
   const immutable = path.startsWith('/assets/') && target !== resolve(root, 'index.html');
+  const type = contentType(target);
   return new Response(Bun.file(target), {
     headers: {
-      'Content-Type': contentType(target),
+      ...(type.startsWith('text/html') ? { 'Content-Security-Policy': PAGE_POLICY } : {}),
+      'Content-Type': type,
       'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
       'X-Content-Type-Options': 'nosniff',
     },
@@ -413,6 +449,8 @@ const NOW_FIELD = /"now":\d+/g;
 export async function versioned(c: Context): Promise<void> {
   if (c.req.method !== 'GET' || c.res.status !== 200 || READS_NOW.test(c.req.path)) return;
   if (!(c.res.headers.get('Content-Type') ?? '').startsWith('application/json')) return;
+  // One kept in memory came with its version (kept-answer.ts).
+  if (c.res.headers.has('ETag')) return;
   const text = await c.res.text();
   const etag = `"${Bun.hash(text.replace(NOW_FIELD, '')).toString(36)}"`;
   const headers = new Headers(c.res.headers);
@@ -425,7 +463,10 @@ export async function versioned(c: Context): Promise<void> {
       : new Response(text, { status: 200, headers });
 }
 
-/** Server-Sent Events: `change` when the board should reload, a comment now and then. */
+/**
+ * Server-Sent Events: `change` when the board should reload, `read` and `draft` for what follows the
+ * owner (follow-routes.ts), and the heartbeat.
+ */
 function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
   const encoder = new TextEncoder();
   let stop = () => {};
@@ -445,12 +486,16 @@ function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
           `event: change\ndata: ${JSON.stringify((only ? { at, sessions, only } : { at, sessions }) satisfies ChangeEvent)}\n\n`,
         ),
       );
-      const beat = setInterval(() => send(': ping\n\n'), heartbeatMs);
+      const untold = hub.onTold((name, data) =>
+        send(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`),
+      );
+      const beat = setInterval(() => send(heartbeat(heartbeatMs)), heartbeatMs);
       stop = () => {
         if (!open) return;
         open = false;
         clearInterval(beat);
         unsubscribe();
+        untold();
       };
       c.req.raw.signal.addEventListener('abort', () => {
         stop();
@@ -458,7 +503,7 @@ function events(c: Context, hub: ChangeHub, heartbeatMs: number): Response {
           controller.close();
         } catch {}
       });
-      send('retry: 3000\n: connected\n\n');
+      send(`retry: 3000\n: connected\n\n${heartbeat(heartbeatMs)}`);
     },
     cancel() {
       stop();
@@ -477,7 +522,7 @@ export function createApp({
   db,
   hub,
   webRoot = webDir(),
-  heartbeatMs = 20_000,
+  heartbeatMs = HEARTBEAT_MS,
   indexer = new Indexer({ db, onChange: (ids) => hub.notify(ids) }),
   sync = new ProviderSync(db, { onChange: (ids) => hub.notify(ids) }),
   skillPlaces,
@@ -519,16 +564,35 @@ export function createApp({
     await versioned(c);
   });
 
+  // Before every route: what changes something here is the owner's, not a session's.
+  ownerOnlyRoutes(app, findSession);
+
   // `?brief=1`: the cards cut to what a phone shows first (src/core/board-brief.ts).
+  // Every change event has each page ask again: unchanged, it comes from memory (kept-answer.ts).
+  const boards = { whole: new KeptAnswer(), brief: new KeptAnswer() };
   app.get('/api/sessions', (c) => {
-    const cards = store.listSessions(db);
-    return c.json({
-      host: HOST,
-      now: Date.now(),
-      sessions: c.req.query('brief') === '1' ? cards.map(briefCard) : cards,
-      projects: allProjectRefs(db),
-      inbox: inboxSummary(db),
-    } satisfies BoardResponse);
+    const brief = c.req.query('brief') === '1';
+    return inParts('sessions', () =>
+      (brief ? boards.brief : boards.whole).respond(c, {
+        key: storeVersion(db),
+        files: () => store.listSessionsFiles(db),
+        clock: true,
+        build: () => {
+          const cards = store.listSessions(db);
+          const inbox = part('inbox', () => inboxSummary(db));
+          return {
+            answer: {
+              host: HOST,
+              sessions: brief ? cards.map(briefCard) : cards,
+              projects: part('projects', () => allProjectRefs(db)),
+              inbox,
+            } satisfies Omit<BoardResponse, 'now'>,
+            // A notification leaves the recent ones with time alone.
+            until: Math.min(...inbox.recent.map((n) => n.latestAt + TOAST_WINDOW_MS)),
+          };
+        },
+      }),
+    );
   });
 
   app.get('/api/events', (c) => events(c, hub, heartbeatMs));
@@ -562,6 +626,7 @@ export function createApp({
       })),
       selfControl: asked ? selfView(asked) : null,
       carryOns: carryOnViews(db, id, Date.now()),
+      ...threadFacts(db, id),
     } satisfies SessionResponse);
   });
 
@@ -770,7 +835,7 @@ export function createApp({
   // ---------------------------------------------------------------- settings
 
   settingsRoutes(app, db, { notify: () => hub.notify(), ...(awake ? { awake } : {}) });
-  inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions), findSession });
+  inboxRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   reminderRoutes(app, db, { notify: () => hub.notify() });
   suggestionRoutes(app, db, { notify: (sessions) => hub.notify(sessions) });
   usageRoutes(app, db, { indexer, ...(planLimits ? { limits: planLimits } : {}) });
@@ -1116,6 +1181,7 @@ export function createApp({
     c.json({
       ...gateLog.summary(),
       ...(loadLog ? { load: loadLog.summary() } : {}),
+      traceOverAt: traceOverAt() ?? undefined,
     } satisfies GateResponse),
   );
 
@@ -1280,6 +1346,8 @@ export function createApp({
   // ------------------------------------------------------------ tool calls
 
   callRoutes(app, db);
+  guideRoutes(app); // the Guide page
+  desktopRoutes(app, db); // what the desktop app asks for its window and its menu bar item
   chatRoutes(app, db, chat, { secret: hookSecret }); // the chat view and its hooks (chat-routes.ts)
 
   // ------------------------------------------------------------------ skills

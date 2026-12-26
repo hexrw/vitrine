@@ -25,7 +25,7 @@ import type {
   SettingsRegistryResponse,
   SettingsResponse,
 } from '../shared/types.ts';
-import { boardTokenHeld, type Caller, callerOf } from './gate.ts';
+import { boardTokenHeld, type Caller, callerOf, refusalFor } from './gate.ts';
 import { MAC_ONLY_SETTINGS, macOnlyRoute } from './mac-only.ts';
 import { refused } from './skill-routes.ts';
 
@@ -59,7 +59,7 @@ export function writeRefused(
   if (caller.kind === 'local') return null;
   if (caller.kind === 'device' && !macOnlyRoute(req.method, new URL(req.url).pathname)) return null;
   if (caller.kind === 'outside' && boardTokenHeld(req, boardToken())) return null;
-  return `${what} only from this machine, or with the board access token`;
+  return refusalFor(caller, `${what} only from this machine, or with the board access token`);
 }
 
 /** Why a device may not change these settings (the Mac-only list), or null. */
@@ -79,8 +79,8 @@ async function body(c: Context): Promise<unknown> {
   }
 }
 
-/** A device asked to change a Mac-only setting. */
-class MacOnly extends Error {}
+/** A paired device may not change a Mac-only setting. A session changes none here (owner-table.ts). */
+class NotTheirs extends Error {}
 
 export function settingsRoutes(
   app: Hono,
@@ -106,7 +106,7 @@ export function settingsRoutes(
       return c.json(answer);
     } catch (error) {
       if (error instanceof SettingsError) return c.json({ error: error.message }, 400);
-      if (error instanceof MacOnly) return c.json({ error: error.message }, 403);
+      if (error instanceof NotTheirs) return c.json({ error: error.message }, 403);
       throw error;
     }
   };
@@ -135,7 +135,7 @@ export function settingsRoutes(
     change(c, async () => {
       const patch = parseSettingsPatch(await body(c));
       const no = macOnlySettingsRefused(callerOf(c), Object.keys(patch));
-      if (no) throw new MacOnly(no);
+      if (no) throw new NotTheirs(no);
       return followed(() => setSettings(db, patch));
     }),
   );
@@ -145,7 +145,7 @@ export function settingsRoutes(
       const keys = parseResetKeys(await body(c));
       // Every setting, when no keys are named: the Mac-only ones among them.
       const no = macOnlySettingsRefused(callerOf(c), keys ?? [...MAC_ONLY_SETTINGS]);
-      if (no) throw new MacOnly(no);
+      if (no) throw new NotTheirs(no);
       return followed(() => resetSettings(db, keys));
     }),
   );

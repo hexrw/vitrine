@@ -1,0 +1,124 @@
+// A card in the chat and the keyboard (docs/chat.md): the key that presses its main button, shown
+// on it, and where the focus goes once the card is answered.
+import { createContext, type FocusEvent, useContext, useEffect, useRef } from 'react';
+import { Kbd } from '@/components/ui/kbd';
+import { onMac } from '@/features/shortcuts/keys-view';
+import { dialogOpen } from '@/features/shortcuts/registry';
+import { CARD_KEY_AFTER_MS, type CardFocus, pressesCard } from '@/lib/card-key';
+import { isTyping } from '@/lib/keys';
+import { keyHint } from '@/lib/row-menu';
+
+/**
+ * Given where the card shown answers the key: the chat of the Sessions page, while it is in view,
+ * and the needs-you panel.
+ * Told what the key does now, in the button's words, or null.
+ */
+export const CardKeyed = createContext<((action: string | null) => void) | null>(null);
+
+/** The key as a keyboard prints it. */
+export const cardKeyShown = (): string => keyHint({ shortcut: 'terminals.answer' }, onMac()) ?? '';
+
+/** Where the focus is, and whether the chat's message box holds anything when it has it. */
+function focusNow(): { focus: CardFocus; written: boolean } {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement)) return { focus: 'page', written: false };
+  const chat = el.matches('[data-chat-input]') ? el.closest('[data-chat-view]') : null;
+  if (el instanceof HTMLTextAreaElement && chat?.querySelector('[data-request-card]')) {
+    const beside =
+      el.hasAttribute('data-box-files') || document.querySelector('[data-voice-panel]') !== null;
+    return { focus: 'message', written: beside || el.value.trim() !== '' };
+  }
+  const typing = isTyping({
+    tagName: el.tagName,
+    isContentEditable: el.isContentEditable,
+    type: el instanceof HTMLInputElement ? el.type : null,
+  });
+  return { focus: typing ? 'field' : 'page', written: false };
+}
+
+/** ⌘Enter runs `run` while the card has a main button to press (`ready`), named `action`. */
+export function useCardKey(run: () => void, ready: boolean, action: string): void {
+  const say = useContext(CardKeyed);
+  const latest = useRef(run);
+  latest.current = run;
+  useEffect(() => {
+    if (!say || !ready) return;
+    let since = Date.now();
+    const said = window.setTimeout(() => say(action), CARD_KEY_AFTER_MS);
+    const press = (event: KeyboardEvent, message: boolean) => {
+      const { focus, written } = focusNow();
+      if ((focus === 'message') !== message) return;
+      // The second press of a key that just sent what was written is not meant for the card.
+      if (written) since = Date.now();
+      // The whole plan's dialog is the card's own.
+      const covered =
+        dialogOpen() && !document.querySelector('[data-plan-dialog][data-state="open"]');
+      if (!pressesCard(event, { focus, written, covered, since, now: Date.now() })) return;
+      event.preventDefault();
+      if (message) event.stopPropagation();
+      latest.current();
+    };
+    // The message box answers Enter itself: from there the key is taken before it.
+    const before = (event: KeyboardEvent) => press(event, true);
+    const after = (event: KeyboardEvent) => {
+      if (!event.defaultPrevented) press(event, false);
+    };
+    // The window has just been taken up: a key meant for the program left is not the card's.
+    const came = () => {
+      since = Date.now();
+    };
+    window.addEventListener('keydown', before, true);
+    window.addEventListener('keydown', after);
+    window.addEventListener('focus', came);
+    return () => {
+      window.clearTimeout(said);
+      say(null);
+      window.removeEventListener('keydown', before, true);
+      window.removeEventListener('keydown', after);
+      window.removeEventListener('focus', came);
+    };
+  }, [say, ready, action]);
+}
+
+/** The key, on the button it presses; nothing where it does not answer. */
+export function CardKeyHint() {
+  if (!useContext(CardKeyed)) return null;
+  return (
+    <Kbd aria-hidden="true" className="-mr-1 bg-black/20 text-current phone:hidden">
+      {cardKeyShown()}
+    </Kbd>
+  );
+}
+
+/** What says the key to a screen reader, on that button. */
+export const useCardKeyName = (): string | undefined =>
+  useContext(CardKeyed) ? 'Meta+Enter Control+Enter' : undefined;
+
+/**
+ * A card that goes with the focus in it hands it to its chat's message box, never to the page.
+ * `off`: where the phone's sheet looks after it, and the box would bring the keyboard up.
+ */
+export function useFocusAfter(off: boolean) {
+  /** The chat the focused card is in; null while the focus is elsewhere. */
+  const held = useRef<Element | null>(null);
+  useEffect(
+    () => () => {
+      const at = document.activeElement;
+      if (off || (at !== null && at !== document.body)) return;
+      held.current?.querySelector<HTMLElement>('[data-chat-input]')?.focus({ preventScroll: true });
+    },
+    [off],
+  );
+  return {
+    onFocus: (event: FocusEvent<HTMLElement>) => {
+      held.current = event.currentTarget.closest('[data-chat-view]');
+    },
+    onBlur: (event: FocusEvent<HTMLElement>) => {
+      // Gone to another control: the next focus event says whether that one is the card's. Gone to
+      // nothing: a button switched off or taken away as its answer goes, or a press beside the card.
+      const from = event.target;
+      const switchedOff = from instanceof HTMLButtonElement && from.disabled;
+      if (event.relatedTarget || (from.isConnected && !switchedOff)) held.current = null;
+    },
+  };
+}

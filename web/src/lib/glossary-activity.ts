@@ -12,7 +12,7 @@ export const PANEL = {
   browser: 'Browser',
   loading: 'Reading the transcript',
   none: 'No tool calls yet.',
-  missing: 'No transcript of this session on this machine.',
+  missing: 'No transcript of this session on the Mac.',
   noSession: 'This session has not started Claude yet.',
   cut: 'Earlier calls are left out.',
   ended: 'The session is not running.',
@@ -303,4 +303,25 @@ export const ACCEPTED = {
     commands: 'commands',
     everything: 'everything',
   } as Record<string, string>,
+} as const;
+
+/** What a session sent to this one by command (docs/sessions.md, "Sent by command"). */
+export const SENT = {
+  self: 'This session itself',
+  /** A session whose title is not known. */
+  another: 'Another session',
+  prompt: (who: string) => `${who} sent a prompt`,
+  first: (who: string) => `${who} started it with a prompt`,
+  started: (who: string) => `${who} started it`,
+  answer: (who: string) => `${who} sent an answer to its question`,
+  stopped: (who: string) => `${who} stopped it`,
+  archived: (who: string) => `${who} archived it`,
+  renamed: (who: string) => `${who} renamed it`,
+  woke: (who: string) => `${who} woke it`,
+  broughtBack: (who: string) => `${who} brought it back`,
+  /** The names of the keys; a typed character is counted, never named. */
+  keys: (who: string, keys: string) => `${who} pressed ${keys}`,
+  byCommand: 'by a command',
+  /** The link to the page of the session that sent it. */
+  open: 'Sender',
 } as const;

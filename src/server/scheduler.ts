@@ -13,11 +13,14 @@
 //     to tell the session, the whole of it ends the run, tells the Inbox and puts the session to
 //     sleep once its turn ends.
 //
+// A wake-up asked for with `--as branch` types nothing into its session: at the time the session's
+// conversation is copied into a branch (branchSession), which starts with the note.
+//
 // The decisions are plain functions (src/core/schedule.ts); the clock, the daemon and the spend are
 // injected, so the tests drive ticks with a moved clock and a fake daemon, never by waiting.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { runWord } from '../core/after-sleep-store.ts';
 import { DEFAULT_LIFETIME, transcriptCache } from '../core/cache.ts';
 import { readContext } from '../core/compact.ts';
@@ -52,6 +55,7 @@ import {
 } from '../core/schedule.ts';
 import {
   addGap,
+  BRANCHED,
   cancelEntry,
   deliver,
   endRuns,
@@ -61,6 +65,7 @@ import {
   noteWhy,
   openRuns,
   openWakes,
+  ownerTouch,
   type RunRow,
   runsSince,
   type ScheduleRow,
@@ -74,7 +79,7 @@ import { getSettings } from '../core/settings.ts';
 import { readSessionSpend } from '../core/spend.ts';
 import { ensureSession, getSession } from '../core/store.ts';
 import { timed } from '../core/timed.ts';
-import { freshSpend } from '../core/usage-tail.ts';
+import { copiedSpendUsd, freshSpend } from '../core/usage-tail.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import { call, DaemonUnavailable, hello } from '../daemon/client.ts';
 import {
@@ -83,11 +88,12 @@ import {
   type Hello,
   type ReadResult,
 } from '../daemon/protocol.ts';
-import { coldSend } from '../shared/cold-send.ts';
+import { type CacheVerdict, coldSend } from '../shared/cold-send.ts';
 import { startDefaults } from '../shared/start-options.ts';
 import { clockText } from '../shared/time-format.ts';
-import type { HostedSession } from '../shared/types.ts';
+import type { HostedBranchResponse, HostedSession } from '../shared/types.ts';
 import type { AfterSleep } from './after-sleep.ts';
+import { type BranchAsked, branchSession } from './branch.ts';
 import { RoutineRunner, type RoutineRunnerOptions } from './routine-runner.ts';
 import type { SelfControl } from './self-control.ts';
 import { startKind } from './start-kind.ts';
@@ -141,6 +147,8 @@ export interface SchedulerOptions {
    * while a page listens, and a woken session's spend and context must be known at night too.
    */
   index?: (sessionId: string, cwd: string | null) => void;
+  /** Copies a session into a branch and starts it (branchSession); tests hand their own daemon's. */
+  branch?: (asked: BranchAsked) => Promise<HostedBranchResponse>;
   /** How routines run their commands (tests shorten the deadline's minute). */
   routines?: Pick<RoutineRunnerOptions, 'run' | 'env' | 'minuteMs' | 'graceMs'>;
   /** Carrying on a session the Mac's sleep stopped mid-response (src/server/after-sleep.ts). */
@@ -161,8 +169,6 @@ export interface SchedulerOptions {
 
 /** How long a session must have been idle before it is put to sleep for its wake-up. */
 const SETTLE_MS = 10_000;
-/** A prompt this soon after a compaction Vitrine typed is that compaction, not the owner. */
-const AUTOMATED_SLACK_MS = 10_000;
 
 /**
  * The test clock: a file holding milliseconds to add to the real time, read at each tick, so an
@@ -202,6 +208,13 @@ function withTranscript(view: HostedSession): HostedSession {
   };
 }
 
+/**
+ * The cache a wake-up reads then. A session that sleeps counts as cold (coldSend); a branch reads
+ * its original's living cache whether that one sleeps or not, so there only the clock counts.
+ */
+const cacheAt = (view: HostedSession, now: number, branch: boolean): CacheVerdict =>
+  coldSend(branch ? { ...view, state: null } : view, now).cache;
+
 const startOfDay = (now: number) => {
   const d = new Date(now);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -216,6 +229,8 @@ const HELD: Partial<Record<ScheduleWhy, string>> = {
     'Reading the session’s context again would cost more than a wake-up may spend (Settings, Scheduling).',
   failed: 'The session daemon could not type the note.',
 };
+/** The same for a wake-up in a branch that could not be made. */
+const BRANCH_FAILED = 'The branch it asked to be woken in could not be made.';
 
 export interface TickReport {
   gap: boolean;
@@ -237,6 +252,7 @@ export class Scheduler {
   readonly #startedAt: number;
   readonly #index: (sessionId: string, cwd: string | null) => void;
   readonly #settleMs: number;
+  readonly #branch: (asked: BranchAsked) => Promise<HostedBranchResponse>;
   #timer: ReturnType<typeof setInterval> | null = null;
   #ticking = false;
   #inflight = new Map<string, Promise<void>>();
@@ -261,6 +277,7 @@ export class Scheduler {
     this.#startedAt = this.#now();
     this.#index = options.index ?? (() => {});
     this.#settleMs = options.settleMs ?? 1000;
+    this.#branch = options.branch ?? ((asked) => branchSession({ db: options.db }, asked));
     this.#checkIns = options.checkIns;
     // Routines share the clock, the daemon, the spend and the caps of scheduled work.
     this.#routines = new RoutineRunner({
@@ -471,7 +488,8 @@ export class Scheduler {
         console.error(error);
         continue;
       }
-      markSlept(this.#db, row.id, 'wake-up', now);
+      // A branch is woken in its place: nothing wakes the session itself then.
+      markSlept(this.#db, row.id, p.as === 'branch' ? 'asked' : 'wake-up', now);
       setPayload(this.#db, entry.id, { ...p, slept: now }, now);
       report.slept.push(row.id);
       changed = true;
@@ -492,37 +510,12 @@ export class Scheduler {
         changed = true;
         continue;
       }
-      const view = byId.get(row.id);
-      const at = this.#ownerTouch(row, view, run.startedAt);
+      const at = ownerTouch(this.#db, row, run.startedAt, byId.get(row.id)?.inputAt ?? 0);
       if (at === null) continue;
       endRuns(this.#db, row.id, at, 'owner', this.#spendOf(run));
       changed = true;
     }
     return changed;
-  }
-
-  /** When the owner last touched the session after `since`, or null. */
-  #ownerTouch(row: HostedRow, view: HostedSession | undefined, since: number): number | null {
-    const opened = row.lastAttachedAt ?? 0;
-    const typed = view?.inputAt ?? 0;
-    let prompted = row.promptedAt ?? 0;
-    // A /compact Vitrine typed for the session (vitrine compact, a compacted wake-up) is not the owner.
-    if (prompted > since && row.claudeSessionId) {
-      const sent = this.#db
-        .select({ sentAt: t.compactRequests.sentAt })
-        .from(t.compactRequests)
-        .where(
-          and(
-            eq(t.compactRequests.sessionId, row.claudeSessionId),
-            isNotNull(t.compactRequests.sentAt),
-          ),
-        )
-        .orderBy(desc(t.compactRequests.sentAt))
-        .get()?.sentAt;
-      if (sent && Math.abs(prompted - sent) < AUTOMATED_SLACK_MS) prompted = 0;
-    }
-    const at = Math.max(opened, typed, prompted);
-    return at > since ? at : null;
   }
 
   // ---------------------------------------------------------------- spend
@@ -646,17 +639,19 @@ export class Scheduler {
       const row = entry.targetId ? getHosted(this.#db, entry.targetId) : null;
       const seen = row ? (facts.get(row.id) ?? byId.get(row.id) ?? toHosted(row)) : null;
       const view = seen ? withTranscript(seen) : null;
-      const running = view?.state === 'running';
+      const p = wakePayload(entry);
+      // A branch interrupts nothing: it is copied up to the last finished reply, whatever the
+      // session does now and wherever it runs.
+      const branch = p.as === 'branch';
+      const running = view?.state === 'running' && !branch;
       const status = view?.status ?? null;
       let draft: boolean | null = null;
       if (running && view?.status === 'idle' && !hasTerminal(view)) draft = false;
       else if (running && view?.status === 'idle') {
         draft = !!(await this.#daemon.read(view.id).catch(() => ({ draft: null }))).draft;
       }
-      const p = wakePayload(entry);
-      const send = view ? coldSend(view, now) : null;
       const cold =
-        p.as === 'fresh' || !view || send?.cache === 'warm' || !view.context
+        p.as === 'fresh' || !view || cacheAt(view, now, branch) === 'warm' || !view.context
           ? null
           : coldCost(
               view.context.tokens,
@@ -671,7 +666,7 @@ export class Scheduler {
         session: {
           gone: !row,
           archived: row ? row.archivedAt !== null : false,
-          elsewhere: view?.liveElsewhere === true,
+          elsewhere: view?.liveElsewhere === true && !branch,
           running,
           status: running && status && status !== 'ended' ? status : null,
           draft,
@@ -819,21 +814,22 @@ export class Scheduler {
     const view = withTranscript(seen);
     const sid = view.claudeSessionId ?? row.claudeSessionId;
     const gap = late ? gapAround(this.#db, entry.nextAt ?? now) : null;
-    const send = coldSend(view, now);
     const fresh = p.as === 'fresh';
+    const branch = p.as === 'branch';
     const run = deliver(
       this.#db,
       entry,
       {
         firedAt: now,
-        outcome: fresh ? 'fresh' : late ? 'late' : 'fired',
+        outcome: fresh ? 'fresh' : branch ? BRANCHED : late ? 'late' : 'fired',
         why: by === 'owner' ? 'owner' : gap ? gap.why : null,
         chain: entry.chain,
         hostedId: row.id,
-        sessionId: fresh ? null : sid,
+        // A branch's own are known once it is made.
+        sessionId: fresh || branch ? null : sid,
         tokens: fresh ? 0 : (view.context?.tokens ?? null),
-        cache: fresh ? null : send.cache,
-        spendBase: !fresh && sid ? this.#spendSafe(sid) : null,
+        cache: fresh ? null : cacheAt(view, now, branch),
+        spendBase: !fresh && !branch && sid ? this.#spendSafe(sid) : null,
       },
       from,
       now,
@@ -841,9 +837,24 @@ export class Scheduler {
     if (!run) return null;
     const marker = wakeMarker(
       { id: entry.id, createdAt: entry.createdAt, dueAt: entry.nextAt ?? now },
-      fresh,
+      p.as,
     );
     try {
+      if (branch) {
+        const { session: made } = await this.#branch({
+          ref: row.id,
+          prompt: `${marker} ${entry.note ?? ''}`,
+          wake: entry.id,
+        });
+        const copy = made.claudeSessionId;
+        updateRun(this.#db, run.id, {
+          hostedId: made.id,
+          sessionId: copy,
+          spendBase: copy ? this.#copiedSafe(copy, made.cwd) : null,
+          startedAt: this.#now(),
+        });
+        return made;
+      }
       if (fresh) {
         // It starts with the defaults: never through a daemon that would start claude without them.
         const settings = getSettings(this.#db);
@@ -882,7 +893,7 @@ export class Scheduler {
       this.#raise({
         kind: 'wake-held',
         title: `Wake-up held: ${row.title ?? 'a session'}`,
-        body: `${HELD.failed} ${message.slice(0, 200)}\n\nIts note: ${entry.note ?? ''}\n\nWake now or Cancel from the session’s menu.`,
+        body: `${branch ? BRANCH_FAILED : HELD.failed} ${message.slice(0, branch ? 500 : 200)}\n\nIts note: ${entry.note ?? ''}\n\nWake now or Cancel from the session’s menu.`,
         sessionId: sid,
         key: `wake-held:${entry.id}`,
       });
@@ -921,12 +932,25 @@ export class Scheduler {
     }
   }
 
+  /**
+   * The baseline of a branch's spend: its copied replies, which its history counts as its own. When
+   * its transcript cannot be read its spend is not followed, as a fresh session's is not.
+   */
+  #copiedSafe(sid: string, cwd: string): number | null {
+    try {
+      const path = locateTranscript(sid, cwd);
+      return path ? copiedSpendUsd(path) : null;
+    } catch {
+      return null;
+    }
+  }
+
   // ---------------------------------------------------------------- the owner's actions
 
   /**
    * The owner's Wake now: the note is typed now, whatever the caps and the switch, unless the
-   * session cannot take it (working, waiting on them, elsewhere, gone). Returns why not, or the
-   * session after it.
+   * session cannot take it (working, waiting on them, elsewhere, gone); one in a branch starts it
+   * whatever the session does. Returns why not, or the session after it (the branch).
    */
   async wakeNow(
     id: string,
@@ -948,12 +972,14 @@ export class Scheduler {
       throw error;
     }
     const [faceted] = withBoardFacts(this.#db, [view], this.#now(), this.#live);
-    if (faceted?.liveElsewhere)
-      return { refused: 'it runs in another terminal: close it there first' };
-    if (view.state === 'running' && view.status === 'busy')
-      return { refused: 'it is working: wake it once it is idle' };
-    if (view.state === 'running' && view.status === 'waiting')
-      return { refused: 'it waits on you: answer it first' };
+    if (wakePayload(entry).as !== 'branch') {
+      if (faceted?.liveElsewhere)
+        return { refused: 'it runs in another terminal: close it there first' };
+      if (view.state === 'running' && view.status === 'busy')
+        return { refused: 'it is working: wake it once it is idle' };
+      if (view.state === 'running' && view.status === 'waiting')
+        return { refused: 'it waits on you: answer it first' };
+    }
     const now = this.#now();
     const session = await this.#deliver(
       entry,

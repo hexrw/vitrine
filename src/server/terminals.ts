@@ -19,13 +19,15 @@
 import { isAbsolute, resolve } from 'node:path';
 import { type Context, Hono } from 'hono';
 import { CloneError } from '../core/clone.ts';
-import type { Db } from '../core/db.ts';
+import { type Db, storeVersion } from '../core/db.ts';
 import { recordDeviceAction, recordDeviceOpening } from '../core/devices.ts';
 import { LOOPBACK_NAMES } from '../core/host-names.ts';
 import { findHosted, HostedError, hasTerminal, listHosted, toHosted } from '../core/hosted.ts';
-import { withBoardFacts } from '../core/hosted-rows.ts';
+import { boardFactsFiles, withBoardFacts } from '../core/hosted-rows.ts';
+import { forgetDraft } from '../core/kept-drafts.ts';
 import { dropForRemoved } from '../core/lifecycle.ts';
 import type { ImapOptions } from '../core/mail/imap.ts';
+import { forgetReadMark, listReadMarks } from '../core/read-marks.ts';
 import { repliesOf } from '../core/replies.ts';
 import { GitHubAccess } from '../core/repositories.ts';
 import { resumableList } from '../core/resumable.ts';
@@ -41,6 +43,7 @@ import {
   reorderGroups,
   setMembers,
 } from '../core/session-groups.ts';
+import { liveSignature } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import {
   checkBase,
@@ -54,12 +57,12 @@ import {
 } from '../core/start.ts';
 import { TicketSearch } from '../core/ticket-search.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
-import { timed } from '../core/timed.ts';
+import { inParts, part, timed } from '../core/timed.ts';
 import type { FindSession } from '../core/vault/caller.ts';
 import { recordUse } from '../core/vault/uses.ts';
 import { Vault } from '../core/vault/vault.ts';
 import { Warden } from '../core/vault/warden.ts';
-import { whereNow } from '../core/where-running.ts';
+import { whereNow, whereVersion } from '../core/where-running.ts';
 import { withLifecycle } from '../daemon/archive.ts';
 import {
   call,
@@ -91,12 +94,14 @@ import type {
   HerdrImportResponse,
   HerdrStatusResponse,
   HostedBaseResponse,
+  HostedBranchResponse,
   HostedFoldersResponse,
   HostedPlaceResponse,
   HostedRecentFoldersResponse,
   HostedRepliesResponse,
   HostedResumableResponse,
   HostedResumableSearchResponse,
+  HostedRewindResponse,
   HostedSession,
   HostedSessionResponse,
   HostedSessionsResponse,
@@ -106,6 +111,8 @@ import type {
   HostedTicketsResponse,
   HostedTokenResponse,
   HostedWorktreeResponse,
+  SessionAskResponse,
+  SessionAsksResponse,
   SessionGroupRemoved,
   SessionGroupResponse,
   SessionGroupsResponse,
@@ -115,6 +122,8 @@ import { ACCESS_PREFIX, accessRoutes } from './access-routes.ts';
 import type { AfterSleep } from './after-sleep.ts';
 import { afterSleepRoutes } from './after-sleep-routes.ts';
 import { answerRoutes } from './answer-routes.ts';
+import { listAsks, startAsk, stopAsk, stopAsks } from './ask.ts';
+import { branchSession } from './branch.ts';
 import type { ChatLive } from './chat-live.ts';
 import { chatBridgeRoutes } from './chat-routes.ts';
 import { CLONES_PATH, cloneRoutes } from './clone-routes.ts';
@@ -127,9 +136,11 @@ import {
 import { internalError } from './errors.ts';
 import {
   boardTokenHeld,
+  type Caller,
   callerOf,
   isLoopback,
   type RemoteSwitch,
+  refusalFor,
   sameOrigin,
   verdictOf,
 } from './gate.ts';
@@ -138,14 +149,19 @@ import { HELPER_PREFIX, HELPER_STREAM, helperRoutes } from './helper/routes.ts';
 import type { Helper } from './helper/service.ts';
 import { IMPROVE_PREFIX, improveRoutes } from './improve/routes.ts';
 import type { Reviewer } from './improve/service.ts';
+import { KeptAnswer } from './kept-answer.ts';
 import { lifecycleRoutes } from './lifecycle.ts';
 import { MAIL_PREFIX, mailAgentRoutes } from './mail-agent-routes.ts';
 import { MASTER_PREFIX, MASTER_STREAM, masterRoutes } from './master/routes.ts';
 import type { Master } from './master/service.ts';
+import { guardRoutes, type OwnerGuard, ownerGuard } from './owner-only.ts';
+import { TERMINAL_PATH } from './owner-table.ts';
 import { type FitOwner, fitSizeAllowed, PhoneFits } from './phone-fit.ts';
 import type { Pairing } from './remote/pairing.ts';
 import { isOpenRemotePath, REMOTE_PREFIX, remoteRoutes } from './remote/routes.ts';
 import type { RemoteAccess } from './remote/switch.ts';
+import { openRestore, rewindSession } from './rewind.ts';
+import { type RegisteredRoute, routesOf } from './route-names.ts';
 import { ROUTINES_PREFIX, routineRoutes } from './routine-routes.ts';
 import type { WhenReader } from './routine-when.ts';
 import { scheduleRoutes } from './schedule-routes.ts';
@@ -160,8 +176,6 @@ import { vaultAgentRoutes } from './vault-agent-routes.ts';
 import { VAULT_PREFIX, vaultRoutes } from './vault-routes.ts';
 
 export const HOSTED_PREFIX = '/api/hosted-sessions';
-/** A hosted session's terminal: a WebSocket, upgraded in `fetch` rather than by a route. */
-const TERMINAL_PATH = `${HOSTED_PREFIX}/:id/terminal`;
 
 /** A browser's buffered bytes past which it gets no output until it drains. */
 const BROWSER_HIGH = 1024 * 1024;
@@ -238,8 +252,8 @@ export interface TerminalBridgeOptions {
   /** The vault's Vaultwarden accesses (src/core/vault/warden.ts); one on `vault` when not given. */
   warden?: Warden;
   /**
-   * How `vitrine vault`'s routes and remote access's find the session behind a connection (tests
-   * hand their own).
+   * How `vitrine vault`'s routes, remote access's and the owner's own (owner-only.ts) find the
+   * session behind a connection (tests hand their own).
    */
   vaultFindSession?: FindSession;
   /** What this build's session daemon announces (FEATURES in daemon.ts); tests hand their own. */
@@ -253,6 +267,8 @@ export interface ChangeStream {
   readonly clients: number;
   /** With `only`, just these kinds of answers (the heavy slot's `slot`). */
   notify(sessions?: readonly string[], only?: readonly string[]): void;
+  /** One small thing by an event of its own (a read mark, whose draft changed). */
+  tell?(name: string, data: unknown): void;
 }
 
 /**
@@ -341,9 +357,12 @@ export class TerminalBridge {
   readonly #github: GitHubAccess;
   readonly #vault: Vault;
   readonly #warden: Warden;
+  /** What only the owner does (owner-only.ts): asked before each route and each terminal. */
+  readonly #owners: OwnerGuard;
 
   constructor(options: TerminalBridgeOptions) {
     this.#options = options;
+    this.#owners = ownerGuard(options.vaultFindSession);
     this.#github = options.github ?? new GitHubAccess();
     // Locked until the owner unlocks it on its page; its record goes to the store.
     this.#vault =
@@ -374,9 +393,8 @@ export class TerminalBridge {
   }
 
   /** Every route the bridge answers, its terminal WebSocket included (the gate's inventory test). */
-  get routes(): { method: string; path: string }[] {
-    const routes = this.#app.routes.map(({ method, path }) => ({ method, path }));
-    return [...routes, { method: 'GET', path: TERMINAL_PATH }];
+  get routes(): RegisteredRoute[] {
+    return [...routesOf(this.#app), { method: 'GET', path: TERMINAL_PATH, before: false }];
   }
 
   handles(path: string): boolean {
@@ -439,7 +457,10 @@ export class TerminalBridge {
     );
   }
 
-  fetch(req: Request, server: Bun.Server<BridgeSocket>): Response | Promise<Response> | undefined {
+  fetch(
+    req: Request,
+    server: Bun.Server<BridgeSocket>,
+  ): Response | undefined | Promise<Response | undefined> {
     const url = new URL(req.url);
     const refused = this.#refuse(req, server, url);
     if (refused) return Response.json({ error: refused }, { status: 403, headers: NO_STORE });
@@ -449,50 +470,69 @@ export class TerminalBridge {
     if (url.pathname === HELPER_STREAM || url.pathname === MASTER_STREAM) server.timeout(req, 0);
     const terminal = /^\/api\/hosted-sessions\/([^/]+)\/terminal$/.exec(url.pathname);
     if (terminal?.[1]) {
-      if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
-        return Response.json({ error: 'expected a WebSocket' }, { status: 400, headers: NO_STORE });
-      }
-      let id: string;
-      try {
-        const row = findHosted(this.#options.db, decodeURIComponent(terminal[1]));
-        if (!hasTerminal(row)) {
-          return Response.json({ error: SDK_NO_TERMINAL }, { status: 409, headers: NO_STORE });
-        }
-        id = row.id;
-      } catch (error) {
-        return Response.json({ error: message(error) }, { status: 404, headers: NO_STORE });
-      }
-      const data: BridgeSocket = {
-        session: id,
-        cols: positive(url.searchParams.get('cols')),
-        rows: positive(url.searchParams.get('rows')),
-        wake: url.searchParams.get('wake') === '1',
-        conn: null,
-        early: [],
-        behind: false,
-        asked: false,
-      };
+      const named = terminal[1];
       const caller = verdictOf(req, () => server.requestIP(req)?.address ?? null);
-      if (caller.kind === 'device') {
-        data.device = caller.device;
-        // A paired device never sizes the Mac's terminal: it attaches without a size and its
-        // resizes are dropped (#forward), so the phone never shrinks the Mac's view.
-        data.cols = undefined;
-        data.rows = undefined;
-      }
-      if (server.upgrade(req, { data })) return undefined;
-      return Response.json(
-        { error: 'WebSocket upgrade failed' },
-        { status: 400, headers: NO_STORE },
+      const open = () => this.#openTerminal(req, server, url, named, caller);
+      // A paired device is no process here: its own rules hold it (mac-only.ts).
+      if (caller.kind === 'device') return open();
+      // The terminal is no route, so the guard before the routes never meets it. Asked as a GET
+      // whatever the method says: what would open is the same.
+      return this.#owners(req, server, { method: 'GET', path: TERMINAL_PATH }).then((refused) =>
+        refused
+          ? Response.json({ error: refused.error }, { status: refused.status, headers: NO_STORE })
+          : open(),
       );
     }
     // The server goes along as the app's env: the vault's routes check the peer's address.
     return this.#app.fetch(req, server);
   }
 
+  /** The terminal's WebSocket, once it is known who asks; undefined when the socket is open. */
+  #openTerminal(
+    req: Request,
+    server: Bun.Server<BridgeSocket>,
+    url: URL,
+    named: string,
+    caller: Caller,
+  ): Response | undefined {
+    if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+      return Response.json({ error: 'expected a WebSocket' }, { status: 400, headers: NO_STORE });
+    }
+    let id: string;
+    try {
+      const row = findHosted(this.#options.db, decodeURIComponent(named));
+      if (!hasTerminal(row)) {
+        return Response.json({ error: SDK_NO_TERMINAL }, { status: 409, headers: NO_STORE });
+      }
+      id = row.id;
+    } catch (error) {
+      return Response.json({ error: message(error) }, { status: 404, headers: NO_STORE });
+    }
+    const data: BridgeSocket = {
+      session: id,
+      cols: positive(url.searchParams.get('cols')),
+      rows: positive(url.searchParams.get('rows')),
+      wake: url.searchParams.get('wake') === '1',
+      conn: null,
+      early: [],
+      behind: false,
+      asked: false,
+    };
+    if (caller.kind === 'device') {
+      data.device = caller.device;
+      // A paired device never sizes the Mac's terminal: it attaches without a size and its
+      // resizes are dropped (#forward), so the phone never shrinks the Mac's view.
+      data.cols = undefined;
+      data.rows = undefined;
+    }
+    if (server.upgrade(req, { data })) return undefined;
+    return Response.json({ error: 'WebSocket upgrade failed' }, { status: 400, headers: NO_STORE });
+  }
+
   /** Closes every terminal WebSocket (the server is stopping). */
   close(): void {
     this.#startup.stop();
+    void stopAsks();
     this.#github.clones.cancelAll();
     this.#vault.lock('stop');
     this.#fits.close();
@@ -531,7 +571,12 @@ export class TerminalBridge {
       caller.kind === 'local' ||
       caller.kind === 'device' ||
       (caller.kind === 'outside' && boardTokenHeld(req, this.#boardToken()));
-    if (!allowed) return 'terminals open only from this machine, or with the board access token';
+    if (!allowed) {
+      return refusalFor(
+        caller,
+        'terminals open only from this machine, or with the board access token',
+      );
+    }
     if (url.pathname === `${HOSTED_PREFIX}/token`) return null;
     const token =
       req.headers.get('x-vitrine-token') ?? (websocket ? url.searchParams.get('token') : null);
@@ -565,32 +610,49 @@ export class TerminalBridge {
     app.get(`${HOSTED_PREFIX}/token`, (c) =>
       c.json({ token: this.#token() } satisfies HostedTokenResponse),
     );
+    // Before every other route: what changes something here is the owner's, not a session's.
+    guardRoutes(app, this.#owners);
 
     // Every record goes out with what the board knows of it (src/core/hosted-rows.ts).
     const facts = (session: HostedSession) =>
       withBoardFacts(db, withLifecycle(db, [session]))[0] ?? session;
 
+    // The daemon is asked each time (it alone knows its viewers, its dialogs and what an Agent SDK
+    // session does, and has no counter of them); the rest is built again only when its list, the
+    // store, Claude Code's live files or a transcript changed (kept-answer.ts).
+    const listed = new KeptAnswer();
     app.get(HOSTED_PREFIX, async (c) => {
+      let given: HostedSession[] | null = null;
       try {
-        const sessions = withLifecycle(db, await call('list', {}, opts));
-        this.#startup.saw(sessions, false);
-        return c.json({
-          sessions: withBoardFacts(db, sessions),
-          daemon: true,
-          groups: listGroups(db),
-        } satisfies HostedSessionsResponse);
+        given = await inParts('hosted-sessions', () =>
+          part("the daemon's list", () => call('list', {}, opts)),
+        );
+        this.#startup.saw(given, false);
       } catch (error) {
         if (!(error instanceof DaemonUnavailable)) throw error;
-        const sessions = withBoardFacts(
-          db,
-          listHosted(db).map((row) => toHosted(row)),
-        );
-        return c.json({
-          sessions,
-          daemon: false,
-          groups: listGroups(db),
-        } satisfies HostedSessionsResponse);
       }
+      const sessions = () =>
+        given ? withLifecycle(db, given) : listHosted(db).map((row) => toHosted(row));
+      const list = given ? JSON.stringify(given) : 'no daemon';
+      return inParts('hosted-sessions', () =>
+        listed.respond(c, {
+          key: [
+            storeVersion(db),
+            whereVersion(),
+            part('live files looked at', liveSignature),
+            list,
+          ].join('\n'),
+          files: () => boardFactsFiles(db, sessions()),
+          build: () => ({
+            answer: {
+              sessions: part('rows', () => withBoardFacts(db, sessions())),
+              daemon: given !== null,
+              groups: listGroups(db),
+              readMarks: listReadMarks(db),
+            } satisfies HostedSessionsResponse,
+          }),
+        }),
+      );
     });
 
     app.post(HOSTED_PREFIX, async (c) => {
@@ -826,7 +888,11 @@ export class TerminalBridge {
         app,
         db,
         chat,
-        { socket, notify: (ids) => this.#options.hub?.notify(ids) },
+        {
+          socket,
+          notify: (ids) => this.#options.hub?.notify(ids),
+          tell: (name, data) => this.#options.hub?.tell?.(name, data),
+        },
         jsonBody,
       );
     sdkControlRoutes(
@@ -856,7 +922,6 @@ export class TerminalBridge {
         db,
         gate: remote,
         pairing,
-        findSession: this.#options.vaultFindSession,
         notify: () => this.#options.hub?.notify(),
       });
     }
@@ -922,6 +987,7 @@ export class TerminalBridge {
         sessions: withBoardFacts(db, sessions),
         daemon: true,
         groups: listGroups(db),
+        readMarks: listReadMarks(db),
       } satisfies HostedSessionsResponse);
     });
 
@@ -1048,10 +1114,70 @@ export class TerminalBridge {
       return c.json({ session: facts(session) } satisfies HostedSessionResponse);
     });
 
+    // A copy of the conversation as a session of its own (branch.ts; docs/sessions.md, "Branch").
+    app.post(`${HOSTED_PREFIX}/:id/branch`, async (c) => {
+      const body = await jsonBody(c.req.raw);
+      const text = (key: string): string | null => {
+        const value = body[key];
+        if (value === undefined || value === null) return null;
+        if (typeof value !== 'string') throw new HostedError(`${key}: text`, 400);
+        return value;
+      };
+      const done = await branchSession(
+        {
+          db,
+          socket,
+          remote: callerOf(c).kind !== 'local',
+          own: this.#options.ownFeatures,
+        },
+        {
+          ref: c.req.param('id'),
+          at: text('at'),
+          name: text('name'),
+          prompt: text('prompt'),
+        },
+      );
+      // The original's page and row say it has a branch now.
+      this.#options.hub?.notify([done.parentId]);
+      return c.json({ ...done, session: facts(done.session) } satisfies HostedBranchResponse, 201);
+    });
+
+    // A question answered by a copy of the session that is never saved (ask.ts; docs/sessions.md,
+    // "Ask"). It may take minutes: the answer is read from the list, never waited for here.
+    app.post(`${HOSTED_PREFIX}/:id/ask`, async (c) => {
+      const { question } = await jsonBody(c.req.raw);
+      if (typeof question !== 'string') throw new HostedError('question: text', 400);
+      const { ask } = startAsk({ db }, { ref: c.req.param('id'), question });
+      return c.json({ ask } satisfies SessionAskResponse, 202);
+    });
+    app.post(`${HOSTED_PREFIX}/:id/ask/stop`, async (c) =>
+      c.json({ ask: await stopAsk(db, c.req.param('id')) } satisfies SessionAskResponse),
+    );
+    app.get(`${HOSTED_PREFIX}/:id/asks`, (c) =>
+      c.json(listAsks(db, c.req.param('id')) satisfies SessionAsksResponse),
+    );
+
+    // Back to just before a prompt, in a copy the session goes on in (rewind.ts; docs/sessions.md,
+    // "Rewind to here"), and Claude Code's own menu that restores files.
+    app.post(`${HOSTED_PREFIX}/:id/rewind`, async (c) => {
+      const { at } = await jsonBody(c.req.raw);
+      if (typeof at !== 'string') return c.json({ error: 'expected { at: string }' }, 400);
+      const done = await rewindSession({ db, socket }, { ref: c.req.param('id'), at });
+      const { claudeSessionId } = done.session;
+      this.#options.hub?.notify([done.parentId, ...(claudeSessionId ? [claudeSessionId] : [])]);
+      return c.json({ ...done, session: facts(done.session) } satisfies HostedRewindResponse, 201);
+    });
+    app.post(`${HOSTED_PREFIX}/:id/restore-files`, async (c) => {
+      const session = await openRestore({ db, socket }, c.req.param('id'));
+      return c.json({ session: facts(session) } satisfies HostedSessionResponse);
+    });
+
     app.delete(`${HOSTED_PREFIX}/:id`, async (c) => {
       const claude = listHosted(db).find((r) => r.id === c.req.param('id'))?.claudeSessionId;
       await call('remove', { id: c.req.param('id') }, opts);
       forgetMember(db, c.req.param('id'));
+      forgetReadMark(db, c.req.param('id'));
+      forgetDraft(db, c.req.param('id'));
       // Removed for good: its open questions and action items are dropped, with why.
       const dropped = dropForRemoved(db, claude ?? null);
       if (dropped.length > 0) this.#options.hub?.notify(dropped);

@@ -2,6 +2,7 @@
 // palette finds. The keys themselves are in keymap.ts.
 
 import { PALETTE_NAME } from './glossary';
+import { PANEL } from './glossary-panel';
 import { KEYMAP, type KeyBinding, SCOPES, type ShortcutId, type ShortcutScope } from './keymap';
 
 export { bindingsFor, type ShortcutId, type ShortcutScope, shortcutFor } from './keymap';
@@ -28,6 +29,7 @@ const GROUP: Record<ShortcutScope, { title: string; note?: string }> = {
   },
   skills: { title: 'Skills' },
   inbox: { title: 'Inbox' },
+  panel: { title: PANEL.title },
   calendar: {
     title: 'Calendar',
     note: 'Page Up and Page Down move by the period; Home and End to the week’s ends.',
@@ -48,6 +50,7 @@ const LABEL: Record<ShortcutId, string> = {
   palette: PALETTE_NAME,
   helper: 'Ask the helper: find a session, open a page, change a setting',
   sidebar: 'Show or hide the sidebar',
+  speak: 'Speak: say the text for the box instead of typing it; again stops listening',
   switcher:
     'Switch session: the Sessions list in a popover from the header, to find a session and open it',
   goBoard: 'Go to Everything, the full history of what sessions produced',
@@ -100,7 +103,7 @@ const LABEL: Record<ShortcutId, string> = {
   'session.back': 'Back to the board',
   'terminals.next': 'Next session in the list, on into the next group',
   'terminals.prev': 'Previous session in the list',
-  'terminals.needsYou': 'Next session that needs you (waits on a question or the trust dialog)',
+  'terminals.needsYou': 'Next session that asks now (a question, a permission or the trust dialog)',
   'terminals.search': 'Filter the sessions',
   'terminals.toggleGroup': 'Collapse or expand the group of the chosen session',
   'terminals.focus': 'Type in the session: the chat’s box, or the terminal',
@@ -126,6 +129,8 @@ const LABEL: Record<ShortcutId, string> = {
   'terminals.setAside':
     'Set aside this prompt: keep what the chat’s box holds in its prepared prompts, to send later',
   'terminals.savedPrompts': 'Saved prompts: put one into the chat’s box, at the caret',
+  'terminals.answer':
+    'Allow once, Send answers or Approve: the main button of the card that waits in the chat, also from the message box with nothing written',
   'terminals.choose':
     'Choose the open session too, or leave it out (Cmd or Ctrl and Shift click choose rows)',
   'terminals.done':
@@ -136,6 +141,11 @@ const LABEL: Record<ShortcutId, string> = {
   'skills.prev': 'Previous skill in the list',
   'skills.search': 'Filter the skills',
   'skills.toggleGroup': 'Collapse or expand the group of the chosen skill',
+  'panel.answer':
+    'Allow once, Send answers or Approve: the main button of the card shown, from half a second after it comes',
+  'panel.skip': 'Skip: put the one shown behind the others; nothing is sent',
+  'panel.open': 'Open the session that asks',
+  'panel.hide': 'Put the panel away, in the desktop app',
   'inbox.next': 'Next notification',
   'inbox.prev': 'Previous notification',
   'inbox.open': 'Read it here: its text opens and it is marked read',
@@ -143,6 +153,7 @@ const LABEL: Record<ShortcutId, string> = {
   'inbox.read': 'Mark read, or unread again',
   'inbox.dismiss': 'Dismiss it',
   'inbox.dismissRead': 'Dismiss every read notification',
+  'inbox.readAll': 'Mark every notification listed read',
   'inbox.mute': 'Mute its kind',
   'inbox.unread': 'Show only unread, or everything',
   'calendar.today': 'Today',

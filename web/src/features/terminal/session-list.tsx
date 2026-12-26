@@ -1,17 +1,17 @@
 // The sessions in Vitrine's terminals as the list shows them: under their group's heading (a
 // project, a state, or none), each row two lines, three when its title needs a second line. The
 // title comes alone (its ticket and name), on two lines at most, cut there with an ellipsis, the
-// whole title and its pull request on hover. The last line says its
-// state in words first (what it waits on, what it does now, Idle, why it sleeps), then the facts
-// (lib/session-row.ts): answers waiting, the slot, the state marks, heavy use, accepting prompts by
-// itself, kept awake, the Inbox's bell, and on its right edge the cache, the context and how long
-// since it last did something. Facts that do not fit go, the last ones first; the line never
-// wraps. A session that runs here is shaded (needs you, working, idle); the rest read quiet. Its
+// whole title and its pull request on hover. The last line says its state in words (what it asks,
+// what it does now, Idle, Sleeping), at most two facts that matter in that state
+// (lib/session-row.ts) and on its right edge how long since it last did something; everything else
+// known about it is in the line's tooltip and the row's description. The line never
+// wraps. A session that runs here is shaded (asking, working, idle); the rest read quiet. Its
 // menu (session-menu.tsx: a right-click, the menu key, Shift+F10, a long press or the row's "more"
 // button). Cmd or Ctrl click chooses a row, Shift click the rows from the last one chosen, for Done
 // on several at once. In the owner's own order (By hand) a row drags to a new place within its
-// group (Space on the handle, then the arrows, from the keyboard). On a touch screen every control
-// is 44px tall.
+// group (Space on the handle, then the arrows, from the keyboard). The sessions branched from one
+// come under its row (lib/threads.ts), folded behind a line of their own that counts them; the
+// rows themselves are the same. On a touch screen every control is 44px tall.
 import {
   closestCenter,
   DndContext,
@@ -32,10 +32,26 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { AutoAcceptVia, HostedBacking, HostedSession, SessionGroup } from '@shared/types';
+import type {
+  AutoAcceptVia,
+  HostedBacking,
+  HostedSession,
+  RewoundSession,
+  SessionGroup,
+  ThreadSession,
+} from '@shared/types';
 import { Link } from '@tanstack/react-router';
-import { Check, ChevronRight, Folder, FolderOpen, GripVertical, Plus } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  ChevronRight,
+  Folder,
+  FolderOpen,
+  GripVertical,
+  Plus,
+  Split,
+  Undo2,
+} from 'lucide-react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Doing } from '@/api/now';
 import { BrowserBadge } from '@/components/browser-badge';
@@ -49,13 +65,15 @@ import { MoreButton, type RowMenuControl, useRowMenu } from '@/components/row-me
 import { useSkipTarget } from '@/components/skip-links';
 import { StartBadge } from '@/components/start-badge';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnswersMark } from '@/features/answers/waiting-answers';
 import { AutoAcceptMark } from '@/features/chat/auto-accept-mark';
 import type { PaneView } from '@/features/chat/pane-switch';
 import { openIconPicker } from '@/features/icons/picker-host';
 import { SessionInboxMark } from '@/features/inbox/inbox-mark';
+import { useNow } from '@/hooks/use-now';
 import { stamp } from '@/lib/format';
-import { GROUPS, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
+import { GROUPS, LIFECYCLE, TERMINAL, THREADS } from '@/lib/glossary-terminal';
 import { automaticTitle, hostedLook, hostedTitle, rowTitle } from '@/lib/hosted';
 import { projectMark } from '@/lib/icons';
 import { keepAwakeMark, type LifecycleLimits } from '@/lib/lifecycle';
@@ -71,7 +89,7 @@ import {
   type SessionFolder,
 } from '@/lib/session-groups';
 import type { HeadingAction } from '@/lib/session-menu';
-import { rowLine, rowLook, rowShade } from '@/lib/session-row';
+import { factTone, type RowFact, rowLook, rowShade } from '@/lib/session-row';
 import type { SlotRole } from '@/lib/slot';
 import {
   activeAtOf,
@@ -80,16 +98,25 @@ import {
   shortAgo,
   type TerminalGroup,
 } from '@/lib/terminal-list';
+import {
+  headAround,
+  strayWords,
+  type ThreadRow,
+  type ThreadView,
+  threadCounts,
+  threadRows,
+  withBranches,
+} from '@/lib/threads';
 import { cn } from '@/lib/utils';
-import { elsewhereNote } from '@/lib/where-running';
 import { pullRequestSentence } from '@/lib/work-status';
 import { ContextMeter } from './context-meter';
 import { KeepAwakeMark } from './keep-awake-mark';
 import { RenameField } from './rename-field';
-import { SelfControlMark } from './self-control-mark';
+import { SelfControlLine } from './self-control-mark';
 import { HeadingRowMenu, SessionRowMenu } from './session-menu';
 import { SlotRowMark } from './slot-indicator';
 import { StateMarks } from './state-marks';
+import { useRowFacts } from './use-row-facts';
 import { WakeUpMark } from './wake-up-mark';
 
 /** A row's link, by session id. */
@@ -115,7 +142,8 @@ export interface SessionListActions {
   /** Esc, as the prompt box's Interrupt: stops what Claude is doing. */
   interrupt(session: HostedSession): void;
   rename(session: HostedSession, title: string | null): void;
-  stop(session: HostedSession): void;
+  /** Puts running sessions to sleep; a toast says so, its Wake takes it back. */
+  stop(sessions: readonly HostedSession[]): void;
   wake(session: HostedSession): void;
   remove(session: HostedSession): void;
   reorder(ids: string[]): void;
@@ -194,6 +222,9 @@ export interface SessionListProps {
   now: number;
   isUnseen: (session: HostedSession) => boolean;
   onToggleGroup: (key: string) => void;
+  /** What decides how threads show, and folding or opening one by hand (its first session's id). */
+  threads: ThreadView;
+  onToggleThread: (head: string, folded: boolean) => void;
   /** Whether a session holds the heavy slot or waits for it. */
   slotRoleOf?: (session: HostedSession) => SlotRole;
   /** What a running session does now and whether it uses a browser (api/now.ts). */
@@ -230,7 +261,7 @@ export interface GroupActions {
 
 /** The list is one Tab stop: Tab enters at the open session's row, ↑ ↓ move, → its menu button. */
 const LIST_KEYS = oneTabStop({
-  items: '[data-session-link], [data-group-heading]',
+  items: '[data-session-link], [data-group-heading], [data-thread-fold]',
   current: ['[data-session-link][data-active="true"]', '[data-session-link]'],
   across: {
     row: '[data-session-row], [data-group-row]',
@@ -293,8 +324,11 @@ export function SessionList({ groups, ...props }: SessionListProps) {
     }
     // Within its own place, in the owner's own order: a new place among its neighbours.
     if (props.dragOff !== null || id === target) return;
+    // A branch keeps its place under its session; a row dropped on one goes by that session.
+    const at = headAround(groups, target, props.threads);
+    if (headAround(groups, id, props.threads) !== id || at === id) return;
     const run = runOf(groups, id);
-    if (run.includes(target)) actions.reorder(reorderRun(props.allIds, moveId(run, id, target)));
+    if (run.includes(at)) actions.reorder(reorderRun(props.allIds, moveId(run, id, at)));
   };
   const from = drag ? placeOf(groups, drag.active) : null;
   const overAt = drag?.over ? placeOfTarget(groups, drag.over) : null;
@@ -357,6 +391,14 @@ export function SessionList({ groups, ...props }: SessionListProps) {
           actions={actions}
           startRename={(s) => props.onRenaming(s.id)}
           groupsFor={groupsFor}
+          viewOf={(s) => ({
+            slot: props.slotRoleOf?.(s) ?? null,
+            doing: props.doingOf?.(s) ?? null,
+            byProject,
+            byCache: props.threads.order === 'cache',
+            now: props.now,
+            limits: props.limits,
+          })}
         />
         <HeadingRowMenu
           menu={headings}
@@ -447,7 +489,9 @@ export function SessionList({ groups, ...props }: SessionListProps) {
           {drag ? (
             <DragGhost
               session={shown.find((x) => x.id === drag.active)}
-              more={dragged(drag.active).length - 1}
+              more={
+                withBranches(groups, sessionsOf(dragged(drag.active)), props.threads).length - 1
+              }
             />
           ) : null}
         </DragOverlay>,
@@ -585,8 +629,8 @@ function GroupHeading({
           title={TERMINAL.newIn(group.label)}
           data-group-new={group.key}
           onClick={(event) => onNew(event.currentTarget)}
-          // Always there, quietly; full strength on hover or focus. 44 px to a finger.
-          className="size-(--list-heading-button) shrink-0 rounded-lg text-muted-foreground/55 hover:text-foreground focus-visible:text-foreground group-hover/heading:text-muted-foreground pointer-coarse:size-11 pointer-coarse:text-muted-foreground"
+          // Always there in the muted ink; full strength on hover or focus. 44 px to a finger.
+          className="size-(--list-heading-button) shrink-0 rounded-lg text-muted-foreground hover:text-foreground focus-visible:text-foreground pointer-coarse:size-11"
         >
           <Plus aria-hidden="true" />
         </Button>
@@ -596,7 +640,7 @@ function GroupHeading({
           name={GROUPS.projectMenuFor(group.label)}
           expanded={menu.isOpenFor(target)}
           onOpen={(button) => menu.openAt(target, button, 'button')}
-          className="size-(--list-heading-button) shrink-0 rounded-lg text-muted-foreground/55 opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
+          className="size-(--list-heading-button) shrink-0 rounded-lg text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/heading:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
         />
       )}
     </h2>
@@ -731,6 +775,8 @@ function Rows({
   doingOf,
   chosen,
   limits,
+  threads,
+  onToggleThread,
   menu,
 }: Omit<
   SessionListProps,
@@ -751,36 +797,257 @@ function Rows({
   menu: RowMenuControl<HostedSession>;
 }) {
   if (sessions.length === 0) return null;
-  const ids = sessions.map((s) => s.id);
+  const isNews = (s: HostedSession) => s.id !== selected && isUnseen(s);
+  const row = (s: HostedSession, off: string | null, below?: ReactNode) => (
+    <Row
+      key={s.id}
+      session={s}
+      active={s.id === selected}
+      renaming={renaming === s.id}
+      setRenaming={(on) => onRenaming(on ? s.id : null)}
+      actions={actions}
+      dragOff={off}
+      movable={movable}
+      byProject={byProject}
+      byCache={threads.order === 'cache'}
+      now={now}
+      unseen={isNews(s)}
+      slot={slotRoleOf?.(s) ?? null}
+      doing={doingOf?.(s) ?? null}
+      chosen={chosen?.includes(s.id) ?? false}
+      choosing={(chosen?.length ?? 0) > 0}
+      limits={limits}
+      menu={menu}
+    >
+      {below}
+    </Row>
+  );
+  const shown = threadRows(sessions, threads);
   return (
     <SortableContext
-      items={ids}
+      items={shown.map((r) => r.session.id)}
       strategy={dragOff === null ? verticalListSortingStrategy : stayPut}
     >
       <ul aria-label={label} className="grid gap-(--list-gap)">
-        {sessions.map((s) => (
-          <Row
-            key={s.id}
-            session={s}
-            active={s.id === selected}
-            renaming={renaming === s.id}
-            setRenaming={(on) => onRenaming(on ? s.id : null)}
-            actions={actions}
-            dragOff={dragOff}
-            movable={movable}
-            byProject={byProject}
-            now={now}
-            unseen={s.id !== selected && isUnseen(s)}
-            slot={slotRoleOf?.(s) ?? null}
-            doing={doingOf?.(s) ?? null}
-            chosen={chosen?.includes(s.id) ?? false}
-            limits={limits}
-            menu={menu}
-          />
-        ))}
+        {shown.map((r) =>
+          row(
+            r.session,
+            dragOff,
+            <>
+              {r.strayOf && <BranchLine of={r.strayOf} />}
+              {(r.branches.length > 0 || r.before.length > 0) && (
+                <ThreadBranches
+                  row={r}
+                  holdsSelected={r.branches.some((s) => s.id === selected)}
+                  unseen={r.branches.some(isNews)}
+                  onToggle={() => onToggleThread(r.session.id, r.folded)}
+                >
+                  {r.branches.map((s) => row(s, THREADS.dragOff))}
+                  {r.before.map((was) => (
+                    <BeforeLine key={was.id} was={was} />
+                  ))}
+                </ThreadBranches>
+              )}
+            </>,
+          ),
+        )}
       </ul>
     </SortableContext>
   );
+}
+
+/** Under the row of a branch whose thread is not here (another group, gone): what it came from. */
+function BranchLine({ of }: { of: ThreadSession }) {
+  const text = strayWords(of);
+  return (
+    <p
+      data-branch-of={of.id}
+      title={text}
+      className="flex min-w-0 items-center gap-1 pr-2 pb-1 pl-(--list-indent) text-(length:--list-line-size) text-muted-foreground"
+    >
+      <Split aria-hidden="true" className="size-3 shrink-0" />
+      <span className="truncate">{text}</span>
+    </p>
+  );
+}
+
+/** The conversation as it was before a rewind: no session runs it, so it opens on its own page. */
+function BeforeLine({ was }: { was: RewoundSession }) {
+  const now = useNow();
+  return (
+    <li data-before-rewind={was.id} className="min-w-0">
+      <Link
+        to="/s/$id"
+        params={{ id: was.id }}
+        className="flex h-6 min-w-0 items-center gap-1.5 rounded-lg px-2 text-(length:--list-line-size) text-muted-foreground outline-none hover:bg-fill/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+      >
+        <Undo2 aria-hidden="true" className="size-3 shrink-0" />
+        <span className="truncate">{was.title ?? THREADS.unknown}</span>
+        <span className="shrink-0">
+          {THREADS.before} · {stamp(was.at, now)}
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+/**
+ * The branches of a session under its row: the line that counts and folds them (one of the list's
+ * stops: the arrows reach it, Enter or Space turns it), then their rows, set in by a faint rule.
+ * Folded, it says what they ask for, as a folded group does.
+ */
+function ThreadBranches({
+  row,
+  holdsSelected,
+  unseen,
+  onToggle,
+  children,
+}: {
+  row: ThreadRow;
+  /** The open session is one of them. */
+  holdsSelected: boolean;
+  unseen: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  const { session, branches, before, folded } = row;
+  const title = hostedTitle(session);
+  const { needs, working } = threadCounts(branches);
+  const count = [
+    branches.length > 0 ? THREADS.count(branches.length) : null,
+    before.length > 0 ? THREADS.beforeCount(before.length) : null,
+  ]
+    .filter((part) => part !== null)
+    .join(', ');
+  const name = `${count} ${THREADS.of(title)}`;
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={!folded}
+        data-thread-fold={session.id}
+        onClick={onToggle}
+        className="flex h-6 w-full min-w-0 items-center gap-1.5 rounded-lg pr-2 pl-(--list-indent) text-left text-(length:--list-line-size) text-muted-foreground outline-none hover:bg-fill/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11"
+      >
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            'size-3 shrink-0 transition-transform duration-200 ease-out-soft',
+            !folded && 'rotate-90',
+          )}
+        />
+        <span className="shrink-0 tabular-nums">
+          {count}
+          <span className="sr-only"> {THREADS.of(title)}</span>
+        </span>
+        {folded && (unseen || holdsSelected) && (
+          <span className="size-1.5 shrink-0 rounded-full bg-primary">
+            {unseen && <span className="sr-only">, {TERMINAL.unseen}</span>}
+          </span>
+        )}
+        {folded && (needs > 0 || working > 0) && (
+          <span className="ml-auto flex shrink-0 items-center gap-1.5">
+            {working > 0 && (
+              <span className="inline-flex items-center gap-1 text-xs tabular-nums">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-mark-busy" />
+                <span className="sr-only">, </span>
+                {GROUPS.working(working)}
+              </span>
+            )}
+            {needs > 0 && (
+              <span className="inline-flex h-5 items-center rounded-full bg-waiting-wash px-1.5 font-semibold text-xs text-waiting-ink tabular-nums">
+                <span className="sr-only">, </span>
+                {TERMINAL.needCount(needs)}
+              </span>
+            )}
+          </span>
+        )}
+      </button>
+      {!folded && (
+        <SortableContext items={branches.map((s) => s.id)} strategy={stayPut}>
+          <ul
+            aria-label={name}
+            className="ml-3.5 grid gap-(--list-gap) border-foreground/10 border-l pl-1"
+          >
+            {children}
+          </ul>
+        </SortableContext>
+      )}
+    </>
+  );
+}
+
+/**
+ * What a row's hover says, beside the row the keyboard's focus is on. Only that row draws one. It
+ * stays while the list scrolls the row into view; the focus leaving, Enter or Esc closes it.
+ */
+function RowTip({ details, onEscape }: { details: readonly string[]; onEscape: () => void }) {
+  return (
+    <Tooltip open>
+      <TooltipTrigger asChild>
+        <span aria-hidden="true" className="pointer-events-none absolute inset-0" />
+      </TooltipTrigger>
+      <TooltipContent
+        side="right"
+        align="start"
+        collisionPadding={8}
+        onEscapeKeyDown={onEscape}
+        data-row-tip=""
+        className="pointer-events-none max-w-80 whitespace-pre-line text-pretty"
+      >
+        {details.join('\n')}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** One of a row's facts, as its mark. */
+function FactMark({
+  fact,
+  session,
+  now,
+  slot,
+  limits,
+}: {
+  fact: RowFact;
+  session: HostedSession;
+  now: number;
+  slot: SlotRole;
+  limits?: LifecycleLimits;
+}) {
+  // The numbers keep the warning colours for a session that runs or is about to wake.
+  const quiet = factTone(session) === 'quiet';
+  switch (fact) {
+    case 'cache':
+      return <CacheMark cache={session.cache} quiet={quiet} />;
+    case 'context':
+      return <ContextMeter context={session.context} quiet={quiet} />;
+    case 'heavy':
+      return <HeavyMark heavy={session.heavy} quiet={quiet} />;
+    case 'slot':
+      return <SlotRowMark role={slot} />;
+    case 'answers':
+      return <AnswersMark count={session.answersWaiting} />;
+    case 'start':
+      return <StartBadge options={session.startOptions} />;
+    case 'auto':
+      return <AutoAcceptMark auto={session.autoAccept} />;
+    case 'wake':
+      return <WakeUpMark session={session} now={now} />;
+    case 'marks':
+      return <StateMarks sessionId={session.claudeSessionId} />;
+    // On a line of its own under the row's link, with its Cancel (SelfControlLine).
+    case 'self':
+      return null;
+    case 'routine':
+      return <RoutineMark routine={session.routine} />;
+    case 'awake':
+      return <KeepAwakeMark label={keepAwakeMark(session, limits)} />;
+    case 'inbox':
+      return <SessionInboxMark sessionId={session.claudeSessionId} />;
+    case 'kind':
+      return <KindMark session={session} />;
+  }
 }
 
 function Row({
@@ -792,13 +1059,16 @@ function Row({
   dragOff,
   movable,
   byProject,
+  byCache,
   now,
   unseen,
   slot,
   doing,
   chosen,
+  choosing,
   limits,
   menu,
+  children,
 }: {
   session: HostedSession;
   active: boolean;
@@ -809,13 +1079,19 @@ function Row({
   /** It may be dragged into another group of its project, whatever the order. */
   movable: boolean;
   byProject: boolean;
+  /** The list is ordered by cache: each row shows its own. */
+  byCache: boolean;
   now: number;
   unseen: boolean;
   slot: SlotRole;
   doing: Doing | null;
   chosen: boolean;
+  /** Some rows are chosen, this one or others. */
+  choosing: boolean;
   limits?: LifecycleLimits;
   menu: RowMenuControl<HostedSession>;
+  /** Under the row: its branches, or what it was branched from. */
+  children?: ReactNode;
 }) {
   // It drags in the owner's own order (a new place) or, in a project with groups, into a group.
   const drags = dragOff === null || movable;
@@ -823,7 +1099,11 @@ function Row({
   // Saved or put back from the keyboard: the keys come back to this row once it shows again.
   const link = useRef<HTMLAnchorElement>(null);
   const refocus = useRef(false);
+  // The keyboard's focus is on the row: what a hover says shows beside it.
+  const [tip, setTip] = useState(false);
   useEffect(() => {
+    // The link goes while its title is edited, and its focus with it.
+    if (renaming) setTip(false);
     if (renaming || !refocus.current) return;
     refocus.current = false;
     link.current?.focus();
@@ -837,10 +1117,18 @@ function Row({
     transform: CSS.Translate.toString(sortable.transform),
     transition: sortable.transition,
   };
-  // While it works, line 2 says what it does now; what it waits on comes first when it needs you.
-  const busy = look.needsYou ? null : doing;
-  const line = rowLine(session, busy, byProject, now, limits);
   const shade = rowShade(session);
+  // Two facts beside the state and the age; everything known in the row's tooltip (on hover, and
+  // while the keyboard's focus is on it) and, but for what the row says already, in its description.
+  const { busy, line, facts, details, described } = useRowFacts(session, {
+    slot,
+    doing,
+    byProject,
+    byCache,
+    now,
+    limits,
+  });
+  const detailsId = useId();
   // The whole title on hover, with the pull request the row no longer shows.
   const pr = session.pullRequest;
   const tooltip = pr
@@ -863,6 +1151,7 @@ function Row({
         {...(renaming ? {} : menu.triggers(session))}
         className={cn(
           'group/row relative flex items-center rounded-(--list-radius) transition-colors',
+          session.selfControl && 'flex-wrap',
           rowLook(shade, active, chosen),
         )}
       >
@@ -909,7 +1198,14 @@ function Row({
             data-row-focus=""
             data-active={active}
             aria-current={active ? 'page' : undefined}
+            aria-describedby={detailsId}
+            onFocus={(event) => setTip(event.currentTarget.matches(':focus-visible'))}
+            onBlur={() => setTip(false)}
+            // A key acts on the row (c opens the Copy panel): the tooltip is gone before what it
+            // opens, so Esc closes that one.
+            onKeyDown={() => setTip(false)}
             onClick={(event) => {
+              setTip(false);
               // Cmd or Ctrl click and Shift click choose rows instead of opening one.
               if (event.metaKey || event.ctrlKey || event.shiftKey) {
                 event.preventDefault();
@@ -963,7 +1259,8 @@ function Row({
             </span>
             <span
               data-row-line=""
-              className="flex h-(--list-line-h) min-w-0 items-center gap-2 text-(length:--list-line-size) leading-(--list-line-lh)"
+              title={details.join('\n')}
+              className="flex h-(--list-line-h) min-w-0 items-center gap-2 md:max-[1439px]:gap-1 text-(length:--list-line-size) leading-(--list-line-lh) phone:h-auto phone:min-h-(--list-line-h) phone:items-start"
             >
               {chosen ? (
                 <Check
@@ -973,21 +1270,18 @@ function Row({
                 />
               ) : (
                 unseen && (
-                  <span className="size-1.5 shrink-0 rounded-full bg-primary">
+                  <span className="size-1.5 shrink-0 rounded-full bg-primary phone:mt-[calc((var(--list-line-lh)-0.375rem)/2)]">
                     <span className="sr-only">{TERMINAL.unseen}</span>
                   </span>
                 )
               )}
               {busy?.browser && <BrowserBadge compact={line.text !== ''} />}
+              {/* On a phone the state has the room first: the facts take what it leaves, and one
+                  longer than the line goes on in a second. No tooltip there says it whole. */}
               <span
                 data-row-state={look.label}
-                title={
-                  line.tone === 'elsewhere'
-                    ? elsewhereNote(session, session.liveWhere, now)
-                    : undefined
-                }
                 className={cn(
-                  'min-w-[5rem] flex-1 truncate',
+                  'min-w-[5rem] flex-1 truncate phone:line-clamp-2 phone:min-w-0 phone:flex-[0_1_auto] phone:whitespace-normal phone:[overflow-wrap:anywhere]',
                   line.tone === 'needs' && 'font-medium text-waiting-ink',
                   line.tone === 'elsewhere' && 'font-medium text-foreground',
                   line.tone === 'plain' && 'text-muted-foreground',
@@ -995,47 +1289,43 @@ function Row({
               >
                 {line.text}
               </span>
-              {/* The facts that may go: one line, those that do not fit wrap out of sight, the
-                  last ones first (LINE_FACTS). */}
-              <span
-                data-row-facts=""
-                className="flex max-h-4 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden"
-              >
-                <StartBadge options={session.startOptions} />
-                <AnswersMark count={session.answersWaiting} />
-                <SelfControlMark session={session} />
-                <WakeUpMark session={session} now={now} />
-                <RoutineMark routine={session.routine} />
-                <KindMark session={session} className="phone:hidden" />
-                <SlotRowMark role={slot} />
-                <StateMarks sessionId={running ? session.claudeSessionId : null} />
-                <HeavyMark heavy={session.heavy} />
-                <AutoAcceptMark auto={session.autoAccept} />
-                <KeepAwakeMark label={keepAwakeMark(session, limits)} />
-                <SessionInboxMark sessionId={session.claudeSessionId} />
-              </span>
-              {/* On a phone the facts before may all be cut: what it runs in is not one of them. */}
-              <KindMark session={session} className="hidden phone:inline-flex" />
-              <span className="flex shrink-0 items-center gap-2">
-                {/* The cache's ring, the context's bar and its figure read as one group, each the
-                    same gap from the next; the time stands apart at the right edge. */}
-                <span data-row-context="" className="flex items-center gap-1 empty:hidden">
-                  <CacheMark cache={session.cache} />
-                  <ContextMeter
-                    context={session.context}
-                    className="text-(length:--list-meter-size)"
-                  />
-                </span>
-                <time
-                  dateTime={new Date(activeAt).toISOString()}
-                  title={TERMINAL.activeAgo(stamp(activeAt, now))}
-                  className="min-w-[1.375rem] shrink-0 text-right text-muted-foreground tabular-nums"
+              {/* Two facts at most (shownFacts); one that does not fit wraps out of sight, on a
+                  phone the first too: an empty first item holds the line it wraps from. */}
+              {facts.length > 0 && (
+                <span
+                  data-row-facts=""
+                  className="flex max-h-4 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden phone:flex-[1_1_0] phone:justify-end phone:before:-mr-2 phone:before:h-4 phone:before:w-0"
                 >
-                  {shortAgo(activeAt, now)}
-                </time>
-              </span>
+                  {facts.map((fact) => (
+                    <FactMark
+                      key={fact}
+                      fact={fact}
+                      session={session}
+                      now={now}
+                      slot={slot}
+                      limits={limits}
+                    />
+                  ))}
+                </span>
+              )}
+              <time
+                dateTime={new Date(activeAt).toISOString()}
+                title={TERMINAL.activeAgo(stamp(activeAt, now))}
+                className="min-w-[1.375rem] shrink-0 text-right text-muted-foreground tabular-nums phone:ml-auto"
+              >
+                {shortAgo(activeAt, now)}
+              </time>
             </span>
           </Link>
+        )}
+        {!renaming && (
+          <span id={detailsId} hidden>
+            {described.join('. ')}
+          </span>
+        )}
+        {/* Not while rows are being chosen: Esc then clears the choice, not a tooltip. */}
+        {tip && !renaming && !choosing && (
+          <RowTip details={details} onEscape={() => setTip(false)} />
         )}
         {!renaming && (
           // The row's menu, for a pointer that does not right-click and a finger.
@@ -1046,7 +1336,15 @@ function Row({
             className="absolute top-(--list-more-top) right-1 size-(--list-more) opacity-0 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-data-[active=true]/row:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:opacity-100"
           />
         )}
+        {/* What it scheduled for itself, a line of its own: a button cannot sit in the row's link. */}
+        <SelfControlLine
+          session={session}
+          title={title}
+          onCancel={() => actions.cancelSelf(session)}
+          className="basis-full pr-(--list-pad-r) pb-(--list-pad-y) pl-(--list-indent)"
+        />
       </div>
+      {children}
     </li>
   );
 }

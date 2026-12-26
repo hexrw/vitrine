@@ -7,9 +7,12 @@
 //   device    a paired device through the remote proxy, by its id (checks 3 to 8 passed).
 //   unpaired  a remote caller without a paired device: only the app's shell answers it (check 7).
 //   outside   beyond this machine while remote access is off: through a proxy of the install's
-//             own, or a listen address beyond loopback (README, "Running it elsewhere"). The
-//             routes keep their rules from before the gate for it: the board access token opens
-//             the bridge, settings writes and the store; the routes that need this machine refuse.
+//             own, or a listen address beyond loopback (README, "On a server"). Without the
+//             board access token it only reads (outsideRefusal, asked in serve.ts before any
+//             route), and not the bridge or the store; with it the routes keep their rules from
+//             before the gate, and those that need this machine refuse.
+//             Another account of this machine too (src/server/account.ts), let in as local and
+//             then found by its process: asOtherAccount.
 //
 // or refused, by the first check that refuses, with a status and one plain line that says no more
 // than the status. The checks, in order (docs/architecture.md, "How a request is checked"):
@@ -44,9 +47,11 @@
 // the log; every refusal is counted by name for `vitrine doctor` (GET /api/gate).
 import type { Context } from 'hono';
 import { type HostHeader, parseHost } from '../core/host-names.ts';
+import { ofRead, type PeerAddress, TRACE_MS, TRACE_REST_MS } from '../core/vault/caller.ts';
 import { sameToken } from '../daemon/paths.ts';
 import type { GateCheckName, GateRefusedName, GateResponse } from '../shared/types.ts';
 import { macOnlyRoute, pathForms } from './mac-only.ts';
+import { ownersRead } from './owner-table.ts';
 
 /** Headers a proxy adds; Tailscale's own all begin with `tailscale-` (isProxied). */
 export const PROXY_HEADERS = [
@@ -87,7 +92,8 @@ export type Caller =
   | { kind: 'local' }
   | { kind: 'device'; device: string }
   | { kind: 'unpaired' }
-  | { kind: 'outside' };
+  /** `otherAccount`: from this machine, by a process of another account. */
+  | { kind: 'outside'; otherAccount?: true };
 
 export interface Refusal {
   status: 400 | 401 | 403 | 421;
@@ -405,6 +411,24 @@ export function verdictOf(req: Request, peer: () => string | null): Caller {
   return admitted.get(req) ?? (isDirect(req.headers, peer()) ? LOCAL : OUTSIDE);
 }
 
+/** A request the gate let in as local, found to be another account's: from outside from here on. */
+export function asOtherAccount(req: Request): void {
+  admitted.set(req, { kind: 'outside', otherAccount: true });
+}
+
+/** The same for one whose caller is gone, so that whose it was cannot be told any more. */
+export function asOutside(req: Request): void {
+  admitted.set(req, OUTSIDE);
+}
+
+/** What another account of this machine is told where an outside caller is refused. */
+export const OTHER_ACCOUNT =
+  'This page is for the account that runs Vitrine on this computer; another account asked.';
+
+/** Why a route refuses this caller: the route's own words, or OTHER_ACCOUNT. */
+export const refusalFor = (caller: Caller, words: string): string =>
+  caller.kind === 'outside' && caller.otherAccount ? OTHER_ACCOUNT : words;
+
 /** The peer's address, from the Bun server the app is fetched with (`app.fetch(req, server)`). */
 export function peerOf(c: Context): string | null {
   const env = c.env as { requestIP?: (req: Request) => { address: string } | null } | undefined;
@@ -415,18 +439,50 @@ export function peerOf(c: Context): string | null {
   }
 }
 
-/** The connection's far end with its port, to find the process behind it; null when not known. */
-export function peerAddressOf(c: Context): { address: string; port: number } | null {
-  const env = c.env as
-    | { requestIP?: (req: Request) => { address: string; port: number } | null }
-    | undefined;
+/** The server that took a request, as far as it knows the connection: a route's env, and Bun's own. */
+export interface TakenBy {
+  port?: number;
+  requestIP?: (req: Request) => { address: string; port: number } | null;
+}
+
+/**
+ * Whether a request's trace may rest after one that ran over its limit: a read that neither table
+ * keeps for the owner (mac-only.ts, owner-table.ts), and no WebSocket. What is left is what a page
+ * asks for all the time, as the list of sessions; the backup, the vault and the owner's chats are
+ * traced as a write is.
+ */
+function mayRest(req: Request): boolean {
+  if (!READS.has(req.method.toUpperCase()) || req.headers.has('upgrade')) return false;
+  const { pathname } = new URL(req.url);
+  return !macOnlyRoute('GET', pathname) && !ownersRead(pathname);
+}
+
+/** The far end of each request's connection, as first seen. */
+const farEnds = new WeakMap<Request, PeerAddress>();
+
+/**
+ * The connection's two ends, to find the process behind it; null when not known, or closed. The
+ * same object for a request each time, so that every guard it meets shares one trace of it
+ * (peerTracer, src/core/vault/caller.ts); one whose trace may rest is marked so.
+ */
+export function peerAddress(req: Request, server: TakenBy | undefined): PeerAddress | null {
   try {
-    const ip = env?.requestIP?.(c.req.raw);
-    return ip ? { address: ip.address, port: ip.port } : null;
+    // Asked each time: a connection closed since then has no address any more.
+    const ip = server?.requestIP?.(req);
+    if (!ip) return null;
+    const known = farEnds.get(req);
+    if (known) return known;
+    const end: PeerAddress = { address: ip.address, port: ip.port, serverPort: server?.port };
+    farEnds.set(req, end);
+    return mayRest(req) ? ofRead(end) : end;
   } catch {
     return null;
   }
 }
+
+/** The same of a request a route answers. */
+export const peerAddressOf = (c: Context): PeerAddress | null =>
+  peerAddress(c.req.raw, c.env as TakenBy | undefined);
 
 /** Who is asking for the request a route answers. */
 export const callerOf = (c: Context): Caller => verdictOf(c.req.raw, () => peerOf(c));
@@ -442,6 +498,24 @@ export function boardTokenHeld(req: Request, board: string | undefined): boolean
     req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ??
     null;
   return sameToken(given, board);
+}
+
+/** What a caller from outside is told that asks for more than a read without the board token. */
+export const OUTSIDE_READS =
+  'This page is for the account that runs Vitrine on this computer: anyone else only reads it, unless a proxy in front of it sends the board access token.';
+
+/**
+ * The answer to a request from outside that is no read and carries no board access token; null for
+ * every other. A write reaches the owner's agents as the owner's word and changes what the owner
+ * sees, so it is one rule for every route, asked in serve.ts before any of them, not each route's.
+ */
+export function outsideRefusal(req: Request, board: () => string | undefined): Response | null {
+  if (READS.has(req.method.toUpperCase())) return null;
+  if (verdictOf(req, () => null).kind !== 'outside' || boardTokenHeld(req, board())) return null;
+  return Response.json(
+    { error: OUTSIDE_READS },
+    { status: 403, headers: { 'Cache-Control': 'no-store' } },
+  );
 }
 
 // --------------------------------------------------------------- check 10
@@ -788,4 +862,35 @@ export function refusalSummary(r: GateResponse): string {
   const rest = r.refused - shown.reduce((sum, n) => sum + n.count, 0);
   const more = rest > 0 ? `; ${rest} more for other names` : '';
   return `${r.refused} refused ${started}: ${named.join(', ')}${more}`;
+}
+
+/**
+ * When finding who made a request last ran over its limit (peerTracer, src/core/vault/caller.ts),
+ * for `vitrine doctor`; null when it never did. Linux names an account by itself.
+ */
+export function traceSummary(
+  r: Pick<GateResponse, 'now' | 'traceOverAt'>,
+  platform: string = process.platform,
+): string | null {
+  if (r.traceOverAt === undefined) return null;
+  const over =
+    `did not say who asked within ${TRACE_MS / 1000} s ${ago(r.now - r.traceOverAt)}: ` +
+    'that request passed for yours, whoever made it';
+  if (platform === 'linux') return over;
+  const rest = `${TRACE_REST_MS / 1000} s`;
+  return `${over}, and for ${rest} after it another account could read the list of sessions`;
+}
+
+/**
+ * `vitrine doctor`'s line on how a request is traced to its process (traceWay), with what
+ * traceSummary said of it; `way` null: nothing here can tell.
+ */
+export function callersLine(way: TraceWay | null, slow: string | null): string {
+  if (way === null)
+    return (
+      "NOT told (lsof is not installed): another account's request, or a Claude Code session's, " +
+      'passes for yours'
+    );
+  const told = way === 'proc' ? 'told from /proc' : 'told with lsof';
+  return slow === null ? told : `${told}, which ${slow}`;
 }

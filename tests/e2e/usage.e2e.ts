@@ -8,6 +8,9 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { SessionSpendResponse, UsageHistoryResponse } from '../../src/shared/types.ts';
 import { SESSIONS } from './fixture.ts';
+import { resetState } from './reset.ts';
+
+test.beforeAll(resetState);
 
 function guard(page: Page): string[] {
   const problems: string[] = [];
@@ -97,6 +100,12 @@ test('the Usage page: ranges, the split, the most expensive sessions and one ses
   await expect(
     main.getByRole('application', { name: /per day, own conversations and subagents/ }),
   ).toBeVisible();
+  // Its axes' words take the muted ink in dark too, not the chart library's own grey.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const word = main.locator('[data-slot="chart"] svg text').first();
+  await expect(word).toBeVisible();
+  await expect(word).toHaveCSS('fill', 'rgb(161, 161, 166)');
+  await page.emulateMedia({ colorScheme: null });
 
   // Ranges: 30 days and today by pointer, back to 7 days by keyboard, then a custom one.
   await page.getByRole('radio', { name: '30 days' }).click();
@@ -145,8 +154,9 @@ test('a flagged session: its mark and its notice linking to its usage, at 390 px
   const problems = guard(page);
   const mark = 'Heavy use: 4.2x usual for your sessions';
 
-  await page.goto('/everything');
-  // Its card, in the Ended group.
+  // Its card, in the Ended group. Searched for: a group of more than 40 cards draws only the rows
+  // in view, and every session another spec left there is newer than this one.
+  await page.goto(`/everything?q=${encodeURIComponent(SESSIONS.shipping.name)}`);
   const ended = page.getByRole('region', { name: /^Ended/ });
   const toggle = ended.getByRole('button', { name: /^Ended/ }).first();
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
@@ -242,6 +252,51 @@ test('Forget on another account asks first: Cancel keeps its reading, Forget dro
   await page.getByRole('alertdialog').getByRole('button', { name: 'Forget', exact: true }).click();
   await expect(group).toBeHidden();
   expect(forgot).toEqual(['ben@example.com']);
+  expect(problems).toEqual([]);
+});
+
+test('the spend comes first; stale plan limits are one line that says how old they are and opens', async ({
+  page,
+}) => {
+  const problems = guard(page);
+  const now = Date.now();
+  const readAt = now - 2 * 86_400_000;
+  const windows = [
+    {
+      key: 'seven_day',
+      kind: 'weekly',
+      label: 'Weekly, all models',
+      usedPercent: 30,
+      resetsAt: now + 86_400_000,
+    },
+  ];
+  await page.route(
+    (url) => url.pathname === '/api/usage/limits',
+    (route) =>
+      route.fulfill({
+        json: {
+          limits: { readAt, plan: 'max', windows },
+          reason: null,
+          checkedAt: readAt,
+          nextReadAt: null,
+          warnAt: 80,
+          now,
+        },
+      }),
+  );
+  await page.goto('/usage');
+  const spend = page.getByText('Cost at list price', { exact: true }).first();
+  await expect(spend).toBeVisible();
+  const limits = page.locator('[data-plan-limits="known"]');
+  await expect(limits).toContainText(/read 2 d/);
+  await expect(limits).toContainText('Weekly, all models: 30% used');
+  await expect(limits.locator('[data-limit-window]')).toHaveCount(0);
+  const [top, block] = [await spend.boundingBox(), await limits.boundingBox()];
+  expect(top?.y ?? 999).toBeLessThan(block?.y ?? 0);
+  expect(top?.y ?? 999).toBeLessThan(500);
+  expect(block?.height ?? 999).toBeLessThan(90);
+  await limits.getByRole('button', { name: 'Plan limits' }).click();
+  await expect(limits.locator('[data-limit-window="seven_day"]')).toBeVisible();
   expect(problems).toEqual([]);
 });
 

@@ -27,6 +27,9 @@ const titleOf = (bar: unknown): string =>
     ? bar.title
     : '';
 
+/** The axes' words in the muted ink: the library's own grey is 2.96:1 on a dark card. */
+const TICK = { fill: 'var(--muted-foreground)' } as const;
+
 export default function SpendChart({
   bars,
   names,
@@ -61,6 +64,7 @@ export default function SpendChart({
         <CartesianGrid vertical={false} strokeOpacity={0.9} />
         <XAxis
           dataKey="label"
+          tick={TICK}
           tickLine={false}
           axisLine={false}
           tickMargin={8}
@@ -69,6 +73,7 @@ export default function SpendChart({
         />
         <YAxis
           width={56}
+          tick={TICK}
           tickLine={false}
           axisLine={false}
           tickMargin={6}

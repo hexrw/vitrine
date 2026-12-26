@@ -1,15 +1,23 @@
 import { describe, expect, test } from 'bun:test';
 import type { AskedQuestion, ChatRequest, ChatRequestEnd } from '@shared/types';
 import {
+  answeredWords,
   answersOf,
   autoSecondsLeft,
   cardFoot,
   cardHeading,
+  cardHint,
   cardNotes,
   cardState,
   endedAnswered,
   endWords,
   goneWords,
+  OTHER,
+  offeredSuggestions,
+  otherOpen,
+  picked,
+  pickedIn,
+  planModes,
   suggestionWords,
 } from './chat-cards';
 
@@ -70,6 +78,49 @@ describe('a question card', () => {
     expect(answersOf([colour], [{ chosen: [], own: '  ' }])).toBeNull();
     expect(answersOf([], [])).toBeNull();
   });
+
+  test('Something else is a row: it opens the field, and put away its words do not count', () => {
+    const none = { chosen: [], own: '' };
+    expect(otherOpen(none)).toBe(false);
+    const open = picked(colour, { chosen: ['Red'], own: '' }, [OTHER], false);
+    expect(open).toEqual({ chosen: [], own: '', other: true });
+    expect(pickedIn(open)).toEqual([OTHER]);
+    const written = { ...open, own: 'Teal' };
+    expect(answersOf([colour], [written])).toEqual({ 'Favourite colour?': 'Teal' });
+    const away = picked(colour, written, ['Blue'], false);
+    expect(away).toEqual({ chosen: ['Blue'], own: 'Teal', other: false });
+    expect(answersOf([colour], [away])).toEqual({ 'Favourite colour?': 'Blue' });
+    // Several: beside the others, in the same answer.
+    const both = picked(fruit, { chosen: [], own: 'quince' }, ['Plum', OTHER], false);
+    expect(answersOf([fruit], [both])).toEqual({ 'Which fruits?': 'Plum, quince' });
+    expect(answersOf([fruit], [picked(fruit, both, ['Plum'], false)])).toEqual({
+      'Which fruits?': 'Plum',
+    });
+  });
+
+  test('where the field always shows, one choice takes the place of its words', () => {
+    const own = { chosen: [], own: 'Teal' };
+    expect(picked(colour, own, ['Red'], true)).toEqual({ chosen: ['Red'], own: '' });
+    expect(picked(fruit, { chosen: [], own: 'quince' }, ['Plum'], true)).toEqual({
+      chosen: ['Plum'],
+      own: 'quince',
+    });
+  });
+
+  test('says how many have an answer and which are left', () => {
+    const named = [
+      { ...colour, header: 'Colour' },
+      { ...fruit, header: 'Fruits' },
+    ];
+    const none = { chosen: [], own: '' };
+    const red = { chosen: ['Red'], own: '' };
+    expect(answeredWords(named, [none, none])).toBe('0 of 2 answered, left: Colour, Fruits');
+    expect(answeredWords(named, [red, none])).toBe('1 of 2 answered, left: Fruits');
+    expect(answeredWords(named, [red, { chosen: ['Plum'], own: '' }])).toBe('2 of 2 answered');
+    expect(answeredWords([colour, fruit], [red, none])).toBe('1 of 2 answered');
+    expect(answeredWords([colour], [none])).toBe('Choose an answer first');
+    expect(answeredWords([colour], [red])).toBeNull();
+  });
 });
 
 describe('words', () => {
@@ -112,12 +163,26 @@ describe('words', () => {
     ).toBe('Switch to accept edits');
   });
 
+  test('a paired device is offered only what leaves the session asking', () => {
+    expect(planModes(false)).toEqual(['auto', 'acceptEdits', 'default']);
+    expect(planModes(true)).toEqual(['default']);
+    const none = { behavior: null, rules: [], directories: [], destination: 'session' };
+    const mode = { ...none, index: 0, type: 'setMode', mode: 'acceptEdits' };
+    const plan = { ...none, index: 1, type: 'setMode', mode: 'plan' };
+    const folder = { ...none, index: 2, type: 'addDirectories', directories: ['/srv'], mode: null };
+    expect(offeredSuggestions([mode, plan, folder], false)).toEqual([mode, plan, folder]);
+    expect(offeredSuggestions([mode, plan, folder], true)).toEqual([plan, folder]);
+  });
+
   test('how a request ended', () => {
     expect(endWords(ended('r1', 'answered'))).toBe('Allowed once');
     expect(endWords(ended('r1', 'elsewhere'))).toBe('Answered in the terminal');
     expect(
       endWords({ ...ended('r1', 'answered'), answer: { kind: 'approve', mode: 'auto' } }),
     ).toBe('Plan approved, auto mode');
+    const no = { ...ended('r1', 'answered'), answer: { kind: 'deny', message: null } as const };
+    expect(endWords(no)).toBe('Denied');
+    expect(endWords({ ...no, kind: 'question' })).toBe('Skipped');
   });
 });
 
@@ -206,7 +271,10 @@ describe('a request of the Agent SDK', () => {
   test('the last line: 1 of N, never the terminal', () => {
     expect(cardFoot(sdk(), 3)).toStartWith('1 of 3');
     for (const pending of [undefined, 0, 1]) expect(cardFoot(sdk(), pending)).toBeNull();
-    expect(cardFoot(request('r1'), 3)).toContain('The terminal shows the same question');
+    expect(cardFoot(request('r1'), 3)).toBeNull();
+    // A hook's says so in its heading's tooltip.
+    expect(cardHint(request('r1'))).toContain('The terminal shows the same question');
+    expect(cardHint(sdk())).toBeUndefined();
   });
 
   test('how it ended, by how and why', () => {

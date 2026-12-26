@@ -10,7 +10,7 @@ import { ARCHIVED } from './glossary';
  * limit the rule ran with; a row archived before the reason was kept reads as archived by the owner.
  */
 export function archivedWhyWords(
-  s: Pick<Session, 'archivedWhy'>,
+  s: Pick<Session, 'archivedWhy' | 'archivedFrom'>,
   archiveAfterDays: number,
 ): string {
   if (s.archivedWhy === 'untouched') {
@@ -20,12 +20,17 @@ export function archivedWhyWords(
   }
   if (s.archivedWhy === 'gone') return ARCHIVED.by.gone;
   if (s.archivedWhy === 'self') return ARCHIVED.by.self;
+  // The owner's by its reason: another session's command did it, when its send says so.
+  if (s.archivedFrom) {
+    const { title } = s.archivedFrom;
+    return title ? ARCHIVED.by.session(title) : ARCHIVED.by.another;
+  }
   return ARCHIVED.by.owner;
 }
 
 /** Why and when, in one line; null when the session is not archived. */
 export function archivedNote(
-  s: Pick<Session, 'archived' | 'archivedAt' | 'archivedWhy'>,
+  s: Pick<Session, 'archived' | 'archivedAt' | 'archivedWhy' | 'archivedFrom'>,
   archiveAfterDays: number,
   now: number,
   locale?: string,
@@ -41,7 +46,7 @@ export function archivedNote(
  * sent or its terminal started brings it back (docs/sessions.md, "D: archive").
  */
 export function archivedLine(
-  s: Pick<Session, 'archived' | 'archivedAt' | 'archivedWhy'>,
+  s: Pick<Session, 'archived' | 'archivedAt' | 'archivedWhy' | 'archivedFrom'>,
   archiveAfterDays: number,
   now: number,
   locale?: string,

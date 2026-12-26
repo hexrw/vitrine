@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { readStored, writeStored } from '@/hooks/use-stored';
-import { type Device, isPhone } from '@/lib/device';
+import { alwaysSimple, type Device, isPhone } from '@/lib/device';
 import { type ModeContext, OWN_MODE_KEY, type OwnMode, parseOwnMode } from '@/lib/modes';
 import { isPairedDevice } from '../remote/caller';
 
@@ -48,7 +48,8 @@ export function useOwnMode(): OwnMode {
 
 // Whether this device is a phone (lib/device.ts), read from the browser and again when its pointer
 // changes (a tablet's keyboard and trackpad attached or taken off).
-const PHONE_QUERY = '(pointer: coarse) and (hover: none)';
+const FINE = '(pointer: fine)';
+const POINTER_QUERIES = ['(pointer: coarse) and (hover: none)', FINE];
 
 function readDevice(): Device {
   const media = (query: string) => window.matchMedia?.(query).matches ?? false;
@@ -61,24 +62,39 @@ function readDevice(): Device {
   };
 }
 
+const readFine = () => window.matchMedia?.(FINE).matches ?? false;
+
 let phone = isPhone(readDevice());
+let fine = readFine();
 
 function subscribePhone(listener: () => void) {
-  const query = window.matchMedia?.(PHONE_QUERY);
-  if (!query) return () => {};
+  const queries = POINTER_QUERIES.map((q) => window.matchMedia?.(q)).filter(
+    (q): q is MediaQueryList => Boolean(q),
+  );
   const onChange = () => {
     phone = isPhone(readDevice());
+    fine = readFine();
     listener();
   };
-  query.addEventListener('change', onChange);
-  return () => query.removeEventListener('change', onChange);
+  for (const query of queries) query.addEventListener('change', onChange);
+  return () => {
+    for (const query of queries) query.removeEventListener('change', onChange);
+  };
 }
 
 /**
- * Whether this device is a phone, for code outside components (the start page's redirect). A
- * paired device through remote access counts as one: the simple mode at phone width.
+ * Whether this device always has the simple mode, for code outside components (the start page's
+ * redirect): a phone, or a paired device that is no computer (lib/device.ts, alwaysSimple). The mode
+ * only: the layout is the screen's (lib/phone.ts). What only the Mac may do is left out in either
+ * mode (features/remote/on-mac.tsx).
  */
-export const onPhone = (): boolean => phone || isPairedDevice();
+export const onPhone = (): boolean =>
+  alwaysSimple({
+    phone,
+    paired: isPairedDevice(),
+    fine,
+    short: Math.min(window.screen.width, window.screen.height),
+  });
 
 export function useOnPhone(): boolean {
   return useSyncExternalStore(subscribePhone, onPhone);

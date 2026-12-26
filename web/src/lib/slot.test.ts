@@ -11,6 +11,7 @@ import {
   overWords,
   patternLines,
   patternProblem,
+  slotCount,
   slotLook,
   slotRole,
   slotRows,
@@ -190,6 +191,14 @@ describe('several slots', () => {
     expect(
       slotLook(view({ holder: holder(), holders: [holder()], count: count(1) }), NOW).short,
     ).toBe('Held by Fix the login');
+  });
+
+  test('an open session’s bar: how many hold one, of how many', () => {
+    expect(slotCount(two)).toBe('2/3');
+    expect(slotCount(view({ count: count(3), holders: [] }))).toBe('0/3');
+    // An older server, or a count of one: its one holder.
+    expect(slotCount(view({ holder: holder() }))).toBe('1/1');
+    expect(slotCount(view())).toBe('0/1');
   });
 
   test('any holder’s row is marked; the panel lists every slot, free ones too', () => {

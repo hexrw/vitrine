@@ -2,13 +2,19 @@ import { describe, expect, test } from 'bun:test';
 import { SETTING_GROUPS, SETTINGS } from '@shared/settings-registry';
 import type { AppSettings, SettingDefinition } from '@shared/types';
 import {
+  anchorOf,
   changedOf,
   currentGroup,
+  groupAsked,
+  groupHref,
+  groupOn,
   isChanged,
   markWords,
   matches,
   matchesText,
   pageGroups,
+  sectionAnchor,
+  sectionsOf,
   settingValue,
   stepGroup,
   valueText,
@@ -166,5 +172,88 @@ describe('a search’s words marked in a setting', () => {
     ]);
     expect(markWords('Wait first', 'permission')).toEqual([{ text: 'Wait first', hit: false }]);
     expect(markWords('Theme', '')).toEqual([{ text: 'Theme', hit: false }]);
+  });
+});
+
+describe('one group at a time', () => {
+  const groups = [
+    { id: 'mode', label: 'Mode' },
+    { id: 'providers', label: 'Pull requests and tickets' },
+  ];
+
+  test('the group an address asks for: its search, or the hash of an older link', () => {
+    expect(groupAsked('providers', '')).toBe('providers');
+    expect(groupAsked('mode', '#settings-providers')).toBe('mode');
+    expect(groupAsked(undefined, '#settings-providers')).toBe('providers');
+    expect(groupAsked(undefined, 'settings-chat-hooks')).toBe('chat-hooks');
+    for (const hash of ['', '#', '#main', '#settings-']) {
+      expect(groupAsked(undefined, hash)).toBeNull();
+    }
+    expect(groupHref('chat-hooks')).toBe('/settings?group=chat-hooks');
+    expect(anchorOf('mode')).toBe('settings-mode');
+  });
+
+  test('the group shown: the one asked for; else the first, and on a phone the list', () => {
+    expect(groupOn(groups, 'providers', false)).toBe('providers');
+    expect(groupOn(groups, 'providers', true)).toBe('providers');
+    // One the mode hides, or one that is gone.
+    expect(groupOn(groups, 'master', false)).toBe('mode');
+    expect(groupOn(groups, 'master', true)).toBeNull();
+    expect(groupOn(groups, null, false)).toBe('mode');
+    expect(groupOn(groups, null, true)).toBeNull();
+    expect(groupOn([], null, false)).toBeNull();
+  });
+});
+
+describe('sectionsOf: a long group’s settings under titles', () => {
+  const inGroup = (id: string) => SETTINGS.filter((d) => d.group === id);
+  const sectioned = SETTING_GROUPS.filter((g) => sectionsOf(inGroup(g.id)).length > 0);
+
+  test('every group of more than ten settings has sections, Sessions among them', () => {
+    const long = SETTING_GROUPS.filter((g) => inGroup(g.id).length > 10).map((g) => g.id);
+    expect(sectioned.map((g) => g.id)).toEqual(long);
+    expect(long).toContain('sessions');
+  });
+
+  test('each setting of such a group is in one section, none is left over or drawn twice', () => {
+    for (const group of sectioned) {
+      const defs = inGroup(group.id);
+      const sections = sectionsOf(defs);
+      expect(sections.map((s) => s.title)).not.toContain(null);
+      const drawn = sections.flatMap((s) => s.defs.map((d) => d.key));
+      expect([...drawn].sort()).toEqual(defs.map((d) => d.key).sort());
+      // A heading over most of the group would say nothing.
+      for (const s of sections) expect(s.defs.length).toBeLessThanOrEqual(8);
+      // Each has a place of its own to jump to, told from a group's (groupAsked).
+      const anchors = sections.map((s) => sectionAnchor(group.id, s.title ?? ''));
+      expect(new Set(anchors).size).toBe(sections.length);
+      for (const anchor of anchors) expect(groupAsked(undefined, `#${anchor}`)).toBeNull();
+    }
+  });
+
+  test('sections come where the registry first names them, their settings in its order', () => {
+    const sections = sectionsOf(inGroup('sessions'));
+    expect(sections[0]?.title).toBe('The list');
+    expect(sections[0]?.defs.slice(0, 3).map((d) => d.key)).toEqual([
+      'sessionsGroup',
+      'sessionsOrder',
+      'sessionsDensity',
+    ]);
+  });
+
+  test('a setting with no section among some with one comes last, under no title', () => {
+    const [a, b] = inGroup('appearance');
+    if (!a || !b) throw new Error('two settings of appearance');
+    expect(sectionsOf([a, b])).toEqual([]);
+    expect(sectionsOf([a, { ...b, section: 'Colour' }])).toEqual([
+      { title: 'Colour', defs: [{ ...b, section: 'Colour' }] },
+      { title: null, defs: [a] },
+    ]);
+  });
+
+  test('a section’s place is its words, plain', () => {
+    expect(sectionAnchor('sessions', 'The Mac’s own sleep')).toBe(
+      'section-sessions-the-mac-s-own-sleep',
+    );
   });
 });

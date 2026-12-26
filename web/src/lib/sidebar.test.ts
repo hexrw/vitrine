@@ -17,7 +17,7 @@ const MAIN: SidebarItem[] = [
   'projects',
   'usage',
 ];
-const SYSTEM: SidebarItem[] = ['data', 'storage', 'trash'];
+const SYSTEM: SidebarItem[] = ['data', 'storage', 'trash', 'guide'];
 const FOOT: SidebarItem[] = ['settings'];
 
 describe('the sidebar order', () => {
@@ -81,7 +81,7 @@ describe('the sidebar order', () => {
       'skills',
       'projects',
     ]);
-    expect(layout.system).toEqual(['data', 'storage']);
+    expect(layout.system).toEqual(['data', 'storage', 'guide']);
     expect(layout.foot).toEqual(['settings']);
     expect(sidebarLayout(null, MAIN).main).toEqual([]);
   });
@@ -89,7 +89,7 @@ describe('the sidebar order', () => {
   test('a system page stays in the system list; Settings stays at the foot wherever it is stored', () => {
     const layout = sidebarLayout(['settings', 'board', 'data'], []);
     expect(layout.main[0]).toBe('board');
-    expect(layout.system).toEqual(['data', 'storage', 'trash']);
+    expect(layout.system).toEqual(SYSTEM);
     expect(layout.foot).toEqual(['settings']);
   });
 });
@@ -101,9 +101,14 @@ describe('moving a page', () => {
     expect(moveBy(order, 'todo', -1).slice(0, 3)).toEqual(['board', 'todo', 'inbox']);
     expect(moveBy(order, 'board', -1)).toEqual(order);
     expect(sidebarSections(moveBy(order, 'usage', 1)).main.at(-1)).toBe('usage');
-    expect(sidebarSections(moveBy(order, 'data', 1)).system).toEqual(['storage', 'data', 'trash']);
+    expect(sidebarSections(moveBy(order, 'data', 1)).system).toEqual([
+      'storage',
+      'data',
+      'trash',
+      'guide',
+    ]);
     // Settings does not move; a move keeps it in the stored order, at its end.
-    expect(moveBy(order, 'trash', 1)).toEqual(order);
+    expect(moveBy(order, 'guide', 1)).toEqual(order);
     expect(moveBy(order, 'settings', -1)).toEqual(order);
     expect(moveBy(order, 'data', 1).at(-1)).toBe('settings');
   });

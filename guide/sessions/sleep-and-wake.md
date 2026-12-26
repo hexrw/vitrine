@@ -10,7 +10,7 @@ A sleeping session's Claude Code process is closed, so it costs nothing and hold
 
 ## Wake a session
 
-Open it: click its row or press Enter on it, follow a link to it, or load its page in a visible tab. You can also choose **Wake** in its menu. Its row reads **Waking**; when several wake at once they go one at a time ("Waking, 2 ahead").
+Open it: click its row or press Enter on it, follow a link to it in Vitrine, or reload its page in a visible tab. A new tab opened on it from outside Vitrine (a link in another app, a command) leaves it asleep and says so, since a session can open one too: press **Wake**, or its row. You can also choose **Wake** in its menu. Its row reads **Waking**; when several wake at once they go one at a time ("Waking, 2 ahead").
 
 Moving through the list with j and k only shows a sleeping session's last screen; it wakes once you rest on it for a moment.
 
@@ -18,13 +18,13 @@ A session that runs [without a terminal](run-without-a-terminal.md) does not wak
 
 ## Put one to sleep
 
-**Stop** in its menu ends its process now: it shows **Sleeping, stopped by you** and sleeps until opened or prompted.
+**Stop** in its menu ends its process now: it shows **Sleeping, stopped by you** and sleeps until opened or prompted. A note at the corner of the page says which session it was, with **Wake** to take it back.
 
 Vitrine also puts a running session to sleep by itself when nobody touched it (typed, prompted, opened) and it wrote nothing for **Sleep when idle for** (`sessionSleepAfterHours`, 6 hours by default). Never while it works, waits on you, has unsent text in its box, runs something in the background, or has **Keep awake** on ([Keep a session awake](keep-awake.md)).
 
 ## Tell a session to go to sleep
 
-Tell it so in the chat: "commit, then go to sleep". It finishes, and Vitrine puts it to sleep once its turn has ended; its questions stay open and its wake-ups still wake it. Until then its row says "Sleeps after this turn". To take it back, send it another prompt, or choose **Cancel going to sleep** in its menu or on its page. A session does this only when you tell it to; **Sessions may put themselves to sleep and archive themselves** (`sessionSelfControl`) turns it off.
+Tell it so in the chat: "commit, then go to sleep". It finishes, and Vitrine puts it to sleep once its turn has ended; its questions stay open and its wake-ups still wake it. Until then its row says "Sleeps after this turn". To take it back, send it another prompt, press **Cancel** beside those words, or choose **Cancel going to sleep** in its menu or on its page. A session does this only when you tell it to; **Sessions may put themselves to sleep and archive themselves** (`sessionSelfControl`) turns it off.
 
 ## After a restart
 

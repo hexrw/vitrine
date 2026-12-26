@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import type { CommitInfo, Item, ItemKind, WorkRecord } from '@shared/types';
-import { groupStory, oneLine, openQuestionId, stepLine, storyEvents, storyOf } from './story';
+import {
+  groupStory,
+  oneLine,
+  openQuestionId,
+  stepLine,
+  storyDays,
+  storyEvents,
+  storyOf,
+} from './story';
 
 let next = 1;
 function item(kind: ItemKind, createdAt: number, title: string | null = null): Item {
@@ -243,6 +251,55 @@ describe('stepLine', () => {
     expect(line([item('video', 1)])).toBe('Recorded a video');
     expect(line([item('image', 1), item('image', 2)])).toBe('Took 2 screenshots');
     expect(line([item('image', 1), item('file', 2)])).toBe('Published 2 items');
+  });
+
+  test('a name is not said twice: an item shown under the step has its name there', () => {
+    const list = [item('image', 1, 'Cart'), item('image', 2, 'Total'), item('file', 3, 'Notes')];
+    const [step] = storyOf({ items: list });
+    if (!step) throw new Error('no step');
+    const ids = list.map((i) => i.id);
+    expect(stepLine(step, new Set(ids))).toMatchObject({
+      lead: 'Published 3 items',
+      text: '',
+      rest: [],
+    });
+    // One with no room for its picture keeps its name in the list.
+    expect(stepLine(step, new Set(ids.slice(0, 2)))).toMatchObject({ text: '', rest: ['Notes'] });
+    expect(stepLine(step)).toMatchObject({ text: 'Cart', rest: ['Total', 'Notes'] });
+    // A record's words are its own: its evidence shown under it does not take them away.
+    const [check] = storyOf({
+      items: [list[0] as Item],
+      records: [
+        record({
+          kind: 'verification',
+          state: 'passed',
+          createdAt: 5,
+          text: 'The total',
+          evidence: [ids[0] as number],
+        }),
+      ],
+    });
+    expect(check && stepLine(check, new Set(ids)).text).toBe('The total');
+  });
+});
+
+describe('storyDays', () => {
+  test('each day once, in order, with its own steps', () => {
+    const at = (day: number, hour: number) => new Date(2026, 10, day, hour).getTime();
+    const steps = storyOf({
+      items: [],
+      commits: [commit(at(2, 9), 'First')],
+      firstPrompt: { text: 'Fix the cart', at: at(1, 23) },
+      records: [record({ kind: 'verification', state: 'passed', createdAt: at(2, 10) })],
+    });
+    const days = storyDays(steps, at(2, 12));
+    expect(days.map((d) => d.steps.map((s) => s.kind))).toEqual([['asked'], ['commit', 'check']]);
+    expect(days.map((d) => d.title)).toEqual(['Yesterday', 'Today']);
+    expect(storyDays(steps, at(9, 12), 'en-GB').map((d) => d.day)).toEqual([
+      '2026-11-01',
+      '2026-11-02',
+    ]);
+    expect(storyDays([], at(2, 12))).toEqual([]);
   });
 });
 

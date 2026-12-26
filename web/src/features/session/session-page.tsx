@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { useMarkViewed } from '@/api/item-mutations';
@@ -13,16 +13,18 @@ import { PageError } from '@/features/errors/error-page';
 import { GoneWays } from '@/features/errors/gone-ways';
 import { NoticeStrip } from '@/features/inbox/notice-strip';
 import { useOfferActions } from '@/features/palette/page-actions';
+import { isPairedDevice } from '@/features/remote/caller';
 import { HeavyNotice } from '@/features/usage/heavy-notice';
 import { useDocumentTitle } from '@/hooks/use-document-title';
-import { useHeaderShows } from '@/hooks/use-header';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { CHAT } from '@/lib/glossary-chat';
 import { ERRORS } from '@/lib/glossary-errors';
+import { ROW_MENU } from '@/lib/glossary-menus';
 import { TERMINAL } from '@/lib/glossary-terminal';
-import { foldClass } from '@/lib/header';
 import { displayTitle, titleText } from '@/lib/names';
 import { keyHint } from '@/lib/row-menu';
+import { continueEntry } from '@/lib/session-can';
+import { comingWait, isComing } from '@/lib/session-coming';
 import { noTerminal } from '@/lib/session-kind';
 import { todoPaletteEntries } from '@/lib/todo-menu';
 import { PageSkeleton } from '@/routes/root';
@@ -33,11 +35,14 @@ import { SessionTerminal } from '../terminal/session-terminal';
 import { useInsights } from './insights/use-insights';
 import { Overview } from './overview';
 import { ScheduledBlock } from './scheduled-block';
-import { CopyResumeButton, PinButton, SessionMenu } from './session-actions';
+import { copyResumeCommand, PinButton, SessionMenu } from './session-actions';
 import { SessionRows } from './session-rows';
 import { useSessionTodo } from './session-todo';
 import { SessionViews, useHostedRecord, useOpenPane } from './session-views';
+import { useContinueHere, useSessionCan } from './use-continue-here';
 import { useExhibitKeys } from './use-exhibit-keys';
+
+const isNotFound = (error: unknown): boolean => error instanceof ApiError && error.notFound;
 
 /**
  * One session's Overview, the first of its three views (Overview, Chat, Terminal): the answer
@@ -45,7 +50,15 @@ import { useExhibitKeys } from './use-exhibit-keys';
  * (session-rows.tsx). Opening the page tells the server the owner has seen it.
  */
 export function SessionPage({ id }: { id: string }) {
-  const { data, error, isFetching, refetch } = useQuery(sessionQuery(id));
+  // Vitrine hosts it: its Chat and Terminal are the other two views (session-views.tsx).
+  const hosted = useHostedRecord(id);
+  const { data, error, errorUpdateCount, isFetching, refetch } = useQuery({
+    ...sessionQuery(id),
+    // Just started, the board may not have it yet: asked again until it does (lib/session-coming.ts).
+    refetchInterval: ({ state }) =>
+      isComing(hosted, isNotFound(state.error), state.errorUpdateCount) &&
+      comingWait(state.errorUpdateCount),
+  });
   const activity = useQuery(activityQuery(id));
   // The board's card (always loaded) says what a waiting session needs and how far its plan is.
   const card = useQuery({
@@ -54,21 +67,34 @@ export function SessionPage({ id }: { id: string }) {
   }).data;
   const insights = useInsights(id, activity.data, card, data?.work);
   const markViewed = useMarkViewed(id);
-  // Vitrine hosts it: its Chat and Terminal are the other two views (session-views.tsx).
-  const hosted = useHostedRecord(id);
   const { stored, open: openPane } = useOpenPane(hosted);
   // What it asks of the owner, as To do lists it: answered and acted on here (session-todo.tsx).
   const todo = useSessionTodo(id);
-  const gone = error instanceof ApiError && error.notFound;
+  const notFound = isNotFound(error);
+  const coming = isComing(hosted, notFound, errorUpdateCount);
+  const gone = notFound && !coming;
+  // What was asked for beside it meanwhile was not found either: asked again once it is there.
+  const queryClient = useQueryClient();
+  const came = useRef(false);
+  useEffect(() => {
+    if (coming) came.current = true;
+    if (!data || !came.current) return;
+    came.current = false;
+    void queryClient.refetchQueries({
+      type: 'active',
+      predicate: ({ queryKey, state }) => queryKey[1] === id && isNotFound(state.error),
+    });
+  }, [coming, data, id, queryClient]);
   useDocumentTitle(data ? titleText(data.session) : gone ? ERRORS.gone.session.title : null);
   useExhibitKeys();
   useEffect(() => rememberVisit(id), [id]);
 
   // Its title, renamed in place: the button beside it, R, the page's menu and the palette.
   const [renaming, setRenaming] = useState(false);
-  // Copy resume's button folds into the page's menu on a narrow window (lib/header.ts).
-  const resumeShows = useHeaderShows('copyResume');
   const phone = usePhoneLayout();
+  const { can, cost } = useSessionCan(data?.session ?? null, data?.liveWhere);
+  const here = continueEntry(can, cost);
+  const goOn = useContinueHere();
   useOfferActions(
     data
       ? {
@@ -90,6 +116,26 @@ export function SessionPage({ id }: { id: string }) {
                   disabled: view === 'terminal' ? noTerminal(hosted) : null,
                   run: () => openPane(view),
                 }))
+              : []),
+            {
+              id: 'copyResume',
+              label: (isPairedDevice() ? ROW_MENU.onMac : ROW_MENU).copyResume,
+              hint: null,
+              disabled: null,
+              run: () => copyResumeCommand(data.session),
+            },
+            // Not in Vitrine: Continue in Vitrine, as its menu has it, or why not now.
+            ...(here
+              ? [
+                  {
+                    id: here.id,
+                    label: here.label,
+                    hint: null,
+                    disabled: here.disabled ?? null,
+                    note: here.note ?? null,
+                    run: () => goOn.run(data.session),
+                  },
+                ]
               : []),
             // Its open items' actions, as their rows' menus name them, the item after the name.
             ...todoPaletteEntries(todo.items, todo.busy).map(({ item, entry, label }) => ({
@@ -114,10 +160,10 @@ export function SessionPage({ id }: { id: string }) {
     markViewed.mutate();
   }, [data, markViewed]);
 
-  if (!data || gone) {
+  if (!data || notFound) {
     return (
-      <PageFrame crumb={gone || error ? 'Session' : null}>
-        {error ? (
+      <PageFrame crumb={error && !coming ? 'Session' : null}>
+        {error && !coming ? (
           <PageError
             error={error}
             thing="session"
@@ -137,8 +183,8 @@ export function SessionPage({ id }: { id: string }) {
   const named = title.ticket ?? title.name;
   return (
     <PageFrame
-      // One row (docs/web.md, "The header"): the title with its state mark; the views, Pin, Copy
-      // resume (in the menu on a narrow window) and the menu at the right.
+      // One row (docs/web.md, "The header"): the title with its state mark; Pin, the views and the
+      // menu at the right.
       crumb={
         <>
           <StatusDot status={session.status} className="mr-1.5 align-middle" />
@@ -154,15 +200,15 @@ export function SessionPage({ id }: { id: string }) {
       actions={
         <>
           {/* On a phone the views and Pin are in the one menu (docs/web.md, "On a phone"). */}
-          {!phone && <SessionViews hosted={hosted} wordsClass={foldClass('viewWords')} />}
           {!phone && <PinButton session={session} />}
-          {resumeShows && <CopyResumeButton session={session} />}
+          {/* Right before the menu, as in the Sessions page's bar: it stays put between views. */}
+          {!phone && <SessionViews hosted={hosted} />}
           <SessionMenu
             session={session}
             hosted={hosted}
-            resume={!resumeShows}
             onRename={() => setRenaming(true)}
             carryOn={data.carryOns?.find((c) => c.state === 'held') ?? null}
+            liveWhere={data.liveWhere}
           />
         </>
       }
@@ -195,11 +241,16 @@ export function SessionPage({ id }: { id: string }) {
               renaming={renaming}
               onRenaming={setRenaming}
               todo={todo}
+              branchOf={data.branchOf}
+              branches={data.branches}
+              rewoundFrom={data.rewoundFrom}
+              rewoundTo={data.rewoundTo}
             />
             {/* How Vitrine started it (its start options), under its folder. */}
             {hosted && <KindLine session={hosted} className="mt-3 px-1" />}
             {hosted && <StartOptionsLine options={hosted.startOptions} className="mt-3 px-1" />}
-            {/* Hosted, its terminal is the bar's Terminal view; otherwise where it runs, or Resume. */}
+            {/* Hosted, its terminal is the bar's Terminal view; otherwise where it runs, or
+                Continue in Vitrine. */}
             {!hosted && <SessionTerminal session={session} liveWhere={data.liveWhere} />}
             <ScheduledBlock
               selfControl={data.selfControl}
@@ -208,7 +259,7 @@ export function SessionPage({ id }: { id: string }) {
             />
           </>
         }
-        conversation={<ConversationSection session={session} />}
+        conversation={<ConversationSection session={session} liveWhere={data.liveWhere} />}
       />
     </PageFrame>
   );

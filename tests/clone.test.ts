@@ -85,6 +85,7 @@ let base = '';
 /** Every answer's text, to look for the token in. */
 const answered: string[] = [];
 const logged: string[] = [];
+const spies: { mockRestore: () => void }[] = [];
 
 function serveBridge(github: GitHubAccess): string {
   const bridge = new TerminalBridge({
@@ -93,6 +94,7 @@ function serveBridge(github: GitHubAccess): string {
     socket: join(root, 'no-daemon.sock'),
     token: () => TOKEN,
     boardToken: () => undefined,
+    vaultFindSession: async () => null,
     github,
   });
   const server = Bun.serve({
@@ -214,9 +216,11 @@ beforeAll(async () => {
   mkdirSync(join(work, 'shop'), { recursive: true });
   projectForFolder(db, join(work, 'shop'));
   for (const method of ['log', 'warn', 'error'] as const) {
-    spyOn(console, method).mockImplementation((...args: unknown[]) => {
-      logged.push(args.map(String).join(' '));
-    });
+    spies.push(
+      spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(' '));
+      }),
+    );
   }
   base = serveBridge(access());
 });
@@ -227,6 +231,8 @@ afterAll(() => {
   for (const server of servers) server.stop(true);
   db.sqlite.close();
   rmSync(root, { recursive: true, force: true });
+  // The files that run after this one share its console.
+  for (const spy of spies) spy.mockRestore();
 });
 
 describe('a repository typed', () => {

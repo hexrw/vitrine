@@ -34,11 +34,18 @@ export const EVERYTHING = 'Everything';
 export const NO_PROJECT = 'No project';
 export const NO_TICKET = 'No ticket';
 /** How the To do list is laid out: one list, or grouped. */
+/** The names of To do's filters: open or closed, then its Filters menu's two groups. */
+export const TODO_FILTER = { view: 'Open or closed', kind: 'Kind', group: 'Group' } as const;
 export const TODO_GROUP_LABEL = {
+  session: 'By session',
   none: 'Newest first',
   project: 'By project',
   ticket: 'By ticket',
 } as const;
+/** An item in short, on a phone: what unfolds the rest of it, and folds it again. */
+export const TODO_FOLD = { answer: 'Answer', more: 'Show more', less: 'Show less' } as const;
+/** The closed list's next items. */
+export const SHOW_MORE_CLOSED = (n: number) => `Show ${n} more`;
 /** Who wrote a record or one of its versions. */
 export const AUTHOR_LABEL: Record<RecordAuthor, string> = {
   owner: 'You',
@@ -125,6 +132,9 @@ export const ANSWER = {
   archivedSend: 'This session is archived: sending now brings it back.',
   waiting: (n: number) =>
     `${n} ${n === 1 ? 'answer' : 'answers'} waiting to be sent with the next prompt`,
+  /** To do's one line for several of them; it opens to their rows. */
+  waitingFold: (n: number) =>
+    `${n} ${n === 1 ? 'answer waits' : 'answers wait'} to go with the next prompt`,
   waitingShort: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'} waiting`,
   /** Answers waiting for a session that is gone (TodoResponse.waitingGone): apart, not open. */
   left: (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'} left for sessions that are gone`,

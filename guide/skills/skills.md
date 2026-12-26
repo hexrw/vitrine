@@ -6,7 +6,7 @@ order: 1210
 keywords: [skills, skill, claude skills, turn off skill, disable skill, copy skill, move skill, delete skill, skill trash, hints, SKILL.md, commands]
 ---
 
-The **Skills** page (G K, Advanced mode) lists every Claude Code skill your sessions load: your personal ones, each project's, each installed plugin's, the managed ones and older commands, grouped by where they come from.
+The **Skills** page (under **More pages**, the three dots at the top of the sidebar, G K, or the palette; Advanced mode) lists every Claude Code skill your sessions load: your personal ones, each project's, each installed plugin's, the managed ones and older commands, grouped by where they come from.
 
 ## Find one
 

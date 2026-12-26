@@ -4,6 +4,7 @@ import {
   DRAFT_DAYS,
   type DraftFile,
   keepDraft,
+  levelDraft,
   PREPARED_CHARS,
   PREPARED_MAX,
   type PreparedPrompt,
@@ -175,5 +176,32 @@ describe("a session's prepared prompts, kept with its draft", () => {
     expect(
       keepDraft(stored, 'h1', { text: 'x', caret: 1, files: [] }, NOW + 3).h1?.prepared,
     ).toBeUndefined();
+  });
+});
+
+describe('how a copy stands to the server’s draft', () => {
+  const box = (text: string) => ({ text, caret: 0, files: [] });
+
+  test('kept with it and read back; a copy from before has none', () => {
+    const all = keepDraft({}, 'h1', { ...box('x'), level: { from: 7, unsent: true } }, NOW);
+    expect(parseDrafts(JSON.stringify(all), NOW).h1).toMatchObject({ from: 7, unsent: true });
+    const old = parseDrafts(JSON.stringify(keepDraft({}, 'h1', box('x'), NOW)), NOW).h1;
+    expect([old?.from, old?.unsent]).toEqual([undefined, undefined]);
+  });
+
+  test('an emptied box stays until the server has emptied its own, then leaves nothing', () => {
+    const all = keepDraft({}, 'h1', { ...box(''), level: { from: 7, unsent: true } }, NOW);
+    expect(parseDrafts(JSON.stringify(all), NOW).h1).toMatchObject({ text: '', unsent: true });
+    expect(levelDraft(all, 'h1', '', { from: 0, unsent: false })).toEqual({});
+    // The server never had anything of it.
+    expect(keepDraft({}, 'h1', { ...box(''), level: { from: 0, unsent: true } }, NOW)).toEqual({});
+  });
+
+  test('an answer levels only the text that went', () => {
+    const all = keepDraft({}, 'h1', { ...box('new'), level: { from: 7, unsent: true } }, NOW);
+    expect(levelDraft(all, 'h1', 'old', { from: 9, unsent: false })).toBe(all);
+    expect(levelDraft(all, 'gone', 'new', { from: 9 })).toBe(all);
+    const level = levelDraft(all, 'h1', 'new', { from: 9, unsent: false }).h1;
+    expect([level?.from, level?.unsent, level?.text]).toEqual([9, undefined, 'new']);
   });
 });

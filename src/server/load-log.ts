@@ -10,6 +10,8 @@
 // start; every BUSY_EVERY_MS those of the time since the last look are one line in the log, when
 // they come to over BUSY_FLOOR_MS together. A request's time is until its answer, what it waited
 // for included; a task inside another (the sessions mirror, in the sessions sweep) counts in both.
+// The parts of the answers asked for most (`part`, src/core/timed.ts) add up apart from them, as
+// their time is their route's already: the doctor prints the ten largest under the routes.
 import type { GateResponse, ServerBusy, ServerLoad } from '../shared/types.ts';
 import { clip } from './gate.ts';
 import { RouteNames } from './route-names.ts';
@@ -47,6 +49,8 @@ interface Total extends ServerBusy {
 
 const most = (entries: ServerBusy[]): ServerBusy[] =>
   entries.sort((a, b) => b.ms - a.ms).slice(0, BUSIEST);
+const largest = (totals: ReadonlyMap<string, Total>): ServerBusy[] =>
+  most([...totals.values()].map(({ name, ms, runs }) => ({ name, ms, runs })));
 
 export class LoadLog {
   readonly since: number;
@@ -56,6 +60,8 @@ export class LoadLog {
   readonly #clock: () => number;
   /** By route and by task: a route's name starts with its method, a task's never does. */
   readonly #totals = new Map<string, Total>();
+  /** By part of a route's answer: inside that route's total, so never added to the others. */
+  readonly #parts = new Map<string, Total>();
   #names = new RouteNames([]);
   /** When the busiest were last looked at for the log. */
   #busyFrom: number;
@@ -104,6 +110,11 @@ export class LoadLog {
     if (ms <= SLOW_TASK_MS) return;
     const what = clip(name, 80);
     this.#record('task', `task ${what}`, TASK_LINE_MS, `slow task ${what}`, ms);
+  }
+
+  /** A part of a route's answer took `ms`. */
+  part(name: string, ms: number): void {
+    this.#add(name, ms, this.#parts);
   }
 
   /** The loop's timer fired `ms` late. */
@@ -159,16 +170,17 @@ export class LoadLog {
       loopLags: this.#count('lag', minute),
       slowTasks: this.#count('task', minute),
       since: this.since,
-      busiest: most([...this.#totals.values()].map(({ name, ms, runs }) => ({ name, ms, runs }))),
+      busiest: largest(this.#totals),
+      parts: largest(this.#parts),
     };
   }
 
-  #add(name: string, ms: number): void {
-    const total = this.#totals.get(name);
+  #add(name: string, ms: number, totals = this.#totals): void {
+    const total = totals.get(name);
     if (total) {
       total.ms += ms;
       total.runs++;
-    } else this.#totals.set(name, { name, ms, runs: 1, seenMs: 0, seenRuns: 0 });
+    } else totals.set(name, { name, ms, runs: 1, seenMs: 0, seenRuns: 0 });
   }
 
   #count(kind: Kind, minute: number): number {
@@ -225,7 +237,15 @@ export function loadSummary(answer: GateResponse): string {
 
 /** `vitrine doctor`'s table: what took the server the most time since it started, a line each. */
 export function busiestLines(answer: GateResponse): string[] {
-  const busiest = answer.load?.busiest ?? [];
+  return tableOf(answer.load?.busiest ?? []);
+}
+
+/** The table under it: which parts of the answers asked for most that time went to. */
+export function partsLines(answer: GateResponse): string[] {
+  return tableOf(answer.load?.parts ?? []);
+}
+
+function tableOf(busiest: readonly ServerBusy[]): string[] {
   if (busiest.length === 0) return [];
   const time = (ms: number) =>
     ms < 10_000 ? `${Math.round(ms)} ms` : `${Math.round(ms / 1000)} s`;

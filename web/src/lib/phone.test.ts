@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ModeContext } from './modes';
 import {
   BAR_ENTRIES,
+  barePage,
   barHidden,
   barPlace,
   isPhoneLandscape,
@@ -9,6 +10,7 @@ import {
   KEYBOARD_MIN,
   keyboardUp,
   moreEntries,
+  moreGroups,
   PHONE_WIDTH,
   sessionOpen,
   shellParts,
@@ -20,28 +22,24 @@ const ADVANCED: ModeContext = { mode: 'advanced', vault: false };
 
 describe('isPhoneLayout', () => {
   test('a touch screen narrower than 640 px is a phone', () => {
-    expect(isPhoneLayout({ paired: false, coarse: true, width: 390, short: 390 })).toBe(true);
-    expect(isPhoneLayout({ paired: false, coarse: true, width: PHONE_WIDTH - 1, short: 600 })).toBe(
-      true,
-    );
+    expect(isPhoneLayout({ coarse: true, width: 390, short: 390 })).toBe(true);
+    expect(isPhoneLayout({ coarse: true, width: PHONE_WIDTH - 1, short: 600 })).toBe(true);
   });
   test('a narrow desktop window and a tablet keep the desk layout', () => {
-    expect(isPhoneLayout({ paired: false, coarse: false, width: 390, short: 390 })).toBe(false);
-    expect(isPhoneLayout({ paired: false, coarse: true, width: 820, short: 820 })).toBe(false);
-    expect(isPhoneLayout({ paired: false, coarse: true, width: PHONE_WIDTH, short: 600 })).toBe(
-      false,
-    );
-    expect(isPhoneLayout({ paired: false, coarse: false, width: 1440, short: 900 })).toBe(false);
+    expect(isPhoneLayout({ coarse: false, width: 390, short: 390 })).toBe(false);
+    expect(isPhoneLayout({ coarse: true, width: 820, short: 820 })).toBe(false);
+    expect(isPhoneLayout({ coarse: true, width: PHONE_WIDTH, short: 600 })).toBe(false);
+    expect(isPhoneLayout({ coarse: false, width: 1440, short: 900 })).toBe(false);
   });
   test('a phone on its side stays a phone', () => {
-    expect(isPhoneLayout({ paired: false, coarse: true, width: 844, short: 390 })).toBe(true);
-    expect(isPhoneLayout({ paired: false, coarse: true, width: 956, short: 440 })).toBe(true);
+    expect(isPhoneLayout({ coarse: true, width: 844, short: 390 })).toBe(true);
+    expect(isPhoneLayout({ coarse: true, width: 956, short: 440 })).toBe(true);
     // A desk's window as short has a fine pointer.
-    expect(isPhoneLayout({ paired: false, coarse: false, width: 844, short: 390 })).toBe(false);
+    expect(isPhoneLayout({ coarse: false, width: 844, short: 390 })).toBe(false);
   });
-  test('a paired device is a phone at any width', () => {
-    expect(isPhoneLayout({ paired: true, coarse: true, width: 390, short: 390 })).toBe(true);
-    expect(isPhoneLayout({ paired: true, coarse: false, width: 1024, short: 768 })).toBe(true);
+  test('a laptop paired through remote access has a desk’s screen and pointer', () => {
+    expect(isPhoneLayout({ coarse: false, width: 1440, short: 900 })).toBe(false);
+    expect(isPhoneLayout({ coarse: false, width: 600, short: 900 })).toBe(false);
   });
 });
 
@@ -68,14 +66,17 @@ describe('the bar', () => {
 describe("More's sheet", () => {
   const ids = (ctx: ModeContext, on = { master: true, helper: true }): string[] =>
     moreEntries(ctx, on).map((e) => (e.kind === 'action' ? e.id : e.page));
-  test('the simple mode: New session, Search, the palette, its pages, the helper, Settings, the theme and Refresh', () => {
+  test('the simple mode: pages first, Search and Settings before the rest, then what it does', () => {
+    const groups = moreGroups(SIMPLE, { master: true, helper: true });
+    expect(groups.map((g) => g.id)).toEqual(['pages', 'actions']);
     expect(ids(SIMPLE)).toEqual([
-      'newSession',
       'search',
-      'palette',
-      'usage',
-      'helper',
       'settings',
+      'usage',
+      'guide',
+      'newSession',
+      'helper',
+      'palette',
       'theme',
       'refresh',
     ]);
@@ -99,6 +100,9 @@ describe("More's sheet", () => {
       expect(listed).toContain(page);
     }
   });
+  test('the Guide is there in both modes', () => {
+    for (const ctx of [SIMPLE, ADVANCED]) expect(ids(ctx)).toContain('guide');
+  });
   test('the Master agent and the helper turned off are left out', () => {
     expect(ids(ADVANCED, { master: false, helper: false })).not.toContain('master');
     expect(ids(ADVANCED, { master: false, helper: false })).not.toContain('helper');
@@ -119,7 +123,7 @@ describe('a phone on its side', () => {
     expect(side(390, 844)).toBe(false);
     // A keyboard that shortens an upright phone's window does not turn it.
     expect(side(412, 390)).toBe(false);
-    // A paired tablet, and a desk's window.
+    // A tablet, and a desk's window.
     expect(side(1180, 820)).toBe(false);
     expect(side(844, 390, false)).toBe(false);
   });
@@ -157,6 +161,18 @@ describe('the shell', () => {
       bar: false,
       inset: 'min-w-0 bg-transparent',
     });
+  });
+  test('around the needs-you panel: nothing, on a phone too', () => {
+    for (const phone of [false, true]) {
+      expect(shellParts(phone, true)).toEqual({
+        sidebar: false,
+        toggle: false,
+        bar: false,
+        inset: 'min-w-0 bg-transparent',
+      });
+    }
+    expect(['/panel', '/panel/'].every(barePage)).toBe(true);
+    expect(['/', '/todo', '/panels', '/s/panel', '/sessions/panel'].some(barePage)).toBe(false);
   });
   test('on a phone: no column and no toggle, the bar, the page clear of it', () => {
     const phone = shellParts(true);

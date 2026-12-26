@@ -34,7 +34,7 @@ afterAll(() => {
 beforeEach(() => rmSync(log, { force: true }));
 
 /** A file type box: the major brand, its version, the compatible brands. */
-const box = (major: string, ...compatible: string[]): Uint8Array => {
+const box = (major: string, ...compatible: string[]): Uint8Array<ArrayBuffer> => {
   const words = Buffer.from(`ftyp${major}\0\0\0\0${compatible.join('')}`, 'latin1');
   const size = Buffer.alloc(4);
   size.writeUInt32BE(words.length + 4);
