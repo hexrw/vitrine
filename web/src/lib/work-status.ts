@@ -67,6 +67,22 @@ export function pullRequestChips(pr: {
   return chips;
 }
 
+/** What wants the owner first: a failure, then something that waits, then what moves or is well. */
+const WORST: readonly Tone[] = ['bad', 'neutral', 'accent', 'good', 'done', 'outline'];
+
+/**
+ * The one chip of a pull request where a line has room for one (a phone's): how it ended once it is
+ * merged or closed, else its worst, of equals the first (its state, CI, review).
+ */
+export function worstChip(pr: Parameters<typeof pullRequestChips>[0]): StatusChip[] {
+  const chips = pullRequestChips(pr);
+  const over = pr.state === 'merged' || pr.state === 'closed';
+  const worst = over
+    ? chips[0]
+    : [...chips].sort((a, b) => WORST.indexOf(a.tone) - WORST.indexOf(b.tone))[0];
+  return worst ? [worst] : [];
+}
+
 /** A work item's state in the tracker's own word, toned by its category, then its type. */
 export function workItemChips(item: {
   state: string | null;

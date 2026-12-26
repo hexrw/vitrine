@@ -540,6 +540,20 @@ test('the header’s menu on a session’s page is a sheet', async ({ page }) =>
   await expect(sheet.locator('[data-sheet-entry="copyLink"]')).toBeVisible();
 });
 
+test('a session’s page starts with what matters: no start or cache, one badge on its pull request', async ({
+  page,
+}) => {
+  await page.goto(`/s/${SESSIONS.cart.id}`);
+  const main = page.getByRole('main');
+  await expect(main.getByText(/^Active /).first()).toBeVisible();
+  await expect(main.getByText(/^Started /).first()).toBeHidden();
+  await expect(main.locator('[data-cache-mark]:visible')).toHaveCount(0);
+  const pull = main.locator('[data-answer-line] a').filter({ hasText: '#' }).first();
+  await expect(pull).toBeVisible();
+  // The title has more than half the line; three badges beside it left it four letters.
+  expect(await pull.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(170);
+});
+
 test('no page the simple mode has scrolls sideways at 390 px', async ({ page }) => {
   const s = await api(page);
   const made = await s.start('Wide check');

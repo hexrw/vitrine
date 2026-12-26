@@ -24,6 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { PullRequestChips, prNumber, RecordTitle } from '@/components/work-chips';
 import { PullRequestHover } from '@/components/work-hover';
 import { WorkItemBadge } from '@/components/work-line';
+import { StatusChips } from '@/components/work-mark';
 import { SessionWaitingAnswers } from '@/features/answers/waiting-answers';
 import { ChangeIconButton } from '@/features/icons/change-icon-button';
 import { useNow } from '@/hooks/use-now';
@@ -39,6 +40,7 @@ import { duration, sessionStart } from '@/lib/timeline';
 import { money } from '@/lib/usage-history';
 import { cn } from '@/lib/utils';
 import { stateLine, verifiedView } from '@/lib/verified';
+import { worstChip } from '@/lib/work-status';
 import { Tile } from './evidence-strip';
 import { NeedsBadge, NeedsDetail } from './needs-panel';
 import { useHideSession } from './session-actions';
@@ -162,7 +164,9 @@ function WorkChips({
               <RecordTitle title={ownPr.title} className="text-muted-foreground" />
             </a>
           </PullRequestHover>
-          <PullRequestChips pr={ownPr} className="flex-nowrap" />
+          <PullRequestChips pr={ownPr} className="flex-nowrap phone:hidden" />
+          {/* A phone's line has room for the title and one: the worst. Its row has all of them. */}
+          <StatusChips chips={worstChip(ownPr)} className="hidden shrink-0 phone:inline-flex" />
         </span>
       )}
       {rest.length > 0 && (
@@ -342,9 +346,11 @@ export function Overview({
         )}
         {session.taskType && <Badge variant="secondary">{session.taskType}</Badge>}
         {session.project && <span>{session.project}</span>}
-        {started ? <span>Started {stamp(started, now)}</span> : null}
+        {/* A phone's first screen is for what it asks: when it started is the story's first step,
+            and the cache is on its row in Sessions. */}
+        {started ? <span className="phone:hidden">Started {stamp(started, now)}</span> : null}
         <span>Active {ago(lastActive(session), now)}</span>
-        <CacheMark cache={session.cache} words />
+        <CacheMark cache={session.cache} words className="phone:hidden" />
         <HeavyMark heavy={session.heavy} />
         {session.archived && <Badge variant="secondary">{ARCHIVED.mark}</Badge>}
         {branch && (
