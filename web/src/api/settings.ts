@@ -3,6 +3,7 @@ import { SETTINGS } from '@shared/settings-registry';
 import type {
   AppSettings,
   KeepAwakeResponse,
+  MachineResponse,
   SettingsReset,
   SettingsResponse,
 } from '@shared/types';
@@ -17,6 +18,16 @@ import { settingsQuery } from './queries';
 export const keepAwakeQuery = queryOptions({
   queryKey: ['settings', 'keep-awake'],
   queryFn: ({ signal }) => api<KeepAwakeResponse>('/api/settings/keep-awake', { signal }),
+});
+
+/**
+ * What this computer is and whether you are at it (GET /api/machine): under the settings' key, so a
+ * change of This computer asks it again; and every half minute while the page is open.
+ */
+export const machineQuery = queryOptions({
+  queryKey: ['settings', 'machine'],
+  queryFn: ({ signal }) => api<MachineResponse>('/api/machine', { signal }),
+  refetchInterval: 30_000,
 });
 
 /** The named settings (or every one) at their defaults, as the server will answer. */

@@ -31,6 +31,7 @@ import { getHosted } from '../core/hosted.ts';
 import { IconSource } from '../core/icon-source.ts';
 import { inboxSummary, TOAST_WINDOW_MS } from '../core/inbox.ts';
 import { Indexer, locateTranscript } from '../core/indexer.ts';
+import type { MachineReader } from '../core/machine-reads.ts';
 import { claudeDir, HOST, homeDir, webDir } from '../core/paths.ts';
 import { sessionPlan } from '../core/plan.ts';
 import { sessionSections } from '../core/project-sections.ts';
@@ -138,6 +139,7 @@ import { inboxRoutes } from './inbox-routes.ts';
 import { KeptAnswer } from './kept-answer.ts';
 import type { PlanLimitsService } from './limits.ts';
 import type { LoadLog } from './load-log.ts';
+import { machineRoutes } from './machine-routes.ts';
 import { ownerOnlyRoutes } from './owner-only.ts';
 import { reminderRoutes } from './reminder-routes.ts';
 import { sectionRoutes } from './section-routes.ts';
@@ -275,6 +277,8 @@ export interface AppOptions {
   planLimits?: PlanLimitsService;
   /** Keep this Mac awake's keeper, for the settings' routes (src/server/awake/keeper.ts). */
   awake?: SettingsRouteOptions['awake'];
+  /** What reads this computer for GET /api/machine; the system's when not given (tests). */
+  machine?: MachineReader;
   /** Where icons' drawings come from (src/core/icon-source.ts); one is made when not given. */
   icons?: IconSource;
 }
@@ -536,6 +540,7 @@ export function createApp({
   credentials,
   planLimits,
   awake,
+  machine,
 }: AppOptions) {
   const app = new Hono();
   let githubCredentials: Credentials | undefined = credentials;
@@ -1347,6 +1352,7 @@ export function createApp({
 
   callRoutes(app, db);
   guideRoutes(app); // the Guide page
+  machineRoutes(app, db, { reader: machine, awake });
   desktopRoutes(app, db); // what the desktop app asks for its window and its menu bar item
   chatRoutes(app, db, chat, { secret: hookSecret }); // the chat view and its hooks (chat-routes.ts)
 

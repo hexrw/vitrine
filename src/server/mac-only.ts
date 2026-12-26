@@ -161,6 +161,9 @@ export const DEVICE_MAY: readonly RouteRule[] = [
   // What Keep this Mac awake does now: a device may read it, as it explains a Mac that cannot be
   // reached; only the Mac changes its settings (keepMacAwake, keepAwakeOnBattery, below).
   ['GET', '/api/settings/keep-awake'],
+  // What this computer is and whether its person is at it (docs/machine.md): a read; the setting
+  // This computer is Mac-only (below).
+  ['GET', '/api/machine'],
   // Reads: usage, days, search, storage, the user guide, icons, Skills, logins' list, the slot's configuration.
   ['all', '/api/usage'],
   ['all', '/api/usage/*'],
@@ -217,6 +220,8 @@ export const MAC_ONLY_SETTINGS: ReadonlySet<keyof AppSettings> = new Set<keyof A
   // What a new session runs in: a terminal, or the Agent SDK.
   'sdkSessions',
   'startBacking',
+  // What every session is told of this machine: whether a person sits at it (docs/machine.md).
+  'thisComputer',
   // Keep this Mac awake: holds this machine's idle sleep off, and on battery costs its charge.
   'keepMacAwake',
   'keepAwakeOnBattery',
