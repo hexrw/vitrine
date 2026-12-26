@@ -197,7 +197,13 @@ impl Account {
                 .home
                 .join("Library/LaunchAgents")
                 .join(format!("{}.plist", service.launchd)),
-            Manager::Systemd => self.home.join(".config/systemd/user").join(service.systemd),
+            // Where install.sh writes them: under XDG_CONFIG_HOME when that is set.
+            Manager::Systemd => std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .filter(|config| config.is_absolute())
+                .map(|config| config.join("systemd/user").join(service.systemd))
+                .filter(|unit| unit.is_file())
+                .unwrap_or_else(|| self.home.join(".config/systemd/user").join(service.systemd)),
         }
     }
 

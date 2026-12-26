@@ -52,6 +52,7 @@ import {
   type ServerAnswer,
   waitForServer,
 } from '../core/server-answers.ts';
+import { serverTools } from '../core/server-path.ts';
 import { importHistory, readLive, syncLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { readConfig } from '../core/slot-config.ts';
@@ -694,6 +695,12 @@ async function doctor(input: Input): Promise<void> {
   );
   line('', `on PATH: ${Bun.which('bun') ?? 'none (setup-browser needs one)'}`);
   for (const tool of ['node', 'ffmpeg', 'ffprobe']) line(tool, Bun.which(tool) ?? 'missing');
+  // Those are this shell's; the server's own PATH is another on Linux (install.sh, service_path).
+  if (process.platform === 'linux') {
+    serverTools().forEach((text, i) => {
+      line(i === 0 ? 'tools' : '', text);
+    });
+  }
   if (!Bun.which('node')) return;
   const probe =
     "const{createRequire:c}=require('module');const p=require('path');" +

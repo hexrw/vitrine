@@ -59,6 +59,8 @@
 #                      model that picks a session's task type, or off
 #                                                  default haiku
 #   CLAUDE_CONFIG_DIR  Claude Code's folder        default ~/.claude
+#   XDG_CONFIG_HOME    where systemd/user/ with the units is (Linux)
+#                                                  default ~/.config
 
 # shellcheck disable=SC2030,SC2031 # plan_of runs the steps with PLAN and DRY set in a subshell
 set -eu
@@ -71,12 +73,19 @@ BINARY=$ROOT/dist/vitrine
 STAMP=$ROOT/dist/.built-from
 LABEL=com.vitrine.server
 PLIST=$HOME/Library/LaunchAgents/$LABEL.plist
-UNIT=$HOME/.config/systemd/user/vitrine.service
+# The person's systemd units (Linux). OWN_UNITS is where they are without XDG_CONFIG_HOME, and where
+# an install from before it was honoured wrote them.
+OWN_UNITS=$HOME/.config/systemd/user
+case ${XDG_CONFIG_HOME:-} in
+  /*) UNITS=${XDG_CONFIG_HOME%/}/systemd/user ;;
+  *) UNITS=$OWN_UNITS ;;
+esac
+UNIT=$UNITS/vitrine.service
 # The session daemon: the terminals of hosted sessions, in a process of its own so the server can
 # restart without ending them.
 SLABEL=com.vitrine.sessions
 SPLIST=$HOME/Library/LaunchAgents/$SLABEL.plist
-SUNIT=$HOME/.config/systemd/user/vitrine-sessions.service
+SUNIT=$UNITS/vitrine-sessions.service
 MEMORY=$CLAUDE_DIR/CLAUDE.md
 SETTINGS=$CLAUDE_DIR/settings.json
 # The block's markers are in src/hooks/instructions.ts (BLOCK_START, BLOCK_END).
@@ -367,14 +376,58 @@ fingerprint() (
   '
 )
 
-# PATH for the server: the folders bun, node and ffmpeg were found in at install
-# time, then the usual system ones (a service starts with almost none).
+# fit_for_service <folder>: whether the services may look for programs there: a folder that exists,
+# that not everybody can write to, itself or one above it (as in /tmp; up to the home folder, for one
+# inside it), and that is not in this login's own temporary folder.
+fit_for_service() {
+  case $1 in
+    *[:%\"\\]*) return 1 ;; # would mean something else in PATH or in a unit
+    /*) ;;
+    *) return 1 ;;
+  esac
+  [ -d "$1" ] || return 1
+  own_tmp=${TMPDIR:-}
+  at=$1
+  while :; do
+    # the ninth letter of drwxr-xr-x: others may write
+    case $(ls -ldL "$at" 2>/dev/null) in ????????w*) return 1 ;; esac
+    if [ "$at" = "$HOME" ] || [ "$at" = / ]; then return 0; fi
+    if [ "$at" = "${own_tmp%/}" ]; then return 1; fi
+    at=$(dirname "$at")
+  done
+}
+
+# add_service_dir <folder>: on the services' PATH (dirs), once, when it is fit for it.
+add_service_dir() {
+  case ":$dirs:/usr/local/bin:/usr/bin:/bin:" in *":$1:"*) return 0 ;; esac
+  if fit_for_service "$1"; then dirs=$dirs:$1; fi
+}
+
+# PATH for the services, which start with almost none: the folders their tools were found in at
+# install time, then the usual system ones. Never this shell's whole PATH, which may hold a session's
+# temporary folders. On Linux also the folders people install programs into (snap, Linuxbrew, their
+# own), and more tools are looked for; a tool's folder is written as it is on disk, since a version
+# manager may put a link there that ends with the shell. A Mac's list stays as it was: another PATH
+# there restarts the session daemon, which ends the sessions in it.
 service_path() {
   dirs=$BIN_DIR
-  for tool in bun node ffmpeg; do
-    found=$(command -v "$tool" 2>/dev/null) || continue
-    dirs=$dirs:$(dirname "$found")
-  done
+  if [ "$(uname)" = Darwin ]; then
+    for tool in bun node ffmpeg; do
+      found=$(command -v "$tool" 2>/dev/null) || continue
+      dirs=$dirs:$(dirname "$found")
+    done
+  else
+    for tool in bun node ffmpeg gh glab claude; do
+      found=$(command -v "$tool" 2>/dev/null) || continue
+      case $found in /*) ;; *) continue ;; esac
+      folder=$(cd "$(dirname "$found")" 2>/dev/null && pwd -P) || continue
+      add_service_dir "$folder"
+    done
+    for folder in /snap/bin /home/linuxbrew/.linuxbrew/bin "$HOME/.linuxbrew/bin" \
+      "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.bun/bin"; do
+      add_service_dir "$folder"
+    done
+  fi
   printf '%s:/usr/local/bin:/usr/bin:/bin\n' "$dirs"
 }
 
@@ -473,6 +526,33 @@ TimeoutStopSec=20
 [Install]
 WantedBy=default.target
 EOF
+}
+
+# without_path <the unit's text>: a unit but for its PATH.
+without_path() { printf '%s\n' "$1" | grep -v '^Environment="PATH='; }
+
+# old_unit <unit>: one that an install from before XDG_CONFIG_HOME was honoured left in OWN_UNITS;
+# systemd could go on reading it there. A link there is unit_known's.
+old_unit() {
+  old=$OWN_UNITS/$1
+  { [ "$UNITS" != "$OWN_UNITS" ] && [ -f "$old" ] && [ ! -L "$old" ] && grep -qF "\"$BINARY\"" "$old"; } || return 0
+  change "$old removed: the unit is in $UNITS now" "remove the unit $old: it moves to $UNITS (XDG_CONFIG_HOME)"
+  if [ -z "$DRY" ]; then
+    systemctl --user disable "$1" >/dev/null 2>&1 || true
+    rm -f "$old"
+  fi
+}
+
+# unit_known <unit file>: tells the user's service manager of a written unit. It looks where its own
+# XDG_CONFIG_HOME says, which a variable set only in the shell's files does not reach: then it is
+# given a link to the unit.
+unit_known() {
+  [ -z "$DRY" ] || return 0
+  systemctl --user daemon-reload
+  [ "$UNITS" != "$OWN_UNITS" ] || return 0
+  if [ "$(systemctl --user show --property=LoadState --value "$(basename "$1")" 2>/dev/null)" = not-found ]; then
+    systemctl --user link "$1" >/dev/null 2>&1 || true
+  fi
 }
 
 launchd_loaded() { launchctl print "gui/$(id -u)/${1:-$LABEL}" >/dev/null 2>&1; }
@@ -648,6 +728,9 @@ remove_unit() {
     systemctl --user daemon-reload 2>/dev/null || true
   else
     rm -f "$1" "$(dirname "$1")/default.target.wants/$unit_name"
+    if [ "$(readlink "$OWN_UNITS/$unit_name" 2>/dev/null)" = "$1" ]; then # unit_known's
+      rm -f "$OWN_UNITS/$unit_name" "$OWN_UNITS/default.target.wants/$unit_name"
+    fi
     UNITS_LEFT="${UNITS_LEFT:+$UNITS_LEFT and }$unit_name"
   fi
 }
@@ -726,9 +809,14 @@ uninstall_steps() {
         rm -f "$PLIST"
       fi
     fi
-  elif [ -f "$UNIT" ] && grep -qF "\"$BINARY\"" "$UNIT"; then
-    change "server removed (systemd user unit: vitrine.service)" "stop and remove the server (systemd user unit $UNIT)"
-    [ -n "$DRY" ] || remove_unit "$UNIT"
+  else
+    for unit in "$UNIT" "$OWN_UNITS/vitrine.service"; do
+      if [ -f "$unit" ] && { [ "$unit" = "$UNIT" ] || [ ! -L "$unit" ]; } && grep -qF "\"$BINARY\"" "$unit"; then
+        change "server removed (systemd user unit: vitrine.service)" "stop and remove the server (systemd user unit $unit)"
+        [ -n "$DRY" ] || remove_unit "$unit"
+      fi
+      [ "$UNITS" != "$OWN_UNITS" ] || break
+    done
   fi
   if [ -z "$SERVICE" ] || [ -z "$SESSIONS" ]; then
     :
@@ -742,13 +830,18 @@ uninstall_steps() {
         rm -f "$SPLIST"
       fi
     fi
-  elif [ -f "$SUNIT" ] && grep -qF "\"$BINARY\"" "$SUNIT"; then
-    change "session daemon removed (systemd user unit: vitrine-sessions.service; its terminals end, the sessions are kept)" \
-      "stop and remove the session daemon (systemd user unit $SUNIT): the sessions running in it end; their records stay in your data"
-    if [ -z "$DRY" ]; then
-      mark_sessions_stop
-      remove_unit "$SUNIT"
-    fi
+  else
+    for unit in "$SUNIT" "$OWN_UNITS/vitrine-sessions.service"; do
+      if [ -f "$unit" ] && { [ "$unit" = "$SUNIT" ] || [ ! -L "$unit" ]; } && grep -qF "\"$BINARY\"" "$unit"; then
+        change "session daemon removed (systemd user unit: vitrine-sessions.service; its terminals end, the sessions are kept)" \
+          "stop and remove the session daemon (systemd user unit $unit): the sessions running in it end; their records stay in your data"
+        if [ -z "$DRY" ]; then
+          mark_sessions_stop
+          remove_unit "$unit"
+        fi
+      fi
+      [ "$UNITS" != "$OWN_UNITS" ] || break
+    done
   fi
   [ -z "$SERVICE" ] || remote_off
   if [ -x "$ROOT/desktop/build" ] && app=$(desktop_app --installed 2>/dev/null); then
@@ -961,10 +1054,11 @@ elif [ "$(uname)" = Darwin ]; then
     fi
   fi
 elif [ "$MANAGER" = systemd ]; then
+  old_unit vitrine.service
   if write_file "$UNIT" "$(unit "$SERVICE_PATH")" \
     "the server: systemd user unit $UNIT; the board at $OPEN (listening on $LISTEN)"; then
     RESTART=1
-    apply systemctl --user daemon-reload
+    unit_known "$UNIT"
   fi
   if [ "$(systemctl --user is-enabled vitrine.service 2>/dev/null)" != enabled ]; then
     change "server enabled at login (systemd user unit: vitrine.service)" \
@@ -1012,10 +1106,16 @@ elif [ "$(uname)" = Darwin ]; then
     fi
   fi
 elif [ "$MANAGER" = systemd ]; then
-  if write_file "$SUNIT" "$(sessions_unit "$SERVICE_PATH")" \
+  # Another PATH alone waits for the daemon's next start: each session's login shell sets its own,
+  # and a restart would end every session.
+  old_unit vitrine-sessions.service
+  wanted=$(sessions_unit "$SERVICE_PATH")
+  was=
+  [ ! -f "$SUNIT" ] || was=$(without_path "$(cat "$SUNIT")")
+  if write_file "$SUNIT" "$wanted" \
     "the session daemon: systemd user unit $SUNIT; it runs the terminals of the sessions Vitrine starts"; then
-    SRESTART="its systemd unit changed"
-    apply systemctl --user daemon-reload
+    [ "$was" = "$(without_path "$wanted")" ] || SRESTART="its systemd unit changed"
+    unit_known "$SUNIT"
   fi
   if [ "$(systemctl --user is-enabled vitrine-sessions.service 2>/dev/null)" != enabled ]; then
     change "session daemon enabled at login (systemd user unit: vitrine-sessions.service)" \

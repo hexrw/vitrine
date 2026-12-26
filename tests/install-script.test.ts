@@ -229,6 +229,100 @@ esac`,
     expect(ran.err).toContain(`note: ${note}\n`);
   }, 30_000);
 
+  test("the services' PATH: the folders of the person's tools and of snap, Linuxbrew and their own, never one open to everybody", async () => {
+    const m = machine('path', 'answers');
+    const folder = (path: string, tool?: string, mode = 0o755) => {
+      const dir = join(m.home, path);
+      mkdirSync(dir, { recursive: true });
+      if (tool) program(join(dir, tool), 'exit 0');
+      chmodSync(dir, mode);
+      return dir;
+    };
+    const gh = folder('apps/gh', 'gh');
+    const real = folder('versions/node-22/bin', 'node');
+    // A version manager's link for this shell alone.
+    symlinkSync(real, join(m.home, 'shell-1234'));
+    const open = folder('open', 'glab', 0o777);
+    const below = folder('open/below', 'ffmpeg');
+    const plain = folder('unrelated', 'some-program');
+    const own = [folder('.linuxbrew/bin'), folder('.cargo/bin'), folder('.bun/bin')];
+    const PATH = [m.bin, gh, join(m.home, 'shell-1234'), open, below, plain, '/usr/bin', '/bin'];
+    const install = (...args: string[]) =>
+      child(
+        [
+          '/bin/sh',
+          join(m.root, 'install.sh'),
+          '--no-build',
+          '--yes',
+          '--no-instructions',
+          '--no-hooks',
+          ...args,
+        ],
+        { cwd: m.home, env: { HOME: m.home, PATH: PATH.join(':') } },
+      );
+    expect((await install()).code).toBe(0);
+    for (const unit of ['vitrine.service', 'vitrine-sessions.service']) {
+      const text = readFileSync(join(m.units, unit), 'utf8');
+      const path = /^Environment="PATH=(.*)"$/m.exec(text)?.[1]?.split(':') ?? [];
+      expect(path[0]).toBe(join(m.home, '.local/bin'));
+      expect(path.slice(-3)).toEqual(['/usr/local/bin', '/usr/bin', '/bin']);
+      for (const dir of [gh, real, ...own]) expect(path).toContain(dir);
+      for (const dir of [open, below, plain, join(m.home, 'shell-1234')]) {
+        expect(path).not.toContain(dir);
+      }
+      expect(new Set(path).size).toBe(path.length);
+      // Folders that are not there are not named.
+      expect(path.filter((dir) => !existsSync(dir) && dir !== '/usr/local/bin')).toEqual([]);
+    }
+
+    // Another PATH alone: the server restarts with it, the session daemon at its next start.
+    rmSync(join(m.home, '.cargo'), { recursive: true });
+    const count = (line: string) => m.asked().filter((l) => l === line).length;
+    const daemons = count('--user restart vitrine-sessions.service');
+    const servers = count('--user restart vitrine.service');
+    const again = await install();
+    expect(again.code).toBe(0);
+    expect(readFileSync(join(m.units, 'vitrine-sessions.service'), 'utf8')).not.toContain('.cargo');
+    expect(count('--user restart vitrine.service')).toBe(servers + 1);
+    expect(count('--user restart vitrine-sessions.service')).toBe(daemons);
+  }, 60_000);
+
+  test('XDG_CONFIG_HOME: the units go there, one of an older install moves, an uninstall finds both', async () => {
+    const m = machine('xdg', 'answers');
+    const config = join(m.home, 'settings');
+    const units = join(config, 'systemd/user');
+    const names = ['vitrine.service', 'vitrine-sessions.service'];
+    const run = (env: Record<string, string>, ...args: string[]) =>
+      child(
+        [
+          '/bin/sh',
+          join(m.root, 'install.sh'),
+          '--yes',
+          '--no-instructions',
+          '--no-hooks',
+          ...args,
+        ],
+        { cwd: m.home, env: { HOME: m.home, PATH: `${m.bin}:/usr/bin:/bin`, ...env } },
+      );
+    const there = (folder: string) => names.map((name) => existsSync(join(folder, name)));
+    // As an install from before the variable was honoured left them.
+    expect((await run({}, '--no-build')).code).toBe(0);
+    expect(there(m.units)).toEqual([true, true]);
+    const moved = await run({ XDG_CONFIG_HOME: config }, '--no-build');
+    expect(moved.code).toBe(0);
+    expect(moved.out).toContain(`remove the unit ${join(m.units, 'vitrine.service')}`);
+    expect(there(units)).toEqual([true, true]);
+    expect(there(m.units)).toEqual([false, false]);
+
+    // Both places at once, and somebody else's unit under the same name.
+    writeFileSync(join(m.units, 'vitrine.service'), readFileSync(join(units, 'vitrine.service')));
+    writeFileSync(join(m.units, 'vitrine-sessions.service'), 'ExecStart="/opt/other/vitrine"\n');
+    const gone = await run({ XDG_CONFIG_HOME: config }, '--uninstall');
+    expect(gone.code).toBe(0);
+    expect(there(units)).toEqual([false, false]);
+    expect(there(m.units)).toEqual([false, true]);
+  }, 60_000);
+
   test('an uninstall takes what it left empty, and nothing with something of the person’s in it', async () => {
     /** An installed machine whose built command removes leftovers with the real code. */
     const installed = async (name: string) => {
