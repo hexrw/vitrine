@@ -30,7 +30,7 @@ import type {
   TicketSourceName,
 } from '@shared/types';
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
-import { laterView } from '@/lib/hosted';
+import { laterView } from '@/lib/later-view';
 import { ApiError, api, type Fetch, jsonBody } from './client';
 
 let token: Promise<string> | null = null;
