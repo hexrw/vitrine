@@ -241,8 +241,12 @@ test('Esc leaves the empty message box for the page’s keys, and i goes back in
     await box.fill('');
     await page.keyboard.press('Escape');
     await expect(page.locator('#main')).toBeFocused();
-    await page.keyboard.press('?');
+    // Their module loads after the first paint: pressed until it answers.
     const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    await expect(async () => {
+      await page.keyboard.press('?');
+      await expect(help).toBeVisible({ timeout: 1000 });
+    }).toPass();
     await expect(help).toContainText('Leave the message box');
     await page.keyboard.press('Escape');
     await expect(help).toHaveCount(0);

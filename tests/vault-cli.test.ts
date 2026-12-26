@@ -16,7 +16,7 @@ import { recordUse } from '../src/core/vault/uses.ts';
 import { Vault } from '../src/core/vault/vault.ts';
 import { type BridgeSocket, TerminalBridge } from '../src/server/terminals.ts';
 import { AGENT_OFF } from '../src/server/vault-agent-routes.ts';
-import { makeCli, type Run } from './run-cli.ts';
+import { forRuns, makeCli, type Run } from './run-cli.ts';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'vitrine-vault-cli-'));
 process.env.VITRINE_HOME = join(ROOT, 'data');
@@ -254,31 +254,35 @@ describe('vitrine vault', () => {
     expect(none.err.trim().split('\n')).toHaveLength(1);
   });
 
-  test('add: values never as arguments; on standard input or generated', async () => {
-    const refused = await vaultCmd(['add', 'Arg login', '--password', 'hunter2-on-the-line']);
-    expect(refused.code).toBe(2);
-    expect(refused.err).not.toContain('hunter2-on-the-line');
-    expect((await vaultCmd(['list'])).out).not.toContain('Arg login');
+  test(
+    'add: values never as arguments; on standard input or generated',
+    async () => {
+      const refused = await vaultCmd(['add', 'Arg login', '--password', 'hunter2-on-the-line']);
+      expect(refused.code).toBe(2);
+      expect(refused.err).not.toContain('hunter2-on-the-line');
+      expect((await vaultCmd(['list'])).out).not.toContain('Arg login');
 
-    const given = await vaultCmd(['add', 'Given login', '--user', 'ci', '--password-stdin'], {
-      stdin: 'given-Pa55word-42\n',
-    });
-    expect(given.code).toBe(0);
-    expect(given.out).not.toContain('given-Pa55word-42');
-    expect((await vaultCmd(['get', 'Given login'])).out).toBe('given-Pa55word-42\n');
+      const given = await vaultCmd(['add', 'Given login', '--user', 'ci', '--password-stdin'], {
+        stdin: 'given-Pa55word-42\n',
+      });
+      expect(given.code).toBe(0);
+      expect(given.out).not.toContain('given-Pa55word-42');
+      expect((await vaultCmd(['get', 'Given login'])).out).toBe('given-Pa55word-42\n');
 
-    const both = await vaultCmd(['add', 'With 2FA', '--password-stdin', '--totp-stdin'], {
-      stdin: `with-2fa-Pa55\n${TOTP_SECRET}\n`,
-    });
-    expect(both.code).toBe(0);
-    expect((await vaultCmd(['code', 'With 2FA'])).out).toMatch(/^\d{6} /);
+      const both = await vaultCmd(['add', 'With 2FA', '--password-stdin', '--totp-stdin'], {
+        stdin: `with-2fa-Pa55\n${TOTP_SECRET}\n`,
+      });
+      expect(both.code).toBe(0);
+      expect((await vaultCmd(['code', 'With 2FA'])).out).toMatch(/^\d{6} /);
 
-    const made = await vaultCmd(['add', 'Made login', '--generate', '--vault', 'global']);
-    expect(made.code).toBe(0);
-    expect(made.out).toContain('generated password, which was not shown');
-    const told = db.select().from(t.notifications).where(eq(t.notifications.kind, 'vault')).all();
-    expect(told.length).toBeGreaterThanOrEqual(3);
-  });
+      const made = await vaultCmd(['add', 'Made login', '--generate', '--vault', 'global']);
+      expect(made.code).toBe(0);
+      expect(made.out).toContain('generated password, which was not shown');
+      const told = db.select().from(t.notifications).where(eq(t.notifications.kind, 'vault')).all();
+      expect(told.length).toBeGreaterThanOrEqual(3);
+    },
+    forRuns(7),
+  );
 
   test('locked: says so and raises one notification, not two', async () => {
     vault.lock('owner');

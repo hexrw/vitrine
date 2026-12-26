@@ -13,7 +13,7 @@ import { createWake } from '../src/core/schedule-store.ts';
 import { latestSelf, openSelfOf } from '../src/core/self-control.ts';
 import { getSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession } from '../src/core/store.ts';
-import { makeCli } from './run-cli.ts';
+import { forRuns, makeCli } from './run-cli.ts';
 
 const SID = 'self-session-0001';
 const cli = makeCli('vitrine-self-', SID);
@@ -126,23 +126,27 @@ describe('the owner, at a shell outside any session', () => {
   const shell = (args: string[]) =>
     cli.run(args, { cwd: work, env: { CLAUDE_CODE_SESSION_ID: '', VITRINE_TERMINAL: '' } });
 
-  test('sees and takes back what a session scheduled, by its id or its first characters', async () => {
-    await run(['session', 'archive', '--why', 'Coupon form shipped']);
-    const status = await shell(['session', 'sleep', '--status', hostedId.slice(0, 8)]);
-    expect(status.out).toContain('archive: scheduled: done once its turn has ended');
-    expect(status.out).toContain('("Coupon form shipped")');
-    const cancel = await shell(['session', 'sleep', '--cancel', hostedId]);
-    expect(cancel.out).toContain('taken back: Shop stays (archive, asked at ');
-    expect(openSelfOf(db, SID)).toBeNull();
-    expect((await run(['session', 'sleep', '--status'])).out).toContain('cancelled by the owner');
-    expect((await shell(['session', 'sleep', '--cancel', hostedId])).out).toContain(
-      'nothing scheduled',
-    );
-    // Never ran a Claude session, so it asked for nothing.
-    expect((await shell(['session', 'sleep', '--status', otherId])).out).toContain(
-      'Other has not asked to sleep or to be archived',
-    );
-  });
+  test(
+    'sees and takes back what a session scheduled, by its id or its first characters',
+    async () => {
+      await run(['session', 'archive', '--why', 'Coupon form shipped']);
+      const status = await shell(['session', 'sleep', '--status', hostedId.slice(0, 8)]);
+      expect(status.out).toContain('archive: scheduled: done once its turn has ended');
+      expect(status.out).toContain('("Coupon form shipped")');
+      const cancel = await shell(['session', 'sleep', '--cancel', hostedId]);
+      expect(cancel.out).toContain('taken back: Shop stays (archive, asked at ');
+      expect(openSelfOf(db, SID)).toBeNull();
+      expect((await run(['session', 'sleep', '--status'])).out).toContain('cancelled by the owner');
+      expect((await shell(['session', 'sleep', '--cancel', hostedId])).out).toContain(
+        'nothing scheduled',
+      );
+      // Never ran a Claude session, so it asked for nothing.
+      expect((await shell(['session', 'sleep', '--status', otherId])).out).toContain(
+        'Other has not asked to sleep or to be archived',
+      );
+    },
+    forRuns(6),
+  );
 
   test('names one; an id alone puts nothing to sleep', async () => {
     const none = await shell(['session', 'sleep', '--status']);

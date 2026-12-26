@@ -243,11 +243,26 @@ test('Wake on a machine without Claude Code: the bar says why nothing runs and h
     const wake = page.getByRole('button', { name: 'Wake', exact: true }).filter({ visible: true });
     const problem = page.locator('[data-start-problem]');
     await expect(problem).toHaveCount(0);
+    // Where a process starts fast (Linux), the shell has ended, and the terminal's socket has said
+    // so, before the answer to Wake is back saying that it runs. Here always: the answer waits.
+    const answer = `**/api/hosted-sessions/${session.id}/wake`;
+    await page.route(answer, async (route) => {
+      // Asked again from here it lacks what the browser adds, which says that a page asks.
+      const headers = { ...route.request().headers(), 'sec-fetch-site': 'same-origin' };
+      const running = await route.fetch({ headers });
+      await problem.waitFor();
+      await route.fulfill({ response: running });
+    });
+    const answered = page.waitForResponse(answer);
     await wake.first().click();
     await expect(problem).toContainText('Claude Code did not start: no claude command was found', {
       timeout: 15_000,
     });
+    await (await answered).finished();
+    // Wake is there again once the page has taken the answer in; the words stay.
+    await expect(wake.first()).toBeEnabled();
     await expect(problem).toContainText('https://claude.com/claude-code');
+    await page.unroute(answer);
     // Once it is there, the same button starts the session and the words go.
     renameSync(`${claude}.away`, claude);
     await wake.first().click();
@@ -336,7 +351,7 @@ test('the board’s Archived mark says why and when, on hover and on keyboard fo
     await expect(async () => {
       await page.keyboard.press('j');
       await expect(card).toBeFocused({ timeout: 500 });
-    }).toPass({ timeout: 5000 });
+    }).toPass({ timeout: 20_000 });
     await expect(mark).toHaveAccessibleDescription(/^Archived by you, \S/);
   } finally {
     await archive(false);

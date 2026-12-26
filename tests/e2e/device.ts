@@ -9,6 +9,9 @@ import type { RemoteWhoamiResponse } from '../../src/shared/types.ts';
 
 export const DEVICE_ORIGIN = 'https://mac.example.ts.net';
 
+/** What Playwright says of a request cut off as its test ends or its page closes. */
+const CLOSED = /Test ended|has been closed|has been disposed/;
+
 /**
  * Every page opened after it on DEVICE_ORIGIN is a paired device's; `baseURL` is the server's,
  * `zone` the time zone the Mac says it is in, `macOnlySettings` what it says only the Mac changes.
@@ -55,10 +58,16 @@ export async function asDevice(
         } satisfies RemoteWhoamiResponse,
       });
     }
-    const response = await route.fetch({
-      url: `${server}${url.pathname}${url.search}`,
-      headers: { ...request.headers(), origin: server, referer: `${server}/` },
-    });
-    return route.fulfill({ response });
+    try {
+      const response = await route.fetch({
+        url: `${server}${url.pathname}${url.search}`,
+        headers: { ...request.headers(), origin: server, referer: `${server}/` },
+      });
+      await route.fulfill({ response });
+    } catch (error) {
+      // A page reads its lists until it closes, so a test may end with an answer still on its way:
+      // nobody waits for that one, and it must not fail the test. Any other error does.
+      if (!CLOSED.test(String(error))) throw error;
+    }
   });
 }

@@ -37,6 +37,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { PartBoundary } from '@/features/errors/error-host';
 import { toastFailure } from '@/features/errors/toast-failure';
+import { holdPlace } from '@/hooks/page-scroll';
 import { useNow } from '@/hooks/use-now';
 import { readStored, writeStored } from '@/hooks/use-stored';
 import { loadActivityPanel, loadArrange, loadMarkdown } from '@/lazy';
@@ -139,22 +140,29 @@ const hashOf = () => {
   }
 };
 
-/** Scrolls a row to the top of the window, below the bar, and puts the focus on its header. */
-function revealRow(key: string, focus: string | null) {
-  const el = document.getElementById(key);
-  if (!el) return;
-  const target = focus ? el.querySelector<HTMLElement>(focus) : null;
+/**
+ * Scrolls a row to the top of the window, below the bar, and puts the focus on its header; or a
+ * thing inside it, once it is there. It stays there while the page still loads (holdPlace);
+ * returns what ends that.
+ */
+function revealRow(key: string, focus: string | null): () => void {
+  const row = () => document.getElementById(key);
+  const inside = () => (focus ? (row()?.querySelector<HTMLElement>(focus) ?? null) : null);
+  const end = holdPlace(() => {
+    const thing = inside();
+    if (thing) thing.scrollIntoView({ block: 'center', inline: 'nearest' });
+    else row()?.scrollIntoView({ block: 'start' });
+  });
+  const target = inside();
   if (target) {
-    // A thing inside the row: the row's header in view, then the thing itself.
-    target.scrollIntoView({ block: 'center', inline: 'nearest' });
     const control = target.matches('figure')
       ? (target.querySelector<HTMLElement>('button, a') ?? target)
       : target;
     control.focus({ preventScroll: true });
-    return;
+  } else {
+    row()?.querySelector<HTMLElement>('[data-row-trigger]')?.focus({ preventScroll: true });
   }
-  el.scrollIntoView({ block: 'start' });
-  el.querySelector<HTMLElement>('[data-row-trigger]')?.focus({ preventScroll: true });
+  return end;
 }
 
 function setHash(key: string | null) {
@@ -541,6 +549,8 @@ export function SessionRows({
   // decision inside one, opens it and scrolls to it: on arrival (waiting for rows that arrive
   // later, the activity) and when the hash changes.
   const arrived = useRef(false);
+  const endHold = useRef(() => {});
+  useEffect(() => () => endHold.current(), []);
   const [hash, setHashState] = useState(hashOf);
   useEffect(() => {
     const onHash = () => {
@@ -580,8 +590,10 @@ export function SessionRows({
     const reveal = () => {
       const el = document.getElementById(row.key);
       const target = focus ? el?.querySelector(focus) : el;
-      if (target || tries++ > 40) revealRow(row.key, target ? focus : null);
-      else requestAnimationFrame(reveal);
+      if (target || tries++ > 40) {
+        endHold.current();
+        endHold.current = revealRow(row.key, focus);
+      } else requestAnimationFrame(reveal);
     };
     requestAnimationFrame(() => requestAnimationFrame(reveal));
   });
