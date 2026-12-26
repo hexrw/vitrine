@@ -128,6 +128,7 @@ import type {
 import { callRoutes } from './call-routes.ts';
 import { ChatLive } from './chat-live.ts';
 import { chatRoutes } from './chat-routes.ts';
+import { desktopRoutes } from './desktop-routes.ts';
 import { internalError } from './errors.ts';
 import { GateLog, sameOrigin } from './gate.ts';
 import { guideRoutes } from './guide-routes.ts';
@@ -1346,6 +1347,7 @@ export function createApp({
 
   callRoutes(app, db);
   guideRoutes(app); // the Guide page
+  desktopRoutes(app); // what the desktop app asks before it opens its window
   chatRoutes(app, db, chat, { secret: hookSecret }); // the chat view and its hooks (chat-routes.ts)
 
   // ------------------------------------------------------------------ skills

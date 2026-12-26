@@ -79,6 +79,7 @@ export const SESSION_READS: readonly string[] = [
   '/api/guide',
   '/api/guide/search',
   '/api/guide/page',
+  '/api/desktop/status',
   '/api/icons',
   '/api/icons/search',
   '/api/icons/suggest',

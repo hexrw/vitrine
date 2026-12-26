@@ -10525,3 +10525,11 @@ export interface DraftEvent {
   id: string;
   page: string;
 }
+
+/** GET /api/desktop/status: what the desktop app asks before it opens its window (docs/desktop.md). */
+export interface DesktopStatusResponse {
+  /** This Vitrine's version (package.json). */
+  version: string;
+  /** Whether the session daemon answers. */
+  daemon: boolean;
+}
