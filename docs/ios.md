@@ -19,7 +19,7 @@ Not tracked: `ios/Vitrine.xcodeproj` (generated), `ios/Local.xcconfig` (yours), 
 
 **First start.** One field, "Your Mac's address", with Connect. The address the Mac shows in Settings, Remote access (`https://mac.example.ts.net`) is what goes in. The rules: trimmed; `https://` added when no scheme is typed; only `https`; no user or password; the path, query and fragment dropped (the origin is kept); a host required; a port from 1 to 65535 allowed (443 dropped); the host in plain ASCII letters, digits, hyphens and dots. An internationalised host (`mäc…` or `xn--…`) or any other odd one is refused in plain words rather than guessed at. The accepted origin is kept in `UserDefaults` (`serverAddress`).
 
-**Scan the code.** A button under the field reads the QR code Settings shows (VisionKit's `DataScannerViewController`, iOS 16 and an A12 chip or later; hidden where it is not supported or there is no camera), and the address goes on as a typed one does: the same check, then the page's own pairing. `ServerAddress.scanned` also refuses a path, a query or a fragment and a one-word text, so another site's code says so in words and scanning goes on; with the camera refused the screen offers Open Settings, and typing still works.
+**Scan the code.** A button under the field reads the QR code Settings shows (VisionKit's `DataScannerViewController`, iOS 16 and an A12 chip or later; hidden where it is not supported or there is no camera). The code holds the address alone, never a pairing code. Its text goes through `ServerAddress.scanned`: the typed address's own check (`parse`), and on top of it a path, a query, a fragment or a one-word text without `https://` is refused. A refused code says so in words ("This code is not a Vitrine address...") and scanning goes on. An accepted one closes the camera and is put in the field, with "The code is for mac.example.ts.net. If that is your Mac, press Connect." under it: nothing is loaded or saved from a scan until Connect is pressed, because the bare address of any other https site has the same form and only its name tells it apart. Connect then does what it does for a typed address, and the page's own pairing follows. With the camera refused the screen says so and offers Open Settings; typing still works.
 
 **The web view.** The default persistent website data store, so the pairing cookie survives restarts; JavaScript on; back and forward swipes; inline media; ` VitrineApp/<version>` after WebKit's own application name in the user agent. It stays inside the safe areas, on the system's grouped background (`#f2f2f7` light, black dark, as the page's theme colour). Its scroll view does not bounce: the page never scrolls the document on a phone, only its own region (docs/web.md, "On a phone"), so a drag never pulls the whole page; the boxes inside the page scroll and stop at their ends as in Safari, and the keyboard makes room as before. JavaScript alerts, confirms and prompts show as native alerts. File inputs work as in Safari (camera, photo library, files); the three usage strings are in `Info.plist`. When the web content process dies, or the app comes back to the front with nothing on the page, it loads the address again.
 
@@ -57,6 +57,8 @@ cd ios && xcodebuild -project Vitrine.xcodeproj -target Vitrine -configuration D
   CODE_SIGNING_ALLOWED=NO EXCLUDED_SOURCE_FILE_NAMES=Assets.xcassets build
 ```
 
+Where Xcode accepts the device destination and only `actool` fails, the same two settings work with `-scheme Vitrine -destination 'generic/platform=iOS'` too. Neither command compiles the UI tests.
+
 **Your team and bundle identifier.** Create `ios/Local.xcconfig` (git ignores it):
 
 ```
@@ -83,6 +85,18 @@ xcrun devicectl device process launch --device <device identifier> <your bundle 
 `-allowProvisioningUpdates` lets Xcode register the phone and make the development profile with the account signed in to Xcode.
 
 **What signing means.** With a free Apple account (a Personal Team), the profile lasts 7 days: after that the app no longer opens until you build and install it again; at most 3 such apps per device. With the paid Apple Developer Program, a development profile lasts a year, and TestFlight becomes possible. Either way the app's own data (the address, the cookie) stays as long as the app is not deleted.
+
+## Try the scan on a phone
+
+The simulator has no camera, so the scan is tried by hand on a real phone, with Remote access on. Five minutes:
+
+1. **The camera's question.** On a freshly installed app, press Scan the code. The phone asks to use the camera, with the text from `Info.plist`; press Allow. The camera opens at once, in a sheet titled "Scan the code", with "Point the camera at the code on the Mac, in Settings, Remote access." It must not show "Vitrine may not use the camera" right after Allow.
+2. **A wrong code.** Point it at the code of a web page (an address with something after the host) or of a Wi-Fi network. The line changes to "This code is not a Vitrine address..." and the camera stays open.
+3. **A good code.** Without closing the camera, point it at the code in Settings, Remote access. The sheet closes, the field holds the Mac's address, and the line under it names the Mac. Nothing has loaded yet. Press Connect: the Mac's page opens, asking to pair if this phone is not paired.
+4. **A code for another host.** Change the address back to the first screen (the Settings app, Vitrine, "Ask for the address again at next start", then close and open the app). Scan a code that holds only `https://example.com` (any QR code maker gives one). The line says "The code is for example.com. If that is your Mac, press Connect." and nothing loads. Do not press Connect.
+5. **Typing instead.** In the Settings app, turn Vitrine's Camera off and open the app again. Press Scan the code: "Vitrine may not use the camera..." shows in red with Open Settings, which opens Vitrine's page there. Type the Mac's name in the field and press Connect: it connects without the camera.
+
+Also worth a look: Cancel closes the camera, and going to the home screen while it is open and coming back shows the address screen, not a frozen picture.
 
 ## Not built
 
