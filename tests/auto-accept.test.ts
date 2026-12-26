@@ -150,6 +150,27 @@ describe('the verdict', () => {
     ).toContain('credentials');
   });
 
+  test('a command that asks to leave the sandbox waits, whatever the setting', () => {
+    const ask = (tool: string, input: Record<string, unknown>) => ({ tool, input, cwd: CWD });
+    const outside = { command: 'npm test', dangerouslyDisableSandbox: true };
+    const said = 'runs a command outside Claude Code’s sandbox';
+    for (const kinds of ['edits-commands', 'everything'] as const) {
+      for (const input of [outside, { ...outside, dangerouslyDisableSandbox: 'true' }]) {
+        expect(autoVerdict(ask('Bash', input), policy(kinds), HOSTED, HOME)).toEqual({
+          accept: false,
+          why: 'never',
+          never: said,
+        });
+      }
+      const inside = { ...outside, dangerouslyDisableSandbox: false };
+      expect(autoVerdict(ask('Bash', inside), policy(kinds), HOSTED, HOME).accept).toBe(true);
+    }
+    for (const tool of ['PowerShell', 'Monitor']) {
+      const all = policy('everything');
+      expect(autoVerdict(ask(tool, outside), all, HOSTED, HOME)).toMatchObject({ never: said });
+    }
+  });
+
   test('look-alikes are still accepted', () => {
     const accepted = [
       'rm notes.txt',

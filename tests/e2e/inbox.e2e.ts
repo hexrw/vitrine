@@ -136,6 +136,8 @@ test('the Inbox: the count, open to read, dismiss, dismiss every read one, mute 
   for (let left = 2; left > 0; left--) {
     await expect(page.locator('li[data-notification]')).toHaveCount(left);
     if (!(await page.locator('[data-inbox-row]:focus').count())) await page.keyboard.press('j');
+    // J, and a dismissal, move the focus on the next frame; E acts on the row that has it.
+    await expect(page.locator('[data-inbox-row]:focus')).toHaveCount(1);
     await page.keyboard.press('e');
   }
   await expect(page.locator('li[data-notification]')).toHaveCount(0);

@@ -15,6 +15,7 @@ import {
   SHORT_NAME,
   shortName,
   shortPath,
+  startProblem,
   stoppable,
   waitingWords,
 } from './hosted';
@@ -44,6 +45,18 @@ const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
   waitingFor: null,
   viewers: 0,
   ...over,
+});
+
+describe('startProblem', () => {
+  test('a shell that found no claude says how to get it; any other end, and one that runs, nothing', () => {
+    const missing = { state: 'exited', exitReason: 'crashed', exitCode: 127 } as const;
+    expect(startProblem(missing)).toContain('no claude command was found');
+    expect(startProblem(missing)).toContain('https://claude.com/claude-code');
+    expect(startProblem({ ...missing, state: 'running' })).toBeNull();
+    expect(startProblem({ ...missing, exitCode: 3 })).toBeNull();
+    expect(startProblem({ ...missing, exitReason: 'stopped' })).toBeNull();
+    expect(startProblem({ ...missing, exitReason: null, exitCode: null })).toBeNull();
+  });
 });
 
 describe('names and paths', () => {

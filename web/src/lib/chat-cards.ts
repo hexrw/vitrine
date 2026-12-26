@@ -3,7 +3,7 @@
 // and which card a page shows (the held request, one lost to a restart, or how the last ended).
 import { remoteAnswerRefusal } from '@shared/sdk-control';
 import type { AskedQuestion, ChatRequest, ChatRequestEnd, ChatSuggestion } from '@shared/types';
-import { CARD } from './glossary-chat';
+import { BOX, CARD } from './glossary-chat';
 
 /** What the owner chose for one question: options, and their own words. */
 export interface AnswerDraft {
@@ -156,6 +156,67 @@ export function cardNotes(r: ChatRequest): string[] {
   }
   return out;
 }
+
+/** Whether a shell command asks to run outside Claude Code's sandbox. */
+export const outsideSandbox = (r: Pick<ChatRequest, 'shell'>): boolean =>
+  r.shell?.unsandboxed === true;
+
+/** A time limit in words, to the second: 45 s, 1 min 30 s, 10 min, 1 h 5 min. */
+function limitWords(ms: number): string {
+  const s = Math.ceil(ms / 1000);
+  const parts: [number, string][] = [
+    [Math.floor(s / 3600), 'h'],
+    [Math.floor((s % 3600) / 60), 'min'],
+    [s % 60, 's'],
+  ];
+  return parts
+    .filter(([n]) => n > 0)
+    .map(([n, unit]) => `${n} ${unit}`)
+    .join(' ');
+}
+
+/** What stands beside a shell command: that it runs in the background, and its time limit. */
+export function shellFacts(r: Pick<ChatRequest, 'shell'>): string[] {
+  const { background, timeoutMs } = r.shell ?? {};
+  return [
+    ...(background ? [CARD.shell.background] : []),
+    ...(timeoutMs ? [CARD.shell.upTo(limitWords(timeoutMs))] : []),
+  ];
+}
+
+/**
+ * What the card's key (card-key.ts) does for a permission prompt:
+ * - read: the next part of what it asks about, until its end was in view (`unread`);
+ * - allow: Allow once;
+ * - click: nothing, and the page says that a click allows it: a command outside the sandbox;
+ * - none: nothing: the card leads with Deny, or does not hold all it asks about.
+ */
+export type PermissionKey = 'read' | 'allow' | 'click' | 'none';
+
+export function permissionKey(
+  r: Pick<ChatRequest, 'cut' | 'defaultToNo' | 'shell'>,
+  unread: boolean,
+): PermissionKey {
+  if (r.defaultToNo || r.cut) return 'none';
+  if (unread) return 'read';
+  return outsideSandbox(r) ? 'click' : 'allow';
+}
+
+/** The permissions a plan asks for, a line each; none for any other request. */
+export const planAsks = (r: Pick<ChatRequest, 'asksFor'>): string[] =>
+  (r.asksFor ?? []).map((a) => CARD.planAsk(a.tool, a.prompt));
+
+/** What the card's key does now, for the line under the message box. */
+export interface CardKeySays {
+  /** The button it presses, in the button's words. */
+  action: string;
+  /** Not by the key: only a click presses it. */
+  click: boolean;
+}
+
+/** That line, `key` as the keyboard prints it. */
+export const cardKeyLine = (key: string, says: CardKeySays): string =>
+  says.click ? BOX.clickCard(key, says.action) : BOX.keysCard(key, says.action);
 
 /** Its heading's tooltip: for a hook's request, that the terminal shows the same question. */
 export const cardHint = (r: ChatRequest): string | undefined =>

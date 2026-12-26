@@ -22,6 +22,7 @@ export const NEVER_ACCEPT = [
     id: 'shell-profile',
     label: 'changes the files every shell starts with (~/.zshrc, ~/.bashrc, ~/.profile)',
   },
+  { id: 'outside-sandbox', label: 'runs a command outside Claude Code’s sandbox' },
 ] as const;
 
 export type NeverAcceptId = (typeof NEVER_ACCEPT)[number]['id'];

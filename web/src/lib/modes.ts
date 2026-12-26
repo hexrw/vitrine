@@ -422,6 +422,7 @@ export const KEYS: Readonly<Partial<Record<ShortcutId, Belongs>>> = {
   sidebar: 'both',
   switcher: 'both',
   speak: 'both',
+  leaveBox: 'both',
   search: 'both',
   goSettings: 'both',
   goTerminals: 'both',

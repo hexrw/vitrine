@@ -72,7 +72,10 @@ export async function syncMcpEntry(
   const entry = readMcpEntry();
   if (want ? entryMatches(entry, bin) : entry === null) return { did: null, note: null };
   const did = !want ? 'removed' : entry ? 'replaced' : 'added';
-  if (!claude) return { did: null, note: 'no claude command on PATH' };
+  if (!claude) {
+    const later = '; once Claude Code is installed, run vitrine hooks install';
+    return { did: null, note: `no claude command on PATH${want ? later : ''}` };
+  }
   if (dryRun) return { did, note: null };
   const run = async (args: string[]) => {
     // With the environment a hosted `claude` gets, so the entry lands in the file sessions read.

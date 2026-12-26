@@ -36,7 +36,7 @@ import { cleanSelection, type ScreenRow, shownText } from '@/lib/clean-copy';
 import { ERRORS } from '@/lib/glossary-errors';
 import { REMOTE } from '@/lib/glossary-remote';
 import { COPY, KEY_ROW, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
-import { endedLabel } from '@/lib/hosted';
+import { endedLabel, startProblem } from '@/lib/hosted';
 import { ctrlAfter, type RowEntry, rowKeyBytes, withCtrl } from '@/lib/phone-keys';
 import type { CopyFormat } from '@/lib/reply-pieces';
 import {
@@ -742,6 +742,7 @@ export function TerminalView({
   };
 
   const ended = session && session.state !== 'running' ? session : null;
+  const problem = ended && startProblem(ended);
   const dim = link.state === 'daemon-down' || link.state === 'removed' || link.state === 'failed';
   // However it stopped, it sleeps: Wake resumes it.
   const wakeLabel = TERMINAL.wake;
@@ -916,9 +917,13 @@ export function TerminalView({
                 </span>
               )}
             </p>
-            {(action.error || ended.wakeError) && (
-              <p className="basis-full text-destructive text-sm sm:order-last">
-                {action.error?.message ?? LIFECYCLE.wakeFailed(ended.wakeError ?? '')}
+            {(action.error || ended.wakeError || (problem && !waking)) && (
+              <p
+                className="basis-full text-destructive text-sm sm:order-last"
+                data-start-problem={problem ? '' : undefined}
+              >
+                {action.error?.message ??
+                  (ended.wakeError ? LIFECYCLE.wakeFailed(ended.wakeError) : problem)}
               </p>
             )}
             {/* Running elsewhere, the next step is closing it there; the daemon refuses a wake.

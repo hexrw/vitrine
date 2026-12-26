@@ -17,7 +17,7 @@ vitrine doctor
 - The version, with the commit it was built from: the line to send when you report a problem.
 - The folders and the store, the server, the built web app.
 - Claude Code: whether it is found, its version, and whether that is new enough.
-- Bun, Node, ffmpeg and Playwright (for recordings and screenshots).
+- Bun, Node, ffmpeg and Playwright (for recordings and screenshots). On Linux also which tools the server itself finds: it does not see everything your shell does.
 - The session service (the daemon that runs the sessions' terminals): whether it runs, and whether it runs the installed version.
 - Vitrine's hooks in Claude Code's settings, naming any that are missing (`vitrine hooks install` puts them back), and which form of its instructions is in your CLAUDE.md: full, short or off (**Instructions for Claude** in **Settings**).
 - The project sections' files, the logins for GitHub, GitLab and Jira, Composio, the heavy slot, the mailboxes.
@@ -30,7 +30,9 @@ A line with `NOT` in it is something to fix.
 
 | It says | What to do |
 |---|---|
+| On Linux, a tool is found only by this shell, not by the server | Run `./install.sh` in Vitrine's folder from the same terminal: it adds the tool's folder to where the server looks |
 | The server is not running | Start Vitrine again: run `./install.sh` in its folder, which restarts it |
+| The server's line says another program answers | Run `vitrine doctor --server`: it says how to see which program has the port, and how to give Vitrine another one |
 | A warning that the store is from a newer Vitrine | An older version runs on a newer one's data. It works, and what the newer version added is not shown. Update again (`vitrine update`) to see it |
 | Claude Code is too old | `claude update` |
 | A hook is missing | `vitrine hooks install` |

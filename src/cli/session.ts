@@ -47,10 +47,11 @@ import {
 } from '../daemon/protocol.ts';
 import { writeIntent } from '../daemon/restart.ts';
 import { daemonSdk } from '../daemon/sdk-load.ts';
-import { watchTrust } from '../daemon/trust.ts';
+import { type TrustOutcome, watchTrust } from '../daemon/trust.ts';
 import { startAsk, stopAsks } from '../server/ask.ts';
 import { branchSession } from '../server/branch.ts';
 import { startKind, switchRefusal } from '../server/start-kind.ts';
+import { CLAUDE_MISSING, COMMAND_NOT_FOUND } from '../shared/claude-missing.ts';
 import { keyName } from '../shared/session-sends.ts';
 import { cleanTitle } from '../shared/session-title.ts';
 import { sleepReason } from '../shared/sleep-reason.ts';
@@ -204,7 +205,12 @@ function endedLine(s: HostedSession): string {
     asked: 'asked for it',
     stopped: 'stopped by you',
     untrusted: 'folder not trusted',
-    crashed: s.exitCode !== null ? `crashed, code ${s.exitCode}` : 'ended by a signal',
+    crashed:
+      s.exitCode === COMMAND_NOT_FOUND
+        ? `Claude Code not found, code ${COMMAND_NOT_FOUND}`
+        : s.exitCode !== null
+          ? `crashed, code ${s.exitCode}`
+          : 'ended by a signal',
     exited: 'Claude Code exited',
     // The session daemon stopped, or it never ran here: nobody stopped the session itself.
     restart: null,
@@ -481,7 +487,7 @@ export function startOptionsOf(
  * daemon/trust.ts). A login shell that waits on the owner before Claude is up is named in one
  * line too; with `answer` the watch goes on until Claude comes up.
  */
-async function trustCheck(id: string, answer: boolean): Promise<void> {
+async function trustCheck(id: string, answer: boolean): Promise<TrustOutcome> {
   const inShell = (line: string | null) =>
     `the session waits in the shell before Claude starts${line ? ` ("${line}")` : ''}: ` +
     `answer it with vitrine session attach ${short(id)}`;
@@ -504,7 +510,33 @@ async function trustCheck(id: string, answer: boolean): Promise<void> {
     );
   } else if (outcome === 'trusted') {
     console.log("trusted the folder (Claude Code's trust dialog asked)");
+  } else if (outcome === 'ended') {
+    const why = startFailure(getHosted(open(), id));
+    if (why) die(why, 1);
   }
+  return outcome;
+}
+
+/**
+ * Watches a session a command woke, as trustCheck does a new one, and stops the command with the
+ * reason when it ended before Claude was up. One without a terminal the daemon checked already.
+ */
+async function wokenCheck(id: string): Promise<void> {
+  if ((await trustCheck(id, false)) !== 'ended') return;
+  die(`Claude Code ended as it started. What it printed: vitrine session read ${short(id)}`, 1);
+}
+
+/** Why a session that ended before Claude was up did not start, and what to do; null for none. */
+export function startFailure(
+  row: Pick<HostedRow, 'id' | 'exitReason' | 'exitCode'> | null,
+): string | null {
+  if (row?.exitReason !== 'crashed') return null;
+  const ref = short(row.id);
+  if (row.exitCode === COMMAND_NOT_FOUND) {
+    return `${CLAUDE_MISSING} This session then starts with: vitrine session wake ${ref}`;
+  }
+  const how = row.exitCode === null ? 'a signal ended it' : `it ended with code ${row.exitCode}`;
+  return `Claude Code did not start: ${how}. What it printed: vitrine session read ${ref}`;
 }
 
 // ------------------------------------------------------------------ attach
@@ -566,7 +598,10 @@ async function attachCommand(input: Input): Promise<void> {
             : m.signal
               ? `ended by ${m.signal}`
               : `exited (code ${m.code})`;
-          note = `the session ${how}; wake it with: vitrine session wake ${short(row.id)}`;
+          note =
+            !m.stopped && m.code === COMMAND_NOT_FOUND
+              ? `${CLAUDE_MISSING} This session then starts with: vitrine session wake ${short(row.id)}`
+              : `the session ${how}; wake it with: vitrine session wake ${short(row.id)}`;
           conn.close();
         } else if (m.t === 'removed') {
           note = 'the session was removed';
@@ -701,11 +736,19 @@ async function promptCommand(input: Input): Promise<void> {
   const timeout = timeoutMs(input);
   const acceptMs = Math.max(0, (input.num('accept-timeout') ?? ACCEPT_DEFAULT_S) * 1000);
   const claudeBefore = row.claudeSessionId;
-  await daemon(() =>
-    sendAs(db, row, { via: 'prompt', text }, () =>
-      call('prompt', { id: row.id, text, force: input.flag('force') }),
-    ),
-  );
+  await daemon(async () => {
+    try {
+      await sendAs(db, row, { via: 'prompt', text }, () =>
+        call('prompt', { id: row.id, text, force: input.flag('force') }),
+      );
+    } catch (error) {
+      // A sleeping session is woken for it: one that ended again while starting says why.
+      const now = getHosted(db, row.id);
+      const why = now && now.exitedAt !== row.exitedAt ? startFailure(now) : null;
+      if (why && row.state !== 'running') die(`the prompt was not sent. ${why}`, 1);
+      throw error;
+    }
+  });
   // When Enter was pressed: the daemon records it; one that does not is close enough by now.
   const enteredAt = Math.max(Date.now() - ENTER_SLACK_MS, getHosted(db, row.id)?.promptedAt ?? 0);
   updateHosted(db, row.id, { promptedAt: enteredAt });
@@ -895,6 +938,7 @@ async function wakeCommand(input: Input): Promise<void> {
   const session = await daemon(() =>
     row.state === 'running' ? wake() : doneAs(db, row, { via: 'wake' }, wake),
   );
+  if (row.state !== 'running' && hasTerminal(session)) await wokenCheck(session.id);
   console.log(
     `${short(session.id)} running (pid ${session.pid})` +
       (session.claudeSessionId ? `, resuming ${session.claudeSessionId}` : ''),
@@ -920,6 +964,8 @@ async function switchCommand(input: Input): Promise<void> {
   const done = await daemon(() => call('switchBacking', { id: row.id, to }));
   if (!done.ok) die(done.why, 1);
   const { state } = await daemon(() => call('get', { id: row.id }));
+  // The login shell's PATH decides there; the Agent SDK's sessions find Claude Code elsewhere too.
+  if (to === 'terminal' && state === 'running') await wokenCheck(row.id);
   console.log(
     `${short(row.id)} ${state === 'running' ? 'runs' : 'sleeps; it wakes'} ` +
       (to === 'chat' ? 'through the Agent SDK, without a terminal' : 'in a terminal'),
@@ -961,6 +1007,7 @@ async function branchCommand(input: Input): Promise<void> {
     return;
   }
   console.log(`attach: vitrine session attach ${short(session.id)}`);
+  await trustCheck(session.id, false);
 }
 
 /** Why no session asks another: an answer costs, and an agent could ask in a loop. */

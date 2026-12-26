@@ -21,7 +21,8 @@ export interface Arrival {
   shownBefore: boolean;
 }
 
-const SESSION_PATH = /^\/sessions\/([^/]+)\/?$/;
+/** A session's address, the old one (`/terminals/<id>`) too; the router takes any case. */
+const SESSION_PATH = /^\/(?:sessions|terminals)\/([^/]+)\/?$/i;
 
 /**
  * The session a tab was opened on from outside, by its id in the address; null for any other load.

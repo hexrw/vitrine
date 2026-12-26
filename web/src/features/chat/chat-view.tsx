@@ -53,7 +53,7 @@ import { usePhoneLayout } from '@/hooks/use-phone';
 import { withImages } from '@/lib/attachments';
 import { type DrawnRow, foldCalls, rowHolds, withOpened } from '@/lib/call-fold';
 import { requestWaits } from '@/lib/card-sheet';
-import { cardState } from '@/lib/chat-cards';
+import { type CardKeySays, cardKeyLine, cardState } from '@/lib/chat-cards';
 import { withLines } from '@/lib/chat-lines';
 import { outsideQueue, queueView, type Withdrawal, withoutWithdrawn } from '@/lib/chat-queue';
 import { chatStrips } from '@/lib/chat-strips';
@@ -310,7 +310,7 @@ export default function ChatView({
   if (!liveRequest && shownRequest && status !== 'waiting') setShownRequest(null);
   const card = cardState(shownRequest, live, status === 'waiting');
   /** What ⌘Enter presses on the card now, from the message box too while nothing is written. */
-  const [cardAction, setCardAction] = useState<string | null>(null);
+  const [cardKey, setCardKey] = useState<CardKeySays | null>(null);
 
   // A screen of Claude Code's own in the terminal, which the chat cannot draw (a slash command's
   // panel, /login, a dialog no card holds): told by Claude's status and read from the screen.
@@ -1000,7 +1000,7 @@ export default function ChatView({
               request={card.request}
               waiting={live?.sdk?.pending}
               // On the Sessions page, whose keys these are; never under the terminal.
-              keyed={active && labelled ? setCardAction : null}
+              keyed={active && labelled ? setCardKey : null}
             />
           )}
           {!inSheet && lostCard}
@@ -1086,7 +1086,7 @@ export default function ChatView({
                   }
                 : {}),
               ...(kind.terminal ? {} : { stopHint: RUNS_IN.interruptHint }),
-              ...(cardAction ? { keysEmpty: BOX.keysCard(cardKeyShown(), cardAction) } : {}),
+              ...(cardKey ? { keysEmpty: cardKeyLine(cardKeyShown(), cardKey) } : {}),
             }}
             hostedId={hosted?.id ?? null}
             history={history}

@@ -31,7 +31,7 @@ With nothing left it says "Nothing waits on you." and how many sessions are work
 
 | Key | Does |
 |---|---|
-| ⌘Enter (Ctrl+Enter) | The card's main button, from half a second after the card comes; for a long command it reads on first, to its end |
+| ⌘Enter (Ctrl+Enter) | The card's main button, from half a second after the card comes; for a long command it reads on first, to its end. It never allows a command that runs outside the sandbox: click for that |
 | s, ↓ | Skip; ↓ first scrolls a card that goes on below |
 | o | Open the session |
 | Esc | Put the panel away, in the desktop app |

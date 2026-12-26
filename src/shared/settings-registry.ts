@@ -1334,7 +1334,7 @@ const DEFINITIONS: { [K in keyof AppSettings]-?: Definition } = {
     type: 'choice',
     label: 'Accept by themselves',
     description:
-      'Which permission prompts Vitrine answers Allow once for you after the wait. Questions and plans always wait for you.',
+      'Which permission prompts Vitrine answers Allow once for you after the wait. Questions, plans and commands that ask to run outside the sandbox always wait for you.',
     default: 'nothing',
     options: [
       { value: 'nothing', label: 'Nothing: ask me every time' },

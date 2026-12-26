@@ -112,6 +112,25 @@ export function boxOffer(
   };
 }
 
+/**
+ * What Esc does in the box, once no list of its own (after @ or /) was there to close:
+ * - screen: closes Claude Code's own screen in the terminal (`screen`: one is open that Esc closes);
+ * - interrupt: stops Claude's turn, whatever is written;
+ * - leave: hands the focus to the page, so its keys work; only from an empty box with nothing open
+ *   over the page (`open`: a menu, a popover, a dialog, or the key was another's already);
+ * - null: nothing. What is written is never cleared.
+ */
+export function boxEscape(s: {
+  screen: boolean;
+  state: BoxState;
+  empty: boolean;
+  open: boolean;
+}): 'screen' | 'interrupt' | 'leave' | null {
+  if (s.screen) return 'screen';
+  if (s.state === 'busy') return 'interrupt';
+  return s.empty && !s.open ? 'leave' : null;
+}
+
 // ----------------------------------------------------- @ picking a session
 // (the Master page: the pick shows as a chip, lib/master.ts sends with it)
 
