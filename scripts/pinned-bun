@@ -32,7 +32,7 @@ BIN=$ROOT/node_modules/bun/bin/bun.exe
 GOT=$("$BIN" --version 2>/dev/null) || GOT=
 if [ "$GOT" != "$PIN" ]; then
   echo "pinned-bun: this checkout pins Bun $PIN; $BIN is ${GOT:+Bun }${GOT:-missing or not a working Bun}." >&2
-  echo "pinned-bun: run 'bun install' in $ROOT, without --ignore-scripts: it fetches Bun $PIN and links it there." >&2
+  echo "pinned-bun: run 'bun install --force' in $ROOT, without --ignore-scripts: it fetches Bun $PIN and links it there." >&2
   exit 1
 fi
 if [ "${1:-}" = --path ]; then
