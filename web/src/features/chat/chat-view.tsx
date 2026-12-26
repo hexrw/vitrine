@@ -940,11 +940,18 @@ export default function ChatView({
           {phone && <div aria-hidden="true" className="h-[var(--card-room,0px)]" />}
         </ConversationColumn>
       </div>
-      {showJump && <JumpToEnd onJump={jump} className="absolute right-4 bottom-28 max-sm:hidden" />}
-      <div className={cn('border-t bg-card px-3 pt-2.5 pb-3 sm:px-4', phone && 'relative')}>
-        {/* On a phone the way back to the end floats above the box, out of its row. */}
-        {phone && showJump && (
-          <JumpToEnd onJump={jump} className="absolute right-3 -top-14 size-11" />
+      <div className="relative border-t bg-card px-3 pt-2.5 pb-3 sm:px-4">
+        {/* The way back to the end floats above what stands at the box, out of its row: at a desk
+            over the middle of the box, clear of the calls' durations, on a phone at the right. */}
+        {showJump && (
+          <JumpToEnd
+            onJump={jump}
+            className={
+              phone
+                ? 'absolute right-3 -top-14 size-11'
+                : 'absolute inset-x-0 -top-12 mx-auto max-sm:hidden'
+            }
+          />
         )}
         <ConversationColumn className="grid gap-2.5">
           {shownStrips.length > 0 && (

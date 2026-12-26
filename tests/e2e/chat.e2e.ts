@@ -992,8 +992,14 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     await page.waitForTimeout(400);
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
     await expect(opened.last()).toBeInViewport();
-    // The end is out of view now: the way back to it shows.
-    await expect(chat.getByRole('button', { name: 'Jump to the end' })).toBeVisible();
+    // The end is out of view now: the way back to it shows, above the middle of the box.
+    const back = chat.getByRole('button', { name: 'Jump to the end' }).filter({ visible: true });
+    await expect(back).toBeVisible();
+    const middle = async (l: typeof back) => {
+      const at = await l.boundingBox();
+      return (at?.x ?? 0) + (at?.width ?? 0) / 2;
+    };
+    expect(Math.abs((await middle(back)) - (await middle(chat)))).toBeLessThanOrEqual(2);
     // By keys: closing it with Enter leaves the row where it is too.
     await row.focus();
     const focusedTop = await top();
