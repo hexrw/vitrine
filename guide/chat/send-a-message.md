@@ -18,6 +18,7 @@ The chat shows the session's conversation and a box that types into the session,
 - While Claude works, your message waits its turn ("Waits its turn: sent while Claude worked").
 - Slash commands go as typed. / lists commands and skills, @ lists files and folders.
 - **Interrupt** (or Esc) stops Claude's turn, as Esc does in the terminal. The button stands in Send's place while Claude works and the box is empty, and before it once you write. A message interrupted before Claude answered comes back to the box.
+- Esc in the empty box, while Claude does not work, leaves it: the page's own keys then work, such as J for the next session. I or Enter goes back to the box.
 
 What you write and do not send stays in the box when you switch view or session, and is there when you open the session on a paired phone or in another browser ([What follows you between devices](../remote/what-follows-you.md)).
 

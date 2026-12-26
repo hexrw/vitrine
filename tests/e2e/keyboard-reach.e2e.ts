@@ -197,3 +197,62 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
     for (const id of made) await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
   }
 });
+
+test('Esc leaves the empty message box for the page’s keys, and i goes back into it', async ({
+  page,
+}) => {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: {
+      cwd: projects.find((p) => p.name === 'shop')?.roots[0]?.path,
+      title: 'Reach box',
+      cols: 100,
+      rows: 30,
+    },
+  });
+  const { id } = ((await res.json()) as HostedSessionResponse).session;
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${id}`);
+    await page
+      .getByRole('radiogroup', { name: 'Chat or terminal' })
+      .getByRole('radio', { name: 'Chat' })
+      .click();
+    const box = page.locator('textarea[data-chat-input]');
+    await expect(box).toBeVisible();
+    // Off the bar: a tooltip under the pointer would take the first Esc for itself.
+    await page.mouse.move(720, 450);
+
+    // The page just loaded, the box has the focus: a page's key is text there, and with something
+    // written Esc clears nothing and stays.
+    await page.reload();
+    await expect(box).toBeFocused();
+    await page.keyboard.press('j');
+    await page.keyboard.press('Escape');
+    await expect(box).toHaveValue('j');
+    await expect(box).toBeFocused();
+
+    // Empty, Esc hands the keys to the page: ? shows the shortcuts, which name the way out.
+    await box.fill('');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#main')).toBeFocused();
+    await page.keyboard.press('?');
+    const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    await expect(help).toContainText('Leave the message box');
+    await page.keyboard.press('Escape');
+    await expect(help).toHaveCount(0);
+    await expect(box).toHaveValue('');
+
+    // And i goes back into it, typing nothing.
+    await page.keyboard.press('i');
+    await expect(box).toBeFocused();
+    await expect(box).toHaveValue('');
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
+  }
+});

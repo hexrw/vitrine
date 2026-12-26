@@ -138,6 +138,47 @@ describe('what a card holds of a call', () => {
     expect(write.cut).toBeUndefined();
   });
 
+  test('a shell command’s options that change what Allow means, whoever asks', () => {
+    const command = 'npm run build';
+    const all = { dangerouslyDisableSandbox: true, run_in_background: true, timeout: 600_000 };
+    expect(cardOf('Bash', { command, ...all }, []).shell).toEqual({
+      unsandboxed: true,
+      background: true,
+      timeoutMs: 600_000,
+    });
+    // A boolean written as a word counts as one.
+    expect(cardOf('Bash', { command, dangerouslyDisableSandbox: 'true' }, []).shell).toEqual({
+      unsandboxed: true,
+    });
+    const none = { dangerouslyDisableSandbox: false, run_in_background: 'false', timeout: 'long' };
+    expect(cardOf('Bash', { command, ...none }, []).shell).toBeUndefined();
+    expect(cardOf('Bash', { command, timeout: 0 }, []).shell).toBeUndefined();
+    // Too long to show whole, it still says it.
+    const long = `echo ${'word '.repeat(CARD_CHARS)}`;
+    expect(cardOf('Bash', { command: long, dangerouslyDisableSandbox: true }, [])).toMatchObject({
+      cut: true,
+      shell: { unsandboxed: true },
+    });
+    // Another tool's input says it whole in the card's detail.
+    expect(cardOf('mcp__oven__bake', { timeout: 5 }, []).shell).toBeUndefined();
+  });
+
+  test('the permissions a plan asks for, whole or marked cut', () => {
+    const plan = (allowedPrompts?: unknown) =>
+      cardOf('ExitPlanMode', { plan: '# Plan', allowedPrompts }, []);
+    const tests = { tool: 'Bash', prompt: 'run the tests' };
+    expect(plan([tests]).asksFor).toEqual([tests]);
+    expect(plan([tests]).cut).toBeUndefined();
+    for (const none of [undefined, [], 'all', [null, { tool: 'Bash' }]]) {
+      expect(plan(none).asksFor).toBeUndefined();
+    }
+    const many = plan(Array.from({ length: 40 }, () => tests));
+    expect([many.asksFor?.length, many.cut]).toEqual([30, true]);
+    expect(plan([{ tool: 'Bash', prompt: 'word '.repeat(200) }]).cut).toBe(true);
+    // Only a plan's: another tool's input says it in the card's detail.
+    expect(cardOf('Write', { allowedPrompts: [tests] }, []).asksFor).toBeUndefined();
+  });
+
   test('one too long for it says that it is cut', () => {
     const bash = cardOf('Bash', { command: `echo ${'word '.repeat(CARD_CHARS)}` }, []);
     expect(bash.target?.length).toBeLessThanOrEqual(CARD_CHARS);

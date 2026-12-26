@@ -13,7 +13,7 @@
 // Bounded: at most MAX_SESSIONS sessions (the longest quiet first, never one holding a request),
 // MESSAGES messages per session, MESSAGE_CHARS characters per message (its end kept).
 
-import type { AutoVerdict } from '../core/auto-accept.ts';
+import { type AutoVerdict, isOn, leavesSandbox, SHELL_TOOLS } from '../core/auto-accept.ts';
 import { clip, redact } from '../core/redact.ts';
 import { timed } from '../core/timed.ts';
 import { questionsOf, toolAction } from '../core/transcript.ts';
@@ -25,8 +25,10 @@ import type {
   ChatAnswerResponse,
   ChatLiveMessage,
   ChatLiveState,
+  ChatPlanAsk,
   ChatRequest,
   ChatRequestEnd,
+  ChatShellOptions,
   ChatSuggestion,
 } from '../shared/types.ts';
 
@@ -38,6 +40,9 @@ export const ENDED_MS = 60_000;
 export const TARGET_CHARS = 2000;
 export const DETAIL_CHARS = 3000;
 const PLAN_CHARS = 20_000;
+/** The permissions a plan asks for: so many on its card, each part so long. */
+const PLAN_ASKS = 30;
+const PLAN_ASK_CHARS = 400;
 /** A card holds a command, an address or a tool's input whole up to this; past it, it says so. */
 export const CARD_CHARS = 20_000;
 const ANSWER_CHARS = 4000;
@@ -187,10 +192,50 @@ function detailOf(tool: string, input: Obj, action: string | null): string | nul
   }
 }
 
+/** The options of a shell command that change what allowing it means; null when it sets none. */
+function shellOf(tool: string, input: Obj): ChatShellOptions | null {
+  if (!SHELL_TOOLS.has(tool)) return null;
+  const { timeout } = input;
+  const out: ChatShellOptions = {
+    ...(leavesSandbox(tool, input) ? { unsandboxed: true } : {}),
+    ...(isOn(input.run_in_background) ? { background: true } : {}),
+    ...(typeof timeout === 'number' && Number.isFinite(timeout) && timeout > 0
+      ? { timeoutMs: timeout }
+      : {}),
+  };
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/** The permissions a plan asks for; `cut`: more than the card holds. */
+function planAsksOf(input: Obj): { asksFor: ChatPlanAsk[]; cut: boolean } {
+  const asked = arr(input.allowedPrompts).flatMap((raw) => {
+    const entry = obj(raw);
+    const [tool, prompt] = [str(entry?.tool), str(entry?.prompt)];
+    return tool && prompt
+      ? [{ tool: onCard(tool, PLAN_ASK_CHARS), prompt: onCard(prompt, PLAN_ASK_CHARS) }]
+      : [];
+  });
+  return {
+    asksFor: asked
+      .slice(0, PLAN_ASKS)
+      .map(({ tool, prompt }) => ({ tool: tool.text, prompt: prompt.text })),
+    cut: asked.length > PLAN_ASKS || asked.some((a) => a.tool.cut || a.prompt.cut),
+  };
+}
+
 /** What a card shows of the call it asks about, whoever asks (a hook, the Agent SDK). */
 export type RequestCard = Pick<
   ChatRequest,
-  'kind' | 'tool' | 'target' | 'detail' | 'suggestions' | 'questions' | 'plan' | 'cut'
+  | 'kind'
+  | 'tool'
+  | 'target'
+  | 'detail'
+  | 'suggestions'
+  | 'questions'
+  | 'plan'
+  | 'asksFor'
+  | 'cut'
+  | 'shell'
 >;
 
 /** The card of a tool call; `suggestions` as they came, their index kept. */
@@ -202,7 +247,10 @@ export function cardOf(tool: string, input: Obj, suggestions: readonly unknown[]
   const target = kind === 'permission' && action ? onCard(action, CARD_CHARS) : null;
   const detail = words === null ? null : onCard(words, CARD_CHARS);
   const planText = kind === 'plan' ? (str(input.plan) ?? '') : null;
-  const cut = target?.cut || detail?.cut || (planText !== null && planText.length > PLAN_CHARS);
+  const asked = kind === 'plan' ? planAsksOf(input) : null;
+  const cut =
+    target?.cut || detail?.cut || asked?.cut || (planText !== null && planText.length > PLAN_CHARS);
+  const shell = shellOf(tool, input);
   return {
     kind,
     tool,
@@ -217,7 +265,9 @@ export function cardOf(tool: string, input: Obj, suggestions: readonly unknown[]
         : [],
     questions: kind === 'question' ? askedOf(input) : null,
     plan: planText === null ? null : clip(planText, PLAN_CHARS),
+    ...(asked?.asksFor.length ? { asksFor: asked.asksFor } : {}),
     ...(cut ? { cut: true } : {}),
+    ...(shell ? { shell } : {}),
   };
 }
 

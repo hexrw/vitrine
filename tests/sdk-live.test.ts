@@ -981,6 +981,11 @@ describe('accepted by itself', () => {
       ['a question', { tool: 'AskUserQuestion', input: {} }, null],
       ['a plan', { tool: 'ExitPlanMode', input: { plan: 'x' } }, null],
       ['the list', { input: { command: 'npm unpublish shop' } }, 'npm unpublish'],
+      [
+        'a command outside the sandbox',
+        { input: { command: 'npm test', dangerouslyDisableSandbox: true } },
+        'outside Claude Code’s sandbox',
+      ],
       ['a deliberate answer', { defaultToNo: true }, 'needs a deliberate answer'],
       ['a person only', { requiresUserInteraction: true }, 'needs a deliberate answer'],
       [

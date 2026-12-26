@@ -78,6 +78,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useColdConfirm } from '@/features/chat/cold-confirm';
 import { ComposerMenu, type MenuChoice, useMenuChoices } from '@/features/chat/composer-menu';
+import { dialogOpen } from '@/features/shortcuts/registry';
 import { VoiceButton } from '@/features/voice/voice-button';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { readStored, writeStored } from '@/hooks/use-stored';
@@ -126,7 +127,14 @@ import {
   swapIntoBox,
   takeOut,
 } from '@/lib/prepared-prompts';
-import { type BoxConfig, boxOffer, mentionAt, pickMatches, withoutMention } from '@/lib/prompt-box';
+import {
+  type BoxConfig,
+  boxEscape,
+  boxOffer,
+  mentionAt,
+  pickMatches,
+  withoutMention,
+} from '@/lib/prompt-box';
 import { insertAtCaret } from '@/lib/saved-prompts';
 import { InFlight } from '@/lib/send-once';
 import { cn } from '@/lib/utils';
@@ -408,6 +416,12 @@ export interface BoxExtra {
   disabled?: boolean;
   /** Like `onSend`: the box empties once it is sent (a promise: once it says true). */
   onSend: (text: string) => Sent;
+}
+
+/** The focus from the box to the page's main region, where Skip to content lands too. */
+function toPage(from: HTMLElement): void {
+  document.getElementById('main')?.focus({ preventScroll: true });
+  if (document.activeElement === from) from.blur();
 }
 
 export function PromptBox({
@@ -1215,12 +1229,18 @@ export function PromptBox({
     ) {
       event.preventDefault();
       step(1);
-    } else if (event.key === 'Escape' && held && onCloseScreen) {
+    } else if (event.key === 'Escape') {
+      const does = boxEscape({
+        screen: held && onCloseScreen !== null,
+        state,
+        empty: !text.trim() && files.length === 0 && !sessions?.picks.length,
+        open: event.defaultPrevented || dialogOpen(),
+      });
+      if (does === null) return;
       event.preventDefault();
-      onCloseScreen();
-    } else if (event.key === 'Escape' && state === 'busy') {
-      event.preventDefault();
-      onInterrupt();
+      if (does === 'screen') onCloseScreen?.();
+      else if (does === 'interrupt') onInterrupt();
+      else toPage(el);
     }
   };
 

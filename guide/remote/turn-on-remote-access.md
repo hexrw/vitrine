@@ -23,7 +23,7 @@ Remote access is off until you turn it on, and only on the Mac. It uses Tailscal
 ## What you see afterwards
 
 - "On: paired devices reach this Mac at the address below."
-- **Address**: the address devices open. The Mac's name shows large (`mac.example.ts.net`, what you type into the iPhone app), the full address under it (`https://mac.example.ts.net`), with **Copy** and a QR code to scan with the phone's camera.
+- **Address**: the address devices open. The Mac's name shows large (`mac.example.ts.net`, what you type into the iPhone app), the full address under it (`https://mac.example.ts.net`), with **Copy** and a QR code to scan with the phone's camera or in the iPhone app.
 - **Way in**: what serves the Mac, "Tailscale: running, HTTPS on".
 - The Inbox says "Remote access was turned on", with where that was asked from. Only you can clear it, in the Inbox on the Mac. If you see it and did not turn it on, turn it off here; a Claude Code session is refused when it tries.
 - While nothing keeps the Mac awake, a line says "This Mac will sleep when idle, and then it cannot be reached:" with a link to **Keep this Mac awake** ([Keep this Mac awake](keep-this-mac-awake.md)).

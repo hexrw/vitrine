@@ -8223,6 +8223,22 @@ export interface ChatElicitation {
   schema: string | null;
 }
 
+/** One permission a plan asks for: a tool, and what it may do in words ("run the tests"). */
+export interface ChatPlanAsk {
+  tool: string;
+  prompt: string;
+}
+
+/** What a shell command asks for beside its text; each absent when it does not. */
+export interface ChatShellOptions {
+  /** To run outside Claude Code's sandbox (`dangerouslyDisableSandbox`). */
+  unsandboxed?: boolean;
+  /** To run in the background, while Claude goes on. */
+  background?: boolean;
+  /** Its time limit, in milliseconds. */
+  timeoutMs?: number;
+}
+
 /** A PermissionRequest Claude Code's hook holds open until the owner answers (or the call goes on). */
 export interface ChatRequest {
   id: string;
@@ -8239,9 +8255,13 @@ export interface ChatRequest {
   detail: string | null;
   /** `target`, `detail` or `plan` holds only the start: the rest is read in the session. */
   cut?: boolean;
+  /** A shell command's own options, where it sets one that changes what allowing it means. */
+  shell?: ChatShellOptions | null;
   suggestions: ChatSuggestion[];
   questions: AskedQuestion[] | null;
   plan: string | null;
+  /** The permissions a plan asks for (`allowedPrompts`); Claude Code decides on them. Absent: none. */
+  asksFor?: ChatPlanAsk[];
   /** The permission mode when asked. */
   mode: string | null;
   at: number;

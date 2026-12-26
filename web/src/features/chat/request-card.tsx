@@ -58,6 +58,7 @@ import {
   answeredWords,
   answersOf,
   autoSecondsLeft,
+  type CardKeySays,
   cardFoot,
   cardHeading,
   cardHint,
@@ -68,10 +69,14 @@ import {
   OTHER,
   offeredSuggestions,
   otherOpen,
+  outsideSandbox,
   type PlanMode,
+  permissionKey,
   picked,
   pickedIn,
+  planAsks,
   planModes,
+  shellFacts,
   suggestionWords,
 } from '@/lib/chat-cards';
 import { CARD } from '@/lib/glossary-chat';
@@ -445,19 +450,22 @@ function PermissionCard({ request }: { request: ChatRequest }) {
   const suggestions = offeredSuggestions(request.suggestions, isPairedDevice());
   // The Agent SDK asks for a card that leads with Deny.
   const no = request.defaultToNo === true;
-  // Nor does a key allow what the card does not hold whole, or what was not in view to its end:
-  // it reads on until then.
+  // Nor does a key allow what the card does not hold whole, what was not in view to its end (it
+  // reads on until then) or a command outside the sandbox.
   const target = useReading();
   const detail = useReading();
   const unread =
     request.target && !target.read ? target : request.detail && !detail.read ? detail : null;
-  const keyed = !no && !request.cut;
-  const byKey = keyed && unread === null;
+  const key = permissionKey(request, unread !== null);
+  const reads = key === 'read';
+  const byKey = key === 'allow';
   const keyName = useCardKeyName();
+  const facts = shellFacts(request);
   useCardKey(
     () => (unread ? unread.on() : void send({ kind: 'allow' })),
-    !pending && keyed,
-    unread ? CARD.readOn : CARD.allowOnce,
+    !pending && key !== 'none',
+    reads ? CARD.readOn : CARD.allowOnce,
+    key === 'click',
   );
   const allow = (
     <Button
@@ -482,16 +490,26 @@ function PermissionCard({ request }: { request: ChatRequest }) {
     <Frame request={request}>
       <AutoLine request={request} pending={pending} onAccept={() => void send({ kind: 'allow' })} />
       {request.target && (
-        <Asked code reading={target} keyed={keyed && unread === target}>
+        <Asked code reading={target} keyed={reads && unread === target}>
           {request.target}
         </Asked>
       )}
+      {facts.length > 0 && (
+        <p data-shell-facts="" className="text-muted-foreground text-xs">
+          {facts.join(' · ')}
+        </p>
+      )}
       {request.detail && (
-        <Asked reading={detail} keyed={keyed && unread === detail}>
+        <Asked reading={detail} keyed={reads && unread === detail}>
           {request.detail}
         </Asked>
       )}
       {request.cut && <CutLine />}
+      {outsideSandbox(request) && (
+        <p data-outside-sandbox="" className="font-medium text-waiting-ink text-xs">
+          {CARD.shell.unsandboxed}
+        </p>
+      )}
       <CardActions className="flex flex-wrap items-start gap-2">
         {no ? (
           <>
@@ -809,10 +827,25 @@ function PlanCard({ request }: { request: ChatRequest }) {
   const change = useState('');
   const keyName = useCardKeyName();
   const approve = () => void send({ kind: 'approve', mode });
+  const asks = planAsks(request);
   const byKey = !request.cut;
   useCardKey(approve, !pending && byKey, CARD.approve);
   const actions = (
     <>
+      {/* With the actions, so it is under the plan on the card and in its dialog. */}
+      {asks.length > 0 && (
+        <div data-plan-asks="" className="grid gap-0.5 text-xs">
+          <p className="font-medium">{CARD.planAsks}</p>
+          <ul className="max-h-32 list-disc overflow-auto pl-4">
+            {[...new Set(asks)].map((line) => (
+              <li key={line} className="[overflow-wrap:anywhere]">
+                {line}
+              </li>
+            ))}
+          </ul>
+          <p className="text-[0.6875rem] text-muted-foreground">{CARD.planAsksHint}</p>
+        </div>
+      )}
       {request.cut && <CutLine />}
       {/* With the actions, so what Approve leads to is in view beside it. */}
       <CardActions className="flex flex-wrap items-center gap-2">
@@ -929,7 +962,7 @@ export function RequestCard({
   request: ChatRequest;
   className?: string;
   /** ⌘Enter presses its main button, which shows the key (the chat in view); told what it does. */
-  keyed?: ((action: string | null) => void) | null;
+  keyed?: ((says: CardKeySays | null) => void) | null;
   /** How many requests of its session wait, this one included: past one the card says 1 of N. */
   waiting?: number;
   /** Answers through the caller (the Master page's press) instead of the request's endpoint. */

@@ -207,6 +207,16 @@ describe('the sessions page', () => {
     expect(page.get('o')).toBe('terminals.toggleGroup');
   });
 
+  test('the way out of the message box and the way back into it are listed', () => {
+    const everywhere = SHORTCUT_GROUPS.find((g) => g.scope === 'everywhere');
+    const leave = everywhere?.shortcuts.find((s) => s.id === 'leaveBox');
+    expect(leave?.keys).toEqual(['Escape']);
+    expect(leave?.label).toStartWith('Leave the message box');
+    // The box answers it: no page's listener takes Esc.
+    expect(bindingsFor(['everywhere', 'terminals']).has('Escape')).toBe(false);
+    expect(bindingsFor(['everywhere', 'terminals']).get('i')).toBe('terminals.focus');
+  });
+
   test('the way out of a terminal is listed, and handled by the terminal itself', () => {
     const group = SHORTCUT_GROUPS.find((g) => g.scope === 'terminals');
     expect(group?.shortcuts.find((s) => s.id === 'terminals.leave')?.keys).toEqual(['Control+\\']);

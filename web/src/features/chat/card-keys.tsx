@@ -5,15 +5,16 @@ import { Kbd } from '@/components/ui/kbd';
 import { onMac } from '@/features/shortcuts/keys-view';
 import { dialogOpen } from '@/features/shortcuts/registry';
 import { CARD_KEY_AFTER_MS, type CardFocus, pressesCard } from '@/lib/card-key';
+import type { CardKeySays } from '@/lib/chat-cards';
 import { isTyping } from '@/lib/keys';
 import { keyHint } from '@/lib/row-menu';
 
 /**
  * Given where the card shown answers the key: the chat of the Sessions page, while it is in view,
  * and the needs-you panel.
- * Told what the key does now, in the button's words, or null.
+ * Told what the key does now, or null.
  */
-export const CardKeyed = createContext<((action: string | null) => void) | null>(null);
+export const CardKeyed = createContext<((says: CardKeySays | null) => void) | null>(null);
 
 /** The key as a keyboard prints it. */
 export const cardKeyShown = (): string => keyHint({ shortcut: 'terminals.answer' }, onMac()) ?? '';
@@ -36,15 +37,24 @@ function focusNow(): { focus: CardFocus; written: boolean } {
   return { focus: typing ? 'field' : 'page', written: false };
 }
 
-/** ⌘Enter runs `run` while the card has a main button to press (`ready`), named `action`. */
-export function useCardKey(run: () => void, ready: boolean, action: string): void {
+/**
+ * ⌘Enter runs `run` while the card has a main button to press (`ready`), named `action`. `click`:
+ * it runs nothing, and that only a click presses the button is said in its place.
+ */
+export function useCardKey(run: () => void, ready: boolean, action: string, click = false): void {
   const say = useContext(CardKeyed);
   const latest = useRef(run);
   latest.current = run;
   useEffect(() => {
     if (!say || !ready) return;
     let since = Date.now();
-    const said = window.setTimeout(() => say(action), CARD_KEY_AFTER_MS);
+    const said = window.setTimeout(() => say({ action, click }), CARD_KEY_AFTER_MS);
+    if (click) {
+      return () => {
+        window.clearTimeout(said);
+        say(null);
+      };
+    }
     const press = (event: KeyboardEvent, message: boolean) => {
       const { focus, written } = focusNow();
       if ((focus === 'message') !== message) return;
@@ -77,7 +87,7 @@ export function useCardKey(run: () => void, ready: boolean, action: string): voi
       window.removeEventListener('keydown', after);
       window.removeEventListener('focus', came);
     };
-  }, [say, ready, action]);
+  }, [say, ready, action, click]);
 }
 
 /** The key, on the button it presses; nothing where it does not answer. */

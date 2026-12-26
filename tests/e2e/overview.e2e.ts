@@ -167,6 +167,8 @@ test('a hosted session: Overview, Chat and Terminal in one switch, by keys', asy
       'true',
     );
 
+    // The terminal takes the focus once, as it attaches: the keys below come after that.
+    await expect(page.locator('[data-terminal] .xterm-helper-textarea')).toBeFocused();
     // The arrows of the session's bar, a toolbar (Home is its first button), then Space:
     // Overview, back on its page.
     await bar.getByRole('radio', { name: 'Terminal' }).focus();

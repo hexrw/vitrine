@@ -6,11 +6,11 @@
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { GET_CLAUDE, MIN_CLAUDE } from '../../shared/claude-missing.ts';
 import { claudeBinary } from '../classify.ts';
 import { runCommand } from '../run.ts';
 
-/** The oldest Claude Code the helper runs: the SDK's options it passes need it. */
-export const MIN_CLAUDE = '2.1.326';
+export { MIN_CLAUDE };
 
 const PLACES = () => [
   join(homedir(), '.local', 'bin', 'claude'),
@@ -109,7 +109,7 @@ export function claudeReport(
   if (!path) {
     return {
       ok: false,
-      text: `Claude Code was NOT found: Vitrine shows and runs its sessions. Install ${MIN_CLAUDE} or newer (https://claude.com/claude-code), then run claude once to log in`,
+      text: `Claude Code was NOT found: Vitrine shows and runs its sessions. ${GET_CLAUDE}`,
     };
   }
   const where = onPath ? path : `${path}, which is NOT on PATH`;

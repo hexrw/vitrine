@@ -49,7 +49,7 @@ Hidden pages keep working: opened by their address, such a page says "This page 
 ## Finding your way
 
 - The palette (⌘K) lists every page and action; type a few letters.
-- ? shows the **Keyboard shortcuts**.
+- ? shows the **Keyboard shortcuts**. In a chat's message box a key is text: press Esc first, with nothing written, and the keys work on the page. I goes back to the box.
 - G then a letter goes to a page: G C Sessions, G I To do, G N the Inbox, G Y Usage, G S Settings. **More pages** shows each page's keys beside its name.
 - ⌘B hides and shows the sidebar. While it is hidden, **Switch session** in the header (⌘O) lists the sessions.
 - Ask the helper (⌘J): "take me to settings", "how do I pair my phone".

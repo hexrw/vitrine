@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { BoxState } from './conversation';
-import { boxOffer, MASTER_DRAFT, masterBox, sessionBox } from './prompt-box';
+import { boxEscape, boxOffer, MASTER_DRAFT, masterBox, sessionBox } from './prompt-box';
 import { kindOffer } from './session-kind';
 
 describe('one prompt box, configured per page', () => {
@@ -92,5 +92,29 @@ describe('what the box does, by kind and state', () => {
       now: null,
       interrupt: true,
     });
+  });
+});
+
+describe('Esc in the box', () => {
+  const at = (over: Partial<Parameters<typeof boxEscape>[0]> = {}) =>
+    boxEscape({ screen: false, state: 'ready', empty: true, open: false, ...over });
+
+  test('leaves an empty box for the page, whatever the session does but work', () => {
+    for (const state of ['ready', 'asleep', 'waiting', 'no-daemon', 'not-hosted'] as const) {
+      expect(at({ state })).toBe('leave');
+    }
+  });
+
+  test('does nothing with something written, nor with a menu or a popover open', () => {
+    expect(at({ empty: false })).toBeNull();
+    expect(at({ open: true })).toBeNull();
+    expect(at({ empty: false, open: true })).toBeNull();
+  });
+
+  test('interrupts Claude, and closes a screen of its own, before it leaves', () => {
+    expect(at({ state: 'busy' })).toBe('interrupt');
+    expect(at({ state: 'busy', empty: false })).toBe('interrupt');
+    expect(at({ screen: true })).toBe('screen');
+    expect(at({ screen: true, state: 'busy', empty: false })).toBe('screen');
   });
 });

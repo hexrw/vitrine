@@ -18,6 +18,8 @@ The chat shows a card, such as "Claude wants to run a command", with what it wan
 
 ⌘Enter (Ctrl+Enter off a Mac) presses the card's main button, **Allow once** here. It works from the message box too while nothing is written there; with something written the key sends it, as always. It does nothing in any other text field, nor in the first half second of a card, so a stray key allows nothing. A command longer than its box has **Read on** under it, and the key reads on until the end of the command was in view; only then does it allow. Once a card is answered, the message box has the focus, so the same key answers the next one.
 
+A command that asks to run outside Claude Code's sandbox says **Runs outside the sandbox** over the buttons. No key allows it: click **Allow once**. Under a command the card also says when it runs in the background and how long it may take, such as "in the background · up to 10 min".
+
 The terminal shows the same question at the same time; the first answer counts. The card then reads "Answered here", "Answered in the terminal" or "Allowed once".
 
 If the card says "Vitrine restarted while this waited: answer it in the terminal.", press **Open the terminal** and answer there.

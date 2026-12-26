@@ -14,6 +14,8 @@ import { insideSession } from './common.ts';
 
 const EXIT_FAILED = 1;
 const EXIT_REFUSED = 2;
+/** install.sh's exit when all is installed and its server does not answer (server_answers there). */
+const INSTALLED_SILENT = 3;
 /** --check's exit while an update waits. */
 export const EXIT_WAITS = 10;
 
@@ -156,6 +158,13 @@ export async function update({ root, yes, check }: UpdateOptions, io: UpdateIo):
     die(`git pull failed in ${root}, so nothing was installed.`, EXIT_FAILED);
   }
   const code = await io.install(yes ? ['--yes'] : []);
+  if (code === INSTALLED_SILENT) {
+    io.say('');
+    io.say(
+      'The new version is installed, but NO SERVER ANSWERS: the lines above say how to find out why. Until it runs, the page is down.',
+    );
+    return code;
+  }
   if (code !== 0) {
     io.say('');
     io.say(

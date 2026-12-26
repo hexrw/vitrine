@@ -19,6 +19,13 @@ describe('a tab opened on a session from outside Vitrine', () => {
     expect(openedFromOutside(load({ path: '/sessions/a%20b/' }))).toBe('a b');
   });
 
+  test('the old address, and one in other letters: they open the same session, so the same rule', () => {
+    expect(openedFromOutside(load({ path: '/terminals/h1' }))).toBe('h1');
+    expect(openedFromOutside(load({ path: '/Sessions/h1' }))).toBe('h1');
+    expect(openedFromOutside(load({ path: '/terminals/h1', shownBefore: true }))).toBeNull();
+    expect(openedFromOutside(load({ path: '/terminals' }))).toBeNull();
+  });
+
   test('Vitrine’s own link in a new tab, and a tab that has shown Vitrine: not from outside', () => {
     expect(openedFromOutside(load({ referrer: 'http://localhost:4747/todo' }))).toBeNull();
     expect(openedFromOutside(load({ shownBefore: true }))).toBeNull();
