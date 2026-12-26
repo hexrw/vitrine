@@ -51,6 +51,7 @@ import {
 } from '../shared/types.ts';
 import { activityBriefs } from './activity.ts';
 import { waitingCounts } from './answers.ts';
+import { archivedFrom } from './archived-from.ts';
 import { FRESH_WINDOW_MS, sessionCaches } from './cache.ts';
 import { checkBriefs } from './checks.ts';
 import { atomic, type Db } from './db.ts';
@@ -106,6 +107,13 @@ const SETTERS: readonly TaskTypeSetter[] = ['classifier', 'agent', 'owner'];
 /** Why a session was archived (ArchivedWhy); one archived before the reason was kept was the owner's. */
 const ARCHIVED_WHY: readonly ArchivedWhy[] = ['owner', 'untouched', 'gone', 'self'];
 
+/** The board's row as archivedFrom reads it. */
+const boardArchive = (row: SessionRow) => ({
+  sessionId: row.id,
+  archivedAt: row.archived ? row.archivedAt : null,
+  archivedWhy: row.archivedWhy,
+});
+
 export function toSession(row: SessionRow): Session {
   const status = STATUSES.find((s) => s === row.status) ?? 'idle';
   return {
@@ -143,7 +151,13 @@ export function toSession(row: SessionRow): Session {
 
 export function getSession(db: Db, sessionId: string): Session | null {
   const row = db.select().from(t.sessions).where(eq(t.sessions.id, sessionId)).get();
-  return row ? { ...toSession(row), givenTitle: givenTitleOf(db, sessionId) } : null;
+  if (!row) return null;
+  const by = row.archived ? archivedFrom(db, [boardArchive(row)]).get(0) : undefined;
+  return {
+    ...toSession(row),
+    givenTitle: givenTitleOf(db, sessionId),
+    ...(by ? { archivedFrom: by } : {}),
+  };
 }
 
 /** Makes sure a row exists for a session that is posting to the store. */
@@ -977,15 +991,18 @@ export function listSessions(db: Db, { ids }: { ids?: string[] } = {}): SessionC
     ),
   );
   const given = part('given titles', () => givenTitles(db, ids));
+  const archivers = part('who archived', () => archivedFrom(db, rows.map(boardArchive)));
   return part('cards', () =>
     rows
-      .map((row): SessionCard => {
+      .map((row, at): SessionCard => {
+        const archiver = archivers.get(at);
         const brief = briefs.get(row.id) ?? null;
         const items = stats.get(row.id);
         const newItems = items?.fresh ?? 0;
         return {
           ...toSession(row),
           givenTitle: given.get(row.id) ?? null,
+          ...(archiver ? { archivedFrom: archiver } : {}),
           counts: items?.counts ?? {},
           lastItemAt: items?.lastItemAt ?? 0,
           covers: covers.get(row.id) ?? [],

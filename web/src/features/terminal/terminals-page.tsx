@@ -635,7 +635,8 @@ export function TerminalsPage({
   };
 
   // Opening a sleeping session wakes it: at once for a click, Enter, a link or the page loaded on
-  // it; after the choice rests for j and k (none while rows are being chosen).
+  // it; after the choice rests for j and k (none while rows are being chosen); not when a link or
+  // a command from outside Vitrine opened the tab on it.
   const wakeOnOpen = useWakeOnOpen(
     id,
     kind.wakeOnOpen ? current : undefined,
@@ -1862,6 +1863,7 @@ export function TerminalsPage({
                       onCopyKey={copyKey}
                       asleep={current.state === 'running' ? null : sleepFacts(current, now, limits)}
                       bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
+                      leftAsleep={wakeOnOpen.leftAsleep}
                     />
                   </PartBoundary>
                 </div>
@@ -1887,6 +1889,7 @@ export function TerminalsPage({
                       onTerminal={kind.terminal ? showForScreen : undefined}
                       find={findAsk}
                       bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
+                      leftAsleep={wakeOnOpen.leftAsleep ? wakeOnOpen.wakeNow : null}
                     />
                   </Suspense>
                 </PartBoundary>

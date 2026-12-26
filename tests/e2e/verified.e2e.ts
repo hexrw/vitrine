@@ -6,8 +6,16 @@
 // order) because it changes what the board shows. Then what the records say of each other: the
 // check that met a criterion, a check watched failing first, findings and what was left out; and
 // one shot at two widths.
+import { execFile } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
-import type { RecordKind, SessionResponse, WorkRecord } from '../../src/shared/types.ts';
+import type {
+  ProjectsResponse,
+  RecordKind,
+  SessionResponse,
+  WorkRecord,
+} from '../../src/shared/types.ts';
 import { CART_ITEMS, CHECKS, SESSIONS } from './fixture.ts';
 import { resetState } from './reset.ts';
 
@@ -168,6 +176,53 @@ test('verified: the block, a line to copy, Not right with a note, the board and 
   else await expect(badge).toHaveCount(0);
 
   expect(errors, 'console errors').toEqual([]);
+});
+
+/** Runs the `vitrine` command as this session would, on the server's store. */
+async function asSession(page: Page, sessionId: string, args: string[]) {
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const root = dirname(dirname(shop));
+  return promisify(execFile)(
+    join(process.cwd(), 'scripts', 'pinned-bun'),
+    [join(process.cwd(), 'src', 'cli', 'main.ts'), ...args],
+    {
+      cwd: shop,
+      env: {
+        PATH: process.env.PATH ?? '',
+        ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+        HOME: root,
+        VITRINE_HOME: join(root, 'vitrine'),
+        CLAUDE_CONFIG_DIR: join(root, 'claude'),
+        CLAUDE_CODE_SESSION_ID: sessionId,
+        VITRINE_PROVIDER_SYNC: 'off',
+        VITRINE_CLASSIFIER_MODEL: 'off',
+      },
+    },
+  );
+}
+
+test('a check the session recorded as the owner’s is told as its record, until the owner says so', async ({
+  page,
+}) => {
+  const { id } = SESSIONS.invoices;
+  await asSession(page, id, ['human', 'They counted the rows of March', '--checked', '--asked']);
+  await page.goto(`/s/${id}#verified`);
+  const verified = block(page);
+  const word = verified.locator('[data-verdict]');
+  await expect(word).toContainText('The session recorded that you checked it');
+  await expect(word).toContainText('They counted the rows of March');
+  await expect(verified).not.toContainText('You checked it: looks right');
+  await expect(verified.getByRole('button', { name: /^Verified/ })).toContainText(
+    'Recorded as checked by you',
+  );
+  const { stdout } = await asSession(page, id, ['verified']);
+  expect(stdout).toContain('- Recorded: They counted the rows of March');
+
+  await verified.getByRole('button', { name: 'Looks right' }).click();
+  await expect(word).toContainText('You checked it: looks right');
+  await expect(verified).not.toContainText('Recorded as checked by you');
 });
 
 /** Adds a record to a session, as the page's own writes do; its id. */

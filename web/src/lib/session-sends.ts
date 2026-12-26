@@ -32,6 +32,12 @@ function sentTitle(r: SessionSendRecord): string {
       return SENT.stopped(who);
     case 'archive':
       return SENT.archived(who);
+    case 'rename':
+      return SENT.renamed(who);
+    case 'wake':
+      return SENT.woke(who);
+    case 'unarchive':
+      return SENT.broughtBack(who);
     default:
       return SENT.prompt(who);
   }

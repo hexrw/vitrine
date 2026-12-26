@@ -17,6 +17,15 @@ import { covers, type RouteRule, reachesOne } from './mac-only.ts';
 const refusal = (what: string, instead: string) =>
   `A Claude Code session asked for this. Only the owner ${what}: ${instead}.`;
 
+/**
+ * After any of these on an answer a page shows (owner-only.ts adds it to a request with a page's
+ * headers): the click was maybe the owner's own, on a page served by a dev server a session
+ * started, or in a browser one opened. A command is told the refusal alone.
+ */
+const CLICKED_YOURSELF =
+  'If you clicked this yourself: this page or its server was started by a session; open Vitrine from your own browser or terminal.';
+export const toPage = (why: string): string => `${why} ${CLICKED_YOURSELF}`;
+
 export const NO_SESSION_ASKS = refusal(
   'asks a session this way, stops it or reads what was asked',
   'ask them to, with Ask in its menu, or with vitrine session ask in their own terminal',

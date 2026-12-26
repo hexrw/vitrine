@@ -1,15 +1,18 @@
 // Who is asking the vault from a command (docs/vault.md, "For sessions"). An environment variable
 // naming the session can be copied, so the caller is found by its process: the process at the
-// other end of the loopback connection (lsof, by the connection's port), then its parents up to a
+// other end of the loopback connection (by the connection's port: Linux's own tables under /proc,
+// with no process started; lsof on a Mac, and where /proc does not answer), then its parents up to a
 // `claude` process whose live session file names the Claude session (the parent walk and the live
 // files that src/core/hosted.ts and sessions.ts already read). The nearest such process wins, so a
 // `claude -p` started inside a session counts as its own session. When the walk finds nothing (no
-// lsof, a process outside any session), the route falls back to the session id the command sent
+// way to look, a process outside any session), the route falls back to the session id the command sent
 // and records which of the two it was.
 //
 // The server's guards ask of the same connection which account's process is there and which
 // session's (src/server/account.ts and owner-only.ts): one trace answers both (peerTracer, below).
-import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { readdir, readFile, readlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { type LiveRecord, type ParentOf, parentPid } from '../hosted.ts';
 import { runCommand, systemCommand } from '../run.ts';
 import { isServersFolder, liveProcesses, pidAlive } from '../sessions.ts';
@@ -39,7 +42,7 @@ export interface ProcessSession {
  */
 export type FindSession = (peer: PeerAddress) => Promise<ProcessSession | 'gone' | null>;
 
-/** The longest a trace takes, lsof's run and the walk up the parents together. */
+/** The longest a trace takes, the look for the process and the walk up its parents together. */
 export const TRACE_MS = 1500;
 /** After a trace that took longer, how long none is started for a common read (ofRead): a broken lsof is not waited for at each. */
 export const TRACE_REST_MS = 30_000;
@@ -97,14 +100,32 @@ async function lsofPort(port: number, signal?: AbortSignal): Promise<string | nu
   return ran.failed || ran.timedOut || ran.aborted || ran.signal !== null ? null : ran.out;
 }
 
-/** The local process that opened a loopback connection, `gone`, or null when lsof cannot tell. */
+/** The local process that opened a loopback connection, `gone`, or null when it cannot be told. */
 export async function peerPid(peer: PeerAddress): Promise<number | 'gone' | null> {
+  const text = process.platform === 'linux' ? await procTables() : '';
+  if (text.trim()) return pidFromProc(text, peer);
   const listed = await lsofPort(peer.port);
   return listed === null ? null : pidFromLsof(listed, peer);
 }
 
-/** Whether lsof is on this machine: without it no request is traced to its process. */
+/** Whether lsof is on this machine: a Mac without it traces no request to its process. */
 export const lsofInstalled = (): boolean => Bun.which(systemCommand('lsof')) !== null;
+
+/** What a request's process is found with. */
+export type TraceWay = 'proc' | 'lsof';
+
+/** The way this machine has: Linux's tables under `proc` while they answer, else lsof, else none. */
+export function traceWay(
+  proc: string | null = process.platform === 'linux' ? '/proc' : null,
+  installed: () => boolean = lsofInstalled,
+): TraceWay | null {
+  try {
+    if (proc !== null && readFileSync(join(proc, 'net/tcp'), 'utf8').trim()) return 'proc';
+  } catch {
+    // Not mounted, or not for this account.
+  }
+  return installed() ? 'lsof' : null;
+}
 
 /**
  * Whose process is at the far end of a loopback connection: this account's, another's, not known,
@@ -150,6 +171,44 @@ export function accountFromLsof(
 /** An open connection's state in /proc/net/tcp; the user of a closing one is not kept. */
 const ESTABLISHED = '01';
 
+/** A socket's row in Linux's /proc/net/tcp or tcp6. */
+interface ProcRow {
+  state: string;
+  user: number;
+  inode: number;
+}
+
+/**
+ * Whether a row's address (`0100007F:C3E6`; each 32 bits in the machine's byte order, little-endian
+ * wherever Bun runs) is this loopback address. True for one that is not given or not known here.
+ */
+function isAt(local: string | undefined, address: string | undefined): boolean {
+  const v4 = /(?:^|:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(address ?? '');
+  const bytes = v4 ? v4.slice(1).map(Number) : address === '::1' ? [0, 0, 0, 1] : null;
+  if (bytes === null) return true;
+  const hex = bytes.reverse().map((byte) => byte.toString(16).padStart(2, '0'));
+  // An IPv4 address stands at the end of a tcp6 row's too (::ffff:127.0.0.1).
+  return (local?.split(':')[0] ?? '').toLowerCase().endsWith(hex.join(''));
+}
+
+/**
+ * The client's end of a connection in those tables. Its address counts too: all of 127.0.0.0/8 is
+ * this machine on Linux, so a caller at 127.0.0.2 can hold the port the owner has at 127.0.0.1.
+ */
+function procRow(
+  text: string,
+  { address, port, serverPort }: Omit<PeerAddress, 'address'> & { address?: string },
+): ProcRow | null {
+  const portOf = (at: string | undefined) => Number.parseInt(at?.split(':')[1] ?? '', 16);
+  for (const line of text.split('\n')) {
+    const [, local, remote, state = '', , , , user, , inode] = line.trim().split(/\s+/);
+    if (portOf(local) !== port || !isAt(local, address)) continue;
+    if (serverPort !== undefined && portOf(remote) !== serverPort) continue;
+    return { state, user: Number(user), inode: Number(inode) };
+  }
+  return null;
+}
+
 /**
  * The account from Linux's /proc/net/tcp and tcp6, which name the user of every socket of the
  * machine. lsof would not do there: it cannot read a process that changed its user as it started,
@@ -162,23 +221,84 @@ export function accountFromProc(
   peerPort: number,
   serverPort: number,
   uid: number,
+  address?: string,
 ): PeerAccount {
-  const portOf = (address: string | undefined) => Number.parseInt(address?.split(':')[1] ?? '', 16);
-  for (const line of text.split('\n')) {
-    const [, local, remote, state, , , , user] = line.trim().split(/\s+/);
-    if (portOf(local) !== peerPort || portOf(remote) !== serverPort) continue;
-    const owner = Number(user);
-    if (owner === uid) return 'this';
-    if (state !== ESTABLISHED) return 'gone';
-    return Number.isInteger(owner) && owner !== 0 ? 'other' : 'unknown';
-  }
-  return 'gone';
+  const row = procRow(text, { address, port: peerPort, serverPort });
+  if (row === null) return 'gone';
+  if (row.user === uid) return 'this';
+  if (row.state !== ESTABLISHED) return 'gone';
+  return Number.isInteger(row.user) && row.user !== 0 ? 'other' : 'unknown';
 }
 
 /** Linux's tables of every TCP socket of the machine; empty when they cannot be read. */
-async function procTables(): Promise<string> {
-  const read = (path: string) => readFile(path, 'utf8').catch(() => '');
-  return (await Promise.all([read('/proc/net/tcp'), read('/proc/net/tcp6')])).join('\n');
+async function procTables(proc = '/proc'): Promise<string> {
+  const read = (name: string) => readFile(join(proc, 'net', name), 'utf8').catch(() => '');
+  return (await Promise.all([read('tcp'), read('tcp6')])).join('\n');
+}
+
+/**
+ * The inode of the client's socket, by which its process is found (socketHolder). `gone` when the
+ * connection is over: no open one is listed, or one no process holds any more.
+ */
+export function socketFromProc(text: string, peer: PeerAddress): number | 'gone' | null {
+  const row = procRow(text, peer);
+  if (row?.state === ESTABLISHED && row.inode > 0) return row.inode;
+  return peer.serverPort === undefined ? null : 'gone';
+}
+
+/** How many processes' open files are read at once. */
+const HOLDERS_AT_ONCE = 16;
+
+/**
+ * The process that holds a socket, by the links under /proc/<pid>/fd: the lowest number of those
+ * that do, as lsof would name it, and never the server itself. Null when none does whose files may
+ * be read: without root only this account's, and not one that changed its user as it started.
+ */
+export async function socketHolder(
+  inode: number,
+  signal?: AbortSignal,
+  proc = '/proc',
+  self: number = process.pid,
+): Promise<number | null> {
+  const link = `socket:[${inode}]`;
+  const pids = (await readdir(proc))
+    .filter((name) => /^\d+$/.test(name))
+    .map(Number)
+    .filter((pid) => pid > 1 && pid !== self)
+    .sort((a, b) => a - b);
+  const holds = async (pid: number) => {
+    const folder = join(proc, String(pid), 'fd');
+    const files = await readdir(folder).catch((): string[] => []);
+    const links = await Promise.all(
+      files.map((file) => readlink(join(folder, file)).catch(() => '')),
+    );
+    return links.includes(link);
+  };
+  for (let at = 0; at < pids.length && !signal?.aborted; at += HOLDERS_AT_ONCE) {
+    const some = pids.slice(at, at + HOLDERS_AT_ONCE);
+    const found = (await Promise.all(some.map(holds))).indexOf(true);
+    if (found !== -1) return some[found] ?? null;
+  }
+  return null;
+}
+
+/**
+ * The process whose socket the client's end is, from Linux's tables, as pidFromLsof tells it from
+ * lsof's list. Where no process is found the tables are read once more: a caller that ended in
+ * between is `gone`, one still there is another account's and cannot be told (null).
+ */
+export async function pidFromProc(
+  text: string,
+  peer: PeerAddress,
+  signal?: AbortSignal,
+  holder: (inode: number, signal?: AbortSignal) => Promise<number | null> = socketHolder,
+  tables: () => Promise<string> = procTables,
+): Promise<number | 'gone' | null> {
+  const socket = socketFromProc(text, peer);
+  if (typeof socket !== 'number') return socket;
+  const pid = await holder(socket, signal);
+  if (pid !== null || signal?.aborted) return pid;
+  return socketFromProc(await tables(), peer) === socket ? null : 'gone';
 }
 
 /** How long a process has run (ms), from ps's `[[days-]hours:]minutes:seconds`; null when unknown. */
@@ -288,8 +408,9 @@ export async function walkUp(
 }
 
 /**
- * One look at a connection, for every guard that asks about it. lsof runs when the first of them
- * needs it and once in all; the walk up the parents only when a session is asked for.
+ * One look at a connection, for every guard that asks about it. lsof runs, or Linux's tables are
+ * read, when the first of them needs it and once in all; the process is looked for in /proc, and
+ * the walk up the parents made, only when a session is asked for.
  */
 export interface PeerTrace {
   account(): Promise<PeerAccount>;
@@ -298,8 +419,9 @@ export interface PeerTrace {
   /** Whether what it said so far was cut short by the limit or the rest: no answer to keep. */
   cutShort(): boolean;
   /**
-   * Whether lsof or the walk failed though the tools are here: no answer either, and one a session
-   * can bring about. A machine without lsof is no such case: there nothing is ever told.
+   * Whether the look or the walk failed though the tools are here: no answer either, and one a
+   * session can bring about. A machine with neither /proc nor lsof is no such case: there nothing
+   * is ever told.
    */
   failed(): boolean;
 }
@@ -333,8 +455,10 @@ export interface TraceParts {
   list?: (port: number, signal: AbortSignal) => Promise<string | null>;
   /** The session above a process; `signal` stops it at the limit. */
   above?: (pid: number, signal: AbortSignal) => Promise<ProcessSession | 'gone' | null>;
-  /** The machine's own table of sockets and their users, which lsof stands in for where null. */
+  /** The machine's own table of sockets and their users, which lsof stands in for where null or empty. */
   tables?: (() => Promise<string>) | null;
+  /** The process that holds a socket of that table; `signal` stops it at the limit. */
+  holder?: (inode: number, signal?: AbortSignal) => Promise<number | null>;
   /** Whether the machine has lsof. */
   installed?: () => boolean;
   now?: () => number;
@@ -360,22 +484,23 @@ interface Timed<T> {
   failed: boolean;
 }
 
-/** What lsof said of a port, and what is left of the trace's time for the walk. */
-interface Listed extends Timed<string> {
+/** What a look found, and what is left of the trace's time for the walk. */
+interface Looked<T> extends Timed<T> {
   leftMs: number;
 }
 
-const AT_REST: Listed = { found: null, over: true, failed: false, leftMs: 0 };
+const AT_REST: Looked<never> = { found: null, over: true, failed: false, leftMs: 0 };
 
 /**
  * Traces connections, each within one limit. What is not found by then cannot be told, and for
  * TRACE_REST_MS after a trace that ran over neither can who asks for a common read (ofRead),
- * without lsof started.
+ * without a look started.
  */
 export function peerTracer({
   list = lsofPort,
   above = walkUp,
-  tables = process.platform === 'linux' ? procTables : null,
+  tables = process.platform === 'linux' ? () => procTables() : null,
+  holder = socketHolder,
   installed = lsofInstalled,
   now = Date.now,
   limitMs = TRACE_MS,
@@ -394,7 +519,7 @@ export function peerTracer({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<Timed<T>>((resolve) => {
       timer = setTimeout(() => {
-        // Held up here, lsof may have answered in time: this one is not told, the next one may be.
+        // Held up here, the answer may have come in time: this one is not told, the next one may be.
         if (performance.now() - due < HELD_MS) overAt = now();
         resolve({ found: null, over: true, failed: false });
         stop.abort();
@@ -414,10 +539,11 @@ export function peerTracer({
     }
   };
 
-  const listed = async (port: number): Promise<Listed> => {
+  /** The first step of a trace, which has all of its time. */
+  const first = async <T>(work: (signal: AbortSignal) => Promise<T>): Promise<Looked<T>> => {
     const from = performance.now();
-    const listing = await within(limitMs, (signal) => list(port, signal));
-    return { ...listing, leftMs: Math.max(0, limitMs - (performance.now() - from)) };
+    const looked = await within(limitMs, work);
+    return { ...looked, leftMs: Math.max(0, limitMs - (performance.now() - from)) };
   };
 
   const resting = () => overAt !== null && now() - overAt < TRACE_REST_MS;
@@ -425,23 +551,46 @@ export function peerTracer({
   const start = (peer: PeerAddress): PeerTrace => {
     const { port, serverPort } = peer;
     const mayRest = reads.has(peer);
-    let listing: Promise<Listed> | undefined;
+    let listing: Promise<Looked<string | null>> | undefined;
+    let read: Promise<string> | undefined;
     let session: Promise<ProcessSession | 'gone' | null> | undefined;
     let cut = false;
     let broke = false;
-    const ask = async (): Promise<Listed> => {
+    /** The machine's own table; empty where there is none or it does not answer. */
+    const table = async (): Promise<string> => {
+      read ??= tables ? tables() : Promise.resolve('');
+      const text = await read;
+      return text.trim() ? text : '';
+    };
+    const ask = async (): Promise<Looked<string | null>> => {
       // Never another request's run, though it is of the same port: a connection carries one
       // request at a time, so that one's is over and the port may be another caller's by now.
-      listing ??= mayRest && resting() ? Promise.resolve(AT_REST) : listed(port);
+      listing ??=
+        mayRest && resting() ? Promise.resolve(AT_REST) : first((signal) => list(port, signal));
       const answer = await listing;
       cut ||= answer.over;
       broke ||= !answer.over && answer.found === null && installed();
       return answer;
     };
+    /** The process at the far end, by the machine's own table where it has one, else by lsof. */
+    const locate = async (): Promise<Omit<Looked<number | 'gone' | null>, 'over' | 'failed'>> => {
+      const text = await table();
+      if (text) {
+        const looked =
+          mayRest && resting()
+            ? AT_REST
+            : await first((signal) =>
+                pidFromProc(text, peer, signal, holder, async () => (await tables?.()) ?? ''),
+              );
+        cut ||= looked.over;
+        broke ||= looked.failed;
+        return looked;
+      }
+      const { found, leftMs } = await ask();
+      return { found: found === null ? null : pidFromLsof(found, peer), leftMs };
+    };
     const find = async (): Promise<ProcessSession | 'gone' | null> => {
-      const { found: text, leftMs } = await ask();
-      if (text === null) return null;
-      const pid = pidFromLsof(text, peer);
+      const { found: pid, leftMs } = await locate();
       if (typeof pid !== 'number') return pid;
       const walk = await walks(pid, () => within(leftMs, (signal) => above(pid, signal)));
       cut ||= walk.over;
@@ -453,8 +602,8 @@ export function peerTracer({
         const uid = process.geteuid?.();
         if (uid === undefined || serverPort === undefined) return 'unknown';
         if (tables) {
-          const text = await tables();
-          return text.trim() ? accountFromProc(text, port, serverPort, uid) : 'unknown';
+          const text = await table();
+          return text ? accountFromProc(text, port, serverPort, uid, peer.address) : 'unknown';
         }
         const { found: text } = await ask();
         return text === null ? 'unknown' : accountFromLsof(text, port, serverPort, uid);

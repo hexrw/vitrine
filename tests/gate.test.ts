@@ -15,6 +15,7 @@ import { terminalToken } from '../src/daemon/paths.ts';
 import { HOOK_HEADER, hookSecret } from '../src/hooks/chat-hooks.ts';
 import {
   answerWhileOn,
+  callersLine,
   clip,
   DEVICE_COOKIE,
   decide,
@@ -50,6 +51,7 @@ import {
   SESSION_TABLE,
   sessionAnswer,
   sessionRefusal,
+  toPage,
 } from '../src/server/owner-table.ts';
 import { type Running, serve } from '../src/server/serve.ts';
 import { SETTINGS } from '../src/shared/settings-registry.ts';
@@ -378,6 +380,15 @@ describe('refusals in the log', () => {
     expect(traceSummary({ now, traceOverAt: 1_000_000 }, 'linux')).toBe(
       'did not say who asked within 1.5 s 5 min ago: that request passed for yours, whoever made it',
     );
+  });
+
+  test('the doctor names the way a caller is told by', () => {
+    expect(callersLine('proc', null)).toBe('told from /proc');
+    expect(callersLine('lsof', null)).toBe('told with lsof');
+    expect(callersLine('lsof', 'did not say who asked')).toBe(
+      'told with lsof, which did not say who asked',
+    );
+    expect(callersLine(null, null)).toStartWith('NOT told (lsof is not installed)');
   });
 });
 
@@ -1315,7 +1326,7 @@ describe('the server asked by a Claude Code session', () => {
       const text = await res.text();
       const right =
         row?.who === 'owner'
-          ? res.status === 403 && text === JSON.stringify({ error: row.why })
+          ? res.status === 403 && text === JSON.stringify({ error: toPage(row.why) })
           : !text.includes('A Claude Code session asked for this. Only the owner');
       if (!right) wrong.push(`${method} ${path} ${res.status} ${text.slice(0, 80)}`);
     }
@@ -1332,17 +1343,17 @@ describe('the server asked by a Claude Code session', () => {
       expect([path, res.status, await res.json()]).toEqual([
         path,
         403,
-        { error: sessionRefusal('GET', path) },
+        { error: toPage(sessionRefusal('GET', path) ?? '') },
       ]);
     }
     // It reads the board, and not the owner's conversations.
     expect((await fetch(`${base}/api/sessions`)).status).toBe(200);
     const chat = await fetch(`${base}/api/master`, { headers });
-    expect(await chat.json()).toEqual({ error: NO_SESSION_READS });
+    expect(await chat.json()).toEqual({ error: toPage(NO_SESSION_READS) });
     // A terminal is no route of an app: its upgrade asks for itself, before it looks for the session.
     const terminal = await fetch(`${base}/api/hosted-sessions/x/terminal?wake=1`, { headers });
     expect(terminal.status).toBe(403);
-    expect(await terminal.json()).toEqual({ error: NO_SESSION_TERMINALS });
+    expect(await terminal.json()).toEqual({ error: toPage(NO_SESSION_TERMINALS) });
   }, 30_000);
 });
 

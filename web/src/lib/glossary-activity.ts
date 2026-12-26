@@ -316,6 +316,9 @@ export const SENT = {
   answer: (who: string) => `${who} sent an answer to its question`,
   stopped: (who: string) => `${who} stopped it`,
   archived: (who: string) => `${who} archived it`,
+  renamed: (who: string) => `${who} renamed it`,
+  woke: (who: string) => `${who} woke it`,
+  broughtBack: (who: string) => `${who} brought it back`,
   /** The names of the keys; a typed character is counted, never named. */
   keys: (who: string, keys: string) => `${who} pressed ${keys}`,
   byCommand: 'by a command',

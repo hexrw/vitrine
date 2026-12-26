@@ -36,6 +36,6 @@ Open items expire after **Expire open items after** (`todoExpiryDays`, 30 days) 
 
 ## Check finished work
 
-A session's page opens with its **Verified** block: what was checked and how. Press **Looks right**, or **Not right** with a note; the session hears it at its next prompt.
+A session's page opens with its **Verified** block: what was checked and how. Press **Looks right**, or **Not right** with a note; the session hears it at its next prompt. When you told a session in the chat that you checked its work, the block says "The session recorded that you checked it" with its words, and the card "Recorded as checked by you": press **Looks right** to make it your own word.
 
 Related: [The Inbox](the-inbox.md) for what happened and needs nothing from you.

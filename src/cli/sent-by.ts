@@ -1,7 +1,7 @@
-// What a command types into a hosted session, sent with who sends it, and a stop or an archive with
-// who did it (docs/sessions.md, "Sent by command"; src/core/session-sends.ts). Nothing is refused
-// here: the send is recorded before it is typed, forgotten when the daemon refuses it, and told to
-// the owner when another session did it.
+// What a command types into a hosted session, sent with who sends it, and a stop, an archive, a
+// rename, a wake or a bring back with who did it (docs/sessions.md, "Sent by command";
+// src/core/session-sends.ts). Nothing is refused here: the send is recorded before it is typed,
+// forgotten when the daemon refuses it, and told to the owner when another session did it.
 import type { Db } from '../core/db.ts';
 import { getHosted, type HostedRow } from '../core/hosted.ts';
 import {
@@ -45,20 +45,36 @@ export async function sendAs<T>(
     else forgetSend(db, id);
     throw error;
   }
-  tellOwner(db, target, sender, sending);
+  // As it is now: a rename gave it another title.
+  tellOwner(db, getHosted(db, target.id) ?? target, sender, sending);
   return result;
 }
 
 /**
- * Runs `act`, which archives `targets`, under the caller's name. They are archived in the store
- * before anything of theirs is stopped, so a daemon that then refuses leaves it done, and told.
+ * Runs `act`, which renames or wakes `target`, under the caller's name, as sendAs does. What a
+ * session does to itself this way is its own and not kept.
+ */
+export async function doneAs<T>(
+  db: Db,
+  target: HostedRow,
+  sending: Sending & { via: 'rename' | 'wake' },
+  act: () => Promise<T>,
+): Promise<T> {
+  return senderOf(db, target).by === 'self' ? act() : sendAs(db, target, sending, act);
+}
+
+/**
+ * Runs `act`, which archives `targets` or brings them back, under the caller's name. It is done in
+ * the store before anything of theirs is stopped, so a daemon that then refuses leaves it done, and
+ * told.
  */
 export async function archiveAs(
   db: Db,
   targets: readonly HostedRow[],
   act: () => Promise<unknown>,
+  via: 'archive' | 'unarchive' = 'archive',
 ): Promise<void> {
-  const sending: Sending = { via: 'archive' };
+  const sending: Sending = { via };
   const by = targets.map((target) => ({ target, sender: callerFor(db, target) }));
   for (const { target, sender } of by) recordSend(db, target, sender, sending);
   try {

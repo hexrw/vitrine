@@ -25,6 +25,7 @@ import {
 import { chunk, NotFoundPage, RootError, RouteError } from '@/features/errors/error-host';
 import { onPhone } from '@/features/mode/mode-store';
 import { isPairedDevice } from '@/features/remote/caller';
+import { movedInside, noteArrival } from '@/features/terminal/arrival';
 import { readStored } from '@/hooks/use-stored';
 import { parseStartPage, START_KEY, startRedirect } from '@/lib/appearance';
 import { sessionsOfTicket } from '@/lib/board';
@@ -556,6 +557,7 @@ function pressesEndTheFade(running: () => ViewTransition | null): void {
 
 export function createAppRouter(queryClient: QueryClient) {
   handleSkippedTransitions();
+  noteArrival();
   const router = createRouter({
     routeTree,
     context: { queryClient },
@@ -574,6 +576,7 @@ export function createAppRouter(queryClient: QueryClient) {
   // None within one page (lib/cross-fade.ts): another session on the Sessions page showed the one
   // left behind, its draft in the box, for the length of the fade.
   router.subscribe('onBeforeNavigate', ({ fromLocation, toLocation }) => {
+    if (fromLocation && fromLocation.pathname !== toLocation.pathname) movedInside();
     if (!crossFades(fromLocation?.pathname ?? null, toLocation.pathname)) {
       router.shouldViewTransition = false;
     }

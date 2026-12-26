@@ -107,6 +107,13 @@ describe('wake on open', () => {
     expect(wakeDelay(hosted({ wakeAhead: null }), 'click', true)).toBe(0);
   });
 
+  test('never for a tab opened on it from outside Vitrine: that is no word of the owner’s', () => {
+    expect(wakeDelay(hosted(), 'outside', true)).toBeNull();
+    expect(
+      wakeDelay(hosted({ state: 'exited', exitReason: 'stopped' }), 'outside', true),
+    ).toBeNull();
+  });
+
   test('never for an archived one, however it is opened: showing it is not asking for it', () => {
     for (const how of ['click', 'enter', 'link', 'load', 'step'] as const) {
       expect(wakeDelay(hosted({ archivedAt: 5 }), how, true)).toBeNull();

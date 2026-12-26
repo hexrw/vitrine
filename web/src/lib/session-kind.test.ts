@@ -110,6 +110,17 @@ describe('asleep, with opening waking nothing', () => {
     expect(asleepLine(asleep({ backing: 'terminal' }), true)).toBeNull();
     expect(asleepLine(null, true)).toBeNull();
   });
+
+  test('one that opening wakes, left asleep since the tab was opened from outside: why', () => {
+    const terminal = asleep({ backing: 'terminal' });
+    const why = 'Opened from outside Vitrine, so it was left asleep.';
+    expect(asleepLine(terminal, true, true)).toBe(why);
+    expect(asleepLine({ ...terminal, state: 'exited' }, true, true)).toBe(why);
+    expect(asleepLine({ ...terminal, state: 'running' }, true, true)).toBeNull();
+    expect(asleepLine({ ...terminal, archivedAt: 1 }, true, true)).toBeNull();
+    // Through the Agent SDK opening wakes nothing anyway: its own line.
+    expect(asleepLine(asleep(), true, true)).toBe('Asleep. Sending a message wakes it.');
+  });
 });
 
 describe('where the kind shows', () => {

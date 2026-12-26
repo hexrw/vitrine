@@ -23,7 +23,7 @@ import {
   traceUntold,
 } from '../core/vault/caller.ts';
 import { peerAddress, type TakenBy, verdictOf } from './gate.ts';
-import { sessionRefusal, TERMINAL_PATH } from './owner-table.ts';
+import { sessionRefusal, TERMINAL_PATH, toPage } from './owner-table.ts';
 import {
   CALLER_GONE,
   CALLER_GONE_STATUS,
@@ -121,7 +121,8 @@ export function ownerGuard(
     }
     if (by === 'untold') return { error: NOT_TOLD, status: NOT_TOLD_STATUS };
     if (by === 'gone') return { error: CALLER_GONE, status: CALLER_GONE_STATUS };
-    return by === 'session' ? { error: why, status: 403 } : null;
+    if (by !== 'session') return null;
+    return { error: fromPage(req) ? toPage(why) : why, status: 403 };
   };
 }
 

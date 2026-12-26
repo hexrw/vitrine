@@ -50,6 +50,59 @@ function tracing(parts: TraceParts = {}) {
 
 const never = () => new Promise<never>(() => {});
 
+describe('on Linux, from its own tables', () => {
+  const HEAD =
+    '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid\n';
+  // 50150 is C3E6 and 4747 is 128B.
+  const TABLE = `${HEAD}   1: 0100007F:C3E6 0100007F:128B 01 00000000:00000000 00:00000000 00000000  ${ME}        0 41234 1 0\n`;
+
+  test('both answers from one reading, without lsof', async () => {
+    let reads = 0;
+    const asked: number[] = [];
+    const { tracer, ran } = tracing({
+      tables: async () => {
+        reads++;
+        return TABLE;
+      },
+      holder: async (inode) => {
+        asked.push(inode);
+        return 300;
+      },
+    });
+    const one = peer();
+    expect(await tracer.of(one).account()).toBe('this');
+    expect(asked).toEqual([]);
+    expect(await tracer.of(one).session()).toEqual(SESSION);
+    expect([reads, asked, ran]).toEqual([1, [41234], { list: 0, above: 1 }]);
+  });
+
+  test('a look that fails is said so, one that runs over is cut short, a closed one is gone', async () => {
+    const failing = tracing({
+      tables: async () => TABLE,
+      holder: async () => {
+        throw new Error('no /proc');
+      },
+    });
+    const one = peer();
+    expect(await failing.tracer.of(one).session()).toBeNull();
+    expect(failing.tracer.of(one).failed()).toBe(true);
+    const slow = tracing({ tables: async () => TABLE, holder: never, limitMs: 20 });
+    const two = peer();
+    expect(await slow.tracer.of(two).session()).toBeNull();
+    expect(slow.tracer.of(two).cutShort()).toBe(true);
+    expect(slow.tracer.overAt()).not.toBeNull();
+    const over = tracing({ tables: async () => HEAD });
+    expect(await over.tracer.of(peer()).session()).toBe('gone');
+    expect(over.ran.above).toBe(0);
+  });
+
+  test('without the tables lsof stands in', async () => {
+    const { tracer, ran } = tracing({ tables: async () => '\n' });
+    expect(await tracer.of(peer()).session()).toEqual(SESSION);
+    expect(ran).toEqual({ list: 1, above: 1 });
+  });
+});
+
 describe('one trace answers both guards', () => {
   test('the account and the session of one request, from one run and one walk', async () => {
     const { tracer, ran } = tracing();

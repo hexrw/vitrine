@@ -114,6 +114,8 @@ export interface Session {
   /** When it was archived and why; null when it is not, or was archived before these were kept. */
   archivedAt?: number | null;
   archivedWhy?: ArchivedWhy | null;
+  /** The session whose command archived it (`owner` in archivedWhy); absent when none did. */
+  archivedFrom?: SessionSender | null;
   // The fields below are always sent by the server; they are optional only so
   // fixtures written before them still compile.
   /** The project the session ran in (see ProjectRef); `project` is its name. */
@@ -275,6 +277,8 @@ export interface SessionCard extends Session {
  */
 export interface CheckBrief {
   state: 'verified' | 'read' | 'checked' | 'wrong';
+  /** `checked` on the session's word: it recorded that the owner checked it, who did not say so here. */
+  recorded?: boolean;
   /** Reported done (a summary, a goal met or a line for the owner to check) and not looked at yet. */
   waiting: boolean;
   /** Checks by how they were confirmed. */
@@ -1952,6 +1956,11 @@ export interface AppSettings {
   weekStart?: WeekStart;
   /** The task-type classifier runs on sessions' first prompts (src/core/classify.ts). Default true. */
   classifier?: boolean;
+  /**
+   * The form of Vitrine's block in Claude Code's global instructions (src/hooks/instructions.ts).
+   * Default 'full'.
+   */
+  instructions?: 'full' | 'short' | 'off';
   /** Sessions get the ask_owner tool (a user-scope MCP entry; docs/questions.md). Default true. */
   questionTool?: boolean;
   /** The PreToolUse hook refuses AskUserQuestion, pointing at ask_owner. Default false. */
@@ -4034,7 +4043,7 @@ export interface DataQueryResponse {
 //                         the server started, by the Host or Origin they gave; `vitrine doctor`
 //                         says it in one line. Its `load`: the slow requests, loop lags and slow
 //                         periodic tasks of the last hour (src/server/load-log.ts), another line.
-//                         Its `traceOverAt`: when a trace last ran over, the line about lsof
+//                         Its `traceOverAt`: when a trace last ran over, on its line "callers"
 
 /**
  * The gate's checks that refuse, by the reason code its log and count name (src/server/gate.ts,
@@ -4626,6 +4635,8 @@ export interface HostedSession {
   /** When it was archived, and why; null while it is not archived. */
   archivedAt?: number | null;
   archivedWhy?: ArchivedWhy | null;
+  /** The session whose command archived it (`owner` in archivedWhy); absent when none did. */
+  archivedFrom?: SessionSender | null;
   /** When the daemon resumed it by itself after a forced restart (rule C); null otherwise. */
   restartResumedAt?: number | null;
   /** That restart cut it off in the middle of a turn: "Interrupted while working". */
@@ -5047,7 +5058,8 @@ export interface SessionGroupRemoved {
 export type HostedSleptWhy = 'idle' | 'archived' | 'wake-up' | 'asked';
 
 /**
- * Why a session was archived: owner, the owner's Done (or the board's Archive); untouched, nobody
+ * Why a session was archived: owner, the owner's Done (or the board's Archive), or another
+ * session's `vitrine session archive`, which archivedFrom then names; untouched, nobody
  * touched it for sessionArchiveAfterDays; gone, it ran in a temporary folder that no longer exists;
  * self, it archived itself (vitrine session archive).
  */
@@ -7953,13 +7965,23 @@ export interface SessionSender {
 
 /**
  * The command: session prompt, session keys, session new (start: without a first prompt), answer
- * --now; session stop and session archive, which type nothing.
+ * --now; session stop, archive, rename, wake and unarchive, which type nothing.
  */
-export type SessionSendVia = 'prompt' | 'keys' | 'new' | 'start' | 'answer' | 'stop' | 'archive';
+export type SessionSendVia =
+  | 'prompt'
+  | 'keys'
+  | 'new'
+  | 'start'
+  | 'answer'
+  | 'stop'
+  | 'archive'
+  | 'rename'
+  | 'wake'
+  | 'unarchive';
 
 /**
- * A prompt or keys a session sent to a hosted session by command, or that it stopped or archived
- * it, in that one's Activity.
+ * A prompt or keys a session sent to a hosted session by command, or that it stopped, archived,
+ * renamed, woke or brought it back, in that one's Activity.
  */
 export interface SessionSendRecord {
   id: string;

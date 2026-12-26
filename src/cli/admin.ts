@@ -52,15 +52,22 @@ import { reindex, sessionItems } from '../core/store.ts';
 import { copyBeforeUpdate, copyLine } from '../core/store-copy.ts';
 import { storeDoctor } from '../core/store-doctor.ts';
 import { hostLine, ProviderSync } from '../core/sync.ts';
-import { lsofInstalled } from '../core/vault/caller.ts';
+import { traceWay } from '../core/vault/caller.ts';
 import { hello } from '../daemon/client.ts';
 import { socketPath } from '../daemon/paths.ts';
 import { PROTOCOL } from '../daemon/protocol.ts';
 import { hookBase } from '../hooks/chat-hooks.ts';
+import { blockForm } from '../hooks/follow-settings.ts';
 import { installCheck } from '../hooks/install-check.ts';
+import {
+  type BlockForm,
+  type BlockSources,
+  blockLine,
+  blockSources,
+} from '../hooks/instructions.ts';
 import { questionToolLine, readMcpEntry } from '../hooks/question-tool.ts';
 import { installedHooks, preToolSees } from '../hooks/settings.ts';
-import { refusalSummary, traceSummary } from '../server/gate.ts';
+import { callersLine, refusalSummary, traceSummary } from '../server/gate.ts';
 import { planLimitsLines } from '../server/limits.ts';
 import { busiestLines, loadSummary, partsLines } from '../server/load-log.ts';
 import type { GateResponse, KeepAwakeResponse } from '../shared/types.ts';
@@ -325,11 +332,21 @@ function hostNameLines(): string[] {
   return lines;
 }
 
-/** What Vitrine cannot tell without lsof (src/core/vault/caller.ts); Linux names an account itself. */
-const noLsofLine = (): string =>
-  process.platform === 'linux'
-    ? "NOT installed: a Claude Code session's request passes for yours (install the lsof package)"
-    : "NOT found: another account's request, or a Claude Code session's, passes for yours";
+/** Which form of Vitrine's block is in Claude Code's global instructions, against the setting's. */
+function instructionsLine(wanted: BlockForm): string {
+  const memory = join(claudeDir(), 'CLAUDE.md');
+  let sources: BlockSources | null = null;
+  try {
+    sources = blockSources(rootDir());
+  } catch {
+    // The checkout is gone or moved: whether there is a block can still be said.
+  }
+  try {
+    return blockLine(memory, isFile(memory) ? readFileSync(memory, 'utf8') : '', sources, wanted);
+  } catch (error) {
+    return `cannot read ${memory}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
 
 /**
  * What the server's gate refused since it started, and for which names (src/server/gate.ts); and
@@ -519,8 +536,7 @@ async function doctor(input: Input): Promise<void> {
   hostNameLines().forEach((text, i) => {
     line(i === 0 ? 'host names' : '', text);
   });
-  if (!lsofInstalled()) line('lsof', noLsofLine());
-  else if (slowTrace) line('lsof', slowTrace);
+  line('callers', callersLine(traceWay(), slowTrace));
   line(
     'web ui',
     existsSync(join(webDir(), 'index.html'))
@@ -595,6 +611,7 @@ async function doctor(input: Input): Promise<void> {
       asking.composio === true,
     ),
   );
+  line('instructions', instructionsLine(blockForm(asking)));
   line(
     'question tool',
     questionToolLine(

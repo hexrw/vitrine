@@ -70,7 +70,7 @@ import {
   windowStart,
 } from '@/lib/conversation';
 import { BOX, CARD, CARD_SHEET, CHAT } from '@/lib/glossary-chat';
-import { LIFECYCLE, REWIND, RUNS_IN } from '@/lib/glossary-terminal';
+import { LIFECYCLE, REWIND, RUNS_IN, TERMINAL } from '@/lib/glossary-terminal';
 import { hooksNote, lastTextAt, ownSince, SILENT_AFTER_MS } from '@/lib/hooks-note';
 import { archivedChat, DEFAULT_LIMITS } from '@/lib/lifecycle';
 import { phoneStateLine } from '@/lib/phone-box';
@@ -124,6 +124,11 @@ export interface ChatViewProps {
    * page calls; null when it is not archived or the page offers none.
    */
   bringBack?: (() => void) | null;
+  /**
+   * A tab opened on it from outside Vitrine, which wakes nothing: said above the box, with Wake,
+   * which calls this. Null for any other.
+   */
+  leftAsleep?: (() => void) | null;
   /** The Claude session and where it runs, on its own page: what is said when it is not hosted. */
   session?: Session | null;
   liveWhere?: LiveWhere | null;
@@ -167,6 +172,7 @@ export default function ChatView({
   onTerminal,
   find = 0,
   bringBack = null,
+  leftAsleep = null,
   session = null,
   liveWhere = null,
   className,
@@ -447,7 +453,7 @@ export default function ChatView({
       enabled: hosted?.archivedAt != null,
     }).data ?? DEFAULT_LIMITS.archiveAfterDays;
   const archived = archivedChat(hosted, { ...DEFAULT_LIMITS, archiveAfterDays });
-  const asleep = asleepLine(hosted, state === 'asleep');
+  const asleep = asleepLine(hosted, state === 'asleep', leftAsleep !== null);
   // Without a terminal its Claude session is known only once the first message went.
   const canType = (Boolean(sessionId) || !kind.terminal) && canSend(state);
   const history = promptHistory(items, sent);
@@ -922,8 +928,16 @@ export default function ChatView({
             </p>
           )}
           {asleep && (
-            <p className="px-1 pb-2 text-muted-foreground text-xs" data-chat-asleep="">
-              {asleep}
+            <p
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-2 text-muted-foreground text-xs"
+              data-chat-asleep=""
+            >
+              <span>{asleep}</span>
+              {leftAsleep && (
+                <Button variant="outline" size="xs" onClick={leftAsleep}>
+                  {TERMINAL.wake}
+                </Button>
+              )}
             </p>
           )}
           <QueuedMessages view={queue} onWithdraw={withdraw} />

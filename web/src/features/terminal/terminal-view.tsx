@@ -198,6 +198,8 @@ export interface TerminalViewProps {
    * nothing (docs/sessions.md, "A: waking on open"); null when it is not archived.
    */
   bringBack?: (() => void) | null;
+  /** A tab opened on it from outside Vitrine, which wakes nothing: said under why it sleeps. */
+  leftAsleep?: boolean;
   className?: string;
   ref?: Ref<TerminalViewHandle>;
 }
@@ -223,6 +225,7 @@ export function TerminalView({
   onCopyKey,
   asleep = null,
   bringBack = null,
+  leftAsleep = false,
   className,
   ref,
 }: TerminalViewProps) {
@@ -907,6 +910,11 @@ export function TerminalView({
               className={cn('min-w-0 flex-1 text-sm', elsewhere && 'font-medium')}
             >
               {waking ?? endedNote(ended, exit, elsewhere, neverRan, asleep, where, !!bringBack)}
+              {leftAsleep && !waking && !elsewhere && (
+                <span className="block text-muted-foreground text-xs" data-left-asleep="">
+                  {TERMINAL.leftAsleep}
+                </span>
+              )}
             </p>
             {(action.error || ended.wakeError) && (
               <p className="basis-full text-destructive text-sm sm:order-last">

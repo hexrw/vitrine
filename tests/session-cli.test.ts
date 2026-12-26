@@ -276,6 +276,49 @@ describe('vitrine session', () => {
     expect(told()).toHaveLength(2);
   });
 
+  test('rename, wake and unarchive of another session: recorded and told once each; of itself, or when nothing changes, not', async () => {
+    const from = await started('renamer');
+    const to = await started('renamed');
+    const env = {
+      VITRINE_TERMINAL: from.id,
+      CLAUDE_CODE_SESSION_ID: from.claudeSessionId ?? '',
+    };
+    const as = (...args: string[]) => vitrine(box, args, { env });
+    const sid = to.claudeSessionId ?? '';
+    const told = () =>
+      listInbox(db).notifications.filter((n) => n.fromSession?.id === from.claudeSessionId);
+    expect((await as('session', 'rename', to.id, 'Cart totals')).code).toBe(0);
+    expect(getHosted(db, to.id)?.title).toBe('Cart totals');
+    // The title it has, and one that runs: nothing is done, nothing kept.
+    expect((await as('session', 'rename', to.id, 'Cart totals')).code).toBe(0);
+    expect((await as('session', 'wake', to.id)).code).toBe(0);
+    expect(sendsOf(db, sid).map((s) => [s.via, s.from.title])).toEqual([['rename', 'renamer']]);
+    expect(told().map((n) => n.title)).toEqual(['“renamer” renamed “Cart totals”']);
+    expect(told()[0]?.body).toContain('It was “renamed”.');
+
+    // The owner stops it at a shell; the session wakes it.
+    expect((await run('session', 'stop', to.id)).code).toBe(0);
+    expect((await as('session', 'wake', to.id)).out).toContain('running');
+    expect((await run('session', 'archive', to.id)).code).toBe(0);
+    expect((await as('session', 'unarchive', to.id)).out).toContain('brought back');
+    expect((await as('session', 'unarchive', to.id)).code).toBe(0);
+    expect(sendsOf(db, sid).map((s) => s.via)).toEqual(['unarchive', 'wake', 'rename']);
+    expect(
+      told()
+        .map((n) => [n.title, n.count])
+        .sort(),
+    ).toEqual([
+      ['“renamer” brought back “Cart totals”', 1],
+      ['“renamer” renamed “Cart totals”', 1],
+      ['“renamer” woke “Cart totals”', 1],
+    ]);
+
+    // Itself: done, with no record.
+    expect((await as('session', 'rename', from.id, 'Its own title')).code).toBe(0);
+    expect(getHosted(db, from.id)?.title).toBe('Its own title');
+    expect(sendsOf(db, from.claudeSessionId ?? '')).toEqual([]);
+  });
+
   test('a session types into one it started: recorded, the owner not told', async () => {
     const from = await started('parent');
     const env = {
