@@ -3,8 +3,6 @@ import {
   Archive,
   ArchiveRestore,
   BellPlus,
-  Check,
-  Copy,
   Ellipsis,
   GitPullRequest,
   History,
@@ -16,7 +14,7 @@ import {
   Shapes,
   SquareTerminal,
 } from 'lucide-react';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useState } from 'react';
 import { toast } from 'sonner';
 import { usePatchSession } from '@/api/mutations';
 import { MenuEntries } from '@/components/row-menu';
@@ -30,7 +28,6 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { openIconPicker } from '@/features/icons/picker-host';
@@ -50,8 +47,6 @@ import { onMac } from '../shortcuts/keys-view';
 import { useOpenPane } from './session-views';
 import { useCarryOnAction } from './use-carry-on';
 import { useContinueHere, useSessionCan } from './use-continue-here';
-
-type CopyState = 'idle' | 'copied' | 'failed';
 
 const PAGE_ICONS: Record<PageAction, LucideIcon> = {
   rename: Pencil,
@@ -117,49 +112,12 @@ export function PinButton({ session }: { session: Session }) {
   );
 }
 
-/** Copies `cd <cwd> && claude --resume <id>`; shows it to copy by hand when the clipboard refuses. */
-export function CopyResumeButton({ session }: { session: Session }) {
-  const [state, setState] = useState<CopyState>('idle');
-  const command = resumeCommand(session);
-
-  useEffect(() => {
-    if (state !== 'copied') return;
-    const timer = setTimeout(() => setState('idle'), 2500);
-    return () => clearTimeout(timer);
-  }, [state]);
-
-  return (
-    <>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          void copy(command, 'the resume command').then((ok) => setState(ok ? 'copied' : 'failed'));
-        }}
-      >
-        {state === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-        <span className="max-sm:sr-only">
-          {state === 'copied' ? (
-            'Copied'
-          ) : (
-            <>
-              Copy resume<span className="max-xl:sr-only"> command</span>
-            </>
-          )}
-        </span>
-      </Button>
-      {state === 'failed' && (
-        <Input
-          readOnly
-          aria-label="Resume command"
-          value={command}
-          onFocus={(event) => event.currentTarget.select()}
-          className="h-8 w-56 min-w-0 font-mono"
-        />
-      )}
-    </>
-  );
-}
+/**
+ * Copies `cd <cwd> && claude --resume <id>`, from the page's menu and the palette; the toast shows
+ * it to copy by hand when the clipboard refuses.
+ */
+export const copyResumeCommand = (session: Session): void =>
+  void copy(resumeCommand(session), 'the resume command');
 
 /**
  * Archives a session, or brings it back (with the Vitrine terminal that runs it, which goes to
@@ -200,7 +158,6 @@ export function useHideSession(session: Session) {
 export function SessionMenu({
   session,
   hosted = null,
-  resume = false,
   onRename,
   carryOn = null,
   liveWhere = null,
@@ -208,8 +165,6 @@ export function SessionMenu({
   session: Session;
   /** The hosted session that runs it: on a phone the menu offers its Chat and Terminal views. */
   hosted?: HostedSession | null;
-  /** Offers the resume command too, where no button beside the menu does. */
-  resume?: boolean;
   /** Offers Rename, where the page can rename the title in place (its R key). */
   onRename?: () => void;
   /** Its carry-on held after the Mac slept: Carry on, as its Scheduled block's button. */
@@ -236,7 +191,7 @@ export function SessionMenu({
         onRename?.();
         return;
       case 'copyResume':
-        void copy(resumeCommand(session), 'the resume command');
+        copyResumeCommand(session);
         return;
       case 'copyLink':
         void copy(`${window.location.origin}/s/${session.id}`, 'the link');
@@ -274,7 +229,7 @@ export function SessionMenu({
   const entries = menuIn(
     pageMenu(session, {
       rename: onRename !== undefined,
-      resume,
+      resume: true,
       carryOn: carryOn?.state === 'held',
       can,
       cost,

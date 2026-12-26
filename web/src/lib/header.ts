@@ -23,8 +23,6 @@ export type HeaderPart =
   | 'views'
   /** The session page's Pin: its words fold (an icon with its name), never the button. */
   | 'pin'
-  /** The session page's Copy resume command, also in its menu. */
-  | 'copyResume'
   /** The page's "more" menu. */
   | 'more';
 
@@ -37,7 +35,6 @@ export const HEADER_PARTS: readonly HeaderPart[] = [
   'stateMark',
   'views',
   'pin',
-  'copyResume',
   'more',
 ];
 
@@ -45,7 +42,6 @@ export const HEADER_PARTS: readonly HeaderPart[] = [
 export const FOLDS_BELOW: Readonly<Partial<Record<HeaderPart, Breakpoint>>> = {
   switcherWords: 'sm',
   parents: 'sm',
-  copyResume: 'sm',
 };
 
 /** Words fold to their icon (still named for a screen reader); a control folds away. */

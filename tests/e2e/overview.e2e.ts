@@ -50,6 +50,13 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   await expect(hero.locator('[data-kind="video"]')).toBeVisible();
   await expect(hero).toContainText(CART_ITEMS.video);
 
+  // The header: Pin and one menu, which has the resume command.
+  const header = page.locator('header[data-app-header]');
+  await expect(header.getByRole('button', { name: /^Copy resume/ })).toHaveCount(0);
+  await header.getByRole('button', { name: 'More for this session' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Copy resume command' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
   // The story is the default: its steps in time order, the goal and the owner's word among them.
   await expect(entry(page, 'Story')).toHaveAttribute('aria-selected', 'true');
   const story = main.locator('[data-story]');
