@@ -45,7 +45,7 @@ import { sidebarOpenFromCookie } from '@/lib/app';
 import { boardTally } from '@/lib/board';
 import { COLUMN_FRAME, COLUMN_WIDTH_KEY, columnWidth } from '@/lib/column';
 import { setTimePrefs } from '@/lib/format';
-import { shellParts } from '@/lib/phone';
+import { barePage, shellParts } from '@/lib/phone';
 import { parseSidebarVariant } from '@/lib/sidebar-variant';
 
 // The Sessions list in the column on the other pages: the Sessions page's chunk, after the first
@@ -130,6 +130,9 @@ function useSidebarVariant(): void {
   }, []);
 }
 
+/** The page is one without the column and the bars (lib/phone.ts barePage). */
+const useBare = (): boolean => useLocation({ select: (l) => barePage(l.pathname) });
+
 /**
  * The app: the sidebar beside the page, live updates, the theme and the appearance, the window's
  * title and icon, the palette and the shortcuts overlay.
@@ -153,9 +156,11 @@ export function RootLayout(): ReactNode {
   // The key listener, which is no component, reads the mode from here (lib/modes.ts KEYS).
   publishMode(useMode().ctx);
   // ⌘O opens the header's session switcher (features/switcher/).
-  useSwitcherKey();
+  const bare = useBare();
+  useSwitcherKey(!bare);
   useSidebarVariant();
-  useShortcuts('everywhere', {
+  useShortcuts(bare ? 'everywhere' : null, { help: () => setShortcutsOpen(true) });
+  useShortcuts(bare ? null : 'everywhere', {
     help: () => setShortcutsOpen(true),
     // Plain Everything, as the sidebar's link goes: no filters, the default view.
     goBoard: () => void navigate({ to: '/everything', search: {} }),
@@ -180,6 +185,21 @@ export function RootLayout(): ReactNode {
     goSkills: () => void navigate({ to: '/skills/{-$id}', params: { id: undefined } }),
     search: () => void navigate({ to: '/search' }),
   });
+  if (bare) {
+    return (
+      <Shell
+        hosts={
+          <>
+            <ShortcutsHost />
+            <NotifyHost />
+            <ErrorHosts />
+          </>
+        }
+      >
+        <Outlet />
+      </Shell>
+    );
+  }
   return (
     <Shell
       hosts={
@@ -215,7 +235,8 @@ function Shell({ hosts, children }: { hosts?: ReactNode; children: ReactNode }):
   const [width, setWidth, frame] = useColumnWidth();
   // On a phone (lib/phone.ts) no column: the bar at the bottom instead (docs/web.md, "On a phone").
   const phone = usePhoneLayout();
-  const parts = shellParts(phone);
+  const bare = useBare();
+  const parts = shellParts(phone, bare);
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.toggleAttribute('data-phone', phone);
@@ -231,7 +252,7 @@ function Shell({ hosts, children }: { hosts?: ReactNode; children: ReactNode }):
       defaultOpen={sidebarOpenFromCookie(document.cookie)}
       style={{ '--sidebar-width': `${width + frame}px` } as CSSProperties}
     >
-      <SkipLinks />
+      {!bare && <SkipLinks />}
       {parts.sidebar && <AppSidebar width={width} frame={frame} onWidth={setWidth} />}
       {/* The stock provider sets tooltips to open at once; the page keeps the app's gentler delay. */}
       <TooltipProvider delayDuration={500} skipDelayDuration={200}>

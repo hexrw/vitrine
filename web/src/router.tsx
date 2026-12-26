@@ -181,6 +181,20 @@ const todoRoute = createRoute({
 });
 
 /**
+ * The needs-you panel: what waits on the owner, one at a time, without the column and the bars
+ * (docs/web.md, "The needs-you panel"). Nothing in its address says what it shows or does.
+ */
+const panelRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/panel',
+  loader: ({ context }) => context.queryClient.prefetchQuery(todoQuery('open')),
+  component: lazyRouteComponent(
+    chunk(() => import('@/routes/panel-route')),
+    'PanelRoute',
+  ),
+});
+
+/**
  * The Calendar: reminders, events and sessions' wake-ups as an agenda, a month, a week or a day
  * (docs/scheduling.md, "The calendar"): `/calendar`, its view and day in the address. `/agenda`,
  * where the agenda first lived, opens its agenda view.
@@ -466,6 +480,7 @@ const routeTree = rootRoute.addChildren([
   ticketRoute,
   settingsRoute,
   todoRoute,
+  panelRoute,
   calendarRoute,
   routinesRoute,
   improvementsRoute,

@@ -6,7 +6,7 @@ import type { SessionAsking } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { SquareTerminal } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { createContext, type ReactNode, useContext } from 'react';
 import { toast } from 'sonner';
 import { answersQuery, dialogQuery, useAnswerDialog } from '@/api/answers';
 import { Button } from '@/components/ui/button';
@@ -16,12 +16,16 @@ import { ANSWER } from '@/lib/glossary-todo';
 import { cn } from '@/lib/utils';
 import { AnswerComposer } from './answer-box';
 
+/** The tab a way to a session opens in, where the page itself must stay (the needs-you panel). */
+export const SessionTab = createContext<string | undefined>(undefined);
+
 /** "Open the session": its terminal on the Sessions page. */
 export function OpenSession({ hostedId }: { hostedId: string | null | undefined }) {
+  const tab = useContext(SessionTab);
   if (!hostedId) return null;
   return (
     <Button asChild size="sm" variant="outline" className="w-fit">
-      <Link to="/sessions/{-$id}" params={{ id: hostedId }}>
+      <Link to="/sessions/{-$id}" params={{ id: hostedId }} target={tab}>
         <SquareTerminal aria-hidden="true" />
         {ANSWER.openSession}
       </Link>
@@ -34,12 +38,15 @@ export function DialogAnswerBox({
   asking,
   target,
   className,
+  onAnswered,
 }: {
   /** The Claude session. */
   sessionId: string;
   asking: SessionAsking;
   target: AnswerTarget;
   className?: string;
+  /** Told once the answer is in the session, in place of the toast (the needs-you panel). */
+  onAnswered?: () => void;
 }) {
   const now = useNow();
   const answer = useAnswerDialog();
@@ -77,9 +84,11 @@ export function DialogAnswerBox({
           pending={answer.isPending}
           onSend={(text) =>
             answer.mutateAsync({ session: sessionId, call: asking.callId, answer: text }).then(
-              () =>
-                toast.success(ANSWER.dialogSent, { description: asking.questions[0]?.question }),
-              (error: Error) =>
+              () => {
+                if (onAnswered) return onAnswered();
+                toast.success(ANSWER.dialogSent, { description: asking.questions[0]?.question });
+              },
+              (error: Error) => {
                 toast.error(ANSWER.dialogFailed, {
                   description: error.message,
                   action: target.hostedId
@@ -88,7 +97,8 @@ export function DialogAnswerBox({
                         onClick: () => window.location.assign(`/sessions/${target.hostedId}`),
                       }
                     : undefined,
-                }),
+                });
+              },
             )
           }
         />
@@ -105,16 +115,24 @@ export function SessionDialogBox({
   sessionId,
   fallback = null,
   className,
+  onAnswered,
 }: {
   sessionId: string;
   fallback?: ReactNode;
   className?: string;
+  onAnswered?: () => void;
 }) {
   const target = useQuery(answersQuery(sessionId)).data?.session;
   const dialog = useQuery({ ...dialogQuery(sessionId), retry: false });
   const asking = dialog.data?.asking;
   if (!target || !asking) return dialog.isPending ? null : fallback;
   return (
-    <DialogAnswerBox sessionId={sessionId} asking={asking} target={target} className={className} />
+    <DialogAnswerBox
+      sessionId={sessionId}
+      asking={asking}
+      target={target}
+      className={className}
+      onAnswered={onAnswered}
+    />
   );
 }

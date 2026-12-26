@@ -8,6 +8,7 @@ export type ShortcutScope =
   | 'terminals'
   | 'skills'
   | 'inbox'
+  | 'panel'
   | 'calendar'
   | 'routines'
   | 'improvements'
@@ -99,6 +100,10 @@ export type ShortcutId =
   | 'skills.prev'
   | 'skills.search'
   | 'skills.toggleGroup'
+  | 'panel.answer'
+  | 'panel.skip'
+  | 'panel.open'
+  | 'panel.hide'
   | 'inbox.next'
   | 'inbox.prev'
   | 'inbox.open'
@@ -182,6 +187,7 @@ export const SCOPES: readonly ShortcutScope[] = [
   'terminals',
   'skills',
   'inbox',
+  'panel',
   'calendar',
   'routines',
   'improvements',
@@ -299,6 +305,14 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'inbox.readAll', keys: ['a'] },
     { id: 'inbox.mute', keys: ['m'] },
     { id: 'inbox.unread', keys: ['u'] },
+  ],
+  panel: [
+    // The card's main button, as in the chat (features/chat/card-keys.tsx answers it).
+    { id: 'panel.answer', keys: ['Mod+Enter'], listed: true },
+    { id: 'panel.skip', keys: ['ArrowDown', 's'] },
+    { id: 'panel.open', keys: ['o'] },
+    // The page answers it itself, from an empty field too.
+    { id: 'panel.hide', keys: ['Escape'], listed: true },
   ],
   calendar: [
     { id: 'calendar.today', keys: ['t'] },
