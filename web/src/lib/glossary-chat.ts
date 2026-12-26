@@ -216,6 +216,9 @@ export const BOX = {
   keys: 'Enter sends · Shift+Enter adds a line · ↑ earlier prompts · @ a file · / a command',
   /** The same while a card waits and nothing is written: the key presses the card's main button. */
   keysCard: (key: string, action: string) => `${key} presses ${action} while nothing is written`,
+  /** The same for a command that runs outside the sandbox, which the key never allows. */
+  clickCard: (key: string, action: string) =>
+    `Click ${action}: ${key} does not allow a command outside the sandbox`,
   sending: 'Sending…',
   /** Under the prompt a session was started with, until Claude works on it. */
   starting: 'Starting',
@@ -442,6 +445,12 @@ export const CARD = {
   moreBelow: 'There is more below.',
   /** The card holds only the start of a very long command, input or plan. */
   cut: 'Too long to show whole here: read the rest in the session before you answer.',
+  /** What a shell command asks for beside its text. */
+  shell: {
+    unsandboxed: 'Runs outside the sandbox',
+    background: 'in the background',
+    upTo: (time: string) => `up to ${time}`,
+  },
   always: {
     rules: (rules: string[], behavior: string | null) =>
       `${behavior === 'deny' ? 'Always deny' : behavior === 'ask' ? 'Always ask for' : 'Always allow'} ${rules.join(', ')}`,

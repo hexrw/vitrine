@@ -27,6 +27,7 @@ import type {
   ChatLiveState,
   ChatRequest,
   ChatRequestEnd,
+  ChatShellOptions,
   ChatSuggestion,
 } from '../shared/types.ts';
 
@@ -187,10 +188,29 @@ function detailOf(tool: string, input: Obj, action: string | null): string | nul
   }
 }
 
+/** The tools that run a shell command. */
+const SHELL_TOOLS = new Set(['Bash', 'PowerShell', 'Monitor']);
+
+/** The options of a shell command that change what allowing it means; null when it sets none. */
+function shellOf(tool: string, input: Obj): ChatShellOptions | null {
+  if (!SHELL_TOOLS.has(tool)) return null;
+  // A model writes a boolean as a word now and then, which Claude Code takes as one.
+  const on = (v: unknown) => v === true || v === 'true';
+  const { timeout } = input;
+  const out: ChatShellOptions = {
+    ...(on(input.dangerouslyDisableSandbox) ? { unsandboxed: true } : {}),
+    ...(on(input.run_in_background) ? { background: true } : {}),
+    ...(typeof timeout === 'number' && Number.isFinite(timeout) && timeout > 0
+      ? { timeoutMs: timeout }
+      : {}),
+  };
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 /** What a card shows of the call it asks about, whoever asks (a hook, the Agent SDK). */
 export type RequestCard = Pick<
   ChatRequest,
-  'kind' | 'tool' | 'target' | 'detail' | 'suggestions' | 'questions' | 'plan' | 'cut'
+  'kind' | 'tool' | 'target' | 'detail' | 'suggestions' | 'questions' | 'plan' | 'cut' | 'shell'
 >;
 
 /** The card of a tool call; `suggestions` as they came, their index kept. */
@@ -203,6 +223,7 @@ export function cardOf(tool: string, input: Obj, suggestions: readonly unknown[]
   const detail = words === null ? null : onCard(words, CARD_CHARS);
   const planText = kind === 'plan' ? (str(input.plan) ?? '') : null;
   const cut = target?.cut || detail?.cut || (planText !== null && planText.length > PLAN_CHARS);
+  const shell = shellOf(tool, input);
   return {
     kind,
     tool,
@@ -218,6 +239,7 @@ export function cardOf(tool: string, input: Obj, suggestions: readonly unknown[]
     questions: kind === 'question' ? askedOf(input) : null,
     plan: planText === null ? null : clip(planText, PLAN_CHARS),
     ...(cut ? { cut: true } : {}),
+    ...(shell ? { shell } : {}),
   };
 }
 

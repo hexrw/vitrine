@@ -173,6 +173,31 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await page.keyboard.press('ControlOrMeta+Enter');
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
 
+    // One that asks to run outside the sandbox: said over the buttons, its other options beside the
+    // command. No key allows it, as the line under the box says; a click does.
+    answer = ask({
+      tool_name: 'Bash',
+      tool_input: {
+        command: 'npm run build',
+        dangerouslyDisableSandbox: true,
+        run_in_background: true,
+        timeout: 600_000,
+      },
+      permission_suggestions: [],
+    });
+    await expect(card.getByText('Runs outside the sandbox', { exact: true })).toBeVisible();
+    await expect(card).toContainText('in the background · up to 10 min');
+    await message.focus();
+    await expect(chat.getByText(/^Click Allow once: /)).toBeVisible();
+    await expect(keyLine).toHaveCount(0);
+    await expect(allowOnce.locator('kbd')).toHaveCount(0);
+    await page.waitForTimeout(600);
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await page.waitForTimeout(200);
+    await expect(allowOnce).toBeEnabled();
+    await allowOnce.click();
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+
     // Always: Claude Code's own suggestion, sent back as it came, with where it is saved.
     answer = bash('npm test cart', [SUGGESTION]);
     const always = card.getByRole('button', { name: /Always allow Bash\(npm test \*\)/ });

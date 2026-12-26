@@ -7,6 +7,7 @@ import {
   cardFoot,
   cardHeading,
   cardHint,
+  cardKeyLine,
   cardNotes,
   cardState,
   endedAnswered,
@@ -15,9 +16,12 @@ import {
   OTHER,
   offeredSuggestions,
   otherOpen,
+  outsideSandbox,
+  permissionKey,
   picked,
   pickedIn,
   planModes,
+  shellFacts,
   suggestionWords,
 } from './chat-cards';
 
@@ -205,6 +209,57 @@ describe('which card shows', () => {
     });
     expect(cardState(request('r1'), { request: null, ended: null }, false)).toBeNull();
     expect(cardState(null, null, true)).toBeNull();
+  });
+});
+
+describe('a shell command’s options', () => {
+  const bash = (over: Partial<ChatRequest>): ChatRequest => ({ ...request('r1'), ...over });
+
+  test('the key allows a command, reads on first, and never allows one outside the sandbox', () => {
+    expect(permissionKey(bash({}), false)).toBe('allow');
+    expect(permissionKey(bash({ shell: { background: true, timeoutMs: 1000 } }), false)).toBe(
+      'allow',
+    );
+    expect(permissionKey(bash({}), true)).toBe('read');
+    const outside = bash({ shell: { unsandboxed: true } });
+    expect(permissionKey(outside, true)).toBe('read');
+    expect(permissionKey(outside, false)).toBe('click');
+  });
+
+  test('no key on a card that leads with Deny or does not hold it all', () => {
+    for (const over of [{ defaultToNo: true }, { cut: true }]) {
+      expect(permissionKey(bash(over), false)).toBe('none');
+      expect(permissionKey(bash({ ...over, shell: { unsandboxed: true } }), true)).toBe('none');
+    }
+  });
+
+  test('the line under the message box says what the key does, or to click', () => {
+    expect(cardKeyLine('⌘Enter', { action: 'Allow once', click: false })).toBe(
+      '⌘Enter presses Allow once while nothing is written',
+    );
+    expect(cardKeyLine('⌘Enter', { action: 'Allow once', click: true })).toBe(
+      'Click Allow once: ⌘Enter does not allow a command outside the sandbox',
+    );
+  });
+
+  test('outside the sandbox only when the server says so', () => {
+    expect(outsideSandbox(bash({ shell: { unsandboxed: true } }))).toBe(true);
+    expect(outsideSandbox(bash({ shell: { background: true } }))).toBe(false);
+    expect(outsideSandbox(bash({ shell: null }))).toBe(false);
+    expect(outsideSandbox(bash({}))).toBe(false);
+  });
+
+  test('the background and the time limit, never shorter than it is', () => {
+    const facts = (shell: ChatRequest['shell']) => shellFacts(bash({ shell }));
+    expect(facts({ background: true, timeoutMs: 600_000 })).toEqual([
+      'in the background',
+      'up to 10 min',
+    ]);
+    expect(facts({ timeoutMs: 45_000 })).toEqual(['up to 45 s']);
+    expect(facts({ timeoutMs: 90_500 })).toEqual(['up to 1 min 31 s']);
+    expect(facts({ timeoutMs: 3_900_000 })).toEqual(['up to 1 h 5 min']);
+    expect(facts({ unsandboxed: true })).toEqual([]);
+    expect(facts(undefined)).toEqual([]);
   });
 });
 
