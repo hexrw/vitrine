@@ -25,6 +25,7 @@ import type {
   ChatAnswerResponse,
   ChatLiveMessage,
   ChatLiveState,
+  ChatPlanAllows,
   ChatRequest,
   ChatRequestEnd,
   ChatShellOptions,
@@ -39,6 +40,9 @@ export const ENDED_MS = 60_000;
 export const TARGET_CHARS = 2000;
 export const DETAIL_CHARS = 3000;
 const PLAN_CHARS = 20_000;
+/** What a plan asks to be allowed: so many entries on its card, each part so long. */
+const ALLOWS = 30;
+const ALLOWS_CHARS = 400;
 /** A card holds a command, an address or a tool's input whole up to this; past it, it says so. */
 export const CARD_CHARS = 20_000;
 const ANSWER_CHARS = 4000;
@@ -202,10 +206,36 @@ function shellOf(tool: string, input: Obj): ChatShellOptions | null {
   return Object.keys(out).length > 0 ? out : null;
 }
 
+/** What a plan asks to be allowed with its approval; `cut`: more than the card holds. */
+function allowsOf(input: Obj): { allows: ChatPlanAllows[]; cut: boolean } {
+  const asked = arr(input.allowedPrompts).flatMap((raw) => {
+    const entry = obj(raw);
+    const [tool, prompt] = [str(entry?.tool), str(entry?.prompt)];
+    return tool && prompt
+      ? [{ tool: onCard(tool, ALLOWS_CHARS), prompt: onCard(prompt, ALLOWS_CHARS) }]
+      : [];
+  });
+  return {
+    allows: asked
+      .slice(0, ALLOWS)
+      .map(({ tool, prompt }) => ({ tool: tool.text, prompt: prompt.text })),
+    cut: asked.length > ALLOWS || asked.some((a) => a.tool.cut || a.prompt.cut),
+  };
+}
+
 /** What a card shows of the call it asks about, whoever asks (a hook, the Agent SDK). */
 export type RequestCard = Pick<
   ChatRequest,
-  'kind' | 'tool' | 'target' | 'detail' | 'suggestions' | 'questions' | 'plan' | 'cut' | 'shell'
+  | 'kind'
+  | 'tool'
+  | 'target'
+  | 'detail'
+  | 'suggestions'
+  | 'questions'
+  | 'plan'
+  | 'allows'
+  | 'cut'
+  | 'shell'
 >;
 
 /** The card of a tool call; `suggestions` as they came, their index kept. */
@@ -217,7 +247,9 @@ export function cardOf(tool: string, input: Obj, suggestions: readonly unknown[]
   const target = kind === 'permission' && action ? onCard(action, CARD_CHARS) : null;
   const detail = words === null ? null : onCard(words, CARD_CHARS);
   const planText = kind === 'plan' ? (str(input.plan) ?? '') : null;
-  const cut = target?.cut || detail?.cut || (planText !== null && planText.length > PLAN_CHARS);
+  const asked = kind === 'plan' ? allowsOf(input) : null;
+  const cut =
+    target?.cut || detail?.cut || asked?.cut || (planText !== null && planText.length > PLAN_CHARS);
   const shell = shellOf(tool, input);
   return {
     kind,
@@ -233,6 +265,7 @@ export function cardOf(tool: string, input: Obj, suggestions: readonly unknown[]
         : [],
     questions: kind === 'question' ? askedOf(input) : null,
     plan: planText === null ? null : clip(planText, PLAN_CHARS),
+    ...(asked?.allows.length ? { allows: asked.allows } : {}),
     ...(cut ? { cut: true } : {}),
     ...(shell ? { shell } : {}),
   };

@@ -202,17 +202,30 @@ export function permissionKey(
   return outsideSandbox(r) ? 'click' : 'allow';
 }
 
+/** What a plan's approval allows beside the plan, a line each; none for any other request. */
+export const planAllows = (r: Pick<ChatRequest, 'allows'>): string[] =>
+  (r.allows ?? []).map((a) => CARD.allows(a.tool, a.prompt));
+
+/** What the card's key does for a plan, as permissionKey says it: a plan that allows more takes a click. */
+export function planKey(r: Pick<ChatRequest, 'cut' | 'allows'>): 'approve' | 'click' | 'none' {
+  if (r.cut) return 'none';
+  return r.allows?.length ? 'click' : 'approve';
+}
+
+/** Why only a click presses a card's main button: what it would allow. */
+export type ClickOnly = 'sandbox' | 'plan';
+
 /** What the card's key does now, for the line under the message box. */
 export interface CardKeySays {
   /** The button it presses, in the button's words. */
   action: string;
-  /** Not by the key: only a click presses it. */
-  click: boolean;
+  /** Not by the key: only a click presses it, and why; null when the key does. */
+  click: ClickOnly | null;
 }
 
 /** That line, `key` as the keyboard prints it. */
 export const cardKeyLine = (key: string, says: CardKeySays): string =>
-  says.click ? BOX.clickCard(key, says.action) : BOX.keysCard(key, says.action);
+  says.click ? BOX.clickCard[says.click](key, says.action) : BOX.keysCard(key, says.action);
 
 /** Its heading's tooltip: for a hook's request, that the terminal shows the same question. */
 export const cardHint = (r: ChatRequest): string | undefined =>

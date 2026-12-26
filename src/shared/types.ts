@@ -8223,6 +8223,12 @@ export interface ChatElicitation {
   schema: string | null;
 }
 
+/** One permission a plan asks for: a tool, and what it may do in words ("run the tests"). */
+export interface ChatPlanAllows {
+  tool: string;
+  prompt: string;
+}
+
 /** What a shell command asks for beside its text; each absent when it does not. */
 export interface ChatShellOptions {
   /** To run outside Claude Code's sandbox (`dangerouslyDisableSandbox`). */
@@ -8254,6 +8260,8 @@ export interface ChatRequest {
   suggestions: ChatSuggestion[];
   questions: AskedQuestion[] | null;
   plan: string | null;
+  /** What a plan asks to be allowed with its approval (`allowedPrompts`); absent when nothing. */
+  allows?: ChatPlanAllows[];
   /** The permission mode when asked. */
   mode: string | null;
   at: number;

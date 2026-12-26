@@ -216,9 +216,13 @@ export const BOX = {
   keys: 'Enter sends · Shift+Enter adds a line · ↑ earlier prompts · @ a file · / a command',
   /** The same while a card waits and nothing is written: the key presses the card's main button. */
   keysCard: (key: string, action: string) => `${key} presses ${action} while nothing is written`,
-  /** The same for a command that runs outside the sandbox, which the key never allows. */
-  clickCard: (key: string, action: string) =>
-    `Click ${action}: ${key} does not allow a command outside the sandbox`,
+  /** The same where the key never presses it: a command outside the sandbox, a plan that allows more. */
+  clickCard: {
+    sandbox: (key: string, action: string) =>
+      `Click ${action}: ${key} does not allow a command outside the sandbox`,
+    plan: (key: string, action: string) =>
+      `Click ${action}: ${key} does not approve a plan that also allows something`,
+  },
   sending: 'Sending…',
   /** Under the prompt a session was started with, until Claude works on it. */
   starting: 'Starting',
@@ -480,6 +484,9 @@ export const CARD = {
     `${done} of ${of} answered${left.length > 0 ? `, left: ${left.join(', ')}` : ''}`,
   answerFirst: 'Choose an answer first',
   approve: 'Approve',
+  /** Under a plan that asks for permissions of its own; each is its tool and what it may do. */
+  alsoAllows: 'Approving also allows:',
+  allows: (tool: string, prompt: string) => `${tool}: ${prompt}`,
   thenMode: 'Then',
   approveInto: (mode: string) => `Approve, then ${MODE_WORDS[mode] ?? mode}`,
   /** On a paired device, beside the one mode it may approve a plan into. */

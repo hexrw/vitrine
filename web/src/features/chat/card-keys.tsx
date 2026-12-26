@@ -5,7 +5,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { onMac } from '@/features/shortcuts/keys-view';
 import { dialogOpen } from '@/features/shortcuts/registry';
 import { CARD_KEY_AFTER_MS, type CardFocus, pressesCard } from '@/lib/card-key';
-import type { CardKeySays } from '@/lib/chat-cards';
+import type { CardKeySays, ClickOnly } from '@/lib/chat-cards';
 import { isTyping } from '@/lib/keys';
 import { keyHint } from '@/lib/row-menu';
 
@@ -39,9 +39,14 @@ function focusNow(): { focus: CardFocus; written: boolean } {
 
 /**
  * ⌘Enter runs `run` while the card has a main button to press (`ready`), named `action`. `click`:
- * it runs nothing, and that only a click presses the button is said in its place.
+ * it runs nothing, and that only a click presses the button, and why, is said in its place.
  */
-export function useCardKey(run: () => void, ready: boolean, action: string, click = false): void {
+export function useCardKey(
+  run: () => void,
+  ready: boolean,
+  action: string,
+  click: ClickOnly | null = null,
+): void {
   const say = useContext(CardKeyed);
   const latest = useRef(run);
   latest.current = run;

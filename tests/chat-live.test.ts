@@ -163,6 +163,22 @@ describe('what a card holds of a call', () => {
     expect(cardOf('mcp__oven__bake', { timeout: 5 }, []).shell).toBeUndefined();
   });
 
+  test('what a plan asks to be allowed with its approval, whole or marked cut', () => {
+    const plan = (allowedPrompts?: unknown) =>
+      cardOf('ExitPlanMode', { plan: '# Plan', allowedPrompts }, []);
+    const tests = { tool: 'Bash', prompt: 'run the tests' };
+    expect(plan([tests]).allows).toEqual([tests]);
+    expect(plan([tests]).cut).toBeUndefined();
+    for (const none of [undefined, [], 'all', [null, { tool: 'Bash' }]]) {
+      expect(plan(none).allows).toBeUndefined();
+    }
+    const many = plan(Array.from({ length: 40 }, () => tests));
+    expect([many.allows?.length, many.cut]).toEqual([30, true]);
+    expect(plan([{ tool: 'Bash', prompt: 'word '.repeat(200) }]).cut).toBe(true);
+    // Only a plan's: another tool's input says it in the card's detail.
+    expect(cardOf('Write', { allowedPrompts: [tests] }, []).allows).toBeUndefined();
+  });
+
   test('one too long for it says that it is cut', () => {
     const bash = cardOf('Bash', { command: `echo ${'word '.repeat(CARD_CHARS)}` }, []);
     expect(bash.target?.length).toBeLessThanOrEqual(CARD_CHARS);
