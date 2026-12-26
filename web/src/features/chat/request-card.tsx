@@ -542,15 +542,16 @@ function Question({
   } as const;
   const values = phone ? draft.chosen : pickedIn(draft);
   return (
-    <fieldset className="grid min-w-0 gap-1.5">
-      <legend className="mb-1.5 font-medium">
-        {q.header && <span className="mr-2 text-muted-foreground text-xs">{q.header}</span>}
-        {q.question}
-        {several && (
-          <span className="ml-2 font-normal text-muted-foreground text-xs">{CARD.multi}</span>
-        )}
-      </legend>
-      <div className="@container">
+    // Around the fieldset, not in it: Chrome drew no options once the field came under them.
+    <div className="@container">
+      <fieldset className="grid min-w-0 gap-1.5">
+        <legend className="mb-1.5 font-medium">
+          {q.header && <span className="mr-2 text-muted-foreground text-xs">{q.header}</span>}
+          {q.question}
+          {several && (
+            <span className="ml-2 font-normal text-muted-foreground text-xs">{CARD.multi}</span>
+          )}
+        </legend>
         {several ? (
           <ToggleGroup type="multiple" {...group} value={values} onValueChange={pick}>
             {items}
@@ -565,17 +566,17 @@ function Question({
             {items}
           </ToggleGroup>
         )}
-      </div>
-      {(phone || otherOpen(draft)) && (
-        <OwnAnswer
-          question={q.question}
-          text={draft.own}
-          disabled={pending}
-          autoFocus={!phone}
-          onText={(own) => onDraft({ ...draft, own, ...(several ? {} : { chosen: [] }) })}
-        />
-      )}
-    </fieldset>
+        {(phone || otherOpen(draft)) && (
+          <OwnAnswer
+            question={q.question}
+            text={draft.own}
+            disabled={pending}
+            autoFocus={!phone}
+            onText={(own) => onDraft({ ...draft, own, ...(several ? {} : { chosen: [] }) })}
+          />
+        )}
+      </fieldset>
+    </div>
   );
 }
 
