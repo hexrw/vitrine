@@ -24,6 +24,7 @@ export type ShortcutId =
   | 'sidebar'
   | 'switcher'
   | 'speak'
+  | 'leaveBox'
   | 'goBoard'
   | 'goUnread'
   | 'goSettings'
@@ -206,6 +207,8 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     { id: 'switcher', keys: ['Mod+o'], listed: true },
     // Into the box with the focus, else the page's (features/voice/voice-boxes.ts answers it).
     { id: 'speak', keys: ['Mod+Shift+u'], listed: true },
+    // In the empty message box of a chat or the Master page (the box answers it).
+    { id: 'leaveBox', keys: ['Escape'], listed: true },
     { id: 'goBoard', keys: ['g b'] },
     { id: 'goUnread', keys: ['g u'] },
     { id: 'goSettings', keys: ['g s'] },

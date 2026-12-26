@@ -51,6 +51,8 @@ const LABEL: Record<ShortcutId, string> = {
   helper: 'Ask the helper: find a session, open a page, change a setting',
   sidebar: 'Show or hide the sidebar',
   speak: 'Speak: say the text for the box instead of typing it; again stops listening',
+  leaveBox:
+    'Leave the message box: with nothing written in it, the keys go back to the page (while Claude works, Esc interrupts)',
   switcher:
     'Switch session: the Sessions list in a popover from the header, to find a session and open it',
   goBoard: 'Go to Everything, the full history of what sessions produced',
