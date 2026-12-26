@@ -222,6 +222,8 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     expect(sockets.filter((path) => path.endsWith('/terminal'))).toEqual([]);
     expect(problems).toEqual([]);
   } finally {
+    // The list is read again as the session goes: an answer still on its way ends with the page.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     if (id) await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
     await page.request.patch('/api/settings', { data: { sdkSessions: false } });
     if (before === null) rmSync(trustFile, { force: true });

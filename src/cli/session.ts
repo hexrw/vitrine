@@ -3,6 +3,7 @@
 // import-herdr also work on the store alone when it is not running.
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { withArchivedFrom } from '../core/archived-from.ts';
 import { usd } from '../core/asks.ts';
 import { type Db, open } from '../core/db.ts';
 import {
@@ -28,7 +29,7 @@ import { localUrl } from '../core/paths.ts';
 import { forgetReadMark } from '../core/read-marks.ts';
 import { withSelfReasons } from '../core/self-control.ts';
 import { withThreads } from '../core/session-links.ts';
-import { runsInside } from '../core/session-sends.ts';
+import { runsInside, titleNow } from '../core/session-sends.ts';
 import { readLive } from '../core/sessions.ts';
 import { getSettings } from '../core/settings.ts';
 import { newSessionPrompt } from '../core/ticket-start.ts';
@@ -51,6 +52,7 @@ import { startAsk, stopAsks } from '../server/ask.ts';
 import { branchSession } from '../server/branch.ts';
 import { startKind, switchRefusal } from '../server/start-kind.ts';
 import { keyName } from '../shared/session-sends.ts';
+import { cleanTitle } from '../shared/session-title.ts';
 import { sleepReason } from '../shared/sleep-reason.ts';
 import {
   ADD_DIRS_OPTION,
@@ -75,7 +77,7 @@ import { type CommandSpec, die, type Input } from './args.ts';
 import { tellOfAct } from './common.ts';
 import { lastSaid, sdkSeen } from './hosted-status.ts';
 import { askForSelf, cancelSelf, isOwn, SELF_FLAGS, statusSelf } from './self-control.ts';
-import { archiveAs, sendAs, sentFirst } from './sent-by.ts';
+import { archiveAs, doneAs, sendAs, sentFirst } from './sent-by.ts';
 
 export { runsInside };
 
@@ -191,6 +193,10 @@ async function stopDaemon(): Promise<void> {
 
 /** A session that does not run sleeps, as the pages say it, with why (`sleepReason`). */
 function endedLine(s: HostedSession): string {
+  if (s.archivedFrom) {
+    const by = s.archivedFrom.title;
+    return `sleeping (archived by ${by ? `the session “${by}”` : 'another session'})`;
+  }
   const why = {
     idle: 'idle',
     archived: 'archived',
@@ -244,7 +250,7 @@ async function listCommand(input: Input): Promise<void> {
     return { ...s, liveElsewhere: !!rec, liveWhere: rec ? whereOf(rec) : null };
   });
   // Which were branched from another session, and from which (its id in the fourth column).
-  sessions = withThreads(db, sessions);
+  sessions = withThreads(db, withArchivedFrom(db, sessions));
   // By what they run in; the archived ones are then counted among those.
   if (sdk || terminal) sessions = sessions.filter((s) => hasTerminal(s) === terminal);
   // Archived sessions are out of the list unless asked for.
@@ -302,8 +308,11 @@ async function archiveCommand(input: Input, archived: boolean): Promise<void> {
   const db = open();
   const refs = input.strs('id');
   if (!archived) {
-    const ids = refs.map((ref) => resolveRow(db, ref).id);
-    await archiveSessions(db, ids, false);
+    const back = refs.map((ref) => resolveRow(db, ref));
+    const ids = back.map((row) => row.id);
+    // One in the list already is brought back by nobody, and its own is no other's doing.
+    const away = back.filter((row) => row.archivedAt != null && !runsInside(row));
+    await archiveAs(db, away, () => archiveSessions(db, ids, false), 'unarchive');
     for (const id of ids) console.log(`brought back ${short(id)}`);
     return;
   }
@@ -874,13 +883,17 @@ async function stopCommand(input: Input): Promise<void> {
 }
 
 async function wakeCommand(input: Input): Promise<void> {
-  const row = resolveRow(open(), input.str('id'));
-  const session = await daemon(() =>
+  const db = open();
+  const row = resolveRow(db, input.str('id'));
+  const wake = () =>
     call('wake', {
       id: row.id,
       ...sizeOfTerminal(),
       sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
-    }),
+    });
+  // One that runs is not woken by this: no record of who.
+  const session = await daemon(() =>
+    row.state === 'running' ? wake() : doneAs(db, row, { via: 'wake' }, wake),
   );
   console.log(
     `${short(session.id)} running (pid ${session.pid})` +
@@ -1019,13 +1032,19 @@ async function renameCommand(input: Input): Promise<void> {
   const db = open();
   const row = resolveRow(db, input.str('id'));
   const title = input.str('title') ?? null;
-  try {
-    await call('rename', { id: row.id, title });
-  } catch (error) {
-    if (error instanceof DaemonError) die(error.message, 1);
-    if (!(error instanceof DaemonUnavailable)) throw error;
-    renameHosted(db, row.id, title);
-  }
+  const rename = async () => {
+    try {
+      await call('rename', { id: row.id, title });
+    } catch (error) {
+      if (!(error instanceof DaemonUnavailable)) throw error;
+      renameHosted(db, row.id, title);
+    }
+  };
+  const was = titleNow(db, row.claudeSessionId) ?? row.title;
+  // Given the title it has, it is not renamed: no record of who.
+  await daemon(() =>
+    row.title === cleanTitle(title) ? rename() : doneAs(db, row, { via: 'rename', was }, rename),
+  );
   console.log(`${short(row.id)} is now "${getHosted(db, row.id)?.title ?? ''}"`);
 }
 

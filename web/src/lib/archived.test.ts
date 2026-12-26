@@ -21,6 +21,19 @@ describe('why and when a session was archived', () => {
     expect(archivedNote(at('self'), 30, NOW, 'en-GB')).toBe('Archived itself, 3 Dec, 13:20');
   });
 
+  test('by another session’s command: that session, by its title where one is known', () => {
+    const by = (title: string | null) => ({
+      archived: true,
+      archivedAt: AT,
+      archivedWhy: 'owner' as const,
+      archivedFrom: { by: 'session' as const, sessionId: 's-cart', title },
+    });
+    expect(archivedNote(by('Fix the cart'), 30, NOW, 'en-GB')).toBe(
+      'Archived by the session “Fix the cart”, 3 Dec, 13:20',
+    );
+    expect(archivedWhyWords(by(null), 30)).toBe('Archived by another session');
+  });
+
   test('archived before the reason was kept: by the owner, no date; not archived: nothing', () => {
     expect(archivedWhyWords({ archivedWhy: null }, 30)).toBe('Archived by you');
     expect(archivedNote({ archived: true, archivedAt: null, archivedWhy: null }, 30, NOW)).toBe(

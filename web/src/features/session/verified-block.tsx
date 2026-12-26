@@ -12,7 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { useNow } from '@/hooks/use-now';
 import { ago } from '@/lib/format';
-import { CHECK_STATE, HUMAN_ACTION } from '@/lib/glossary';
+import { CHECK_STATE } from '@/lib/glossary';
 import {
   CANCEL,
   CHECK_LABEL,
@@ -35,6 +35,7 @@ import {
   WATCHED_FAILING,
   YOU_SAID,
 } from '@/lib/glossary-checks';
+import { onlyRecorded } from '@/lib/owners-word';
 import { cn } from '@/lib/utils';
 import { type CheckRow, stateLine, type VerifiedView, verifiedView } from '@/lib/verified';
 import { Evidence, TONE_CLASS, type Tone } from './record-list';
@@ -55,6 +56,13 @@ function LabelChip({ label }: { label: CheckLabel }) {
     </span>
   );
 }
+
+/** The owner's word on the header: only their own is green, what the session recorded is plain. */
+const OWNER_TONE: Record<'checked' | 'recorded' | 'wrong', Tone> = {
+  checked: 'good',
+  recorded: 'plain',
+  wrong: 'bad',
+};
 
 const isUrl = (text: string) => /^https?:\/\/\S+$/i.test(text.trim());
 
@@ -233,16 +241,17 @@ function OwnerBar({ sessionId, view }: { sessionId: string; view: VerifiedView }
           <span
             className={cn(
               'font-medium',
-              said.category === 'rejected'
-                ? 'text-destructive'
-                : 'text-[#1c6b33] dark:text-[#7ee2a0]',
+              said.category === 'rejected' && 'text-destructive',
+              said.category === 'checked' &&
+                !onlyRecorded(said) &&
+                'text-[#1c6b33] dark:text-[#7ee2a0]',
             )}
           >
-            {said.createdBy === 'owner'
-              ? said.category === 'rejected'
-                ? YOU_SAID.wrong
-                : YOU_SAID.checked
-              : HUMAN_ACTION.checked}
+            {said.category === 'rejected'
+              ? YOU_SAID.wrong
+              : onlyRecorded(said)
+                ? YOU_SAID.recorded
+                : YOU_SAID.checked}
           </span>
           <span className="text-muted-foreground">
             , {ago(said.createdAt, now)}
@@ -253,6 +262,7 @@ function OwnerBar({ sessionId, view }: { sessionId: string; view: VerifiedView }
               {said.text.replace(/^Not right: /, '')}
             </span>
           )}
+          {onlyRecorded(said) && <span className="mt-0.5 block break-words">{said.text}</span>}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-1.5">
@@ -340,7 +350,13 @@ export function VerifiedBlock({
     none: NOTHING_CHECKED,
   });
   const stands = view.verdictStands ? view.verdict : null;
-  const owner = stands ? (stands.category === 'checked' ? 'checked' : 'wrong') : null;
+  const owner = !stands
+    ? null
+    : stands.category !== 'checked'
+      ? 'wrong'
+      : onlyRecorded(stands)
+        ? 'recorded'
+        : 'checked';
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} asChild>
       <section id={id} data-row={id} aria-label={VERIFIED} className="card mt-5 scroll-mt-20">
@@ -364,9 +380,7 @@ export function VerifiedBlock({
               {line}
             </span>
             {owner && (
-              <span className={cn(CHIP, TONE_CLASS[owner === 'checked' ? 'good' : 'bad'])}>
-                {CHECK_STATE[owner]}
-              </span>
+              <span className={cn(CHIP, TONE_CLASS[OWNER_TONE[owner]])}>{CHECK_STATE[owner]}</span>
             )}
           </CollapsibleTrigger>
         </h2>

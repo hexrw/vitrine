@@ -113,8 +113,12 @@ test('a hold taken and released by another process shows within 2 s, with who ho
   // Two slots, both free: the seed's waiter is not ahead of a free one.
   await slot(['release', '--force']);
   await slot(['count', '2']);
+  // The plan's limits are asked for once the rest of the page stands, which can be after the slot
+  // shows: that first answer is waited for, so it is not taken for one the hold asked for.
+  const limits = page.waitForResponse('**/api/usage/limits');
   await page.goto('/sessions');
   await expect(page.getByRole('button', { name: /^Heavy slots: 2 slots free/ })).toBeVisible();
+  await limits;
 
   // What the page asks while the hold comes to show: the slot alone. A change of the slot that
   // had the page ask every answer again queued the slot's own behind the board's on a busy server.

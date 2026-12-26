@@ -225,6 +225,8 @@ export const TERMINAL = {
   // what a state means
   connecting: 'Connecting to the terminal',
   reconnecting: 'Reconnecting',
+  /** A tab opened on it by a link or a command from outside: the page wakes nothing then. */
+  leftAsleep: 'Opened from outside Vitrine, so it was left asleep.',
   sleepingNote: 'Sleeping: this is its last screen. Waking resumes the Claude session.',
   /** The last screen of a sleeping session, with why and since when it sleeps. */
   sleepingSince: (why: string, when: string | null) =>

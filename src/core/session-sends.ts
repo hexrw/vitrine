@@ -1,6 +1,7 @@
 // Who sent a prompt or keys to a hosted session by command (docs/sessions.md, "Sent by command"):
 // `vitrine session prompt`, `session keys`, `session new --prompt` and `answer --now`; and who
-// stopped or archived one (`session stop`, `session archive`), kept the same way. The command
+// stopped, archived, renamed, woke or brought one back (`session stop`, `archive`, `rename`,
+// `wake`, `unarchive`), kept the same way. The command
 // (src/cli/sent-by.ts) works out its caller from its environment, as `vitrine wake` does, and
 // writes a `session_sends` row before anything is typed; the chat's prompt says its sender, the
 // session's Activity lists the sends, and the owner gets one notice per pair of sessions.
@@ -40,13 +41,15 @@ export interface Sender {
   title: string | null;
 }
 
-/** What a command sends; a stop and an archive send nothing, and are kept as what was done. */
+/** What a command sends; one that types nothing (a stop, an archive) is kept as what was done. */
 export interface Sending {
   via: SessionSendVia;
   /** A prompt's words: only their hash is kept. */
   text?: string;
   /** Keys by their names (src/shared/session-sends.ts), never a typed character. */
   keys?: readonly string[];
+  /** The title before a rename, for the notice. */
+  was?: string | null;
 }
 
 /** How long after a send its prompt may come into the transcript. */
@@ -73,7 +76,8 @@ export function runsInside(
   return row.claudeSessionId !== null && env.CLAUDE_CODE_SESSION_ID === row.claudeSessionId;
 }
 
-const titleNow = (db: Db, sessionId: string | null): string | null => {
+/** The title of a session the store holds. */
+export const titleNow = (db: Db, sessionId: string | null): string | null => {
   const session = sessionId ? getSession(db, sessionId) : null;
   return session ? sessionTitle(session) : null;
 };
@@ -164,9 +168,12 @@ const VIAS: readonly SessionSendVia[] = [
   'answer',
   'stop',
   'archive',
+  'rename',
+  'wake',
+  'unarchive',
 ];
 /** Those that are no prompt, so never looked for in a transcript. */
-const NO_PROMPT: SessionSendVia[] = ['keys', 'stop', 'archive'];
+const NO_PROMPT: SessionSendVia[] = ['keys', 'stop', 'archive', 'rename', 'wake', 'unarchive'];
 
 /** The sends to a Claude session: by its id, or by the record of the terminal it runs in. */
 const sentTo = (db: Db, sessionId: string) => {
@@ -402,11 +409,23 @@ const DONE: Partial<Record<SessionSendVia, { did: string; body: string }>> = {
       'By a command. Nothing is deleted: Bring back returns it to the list. Its open questions ' +
       'and action items for you were dropped and its wake-ups cancelled.',
   },
+  rename: {
+    did: 'renamed',
+    body: 'By a command. Rename in its menu gives it another title.',
+  },
+  wake: {
+    did: 'woke',
+    body: 'By a command. It runs again, in the conversation it had.',
+  },
+  unarchive: {
+    did: 'brought back',
+    body: 'By a command. It is in the list and on the board again, asleep.',
+  },
 };
 
 /**
- * Tells the owner that another session typed into this one, stopped it or archived it: one notice
- * for each of the three per pair of sessions, which counts them. Nothing for the owner's own
+ * Tells the owner that another session typed into this one, or stopped, archived, renamed, woke or
+ * brought it back: one notice for each of these per pair of sessions, which counts them. Nothing for the owner's own
  * commands, for a session that sends to itself, nor for one that sends to a session it started.
  */
 export function tellOwner(
@@ -421,12 +440,13 @@ export function tellOwner(
   const from = sender.title ?? 'A session';
   const into = to ?? target.title ?? 'another session';
   const done = DONE[sending.via];
+  const was = sending.was ? ` It was “${short(sending.was)}”.` : '';
   raiseQuietly(
     db,
     {
       kind: 'session-sent',
       title: `“${short(from)}” ${done?.did ?? 'typed into'} “${short(into)}”`,
-      body: done?.body ?? `By a command. The latest: ${latest(sending)}.`,
+      body: done ? `${done.body}${was}` : `By a command. The latest: ${latest(sending)}.`,
       about:
         to !== null && target.claudeSessionId
           ? { type: 'session', id: target.claudeSessionId }

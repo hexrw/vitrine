@@ -3,16 +3,19 @@
 // once; j or k only shows its last screen, and wakes it once the choice has rested there
 // (STEP_DWELL_MS), so passing over rows wakes none. A tab nobody can see wakes nothing until it
 // shows. Each open asks once; the daemon's wake queue serves the wakes one at a time. An archived
-// session wakes on none of these: showing it is not asking for it (its bar offers Bring back).
+// session wakes on none of these: showing it is not asking for it (its bar offers Bring back). Nor
+// does one a new tab was opened on from outside Vitrine (arrival.ts), until the owner asks for it.
 import type { HostedSession } from '@shared/types';
 import { useEffect, useRef } from 'react';
 import { useTabVisible } from '@/hooks/use-tab-visible';
 import { type OpenHow, wakeDelay } from '@/lib/lifecycle';
+import { cameFromOutside } from './arrival';
 
 /**
  * Wakes the open session when it was opened deliberately. `mark(how)` says how the next session
  * the page opens comes to be open (a step, a click, Enter); one opened any other way was a link,
- * the first one the page loaded on. `wakeNow` is for Enter on a session already open.
+ * the first one the page loaded on. `wakeNow` is for Enter on a session already open. `leftAsleep`:
+ * it was opened from outside and would have woken otherwise, which the page says.
  */
 export function useWakeOnOpen(
   id: string | null,
@@ -20,7 +23,7 @@ export function useWakeOnOpen(
   wake: (session: HostedSession) => void,
   /** No wake for a step while rows are being chosen. */
   choosing: boolean,
-): { mark: (how: OpenHow) => void; wakeNow: () => boolean } {
+): { mark: (how: OpenHow) => void; wakeNow: () => boolean; leftAsleep: boolean } {
   const visible = useTabVisible();
   const next = useRef<OpenHow>('load');
   const opened = useRef<{ id: string | null; how: OpenHow; asked: boolean }>({
@@ -30,7 +33,8 @@ export function useWakeOnOpen(
   });
   // How this open came about, once per session opened.
   if (opened.current.id !== id) {
-    opened.current = { id, how: next.current, asked: false };
+    const how = next.current === 'load' && cameFromOutside(id) ? 'outside' : next.current;
+    opened.current = { id, how, asked: false };
     next.current = 'link';
   }
   const how = opened.current.how;
@@ -39,10 +43,16 @@ export function useWakeOnOpen(
     known && !opened.current.asked && !(choosing && how === 'step')
       ? wakeDelay(known, how, visible)
       : null;
+  // Not one that ran when the tab came to it and was stopped since: that open has asked.
+  const leftAsleep =
+    known !== undefined &&
+    how === 'outside' &&
+    !opened.current.asked &&
+    wakeDelay(known, 'enter', true) !== null;
   // An open asks once, as the session is when opened: one that runs then (or runs elsewhere, or
   // wakes already) and stops later while open stays asleep. Only a tab nobody sees keeps it for
-  // when it shows.
-  if (known && visible && delay === null) opened.current.asked = true;
+  // when it shows, and one left asleep still wakes when the owner asks.
+  if (known && visible && delay === null && !leftAsleep) opened.current.asked = true;
   // The latest of both, for the timer: the list changes `current` with every event.
   const latest = useRef({ wake, current });
   useEffect(() => {
@@ -59,6 +69,7 @@ export function useWakeOnOpen(
     return () => window.clearTimeout(timer);
   }, [id, delay]);
   return {
+    leftAsleep,
     mark: (how: OpenHow) => {
       next.current = how;
     },

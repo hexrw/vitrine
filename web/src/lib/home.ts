@@ -11,12 +11,13 @@ import type {
   TodoResponse,
 } from '@shared/types';
 import { isoDay } from './days';
-import { CHECK_STATE, WAITING_FOR_CHECK } from './glossary';
+import { WAITING_FOR_CHECK } from './glossary';
 import { HOME } from './glossary-home';
 import { ACTION_KIND } from './glossary-todo';
 import { isArchived } from './lifecycle';
 import { lastActive } from './names';
 import { asksOnScreen } from './needs-you';
+import { checkStateWords } from './owners-word';
 import { filterTodo, sessionsToCheck } from './todo';
 import { stateWords, wakeUpsOf } from './wake-ups';
 
@@ -170,7 +171,7 @@ export function needsLines(
       key: `check-${s.id}`,
       session: s.id,
       what: WAITING_FOR_CHECK,
-      text: s.checks ? CHECK_STATE[s.checks.state] : null,
+      text: s.checks ? checkStateWords(s.checks) : null,
       at: s.checks?.at ?? null,
       card: null,
       hosted: null,

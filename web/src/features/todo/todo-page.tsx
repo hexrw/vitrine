@@ -47,7 +47,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useNow } from '@/hooks/use-now';
 import { answersOnTheirWay, waitingBySession } from '@/lib/answers';
 import { ago } from '@/lib/format';
-import { CHECK_STATE, TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
+import { TODO_PAGE, WAITING_FOR_CHECK } from '@/lib/glossary';
 import { REMINDERS } from '@/lib/glossary-reminders';
 import {
   ANSWER,
@@ -62,6 +62,7 @@ import {
   TODO_VIEW,
 } from '@/lib/glossary-todo';
 import { displayTitle } from '@/lib/names';
+import { checkStateWords } from '@/lib/owners-word';
 import {
   CLOSED_STEP,
   defaultGroup,
@@ -147,7 +148,7 @@ function WaitingForCheck({
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
                       <Badge variant="secondary" className="gap-1">
                         <CircleCheck aria-hidden="true" className="size-3" />
-                        {s.checks ? CHECK_STATE[s.checks.state] : ''}
+                        {s.checks ? checkStateWords(s.checks) : ''}
                       </Badge>
                       <span>{checkCounts(s)}</span>
                     </p>

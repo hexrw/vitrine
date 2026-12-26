@@ -52,6 +52,7 @@ import {
   type SessionRow,
   sessionRefusal,
   TERMINAL_PATH,
+  toPage,
 } from '../src/server/owner-table.ts';
 import { CALLER_GONE, CALLER_GONE_STATUS, KNOWN_MS, NOT_TOLD } from '../src/server/peers.ts';
 import { routineRoutes } from '../src/server/routine-routes.ts';
@@ -282,6 +283,23 @@ describe('the table', () => {
     return { state, few, said };
   };
 
+  test('a page is told what to do when the click was the owner’s own; a command is not', async () => {
+    const { few } = guarded();
+    const told = async (headers: Record<string, string>) => {
+      const res = await few.request('/api/brand/new', { method: 'POST', headers }, LOOPBACK);
+      return ((await res.json()) as { error: string }).error;
+    };
+    expect(await told({})).toBe(NO_SESSION_ACTS);
+    for (const headers of [
+      { Origin: 'http://localhost:4747' },
+      { 'Sec-Fetch-Site': 'same-origin' },
+    ] as Record<string, string>[]) {
+      const error = await told(headers);
+      expect(error).toBe(toPage(NO_SESSION_ACTS));
+      expect(error).toContain('If you clicked this yourself');
+    }
+  });
+
   test('is asked before anything is traced; a route it does not name is refused', async () => {
     const { state, few, said } = guarded();
     for (const [method, path] of [
@@ -381,7 +399,7 @@ describe('a terminal’s WebSocket', () => {
 
   test('opens for no session, whatever its method, and wakes nothing', async () => {
     above = SESSION;
-    const refused = { status: 403, said: NO_SESSION_TERMINALS, opened: null };
+    const refused = { status: 403, said: toPage(NO_SESSION_TERMINALS), opened: null };
     for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS'])
       expect({ method, ...(await open(socket('', { method }))) }).toEqual({ method, ...refused });
     expect(await open(socket('?wake=1'))).toEqual(refused);
@@ -401,11 +419,13 @@ describe('a terminal’s WebSocket', () => {
   test('is looked at each time, though the port was the owner’s a moment ago', async () => {
     expect((await open(socket())).opened).not.toBeNull();
     // The same port asks for a route, so the guard has it as the owner's.
-    expect((await local('POST', `${HOSTED}/sdk/control`)).error).not.toBe(NO_SESSION_CONTROLS);
+    expect((await local('POST', `${HOSTED}/sdk/control`)).error).not.toBe(
+      toPage(NO_SESSION_CONTROLS),
+    );
     above = SESSION;
     expect(await open(socket())).toEqual({
       status: 403,
-      said: NO_SESSION_TERMINALS,
+      said: toPage(NO_SESSION_TERMINALS),
       opened: null,
     });
   });
@@ -435,7 +455,11 @@ describe('the owner’s own acts on a session', () => {
   test('each is refused in words to a request made below a session, and nothing is done', async () => {
     above = SESSION;
     for (const [method, path, why] of OWNER_DOES) {
-      expect({ path, ...(await local(method, path)) }).toEqual({ path, status: 403, error: why });
+      expect({ path, ...(await local(method, path)) }).toEqual({
+        path,
+        status: 403,
+        error: toPage(why),
+      });
       expect(why).toContain('Only the owner');
     }
     expect(daemon.asked).toEqual([]);
@@ -444,7 +468,7 @@ describe('the owner’s own acts on a session', () => {
 
   test('the owner’s page and command go through, and so does a paired device', async () => {
     for (const [method, path, why] of OWNER_DOES) {
-      expect({ path, refused: (await local(method, path)).error === why }).toEqual({
+      expect({ path, refused: (await local(method, path)).error === toPage(why) }).toEqual({
         path,
         refused: false,
       });
@@ -465,7 +489,10 @@ describe('the owner’s own acts on a session', () => {
           ...(method === 'GET' ? {} : { body: bodyOf(path) }),
         }),
       );
-      expect({ path, refused: said.error === why }).toEqual({ path, refused: false });
+      expect({ path, refused: said.error?.startsWith(why) ?? false }).toEqual({
+        path,
+        refused: false,
+      });
     }
   });
 
@@ -522,7 +549,7 @@ describe('the owner’s own acts on a session', () => {
     // The next one on that port is looked at again.
     above = SESSION;
     const path = '/api/hosted-sessions/:id/ask';
-    expect(await local('POST', path)).toEqual({ status: 403, error: NO_SESSION_ASKS });
+    expect(await local('POST', path)).toEqual({ status: 403, error: toPage(NO_SESSION_ASKS) });
     // Still there though nothing is listed for it: the owner is not locked out.
     above = 'gone';
     expect((await local('POST', path)).error).not.toBe(CALLER_GONE);
@@ -592,7 +619,7 @@ describe('the master’s and the helper’s chats, routines and improvements', (
     expect((await local('POST', '/api/master/%6Fn')).status).toBe(403);
     for (const method of ['GET', 'PUT']) {
       expect((await local(method, '/api/hosted-sessions/master/chat/kept-draft')).error).toBe(
-        NO_SESSION_DRAFTS,
+        toPage(NO_SESSION_DRAFTS),
       );
     }
   });
@@ -605,7 +632,7 @@ describe('the master’s and the helper’s chats, routines and improvements', (
     for (const path of reads) {
       expect([path, await local('GET', path)]).toEqual([
         path,
-        { status: 403, error: NO_SESSION_READS },
+        { status: 403, error: toPage(NO_SESSION_READS) },
       ]);
     }
     // Routines and improvements stay a session's to read: it proposes and suggests there.
@@ -613,13 +640,16 @@ describe('the master’s and the helper’s chats, routines and improvements', (
     for (const path of kept) {
       if (macOnlyRoute('GET', at(path))) continue;
       const said = await answer(deviceRequest(at(path), { headers: { 'X-Vitrine-Token': TOKEN } }));
-      expect([path, said.error === NO_SESSION_READS]).toEqual([path, false]);
+      expect([path, said.error?.startsWith(NO_SESSION_READS) ?? false]).toEqual([path, false]);
     }
     bridge.close();
     bridge = makeBridge();
     above = null;
     for (const path of kept) {
-      expect([path, (await local('GET', path)).error === NO_SESSION_READS]).toEqual([path, false]);
+      expect([path, (await local('GET', path)).error === toPage(NO_SESSION_READS)]).toEqual([
+        path,
+        false,
+      ]);
     }
   });
 
