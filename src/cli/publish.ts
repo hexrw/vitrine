@@ -267,7 +267,9 @@ function url(input: Input): void {
 }
 
 async function openPage(input: Input): Promise<void> {
-  const target = input.flag('board') ? publicUrl() : sessionUrl(sessionId(input, 'open'));
+  // The owner at a shell, outside any session, means the board.
+  const sid = input.flag('board') ? null : namedSession(input, 'open');
+  const target = sid ? sessionUrl(sid) : publicUrl();
   console.log(target);
   const opener = browserOpener(process.platform, process.env, (command) => Bun.which(command));
   if (!opener) {
@@ -461,7 +463,7 @@ export const PUBLISH: CommandSpec[] = [
   {
     name: 'open',
     group: 'look',
-    summary: "Open this session's page in the browser",
+    summary: "Open this session's page in the browser; outside a session, the board",
     details: [
       'Prints the address, then opens it. Without a display (a server over SSH) it only ' +
         'prints it.',
