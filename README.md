@@ -166,7 +166,7 @@ The session daemon keeps running the build it started with, so the sessions in i
 
 ### Versions and reporting a problem
 
-`vitrine --version` prints one line: the version, the commit it was built from and the Bun that built it, such as `vitrine 0.2.0 (1a2b3c4d), built with Bun 1.3.14`. The version number does not change with every update; the commit does, and `+changes` after it means the folder had changes of its own when Vitrine was built. `vitrine doctor` starts with the same line.
+`vitrine --version` prints one line: the version, the commit it was built from and the Bun that built it, such as `vitrine 0.3.0 (1a2b3c4d), built with Bun 1.3.14`. The version number does not change with every update; the commit does, and `+changes` after it means the folder had changes of its own when Vitrine was built. `vitrine doctor` starts with the same line. [CHANGELOG.md](CHANGELOG.md) says what each version changed, what may surprise you after an update, and the known limits.
 
 ```bash
 vitrine --version

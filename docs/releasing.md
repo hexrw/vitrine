@@ -15,6 +15,16 @@ An install is a checkout of this repository with a built `dist/vitrine` and `web
 
 The skills are links into the checkout, so updating the checkout changes what every Claude Code session on the machine reads at once, before any build. The hooks call the installed binary, so a build changes what they do. Update the checkout and run the install together.
 
+## A version
+
+The number lives in `package.json`; `vitrine --version`, a backup's record and the desktop app read it there. `web/package.json` carries the same number, and `CHANGELOG.md` has a section headed with it (`tests/changelog.test.ts` checks both). Most updates move no number: the commit in `vitrine --version` tells two builds apart.
+
+1. One commit moves the number in both files and gives the changelog its section: what changed for a person, the changes they may notice, the known limits.
+2. A full run of the checks is green on that commit ([testing.md](testing.md)).
+3. That commit gets the tag `v<number>`, such as `v0.3.0`.
+
+To install a given version: `git checkout v<number> && ./install.sh`. A checkout at a tag is on no branch, so `vitrine update` refuses there; run `git switch main` first.
+
 ## Ansible
 
 `./deploy` runs `ansible/site.yml` against inventory host `local` (this checkout, never cloned or updated) unless `-l` names another host; other options go to `ansible-playbook`. The `vitrine` role installs Bun when none is found, at the pinned version (`vitrine_bun_version` reads `devDependencies.bun`); that Bun only runs `install.sh`. It clones or updates the checkout on other hosts at `vitrine_version`, writes `<data>/secrets.env` from the encrypted vault (`no_log`), sets up `tailscale serve` when asked, and runs `install.sh --yes` with flags taken from role variables. Each `changed:` line of `install.sh` makes the task changed, and `--check` runs it with `--dry-run`. A second run with nothing new reports `changed=0`. Variables and vault commands: `ansible/README.md`.
