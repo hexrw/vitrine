@@ -348,6 +348,9 @@ if [ -f .shell-ask-tty ]; then
 fi
 if [ -f .shell-alias ]; then startup="alias claude='echo from the alias'"; fi
 if [ -f .shell-function ]; then startup='claude() { command claude from-the-function "$@"; }'; fi
+# A program that is not there: 127, as a shell says for a name it does not find. The fake claude is
+# named by its path, for which macOS's own sh (bash 3.2) says 126.
+case "\${1:-}" in /*) if [ ! -e "$1" ]; then echo "fake shell: $1: not found" >&2; exit 127; fi ;; esac
 exec /bin/sh -c "$startup
 $script" "$@"
 `;

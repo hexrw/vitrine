@@ -236,6 +236,8 @@ test('Wake on a machine without Claude Code: the bar says why nothing runs and h
     await s.stop(session.id);
     await expect.poll(() => stateOf(s.list, session.id), { timeout: 15_000 }).not.toBe('running');
     renameSync(claude, `${claude}.away`);
+    // It ends as the login shell does for a name it does not find.
+    writeFileSync(claude, '#!/bin/sh\nexit 127\n', { mode: 0o755 });
     await page.setViewportSize({ width: 1280, height: 860 });
     await page.goto(`/sessions/${session.id}`);
     const wake = page.getByRole('button', { name: 'Wake', exact: true }).filter({ visible: true });
