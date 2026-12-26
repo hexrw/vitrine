@@ -70,13 +70,19 @@ missing() {
   if ! command -v cargo >/dev/null 2>&1 || [ -z "$have" ]; then
     echo "Rust $RUST or newer: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
   elif ! version_at_least "$have" "$RUST"; then
-    echo "Rust $RUST or newer (this is $have): rustup update stable"
+    # A distribution's own Rust is often older, and comes without rustup.
+    if command -v rustup >/dev/null 2>&1; then
+      echo "Rust $RUST or newer (this is $have): rustup update stable"
+    else
+      echo "Rust $RUST or newer (this is $have): curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh, then open a new terminal"
+    fi
   fi
   if [ -n "$MAC" ]; then
     xcode-select -p >/dev/null 2>&1 || echo "Apple's Command Line Tools: xcode-select --install"
-  elif ! pkg-config --exists webkit2gtk-4.1 2>/dev/null ||
+  # The compiler too: the libraries' packages do not bring one, and Rust links with it.
+  elif ! cc --version >/dev/null 2>&1 || ! pkg-config --exists webkit2gtk-4.1 2>/dev/null ||
     ! { pkg-config --exists ayatana-appindicator3-0.1 || pkg-config --exists appindicator3-0.1; } 2>/dev/null; then
-    echo "WebKitGTK 4.1 and what goes with it. On Debian or Ubuntu: sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev (others: https://v2.tauri.app/start/prerequisites/)"
+    echo "A C compiler, WebKitGTK 4.1 and the tray icon's library. On Debian or Ubuntu: sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev (others: https://v2.tauri.app/start/prerequisites/)"
   fi
 }
 
