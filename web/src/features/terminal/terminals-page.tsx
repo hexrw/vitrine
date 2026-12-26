@@ -1889,7 +1889,7 @@ export function TerminalsPage({
                       onTerminal={kind.terminal ? showForScreen : undefined}
                       find={findAsk}
                       bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
-                      leftAsleep={wakeOnOpen.leftAsleep}
+                      leftAsleep={wakeOnOpen.leftAsleep ? wakeOnOpen.wakeNow : null}
                     />
                   </Suspense>
                 </PartBoundary>

@@ -255,6 +255,17 @@ test('a tab opened on a sleeping session from outside leaves it asleep and says 
     await expect(why).toHaveCount(0);
     await rowOf(inside.id).click();
     await expect.poll(() => stateOf(s.list, inside.id), { timeout: 15_000 }).toBe('running');
+
+    // The same in a new tab on its chat, a phone's first view: the line has a Wake of its own.
+    await s.stop(inside.id);
+    await expect.poll(() => stateOf(s.list, inside.id), { timeout: 15_000 }).not.toBe('running');
+    const chat = await page.context().newPage();
+    await chat.goto(`/sessions/${inside.id}?pane=chat`);
+    const line = chat.locator('[data-chat-asleep]');
+    await expect(line).toContainText('Opened from outside Vitrine, so it was left asleep.');
+    await line.getByRole('button', { name: 'Wake', exact: true }).click();
+    await expect.poll(() => stateOf(s.list, inside.id), { timeout: 15_000 }).toBe('running');
+    await expect(line).toHaveCount(0);
   } finally {
     for (const m of made) await s.remove(m.id);
   }
