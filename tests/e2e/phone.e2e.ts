@@ -1641,6 +1641,23 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
   const up = (page: Page) => page.locator('[data-card-sheet="open"]');
   const line = (page: Page) => page.locator('[data-card-line]');
 
+  test('an answer keeps the whole width: its more button stands under the last line', async ({
+    page,
+  }) => {
+    const chat = await chatWithCards(page, 'Phone answer');
+    try {
+      const row = page.locator('[data-chat-rows] > li', { hasText: 'Loaf 23' });
+      const words = row.locator('[data-chat-text]');
+      const more = await bottomOf(row.locator('[data-row-more]'));
+      expect((await words.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(340);
+      expect(more.height).toBeGreaterThanOrEqual(44);
+      expect(more.top).toBeGreaterThanOrEqual((await bottomOf(words)).bottom - 12);
+      expect(more.right).toBeLessThanOrEqual(393);
+    } finally {
+      await chat.remove();
+    }
+  });
+
   test('a question is a sheet; the conversation scrolls above it; Later, a tap outside and a swipe leave one line; answered from the sheet', async ({
     page,
   }) => {

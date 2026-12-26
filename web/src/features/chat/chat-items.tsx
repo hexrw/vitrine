@@ -884,17 +884,13 @@ export function ItemRow({
     case 'text':
       return (
         <>
-          <ReplyBlock
-            text={item.text}
-            speaker={CHAT.claude}
-            data-chat-text=""
-            // On a touch screen the button is always there: room for all of it beside the text.
-            className={more ? 'pointer-coarse:min-h-11 pointer-coarse:pr-12' : undefined}
-          >
+          <ReplyBlock text={item.text} speaker={CHAT.claude} data-chat-text="">
             {item.cut && <EndNote text={CHAT.cut} className="mt-1" />}
           </ReplyBlock>
           {more && (
-            <span className="absolute -top-0.5 right-0 flex rounded-lg pointer-coarse:top-0">
+            // On a touch screen the button is always there: under the last line, as a prompt's, so
+            // the text keeps the whole width.
+            <span className="absolute -top-0.5 right-0 flex rounded-lg pointer-coarse:static pointer-coarse:-mt-2 pointer-coarse:justify-end">
               {more}
             </span>
           )}
