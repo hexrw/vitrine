@@ -27,7 +27,7 @@ Supported systems: macOS and Linux, where `install.sh` runs the two services as 
 
 | Need | Why | Check or get it |
 |---|---|---|
-| macOS or Linux | The services are launchd agents or systemd user units | |
+| macOS or Linux | The services are launchd agents or systemd user units | On Linux: `systemctl --user show-environment`. When it does not answer (a container, a login without a session, WSL without systemd), the install leaves the services out and you run `vitrine serve` and `vitrine session daemon` yourself |
 | Bun 1.3 or newer | Runs the install; the build fetches the exact Bun `package.json` pins | `bun --version`; `curl -fsSL https://bun.sh/install \| bash` |
 | Claude Code 2.1.326 or newer, logged in | The sessions Vitrine shows and runs, and the small model calls below | `claude --version`; run `claude` once to log in. The install warns when it is missing or too old, and `vitrine doctor` has a line about it |
 | git | To clone and update this folder | `git --version` |

@@ -400,7 +400,7 @@ async function awakeLine(): Promise<string> {
     const res = await fetch(`${localUrl()}/api/settings/keep-awake`, {
       signal: AbortSignal.timeout(3000),
     });
-    if (res.status === 404) return 'the server does not keep this Mac awake (an older build)';
+    if (res.status === 404) return 'the server does not keep this computer awake (an older build)';
     if (!res.ok) return `cannot read it (${res.status})`;
     return awakeDoctorLine(((await res.json()) as KeepAwakeResponse).keepAwake);
   } catch (error) {
@@ -529,7 +529,7 @@ async function doctor(input: Input): Promise<void> {
     said.parts.forEach((text, i) => {
       line(i === 0 ? 'parts' : '', text);
     });
-    line('mac awake', await awakeLine());
+    line('awake', await awakeLine());
   }
   const beyond = listenWarning(listenHost());
   if (beyond) line('listens', beyond);
@@ -635,7 +635,7 @@ async function doctor(input: Input): Promise<void> {
     daemon
       ? `daemon up (pid ${daemon.pid}, protocol ${daemon.protocol}), ` +
           `${daemon.running} of ${daemon.sessions} sessions running, socket ${daemon.socket}`
-      : `daemon NOT running on ${socketPath()} (./install.sh runs it as a service; by hand: vitrine session daemon)`,
+      : `daemon NOT running on ${socketPath()} (./install.sh runs it as a service where launchd or systemd answers; by hand: vitrine session daemon)`,
   );
   const installed = daemon ? await installedBinary() : null;
   if (daemon) for (const text of daemonVersionLines(daemon, installed)) line('', text);
