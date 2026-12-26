@@ -1,6 +1,7 @@
 // Hosted sessions (Claude Code in Vitrine's own terminals) as the pages show them: their names,
 // folders and states, the folders a new one may start in, and which changes are worth a
 // notification. Plain data in, plain data out.
+import { COMMAND_NOT_FOUND } from '@shared/claude-missing';
 import { asksInShell, asksTrust } from '@shared/needs-you';
 import { givenTitle, titleGiven } from '@shared/session-title';
 import type { HostedSession, SessionCard, SessionStatus } from '@shared/types';
@@ -179,6 +180,17 @@ export function endedLabel(s: Pick<HostedSession, 'exitReason' | 'exitCode'>): s
   if (s.exitReason === 'crashed') return TERMINAL.crashed(s.exitCode);
   return TERMINAL.exited;
 }
+
+/**
+ * Why a wake that was taken did not bring the session up: there is no Claude Code to run. The wake
+ * itself succeeds (a shell starts), so only how the shell ended tells. Null for any other end.
+ */
+export const startProblem = (
+  s: Pick<HostedSession, 'state' | 'exitReason' | 'exitCode'>,
+): string | null =>
+  s.state !== 'running' && s.exitReason === 'crashed' && s.exitCode === COMMAND_NOT_FOUND
+    ? TERMINAL.claudeMissing
+    : null;
 
 /** The record hosting a Claude session, if one does. */
 export const hostedFor = (

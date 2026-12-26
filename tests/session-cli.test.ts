@@ -544,6 +544,33 @@ describe('vitrine session', () => {
     }
   });
 
+  test('wake and prompt of a sleeping session with no claude to run say the same, never "running"', async () => {
+    const s = await started('claude-gone');
+    expect((await run('session', 'stop', s.id)).code).toBe(0);
+    const ref = s.id.slice(0, 8);
+    const away = `${box.fakeClaude}.away`;
+    renameSync(box.fakeClaude, away);
+    try {
+      const wake = await run('session', 'wake', s.id);
+      expect(wake.code).toBe(1);
+      expect(wake.out).not.toContain('running');
+      const prompt = await run('session', 'prompt', s.id, 'hello');
+      expect(prompt.code).toBe(1);
+      expect(prompt.err).toContain('the prompt was not sent.');
+      for (const { err } of [wake, prompt]) {
+        expect(err).toContain('Claude Code did not start: no claude command was found');
+        expect(err).toContain('https://claude.com/claude-code');
+        expect(err).toContain(`vitrine session wake ${ref}`);
+      }
+      // Bringing one back from the archive starts nothing, so there is nothing to say.
+      expect((await run('session', 'archive', s.id)).code).toBe(0);
+      expect((await run('session', 'unarchive', s.id)).out).toContain(`brought back ${ref}`);
+    } finally {
+      renameSync(away, box.fakeClaude);
+    }
+    expect((await run('session', 'wake', s.id)).out).toContain(`${ref} running`);
+  });
+
   test('--trust moves to Yes, sees it chosen, then presses Enter; the first prompt follows', async () => {
     // Claude Code 2.1.353's dialog and 2.1's, "No, exit" chosen first; then the older numbered
     // one, Yes first.
