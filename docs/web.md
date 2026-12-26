@@ -283,7 +283,7 @@ The owner's settings (Settings; every one is described in `src/shared/settings-r
 |---|---|---|
 | `theme` | class `dark` | every colour token |
 | `accent` | `data-accent` | `--primary`, `--ring`, `--tint`, `--tint-ink`, `--link`, `--accent-wash`, `--accent-selection` |
-| `glass` | `data-glass` | `--glass`, `--glass-thick`, `--glass-sheet`, `--glass-blur*` |
+| `glass` | `data-glass` | `--glass`, `--glass-thick`, `--glass-form` (a dialog that holds a form), `--glass-sheet`, `--glass-blur*` |
 | `uiDensity` | `data-density` | Tailwind's `--spacing` (4 px, 3.5 px when compact); icons keep 4 px |
 | `textSize` | `data-text-size` | the root font size, a share of the browser's own |
 | `chatWidth` | `data-chat-width` | `--chat-width`, the chat's column: 46rem, 64rem (default), 84rem or the pane's width |
