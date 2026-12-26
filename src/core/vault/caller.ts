@@ -352,7 +352,8 @@ export async function sessionAbove(
   let at: number | null = pid;
   for (let depth = 0; at !== null && at > 1 && depth < MAX_DEPTH; depth++) {
     const rec = byPid.get(at);
-    const parent = rec && isServersFolder(rec.cwd ?? null) ? await parentOf(at) : undefined;
+    const parent: number | null | undefined =
+      rec && isServersFolder(rec.cwd ?? null) ? await parentOf(at) : undefined;
     const servers = parent !== undefined && parent === self;
     if (rec && !servers && !(await another(rec)))
       return { sessionId: rec.sessionId, cwd: rec.cwd ?? null, pid: at };
