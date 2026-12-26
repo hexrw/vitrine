@@ -389,9 +389,9 @@ function Asked({
           tabIndex={cut ? 0 : -1}
           onScroll={measure}
           className={cn(
-            'min-w-0 overflow-auto rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'min-w-0 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring',
             code
-              ? 'max-h-[max(10rem,24dvh)] bg-card px-2.5 py-2'
+              ? 'max-h-[max(10rem,24dvh)] rounded-lg bg-card px-2.5 py-2'
               : 'max-h-32 text-muted-foreground',
             // The sheet scrolls, not a box inside it.
             inSheet && 'max-h-none',
