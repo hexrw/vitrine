@@ -57,12 +57,12 @@ const openRow = (key: string) => () => {
 const ROW_LINK =
   'rounded-sm text-link outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
-/** The one summary, four lines until asked for the rest, and where it came from. */
+/** The one summary, six lines (four on a phone) until asked for the rest, and where it came from. */
 function Summary({ summary }: { summary: OverviewSummary }) {
   const [all, setAll] = useState(false);
   const [cut, setCut] = useState(false);
   const ref = useRef<HTMLParagraphElement>(null);
-  // Whether four lines hide anything, measured as the width changes.
+  // Whether those lines hide anything, measured as the width changes.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || all) return;
@@ -102,7 +102,9 @@ function Summary({ summary }: { summary: OverviewSummary }) {
         ref={ref}
         className={cn(
           'max-w-[80ch] whitespace-pre-line break-words text-[0.9375rem] leading-6',
-          !all && 'line-clamp-4',
+          // Six lines at a desk: its last point says that it works. A phone's first screen has room
+          // for four.
+          !all && 'line-clamp-6 phone:line-clamp-4',
         )}
       >
         {summary.text}
