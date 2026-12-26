@@ -43,6 +43,7 @@ import { loadDiffViewer } from '@/lazy';
 import { callLine, took } from '@/lib/activity';
 import { carryOnPrompt } from '@/lib/after-sleep';
 import { attachmentsIn } from '@/lib/attachments';
+import { type CallFold, foldWords, OPEN_TOOLS } from '@/lib/call-fold';
 import { languageOfCall, prettyJson, readParts } from '@/lib/code';
 import type { SentPrompt } from '@/lib/conversation';
 import { isHttpUrl } from '@/lib/files';
@@ -746,8 +747,20 @@ function CallDetails({
   );
 }
 
-/** Calls whose details show at once: what they carry is the message itself. */
-export const OPEN_TOOLS = new Set(['plan', 'question']);
+/** Finished calls in a row as one line (lib/call-fold.ts); open, they stand under it. */
+export function CallsFold({ fold, onToggle }: { fold: CallFold; onToggle: () => void }) {
+  return (
+    <div className="min-w-0" data-chat-fold={fold.calls.length}>
+      <StepLine
+        verb={CHAT.fold.steps(fold.calls.length)}
+        what={foldWords(fold.calls)}
+        mark={<StateMark state="done" />}
+        open={fold.open}
+        onToggle={onToggle}
+      />
+    </div>
+  );
+}
 
 export function CallRow({
   item,

@@ -5,6 +5,19 @@
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** A tool call by its kind, one and several (ChatTool), in a folded run's line. */
+const FOLD_KINDS: Record<string, readonly [string, string]> = {
+  bash: ['command', 'commands'],
+  edit: ['edit', 'edits'],
+  write: ['file written', 'files written'],
+  read: ['read', 'reads'],
+  search: ['search', 'searches'],
+  fetch: ['page fetched', 'pages fetched'],
+  agent: ['subagent', 'subagents'],
+  tasks: ['task update', 'task updates'],
+};
+const FOLD_OTHER: readonly [string, string] = ['other step', 'other steps'];
+
 export const CHAT = {
   /** The two views of a session, and the switch between them. */
   chat: 'Chat',
@@ -82,6 +95,14 @@ export const CHAT = {
     opened: (what: string | null, auto: boolean) =>
       `Shown for ${what ?? 'Claude Code’s screen'}${auto ? ', sent from the chat' : ''}. The chat comes back once it closes.`,
     back: 'Back to the chat',
+  },
+  /** Finished tool calls in a row, in one line that opens to them (lib/call-fold.ts). */
+  fold: {
+    steps: (n: number) => `${n} steps:`,
+    kinds: (tool: string, n: number) => {
+      const [one, many] = FOLD_KINDS[tool] ?? FOLD_OTHER;
+      return plural(n, one, many);
+    },
   },
   /** The lines above the box: what runs for the session now. */
   strips: {

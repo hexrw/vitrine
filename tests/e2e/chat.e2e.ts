@@ -109,8 +109,17 @@ async function hostedWith(
   };
 }
 
-/** `count` commands, each with an output of `outputLines` lines, as transcript lines. */
-function commands(base: Record<string, unknown>, word: string, count: number, outputLines = 18) {
+/**
+ * `count` commands, each with an output of `outputLines` lines, as transcript lines. Every third
+ * one failed, so that no four finished ones stand in a row and fold (lib/call-fold.ts).
+ */
+function commands(
+  base: Record<string, unknown>,
+  word: string,
+  count: number,
+  outputLines = 18,
+  failEvery = 3,
+) {
   const output = Array.from({ length: outputLines }, (_, i) => `${word} line ${i}`).join('\n');
   let text = '';
   for (let n = 1; n <= count; n++) {
@@ -142,7 +151,14 @@ function commands(base: Record<string, unknown>, word: string, count: number, ou
         timestamp: iso(n),
         message: {
           role: 'user',
-          content: [{ type: 'tool_result', tool_use_id: `toolu_${word}_${step}`, content: output }],
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: `toolu_${word}_${step}`,
+              content: output,
+              is_error: failEvery > 0 && n % failEvery === 0,
+            },
+          ],
         },
         toolUseResult: { stdout: output, stderr: '', interrupted: false, isImage: false },
       });
@@ -544,7 +560,15 @@ test('a long conversation: an older page shows as it comes, the row being read s
         timestamp: iso(n),
         message: {
           role: 'user',
-          content: [{ type: 'tool_result', tool_use_id: `toolu_${step}`, content: output }],
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: `toolu_${step}`,
+              content: output,
+              // Every third one failed: no four finished ones in a row, which would fold.
+              is_error: n % 3 === 0,
+            },
+          ],
         },
         toolUseResult: { stdout: output, stderr: '', interrupted: false, isImage: false },
       });
@@ -1118,6 +1142,49 @@ test('keys: Tab lands on the newest row, the arrows move between rows, a skip li
     await skip.focus();
     await page.keyboard.press('Enter');
     await expect(chat.locator('[data-chat-input]')).toBeFocused();
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('finished calls in a row are one line that opens in place, and find opens it at a call', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Durum', (base) => commands(base, 'durum', 24, 18, 0));
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const calls = chat.locator('[data-chat-call]');
+    const fold = chat.locator('[data-chat-fold="24"]');
+    const line = fold.getByRole('button', { name: '24 steps: 24 commands' });
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
+    await expect(calls).toHaveCount(0);
+    expect((await fold.boundingBox())?.height ?? 99).toBeLessThan(40);
+    // It opens in place, by mouse and by keys, and closes again.
+    await line.click();
+    await expect(calls).toHaveCount(24);
+    await expect(line).toHaveAttribute('aria-expanded', 'true');
+    await expect(line).toBeInViewport();
+    await page.keyboard.press('Enter');
+    await expect(calls).toHaveCount(0);
+    await expect(line).toBeFocused();
+    // Find reaches a call inside it: the line opens, and the call has the focus.
+    await page.getByRole('button', { name: 'Find in the conversation' }).click();
+    await chat.getByRole('textbox', { name: 'Find in the conversation' }).fill('durum-0007');
+    await page.keyboard.press('Enter');
+    const results = chat.getByRole('list', { name: 'Found' });
+    await results.getByRole('button').filter({ hasText: 'durum-0007' }).first().click();
+    const found = chat.locator('[data-chat-rows] > li', { hasText: 'echo durum-0007' });
+    await expect(found.locator(':scope > article')).toBeFocused();
+    await expect(found).toBeInViewport();
+    // Nothing of it is kept across a reload.
+    await page.reload();
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
   } finally {
     await hosted.remove();
   }
