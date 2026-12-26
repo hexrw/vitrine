@@ -135,6 +135,21 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await card.getByRole('button', { name: 'Allow once' }).click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
     await expect(chat.locator('[data-request-ended="answered"]')).toContainText('Allowed once');
+    // The card gone, the focus is in the message box, not on the page.
+    const message = chat.locator('[data-chat-input]');
+    await expect(message).toBeFocused();
+
+    // Its key presses the same button, but never from a text field, the message box among them.
+    answer = bash('ls build');
+    const allowOnce = card.getByRole('button', { name: 'Allow once' });
+    await expect(allowOnce.locator('kbd')).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await page.waitForTimeout(200);
+    await expect(allowOnce).toBeEnabled();
+    await message.evaluate((el: HTMLElement) => el.blur());
+    await page.keyboard.press('ControlOrMeta+Enter');
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
 
     // Always: Claude Code's own suggestion, sent back as it came, with where it is saved.
     answer = bash('npm test cart', [SUGGESTION]);

@@ -91,6 +91,7 @@ export type ShortcutId =
   | 'terminals.interrupt'
   | 'terminals.setAside'
   | 'terminals.savedPrompts'
+  | 'terminals.answer'
   | 'terminals.choose'
   | 'terminals.done'
   | 'terminals.rename'
@@ -275,6 +276,8 @@ export const KEYMAP: Record<ShortcutScope, readonly KeyBinding[]> = {
     // In the chat's box (it answers them): set the prompt aside, open the saved prompts.
     { id: 'terminals.setAside', keys: ['Mod+Shift+Enter'], listed: true },
     { id: 'terminals.savedPrompts', keys: ['Mod+Shift+s'], listed: true },
+    // The main button of the card that waits in the chat (features/chat/card-keys.tsx answers it).
+    { id: 'terminals.answer', keys: ['Mod+Enter'], listed: true },
     { id: 'terminals.choose', keys: ['x'] },
     { id: 'terminals.done', keys: ['e'] },
     { id: 'terminals.rename', keys: ['r'] },

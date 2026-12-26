@@ -978,7 +978,12 @@ export default function ChatView({
             </ul>
           )}
           {!inSheet && card?.kind === 'request' && (
-            <RequestCard request={card.request} waiting={live?.sdk?.pending} />
+            <RequestCard
+              request={card.request}
+              waiting={live?.sdk?.pending}
+              // On the Sessions page, whose keys these are; never under the terminal.
+              keyed={active && labelled}
+            />
           )}
           {!inSheet && lostCard}
           {card?.kind === 'ended' && <EndedNote ended={card.ended} />}

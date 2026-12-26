@@ -16,6 +16,8 @@ The chat shows a card, such as "Claude wants to run a command", with what it wan
 - The other choices Claude Code offers, such as always allowing it, saved for this session, this project or all your projects as the card says.
 - **Deny**, or **Deny…** to tell Claude why (**Why you deny it**; Claude reads it).
 
+⌘Enter (Ctrl+Enter off a Mac) presses the card's main button, **Allow once** here. It does nothing while you type, the message box included, nor in the first half second of a card, so a stray key allows nothing. Once a card is answered, the message box has the focus.
+
 The terminal shows the same question at the same time; the first answer counts. The card then reads "Answered here", "Answered in the terminal" or "Allowed once".
 
 If the card says "Vitrine restarted while this waited: answer it in the terminal.", press **Open the terminal** and answer there.

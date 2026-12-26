@@ -74,6 +74,8 @@ Jump to the end floats over the conversation's corner from 640 px; on a phone, w
 
 Keys: the rows follow the feed pattern (`role="feed"`, each message an `article`), one Tab stop (`components/one-tab-stop.ts`): Tab enters at the row last read with the keys, else the newest, never 80 rows up; ↑ ↓ Home End move between the rows drawn (a code block's own scroller keeps its arrows); Tab walks the row's own controls (a call's line, Copy, Show all) and leaves for the box. Measured from the Chat switch: 4 Tabs to the newest row (the bar's Activity, Full window and more first), 2 more to the box; Skip to the message box is a first stop of the page.
 
+A card and the keyboard (`features/chat/card-keys.tsx`): ⌘Enter (Ctrl+Enter off a Mac) presses the main button of the card that waits (Allow once, Send answers, Approve), which shows the key. It answers in the chat of the Sessions page only, never while a text field has the focus (the message box too), with a dialog or a menu open, held down, or in the first half second of a card (`web/src/lib/card-key.ts`); a card that leads with Deny has no key. A card that goes while the focus is in it hands the focus to the message box; one that could not be answered gives it back to the button pressed.
+
 ### Find
 
 The browser's own find sees only the rows drawn (80 to 400 of them, and none of the pages not read yet), so the chat has its own, over the whole transcript (`features/chat/chat-find.tsx`; the server's `findInConversation` in `src/core/conversation.ts`, `GET /api/sessions/:id/conversation/find?q=&before=`):

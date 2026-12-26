@@ -67,6 +67,7 @@ import {
 } from '@/lib/chat-cards';
 import { CARD } from '@/lib/glossary-chat';
 import { cn } from '@/lib/utils';
+import { CardKeyed, CardKeyHint, useCardKey, useCardKeyName, useFocusAfter } from './card-keys';
 import { ElicitForm } from './elicit-form';
 
 /** A choice on a card: the one taken stands out as the action does. */
@@ -94,6 +95,7 @@ function useAnswer(request: ChatRequest) {
   const [pending, setPending] = useState(false);
   const send = async (answer: ChatAnswer) => {
     setPending(true);
+    const pressed = document.activeElement;
     try {
       if (route.onAnswer) {
         await route.onAnswer(answer);
@@ -103,6 +105,11 @@ function useAnswer(request: ChatRequest) {
       if (result.outcome === 'gone') toast(goneWords(request, result.ended));
     } catch (error) {
       toastFailure(CARD.failed, error);
+      // The button switched off as the answer went has lost the focus: back to it.
+      window.setTimeout(() => {
+        const lost = document.activeElement === null || document.activeElement === document.body;
+        if (lost && pressed instanceof HTMLElement && pressed.isConnected) pressed.focus();
+      }, 50);
     } finally {
       setPending(false);
       void client.invalidateQueries({ queryKey: chatRequestsQuery.queryKey });
@@ -121,6 +128,7 @@ function Frame({
   className?: string;
 }) {
   const { note, waiting } = useContext(ROUTE);
+  const focusAfter = useFocusAfter(useInCardSheet());
   const title = cardHeading(request);
   const notes = cardNotes(request);
   const foot = cardFoot(request, waiting);
@@ -132,6 +140,7 @@ function Frame({
       aria-label={title}
       data-request-card={request.kind}
       data-request={request.id}
+      {...focusAfter}
       className={cn(
         'gap-3 overflow-y-auto text-[0.875rem] text-foreground',
         // A plan is read before it is answered: its card takes most of the window.
@@ -298,15 +307,19 @@ function PermissionCard({ request }: { request: ChatRequest }) {
   const inSheet = useInCardSheet();
   // The Agent SDK asks for a card that leads with Deny.
   const no = request.defaultToNo === true;
+  const keyName = useCardKeyName();
+  useCardKey(() => void send({ kind: 'allow' }), !pending && !no);
   const allow = (
     <Button
       size="sm"
       variant={no ? 'outline' : 'default'}
       disabled={pending}
+      aria-keyshortcuts={no ? undefined : keyName}
       onClick={() => void send({ kind: 'allow' })}
     >
       {pending && <Spinner className="size-3" aria-hidden="true" />}
       {CARD.allowOnce}
+      {!no && <CardKeyHint />}
     </Button>
   );
   const deny = (
@@ -553,6 +566,11 @@ function QuestionCard({ request }: { request: ChatRequest }) {
   const answers = answersOf(questions, drafts);
   const progress = answeredWords(questions, drafts);
   const progressId = useId();
+  const keyName = useCardKeyName();
+  const submit = () => {
+    if (answers) void send({ kind: 'answers', answers });
+  };
+  useCardKey(submit, !pending && answers !== null);
   return (
     <Frame request={request}>
       {questions.map((q, i) => (
@@ -569,10 +587,12 @@ function QuestionCard({ request }: { request: ChatRequest }) {
           size="sm"
           disabled={pending || answers === null}
           aria-describedby={progress ? progressId : undefined}
-          onClick={() => answers && void send({ kind: 'answers', answers })}
+          aria-keyshortcuts={keyName}
+          onClick={submit}
         >
           {pending && <Spinner className="size-3" aria-hidden="true" />}
           {CARD.send}
+          <CardKeyHint />
         </Button>
         {progress && (
           <span
@@ -665,6 +685,9 @@ function PlanCard({ request }: { request: ChatRequest }) {
   const [whole, setWhole] = useState(false);
   // What to change, the same on the card and in the whole plan's dialog.
   const change = useState('');
+  const keyName = useCardKeyName();
+  const approve = () => void send({ kind: 'approve', mode });
+  useCardKey(approve, !pending);
   const actions = (
     <>
       {/* With the actions, so what Approve leads to is in view beside it. */}
@@ -693,13 +716,14 @@ function PlanCard({ request }: { request: ChatRequest }) {
         {away && <span className="text-muted-foreground text-xs">{CARD.modesAtMac}</span>}
       </CardActions>
       <CardActions className="flex flex-wrap items-start gap-2">
-        <Button size="sm" disabled={pending} onClick={() => void send({ kind: 'approve', mode })}>
+        <Button size="sm" disabled={pending} aria-keyshortcuts={keyName} onClick={approve}>
           {pending ? (
             <Spinner className="size-3" aria-hidden="true" />
           ) : (
             <Check aria-hidden="true" />
           )}
           {CARD.approve}
+          <CardKeyHint />
         </Button>
         <DenyBox
           pending={pending}
@@ -770,9 +794,12 @@ export function RequestCard({
   onAnswer,
   note,
   waiting,
+  keyed = false,
 }: {
   request: ChatRequest;
   className?: string;
+  /** ⌘Enter presses its main button, which shows the key (the chat in view). */
+  keyed?: boolean;
   /** How many requests of its session wait, this one included: past one the card says 1 of N. */
   waiting?: number;
   /** Answers through the caller (the Master page's press) instead of the request's endpoint. */
@@ -796,7 +823,8 @@ export function RequestCard({
     ) : (
       inner
     );
-  return className ? <div className={className}>{card}</div> : card;
+  const drawn = keyed ? <CardKeyed.Provider value={true}>{card}</CardKeyed.Provider> : card;
+  return className ? <div className={className}>{drawn}</div> : drawn;
 }
 
 /** What became of the last request, for a while after it ended. */
