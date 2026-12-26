@@ -36,7 +36,8 @@ import { cleanSelection, type ScreenRow, shownText } from '@/lib/clean-copy';
 import { ERRORS } from '@/lib/glossary-errors';
 import { REMOTE } from '@/lib/glossary-remote';
 import { COPY, KEY_ROW, LIFECYCLE, TERMINAL } from '@/lib/glossary-terminal';
-import { endedLabel, laterView, startProblem } from '@/lib/hosted';
+import { endedLabel, startProblem } from '@/lib/hosted';
+import { laterView } from '@/lib/later-view';
 import { ctrlAfter, type RowEntry, rowKeyBytes, withCtrl } from '@/lib/phone-keys';
 import type { CopyFormat } from '@/lib/reply-pieces';
 import {

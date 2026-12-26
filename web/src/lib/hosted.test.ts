@@ -11,7 +11,6 @@ import {
   hostedFor,
   hostedLook,
   hostedTitle,
-  laterView,
   noticesBetween,
   SHORT_NAME,
   shortName,
@@ -20,6 +19,7 @@ import {
   stoppable,
   waitingWords,
 } from './hosted';
+import { laterView } from './later-view';
 
 const hosted = (over: Partial<HostedSession> = {}): HostedSession => ({
   id: 'h1',
