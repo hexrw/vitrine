@@ -3,7 +3,7 @@
 // where it cannot tell whose, as when `lsof` is slow twice on a loaded machine, it answers 503 and
 // does nothing (src/server/owner-only.ts). Not `Sec-Fetch-Site`: some routes take that for the
 // proof that a page asks, and a spec shows that they refuse a request without it.
-import { type APIRequestContext, request } from '@playwright/test';
+import { type APIRequestContext, type APIResponse, type Request, request } from '@playwright/test';
 
 const READS: readonly string[] = ['GET', 'HEAD'];
 /** Claude Code's hooks, which no page may call: they refuse an `Origin`. */
@@ -23,14 +23,20 @@ export async function requestsAsPage(from: string): Promise<void> {
   const shared = Object.getPrototypeOf(context) as APIRequestContext;
   await context.dispose();
   const send = shared.fetch;
-  shared.fetch = function (this: APIRequestContext, to, options) {
+  shared.fetch = function <T>(
+    this: APIRequestContext,
+    to: string | Request,
+    options?: Parameters<APIRequestContext['fetch']>[1],
+  ): Promise<APIResponse<T>> {
+    // Through `call` alone the answer's type would be lost.
+    const sendFor = send<T>;
     const { origin, pathname } = new URL(typeof to === 'string' ? to : to.url(), from);
-    if (pathname.startsWith(HOOKS)) return send.call(this, to, options);
+    if (pathname.startsWith(HOOKS)) return sendFor.call(this, to, options);
     const read = READS.includes(options?.method?.toUpperCase() ?? 'GET');
     const headers: Record<string, string> = read ? { referer: `${origin}/` } : { origin };
     for (const [name, value] of Object.entries(options?.headers ?? {})) {
       headers[name.toLowerCase()] = value;
     }
-    return send.call(this, to, { ...options, headers });
+    return sendFor.call(this, to, { ...options, headers });
   };
 }

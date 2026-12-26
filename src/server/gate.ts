@@ -47,7 +47,13 @@
 // the log; every refusal is counted by name for `vitrine doctor` (GET /api/gate).
 import type { Context } from 'hono';
 import { type HostHeader, parseHost } from '../core/host-names.ts';
-import { ofRead, type PeerAddress, TRACE_MS, TRACE_REST_MS } from '../core/vault/caller.ts';
+import {
+  ofRead,
+  type PeerAddress,
+  TRACE_MS,
+  TRACE_REST_MS,
+  type TraceWay,
+} from '../core/vault/caller.ts';
 import { sameToken } from '../daemon/paths.ts';
 import type { GateCheckName, GateRefusedName, GateResponse } from '../shared/types.ts';
 import { macOnlyRoute, pathForms } from './mac-only.ts';
