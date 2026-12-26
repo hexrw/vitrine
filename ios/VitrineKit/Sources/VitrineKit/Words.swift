@@ -11,6 +11,10 @@ public enum Words {
     public static let scanHelp = "Point the camera at the code on the Mac, in Settings, Remote access."
     public static let scanOther =
         "This code is not a Vitrine address. Scan the one on the Mac, in Settings, Remote access."
+    /// Under the field after a scan: whose address the code held, before anything is loaded from it.
+    public static func scanned(_ origin: ServerOrigin) -> String {
+        "The code is for \(origin.name). If that is your Mac, press Connect."
+    }
     public static let cameraRefused =
         "Vitrine may not use the camera. Allow it in the Settings app, or type the address above."
     public static let openSettings = "Open Settings"

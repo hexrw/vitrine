@@ -154,6 +154,16 @@ func scannedCode(_ code: String, _ expected: String?) {
     #expect(typed == scanned)
 }
 
+/// Another host's bare address reads as one, so the words after a scan name the host before Connect.
+@Test(arguments: [
+    ("https://mac.example.ts.net", "mac.example.ts.net"),
+    ("https://example.com:8443/", "example.com:8443"),
+])
+func scannedWordsNameTheHost(_ code: String, _ name: String) throws {
+    let origin = try #require(ServerAddress.scanned(code))
+    #expect(Words.scanned(origin) == "The code is for \(name). If that is your Mac, press Connect.")
+}
+
 // MARK: - The navigation rule
 
 func origin(_ text: String) -> ServerOrigin {

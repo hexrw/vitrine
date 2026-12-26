@@ -23,6 +23,9 @@ public struct ServerOrigin: Hashable, Sendable {
     /// What is saved and shown: `https://<host>` or `https://<host>:<port>`.
     public var text: String { url.absoluteString }
 
+    /// The host, with the port when it is not the default one.
+    public var name: String { port.map { "\(host):\($0)" } ?? host }
+
     /// Whether `url` is on this origin: https, the same host (any case) and the same port.
     public func contains(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "https",

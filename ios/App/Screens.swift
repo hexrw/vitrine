@@ -67,7 +67,7 @@ struct ServerScreen: View {
     @State private var text: String
     @State private var scanning = false
     @State private var cameraRefused = false
-    /// The address a code held, gone on with once the scanner has closed.
+    /// The address a code held: only put in the field. Any code can hold an address, so Connect stays a press.
     @State private var scanned: ServerOrigin?
     @FocusState private var focused: Bool
     @Environment(\.openURL) private var openURL
@@ -95,7 +95,9 @@ struct ServerScreen: View {
                     Text(Words.addressTitle)
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
-                        if let problem {
+                        if let scanned, scanned.text == text {
+                            Text(Words.scanned(scanned)).foregroundStyle(.primary)
+                        } else if let problem {
                             Text(Words.problem(problem)).foregroundStyle(.red)
                         }
                         Text(Words.addressHelp)
@@ -129,7 +131,7 @@ struct ServerScreen: View {
         .onChange(of: phase) { _, now in
             if now == .background { scanning = false }
         }
-        .sheet(isPresented: $scanning, onDismiss: connectScanned) {
+        .sheet(isPresented: $scanning) {
             ScanScreen(
                 found: { origin in
                     text = origin.text
@@ -149,13 +151,6 @@ struct ServerScreen: View {
         let allowed = await AddressCamera.allowed()
         cameraRefused = !allowed
         scanning = allowed
-    }
-
-    /// The scanned address goes the way of a typed one.
-    private func connectScanned() {
-        guard let origin = scanned else { return }
-        scanned = nil
-        connect(origin.text)
     }
 
     private func openAppSettings() {
