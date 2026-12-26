@@ -9,6 +9,8 @@ Take screenshots while checking, with `vitrine shot`: the QA script that logs in
 
 ## Capture during QA
 
+`vitrine shot` opens no window, unless `--headed` asks for one. Before that, or a browser of your own that opens one, run `vitrine presence`: when it says `here` or `near`, stay headless.
+
 ```bash
 vitrine shot qa.mjs --url http://localhost:3000/cart/42 \
   -t "Cart total after removing a coupon" -c "The total row drops from 42.00 to 35.70." \
