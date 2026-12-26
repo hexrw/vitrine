@@ -437,6 +437,8 @@ export const CARD = {
   questions: (n: number) => (n === 1 ? 'Claude asks you' : `Claude asks you ${n} questions`),
   plan: 'Claude has a plan for you to approve',
   allowOnce: 'Allow once',
+  /** The card holds only the start of a very long command, input or plan. */
+  cut: 'Too long to show whole here: read the rest in the session before you answer.',
   always: {
     rules: (rules: string[], behavior: string | null) =>
       `${behavior === 'deny' ? 'Always deny' : behavior === 'ask' ? 'Always ask for' : 'Always allow'} ${rules.join(', ')}`,

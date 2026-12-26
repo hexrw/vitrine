@@ -9,7 +9,13 @@
 // same card: only pages answer it, so nothing on it speaks of a terminal (lib/chat-cards.ts). On a
 // phone the chat draws it in a sheet (card-sheet.tsx): its actions (CardActions) stand in the
 // sheet's footer. A question's options are rows at every width.
-import type { AskedQuestion, ChatAnswer, ChatRequest, ChatRequestEnd } from '@shared/types';
+import type {
+  AskedQuestion,
+  ChatAnswer,
+  ChatAnswerResponse,
+  ChatRequest,
+  ChatRequestEnd,
+} from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Check,
@@ -84,6 +90,8 @@ const MODE = cn(
 /** Where a card's answer goes instead of the request's own endpoint, and a note under its title. */
 interface AnswerRoute {
   onAnswer?: ((answer: ChatAnswer) => Promise<void>) | null;
+  /** Told what the request's own endpoint said of an answer, in place of a toast (the panel). */
+  onAnswered?: ((answer: ChatAnswer, result: ChatAnswerResponse) => void) | null;
   note?: ReactNode;
   /** How many requests wait on the owner, this one included. */
   waiting?: number;
@@ -103,7 +111,8 @@ function useAnswer(request: ChatRequest) {
         return;
       }
       const result = await answerRequest(request.id, answer);
-      if (result.outcome === 'gone') toast(goneWords(request, result.ended));
+      if (route.onAnswered) route.onAnswered(answer, result);
+      else if (result.outcome === 'gone') toast(goneWords(request, result.ended));
     } catch (error) {
       toastFailure(CARD.failed, error);
       // The button switched off as the answer went has lost the focus: back to it.
@@ -302,25 +311,36 @@ function AutoLine({
   );
 }
 
+/** The card holds only the start of what is asked: said where it is answered. */
+function CutLine() {
+  return (
+    <p data-request-cut="" className="font-medium text-waiting-ink text-xs">
+      {CARD.cut}
+    </p>
+  );
+}
+
 function PermissionCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
   const suggestions = offeredSuggestions(request.suggestions, isPairedDevice());
   const inSheet = useInCardSheet();
   // The Agent SDK asks for a card that leads with Deny.
   const no = request.defaultToNo === true;
+  // Nor does a key allow what the card does not show whole.
+  const byKey = !no && !request.cut;
   const keyName = useCardKeyName();
-  useCardKey(() => void send({ kind: 'allow' }), !pending && !no, CARD.allowOnce);
+  useCardKey(() => void send({ kind: 'allow' }), !pending && byKey, CARD.allowOnce);
   const allow = (
     <Button
       size="sm"
       variant={no ? 'outline' : 'default'}
       disabled={pending}
-      aria-keyshortcuts={no ? undefined : keyName}
+      aria-keyshortcuts={byKey ? keyName : undefined}
       onClick={() => void send({ kind: 'allow' })}
     >
       {pending && <Spinner className="size-3" aria-hidden="true" />}
       {CARD.allowOnce}
-      {!no && <CardKeyHint />}
+      {byKey && <CardKeyHint />}
     </Button>
   );
   const deny = (
@@ -348,6 +368,7 @@ function PermissionCard({ request }: { request: ChatRequest }) {
           {request.detail}
         </p>
       )}
+      {request.cut && <CutLine />}
       <CardActions className="flex flex-wrap items-start gap-2">
         {no ? (
           <>
@@ -688,9 +709,11 @@ function PlanCard({ request }: { request: ChatRequest }) {
   const change = useState('');
   const keyName = useCardKeyName();
   const approve = () => void send({ kind: 'approve', mode });
-  useCardKey(approve, !pending, CARD.approve);
+  const byKey = !request.cut;
+  useCardKey(approve, !pending && byKey, CARD.approve);
   const actions = (
     <>
+      {request.cut && <CutLine />}
       {/* With the actions, so what Approve leads to is in view beside it. */}
       <CardActions className="flex flex-wrap items-center gap-2">
         <span className="text-muted-foreground text-xs">{CARD.thenMode}</span>
@@ -717,14 +740,19 @@ function PlanCard({ request }: { request: ChatRequest }) {
         {away && <span className="text-muted-foreground text-xs">{CARD.modesAtMac}</span>}
       </CardActions>
       <CardActions className="flex flex-wrap items-start gap-2">
-        <Button size="sm" disabled={pending} aria-keyshortcuts={keyName} onClick={approve}>
+        <Button
+          size="sm"
+          disabled={pending}
+          aria-keyshortcuts={byKey ? keyName : undefined}
+          onClick={approve}
+        >
           {pending ? (
             <Spinner className="size-3" aria-hidden="true" />
           ) : (
             <Check aria-hidden="true" />
           )}
           {CARD.approve}
-          <CardKeyHint />
+          {byKey && <CardKeyHint />}
         </Button>
         <DenyBox
           pending={pending}
@@ -793,6 +821,7 @@ export function RequestCard({
   request,
   className,
   onAnswer,
+  onAnswered,
   note,
   waiting,
   keyed = null,
@@ -805,6 +834,8 @@ export function RequestCard({
   waiting?: number;
   /** Answers through the caller (the Master page's press) instead of the request's endpoint. */
   onAnswer?: (answer: ChatAnswer) => Promise<void>;
+  /** Told what became of an answer sent to that endpoint, in place of the toast (the panel). */
+  onAnswered?: (answer: ChatAnswer, result: ChatAnswerResponse) => void;
   /** A line under the card's title (the master's suggestion and reason). */
   note?: ReactNode;
 }) {
@@ -819,8 +850,12 @@ export function RequestCard({
       <PermissionCard key={request.id} request={request} />
     );
   const card =
-    onAnswer || note || waiting ? (
-      <ROUTE.Provider value={{ onAnswer: onAnswer ?? null, note, waiting }}>{inner}</ROUTE.Provider>
+    onAnswer || onAnswered || note || waiting ? (
+      <ROUTE.Provider
+        value={{ onAnswer: onAnswer ?? null, onAnswered: onAnswered ?? null, note, waiting }}
+      >
+        {inner}
+      </ROUTE.Provider>
     ) : (
       inner
     );

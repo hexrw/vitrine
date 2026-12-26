@@ -9,7 +9,8 @@ import { isTyping } from '@/lib/keys';
 import { keyHint } from '@/lib/row-menu';
 
 /**
- * Given where the card shown answers the key: the chat of the Sessions page, while it is in view.
+ * Given where the card shown answers the key: the chat of the Sessions page, while it is in view,
+ * and the needs-you panel.
  * Told what the key does now, in the button's words, or null.
  */
 export const CardKeyed = createContext<((action: string | null) => void) | null>(null);
@@ -62,13 +63,19 @@ export function useCardKey(run: () => void, ready: boolean, action: string): voi
     const after = (event: KeyboardEvent) => {
       if (!event.defaultPrevented) press(event, false);
     };
+    // The window has just been taken up: a key meant for the program left is not the card's.
+    const came = () => {
+      since = Date.now();
+    };
     window.addEventListener('keydown', before, true);
     window.addEventListener('keydown', after);
+    window.addEventListener('focus', came);
     return () => {
       window.clearTimeout(said);
       say(null);
       window.removeEventListener('keydown', before, true);
       window.removeEventListener('keydown', after);
+      window.removeEventListener('focus', came);
     };
   }, [say, ready, action]);
 }
@@ -77,7 +84,7 @@ export function useCardKey(run: () => void, ready: boolean, action: string): voi
 export function CardKeyHint() {
   if (!useContext(CardKeyed)) return null;
   return (
-    <Kbd aria-hidden="true" className="-mr-1 bg-black/20 text-current max-md:hidden">
+    <Kbd aria-hidden="true" className="-mr-1 bg-black/20 text-current phone:hidden">
       {cardKeyShown()}
     </Kbd>
   );

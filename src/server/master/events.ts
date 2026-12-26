@@ -99,7 +99,7 @@ export function answerCardOf(h: HostedSession, r: ChatRequest): EventCard | null
   };
   const seen = factsOf(h);
   if (r.kind === 'permission') {
-    const asks = `${r.tool}${r.target ? `: ${r.target}` : ''}`;
+    const asks = `${r.tool}${r.target ? `: ${clip(r.target, 2000)}` : ''}`;
     return { kind: 'answer_permission', payload: { target, seen, answer: { ...base, asks } } };
   }
   if (r.kind === 'plan') {

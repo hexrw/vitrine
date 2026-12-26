@@ -8210,6 +8210,8 @@ export interface ChatRequest {
   target: string | null;
   /** Claude's description of a command; the tool's input as JSON for others. */
   detail: string | null;
+  /** `target`, `detail` or `plan` holds only the start: the rest is read in the session. */
+  cut?: boolean;
   suggestions: ChatSuggestion[];
   questions: AskedQuestion[] | null;
   plan: string | null;

@@ -980,7 +980,7 @@ async function runAnswerPermission(
     sessionId: held.sessionId,
     question: null,
     request: held.id,
-    asks: `${held.tool}${held.target ? `: ${held.target}` : ''}`,
+    asks: `${held.tool}${held.target ? `: ${clip(held.target, 2000)}` : ''}`,
     answer,
     text: null,
     reason: oneLine(args.reason) || null,
