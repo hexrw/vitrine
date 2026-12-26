@@ -82,6 +82,7 @@ esac`,
   return {
     root,
     home,
+    bin,
     units,
     /** What systemctl was asked, one line per call. */
     asked: () => (existsSync(asked) ? readFileSync(asked, 'utf8').trim().split('\n') : []),
@@ -163,6 +164,55 @@ describe('install.sh on Linux', () => {
     expect(ran.out).toContain('what still runs of vitrine.service and vitrine-sessions.service');
     expect(ran.out).toContain('it was not stopped');
   }, 30_000);
+
+  // By /proc, which only a real Linux has.
+  test.if(process.platform === 'linux')(
+    'a server and a session daemon started by hand are named: at an update, and as left by an uninstall',
+    async () => {
+      const m = machine('by-hand', 'silent');
+      expect((await m.install('--no-build', '--yes')).code).toBe(0);
+      // Programs whose file is dist/vitrine, run as `vitrine serve` and `vitrine session daemon`:
+      // a shell on scripts of those names, which wait until they are stopped.
+      const binary = join(m.root, 'dist/vitrine');
+      const stub = readFileSync(binary);
+      rmSync(binary);
+      copyFileSync(realpathSync('/bin/sh'), binary);
+      const wait = 'echo ready\nwhile read -r _; do :; done\n';
+      for (const name of ['serve', 'session']) writeFileSync(join(m.home, name), wait);
+      const start = async (...args: string[]) => {
+        const proc = Bun.spawn([binary, ...args], { cwd: m.home, stdin: 'pipe', stdout: 'pipe' });
+        await proc.stdout.getReader().read();
+        return proc;
+      };
+      const server = await start('serve');
+      const daemon = await start('session', 'daemon');
+      try {
+        rmSync(binary);
+        writeFileSync(binary, stub);
+        chmodSync(binary, 0o755);
+        // Nothing new to run: nothing to say.
+        const same = await m.install('--no-build', '--yes');
+        expect(same.out).not.toContain('kill');
+        const moved = await child(
+          ['/bin/sh', join(m.root, 'install.sh'), '--no-build', '--yes', '--restart-sessions'],
+          { env: { HOME: m.home, PATH: `${m.bin}:/usr/bin:/bin`, VITRINE_PORT: '4748' } },
+        );
+        expect(moved.code).toBe(0);
+        expect(moved.out).toContain(`stop it (kill ${server.pid}), then run vitrine serve again`);
+        expect(moved.out).toContain(
+          `stop it (kill ${daemon.pid}), then run vitrine session daemon again`,
+        );
+        const gone = await m.install('--uninstall', '--yes');
+        expect(gone.code).toBe(0);
+        expect(gone.out).toContain(`the server, which still runs. Stop it: kill ${server.pid}\n`);
+        expect(gone.out).toContain(`Stop it, which ends the sessions in it: kill ${daemon.pid}\n`);
+      } finally {
+        server.kill();
+        daemon.kill();
+      }
+    },
+    30_000,
+  );
 });
 
 describe("Vitrine's block in Claude Code's instructions", () => {

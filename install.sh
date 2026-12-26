@@ -199,6 +199,25 @@ write_file() {
   fi
 }
 
+# hand_run <serve|session daemon>: the processes of this folder's vitrine that run it, one after the
+# other, on Linux (from /proc; nothing elsewhere). Where no service manager runs the two, the person
+# starts them, and only the person can stop them. A build puts a new file in the place of the one
+# they started from, which /proc then calls deleted.
+hand_run() {
+  found=
+  for exe in /proc/[0-9]*/exe; do
+    case $(readlink "$exe" 2>/dev/null) in
+      "$BINARY" | "$BINARY (deleted)") ;;
+      *) continue ;;
+    esac
+    ran=$({ tr '\0' ' ' <"${exe%/exe}/cmdline"; } 2>/dev/null) || continue
+    case $ran in *" $1 "*) ;; *) continue ;; esac
+    pid=${exe%/exe}
+    found="${found:+$found }${pid#/proc/}"
+  done
+  echo "$found"
+}
+
 # setting <key> <otherwise>: a setting of this install's store; <otherwise> without a store or a
 # built command yet, or when the command does not know it.
 setting() {
@@ -723,6 +742,10 @@ if [ -n "$UNINSTALL" ]; then
   [ -z "$SERVICE" ] || [ -n "$SESSIONS" ] || echo "  the session daemon (--no-sessions)"
   [ -z "$UNITS_LEFT" ] ||
     echo "  what still runs of $UNITS_LEFT, if anything: $NO_SERVICE, so it was not stopped. Stop the processes that run $BINARY by hand"
+  by_hand=$(hand_run serve)
+  [ -z "$by_hand" ] || echo "  the server, which still runs. Stop it: kill $by_hand"
+  by_hand=$(hand_run "session daemon")
+  [ -z "$by_hand" ] || echo "  the session daemon, which still runs. Stop it, which ends the sessions in it: kill $by_hand"
   [ -z "$REMOTE_LEFT" ] ||
     echo "  remote access: Tailscale may still serve this machine's port to your devices. Turn it off with: $REMOTE_BY_HAND"
   echo "Nothing else of Vitrine's is left. Delete what you no longer want of the above by hand."
@@ -903,6 +926,11 @@ elif [ "$MANAGER" = systemd ]; then
 else
   echo "$NO_SERVICE. Run the server yourself: vitrine serve"
 fi
+if [ -n "$RESTART" ] && { [ -z "$SERVICE" ] || [ "$MANAGER" = none ]; } && [ -z "$PLAN" ]; then
+  by_hand=$(hand_run serve)
+  [ -z "$by_hand" ] ||
+    echo "note: the server you started keeps running the version it started with: stop it (kill $by_hand), then run vitrine serve again"
+fi
 
 # The session daemon: (re)started only when its unit changed, it is not running, its protocol
 # changed, or with --restart-sessions. A rebuilt binary alone never restarts it: it keeps running
@@ -952,7 +980,12 @@ elif [ "$MANAGER" = systemd ]; then
 else
   echo "$NO_SERVICE. Run the session daemon yourself: vitrine session daemon"
 fi
-if [ -n "$SERVICE" ] && [ -n "$SESSIONS" ] && [ -z "$SRESTART" ] && [ -n "$BUILT" ]; then
+if [ -z "$SERVICE" ] || [ -z "$SESSIONS" ] || [ "$MANAGER" = none ]; then
+  by_hand=
+  if [ -z "$PLAN" ] && [ -n "$BUILT$RESTART_SESSIONS" ]; then by_hand=$(hand_run "session daemon"); fi
+  [ -z "$by_hand" ] ||
+    echo "note: the session daemon you started keeps running the code it started with: stop it (kill $by_hand), then run vitrine session daemon again (its running sessions end and come back sleeping)"
+elif [ -z "$SRESTART" ] && [ -n "$BUILT" ]; then
   echo "note: the session daemon keeps running the code it started with; ./install.sh --restart-sessions applies the new build (running sessions end and come back sleeping)"
 fi
 
