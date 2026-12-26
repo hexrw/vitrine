@@ -12,6 +12,19 @@ import type {
 import { stamp } from './format';
 import { HELPER_STEP, HELPER_TEXT } from './glossary-helper';
 
+/** How far the panel stands from the window's bottom, in px, with nothing under it to keep free. */
+export const HELPER_CORNER = 16;
+
+/**
+ * How far the panel stands from the window's bottom: over the page's message box with 8 px between
+ * them, when the box is at the window's foot. Never past the window's middle, whatever is written.
+ */
+export function helperBottom(height: number, box: { top: number; bottom: number } | null): number {
+  if (!box || height - box.bottom > 160) return HELPER_CORNER;
+  const over = Math.round(height - box.top + 8);
+  return Math.max(HELPER_CORNER, Math.min(over, Math.round(height / 2)));
+}
+
 /** The complete lines of a stream's text so far, and what is left for the next read. */
 export function splitLines(buffer: string): { lines: string[]; rest: string } {
   const parts = buffer.split('\n');
