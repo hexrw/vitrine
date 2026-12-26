@@ -21,6 +21,11 @@ tauri-plugin-opener = "=2.7.3"
 tauri-plugin-single-instance = "=2.5.5"
 tauri-plugin-window-state = "=2.5.1"
 
+# Apple's own interface, which Tauri uses too: which program has the keyboard (front.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication", "NSWorkspace"] }
+
 [profile.release]
 opt-level = "s"
 lto = true

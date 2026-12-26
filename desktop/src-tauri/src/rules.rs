@@ -153,10 +153,11 @@ pub enum Link {
 }
 
 /// A link as another program gave it; None for one that is anything but the three above. Nothing
-/// may hang on it: no text, no user, no port.
+/// may hang on it: no text, no user, no port, and no `..` that reading it would take away.
 pub fn link(text: &str) -> Option<Link> {
     let url = Url::parse(text.trim()).ok()?;
-    let bare = url.query().is_none()
+    let bare = url.as_str() == text.trim()
+        && url.query().is_none()
         && url.fragment().is_none()
         && url.port().is_none()
         && url.username().is_empty()
@@ -227,9 +228,13 @@ pub fn panel_may_load(url: &Url, address: &Url) -> bool {
     }
 }
 
-/// The origin whose page may call `hide_panel`, as the run-time capability names it.
+/// The origin whose page may call `hide_panel`, as the run-time capability names it: a URL pattern,
+/// in which the colons of `[::1]` would each start a name.
 pub fn panel_origin(address: &Url) -> String {
-    address.origin().ascii_serialization()
+    address
+        .origin()
+        .ascii_serialization()
+        .replace("[::1]", r"[\:\:1]")
 }
 
 /// The shortcut that shows and hides the panel, from any program: Ctrl+Option+Space on a Mac.
@@ -254,7 +259,9 @@ pub enum By {
 #[derive(Debug, PartialEq)]
 pub enum Turn {
     /// It shows; `reload`: its list is old.
-    Show { reload: bool },
+    Show {
+        reload: bool,
+    },
     Hide,
     /// There is no panel without the server: the main window comes up, which says so.
     Window,
@@ -290,11 +297,30 @@ pub enum Why {
     Closed,
 }
 
-/// Whether hiding the panel hides the whole app on a Mac, which gives the keyboard back to the
-/// program the person came from. Not while the main window is on the screen, which would go too; and
-/// not when another window took the keyboard already.
-pub fn hides_app(why: Why, main_on_screen: bool) -> bool {
-    why != Why::Focus && !main_on_screen
+/// Who gets the keyboard on a Mac as the panel hides. On Linux the window manager sees to it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Back {
+    /// The whole app hides, and the system gives the keyboard to the program before it.
+    HideApp,
+    /// The program the person came from is brought to the front again.
+    Program,
+    /// Whoever has it, or the main window.
+    Stay,
+}
+
+/// `main_on_screen`: whether the main window is, which would go with the app; `came_from`: whether
+/// the person came from another program, which still runs. When it quit meanwhile and the main
+/// window is there, that window gets the keyboard.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn gives_back(why: Why, main_on_screen: bool, came_from: bool) -> Back {
+    match why {
+        // Another window took it already.
+        Why::Focus => Back::Stay,
+        _ if !main_on_screen => Back::HideApp,
+        _ if came_from => Back::Program,
+        _ => Back::Stay,
+    }
 }
 
 /// A rectangle in points, from the top left corner of the first screen.
@@ -330,9 +356,8 @@ pub fn place(
             width,
             height,
         } = screen.whole;
-        pointer.is_some_and(|(px, py)| {
-            (x..x + width).contains(&px) && (y..y + height).contains(&py)
-        })
+        pointer
+            .is_some_and(|(px, py)| (x..x + width).contains(&px) && (y..y + height).contains(&py))
     };
     let free = screens.iter().find(on).or(screens.first())?.free;
     let beside = (free.width - size.0).max(0.0);
@@ -351,6 +376,8 @@ pub enum Order {
     Menu(usize),
     /// `link vitrine://open`: as another program opens it.
     Link(String),
+    /// `close`: the main window's close button.
+    Close,
     Quit,
 }
 
@@ -359,6 +386,7 @@ pub fn order(line: &str) -> Option<Order> {
     let (word, rest) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
     match (word, rest.trim()) {
         ("panel", "") => Some(Order::Panel),
+        ("close", "") => Some(Order::Close),
         ("quit", "") => Some(Order::Quit),
         ("menu", row) => row.parse().ok().map(Order::Menu),
         ("link", link) if !link.is_empty() => Some(Order::Link(link.into())),
@@ -587,6 +615,7 @@ mod tests {
             "vitrine://sessions",
             "vitrine://sessions/",
             "vitrine://sessions/..",
+            "vitrine://sessions/../abc",
             "vitrine://sessions/a/b",
             "vitrine://sessions/a%2Fb",
             "vitrine://sessions/a b",
@@ -729,12 +758,19 @@ mod tests {
     }
 
     #[test]
-    fn the_keyboard_goes_back_unless_the_main_window_would_go_too() {
+    fn the_keyboard_goes_back_to_where_the_person_came_from() {
         for why in [Why::Shortcut, Why::Escape, Why::Closed] {
-            assert!(hides_app(why, false), "{why:?}");
-            assert!(!hides_app(why, true), "{why:?}");
+            assert_eq!(gives_back(why, true, true), Back::Program, "{why:?}");
+            // From Vitrine's own window, or from a program that quit meanwhile.
+            assert_eq!(gives_back(why, true, false), Back::Stay, "{why:?}");
+            for came_from in [true, false] {
+                assert_eq!(gives_back(why, false, came_from), Back::HideApp, "{why:?}");
+            }
         }
-        assert!(!hides_app(Why::Focus, false));
+        for main_on_screen in [true, false] {
+            let back = gives_back(Why::Focus, main_on_screen, true);
+            assert_eq!(back, Back::Stay);
+        }
     }
 
     #[test]
@@ -771,13 +807,14 @@ mod tests {
     }
 
     #[test]
-    fn a_test_s_orders_are_four() {
+    fn a_test_s_orders_are_five() {
         assert_eq!(order("panel\n"), Some(Order::Panel));
         assert_eq!(order("menu 3"), Some(Order::Menu(3)));
         assert_eq!(
             order("link vitrine://open"),
             Some(Order::Link("vitrine://open".into()))
         );
+        assert_eq!(order("close"), Some(Order::Close));
         assert_eq!(order("quit"), Some(Order::Quit));
         for line in ["", "menu", "menu x", "link", "panel now", "allow"] {
             assert_eq!(order(line), None, "{line}");

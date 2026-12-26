@@ -2,7 +2,8 @@
 //! call them. The app's own page may call the first two (capabilities/local.json), the panel's page
 //! the last (panel.rs), and the main window's page of the server none.
 fn main() {
-    let commands = tauri_build::AppManifest::new().commands(&["start_service", "retry", "hide_panel"]);
+    let commands =
+        tauri_build::AppManifest::new().commands(&["start_service", "retry", "hide_panel"]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("the app's configuration could not be read");
 }

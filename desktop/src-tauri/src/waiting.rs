@@ -323,7 +323,10 @@ mod tests {
         let seen = now(
             3,
             vec![
-                asking(session("a", Some("h"), "Shop", "Checkout"), "Blue or green?"),
+                asking(
+                    session("a", Some("h"), "Shop", "Checkout"),
+                    "Blue or green?",
+                ),
                 asking(session("b", None, "", "Tax rules"), "Bash: make all"),
             ],
             vec![session("c", Some("w"), "Shop", "Search")],
@@ -397,7 +400,11 @@ mod tests {
 
     #[test]
     fn an_id_that_is_none_leads_nowhere() {
-        let odd = now(1, vec![asking(session("../x", None, "Shop", "Odd"), "?")], vec![]);
+        let odd = now(
+            1,
+            vec![asking(session("../x", None, "Shop", "Odd"), "?")],
+            vec![],
+        );
         assert_eq!(read(&rows(&odd, false))[0], line("Shop · Odd: ?", None));
         let half = session("a", Some("../x"), "Shop", "Odd");
         assert_eq!(page_of(&half).as_deref(), Some("/s/a"));
@@ -440,7 +447,11 @@ mod tests {
 
     #[test]
     fn a_test_reads_the_menu_as_one_line() {
-        let seen = now(1, vec![asking(session("a", None, "Shop", "Title"), "Yes?")], vec![]);
+        let seen = now(
+            1,
+            vec![asking(session("a", None, "Shop", "Title"), "Yes?")],
+            vec![],
+        );
         let told: serde_json::Value =
             serde_json::from_str(&told(&seen, &rows(&seen, true))).unwrap();
         assert_eq!(told["count"], 1);

@@ -22,7 +22,7 @@ User-facing behaviour, commands and settings are in `README.md`. How the parts w
 | `scripts/` | `pinned-bun` runs the Bun `package.json` pins; `build-bin` builds `dist/vitrine` with it; `render-icons.mjs` writes the favicon, the app icons and the desktop app's from the mark |
 | `design/logo/` | The logo's candidates and how to switch between them; not built |
 | `ios/` | The iPhone app's shell: `VitrineKit/` (its rules, Foundation only, `swift test`), `App/` (SwiftUI and the web view), `project.yml` (XcodeGen; the project is generated, not tracked) |
-| `desktop/` | The desktop app's shell (Tauri 2): `build` (check, build, install), `ui/` (its own page), `src-tauri/` (`rules.rs`, `waiting.rs` and `service.rs` with their tests, `menubar.rs`, `panel.rs`, `main.rs`, the capability) |
+| `desktop/` | The desktop app's shell (Tauri 2): `build` (check, build, install), `ui/` (its own page), `src-tauri/` (`rules.rs`, `waiting.rs` and `service.rs` with their tests, `menubar.rs`, `panel.rs`, `front.rs`, `main.rs`, the capability) |
 | `install.sh`, `deploy`, `ansible/` | Install and deploy |
 
 ## Commands

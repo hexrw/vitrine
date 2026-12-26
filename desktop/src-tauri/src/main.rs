@@ -2,6 +2,8 @@
 //! menu bar that says what waits (menubar.rs), and the "needs you" panel (panel.rs). The page in the
 //! window is the server's own, as a browser shows it, and can ask the app nothing. The app starts no
 //! server or daemon of its own and stops none (docs/desktop.md).
+#[cfg(target_os = "macos")]
+mod front;
 mod menubar;
 mod panel;
 mod rules;
@@ -284,6 +286,12 @@ fn take_orders(app: &AppHandle) {
                     }
                 }
                 Some(Order::Link(link)) => follow(&app, &link),
+                Some(Order::Close) => {
+                    if let Some(window) = app.get_webview_window(MAIN) {
+                        let _ = window.close();
+                        desk.say(format_args!("closed the window"));
+                    }
+                }
                 Some(Order::Quit) => app.exit(0),
                 None => desk.say(format_args!("no such order: {line}")),
             }
@@ -451,6 +459,7 @@ fn show(app: &AppHandle) {
 }
 
 /// Whether the main window is on the screen now.
+#[cfg(target_os = "macos")]
 fn main_on_screen(app: &AppHandle) -> bool {
     app.get_webview_window(MAIN).is_some_and(|window| {
         window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)

@@ -22,10 +22,12 @@ const ICON: Image<'_> = include_image!("./icons/32x32.png");
 
 /// Puts the item in the menu bar, and in it what the first look gave.
 pub fn make(app: &AppHandle) -> tauri::Result<()> {
-    TrayIconBuilder::with_id(TRAY)
-        .icon(ICON)
-        .icon_as_template(cfg!(target_os = "macos"))
-        .tooltip("Vitrine")
+    let item = TrayIconBuilder::with_id(TRAY);
+    #[cfg(target_os = "macos")]
+    let item = item.icon_templated(ICON);
+    #[cfg(not(target_os = "macos"))]
+    let item = item.icon(ICON);
+    item.tooltip("Vitrine")
         // On Linux an item without a menu does not show.
         .menu(&menu(app, &[])?)
         .build(app)?;

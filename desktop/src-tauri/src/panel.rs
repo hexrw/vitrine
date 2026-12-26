@@ -7,25 +7,36 @@ use std::time::Instant;
 use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, LogicalPosition, Manager, WebviewUrl, WebviewWindowBuilder};
 
+#[cfg(target_os = "macos")]
+use crate::front::Program;
 use crate::rules::{self, Area, By, Screen, Turn, Why, PANEL_SIZE};
 use crate::waiting::Seen;
-use crate::{downloads, main_on_screen, opens, show, start_script, Desk, PANEL};
+use crate::{downloads, opens, show, start_script, Desk, PANEL};
 
-/// Whether the panel is on the screen, and since when it is as it is.
-pub struct State(Mutex<(bool, Instant)>);
+pub struct State {
+    /// Whether the panel is on the screen, and since when it is as it is.
+    shown: Mutex<(bool, Instant)>,
+    /// The program that had the keyboard as the panel showed.
+    #[cfg(target_os = "macos")]
+    came_from: Mutex<Option<Program>>,
+}
 
 impl State {
     pub fn new() -> Self {
-        State(Mutex::new((false, Instant::now())))
+        State {
+            shown: Mutex::new((false, Instant::now())),
+            #[cfg(target_os = "macos")]
+            came_from: Mutex::new(None),
+        }
     }
 
     fn get(&self) -> (bool, Instant) {
-        *self.0.lock().unwrap()
+        *self.shown.lock().unwrap()
     }
 
     /// Says whether this changed anything.
     fn set(&self, shown: bool) -> bool {
-        let mut now = self.0.lock().unwrap();
+        let mut now = self.shown.lock().unwrap();
         let changed = now.0 != shown;
         if changed {
             *now = (shown, Instant::now());
@@ -105,6 +116,11 @@ fn reveal(app: &AppHandle, by: By, reload: bool) {
         return;
     };
     if desk.panel.set(true) {
+        // Before the panel takes the keyboard.
+        #[cfg(target_os = "macos")]
+        {
+            *desk.panel.came_from.lock().unwrap() = Program::in_front();
+        }
         if let Some((x, y)) = spot(app) {
             let _ = window.set_position(LogicalPosition::new(x, y));
         }
@@ -130,16 +146,24 @@ pub fn conceal(app: &AppHandle, why: Why) {
     if !desk.panel.set(false) {
         return;
     }
-    let app_too = cfg!(target_os = "macos") && rules::hides_app(why, main_on_screen(app));
     if let Some(window) = app.get_webview_window(PANEL) {
         let _ = window.hide();
     }
-    // On Linux the window manager gives the keyboard to the window that had it.
+    desk.say(format_args!("panel hidden by {why:?}"));
     #[cfg(target_os = "macos")]
-    if app_too {
-        let _ = app.hide();
+    {
+        let came_from = desk.panel.came_from.lock().unwrap().take();
+        let came_from = came_from.filter(Program::runs);
+        let back = rules::gives_back(why, crate::main_on_screen(app), came_from.is_some());
+        desk.say(format_args!("keyboard {back:?}"));
+        match (back, came_from) {
+            (rules::Back::HideApp, _) => {
+                let _ = app.hide();
+            }
+            (rules::Back::Program, Some(program)) => program.activate(app),
+            _ => {}
+        }
     }
-    desk.say(format_args!("panel hidden by {why:?}, app too {app_too}"));
 }
 
 /// Where the panel goes now (rules::place). The window library measures the pointer by the first

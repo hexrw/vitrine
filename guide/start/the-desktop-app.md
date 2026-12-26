@@ -41,7 +41,7 @@ If your Linux desktop shows no tray icons (GNOME needs its AppIndicator extensio
 
 1. Press Ctrl+Option+Space (Ctrl+Alt+Space on Linux), whatever program you are in. A small panel opens near the top of the screen with what waits on you.
 2. Answer it there.
-3. Press the same keys again or Escape, or click elsewhere, to hide the panel. The program you came from has the keyboard again. While Vitrine's own window is open on the screen, that window gets it.
+3. Press the same keys again or Escape, or click elsewhere, to hide the panel. The program you came from has the keyboard again.
 
 The panel opens only when you ask for it. If the keys do nothing, another program may use them: the menu then shows no keys beside "Needs you panel", which opens it as well.
 

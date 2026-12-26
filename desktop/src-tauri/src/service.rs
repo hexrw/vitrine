@@ -120,11 +120,7 @@ fn parse(said: &[u8]) -> Option<Answer> {
         .to_ascii_lowercase()
         .lines()
         .any(|line| line.starts_with("transfer-encoding:") && line.contains("chunked"));
-    let body = if chunked {
-        joined(body)
-    } else {
-        body.to_vec()
-    };
+    let body = if chunked { joined(body) } else { body.to_vec() };
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
     Some(Answer {
         code,
@@ -424,8 +420,7 @@ mod tests {
         assert_eq!(parse(whole.as_bytes()), Some(read));
         // Cut in the middle of a word, and of the two bytes of a letter.
         let body = "{\"version\":\"é\",\"daemon\":false}".as_bytes();
-        let mut chunked =
-            b"HTTP/1.1 200 OK\r\ntransfer-encoding: Chunked\r\n\r\n".to_vec();
+        let mut chunked = b"HTTP/1.1 200 OK\r\ntransfer-encoding: Chunked\r\n\r\n".to_vec();
         for part in [&body[..13], &body[13..20], &body[20..]] {
             chunked.extend(format!("{:x}\r\n", part.len()).bytes());
             chunked.extend(part);
@@ -451,11 +446,7 @@ mod tests {
 
     #[test]
     fn what_waits_is_read_from_the_answer() {
-        let says = |body: &str| {
-            seen(parse(
-                format!("HTTP/1.1 200 OK\r\n\r\n{body}").as_bytes(),
-            ))
-        };
+        let says = |body: &str| seen(parse(format!("HTTP/1.1 200 OK\r\n\r\n{body}").as_bytes()));
         let now = r#"{"version":"1","daemon":true,"count":3,"asking":[],"working":{"total":0,"sessions":[]}}"#;
         assert_eq!(
             says(now),
