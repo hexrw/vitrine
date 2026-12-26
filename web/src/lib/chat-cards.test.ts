@@ -20,12 +20,12 @@ import {
   permissionKey,
   picked,
   pickedIn,
-  planAllows,
-  planKey,
+  planAsks,
   planModes,
   shellFacts,
   suggestionWords,
 } from './chat-cards';
+import { CARD } from './glossary-chat';
 
 const q = (question: string, multiSelect: boolean, labels: string[]): AskedQuestion => ({
   question,
@@ -236,10 +236,10 @@ describe('a shell command’s options', () => {
   });
 
   test('the line under the message box says what the key does, or to click', () => {
-    expect(cardKeyLine('⌘Enter', { action: 'Allow once', click: null })).toBe(
+    expect(cardKeyLine('⌘Enter', { action: 'Allow once', click: false })).toBe(
       '⌘Enter presses Allow once while nothing is written',
     );
-    expect(cardKeyLine('⌘Enter', { action: 'Allow once', click: 'sandbox' })).toBe(
+    expect(cardKeyLine('⌘Enter', { action: 'Allow once', click: true })).toBe(
       'Click Allow once: ⌘Enter does not allow a command outside the sandbox',
     );
   });
@@ -265,36 +265,23 @@ describe('a shell command’s options', () => {
   });
 });
 
-describe('what a plan asks to be allowed', () => {
-  const plan = (over: Partial<ChatRequest> = {}): ChatRequest => ({
-    ...request('p1'),
-    kind: 'plan',
-    tool: 'ExitPlanMode',
-    target: null,
-    plan: '# Plan',
-    ...over,
-  });
-  const allows = [
-    { tool: 'Bash', prompt: 'run the tests' },
-    { tool: 'Bash', prompt: 'install dependencies' },
-  ];
-
-  test('each by its tool and what it may do; none for a plan that asks for nothing', () => {
-    expect(planAllows(plan({ allows }))).toEqual([
+describe('the permissions a plan asks for', () => {
+  test('each by its tool and what it would do; none for a plan that asks for nothing', () => {
+    const plan: ChatRequest = { ...request('p1'), kind: 'plan', tool: 'ExitPlanMode' };
+    const asksFor = [
+      { tool: 'Bash', prompt: 'run the tests' },
+      { tool: 'Bash', prompt: 'install dependencies' },
+    ];
+    expect(planAsks({ ...plan, asksFor })).toEqual([
       'Bash: run the tests',
       'Bash: install dependencies',
     ]);
-    expect(planAllows(plan())).toEqual([]);
+    expect(planAsks(plan)).toEqual([]);
   });
 
-  test('the key approves a plan, but not one that allows more, nor one cut short', () => {
-    expect(planKey(plan())).toBe('approve');
-    expect(planKey(plan({ allows: [] }))).toBe('approve');
-    expect(planKey(plan({ allows }))).toBe('click');
-    expect(planKey(plan({ allows, cut: true }))).toBe('none');
-    expect(cardKeyLine('⌘Enter', { action: 'Approve', click: 'plan' })).toBe(
-      'Click Approve: ⌘Enter does not approve a plan that also allows something',
-    );
+  test('said as what the plan asks, never as what approving gives', () => {
+    expect(CARD.planAsks).toBe('The plan asks for these permissions:');
+    expect(CARD.planAsksHint).toContain('Claude Code decides');
   });
 });
 

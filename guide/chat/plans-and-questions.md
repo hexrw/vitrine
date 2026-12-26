@@ -23,7 +23,7 @@ In plan mode, Claude shows its plan as a card: "Claude has a plan for you to app
 - **Approve**, choosing under **Then** how it carries on (for example accepting edits, or asking before each). On a paired device it carries on asking before edits: **Auto** and accepting edits are chosen at the Mac.
 - Or **Keep planning…**: write **What to change**, and Claude plans again.
 
-A plan that asks for permissions of its own lists them over the buttons, under "Approving also allows:". ⌘Enter does not approve such a plan: click **Approve**.
+A plan that asks for permissions of its own lists them over the buttons, under "The plan asks for these permissions:". Approving the plan does not promise them: Claude Code decides whether they apply, and asks you again where they do not.
 
 ## Good to know
 

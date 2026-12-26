@@ -8224,7 +8224,7 @@ export interface ChatElicitation {
 }
 
 /** One permission a plan asks for: a tool, and what it may do in words ("run the tests"). */
-export interface ChatPlanAllows {
+export interface ChatPlanAsk {
   tool: string;
   prompt: string;
 }
@@ -8260,8 +8260,8 @@ export interface ChatRequest {
   suggestions: ChatSuggestion[];
   questions: AskedQuestion[] | null;
   plan: string | null;
-  /** What a plan asks to be allowed with its approval (`allowedPrompts`); absent when nothing. */
-  allows?: ChatPlanAllows[];
+  /** The permissions a plan asks for (`allowedPrompts`); Claude Code decides on them. Absent: none. */
+  asksFor?: ChatPlanAsk[];
   /** The permission mode when asked. */
   mode: string | null;
   at: number;

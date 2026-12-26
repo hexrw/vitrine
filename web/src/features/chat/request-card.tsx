@@ -74,8 +74,7 @@ import {
   permissionKey,
   picked,
   pickedIn,
-  planAllows,
-  planKey,
+  planAsks,
   planModes,
   shellFacts,
   suggestionWords,
@@ -466,7 +465,7 @@ function PermissionCard({ request }: { request: ChatRequest }) {
     () => (unread ? unread.on() : void send({ kind: 'allow' })),
     !pending && key !== 'none',
     reads ? CARD.readOn : CARD.allowOnce,
-    key === 'click' ? 'sandbox' : null,
+    key === 'click',
   );
   const allow = (
     <Button
@@ -828,23 +827,23 @@ function PlanCard({ request }: { request: ChatRequest }) {
   const change = useState('');
   const keyName = useCardKeyName();
   const approve = () => void send({ kind: 'approve', mode });
-  const allows = planAllows(request);
-  const key = planKey(request);
-  const byKey = key === 'approve';
-  useCardKey(approve, !pending && key !== 'none', CARD.approve, key === 'click' ? 'plan' : null);
+  const asks = planAsks(request);
+  const byKey = !request.cut;
+  useCardKey(approve, !pending && byKey, CARD.approve);
   const actions = (
     <>
       {/* With the actions, so it is under the plan on the card and in its dialog. */}
-      {allows.length > 0 && (
-        <div data-plan-allows="" className="grid gap-0.5 text-xs">
-          <p className="font-medium text-waiting-ink">{CARD.alsoAllows}</p>
+      {asks.length > 0 && (
+        <div data-plan-asks="" className="grid gap-0.5 text-xs">
+          <p className="font-medium">{CARD.planAsks}</p>
           <ul className="max-h-32 list-disc overflow-auto pl-4">
-            {[...new Set(allows)].map((line) => (
+            {[...new Set(asks)].map((line) => (
               <li key={line} className="[overflow-wrap:anywhere]">
                 {line}
               </li>
             ))}
           </ul>
+          <p className="text-[0.6875rem] text-muted-foreground">{CARD.planAsksHint}</p>
         </div>
       )}
       {request.cut && <CutLine />}
