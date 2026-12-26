@@ -101,6 +101,9 @@ describe('what counts as heavy', () => {
     expect(kind('bun run build:web')).toBe('build');
     expect(kind('vite build')).toBe('build');
     expect(kind('time cargo build --release')).toBe('build');
+    expect(kind('CARGO_BUILD_JOBS=2 nice bunx --bun tauri build --bundles app')).toBe('build');
+    expect(kind('cargo tauri build --debug')).toBe('build');
+    expect(kind('tauri icon icon.png')).toBeNull();
     expect(kind('npm ci')).toBe('install');
     expect(kind('pip install -r requirements.txt')).toBe('install');
   });
@@ -118,9 +121,12 @@ describe('what counts as heavy', () => {
     expect(kind('script/bootstrap')).toBe('install');
     expect(kind('./setup.sh')).toBe('install');
     expect(kind('make install')).toBe('install');
+    expect(kind('desktop/build')).toBe('build');
+    expect(kind('cd desktop && ./build')).toBe('build');
     // The system's install(1) copies files; a deploy's own help is light.
     expect(kind('install -m 755 build/tool ~/.local/bin/tool')).toBeNull();
     expect(kind('./deploy --help')).toBeNull();
+    expect(kind('ls desktop/build')).toBeNull();
   });
 
   test('light commands, help, quoted text and here-documents are not heavy', () => {
