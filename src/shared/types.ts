@@ -4578,6 +4578,11 @@ export interface HostedSession {
    * Null when none; absent from older servers.
    */
   boardTitle?: string | null;
+  /**
+   * The start of its first prompt, on one line, as its transcript has it: what the Sessions list
+   * calls it while nothing has given it a title. Null once it has one, and while none is known.
+   */
+  firstPrompt?: string | null;
   /** Ticket keys the board knows for it: its Claude session's own ticket first, each once. */
   tickets?: string[];
   /** Its Claude session's own pull request, else the one it opened (as on its board card). */

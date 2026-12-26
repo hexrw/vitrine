@@ -144,9 +144,9 @@ import {
   rowTitle,
   sawSession,
   sawSessions,
+  shortName,
   shortPath,
   stoppable,
-  toastName,
   UNDO_TOAST_MS,
   waitingWords,
 } from '@/lib/hosted';
@@ -737,7 +737,7 @@ export function TerminalsPage({
       if (!one) return;
       toast.success(
         slept.length === 1
-          ? LIFECYCLE.sleptToast(toastName(hostedTitle(one)))
+          ? LIFECYCLE.sleptToast(shortName(hostedTitle(one)))
           : LIFECYCLE.sleptToastMany(slept.length),
         {
           duration: UNDO_TOAST_MS,

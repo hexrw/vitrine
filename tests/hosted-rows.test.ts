@@ -156,6 +156,26 @@ describe('the Claude session', () => {
     expect(row?.pullRequest && 'link' in row.pullRequest).toBe(false);
   });
 
+  test('gives the start of its first prompt while it has no name, on one line', () => {
+    const firstPrompt = `Fix the coupon\ntotal ${'in the cart '.repeat(40)}`;
+    for (const [id, name] of [
+      ['claude-unnamed', null],
+      ['claude-named', 'Coupon total'],
+    ] as const) {
+      board(id, { name });
+      db.insert(t.activity).values({ sessionId: id, version: 1, firstPrompt }).run();
+    }
+    const [unnamed, named, none] = withBoardFacts(db, [
+      record(SHOP, {}, 'claude-unnamed'),
+      record(SHOP, {}, 'claude-named'),
+      record(SHOP),
+    ]);
+    expect(unnamed?.firstPrompt?.startsWith('Fix the coupon total in the cart')).toBe(true);
+    expect(unnamed?.firstPrompt?.length).toBeLessThanOrEqual(120);
+    expect(named?.firstPrompt).toBeNull();
+    expect(none?.firstPrompt).toBeNull();
+  });
+
   test('a record without one has its folder and title for tickets, and nothing else', () => {
     const [row] = withBoardFacts(db, [record(join(WORK, 'worktrees', 'prj-813'))]);
     expect(row?.claudeTitle).toBeNull();

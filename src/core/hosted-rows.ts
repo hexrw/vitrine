@@ -122,6 +122,11 @@ export function boardFactsFiles(db: Db, sessions: readonly HostedSession[]): str
   ];
 }
 
+/** The start of a prompt, on one line: enough for a name. Null when there is none. */
+function startOf(prompt: string | null | undefined): string | null {
+  return prompt?.slice(0, 1000).replace(/\s+/g, ' ').trim().slice(0, 120) || null;
+}
+
 /**
  * The records with what the board knows of each (HostedSession's last fields), in their order.
  * `live` is read only when a record that does not run here has a Claude session.
@@ -156,17 +161,22 @@ export function withBoardFacts(
           .where(inArray(t.sessions.id, claudeIds))
           .all();
   const boardRow = new Map(rows.map((r) => [r.id, r]));
-  // The last moment of each Claude session's transcript, as far as the board has read it.
-  const transcriptAt = new Map(
-    (claudeIds.length === 0
+  // The last moment of each Claude session's transcript, as far as the board has read it, and the
+  // start of its first prompt.
+  const read =
+    claudeIds.length === 0
       ? []
       : db
-          .select({ id: t.activity.sessionId, at: t.activity.endedAt })
+          .select({
+            id: t.activity.sessionId,
+            at: t.activity.endedAt,
+            prompt: t.activity.firstPrompt,
+          })
           .from(t.activity)
           .where(inArray(t.activity.sessionId, claudeIds))
-          .all()
-    ).map((r) => [r.id, r.at]),
-  );
+          .all();
+  const transcriptAt = new Map(read.map((r) => [r.id, r.at]));
+  const promptOf = new Map(read.map((r) => [r.id, r.prompt]));
   const elsewhere = sessions.some((s) => s.state !== 'running' && s.claudeSessionId)
     ? part('live files', live)
     : new Map<string, unknown>();
@@ -313,6 +323,10 @@ export function withBoardFacts(
       project,
       claudeTitle: row?.name?.trim() || null,
       boardTitle: row?.givenTitle?.trim() || null,
+      firstPrompt:
+        s.claudeSessionId && !row?.name?.trim() && !row?.givenTitle?.trim()
+          ? startOf(promptOf.get(s.claudeSessionId))
+          : null,
       tickets: uniqueKeys([
         row?.ticket,
         ...(ref?.workItems ?? []).map((w) => w.key),

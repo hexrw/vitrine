@@ -12,10 +12,10 @@ import {
   hostedLook,
   hostedTitle,
   noticesBetween,
+  SHORT_NAME,
+  shortName,
   shortPath,
   stoppable,
-  TOAST_NAME,
-  toastName,
   waitingWords,
 } from './hosted';
 
@@ -74,6 +74,21 @@ describe('names and paths', () => {
     expect(automaticTitle(hosted({ title: 'Cart, by hand' }))).toBe('shop');
   });
 
+  test('with no title yet, the first words of its first prompt; any title takes their place', () => {
+    const asked = { title: 'shop', firstPrompt: 'Fix the coupon total in the cart' };
+    expect(hostedTitle(hosted(asked))).toBe('Fix the coupon total in the cart');
+    expect(hostedTitle(hosted({ ...asked, title: null }))).toBe('Fix the coupon total in the cart');
+    expect(hostedTitle(hosted({ ...asked, claudeTitle: 'Coupon total' }))).toBe('Coupon total');
+    expect(hostedTitle(hosted({ ...asked, boardTitle: 'Cart, by hand' }))).toBe('Cart, by hand');
+    expect(hostedTitle(hosted({ ...asked, title: 'Coupons' }))).toBe('Coupons');
+    expect(automaticTitle(hosted({ ...asked, title: 'Coupons' }))).toBe(asked.firstPrompt);
+    const long = hostedTitle(hosted({ firstPrompt: 'Look at the cart '.repeat(8) }));
+    expect([...long].length).toBeLessThanOrEqual(SHORT_NAME);
+    expect(long.endsWith('…')).toBe(true);
+    // An older server sends none, a new session has none: its folder.
+    expect(hostedTitle(hosted({ firstPrompt: null }))).toBe('shop');
+  });
+
   test('a title from herdr: no "(multiline)" marker at either end, its cut marked once', () => {
     const herdr = (title: string, claudeTitle: string | null = null) =>
       hostedTitle(hosted({ origin: 'herdr', title, claudeTitle }));
@@ -117,13 +132,13 @@ describe('Stop and its toast', () => {
   });
 
   test('a long name is cut at a word, within the toast’s room; a short one is whole', () => {
-    expect(toastName('  Coupon fix ')).toBe('Coupon fix');
+    expect(shortName('  Coupon fix ')).toBe('Coupon fix');
     const long = 'Make the checkout keep the coupon when the cart changes, and say so on the page';
-    const cut = toastName(long);
+    const cut = shortName(long);
     expect(cut).toBe('Make the checkout keep the coupon when the cart changes,…');
-    expect([...cut].length).toBeLessThanOrEqual(TOAST_NAME);
+    expect([...cut].length).toBeLessThanOrEqual(SHORT_NAME);
     // One long word: cut where the room ends.
-    expect([...toastName('x'.repeat(137))]).toHaveLength(TOAST_NAME);
+    expect([...shortName('x'.repeat(137))]).toHaveLength(SHORT_NAME);
   });
 });
 
