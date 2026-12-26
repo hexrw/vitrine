@@ -695,12 +695,14 @@ export function TerminalsPage({
           if (undo) focusNext(ids);
           const words = archived
             ? one
-              ? LIFECYCLE.archivedToast(hostedTitle(one))
+              ? LIFECYCLE.archivedToast(shortName(hostedTitle(one)))
               : LIFECYCLE.archivedToastMany(ids.length)
             : one
-              ? LIFECYCLE.backToast(hostedTitle(one))
+              ? LIFECYCLE.backToast(shortName(hostedTitle(one)))
               : LIFECYCLE.backToastMany(ids.length);
           toast.success(words, {
+            // Long enough to reach Undo; the one after Undo itself goes as any other.
+            duration: undo ? UNDO_TOAST_MS : undefined,
             action: undo
               ? { label: LIFECYCLE.undo, onClick: () => archive(targets, !archived, false) }
               : undefined,
