@@ -27,7 +27,7 @@ import {
   MoonStar,
   X,
 } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { attachmentUrl, conversationImageUrl, useConversation } from '@/api/chat';
 import { settingsQuery } from '@/api/queries';
 import { CodeBlock, CopyButton } from '@/components/code-block';
@@ -610,10 +610,13 @@ function CallDetails({
   item,
   sessionId,
   cwd,
+  command,
 }: {
   item: ChatCallItem;
   sessionId: string;
   cwd: string | null;
+  /** The command in a block of its own: its line does not say the whole of it. */
+  command: boolean;
 }) {
   const out =
     item.output !== null ? (
@@ -622,7 +625,7 @@ function CallDetails({
   const parts: ReactNode[] = [];
   switch (item.tool) {
     case 'bash':
-      if (item.target) {
+      if (item.target && command) {
         parts.push(
           <CodeBlock
             key="cmd"
@@ -787,54 +790,71 @@ export function CallRow({
   const line = callLine(asToolCall(item), cwd);
   const time = took(asToolCall(item), now);
   const full = [line.verb, line.what].filter(Boolean).join(' ');
+  // Opened, a command is said again only when its line cut it or it has several lines; else the
+  // line has its Copy beside it.
+  const words = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const said = open && words.current?.querySelector('[data-step-words]');
+    if (said) setCut(said.scrollWidth > said.clientWidth);
+  }, [open]);
+  const target = item.tool === 'bash' ? item.target : null;
+  const command = target !== null && (cut || target.includes('\n'));
   return (
     <div className="min-w-0" data-chat-call={item.id} data-tool={item.tool}>
-      <div className="chat-measure">
-        <StepLine
-          verb={line.verb}
-          what={line.what || null}
-          code={line.code}
-          failed={item.state === 'failed'}
-          mark={<StateMark state={item.state} />}
-          nested={nested}
-          open={open}
-          onToggle={toggle}
-          label={CHAT.call.open(full)}
-          trailing={
-            <>
-              {item.tool === 'edit' && item.added !== null && (
-                <span
-                  className="shrink-0 text-xs tabular-nums"
-                  title={CHAT.call.changes(item.added, item.removed ?? 0)}
-                >
-                  <span className="text-[#1c6b33] dark:text-[#7ee2a0]">
-                    {CHAT.call.added(item.added)}
-                  </span>{' '}
-                  <span className="text-destructive">{CHAT.call.removed(item.removed ?? 0)}</span>
-                </span>
-              )}
-              {item.background && (
-                <span className="shrink-0 text-muted-foreground text-xs">
-                  {CHAT.call.background}
-                </span>
-              )}
-              {time && (
-                <span
-                  className={cn(
-                    'shrink-0 text-xs tabular-nums',
-                    item.state === 'running'
-                      ? 'font-medium text-mark-busy'
-                      : 'text-muted-foreground',
-                  )}
-                >
-                  {time}
-                </span>
-              )}
-            </>
-          }
-        />
+      <div ref={words} className="chat-measure flex items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <StepLine
+            verb={line.verb}
+            what={line.what || null}
+            code={line.code}
+            failed={item.state === 'failed'}
+            mark={<StateMark state={item.state} />}
+            nested={nested}
+            open={open}
+            onToggle={toggle}
+            label={CHAT.call.open(full)}
+            trailing={
+              <>
+                {item.tool === 'edit' && item.added !== null && (
+                  <span
+                    className="shrink-0 text-xs tabular-nums"
+                    title={CHAT.call.changes(item.added, item.removed ?? 0)}
+                  >
+                    <span className="text-[#1c6b33] dark:text-[#7ee2a0]">
+                      {CHAT.call.added(item.added)}
+                    </span>{' '}
+                    <span className="text-destructive">{CHAT.call.removed(item.removed ?? 0)}</span>
+                  </span>
+                )}
+                {item.background && (
+                  <span className="shrink-0 text-muted-foreground text-xs">
+                    {CHAT.call.background}
+                  </span>
+                )}
+                {time && (
+                  <span
+                    className={cn(
+                      'shrink-0 text-xs tabular-nums',
+                      item.state === 'running'
+                        ? 'font-medium text-mark-busy'
+                        : 'text-muted-foreground',
+                    )}
+                  >
+                    {time}
+                  </span>
+                )}
+              </>
+            }
+          />
+        </div>
+        {open && target && !command && (
+          <span data-copy-beside="" className="flex shrink-0">
+            <CopyButton text={target} copies={CHAT.call.copies.command} />
+          </span>
+        )}
       </div>
-      {open && <CallDetails item={item} sessionId={sessionId} cwd={cwd} />}
+      {open && <CallDetails item={item} sessionId={sessionId} cwd={cwd} command={command} />}
     </div>
   );
 }

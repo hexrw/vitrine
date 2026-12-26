@@ -752,7 +752,8 @@ test('code in the chat: colours by language, Copy by mouse and keys, markup kept
   mkdirSync(folder, { recursive: true });
   const base = { sessionId: sid, cwd: shop, isSidechain: false, parentUuid: null };
   // A command and an output carrying markup, fences in three languages (one unknown), a long line.
-  const command = 'cd /tmp/shop && grep -n "rye" bread.txt | head -3';
+  // Two lines: a command its row says whole has no block of its own.
+  const command = 'cd /tmp/shop && grep -n "rye" bread.txt | head -3\necho "the end"';
   const output = `1:<img src=x onerror="window.__xss=1">rye\n2:${'w'.repeat(400)}`;
   const reply = [
     'The loader:',
@@ -981,7 +982,11 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     const before = await top();
     await row.click();
     const opened = chat.locator(`[data-chat-call="${id}"] [data-code-block]`);
-    await expect(opened.first()).toHaveAttribute('data-coloured', '', { timeout: 15_000 });
+    // The output alone: the row says the whole command, and has its Copy beside it.
+    await expect(opened).toHaveCount(1);
+    await expect(
+      chat.locator(`[data-chat-call="${id}"]`).getByRole('button', { name: 'Copy the command' }),
+    ).toBeVisible();
     // The row clicked has not moved, and what it opened shows under it, in view.
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
     await page.waitForTimeout(400);

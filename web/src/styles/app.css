@@ -1544,7 +1544,8 @@
 .code-copy[data-copied] {
   opacity: 1;
 }
-.code-block:hover .code-copy {
+.code-block:hover .code-copy,
+[data-copy-beside] .code-copy {
   opacity: 1;
 }
 @media (hover: none), (pointer: coarse) {
