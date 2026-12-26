@@ -340,16 +340,17 @@ describe('the table', () => {
       const { error = null } = (await res.json()) as { error?: string };
       return [res.status, error, state.looks];
     };
+    const pages: Record<string, string>[] = [
+      { Origin: 'http://localhost:4747' },
+      { 'Sec-Fetch-Site': 'same-origin' },
+      { Referer: 'http://vitrine.test:4747/' },
+    ];
     // The trace failed, or says that a caller who is still here is gone.
     for (const says of [null, 'gone'] as const) {
       state.says = says;
       expect(await ask('POST', '/api/brand/new')).toEqual([503, NOT_TOLD, 2]);
       expect(await ask('GET', '/api/master')).toEqual([503, NOT_TOLD, 2]);
-      for (const headers of [
-        { Origin: 'http://localhost:4747' },
-        { 'Sec-Fetch-Site': 'same-origin' },
-        { Referer: 'http://vitrine.test:4747/' },
-      ]) {
+      for (const headers of pages) {
         expect(await ask('POST', '/api/brand/new', headers)).toEqual([200, null, 1]);
       }
       // A script of the owner's, which nobody watches.
