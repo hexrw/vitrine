@@ -12,6 +12,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -321,6 +322,53 @@ esac`,
     expect(gone.code).toBe(0);
     expect(there(units)).toEqual([false, false]);
     expect(there(m.units)).toEqual([false, true]);
+  }, 60_000);
+
+  test('a manager that looks in another folder gets a link to each unit; an uninstall follows it', async () => {
+    const m = machine('xdg-manager', 'answers');
+    // The manager's own XDG_CONFIG_HOME, which the shell does not have.
+    const config = join(m.home, 'managers');
+    const looks = join(config, 'systemd/user');
+    const names = ['vitrine.service', 'vitrine-sessions.service'];
+    mkdirSync(looks, { recursive: true });
+    program(
+      join(m.bin, 'systemctl'),
+      `last=; for last; do :; done
+unit='${looks}'/$(basename "$last")
+case "$*" in
+  *"--property=LoadState"*) if [ -f "$unit" ]; then echo loaded; else echo not-found; fi ;;
+  "--user link "*) ln -s "$last" "$unit" ;;
+  "--user disable "*) [ ! -L "$unit" ] || rm "$unit" ;;
+  "--user restart "* | "--user is-enabled "*) [ -f "$unit" ] || { echo "Unit $last not found." >&2; exit 5; } ;;
+esac`,
+    );
+    const run = (env: Record<string, string>, ...args: string[]) =>
+      child(
+        [
+          '/bin/sh',
+          join(m.root, 'install.sh'),
+          '--yes',
+          '--no-instructions',
+          '--no-hooks',
+          ...args,
+        ],
+        { cwd: m.home, env: { HOME: m.home, PATH: `${m.bin}:/usr/bin:/bin`, ...env } },
+      );
+    const there = (folder: string) => names.map((name) => existsSync(join(folder, name)));
+    const first = await run({}, '--no-build');
+    expect(first.err).not.toContain('not found');
+    expect(first.code).toBe(0);
+    for (const name of names) expect(readlinkSync(join(looks, name))).toBe(join(m.units, name));
+    // A link that went missing comes back, with no unit to write.
+    rmSync(join(looks, 'vitrine.service'));
+    expect((await run({}, '--no-build')).code).toBe(0);
+    expect(there(looks)).toEqual([true, true]);
+
+    // From a shell that has the variable the links are met first: the units go with them.
+    const gone = await run({ XDG_CONFIG_HOME: config }, '--uninstall');
+    expect(gone.code).toBe(0);
+    expect(there(looks)).toEqual([false, false]);
+    expect(there(m.units)).toEqual([false, false]);
   }, 60_000);
 
   test('an uninstall takes what it left empty, and nothing with something of the person’s in it', async () => {

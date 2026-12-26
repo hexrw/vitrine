@@ -543,13 +543,11 @@ old_unit() {
   fi
 }
 
-# unit_known <unit file>: tells the user's service manager of a written unit. It looks where its own
-# XDG_CONFIG_HOME says, which a variable set only in the shell's files does not reach: then it is
-# given a link to the unit.
+# unit_known <unit file>: gives the user's service manager a link to a unit it does not find. It
+# looks where its own XDG_CONFIG_HOME says, which this shell's may not be: a variable set in the
+# shell's files does not reach it, and one set for the manager alone does not reach a shell.
 unit_known() {
   [ -z "$DRY" ] || return 0
-  systemctl --user daemon-reload
-  [ "$UNITS" != "$OWN_UNITS" ] || return 0
   if [ "$(systemctl --user show --property=LoadState --value "$(basename "$1")" 2>/dev/null)" = not-found ]; then
     systemctl --user link "$1" >/dev/null 2>&1 || true
   fi
@@ -719,9 +717,12 @@ remote_off() {
 
 # remove_unit <unit file>: stops and removes a systemd user unit. When the user's service manager
 # does not answer, the file and its start at login go, and UNITS_LEFT names what may still run.
+# Where the file is a link (unit_known's, met without the XDG_CONFIG_HOME of the install), the unit
+# it points at goes too.
 UNITS_LEFT=
 remove_unit() {
   unit_name=$(basename "$1")
+  pointed=$(readlink "$1" 2>/dev/null) || pointed=
   if [ "$MANAGER" = systemd ]; then
     systemctl --user disable --now "$unit_name" 2>/dev/null || true
     rm -f "$1"
@@ -733,6 +734,7 @@ remove_unit() {
     fi
     UNITS_LEFT="${UNITS_LEFT:+$UNITS_LEFT and }$unit_name"
   fi
+  case $pointed in /*/"$unit_name") rm -f "$pointed" ;; esac
 }
 
 # desktop_app <option>: desktop/build with this install's settings.
@@ -1058,8 +1060,9 @@ elif [ "$MANAGER" = systemd ]; then
   if write_file "$UNIT" "$(unit "$SERVICE_PATH")" \
     "the server: systemd user unit $UNIT; the board at $OPEN (listening on $LISTEN)"; then
     RESTART=1
-    unit_known "$UNIT"
+    apply systemctl --user daemon-reload
   fi
+  unit_known "$UNIT"
   if [ "$(systemctl --user is-enabled vitrine.service 2>/dev/null)" != enabled ]; then
     change "server enabled at login (systemd user unit: vitrine.service)" \
       "the server, started at login (systemctl --user enable vitrine.service)"
@@ -1115,8 +1118,9 @@ elif [ "$MANAGER" = systemd ]; then
   if write_file "$SUNIT" "$wanted" \
     "the session daemon: systemd user unit $SUNIT; it runs the terminals of the sessions Vitrine starts"; then
     [ "$was" = "$(without_path "$wanted")" ] || SRESTART="its systemd unit changed"
-    unit_known "$SUNIT"
+    apply systemctl --user daemon-reload
   fi
+  unit_known "$SUNIT"
   if [ "$(systemctl --user is-enabled vitrine-sessions.service 2>/dev/null)" != enabled ]; then
     change "session daemon enabled at login (systemd user unit: vitrine-sessions.service)" \
       "the session daemon, started at login (systemctl --user enable vitrine-sessions.service)"
