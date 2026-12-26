@@ -884,6 +884,13 @@ test('start options: the part opens on the defaults, and a choice goes with the 
     const permissions = dialog.getByRole('combobox', { name: 'Permissions' });
     await expect(permissions).toContainText('Claude Code’s own default');
     await expect(dialog.getByTestId('start-runs-in')).toHaveCount(0);
+    // Two fields beside each other at a desk, so the open part leaves room for the rest.
+    const [left, right] = [
+      await dialog.getByRole('combobox', { name: 'Model' }).boundingBox(),
+      await permissions.boundingBox(),
+    ];
+    expect(Math.abs((left?.y ?? 0) - (right?.y ?? 999))).toBeLessThanOrEqual(1);
+    expect(right?.x ?? 0).toBeGreaterThan((left?.x ?? 0) + (left?.width ?? 0));
     await expect(dialog.getByRole('combobox', { name: 'Effort' })).toContainText(
       'Claude Code’s own default',
     );
