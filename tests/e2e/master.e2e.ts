@@ -93,6 +93,10 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   await expect(page).toHaveURL(/\/master$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Master' })).toBeVisible();
   await expect(page.getByText(/writes to sessions marked as its own, never as you/)).toBeVisible();
+  // The box stands at the window's foot from the start, not under the last message.
+  const foot = await box(page).boundingBox();
+  const tall = page.viewportSize()?.height ?? 0;
+  expect(foot ? tall - foot.y - foot.height : tall).toBeLessThan(120);
   await page.goto('/everything');
   // The shortcuts' module loads after the first paint: wait until ? answers.
   const overlay = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
