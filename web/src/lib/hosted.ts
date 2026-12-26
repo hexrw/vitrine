@@ -74,7 +74,8 @@ export function shortName(name: string): string {
   if (chars.length <= SHORT_NAME) return chars.join('');
   const cut = chars.slice(0, SHORT_NAME - 1).join('');
   const word = cut.lastIndexOf(' ');
-  return `${(word > cut.length * 0.7 ? cut.slice(0, word) : cut).trimEnd()}…`;
+  // No full stop or comma before the ellipsis.
+  return `${(word > cut.length * 0.7 ? cut.slice(0, word) : cut).replace(/[\s.,;:]+$/, '')}…`;
 }
 
 /** Of the sessions asked to stop, those that run by what the list says now. */

@@ -135,7 +135,7 @@ describe('Stop and its toast', () => {
     expect(shortName('  Coupon fix ')).toBe('Coupon fix');
     const long = 'Make the checkout keep the coupon when the cart changes, and say so on the page';
     const cut = shortName(long);
-    expect(cut).toBe('Make the checkout keep the coupon when the cart changes,…');
+    expect(cut).toBe('Make the checkout keep the coupon when the cart changes…');
     expect([...cut].length).toBeLessThanOrEqual(SHORT_NAME);
     // One long word: cut where the room ends.
     expect([...shortName('x'.repeat(137))]).toHaveLength(SHORT_NAME);
