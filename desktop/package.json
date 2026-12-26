@@ -1,0 +1,12 @@
+{
+  "name": "vitrine-desktop",
+  "private": true,
+  "description": "The Tauri command that builds the desktop app; nothing else is installed here",
+  "scripts": {
+    "build": "tauri build --bundles app",
+    "build:debug": "tauri build --debug --no-bundle"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

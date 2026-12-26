@@ -1,6 +1,7 @@
+// What "Needs you" counts (src/shared/needs-you.ts), for the pages and the desktop app's menu bar.
 import { describe, expect, test } from 'bun:test';
-import type { HostedSession, SessionCard } from '@shared/types';
-import { asksOnScreen, needsYou } from './needs-you';
+import { asksOnScreen, needsYou } from '../src/shared/needs-you.ts';
+import type { HostedSession, SessionCard } from '../src/shared/types.ts';
 
 const card = (id: string, over: object = {}) => ({ id, ...over }) as unknown as SessionCard;
 const hosted = (id: string, over: object = {}) =>

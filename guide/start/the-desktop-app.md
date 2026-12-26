@@ -1,0 +1,70 @@
+---
+title: Open Vitrine in its own window
+summary: Add the desktop app, a window of its own for Vitrine, with what waits on you in the menu bar and a panel you open from any program with a shortcut.
+section: Start here
+order: 120
+keywords: [desktop app, native app, mac app, linux app, own window, dock, launcher, without a browser, vitrine is not running, start vitrine, close window, quit, menu bar, tray icon, badge, number, needs you panel, floating panel, shortcut, hotkey, global shortcut, wayland, vitrine link, deep link]
+since: 2026-12
+---
+
+The desktop app is a window onto the Vitrine that already runs on this computer. It shows the same pages as the browser, and you can use both at once. Your sessions do not depend on it: they keep running when you close or quit it.
+
+## Add it
+
+It is built on your own computer, so it needs Rust and, on a Mac, Apple's Command Line Tools.
+
+1. In Vitrine's folder, run `./install.sh --desktop`. The first build takes several minutes.
+2. If it says something is missing, run the command it prints for it, then `./install.sh --desktop` again. The rest of Vitrine is installed either way.
+3. Open Vitrine from Applications, or from your launcher on Linux. It opens on **Sessions**.
+
+Later updates with `./install.sh` keep the app up to date. Quit it and open it again to use the new one.
+
+## Use it
+
+- Closing the window hides it, and Vitrine stays in the menu bar. Choose "Open Vitrine" there to bring it back, or click the icon in the Dock on a Mac. "Quit Vitrine" in the same menu ends the app; your sessions go on.
+- ⌘R loads the page again, ⌘[ goes back and ⌘] goes forward (on a Mac).
+- A link to another site opens in your browser. A download goes to your Downloads folder.
+- A page a session made may show something from another site. The app leaves that part empty; open the page in your browser to see it.
+
+## See what waits on you in the menu bar
+
+Vitrine's icon sits in the menu bar (the tray on Linux). The number beside it is how many things wait on you, the same as **Needs you** in the app; on a Mac the Dock's icon shows it too. Click the icon for the menu:
+
+- The sessions that ask now, each with what it asks. Click one to open it.
+- What else waits, as "more in To do". It opens **To do**.
+- The sessions at work.
+- "Needs you panel", "Open Vitrine" and "Quit Vitrine".
+
+If your Linux desktop shows no tray icons (GNOME needs its AppIndicator extension), open Vitrine from your launcher again to bring its window back.
+
+## Answer from any program
+
+1. Press Ctrl+Option+Space (Ctrl+Alt+Space on Linux), whatever program you are in. A small panel opens near the top of the screen with what waits on you.
+2. Answer it there.
+3. Press the same keys again or Escape, or click elsewhere, to hide the panel. The program you came from has the keyboard again.
+
+The panel opens only when you ask for it. If the keys do nothing, another program may use them: the menu then shows no keys beside "Needs you panel", which opens it as well.
+
+On Linux with Wayland no app can have a shortcut of its own. In your desktop's keyboard settings, add one that runs `xdg-open vitrine://panel`.
+
+## Open Vitrine with a link
+
+Other programs, notes and scripts can open these:
+
+- `vitrine://open` shows the window.
+- `vitrine://panel` shows the panel.
+- `vitrine://sessions/` with a session's id after it shows that session's page. It does not wake the session.
+
+## "Vitrine is not running"
+
+The app shows this when nothing answers, and so does its menu in the menu bar. Press "Start Vitrine" in the window. It opens by itself as soon as Vitrine answers, usually within a few seconds. If it does not, run `vitrine doctor` in a terminal ([Check Vitrine with vitrine doctor](../troubleshooting/vitrine-doctor.md)).
+
+If the page says Vitrine is not installed as a service, it shows the two commands that install it ([Install, update or remove Vitrine](install-update-remove.md)).
+
+The app does not start from inside a Claude Code session. Open it from the Dock or your launcher.
+
+## Remove it
+
+Delete the app as you delete any other; later updates leave it out. `vitrine uninstall` removes it together with the rest.
+
+Related: [Start here](start-here.md).

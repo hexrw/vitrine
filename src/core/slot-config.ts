@@ -60,9 +60,12 @@ export const DEFAULT_PATTERNS: Record<SlotKindId, readonly string[]> = {
     `^${PM} (run )?build(:\\S+)?${END}`,
     `^(next|vite|astro|nuxt|nuxi|ng|remix) build${END}`,
     `^(cargo|go|swift) build${END}`,
+    `^(cargo )?tauri build${END}`,
     `^xcodebuild${END}`,
     `^(gradle|gradlew|mvn|mvnw) (build|assemble|package|install)${END}`,
     `^docker (build|compose build|buildx build)${END}`,
+    // A project's own build script (`desktop/build`, `scripts/build.sh`): a bare `build` is one.
+    `^${SH}build(\\.sh)?${END}`,
   ],
   install: [
     `^${PM} (ci|install|i|add)${END}`,
