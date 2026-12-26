@@ -93,6 +93,77 @@ func serverAddress(_ typed: String, _ expected: Expect) {
     }
 }
 
+// MARK: - A scanned code
+
+/// What a code holds, and the address it gives; nil: not a Mac's address.
+let scannedTable: [(String, String?)] = [
+    // What Settings, Remote access shows (web/src/features/settings/remote-address.tsx).
+    ("https://mac.example.ts.net", "https://mac.example.ts.net"),
+    ("https://mac.example.ts.net:8443", "https://mac.example.ts.net:8443"),
+    // The same address written another way, or without https.
+    ("https://mac.example.ts.net/", "https://mac.example.ts.net"),
+    ("HTTPS://MAC.EXAMPLE.TS.NET", "https://mac.example.ts.net"),
+    (" https://mac.example.ts.net\n", "https://mac.example.ts.net"),
+    ("mac.example.ts.net", "https://mac.example.ts.net"),
+    ("mac.example.ts.net:8443", "https://mac.example.ts.net:8443"),
+    // Another site's code: a page of it, not an address alone.
+    ("https://example.com/menu", nil),
+    ("https://example.com/?table=4", nil),
+    ("https://example.com?table=4", nil),
+    ("https://example.com#top", nil),
+    ("https://example.com//", nil),
+    ("example.com/menu", nil),
+    // Refused as when typed.
+    ("", nil),
+    ("  \n", nil),
+    ("http://mac.example.ts.net", nil),
+    ("https://user:secret@mac.example.ts.net", nil),
+    ("https://user@mac.example.ts.net", nil),
+    ("https://", nil),
+    ("https://mac.example.ts.net:0", nil),
+    ("https://mäc.example.ts.net", nil),
+    ("https://mac.example.ts.net\nhttps://example.com", nil),
+    // Codes that hold something else.
+    ("WIFI:T:WPA;S:Example;P:secret;;", nil),
+    ("otpauth://totp/Example:me?secret=ABC", nil),
+    ("BEGIN:VCARD\nFN:Someone\nEND:VCARD", nil),
+    ("mailto:someone@example.com", nil),
+    ("Hello there", nil),
+    ("Hello", nil),
+    ("K7MP-Q4RW", nil),
+    ("4006381333931", nil),
+    // Very long.
+    ("https://" + String(repeating: "a", count: 4000) + ".example", nil),
+    ("https://" + Array(repeating: "abcdefghij", count: 400).joined(separator: "."), nil),
+    ("https://example.com/" + String(repeating: "a", count: 4000), nil),
+    (String(repeating: "7", count: 7000), nil),
+]
+
+@Test(arguments: scannedTable)
+func scannedCode(_ code: String, _ expected: String?) {
+    #expect(ServerAddress.scanned(code)?.text == expected)
+}
+
+/// A scanned address goes on through the typed one's check, which must keep it as it is.
+@Test func aScannedAddressIsTheTypedOne() throws {
+    let scanned = try #require(ServerAddress.scanned("https://mac.example.ts.net"))
+    guard case .success(let typed) = ServerAddress.parse(scanned.text) else {
+        Issue.record("the typed check refused \(scanned.text)")
+        return
+    }
+    #expect(typed == scanned)
+}
+
+/// Another host's bare address reads as one, so the words after a scan name the host before Connect.
+@Test(arguments: [
+    ("https://mac.example.ts.net", "mac.example.ts.net"),
+    ("https://example.com:8443/", "example.com:8443"),
+])
+func scannedWordsNameTheHost(_ code: String, _ name: String) throws {
+    let origin = try #require(ServerAddress.scanned(code))
+    #expect(Words.scanned(origin) == "The code is for \(name). If that is your Mac, press Connect.")
+}
+
 // MARK: - The navigation rule
 
 func origin(_ text: String) -> ServerOrigin {

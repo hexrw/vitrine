@@ -60,12 +60,18 @@ struct RootView: View {
     }
 }
 
-/// The first run, and "Change address": one field and Connect.
+/// The first run, and "Change address": one field and Connect, or the code the Mac shows.
 struct ServerScreen: View {
     let problem: AddressProblem?
     let connect: @MainActor (String) -> Void
     @State private var text: String
+    @State private var scanning = false
+    @State private var cameraRefused = false
+    /// The address a code held: only put in the field. Any code can hold an address, so Connect stays a press.
+    @State private var scanned: ServerOrigin?
     @FocusState private var focused: Bool
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
 
     init(prefill: String, problem: AddressProblem?, connect: @escaping @MainActor (String) -> Void) {
         self.problem = problem
@@ -89,7 +95,9 @@ struct ServerScreen: View {
                     Text(Words.addressTitle)
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
-                        if let problem {
+                        if let scanned, scanned.text == text {
+                            Text(Words.scanned(scanned)).foregroundStyle(.primary)
+                        } else if let problem {
                             Text(Words.problem(problem)).foregroundStyle(.red)
                         }
                         Text(Words.addressHelp)
@@ -99,10 +107,54 @@ struct ServerScreen: View {
                     Button(Words.connect) { connect(text) }
                         .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                if AddressCamera.canScan {
+                    Section {
+                        Button {
+                            Task { await scan() }
+                        } label: {
+                            Label(Words.scan, systemImage: "qrcode.viewfinder")
+                        }
+                        if cameraRefused {
+                            Button(Words.openSettings, action: openAppSettings)
+                        }
+                    } footer: {
+                        if cameraRefused {
+                            Text(Words.cameraRefused).foregroundStyle(.red)
+                        }
+                    }
+                }
             }
             .navigationTitle(Words.appName)
         }
         .onAppear { focused = true }
+        // Leaving the app closes the scanner, so it never comes back with a stopped picture.
+        .onChange(of: phase) { _, now in
+            if now == .background { scanning = false }
+        }
+        .sheet(isPresented: $scanning) {
+            ScanScreen(
+                found: { origin in
+                    text = origin.text
+                    scanned = origin
+                    scanning = false
+                },
+                unavailable: {
+                    cameraRefused = true
+                    scanning = false
+                })
+        }
+    }
+
+    private func scan() async {
+        focused = false
+        scanned = nil
+        let allowed = await AddressCamera.allowed()
+        cameraRefused = !allowed
+        scanning = allowed
+    }
+
+    private func openAppSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
     }
 }
 
