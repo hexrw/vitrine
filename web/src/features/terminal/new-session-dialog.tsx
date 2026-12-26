@@ -108,6 +108,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { keepFirstPrompt } from '@/features/chat/first-prompts';
 import { VoiceButton } from '@/features/voice/voice-button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useNow } from '@/hooks/use-now';
@@ -878,7 +879,13 @@ function NewTab({
         ...startOptions.request(),
         ...(size ? { cols: size.cols, rows: size.rows } : {}),
       },
-      { onSuccess: onStarted },
+      {
+        onSuccess: (session) => {
+          // The chat shows it until the transcript does (features/chat/first-prompts.ts).
+          keepFirstPrompt(session.id, following.text);
+          onStarted(session);
+        },
+      },
     );
   };
   const enter = () => form.current?.requestSubmit();

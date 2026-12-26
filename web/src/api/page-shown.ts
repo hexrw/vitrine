@@ -3,7 +3,8 @@
 // page holds open registers here: the live updates (api/live.ts, which also asks again for what was
 // missed), a chat's live state (api/chat.ts) and a terminal's WebSocket (features/terminal/
 // terminal-view.tsx). A remote client's page closes them all as it is hidden; a desk's closes the
-// first two after a while, and keeps its terminals.
+// first two after a while, and keeps its terminals. An event stream let go here stays connected for
+// as long as another tab of the browser listens to it (api/event-stream.ts).
 import { isPairedDevice } from '@/features/remote/caller';
 import { type HeldStream, StreamKeeper } from '@/lib/reconnect';
 import { after } from './event-stream';

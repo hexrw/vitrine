@@ -75,9 +75,10 @@ export function useInsights(
     usage && usage.total.replies > 0
       ? {
           summary: `${duration(usage.workMs)} working time, ${tokens(usage.total.output)} tokens out`,
+          short: duration(usage.workMs),
         }
       : facts && facts.workMs > 0
-        ? { summary: `${duration(facts.workMs)} working time` }
+        ? { summary: `${duration(facts.workMs)} working time`, short: duration(facts.workMs) }
         : null;
 
   // The row's line shows the start of the prompt; the row has all of it.
@@ -93,6 +94,7 @@ export function useInsights(
           ]
             .filter((p) => p !== null)
             .join(' · '),
+          short: String(items + prs),
         }
       : null;
 

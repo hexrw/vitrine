@@ -116,7 +116,10 @@ export class KeptStream {
 
   /** The connection is of no use any more: another is made, after a wait. */
   private lost(): void {
+    const { turn } = this;
     this.options.onLost?.();
+    // Closed by what heard it: nothing is tried any more.
+    if (turn !== this.turn) return;
     this.drop();
     void this.comeBack(++this.turn);
   }

@@ -79,7 +79,7 @@ When it cannot switch now, for example while Claude works or waits for your answ
 
 ## Go on with it in a terminal outside Vitrine
 
-1. Let the session sleep, or press **Stop** in its bar.
+1. Let the session sleep, or choose **Stop** in its menu.
 2. Press the **Runs through the Agent SDK** button in the bar, or T.
 3. Press **Copy** beside the command, and run it in a terminal on the Mac.
 

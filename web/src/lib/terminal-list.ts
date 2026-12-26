@@ -17,6 +17,7 @@ import {
 } from './lifecycle';
 import type { SessionFolder } from './session-groups';
 import { throughSdk } from './session-kind';
+import { spanWords } from './slot';
 import { whereShort } from './where-running';
 
 /**
@@ -524,8 +525,8 @@ export function sleepWords(
 
 /**
  * The state the open session's bar names: the row's words, reason and time included, for one that
- * sleeps or is archived ("Sleeping, stopped by you · 3h ago"); its look's label for one that runs,
- * runs elsewhere or waits its turn to wake.
+ * sleeps or is archived ("Sleeping, stopped by you · 3h ago"); for how long it works ("Working,
+ * 2 min"); its look's label for one that is idle or asks, runs elsewhere or waits its turn to wake.
  */
 export function barState(
   s: HostedSession,
@@ -533,6 +534,11 @@ export function barState(
   limits: LifecycleLimits = DEFAULT_LIMITS,
 ): string {
   const { label } = hostedLook(s);
+  if (s.state === 'running' && s.status === 'busy') {
+    // Since its status began (Claude Code's own time), once there is a whole minute to say.
+    const span = s.statusAt ? now - s.statusAt : 0;
+    return span >= 60_000 ? TERMINAL.workingFor(spanWords(span)) : label;
+  }
   if (s.state === 'running' || stateOf(s) === 'elsewhere' || wakeWords(s)) return label;
   return sleepWords(s, now, limits) ?? label;
 }

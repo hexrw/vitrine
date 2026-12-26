@@ -14,7 +14,7 @@ A session has three views in one switch at the top of its pane: **Overview**, **
 | **Chat** | The conversation, with a box to write in ([Send a message](../chat/send-a-message.md)) | T switches |
 | **Terminal** | Claude Code itself, as in a terminal window ([The terminal view](../terminal/the-terminal-view.md)) | T switches |
 
-Chat and Terminal are two views of the same running Claude Code: switching never stops it. Which one a session opens on is the setting **Open a session on**; afterwards your browser remembers the last one. The menus have **Show the chat** and **Show the terminal**.
+The three stand beside the menu at the top right, in the same place in every view. Chat and Terminal are two views of the same running Claude Code: switching never stops it. When a chat opens on a computer, you can write in its box at once. Which one a session opens on is the setting **Open a session on**; afterwards your browser remembers the last one. The menus have **Show the chat** and **Show the terminal**.
 
 A session that runs through the Agent SDK has no Terminal view ([Run a session without a terminal](run-without-a-terminal.md)).
 
@@ -24,7 +24,7 @@ Under the facts at the top of the Overview, a branch says **Branched from** and 
 
 ## How its work was confirmed
 
-On the Overview, pick an entry of the index beside the story:
+The story tells what the session did, day by day. Pick an entry of the index beside it:
 
 - **Verified** lists each check, with one word for how it was done: **Ran**, **Seen** or **Read only**. **Watched failing first** means the check was seen failing before the fix, so it does reach the problem. **Not checked** says what was not looked at, and why.
 - Work holds the goal with its acceptance criteria. A met one names the check that met it (press it to go there), or says **Met, without a check**.
@@ -37,4 +37,4 @@ In Advanced mode, **Activity** (a, or the bar's button) opens a panel beside the
 
 ## Copying a reply
 
-**Copy reply** in the bar (or ⌘⇧L) copies Claude's last reply as Markdown. **Copy from a reply** (⌘⇧X) lists each quote, code block, table and list of it to copy on its own.
+In the bar's menu, **Copy**, **Last reply** (or ⌘⇧L) copies Claude's last reply as Markdown. **From a reply** beside it (⌘⇧X) lists each quote, code block, table and list of it to copy on its own.

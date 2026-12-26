@@ -74,6 +74,8 @@ export const MAC_ONLY: readonly RouteRule[] = [
   // which answers only a command on this machine (access-routes.ts).
   ['GET', '/api/gate'],
   ['all', '/api/access'],
+  // What the desktop app on this machine asks for its window and its menu bar item.
+  ['GET', '/api/desktop/status'],
   // Applying approved improvements writes Claude Code's instructions and skills here, and Undo
   // puts them back (src/server/improve/routes.ts).
   ['all', '/api/improve/apply'],

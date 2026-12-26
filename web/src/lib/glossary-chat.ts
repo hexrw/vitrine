@@ -5,6 +5,19 @@
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** A tool call by its kind, one and several (ChatTool), in a folded run's line. */
+const FOLD_KINDS: Record<string, readonly [string, string]> = {
+  bash: ['command', 'commands'],
+  edit: ['edit', 'edits'],
+  write: ['file written', 'files written'],
+  read: ['read', 'reads'],
+  search: ['search', 'searches'],
+  fetch: ['page fetched', 'pages fetched'],
+  agent: ['subagent', 'subagents'],
+  tasks: ['task update', 'task updates'],
+};
+const FOLD_OTHER: readonly [string, string] = ['other step', 'other steps'];
+
 export const CHAT = {
   /** The two views of a session, and the switch between them. */
   chat: 'Chat',
@@ -82,6 +95,14 @@ export const CHAT = {
     opened: (what: string | null, auto: boolean) =>
       `Shown for ${what ?? 'Claude Code’s screen'}${auto ? ', sent from the chat' : ''}. The chat comes back once it closes.`,
     back: 'Back to the chat',
+  },
+  /** Finished tool calls in a row, in one line that opens to them (lib/call-fold.ts). */
+  fold: {
+    steps: (n: number) => `${n} steps:`,
+    kinds: (tool: string, n: number) => {
+      const [one, many] = FOLD_KINDS[tool] ?? FOLD_OTHER;
+      return plural(n, one, many);
+    },
   },
   /** The lines above the box: what runs for the session now. */
   strips: {
@@ -193,7 +214,12 @@ export const BOX = {
   interrupt: 'Interrupt',
   interruptHint: 'Esc, as in the terminal',
   keys: 'Enter sends · Shift+Enter adds a line · ↑ earlier prompts · @ a file · / a command',
+  /** The same while a card waits and nothing is written: the key presses the card's main button. */
+  keysCard: (key: string, action: string) => `${key} presses ${action} while nothing is written`,
   sending: 'Sending…',
+  /** Under the prompt a session was started with, until Claude works on it. */
+  starting: 'Starting',
+  stopped: 'the session stopped before Claude read it',
   waking: 'Waking the session…',
   sent: 'Sent',
   queued: 'Waits its turn: sent while Claude worked',
@@ -411,6 +437,11 @@ export const CARD = {
   questions: (n: number) => (n === 1 ? 'Claude asks you' : `Claude asks you ${n} questions`),
   plan: 'Claude has a plan for you to approve',
   allowOnce: 'Allow once',
+  /** Under a command longer than its box: brings the next part of it. */
+  readOn: 'Read on',
+  moreBelow: 'There is more below.',
+  /** The card holds only the start of a very long command, input or plan. */
+  cut: 'Too long to show whole here: read the rest in the session before you answer.',
   always: {
     rules: (rules: string[], behavior: string | null) =>
       `${behavior === 'deny' ? 'Always deny' : behavior === 'ask' ? 'Always ask for' : 'Always allow'} ${rules.join(', ')}`,
@@ -425,17 +456,28 @@ export const CARD = {
   reason: 'Optional: Claude reads it',
   reasonLabel: 'Why you deny it',
   cancel: 'Cancel',
-  other: 'Other',
+  /** A question put away without an answer, with a word on why. */
+  skipWith: (n: number) => (n === 1 ? 'Skip the question…' : 'Skip the questions…'),
+  skip: 'Skip',
+  skipLabel: 'Why you skip it',
+  /** The last row under a question's options: it opens the field of the person's own words. */
+  other: 'Something else',
   otherLabel: (question: string) => `Your own answer to: ${question}`,
   otherPlaceholder: 'Your own answer',
   multi: 'Choose any',
   send: 'Send answers',
+  /** Beside Send answers: how many of the questions have one, and which are left. */
+  answered: (done: number, of: number, left: readonly string[]) =>
+    `${done} of ${of} answered${left.length > 0 ? `, left: ${left.join(', ')}` : ''}`,
+  answerFirst: 'Choose an answer first',
   approve: 'Approve',
   thenMode: 'Then',
   approveInto: (mode: string) => `Approve, then ${MODE_WORDS[mode] ?? mode}`,
   /** On a paired device, beside the one mode it may approve a plan into. */
   modesAtMac: 'Auto and accept edits are chosen at the Mac.',
   keepPlanning: 'Keep planning…',
+  /** Under a plan longer than the card has room for: it opens in a wide dialog. */
+  wholePlan: 'Read the whole plan',
   change: 'What to change',
   changePlaceholder: 'Claude reads it and plans again',
   sendBack: 'Keep planning',
@@ -511,6 +553,7 @@ export const CARD = {
     allow: 'Allowed once',
     always: 'Always allowed',
     deny: 'Denied',
+    skipped: 'Skipped',
     answers: 'Answered',
     approve: (mode: string) => `Plan approved, ${MODE_WORDS[mode] ?? mode}`,
     keepPlanning: 'Sent back to planning',

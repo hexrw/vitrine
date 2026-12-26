@@ -1,0 +1,7 @@
+{
+  "identifier": "local",
+  "description": "What the app's own page (ui/) may call. No \"remote\": the server's page may call nothing in the main window; the panel's one command is added at run time (panel.rs).",
+  "windows": ["main"],
+  "local": true,
+  "permissions": ["allow-start-service", "allow-retry"]
+}

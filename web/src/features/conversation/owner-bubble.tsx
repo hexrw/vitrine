@@ -1,4 +1,5 @@
-// The owner's message in a conversation: a bubble on the right, with what goes above it (who it
+// The owner's message in a conversation: a bubble that ends where the reply's prose does, in its
+// size (`chat-measure`, app.css), with what goes above it (who it
 // went to, a wake-up's words) and below it (attachments, the time, how a send went). A session's
 // chat and the Master page draw it alike.
 import type { HTMLAttributes, ReactNode } from 'react';
@@ -30,7 +31,10 @@ export function OwnerBubble({
   children?: ReactNode;
 } & HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('grid justify-items-end gap-1.5 pl-[12%]', className)} {...rest}>
+    <div
+      className={cn('chat-measure grid justify-items-end gap-1.5 pl-[12%]', className)}
+      {...rest}
+    >
       {above}
       {text && (
         <div

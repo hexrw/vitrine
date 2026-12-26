@@ -8,22 +8,40 @@
 // through its own press (onAnswer). A request from the Agent SDK (`source`, docs/chat.md) is the
 // same card: only pages answer it, so nothing on it speaks of a terminal (lib/chat-cards.ts). On a
 // phone the chat draws it in a sheet (card-sheet.tsx): its actions (CardActions) stand in the
-// sheet's footer, its options are rows.
-import type { AskedQuestion, ChatAnswer, ChatRequest, ChatRequestEnd } from '@shared/types';
+// sheet's footer. A question's options are rows at every width.
+import type {
+  AskedQuestion,
+  ChatAnswer,
+  ChatAnswerResponse,
+  ChatRequest,
+  ChatRequestEnd,
+} from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Circle, CircleDot, CircleSlash, Square, SquareCheck } from 'lucide-react';
+import {
+  ArrowDown,
+  Check,
+  Circle,
+  CircleDot,
+  CircleSlash,
+  Maximize2,
+  Square,
+  SquareCheck,
+} from 'lucide-react';
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
 import { toast } from 'sonner';
 import { answerRequest, chatRequestsQuery, keepRequest } from '@/api/chat';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
@@ -37,30 +55,45 @@ import { VoiceButton } from '@/features/voice/voice-button';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import {
   type AnswerDraft,
+  answeredWords,
   answersOf,
   autoSecondsLeft,
   cardFoot,
   cardHeading,
+  cardHint,
   cardNotes,
   endedAnswered,
   endWords,
   goneWords,
+  OTHER,
   offeredSuggestions,
+  otherOpen,
   type PlanMode,
+  picked,
+  pickedIn,
   planModes,
   suggestionWords,
 } from '@/lib/chat-cards';
 import { CARD } from '@/lib/glossary-chat';
 import { cn } from '@/lib/utils';
+import { CardKeyed, CardKeyHint, useCardKey, useCardKeyName, useFocusAfter } from './card-keys';
 import { ElicitForm } from './elicit-form';
 
 /** A choice on a card: the one taken stands out as the action does. */
 const CHOICE =
   'h-auto min-h-8 whitespace-normal bg-card px-2.5 py-1 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground';
 
+/** A plan's mode: the one taken in the tint, with a check; Approve is the card's filled button. */
+const MODE = cn(
+  CHOICE,
+  'h-8 data-[state=on]:bg-card data-[state=on]:bg-linear-to-r data-[state=on]:from-tint data-[state=on]:to-tint data-[state=on]:text-tint-ink data-[state=on]:hover:bg-card',
+);
+
 /** Where a card's answer goes instead of the request's own endpoint, and a note under its title. */
 interface AnswerRoute {
   onAnswer?: ((answer: ChatAnswer) => Promise<void>) | null;
+  /** Told what the request's own endpoint said of an answer, in place of a toast (the panel). */
+  onAnswered?: ((answer: ChatAnswer, result: ChatAnswerResponse) => void) | null;
   note?: ReactNode;
   /** How many requests wait on the owner, this one included. */
   waiting?: number;
@@ -73,15 +106,22 @@ function useAnswer(request: ChatRequest) {
   const [pending, setPending] = useState(false);
   const send = async (answer: ChatAnswer) => {
     setPending(true);
+    const pressed = document.activeElement;
     try {
       if (route.onAnswer) {
         await route.onAnswer(answer);
         return;
       }
       const result = await answerRequest(request.id, answer);
-      if (result.outcome === 'gone') toast(goneWords(request, result.ended));
+      if (route.onAnswered) route.onAnswered(answer, result);
+      else if (result.outcome === 'gone') toast(goneWords(request, result.ended));
     } catch (error) {
       toastFailure(CARD.failed, error);
+      // The button switched off as the answer went has lost the focus: back to it.
+      window.setTimeout(() => {
+        const lost = document.activeElement === null || document.activeElement === document.body;
+        if (lost && pressed instanceof HTMLElement && pressed.isConnected) pressed.focus();
+      }, 50);
     } finally {
       setPending(false);
       void client.invalidateQueries({ queryKey: chatRequestsQuery.queryKey });
@@ -100,6 +140,7 @@ function Frame({
   className?: string;
 }) {
   const { note, waiting } = useContext(ROUTE);
+  const focusAfter = useFocusAfter(useInCardSheet());
   const title = cardHeading(request);
   const notes = cardNotes(request);
   const foot = cardFoot(request, waiting);
@@ -107,12 +148,15 @@ function Frame({
     <CardFrame
       as="section"
       tone="waiting"
-      title={title}
+      title={<span title={cardHint(request)}>{title}</span>}
       aria-label={title}
       data-request-card={request.kind}
       data-request={request.id}
+      {...focusAfter}
       className={cn(
-        'max-h-[min(34rem,60dvh)] gap-3 overflow-y-auto text-[0.875rem] text-foreground',
+        'gap-3 overflow-y-auto text-[0.875rem] text-foreground',
+        // A plan is read before it is answered: its card takes most of the window.
+        request.kind === 'plan' ? 'max-h-[min(52rem,76dvh)]' : 'max-h-[min(34rem,60dvh)]',
         className,
       )}
     >
@@ -141,18 +185,28 @@ function DenyBox({
   onDeny,
   label = CARD.denyWith,
   required = false,
+  field: fieldLabel = CARD.reasonLabel,
   placeholder = CARD.reason,
   confirm = CARD.deny,
+  tone = 'destructive',
+  words,
 }: {
   pending: boolean;
   onDeny: (message: string) => void;
   label?: string;
   required?: boolean;
+  /** The field's label. */
+  field?: string;
   placeholder?: string;
   confirm?: string;
+  /** How the button that sends it is drawn. */
+  tone?: 'default' | 'destructive' | 'secondary';
+  /** What is written, held by the caller, where the box is drawn in two places. */
+  words?: [string, (text: string) => void];
 }) {
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState('');
+  const own = useState('');
+  const [text, setText]: [string, (text: string) => void] = words ?? own;
   const field = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   if (!open) {
@@ -165,7 +219,7 @@ function DenyBox({
   return (
     <div className="grid w-full gap-2">
       <Label htmlFor={field} className="font-normal text-xs">
-        {required ? CARD.change : CARD.reasonLabel}
+        {fieldLabel}
       </Label>
       <Textarea
         ref={box}
@@ -180,7 +234,7 @@ function DenyBox({
       <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
-          variant={required ? 'default' : 'destructive'}
+          variant={tone}
           disabled={pending || (required && !text.trim())}
           onClick={() => onDeny(text.trim())}
         >
@@ -259,21 +313,163 @@ function AutoLine({
   );
 }
 
+/**
+ * A box of text that scrolls. `cut`: it holds more than it shows; `more`: some of that is below;
+ * `read`: its end was in view once. `on` brings the next part.
+ */
+function useReading() {
+  const box = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  const [more, setMore] = useState(false);
+  const [read, setRead] = useState(false);
+  const measure = useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    const below = el.scrollHeight - el.clientHeight - el.scrollTop;
+    setCut(el.scrollHeight - el.clientHeight > 1);
+    setMore(below > 1);
+    if (below <= 1 && el.clientHeight > 0) setRead(true);
+  }, []);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    // The box as the window changes, its text as code in it is coloured and pictures load.
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    if (el.firstElementChild) watch.observe(el.firstElementChild);
+    measure();
+    return () => watch.disconnect();
+  }, [measure]);
+  const on = () => {
+    const el = box.current;
+    // Two lines of what was read stay in view.
+    el?.scrollBy({ top: Math.max(el.clientHeight - 36, 36) });
+  };
+  return { box, measure, cut, more, read, on };
+}
+
+/** Over a box's last lines while there is more below. */
+function Fade(props: { 'data-plan-more'?: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      {...props}
+      className="pointer-events-none absolute inset-x-0 bottom-0 h-8 rounded-b-lg bg-linear-to-t from-card to-transparent"
+    />
+  );
+}
+
+/**
+ * What a call would do, in the card: a command, or the rest of a tool's input. Longer than its box,
+ * it fades and Read on brings the next part; until its end was in view the card's key does that
+ * too (`keyed`), and allows nothing.
+ */
+function Asked({
+  reading,
+  keyed,
+  code = false,
+  children,
+}: {
+  reading: ReturnType<typeof useReading>;
+  keyed: boolean;
+  /** A command or an address: in a box of its own, as code. */
+  code?: boolean;
+  children: string;
+}) {
+  const Text = code ? 'pre' : 'p';
+  const inSheet = useInCardSheet();
+  const { box, measure, cut, more, on } = reading;
+  return (
+    <div className="grid min-w-0 gap-1">
+      <div className="relative min-w-0">
+        <div
+          ref={box}
+          data-asked=""
+          // Reached by the keyboard while it scrolls, so the arrows read it.
+          tabIndex={cut ? 0 : -1}
+          onScroll={measure}
+          className={cn(
+            'min-w-0 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            code
+              ? 'max-h-[max(10rem,24dvh)] rounded-lg bg-card px-2.5 py-2'
+              : 'max-h-32 text-muted-foreground',
+            // The sheet scrolls, not a box inside it.
+            inSheet && 'max-h-none',
+          )}
+        >
+          <Text
+            className={cn(
+              'whitespace-pre-wrap [overflow-wrap:anywhere]',
+              code ? 'font-mono text-[0.75rem] leading-[1.45]' : 'text-xs',
+            )}
+          >
+            {children}
+          </Text>
+        </div>
+        {more && code && <Fade />}
+      </div>
+      {more && (
+        <p className="flex items-center gap-1.5 text-xs">
+          <Button
+            variant="link"
+            size="xs"
+            data-read-on=""
+            className="h-6 p-0 text-xs"
+            onClick={() => {
+              // The button goes at the end: the text has the focus from here.
+              box.current?.focus({ preventScroll: true });
+              on();
+            }}
+          >
+            <ArrowDown aria-hidden="true" /> {CARD.readOn}
+            {keyed && <CardKeyHint />}
+          </Button>
+          <span className="text-muted-foreground">{CARD.moreBelow}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The card holds only the start of what is asked: said where it is answered. */
+function CutLine() {
+  return (
+    <p data-request-cut="" className="font-medium text-waiting-ink text-xs">
+      {CARD.cut}
+    </p>
+  );
+}
+
 function PermissionCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
   const suggestions = offeredSuggestions(request.suggestions, isPairedDevice());
-  const inSheet = useInCardSheet();
   // The Agent SDK asks for a card that leads with Deny.
   const no = request.defaultToNo === true;
+  // Nor does a key allow what the card does not hold whole, or what was not in view to its end:
+  // it reads on until then.
+  const target = useReading();
+  const detail = useReading();
+  const unread =
+    request.target && !target.read ? target : request.detail && !detail.read ? detail : null;
+  const keyed = !no && !request.cut;
+  const byKey = keyed && unread === null;
+  const keyName = useCardKeyName();
+  useCardKey(
+    () => (unread ? unread.on() : void send({ kind: 'allow' })),
+    !pending && keyed,
+    unread ? CARD.readOn : CARD.allowOnce,
+  );
   const allow = (
     <Button
       size="sm"
       variant={no ? 'outline' : 'default'}
       disabled={pending}
+      aria-keyshortcuts={byKey ? keyName : undefined}
       onClick={() => void send({ kind: 'allow' })}
     >
       {pending && <Spinner className="size-3" aria-hidden="true" />}
       {CARD.allowOnce}
+      {byKey && <CardKeyHint />}
     </Button>
   );
   const deny = (
@@ -286,21 +482,16 @@ function PermissionCard({ request }: { request: ChatRequest }) {
     <Frame request={request}>
       <AutoLine request={request} pending={pending} onAccept={() => void send({ kind: 'allow' })} />
       {request.target && (
-        <pre
-          className={cn(
-            'max-h-40 min-w-0 overflow-auto whitespace-pre-wrap rounded-lg bg-card px-2.5 py-2 font-mono text-[0.75rem] leading-[1.45] [overflow-wrap:anywhere]',
-            // The sheet scrolls, not a box inside it.
-            inSheet && 'max-h-none',
-          )}
-        >
+        <Asked code reading={target} keyed={keyed && unread === target}>
           {request.target}
-        </pre>
+        </Asked>
       )}
       {request.detail && (
-        <p className="whitespace-pre-wrap text-muted-foreground text-xs [overflow-wrap:anywhere]">
+        <Asked reading={detail} keyed={keyed && unread === detail}>
           {request.detail}
-        </p>
+        </Asked>
       )}
+      {request.cut && <CutLine />}
       <CardActions className="flex flex-wrap items-start gap-2">
         {no ? (
           <>
@@ -350,28 +541,43 @@ const described = (o: { label: string; description: string | null }) =>
   Boolean(o.description && o.description.trim().toLowerCase() !== o.label.trim().toLowerCase());
 
 /**
- * An option on a phone: a row the width of the card with its mark, its label and what it means
- * beneath it, since nothing hovers there.
+ * An option: a row the width of the card with its mark, its label and what it means. On a phone the
+ * meaning stands beneath the label; in a wide card beside it, the meanings in one column.
  */
 const ROW = 'min-h-11 w-full justify-start gap-2.5 px-3 py-2.5 text-left';
+const DESK_ROW = 'w-full justify-start gap-2.5 px-2.5 py-1.5 text-left';
 function OptionRow({
-  option: o,
+  label,
+  description,
   chosen,
   several,
+  columns,
 }: {
-  option: AskedQuestion['options'][number];
+  label: string;
+  description: string | null;
   chosen: boolean;
   several: boolean;
+  /** Labels in one column and meanings in the next, where the card is wide enough. */
+  columns: boolean;
 }) {
   const Mark = several ? (chosen ? SquareCheck : Square) : chosen ? CircleDot : Circle;
   return (
     <>
       <Mark aria-hidden="true" className="mt-0.5 size-4 shrink-0 self-start" />
-      <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="[overflow-wrap:anywhere]">{o.label}</span>
-        {described(o) && (
+      <span
+        className={cn(
+          'grid min-w-0 flex-1 gap-0.5',
+          columns && '@lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] @lg:items-baseline @lg:gap-x-4',
+        )}
+      >
+        <span
+          className={cn('[overflow-wrap:anywhere]', columns && !description && '@lg:col-span-2')}
+        >
+          {label}
+        </span>
+        {description && (
           <span className="font-normal text-xs opacity-80 [overflow-wrap:anywhere]">
-            {o.description}
+            {description}
           </span>
         )}
       </span>
@@ -384,11 +590,14 @@ function OwnAnswer({
   question,
   text,
   disabled,
+  autoFocus = false,
   onText,
 }: {
   question: string;
   text: string;
   disabled: boolean;
+  /** It was just asked for: the caret goes into it. */
+  autoFocus?: boolean;
   onText: (text: string) => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
@@ -396,6 +605,7 @@ function OwnAnswer({
     <div className="flex items-center gap-1.5">
       <Input
         ref={field}
+        autoFocus={autoFocus}
         value={text}
         aria-label={CARD.otherLabel(question)}
         placeholder={CARD.otherPlaceholder}
@@ -407,124 +617,184 @@ function OwnAnswer({
   );
 }
 
+/**
+ * One question: its options as rows. The person's own words are a last row, Something else, which
+ * opens their field; on a phone the field stands open under the options.
+ */
+function Question({
+  question: q,
+  draft,
+  pending,
+  onDraft,
+}: {
+  question: AskedQuestion;
+  draft: AnswerDraft;
+  pending: boolean;
+  onDraft: (next: AnswerDraft) => void;
+}) {
+  const phone = usePhoneLayout();
+  const several = q.multiSelect;
+  const columns = !phone && q.options.some((o) => described(o));
+  const item = (value: string, label: string, description: string | null, chosen: boolean) => (
+    <ToggleGroupItem key={value} value={value} className={cn(CHOICE, phone ? ROW : DESK_ROW)}>
+      <OptionRow
+        label={label}
+        description={description}
+        chosen={chosen}
+        several={several}
+        columns={columns}
+      />
+    </ToggleGroupItem>
+  );
+  const items = (
+    <>
+      {q.options.map((o) =>
+        item(o.label, o.label, described(o) ? o.description : null, draft.chosen.includes(o.label)),
+      )}
+      {!phone && item(OTHER, CARD.other, null, otherOpen(draft))}
+    </>
+  );
+  // With the field always there (a phone), one choice takes the place of the words in it.
+  const pick = (values: string[]) => onDraft(picked(q, draft, values, phone));
+  const group = {
+    variant: 'outline',
+    size: 'sm',
+    spacing: 1,
+    'aria-label': q.question,
+    className: 'flex w-full flex-wrap justify-start',
+  } as const;
+  const values = phone ? draft.chosen : pickedIn(draft);
+  return (
+    // Around the fieldset, not in it: Chrome drew no options once the field came under them.
+    <div className="@container">
+      <fieldset className="grid min-w-0 gap-1.5">
+        <legend className="mb-1.5 font-medium">
+          {q.header && <span className="mr-2 text-muted-foreground text-xs">{q.header}</span>}
+          {q.question}
+          {several && (
+            <span className="ml-2 font-normal text-muted-foreground text-xs">{CARD.multi}</span>
+          )}
+        </legend>
+        {several ? (
+          <ToggleGroup type="multiple" {...group} value={values} onValueChange={pick}>
+            {items}
+          </ToggleGroup>
+        ) : (
+          <ToggleGroup
+            type="single"
+            {...group}
+            value={values[0] ?? ''}
+            onValueChange={(value) => pick(value ? [value] : [])}
+          >
+            {items}
+          </ToggleGroup>
+        )}
+        {(phone || otherOpen(draft)) && (
+          <OwnAnswer
+            question={q.question}
+            text={draft.own}
+            disabled={pending}
+            autoFocus={!phone}
+            onText={(own) => onDraft({ ...draft, own, ...(several ? {} : { chosen: [] }) })}
+          />
+        )}
+      </fieldset>
+    </div>
+  );
+}
+
 function QuestionCard({ request }: { request: ChatRequest }) {
   const { pending, send } = useAnswer(request);
-  const phone = usePhoneLayout();
   const questions = request.questions ?? [];
   const [drafts, setDrafts] = useState<AnswerDraft[]>(() =>
     questions.map(() => ({ chosen: [], own: '' })),
   );
   const answers = answersOf(questions, drafts);
-  const set = (i: number, next: Partial<AnswerDraft>) =>
-    setDrafts((all) => all.map((d, j) => (j === i ? { ...d, ...next } : d)));
+  const progress = answeredWords(questions, drafts);
+  const progressId = useId();
+  const keyName = useCardKeyName();
+  const submit = () => {
+    if (answers) void send({ kind: 'answers', answers });
+  };
+  useCardKey(submit, !pending && answers !== null, CARD.send);
   return (
     <Frame request={request}>
-      {questions.map((q, i) => {
-        const draft = drafts[i] ?? { chosen: [], own: '' };
-        const labels = q.options.map((o) => o.label);
-        return (
-          <fieldset key={q.question} className="grid min-w-0 gap-1.5">
-            <legend className="mb-1.5 font-medium">
-              {q.header && <span className="mr-2 text-muted-foreground text-xs">{q.header}</span>}
-              {q.question}
-              {q.multiSelect && (
-                <span className="ml-2 font-normal text-muted-foreground text-xs">{CARD.multi}</span>
-              )}
-            </legend>
-            {q.multiSelect ? (
-              <ToggleGroup
-                type="multiple"
-                variant="outline"
-                size="sm"
-                spacing={1}
-                aria-label={q.question}
-                value={draft.chosen}
-                onValueChange={(value) =>
-                  set(i, { chosen: value.filter((v) => labels.includes(v)) })
-                }
-                className={cn('flex flex-wrap justify-start', phone && 'w-full')}
-              >
-                {q.options.map((o) => (
-                  <ToggleGroupItem
-                    key={o.label}
-                    value={o.label}
-                    title={o.description ?? undefined}
-                    className={cn(CHOICE, phone && ROW)}
-                  >
-                    {phone ? (
-                      <OptionRow
-                        option={o}
-                        chosen={draft.chosen.includes(o.label)}
-                        several={true}
-                      />
-                    ) : (
-                      o.label
-                    )}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            ) : (
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                size="sm"
-                spacing={1}
-                aria-label={q.question}
-                value={draft.chosen[0] ?? ''}
-                onValueChange={(value) => set(i, { chosen: value ? [value] : [], own: '' })}
-                className={cn('flex flex-wrap justify-start', phone && 'w-full')}
-              >
-                {q.options.map((o) => (
-                  <ToggleGroupItem
-                    key={o.label}
-                    value={o.label}
-                    title={o.description ?? undefined}
-                    className={cn(CHOICE, phone && ROW)}
-                  >
-                    {phone ? (
-                      <OptionRow option={o} chosen={draft.chosen[0] === o.label} several={false} />
-                    ) : (
-                      o.label
-                    )}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            )}
-            {!phone && q.options.some((o) => described(o)) && (
-              <ul className="grid gap-0.5 text-muted-foreground text-xs">
-                {q.options
-                  .filter((o) => described(o))
-                  .map((o) => (
-                    <li key={o.label}>
-                      {o.label}: {o.description}
-                    </li>
-                  ))}
-              </ul>
-            )}
-            <OwnAnswer
-              question={q.question}
-              text={draft.own}
-              disabled={pending}
-              onText={(own) => set(i, { own, ...(q.multiSelect ? {} : { chosen: [] }) })}
-            />
-          </fieldset>
-        );
-      })}
-      <CardActions className="flex flex-wrap items-start gap-2">
+      {questions.map((q, i) => (
+        <Question
+          key={q.question}
+          question={q}
+          draft={drafts[i] ?? { chosen: [], own: '' }}
+          pending={pending}
+          onDraft={(next) => setDrafts((all) => all.map((d, j) => (j === i ? next : d)))}
+        />
+      ))}
+      <CardActions className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           disabled={pending || answers === null}
-          onClick={() => answers && void send({ kind: 'answers', answers })}
+          aria-describedby={progress ? progressId : undefined}
+          aria-keyshortcuts={keyName}
+          onClick={submit}
         >
           {pending && <Spinner className="size-3" aria-hidden="true" />}
           {CARD.send}
+          <CardKeyHint />
         </Button>
+        {progress && (
+          <span
+            id={progressId}
+            data-request-answered=""
+            className="text-muted-foreground text-xs tabular-nums"
+          >
+            {progress}
+          </span>
+        )}
         <DenyBox
           pending={pending}
+          label={CARD.skipWith(questions.length)}
+          field={CARD.skipLabel}
+          confirm={CARD.skip}
+          tone="secondary"
           onDeny={(message) => void send({ kind: 'deny', message: message || null })}
         />
       </CardActions>
     </Frame>
+  );
+}
+
+/**
+ * A plan's text in the card: as much of it as the window has room for, its last lines fading while
+ * there is more to scroll to, and then a button that opens the whole of it (`onWhole`).
+ */
+function PlanText({ plan, onWhole }: { plan: string; onWhole: () => void }) {
+  const { box, measure, cut, more } = useReading();
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <div className="relative min-w-0">
+        <div
+          ref={box}
+          data-plan-text=""
+          className="max-h-[min(34rem,52dvh)] min-w-0 overflow-auto rounded-lg bg-card px-3 py-2"
+          onScroll={measure}
+        >
+          <div>
+            <Markdown text={plan} />
+          </div>
+        </div>
+        {more && <Fade data-plan-more="" />}
+      </div>
+      {cut && (
+        <Button
+          variant="link"
+          size="xs"
+          className="h-auto w-fit p-0 text-xs"
+          aria-haspopup="dialog"
+          onClick={onWhole}
+        >
+          <Maximize2 aria-hidden="true" /> {CARD.wholePlan}
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -534,18 +804,16 @@ function PlanCard({ request }: { request: ChatRequest }) {
   const modes = planModes(away);
   const [mode, setMode] = useState<PlanMode>(modes[0] ?? 'default');
   const inSheet = useInCardSheet();
-  return (
-    <Frame request={request}>
-      {request.plan && (
-        <div
-          className={cn(
-            'max-h-72 min-w-0 overflow-auto rounded-lg bg-card px-3 py-2',
-            inSheet && 'max-h-none',
-          )}
-        >
-          <Markdown text={request.plan} />
-        </div>
-      )}
+  const [whole, setWhole] = useState(false);
+  // What to change, the same on the card and in the whole plan's dialog.
+  const change = useState('');
+  const keyName = useCardKeyName();
+  const approve = () => void send({ kind: 'approve', mode });
+  const byKey = !request.cut;
+  useCardKey(approve, !pending && byKey, CARD.approve);
+  const actions = (
+    <>
+      {request.cut && <CutLine />}
       {/* With the actions, so what Approve leads to is in view beside it. */}
       <CardActions className="flex flex-wrap items-center gap-2">
         <span className="text-muted-foreground text-xs">{CARD.thenMode}</span>
@@ -563,7 +831,8 @@ function PlanCard({ request }: { request: ChatRequest }) {
           className="flex flex-wrap justify-start"
         >
           {modes.map((m) => (
-            <ToggleGroupItem key={m} value={m} className={cn(CHOICE, 'h-8')}>
+            <ToggleGroupItem key={m} value={m} className={MODE}>
+              {m === mode && <Check aria-hidden="true" />}
               {CARD.approveInto(m).replace(/^Approve, then /, '')}
             </ToggleGroupItem>
           ))}
@@ -571,23 +840,63 @@ function PlanCard({ request }: { request: ChatRequest }) {
         {away && <span className="text-muted-foreground text-xs">{CARD.modesAtMac}</span>}
       </CardActions>
       <CardActions className="flex flex-wrap items-start gap-2">
-        <Button size="sm" disabled={pending} onClick={() => void send({ kind: 'approve', mode })}>
+        <Button
+          size="sm"
+          disabled={pending}
+          aria-keyshortcuts={byKey ? keyName : undefined}
+          onClick={approve}
+        >
           {pending ? (
             <Spinner className="size-3" aria-hidden="true" />
           ) : (
             <Check aria-hidden="true" />
           )}
           {CARD.approve}
+          {byKey && <CardKeyHint />}
         </Button>
         <DenyBox
           pending={pending}
           label={CARD.keepPlanning}
           required
+          tone="default"
+          field={CARD.change}
           placeholder={CARD.changePlaceholder}
           confirm={CARD.sendBack}
+          words={change}
           onDeny={(message) => void send({ kind: 'keep-planning', message })}
         />
       </CardActions>
+    </>
+  );
+  return (
+    <Frame request={request}>
+      {request.plan &&
+        (inSheet ? (
+          // The sheet scrolls, not a box inside it.
+          <div className="min-w-0 overflow-auto rounded-lg bg-card px-3 py-2">
+            <Markdown text={request.plan} />
+          </div>
+        ) : (
+          <PlanText plan={request.plan} onWhole={() => setWhole(true)} />
+        ))}
+      {actions}
+      {request.plan && !inSheet && (
+        <Dialog open={whole} onOpenChange={setWhole}>
+          <DialogContent
+            data-plan-dialog=""
+            aria-describedby={undefined}
+            className="flex max-h-[92dvh] flex-col sm:max-w-4xl"
+          >
+            <DialogHeader>
+              <DialogTitle>{cardHeading(request)}</DialogTitle>
+            </DialogHeader>
+            <div className="min-h-0 min-w-0 overflow-auto pb-8 text-[0.9375rem] [mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)]">
+              <Markdown text={request.plan} />
+            </div>
+            <div className="grid gap-3 text-[0.875rem]">{actions}</div>
+          </DialogContent>
+        </Dialog>
+      )}
     </Frame>
   );
 }
@@ -612,15 +921,21 @@ export function RequestCard({
   request,
   className,
   onAnswer,
+  onAnswered,
   note,
   waiting,
+  keyed = null,
 }: {
   request: ChatRequest;
   className?: string;
+  /** ⌘Enter presses its main button, which shows the key (the chat in view); told what it does. */
+  keyed?: ((action: string | null) => void) | null;
   /** How many requests of its session wait, this one included: past one the card says 1 of N. */
   waiting?: number;
   /** Answers through the caller (the Master page's press) instead of the request's endpoint. */
   onAnswer?: (answer: ChatAnswer) => Promise<void>;
+  /** Told what became of an answer sent to that endpoint, in place of the toast (the panel). */
+  onAnswered?: (answer: ChatAnswer, result: ChatAnswerResponse) => void;
   /** A line under the card's title (the master's suggestion and reason). */
   note?: ReactNode;
 }) {
@@ -635,12 +950,17 @@ export function RequestCard({
       <PermissionCard key={request.id} request={request} />
     );
   const card =
-    onAnswer || note || waiting ? (
-      <ROUTE.Provider value={{ onAnswer: onAnswer ?? null, note, waiting }}>{inner}</ROUTE.Provider>
+    onAnswer || onAnswered || note || waiting ? (
+      <ROUTE.Provider
+        value={{ onAnswer: onAnswer ?? null, onAnswered: onAnswered ?? null, note, waiting }}
+      >
+        {inner}
+      </ROUTE.Provider>
     ) : (
       inner
     );
-  return className ? <div className={className}>{card}</div> : card;
+  const drawn = keyed ? <CardKeyed.Provider value={keyed}>{card}</CardKeyed.Provider> : card;
+  return className ? <div className={className}>{drawn}</div> : drawn;
 }
 
 /** What became of the last request, for a while after it ended. */

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <!-- The server answers over plain http, on this computer only. -->
+  <key>NSAppTransportSecurity</key>
+  <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>To dictate a message to a session, when you press the microphone button.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>To turn what you dictate into text, when you press the microphone button.</string>
+</dict></plist>

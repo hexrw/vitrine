@@ -50,12 +50,19 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   await expect(hero.locator('[data-kind="video"]')).toBeVisible();
   await expect(hero).toContainText(CART_ITEMS.video);
 
+  // The header: Pin and one menu, which has the resume command.
+  const header = page.locator('header[data-app-header]');
+  await expect(header.getByRole('button', { name: /^Copy resume/ })).toHaveCount(0);
+  await header.getByRole('button', { name: 'More for this session' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Copy resume command' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
   // The story is the default: its steps in time order, the goal and the owner's word among them.
   await expect(entry(page, 'Story')).toHaveAttribute('aria-selected', 'true');
   const story = main.locator('[data-story]');
   await expect(story).toBeVisible();
   const times = await story
-    .locator(':scope > li time')
+    .locator('li[data-story-step] time')
     .evaluateAll((els) => els.map((el) => Date.parse(el.getAttribute('datetime') ?? '')));
   expect(times.length).toBeGreaterThan(2);
   expect(times).toEqual([...times].sort((a, b) => a - b));
@@ -66,6 +73,21 @@ test('the Overview: the answer block, the story in time order, the index, no vie
     story.locator('[data-story-step="owner"]').filter({ hasText: HUMAN_ACTION }),
   ).toHaveCount(1);
   await expect(story.locator('[data-story-step="check"]').first()).toBeVisible();
+  // Each day has its heading, and a step's time is one line without the day.
+  const days = await story.locator('[data-story-day]').count();
+  await expect(story.getByRole('heading', { level: 2 })).toHaveCount(days);
+  expect(
+    await story
+      .locator('li[data-story-step] time')
+      .evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height < 24)),
+  ).toBe(true);
+  // What it published is named once, under its picture.
+  const published = story
+    .locator('[data-story-step="item"]')
+    .filter({ has: page.locator('figure') });
+  for (const text of await published.locator('p').first().allTextContents()) {
+    expect(text).not.toContain(': ');
+  }
 
   // An entry of the index shows its block in the story's place; Story brings the story back.
   const verified = main.getByRole('region', { name: 'Verified', exact: true });
@@ -74,6 +96,12 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   await expect(verified).toBeVisible();
   await expect(story).toHaveCount(0);
   await expect(page).toHaveURL(/#verified/);
+  // One number per entry, nothing cut: the rest is the entry's tooltip.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const cut = await main
+    .locator('[data-overview-index] [data-entry] span')
+    .evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).length);
+  expect(cut).toBe(0);
   // By keys too: the index is a tab list, the arrows move through it.
   await entry(page, 'Verified').focus();
   await page.keyboard.press('Home');
@@ -163,6 +191,22 @@ test('a hosted session: Overview, Chat and Terminal in one switch, by keys', asy
       'aria-checked',
       'true',
     );
+
+    // The switch has one form and one place: nothing moves under the pointer between the views.
+    const place = () =>
+      page.locator('[data-pane-switch]').evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.x), width: Math.round(r.width) };
+      });
+    for (const width of [1440, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/sessions/${session.id}`);
+      await expect(views(page).getByRole('radio', { name: 'Chat' })).toBeVisible();
+      const inPane = await place();
+      await page.goto(`/s/${sid}`);
+      await expect(overview).toHaveAttribute('aria-checked', 'true');
+      expect(await place()).toEqual(inPane);
+    }
   } finally {
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
   }

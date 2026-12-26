@@ -199,6 +199,8 @@ test('Sessions is home: the list full width with its filter and New session; a r
       'true',
     );
     await expect(sheet.locator('[data-sheet-entry="terminal"]')).toBeVisible();
+    // The views are listed once: no Show the terminal under them.
+    await expect(sheet.getByText('Show the terminal')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
 
@@ -492,7 +494,8 @@ test('Branch from here: a message’s button opens its menu as a sheet, a long p
     expect(kept).toBe(true);
     await expect(sheet).toHaveCount(0);
 
-    // The button: always there, a finger's size, whole inside its row and beside the text.
+    // The button: always there, a finger's size, whole inside its row and under the text's last
+    // line, which has the whole width.
     const more = reply.getByRole('button', { name: 'Laid out.: more' });
     await expect(more).toHaveCSS('opacity', '1');
     const button = await more.boundingBox();
@@ -500,8 +503,8 @@ test('Branch from here: a message’s button opens its menu as a sheet, a long p
     if (!button || !row) throw new Error('no button');
     expect(Math.round(button.height)).toBeGreaterThanOrEqual(44);
     expect(Math.round(button.width)).toBeGreaterThanOrEqual(44);
-    expect(button.x).toBeGreaterThanOrEqual(at.x + at.width - 1);
-    expect(button.y).toBeGreaterThanOrEqual(row.y - 1);
+    expect(button.x + button.width).toBeLessThanOrEqual(row.x + row.width + 1);
+    expect(button.y + button.height / 2).toBeGreaterThanOrEqual(at.y + at.height);
     expect(button.y + button.height).toBeLessThanOrEqual(row.y + row.height + 1);
     await more.tap();
     await sheet.locator('[data-sheet-entry="branchHere"]').tap();
@@ -536,6 +539,20 @@ test('the header’s menu on a session’s page is a sheet', async ({ page }) =>
   await expect(sheet).toBeVisible();
   await expect(sheet.locator('[data-sheet-entry="pin"]')).toBeVisible();
   await expect(sheet.locator('[data-sheet-entry="copyLink"]')).toBeVisible();
+});
+
+test('a session’s page starts with what matters: no start or cache, one badge on its pull request', async ({
+  page,
+}) => {
+  await page.goto(`/s/${SESSIONS.cart.id}`);
+  const main = page.getByRole('main');
+  await expect(main.getByText(/^Active /).first()).toBeVisible();
+  await expect(main.getByText(/^Started /).first()).toBeHidden();
+  await expect(main.locator('[data-cache-mark]:visible')).toHaveCount(0);
+  const pull = main.locator('[data-answer-line] a').filter({ hasText: '#' }).first();
+  await expect(pull).toBeVisible();
+  // The title has more than half the line; three badges beside it left it four letters.
+  expect(await pull.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(170);
 });
 
 test('no page the simple mode has scrolls sideways at 390 px', async ({ page }) => {
@@ -1269,26 +1286,35 @@ test('the reconnect after a hide and show: a page on the Mac keeps its streams a
     );
   await expect.poll(async () => (await streams()).length).toBeGreaterThan(0);
   const before = await streams();
-  // Hidden, then shown again, as a phone's browser says it.
-  await page.evaluate(() => {
-    const say = (state: 'hidden' | 'visible') => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
-      Object.defineProperty(document, 'hidden', {
-        configurable: true,
-        get: () => state === 'hidden',
-      });
-      document.dispatchEvent(new Event('visibilitychange'));
-    };
-    say('hidden');
-    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
-    say('visible');
-    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-  });
-  await page.waitForTimeout(300);
-  const after = await streams();
+  // Hidden, then shown again; `left`: put away whole and brought back, as from the browser's cache.
+  const hideAndShow = async (left: boolean) => {
+    await page.evaluate((left) => {
+      const say = (state: 'hidden' | 'visible') => {
+        Object.defineProperty(document, 'visibilityState', {
+          configurable: true,
+          get: () => state,
+        });
+        Object.defineProperty(document, 'hidden', {
+          configurable: true,
+          get: () => state === 'hidden',
+        });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      say('hidden');
+      if (left) window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      say('visible');
+      if (left) window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    }, left);
+    await page.waitForTimeout(300);
+    return streams();
+  };
+  const live = (states: number[]) => states.filter((state) => state !== 2).length;
   // A page on the Mac (not a paired device), hidden for a moment, neither closed nor opened one.
-  expect(after.length).toBe(before.length);
-  expect(after.filter((state) => state === 2)).toHaveLength(before.filter((s) => s === 2).length);
+  expect(await hideAndShow(false)).toEqual(before);
+  // One that was left let its streams go to the browser's other tabs, and has as many again.
+  const after = await hideAndShow(true);
+  expect(after.length).toBe(before.length + live(before));
+  expect(live(after)).toBe(live(before));
 });
 
 /** The terminal's text as drawn, a line per row (xterm draws spaces as no-break spaces). */
@@ -1641,6 +1667,23 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
   const up = (page: Page) => page.locator('[data-card-sheet="open"]');
   const line = (page: Page) => page.locator('[data-card-line]');
 
+  test('an answer keeps the whole width: its more button stands under the last line', async ({
+    page,
+  }) => {
+    const chat = await chatWithCards(page, 'Phone answer');
+    try {
+      const row = page.locator('[data-chat-rows] > li', { hasText: 'Loaf 23' });
+      const words = row.locator('[data-chat-text]');
+      const more = await bottomOf(row.locator('[data-row-more]'));
+      expect((await words.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(340);
+      expect(more.height).toBeGreaterThanOrEqual(44);
+      expect(more.top).toBeGreaterThanOrEqual((await bottomOf(words)).bottom - 12);
+      expect(more.right).toBeLessThanOrEqual(393);
+    } finally {
+      await chat.remove();
+    }
+  });
+
   test('a question is a sheet; the conversation scrolls above it; Later, a tap outside and a swipe leave one line; answered from the sheet', async ({
     page,
   }) => {
@@ -1925,7 +1968,7 @@ test.describe('the chat’s prompt row at a desk', () => {
     userAgent: undefined,
   });
 
-  test('the six buttons while Claude works; no + and no phone row', async ({ page }) => {
+  test('the same three buttons while Claude works; no phone row', async ({ page }) => {
     test.setTimeout(90_000);
     const s = await api(page);
     const made = await s.start('Desk box');
@@ -1937,17 +1980,23 @@ test.describe('the chat’s prompt row at a desk', () => {
       await expect(page.locator('html')).not.toHaveAttribute('data-phone', '');
       await expect(page.locator('[data-phone-row], [data-phone-plus]')).toHaveCount(0);
       const row = input.locator('xpath=..');
-      // Attach, Saved prompts, Set aside, Speak and Send beside the box.
-      await expect(row.locator(':scope > button')).toHaveCount(5);
+      // "+", Speak and Send beside the box; Attach, Saved prompts and Set aside behind the "+".
+      await expect(row.locator(':scope > button')).toHaveCount(3);
+      await row.getByRole('button', { name: 'More for this message' }).click();
+      for (const label of ['Attach a file', 'Saved prompts', 'Set aside this prompt']) {
+        await expect(page.getByRole('menuitem', { name: new RegExp(`^${label}`) })).toBeVisible();
+      }
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menuitem')).toHaveCount(0);
+      await expect(row.getByRole('button', { name: 'More for this message' })).toBeFocused();
       await input.fill('work 20');
       await input.press('Enter');
       await expect.poll(() => statusOf(page, made.id), { timeout: 15_000 }).toBe('busy');
-      // Interrupt joins them: six.
-      await expect(row.locator(':scope > button')).toHaveCount(6);
+      // Interrupt takes Send's place: still three.
       await expect(row.getByRole('button', { name: 'Interrupt' })).toBeVisible();
-      await expect(row.locator('[data-attach]')).toBeVisible();
-      await expect(row.locator('[data-saved-prompts]')).toBeVisible();
-      await expect(row.locator('[data-set-aside]')).toBeVisible();
+      await expect(row.locator(':scope > button')).toHaveCount(3);
+      await expect(row.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
+      await expect(row.getByRole('button', { name: 'More for this message' })).toBeVisible();
       await expect(row.getByRole('button', { name: 'Speak', exact: true })).toBeVisible();
       await row.getByRole('button', { name: 'Interrupt' }).click();
       await expect.poll(() => statusOf(page, made.id), { timeout: 15_000 }).not.toBe('busy');

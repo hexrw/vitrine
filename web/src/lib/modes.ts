@@ -71,6 +71,8 @@ export const PAGES = {
   // The old address of Sessions, which sends on to it.
   '/terminals/{-$id}': 'both',
   '/todo': 'both',
+  // What waits on the owner, one at a time: To do's own cards, reached from To do and the palette.
+  '/panel': 'both',
   '/inbox': 'both',
   '/search': 'both',
   '/settings': 'both',
@@ -188,6 +190,8 @@ export const PALETTE = {
   'prompt-saved': 'both',
   'prompt-speak': 'both',
   todo: 'both',
+  // The needs-you panel; on a phone To do serves, and the palette leaves it out.
+  panel: 'both',
   skills: 'advanced',
   trash: 'advanced',
   sidebar: 'both',
@@ -397,6 +401,7 @@ export const KEY_SCOPES: Table<ShortcutScope> = {
   terminals: 'both',
   skills: 'advanced',
   inbox: 'both',
+  panel: 'both',
   calendar: 'advanced',
   routines: 'advanced',
   improvements: 'advanced',

@@ -86,6 +86,28 @@ describe('KeptStream', () => {
     expect(said).toEqual(['open', 'lost', 'open again']);
   });
 
+  test('closed by what heard that it was lost, it is not opened again', async () => {
+    const sources: { readyState: number; failed: () => void }[] = [];
+    let waits = 0;
+    const stream: KeptStream = new KeptStream({
+      connect: (_opened, failed) => {
+        const source = { readyState: CLOSED, failed, close() {} };
+        sources.push(source);
+        return source;
+      },
+      letIn: () => Promise.resolve(true),
+      onLost: () => stream.close(),
+      after: () => {
+        waits++;
+        return () => {};
+      },
+    });
+    stream.open();
+    sources[0]?.failed();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect([sources.length, waits]).toEqual([1, 0]);
+  });
+
   test('closed for good, it opens again after a growing wait, and says it was away', async () => {
     const { stream, sources, waits, said, fail, elapse } = setup();
     stream.open();

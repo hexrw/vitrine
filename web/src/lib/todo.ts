@@ -5,7 +5,6 @@ import type {
   ActionKind,
   RecordAuthor,
   RecordVersion,
-  SessionCard,
   SettledBy,
   TodoItem,
   TodoSession,
@@ -171,12 +170,7 @@ export function purgeText(purgeAt: number | null, now: number): string | null {
     : `Deleted for good in ${days} ${days === 1 ? 'day' : 'days'}`;
 }
 
-/** Sessions reported done that wait for the owner's look, newest first. */
-export function sessionsToCheck(sessions: readonly SessionCard[]): SessionCard[] {
-  return sessions
-    .filter((s) => s.checks?.waiting && !s.archived)
-    .sort((a, b) => (b.checks?.at ?? 0) - (a.checks?.at ?? 0));
-}
+export { sessionsToCheck } from '@shared/needs-you';
 
 export const AUTHOR: Record<RecordAuthor, string> = AUTHOR_LABEL;
 
