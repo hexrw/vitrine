@@ -46,11 +46,13 @@ export function useArrivalFocus({
     const until = Date.now() + WITHIN_MS;
     const timer = window.setInterval(() => {
       const el = box.current;
-      const ready = el?.isConnected && !el.disabled && !dialogOpen() && focusIsFree();
-      if (!ready && Date.now() < until) return;
+      const drawn = el?.isConnected && !el.disabled;
+      // The dialog that started it is open, or still closing with its button focused.
+      const dialog = dialogOpen() || document.activeElement?.closest('[role="dialog"]') != null;
+      if ((!drawn || dialog) && Date.now() < until) return;
       window.clearInterval(timer);
       setArrived(null);
-      if (ready) el.focus({ preventScroll: true });
+      if (drawn && !dialog && focusIsFree()) el.focus({ preventScroll: true });
     }, EVERY_MS);
     return () => window.clearInterval(timer);
   }, [arrived, id, chat, box]);
