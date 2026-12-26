@@ -78,6 +78,7 @@ import { installedHooks, preToolSees } from '../hooks/settings.ts';
 import { callersLine, refusalSummary, traceSummary } from '../server/gate.ts';
 import { planLimitsLines } from '../server/limits.ts';
 import { busiestLines, loadSummary, partsLines } from '../server/load-log.ts';
+import type { Running } from '../server/serve.ts';
 import type { GateResponse, KeepAwakeResponse } from '../shared/types.ts';
 import { type CommandSpec, die, type Input } from './args.ts';
 import { insideSession, isFile, missingLine, warn } from './common.ts';
@@ -85,7 +86,16 @@ import { mailboxCounts, mailboxesDoctorLine } from './mail.ts';
 
 async function serveCommand(input: Input): Promise<void> {
   const { serve } = await import('../server/serve.ts');
-  const running = serve({ host: input.str('host'), port: input.num('port') });
+  let running: Running;
+  try {
+    running = serve({ host: input.str('host'), port: input.num('port') });
+  } catch (error) {
+    // Its port taken, for one: the timers it had set by then would keep this process here with no
+    // server, and launchd and systemd start it again only once it has ended. So it ends, as soon as
+    // runMain (commands.ts) has said why and set the exit code.
+    setImmediate(() => process.exit());
+    throw error;
+  }
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
       running.stop().finally(() => process.exit(0));

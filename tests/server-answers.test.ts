@@ -124,3 +124,13 @@ describe('vitrine doctor', () => {
     expect(other.out).toMatch(/^server +NOT Vitrine at http:\/\/localhost:\d+/m);
   }, 30_000);
 });
+
+describe('vitrine serve', () => {
+  // launchd and systemd start the server again once it has ended, never while it hangs.
+  test('ends when another program has its port, and says so', async () => {
+    const taken = String(serving({}).port);
+    const run = await cli.run(['serve', '--host', '127.0.0.1', '--port', taken]);
+    expect(run.code).toBe(1);
+    expect(run.err).toMatch(new RegExp(`^vitrine: .*port ${taken} in use`, 'm'));
+  }, 30_000);
+});
