@@ -271,7 +271,7 @@ describe('stepLine', () => {
       items: [list[0] as Item],
       records: [
         record({
-          kind: 'check',
+          kind: 'verification',
           state: 'passed',
           createdAt: 5,
           text: 'The total',
@@ -290,7 +290,7 @@ describe('storyDays', () => {
       items: [],
       commits: [commit(at(2, 9), 'First')],
       firstPrompt: { text: 'Fix the cart', at: at(1, 23) },
-      records: [record({ kind: 'check', state: 'passed', createdAt: at(2, 10) })],
+      records: [record({ kind: 'verification', state: 'passed', createdAt: at(2, 10) })],
     });
     const days = storyDays(steps, at(2, 12));
     expect(days.map((d) => d.steps.map((s) => s.kind))).toEqual([['asked'], ['commit', 'check']]);
