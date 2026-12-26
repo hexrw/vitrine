@@ -74,7 +74,8 @@ missing() {
   fi
   if [ -n "$MAC" ]; then
     xcode-select -p >/dev/null 2>&1 || echo "Apple's Command Line Tools: xcode-select --install"
-  elif ! pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
+  elif ! pkg-config --exists webkit2gtk-4.1 2>/dev/null ||
+    ! { pkg-config --exists ayatana-appindicator3-0.1 || pkg-config --exists appindicator3-0.1; } 2>/dev/null; then
     echo "WebKitGTK 4.1 and what goes with it. On Debian or Ubuntu: sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev (others: https://v2.tauri.app/start/prerequisites/)"
   fi
 }
@@ -165,11 +166,18 @@ install_app() {
 Type=Application
 Name=Vitrine
 Comment=Your Claude Code sessions
-Exec="$APP"
+Exec="$APP" %u
 Icon=vitrine-desktop
 Categories=Development;
 StartupWMClass=vitrine-desktop
+MimeType=x-scheme-handler/vitrine;
 EOT
+  learn_entries
+}
+# Has the desktop read its menu entries again, for who opens a vitrine:// link. Not every one needs it.
+learn_entries() {
+  command -v update-desktop-database >/dev/null 2>&1 || return 0
+  update-desktop-database -q "$SHARE/applications" || true
 }
 
 # The app, its settings folder, and what the web view kept for it (the page's own settings, its
@@ -181,6 +189,7 @@ uninstall_app() {
   else
     rm -f "${ENTRY:?}" "${ICON:?}"
     rm -rf "${SHARE:?}/${ID:?}" "${CACHE:?}/${ID:?}"
+    learn_entries
   fi
 }
 

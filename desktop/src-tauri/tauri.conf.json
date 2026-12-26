@@ -12,6 +12,7 @@
       "capabilities": ["local"]
     }
   },
+  "plugins": { "deep-link": { "desktop": { "schemes": ["vitrine"] } } },
   "bundle": {
     "active": true,
     "targets": ["app"],

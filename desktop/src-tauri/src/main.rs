@@ -1,35 +1,74 @@
-//! Vitrine's desktop app: one window onto the server that already runs on this computer. The page in
-//! it is the server's own, as a browser shows it, and can ask the app nothing. The app starts no
+//! Vitrine's desktop app: a window onto the server that already runs on this computer, an item in the
+//! menu bar that says what waits (menubar.rs), and the "needs you" panel (panel.rs). The page in the
+//! window is the server's own, as a browser shows it, and can ask the app nothing. The app starts no
 //! server or daemon of its own and stops none (docs/desktop.md).
+mod menubar;
+mod panel;
 mod rules;
 mod service;
+mod waiting;
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::webview::{DownloadEvent, NewWindowFeatures, NewWindowResponse, PageLoadEvent};
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry};
+use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_window_state::StateFlags;
 
-use rules::{NewWindow, Shown, Switches};
+use rules::{By, Link, NewWindow, Shown, Switches};
 use service::Account;
+use waiting::{Act, Row, Seen};
 
-/// The app's one window; capabilities/local.json names it too.
+/// The app's main window; capabilities/local.json names it too.
 const MAIN: &str = "main";
+/// The panel's.
+const PANEL: &str = "panel";
+
+/// What the main window shows.
+struct Board {
+    shown: Shown,
+    /// Whether a page of the server has loaded since the app last sent the window there.
+    ready: bool,
+    /// The page to open once one has.
+    next: Option<Url>,
+}
 
 struct Desk {
     address: Url,
-    shown: Mutex<Shown>,
+    board: Mutex<Board>,
     /// Which wait for the server is the current one; an older one ends.
     wait: AtomicU64,
+    /// What the last look at the server gave, for the menu bar item.
+    seen: Mutex<Seen>,
+    /// The menu's rows and the number, as they are shown now.
+    rows: Mutex<Vec<Row>>,
+    count: Mutex<Option<usize>>,
+    /// A word on it asks for the next look now.
+    nudge: Sender<()>,
+    /// Whether the item is there: without one a closed window could not be brought back on Linux.
+    item: AtomicBool,
+    /// Whether the panel's shortcut is this app's.
+    keys: AtomicBool,
+    panel: panel::State,
     /// A debug build under test (rules::switches).
     test: bool,
 }
 
 impl Desk {
     fn shown(&self) -> Shown {
-        *self.shown.lock().unwrap()
+        self.board.lock().unwrap().shown
+    }
+
+    fn keys(&self) -> bool {
+        self.keys.load(Ordering::SeqCst)
+    }
+
+    fn look_now(&self) {
+        let _ = self.nudge.send(());
     }
 
     /// One line about what the app did, only under test.
@@ -57,28 +96,46 @@ fn main() {
         context.config_mut().identifier.push_str(".debug");
     }
     let app = tauri::Builder::default()
-        // First, so that a second launch ends here: it shows the first one's window. What it was
-        // given is not looked at.
+        // First, so that a second launch ends here: it hands over the link it was started with, or
+        // shows the first one's window. Nothing else it was given is looked at.
         .plugin(tauri_plugin_single_instance::init(
-            |app, _arguments, _folder| {
+            |app, arguments, _folder| {
                 app.state::<Desk>().say(format_args!("second launch"));
-                show(app);
+                match rules::handed_over(&arguments) {
+                    Some(link) => follow(app, link),
+                    None => show(app),
+                }
             },
         ))
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(
             tauri_plugin_window_state::Builder::new()
                 .with_state_flags(StateFlags::all() - StateFlags::VISIBLE - StateFlags::DECORATIONS)
+                .with_denylist(&[PANEL])
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![start_service, retry])
+        .invoke_handler(tauri::generate_handler![
+            start_service,
+            retry,
+            panel::hide_panel
+        ])
         .on_window_event(|window, event| {
-            #[cfg(target_os = "macos")]
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                hide(window);
+            if window.label() == PANEL {
+                return panel::on_window_event(window, event);
             }
-            #[cfg(not(target_os = "macos"))]
-            let _ = (window, event);
+            let desk = window.state::<Desk>();
+            match event {
+                // The app and its item in the menu bar stay.
+                WindowEvent::CloseRequested { api, .. }
+                    if cfg!(target_os = "macos") || desk.item.load(Ordering::SeqCst) =>
+                {
+                    api.prevent_close();
+                    hide(window);
+                }
+                WindowEvent::Focused(true) => desk.look_now(),
+                _ => {}
+            }
         })
         .setup(move |app| Ok(set_up(app.handle(), switches)?))
         .build(context)
@@ -105,41 +162,180 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
         rules::install_address(text.as_deref())
     });
     let answer = service::status(&address);
+    let said = format!("status {answer:?}");
     let shown = if answer.is_some() {
         Shown::Server
     } else {
         Shown::Own
     };
+    let (nudge, nudges) = channel();
     let desk = Desk {
         address,
-        shown: Mutex::new(shown),
+        board: Mutex::new(Board {
+            shown,
+            ready: false,
+            next: None,
+        }),
         wait: AtomicU64::new(0),
+        seen: Mutex::new(service::seen(answer)),
+        rows: Mutex::new(Vec::new()),
+        count: Mutex::new(None),
+        nudge,
+        item: AtomicBool::new(false),
+        keys: AtomicBool::new(false),
+        panel: panel::State::new(),
         test: switches.test,
     };
     desk.say(format_args!("address {}", desk.address));
-    desk.say(format_args!("status {answer:?}"));
+    desk.say(format_args!("{said}"));
     app.manage(desk);
+    app.on_menu_event(|app, event| on_menu(app, event.id().as_ref()));
     #[cfg(target_os = "macos")]
     menu(app)?;
+    panel::allow_hiding(app)?;
     open_window(app, shown)?;
-    if shown == Shown::Own {
+    if shown == Shown::Server {
+        panel::make(app)?;
+    } else {
         wait_for_server(app);
+    }
+    take_shortcut(app);
+    let desk = app.state::<Desk>();
+    match menubar::make(app) {
+        Ok(()) => desk.item.store(true, Ordering::SeqCst),
+        // The window works without it.
+        Err(error) => desk.say(format_args!("no item in the menu bar: {error}")),
+    }
+    menubar::watch(app, nudges);
+    take_links(app);
+    #[cfg(debug_assertions)]
+    if switches.test {
+        take_orders(app);
     }
     Ok(())
 }
 
-/// start.js with what it needs to know: the app's version, as JSON, and the platform.
-fn start_script(version: &str) -> String {
-    include_str!("start.js")
-        .replace("VERSION", version)
-        .replace(
-            "ON_MAC",
-            if cfg!(target_os = "macos") {
-                "true"
-            } else {
-                "false"
-            },
-        )
+/// Registers the panel's shortcut, when the desktop gives a program one. Another program may have
+/// it: then the menu shows none.
+fn take_shortcut(app: &AppHandle) {
+    let desk = app.state::<Desk>();
+    let var = |name: &str| std::env::var_os(name).map(|value| value.to_string_lossy().into_owned());
+    if !rules::has_shortcuts(var) {
+        return desk.say(format_args!("shortcut none: Wayland"));
+    }
+    let taken = app
+        .global_shortcut()
+        .on_shortcut(rules::SHORTCUT, |app, _keys, event| {
+            if event.state == ShortcutState::Pressed {
+                panel::ask(app, By::Shortcut);
+            }
+        });
+    desk.keys.store(taken.is_ok(), Ordering::SeqCst);
+    desk.say(format_args!("shortcut {} {taken:?}", rules::SHORTCUT));
+}
+
+/// Follows the links other programs open, and the one this launch was started with.
+fn take_links(app: &AppHandle) {
+    let links = app.deep_link();
+    let follower = app.clone();
+    links.on_open_url(move |event| {
+        for url in event.urls() {
+            follow(&follower, url.as_str());
+        }
+    });
+    for url in links.get_current().ok().flatten().unwrap_or_default() {
+        follow(app, url.as_str());
+    }
+}
+
+/// What a `vitrine://` link comes to: it shows something, or nothing happens.
+fn follow(app: &AppHandle, text: &str) {
+    let desk = app.state::<Desk>();
+    let asks = rules::link(text);
+    desk.say(format_args!("link {text} is {asks:?}"));
+    match asks {
+        Some(Link::Session(id)) => {
+            if let Some(url) = rules::page(&desk.address, &rules::record_page(&id)) {
+                open_page(app, url);
+            }
+        }
+        Some(Link::Panel) => panel::ask(app, By::Link),
+        Some(Link::Open) => show(app),
+        None => {}
+    }
+}
+
+/// Reads what a test asks for from standard input (rules::Order). Not in a release build.
+#[cfg(debug_assertions)]
+fn take_orders(app: &AppHandle) {
+    use rules::Order;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines() {
+            let Ok(line) = line else { return };
+            let desk = app.state::<Desk>();
+            match rules::order(&line) {
+                Some(Order::Panel) => panel::ask(&app, By::Shortcut),
+                Some(Order::Menu(row)) => {
+                    let rows = desk.rows.lock().unwrap().clone();
+                    match row.checked_sub(1).and_then(|at| rows.get(at)) {
+                        Some(Row::Line { act: Some(act), .. }) => menubar::act(&app, act.clone()),
+                        _ => desk.say(format_args!("row {row} does nothing")),
+                    }
+                }
+                Some(Order::Link(link)) => follow(&app, &link),
+                Some(Order::Quit) => app.exit(0),
+                None => desk.say(format_args!("no such order: {line}")),
+            }
+        }
+    });
+}
+
+/// start.js with what it needs to know: the app's version, as JSON, the platform and the window.
+fn start_script(app: &AppHandle, in_panel: bool) -> tauri::Result<String> {
+    let version = serde_json::to_string(&app.package_info().version.to_string())?;
+    let word = |yes: bool| if yes { "true" } else { "false" };
+    Ok(include_str!("start.js")
+        .replace("VERSION", &version)
+        .replace("ON_MAC", word(cfg!(target_os = "macos")))
+        .replace("IN_PANEL", word(in_panel)))
+}
+
+/// What becomes of a link that asks for a new window, in the main window and in the panel.
+fn opens(
+    app: &AppHandle,
+) -> impl Fn(Url, NewWindowFeatures) -> NewWindowResponse<Wry> + Send + 'static {
+    let app = app.clone();
+    move |url, _features| {
+        let desk = app.state::<Desk>();
+        match rules::new_window(&url, &desk.address) {
+            NewWindow::Here => {
+                // Once the web view is done asking.
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move { open_page(&app, url) });
+            }
+            NewWindow::Outside if desk.test => desk.say(format_args!("outside {url}")),
+            NewWindow::Outside => {
+                let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
+            }
+            NewWindow::Refuse => desk.say(format_args!("refused a window for {url}")),
+        }
+        NewWindowResponse::Deny
+    }
+}
+
+/// Where a download goes, from either window.
+fn downloads(webview: tauri::Webview, event: DownloadEvent<'_>) -> bool {
+    let DownloadEvent::Requested { url, destination } = event else {
+        return true;
+    };
+    let Ok(folder) = webview.path().download_dir() else {
+        return false;
+    };
+    *destination = rules::download_path(&folder, destination, |path| path.exists());
+    let desk = webview.state::<Desk>();
+    desk.say(format_args!("download {url} to {}", destination.display()));
+    !desk.test
 }
 
 fn open_window(app: &AppHandle, shown: Shown) -> tauri::Result<()> {
@@ -147,15 +343,14 @@ fn open_window(app: &AppHandle, shown: Shown) -> tauri::Result<()> {
         Shown::Server => WebviewUrl::External(app.state::<Desk>().address.clone()),
         Shown::Own => WebviewUrl::App("index.html".into()),
     };
-    let version = serde_json::to_string(&app.package_info().version.to_string())?;
-    let (loads, opens) = (app.clone(), app.clone());
+    let loads = app.clone();
     WebviewWindowBuilder::new(app, MAIN, page)
         .title("Vitrine")
         .inner_size(1280.0, 860.0)
         .min_inner_size(420.0, 480.0)
         // Tauri's own handler would keep a dropped file from the page.
         .disable_drag_drop_handler()
-        .initialization_script(start_script(&version))
+        .initialization_script(start_script(app, false)?)
         .on_navigation(move |url| {
             let desk = loads.state::<Desk>();
             let may = rules::may_load(url, &desk.address, desk.shown());
@@ -164,34 +359,8 @@ fn open_window(app: &AppHandle, shown: Shown) -> tauri::Result<()> {
             }
             may
         })
-        .on_new_window(move |url, _features| {
-            let desk = opens.state::<Desk>();
-            match rules::new_window(&url, &desk.address) {
-                NewWindow::Here => {
-                    // Once the web view is done asking.
-                    let app = opens.clone();
-                    tauri::async_runtime::spawn(async move { go(&app, url) });
-                }
-                NewWindow::Outside if desk.test => desk.say(format_args!("outside {url}")),
-                NewWindow::Outside => {
-                    let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
-                }
-                NewWindow::Refuse => desk.say(format_args!("refused a window for {url}")),
-            }
-            NewWindowResponse::Deny
-        })
-        .on_download(|webview, event| {
-            let DownloadEvent::Requested { url, destination } = event else {
-                return true;
-            };
-            let Ok(folder) = webview.path().download_dir() else {
-                return false;
-            };
-            *destination = rules::download_path(&folder, destination, |path| path.exists());
-            let desk = webview.state::<Desk>();
-            desk.say(format_args!("download {url} to {}", destination.display()));
-            !desk.test
-        })
+        .on_new_window(opens(app))
+        .on_download(downloads)
         .on_document_title_changed(|window, title| {
             let title = if title.is_empty() {
                 "Vitrine".into()
@@ -204,9 +373,18 @@ fn open_window(app: &AppHandle, shown: Shown) -> tauri::Result<()> {
         .on_page_load(|window, load| {
             if load.event() == PageLoadEvent::Finished {
                 let title = window.title().unwrap_or_default();
-                window
-                    .state::<Desk>()
-                    .say(format_args!("loaded {} \"{title}\"", load.url()));
+                let desk = window.state::<Desk>();
+                desk.say(format_args!("loaded {} \"{title}\"", load.url()));
+                if load.url().origin() == desk.address.origin() {
+                    let next = {
+                        let mut board = desk.board.lock().unwrap();
+                        board.ready = true;
+                        board.next.take()
+                    };
+                    if let Some(url) = next {
+                        go(window.app_handle(), url);
+                    }
+                }
             }
         })
         .build()?;
@@ -219,10 +397,37 @@ fn go(app: &AppHandle, url: Url) {
     }
 }
 
+/// Opens a page of the server in the main window and brings that to the front. The board's own page
+/// comes first when the window is not on the server yet, so that the page asked for is reached from
+/// inside, with a way back; with the server down it waits for it.
+fn open_page(app: &AppHandle, url: Url) {
+    let desk = app.state::<Desk>();
+    desk.say(format_args!("opens {url}"));
+    let shown = {
+        let mut board = desk.board.lock().unwrap();
+        if !board.ready {
+            board.next = Some(url.clone());
+        }
+        (!board.ready).then_some(board.shown)
+    };
+    match shown {
+        None => go(app, url),
+        Some(Shown::Own) if *desk.seen.lock().unwrap() != Seen::Down => load(app, Shown::Server),
+        // On its way there already, or the server is down.
+        Some(_) => {}
+    }
+    show(app);
+}
+
 /// Puts one of the two pages in the window.
 fn load(app: &AppHandle, shown: Shown) {
     let desk = app.state::<Desk>();
-    *desk.shown.lock().unwrap() = shown;
+    {
+        let mut board = desk.board.lock().unwrap();
+        board.shown = shown;
+        board.ready = false;
+    }
+    desk.look_now();
     go(
         app,
         if shown == Shown::Own {
@@ -235,6 +440,9 @@ fn load(app: &AppHandle, shown: Shown) {
 
 /// Brings the window to the front, from wherever it is.
 fn show(app: &AppHandle) {
+    // The app may have hidden itself with the panel, and then shows no window before this.
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     if let Some(window) = app.get_webview_window(MAIN) {
         let _ = window.show();
         let _ = window.unminimize();
@@ -242,10 +450,17 @@ fn show(app: &AppHandle) {
     }
 }
 
-/// Hides the window; one that fills a screen of its own leaves it first, or the screen stays black.
-#[cfg(target_os = "macos")]
+/// Whether the main window is on the screen now.
+fn main_on_screen(app: &AppHandle) -> bool {
+    app.get_webview_window(MAIN).is_some_and(|window| {
+        window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
+    })
+}
+
+/// Hides the window; on a Mac one that fills a screen of its own leaves it first, or the screen
+/// stays black.
 fn hide(window: &tauri::Window) {
-    if !window.is_fullscreen().unwrap_or(false) {
+    if cfg!(not(target_os = "macos")) || !window.is_fullscreen().unwrap_or(false) {
         let _ = window.hide();
         return;
     }
@@ -327,6 +542,27 @@ fn reload(app: &AppHandle) {
     }
 }
 
+/// A click in the menu of the item (menubar.rs) or in the Mac's menu bar (menu).
+fn on_menu(app: &AppHandle, id: &str) {
+    if let Some(act) = Act::of(id) {
+        return menubar::act(app, act);
+    }
+    #[cfg(target_os = "macos")]
+    match id {
+        "reload" => {
+            // It may wait two seconds for the server, which the menu must not.
+            let app = app.clone();
+            std::thread::spawn(move || reload(&app));
+        }
+        way @ ("back" | "forward") => {
+            if let Some(window) = app.get_webview_window(MAIN) {
+                let _ = window.eval(format!("history.{way}()"));
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The menu bar: what a Mac app has, with Reload, Back and Forward for a window without a toolbar.
 /// Copy and Paste need their entries here for their keys to work in the page.
 #[cfg(target_os = "macos")]
@@ -375,18 +611,5 @@ fn menu(app: &AppHandle) -> tauri::Result<()> {
             .items(&[&vitrine, &edit, &view, &window])
             .build()?,
     )?;
-    app.on_menu_event(|app, event| match event.id().as_ref() {
-        "reload" => {
-            // It may wait two seconds for the server, which the menu must not.
-            let app = app.clone();
-            std::thread::spawn(move || reload(&app));
-        }
-        way @ ("back" | "forward") => {
-            if let Some(window) = app.get_webview_window(MAIN) {
-                let _ = window.eval(format!("history.{way}()"));
-            }
-        }
-        _ => {}
-    });
     Ok(())
 }

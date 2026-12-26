@@ -1,7 +1,9 @@
 //! The app's rules, as plain functions of what they are given: which address it opens, which page may
-//! load in its window, where a link goes, and when it refuses to start. No window, no file and no
-//! process here, so the tests below need none.
+//! load in its windows, where a link goes, what a `vitrine://` link may ask, when the panel shows and
+//! where, and when the app refuses to start. No window, no file and no process here, so the tests
+//! below need none. What the menu bar item says is in waiting.rs.
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use tauri::Url;
 
@@ -97,10 +99,10 @@ pub fn may_load(url: &Url, address: &Url, shown: Shown) -> bool {
     }
 }
 
-/// Where a link that asks for a new window goes.
+/// Where a link that asks for a new window goes, from the main window or the panel.
 #[derive(Debug, PartialEq)]
 pub enum NewWindow {
-    /// The same Vitrine: in the app's one window, in place.
+    /// The same Vitrine: in the app's main window, in place.
     Here,
     /// The default browser, or the mail program.
     Outside,
@@ -134,6 +136,234 @@ pub fn download_path(folder: &Path, suggested: &Path, taken: impl Fn(&Path) -> b
         count += 1;
     }
     path
+}
+
+/// The program's name for its own links, as the bundle registers it (tauri.conf.json).
+const LINK_SCHEME: &str = "vitrine";
+
+/// What a `vitrine://` link may ask: to show something, never to do something.
+#[derive(Debug, PartialEq)]
+pub enum Link {
+    /// `vitrine://sessions/<id>`: that session's page.
+    Session(String),
+    /// `vitrine://panel`
+    Panel,
+    /// `vitrine://open`
+    Open,
+}
+
+/// A link as another program gave it; None for one that is anything but the three above. Nothing
+/// may hang on it: no text, no user, no port.
+pub fn link(text: &str) -> Option<Link> {
+    let url = Url::parse(text.trim()).ok()?;
+    let bare = url.query().is_none()
+        && url.fragment().is_none()
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none();
+    if url.scheme() != LINK_SCHEME || !bare {
+        return None;
+    }
+    match (url.host_str()?, url.path()) {
+        ("panel", "" | "/") => Some(Link::Panel),
+        ("open", "" | "/") => Some(Link::Open),
+        ("sessions", path) => {
+            let id = path.strip_prefix('/')?;
+            is_id(id).then(|| Link::Session(id.into()))
+        }
+        _ => None,
+    }
+}
+
+/// Whether this can be a session's id, as the server's own check has it: letters, digits, `_`, `.`
+/// and `-`, and not a path's `.` or `..`.
+pub fn is_id(text: &str) -> bool {
+    (1..=128).contains(&text.len())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+        && text.bytes().any(|b| b != b'.')
+}
+
+/// The page a session's link opens: its record, which wakes nothing. `/sessions/<id>` would wake a
+/// sleeping session as it opens, so a link never leads there.
+pub fn record_page(id: &str) -> String {
+    format!("/s/{id}")
+}
+
+/// What a second launch was given: the link, when that is all of it.
+pub fn handed_over(arguments: &[String]) -> Option<&str> {
+    match arguments {
+        [_program, link] if link.starts_with("vitrine:") => Some(link),
+        _ => None,
+    }
+}
+
+/// A page of the server, from its path; None for a path that would leave it.
+pub fn page(address: &Url, path: &str) -> Option<Url> {
+    let url = address.join(path).ok()?;
+    (url.origin() == address.origin()).then_some(url)
+}
+
+/// The panel's page.
+const PANEL_PATH: &str = "/panel";
+
+pub fn panel_page(address: &Url) -> Url {
+    let mut url = address.clone();
+    url.set_path(PANEL_PATH);
+    url
+}
+
+/// Whether a load in the panel's window goes ahead: its one page, and a frame's own content. A click
+/// on a link to any other page of Vitrine asks for a new window instead (start.js), which opens in
+/// the main one (new_window). A load says nothing of who asked, so one that is refused here opens
+/// nothing elsewhere: a session's page in a frame could otherwise lead the main window about.
+pub fn panel_may_load(url: &Url, address: &Url) -> bool {
+    match url.scheme() {
+        "http" => url.origin() == address.origin() && url.path() == PANEL_PATH,
+        "about" => matches!(url.path(), "blank" | "srcdoc"),
+        "blob" | "data" => true,
+        _ => false,
+    }
+}
+
+/// The origin whose page may call `hide_panel`, as the run-time capability names it.
+pub fn panel_origin(address: &Url) -> String {
+    address.origin().ascii_serialization()
+}
+
+/// The shortcut that shows and hides the panel, from any program: Ctrl+Option+Space on a Mac.
+pub const SHORTCUT: &str = "Ctrl+Alt+Space";
+
+/// Whether the desktop hands a program its global shortcut. Wayland gives none, and an X11 program
+/// under it would hold one that fires only over other X11 programs: worse than none.
+pub fn has_shortcuts(var: impl Fn(&str) -> Option<String>) -> bool {
+    let set = |name: &str| var(name).filter(|value| !value.is_empty());
+    set("WAYLAND_DISPLAY").is_none() && set("XDG_SESSION_TYPE").as_deref() != Some("wayland")
+}
+
+/// Who asks for the panel. Nothing else ever shows it: no new request, no start.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum By {
+    Shortcut,
+    Menu,
+    Link,
+}
+
+/// What comes of asking for the panel.
+#[derive(Debug, PartialEq)]
+pub enum Turn {
+    /// It shows; `reload`: its list is old.
+    Show { reload: bool },
+    Hide,
+    /// There is no panel without the server: the main window comes up, which says so.
+    Window,
+    Nothing,
+}
+
+/// A panel hidden for longer than this loads its page again as it shows.
+const PANEL_FRESH: Duration = Duration::from_secs(60);
+
+/// `shown`: whether it is on the screen; `hidden_for`: how long it has not been; `up`: whether the
+/// server answers. The shortcut does nothing but show and hide it.
+pub fn turn(by: By, shown: bool, hidden_for: Duration, up: bool) -> Turn {
+    match by {
+        By::Shortcut if shown => Turn::Hide,
+        _ if shown => Turn::Show { reload: false },
+        By::Shortcut if !up => Turn::Nothing,
+        _ if !up => Turn::Window,
+        _ => Turn::Show {
+            reload: hidden_for > PANEL_FRESH,
+        },
+    }
+}
+
+/// Why the panel hides.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Why {
+    Shortcut,
+    /// The page said so, on Escape.
+    Escape,
+    /// Another window has the keyboard.
+    Focus,
+    /// It was closed as a window is, with Cmd+W.
+    Closed,
+}
+
+/// Whether hiding the panel hides the whole app on a Mac, which gives the keyboard back to the
+/// program the person came from. Not while the main window is on the screen, which would go too; and
+/// not when another window took the keyboard already.
+pub fn hides_app(why: Why, main_on_screen: bool) -> bool {
+    why != Why::Focus && !main_on_screen
+}
+
+/// A rectangle in points, from the top left corner of the first screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Area {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A screen: all of it, and what the menu bar and the Dock leave free.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Screen {
+    pub whole: Area,
+    pub free: Area,
+}
+
+/// The panel's size, in points.
+pub const PANEL_SIZE: (f64, f64) = (420.0, 560.0);
+
+/// Where the panel's top left corner goes: near the top, in the middle, of the screen the pointer
+/// is on (the first one when it is on none); None without a screen.
+pub fn place(
+    pointer: Option<(f64, f64)>,
+    screens: &[Screen],
+    size: (f64, f64),
+) -> Option<(f64, f64)> {
+    let on = |screen: &&Screen| {
+        let Area {
+            x,
+            y,
+            width,
+            height,
+        } = screen.whole;
+        pointer.is_some_and(|(px, py)| {
+            (x..x + width).contains(&px) && (y..y + height).contains(&py)
+        })
+    };
+    let free = screens.iter().find(on).or(screens.first())?.free;
+    let beside = (free.width - size.0).max(0.0);
+    let below = (free.height - size.1).max(0.0);
+    Some((free.x + beside / 2.0, free.y + below * 0.2))
+}
+
+/// What a test writes to a debug build's standard input, a line each: what a person would do with a
+/// key, the menu or a link. A release build does not have this (main.rs reads no input there).
+#[cfg(debug_assertions)]
+#[derive(Debug, PartialEq)]
+pub enum Order {
+    /// `panel`: as the shortcut does.
+    Panel,
+    /// `menu 3`: a click on the menu's third row, separators counted.
+    Menu(usize),
+    /// `link vitrine://open`: as another program opens it.
+    Link(String),
+    Quit,
+}
+
+#[cfg(debug_assertions)]
+pub fn order(line: &str) -> Option<Order> {
+    let (word, rest) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
+    match (word, rest.trim()) {
+        ("panel", "") => Some(Order::Panel),
+        ("quit", "") => Some(Order::Quit),
+        ("menu", row) => row.parse().ok().map(Order::Menu),
+        ("link", link) if !link.is_empty() => Some(Order::Link(link.into())),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -326,5 +556,231 @@ mod tests {
         assert_eq!(saved("../../.zshrc", &[]), "zshrc");
         assert_eq!(saved("..", &[]), "download");
         assert_eq!(saved("...", &[]), "download");
+    }
+
+    #[test]
+    fn a_link_shows_one_of_three_things() {
+        let id = "0b9d6c1e-1f2a-4c3b-8d4e-5f6a7b8c9d0e";
+        for (given, asks) in [
+            (
+                format!("vitrine://sessions/{id}"),
+                Some(Link::Session(id.into())),
+            ),
+            (" vitrine://panel ".into(), Some(Link::Panel)),
+            ("vitrine://panel/".into(), Some(Link::Panel)),
+            ("vitrine://open".into(), Some(Link::Open)),
+        ] {
+            assert_eq!(link(&given), asks, "{given}");
+        }
+        for given in [
+            "",
+            "vitrine:",
+            "vitrine://",
+            "vitrine:panel",
+            "vitrine://settings",
+            "vitrine://panel/allow",
+            "vitrine://panel?answer=yes",
+            "vitrine://panel#allow",
+            "vitrine://open?folder=/etc",
+            "vitrine://me@panel",
+            "vitrine://panel:80",
+            "vitrine://sessions",
+            "vitrine://sessions/",
+            "vitrine://sessions/..",
+            "vitrine://sessions/a/b",
+            "vitrine://sessions/a%2Fb",
+            "vitrine://sessions/a b",
+            "vitrine://sessions/abc?prompt=go",
+            "http://localhost:4747/s/abc",
+            "file:///etc/hosts",
+        ] {
+            assert_eq!(link(given), None, "{given}");
+        }
+    }
+
+    #[test]
+    fn a_session_s_id_is_the_server_s_pattern() {
+        for id in ["abc", "0b9d6c1e-1f2a", "a_b.c-d", &"a".repeat(128)] {
+            assert!(is_id(id), "{id}");
+        }
+        for id in ["", ".", "..", "a/b", "a b", "a%20", "é", &"a".repeat(129)] {
+            assert!(!is_id(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_link_opens_the_record_which_wakes_nothing() {
+        let address = url("http://localhost:4747");
+        let opened = page(&address, &record_page("abc"));
+        assert_eq!(opened, Some(url("http://localhost:4747/s/abc")));
+        assert_eq!(page(&address, "//example.com/s/abc"), None);
+        assert_eq!(page(&address, "https://example.com/"), None);
+    }
+
+    #[test]
+    fn a_second_launch_hands_over_a_link_and_nothing_else() {
+        let given = |arguments: &[&str]| {
+            let arguments: Vec<String> = arguments.iter().map(|a| a.to_string()).collect();
+            handed_over(&arguments).map(String::from)
+        };
+        let link = "vitrine://panel";
+        assert_eq!(given(&["app", link]), Some(link.into()));
+        assert_eq!(given(&["app"]), None);
+        assert_eq!(given(&["app", "--panel"]), None);
+        assert_eq!(given(&["app", link, "more"]), None);
+        assert_eq!(given(&[]), None);
+    }
+
+    #[test]
+    fn the_panel_s_window_loads_its_one_page() {
+        let address = url("http://localhost:4747");
+        assert_eq!(panel_page(&address), url("http://localhost:4747/panel"));
+        for to in [
+            "http://localhost:4747/panel",
+            "http://localhost:4747/panel?from=1#a",
+            "about:blank",
+            "about:srcdoc",
+            "data:text/html,frame",
+        ] {
+            assert!(panel_may_load(&url(to), &address), "{to}");
+        }
+        for to in [
+            "http://localhost:4747/",
+            "http://localhost:4747/s/abc",
+            "http://localhost:4747/sessions/abc",
+            "http://localhost:4747/panel/more",
+            "http://localhost:4748/panel",
+            "https://localhost:4747/panel",
+            "https://example.com/panel",
+            "tauri://localhost/",
+            "vitrine://panel",
+        ] {
+            assert!(!panel_may_load(&url(to), &address), "{to}");
+        }
+    }
+
+    #[test]
+    fn hiding_the_panel_is_allowed_to_one_origin() {
+        use tauri::utils::url::UrlPattern;
+        for (address, others) in [
+            (
+                "http://localhost:4747",
+                [
+                    "http://localhost:4748/panel",
+                    "http://127.0.0.1:4747/panel",
+                    "https://localhost:4747/panel",
+                ],
+            ),
+            (
+                "http://[::1]:4747",
+                [
+                    "http://[::1]:4748/panel",
+                    "http://localhost:4747/panel",
+                    "tauri://localhost/",
+                ],
+            ),
+        ] {
+            let address = url(address);
+            let pattern: UrlPattern = panel_origin(&address).parse().unwrap();
+            assert!(pattern.test(&panel_page(&address)), "{address}");
+            for other in others {
+                assert!(!pattern.test(&url(other)), "{address} and {other}");
+            }
+        }
+    }
+
+    #[test]
+    fn wayland_gives_no_shortcut() {
+        assert!(has_shortcuts(environment(&[])));
+        assert!(has_shortcuts(environment(&[
+            ("XDG_SESSION_TYPE", "x11"),
+            ("WAYLAND_DISPLAY", "")
+        ])));
+        assert!(!has_shortcuts(environment(&[(
+            "WAYLAND_DISPLAY",
+            "wayland-0"
+        )])));
+        assert!(!has_shortcuts(environment(&[(
+            "XDG_SESSION_TYPE",
+            "wayland"
+        )])));
+    }
+
+    #[test]
+    fn the_shortcut_only_shows_and_hides_the_panel() {
+        let (soon, late) = (Duration::from_secs(60), Duration::from_secs(61));
+        let shows = |reload| Turn::Show { reload };
+        assert_eq!(turn(By::Shortcut, false, soon, true), shows(false));
+        assert_eq!(turn(By::Shortcut, false, late, true), shows(true));
+        assert_eq!(turn(By::Shortcut, true, soon, true), Turn::Hide);
+        assert_eq!(turn(By::Shortcut, true, soon, false), Turn::Hide);
+        assert_eq!(turn(By::Shortcut, false, late, false), Turn::Nothing);
+    }
+
+    #[test]
+    fn the_menu_and_a_link_show_the_panel_or_say_why_not() {
+        let late = Duration::from_secs(61);
+        for by in [By::Menu, By::Link] {
+            assert_eq!(turn(by, false, late, true), Turn::Show { reload: true });
+            // One that is up stays up, with its page as it is.
+            assert_eq!(turn(by, true, late, true), Turn::Show { reload: false });
+            assert_eq!(turn(by, false, late, false), Turn::Window);
+        }
+    }
+
+    #[test]
+    fn the_keyboard_goes_back_unless_the_main_window_would_go_too() {
+        for why in [Why::Shortcut, Why::Escape, Why::Closed] {
+            assert!(hides_app(why, false), "{why:?}");
+            assert!(!hides_app(why, true), "{why:?}");
+        }
+        assert!(!hides_app(Why::Focus, false));
+    }
+
+    #[test]
+    fn the_panel_goes_near_the_top_of_the_pointer_s_screen() {
+        let area = |x, y, width, height| Area {
+            x,
+            y,
+            width,
+            height,
+        };
+        let first = Screen {
+            whole: area(0.0, 0.0, 1440.0, 900.0),
+            free: area(0.0, 25.0, 1440.0, 800.0),
+        };
+        // To the left of the first one, and higher.
+        let second = Screen {
+            whole: area(-1920.0, -200.0, 1920.0, 1080.0),
+            free: area(-1920.0, -200.0, 1920.0, 1080.0),
+        };
+        let screens = [first, second];
+        let at = |pointer| place(pointer, &screens, PANEL_SIZE);
+        assert_eq!(at(Some((10.0, 10.0))), Some((510.0, 73.0)));
+        assert_eq!(at(Some((-5.0, 300.0))), Some((-1170.0, -96.0)));
+        // Nowhere known: the first screen.
+        assert_eq!(at(Some((9000.0, 0.0))), at(Some((0.0, 0.0))));
+        assert_eq!(at(None), at(Some((0.0, 0.0))));
+        assert_eq!(place(None, &[], PANEL_SIZE), None);
+        // One too small for it: its free corner.
+        let small = Screen {
+            whole: area(0.0, 0.0, 400.0, 300.0),
+            free: area(0.0, 20.0, 400.0, 280.0),
+        };
+        assert_eq!(place(None, &[small], PANEL_SIZE), Some((0.0, 20.0)));
+    }
+
+    #[test]
+    fn a_test_s_orders_are_four() {
+        assert_eq!(order("panel\n"), Some(Order::Panel));
+        assert_eq!(order("menu 3"), Some(Order::Menu(3)));
+        assert_eq!(
+            order("link vitrine://open"),
+            Some(Order::Link("vitrine://open".into()))
+        );
+        assert_eq!(order("quit"), Some(Order::Quit));
+        for line in ["", "menu", "menu x", "link", "panel now", "allow"] {
+            assert_eq!(order(line), None, "{line}");
+        }
     }
 }

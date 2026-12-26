@@ -227,7 +227,8 @@ describe('install.sh --desktop', () => {
     expect(m.builds()).toEqual(['build --no-bundle']);
     expect(readFileSync(app, 'utf8')).toBe('app');
     const entry = join(m.home, '.local/share/applications/vitrine-desktop.desktop');
-    expect(readFileSync(entry, 'utf8')).toContain(`Exec="${app}"`);
+    expect(readFileSync(entry, 'utf8')).toContain(`Exec="${app}" %u`);
+    expect(readFileSync(entry, 'utf8')).toContain('MimeType=x-scheme-handler/vitrine;');
     const settings = join(m.home, '.config/app.vitrine.desktop/install.json');
     expect(JSON.parse(readFileSync(settings, 'utf8'))).toEqual({
       address: 'http://localhost:4747',

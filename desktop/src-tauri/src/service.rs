@@ -10,11 +10,13 @@ use std::time::{Duration, Instant};
 
 use tauri::Url;
 
+use crate::waiting::{Seen, Waiting};
+
 /// How long the server has to answer.
 const LIMIT: Duration = Duration::from_secs(2);
 
 /// The most of an answer that is read.
-const ANSWER_BYTES: usize = 64 * 1024;
+const ANSWER_BYTES: usize = 256 * 1024;
 
 /// What the server said about itself (`GET /api/desktop/status`).
 #[derive(Debug, PartialEq)]
@@ -23,6 +25,8 @@ pub struct Answer {
     pub version: Option<String>,
     /// Whether the session daemon answers.
     pub daemon: Option<bool>,
+    /// What waits and what works; None from a server older than the menu bar item.
+    pub waiting: Option<Waiting>,
 }
 
 /// Asks the server; None when nothing answers there. Any answer counts as running: a Vitrine from
@@ -31,7 +35,19 @@ pub fn status(address: &Url) -> Option<Answer> {
     parse(&ask(address, LIMIT).ok()?)
 }
 
-fn ask(address: &Url, limit: Duration) -> Result<String> {
+/// What an answer says for the menu bar item.
+pub fn seen(answer: Option<Answer>) -> Seen {
+    match answer {
+        None => Seen::Down,
+        Some(Answer { waiting: None, .. }) => Seen::Older,
+        Some(Answer {
+            waiting: Some(waiting),
+            ..
+        }) => Seen::Now(waiting),
+    }
+}
+
+fn ask(address: &Url, limit: Duration) -> Result<Vec<u8>> {
     let until = Instant::now() + limit;
     let left = || match until.saturating_duration_since(Instant::now()) {
         Duration::ZERO => Err(Error::from(ErrorKind::TimedOut)),
@@ -66,25 +82,50 @@ fn ask(address: &Url, limit: Duration) -> Result<String> {
             Err(_) => break,
         }
     }
-    Ok(String::from_utf8_lossy(&said).into_owned())
+    Ok(said)
 }
 
-fn parse(said: &str) -> Option<Answer> {
-    let code = said
+/// The body of an answer that came in chunks: each one's size as a line of hex digits, then it.
+fn joined(mut chunks: &[u8]) -> Vec<u8> {
+    let mut body = Vec::new();
+    while let Some(end) = chunks.windows(2).position(|two| two == b"\r\n") {
+        let size = String::from_utf8_lossy(&chunks[..end]);
+        let size = size.split(';').next().unwrap_or_default().trim();
+        let Ok(size) = usize::from_str_radix(size, 16) else {
+            break;
+        };
+        let rest = &chunks[end + 2..];
+        let size = size.min(rest.len());
+        body.extend_from_slice(&rest[..size]);
+        // Past the line's end that closes the chunk.
+        chunks = rest.get(size + 2..).unwrap_or_default();
+    }
+    body
+}
+
+fn parse(said: &[u8]) -> Option<Answer> {
+    let split = said.windows(4).position(|four| four == b"\r\n\r\n");
+    let (head, body) = match split {
+        Some(at) => (&said[..at], &said[at + 4..]),
+        None => (said, &said[said.len()..]),
+    };
+    let head = String::from_utf8_lossy(head);
+    let code = head
         .strip_prefix("HTTP/1.")?
         .split_whitespace()
         .nth(1)?
         .parse()
         .ok()?;
-    // From the first brace to the last, so that a body sent in chunks reads the same.
-    let body = said.split_once("\r\n\r\n").map_or("", |(_, body)| body);
-    let json = body
-        .find('{')
-        .zip(body.rfind('}'))
-        .and_then(|(from, to)| body.get(from..=to));
-    let json: serde_json::Value = json
-        .and_then(|text| serde_json::from_str(text).ok())
-        .unwrap_or_default();
+    let chunked = head
+        .to_ascii_lowercase()
+        .lines()
+        .any(|line| line.starts_with("transfer-encoding:") && line.contains("chunked"));
+    let body = if chunked {
+        joined(body)
+    } else {
+        body.to_vec()
+    };
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
     Some(Answer {
         code,
         version: json
@@ -92,6 +133,7 @@ fn parse(said: &str) -> Option<Answer> {
             .and_then(|v| v.as_str())
             .map(String::from),
         daemon: json.get("daemon").and_then(|v| v.as_bool()),
+        waiting: serde_json::from_value(json).ok(),
     })
 }
 
@@ -377,22 +419,54 @@ mod tests {
             code: 200,
             version: Some("1.2.3".into()),
             daemon: Some(true),
+            waiting: None,
         };
-        assert_eq!(parse(whole), Some(read));
-        let chunked =
-            "HTTP/1.1 200 OK\r\n\r\n22\r\n{\"version\":\"1.2.3\",\"daemon\":false}\r\n0\r\n\r\n";
-        assert_eq!(parse(chunked).unwrap().daemon, Some(false));
+        assert_eq!(parse(whole.as_bytes()), Some(read));
+        // Cut in the middle of a word, and of the two bytes of a letter.
+        let body = "{\"version\":\"é\",\"daemon\":false}".as_bytes();
+        let mut chunked =
+            b"HTTP/1.1 200 OK\r\ntransfer-encoding: Chunked\r\n\r\n".to_vec();
+        for part in [&body[..13], &body[13..20], &body[20..]] {
+            chunked.extend(format!("{:x}\r\n", part.len()).bytes());
+            chunked.extend(part);
+            chunked.extend(b"\r\n");
+        }
+        chunked.extend(b"0\r\n\r\n");
+        let read = parse(&chunked).unwrap();
+        assert_eq!(read.version.as_deref(), Some("é"));
+        assert_eq!(read.daemon, Some(false));
         let older = "HTTP/1.1 404 Not Found\r\n\r\n";
         assert_eq!(
-            parse(older),
+            parse(older.as_bytes()),
             Some(Answer {
                 code: 404,
                 version: None,
-                daemon: None
+                daemon: None,
+                waiting: None
             })
         );
-        assert_eq!(parse("SSH-2.0-OpenSSH_9.9"), None);
-        assert_eq!(parse(""), None);
+        assert_eq!(parse(b"SSH-2.0-OpenSSH_9.9"), None);
+        assert_eq!(parse(b""), None);
+    }
+
+    #[test]
+    fn what_waits_is_read_from_the_answer() {
+        let says = |body: &str| {
+            seen(parse(
+                format!("HTTP/1.1 200 OK\r\n\r\n{body}").as_bytes(),
+            ))
+        };
+        let now = r#"{"version":"1","daemon":true,"count":3,"asking":[],"working":{"total":0,"sessions":[]}}"#;
+        assert_eq!(
+            says(now),
+            Seen::Now(Waiting {
+                count: 3,
+                ..Waiting::default()
+            })
+        );
+        assert_eq!(says(r#"{"version":"1","daemon":true}"#), Seen::Older);
+        assert_eq!(says("not json"), Seen::Older);
+        assert_eq!(seen(None), Seen::Down);
     }
 
     #[test]

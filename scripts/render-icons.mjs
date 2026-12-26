@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Makes web/public/favicon.svg, the app icons and the desktop app's icons
+// Makes web/public/favicon.svg, the app icons and the desktop app's icons, its menu bar item's too
 // (desktop/src-tauri/icons) from the mark in web/src/lib/app.ts.
 // Run from the repository root after changing MARK: node scripts/render-icons.mjs
 // Needs Node 22.18 or newer (it reads app.ts as TypeScript) and Playwright's Chromium.
@@ -62,6 +62,11 @@ const ICNS = [
   ['ic10', 1024],
 ];
 
+/** The menu bar item's on a Mac: the mark in black with the V cut out, which macOS colours itself. */
+const TRAY = ['tray.png', 36];
+const tray = (size) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 36 36" width="${size}" height="${size}"><path fill-rule="evenodd" d="${MARK.tile}${MARK.v}"/></svg>`;
+
 /** An .icns file: each picture as its name, its length with this header, and the PNG itself. */
 function icns(pictures) {
   const chunk = (name, body) => {
@@ -78,10 +83,10 @@ writeFileSync(new URL('favicon.svg', PUBLIC), `${faviconSvg(0)}\n`);
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ deviceScaleFactor: 1 });
-  const draw = async (size, shape) => {
+  const draw = async (size, shape, svg = icon(size, shape)) => {
     await page.setViewportSize({ width: size, height: size });
     await page.setContent(
-      `<body style="margin:0;background:transparent">${icon(size, shape)}</body>`,
+      `<body style="margin:0;background:transparent">${svg}</body>`,
     );
     return page.locator('svg').screenshot({ omitBackground: shape !== 'full' });
   };
@@ -94,6 +99,7 @@ try {
     dock.set(size, await draw(size, 'dock'));
   }
   for (const [name, size] of DESKTOP_PNGS) writeFileSync(new URL(name, DESKTOP), dock.get(size));
+  writeFileSync(new URL(TRAY[0], DESKTOP), await draw(TRAY[1], 'any', tray(TRAY[1])));
   writeFileSync(
     new URL('icon.icns', DESKTOP),
     icns(ICNS.map(([name, size]) => [name, dock.get(size)])),
@@ -102,4 +108,5 @@ try {
   await browser.close();
 }
 console.log('favicon.svg and', PNGS.map(([name]) => name).join(', '), 'written to web/public');
-console.log(DESKTOP_PNGS.map(([name]) => name).join(', '), 'and icon.icns to desktop/src-tauri/icons');
+const pngs = [...DESKTOP_PNGS.map(([name]) => name), TRAY[0]].join(', ');
+console.log(`${pngs} and icon.icns written to desktop/src-tauri/icons`);

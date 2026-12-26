@@ -1,0 +1,126 @@
+//! The menu bar item, a tray icon on Linux: asks the server every few seconds what waits, shows the
+//! number beside the icon and the rest in the menu (waiting.rs). It reads one route and writes
+//! nothing. Everything is in the menu, as Linux reports no click on the icon.
+use std::sync::mpsc::Receiver;
+
+use tauri::image::Image;
+use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder};
+use tauri::tray::TrayIconBuilder;
+use tauri::{include_image, AppHandle, Manager, Wry};
+
+use crate::rules::{self, By};
+use crate::waiting::{self, Act, Row, Seen};
+use crate::{open_page, panel, service, show, Desk};
+
+const TRAY: &str = "tray";
+
+/// Black on nothing, which a Mac draws in the menu bar's own colour; elsewhere the app's icon.
+#[cfg(target_os = "macos")]
+const ICON: Image<'_> = include_image!("./icons/tray.png");
+#[cfg(not(target_os = "macos"))]
+const ICON: Image<'_> = include_image!("./icons/32x32.png");
+
+/// Puts the item in the menu bar, and in it what the first look gave.
+pub fn make(app: &AppHandle) -> tauri::Result<()> {
+    TrayIconBuilder::with_id(TRAY)
+        .icon(ICON)
+        .icon_as_template(cfg!(target_os = "macos"))
+        .tooltip("Vitrine")
+        // On Linux an item without a menu does not show.
+        .menu(&menu(app, &[])?)
+        .build(app)?;
+    tell(app);
+    Ok(())
+}
+
+fn menu(app: &AppHandle, rows: &[Row]) -> tauri::Result<Menu<Wry>> {
+    let mut menu = MenuBuilder::new(app);
+    for (at, row) in rows.iter().enumerate() {
+        menu = match row {
+            Row::Split => menu.separator(),
+            Row::Line { text, act, keys } => {
+                let id = act
+                    .as_ref()
+                    .map_or_else(|| format!("tray:said {at}"), Act::id);
+                let mut item =
+                    MenuItemBuilder::with_id(id, waiting::for_menu(text)).enabled(act.is_some());
+                if *keys {
+                    item = item.accelerator(rules::SHORTCUT);
+                }
+                menu.item(&item.build(app)?)
+            }
+        };
+    }
+    menu.build()
+}
+
+/// Looks at the server now, and then again and again for as long as the app runs. A word on `nudge`
+/// makes the next look come at once.
+pub fn watch(app: &AppHandle, nudge: Receiver<()>) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let desk = app.state::<Desk>();
+        loop {
+            let wait = waiting::next_look(&desk.seen.lock().unwrap());
+            // The sender lives as long as the app, so only the time runs out.
+            let _ = nudge.recv_timeout(wait);
+            while nudge.try_recv().is_ok() {}
+            let seen = service::seen(service::status(&desk.address));
+            if seen != Seen::Down {
+                if let Err(error) = panel::make(&app) {
+                    desk.say(format_args!("the panel could not be made: {error}"));
+                }
+            }
+            *desk.seen.lock().unwrap() = seen;
+            tell(&app);
+        }
+    });
+}
+
+/// Shows what the last look gave: the number, and the menu when a row of it changed.
+pub fn tell(app: &AppHandle) {
+    let desk = app.state::<Desk>();
+    let seen = desk.seen.lock().unwrap().clone();
+    let rows = waiting::rows(&seen, desk.keys());
+    let count = waiting::count(&seen);
+    if std::mem::replace(&mut *desk.count.lock().unwrap(), count) != count {
+        if let Some(tray) = app.tray_by_id(TRAY) {
+            let _ = tray.set_title(count.map(|count| count.to_string()));
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(window) = app.get_webview_window(crate::MAIN) {
+            let _ = window.set_badge_count(count.and_then(|count| i64::try_from(count).ok()));
+        }
+    }
+    let before = std::mem::replace(&mut *desk.rows.lock().unwrap(), rows.clone());
+    if before == rows {
+        return;
+    }
+    if let Some(tray) = app.tray_by_id(TRAY) {
+        match menu(app, &rows) {
+            Ok(menu) => {
+                let _ = tray.set_menu(Some(menu));
+            }
+            Err(error) => desk.say(format_args!("the menu could not be made: {error}")),
+        }
+    }
+    if desk.test {
+        desk.say(format_args!("menu {}", waiting::told(&seen, &rows)));
+    }
+}
+
+/// What a click on a row does.
+pub fn act(app: &AppHandle, act: Act) {
+    app.state::<Desk>()
+        .say(format_args!("menu does {}", act.id()));
+    match act {
+        Act::Page(path) => {
+            if let Some(url) = rules::page(&app.state::<Desk>().address, &path) {
+                open_page(app, url);
+            }
+        }
+        Act::Panel => panel::ask(app, By::Menu),
+        Act::Open => show(app),
+        Act::Quit => app.exit(0),
+    }
+}
