@@ -704,6 +704,7 @@ describe('prompt and the classifier', () => {
     const sid = 'waits-for-its-own';
     store.ensureSession(store$(), sid);
     const q = createRecord(store$(), sid, { kind: 'question', text: 'Which branch?' }, 'agent');
+    if (q === null) throw new Error('the question was not recorded');
     giveAnswer(store$(), q.id, 'Use the release branch', 'next');
     const typed = `${MASTER_FIRST_LINE} Go on with the tests, please.`;
     recordSend(store$(), {
