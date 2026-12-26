@@ -39,4 +39,4 @@ An open page may say "Vitrine’s server is not answering" for a moment, then go
 
 Your data and Vitrine's folder stay. The command prints where they are and the line that deletes each. To delete the data in the same go, run `vitrine uninstall --delete-data` and type the folder's name when it asks.
 
-Related: [Start here](start-here.md).
+Related: [Start here](start-here.md), [Open Vitrine in its own window](the-desktop-app.md).

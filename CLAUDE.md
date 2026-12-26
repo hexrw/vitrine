@@ -19,9 +19,10 @@ User-facing behaviour, commands and settings are in `README.md`. How the parts w
 | `skills/`, `instructions.md` | What Vitrine installs into its users' Claude Code. Development skills are in `.claude/skills/` |
 | `guide/` | The user guide: one task per page with front matter, in the pages' own words; read at run time by `src/core/guide.ts` for the helper's and the master's `search_guide` and `read_guide` (`src/server/guide-tools.ts`) `vitrine guide` (`src/cli/guide.ts`) and the Guide page (`src/server/guide-routes.ts`, `web/src/features/guide/`); its rules in `guide/README.md`, kept true by `tests/guide.test.ts` |
 | `tests/` | Server, command and daemon tests (`bun test`). `tests/e2e/`: Playwright specs, the seeded store, the e2e server |
-| `scripts/` | `pinned-bun` runs the Bun `package.json` pins; `build-bin` builds `dist/vitrine` with it; `render-icons.mjs` writes the favicon and app icons from the mark |
+| `scripts/` | `pinned-bun` runs the Bun `package.json` pins; `build-bin` builds `dist/vitrine` with it; `render-icons.mjs` writes the favicon, the app icons and the desktop app's from the mark |
 | `design/logo/` | The logo's candidates and how to switch between them; not built |
 | `ios/` | The iPhone app's shell: `VitrineKit/` (its rules, Foundation only, `swift test`), `App/` (SwiftUI and the web view), `project.yml` (XcodeGen; the project is generated, not tracked) |
+| `desktop/` | The desktop app's shell (Tauri 2): `build` (check, build, install), `ui/` (its own page), `src-tauri/` (`rules.rs` and `service.rs` with their tests, `main.rs`, the capability) |
 | `install.sh`, `deploy`, `ansible/` | Install and deploy |
 
 ## Commands
@@ -112,6 +113,7 @@ Each of these has cost a failed pull request or a bug.
 | `docs/improvements.md` | Improvements: what a suggestion is, `vitrine suggest` and its `vitrine batch` form, what sessions are told and the allow rule, the caps and the duplicate rule, the suspicious flag, what is stored, the states, the hooks' nudges, the `improvements` setting, Vitrine's own suggestions, the pages (the Improvements page and a session's Suggestions block), the reviewer (where it runs, its tools, verdicts, a run's record and caps, its setting), when the reviewer runs (the trigger, the holds, the caps' settings, the status), deciding (the batch view, each decision, what approval does not do, To do's entry, the rejection reasons' use), the endpoints, applying, closing the loop (recurrence, cost, budgets, the prune batch, the Rules view) |
 | `docs/remote.md` | Remote access: the way in (`tailscale serve`, the commands it runs and never runs, its refusals), the switch and where its state lives, pairing's code and cookie, Revoke and Off, what a paired device can and cannot do, the routes, turning it off by hand |
 | `docs/ios.md` | The iPhone app: what the shell is and is not, its layout, the address and navigation rules, Cannot reach your Mac and its retry, changing the address, generating and building the project, the iOS platform component, `Local.xcconfig`, putting it on a phone, signing, what is not built |
+| `docs/desktop.md` | The desktop app: a window onto the installed services, its layout, building it and `install.sh --desktop`, what it does when the server is down, where links and files go, the security rules, a debug build's two variables, what is not there yet |
 | `docs/guide.md` | The user guide: the folder and its front matter, the marking rule, the tests that keep it true, the index and the search, the two tools, the guidance in the agents' prompts, how it reaches an install |
 | `docs/icons.md` | Sessions' and projects' icons: the name and palette, where the drawings come from and why, what leaves the machine, the check of a body, the cache, search, the picker, the hook's word, the sets' licences |
 
