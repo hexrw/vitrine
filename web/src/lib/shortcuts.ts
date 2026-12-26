@@ -128,7 +128,7 @@ const LABEL: Record<ShortcutId, string> = {
     'Set aside this prompt: keep what the chat’s box holds in its prepared prompts, to send later',
   'terminals.savedPrompts': 'Saved prompts: put one into the chat’s box, at the caret',
   'terminals.answer':
-    'Allow once, Send answers or Approve: the main button of the card that waits in the chat, outside a text field',
+    'Allow once, Send answers or Approve: the main button of the card that waits in the chat, also from the message box with nothing written',
   'terminals.choose':
     'Choose the open session too, or leave it out (Cmd or Ctrl and Shift click choose rows)',
   'terminals.done':

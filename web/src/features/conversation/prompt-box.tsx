@@ -391,6 +391,8 @@ export interface BoxWords {
   label: string;
   placeholder: string;
   keys: string;
+  /** In place of `keys` while the box holds nothing: what ⌘Enter does then. */
+  keysEmpty: string;
   stop: string;
   stopHint: string;
   /** On a phone: the placeholder, one line (at most 28 characters). */
@@ -1246,7 +1248,7 @@ export function PromptBox({
   const hasFiles = (types: readonly string[]) => types.includes('Files');
   const keysLine = (
     <p id={hint} className="px-1 text-xs text-muted-foreground max-sm:sr-only phone:sr-only">
-      {words?.keys ?? BOX.keys}
+      {(text.trim() || files.length > 0 ? null : words?.keysEmpty) ?? words?.keys ?? BOX.keys}
     </p>
   );
   const input = (
@@ -1259,6 +1261,7 @@ export function PromptBox({
       value={text}
       disabled={state === 'trust'}
       data-chat-input=""
+      data-box-files={files.length > 0 ? '' : undefined}
       aria-label={words?.label ?? BOX.label}
       aria-describedby={hint}
       aria-keyshortcuts={extra || offer.now ? 'Alt+Enter' : undefined}

@@ -4,41 +4,73 @@ import { createContext, type FocusEvent, useContext, useEffect, useRef } from 'r
 import { Kbd } from '@/components/ui/kbd';
 import { onMac } from '@/features/shortcuts/keys-view';
 import { dialogOpen } from '@/features/shortcuts/registry';
-import { pressesCard } from '@/lib/card-key';
+import { CARD_KEY_AFTER_MS, type CardFocus, pressesCard } from '@/lib/card-key';
 import { isTyping } from '@/lib/keys';
 import { keyHint } from '@/lib/row-menu';
 
-/** Whether the card shown answers the key: the chat of the Sessions page, while it is in view. */
-export const CardKeyed = createContext(false);
+/**
+ * Given where the card shown answers the key: the chat of the Sessions page, while it is in view.
+ * Told what the key does now, in the button's words, or null.
+ */
+export const CardKeyed = createContext<((action: string | null) => void) | null>(null);
 
-/** ⌘Enter runs `run` while the card has a main button to press (`ready`). */
-export function useCardKey(run: () => void, ready: boolean): void {
-  const on = useContext(CardKeyed) && ready;
+/** The key as a keyboard prints it. */
+export const cardKeyShown = (): string => keyHint({ shortcut: 'terminals.answer' }, onMac()) ?? '';
+
+/** Where the focus is, and whether the chat's message box holds anything when it has it. */
+function focusNow(): { focus: CardFocus; written: boolean } {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement)) return { focus: 'page', written: false };
+  const chat = el.matches('[data-chat-input]') ? el.closest('[data-chat-view]') : null;
+  if (el instanceof HTMLTextAreaElement && chat?.querySelector('[data-request-card]')) {
+    const beside =
+      el.hasAttribute('data-box-files') || document.querySelector('[data-voice-panel]') !== null;
+    return { focus: 'message', written: beside || el.value.trim() !== '' };
+  }
+  const typing = isTyping({
+    tagName: el.tagName,
+    isContentEditable: el.isContentEditable,
+    type: el instanceof HTMLInputElement ? el.type : null,
+  });
+  return { focus: typing ? 'field' : 'page', written: false };
+}
+
+/** ⌘Enter runs `run` while the card has a main button to press (`ready`), named `action`. */
+export function useCardKey(run: () => void, ready: boolean, action: string): void {
+  const say = useContext(CardKeyed);
   const latest = useRef(run);
   latest.current = run;
   useEffect(() => {
-    if (!on) return;
-    const since = Date.now();
-    const press = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      const el = document.activeElement;
-      const typing =
-        el instanceof HTMLElement &&
-        isTyping({
-          tagName: el.tagName,
-          isContentEditable: el.isContentEditable,
-          type: el instanceof HTMLInputElement ? el.type : null,
-        });
+    if (!say || !ready) return;
+    let since = Date.now();
+    const said = window.setTimeout(() => say(action), CARD_KEY_AFTER_MS);
+    const press = (event: KeyboardEvent, message: boolean) => {
+      const { focus, written } = focusNow();
+      if ((focus === 'message') !== message) return;
+      // The second press of a key that just sent what was written is not meant for the card.
+      if (written) since = Date.now();
       // The whole plan's dialog is the card's own.
       const covered =
         dialogOpen() && !document.querySelector('[data-plan-dialog][data-state="open"]');
-      if (!pressesCard(event, { typing, covered, since, now: Date.now() })) return;
+      if (!pressesCard(event, { focus, written, covered, since, now: Date.now() })) return;
       event.preventDefault();
+      if (message) event.stopPropagation();
       latest.current();
     };
-    window.addEventListener('keydown', press);
-    return () => window.removeEventListener('keydown', press);
-  }, [on]);
+    // The message box answers Enter itself: from there the key is taken before it.
+    const before = (event: KeyboardEvent) => press(event, true);
+    const after = (event: KeyboardEvent) => {
+      if (!event.defaultPrevented) press(event, false);
+    };
+    window.addEventListener('keydown', before, true);
+    window.addEventListener('keydown', after);
+    return () => {
+      window.clearTimeout(said);
+      say(null);
+      window.removeEventListener('keydown', before, true);
+      window.removeEventListener('keydown', after);
+    };
+  }, [say, ready, action]);
 }
 
 /** The key, on the button it presses; nothing where it does not answer. */
@@ -46,7 +78,7 @@ export function CardKeyHint() {
   if (!useContext(CardKeyed)) return null;
   return (
     <Kbd aria-hidden="true" className="-mr-1 bg-black/20 text-current max-md:hidden">
-      {keyHint({ keys: ['Mod+Enter'] }, onMac())}
+      {cardKeyShown()}
     </Kbd>
   );
 }

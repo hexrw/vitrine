@@ -214,6 +214,8 @@ export const BOX = {
   interrupt: 'Interrupt',
   interruptHint: 'Esc, as in the terminal',
   keys: 'Enter sends · Shift+Enter adds a line · ↑ earlier prompts · @ a file · / a command',
+  /** The same while a card waits and nothing is written: the key presses the card's main button. */
+  keysCard: (key: string, action: string) => `${key} presses ${action} while nothing is written`,
   sending: 'Sending…',
   /** Under the prompt a session was started with, until Claude works on it. */
   starting: 'Starting',

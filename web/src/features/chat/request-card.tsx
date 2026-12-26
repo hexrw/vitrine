@@ -309,7 +309,7 @@ function PermissionCard({ request }: { request: ChatRequest }) {
   // The Agent SDK asks for a card that leads with Deny.
   const no = request.defaultToNo === true;
   const keyName = useCardKeyName();
-  useCardKey(() => void send({ kind: 'allow' }), !pending && !no);
+  useCardKey(() => void send({ kind: 'allow' }), !pending && !no, CARD.allowOnce);
   const allow = (
     <Button
       size="sm"
@@ -571,7 +571,7 @@ function QuestionCard({ request }: { request: ChatRequest }) {
   const submit = () => {
     if (answers) void send({ kind: 'answers', answers });
   };
-  useCardKey(submit, !pending && answers !== null);
+  useCardKey(submit, !pending && answers !== null, CARD.send);
   return (
     <Frame request={request}>
       {questions.map((q, i) => (
@@ -688,7 +688,7 @@ function PlanCard({ request }: { request: ChatRequest }) {
   const change = useState('');
   const keyName = useCardKeyName();
   const approve = () => void send({ kind: 'approve', mode });
-  useCardKey(approve, !pending);
+  useCardKey(approve, !pending, CARD.approve);
   const actions = (
     <>
       {/* With the actions, so what Approve leads to is in view beside it. */}
@@ -795,12 +795,12 @@ export function RequestCard({
   onAnswer,
   note,
   waiting,
-  keyed = false,
+  keyed = null,
 }: {
   request: ChatRequest;
   className?: string;
-  /** ⌘Enter presses its main button, which shows the key (the chat in view). */
-  keyed?: boolean;
+  /** ⌘Enter presses its main button, which shows the key (the chat in view); told what it does. */
+  keyed?: ((action: string | null) => void) | null;
   /** How many requests of its session wait, this one included: past one the card says 1 of N. */
   waiting?: number;
   /** Answers through the caller (the Master page's press) instead of the request's endpoint. */
@@ -824,7 +824,7 @@ export function RequestCard({
     ) : (
       inner
     );
-  const drawn = keyed ? <CardKeyed.Provider value={true}>{card}</CardKeyed.Provider> : card;
+  const drawn = keyed ? <CardKeyed.Provider value={keyed}>{card}</CardKeyed.Provider> : card;
   return className ? <div className={className}>{drawn}</div> : drawn;
 }
 

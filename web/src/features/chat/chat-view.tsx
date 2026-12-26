@@ -81,6 +81,7 @@ import { InFlight, newSendId, promptSendKey } from '@/lib/send-once';
 import { asleepLine, kindOffer } from '@/lib/session-kind';
 import { cn } from '@/lib/utils';
 import { CannotType } from './cannot-type';
+import { cardKeyShown } from './card-keys';
 import { ChatFind } from './chat-find';
 import { CallsFold, ItemRow, SentBubble, SystemLine } from './chat-items';
 import { ChatQuestions } from './chat-questions';
@@ -302,6 +303,8 @@ export default function ChatView({
   if (liveRequest && liveRequest.id !== shownRequest?.id) setShownRequest(liveRequest);
   if (!liveRequest && shownRequest && status !== 'waiting') setShownRequest(null);
   const card = cardState(shownRequest, live, status === 'waiting');
+  /** What ⌘Enter presses on the card now, from the message box too while nothing is written. */
+  const [cardAction, setCardAction] = useState<string | null>(null);
 
   // A screen of Claude Code's own in the terminal, which the chat cannot draw (a slash command's
   // panel, /login, a dialog no card holds): told by Claude's status and read from the screen.
@@ -991,7 +994,7 @@ export default function ChatView({
               request={card.request}
               waiting={live?.sdk?.pending}
               // On the Sessions page, whose keys these are; never under the terminal.
-              keyed={active && labelled}
+              keyed={active && labelled ? setCardAction : null}
             />
           )}
           {!inSheet && lostCard}
@@ -1061,19 +1064,16 @@ export default function ChatView({
             held={notice !== null}
             onCloseScreen={notice?.escCloses ? closeScreen : null}
             state={state}
-            words={
-              archived?.placeholder || !kind.terminal
+            words={{
+              ...(archived?.placeholder
                 ? {
-                    ...(archived?.placeholder
-                      ? {
-                          placeholder: archived.placeholder,
-                          phonePlaceholder: LIFECYCLE.archivedSendShort,
-                        }
-                      : {}),
-                    ...(kind.terminal ? {} : { stopHint: RUNS_IN.interruptHint }),
+                    placeholder: archived.placeholder,
+                    phonePlaceholder: LIFECYCLE.archivedSendShort,
                   }
-                : undefined
-            }
+                : {}),
+              ...(kind.terminal ? {} : { stopHint: RUNS_IN.interruptHint }),
+              ...(cardAction ? { keysEmpty: BOX.keysCard(cardKeyShown(), cardAction) } : {}),
+            }}
             hostedId={hosted?.id ?? null}
             history={history}
             onSend={(text) => {

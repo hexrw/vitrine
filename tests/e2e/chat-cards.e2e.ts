@@ -142,15 +142,31 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     const message = chat.locator('[data-chat-input]');
     await expect(message).toBeFocused();
 
-    // Its key presses the same button, but never from a text field, the message box among them.
+    // A second card comes: its key answers it from the empty message box, as the line under the box
+    // says once the card has stood for half a second. With something written the line is the box's.
     answer = bash('ls build');
     const allowOnce = card.getByRole('button', { name: 'Allow once' });
     await expect(allowOnce.locator('kbd')).toBeVisible();
-    await page.waitForTimeout(600);
+    const keyLine = chat.getByText(/presses Allow once while nothing is written$/);
+    await expect(keyLine).toBeVisible();
+    await message.fill('not yet');
+    await expect(keyLine).toHaveCount(0);
+    await message.fill('');
+    await expect(keyLine).toBeVisible();
+    await expect(message).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    expect(await decision(answer)).toEqual({ behavior: 'allow' });
+    await expect(keyLine).toHaveCount(0);
+
+    // Never from another field, the card's own reason among them; from the page it does.
+    answer = bash('ls src');
+    await expect(keyLine).toBeVisible();
+    await card.getByRole('button', { name: 'Deny…' }).click();
+    await expect(card.getByRole('textbox', { name: 'Why you deny it' })).toBeFocused();
     await page.keyboard.press('ControlOrMeta+Enter');
     await page.waitForTimeout(200);
     await expect(allowOnce).toBeEnabled();
-    await message.evaluate((el: HTMLElement) => el.blur());
+    await card.getByRole('button', { name: 'Cancel' }).click();
     await page.keyboard.press('ControlOrMeta+Enter');
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
 
