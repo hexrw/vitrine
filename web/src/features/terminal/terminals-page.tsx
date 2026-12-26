@@ -224,6 +224,7 @@ import { StateMark } from './state-mark';
 import { StateMarks } from './state-marks';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
 import { ThreadMark } from './thread-mark';
+import { useArrivalFocus } from './use-arrival-focus';
 import { useSeen } from './use-seen';
 import { useWakeOnOpen } from './use-wake-on-open';
 import { WakeUpMark } from './wake-up-mark';
@@ -473,6 +474,14 @@ export function TerminalsPage({
   const paneView: PaneView = paneOf(current, pane ?? (forScreen ? 'terminal' : storedPane));
   const chat = paneView === 'chat';
   const paneKnown = pane !== null || forScreen || paneChosen || !settingsRead.isPending;
+  // Arrived at in its chat, at a desk: the keys are in the message box.
+  const finger = phone || (window.matchMedia?.('(pointer: coarse)').matches ?? false);
+  const arrive = useArrivalFocus({
+    id,
+    onPage: !listOnly,
+    chat: finger ? false : paneKnown ? chat : null,
+    box: chatInput,
+  });
   // Fit to this phone, offered by the terminal on a paired device (phone-fit-store.ts).
   const phoneFit = usePhoneFit(current?.id);
   const screenGone =
@@ -1933,6 +1942,7 @@ export function TerminalsPage({
         }}
         onStarted={(s) => {
           setNewSeed(null);
+          arrive(s.id);
           go(s.id, true);
         }}
       />
