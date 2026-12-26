@@ -64,9 +64,15 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 import { attachFile, attachmentUrl, dropAttachment, readDraft } from '@/api/chat';
+import { MenuEntries } from '@/components/row-menu';
 import { SheetEntries, SheetMenu } from '@/components/sheet-menu';
 import { SkipToBox } from '@/components/skip-links';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
@@ -101,6 +107,7 @@ import { composing } from '@/lib/composing';
 import { type BoxState, canSend, historyStep } from '@/lib/conversation';
 import { BOX, CHAT, PREPARED, SAVED } from '@/lib/glossary-chat';
 import {
+  deskPlusEntries,
   type PlusId,
   phonePlaceholder,
   plusEntries,
@@ -120,7 +127,6 @@ import {
   takeOut,
 } from '@/lib/prepared-prompts';
 import { type BoxConfig, boxOffer, mentionAt, pickMatches, withoutMention } from '@/lib/prompt-box';
-import { keyHint } from '@/lib/row-menu';
 import { insertAtCaret } from '@/lib/saved-prompts';
 import { InFlight } from '@/lib/send-once';
 import { cn } from '@/lib/utils';
@@ -494,6 +500,8 @@ export function PromptBox({
   // The phone's row (lib/phone-box.ts) and its "+" sheet.
   const phone = usePhoneLayout();
   const [plusOpen, setPlusOpen] = useState(false);
+  /** An entry of the desk's "+" menu was chosen: the menu closes onto the message. */
+  const plusRan = useRef(false);
 
   // Files attached, kept by the server as they are added; sent as @path with the message.
   const [files, setFiles] = useState<Attached[]>(() =>
@@ -1062,8 +1070,8 @@ export function PromptBox({
   boxActions.current = { sendNow, setAside: setAsideNow, showPrepared, openPicker };
   const openFiles = () => picker.current?.click();
   const openImages = () => imagePicker.current?.click();
-  // The "+" sheet on a phone runs the desk buttons' own functions. The file picker opens from the
-  // tap itself (a browser opens it only then); the others once the sheet has let the focus go, so
+  // The "+" menu, at a desk and in a phone's sheet, runs these. The file picker opens from the
+  // press itself (a browser opens it only then); the others once the menu has let the focus go, so
   // what they focus (the box, a dialog, the prepared prompts) keeps it.
   const runPlus = (id: PlusId) => {
     if (id === 'attach' || id === 'attachImage') {
@@ -1345,6 +1353,9 @@ export function PromptBox({
         now: offer.now,
       })
     : [];
+  const deskPlus = phone
+    ? []
+    : deskPlusEntries(box, { empty, prepared: box.prepare ? prepared.length : 0 });
   const lineText = phoneLine ?? (row.busy ? (words?.working ?? CHAT.working) : null);
   const lineStop = stopOnLine(row);
   const note = waitsNote({ ...row, queues: box.terminal || box.now });
@@ -1583,55 +1594,52 @@ export function PromptBox({
               className="size-10 shrink-0 rounded-xl shadow-none sm:hidden"
             />
           )}
+          {deskPlus.length > 0 && (
+            <DropdownMenu
+              onOpenChange={(open) => {
+                if (open) plusRan.current = false;
+              }}
+            >
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-10 shrink-0 rounded-xl text-muted-foreground"
+                  aria-label={BOX.phone.plus}
+                  title={BOX.phone.plus}
+                  data-desk-plus=""
+                >
+                  <Plus aria-hidden="true" className="size-5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="start"
+                side="top"
+                aria-label={BOX.phone.plus}
+                className="min-w-56 max-w-[min(22rem,calc(100vw-1rem))]"
+                onCloseAutoFocus={(event) => {
+                  // An entry done: back to the message, unless it opened a dialog, which has the
+                  // focus. Closed without one: the button, as every menu.
+                  if (!plusRan.current) return;
+                  event.preventDefault();
+                  const at = document.activeElement;
+                  if (at === null || at === document.body) own.current?.focus();
+                }}
+              >
+                <MenuEntries<PlusId>
+                  entries={deskPlus}
+                  run={(id) => {
+                    plusRan.current = true;
+                    runPlus(id);
+                  }}
+                  icons={PLUS_ICONS}
+                />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {sessions && <PickButton label={sessions.words.pick} onPress={pressAt} />}
           {input}
           {voice}
-          {box.attach && (
-            <>
-              {fileInput}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-10 shrink-0 rounded-xl text-muted-foreground"
-                aria-label={A.action}
-                title={`${A.action}: ${box.images ? A.hintImages : A.hint}`}
-                data-attach=""
-                onClick={openFiles}
-              >
-                <Paperclip aria-hidden="true" />
-              </Button>
-            </>
-          )}
-          {box.saved && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-10 shrink-0 rounded-xl text-muted-foreground"
-              aria-label={SAVED.picker}
-              aria-keyshortcuts="Meta+Shift+S Control+Shift+S"
-              aria-haspopup="dialog"
-              title={`${SAVED.picker}: ${SAVED.pickerHint} (${keyHint({ shortcut: 'terminals.savedPrompts' }, mac)})`}
-              data-saved-prompts=""
-              onClick={openPicker}
-            >
-              <Bookmark aria-hidden="true" />
-            </Button>
-          )}
-          {box.prepare && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-10 shrink-0 rounded-xl text-muted-foreground"
-              aria-label={PREPARED.setAside}
-              aria-keyshortcuts="Meta+Shift+Enter Control+Shift+Enter"
-              title={`${PREPARED.setAside}: ${PREPARED.setAsideHint} (${keyHint({ shortcut: 'terminals.setAside' }, mac)})`}
-              data-set-aside=""
-              disabled={!text.trim() && ready.length === 0}
-              onClick={setAsideNow}
-            >
-              <ListPlus aria-hidden="true" />
-            </Button>
-          )}
           {stopOnLine(row) && (
             <Button
               variant="outline"
@@ -1712,7 +1720,7 @@ export function PromptBox({
         keysLine
       )}
       {cold.strip}
-      {phone && box.attach && fileInput}
+      {box.attach && fileInput}
       {phone && plus.length > 0 && (
         <SheetMenu open={plusOpen} onOpenChange={setPlusOpen} label={BOX.phone.plus}>
           <SheetEntries<PlusId> entries={plus} run={runPlus} icons={PLUS_ICONS} />

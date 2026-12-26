@@ -1925,7 +1925,7 @@ test.describe('the chat’s prompt row at a desk', () => {
     userAgent: undefined,
   });
 
-  test('the same five buttons while Claude works; no + and no phone row', async ({ page }) => {
+  test('the same three buttons while Claude works; no phone row', async ({ page }) => {
     test.setTimeout(90_000);
     const s = await api(page);
     const made = await s.start('Desk box');
@@ -1937,18 +1937,23 @@ test.describe('the chat’s prompt row at a desk', () => {
       await expect(page.locator('html')).not.toHaveAttribute('data-phone', '');
       await expect(page.locator('[data-phone-row], [data-phone-plus]')).toHaveCount(0);
       const row = input.locator('xpath=..');
-      // Attach, Saved prompts, Set aside, Speak and Send beside the box.
-      await expect(row.locator(':scope > button')).toHaveCount(5);
+      // "+", Speak and Send beside the box; Attach, Saved prompts and Set aside behind the "+".
+      await expect(row.locator(':scope > button')).toHaveCount(3);
+      await row.getByRole('button', { name: 'More for this message' }).click();
+      for (const label of ['Attach a file', 'Saved prompts', 'Set aside this prompt']) {
+        await expect(page.getByRole('menuitem', { name: new RegExp(`^${label}`) })).toBeVisible();
+      }
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menuitem')).toHaveCount(0);
+      await expect(row.getByRole('button', { name: 'More for this message' })).toBeFocused();
       await input.fill('work 20');
       await input.press('Enter');
       await expect.poll(() => statusOf(page, made.id), { timeout: 15_000 }).toBe('busy');
-      // Interrupt takes Send's place: still five.
+      // Interrupt takes Send's place: still three.
       await expect(row.getByRole('button', { name: 'Interrupt' })).toBeVisible();
-      await expect(row.locator(':scope > button')).toHaveCount(5);
+      await expect(row.locator(':scope > button')).toHaveCount(3);
       await expect(row.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
-      await expect(row.locator('[data-attach]')).toBeVisible();
-      await expect(row.locator('[data-saved-prompts]')).toBeVisible();
-      await expect(row.locator('[data-set-aside]')).toBeVisible();
+      await expect(row.getByRole('button', { name: 'More for this message' })).toBeVisible();
       await expect(row.getByRole('button', { name: 'Speak', exact: true })).toBeVisible();
       await row.getByRole('button', { name: 'Interrupt' }).click();
       await expect.poll(() => statusOf(page, made.id), { timeout: 15_000 }).not.toBe('busy');

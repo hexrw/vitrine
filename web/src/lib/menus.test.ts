@@ -74,10 +74,9 @@ const NOT_IN_MENUS: Partial<Record<ShortcutId, string>> = {
   'terminals.leave': 'a click outside the terminal',
   'terminals.paste': 'the browser’s Paste',
   'terminals.copy': 'the browser’s Copy',
-  'terminals.setAside': 'the Set aside button beside the chat’s Send (on a phone, its + sheet)',
+  'terminals.setAside': 'the + beside the chat’s box (on a phone, a sheet)',
   'terminals.answer': 'the main button of the card that waits in the chat, which shows the key',
-  'terminals.savedPrompts':
-    'the Saved prompts button beside the chat’s box (on a phone, its + sheet)',
+  'terminals.savedPrompts': 'the + beside the chat’s box (on a phone, a sheet)',
   'board.next': 'moves the focus: the cards themselves',
   'board.prev': 'moves the focus: the cards themselves',
   'board.down': 'moves the focus: the cards themselves',

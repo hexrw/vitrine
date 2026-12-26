@@ -166,6 +166,12 @@ function commands(
   return text;
 }
 
+/** An entry of the menu behind the "+" beside the chat's box, by its label. */
+async function fromPlus(page: Page, label: string) {
+  await page.getByRole('button', { name: 'More for this message' }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${label}`) }).click();
+}
+
 /** The chat of the open session, chosen with Chat | Terminal. */
 async function showChat(page: Page) {
   const views = page.getByRole('radiogroup', { name: 'Chat or terminal' });
@@ -1776,7 +1782,7 @@ test('attachments: picked or pasted, shown above the box, removable, sent as @pa
     const attached = chat.getByRole('list', { name: 'Attached to this message' });
     // By mouse: Attach a file opens the picker.
     const chooser = page.waitForEvent('filechooser');
-    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await fromPlus(page, 'Attach a file');
     await (await chooser).setFiles([
       { name: 'red.png', mimeType: 'image/png', buffer: PNG },
       {
@@ -1806,7 +1812,7 @@ test('attachments: picked or pasted, shown above the box, removable, sent as @pa
     await expect(attached.locator('[data-attached="ready"]')).toHaveCount(2);
     // A file of another kind is refused by the server, saying why.
     const other = page.waitForEvent('filechooser');
-    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await fromPlus(page, 'Attach a file');
     await (await other).setFiles([
       {
         name: 'tool',
@@ -1929,7 +1935,7 @@ test('an upload that fails offers Try again; Remove stops one that is still goin
     const attached = chat.getByRole('list', { name: 'Attached to this message' });
     const pick = async (name: string) => {
       const chooser = page.waitForEvent('filechooser');
-      await chat.getByRole('button', { name: 'Attach a file' }).click();
+      await fromPlus(page, 'Attach a file');
       await (await chooser).setFiles([
         { name, mimeType: 'text/markdown', buffer: Buffer.from('# Notes') },
       ]);
@@ -1974,7 +1980,7 @@ test('an upload on a slow line shows the share sent', async ({ page }) => {
     await cdp.send('Network.enable');
     await line(400_000);
     const chooser = page.waitForEvent('filechooser');
-    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await fromPlus(page, 'Attach a file');
     await (await chooser).setFiles([
       { name: 'long.md', mimeType: 'text/markdown', buffer: Buffer.alloc(8 * 1024 * 1024, 'a') },
     ]);
@@ -2067,7 +2073,7 @@ test('a draft follows to another device; changed there under the caret here, it 
 
     // Set aside here, the prompt is in the list there, and the text there may go too.
     await there.focus();
-    await page.getByRole('button', { name: 'Set aside', exact: true }).click();
+    await fromPlus(page, 'Set aside this prompt');
     await expect(box).toHaveValue('');
     await expect(
       phone.getByRole('list', { name: 'Prepared prompts' }).locator('[data-prepared-line]'),
@@ -2114,7 +2120,7 @@ test('a draft stays: its text, caret and files kept per session through Terminal
     await box.fill(DRAFT);
     await box.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(7, 7));
     const chooser = page.waitForEvent('filechooser');
-    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await fromPlus(page, 'Attach a file');
     await (await chooser).setFiles([{ name: 'mill.png', mimeType: 'image/png', buffer: PNG }]);
     await expect(attached.locator('[data-attached="ready"]')).toHaveCount(1);
     const kept = async () => {
@@ -2629,7 +2635,7 @@ test('prepared and saved prompts: two set aside, the second sent, the first kept
 
     // Set aside by the button, then by the key: the box empties each time, nothing is sent.
     await box.fill('Check the oven timer');
-    await chat.getByRole('button', { name: 'Set aside', exact: true }).click();
+    await fromPlus(page, 'Set aside this prompt');
     await expect(box).toHaveValue('');
     await box.fill('List the flour orders');
     await box.press('ControlOrMeta+Shift+Enter');
@@ -2653,7 +2659,7 @@ test('prepared and saved prompts: two set aside, the second sent, the first kept
 
     // A Send now that fails puts it back in the list, in its place, and says so.
     await box.fill('Weigh the rye');
-    await chat.getByRole('button', { name: 'Set aside', exact: true }).click();
+    await fromPlus(page, 'Set aside this prompt');
     await expect(row('Weigh the rye')).toHaveCount(1);
     await page.route(
       '**/chat/prompt',
@@ -2692,7 +2698,7 @@ test('prepared and saved prompts: two set aside, the second sent, the first kept
     await expect(page).toHaveURL(new RegExp(`/sessions/${barley.session.id}`));
     await expect(box).toHaveValue('');
     await expect(list).toHaveCount(0);
-    await chat.getByRole('button', { name: 'Saved prompts' }).click();
+    await fromPlus(page, 'Saved prompts');
     const picker = page.getByRole('dialog', { name: 'Saved prompts' });
     await expect(picker.getByRole('group', { name: 'This project: shop' })).toBeVisible();
     await picker.locator('[data-saved-prompt="Oven check"]').click();
