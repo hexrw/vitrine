@@ -256,6 +256,8 @@ export default function ChatView({
       ? firstSent(firstPromptOf(hostedId), {
           running: hosted?.state === 'running',
           busy,
+          read: sessionId === null || held !== undefined,
+          now,
           stopped: BOX.stopped,
         })
       : null;

@@ -15,6 +15,7 @@ export interface FirstPrompt {
 export type FirstPrompts = Record<string, FirstPrompt>;
 
 const DAY_MS = 86_400_000;
+const JUST_STARTED_MS = 60_000;
 /** The newest sessions kept: one never opened in the chat leaves its prompt behind. */
 const MAX = 20;
 
@@ -61,9 +62,24 @@ export const transcriptHasFirst = (
  */
 export function firstSent(
   kept: FirstPrompt | null,
-  { running, busy, stopped }: { running: boolean; busy: boolean; stopped: string },
+  {
+    running,
+    busy,
+    read,
+    now,
+    stopped,
+  }: {
+    running: boolean;
+    busy: boolean;
+    /** The conversation was read (or the session has none to read yet), so what it lacks is known. */
+    read: boolean;
+    now: number;
+    stopped: string;
+  },
 ): SentPrompt | null {
   if (!kept) return null;
+  // Not read yet: only a session just started is known to be without it.
+  if (!read && (!running || now - kept.at > JUST_STARTED_MS)) return null;
   const sent = { id: 0, text: kept.text, at: kept.at, queued: false };
   if (!running) return { ...sent, state: 'failed', error: stopped };
   return { ...sent, state: 'sent', ...(busy ? {} : { starting: true }) };

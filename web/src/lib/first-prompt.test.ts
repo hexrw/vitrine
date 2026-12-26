@@ -40,18 +40,26 @@ describe('the first prompt, until the transcript shows it', () => {
 
   test('Starting, then sent as Claude works; not sent when the session stopped', () => {
     const stopped = 'the session stopped';
-    expect(firstSent(null, { running: true, busy: false, stopped })).toBeNull();
-    expect(firstSent(kept, { running: true, busy: false, stopped })).toMatchObject({
+    const known = { read: true, now: NOW + 5_000, stopped };
+    expect(firstSent(null, { running: true, busy: false, ...known })).toBeNull();
+    expect(firstSent(kept, { running: true, busy: false, ...known })).toMatchObject({
       text: 'Add the tax line',
       state: 'sent',
       starting: true,
     });
-    const working = firstSent(kept, { running: true, busy: true, stopped });
+    const working = firstSent(kept, { running: true, busy: true, ...known });
     expect(working?.state).toBe('sent');
     expect(working?.starting).toBeUndefined();
-    expect(firstSent(kept, { running: false, busy: false, stopped })).toMatchObject({
+    expect(firstSent(kept, { running: false, busy: false, ...known })).toMatchObject({
       state: 'failed',
       error: stopped,
     });
+    // The conversation not read yet: nothing is said of a session started a while ago.
+    const unread = { ...known, read: false };
+    expect(firstSent(kept, { running: true, busy: false, ...unread })).not.toBeNull();
+    expect(firstSent(kept, { running: false, busy: false, ...unread })).toBeNull();
+    expect(
+      firstSent(kept, { running: true, busy: false, ...unread, now: NOW + 61_000 }),
+    ).toBeNull();
   });
 });
