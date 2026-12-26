@@ -165,6 +165,22 @@ describe('install.sh on Linux', () => {
     expect(ran.out).toContain('it was not stopped');
   }, 30_000);
 
+  test('without Claude Code the install says that ask_owner is not in, and what to run later', async () => {
+    const m = machine('no-claude', 'silent');
+    const note = 'ask_owner not registered: no claude command on PATH; run vitrine hooks install';
+    program(
+      join(m.root, 'dist/vitrine'),
+      `case "$*" in
+  *--plan*) ;;
+  "hooks install "*) echo 'vitrine: ${note}' >&2; echo 'unchanged: settings.json' ;;
+  "settings get "*) exit 2 ;;
+esac`,
+    );
+    const ran = await m.run('--no-build', '--yes', '--no-instructions');
+    expect(ran.code).toBe(0);
+    expect(ran.err).toContain(`note: ${note}\n`);
+  }, 30_000);
+
   // By /proc, which only a real Linux has.
   test.if(process.platform === 'linux')(
     'a server and a session daemon started by hand are named: at an update, and as left by an uninstall',

@@ -331,6 +331,8 @@ hooks() {
   [ -z "$DRY" ] || set -- --dry-run
   if out=$("$BINARY" hooks "$action" --settings "$SETTINGS" --bin "$BIN_DIR/vitrine" "$@" 2>&1); then
     if printf '%s\n' "$out" | grep -q '^changed'; then change "$what"; fi
+    # The ask_owner tool goes in through the claude command: said when that could not be done.
+    printf '%s\n' "$out" | sed -n 's/^vitrine: \(ask_owner not \)/note: \1/p' >&2
   else
     echo "note: Vitrine hooks not changed: $out" >&2
   fi
@@ -1047,7 +1049,7 @@ setup_steps
 
 [ "$CHANGES" -gt 0 ] || echo "nothing to change"
 [ "$(uname)" = Darwin ] ||
-  echo "on Linux, Chromium's system libraries need an admin once: sudo npx playwright install-deps chromium (in $ROOT)"
+  echo "on Linux, vitrine record and vitrine shot need Node, and Chromium's system libraries, which an admin installs once: sudo npx playwright install-deps chromium (in $ROOT)"
 if [ -n "$FRESH" ] && [ -z "$DRY" ]; then
   echo
   if [ -n "$SERVICE" ] && [ "$MANAGER" != none ]; then
