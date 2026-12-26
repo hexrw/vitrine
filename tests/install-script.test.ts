@@ -660,7 +660,7 @@ describe('install.sh --desktop', () => {
     expect(m.builds()).toEqual(['build --no-bundle']);
     expect(readFileSync(app, 'utf8')).toBe('app');
     const entry = join(m.home, '.local/share/applications/vitrine-desktop.desktop');
-    expect(readFileSync(entry, 'utf8')).toContain(`Exec="${app}" %u`);
+    expect(readFileSync(entry, 'utf8')).toContain(`Exec=${app} %u\n`);
     expect(readFileSync(entry, 'utf8')).toContain('MimeType=x-scheme-handler/vitrine;');
     const settings = join(m.home, '.config/app.vitrine.desktop/install.json');
     expect(JSON.parse(readFileSync(settings, 'utf8'))).toEqual({
@@ -704,6 +704,18 @@ describe('install.sh --desktop', () => {
     expect(m.builds()).toEqual([]);
     expect(linked(join(m.home, '.local/bin/vitrine'))).toBe(true);
     expect(m.asked()).toContain('--user restart vitrine.service');
+  }, 30_000);
+
+  test('the menu entry quotes the program only when its path needs it', async () => {
+    const m = desktopMachine('entry');
+    const folder = join(m.home, 'my programs');
+    const ran = await child(['/bin/sh', join(m.desktop, 'build')], {
+      cwd: m.home,
+      env: { HOME: m.home, PATH: `${m.bin}:/usr/bin:/bin`, VITRINE_BIN_DIR: folder, ...XDG },
+    });
+    expect(ran.code).toBe(0);
+    const entry = join(m.home, '.local/share/applications/vitrine-desktop.desktop');
+    expect(readFileSync(entry, 'utf8')).toContain(`Exec="${folder}/vitrine-desktop" %u\n`);
   }, 30_000);
 
   test('on Linux it names what else is missing: a C compiler, a Rust that is new enough', async () => {

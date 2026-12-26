@@ -167,12 +167,15 @@ install_app() {
   [ -z "$MAC" ] || return 0
   mkdir -p "$(dirname "$ENTRY")" "$(dirname "$ICON")"
   cp "$HERE/src-tauri/icons/icon.png" "$ICON"
+  # Quoted only when it must be: outside GNOME and KDE xdg-open reads the entry itself, and takes the
+  # quotes for a part of the name.
+  case $APP in *[!A-Za-z0-9/._-]*) program=\"$APP\" ;; *) program=$APP ;; esac
   cat >"$ENTRY" <<EOT
 [Desktop Entry]
 Type=Application
 Name=Vitrine
 Comment=Your Claude Code sessions
-Exec="$APP" %u
+Exec=$program %u
 Icon=vitrine-desktop
 Categories=Development;
 StartupWMClass=vitrine-desktop
