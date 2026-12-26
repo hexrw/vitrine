@@ -965,15 +965,15 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     // At the end: a call whose row is in the top third of the view.
     const id = await box.evaluate((el) => {
       const view = el.getBoundingClientRect();
-      const rows = [...el.querySelectorAll('[data-chat-call] > button')];
+      const rows = [...el.querySelectorAll('[data-chat-call] button[aria-expanded]')];
       const row = rows.find((b) => {
         const top = b.getBoundingClientRect().top - view.top;
         return top > 40 && top < view.height / 3;
       });
-      return row?.parentElement?.getAttribute('data-chat-call') ?? null;
+      return row?.closest('[data-chat-call]')?.getAttribute('data-chat-call') ?? null;
     });
     expect(id).not.toBeNull();
-    const row = chat.locator(`[data-chat-call="${id}"] > button`);
+    const row = chat.locator(`[data-chat-call="${id}"] button[aria-expanded]`).first();
     const top = () =>
       row.evaluate((el) => {
         const view = el.closest('[data-chat-view] > div')?.getBoundingClientRect().top ?? 0;
@@ -1169,7 +1169,9 @@ test('keys: Tab lands on the newest row, the arrows move between rows, a skip li
       toBox++;
     } while (!(await focusAt(page)).box && toBox < 6);
     expect(toBox).toBeLessThanOrEqual(3);
-    // Shift+Tab from the box comes back into the rows at the row read last.
+    // Shift+Tab from the box, past the + before it, comes back into the rows at the row read last.
+    await page.keyboard.press('Shift+Tab');
+    expect(await focusAt(page)).toMatchObject({ name: 'More for this message' });
     await page.keyboard.press('Shift+Tab');
     expect(await focusAt(page)).toMatchObject({ of: (at as { of: number }).of });
     // A first stop of the page: Skip to the message box.
@@ -2319,8 +2321,8 @@ test('a screen of Claude Code’s own: marked in the / menu, the terminal shown 
     expect(((await refused.json()) as { error: string }).error).toContain(
       'Claude Code shows “Settings” in the terminal, so the message was not typed',
     );
-    // The notice's controls are reached by Tab from the box backwards.
-    await page.keyboard.press('Shift+Tab');
+    // The notice's controls are reached by Tab from the box backwards, past the + before it.
+    for (let n = 0; n < 2; n++) await page.keyboard.press('Shift+Tab');
     await expect(notice.getByRole('button', { name: 'Close it (Esc)' })).toBeFocused();
 
     // Close it sends Esc: the screen and the notice go; the text waiting can go now.
@@ -2548,9 +2550,9 @@ test('what the next prompt carries: the answers waiting for it above the box, wi
     await expect(line('Slash the top?')).toHaveCount(0);
     await expect(next).toContainText('Your next prompt carries 2 answers');
 
-    // By keys: from the box back to the last answer's Edit; Enter opens it, Enter saves.
+    // By keys: from the box back, past the +, to the last answer's Edit; Enter opens it, Enter saves.
     await box.focus();
-    for (let n = 0; n < 3; n++) await page.keyboard.press('Shift+Tab');
+    for (let n = 0; n < 4; n++) await page.keyboard.press('Shift+Tab');
     const bake = line('Bake at what temperature?');
     await expect(bake.getByRole('button', { name: 'Edit' })).toBeFocused();
     await page.keyboard.press('Enter');

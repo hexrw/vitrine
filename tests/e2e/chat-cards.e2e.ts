@@ -155,6 +155,8 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await message.fill('');
     await expect(keyLine).toBeVisible();
     await expect(message).toBeFocused();
+    // The key that emptied the box was pressed with words in it: half a second from there.
+    await page.waitForTimeout(600);
     await page.keyboard.press('ControlOrMeta+Enter');
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
     await expect(keyLine).toHaveCount(0);
@@ -403,13 +405,16 @@ test('the needs-you panel: what waits one at a time, by its keys alone, at 420 p
   const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
   const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
   if (!shop) throw new Error('no folder for shop');
-  const secret = readFileSync(
-    join(dirname(dirname(shop)), 'vitrine', 'hooks', 'token'),
-    'utf8',
-  ).trim();
+  // The hooks' secret is made as the first of them asks.
+  expect((await page.request.post('/api/hooks/PermissionRequest', { data: {} })).status()).toBe(
+    403,
+  );
+  const root = dirname(dirname(shop));
+  const secret = readFileSync(join(root, 'vitrine', 'hooks', 'token'), 'utf8').trim();
+  const folder = join(root, 'claude', 'projects', shop.replace(/[^A-Za-z0-9-]/g, '-'));
   const request = (session: string, input: Record<string, unknown>) => ({
     session_id: session,
-    transcript_path: join(shop, `${session}.jsonl`),
+    transcript_path: join(folder, `${session}.jsonl`),
     cwd: shop,
     hook_event_name: 'PermissionRequest',
     permission_mode: 'default',
