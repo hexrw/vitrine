@@ -59,13 +59,14 @@ test('On with the way in ready: the warning once, the address, a code and its co
   writeFileSync(state, 'running');
   try {
     // The server reuses the way in's last check for 5 s: the page is loaded until it reads anew.
+    // Each load is waited for until it says how the way in is, however long the answer takes.
+    const way = page.locator('[data-remote-way]');
     await expect(async () => {
       await page.goto(`/settings?q=${encodeURIComponent('Remote access')}`);
-      await expect(page.locator('[data-remote-way="ready"]')).toHaveText(
-        'Tailscale: running, HTTPS on',
-        { timeout: 1000 },
-      );
-    }).toPass({ timeout: 15_000 });
+      await expect(way).toBeVisible();
+      await expect(way).toHaveAttribute('data-remote-way', 'ready', { timeout: 500 });
+    }).toPass({ timeout: 40_000 });
+    await expect(way).toHaveText('Tailscale: running, HTTPS on');
     const toggle = page.getByRole('switch', { name: 'Remote access' });
     await toggle.click();
     const warning = page.getByRole('alertdialog');

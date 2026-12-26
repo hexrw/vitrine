@@ -69,6 +69,38 @@ export function pageContent(): Element {
   return pageRegion()?.querySelector('#main') ?? document.body;
 }
 
+/** What a reader does by which the page's place is theirs again. */
+const READERS_ACTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+
+/**
+ * Keeps what a link led to in its place while the page around it still loads: `place` scrolls it
+ * there, now and each time the page's content changes height (a block above it that came late
+ * pushes it out of view), until the reader does anything, a scroll included. Returns what ends it.
+ */
+export function holdPlace(place: () => void): () => void {
+  place();
+  let at = pageScroll();
+  const observer = new ResizeObserver(() => {
+    if (pageScroll().height === at.height) return;
+    place();
+    at = pageScroll();
+  });
+  // A scroll while the height stayed is the reader's (the scroll bar), not the content's.
+  const unwatch = onPageScroll(() => {
+    const now = pageScroll();
+    if (now.height === at.height && Math.abs(now.top - at.top) > 1) end();
+  });
+  const options = { capture: true, passive: true } as const;
+  function end() {
+    observer.disconnect();
+    unwatch();
+    for (const act of READERS_ACTS) window.removeEventListener(act, end, options);
+  }
+  for (const act of READERS_ACTS) window.addEventListener(act, end, options);
+  observer.observe(pageContent());
+  return end;
+}
+
 /** How long after the last scroll event the page counts as still (ms), as TanStack Virtual's. */
 const STILL_MS = 150;
 

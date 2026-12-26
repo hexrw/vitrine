@@ -19,6 +19,13 @@ export interface Run {
 export const CHILD_DEADLINE_MS = 20_000;
 
 /**
+ * The limit of a case that runs the command `runs` times: a run opens the store and exits, 0.4 s on
+ * a CI runner (2 cores) as it is, up to 1.7 s while the runner is busy, so 3 s each with room.
+ * Bun's own 5 s would be one second a run for five.
+ */
+export const forRuns = (runs: number) => runs * 3000;
+
+/**
  * Runs a command as a child the test awaits, never with Bun.spawnSync: Bun 1.3's spawnSync can
  * miss a child's exit (oven-sh/bun#34069) and then blocks the whole test run, where no timeout
  * fires. The child is stopped (with all it started) after `deadlineMs`, and the call throws

@@ -1515,6 +1515,7 @@ describe('the server', () => {
     });
   });
 
+  // Three answers, each read for the 1.5 s that `raw` keeps a connection: 4.5 s of waiting alone.
   test("the terminal WebSocket: a foreign name, then no Origin, refused; this server's goes on", async () => {
     const token = (await (await fetch(`${base}/api/hosted-sessions/token`)).json()) as {
       token: string;
@@ -1541,7 +1542,7 @@ describe('the server', () => {
     const through = await upgrade(own, `http://${own}`);
     expect(through.status).toBe(404);
     expect(through.text).toContain('no session x');
-  });
+  }, 20_000);
 
   test('the event streams: refused for a foreign name, open for this server', async () => {
     for (const path of [

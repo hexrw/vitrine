@@ -30,6 +30,7 @@ import type {
   TicketSourceName,
 } from '@shared/types';
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import { laterView } from '@/lib/hosted';
 import { ApiError, api, type Fetch, jsonBody } from './client';
 
 let token: Promise<string> | null = null;
@@ -160,7 +161,7 @@ export function patchList(client: QueryClient, session: HostedSession | null, re
     return {
       ...old,
       sessions: known
-        ? old.sessions.map((s) => (s.id === session.id ? { ...s, ...session } : s))
+        ? old.sessions.map((s) => (s.id === session.id ? { ...s, ...laterView(s, session) } : s))
         : [...old.sessions, session],
     };
   });

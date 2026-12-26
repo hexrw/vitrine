@@ -207,7 +207,7 @@ test('a hosted session: Overview, Chat and Terminal in one switch, by keys', asy
       const inPane = await place();
       await page.goto(`/s/${sid}`);
       await expect(overview).toHaveAttribute('aria-checked', 'true');
-      expect(await place()).toEqual(inPane);
+      await expect.poll(place).toEqual(inPane);
     }
   } finally {
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
