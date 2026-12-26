@@ -16,7 +16,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use tauri::webview::{DownloadEvent, NewWindowFeatures, NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry};
+use tauri::{
+    AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
+};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_window_state::StateFlags;
@@ -337,13 +339,20 @@ fn downloads(webview: tauri::Webview, event: DownloadEvent<'_>) -> bool {
     let DownloadEvent::Requested { url, destination } = event else {
         return true;
     };
-    let Ok(folder) = webview.path().download_dir() else {
+    let (named, home) = (webview.path().download_dir(), webview.path().home_dir());
+    let Some(folder) = rules::downloads_folder(named.ok(), home.ok()) else {
         return false;
     };
     *destination = rules::download_path(&folder, destination, |path| path.exists());
     let desk = webview.state::<Desk>();
     desk.say(format_args!("download {url} to {}", destination.display()));
-    !desk.test
+    if desk.test {
+        return false;
+    }
+    if cfg!(target_os = "linux") {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    true
 }
 
 fn open_window(app: &AppHandle, shown: Shown) -> tauri::Result<()> {
@@ -454,8 +463,39 @@ fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN) {
         let _ = window.show();
         let _ = window.unminimize();
-        let _ = window.set_focus();
+        take_keyboard(&window);
     }
+}
+
+/// Gives a window that was just shown the keyboard, before the others.
+#[cfg(not(target_os = "linux"))]
+fn take_keyboard(window: &WebviewWindow) {
+    let _ = window.set_focus();
+}
+
+/// The same on Linux, past the window library: that asks for the focus only when the window is on
+/// the screen already, which one just shown is not yet, and with the time of the last key this app
+/// got. A window manager that guards the keyboard takes such an old request for a program pushing
+/// itself forward. The person has just asked for this window, so it is asked for as of now.
+#[cfg(target_os = "linux")]
+fn take_keyboard(window: &WebviewWindow) {
+    use gtk::prelude::{Cast, GtkWindowExt, WidgetExt};
+    let shown = window.clone();
+    let ask = move || {
+        let Ok(window) = shown.gtk_window() else {
+            return;
+        };
+        let on_x11 = window
+            .window()
+            .and_then(|window| window.downcast::<gdkx11::X11Window>().ok());
+        // 0 is GTK's own choice, all there is under Wayland.
+        window.present_with_time(on_x11.map_or(0, |it| gdkx11::x11_get_server_time(&it)));
+    };
+    // Shown, moved and only then this: the shortcut and a second launch call from threads of their
+    // own, so it goes behind their orders to the main thread, and there behind the window library's.
+    let _ = window.run_on_main_thread(move || {
+        gtk::glib::idle_add_local_once(ask);
+    });
 }
 
 /// Whether the main window is on the screen now.
@@ -553,10 +593,18 @@ fn reload(app: &AppHandle) {
 
 /// A click in the menu of the item (menubar.rs) or in the Mac's menu bar (menu).
 fn on_menu(app: &AppHandle, id: &str) {
-    if let Some(act) = Act::of(id) {
-        return menubar::act(app, act);
+    match Act::of(id) {
+        Some(act) => menubar::act(app, act),
+        #[cfg(target_os = "macos")]
+        None => on_mac_menu(app, id),
+        #[cfg(not(target_os = "macos"))]
+        None => {}
     }
-    #[cfg(target_os = "macos")]
+}
+
+/// A click on one of the rows this app adds to the Mac's menu bar.
+#[cfg(target_os = "macos")]
+fn on_mac_menu(app: &AppHandle, id: &str) {
     match id {
         "reload" => {
             // It may wait two seconds for the server, which the menu must not.

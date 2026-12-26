@@ -90,12 +90,12 @@ describe('the desktop app’s start script', () => {
     expect(await click(SITE, {}, { type: 'auxclick', button: 1 })).toEqual([SITE]);
   });
 
-  test('on Linux the web view asks for a new window itself, so only a plain link is opened here', async () => {
+  test('on Linux the web view asks itself for the window a target names, and for no other', async () => {
     const { click } = page(false);
     expect(await click(SITE)).toEqual([SITE]);
     expect(await click(SITE, { target: '_blank' })).toEqual([]);
-    expect(await click(SITE, {}, { ctrlKey: true })).toEqual([]);
-    expect(await click(SITE, {}, { type: 'auxclick', button: 1 })).toEqual([]);
+    expect(await click(SITE, {}, { ctrlKey: true })).toEqual([SITE]);
+    expect(await click(SITE, {}, { type: 'auxclick', button: 1 })).toEqual([SITE]);
   });
 
   test('the page’s own links, downloads, other schemes and clicks it handled are left alone', async () => {

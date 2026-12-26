@@ -11,11 +11,20 @@ use tauri::{AppHandle, LogicalPosition, Manager, WebviewUrl, WebviewWindowBuilde
 use crate::front::Program;
 use crate::rules::{self, Area, By, Screen, Turn, Why, PANEL_SIZE};
 use crate::waiting::Seen;
-use crate::{downloads, opens, show, start_script, Desk, PANEL};
+use crate::{downloads, opens, show, start_script, take_keyboard, Desk, PANEL};
+
+/// How the panel is.
+#[derive(Clone, Copy)]
+struct Now {
+    /// Whether it is on the screen, and since when that is so.
+    shown: bool,
+    since: Instant,
+    /// Why it hid; None while it shows, and before it ever did.
+    hidden_by: Option<Why>,
+}
 
 pub struct State {
-    /// Whether the panel is on the screen, and since when it is as it is.
-    shown: Mutex<(bool, Instant)>,
+    now: Mutex<Now>,
     /// The program that had the keyboard as the panel showed.
     #[cfg(target_os = "macos")]
     came_from: Mutex<Option<Program>>,
@@ -24,22 +33,31 @@ pub struct State {
 impl State {
     pub fn new() -> Self {
         State {
-            shown: Mutex::new((false, Instant::now())),
+            now: Mutex::new(Now {
+                shown: false,
+                since: Instant::now(),
+                hidden_by: None,
+            }),
             #[cfg(target_os = "macos")]
             came_from: Mutex::new(None),
         }
     }
 
-    fn get(&self) -> (bool, Instant) {
-        *self.shown.lock().unwrap()
+    fn get(&self) -> Now {
+        *self.now.lock().unwrap()
     }
 
-    /// Says whether this changed anything.
-    fn set(&self, shown: bool) -> bool {
-        let mut now = self.shown.lock().unwrap();
-        let changed = now.0 != shown;
+    /// Shown, or hidden for this reason. Says whether this changed anything.
+    fn set(&self, hidden_by: Option<Why>) -> bool {
+        let shown = hidden_by.is_none();
+        let mut now = self.now.lock().unwrap();
+        let changed = now.shown != shown;
         if changed {
-            *now = (shown, Instant::now());
+            *now = Now {
+                shown,
+                since: Instant::now(),
+                hidden_by,
+            };
         }
         changed
     }
@@ -69,7 +87,9 @@ pub fn make(app: &AppHandle) -> tauri::Result<()> {
         .title("Needs you")
         .inner_size(PANEL_SIZE.0, PANEL_SIZE.1)
         .visible(false)
-        .focused(false)
+        // Hidden, it takes no keyboard on Linux either way; made without, it would not get it the
+        // first time it shows.
+        .focused(cfg!(target_os = "linux"))
         .decorations(false)
         .resizable(false)
         .always_on_top(true)
@@ -100,7 +120,14 @@ pub fn make(app: &AppHandle) -> tauri::Result<()> {
 /// Someone asks for the panel.
 pub fn ask(app: &AppHandle, by: By) {
     let desk = app.state::<Desk>();
-    let (shown, since) = desk.panel.get();
+    let Now {
+        shown,
+        since,
+        hidden_by,
+    } = desk.panel.get();
+    if cfg!(target_os = "linux") && rules::hidden_by_these_keys(by, hidden_by, since.elapsed()) {
+        return desk.say(format_args!("the shortcut's keys hid the panel"));
+    }
     let up = *desk.seen.lock().unwrap() != Seen::Down && app.get_webview_window(PANEL).is_some();
     match rules::turn(by, shown, since.elapsed(), up) {
         Turn::Show { reload } => reveal(app, by, reload),
@@ -115,7 +142,7 @@ fn reveal(app: &AppHandle, by: By, reload: bool) {
     let Some(window) = app.get_webview_window(PANEL) else {
         return;
     };
-    if desk.panel.set(true) {
+    if desk.panel.set(None) {
         // Before the panel takes the keyboard.
         #[cfg(target_os = "macos")]
         {
@@ -133,7 +160,7 @@ fn reveal(app: &AppHandle, by: By, reload: bool) {
     #[cfg(target_os = "macos")]
     let _ = app.show();
     let _ = window.show();
-    let _ = window.set_focus();
+    take_keyboard(&window);
     let url = window.url().map(String::from).unwrap_or_default();
     desk.say(format_args!(
         "panel shown by {by:?}, reload {reload}, at {url}"
@@ -143,7 +170,7 @@ fn reveal(app: &AppHandle, by: By, reload: bool) {
 /// Hides the panel, and gives the keyboard back to the program the person came from.
 pub fn conceal(app: &AppHandle, why: Why) {
     let desk = app.state::<Desk>();
-    if !desk.panel.set(false) {
+    if !desk.panel.set(Some(why)) {
         return;
     }
     if let Some(window) = app.get_webview_window(PANEL) {

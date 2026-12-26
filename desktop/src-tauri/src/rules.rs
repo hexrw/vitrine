@@ -118,6 +118,12 @@ pub fn new_window(url: &Url, address: &Url) -> NewWindow {
     }
 }
 
+/// The folder downloads go to: the one the system names, else `Downloads` in the home folder. A Linux
+/// desktop without the xdg-user-dirs program names none.
+pub fn downloads_folder(named: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    named.or_else(|| home.map(|home| home.join("Downloads")))
+}
+
 /// Where a download is saved: in `folder`, under the name the page suggests and no path of its own,
 /// numbered when the name is taken.
 pub fn download_path(folder: &Path, suggested: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
@@ -295,6 +301,18 @@ pub enum Why {
     Focus,
     /// It was closed as a window is, with Cmd+W.
     Closed,
+}
+
+/// How soon after the panel hid the shortcut is heard, when its keys are what hid it.
+const SAME_KEYS: Duration = Duration::from_millis(300);
+
+/// Whether the shortcut that asks for the panel is the one that has just hidden it. X11 takes the
+/// keyboard from the window in front to hand a global shortcut's keys to the program that has it. So
+/// over the panel it first counts as a loss of the focus, which hides the panel, and is heard right
+/// after that: to show it again then would make the shortcut one that never hides it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn hidden_by_these_keys(by: By, hidden: Option<Why>, hidden_for: Duration) -> bool {
+    by == By::Shortcut && hidden == Some(Why::Focus) && hidden_for < SAME_KEYS
 }
 
 /// Who gets the keyboard on a Mac as the panel hides. On Linux the window manager sees to it.
@@ -567,6 +585,15 @@ mod tests {
     }
 
     #[test]
+    fn downloads_go_to_the_named_folder_or_to_the_usual_one() {
+        let path = |text: &str| Some(PathBuf::from(text));
+        let (named, home) = (path("/home/me/Stahování"), path("/home/me"));
+        assert_eq!(downloads_folder(named.clone(), home.clone()), named);
+        assert_eq!(downloads_folder(None, home), path("/home/me/Downloads"));
+        assert_eq!(downloads_folder(None, None), None);
+    }
+
+    #[test]
     fn a_download_stays_in_its_folder_and_replaces_nothing() {
         let folder = Path::new("/Users/me/Downloads");
         let saved = |suggested: &str, there: &[&str]| {
@@ -744,6 +771,21 @@ mod tests {
         assert_eq!(turn(By::Shortcut, true, soon, true), Turn::Hide);
         assert_eq!(turn(By::Shortcut, true, soon, false), Turn::Hide);
         assert_eq!(turn(By::Shortcut, false, late, false), Turn::Nothing);
+    }
+
+    #[test]
+    fn the_shortcut_whose_keys_hid_the_panel_does_not_show_it_again() {
+        let (at_once, later) = (Duration::from_millis(5), Duration::from_millis(300));
+        let focus = Some(Why::Focus);
+        assert!(hidden_by_these_keys(By::Shortcut, focus, at_once));
+        // Another press, or a click elsewhere a moment ago.
+        assert!(!hidden_by_these_keys(By::Shortcut, focus, later));
+        for hidden in [None, Some(Why::Shortcut), Some(Why::Escape)] {
+            assert!(!hidden_by_these_keys(By::Shortcut, hidden, at_once));
+        }
+        for by in [By::Menu, By::Link] {
+            assert!(!hidden_by_these_keys(by, focus, at_once));
+        }
     }
 
     #[test]

@@ -21,8 +21,9 @@
       return;
     }
     if (origin === location.origin || !['http:', 'https:', 'mailto:'].includes(protocol)) return;
-    // On Linux the web view asks for these new windows itself.
-    const asksItself = (link.target && link.target !== '_self') || event.button === 1 || event.ctrlKey;
+    // On Linux the web view itself asks for the new window a link's target names. For a middle click
+    // or one with Ctrl it asks to load in place, as for a plain one.
+    const asksItself = link.target && link.target !== '_self';
     if (!ON_MAC && asksItself) return;
     setTimeout(() => {
       if (!event.defaultPrevented) window.open(href, '_blank', 'noopener');
