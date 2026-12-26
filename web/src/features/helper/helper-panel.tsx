@@ -4,9 +4,10 @@
 // Undo; sessions it proposes are cards whose buttons open New session, or wake or stop one. The
 // conversation belongs to the server, so every tab shows the same one and a reload keeps it.
 import type { HelperCard, HelperMessage, HelperState } from '@shared/types';
-import { Link, useRouter } from '@tanstack/react-router';
+import { Link, useLocation, useRouter } from '@tanstack/react-router';
 import { ArrowUp, BookOpen, History, Square, X } from 'lucide-react';
 import {
+  type CSSProperties,
   type KeyboardEvent,
   lazy,
   type ReactNode,
@@ -41,6 +42,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { VoiceButton } from '@/features/voice/voice-button';
 import { useNow } from '@/hooks/use-now';
+import { usePhoneLayout } from '@/hooks/use-phone';
 import { loadNewSessionDialog } from '@/lazy';
 import { enterMeans, escapes } from '@/lib/composing';
 import { COLUMN, HELPER } from '@/lib/glossary';
@@ -65,6 +67,7 @@ import { ChangeList } from './change-list';
 import { RowLink } from './helper-rows';
 import { helperOnMac, helperOpener } from './helper-store';
 import { SectionCard } from './section-card';
+import { useAboveMessageBox } from './use-message-box';
 
 const NewSessionDialog = lazy(() =>
   loadNewSessionDialog().then((m) => ({ default: m.NewSessionDialog })),
@@ -133,6 +136,10 @@ export function HelperPanel({
 }): ReactNode {
   const router = useRouter();
   const now = useNow();
+  // Beside a chat it stands over the message box, which stays free to write in and send from.
+  const chatPage = useLocation({ select: (l) => /^\/(sessions\/.|master$)/.test(l.pathname) });
+  const phone = usePhoneLayout();
+  const bottom = useAboveMessageBox(open && chatPage && !phone);
   const go = useCallback((path: string) => void router.history.push(path), [router]);
   // Only the tab that asked follows "take me to...": the others keep their page.
   const mine = useRef(new Set<string>());
@@ -281,9 +288,10 @@ export function HelperPanel({
       // A page it opens leaves the focus here (src/routes/root.tsx).
       data-keeps-focus=""
       onKeyDown={onPanelKey}
+      style={{ '--helper-bottom': `${bottom}px` } as CSSProperties}
       className={cn(
         'glass fixed z-40 flex flex-col overflow-hidden',
-        'right-4 bottom-4 h-[min(38rem,calc(100dvh-6rem))] w-[26rem] rounded-2xl',
+        'right-4 bottom-(--helper-bottom) h-[min(38rem,calc(100dvh-5rem-var(--helper-bottom)))] w-[26rem] rounded-2xl',
         'max-sm:inset-x-0 max-sm:right-0 max-sm:bottom-0 max-sm:h-[82dvh] max-sm:w-full max-sm:rounded-b-none',
       )}
     >

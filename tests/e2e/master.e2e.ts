@@ -92,7 +92,16 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   await page.getByRole('link', { name: 'Master', exact: true }).click();
   await expect(page).toHaveURL(/\/master$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Master' })).toBeVisible();
-  await expect(page.getByText(/writes to sessions marked as its own, never as you/)).toBeVisible();
+  // How it writes to sessions is said in the page's menu, whatever the chat holds.
+  await page.getByRole('main').getByRole('button', { name: 'More', exact: true }).click();
+  await expect(
+    page.getByRole('menu').getByText(/writes to sessions marked as its own, never as you/),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  // The box stands at the window's foot from the start, not under the last message.
+  const foot = await box(page).boundingBox();
+  const tall = page.viewportSize()?.height ?? 0;
+  expect(foot ? tall - foot.y - foot.height : tall).toBeLessThan(120);
   await page.goto('/everything');
   // The shortcuts' module loads after the first paint: wait until ? answers.
   const overlay = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
@@ -327,14 +336,19 @@ test('Check in now posts a check-in into the chat, marked as one, with check-ins
 }) => {
   test.setTimeout(60_000);
   await page.goto('/master');
-  const line = page.getByRole('status', { name: 'Check-ins' });
-  await expect(line).toContainText('Check-ins are off');
-  await page.getByRole('button', { name: 'Check in now' }).click();
+  // In the page's menu: when the next is, or that they are off, and Check in now.
+  const menu = page.getByRole('menu');
+  const more = page.getByRole('main').getByRole('button', { name: 'More', exact: true });
+  await more.click();
+  await expect(menu).toContainText('Check-ins are off');
+  await menu.getByRole('menuitem', { name: 'Check in now' }).click();
   // One entry marked as the check-in the owner asked for, with the fake model's text.
   const entry = chat(page).locator('[data-master-checkin="owner"]').last();
   await expect(entry).toContainText('Check-in you asked for');
   await expect(entry).toContainText(CHECK_IN_TEXT);
-  await expect(line).toContainText('was sent');
+  await more.click();
+  await expect(menu).toContainText('was sent');
+  await page.keyboard.press('Escape');
 });
 
 test('Act right away: chosen in the header’s menu, a start done at once with its line and Stop and archive it', async ({

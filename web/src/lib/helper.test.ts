@@ -10,6 +10,8 @@ import {
   cardWhere,
   clockOf,
   endNote,
+  HELPER_CORNER,
+  helperBottom,
   helperItems,
   money,
   parseEvent,
@@ -329,5 +331,15 @@ describe('the daily cost line’s tooltip', () => {
     const hint = HELPER_TEXT.todayHint('$1.00');
     expect(hint).toContain('$1.00 a day');
     expect(hint).toContain(`Settings, ${group}, ${label}`);
+  });
+});
+
+describe('where the panel stands', () => {
+  test('over a message box at the window’s foot, else at the corner; never past the middle', () => {
+    expect(helperBottom(900, null)).toBe(HELPER_CORNER);
+    expect(helperBottom(900, { top: 811, bottom: 851 })).toBe(97);
+    // A box in the middle of a page covers nothing at the corner.
+    expect(helperBottom(900, { top: 289, bottom: 329 })).toBe(HELPER_CORNER);
+    expect(helperBottom(900, { top: 200, bottom: 851 })).toBe(450);
   });
 });

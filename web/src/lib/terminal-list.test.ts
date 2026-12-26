@@ -771,6 +771,16 @@ describe('titles and times', () => {
     // Brought over and never run here: nothing to say of how it stopped.
     expect(bar({ startedAt: null })).toBe('Sleeping');
     expect(bar({ state: 'running', status: 'idle' })).toBe('Idle');
+    // Working: for how long, by when Claude's status began; not before a minute, nor unknown.
+    const working = (statusAt?: number | null) =>
+      bar({ state: 'running', status: 'busy', statusAt });
+    expect(working(now - 2 * 60_000 - 5000)).toBe('Working, 2 min');
+    expect(working(now - 65 * 60_000)).toBe('Working, 1 h 5 min');
+    expect(working(now - 59_000)).toBe('Working');
+    expect(working(now + 5000)).toBe('Working');
+    expect(working(null)).toBe('Working');
+    expect(working()).toBe('Working');
+    expect(bar({ state: 'running', status: 'idle', statusAt: now - 3_600_000 })).toBe('Idle');
     expect(bar({ wakeAhead: 2, sleptWhy: 'idle', sleptAt: now })).toBe('Waking, 2 ahead');
   });
 

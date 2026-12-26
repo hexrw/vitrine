@@ -29,24 +29,15 @@ export function useOpenPane(hosted: HostedSession | null) {
   return { stored, open };
 }
 
-export function SessionViews({
-  hosted,
-  wordsClass,
-}: {
-  hosted: HostedSession | null;
-  /** When its words give way to its icons (lib/header.ts). */
-  wordsClass?: string;
-}) {
+export function SessionViews({ hosted }: { hosted: HostedSession | null }) {
   const { stored, open } = useOpenPane(hosted);
   if (!hosted) return null;
-  // No pane container around it here, so its words always show.
   return (
     <PaneSwitch
       view="overview"
       onView={open}
       keyView={stored}
       terminal={kindOffer(hosted).terminal}
-      wordsClass={wordsClass}
     />
   );
 }

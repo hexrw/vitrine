@@ -1007,8 +1007,13 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     await expect(row).toHaveAttribute('aria-expanded', 'false');
     expect(Math.abs((await top()) - focusedTop)).toBeLessThanOrEqual(1);
 
-    // Copy reply from the bar, in the chat, with no reply yet: said where it can be seen.
-    await page.locator('[data-copy-reply]').click();
+    // The last reply from the bar's menu, in the chat, with no reply yet: said where it can be seen.
+    await page
+      .locator('[data-terminal-bar]')
+      .getByRole('button', { name: /: more$/ })
+      .click();
+    await page.getByRole('menuitem', { name: 'Copy', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Last reply(?! as)/ }).click();
     await expect(
       page.locator('[data-sonner-toast]').filter({ hasText: 'No reply to copy yet' }),
     ).toBeVisible();
@@ -3134,5 +3139,54 @@ test('a prompt another session sent by command says which one above it, and the 
     if (ids.length > 0) await page.request.post('/api/inbox/dismiss', { data: { ids } });
     await from.remove();
     await to.remove();
+  }
+});
+
+test('arriving on a chat at a desk, the keys are in its message box: loaded, reloaded, just started', async ({
+  page,
+}) => {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const listed = async () =>
+    (
+      (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse
+    ).sessions.map((s) => s.id);
+  const before = await listed();
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const cwd = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd, title: 'Arrive here', cols: 80, rows: 24 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+  const box = page.locator('[data-chat-view] [data-chat-input]');
+  try {
+    await page.goto('/sessions');
+    await page.evaluate(() => localStorage.setItem('vitrine.sessions.pane', 'chat'));
+    await page.goto(`/sessions/${session.id}`);
+    await expect(box).toBeFocused();
+    await page.reload();
+    await expect(box).toBeFocused();
+    // Started from the dialog: the new session's box, not the page's hidden heading.
+    await page.locator('[data-new-session]').first().click();
+    const dialog = page.getByRole('dialog', { name: 'New session' });
+    await dialog.getByRole('button', { name: 'Start session' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).not.toHaveURL(new RegExp(`/sessions/${session.id}`));
+    await expect(box).toBeFocused();
+    // A row of the list opened by a click keeps the focus, so j and k go on from it.
+    await page.locator(`[data-session-link][href$="/${session.id}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}`));
+    await expect(box).not.toBeFocused();
+  } finally {
+    for (const id of await listed()) {
+      if (!before.includes(id))
+        await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
+    }
   }
 });

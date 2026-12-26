@@ -19,14 +19,10 @@ export type HeaderPart =
   | 'title'
   /** A session's state mark beside its title. */
   | 'stateMark'
-  /** A session's views (Overview, Chat, Terminal). */
+  /** A session's views (Overview, Chat, Terminal); their words fold by the bar's own width. */
   | 'views'
-  /** The views' words; their icons stay. */
-  | 'viewWords'
   /** The session page's Pin: its words fold (an icon with its name), never the button. */
   | 'pin'
-  /** The session page's Copy resume command, also in its menu. */
-  | 'copyResume'
   /** The page's "more" menu. */
   | 'more';
 
@@ -38,9 +34,7 @@ export const HEADER_PARTS: readonly HeaderPart[] = [
   'title',
   'stateMark',
   'views',
-  'viewWords',
   'pin',
-  'copyResume',
   'more',
 ];
 
@@ -48,12 +42,10 @@ export const HEADER_PARTS: readonly HeaderPart[] = [
 export const FOLDS_BELOW: Readonly<Partial<Record<HeaderPart, Breakpoint>>> = {
   switcherWords: 'sm',
   parents: 'sm',
-  copyResume: 'sm',
-  viewWords: 'lg',
 };
 
 /** Words fold to their icon (still named for a screen reader); a control folds away. */
-const WORDS: ReadonlySet<HeaderPart> = new Set(['switcherWords', 'viewWords']);
+const WORDS: ReadonlySet<HeaderPart> = new Set(['switcherWords']);
 
 /** Whether the part shows at a window `width` (px). */
 export function headerShows(part: HeaderPart, width: number): boolean {

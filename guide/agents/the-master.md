@@ -38,7 +38,7 @@ Pick a session with @, write, and press **Send as mine**: your own words are typ
 ## On events and check-ins
 
 - **Master acts** set to **Also on events**: it posts a line by itself when a session waits on you, crashes or was cut off by a restart, costs far more than usual, or has answers waiting while its cache is about to go, each with a card to press. It never writes to a session by itself.
-- **Check-ins** (off by default): a short summary at **Check-in times** (09:00): what needs you, what finished, what is stuck. **Check in now** asks for one.
+- **Check-ins** (off by default): a short summary at **Check-in times** (09:00): what needs you, what finished, what is stuck. **Check in now** in the page's menu (its **More** button) asks for one; above it stands when the next is due.
 
 ## Stop it
 

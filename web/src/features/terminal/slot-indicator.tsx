@@ -1,4 +1,5 @@
-// The heavy slot in the Sessions page's bar: free, held (by whom) or kept, and how many wait.
+// The heavy slot in the Sessions page's bar: free, held (by whom) or kept, and how many wait; over
+// an open session only its icon and count ("1/2"), the words in its name and tooltip.
 // Opens a panel with the holder, the queue, the last day and the owner's controls; the panel is
 // a chunk of its own, loaded when it first opens. A mark on a row says that session holds the
 // slot or waits for it. Hidden while coordinating is off and nothing holds the slot.
@@ -11,7 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { loadSlotPanel } from '@/lazy';
 import { SLOT } from '@/lib/glossary-terminal';
-import { type SlotRole, type SlotTone, slotLook } from '@/lib/slot';
+import { type SlotRole, type SlotTone, slotCount, slotLook } from '@/lib/slot';
 import { cn } from '@/lib/utils';
 
 const SlotPanel = lazy(() => loadSlotPanel().then((m) => ({ default: m.SlotPanel })));
@@ -26,11 +27,12 @@ const ICON: Record<SlotTone, string> = {
 export function SlotIndicator({
   view,
   now,
-  className,
+  compact = false,
 }: {
   view: SlotResponse | undefined;
   now: number;
-  className?: string;
+  /** In an open session's bar: the icon and the count, quiet, as it is about the machine. */
+  compact?: boolean;
 }) {
   const look = slotLook(view, now);
   if (look.tone === 'off' || !view) return null;
@@ -40,7 +42,7 @@ export function SlotIndicator({
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
             <Button
-              variant="outline"
+              variant={compact ? 'ghost' : 'outline'}
               size="sm"
               data-slot-indicator={look.tone}
               aria-label={look.long}
@@ -48,15 +50,20 @@ export function SlotIndicator({
               onPointerEnter={() => void loadSlotPanel()}
               className={cn(
                 'max-w-[18rem] gap-1.5 pointer-coarse:h-11 pointer-coarse:min-w-11',
-                className,
+                compact && 'shrink-0 text-muted-foreground tabular-nums',
               )}
             >
-              <Weight aria-hidden="true" className={ICON[look.tone]} />
-              <span className="truncate max-md:hidden">{look.short}</span>
+              <Weight aria-hidden="true" className={compact ? undefined : ICON[look.tone]} />
+              <span className="truncate max-md:hidden">
+                {compact ? slotCount(view) : look.short}
+              </span>
               {look.waiting > 0 && (
                 <span
                   aria-hidden="true"
-                  className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-waiting-wash px-1 font-semibold text-[0.6875rem] text-waiting-ink tabular-nums"
+                  className={cn(
+                    'inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1 font-semibold text-[0.6875rem] tabular-nums',
+                    compact ? 'bg-fill text-foreground' : 'bg-waiting-wash text-waiting-ink',
+                  )}
                 >
                   {look.waiting}
                 </span>

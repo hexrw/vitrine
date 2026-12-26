@@ -48,6 +48,10 @@ export const holdersOf = (view: SlotResponse | undefined): SlotHolder[] =>
 /** How many may hold a slot at once (an older server: one). */
 export const countOf = (view: SlotResponse | undefined): number => view?.count?.value ?? 1;
 
+/** How many hold a slot, of how many: "1/2", all an open session's bar says of it. */
+export const slotCount = (view: SlotResponse): string =>
+  SLOT.heldShort(holdersOf(view).length, countOf(view));
+
 /** Whether the page speaks of several slots: the count is above one, or more hold (it was lowered). */
 export const several = (view: SlotResponse | undefined): boolean =>
   countOf(view) > 1 || holdersOf(view).length > 1;

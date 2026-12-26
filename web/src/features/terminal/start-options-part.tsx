@@ -164,7 +164,11 @@ export function StartOptionsPart({
       <CollapsibleContent className="grid min-w-0 gap-3 sm:ps-6">
         {children}
         {!fieldsOnly && (
-          <>
+          // Two beside each other from 640 px: one under the other they filled the window.
+          <div
+            className="grid min-w-0 items-start gap-x-5 gap-y-3 sm:grid-cols-2"
+            data-testid="start-options-fields"
+          >
             {runsIn && (
               <div className="grid min-w-0 gap-1.5" data-testid="start-runs-in">
                 <Label htmlFor={`${base}-backing`}>{TERMINAL.startRunsIn}</Label>
@@ -235,7 +239,7 @@ export function StartOptionsPart({
               if (option.kind === 'folders') {
                 const folders = part.value.addDirs ?? [];
                 return (
-                  <div key={option.key} className="grid min-w-0 gap-1.5">
+                  <div key={option.key} className="grid min-w-0 gap-1.5 sm:col-span-2">
                     <Label htmlFor={id}>{option.label}</Label>
                     <WordsEditor
                       id={id}
@@ -305,8 +309,10 @@ export function StartOptionsPart({
                 </div>
               );
             })}
-            <p className="text-muted-foreground text-xs">{TERMINAL.startOptionsKept}</p>
-          </>
+            <p className="text-muted-foreground text-xs sm:col-span-2">
+              {TERMINAL.startOptionsKept}
+            </p>
+          </div>
         )}
       </CollapsibleContent>
     </Collapsible>
