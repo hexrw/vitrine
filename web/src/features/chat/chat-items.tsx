@@ -309,15 +309,17 @@ function ContextLine({ text }: { text: string }) {
   const view = hookNotesView(text, show);
   if (view.person === null && view.session.length === 0) return null;
   return (
-    <div data-chat-context="" className="grid justify-items-end gap-1 pl-[12%] text-xs">
-      {view.person !== null && <PersonNotes text={view.person} />}
-      {view.session.length > 0 && (
-        <SessionNotes
-          notes={view.session.map((n) => n.text)}
-          vitrineOnly={view.vitrineOnly}
-          startOpen={view.open}
-        />
-      )}
+    <div data-chat-context="" className="chat-measure">
+      <div className="grid justify-items-end gap-1 pl-[12%] text-xs">
+        {view.person !== null && <PersonNotes text={view.person} />}
+        {view.session.length > 0 && (
+          <SessionNotes
+            notes={view.session.map((n) => n.text)}
+            vitrineOnly={view.vitrineOnly}
+            startOpen={view.open}
+          />
+        )}
+      </div>
     </div>
   );
 }
@@ -586,7 +588,7 @@ function AgentSteps({
       ) : items.length === 0 ? (
         <p className="text-muted-foreground text-xs">{CHAT.call.noSteps}</p>
       ) : (
-        <ol className="grid min-w-0 gap-0.5 border-fill border-l-2 pl-2">
+        <ol className="grid min-w-0 gap-0.5 border-fill border-l-2 pl-2 [--chat-in:2.125rem]">
           {items.map((item) =>
             item.kind === 'call' ? (
               <li key={item.id}>
@@ -750,7 +752,7 @@ function CallDetails({
 /** Finished calls in a row as one line (lib/call-fold.ts); open, they stand under it. */
 export function CallsFold({ fold, onToggle }: { fold: CallFold; onToggle: () => void }) {
   return (
-    <div className="min-w-0" data-chat-fold={fold.calls.length}>
+    <div className="chat-measure min-w-0" data-chat-fold={fold.calls.length}>
       <StepLine
         verb={CHAT.fold.steps(fold.calls.length)}
         what={foldWords(fold.calls)}
@@ -787,45 +789,51 @@ export function CallRow({
   const full = [line.verb, line.what].filter(Boolean).join(' ');
   return (
     <div className="min-w-0" data-chat-call={item.id} data-tool={item.tool}>
-      <StepLine
-        verb={line.verb}
-        what={line.what || null}
-        code={line.code}
-        failed={item.state === 'failed'}
-        mark={<StateMark state={item.state} />}
-        nested={nested}
-        open={open}
-        onToggle={toggle}
-        label={CHAT.call.open(full)}
-        trailing={
-          <>
-            {item.tool === 'edit' && item.added !== null && (
-              <span
-                className="shrink-0 text-xs tabular-nums"
-                title={CHAT.call.changes(item.added, item.removed ?? 0)}
-              >
-                <span className="text-[#1c6b33] dark:text-[#7ee2a0]">
-                  {CHAT.call.added(item.added)}
-                </span>{' '}
-                <span className="text-destructive">{CHAT.call.removed(item.removed ?? 0)}</span>
-              </span>
-            )}
-            {item.background && (
-              <span className="shrink-0 text-muted-foreground text-xs">{CHAT.call.background}</span>
-            )}
-            {time && (
-              <span
-                className={cn(
-                  'shrink-0 text-xs tabular-nums',
-                  item.state === 'running' ? 'font-medium text-mark-busy' : 'text-muted-foreground',
-                )}
-              >
-                {time}
-              </span>
-            )}
-          </>
-        }
-      />
+      <div className="chat-measure">
+        <StepLine
+          verb={line.verb}
+          what={line.what || null}
+          code={line.code}
+          failed={item.state === 'failed'}
+          mark={<StateMark state={item.state} />}
+          nested={nested}
+          open={open}
+          onToggle={toggle}
+          label={CHAT.call.open(full)}
+          trailing={
+            <>
+              {item.tool === 'edit' && item.added !== null && (
+                <span
+                  className="shrink-0 text-xs tabular-nums"
+                  title={CHAT.call.changes(item.added, item.removed ?? 0)}
+                >
+                  <span className="text-[#1c6b33] dark:text-[#7ee2a0]">
+                    {CHAT.call.added(item.added)}
+                  </span>{' '}
+                  <span className="text-destructive">{CHAT.call.removed(item.removed ?? 0)}</span>
+                </span>
+              )}
+              {item.background && (
+                <span className="shrink-0 text-muted-foreground text-xs">
+                  {CHAT.call.background}
+                </span>
+              )}
+              {time && (
+                <span
+                  className={cn(
+                    'shrink-0 text-xs tabular-nums',
+                    item.state === 'running'
+                      ? 'font-medium text-mark-busy'
+                      : 'text-muted-foreground',
+                  )}
+                >
+                  {time}
+                </span>
+              )}
+            </>
+          }
+        />
+      </div>
       {open && <CallDetails item={item} sessionId={sessionId} cwd={cwd} />}
     </div>
   );

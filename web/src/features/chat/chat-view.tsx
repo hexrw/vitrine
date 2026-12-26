@@ -849,7 +849,7 @@ export default function ChatView({
                   'min-w-0 [contain-intrinsic-size:auto_4rem] [content-visibility:auto]',
                   spacing(row, shown[i - 1]),
                   // Under the line of its fold, from where that line's words start.
-                  row.kind !== 'fold' && row.inFold && 'pl-6',
+                  row.kind !== 'fold' && row.inFold && 'pl-6 [--chat-in:1.5rem]',
                 )}
               >
                 <article

@@ -366,7 +366,22 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     await box.fill('hello chat');
     await box.press('Enter');
     await expect(box).toHaveValue('');
-    await expect(chat.locator('[data-chat-sent]', { hasText: 'hello chat' })).toBeVisible();
+    const said = chat.locator('[data-chat-sent]', { hasText: 'hello chat' });
+    await expect(said).toBeVisible();
+    // Both voices in one size, and the bubble ends where Claude's prose does.
+    const measured = (el: Element) => ({
+      right: el.getBoundingClientRect().right,
+      size: getComputedStyle(el).fontSize,
+      line: getComputedStyle(el).lineHeight,
+    });
+    const bubble = await said.locator(':scope > div').first().evaluate(measured);
+    const prose = await chat
+      .locator('[data-chat-text] .prose-report > p')
+      .first()
+      .evaluate(measured);
+    expect(Math.abs(bubble.right - prose.right)).toBeLessThanOrEqual(24);
+    expect([bubble.size, bubble.line]).toEqual(['15px', '24px']);
+    expect([prose.size, prose.line]).toEqual(['15px', '24px']);
     await views.getByRole('radio', { name: 'Terminal' }).click();
     await shows(page, 'reply: hello chat');
     expect((await screen(page)).split('reply: hello chat').length - 1).toBe(1);

@@ -1446,6 +1446,15 @@
 .prose-report.chat-prose > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6, dl) {
   max-width: 74ch;
 }
+/*
+ * The person's bubbles and a call's line end where the prose does, in the prose's own size (a ch is
+ * of the font it stands in); --chat-in: how far in from the column's edge the line starts.
+ */
+.chat-measure {
+  max-width: calc(74ch - var(--chat-in, 0px));
+  font-size: 15px;
+  line-height: 1.6;
+}
 
 /*
  * A block of code (components/code-block.tsx): a line naming it with its Copy button, then the
