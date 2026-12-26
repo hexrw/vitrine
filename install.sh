@@ -9,6 +9,9 @@
 # copy of the database in data/backups/ (the last three are kept). A copy that fails stops the
 # update before the build and the restart.
 #
+# At the end it waits up to 15 seconds for the server to answer, and stops with exit 3 and the
+# commonest causes when it does not.
+#
 #   ./install.sh                 build when the sources changed since the last build (packages,
 #                                the UI and the vitrine binary), link the command and skills,
 #                                add the Claude instructions and hooks, run the always-on server
@@ -551,6 +554,29 @@ claude_warning() {
   [ -z "$out" ] || echo "${1:-}warning: $out"
 }
 
+# server_answers: whether a Vitrine answers at the server's own address (vitrine doctor --server asks
+# for about 15 seconds). The service managers only start the service: with its port taken by another
+# program they start it again every few seconds for ever and say nothing. Nothing there: a paragraph
+# on what it may be, and exit 3, after everything else was installed (src/cli/update.ts reads it).
+server_answers() {
+  { [ -n "$SERVICE" ] && [ "$MANAGER" != none ]; } || return 0
+  if [ -n "$DRY" ]; then
+    echo "would check that Vitrine answers at http://$SHOWN:${LISTEN##*:}"
+    return 0
+  fi
+  status=0
+  out=$(VITRINE_HOME=$DATA "$BINARY" doctor --server 2>/dev/null) || status=$?
+  if [ "$status" -eq 0 ]; then
+    [ -z "$out" ] || echo "$out"
+  elif [ "$status" -eq 2 ]; then
+    # --no-build with a binary from before this option
+    echo "note: $BINARY is older than this folder, so whether the server answers was not checked; vitrine doctor says" >&2
+  else
+    echo "install.sh: the server's service was started, but Vitrine does not answer. $out" >&2
+    exit 3
+  fi
+}
+
 # confirm: goes on when the person says yes, or with --yes. Without a terminal to ask on, stops
 # (exit 2) and says how to go ahead; a "no" stops (exit 1). Nothing outside this folder has been
 # written by then.
@@ -1048,6 +1074,7 @@ setup_steps
 [ -z "$DRY" ] || claude_warning
 
 [ "$CHANGES" -gt 0 ] || echo "nothing to change"
+server_answers
 [ "$(uname)" = Darwin ] ||
   echo "on Linux, vitrine record and vitrine shot need Node, and Chromium's system libraries, which an admin installs once: sudo npx playwright install-deps chromium (in $ROOT)"
 if [ -n "$FRESH" ] && [ -z "$DRY" ]; then

@@ -58,8 +58,18 @@ function machine(name: string, manager: 'answers' | 'silent') {
   "settings get instructions") cat '${form}' 2>/dev/null || echo full ;;
   "settings set instructions "*) echo "$4" > '${form}' ;;
   "settings get "*) exit 2 ;;
+  "doctor --server") cat '${join(base, 'server')}'; [ ! -f '${join(base, 'down')}' ] ;;
 esac`,
   );
+  const answers = (up: boolean) => {
+    writeFileSync(
+      join(base, 'server'),
+      up ? 'Vitrine answers at http://localhost:4747\n' : 'Nothing answered there.\n',
+    );
+    if (up) rmSync(join(base, 'down'), { force: true });
+    else writeFileSync(join(base, 'down'), '');
+  };
+  answers(true);
   symlinkSync(process.execPath, join(bin, 'bun'));
   program(join(bin, 'uname'), 'echo Linux');
   // Never reached here; no real one could be, whatever the script asks for.
@@ -91,6 +101,8 @@ esac`,
     // Without the block and the hooks: the hooks need the real command.
     install: (...args: string[]) => run(...args, '--no-instructions', '--no-hooks'),
     run,
+    /** Whether the server answers once its service was started, as `vitrine doctor --server` says it. */
+    answers,
     /** Claude Code's global instructions on this machine. */
     memory: join(home, '.claude/CLAUDE.md'),
     /** What the setting "Instructions for Claude" holds, as the stub keeps it; null: unset. */
@@ -125,7 +137,43 @@ describe('install.sh on Linux', () => {
     expect(m.reached()).toBe(false);
     expect(ran.out).toContain('Open the board: http://localhost:4747');
     expect(ran.out).not.toContain('Run the server yourself');
+    // Asked once the service was started, before the install says it is done.
+    const lines = ran.out.split('\n');
+    const answered = lines.indexOf('Vitrine answers at http://localhost:4747');
+    expect(answered).toBeGreaterThan(-1);
+    expect(answered).toBeLessThan(lines.findIndex((l) => l.startsWith('Vitrine is installed.')));
   }, 30_000);
+
+  test('a server that does not answer: the install and an update say so and exit 3', async () => {
+    const m = machine('no-answer', 'answers');
+    m.answers(false);
+    const ran = await m.install('--no-build', '--yes');
+    expect(ran.code).toBe(3);
+    expect(ran.err).toContain(
+      "install.sh: the server's service was started, but Vitrine does not answer. Nothing answered there.",
+    );
+    expect(ran.out).not.toContain('Vitrine is installed');
+    // All the rest is in place.
+    expect(existsSync(join(m.units, 'vitrine-sessions.service'))).toBe(true);
+    // Again with nothing to change: still said, never "all is well".
+    const again = await m.install('--no-build', '--yes');
+    expect(again.code).toBe(3);
+    m.answers(true);
+    const fixed = await m.install('--no-build', '--yes');
+    expect(fixed.code).toBe(0);
+    expect(fixed.out).toContain('Vitrine answers at http://localhost:4747');
+  }, 60_000);
+
+  test('a dry run only says that it would check; without a service nothing is checked', async () => {
+    const m = machine('check-dry', 'answers');
+    m.answers(false);
+    const dry = await m.install('--no-build', '--dry-run');
+    expect(dry.code).toBe(0);
+    expect(dry.out).toContain('would check that Vitrine answers at http://localhost:4747');
+    const bare = await m.install('--no-build', '--yes', '--no-service');
+    expect(bare.code).toBe(0);
+    expect(`${bare.out}${bare.err}`).not.toMatch(/Vitrine (answers|does not answer)/);
+  }, 60_000);
 
   test('systemctl with no user session: a whole install without services, saying why', async () => {
     const m = machine('silent', 'silent');

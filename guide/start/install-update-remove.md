@@ -15,8 +15,9 @@ You need Bun 1.3 or newer, git, and Claude Code 2.1.326 or newer. Run `claude` o
 1. In a terminal, clone the repository and go into its folder: `git clone https://github.com/hexrw/vitrine && cd vitrine`.
 2. Run `./install.sh`. The first build takes a while.
 3. Read the list it prints. It names everything it will write outside the folder ([the same list, explained](https://github.com/hexrw/vitrine#what-it-changes-on-your-machine)). It warns there when Claude Code is missing or too old. Answer y to go on; any other answer changes nothing outside the folder.
-4. Run `vitrine doctor` to check the install ([Check Vitrine with vitrine doctor](../troubleshooting/vitrine-doctor.md)).
-5. Run `vitrine open`. The page opens in your browser on **Sessions**.
+4. Wait for the line that says Vitrine answers at `http://localhost:4747`. When it does not answer, the install says so instead, with the commonest causes: another program has the port, or the server's log says why it stopped.
+5. Run `vitrine doctor` to check the install ([Check Vitrine with vitrine doctor](../troubleshooting/vitrine-doctor.md)).
+6. Run `vitrine open`. The page opens in your browser on **Sessions**.
 
 If the terminal does not know `vitrine`, add `~/.local/bin` to your PATH and open a new terminal. The install prints the line to add.
 
@@ -26,7 +27,7 @@ To see your last 30 days of sessions too, run `vitrine import-history`. On Linux
 
 1. To be able to put your data and files back, make a copy first: `vitrine backup ~/vitrine-backup.tar` ([Back up and restore](../search-and-data/backup-and-restore.md)). An update that changes the database also keeps a copy of the database by itself, in `data/backups/` (the last three).
 2. In your own terminal, run `vitrine update`. It shows what would come and asks; answer y. Inside a Claude Code session it is refused. `vitrine update --check` only says whether an update waits.
-3. If the install then lists changes and asks, read them and answer y. It asks nothing when nothing outside the folder changes. The last line is the version you have now.
+3. If the install then lists changes and asks, read them and answer y. It asks nothing when nothing outside the folder changes. The last line is the version you have now. When the new server does not answer, it says that instead, and how to find out why.
 
 By hand, in Vitrine's folder: `git pull && ./install.sh`. Run both together: the pull alone already changes what your sessions read. Do it this way when you installed with a flag such as `--no-hooks`, and give the flag again.
 

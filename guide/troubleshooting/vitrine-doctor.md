@@ -31,6 +31,7 @@ A line with `NOT` in it is something to fix.
 | It says | What to do |
 |---|---|
 | The server is not running | Start Vitrine again: run `./install.sh` in its folder, which restarts it |
+| The server's line says another program answers | Run `vitrine doctor --server`: it says how to see which program has the port, and how to give Vitrine another one |
 | A warning that the store is from a newer Vitrine | An older version runs on a newer one's data. It works, and what the newer version added is not shown. Update again (`vitrine update`) to see it |
 | Claude Code is too old | `claude update` |
 | A hook is missing | `vitrine hooks install` |

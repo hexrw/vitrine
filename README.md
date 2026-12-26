@@ -42,7 +42,7 @@ git clone https://github.com/hexrw/vitrine && cd vitrine
 ./install.sh
 ```
 
-The install builds first, inside this folder (the first build takes a while). Then it lists everything it will write outside the folder, with your real paths (the next section), and asks `Continue? [y/N]`. Nothing outside the folder is written before you answer yes. Without a terminal (a script, a provisioning tool) it stops with exit 2 unless you pass `--yes`. At the end it prints the board's address (`http://localhost:4747` by default), `vitrine doctor` to check the install, and three commands to try first:
+The install builds first, inside this folder (the first build takes a while). Then it lists everything it will write outside the folder, with your real paths (the next section), and asks `Continue? [y/N]`. Nothing outside the folder is written before you answer yes. Without a terminal (a script, a provisioning tool) it stops with exit 2 unless you pass `--yes`. At the end it waits up to 15 seconds for the server to answer: when it does not, the install says so, with the commonest causes (another program on the port, what the server's log says) and exit status 3. Then it prints the board's address (`http://localhost:4747` by default), `vitrine doctor` to check the install, and three commands to try first:
 
 ```bash
 vitrine open                # the board in your browser
@@ -152,7 +152,7 @@ Claude Code makes its own connections, for its sessions and for the runs in the 
 vitrine update                    # from any folder, in your own terminal
 ```
 
-It fetches, shows what would come and asks, then pulls and runs the install, and ends with the new version. `vitrine update --check` only says whether an update waits (exit status 0 none, 10 some), and `--yes` goes ahead without asking. It refuses when the folder has local changes or is on a branch that follows no remote one, and inside a Claude Code session. Nothing looks for updates by itself.
+It fetches, shows what would come and asks, then pulls and runs the install, and ends with the new version, or says that the new server does not answer (exit status 3). `vitrine update --check` only says whether an update waits (exit status 0 none, 10 some), and `--yes` goes ahead without asking. It refuses when the folder has local changes or is on a branch that follows no remote one, and inside a Claude Code session. Nothing looks for updates by itself.
 
 By hand, in Vitrine's folder, also when you installed with a flag such as `--no-hooks` (give it again):
 
