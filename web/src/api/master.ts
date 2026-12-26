@@ -74,8 +74,8 @@ export const restoreMemory = (id: string, version: string) =>
   masterApi<MasterMemoryState>(`/memory/${encodeURIComponent(id)}/restore`, post({ version }));
 
 /**
- * Follows the master's stream until `signal` aborts: one event a line, the
- * state first. Throws when it cannot be opened or breaks off.
+ * Follows the master's stream until `signal` aborts: one event a line, the state first. Throws when
+ * it cannot be opened or breaks off.
  */
 export const followMaster = (
   onEvent: (event: MasterEvent) => void,

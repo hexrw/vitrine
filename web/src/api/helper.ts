@@ -45,8 +45,8 @@ export const continueHelper = (body: HelperContinue) =>
 export const undoHelper = (body: HelperUndo) => helperApi<HelperState>('/undo', post(body));
 
 /**
- * Follows the helper's stream until `signal` aborts: one event a line, the
- * state first. Throws when it cannot be opened or breaks off.
+ * Follows the helper's stream until `signal` aborts: one event a line, the state first. Throws when
+ * it cannot be opened or breaks off.
  */
 export const followHelper = (
   onEvent: (event: HelperEvent) => void,
