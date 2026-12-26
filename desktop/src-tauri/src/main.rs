@@ -339,13 +339,20 @@ fn downloads(webview: tauri::Webview, event: DownloadEvent<'_>) -> bool {
     let DownloadEvent::Requested { url, destination } = event else {
         return true;
     };
-    let Ok(folder) = webview.path().download_dir() else {
+    let (named, home) = (webview.path().download_dir(), webview.path().home_dir());
+    let Some(folder) = rules::downloads_folder(named.ok(), home.ok()) else {
         return false;
     };
     *destination = rules::download_path(&folder, destination, |path| path.exists());
     let desk = webview.state::<Desk>();
     desk.say(format_args!("download {url} to {}", destination.display()));
-    !desk.test
+    if desk.test {
+        return false;
+    }
+    if cfg!(target_os = "linux") {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    true
 }
 
 fn open_window(app: &AppHandle, shown: Shown) -> tauri::Result<()> {

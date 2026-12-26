@@ -118,6 +118,12 @@ pub fn new_window(url: &Url, address: &Url) -> NewWindow {
     }
 }
 
+/// The folder downloads go to: the one the system names, else `Downloads` in the home folder. A Linux
+/// desktop without the xdg-user-dirs program names none.
+pub fn downloads_folder(named: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    named.or_else(|| home.map(|home| home.join("Downloads")))
+}
+
 /// Where a download is saved: in `folder`, under the name the page suggests and no path of its own,
 /// numbered when the name is taken.
 pub fn download_path(folder: &Path, suggested: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
@@ -576,6 +582,15 @@ mod tests {
         ] {
             assert_eq!(new_window(&url(to), &address), goes, "{to}");
         }
+    }
+
+    #[test]
+    fn downloads_go_to_the_named_folder_or_to_the_usual_one() {
+        let path = |text: &str| Some(PathBuf::from(text));
+        let (named, home) = (path("/home/me/Stahování"), path("/home/me"));
+        assert_eq!(downloads_folder(named.clone(), home.clone()), named);
+        assert_eq!(downloads_folder(None, home), path("/home/me/Downloads"));
+        assert_eq!(downloads_folder(None, None), None);
     }
 
     #[test]
