@@ -127,7 +127,7 @@ export function TicketSession({
             </h2>
           </CardTitle>
           <CardAction>
-            <SessionMenu session={card} resume />
+            <SessionMenu session={card} />
           </CardAction>
           <SessionFacts session={card} started={false} />
         </CardHeader>

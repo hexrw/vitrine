@@ -109,8 +109,17 @@ async function hostedWith(
   };
 }
 
-/** `count` commands, each with an output of `outputLines` lines, as transcript lines. */
-function commands(base: Record<string, unknown>, word: string, count: number, outputLines = 18) {
+/**
+ * `count` commands, each with an output of `outputLines` lines, as transcript lines. Every third
+ * one failed, so that no four finished ones stand in a row and fold (lib/call-fold.ts).
+ */
+function commands(
+  base: Record<string, unknown>,
+  word: string,
+  count: number,
+  outputLines = 18,
+  failEvery = 3,
+) {
   const output = Array.from({ length: outputLines }, (_, i) => `${word} line ${i}`).join('\n');
   let text = '';
   for (let n = 1; n <= count; n++) {
@@ -142,12 +151,25 @@ function commands(base: Record<string, unknown>, word: string, count: number, ou
         timestamp: iso(n),
         message: {
           role: 'user',
-          content: [{ type: 'tool_result', tool_use_id: `toolu_${word}_${step}`, content: output }],
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: `toolu_${word}_${step}`,
+              content: output,
+              is_error: failEvery > 0 && n % failEvery === 0,
+            },
+          ],
         },
         toolUseResult: { stdout: output, stderr: '', interrupted: false, isImage: false },
       });
   }
   return text;
+}
+
+/** An entry of the menu behind the "+" beside the chat's box, by its label. */
+async function fromPlus(page: Page, label: string) {
+  await page.getByRole('button', { name: 'More for this message' }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${label}`) }).click();
 }
 
 /** The chat of the open session, chosen with Chat | Terminal. */
@@ -350,7 +372,22 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     await box.fill('hello chat');
     await box.press('Enter');
     await expect(box).toHaveValue('');
-    await expect(chat.locator('[data-chat-sent]', { hasText: 'hello chat' })).toBeVisible();
+    const said = chat.locator('[data-chat-sent]', { hasText: 'hello chat' });
+    await expect(said).toBeVisible();
+    // Both voices in one size, and the bubble ends where Claude's prose does.
+    const measured = (el: Element) => ({
+      right: el.getBoundingClientRect().right,
+      size: getComputedStyle(el).fontSize,
+      line: getComputedStyle(el).lineHeight,
+    });
+    const bubble = await said.locator(':scope > div').first().evaluate(measured);
+    const prose = await chat
+      .locator('[data-chat-text] .prose-report > p')
+      .first()
+      .evaluate(measured);
+    expect(Math.abs(bubble.right - prose.right)).toBeLessThanOrEqual(24);
+    expect([bubble.size, bubble.line]).toEqual(['15px', '24px']);
+    expect([prose.size, prose.line]).toEqual(['15px', '24px']);
     await views.getByRole('radio', { name: 'Terminal' }).click();
     await shows(page, 'reply: hello chat');
     expect((await screen(page)).split('reply: hello chat').length - 1).toBe(1);
@@ -380,10 +417,30 @@ test('the chat view: switch and keys, a streamed reply, send, queue, interrupt, 
     // terminal between the next prompt's text and its Enter.
     await views.getByRole('radio', { name: 'Chat' }).click();
     await expect(interrupt).toHaveCount(0, { timeout: 15_000 });
+    // Interrupt takes Send's place: nothing in the row moves as Claude starts. Something written
+    // brings Send back, with Interrupt before it.
+    const speak = chat.getByRole('button', { name: 'Speak', exact: true });
+    const sendButton = chat.getByRole('button', { name: 'Send', exact: true });
+    const idle = { box: await box.boundingBox(), speak: await speak.boundingBox() };
+    const sendAt = await sendButton.boundingBox();
     await box.fill('work 20');
     await box.press('Enter');
     await expect(interrupt).toBeVisible({ timeout: 15_000 });
+    await expect(sendButton).toHaveCount(0);
+    const working = { box: await box.boundingBox(), speak: await speak.boundingBox() };
+    expect([working.box?.x, working.box?.width, working.speak?.x]).toEqual([
+      idle.box?.x,
+      idle.box?.width,
+      idle.speak?.x,
+    ]);
+    expect((await interrupt.boundingBox())?.x).toBe(sendAt?.x);
+    await box.fill('half a thought');
+    await expect(sendButton).toBeEnabled();
+    await expect(interrupt).toHaveCount(1);
+    await box.fill('');
+    await expect(sendButton).toHaveCount(0);
     await interrupt.click();
+    await expect(box).toBeFocused();
     await views.getByRole('radio', { name: 'Terminal' }).click();
     await shows(page, 'Interrupted · What should Claude do instead?');
 
@@ -524,7 +581,15 @@ test('a long conversation: an older page shows as it comes, the row being read s
         timestamp: iso(n),
         message: {
           role: 'user',
-          content: [{ type: 'tool_result', tool_use_id: `toolu_${step}`, content: output }],
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: `toolu_${step}`,
+              content: output,
+              // Every third one failed: no four finished ones in a row, which would fold.
+              is_error: n % 3 === 0,
+            },
+          ],
         },
         toolUseResult: { stdout: output, stderr: '', interrupted: false, isImage: false },
       });
@@ -687,7 +752,8 @@ test('code in the chat: colours by language, Copy by mouse and keys, markup kept
   mkdirSync(folder, { recursive: true });
   const base = { sessionId: sid, cwd: shop, isSidechain: false, parentUuid: null };
   // A command and an output carrying markup, fences in three languages (one unknown), a long line.
-  const command = 'cd /tmp/shop && grep -n "rye" bread.txt | head -3';
+  // Two lines: a command its row says whole has no block of its own.
+  const command = 'cd /tmp/shop && grep -n "rye" bread.txt | head -3\necho "the end"';
   const output = `1:<img src=x onerror="window.__xss=1">rye\n2:${'w'.repeat(400)}`;
   const reply = [
     'The loader:',
@@ -899,15 +965,15 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     // At the end: a call whose row is in the top third of the view.
     const id = await box.evaluate((el) => {
       const view = el.getBoundingClientRect();
-      const rows = [...el.querySelectorAll('[data-chat-call] > button')];
+      const rows = [...el.querySelectorAll('[data-chat-call] button[aria-expanded]')];
       const row = rows.find((b) => {
         const top = b.getBoundingClientRect().top - view.top;
         return top > 40 && top < view.height / 3;
       });
-      return row?.parentElement?.getAttribute('data-chat-call') ?? null;
+      return row?.closest('[data-chat-call]')?.getAttribute('data-chat-call') ?? null;
     });
     expect(id).not.toBeNull();
-    const row = chat.locator(`[data-chat-call="${id}"] > button`);
+    const row = chat.locator(`[data-chat-call="${id}"] button[aria-expanded]`).first();
     const top = () =>
       row.evaluate((el) => {
         const view = el.closest('[data-chat-view] > div')?.getBoundingClientRect().top ?? 0;
@@ -916,14 +982,24 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     const before = await top();
     await row.click();
     const opened = chat.locator(`[data-chat-call="${id}"] [data-code-block]`);
-    await expect(opened.first()).toHaveAttribute('data-coloured', '', { timeout: 15_000 });
+    // The output alone: the row says the whole command, and has its Copy beside it.
+    await expect(opened).toHaveCount(1);
+    await expect(
+      chat.locator(`[data-chat-call="${id}"]`).getByRole('button', { name: 'Copy the command' }),
+    ).toBeVisible();
     // The row clicked has not moved, and what it opened shows under it, in view.
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
     await page.waitForTimeout(400);
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
     await expect(opened.last()).toBeInViewport();
-    // The end is out of view now: the way back to it shows.
-    await expect(chat.getByRole('button', { name: 'Jump to the end' })).toBeVisible();
+    // The end is out of view now: the way back to it shows, above the middle of the box.
+    const back = chat.getByRole('button', { name: 'Jump to the end' }).filter({ visible: true });
+    await expect(back).toBeVisible();
+    const middle = async (l: typeof back) => {
+      const at = await l.boundingBox();
+      return (at?.x ?? 0) + (at?.width ?? 0) / 2;
+    };
+    expect(Math.abs((await middle(back)) - (await middle(chat)))).toBeLessThanOrEqual(2);
     // By keys: closing it with Enter leaves the row where it is too.
     await row.focus();
     const focusedTop = await top();
@@ -931,8 +1007,13 @@ test('opening a call at the end keeps its row where it was; Copy reply says when
     await expect(row).toHaveAttribute('aria-expanded', 'false');
     expect(Math.abs((await top()) - focusedTop)).toBeLessThanOrEqual(1);
 
-    // Copy reply from the bar, in the chat, with no reply yet: said where it can be seen.
-    await page.locator('[data-copy-reply]').click();
+    // The last reply from the bar's menu, in the chat, with no reply yet: said where it can be seen.
+    await page
+      .locator('[data-terminal-bar]')
+      .getByRole('button', { name: /: more$/ })
+      .click();
+    await page.getByRole('menuitem', { name: 'Copy', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Last reply(?! as)/ }).click();
     await expect(
       page.locator('[data-sonner-toast]').filter({ hasText: 'No reply to copy yet' }),
     ).toBeVisible();
@@ -1088,7 +1169,9 @@ test('keys: Tab lands on the newest row, the arrows move between rows, a skip li
       toBox++;
     } while (!(await focusAt(page)).box && toBox < 6);
     expect(toBox).toBeLessThanOrEqual(3);
-    // Shift+Tab from the box comes back into the rows at the row read last.
+    // Shift+Tab from the box, past the + before it, comes back into the rows at the row read last.
+    await page.keyboard.press('Shift+Tab');
+    expect(await focusAt(page)).toMatchObject({ name: 'More for this message' });
     await page.keyboard.press('Shift+Tab');
     expect(await focusAt(page)).toMatchObject({ of: (at as { of: number }).of });
     // A first stop of the page: Skip to the message box.
@@ -1098,6 +1181,49 @@ test('keys: Tab lands on the newest row, the arrows move between rows, a skip li
     await skip.focus();
     await page.keyboard.press('Enter');
     await expect(chat.locator('[data-chat-input]')).toBeFocused();
+  } finally {
+    await hosted.remove();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('finished calls in a row are one line that opens in place, and find opens it at a call', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  const hosted = await hostedWith(page, 'Durum', (base) => commands(base, 'durum', 24, 18, 0));
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/sessions/${hosted.session.id}`);
+    const chat = await showChat(page);
+    const calls = chat.locator('[data-chat-call]');
+    const fold = chat.locator('[data-chat-fold="24"]');
+    const line = fold.getByRole('button', { name: '24 steps: 24 commands' });
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
+    await expect(calls).toHaveCount(0);
+    expect((await fold.boundingBox())?.height ?? 99).toBeLessThan(40);
+    // It opens in place, by mouse and by keys, and closes again.
+    await line.click();
+    await expect(calls).toHaveCount(24);
+    await expect(line).toHaveAttribute('aria-expanded', 'true');
+    await expect(line).toBeInViewport();
+    await page.keyboard.press('Enter');
+    await expect(calls).toHaveCount(0);
+    await expect(line).toBeFocused();
+    // Find reaches a call inside it: the line opens, and the call has the focus.
+    await page.getByRole('button', { name: 'Find in the conversation' }).click();
+    await chat.getByRole('textbox', { name: 'Find in the conversation' }).fill('durum-0007');
+    await page.keyboard.press('Enter');
+    const results = chat.getByRole('list', { name: 'Found' });
+    await results.getByRole('button').filter({ hasText: 'durum-0007' }).first().click();
+    const found = chat.locator('[data-chat-rows] > li', { hasText: 'echo durum-0007' });
+    await expect(found.locator(':scope > article')).toBeFocused();
+    await expect(found).toBeInViewport();
+    // Nothing of it is kept across a reload.
+    await page.reload();
+    await expect(line).toHaveAttribute('aria-expanded', 'false');
   } finally {
     await hosted.remove();
   }
@@ -1674,7 +1800,7 @@ test('attachments: picked or pasted, shown above the box, removable, sent as @pa
     const attached = chat.getByRole('list', { name: 'Attached to this message' });
     // By mouse: Attach a file opens the picker.
     const chooser = page.waitForEvent('filechooser');
-    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await fromPlus(page, 'Attach a file');
     await (await chooser).setFiles([
       { name: 'red.png', mimeType: 'image/png', buffer: PNG },
       {
@@ -1704,7 +1830,7 @@ test('attachments: picked or pasted, shown above the box, removable, sent as @pa
     await expect(attached.locator('[data-attached="ready"]')).toHaveCount(2);
     // A file of another kind is refused by the server, saying why.
     const other = page.waitForEvent('filechooser');
-    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await fromPlus(page, 'Attach a file');
     await (await other).setFiles([
       {
         name: 'tool',
@@ -1827,7 +1953,7 @@ test('an upload that fails offers Try again; Remove stops one that is still goin
     const attached = chat.getByRole('list', { name: 'Attached to this message' });
     const pick = async (name: string) => {
       const chooser = page.waitForEvent('filechooser');
-      await chat.getByRole('button', { name: 'Attach a file' }).click();
+      await fromPlus(page, 'Attach a file');
       await (await chooser).setFiles([
         { name, mimeType: 'text/markdown', buffer: Buffer.from('# Notes') },
       ]);
@@ -1872,7 +1998,7 @@ test('an upload on a slow line shows the share sent', async ({ page }) => {
     await cdp.send('Network.enable');
     await line(400_000);
     const chooser = page.waitForEvent('filechooser');
-    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await fromPlus(page, 'Attach a file');
     await (await chooser).setFiles([
       { name: 'long.md', mimeType: 'text/markdown', buffer: Buffer.alloc(8 * 1024 * 1024, 'a') },
     ]);
@@ -1965,7 +2091,7 @@ test('a draft follows to another device; changed there under the caret here, it 
 
     // Set aside here, the prompt is in the list there, and the text there may go too.
     await there.focus();
-    await page.getByRole('button', { name: 'Set aside', exact: true }).click();
+    await fromPlus(page, 'Set aside this prompt');
     await expect(box).toHaveValue('');
     await expect(
       phone.getByRole('list', { name: 'Prepared prompts' }).locator('[data-prepared-line]'),
@@ -2012,7 +2138,7 @@ test('a draft stays: its text, caret and files kept per session through Terminal
     await box.fill(DRAFT);
     await box.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(7, 7));
     const chooser = page.waitForEvent('filechooser');
-    await chat.getByRole('button', { name: 'Attach a file' }).click();
+    await fromPlus(page, 'Attach a file');
     await (await chooser).setFiles([{ name: 'mill.png', mimeType: 'image/png', buffer: PNG }]);
     await expect(attached.locator('[data-attached="ready"]')).toHaveCount(1);
     const kept = async () => {
@@ -2195,8 +2321,8 @@ test('a screen of Claude Code’s own: marked in the / menu, the terminal shown 
     expect(((await refused.json()) as { error: string }).error).toContain(
       'Claude Code shows “Settings” in the terminal, so the message was not typed',
     );
-    // The notice's controls are reached by Tab from the box backwards.
-    await page.keyboard.press('Shift+Tab');
+    // The notice's controls are reached by Tab from the box backwards, past the + before it.
+    for (let n = 0; n < 2; n++) await page.keyboard.press('Shift+Tab');
     await expect(notice.getByRole('button', { name: 'Close it (Esc)' })).toBeFocused();
 
     // Close it sends Esc: the screen and the notice go; the text waiting can go now.
@@ -2424,9 +2550,9 @@ test('what the next prompt carries: the answers waiting for it above the box, wi
     await expect(line('Slash the top?')).toHaveCount(0);
     await expect(next).toContainText('Your next prompt carries 2 answers');
 
-    // By keys: from the box back to the last answer's Edit; Enter opens it, Enter saves.
+    // By keys: from the box back, past the +, to the last answer's Edit; Enter opens it, Enter saves.
     await box.focus();
-    for (let n = 0; n < 3; n++) await page.keyboard.press('Shift+Tab');
+    for (let n = 0; n < 4; n++) await page.keyboard.press('Shift+Tab');
     const bake = line('Bake at what temperature?');
     await expect(bake.getByRole('button', { name: 'Edit' })).toBeFocused();
     await page.keyboard.press('Enter');
@@ -2527,7 +2653,7 @@ test('prepared and saved prompts: two set aside, the second sent, the first kept
 
     // Set aside by the button, then by the key: the box empties each time, nothing is sent.
     await box.fill('Check the oven timer');
-    await chat.getByRole('button', { name: 'Set aside', exact: true }).click();
+    await fromPlus(page, 'Set aside this prompt');
     await expect(box).toHaveValue('');
     await box.fill('List the flour orders');
     await box.press('ControlOrMeta+Shift+Enter');
@@ -2551,7 +2677,7 @@ test('prepared and saved prompts: two set aside, the second sent, the first kept
 
     // A Send now that fails puts it back in the list, in its place, and says so.
     await box.fill('Weigh the rye');
-    await chat.getByRole('button', { name: 'Set aside', exact: true }).click();
+    await fromPlus(page, 'Set aside this prompt');
     await expect(row('Weigh the rye')).toHaveCount(1);
     await page.route(
       '**/chat/prompt',
@@ -2590,7 +2716,7 @@ test('prepared and saved prompts: two set aside, the second sent, the first kept
     await expect(page).toHaveURL(new RegExp(`/sessions/${barley.session.id}`));
     await expect(box).toHaveValue('');
     await expect(list).toHaveCount(0);
-    await chat.getByRole('button', { name: 'Saved prompts' }).click();
+    await fromPlus(page, 'Saved prompts');
     const picker = page.getByRole('dialog', { name: 'Saved prompts' });
     await expect(picker.getByRole('group', { name: 'This project: shop' })).toBeVisible();
     await picker.locator('[data-saved-prompt="Oven check"]').click();
@@ -3015,5 +3141,54 @@ test('a prompt another session sent by command says which one above it, and the 
     if (ids.length > 0) await page.request.post('/api/inbox/dismiss', { data: { ids } });
     await from.remove();
     await to.remove();
+  }
+});
+
+test('arriving on a chat at a desk, the keys are in its message box: loaded, reloaded, just started', async ({
+  page,
+}) => {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const listed = async () =>
+    (
+      (await (
+        await page.request.get('/api/hosted-sessions', { headers })
+      ).json()) as HostedSessionsResponse
+    ).sessions.map((s) => s.id);
+  const before = await listed();
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const cwd = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: { cwd, title: 'Arrive here', cols: 80, rows: 24 },
+  });
+  expect(res.status()).toBe(201);
+  const { session } = (await res.json()) as HostedSessionResponse;
+  const box = page.locator('[data-chat-view] [data-chat-input]');
+  try {
+    await page.goto('/sessions');
+    await page.evaluate(() => localStorage.setItem('vitrine.sessions.pane', 'chat'));
+    await page.goto(`/sessions/${session.id}`);
+    await expect(box).toBeFocused();
+    await page.reload();
+    await expect(box).toBeFocused();
+    // Started from the dialog: the new session's box, not the page's hidden heading.
+    await page.locator('[data-new-session]').first().click();
+    const dialog = page.getByRole('dialog', { name: 'New session' });
+    await dialog.getByRole('button', { name: 'Start session' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).not.toHaveURL(new RegExp(`/sessions/${session.id}`));
+    await expect(box).toBeFocused();
+    // A row of the list opened by a click keeps the focus, so j and k go on from it.
+    await page.locator(`[data-session-link][href$="/${session.id}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}`));
+    await expect(box).not.toBeFocused();
+  } finally {
+    for (const id of await listed()) {
+      if (!before.includes(id))
+        await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
+    }
   }
 });

@@ -17,7 +17,7 @@ The chat shows the session's conversation and a box that types into the session,
 - A sleeping session wakes first: the box says "Sleeping: sending wakes it".
 - While Claude works, your message waits its turn ("Waits its turn: sent while Claude worked").
 - Slash commands go as typed. / lists commands and skills, @ lists files and folders.
-- **Interrupt** (or Esc) stops Claude's turn, as Esc does in the terminal. A message interrupted before Claude answered comes back to the box.
+- **Interrupt** (or Esc) stops Claude's turn, as Esc does in the terminal. The button stands in Send's place while Claude works and the box is empty, and before it once you write. A message interrupted before Claude answered comes back to the box.
 
 What you write and do not send stays in the box when you switch view or session, and is there when you open the session on a paired phone or in another browser ([What follows you between devices](../remote/what-follows-you.md)).
 
@@ -41,7 +41,7 @@ Where the audio goes: Vitrine keeps no audio and sends none. With **Voice input*
 
 ## Attach a file
 
-Press **Attach a file**, or paste or drop it on the box: images, PDFs and text files up to 10 MB each. They go with the next message. While a file is on its way, it shows how much of it was sent. A file that did not get through, because the connection dropped, keeps its place above the box with **Try again**. To stop one that is still on its way, remove it. An iPhone's photo (HEIC) is turned into a JPEG for Claude when Vitrine runs on a Mac.
+Press the + beside the box and choose **Attach a file**, or paste or drop it on the box: images, PDFs and text files up to 10 MB each. They go with the next message. While a file is on its way, it shows how much of it was sent. A file that did not get through, because the connection dropped, keeps its place above the box with **Try again**. To stop one that is still on its way, remove it. An iPhone's photo (HEIC) is turned into a JPEG for Claude when Vitrine runs on a Mac.
 
 ## The terminal's own box
 

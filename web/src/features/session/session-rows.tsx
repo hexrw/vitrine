@@ -58,6 +58,7 @@ import {
   type KindFilter as Filter,
   type InsightRow,
   type InsightSources,
+  indexFact,
   parseRowMemory,
   rememberRows,
   rowForTarget,
@@ -95,8 +96,10 @@ const MEMORY = 'vitrine.rows';
 interface IndexEntry {
   value: string;
   label: string;
-  /** What it holds, in a word or a number; null when nothing helps. */
+  /** What it holds, in one number; null when nothing helps. */
   count: string | null;
+  /** All it holds, when that is more than the number: the entry's tooltip. */
+  about?: string;
   /** The row or block it shows, opened when picked; null for a list of several. */
   anchor: string | null;
   render: () => ReactNode;
@@ -909,7 +912,8 @@ export function SessionRows({
     ...ownRows.map((row) => ({
       value: `row-${row.key}`,
       label: row.label,
-      count: 'count' in row && row.count !== null ? String(row.count) : row.summary,
+      count: indexFact(row),
+      about: row.summary,
       anchor: row.key,
       render: () => <div className={list}>{renderRow(row)}</div>,
     })),
@@ -988,6 +992,7 @@ export function SessionRows({
               key={entry.value}
               value={entry.value}
               data-entry={entry.value}
+              title={entry.about ? `${entry.label}: ${entry.about}` : undefined}
               className="min-h-8 justify-between gap-3 pointer-coarse:min-h-11 phone:w-auto! phone:shrink-0"
             >
               <span className="truncate">{entry.label}</span>

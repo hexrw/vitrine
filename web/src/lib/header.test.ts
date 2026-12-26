@@ -24,12 +24,9 @@ describe('the header’s one row: what folds at which width', () => {
     ]);
   });
 
-  test('from 640 px Copy resume and the parents come back; the views’ words from 1024 px', () => {
-    expect(headerShows('copyResume', 639)).toBe(false);
-    expect(headerShows('copyResume', 640)).toBe(true);
+  test('from 640 px the parents come back', () => {
+    expect(headerShows('parents', 639)).toBe(false);
     expect(headerShows('parents', 640)).toBe(true);
-    expect(headerShows('viewWords', 1023)).toBe(false);
-    expect(headerShows('viewWords', 1024)).toBe(true);
     expect(headerParts(1280)).toEqual([...HEADER_PARTS]);
   });
 

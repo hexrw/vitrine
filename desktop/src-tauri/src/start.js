@@ -1,0 +1,42 @@
+// Runs before the page's own scripts, in the page itself and never in its frames.
+(() => {
+  // The page can tell that it is in the app, and which version.
+  window.__VITRINE_DESKTOP__ = VERSION;
+  const inPanel = IN_PANEL;
+
+  // A link to another site opens in the default browser (new_window in rules.rs), but only
+  // window.open asks for that on every platform: a plain link asks to load in place, and on a Mac
+  // so does one with target=_blank. Those loads are refused (may_load), as the web view does not
+  // say whether a load is a click or a frame of a session's page. So a click on such a link becomes
+  // a window.open here, once the page's own handlers have run and left the click alone.
+  const open = (event) => {
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (!link || link.hasAttribute('download') || event.button > 1) return;
+    const { href, origin, protocol, pathname } = new URL(link.href, location.href);
+    if (inPanel && origin === location.origin && pathname !== location.pathname) {
+      // The panel's window shows its one page (panel_may_load): any other page of Vitrine opens in
+      // the main window. The page's own router leaves a click alone that is dealt with.
+      event.preventDefault();
+      window.open(href, '_blank', 'noopener');
+      return;
+    }
+    if (origin === location.origin || !['http:', 'https:', 'mailto:'].includes(protocol)) return;
+    // On Linux the web view asks for these new windows itself.
+    const asksItself = (link.target && link.target !== '_self') || event.button === 1 || event.ctrlKey;
+    if (!ON_MAC && asksItself) return;
+    setTimeout(() => {
+      if (!event.defaultPrevented) window.open(href, '_blank', 'noopener');
+    });
+  };
+  // On the way down, so that a handler that stops the click on its way up does not hide it.
+  window.addEventListener('click', open, true);
+  window.addEventListener('auxclick', open, true);
+
+  // Escape in the panel: its page says so with this event, and the app hides the window and gives
+  // the keyboard back. The one command a page of the server may call, in this window alone.
+  if (inPanel) {
+    window.addEventListener('vitrine-panel-hide', () => {
+      window.__TAURI_INTERNALS__.invoke('hide_panel').catch(() => {});
+    });
+  }
+})();

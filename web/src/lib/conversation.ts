@@ -196,6 +196,8 @@ export interface SentPrompt {
   says?: string;
   /** Its id in the transcript, when the server said one (a session through the Agent SDK). */
   uuid?: string;
+  /** The prompt its session was started with, while Claude starts (lib/first-prompt.ts). */
+  starting?: boolean;
 }
 
 /** A sent prompt's words, as the transcript and the queue hold them. */

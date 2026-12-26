@@ -11,12 +11,14 @@ keywords: [question, answer, choose, options, plan, approve plan, plan mode, kee
 When Claude asks you something with choices, the chat shows it as a card.
 
 1. Choose an answer, or several where it says **Choose any**.
-2. Or choose **Other** and type **Your own answer**.
-3. Press **Send answers**.
+2. Or choose **Something else** and type **Your own answer**. On a phone its field stands under the choices.
+3. Press **Send answers**. With several questions, the words beside it say how many are answered and which are left.
+
+To leave it unanswered, press **Skip the question…**; you can say why, and Claude reads it.
 
 ## A plan to approve
 
-In plan mode, Claude shows its plan as a card: "Claude has a plan for you to approve".
+In plan mode, Claude shows its plan as a card: "Claude has a plan for you to approve". A long plan fades at the bottom of its box: scroll it, or press **Read the whole plan** for a wide window with the same buttons.
 
 - **Approve**, choosing under **Then** how it carries on (for example accepting edits, or asking before each). On a paired device it carries on asking before edits: **Auto** and accepting edits are chosen at the Mac.
 - Or **Keep planning…**: write **What to change**, and Claude plans again.

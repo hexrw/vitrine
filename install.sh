@@ -27,12 +27,16 @@
 #                                block that is there)
 #   ./install.sh --no-hooks      leave ~/.claude/settings.json alone (no Vitrine hooks
 #                                added, updated or removed)
+#   ./install.sh --desktop       the desktop app too: a window of its own for the page, built here
+#                                with Rust (docs/desktop.md); kept for the next updates, which build
+#                                it again only when desktop/ changed
 #   ./install.sh --dry-run       change nothing, print what would change (asks nothing)
 #   ./install.sh --yes           go ahead without asking (also VITRINE_INSTALL_YES=1)
 #   ./install.sh --uninstall     remove the links, the instructions, the hooks, the ask_owner
-#                                tool, the server and the session daemon of this folder, and the
-#                                settings copy the install made, and turn remote access off when
-#                                it is on (data is kept); asks first too
+#                                tool, the server and the session daemon of this folder, the
+#                                settings copy the install made and the desktop app with its
+#                                settings, and turn remote access off when it is on (data is
+#                                kept); asks first too
 #
 # The task-type classifier runs a small model on your own Claude login (claude -p) for each
 # session's first prompts; the setting "Task-type classifier" (Settings, Sessions; vitrine settings
@@ -81,6 +85,7 @@ SESSIONS=1
 RESTART_SESSIONS=
 INSTRUCTIONS=1
 HOOKS=1
+DESKTOP=
 DRY=
 # Set while the steps run only to list what they would write outside this folder.
 PLAN=
@@ -96,6 +101,7 @@ for arg in "$@"; do
     --restart-sessions) RESTART_SESSIONS=1 ;;
     --no-instructions) INSTRUCTIONS= ;;
     --no-hooks) HOOKS= ;;
+    --desktop) DESKTOP=1 ;;
     --dry-run) DRY=1 ;;
     --yes) YES=1 ;;
     -h | --help)
@@ -599,6 +605,43 @@ remove_unit() {
   fi
 }
 
+# desktop_app <option>: desktop/build with this install's settings.
+desktop_app() { VITRINE_HOME=$DATA VITRINE_BIN_DIR=$BIN_DIR "$ROOT/desktop/build" "$@"; }
+
+# The desktop app, when --desktop was given now or before (WANTS). An update leaves it out with
+# --no-build, and does not put back one the person removed. What it needs and does not find, or a
+# build that fails, is a note: the rest of the install stands.
+desktop_steps() {
+  [ "$WANTS" = desktop ] || return 0
+  if [ -z "$DESKTOP" ]; then
+    [ -n "$BUILD" ] || return 0
+    if ! desktop_app --installed >/dev/null 2>&1; then
+      [ -n "$PLAN" ] || echo "the desktop app is not installed any more; ./install.sh --desktop builds it again"
+      return 0
+    fi
+  fi
+  due=$(desktop_app --due 2>/dev/null) || due=
+  [ -n "$due" ] || return 0
+  if ! lacks=$(desktop_app --check 2>&1); then
+    [ -n "$PLAN" ] || {
+      echo "note: the desktop app was not built. It needs:"
+      printf '%s\n' "$lacks" | sed 's/^/  /'
+      echo "  then run ./install.sh --desktop again. The rest of the install does not need it."
+    } >&2
+    return 0
+  fi
+  if [ -n "$PLAN" ]; then
+    echo "plan: the desktop app:"
+    printf '%s\n' "$due" | sed 's/^/plan:   /'
+  elif [ -n "$DRY" ]; then
+    change "the desktop app"
+  elif desktop_app >&2; then
+    change "the desktop app ($(desktop_app --installed))"
+  else
+    echo "note: the desktop app was not built or installed (the reason is above); the rest of the install does not need it" >&2
+  fi
+}
+
 uninstall_steps() {
   # Only the server of this folder: its unit runs this folder's binary.
   if [ -z "$SERVICE" ]; then
@@ -636,6 +679,10 @@ uninstall_steps() {
     fi
   fi
   [ -z "$SERVICE" ] || remote_off
+  if [ -x "$ROOT/desktop/build" ] && app=$(desktop_app --installed 2>/dev/null); then
+    change "desktop app removed ($app)" "remove the desktop app $app and its settings folder"
+    apply desktop_app --uninstall
+  fi
   remove_link "$BIN_DIR/vitrine" "$BINARY"
   # inside this folder: not part of the plan
   [ -n "$PLAN" ] || remove_link "$ROOT/data" "$DATA"
@@ -720,11 +767,12 @@ fi
   echo "note: the UI is not built (web/dist); the board shows a notice until it is" >&2
 
 # settings: environment first, then what was saved last time, then defaults. config <dry>: prints
-# "<host>:<port> <url or -> <classifier model or -> same|changed", and writes config.json when it
-# changed, unless dry.
+# "<host>:<port> <url or -> <classifier model or -> same|noted|changed desktop|-", and writes
+# config.json when it changed, unless dry. "noted": only the desktop app was added, which the
+# server does not read.
 config() {
   # shellcheck disable=SC2016 # JavaScript, not shell
-  (cd / && VITRINE_CONFIG=$DATA/config.json DRY=$1 "$BUN" -e '
+  (cd / && VITRINE_CONFIG=$DATA/config.json DRY=$1 DESKTOP=$DESKTOP "$BUN" -e '
   const fs = require("node:fs");
   const env = process.env;
   let old = null;
@@ -745,14 +793,18 @@ config() {
   if (hosts && hosts.length > 0) config.allowedHosts = hosts;
   const model = env.VITRINE_CLASSIFIER_MODEL || saved.classifierModel;
   if (model) config.classifierModel = model;
-  const text = `${JSON.stringify(config, null, 2)}\n`;
+  const print = (value) => `${JSON.stringify(value, null, 2)}\n`;
+  const without = print(config);
+  if (env.DESKTOP || saved.desktop === true) config.desktop = true;
+  const text = print(config);
   if (text !== old && !env.DRY) fs.writeFileSync(env.VITRINE_CONFIG, text);
-  const same = text === old ? "same" : "changed";
-  console.log(`${config.host}:${config.port} ${config.url ?? "-"} ${config.classifierModel ?? "-"} ${same}`);
+  const state = text === old ? "same" : without === old ? "noted" : "changed";
+  const wants = config.desktop ? "desktop" : "-";
+  console.log(`${config.host}:${config.port} ${config.url ?? "-"} ${config.classifierModel ?? "-"} ${state} ${wants}`);
   ')
 }
 CONFIG=$(config 1)
-read -r LISTEN URL MODEL STATE <<EOF
+read -r LISTEN URL MODEL STATE WANTS <<EOF
 $CONFIG
 EOF
 [ "$URL" != - ] || URL=
@@ -904,6 +956,7 @@ if [ -n "$SERVICE" ] && [ -n "$SESSIONS" ] && [ -z "$SRESTART" ] && [ -n "$BUILT
   echo "note: the session daemon keeps running the code it started with; ./install.sh --restart-sessions applies the new build (running sessions end and come back sleeping)"
 fi
 
+desktop_steps
 }
 
 # The server restarts after a build or a settings change (and when its unit changes, above).
@@ -951,6 +1004,9 @@ fi
 if [ "$STATE" = changed ]; then
   config "$DRY" >/dev/null
   change "$DATA/config.json (listen on $LISTEN${URL:+, url $URL})"
+elif [ "$STATE" = noted ]; then
+  config "$DRY" >/dev/null
+  change "$DATA/config.json (the desktop app is wanted)"
 fi
 
 setup_steps
@@ -976,6 +1032,8 @@ else
   echo "for record and shot, run once: vitrine setup-browser"
   echo "check the install with: vitrine doctor"
 fi
+[ "$WANTS" = desktop ] ||
+  echo "for a window of its own instead of a browser tab (built here, needs Rust): ./install.sh --desktop"
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *)

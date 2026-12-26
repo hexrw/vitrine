@@ -373,6 +373,43 @@ test('⌘B and L fold the column to its strip of icons and back; the pane takes 
   }
 });
 
+// Six connections are all a browser opens to one address over HTTP/1.1, and a stream keeps one
+// (lib/stream-plan.ts): the tabs share theirs (docs/web.md, "Many tabs, few connections").
+test('two tabs hold one stream of changes: both hear a change, and so does the one left', async ({
+  page,
+  context,
+}) => {
+  /** How many times a page opened the stream. */
+  const opened = (of: Page) => {
+    const streams = { count: 0 };
+    of.on('response', (res) => {
+      if (new URL(res.url()).pathname === '/api/events') streams.count++;
+    });
+    return streams;
+  };
+  const first = await context.newPage();
+  const [firsts, seconds] = [opened(first), opened(page)];
+  const sessions = [await hosted(page, 'Tabs alpha')];
+  try {
+    for (const tab of [first, page]) {
+      await tab.setViewportSize({ width: 1440, height: 900 });
+      await tab.goto('/todo');
+      await expect(row(tab, 'Tabs alpha')).toBeVisible();
+    }
+    sessions.push(await hosted(page, 'Tabs bravo'));
+    for (const tab of [first, page]) await expect(row(tab, 'Tabs bravo')).toBeVisible();
+    expect([firsts.count, seconds.count]).toEqual([1, 0]);
+
+    await first.close();
+    await expect.poll(() => seconds.count).toBe(1);
+    sessions.push(await hosted(page, 'Tabs charlie'));
+    await expect(row(page, 'Tabs charlie')).toBeVisible();
+    expect(seconds.count).toBe(1);
+  } finally {
+    for (const session of sessions) await session.remove();
+  }
+});
+
 test('at 390 by 844 the column is a drawer: it opens on the page in view, goes and closes', async ({
   page,
 }) => {

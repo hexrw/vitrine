@@ -59,7 +59,7 @@ export function StepLine({
       )}
     >
       {mark}
-      <span className="min-w-0 truncate">
+      <span data-step-words="" className="min-w-0 truncate">
         <span className={cn('text-foreground/85', failed && 'text-destructive')}>{verb}</span>
         {what && (
           <>

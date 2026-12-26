@@ -51,6 +51,7 @@ import { InlineError } from '@/features/errors/error-box';
 import { toastFailure } from '@/features/errors/toast-failure';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { withImages } from '@/lib/attachments';
+import { type DrawnRow, foldCalls, rowHolds, withOpened } from '@/lib/call-fold';
 import { requestWaits } from '@/lib/card-sheet';
 import { cardState } from '@/lib/chat-cards';
 import { withLines } from '@/lib/chat-lines';
@@ -58,7 +59,6 @@ import { outsideQueue, queueView, type Withdrawal, withoutWithdrawn } from '@/li
 import { chatStrips } from '@/lib/chat-strips';
 import {
   boxState,
-  type ChatRow,
   canSend,
   chatRows,
   growWindow,
@@ -69,6 +69,7 @@ import {
   waitingPrompts,
   windowStart,
 } from '@/lib/conversation';
+import { firstSent, transcriptHasFirst } from '@/lib/first-prompt';
 import { BOX, CARD, CARD_SHEET, CHAT } from '@/lib/glossary-chat';
 import { LIFECYCLE, REWIND, RUNS_IN, TERMINAL } from '@/lib/glossary-terminal';
 import { hooksNote, lastTextAt, ownSince, SILENT_AFTER_MS } from '@/lib/hooks-note';
@@ -80,9 +81,11 @@ import { InFlight, newSendId, promptSendKey } from '@/lib/send-once';
 import { asleepLine, kindOffer } from '@/lib/session-kind';
 import { cn } from '@/lib/utils';
 import { CannotType } from './cannot-type';
+import { cardKeyShown } from './card-keys';
 import { ChatFind } from './chat-find';
-import { ItemRow, SentBubble, SystemLine } from './chat-items';
+import { CallsFold, ItemRow, SentBubble, SystemLine } from './chat-items';
 import { ChatQuestions } from './chat-questions';
+import { firstPromptOf, forgetFirstPrompt } from './first-prompts';
 import { HooksNote } from './hooks-note';
 import { hasMenu, MessageMenu, MessageMore, messageTriggers, useMessageMenu } from './message-menu';
 import { NextPrompt } from './next-prompt';
@@ -143,6 +146,7 @@ const LOG_MS = 15 * 60_000;
 /** A session through the Agent SDK that has not said its commands. */
 const NO_COMMANDS: readonly string[] = [];
 const NO_ANCHOR = { key: null, owed: 0 };
+const NONE_OPENED: ReadonlySet<string> = new Set();
 
 /**
  * The rows are one Tab stop (docs/web.md, "Where an action lives"): Tab enters at the row last
@@ -251,10 +255,43 @@ export default function ChatView({
   // Through the Agent SDK, what waits for Claude to read it: above the box, not here too.
   const [withdrawals, setWithdrawals] = useState<Record<string, Withdrawal>>({});
   const queue = kind.sendNow && hosted ? queueView(live?.sdk, withdrawals) : null;
-  const rows = withLines(
-    chatRows(held, live?.messages ?? [], outsideQueue(sent, queue), { now, busy }),
-    live?.sdk?.lines,
+  // The prompt New session started it with stays in view until the transcript shows it.
+  const hostedId = hosted?.id ?? null;
+  const landed = transcriptHasFirst(held);
+  const first =
+    hostedId && !landed
+      ? firstSent(firstPromptOf(hostedId), {
+          running: hosted?.state === 'running',
+          busy,
+          read: sessionId === null || held !== undefined,
+          now,
+          stopped: BOX.stopped,
+        })
+      : null;
+  useEffect(() => {
+    if (hostedId && landed) forgetFirstPrompt(hostedId);
+  }, [hostedId, landed]);
+  const mine = first ? [first, ...sent] : sent;
+  // Finished calls in a row are one line (lib/call-fold.ts), open while one of them is in `opened`:
+  // its line was pressed, or the person was in one of its calls before it folded.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(NONE_OPENED);
+  const foldKeys = useRef(new Map<string, string>());
+  const rows = foldCalls(
+    withLines(
+      chatRows(held, live?.messages ?? [], outsideQueue(mine, queue), { now, busy }),
+      live?.sdk?.lines,
+    ),
+    opened,
+    foldKeys.current,
   );
+  /** The person is in this row: a call there does not fold away from under them. */
+  const touched = (target: EventTarget) => {
+    const key = (target as Element).closest<HTMLElement>('[data-chat-rows] > li')?.dataset.rowKey;
+    const row = key ? rows.find((r) => r.key === key) : undefined;
+    if (row?.kind !== 'item' || row.item.kind !== 'call') return;
+    const id = row.item.id;
+    setOpened((all) => withOpened(all, [id], true));
+  };
   // What runs for the session now (the Activity panel's State, the same query): above the box.
   const calls = useSessionCalls(active ? sessionId : null);
   const strips = chatStrips(calls.data?.state ?? null);
@@ -272,6 +309,8 @@ export default function ChatView({
   if (liveRequest && liveRequest.id !== shownRequest?.id) setShownRequest(liveRequest);
   if (!liveRequest && shownRequest && status !== 'waiting') setShownRequest(null);
   const card = cardState(shownRequest, live, status === 'waiting');
+  /** What ⌘Enter presses on the card now, from the message box too while nothing is written. */
+  const [cardAction, setCardAction] = useState<string | null>(null);
 
   // A screen of Claude Code's own in the terminal, which the chat cannot draw (a slash command's
   // panel, /login, a dialog no card holds): told by Claude's status and read from the screen.
@@ -342,7 +381,8 @@ export default function ChatView({
     list,
     onJump: () => setAnchor(NO_ANCHOR),
   });
-  const found = anchor.key === null ? -1 : rows.findIndex((r) => r.key === anchor.key);
+  const from = anchor.key;
+  const found = from === null ? -1 : rows.findIndex((r) => rowHolds(r, from));
   const start = windowStart(found < 0 ? null : found, rows.length, {
     atEnd: atEnd.current,
     owed: anchor.owed,
@@ -361,6 +401,7 @@ export default function ChatView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the session changes
   useEffect(() => {
     setAnchor(NO_ANCHOR);
+    setOpened(NONE_OPENED);
     if (kind.terminal || !wasUnnamed.current) {
       setSent([]);
       sentLog.current = [];
@@ -405,6 +446,22 @@ export default function ChatView({
     return () => observer.disconnect();
   }, []);
 
+  // Folded calls can leave the rows read shorter than the view, and an older page can come into a
+  // fold without moving the top away: no scroll then asks for the next one, so it is asked here.
+  const folded = rows.some((r) => r.kind === 'fold');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: atEnd is a ref; again as a page comes (held)
+  useEffect(() => {
+    if (!active || !folded || start > 0 || older !== 'idle' || (held?.from ?? null) === null)
+      return;
+    const timer = window.setTimeout(() => {
+      const box = scroller.current;
+      if (!box || box.clientHeight === 0) return;
+      const short = box.scrollHeight - box.clientHeight < 1;
+      if (short || (!atEnd.current && box.scrollTop < 600)) growRef.current();
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [active, folded, start, older, held]);
+
   // ------------------------------------------------------------------ find
 
   // Open while it has a number: a new one each time it is asked for (the field takes the focus).
@@ -417,8 +474,10 @@ export default function ChatView({
   const showing = useRef<string | null>(null);
   /** A found item among the rows held: the window takes it in, the view goes to it. */
   const showFound = (id: string): boolean => {
-    const at = rows.findIndex((r) => r.key === id);
+    const at = rows.findIndex((r) => rowHolds(r, id));
     if (at < 0) return false;
+    // In a folded run: it opens, and the call is a row of its own.
+    if (rows[at]?.kind === 'fold') setOpened((all) => withOpened(all, [id], true));
     atEnd.current = false;
     reading.current = null;
     if (at < start) setAnchor({ key: rows[Math.max(0, at - 3)]?.key ?? null, owed: 0 });
@@ -456,7 +515,7 @@ export default function ChatView({
   const asleep = asleepLine(hosted, state === 'asleep', leftAsleep !== null);
   // Without a terminal its Claude session is known only once the first message went.
   const canType = (Boolean(sessionId) || !kind.terminal) && canSend(state);
-  const history = promptHistory(items, sent);
+  const history = promptHistory(items, mine);
   /**
    * Sends a prompt (a failed one shows with Send again). Says false only when the server answered
    * with a refusal: an answer lost on the way (the page left, the network dropped) may have gone.
@@ -621,8 +680,9 @@ export default function ChatView({
   // No transcript yet. Without a terminal what is said comes ahead of it: with rows to show, no note.
   const unwritten = held?.missing === true && (kind.terminal || rows.length === 0);
   const working = busy && status === 'busy' && !drawing;
-  const spacing = (row: ChatRow, prev: ChatRow | undefined) => {
-    const call = (r: ChatRow | undefined) => r?.kind === 'item' && r.item.kind === 'call';
+  const spacing = (row: DrawnRow, prev: DrawnRow | undefined) => {
+    const call = (r: DrawnRow | undefined) =>
+      r?.kind === 'fold' || (r?.kind === 'item' && r.item.kind === 'call');
     if (!prev) return '';
     if (call(row) && call(prev)) return 'mt-0.5';
     if (call(row) || call(prev)) return 'mt-2.5';
@@ -714,7 +774,10 @@ export default function ChatView({
       )}
       <div
         ref={scroller}
-        onClickCapture={onClickCapture}
+        onClickCapture={(event) => {
+          onClickCapture(event);
+          touched(event.target);
+        }}
         data-code-root=""
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]"
       >
@@ -741,7 +804,7 @@ export default function ChatView({
           {held && held.from === null && start === 0 && held.items.length > 0 && (
             <p className="pb-4 text-center text-muted-foreground text-xs">{CHAT.start}</p>
           )}
-          {conversation.isPending && sessionId ? (
+          {conversation.isPending && sessionId && !first ? (
             <p role="status" className="flex items-center gap-2 text-muted-foreground text-sm">
               <Spinner className="size-3.5" aria-hidden="true" /> {CHAT.reading}
             </p>
@@ -754,7 +817,7 @@ export default function ChatView({
             />
           ) : trustNote && rows.length === 0 ? (
             trustNote
-          ) : (unwritten || rows.length === 0) && canType ? (
+          ) : first ? null : (unwritten || rows.length === 0) && canType ? (
             // A new session: nothing written yet, and where to write.
             <EmptyState data-chat-empty="" text={CHAT.emptyHere} />
           ) : unwritten || (!sessionId && (kind.terminal || rows.length === 0)) ? (
@@ -779,6 +842,7 @@ export default function ChatView({
             onFocus={(event) => {
               // The row read with the keys is where Tab comes back in.
               const row = (event.target as Element).closest('[data-chat-rows] > li > article');
+              touched(event.target);
               if (!row || row.hasAttribute(CURRENT)) return;
               event.currentTarget
                 .querySelector(`:scope > li > article[${CURRENT}]`)
@@ -795,6 +859,8 @@ export default function ChatView({
                 className={cn(
                   'min-w-0 [contain-intrinsic-size:auto_4rem] [content-visibility:auto]',
                   spacing(row, shown[i - 1]),
+                  // Under the line of its fold, from where that line's words start.
+                  row.kind !== 'fold' && row.inFold && 'pl-6 [--chat-in:1.5rem]',
                 )}
               >
                 <article
@@ -821,6 +887,17 @@ export default function ChatView({
                         )
                       }
                     />
+                  ) : row.kind === 'fold' ? (
+                    <CallsFold
+                      fold={row}
+                      onToggle={() => {
+                        const ids = row.calls.map((c) => c.id);
+                        // Opened by its first call, closed by all of them.
+                        setOpened((all) =>
+                          withOpened(all, row.open ? ids : ids.slice(0, 1), !row.open),
+                        );
+                      }}
+                    />
                   ) : row.kind === 'live' ? (
                     <ReplyBlock
                       text={row.message.text}
@@ -831,8 +908,14 @@ export default function ChatView({
                   ) : row.kind === 'sent' ? (
                     <SentBubble
                       sent={row.sent}
-                      onRetry={() => send(row.sent.text, row.sent)}
-                      onDismiss={() => setSent((list) => list.filter((s) => s.id !== row.sent.id))}
+                      onRetry={() => {
+                        if (hostedId && row.sent === first) forgetFirstPrompt(hostedId);
+                        void send(row.sent.text, row.sent);
+                      }}
+                      onDismiss={() => {
+                        if (hostedId && row.sent === first) forgetFirstPrompt(hostedId);
+                        setSent((list) => list.filter((s) => s.id !== row.sent.id));
+                      }}
                     />
                   ) : row.kind === 'line' ? (
                     <SystemLine line={row.line} now={now} />
@@ -868,11 +951,18 @@ export default function ChatView({
           {phone && <div aria-hidden="true" className="h-[var(--card-room,0px)]" />}
         </ConversationColumn>
       </div>
-      {showJump && <JumpToEnd onJump={jump} className="absolute right-4 bottom-28 max-sm:hidden" />}
-      <div className={cn('border-t bg-card px-3 pt-2.5 pb-3 sm:px-4', phone && 'relative')}>
-        {/* On a phone the way back to the end floats above the box, out of its row. */}
-        {phone && showJump && (
-          <JumpToEnd onJump={jump} className="absolute right-3 -top-14 size-11" />
+      <div className="relative border-t bg-card px-3 pt-2.5 pb-3 sm:px-4">
+        {/* The way back to the end floats above what stands at the box, out of its row: at a desk
+            over the middle of the box, clear of the calls' durations, on a phone at the right. */}
+        {showJump && (
+          <JumpToEnd
+            onJump={jump}
+            className={
+              phone
+                ? 'absolute right-3 -top-14 size-11'
+                : 'absolute inset-x-0 -top-12 mx-auto max-sm:hidden'
+            }
+          />
         )}
         <ConversationColumn className="grid gap-2.5">
           {shownStrips.length > 0 && (
@@ -906,7 +996,12 @@ export default function ChatView({
             </ul>
           )}
           {!inSheet && card?.kind === 'request' && (
-            <RequestCard request={card.request} waiting={live?.sdk?.pending} />
+            <RequestCard
+              request={card.request}
+              waiting={live?.sdk?.pending}
+              // On the Sessions page, whose keys these are; never under the terminal.
+              keyed={active && labelled ? setCardAction : null}
+            />
           )}
           {!inSheet && lostCard}
           {card?.kind === 'ended' && <EndedNote ended={card.ended} />}
@@ -983,19 +1078,16 @@ export default function ChatView({
             held={notice !== null}
             onCloseScreen={notice?.escCloses ? closeScreen : null}
             state={state}
-            words={
-              archived?.placeholder || !kind.terminal
+            words={{
+              ...(archived?.placeholder
                 ? {
-                    ...(archived?.placeholder
-                      ? {
-                          placeholder: archived.placeholder,
-                          phonePlaceholder: LIFECYCLE.archivedSendShort,
-                        }
-                      : {}),
-                    ...(kind.terminal ? {} : { stopHint: RUNS_IN.interruptHint }),
+                    placeholder: archived.placeholder,
+                    phonePlaceholder: LIFECYCLE.archivedSendShort,
                   }
-                : undefined
-            }
+                : {}),
+              ...(kind.terminal ? {} : { stopHint: RUNS_IN.interruptHint }),
+              ...(cardAction ? { keysEmpty: BOX.keysCard(cardKeyShown(), cardAction) } : {}),
+            }}
             hostedId={hosted?.id ?? null}
             history={history}
             onSend={(text) => {

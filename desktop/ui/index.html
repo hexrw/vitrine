@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Vitrine</title>
+    <link rel="stylesheet" href="app.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path class="tile" d="M25 0C29 0 32 3 32 7V25C32 29 29 32 25 32H7C3 32 0 29 0 25V7C0 3 3 0 7 0Z"/>
+        <path class="v" d="M7 0H12.4L16 13.4L19.6 0H25L18 26H14Z"/>
+      </svg>
+      <h1>Vitrine is not running</h1>
+
+      <section id="installed" hidden>
+        <p>Nothing answers at <span id="address"></span>. Starting it leaves the sessions in Vitrine's terminals as they are.</p>
+        <div class="buttons">
+          <button id="start" class="main" type="button">Start Vitrine</button>
+          <button class="again" type="button">Try again</button>
+        </div>
+      </section>
+
+      <section id="missing" hidden>
+        <p>It is not installed as a service on this computer. This app is a window onto Vitrine and does not install it. In a terminal, run:</p>
+        <pre id="commands">git clone https://github.com/hexrw/vitrine &amp;&amp; cd vitrine
+./install.sh</pre>
+        <div class="buttons">
+          <button id="copy" class="main" type="button">Copy the commands</button>
+          <button class="again" type="button">Try again</button>
+        </div>
+      </section>
+
+      <p id="said" role="status"></p>
+      <p class="small">Vitrine opens here by itself as soon as it answers.</p>
+    </main>
+  </body>
+</html>

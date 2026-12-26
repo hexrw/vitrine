@@ -142,7 +142,8 @@ export interface SessionListActions {
   /** Esc, as the prompt box's Interrupt: stops what Claude is doing. */
   interrupt(session: HostedSession): void;
   rename(session: HostedSession, title: string | null): void;
-  stop(session: HostedSession): void;
+  /** Puts running sessions to sleep; a toast says so, its Wake takes it back. */
+  stop(sessions: readonly HostedSession[]): void;
   wake(session: HostedSession): void;
   remove(session: HostedSession): void;
   reorder(ids: string[]): void;

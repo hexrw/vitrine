@@ -6,7 +6,14 @@
 // turn moving on, Claude's status leaving "waiting", a second request), at its time, or when the
 // server stops; nothing left behind.
 import { afterEach, describe, expect, test } from 'bun:test';
-import { ChatAnswerError, ChatLive, MAX_SESSIONS, MESSAGE_CHARS } from '../src/server/chat-live.ts';
+import {
+  CARD_CHARS,
+  ChatAnswerError,
+  ChatLive,
+  cardOf,
+  MAX_SESSIONS,
+  MESSAGE_CHARS,
+} from '../src/server/chat-live.ts';
 import type { ChatLiveState } from '../src/shared/types.ts';
 
 const SID = 'c0ffee00-0000-4000-8000-0000000000d1';
@@ -115,6 +122,40 @@ describe('lines', () => {
     expect(live.state(SID).request).not.toBeNull();
     expect(live.state('s-0').heardAt).toBeNull();
     expect(live.state(`s-${MAX_SESSIONS * 3 - 1}`).heardAt).not.toBeNull();
+  });
+});
+
+describe('what a card holds of a call', () => {
+  test('a long command and a long file are whole on it', () => {
+    const command = `echo ${'word '.repeat(2000)}end`;
+    const bash = cardOf('Bash', { command, description: 'Say it' }, []);
+    expect(bash).toMatchObject({ target: command, detail: 'Say it' });
+    expect(bash.cut).toBeUndefined();
+    const content = `${'line\n'.repeat(2000)}end`;
+    const write = cardOf('Write', { file_path: '/Users/me/a.txt', content }, []);
+    expect(write.target).toBe('/Users/me/a.txt');
+    expect(JSON.parse(write.detail ?? '')).toEqual({ content });
+    expect(write.cut).toBeUndefined();
+  });
+
+  test('one too long for it says that it is cut', () => {
+    const bash = cardOf('Bash', { command: `echo ${'word '.repeat(CARD_CHARS)}` }, []);
+    expect(bash.target?.length).toBeLessThanOrEqual(CARD_CHARS);
+    expect(bash.cut).toBe(true);
+    const content = 'word '.repeat(CARD_CHARS);
+    expect(cardOf('Write', { file_path: '/Users/me/a.txt', content }, []).cut).toBe(true);
+    expect(cardOf('ExitPlanMode', { plan: content }, []).cut).toBe(true);
+    expect(cardOf('ExitPlanMode', { plan: '# Plan' }, []).cut).toBeUndefined();
+  });
+
+  test('no field of a tool’s input is left out: only what the first line says already', () => {
+    const card = cardOf('mcp__db__run', { title: 'Tidy', query: 'delete from notes' }, []);
+    expect(card.target).toBe('Tidy');
+    expect(JSON.parse(card.detail ?? '')).toEqual({ title: 'Tidy', query: 'delete from notes' });
+    expect(cardOf('WebSearch', { query: 'tax rates' }, [])).toMatchObject({
+      target: 'tax rates',
+      detail: null,
+    });
   });
 });
 

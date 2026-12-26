@@ -1,0 +1,81 @@
+// What "Needs you" means wherever it is counted: everything that waits on the owner, across
+// sessions. One rule for the pages (To do's count, the phone's bar, the home pane) and for the
+// desktop app's menu bar, which reads it from the server (GET /api/desktop/status). The home pane
+// lists the same things (needsLines in web/src/lib/home.ts). A session that asks something right
+// now is the narrower thing, with a word of its own (ASKING in web/src/lib/glossary.ts): the
+// Sessions list's filter, the board's section, the window's title.
+import type { HostedSession, SessionCard } from './types.ts';
+
+export interface NeedsYou {
+  /** Sessions asking now: Claude Code's own dialogs, and those that ask on their own screen. */
+  asking: number;
+  /** Open questions and action items. */
+  items: number;
+  /** Sessions reported done that wait for the owner's check. */
+  checks: number;
+  /** All of them: the number "Needs you" shows. */
+  count: number;
+}
+
+/** What the rule reads of a board card. */
+export type NeedsCard = Pick<
+  SessionCard,
+  'id' | 'status' | 'archived' | 'openQuestions' | 'openActions' | 'checks'
+>;
+
+/** What it reads of a session Vitrine runs. */
+export type NeedsHosted = Pick<
+  HostedSession,
+  'claudeSessionId' | 'state' | 'status' | 'dialog' | 'archivedAt'
+>;
+
+/**
+ * Claude Code asks whether to trust the folder before it starts (docs/sessions.md, "The folder
+ * trust dialog"): answered in the terminal, and nothing is read or written before it is.
+ */
+export const asksTrust = (s: {
+  state: string;
+  status: string | null;
+  dialog?: string | null;
+}): boolean => s.state === 'running' && !s.status && s.dialog === 'trust';
+
+/** Its login shell asks something before Claude starts. */
+export const asksInShell = (s: {
+  state: string;
+  status: string | null;
+  dialog?: string | null;
+}): boolean => s.state === 'running' && !s.status && s.dialog === 'shell';
+
+/** Sessions whose own dialog waits on the owner now. */
+export const askingCards = <S extends NeedsCard>(sessions: readonly S[]): S[] =>
+  sessions.filter((s) => s.status === 'waiting' && !s.archived);
+
+/**
+ * Sessions Vitrine runs that ask on their own screen before Claude has a status (the folder's
+ * trust, a login shell's question). `asked`: the Claude session ids whose dialog is known already.
+ */
+export const asksOnScreen = <S extends NeedsHosted>(
+  hosted: readonly S[],
+  asked: ReadonlySet<string>,
+): S[] =>
+  hosted.filter(
+    (s) =>
+      s.archivedAt == null &&
+      (asksTrust(s) || asksInShell(s)) &&
+      !(s.claudeSessionId && asked.has(s.claudeSessionId)),
+  );
+
+/** Sessions reported done that wait for the owner's look, newest first. */
+export const sessionsToCheck = <S extends NeedsCard>(sessions: readonly S[]): S[] =>
+  sessions
+    .filter((s) => s.checks?.waiting && !s.archived)
+    .sort((a, b) => (b.checks?.at ?? 0) - (a.checks?.at ?? 0));
+
+/** What needs the owner, counted from the board's cards and the sessions Vitrine runs. */
+export function needsYou(sessions: readonly NeedsCard[], hosted: readonly NeedsHosted[]): NeedsYou {
+  const waiting = askingCards(sessions);
+  const asking = waiting.length + asksOnScreen(hosted, new Set(waiting.map((s) => s.id))).length;
+  const items = sessions.reduce((n, s) => n + (s.openQuestions ?? 0) + (s.openActions ?? 0), 0);
+  const checks = sessionsToCheck(sessions).length;
+  return { asking, items, checks, count: asking + items + checks };
+}

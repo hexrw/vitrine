@@ -1,6 +1,7 @@
 // Hosted sessions (Claude Code in Vitrine's own terminals) as the pages show them: their names,
 // folders and states, the folders a new one may start in, and which changes are worth a
 // notification. Plain data in, plain data out.
+import { asksInShell, asksTrust } from '@shared/needs-you';
 import { givenTitle, titleGiven } from '@shared/session-title';
 import type { HostedSession, SessionCard, SessionStatus } from '@shared/types';
 import { ASKING } from './glossary';
@@ -26,13 +27,14 @@ export const herdrTitle = (title: string): string =>
 /**
  * A hosted session's name: its title; when that is only its folder's name (what a session
  * started without one gets), the name the owner gave its Claude session with Rename, else Claude's
- * own title for it, when the board knows it. A title brought over from herdr, which cuts its pane
+ * own title for it, when the board knows it, else the first words of its first prompt (only shown:
+ * the record keeps no title, so Claude's takes their place). A title brought over from herdr, which cuts its pane
  * titles, gives way to Claude's title when it is only the start of it; a title given in Vitrine
  * always wins. A title known to be cut (herdr's at its length, Claude Code's at its own) ends with
  * an ellipsis, as the board shows Claude's; herdr's "(multiline)" marker is left out (herdrTitle).
  */
 export function hostedTitle(
-  s: Pick<HostedSession, 'title' | 'cwd' | 'claudeTitle' | 'origin' | 'boardTitle'>,
+  s: Pick<HostedSession, 'title' | 'cwd' | 'claudeTitle' | 'origin' | 'boardTitle' | 'firstPrompt'>,
 ): string {
   // The one rule (src/shared/session-title.ts), with the marks of a title known to be cut.
   const given = givenTitle(s, s.claudeTitle);
@@ -43,12 +45,44 @@ export function hostedTitle(
   if (named) return named;
   const claude = s.claudeTitle?.trim();
   const title = s.origin === 'herdr' ? herdrTitle(s.title ?? '') : s.title?.trim();
-  return (claude ? markCut(claude, CLAUDE_TITLE_CUT) : '') || title || folderName(s.cwd);
+  return (
+    (claude ? markCut(claude, CLAUDE_TITLE_CUT) : '') ||
+    // Nothing has named it yet: what it was asked first tells it from the others in its folder.
+    shortName(s.firstPrompt ?? '') ||
+    title ||
+    folderName(s.cwd)
+  );
 }
 
-/** What Rename puts back when the name is emptied: Claude's own title, else the folder's name. */
-export const automaticTitle = (s: Pick<HostedSession, 'cwd' | 'claudeTitle' | 'origin'>): string =>
-  hostedTitle({ ...s, title: null, boardTitle: null });
+/**
+ * What Rename puts back when the name is emptied: Claude's own title, else its first prompt's first
+ * words, else the folder's name.
+ */
+export const automaticTitle = (
+  s: Pick<HostedSession, 'cwd' | 'claudeTitle' | 'origin' | 'firstPrompt'>,
+): string => hostedTitle({ ...s, title: null, boardTitle: null });
+
+/** The longest short name, in characters: in a toast two buttons still stand beside it. */
+export const SHORT_NAME = 60;
+
+/** How long a toast with a way back stays, in ms: long enough to read it and to reach the button. */
+export const UNDO_TOAST_MS = 8000;
+
+/** A name with little room (a toast, a prompt used as a name): cut, at a word when one ends near. */
+export function shortName(name: string): string {
+  const chars = [...name.trim()];
+  if (chars.length <= SHORT_NAME) return chars.join('');
+  const cut = chars.slice(0, SHORT_NAME - 1).join('');
+  const word = cut.lastIndexOf(' ');
+  // No full stop or comma before the ellipsis.
+  return `${(word > cut.length * 0.7 ? cut.slice(0, word) : cut).replace(/[\s.,;:]+$/, '')}…`;
+}
+
+/** Of the sessions asked to stop, those that run by what the list says now. */
+export const stoppable = (
+  asked: readonly Pick<HostedSession, 'id'>[],
+  now: readonly HostedSession[],
+): HostedSession[] => now.filter((s) => s.state === 'running' && asked.some((a) => a.id === s.id));
 
 const WORD = /[A-Za-z0-9]/;
 
@@ -92,15 +126,8 @@ export interface HostedLook {
   needsYou: boolean;
 }
 
-/**
- * Claude Code asks whether to trust the folder before it starts (docs/sessions.md, "The folder
- * trust dialog"): answered in the terminal, and nothing is read or written before it is.
- */
-export const asksTrust = (s: {
-  state: string;
-  status: string | null;
-  dialog?: string | null;
-}): boolean => s.state === 'running' && !s.status && s.dialog === 'trust';
+// Asking on its own screen before Claude has a status: the same rule as the count's.
+export { asksTrust };
 
 /** How a record's state reads: Claude's own status while it runs, sleeping (or waking) after. */
 export function hostedLook(s: HostedSession): HostedLook {
@@ -110,7 +137,7 @@ export function hostedLook(s: HostedSession): HostedLook {
     if (asksTrust(s)) {
       return { dot: 'waiting', label: TERMINAL.asksTrust, needsYou: true };
     }
-    if (!s.status && s.dialog === 'shell') {
+    if (asksInShell(s)) {
       return { dot: 'waiting', label: TERMINAL.waitsInShell, needsYou: true };
     }
     if (s.status === 'idle') return { dot: 'idle', label: TERMINAL.idle, needsYou: false };

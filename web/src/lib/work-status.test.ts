@@ -11,6 +11,7 @@ import {
   titleOf,
   workItemChips,
   workItemSentence,
+  worstChip,
 } from './work-status';
 
 const pr = (
@@ -41,6 +42,17 @@ describe('pullRequestChips', () => {
     const chips = pullRequestChips(pr('open', 'failed', 'approved'));
     expect(labels(chips)).toEqual(['Open', 'CI failed', 'Approved']);
     expect(tones(chips)).toEqual(['accent', 'bad', 'good']);
+  });
+
+  test('one chip alone: how it ended, else what wants the owner first', () => {
+    const one = (...of: Parameters<typeof pr>) => labels(worstChip(pr(...of)));
+    expect(one('open', 'failed', 'approved')).toEqual(['CI failed']);
+    expect(one('open', 'passed', 'changes_requested')).toEqual(['Changes requested']);
+    expect(one('open', 'passed', 'review_required')).toEqual(['Review needed']);
+    expect(one('open', 'passed', 'approved')).toEqual(['Open']);
+    expect(one('merged', 'failed', 'approved')).toEqual(['Merged']);
+    expect(one('closed', 'failed')).toEqual(['Closed']);
+    expect(one(null)).toEqual([]);
   });
 
   test('tones every CI state', () => {

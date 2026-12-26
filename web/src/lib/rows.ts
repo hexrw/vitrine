@@ -94,6 +94,8 @@ export interface InsightRow {
   aliases: string[];
   label: string;
   summary: string;
+  /** Its one fact in the index beside the story, when the summary does not begin with it. */
+  short?: string;
   /** The number beside the label; null when the summary says it. */
   count: number | null;
   attention: boolean;
@@ -105,6 +107,8 @@ export interface InsightRow {
 
 export interface InsightSource {
   summary: string;
+  /** Its one fact in the index beside the story; absent: the summary's first (indexFact). */
+  short?: string;
   attention?: boolean;
   progress?: PlanProgress | null;
 }
@@ -382,6 +386,7 @@ export function sessionRows({
       aliases: [],
       label: INSIGHT_LABEL[kind],
       summary: source.summary,
+      ...(source.short === undefined ? {} : { short: source.short }),
       count: null,
       attention: source.attention ?? false,
       progress: source.progress ?? null,
@@ -447,6 +452,20 @@ export function sessionRows({
     });
   }
   return rows;
+}
+
+/**
+ * What an entry of the index says of its row: one number, with its word when it has one ("2 prompts",
+ * "4 files"). The row's whole line is the entry's tooltip, so a narrow index cuts nothing.
+ */
+export function indexFact(row: { summary: string; short?: string; count?: number | null }): string {
+  if (typeof row.count === 'number') return String(row.count);
+  return (
+    row.short ??
+    /^\d[\d,.]* [^\s\d·,]+/.exec(row.summary)?.[0] ??
+    row.summary.split(/ · |, /)[0] ??
+    ''
+  );
 }
 
 /** The row an anchor names, through its aliases too. */
