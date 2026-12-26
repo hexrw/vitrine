@@ -6,6 +6,7 @@ import {
   autoSecondsLeft,
   cardFoot,
   cardHeading,
+  cardHint,
   cardNotes,
   cardState,
   endedAnswered,
@@ -270,7 +271,10 @@ describe('a request of the Agent SDK', () => {
   test('the last line: 1 of N, never the terminal', () => {
     expect(cardFoot(sdk(), 3)).toStartWith('1 of 3');
     for (const pending of [undefined, 0, 1]) expect(cardFoot(sdk(), pending)).toBeNull();
-    expect(cardFoot(request('r1'), 3)).toContain('The terminal shows the same question');
+    expect(cardFoot(request('r1'), 3)).toBeNull();
+    // A hook's says so in its heading's tooltip.
+    expect(cardHint(request('r1'))).toContain('The terminal shows the same question');
+    expect(cardHint(sdk())).toBeUndefined();
   });
 
   test('how it ended, by how and why', () => {

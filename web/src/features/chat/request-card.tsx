@@ -52,6 +52,7 @@ import {
   autoSecondsLeft,
   cardFoot,
   cardHeading,
+  cardHint,
   cardNotes,
   endedAnswered,
   endWords,
@@ -136,7 +137,7 @@ function Frame({
     <CardFrame
       as="section"
       tone="waiting"
-      title={title}
+      title={<span title={cardHint(request)}>{title}</span>}
       aria-label={title}
       data-request-card={request.kind}
       data-request={request.id}

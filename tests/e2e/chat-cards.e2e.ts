@@ -132,6 +132,9 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     let answer = bash('rm -rf build');
     await expect(card).toContainText('Claude wants to run a command');
     await expect(card).toContainText('rm -rf build');
+    // That the terminal shows it too is in the heading's tooltip, on no line of the card.
+    await expect(card.getByTitle(/^The terminal shows the same question/)).toHaveCount(1);
+    await expect(card).not.toContainText('The terminal shows the same question');
     await card.getByRole('button', { name: 'Allow once' }).click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
     await expect(chat.locator('[data-request-ended="answered"]')).toContainText('Allowed once');

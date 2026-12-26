@@ -157,12 +157,13 @@ export function cardNotes(r: ChatRequest): string[] {
   return out;
 }
 
-/**
- * The card's last line: for a hook's request, that the terminal shows the same question; for the
- * Agent SDK's, which of how many this is (`pending`, the live state's count), else nothing.
- */
+/** Its heading's tooltip: for a hook's request, that the terminal shows the same question. */
+export const cardHint = (r: ChatRequest): string | undefined =>
+  fromSdk(r) ? undefined : CARD.terminalToo;
+
+/** The card's last line, of the Agent SDK's requests: which of how many this is (`pending`). */
 export function cardFoot(r: ChatRequest, pending: number | undefined): string | null {
-  if (!fromSdk(r)) return CARD.terminalToo;
+  if (!fromSdk(r)) return null;
   return pending !== undefined && pending > 1 ? CARD.nth(pending) : null;
 }
 
