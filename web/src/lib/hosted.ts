@@ -1,6 +1,7 @@
 // Hosted sessions (Claude Code in Vitrine's own terminals) as the pages show them: their names,
 // folders and states, the folders a new one may start in, and which changes are worth a
 // notification. Plain data in, plain data out.
+import { asksInShell, asksTrust } from '@shared/needs-you';
 import { givenTitle, titleGiven } from '@shared/session-title';
 import type { HostedSession, SessionCard, SessionStatus } from '@shared/types';
 import { ASKING } from './glossary';
@@ -92,15 +93,8 @@ export interface HostedLook {
   needsYou: boolean;
 }
 
-/**
- * Claude Code asks whether to trust the folder before it starts (docs/sessions.md, "The folder
- * trust dialog"): answered in the terminal, and nothing is read or written before it is.
- */
-export const asksTrust = (s: {
-  state: string;
-  status: string | null;
-  dialog?: string | null;
-}): boolean => s.state === 'running' && !s.status && s.dialog === 'trust';
+// Asking on its own screen before Claude has a status: the same rule as the count's.
+export { asksTrust };
 
 /** How a record's state reads: Claude's own status while it runs, sleeping (or waking) after. */
 export function hostedLook(s: HostedSession): HostedLook {
@@ -110,7 +104,7 @@ export function hostedLook(s: HostedSession): HostedLook {
     if (asksTrust(s)) {
       return { dot: 'waiting', label: TERMINAL.asksTrust, needsYou: true };
     }
-    if (!s.status && s.dialog === 'shell') {
+    if (asksInShell(s)) {
       return { dot: 'waiting', label: TERMINAL.waitsInShell, needsYou: true };
     }
     if (s.status === 'idle') return { dot: 'idle', label: TERMINAL.idle, needsYou: false };

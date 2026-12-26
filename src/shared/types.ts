@@ -10526,10 +10526,38 @@ export interface DraftEvent {
   page: string;
 }
 
-/** GET /api/desktop/status: what the desktop app asks before it opens its window (docs/desktop.md). */
+/**
+ * GET /api/desktop/status: what the desktop app asks before it opens its window, and again every
+ * few seconds for its menu bar item (docs/desktop.md). The last three are left out by an older
+ * server, and for a caller from outside: they hold what sessions ask.
+ */
 export interface DesktopStatusResponse {
   /** This Vitrine's version (package.json). */
   version: string;
   /** Whether the session daemon answers. */
   daemon: boolean;
+  /** How many things wait on the owner: the number "Needs you" shows (src/shared/needs-you.ts). */
+  count?: number;
+  /** The sessions asking now, in To do's order: the newest wait first. */
+  asking?: DesktopAsking[];
+  /** The sessions at work: how many, and the latest active of them (at most 10). */
+  working?: { total: number; sessions: DesktopSession[] };
+}
+
+/** A session in the desktop app's menu. */
+export interface DesktopSession {
+  /** The Claude session's id; the hosted session's own while Claude has not started there. */
+  id: string;
+  /** The hosted session (Sessions page) that runs it; null when Vitrine does not run it. */
+  hostedId: string | null;
+  project: string | null;
+  title: string;
+}
+
+export interface DesktopAsking extends DesktopSession {
+  kind: NeedsKind;
+  /** What it asks, in one line of at most 80 characters. */
+  text: string;
+  /** Since when it waits; null when unknown. */
+  since: number | null;
 }

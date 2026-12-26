@@ -1347,7 +1347,7 @@ export function createApp({
 
   callRoutes(app, db);
   guideRoutes(app); // the Guide page
-  desktopRoutes(app); // what the desktop app asks before it opens its window
+  desktopRoutes(app, db); // what the desktop app asks for its window and its menu bar item
   chatRoutes(app, db, chat, { secret: hookSecret }); // the chat view and its hooks (chat-routes.ts)
 
   // ------------------------------------------------------------------ skills
