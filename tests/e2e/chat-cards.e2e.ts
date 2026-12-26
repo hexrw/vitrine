@@ -3,7 +3,8 @@
 // permission allowed once, always (one of the suggestions, as sent), denied with a reason; two
 // questions, one multi-select; a plan approved into a mode and one sent back; a card resolved
 // from the terminal's side (the hook given up); the same card on To do, and in the Conversation
-// section of a session Vitrine does not run; a paired device's plan card; a phone's width.
+// section of a session Vitrine does not run; a paired device's plan card; a phone's width; the
+// needs-you panel, which shows them one at a time.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { dirname, join } from 'node:path';
@@ -393,4 +394,121 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await page.request.delete(`/api/hosted-sessions/${session.id}`, { headers });
   }
   expect(problems).toEqual([]);
+});
+
+test('the needs-you panel: what waits one at a time, by its keys alone, at 420 px', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const secret = readFileSync(
+    join(dirname(dirname(shop)), 'vitrine', 'hooks', 'token'),
+    'utf8',
+  ).trim();
+  const request = (session: string, input: Record<string, unknown>) => ({
+    session_id: session,
+    transcript_path: join(shop, `${session}.jsonl`),
+    cwd: shop,
+    hook_event_name: 'PermissionRequest',
+    permission_mode: 'default',
+    ...input,
+  });
+  const ask = (session: string, input: Record<string, unknown>) =>
+    page.request.post('/api/hooks/PermissionRequest', {
+      headers: { 'X-Vitrine-Hook': secret },
+      timeout: 60_000,
+      data: request(session, input),
+    });
+  const long = `echo ${'one more word '.repeat(300)}and the end`;
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/todo');
+  const listed = page
+    .getByRole('region', { name: 'Claude Code asks', exact: true })
+    .locator('li[data-native-dialog]');
+  await expect(listed.first()).toBeVisible();
+  const before = await listed.count();
+  const allowed = ask(SESSIONS.search.id, { tool_name: 'Bash', tool_input: { command: long } });
+  const chosen = ask(SESSIONS.cart.id, {
+    tool_name: 'AskUserQuestion',
+    tool_input: { questions: QUESTIONS.slice(0, 1) },
+  });
+  await expect(listed).toHaveCount(before + 2);
+
+  // From To do, in the same tab, without the column; the header counts what To do lists.
+  await page.getByRole('link', { name: 'Answer one by one' }).click();
+  await expect(page).toHaveURL(/\/panel$/);
+  const panel = page.locator('[data-panel]');
+  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`${before + 2} waiting`);
+  await expect(page.locator('[data-slot="sidebar"]')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Back' })).toBeVisible();
+  await page.setViewportSize({ width: 420, height: 560 });
+
+  const held = panel.locator('[data-panel-card]');
+  /** Skips, by the key, until the card with these words is the one shown. */
+  const showing = async (words: string) => {
+    for (let i = 0; i <= before + 2; i++) {
+      if ((await held.textContent())?.includes(words)) return;
+      const at = await panel.locator('[data-panel-session]').getAttribute('data-panel-session');
+      await page.keyboard.press('s');
+      await expect(panel.locator(`[data-panel-session="${at}"]`)).toHaveCount(0);
+    }
+    throw new Error(`never shown: ${words}`);
+  };
+
+  // The whole command is there, the card has the focus and none of its buttons does.
+  await showing('and the end');
+  await expect(held.locator('pre')).toHaveText(long);
+  await expect(held).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await expect(held.getByRole('button', { name: 'Allow once' })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(420);
+  const open = panel.getByRole('link', { name: 'Open', exact: true });
+  await expect(open).toHaveAttribute('target', 'vitrine');
+  await expect(open).toHaveAttribute('href', new RegExp(SESSIONS.search.id));
+
+  // Its key allows it once it has stood for half a second, and the next one comes.
+  await page.waitForTimeout(600);
+  await page.keyboard.press('ControlOrMeta+Enter');
+  expect(await decision(allowed)).toEqual({ behavior: 'allow' });
+  const said = panel.locator('[data-panel-said]');
+  await expect(said).toContainText('Allowed once: echo one more word');
+  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`${before + 1} waiting`);
+
+  // A question, its options as rows.
+  await showing('What is your favourite colour?');
+  await held.getByRole('radio', { name: /Blue/ }).click();
+  await held.getByRole('button', { name: 'Send answers' }).click();
+  expect(await decision(chosen)).toMatchObject({ behavior: 'allow' });
+  await expect(said).toContainText('Answered: What is your favourite colour?');
+
+  // One that comes while the page is open shows without a reload; answered elsewhere, it goes.
+  const hook = httpRequest(new URL('/api/hooks/PermissionRequest', page.url()), {
+    method: 'POST',
+    headers: { 'X-Vitrine-Hook': secret, 'content-type': 'application/json' },
+  });
+  hook.on('error', () => {});
+  hook.end(
+    JSON.stringify(
+      request(SESSIONS.search.id, { tool_name: 'Bash', tool_input: { command: 'pwd' } }),
+    ),
+  );
+  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`${before + 1} waiting`);
+  await showing('pwd');
+  hook.destroy();
+  await expect(said).toHaveText('Answered elsewhere: pwd', { timeout: 10_000 });
+  await expect(held.getByText('pwd')).toHaveCount(0);
+
+  // Escape tells the desktop app's window; the page itself does nothing.
+  await page.evaluate(() => {
+    window.addEventListener('vitrine-panel-hide', () => {
+      document.title = 'put away';
+    });
+  });
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveTitle('put away');
+  await expect(page).toHaveURL(/\/panel$/);
 });
