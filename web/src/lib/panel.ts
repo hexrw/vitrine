@@ -140,7 +140,7 @@ export interface PanelState {
 
 export const PANEL_START: PanelState = { shown: null, skipped: [], settled: [], said: null };
 
-/** How long the line over the next one says what became of the last. */
+/** How long the line in the header says what became of the last one. */
 export const SAID_MS = 6000;
 /**
  * How long a session whose request ended is not listed for its dialog alone: To do's list is asked
@@ -202,8 +202,18 @@ export function queueOf(state: PanelState, from: Waiting): Ask[] {
 
 const next = (state: PanelState, from: Waiting): PanelState => {
   const first = queueOf(state, from)[0];
-  return first ? { ...state, shown: shownOf(first) } : state;
+  if (!first) return state;
+  if (!state.skipped.includes(first.key)) return { ...state, shown: shownOf(first) };
+  // Every one that waits was skipped: round again, from the first.
+  const round = { ...state, skipped: [] };
+  return { ...round, shown: shownOf(queueOf(round, from)[0] ?? first) };
 };
+
+/** Where the one shown stands in the round: after those skipped that wait still, of all that wait. */
+export function turnOf(state: PanelState, queue: readonly Ask[]): { at: number; of: number } {
+  const passed = queue.filter((ask) => state.skipped.includes(ask.key)).length;
+  return { at: Math.min(passed + 1, queue.length), of: queue.length };
+}
 
 /** Why the one shown is gone with no answer from here. */
 function gone(shown: Shown, now: number): string {

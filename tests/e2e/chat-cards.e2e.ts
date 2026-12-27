@@ -471,12 +471,14 @@ test('the needs-you panel: what waits one at a time, by its keys alone, at 420 p
   await page.getByRole('link', { name: 'Answer one by one' }).click();
   await expect(page).toHaveURL(/\/panel$/);
   const panel = page.locator('[data-panel]');
-  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`${before + 2} waiting`);
+  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`1 of ${before + 2} waiting`);
   await expect(page.locator('[data-slot="sidebar"]')).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Back' })).toBeVisible();
   await page.setViewportSize({ width: 420, height: 560 });
 
   const held = panel.locator('[data-panel-card]');
+  /** The header with `n` that wait, whichever of them is shown. */
+  const waiting = (n: number) => (n === 1 ? '1 waiting' : new RegExp(`^\\d+ of ${n} waiting$`));
   /** Skips, by the key, until the card with these words is the one shown. */
   const showing = async (words: string) => {
     for (let i = 0; i <= before + 2; i++) {
@@ -520,11 +522,36 @@ test('the needs-you panel: what waits one at a time, by its keys alone, at 420 p
   expect(await decision(allowed)).toEqual({ behavior: 'allow' });
   const said = panel.locator('[data-panel-said]');
   await expect(said).toContainText('Allowed once: echo one more word');
-  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`${before + 1} waiting`);
+  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(waiting(before + 1));
+  // The line has its own place in the header: the card under it stands where it stood without it.
+  const cardTop = async () => (await held.boundingBox())?.y;
+  const top = await cardTop();
+  await expect(said).toHaveText('', { timeout: 10_000 });
+  expect(await cardTop()).toBe(top);
 
   // A question, its options as rows.
-  await showing('What is your favourite colour?');
+  // Skipped to in the page itself, so the click comes as its card does: it picks nothing.
+  const early = await page.evaluate(async () => {
+    const drawn = async () => {
+      for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
+    };
+    for (let i = 0; i < 20; i++) {
+      const s = { key: 's', code: 'KeyS', bubbles: true, cancelable: true };
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', s));
+      await drawn();
+      const row = document.querySelector('[data-panel-card] [role="radio"]');
+      if (!row) continue;
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      await drawn();
+      return row.getAttribute('aria-checked');
+    }
+    return 'never shown';
+  });
+  expect(early).toBe('false');
+  // Half a second later the same click counts.
+  await page.waitForTimeout(600);
   await held.getByRole('radio', { name: /Blue/ }).click();
+  await expect(held.getByRole('radio', { name: /Blue/ })).toHaveAttribute('aria-checked', 'true');
   await held.getByRole('button', { name: 'Send answers' }).click();
   expect(await decision(chosen)).toMatchObject({ behavior: 'allow' });
   await expect(said).toContainText('Answered: What is your favourite colour?');
@@ -540,7 +567,7 @@ test('the needs-you panel: what waits one at a time, by its keys alone, at 420 p
       request(SESSIONS.search.id, { tool_name: 'Bash', tool_input: { command: 'pwd' } }),
     ),
   );
-  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`${before + 1} waiting`);
+  await expect(panel.getByRole('heading', { level: 1 })).toHaveText(waiting(before + 1));
   await showing('pwd');
   hook.destroy();
   await expect(said).toHaveText('Answered elsewhere: pwd', { timeout: 10_000 });

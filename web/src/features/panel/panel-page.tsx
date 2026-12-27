@@ -33,8 +33,10 @@ import {
   putsAway,
   queueOf,
   skip,
+  turnOf,
 } from '@/lib/panel';
 import { todoSessionTitle } from '@/lib/todo';
+import { useSettledClicks } from './use-settled-clicks';
 import { useWaiting } from './use-waiting';
 
 /** The tab the links open in: the one they opened before, never the panel's own. */
@@ -43,7 +45,7 @@ const TAB = 'vitrine';
 /** The card answers its key here. */
 const keyed = () => {};
 
-/** The time, each second: the line over the card goes after a few. */
+/** The time, each second: the line in the header goes after a few. */
 function useSecond(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -149,6 +151,8 @@ export function PanelPage(): ReactNode {
   const shown = ask?.key ?? null;
   const more = queue.length > 1;
 
+  const page = useRef<HTMLDivElement>(null);
+  const settled = useSettledClicks(page);
   const region = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLElement>(null);
   const who = useId();
@@ -162,7 +166,7 @@ export function PanelPage(): ReactNode {
   }, [shown]);
 
   const next = () => setState(skip);
-  /** What an answer sent from the card of `ask` came to: said over the next one. */
+  /** What an answer sent from the card of `ask` came to: said in the header. */
   const say = (ask: Ask, text: string) => {
     const { key, session, request } = ask;
     const one = { key, session: session.id, request: request?.id ?? null, text };
@@ -198,12 +202,14 @@ export function PanelPage(): ReactNode {
 
   return (
     <div
+      ref={page}
       id="main"
       tabIndex={-1}
       data-panel=""
+      onClickCapture={settled}
       className="mx-auto flex h-dvh w-full min-w-0 max-w-2xl flex-col outline-none"
     >
-      <header className="flex shrink-0 items-center gap-1.5 border-b px-3 py-2">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-1.5 border-b px-3 py-2">
         {back && (
           <Button
             variant="ghost"
@@ -216,7 +222,7 @@ export function PanelPage(): ReactNode {
           </Button>
         )}
         <h1 tabIndex={-1} className="min-w-0 flex-1 truncate font-semibold text-sm outline-none">
-          {loaded ? PANEL.waiting(queue.length) : PANEL.title}
+          {loaded ? PANEL.waiting(turnOf(to, queue)) : PANEL.title}
         </h1>
         <Link
           to="/"
@@ -225,15 +231,16 @@ export function PanelPage(): ReactNode {
         >
           {PANEL.openVitrine}
         </Link>
-      </header>
-      <div ref={region} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3">
+        {/* Its line is there with nothing in it too: the card under it never moves. */}
         <p
           role="status"
           data-panel-said=""
-          className="truncate text-muted-foreground text-xs empty:hidden"
+          className="h-4 w-full truncate text-muted-foreground text-xs"
         >
           {to.said?.text}
         </p>
+      </header>
+      <div ref={region} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3">
         {ask ? (
           <>
             <Who ask={ask} now={now} id={who} />
