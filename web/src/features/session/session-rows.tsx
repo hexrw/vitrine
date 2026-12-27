@@ -15,7 +15,7 @@ import {
   LayoutGrid,
   Move,
 } from 'lucide-react';
-import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useReducer, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ApiError } from '@/api/client';
 import { useMoveItem, useReorderItems } from '@/api/item-mutations';
@@ -552,10 +552,14 @@ export function SessionRows({
   const endHold = useRef(() => {});
   useEffect(() => () => endHold.current(), []);
   const [hash, setHashState] = useState(hashOf);
+  // The same row asked for again: the index changes the address without an event, so the hash kept
+  // here may already be the one that comes.
+  const [, askAgain] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     const onHash = () => {
       arrived.current = false;
       setHashState(hashOf());
+      askAgain();
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -976,9 +980,10 @@ export function SessionRows({
     setPick(value);
     const entry = entries.find((e) => e.value === value);
     if (!entry) return;
-    // The address names it, so a reload or a shared link comes back to it. A block keeps the
-    // state it was left in (collapsed to its line by default); a link to it opens it.
-    setHash(value === 'story' ? null : (entry.anchor ?? value));
+    // The address names it, so a reload or a shared link comes back to it. An entry that is one
+    // block opens it: closed, the page would hold one line and ask for a second click.
+    if (entry.anchor) setOpen(entry.anchor, true);
+    else setHash(value === 'story' ? null : value);
   };
 
   return (

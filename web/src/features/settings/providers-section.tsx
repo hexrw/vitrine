@@ -211,19 +211,14 @@ const SYNC = 'Provider sync';
 const SYNC_NAMES = 'providers sync now refresh';
 const HOST_NAMES = 'host token login credentials';
 const GH_NAMES = 'gh github auth clone';
-/** Words the Settings page's search finds this section by: every row's, and their common names. */
-export const PROVIDERS_WORDS = [
-  TITLE,
-  ABOUT,
-  SYNC,
-  SYNC_NAMES,
-  ...Object.values(PROVIDER_LABEL),
-  HOST_NAMES,
-  TERMINAL.ghTitle,
-  TERMINAL.ghAbout,
-  GH_NAMES,
-  CONNECTIONS_WORDS,
-].join(' ');
+/** Words the Settings page's search finds each row of this section by, common names among them. */
+export const PROVIDERS_WORDS: readonly string[] = [
+  `${TITLE} ${ABOUT}`,
+  `${SYNC} ${SYNC_NAMES}`,
+  ...Object.values(PROVIDER_LABEL).map((label) => `${label} ${HOST_NAMES}`),
+  `${TERMINAL.ghTitle} ${TERMINAL.ghAbout} ${GH_NAMES}`,
+  `${CONNECTIONS.about} ${CONNECTIONS_WORDS}`,
+];
 
 /** A row the search found: tinted, as the settings' rows are. */
 const matchClass = (match: boolean) => cn('px-5 py-4', match && 'bg-[var(--accent-wash)]');

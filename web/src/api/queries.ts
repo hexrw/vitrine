@@ -21,6 +21,7 @@ import type {
 } from '@shared/types';
 import { QueryClient, queryOptions } from '@tanstack/react-query';
 import { Overtaken } from '@/lib/overtaken';
+import { SettingWrites } from '@/lib/settings-writes';
 import { ApiError, api } from './client';
 
 export const boardQuery = queryOptions({
@@ -96,6 +97,9 @@ export const workItemQuery = (id: string) =>
 
 /** The page's writes of the settings, which no read from before them may undo. */
 export const settingsWrites = new Overtaken();
+
+/** Which write last changed each setting: its answer may touch those alone. */
+export const settingKeys = new SettingWrites();
 
 export const settingsQuery = queryOptions({
   queryKey: ['settings'],

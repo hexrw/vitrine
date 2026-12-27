@@ -424,6 +424,13 @@ test('a thread folds behind a line a finger can press', async ({ page }) => {
     await expect(branch).toBeVisible();
     await fold.tap();
     await expect(branch).toHaveCount(0);
+    // The bar has no room for a branch's thread: the session's sheet has the ways to it.
+    await page.goto(`/sessions/${thread.branches[0]?.hosted}`);
+    await page.locator('[data-session-menu]').tap();
+    const sheet = page.locator('[data-sheet-menu]');
+    await expect(sheet.getByText('Branched from', { exact: true })).toBeVisible();
+    await sheet.locator('[data-sheet-entry="thread"]', { hasText: HEAD }).tap();
+    await expect(page).toHaveURL(new RegExp(`/sessions/${thread.head.hosted}`));
   } finally {
     await thread.cleanup();
   }

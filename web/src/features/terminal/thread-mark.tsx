@@ -1,9 +1,10 @@
 // The open session's thread in its bar (docs/sessions.md, "Threads"): a button that says what the
-// session was branched from, or how many branches it has, and lists both with a way to each. For
-// a session in no thread, nothing.
+// session was branched from, or how many branches it has, and lists both, and the other branches of
+// the same session, with a way to each. For a session in no thread, nothing.
 import type { HostedSession } from '@shared/types';
-import { Link } from '@tanstack/react-router';
+import { Link, useRouter } from '@tanstack/react-router';
 import { Split } from 'lucide-react';
+import { SheetEntries } from '@/components/sheet-menu';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -15,7 +16,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { THREADS } from '@/lib/glossary-terminal';
 import { hostedTitle } from '@/lib/hosted';
-import { fromWords, type ThreadLink, threadLinks } from '@/lib/threads';
+import { fromWords, type ThreadLink, threadGroups, threadLinks, threadPath } from '@/lib/threads';
 
 export function ThreadMark({
   session,
@@ -49,31 +50,43 @@ export function ThreadMark({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-w-80">
-        {from && (
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>{fromWords(from)}</DropdownMenuLabel>
-            <ThreadItem link={from} />
-          </DropdownMenuGroup>
-        )}
-        {branches.length > 0 && (
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>{THREADS.branches}</DropdownMenuLabel>
-            {branches.map((link) => (
+        {threadGroups(session, sessions, hostedTitle).map((group) => (
+          <DropdownMenuGroup key={group.title}>
+            <DropdownMenuLabel>{group.title}</DropdownMenuLabel>
+            {group.links.map((link) => (
               <ThreadItem key={link.id} link={link} />
             ))}
           </DropdownMenuGroup>
-        )}
-        {before.length > 0 && (
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>{THREADS.rewoundFrom}</DropdownMenuLabel>
-            {before.map((was) => (
-              <ThreadItem key={was.id} link={{ id: was.id, title: was.title, hosted: null }} />
-            ))}
-          </DropdownMenuGroup>
-        )}
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/** The same in a phone's sheet for the session, whose bar has no room for the button. */
+export function ThreadEntries({
+  session,
+  sessions,
+}: {
+  session: HostedSession;
+  sessions: readonly HostedSession[];
+}) {
+  const router = useRouter();
+  return threadGroups(session, sessions, hostedTitle).map((group) => (
+    <SheetEntries
+      key={group.title}
+      heading={group.title}
+      icons={{ thread: Split }}
+      entries={group.links.map((link) => ({
+        id: 'thread' as const,
+        label: link.title ?? THREADS.unknown,
+        group: 'open' as const,
+        arg: threadPath(link),
+        disabled: link.title === null ? THREADS.unknownWhy : null,
+      }))}
+      run={(_id, path) => path && router.history.push(path)}
+    />
+  ));
 }
 
 /** One session of the thread: it opens here when Vitrine runs it, else on its own page. */

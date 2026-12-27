@@ -1,4 +1,4 @@
-// Rewind to here (src/server/rewind.ts, beforePrompt in src/core/branch.ts): the copy ends before
+// Rewind to before this (src/server/rewind.ts, beforePrompt in src/core/branch.ts): the copy ends before
 // the prompt, made by the Agent SDK's own forkSession from a made-up transcript in a temporary
 // folder; how a session asleep, in a terminal and through the Agent SDK goes on in it (the fake
 // daemon: nothing runs claude), every refusal, and Restore files.

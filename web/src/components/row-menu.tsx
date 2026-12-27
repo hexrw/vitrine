@@ -50,6 +50,7 @@ import {
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { ROW_MENU } from '@/lib/glossary-menus';
 import { opensMenu } from '@/lib/menu-keys';
+import { menuOpenedOn } from '@/lib/return-focus';
 import { grouped, keyHint, keyShortcut, type MenuEntry } from '@/lib/row-menu';
 import { cn } from '@/lib/utils';
 import {
@@ -87,7 +88,9 @@ export function useRowMenu<T>(same: (a: T, b: T) => boolean): RowMenuControl<T> 
   const seq = useRef(0);
   const openAt: RowMenuControl<T>['openAt'] = (target, el, place) => {
     seq.current += 1;
-    setState({ target, seq: seq.current, ...openingOf(el, place) });
+    const opening = openingOf(el, place);
+    menuOpenedOn(opening.from);
+    setState({ target, seq: seq.current, ...opening });
   };
   return {
     state,
@@ -460,6 +463,13 @@ function Entry<Id extends string>({
   if (entry.checked !== undefined) {
     return (
       <kit.CheckboxItem {...props} checked={entry.checked}>
+        {/* In the tick's place while there is none, on the line of the other entries' icons. */}
+        {Icon && !entry.checked && (
+          <Icon
+            aria-hidden="true"
+            className={cn('absolute left-2', below ? 'top-2' : 'top-1/2 -translate-y-1/2')}
+          />
+        )}
         {words}
         {shortcut}
       </kit.CheckboxItem>

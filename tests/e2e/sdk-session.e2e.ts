@@ -277,7 +277,8 @@ async function onOwnSession(
     expect(made.status()).toBe(201);
     id = ((await made.json()) as HostedSessionResponse).session.id;
     await page.goto(`/sessions/${id}`);
-    await expect(page.locator('[data-chat-view] [data-chat-input]')).toBeVisible();
+    // Arrived at a desk, the keys are in the message box: it has no terminal to take them.
+    await expect(page.locator('[data-chat-view] [data-chat-input]')).toBeFocused();
     await run({ id, headers });
   } finally {
     if (id) await page.request.delete(`/api/hosted-sessions/${id}`, { headers });

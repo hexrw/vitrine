@@ -289,6 +289,8 @@ export const CACHE = {
   alive: (left: string) => `Cache alive for ${left}`,
   ending: (left: string) => `Cache running out: ${left} left`,
   expired: (when: string) => `Cache expired ${when}`,
+  /** The same in two words, where the sentence is in the tooltip. */
+  gone: 'Cache expired',
   compacted: (when: string) => `Cache expired with the compaction ${when}`,
   cached: (n: string) => `${n} tokens cached`,
   reread: (n: string) => `next prompt re-reads ${n} tokens`,

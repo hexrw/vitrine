@@ -114,6 +114,8 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   await page.keyboard.press('g');
   await page.keyboard.press('m');
   await expect(page).toHaveURL(/\/master$/);
+  // Arrived at a desk, the keys are in the message box.
+  await expect(box(page)).toBeFocused();
 
   // A question: the steps it took, then the answer.
   await ask(page, 'what is waiting on me?');
@@ -139,6 +141,12 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   await expect(start).toHaveAttribute('data-state', 'done');
   await expect(start.getByRole('button', { name: 'Open the new session' })).toBeVisible();
   await expect(start.getByRole('button', { name: 'Start it' })).toHaveCount(0);
+  // Its button went with the press: the keys are back in the message box.
+  await expect(box(page)).toBeFocused();
+  // The words it starts with come first, larger than the line on where and with what.
+  const size = (of: string) =>
+    start.locator(of).evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+  expect(await size('[data-start-message] p')).toBeGreaterThan(await size('[data-start-line]'));
 
   // @ picks a session by the keys; asked with its verb, the act is done at once, with Undo.
   await box(page).focus();
@@ -195,13 +203,24 @@ test('the master: ask, a start card, @ and an act with Undo, a card by keys, Sen
   await send.getByRole('button', { name: 'Send to 2' }).click();
   await expect(send).toHaveAttribute('data-state', 'done');
   await expect(send.locator('[data-send-target]')).toHaveText([/Sent\./, /Sent\./]);
-  const replies = send.getByRole('list', { name: 'Replies' });
+  // A row a session: its name is the way to it, once, and nothing lists it again under the card.
+  for (const title of ['Master notes', 'Docs pass']) {
+    await expect(send.getByRole('link', { name: title, exact: true })).toHaveCount(1);
+  }
+  const replies = send.locator('[data-send-target]');
   // The e2e claude writes no reply to its transcript: the watch's note on its turn's end is what
   // comes back, under the card and not on its own.
-  await expect(replies.locator('[data-master-note]').first()).toContainText(
-    /^(Master notes|Docs pass)/,
-    { timeout: 60_000 },
-  );
+  await expect(replies.locator('[data-master-note]').first()).toBeVisible({ timeout: 60_000 });
+  // The card ends where the answers' words do, not at the column's edge.
+  const measure = await page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.className = 'chat-measure';
+    document.querySelector('ol[aria-label="Master"] > li')?.append(probe);
+    const width = probe.getBoundingClientRect().width;
+    probe.remove();
+    return width;
+  });
+  expect((await send.boundingBox())?.width ?? 9999).toBeLessThanOrEqual(measure + 1);
   await expect(chat(page).locator(':scope > li[data-master-note]')).toHaveCount(0);
 
   // A permission prompt the notes session waits on: the master's card shows To do's own card

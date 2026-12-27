@@ -14,6 +14,7 @@ import {
   choosesOnHeld,
   directCold,
   doneLine,
+  longNote,
   mentionAt,
   noteTitle,
   pendingNote,
@@ -21,7 +22,10 @@ import {
   repliesUnder,
   rightAwayAsks,
   rightAwayWarning,
+  rowsUnder,
   sendTicks,
+  sentRows,
+  startWords,
   stepLabel,
   submitOf,
   withoutMention,
@@ -207,14 +211,19 @@ describe('cards', () => {
       },
     });
     expect(cardTitle(start)).toBe('Start a session');
-    expect(cardLines(start)).toEqual([
-      ['Project', 'shop'],
-      ['Where', 'A new worktree in /work/shop'],
-      ['Ticket', 'SHOP-7'],
-      ['Title', 'Tax'],
-      ['First message', 'Add tax'],
-      ['Model', 'Haiku'],
-    ]);
+    // The words it starts with on their own; where and what in one line.
+    expect(cardLines(start)).toEqual([]);
+    expect(startWords(start)).toEqual({
+      message: 'Add tax',
+      line: 'shop · A new worktree in /work/shop · SHOP-7 · Title: Tax · Model: Haiku',
+    });
+    expect(startWords(card({ kind: 'stop' }))).toBeNull();
+    const ticket = card({
+      ...start,
+      start: { ...start.start, prompt: null, ticketPrompt: 'Work on SHOP-7', model: null },
+    } as Partial<MasterCard>);
+    expect(startWords(ticket)?.message).toBe('Work on SHOP-7');
+    expect(startWords(ticket)?.line).toContain('Model: Default');
     expect(cardLines(card({ cold: { tokens: 812_000 } })).at(-1)).toEqual([
       '',
       'Its cache is gone: waking reads 812k tokens again.',
@@ -375,6 +384,38 @@ describe('stage B: sends and answers', () => {
     const under = repliesUnder([sent, reply, other]);
     expect(under.get('s1')?.map((m) => m.id)).toEqual(['m2']);
     expect([...under.values()].flat().map((m) => m.id)).not.toContain('m3');
+  });
+
+  test('a sent card is a row a session, with what came back; its sessions are not listed again', () => {
+    const sent = send({
+      state: 'done',
+      send: {
+        text: 'Rebase on main.',
+        targets: [
+          { target: target('h1', 'Billing'), ticked: true, refused: null, outcome: 'Sent.' },
+          { target: target('h2', 'Docs'), ticked: false, refused: null, outcome: 'Not ticked.' },
+        ],
+      },
+    });
+    const reply = {
+      kind: 'reply' as const,
+      target: target('h1', 'Billing'),
+      text: 'Done.',
+      at: NOW,
+    };
+    expect(sentRows(sent, [reply]).map((r) => [r.target.title, r.said, r.notes.length])).toEqual([
+      ['Billing', 'Sent.', 1],
+      ['Docs', 'Not ticked.', 0],
+    ]);
+    const row = (id: string) => ({ id, title: id, path: `/sessions/${id}` });
+    const under = rowsUnder(message({ id: 'm', cards: [sent], rows: [row('h1'), row('h3')] }));
+    expect(under.map((r) => r.id)).toEqual(['h3']);
+  });
+
+  test('a long note shows two lines until asked for the rest', () => {
+    expect(longNote('Rebased, no conflicts.')).toBe(false);
+    expect(longNote('One\ntwo\nthree')).toBe(true);
+    expect(longNote('word '.repeat(60))).toBe(true);
   });
 
   test('the Activity names a send and an answer', () => {

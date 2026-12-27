@@ -728,7 +728,12 @@ export function InboxPage() {
       </PageTitle>
       <p className="mt-1 max-w-[70ch] text-muted-foreground">
         {INBOX.intro} {INBOX.kept(keepDays)}{' '}
-        <Link to="/settings" search={{ q: 'inbox' }} className="no-underline hover:underline">
+        <Link
+          to="/settings"
+          search={{ q: 'inbox' }}
+          data-touch=""
+          className="no-underline hover:underline"
+        >
           {INBOX.keptLink}
         </Link>
       </p>
@@ -740,6 +745,7 @@ export function InboxPage() {
             <Link
               to="/everything"
               search={{ unread: true }}
+              data-touch=""
               className="no-underline hover:underline"
             >
               {INBOX.unreadSessionsLink}

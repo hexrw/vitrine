@@ -259,6 +259,12 @@ test('Wake on a machine without Claude Code: the bar says why nothing runs and h
       timeout: 15_000,
     });
     await (await answered).finished();
+    // Said once, with the way to fix it; Wake can only fail again, so it is not the filled button.
+    await expect(page.locator('[data-ended-note]')).not.toContainText('Waking resumes');
+    await expect(problem.getByRole('link', { name: 'How to install' })).toHaveAttribute(
+      'href',
+      /\/guide\?page=.*a-session-will-not-start/,
+    );
     // Wake is there again once the page has taken the answer in; the words stay.
     await expect(wake.first()).toBeEnabled();
     await expect(problem).toContainText('https://claude.com/claude-code');
@@ -388,6 +394,12 @@ test('an archived session’s page leaves it archived; Bring back there works, A
     // The page used to bring it back as soon as it showed: give anything that would time to run.
     await page.waitForTimeout(1500);
     expect(await archivedNow()).toBe(true);
+
+    // Said in the line alone, not in a badge too; the Terminal card can bring it back as well.
+    const facts = page.locator('section[aria-labelledby="overview-title"]');
+    await expect(facts.getByText('Archived', { exact: true })).toHaveCount(0);
+    const terminal = page.getByRole('region', { name: 'Terminal', exact: true });
+    await expect(terminal.getByRole('button', { name: 'Bring back' })).toBeVisible();
 
     // Bring back on the line works, and the line goes.
     await line.getByRole('button', { name: 'Bring back' }).click();

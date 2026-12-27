@@ -15,7 +15,6 @@ export const UNINSTALL_COMMAND = 'vitrine uninstall';
 export const UNINSTALL_WORDS = `${SETTINGS.uninstall} ${SETTINGS.uninstallAbout} ${UNINSTALL_COMMAND}`;
 
 export function UninstallRow({ query = '' }: { query?: string }) {
-  if (query !== '' && !matchesText(UNINSTALL_WORDS, query)) return null;
   const copy = () => copyText(UNINSTALL_COMMAND, ROW_MENU.what.command);
   return (
     <Row
@@ -25,7 +24,7 @@ export function UninstallRow({ query = '' }: { query?: string }) {
           {SETTINGS.uninstallAbout} <code className="font-mono text-xs">{UNINSTALL_COMMAND}</code>
         </>
       }
-      match={query !== ''}
+      match={query !== '' && matchesText(UNINSTALL_WORDS, query)}
       query={query}
     >
       <span data-uninstall="" className="shrink-0">

@@ -8,6 +8,7 @@ import type { AutoAcceptVia, HostedSession, SessionDefaultView } from '@shared/t
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
+  Activity,
   AlarmClockCheck,
   AlarmClockOff,
   Archive,
@@ -19,6 +20,7 @@ import {
   CircleStop,
   ClipboardCopy,
   ClipboardType,
+  Coffee,
   Copy,
   Cpu,
   Ellipsis,
@@ -107,6 +109,7 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   open: SquareTerminal,
   focus: Keyboard,
   showChat: MessageSquare,
+  activity: Activity,
   showTerminal: SquareTerminal,
   openElsewhere: SquareArrowOutUpRight,
   openTab: SquareArrowOutUpRight,
@@ -127,6 +130,7 @@ export const SESSION_ICONS: Partial<Record<DrawnAction, LucideIcon>> = {
   cancelWakeUp: AlarmClockOff,
   cancelSelf: Undo2,
   carryOn: MoonStar,
+  keepAwake: Coffee,
   autoAccept: ShieldCheck,
   setMode: ShieldQuestion,
   setModel: Cpu,
@@ -407,7 +411,7 @@ function SingleEntries({
   session: HostedSession;
   ctx: SessionMenuContext;
   run: (s: HostedSession, id: SessionAction | BarAction, arg?: string) => void;
-  bar?: { selection: boolean; asShown: boolean; viewsAbove?: boolean };
+  bar?: { selection: boolean; asShown: boolean; viewsAbove?: boolean; controlsInBar?: boolean };
   /** What the row knows, said above the entries (RowEntries). */
   about?: readonly string[];
 }) {
@@ -600,6 +604,7 @@ export function BarMenuEntries({
   selection,
   asShown,
   viewsAbove = false,
+  controlsInBar = false,
 }: {
   session: HostedSession;
   ctx: SessionMenuContext;
@@ -609,10 +614,17 @@ export function BarMenuEntries({
   asShown: boolean;
   /** The sheet lists the session's views over these entries: none repeats one. */
   viewsAbove?: boolean;
+  /** The bar shows its Mode and Model button: the menu leaves the two out. */
+  controlsInBar?: boolean;
 }) {
   const run = useSessionRunner(actions, startRename, 'bar');
   return (
-    <SingleEntries session={session} ctx={ctx} run={run} bar={{ selection, asShown, viewsAbove }} />
+    <SingleEntries
+      session={session}
+      ctx={ctx}
+      run={run}
+      bar={{ selection, asShown, viewsAbove, controlsInBar }}
+    />
   );
 }
 

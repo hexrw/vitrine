@@ -27,7 +27,11 @@ export function ShortcutField({
   const [why, setWhy] = useState<string | null>(null);
   const usual = shortcutWords(PANEL_SHORTCUT, mac);
   const noteId = `${id}-note`;
-  const note = why ? SHORTCUT_FIELD.refused(why) : focused ? SHORTCUT_FIELD.recording : null;
+  const note = why
+    ? SHORTCUT_FIELD.refused(why)
+    : focused
+      ? SHORTCUT_FIELD.recording
+      : SHORTCUT_FIELD.free;
 
   const press = (event: KeyboardEvent<HTMLInputElement>) => {
     const pressed = recordKey(event, mac);
@@ -50,8 +54,8 @@ export function ShortcutField({
             size="sm"
             aria-label={SHORTCUT_FIELD.resetLabel(usual)}
             title={SHORTCUT_FIELD.resetLabel(usual)}
-            // The field keeps the focus: without it the line below goes, the row closes up, and the
-            // button is no longer under the pointer when the press ends.
+            // The field keeps the focus: without it the line below changes under the press, and the
+            // button may no longer be under the pointer when the press ends.
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
               setWhy(null);
@@ -68,7 +72,7 @@ export function ShortcutField({
           placeholder={usual}
           autoComplete="off"
           aria-invalid={why !== null}
-          aria-describedby={note ? noteId : undefined}
+          aria-describedby={noteId}
           onKeyDown={press}
           onKeyUp={(event) => setHeld((was) => was && heldKeys(event, mac))}
           onFocus={() => setFocused(true)}
@@ -80,18 +84,16 @@ export function ShortcutField({
           className="h-8 w-56 max-w-full"
         />
       </div>
-      {note && (
-        <p
-          id={noteId}
-          role={why ? 'alert' : undefined}
-          className={cn(
-            'max-w-72 text-right text-xs',
-            why ? 'text-destructive' : 'text-muted-foreground',
-          )}
-        >
-          {note}
-        </p>
-      )}
+      <p
+        id={noteId}
+        role={why ? 'alert' : undefined}
+        className={cn(
+          'max-w-72 text-right text-xs',
+          why ? 'text-destructive' : 'text-muted-foreground',
+        )}
+      >
+        {note}
+      </p>
     </div>
   );
 }

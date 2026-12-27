@@ -5,9 +5,10 @@ import type {
   SettingsResponse,
   WorkItemRemovalResponse,
 } from '@shared/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
+import { withKeys } from '@/lib/settings-writes';
 import { api, jsonBody } from './client';
-import { boardQuery, sessionQuery, settingsQuery, settingsWrites } from './queries';
+import { boardQuery, sessionQuery, settingKeys, settingsQuery, settingsWrites } from './queries';
 
 const sessionPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}`;
 
@@ -42,6 +43,25 @@ export function useSetPinned() {
   });
 }
 
+/**
+ * Puts settings into what the page shows after a write: the answer's, or on a failure those from
+ * before, for the settings of that write no later one has changed (lib/settings-writes.ts).
+ */
+export function putSettings(
+  queryClient: QueryClient,
+  from: SettingsResponse,
+  { keys, write }: { keys: readonly string[]; write: number },
+): void {
+  queryClient.setQueryData(settingsQuery.queryKey, (shown) =>
+    shown
+      ? {
+          ...shown,
+          settings: withKeys(shown.settings, from.settings, settingKeys.own(write, keys)),
+        }
+      : from,
+  );
+}
+
 /** Changes settings; the page shows the change at once and the server's answer confirms it. */
 export function usePatchSettings() {
   const queryClient = useQueryClient();
@@ -53,17 +73,19 @@ export function usePatchSettings() {
     onMutate: async (patch) => {
       await queryClient.cancelQueries({ queryKey: settingsQuery.queryKey });
       const before = queryClient.getQueryData(settingsQuery.queryKey);
+      const keys = Object.keys(patch);
+      const write = settingKeys.start(keys);
       if (before) {
         queryClient.setQueryData(settingsQuery.queryKey, {
           settings: { ...before.settings, ...patch },
         });
       }
-      return { before };
+      return { before, keys, write };
     },
     onError: (_error, _patch, context) => {
-      if (context?.before) queryClient.setQueryData(settingsQuery.queryKey, context.before);
+      if (context?.before) putSettings(queryClient, context.before, context);
     },
-    onSuccess: (data) => queryClient.setQueryData(settingsQuery.queryKey, data),
+    onSuccess: (data, _patch, context) => putSettings(queryClient, data, context),
   });
 }
 
