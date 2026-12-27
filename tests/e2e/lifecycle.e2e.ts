@@ -395,6 +395,12 @@ test('an archived session’s page leaves it archived; Bring back there works, A
     await page.waitForTimeout(1500);
     expect(await archivedNow()).toBe(true);
 
+    // Said in the line alone, not in a badge too; the Terminal card can bring it back as well.
+    const facts = page.locator('section[aria-labelledby="overview-title"]');
+    await expect(facts.getByText('Archived', { exact: true })).toHaveCount(0);
+    const terminal = page.getByRole('region', { name: 'Terminal', exact: true });
+    await expect(terminal.getByRole('button', { name: 'Bring back' })).toBeVisible();
+
     // Bring back on the line works, and the line goes.
     await line.getByRole('button', { name: 'Bring back' }).click();
     await expect.poll(archivedNow).toBe(false);

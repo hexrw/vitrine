@@ -31,7 +31,7 @@ import { useNow } from '@/hooks/use-now';
 import { archivedLine } from '@/lib/archived';
 import { STATUS_LABEL } from '@/lib/board';
 import { ago, stamp } from '@/lib/format';
-import { ARCHIVED, NEEDS_YOU, SUMMARY, SUMMARY_FROM } from '@/lib/glossary';
+import { NEEDS_YOU, SUMMARY, SUMMARY_FROM } from '@/lib/glossary';
 import { CHECK_LABEL, DID_NOT_PASS, NOTHING_CHECKED, VERIFIED } from '@/lib/glossary-checks';
 import { ANSWER } from '@/lib/glossary-story';
 import { displayTitle, lastActive } from '@/lib/names';
@@ -402,7 +402,6 @@ export function Overview({
         <span>Active {ago(lastActive(session), now)}</span>
         <CacheMark cache={session.cache} words className="phone:hidden" />
         <HeavyMark heavy={session.heavy} />
-        {session.archived && <Badge variant="secondary">{ARCHIVED.mark}</Badge>}
         {branch && (
           <span className="inline-flex min-w-0 items-center gap-1 break-all">
             <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />
