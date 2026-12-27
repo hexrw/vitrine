@@ -37,7 +37,7 @@ export function BranchedHere({
     >
       <span aria-hidden="true" className="h-px min-w-3 flex-1 bg-border" />
       <p className="flex min-w-0 max-w-[88%] items-center gap-1">
-        <span className="shrink-0">{from.by === 'wake' ? CHAT.wokenHere : CHAT.branchedHere}</span>
+        <span className="shrink-0">{from.by === 'wake' ? CHAT.wokenHere : CHAT.branchedHere}</span>{' '}
         {from.title === null ? (
           <span className="min-w-0 truncate">{THREADS.unknown}</span>
         ) : from.hosted ? (
