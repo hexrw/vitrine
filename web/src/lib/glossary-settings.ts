@@ -55,6 +55,9 @@ export const SETTINGS = {
   goToGroup: (group: string) => `Go to ${group}`,
   nextGroup: 'Next group',
   prevGroup: 'Previous group',
+  /** Under the rows a search found in a group: its other settings too. */
+  wholeGroup: 'Show the whole group',
+  wholeGroupLabel: (group: string) => `Show the whole group: ${group}`,
   noMatch: (query: string) => `No setting matches “${query}”.`,
   reset: 'Reset',
   resetTo: (value: string) => `Reset to ${value}`,

@@ -79,6 +79,7 @@ import {
   groupOn,
   isChanged,
   matches,
+  matchesRow,
   matchesText,
   pageGroups,
   sectionsOf,
@@ -100,7 +101,7 @@ import { BROWSER_NOTIFICATIONS_WORDS, BrowserNotificationsRow } from './notifica
 import { AppearancePreview, TerminalPreview } from './previews';
 import { PROVIDERS_TITLE, PROVIDERS_WORDS, ProvidersSection } from './providers-section';
 import { RemoteSection } from './remote-section';
-import { Group, GroupSections, Row, type RowReset } from './settings-group';
+import { Group, GroupSections, Row, type RowReset, SearchedFor } from './settings-group';
 import { ShortcutField } from './shortcut-field';
 import { SidebarEditor } from './sidebar-editor';
 import { SLOT_WORDS, SlotSection } from './slot-section';
@@ -127,7 +128,7 @@ interface Ctx {
   reset: (keys: string[], done: string) => void;
   query: string;
   /** Words of rows that show only on some machines (herdr's import), by group. */
-  extra: Partial<Record<string, string>>;
+  extra: Partial<Record<string, readonly string[]>>;
   /** herdr is on this machine: its import's row shows; `open`: its dialog opens at once. */
   herdr: { installed: boolean; open: boolean; onOpened: () => void };
   /** The address asked for Connections' Add buttons (the palette's Add a connection). */
@@ -452,8 +453,8 @@ const LAID_OUT = [
   'permissions',
   'retention',
 ];
-/** The page's own sections: their title, and the words the search finds them by. */
-const OWN: Record<string, { label: string; words: string }> = {
+/** The page's own sections: their title, and each row's words, which the search finds them by. */
+const OWN: Record<string, { label: string; words: readonly string[] }> = {
   slot: { label: SLOT.settingsTitle, words: SLOT_WORDS },
   providers: { label: PROVIDERS_TITLE, words: PROVIDERS_WORDS },
   'chat-hooks': { label: HOOKS.title, words: CHAT_HOOKS_WORDS },
@@ -466,30 +467,36 @@ const GROUPS = pageGroups(
 );
 /** The page's last group (a registry group drawn by type): Uninstall is its last row. */
 const LAST = GROUPS[GROUPS.length - 1]?.id;
-/** Words of a registry group's rows that are not settings, for the search. */
-const EXTRA: Partial<Record<string, string>> = {
-  mode: OWN_MODE_WORDS,
-  layout: `${SETTINGS.sidebar} ${SETTINGS.sidebarAbout}`,
-  board: `${GROUP_BY} ${defOf('hiddenProjects').label}`,
-  sessions: BROWSER_NOTIFICATIONS_WORDS,
-  composio: `${COMPOSIO.key} ${COMPOSIO.region} ${COMPOSIO_PALETTE.words} ${COMPOSIO_APPS.connectWords}`,
-  permissions: `${SETTINGS.autoAcceptWarning} ${SETTINGS.neverBuiltIn} ${NEVER_ACCEPT.map((n) => n.label).join(' ')}`,
+/** The words of a registry group's rows that are not settings, row by row, for the search. */
+const EXTRA: Partial<Record<string, readonly string[]>> = {
+  mode: [OWN_MODE_WORDS],
+  layout: [`${SETTINGS.sidebar} ${SETTINGS.sidebarAbout}`],
+  board: [GROUP_BY, `${defOf('hiddenProjects').label} ${SETTINGS.projectsAbout}`],
+  sessions: [BROWSER_NOTIFICATIONS_WORDS],
+  composio: [
+    `${COMPOSIO.key} ${COMPOSIO.region} ${COMPOSIO_PALETTE.words} ${COMPOSIO_APPS.connectWords}`,
+  ],
+  permissions: [
+    SETTINGS.autoAcceptWarning,
+    `${SETTINGS.neverBuiltIn} ${NEVER_ACCEPT.map((n) => n.label).join(' ')}`,
+  ],
 };
-if (LAST) EXTRA[LAST] = `${EXTRA[LAST] ?? ''} ${UNINSTALL_WORDS}`;
+if (LAST) EXTRA[LAST] = [...(EXTRA[LAST] ?? []), UNINSTALL_WORDS];
 
 /**
- * Whether a group is on the page: the mode shows it, and the search leaves it; `extra` adds words
- * of rows not always shown.
+ * Whether a group is on the page: the mode shows it, and the search leaves it, which wants all of
+ * its words in one row or in the group's own name and description; `extra`: the words of rows not
+ * always shown.
  */
 function groupShown(id: string, query: string, modes: ModeContext, extra = EXTRA): boolean {
   if (!settingsGroupShows(id, modes)) return false;
   const own = OWN[id];
-  if (own) return matchesText(own.words, query);
+  if (own) return matchesRow(own.words, query);
   const group = groupOf(id as SettingGroupId);
   return (
     matchesText(`${group?.label ?? ''} ${group?.description ?? ''}`, query) ||
     defsOf(id as SettingGroupId).some((d) => matches(d, query)) ||
-    matchesText(extra[id] ?? '', query)
+    matchesRow(extra[id] ?? [], query)
   );
 }
 
@@ -637,7 +644,7 @@ export function SettingsPage({
   // herdr's import shows only where herdr is on the machine; the search finds it there.
   const herdrInstalled = useHerdrInstalled();
   const extra = herdrInstalled
-    ? { ...EXTRA, sessions: `${EXTRA.sessions ?? ''} ${HERDR_WORDS}` }
+    ? { ...EXTRA, sessions: [...(EXTRA.sessions ?? []), HERDR_WORDS] }
     : EXTRA;
   const herdr = {
     installed: herdrInstalled,
@@ -653,7 +660,8 @@ export function SettingsPage({
   const modes = useMode();
   const shown = GROUPS.filter((g) => groupShown(g.id, query, modes.ctx, extra));
   const anything = !query || shown.length > 0;
-  // One group at a time; a search shows every group it finds, and the index follows the scroll.
+  // One group at a time; a search shows the rows it finds in every group, and the index follows
+  // the scroll.
   const phone = usePhoneLayout();
   const group = groupOn(shown, asked, phone);
   const [scrolledTo, choose] = useCurrentGroup(settings !== undefined, query);
@@ -811,21 +819,23 @@ export function SettingsPage({
                   {SETTINGS.noMatch(query)}
                 </p>
               )}
-              <Groups
-                ctx={{
-                  settings,
-                  save,
-                  reset,
-                  query,
-                  extra,
-                  herdr,
-                  connection,
-                  composioConnect,
-                  group,
-                  modes: modes.ctx,
-                }}
-                projects={projects}
-              />
+              <SearchedFor.Provider value={query}>
+                <Groups
+                  ctx={{
+                    settings,
+                    save,
+                    reset,
+                    query,
+                    extra,
+                    herdr,
+                    connection,
+                    composioConnect,
+                    group,
+                    modes: modes.ctx,
+                  }}
+                  projects={projects}
+                />
+              </SearchedFor.Provider>
             </div>
           )}
         </div>

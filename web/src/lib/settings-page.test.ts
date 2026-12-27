@@ -11,7 +11,9 @@ import {
   isChanged,
   markWords,
   matches,
+  matchesRow,
   matchesText,
+  namesGroup,
   pageGroups,
   sectionAnchor,
   sectionsOf,
@@ -43,6 +45,23 @@ describe('a search over the settings', () => {
     ]);
     expect(matchesText('Heavy slot One heavy command', 'heavy')).toBe(true);
     expect(matches(def('theme'), '  ')).toBe(true);
+  });
+});
+
+describe('a search over a group’s rows', () => {
+  test('all of its words must be in one row, not spread over two', () => {
+    const rows = ['Pair a device with a code', 'The address of this computer'];
+    expect(matchesRow(rows, 'pair code')).toBe(true);
+    expect(matchesRow(rows, 'this computer')).toBe(true);
+    expect(matchesRow(rows, 'pair address')).toBe(false);
+    expect(matchesRow(rows, '')).toBe(true);
+    expect(matchesRow([], 'pair')).toBe(false);
+  });
+
+  test('a group’s own name, typed whole, asks for the whole group', () => {
+    expect(namesGroup('Remote access', 'remote access ')).toBe(true);
+    expect(namesGroup('Remote access', 'remote')).toBe(false);
+    expect(namesGroup('Usage', '')).toBe(false);
   });
 });
 

@@ -15,7 +15,7 @@ Under **Only in this browser**, choose **Simple view here**, **Advanced mode her
 ## The Settings page
 
 - It shows one group at a time. Choose it in the list **Groups** at the side, or in a narrower window in the menu at the top; [ and ] go to the group before and the next one. A phone lists the groups first, and **All groups** goes back to the list.
-- **Search settings** looks through every group at once and shows each one with a match. In the simple view it does not find the settings of Advanced mode: turn that on first.
+- **Search settings** looks through every group at once and shows the settings it finds under their group's name. **Show the whole group** shows that group's other settings too; a group's own name shows all of it. In the simple view it does not find the settings of Advanced mode: turn that on first.
 - A change is saved at once, for every browser that opens this Vitrine.
 - A changed setting has a way back to its default beside it, and **Reset all** puts the whole group back, after asking.
 - On a paired device, some settings show their value only, marked **only on the Mac**.

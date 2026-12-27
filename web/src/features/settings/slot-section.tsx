@@ -22,19 +22,14 @@ import { countReason, patternLines, patternProblem } from '@/lib/slot';
 import { cn } from '@/lib/utils';
 import { Group, Row } from './settings-group';
 
-/** Every word the section shows, and what people call it, for the Settings page's search. */
-export const SLOT_WORDS = [
-  SLOT.settingsTitle,
-  SLOT.settingsAbout,
-  SLOT.coordinate,
-  SLOT.coordinateHint,
-  SLOT.countSetting,
-  SLOT.countRisk,
+/** The words of each of the section's rows, and what people call it, for the Settings search. */
+export const SLOT_WORDS: readonly string[] = [
+  `${SLOT.settingsTitle} ${SLOT.settingsAbout}`,
+  `${SLOT.coordinate} ${SLOT.coordinateHint} ${SLOT.searchNames}`,
+  `${SLOT.countSetting} ${SLOT.countRisk}`,
   ...Object.values(SLOT.kinds),
-  SLOT.patterns,
-  SLOT.override,
-  SLOT.searchNames,
-].join(' ');
+  `${SLOT.patterns} ${SLOT.override}`,
+];
 
 /** `query`: the Settings page's search; the rows it finds are marked. */
 export function SlotSection({ anchor, query = '' }: { anchor?: string; query?: string }) {

@@ -1,10 +1,21 @@
-import { Fragment, type ReactNode, useId } from 'react';
+import {
+  createContext,
+  Fragment,
+  type ReactNode,
+  useContext,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { SETTINGS } from '@/lib/glossary-settings';
-import { groupHref, markWords, sectionAnchor } from '@/lib/settings-page';
+import { groupHref, markWords, matchesText, namesGroup, sectionAnchor } from '@/lib/settings-page';
 import { cn } from '@/lib/utils';
 import { jumpToSection } from './group-index';
+
+/** What the page is searched for ('' for nothing): a group then shows the rows it finds alone. */
+export const SearchedFor = createContext('');
 
 /** Text with the search's words marked in it. */
 export function Marked({ text, query }: { text: string; query?: string }): ReactNode {
@@ -40,8 +51,8 @@ export interface RowReset {
 
 /**
  * One setting: what it is and does on the left, its control on the right (stacked on a phone),
- * and while it differs from its default a way back under the description. A search shows its
- * whole group; the rows it found are tinted and their words marked.
+ * and while it differs from its default a way back under the description. A row the search found
+ * is tinted and its words marked; the others of its group are left out (Group).
  */
 export function Row({
   title,
@@ -68,6 +79,7 @@ export function Row({
   wide?: boolean;
   children: ReactNode;
 }) {
+  const marked = match ? query : undefined;
   return (
     <div
       data-match={match || undefined}
@@ -82,17 +94,17 @@ export function Row({
           <Label htmlFor={htmlFor} className="font-semibold text-[0.9375rem]">
             {/* One piece of text: the label lays its children out with gaps. */}
             <span>
-              <Marked text={title} query={query} />
+              <Marked text={title} query={marked} />
             </span>
           </Label>
         ) : (
           <p className="type-card-title">
-            <Marked text={title} query={query} />
+            <Marked text={title} query={marked} />
           </p>
         )}
         <p className="mt-0.5 text-muted-foreground text-sm">
           {typeof description === 'string' ? (
-            <Marked text={description} query={query} />
+            <Marked text={description} query={marked} />
           ) : (
             description
           )}
@@ -192,7 +204,9 @@ export function GroupSections({
               {title}
             </h3>
           )}
-          <div className="card min-w-0 divide-y overflow-hidden">{rows}</div>
+          <div data-group-card="" className="card min-w-0 divide-y overflow-hidden">
+            {rows}
+          </div>
         </div>
       ))}
     </div>
@@ -203,6 +217,10 @@ export function GroupSections({
  * A group of settings: its name and what it is about (with `aside` beside them: a preview, a way
  * to reset the group; under them on a narrow screen), then the settings on a panel of the page's
  * whole width, or on a panel per section (`sections`, a GroupSections) before what is left.
+ *
+ * While the page is searched it shows the rows found alone under its name (`data-group-partial`;
+ * app.css leaves the others out), with a button for the whole group. A search that is the group's
+ * own name shows it whole.
  */
 export function Group({
   title,
@@ -225,34 +243,61 @@ export function Group({
   children?: ReactNode;
 }) {
   const id = useId();
+  const query = useContext(SearchedFor);
+  const [wholeFor, setWholeFor] = useState('');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const partial = query !== '' && wholeFor !== query && !namesGroup(title, query);
+  // The search's own finding: the group by its name and description rather than by a row.
+  const words = typeof description === 'string' ? description : '';
+  const described = !partial || matchesText(`${title} ${words}`, query);
   return (
     <section
       id={anchor}
       aria-labelledby={id}
       hidden={hidden}
       data-group={anchor}
+      data-group-partial={partial || undefined}
       className="grid scroll-mt-32 grid-cols-[minmax(0,1fr)] gap-3 xl:scroll-mt-20"
     >
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
         <div className="min-w-0 max-w-[70ch] flex-[1_1_18rem] lg:flex-[1_1_12rem]">
           <h2
             id={id}
+            ref={heading}
             tabIndex={-1}
             className="w-fit scroll-mt-32 type-section outline-none xl:scroll-mt-20 focus-visible:rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {title}
           </h2>
-          {description && <p className="mt-1 text-muted-foreground text-sm">{description}</p>}
+          {description && described && (
+            <p className="mt-1 text-muted-foreground text-sm">{description}</p>
+          )}
         </div>
-        {aside && <div className="grid gap-3 empty:hidden">{aside}</div>}
+        {aside && !partial && <div className="grid gap-3 empty:hidden">{aside}</div>}
       </div>
       {sections}
       {/* With sections it holds only what follows them, often nothing. */}
       <div
+        data-group-card=""
         className={cn('card min-w-0 divide-y overflow-hidden', !!sections && 'mt-3 empty:hidden')}
       >
         {children}
       </div>
+      {partial && (
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={SETTINGS.wholeGroupLabel(title)}
+          onClick={() => {
+            // This button goes with its press: the focus goes to the group it opened.
+            heading.current?.focus();
+            setWholeFor(query);
+          }}
+          className="w-fit"
+        >
+          {SETTINGS.wholeGroup}
+        </Button>
+      )}
     </section>
   );
 }

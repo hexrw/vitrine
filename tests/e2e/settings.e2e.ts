@@ -581,7 +581,7 @@ test('the group index: every group, a jump by mouse and by key lands in the grou
   await expect(chooser).toHaveText(before);
 });
 
-test('the search shows a matching group whole, its matches marked; one clear button', async ({
+test('the search shows the matching rows alone, then the whole group; one clear button', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -589,20 +589,30 @@ test('the search shows a matching group whole, its matches marked; one clear but
   const search = page.getByRole('searchbox', {
     name: 'Search the settings by name or description',
   });
-  await search.fill('permission');
+  await search.fill('wait first');
   const main = page.getByRole('main');
   const group = main.getByRole('region', { name: 'Permission prompts' });
-  // The whole group, together: every setting of it, not only the ones whose words match.
-  for (const label of [
-    'Accept by themselves',
-    'Wait first',
-    'For which sessions',
-    'Never accept',
-  ]) {
+  // The row it finds under its group's name, its words marked; the group's others are left out.
+  await expect(group.getByText('Wait first', { exact: true })).toBeVisible();
+  await expect(group.locator('mark').first()).toBeVisible();
+  await expect(group.locator('[data-setting]').filter({ visible: true })).toHaveCount(1);
+  await expect(group.getByText('For which sessions', { exact: true })).toBeHidden();
+  // The rest of the group is one press away, and the focus goes to the group's name.
+  await group.getByRole('button', { name: 'Show the whole group: Permission prompts' }).click();
+  for (const label of ['Accept by themselves', 'For which sessions', 'Never accept']) {
     await expect(group.getByText(label, { exact: true })).toBeVisible();
   }
-  await expect(group.locator('mark').first()).toBeVisible();
-  await expect(group.locator('[data-match]').first()).toBeVisible();
+  await expect(group.getByRole('heading', { level: 2 })).toBeFocused();
+  await expect(group.getByRole('button', { name: /^Show the whole group/ })).toHaveCount(0);
+  // A search in two words is short: both words in one setting, and no whole groups around it.
+  await search.fill('permission mode');
+  await expect(main.locator('[data-setting~="startPermissionMode"]')).toBeVisible();
+  await expect(group).toBeHidden();
+  const tall = () => page.locator('[data-settings]').evaluate((e) => e.scrollHeight);
+  expect(await tall()).toBeLessThan(900);
+  // A group's own name shows all of it.
+  await search.fill('Permission prompts');
+  await expect(group.getByText('For which sessions', { exact: true })).toBeVisible();
   // Groups the search does not find are left out, in the page and in its index.
   await expect(main.getByRole('heading', { level: 2, name: 'Appearance' })).toBeHidden();
   const index = page.getByRole('navigation', { name: 'Groups of settings' });

@@ -1978,6 +1978,13 @@ html[data-phone] :is(input, textarea, select, [contenteditable="true"]) {
 html[data-phone] [data-settings] [data-slot="input"] {
   min-height: 2.75rem;
 }
+/* While Settings is searched, a group shows the rows found alone (features/settings/settings-group.tsx):
+   its other rows, and the cards and sections none is in, are left out. A line under rows stays with
+   them. */
+[data-group-partial] :is([data-group-card], [data-group-section]):not(:has([data-match])),
+[data-group-partial] [data-group-card] > :not([data-match], :has([data-match]), p) {
+  display: none;
+}
 /* The permission, question and plan cards span the width, their buttons at least 44 px tall. */
 html[data-phone] :is([data-card], [data-answer-box], [data-question-card]) {
   justify-self: stretch;
