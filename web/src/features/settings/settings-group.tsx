@@ -45,6 +45,7 @@ export interface RowReset {
  */
 export function Row({
   title,
+  settings,
   description,
   htmlFor,
   reset,
@@ -54,6 +55,8 @@ export function Row({
   children,
 }: {
   title: string;
+  /** The settings it is the row of, by key with a space between: each stands on the page once. */
+  settings?: string;
   description: ReactNode;
   htmlFor?: string;
   reset?: RowReset | null;
@@ -68,6 +71,7 @@ export function Row({
   return (
     <div
       data-match={match || undefined}
+      data-setting={settings}
       className={cn(
         'flex flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-4',
         match && 'bg-[var(--accent-wash)]',

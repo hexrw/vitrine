@@ -326,6 +326,7 @@ function Setting({
   const labelled = def.type === 'number' || def.type === 'text' || def.type === 'boolean';
   return (
     <Row
+      settings={def.key}
       title={title ?? def.label}
       description={description ?? def.description}
       htmlFor={labelled && !macOnly ? id : undefined}
@@ -424,55 +425,9 @@ function GroupReset({
   );
 }
 
-/**
- * The settings this page places by hand, with their own decorations or controls. Any other
- * setting of a group (one added to the registry later) follows them, drawn by its type. A group
- * with sections needs none here: its settings stand in the registry's order (`rows` below).
- */
 /** A folder the start options' default folders take (src/shared/start-options.ts). */
 const startFolder = new RegExp(FOLDER_PATTERN);
 const languageTag = new RegExp(LANGUAGE_PATTERN);
-
-const PLACED = new Set<string>([
-  'theme',
-  'accent',
-  'glass',
-  'uiDensity',
-  'textSize',
-  'reduceMotion',
-  'terminalFont',
-  'terminalFontName',
-  'terminalFontSize',
-  'terminalLineHeight',
-  'terminalCursor',
-  'terminalCursorBlink',
-  'terminalScrollback',
-  'terminalTheme',
-  'startPage',
-  'sidebarOrder',
-  'sidebarHidden',
-  'defaultView',
-  'boardSort',
-  'density',
-  'hiddenProjects',
-  'autoAccept',
-  'autoAcceptWaitSeconds',
-  'autoAcceptSessions',
-  'autoAcceptNever',
-  'trashRetentionDays',
-  'videoRetentionDays',
-  'todoExpiryDays',
-  'skillsTrashDays',
-  'inboxMuted',
-  'inboxToasts',
-  'inboxKeepDays',
-  'compactReminders',
-  'compactRemindAt',
-  'compactRemindEvery',
-  'compactContinue',
-  'compactHandoffDir',
-  'panelShortcut',
-]);
 
 /**
  * The groups `Groups` lays out itself, in the page's order: groups of the registry and the page's
@@ -546,8 +501,9 @@ const sectionShown = (ctx: Ctx, id: string): boolean =>
 type SettingRows = Partial<Record<keyof AppSettings, ReactNode>>;
 
 /**
- * A group of the registry: its title, description, aside and Reset all. A long one's settings
- * stand in its sections, all of them drawn from the registry: by type, or as `rows` says.
+ * A group of the registry: its title, description, aside and Reset all, then each of its settings
+ * once, in the registry's order: by its type, or as `rows` says. A long group's stand in its
+ * sections.
  */
 function RegistryGroup({
   ctx,
@@ -560,22 +516,25 @@ function RegistryGroup({
   ctx: Ctx;
   id: SettingGroupId;
   aside?: ReactNode;
-  /** Of a group with sections: what stands for a setting's own row. */
+  /** What stands for a setting's own row; null: another setting's row holds it. */
   rows?: SettingRows;
+  /** What stands before the settings. */
   children?: ReactNode;
-  /** Rows after the settings drawn by type. */
+  /** Rows after the settings. */
   after?: ReactNode;
 }) {
   const group = groupOf(id);
   const defs = defsOf(id);
   if (!group) return null;
-  const sections = sectionsOf(defs).map((section) => ({
-    title: section.title,
-    rows: section.defs.map((d) => (
+  const draw = (of: readonly SettingDefinition[]) =>
+    of.map((d) => (
       <Fragment key={d.key}>
         {d.key in rows ? rows[d.key] : <Setting ctx={ctx} setting={d.key} />}
       </Fragment>
-    )),
+    ));
+  const sections = sectionsOf(defs).map((section) => ({
+    title: section.title,
+    rows: draw(section.defs),
   }));
   const inSections = sections.length > 0;
   return (
@@ -606,10 +565,7 @@ function RegistryGroup({
       }
     >
       {children}
-      {!inSections &&
-        defs
-          .filter((d) => !PLACED.has(d.key))
-          .map((d) => <Setting key={d.key} ctx={ctx} setting={d.key} />)}
+      {!inSections && draw(defs)}
       {after}
     </Group>
   );
@@ -1031,162 +987,184 @@ function Groups({
     // At the top: Advanced mode for the install, and this browser's own choice.
     mode: <RegistryGroup ctx={ctx} id="mode" after={<OwnModeRow query={query} />} />,
     appearance: (
-      <RegistryGroup ctx={ctx} id="appearance" aside={<AppearancePreview />}>
-        <Setting ctx={ctx} setting="theme" decor={THEME_ICONS} />
-        <Setting ctx={ctx} setting="accent" decor={ACCENT_SWATCHES} />
-        <Setting ctx={ctx} setting="glass" />
-        <Setting ctx={ctx} setting="uiDensity" />
-        <Setting ctx={ctx} setting="textSize" decor={TEXT_GLYPHS} />
-        <Setting ctx={ctx} setting="reduceMotion" />
-      </RegistryGroup>
+      <RegistryGroup
+        ctx={ctx}
+        id="appearance"
+        aside={<AppearancePreview />}
+        rows={{
+          theme: <Setting ctx={ctx} setting="theme" decor={THEME_ICONS} />,
+          accent: <Setting ctx={ctx} setting="accent" decor={ACCENT_SWATCHES} />,
+          textSize: <Setting ctx={ctx} setting="textSize" decor={TEXT_GLYPHS} />,
+        }}
+      />
     ),
     terminal: (
-      <RegistryGroup ctx={ctx} id="terminal" aside={<TerminalPreview settings={settings} />}>
-        <Setting ctx={ctx} setting="terminalFont" />
-        <Setting
-          ctx={ctx}
-          setting="terminalFontName"
-          disabled={(settings.terminalFont ?? 'system') !== 'custom'}
-        />
-        <Setting ctx={ctx} setting="terminalFontSize" />
-        <Setting ctx={ctx} setting="terminalLineHeight" />
-        <Setting ctx={ctx} setting="terminalCursor" />
-        <Setting ctx={ctx} setting="terminalCursorBlink" />
-        <Setting ctx={ctx} setting="terminalScrollback" />
-        <Setting ctx={ctx} setting="terminalTheme" decor={TERMINAL_SWATCHES} />
-      </RegistryGroup>
+      <RegistryGroup
+        ctx={ctx}
+        id="terminal"
+        aside={<TerminalPreview settings={settings} />}
+        rows={{
+          terminalFontName: (
+            <Setting
+              ctx={ctx}
+              setting="terminalFontName"
+              disabled={(settings.terminalFont ?? 'system') !== 'custom'}
+            />
+          ),
+          terminalTheme: <Setting ctx={ctx} setting="terminalTheme" decor={TERMINAL_SWATCHES} />,
+        }}
+      />
     ),
     layout: (
-      <RegistryGroup ctx={ctx} id="layout">
-        <Setting ctx={ctx} setting="startPage" />
-        <Row
-          title={SETTINGS.sidebar}
-          description={
-            <>
-              {orderDef.description} {SETTINGS.sidebarAbout}
-            </>
-          }
-          wide
-          match={
-            query !== '' &&
-            (matches(orderDef, query) ||
-              matches(hiddenDef, query) ||
-              matchesText(SETTINGS.sidebar, query))
-          }
-          query={query}
-          reset={
-            sidebarChanged
-              ? {
-                  setting: SETTINGS.sidebar,
-                  to: SETTINGS.sidebarUsual,
-                  onReset: () =>
-                    ctx.reset([orderDef.key, hiddenDef.key], SETTINGS.resetDone(SETTINGS.sidebar)),
+      <RegistryGroup
+        ctx={ctx}
+        id="layout"
+        rows={{
+          sidebarHidden: null,
+          sidebarOrder: (
+            <Row
+              title={SETTINGS.sidebar}
+              settings="sidebarOrder sidebarHidden"
+              description={
+                <>
+                  {orderDef.description} {SETTINGS.sidebarAbout}
+                </>
+              }
+              wide
+              match={
+                query !== '' &&
+                (matches(orderDef, query) ||
+                  matches(hiddenDef, query) ||
+                  matchesText(SETTINGS.sidebar, query))
+              }
+              query={query}
+              reset={
+                sidebarChanged
+                  ? {
+                      setting: SETTINGS.sidebar,
+                      to: SETTINGS.sidebarUsual,
+                      onReset: () =>
+                        ctx.reset(
+                          [orderDef.key, hiddenDef.key],
+                          SETTINGS.resetDone(SETTINGS.sidebar),
+                        ),
+                    }
+                  : null
+              }
+            >
+              <SidebarEditor
+                order={order}
+                hidden={hidden}
+                labelOf={sidebarLabel}
+                onOrder={(next, moved, place, of) =>
+                  ctx.save(
+                    { sidebarOrder: next },
+                    SETTINGS.sidebarMoved(sidebarLabel(moved), place, of),
+                  )
                 }
-              : null
-          }
-        >
-          <SidebarEditor
-            order={order}
-            hidden={hidden}
-            labelOf={sidebarLabel}
-            onOrder={(next, moved, place, of) =>
-              ctx.save(
-                { sidebarOrder: next },
-                SETTINGS.sidebarMoved(sidebarLabel(moved), place, of),
-              )
-            }
-            onHidden={(item, shown) => {
-              const next = shown ? hidden.filter((h) => h !== item) : [...hidden, item];
-              ctx.save(
-                { sidebarHidden: next },
-                SETTINGS.saved(sidebarLabel(item), shown ? SETTINGS.on : SETTINGS.off),
-              );
-            }}
-          />
-        </Row>
-      </RegistryGroup>
+                onHidden={(item, shown) => {
+                  const next = shown ? hidden.filter((h) => h !== item) : [...hidden, item];
+                  ctx.save(
+                    { sidebarHidden: next },
+                    SETTINGS.saved(sidebarLabel(item), shown ? SETTINGS.on : SETTINGS.off),
+                  );
+                }}
+              />
+            </Row>
+          ),
+        }}
+      />
     ),
     board: (
-      <RegistryGroup ctx={ctx} id="board">
-        <Setting ctx={ctx} setting="defaultView">
-          {() => (
-            <Segmented
-              label={viewDef.label}
-              value={view.layout}
-              onChange={(layout) => setView({ layout })}
-              options={(['board', 'columns', 'list'] as const).map((value) => ({
-                value,
-                label: LAYOUT_LABEL[value],
-              }))}
-            />
-          )}
-        </Setting>
-        <Row
-          title={GROUP_BY}
-          description={SETTINGS.groupByAbout}
-          match={query !== '' && (matches(viewDef, query) || matchesText(GROUP_BY, query))}
-          query={query}
-        >
-          <Segmented
-            label={GROUP_BY}
-            value={view.group}
-            onChange={(group) => setView({ group })}
-            options={(['tickets', 'sessions'] as const).map((value) => ({
-              value,
-              label: GROUP_LABEL[value],
-            }))}
-          />
-        </Row>
-        <Setting ctx={ctx} setting="boardSort" />
-        <Setting ctx={ctx} setting="density" />
-        <Row
-          title={projectsDef.label}
-          description={SETTINGS.projectsAbout}
-          wide
-          match={
-            query !== '' &&
-            (matches(projectsDef, query) || matchesText(SETTINGS.projectsAbout, query))
-          }
-          query={query}
-          reset={
-            shownProjects.size > 0
-              ? {
-                  setting: projectsDef.label,
-                  to: SETTINGS.everyProject,
-                  onReset: () =>
-                    ctx.reset([projectsDef.key], SETTINGS.resetDone(projectsDef.label)),
-                }
-              : null
-          }
-        >
-          {!projects ? (
-            <Skeleton className="h-5 w-48" />
-          ) : projects.length === 0 ? (
-            <p className="text-muted-foreground">{SETTINGS.projectsNone}</p>
-          ) : (
-            // Two columns on a wide screen; the lines between are the gaps over the border colour.
-            <div className="card grid gap-px overflow-hidden bg-border! xl:grid-cols-2 xl:[&>*:last-child:nth-child(odd)]:col-span-2">
-              {projects.map((p) => (
-                <ProjectRow
-                  key={p.id}
-                  name={p.name}
-                  detail={`${SETTINGS.sessionsCount(p.sessions)}${p.repoPath ? ` · ${p.repoPath}` : ''}`}
-                  shown={!shownProjects.has(p.id)}
-                  onChange={(shown) => {
-                    const next = new Set(shownProjects);
-                    if (shown) next.delete(p.id);
-                    else next.add(p.id);
-                    ctx.save(
-                      { hiddenProjects: [...next] },
-                      shown ? SETTINGS.projectShown(p.name) : SETTINGS.projectHidden(p.name),
-                    );
-                  }}
+      <RegistryGroup
+        ctx={ctx}
+        id="board"
+        rows={{
+          defaultView: (
+            <>
+              <Setting ctx={ctx} setting="defaultView">
+                {() => (
+                  <Segmented
+                    label={viewDef.label}
+                    value={view.layout}
+                    onChange={(layout) => setView({ layout })}
+                    options={(['board', 'columns', 'list'] as const).map((value) => ({
+                      value,
+                      label: LAYOUT_LABEL[value],
+                    }))}
+                  />
+                )}
+              </Setting>
+              <Row
+                title={GROUP_BY}
+                description={SETTINGS.groupByAbout}
+                match={query !== '' && (matches(viewDef, query) || matchesText(GROUP_BY, query))}
+                query={query}
+              >
+                <Segmented
+                  label={GROUP_BY}
+                  value={view.group}
+                  onChange={(group) => setView({ group })}
+                  options={(['tickets', 'sessions'] as const).map((value) => ({
+                    value,
+                    label: GROUP_LABEL[value],
+                  }))}
                 />
-              ))}
-            </div>
-          )}
-        </Row>
-      </RegistryGroup>
+              </Row>
+            </>
+          ),
+          hiddenProjects: (
+            <Row
+              title={projectsDef.label}
+              settings="hiddenProjects"
+              description={SETTINGS.projectsAbout}
+              wide
+              match={
+                query !== '' &&
+                (matches(projectsDef, query) || matchesText(SETTINGS.projectsAbout, query))
+              }
+              query={query}
+              reset={
+                shownProjects.size > 0
+                  ? {
+                      setting: projectsDef.label,
+                      to: SETTINGS.everyProject,
+                      onReset: () =>
+                        ctx.reset([projectsDef.key], SETTINGS.resetDone(projectsDef.label)),
+                    }
+                  : null
+              }
+            >
+              {!projects ? (
+                <Skeleton className="h-5 w-48" />
+              ) : projects.length === 0 ? (
+                <p className="text-muted-foreground">{SETTINGS.projectsNone}</p>
+              ) : (
+                // Two columns on a wide screen; the lines between are the gaps over the border colour.
+                <div className="card grid gap-px overflow-hidden bg-border! xl:grid-cols-2 xl:[&>*:last-child:nth-child(odd)]:col-span-2">
+                  {projects.map((p) => (
+                    <ProjectRow
+                      key={p.id}
+                      name={p.name}
+                      detail={`${SETTINGS.sessionsCount(p.sessions)}${p.repoPath ? ` · ${p.repoPath}` : ''}`}
+                      shown={!shownProjects.has(p.id)}
+                      onChange={(shown) => {
+                        const next = new Set(shownProjects);
+                        if (shown) next.delete(p.id);
+                        else next.add(p.id);
+                        ctx.save(
+                          { hiddenProjects: [...next] },
+                          shown ? SETTINGS.projectShown(p.name) : SETTINGS.projectHidden(p.name),
+                        );
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </Row>
+          ),
+        }}
+      />
     ),
     // Drawn by its sections (the registry's); here only the rows that need more than their type.
     sessions: (
@@ -1267,58 +1245,45 @@ function Groups({
       />
     ),
     inbox: (
-      <RegistryGroup ctx={ctx} id="inbox">
-        <Row
-          title={mutedDef.label}
-          description={mutedDef.description}
-          wide
-          match={query !== '' && matches(mutedDef, query)}
-          query={query}
-          reset={
-            isChanged(mutedDef, settingValue(settings, mutedDef))
-              ? {
-                  setting: mutedDef.label,
-                  to: valueText(mutedDef, mutedDef.default, WORDS),
-                  list: true,
-                  onReset: () => ctx.reset([mutedDef.key], SETTINGS.resetDone(mutedDef.label)),
+      <RegistryGroup
+        ctx={ctx}
+        id="inbox"
+        rows={{
+          inboxMuted: (
+            <Row
+              title={mutedDef.label}
+              settings="inboxMuted"
+              description={mutedDef.description}
+              wide
+              match={query !== '' && matches(mutedDef, query)}
+              query={query}
+              reset={
+                isChanged(mutedDef, settingValue(settings, mutedDef))
+                  ? {
+                      setting: mutedDef.label,
+                      to: valueText(mutedDef, mutedDef.default, WORDS),
+                      list: true,
+                      onReset: () => ctx.reset([mutedDef.key], SETTINGS.resetDone(mutedDef.label)),
+                    }
+                  : null
+              }
+            >
+              <InboxKindsEditor
+                muted={settings.inboxMuted ?? []}
+                onChange={(next, kind, on) =>
+                  ctx.save(
+                    { inboxMuted: next },
+                    SETTINGS.saved(
+                      choiceLabel(mutedDef, kind) ?? kind,
+                      on ? SETTINGS.on : SETTINGS.off,
+                    ),
+                  )
                 }
-              : null
-          }
-        >
-          <InboxKindsEditor
-            muted={settings.inboxMuted ?? []}
-            onChange={(next, kind, on) =>
-              ctx.save(
-                { inboxMuted: next },
-                SETTINGS.saved(
-                  choiceLabel(mutedDef, kind) ?? kind,
-                  on ? SETTINGS.on : SETTINGS.off,
-                ),
-              )
-            }
-          />
-        </Row>
-        <Setting ctx={ctx} setting="inboxToasts" />
-        <Setting ctx={ctx} setting="inboxKeepDays" />
-      </RegistryGroup>
-    ),
-    compaction: (
-      <RegistryGroup ctx={ctx} id="compaction">
-        <Setting ctx={ctx} setting="compactReminders" />
-        <Setting ctx={ctx} setting="compactRemindAt" />
-        <Setting ctx={ctx} setting="compactRemindEvery" />
-        <Setting ctx={ctx} setting="compactContinue" />
-        <Setting ctx={ctx} setting="compactHandoffDir" />
-      </RegistryGroup>
-    ),
-    usage: (
-      <RegistryGroup ctx={ctx} id="usage">
-        <Setting ctx={ctx} setting="usageFlag" />
-        <Setting ctx={ctx} setting="usageFlagFloorUsd" />
-        <Setting ctx={ctx} setting="usageShowCost" />
-        <Setting ctx={ctx} setting="usageSessionKeepDays" />
-        <Setting ctx={ctx} setting="usageDayKeepDays" />
-      </RegistryGroup>
+              />
+            </Row>
+          ),
+        }}
+      />
     ),
     remote: (
       <div hidden={!sectionShown(ctx, 'remote')}>
@@ -1362,7 +1327,51 @@ function Groups({
       </div>
     ),
     permissions: (
-      <RegistryGroup ctx={ctx} id="permissions">
+      <RegistryGroup
+        ctx={ctx}
+        id="permissions"
+        rows={{
+          autoAcceptNever: (
+            <>
+              <Row
+                title={SETTINGS.neverBuiltIn}
+                description={SETTINGS.neverBuiltInAbout}
+                wide
+                match={
+                  query !== '' &&
+                  matchesText(
+                    `${SETTINGS.neverBuiltIn} ${NEVER_ACCEPT.map((n) => n.label).join(' ')}`,
+                    query,
+                  )
+                }
+                query={query}
+              >
+                <ul className="grid list-disc gap-1 pl-5 text-sm">
+                  {NEVER_ACCEPT.map((n) => (
+                    <li key={n.id}>{n.label}</li>
+                  ))}
+                </ul>
+              </Row>
+              <Setting ctx={ctx} setting="autoAcceptNever">
+                {(id) => (
+                  <WordsEditor
+                    id={id}
+                    label={neverDef.label}
+                    words={settings.autoAcceptNever ?? []}
+                    max={neverDef.type === 'list' ? neverDef.maxItems : 50}
+                    onChange={(next, word, added) =>
+                      ctx.save(
+                        { autoAcceptNever: next },
+                        added ? SETTINGS.wordAdded(word) : SETTINGS.wordRemoved(word),
+                      )
+                    }
+                  />
+                )}
+              </Setting>
+            </>
+          ),
+        }}
+      >
         <p
           role="note"
           data-auto-accept-warning=""
@@ -1370,72 +1379,32 @@ function Groups({
         >
           {SETTINGS.autoAcceptWarning}
         </p>
-        <Setting ctx={ctx} setting="autoAccept" />
-        <Setting ctx={ctx} setting="autoAcceptWaitSeconds" />
-        <Setting ctx={ctx} setting="autoAcceptSessions" />
-        <Row
-          title={SETTINGS.neverBuiltIn}
-          description={SETTINGS.neverBuiltInAbout}
-          wide
-          match={
-            query !== '' &&
-            matchesText(
-              `${SETTINGS.neverBuiltIn} ${NEVER_ACCEPT.map((n) => n.label).join(' ')}`,
-              query,
-            )
-          }
-          query={query}
-        >
-          <ul className="grid list-disc gap-1 pl-5 text-sm">
-            {NEVER_ACCEPT.map((n) => (
-              <li key={n.id}>{n.label}</li>
-            ))}
-          </ul>
-        </Row>
-        <Setting ctx={ctx} setting="autoAcceptNever">
-          {(id) => (
-            <WordsEditor
-              id={id}
-              label={neverDef.label}
-              words={settings.autoAcceptNever ?? []}
-              max={neverDef.type === 'list' ? neverDef.maxItems : 50}
-              onChange={(next, word, added) =>
-                ctx.save(
-                  { autoAcceptNever: next },
-                  added ? SETTINGS.wordAdded(word) : SETTINGS.wordRemoved(word),
-                )
-              }
-            />
-          )}
-        </Setting>
-      </RegistryGroup>
-    ),
-    retention: (
-      <RegistryGroup ctx={ctx} id="retention">
-        <Setting ctx={ctx} setting="trashRetentionDays" />
-        <Setting ctx={ctx} setting="videoRetentionDays" />
-        <Setting ctx={ctx} setting="todoExpiryDays" />
-        <Setting ctx={ctx} setting="skillsTrashDays" />
       </RegistryGroup>
     ),
     desktop: (
-      <RegistryGroup ctx={ctx} id="desktop">
-        <Setting ctx={ctx} setting="panelShortcut" ownReset>
-          {(id) => (
-            <ShortcutField
-              id={id}
-              value={settings.panelShortcut ?? ''}
-              onSave={(next) =>
-                ctx.save(
-                  { panelShortcut: next },
-                  SETTINGS.saved(shortcutLabel, shortcutWords(next, onMac())),
-                )
-              }
-              onReset={() => ctx.reset(['panelShortcut'], SETTINGS.resetDone(shortcutLabel))}
-            />
-          )}
-        </Setting>
-      </RegistryGroup>
+      <RegistryGroup
+        ctx={ctx}
+        id="desktop"
+        rows={{
+          panelShortcut: (
+            <Setting ctx={ctx} setting="panelShortcut" ownReset>
+              {(id) => (
+                <ShortcutField
+                  id={id}
+                  value={settings.panelShortcut ?? ''}
+                  onSave={(next) =>
+                    ctx.save(
+                      { panelShortcut: next },
+                      SETTINGS.saved(shortcutLabel, shortcutWords(next, onMac())),
+                    )
+                  }
+                  onReset={() => ctx.reset(['panelShortcut'], SETTINGS.resetDone(shortcutLabel))}
+                />
+              )}
+            </Setting>
+          ),
+        }}
+      />
     ),
   };
 

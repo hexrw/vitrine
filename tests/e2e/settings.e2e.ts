@@ -7,7 +7,7 @@
 // helper's with its owner-only settings; the page at 390 px. Every test starts and
 // ends with every setting at its default, so the specs after this one see the seeded store.
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
-import { SETTING_GROUPS } from '../../src/shared/settings-registry.ts';
+import { SETTING_GROUPS, SETTINGS } from '../../src/shared/settings-registry.ts';
 import { SDK_OFF } from '../../src/shared/start-options.ts';
 import type {
   HostedSessionResponse,
@@ -426,6 +426,24 @@ test('every group of the registry shows; the helper’s settings change here', a
   await main.getByRole('switch', { name: 'Helper', exact: true }).click();
   await saved;
   expect((await read()).helper).toBe(false);
+});
+
+test('each setting of the registry stands on the page once, in its own group', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings');
+  await expect(page.getByRole('main').locator('[data-setting]').first()).toBeAttached();
+  // Every group is drawn, all but the chosen one hidden: count each key's rows, and their group.
+  const rows = await page
+    .getByRole('main')
+    .locator('[data-setting]')
+    .evaluateAll((all) =>
+      all.flatMap((row) =>
+        (row.getAttribute('data-setting') ?? '')
+          .split(' ')
+          .map((key) => `${row.closest('[data-group]')?.id ?? 'no group'} ${key}`),
+      ),
+    );
+  expect(rows.sort()).toEqual(SETTINGS.map((s) => `settings-${s.group} ${s.key}`).sort());
 });
 
 test('the shortcut for the needs-you panel is the combination pressed in its field', async ({
