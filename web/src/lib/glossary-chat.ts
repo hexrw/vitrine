@@ -50,6 +50,13 @@ export const CHAT = {
   },
   /** A session Vitrine runs, nothing said yet: where to write. */
   emptyHere: 'Nothing said yet. Write to Claude in the box below; the conversation shows here.',
+  /**
+   * In a branch, between what was copied and its own messages, before the title of the session it
+   * was copied from (its name while Vitrine does not have it: THREADS.unknown).
+   */
+  branchedHere: 'Branched here from',
+  /** The same where a wake-up of the original's own made the branch. */
+  wokenHere: 'Woken here as a branch of',
   earlier: 'Earlier messages',
   readingEarlier: 'Reading earlier messages…',
   start: 'Start of the transcript',
@@ -445,6 +452,11 @@ export const CARD = {
   moreBelow: 'There is more below.',
   /** The card holds only the start of a very long command, input or plan. */
   cut: 'Too long to show whole here: read the rest in the session before you answer.',
+  /** A file edit, drawn as a diff: the line over it, and what the diff does not show. */
+  edit: {
+    whole: (lines: number) => `The whole file, ${plural(lines, 'line', 'lines')}`,
+    all: 'Replaces every match in the file',
+  },
   /** What a shell command asks for beside its text. */
   shell: {
     unsandboxed: 'Runs outside the sandbox',

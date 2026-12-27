@@ -34,6 +34,7 @@ import type {
   ChatFound,
   ChatItem,
   ChatNoteItem,
+  ChatRequestEdit,
   ChatResultItem,
   ChatTodo,
   ChatTool,
@@ -41,6 +42,7 @@ import type {
   ConversationResponse,
   ToolCallState,
 } from '../shared/types.ts';
+import { copiedLine } from './lineage.ts';
 import { LivePath, type PathLine, pathLine, type Rewound } from './live-path.ts';
 import { claudeDir } from './paths.ts';
 import { clip, redact } from './redact.ts';
@@ -88,6 +90,8 @@ const PLAN_CHARS = 20_000;
 const INPUT_CHARS = 3000;
 const OUTPUT_CHARS = 6000;
 const DIFF_LINES = 400;
+/** Lines of the change a permission card asks about. */
+const ASKED_LINES = 4000;
 const TODO_ITEMS = 60;
 const ASK = { question: 500, label: 120, description: 300 };
 /** An image is served only as one of these types. */
@@ -328,6 +332,79 @@ function plainHunks(edits: { old: string; new: string }[]): Hunk[] {
   });
 }
 
+/** The lines of a text in an edit; none for an empty one. */
+const linesOf = (text: string): string[] => (text === '' ? [] : text.split('\n'));
+
+/**
+ * What a call to Edit, MultiEdit or Write asks to change, for the card that asks the owner
+ * (ChatRequest.edit), and `rest`: the input the diff does not say. `max`: characters of the diff's
+ * lines; `cut`: it holds only the start. Null for another tool, and for an input that is not what
+ * the tool takes, which its card then shows as it is.
+ */
+export function askedEdit(
+  tool: string,
+  input: Obj,
+  max: number,
+): { edit: ChatRequestEdit; cut: boolean; rest: Obj } | null {
+  const text = (value: unknown): value is string => typeof value === 'string';
+  const rest = { ...input };
+  let edits: { old: string; new: string }[];
+  let all = false;
+  if (tool === 'Write') {
+    const content = input.content;
+    if (!text(content)) return null;
+    // A file's last line ends: that is no line of its own.
+    edits = [{ old: '', new: content.replace(/\n$/, '') }];
+    delete rest.content;
+  } else if (tool === 'Edit' || tool === 'MultiEdit') {
+    const asked = tool === 'Edit' ? [input] : arr(input.edits).map((e) => obj(e) ?? {});
+    if (!asked.every((e) => text(e.old_string) && text(e.new_string))) return null;
+    edits = asked.map((e) => ({ old: str(e.old_string) ?? '', new: str(e.new_string) ?? '' }));
+    all = asked.some((e) => e.replace_all === true || e.replace_all === 'true');
+    for (const key of tool === 'Edit' ? ['old_string', 'new_string', 'replace_all'] : ['edits']) {
+      delete rest[key];
+    }
+  } else return null;
+
+  const path = (str(input.file_path) ?? 'file').replace(/[\r\n]+/g, ' ');
+  const out = [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`];
+  let [added, removed, left, lines, cut] = [0, 0, max, ASKED_LINES, false];
+  /** The start of a text that still fits, as lines of the diff. */
+  const take = (whole: string, sign: '-' | '+'): string[] => {
+    // A little more than is shown is redacted, so a secret cut at the edge is still caught.
+    const shown = redact(whole.slice(0, left * 2));
+    const fits = linesOf(shown.slice(0, left)).slice(0, lines);
+    if (whole.length > left * 2 || fits.join('\n').length < shown.length) cut = true;
+    left -= Math.min(shown.length, left);
+    lines -= fits.length;
+    return fits.map((line) => `${sign}${line}`);
+  };
+  // One after the other: two that began at the same line would be drawn over each other.
+  let [oldAt, newAt] = [1, 1];
+  /** A side of a hunk's line; with no lines it names the one before, as git does. */
+  const side = (at: number, count: number) => `${count === 0 ? at - 1 : at},${count}`;
+  for (const edit of edits) {
+    removed += linesOf(edit.old).length;
+    added += linesOf(edit.new).length;
+    const minus = take(edit.old, '-');
+    const plus = take(edit.new, '+');
+    if (minus.length + plus.length === 0) continue;
+    const head = `@@ -${side(oldAt, minus.length)} +${side(newAt, plus.length)} @@`;
+    out.push(head, ...minus, ...plus);
+    oldAt += minus.length + 1;
+    newAt += plus.length + 1;
+  }
+  if (added + removed === 0) return null;
+  const edit: ChatRequestEdit = {
+    diff: out.join('\n'),
+    added,
+    removed,
+    ...(tool === 'Write' ? { whole: true } : {}),
+    ...(all ? { all: true } : {}),
+  };
+  return { edit, cut, rest };
+}
+
 function editsOf(name: string, input: Obj): { old: string; new: string }[] {
   if (name === 'MultiEdit') {
     return arr(input.edits).flatMap((e) => {
@@ -528,6 +605,8 @@ class Builder {
     readonly keepOrphans: boolean,
     /** The live path of the session read as it grows: told of every line that may be on it. */
     readonly path: LivePath | null = null,
+    /** The session whose transcript it is: its copied lines are marked. Null: none is. */
+    readonly sessionId: string | null = null,
   ) {}
 
   put(item: ChatItem): void {
@@ -583,7 +662,13 @@ class Builder {
     const parsed = lineOf(rec);
     if (!parsed) return;
     if (parsed.sidechain && !this.agent) return;
-    const base = (sub: number) => ({ pos: offset, sub, at: parsed.at });
+    const copied = this.sessionId !== null && copiedLine(rec, this.sessionId);
+    const base = (sub: number) => ({
+      pos: offset,
+      sub,
+      at: parsed.at,
+      ...(copied ? { copied } : {}),
+    });
     const uuid = str(rec.uuid) ?? `p${offset}`;
     // A prompt of images alone (sent to a session through the Agent SDK) has no words to be told by.
     const images = rec.type === 'user' && rec.isMeta !== true ? promptImages(rec) : 0;
@@ -654,6 +739,7 @@ class Builder {
           if (this.calls.has(r.id)) break;
           const item = callItem(r.id, r.name, r.input, { ...base(sub), cwd: parsed.cwd });
           if (this.agent) item.inAgent = true;
+          if (copied) item.copied = true;
           this.calls.set(r.id, item);
           this.put(item);
           break;
@@ -893,7 +979,7 @@ class Reading {
 
   constructor(path: string, agent: boolean, start: number) {
     this.path = agent ? null : new LivePath(start);
-    this.builder = new Builder(agent, true, this.path);
+    this.builder = new Builder(agent, true, this.path, agent ? null : basename(path, '.jsonl'));
     this.cursor = { path, size: 0, head: '', offset: start, skipping: false };
     this.from = start;
   }
@@ -1012,8 +1098,9 @@ function pageBefore(
   fd: number,
   path: LivePath | null,
   before: number,
+  sessionId: string | null,
 ): { builder: Builder; from: number; partial: boolean } {
-  const builder = new Builder(false, false);
+  const builder = new Builder(false, false, null, sessionId);
   let end = before;
   for (;;) {
     if (path) {
@@ -1064,7 +1151,7 @@ function open(path: string, agent: boolean): Reading | null {
     leaveOut(fd, reading);
     // Most of what was read may have been rewound: enough of what is before it for a page.
     if (reading.hidden.length > 0 && reading.from > 0 && reading.builder.items.size < MIN_ITEMS) {
-      const older = pageBefore(fd, reading.path, reading.from);
+      const older = pageBefore(fd, reading.path, reading.from, reading.builder.sessionId);
       reading.builder.adopt(older.builder);
       reading.from = older.from;
       reading.hidden = [...(reading.path?.ranges ?? [])];
@@ -1199,7 +1286,7 @@ export function olderConversation(
   try {
     const size = fstatSync(fd).size;
     const end = Math.min(before, size);
-    const { builder, from } = pageBefore(fd, live, end);
+    const { builder, from } = pageBefore(fd, live, end, sessionId);
     // Calls still without a result: theirs may come a little later in the file.
     const pending = [...builder.calls.values()].filter((c) => c.state === 'running');
     if (pending.length > 0 && end < size) {

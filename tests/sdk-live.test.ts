@@ -1087,8 +1087,11 @@ describe('a recorded run', () => {
     expect(requests[0]).toMatchObject({
       kind: 'permission',
       tool: 'Write',
-      title: 'Write: denied.txt',
+      // No title from the SDK: the card has a hook's heading, and the path once, in its target.
+      title: null,
       target: '/Users/me/work/denied.txt',
+      detail: null,
+      edit: { removed: 0, whole: true },
       suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
     });
     // The setting would accept this one; a question it never does.

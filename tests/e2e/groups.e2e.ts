@@ -302,6 +302,20 @@ test('a thread: branches fold under their session, by click and keys; in another
       await row(page, WIDE).locator('[data-session-link]').click();
       await expect(page).toHaveURL(new RegExp(`/sessions/${thread.branches[0]?.hosted}`));
       const bar = page.getByRole('toolbar', { name: 'Session bar' });
+      // In its chat, a line between what was copied and its own messages names the original.
+      await page.goto(`/sessions/${thread.branches[0]?.hosted}?pane=chat`);
+      const line = page.locator('[data-chat-view] [data-branched-here]');
+      await expect(line).toHaveText(`Branched here from ${HEAD}`);
+      await expect(line.getByRole('link', { name: HEAD })).toHaveAttribute(
+        'href',
+        new RegExp(`/sessions/${thread.head.hosted}`),
+      );
+      const around = await line.evaluate((el) => {
+        const row = el.closest('[data-chat-rows] > li');
+        return [row?.textContent ?? '', row?.nextElementSibling?.textContent ?? ''];
+      });
+      expect(around[0]).toContain('Laid out.');
+      expect(around[1]).toContain('Try another way');
       await bar.getByRole('button', { name: `Branched from ${HEAD}` }).click();
       await page.getByRole('menuitem', { name: HEAD }).click();
       await expect(page).toHaveURL(new RegExp(`/sessions/${thread.head.hosted}`));

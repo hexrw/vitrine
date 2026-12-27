@@ -14,6 +14,7 @@ import type {
   ChatAnswer,
   ChatAnswerResponse,
   ChatRequest,
+  ChatRequestEdit,
   ChatRequestEnd,
 } from '@shared/types';
 import { useQueryClient } from '@tanstack/react-query';
@@ -28,8 +29,11 @@ import {
   SquareCheck,
 } from 'lucide-react';
 import {
+  type ComponentProps,
   createContext,
+  lazy,
   type ReactNode,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -53,8 +57,10 @@ import { isPairedDevice } from '@/features/remote/caller';
 import Markdown from '@/features/session/insights/markdown';
 import { VoiceButton } from '@/features/voice/voice-button';
 import { usePhoneLayout } from '@/hooks/use-phone';
+import { loadDiffViewer } from '@/lazy';
 import {
   type AnswerDraft,
+  type AskedPart,
   answeredWords,
   answersOf,
   autoSecondsLeft,
@@ -63,6 +69,7 @@ import {
   cardHeading,
   cardHint,
   cardNotes,
+  editLine,
   endedAnswered,
   endWords,
   goneWords,
@@ -78,6 +85,7 @@ import {
   planModes,
   shellFacts,
   suggestionWords,
+  unreadPart,
 } from '@/lib/chat-cards';
 import { CARD } from '@/lib/glossary-chat';
 import { cn } from '@/lib/utils';
@@ -160,8 +168,10 @@ function Frame({
       {...focusAfter}
       className={cn(
         'gap-3 overflow-y-auto text-[0.875rem] text-foreground',
-        // A plan is read before it is answered: its card takes most of the window.
-        request.kind === 'plan' ? 'max-h-[min(52rem,76dvh)]' : 'max-h-[min(34rem,60dvh)]',
+        // A plan or a diff is read before it is answered: its card takes most of the window.
+        request.kind === 'plan' || request.edit
+          ? 'max-h-[min(52rem,76dvh)]'
+          : 'max-h-[min(34rem,60dvh)]',
         className,
       )}
     >
@@ -320,9 +330,9 @@ function AutoLine({
 
 /**
  * A box of text that scrolls. `cut`: it holds more than it shows; `more`: some of that is below;
- * `read`: its end was in view once. `on` brings the next part.
+ * `read`: its end was in view once, all of it drawn (`drawn`). `on` brings the next part.
  */
-function useReading() {
+function useReading(drawn = true) {
   const box = useRef<HTMLDivElement>(null);
   const [cut, setCut] = useState(false);
   const [more, setMore] = useState(false);
@@ -333,8 +343,8 @@ function useReading() {
     const below = el.scrollHeight - el.clientHeight - el.scrollTop;
     setCut(el.scrollHeight - el.clientHeight > 1);
     setMore(below > 1);
-    if (below <= 1 && el.clientHeight > 0) setRead(true);
-  }, []);
+    if (drawn && below <= 1 && el.clientHeight > 0) setRead(true);
+  }, [drawn]);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -354,13 +364,41 @@ function useReading() {
 }
 
 /** Over a box's last lines while there is more below. */
-function Fade(props: { 'data-plan-more'?: string }) {
+function Fade({ className, ...props }: { 'data-plan-more'?: string; className?: string }) {
   return (
     <div
       aria-hidden="true"
       {...props}
-      className="pointer-events-none absolute inset-x-0 bottom-0 h-8 rounded-b-lg bg-linear-to-t from-card to-transparent"
+      className={cn(
+        'pointer-events-none absolute inset-x-0 bottom-0 h-8 rounded-b-lg bg-linear-to-t from-card to-transparent',
+        className,
+      )}
     />
+  );
+}
+
+/** Under a box with more below: the button that brings the next part of it. */
+function ReadOn({ reading, keyed }: { reading: ReturnType<typeof useReading>; keyed: boolean }) {
+  const { box, more, on } = reading;
+  if (!more) return null;
+  return (
+    <p className="flex items-center gap-1.5 text-xs">
+      <Button
+        variant="link"
+        size="xs"
+        data-read-on=""
+        className="h-6 p-0 text-xs"
+        onClick={() => {
+          // The button goes at the end: the text has the focus from here.
+          box.current?.focus({ preventScroll: true });
+          on();
+        }}
+      >
+        <ArrowDown aria-hidden="true" /> {CARD.readOn}
+        {keyed && <CardKeyHint />}
+      </Button>
+      <span className="text-muted-foreground">{CARD.moreBelow}</span>
+    </p>
   );
 }
 
@@ -383,7 +421,7 @@ function Asked({
 }) {
   const Text = code ? 'pre' : 'p';
   const inSheet = useInCardSheet();
-  const { box, measure, cut, more, on } = reading;
+  const { box, measure, cut, more } = reading;
   return (
     <div className="grid min-w-0 gap-1">
       <div className="relative min-w-0">
@@ -413,25 +451,84 @@ function Asked({
         </div>
         {more && code && <Fade />}
       </div>
-      {more && (
-        <p className="flex items-center gap-1.5 text-xs">
-          <Button
-            variant="link"
-            size="xs"
-            data-read-on=""
-            className="h-6 p-0 text-xs"
-            onClick={() => {
-              // The button goes at the end: the text has the focus from here.
-              box.current?.focus({ preventScroll: true });
-              on();
-            }}
+      <ReadOn reading={reading} keyed={keyed} />
+    </div>
+  );
+}
+
+type ViewerProps = ComponentProps<Awaited<ReturnType<typeof loadDiffViewer>>['default']>;
+
+/** The change as plain lines: while the viewer loads, and where it cannot be had. */
+function PlainDiff({ text, onDrawn }: Pick<ViewerProps, 'text' | 'onDrawn'>): ReactNode {
+  useEffect(() => onDrawn?.(), [onDrawn]);
+  return (
+    <div className="whitespace-pre-wrap px-3 pb-2 font-mono text-[0.75rem] leading-[1.5] [overflow-wrap:anywhere]">
+      {/* Without the three lines that name the file, which the card says over it. */}
+      {text.split('\n').slice(3).join('\n')}
+    </div>
+  );
+}
+
+const DiffViewer = lazy<(props: ViewerProps) => ReactNode>(() =>
+  loadDiffViewer().catch(() => ({ default: PlainDiff })),
+);
+
+/**
+ * The change a file edit asks to make, drawn as the chat draws an edit, its long lines wrapped so
+ * that none goes on out of view. It is read as a long command is: to its end, before the card's key
+ * allows it.
+ */
+function AskedEdit({
+  edit,
+  path,
+  reading,
+  keyed,
+  onDrawn,
+}: {
+  edit: ChatRequestEdit;
+  path: string;
+  reading: ReturnType<typeof useReading>;
+  keyed: boolean;
+  onDrawn: () => void;
+}) {
+  const inSheet = useInCardSheet();
+  const { box, measure, cut, more } = reading;
+  return (
+    <div className="grid min-w-0 gap-1">
+      <figure className="code-block" data-code-block="" data-diff="">
+        <figcaption className="code-head">
+          <span>{editLine(edit)}</span>
+        </figcaption>
+        <div className="relative min-w-0">
+          <div
+            ref={box}
+            data-asked="edit"
+            tabIndex={cut ? 0 : -1}
+            onScroll={measure}
+            className={cn(
+              // At most 40% of the window, less in a low one: the buttons stay in view under it.
+              'max-h-[max(6rem,min(40dvh,calc(76dvh-17rem)))] min-w-0 overflow-auto rounded-b-lg outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              // The sheet scrolls, not a box inside it.
+              inSheet && 'max-h-none',
+            )}
           >
-            <ArrowDown aria-hidden="true" /> {CARD.readOn}
-            {keyed && <CardKeyHint />}
-          </Button>
-          <span className="text-muted-foreground">{CARD.moreBelow}</span>
-        </p>
-      )}
+            <div>
+              <Suspense fallback={<PlainDiff text={edit.diff} />}>
+                <DiffViewer
+                  text={edit.diff}
+                  path={path}
+                  oldPath={null}
+                  mode="unified"
+                  wrap
+                  onDrawn={onDrawn}
+                />
+              </Suspense>
+            </div>
+          </div>
+          {more && <Fade className="from-(--code-bg)" />}
+        </div>
+      </figure>
+      <ReadOn reading={reading} keyed={keyed} />
     </div>
   );
 }
@@ -452,10 +549,21 @@ function PermissionCard({ request }: { request: ChatRequest }) {
   const no = request.defaultToNo === true;
   // Nor does a key allow what the card does not hold whole, what was not in view to its end (it
   // reads on until then) or a command outside the sandbox.
+  const [drawn, setDrawn] = useState(false);
+  // A frame after the diff stands on the page, so its box has its height.
+  const onDrawn = useCallback(() => {
+    requestAnimationFrame(() => requestAnimationFrame(() => setDrawn(true)));
+  }, []);
   const target = useReading();
+  const edit = useReading(drawn);
   const detail = useReading();
-  const unread =
-    request.target && !target.read ? target : request.detail && !detail.read ? detail : null;
+  const parts: Record<AskedPart, typeof target> = { target, edit, detail };
+  const part = unreadPart(request, {
+    target: target.read,
+    edit: edit.read,
+    detail: detail.read,
+  });
+  const unread = part && parts[part];
   const key = permissionKey(request, unread !== null);
   const reads = key === 'read';
   const byKey = key === 'allow';
@@ -497,6 +605,20 @@ function PermissionCard({ request }: { request: ChatRequest }) {
       {facts.length > 0 && (
         <p data-shell-facts="" className="text-muted-foreground text-xs">
           {facts.join(' · ')}
+        </p>
+      )}
+      {request.edit && (
+        <AskedEdit
+          edit={request.edit}
+          path={request.target ?? ''}
+          reading={edit}
+          keyed={reads && unread === edit}
+          onDrawn={onDrawn}
+        />
+      )}
+      {request.edit?.all && (
+        <p data-edit-all="" className="text-muted-foreground text-xs">
+          {CARD.edit.all}
         </p>
       )}
       {request.detail && (
@@ -562,7 +684,8 @@ const described = (o: { label: string; description: string | null }) =>
  * An option: a row the width of the card with its mark, its label and what it means. On a phone the
  * meaning stands beneath the label; in a wide card beside it, the meanings in one column.
  */
-const ROW = 'min-h-11 w-full justify-start gap-2.5 px-3 py-2.5 text-left';
+// One corner whatever the row's height: the group's own is half of it, a capsule for a tall row.
+const ROW = 'min-h-11 w-full justify-start gap-2.5 rounded-[0.75rem] px-3 py-2.5 text-left';
 const DESK_ROW = 'w-full justify-start gap-2.5 px-2.5 py-1.5 text-left';
 function OptionRow({
   label,
@@ -628,16 +751,16 @@ function OwnAnswer({
         aria-label={CARD.otherLabel(question)}
         placeholder={CARD.otherPlaceholder}
         onChange={(event) => onText(event.target.value)}
-        className="h-8 bg-card"
+        className="h-8 bg-card phone:h-11"
       />
-      <VoiceButton field={field} text={text} disabled={disabled} className="size-8" />
+      <VoiceButton field={field} text={text} disabled={disabled} className="size-8 phone:size-11" />
     </div>
   );
 }
 
 /**
  * One question: its options as rows. The person's own words are a last row, Something else, which
- * opens their field; on a phone the field stands open under the options.
+ * opens their field.
  */
 function Question({
   question: q,
@@ -669,11 +792,10 @@ function Question({
       {q.options.map((o) =>
         item(o.label, o.label, described(o) ? o.description : null, draft.chosen.includes(o.label)),
       )}
-      {!phone && item(OTHER, CARD.other, null, otherOpen(draft))}
+      {item(OTHER, CARD.other, null, otherOpen(draft))}
     </>
   );
-  // With the field always there (a phone), one choice takes the place of the words in it.
-  const pick = (values: string[]) => onDraft(picked(q, draft, values, phone));
+  const pick = (values: string[]) => onDraft(picked(q, draft, values));
   const group = {
     variant: 'outline',
     size: 'sm',
@@ -681,7 +803,7 @@ function Question({
     'aria-label': q.question,
     className: 'flex w-full flex-wrap justify-start',
   } as const;
-  const values = phone ? draft.chosen : pickedIn(draft);
+  const values = pickedIn(draft);
   return (
     // Around the fieldset, not in it: Chrome drew no options once the field came under them.
     <div className="@container">
@@ -707,12 +829,12 @@ function Question({
             {items}
           </ToggleGroup>
         )}
-        {(phone || otherOpen(draft)) && (
+        {otherOpen(draft) && (
           <OwnAnswer
             question={q.question}
             text={draft.own}
             disabled={pending}
-            autoFocus={!phone}
+            autoFocus
             onText={(own) => onDraft({ ...draft, own, ...(several ? {} : { chosen: [] }) })}
           />
         )}

@@ -7,8 +7,9 @@ export const PANEL = {
   title: 'Needs you panel',
   /** The way to it from To do. */
   from: 'Answer one by one',
-  /** The header: how many sessions wait. */
-  waiting: (n: number) => (n === 0 ? 'Nothing waits' : `${n} waiting`),
+  /** The header: how many sessions wait, and which of them is shown. */
+  waiting: ({ at, of }: { at: number; of: number }) =>
+    of === 0 ? 'Nothing waits' : of === 1 ? '1 waiting' : `${at} of ${of} waiting`,
   openVitrine: 'Open Vitrine',
   back: 'Back',
   /** How long the one shown has waited, when something says since when. */
@@ -24,7 +25,7 @@ export const PANEL = {
   reading: 'Reading what waits on you',
   failed: 'Could not read what waits on you',
   retry: 'Try again',
-  /** What became of the one shown before: said for a few seconds over the next. */
+  /** What became of the one shown before: said for a few seconds in the header. */
   said: {
     line: (how: string, what: string) => (what ? `${how}: ${what}` : how),
     here: 'Answered',

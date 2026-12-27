@@ -2,8 +2,14 @@
 // the answers a question card sends, an "always" choice and what became of a request in words,
 // and which card a page shows (the held request, one lost to a restart, or how the last ended).
 import { remoteAnswerRefusal } from '@shared/sdk-control';
-import type { AskedQuestion, ChatRequest, ChatRequestEnd, ChatSuggestion } from '@shared/types';
-import { BOX, CARD } from './glossary-chat';
+import type {
+  AskedQuestion,
+  ChatRequest,
+  ChatRequestEdit,
+  ChatRequestEnd,
+  ChatSuggestion,
+} from '@shared/types';
+import { BOX, CARD, CHAT } from './glossary-chat';
 
 /** What the owner chose for one question: options, and their own words. */
 export interface AnswerDraft {
@@ -28,19 +34,14 @@ export const pickedIn = (draft: AnswerDraft): string[] => [
   ...(otherOpen(draft) ? [OTHER] : []),
 ];
 
-/**
- * A question's draft with these rows chosen. `field`: the field of their own words always shows
- * and is no row; one choice then takes the place of the words in it.
- */
+/** A question's draft with these rows chosen. */
 export function picked(
   q: AskedQuestion,
   draft: AnswerDraft,
   values: readonly string[],
-  field: boolean,
 ): AnswerDraft {
   const chosen = values.filter((v) => q.options.some((o) => o.label === v));
-  if (!field) return { ...draft, chosen, other: values.includes(OTHER) };
-  return { chosen, own: q.multiSelect ? draft.own : '' };
+  return { ...draft, chosen, other: values.includes(OTHER) };
 }
 
 /** The answer to one question as it is sent; empty while it has none. */
@@ -184,6 +185,25 @@ export function shellFacts(r: Pick<ChatRequest, 'shell'>): string[] {
   ];
 }
 
+/** What a permission card shows of a call, in the order it is read. */
+export type AskedPart = 'target' | 'edit' | 'detail';
+
+export const askedParts = (r: Pick<ChatRequest, AskedPart>): AskedPart[] =>
+  (['target', 'edit', 'detail'] as const).filter((part) => Boolean(r[part]));
+
+/**
+ * The first part whose end was not in view yet (`read`: those that were), null once all were: a
+ * long command, a diff and a long input alike keep the card's key from allowing.
+ */
+export const unreadPart = (
+  r: Pick<ChatRequest, AskedPart>,
+  read: Readonly<Record<AskedPart, boolean>>,
+): AskedPart | null => askedParts(r).find((part) => !read[part]) ?? null;
+
+/** The line over a file edit's diff: a file written whole has nothing known to be removed. */
+export const editLine = (edit: ChatRequestEdit): string =>
+  edit.whole ? CARD.edit.whole(edit.added) : CHAT.call.changes(edit.added, edit.removed);
+
 /**
  * What the card's key (card-key.ts) does for a permission prompt:
  * - read: the next part of what it asks about, until its end was in view (`unread`);
@@ -293,6 +313,28 @@ export function cardState(
   if (live?.ended) return { kind: 'ended', ended: live.ended };
   return null;
 }
+
+/** How long the line over the message box says how the last request ended. */
+export const NOTE_MS = 6000;
+/** One that ended longer ago than this when the page first hears of it is no news (a reload). */
+const NOTE_LATE_MS = 15_000;
+
+/** From when that line counts, for an end first heard of at `now`: the page's clock, not `at`'s. */
+export const noteSince = (ended: Pick<ChatRequestEnd, 'at'>, now: number): number =>
+  now - ended.at > NOTE_LATE_MS ? ended.at : now;
+
+/**
+ * Whether that line still stands: for a few seconds, and gone with the next prompt, which it would
+ * seem to speak of. `sentAt`: the last one sent from this page, by its clock; `promptAt`: the last
+ * one in the transcript, by the clock `ended.at` is from.
+ */
+export const noteStays = (
+  ended: Pick<ChatRequestEnd, 'at'>,
+  at: { since: number; now: number; sentAt: number | null; promptAt: number | null },
+): boolean =>
+  at.now - at.since < NOTE_MS &&
+  (at.sentAt === null || at.sentAt < at.since) &&
+  (at.promptAt === null || at.promptAt <= ended.at);
 
 /**
  * Whole seconds left before a request is accepted by itself; null when it will not be, as one kept

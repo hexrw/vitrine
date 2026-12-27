@@ -341,6 +341,44 @@ describe('items', () => {
     expect(items[0]).toMatchObject({ kind: 'prompt', text: '', images: 2 });
   });
 
+  test('a branch: what was copied from its original is marked, what it did itself is not', () => {
+    const original = 'c0ffee00-0000-4000-8000-0000000000c9';
+    const from = (line: object, uuid: string) => ({
+      ...line,
+      forkedFrom: { sessionId: original, messageUuid: uuid },
+    });
+    const copied = () => read().items.map((i) => [i.kind, i.copied ?? false]);
+    // Made through the Agent SDK: every copied line says so.
+    write([
+      from(L.typed(1, 'Lay out the cart'), 'u1'),
+      from(L.tool(2, 'toolu_b1', 'Bash', { command: 'ls' }), 'a1'),
+      from(L.result(3, 'toolu_b1', 'cart.ts'), 'u2'),
+      from(L.said(4, 'msg_b1', 'Laid out.'), 'a2'),
+      L.typed(5, 'Try another way'),
+      L.said(6, 'msg_b2', 'Trying.'),
+    ]);
+    expect(copied()).toEqual([
+      ['prompt', true],
+      ['call', true],
+      ['text', true],
+      ['prompt', false],
+      ['text', false],
+    ]);
+    // Made on the command line: the copied replies alone; its own name their own session.
+    write([
+      L.typed(1, 'Lay out the cart again'),
+      { ...L.said(2, 'msg_b3', 'Laid out.'), requestSessionId: original },
+      L.typed(3, 'Try another way'),
+      { ...L.said(4, 'msg_b4', 'Trying.'), requestSessionId: SID },
+    ]);
+    expect(copied()).toEqual([
+      ['prompt', false],
+      ['text', true],
+      ['prompt', false],
+      ['text', false],
+    ]);
+  });
+
   test('no transcript', () => {
     expect(read()).toMatchObject({ missing: true, items: [] });
   });

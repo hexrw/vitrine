@@ -3,6 +3,7 @@ import type { AskedQuestion, ChatRequest, ChatRequestEnd } from '@shared/types';
 import {
   answeredWords,
   answersOf,
+  askedParts,
   autoSecondsLeft,
   cardFoot,
   cardHeading,
@@ -10,9 +11,13 @@ import {
   cardKeyLine,
   cardNotes,
   cardState,
+  editLine,
   endedAnswered,
   endWords,
   goneWords,
+  NOTE_MS,
+  noteSince,
+  noteStays,
   OTHER,
   offeredSuggestions,
   otherOpen,
@@ -24,6 +29,7 @@ import {
   planModes,
   shellFacts,
   suggestionWords,
+  unreadPart,
 } from './chat-cards';
 import { CARD } from './glossary-chat';
 
@@ -88,28 +94,19 @@ describe('a question card', () => {
   test('Something else is a row: it opens the field, and put away its words do not count', () => {
     const none = { chosen: [], own: '' };
     expect(otherOpen(none)).toBe(false);
-    const open = picked(colour, { chosen: ['Red'], own: '' }, [OTHER], false);
+    const open = picked(colour, { chosen: ['Red'], own: '' }, [OTHER]);
     expect(open).toEqual({ chosen: [], own: '', other: true });
     expect(pickedIn(open)).toEqual([OTHER]);
     const written = { ...open, own: 'Teal' };
     expect(answersOf([colour], [written])).toEqual({ 'Favourite colour?': 'Teal' });
-    const away = picked(colour, written, ['Blue'], false);
+    const away = picked(colour, written, ['Blue']);
     expect(away).toEqual({ chosen: ['Blue'], own: 'Teal', other: false });
     expect(answersOf([colour], [away])).toEqual({ 'Favourite colour?': 'Blue' });
     // Several: beside the others, in the same answer.
-    const both = picked(fruit, { chosen: [], own: 'quince' }, ['Plum', OTHER], false);
+    const both = picked(fruit, { chosen: [], own: 'quince' }, ['Plum', OTHER]);
     expect(answersOf([fruit], [both])).toEqual({ 'Which fruits?': 'Plum, quince' });
-    expect(answersOf([fruit], [picked(fruit, both, ['Plum'], false)])).toEqual({
+    expect(answersOf([fruit], [picked(fruit, both, ['Plum'])])).toEqual({
       'Which fruits?': 'Plum',
-    });
-  });
-
-  test('where the field always shows, one choice takes the place of its words', () => {
-    const own = { chosen: [], own: 'Teal' };
-    expect(picked(colour, own, ['Red'], true)).toEqual({ chosen: ['Red'], own: '' });
-    expect(picked(fruit, { chosen: [], own: 'quince' }, ['Plum'], true)).toEqual({
-      chosen: ['Plum'],
-      own: 'quince',
     });
   });
 
@@ -211,6 +208,56 @@ describe('which card shows', () => {
     });
     expect(cardState(request('r1'), { request: null, ended: null }, false)).toBeNull();
     expect(cardState(null, null, true)).toBeNull();
+  });
+});
+
+describe('the line that says how the last request ended', () => {
+  const end = { at: 100_000 };
+  const at = { since: 100_200, now: 101_000, sentAt: null, promptAt: null };
+
+  test('stands for a few seconds from when the page heard of it', () => {
+    expect(noteSince(end, 100_200)).toBe(100_200);
+    expect(noteStays(end, at)).toBe(true);
+    expect(noteStays(end, { ...at, now: 100_200 + NOTE_MS - 1 })).toBe(true);
+    expect(noteStays(end, { ...at, now: 100_200 + NOTE_MS })).toBe(false);
+  });
+
+  test('goes with the next prompt, sent here or read in the transcript', () => {
+    expect(noteStays(end, { ...at, sentAt: 100_900 })).toBe(false);
+    expect(noteStays(end, { ...at, promptAt: 100_900 })).toBe(false);
+    // The prompt the request came from was before it.
+    expect(noteStays(end, { ...at, sentAt: 90_000, promptAt: 90_100 })).toBe(true);
+  });
+
+  test('an old one is no news to a page just opened; another clock a little off does not hide one', () => {
+    const now = 130_000;
+    expect(noteStays(end, { ...at, since: noteSince(end, now), now })).toBe(false);
+    for (const off of [90_000, 110_000]) {
+      expect(noteStays(end, { ...at, since: noteSince(end, off), now: off + 1000 })).toBe(true);
+    }
+  });
+});
+
+describe('what is read before the key allows', () => {
+  const edit = { diff: '@@ -1,1 +1,1 @@\n-a\n+b', added: 1, removed: 1 };
+  const none = { target: false, edit: false, detail: false };
+
+  test('a command, a diff and an input by one rule: each to its end, in the order they stand', () => {
+    const card = { ...request('r1'), edit, detail: '{ "dry": true }' };
+    expect(askedParts(card)).toEqual(['target', 'edit', 'detail']);
+    expect(unreadPart(card, none)).toBe('target');
+    expect(unreadPart(card, { ...none, target: true })).toBe('edit');
+    expect(unreadPart(card, { ...none, target: true, edit: true })).toBe('detail');
+    expect(unreadPart(card, { target: true, edit: true, detail: true })).toBeNull();
+    // Without an edit (another tool, an older server) nothing waits for one.
+    expect(askedParts(request('r1'))).toEqual(['target']);
+    expect(unreadPart(request('r1'), { ...none, target: true })).toBeNull();
+  });
+
+  test('the line over the diff: a file written whole claims nothing removed', () => {
+    expect(editLine(edit)).toBe('1 added, 1 removed');
+    expect(editLine({ ...edit, removed: 0, whole: true })).toBe('The whole file, 1 line');
+    expect(editLine({ ...edit, added: 12, whole: true })).toBe('The whole file, 12 lines');
   });
 });
 

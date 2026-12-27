@@ -116,6 +116,13 @@ test('a session through the Agent SDK: its chat, its cards, Send now, and never 
     await expect(page.locator('[data-terminal]')).toHaveCount(0);
     await expect(page.locator('[data-pane-switch]').getByText('Terminal')).toHaveCount(0);
 
+    // Nothing said yet: the line that says where to write stands just over the box.
+    const empty = await chat.locator('[data-chat-empty]').boundingBox();
+    const field = await box.boundingBox();
+    if (!empty || !field) throw new Error('no first screen');
+    expect(field.y - (empty.y + empty.height)).toBeGreaterThan(0);
+    expect(field.y - (empty.y + empty.height)).toBeLessThan(80);
+
     // A message, and the reply as it comes.
     await box.fill('hello there');
     await box.press('Enter');

@@ -8004,6 +8004,11 @@ interface ChatItemBase {
   pos: number;
   sub: number;
   at: number | null;
+  /**
+   * Its line was copied from another session (a branch, a rewind). The command line's branches mark
+   * the replies only, so what stands before a marked item was copied too. Absent from older servers.
+   */
+  copied?: boolean;
 }
 
 /** Something the owner sent: typed, queued while Claude worked, or a slash command. */
@@ -8317,7 +8322,9 @@ export interface ChatRequest {
   target: string | null;
   /** Claude's description of a command; the tool's input as JSON for others. */
   detail: string | null;
-  /** `target`, `detail` or `plan` holds only the start: the rest is read in the session. */
+  /** The change a file edit asks to make; `detail` is then what the diff does not say. */
+  edit?: ChatRequestEdit | null;
+  /** `target`, `detail`, `edit` or `plan` holds only the start: the rest is read in the session. */
   cut?: boolean;
   /** A shell command's own options, where it sets one that changes what allowing it means. */
   shell?: ChatShellOptions | null;
@@ -8361,6 +8368,19 @@ export interface ChatRequest {
   arrivedAt?: number;
   /** elicitation: what the MCP server asks. */
   elicitation?: ChatElicitation | null;
+}
+
+/** What Edit, MultiEdit or Write asks to change, redacted. */
+export interface ChatRequestEdit {
+  /** A unified diff of the one file. An edit's lines count from its own first one, not the file's. */
+  diff: string;
+  /** Lines of the whole change, also when the diff is cut. */
+  added: number;
+  removed: number;
+  /** It writes the whole file: what stood there before is not known here. */
+  whole?: boolean;
+  /** Every match in the file is replaced, not one. */
+  all?: boolean;
 }
 
 /** What became of a held request, shown on its card for a while. */

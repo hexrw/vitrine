@@ -1686,6 +1686,15 @@
   --diff-plain-lineNumber--: var(--code-bg);
 }
 
+/* On a touch screen a reply's more button reaches over the end of its last line: a link there is
+   still the link's. */
+@media (pointer: coarse) {
+  [data-chat-text] a {
+    position: relative;
+    z-index: 1;
+  }
+}
+
 /* A row the chat's find went to: ringed for a moment in the accent's tint. */
 [data-chat-rows] article[data-flash] {
   box-shadow:
