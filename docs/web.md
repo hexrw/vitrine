@@ -345,7 +345,7 @@ What the function leaves as written:
 | A whole sentence that names Linux or macOS | "It is for a Mac or a Linux machine" |
 | A whole sentence with "on a Mac", "off a Mac" or "(Mac)" | "hold Shift, or ⌥ on a Mac" |
 
-So write "this Mac" or "the Mac" for the computer Vitrine runs on, and put it in a glossary (`tests/computer-word.test.ts` fails for a page file outside the list). When a sentence tells the systems apart, name both in that one sentence, or say "on a Mac": it is then shown as written everywhere. A key's name, a menu or a program only macOS has ("the Apple menu") is not the word's business: give Linux its own words in the same sentence.
+So write "this Mac" or "the Mac" for the computer Vitrine runs on, and put it in a glossary (`tests/computer-word.test.ts` fails for a page file outside the list). When a sentence tells the systems apart, name both in that one sentence, or say "on a Mac": it is then shown as written everywhere. "The Apple menu" becomes "the system menu". Another key, menu or program only macOS has is not the word's business: give Linux its own words in the same sentence.
 
 ## One title
 

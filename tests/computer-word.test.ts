@@ -58,6 +58,17 @@ describe('a sentence', () => {
   });
 });
 
+test('the menu only a Mac has', () => {
+  expect(sayComputer('A closed lid or Sleep in the Apple menu still puts the Mac to sleep.')).toBe(
+    'A closed lid or Sleep in the system menu still puts the computer to sleep.',
+  );
+  expect(sayComputer('Sleep in the Apple menu')).toBe('Sleep in the system menu');
+  expect(sayComputer('Not in `the Apple menu`.')).toBe('Not in `the Apple menu`.');
+  expect(sayComputerInSource("a('This Mac: Sleep in the Apple menu')")).toBe(
+    "a('This computer: Sleep in the system menu')",
+  );
+});
+
 describe('left as written', () => {
   const same = [
     'Nothing here names it.',

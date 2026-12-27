@@ -41,6 +41,12 @@ const WORD = /(?<![\w.@/\\-])Mac(s?)(?![\w@/\\]|\.\w|-(?!only\b))/g;
 /** What follows "Mac" in the name of a product, which keeps its name everywhere. */
 const PRODUCT = /^\s(?:mini|Studio|Pro|OS|App Store)\b/;
 
+/** The menu that puts a Mac to sleep, a name no other system has. */
+const MENU = /\bthe Apple menu\b/g;
+
+/** A text without any of these has nothing to change. */
+const NAMED = /Mac|Apple menu/;
+
 /** Left as written: a code fence, inline code, an address, a path. */
 const APART =
   /```[\s\S]*?(?:```|$)|`[^`\n]*`|\b[a-z][a-z\d+.-]*:\/\/[^\s<>"'`)\]]+|(?:~|[\w.@%+-]+)?(?:\/[\w.@%+-]+)+/gi;
@@ -71,9 +77,14 @@ function editsOf(text: string): Edit[] {
   const sentence = (from: number, to: number) => {
     const said = text.slice(from, to);
     if (TELLS_APART.test(said)) return;
+    const kept = (at: number) => apart.some(([start, end]) => at >= start && at < end);
+    for (const m of said.matchAll(MENU)) {
+      const at = from + m.index;
+      if (!kept(at)) edits.push({ at, length: m[0].length, text: 'the system menu' });
+    }
     for (const m of said.matchAll(WORD)) {
       const at = from + m.index;
-      if (apart.some(([start, end]) => at >= start && at < end)) continue;
+      if (kept(at)) continue;
       const before = text.slice(from, at);
       const after = text.slice(at + m[0].length);
       const plural = m[1] === 's';
@@ -99,7 +110,7 @@ function editsOf(text: string): Edit[] {
     from = to;
   }
   sentence(from, text.length);
-  return edits;
+  return edits.sort((a, b) => a.at - b.at);
 }
 
 /** `text` with the edits made, which are in order and apart from each other. */
@@ -116,7 +127,7 @@ function edited(text: string, edits: readonly Edit[]): string {
 
 /** A text a person reads, with "computer" where it says "Mac"; the same text when it does not. */
 export function sayComputer(text: string): string {
-  return text.includes('Mac') ? edited(text, editsOf(text)) : text;
+  return NAMED.test(text) ? edited(text, editsOf(text)) : text;
 }
 
 // ------------------------------------------------------------------ source code
@@ -189,7 +200,7 @@ function literalEdits(
     at = end;
   }
   text += code.slice(at, to);
-  if (!text.includes('Mac')) return [];
+  if (!NAMED.test(text)) return [];
   const read = text.replace(/\\(?:u\{[\da-f]{1,6}\}|u[\da-f]{4}|x[\da-f]{2}|[\s\S])/gi, (seq) =>
     unescaped(seq).padStart(seq.length, ' '),
   );
@@ -291,7 +302,7 @@ function scan(code: string, from: number, inTemplate: boolean, edits: Edit[]): n
  * Names, keys, comments and regular expressions stay as they are; so does a file without the word.
  */
 export function sayComputerInSource(code: string): string {
-  if (!code.includes('Mac')) return code;
+  if (!NAMED.test(code)) return code;
   const edits: Edit[] = [];
   scan(code, 0, false, edits);
   return edited(
