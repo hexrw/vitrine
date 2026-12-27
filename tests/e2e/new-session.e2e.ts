@@ -853,6 +853,44 @@ test('the ticket field: GitHub and Jira searched as typed, chosen by mouse and b
   expect(problems).toEqual([]);
 });
 
+test('another folder: Choose… is there in the desktop app alone, and fills the field as typing does', async ({
+  page,
+}) => {
+  const projects = ((await (await page.request.get('/api/projects')).json()) as ProjectsResponse)
+    .projects;
+  const shop = projects.find((p) => p.name === 'shop')?.roots[0]?.path;
+  if (!shop) throw new Error('no folder for shop');
+  const folder = mkdtempSync(join(dirname(dirname(shop)), 'choose-'));
+  const form = `/sessions?new=1&folder=${encodeURIComponent(folder)}`;
+  const dialog = page.getByRole('dialog', { name: 'New session' });
+  const field = dialog.getByRole('textbox', { name: 'Folder' });
+  const choose = dialog.getByRole('button', { name: 'Choose…' });
+  try {
+    await page.goto(form);
+    await expect(field).toBeVisible();
+    await expect(choose).toHaveCount(0);
+    // The app's bridge, stood in for: a folder the first time, none the second.
+    await page.addInitScript((chosen) => {
+      const answers = [chosen, null];
+      Object.assign(window, {
+        __VITRINE_DESKTOP_BRIDGE__: { chooseFolder: async () => answers.shift() },
+      });
+    }, shop);
+    await page.goto(form);
+    await field.fill('/nowhere');
+    await choose.click();
+    await expect(field).toHaveValue(shop);
+    await expect(field).toBeFocused();
+    await expect(dialog.getByText('Project: shop')).toBeVisible();
+    await choose.click();
+    await expect(field).toHaveValue(shop);
+    // Nothing starts before the form's own button.
+    await expect(dialog.getByRole('button', { name: 'Start session' })).toBeVisible();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test('start options: the part opens on the defaults, and a choice goes with the create to the daemon', async ({
   page,
 }) => {

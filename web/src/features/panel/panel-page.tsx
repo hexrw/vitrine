@@ -18,6 +18,7 @@ import { RequestCard } from '@/features/chat/request-card';
 import { dialogOpen, useShortcuts } from '@/features/shortcuts/registry';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { boardTally } from '@/lib/board';
+import { PANEL_HIDE } from '@/lib/desktop-app';
 import { PANEL } from '@/lib/glossary-panel';
 import { waitedFor } from '@/lib/needs';
 import {
@@ -38,9 +39,6 @@ import { useWaiting } from './use-waiting';
 
 /** The tab the links open in: the one they opened before, never the panel's own. */
 const TAB = 'vitrine';
-
-/** Told to the desktop app's shell, whose window hides; in a browser nothing hears it. */
-const HIDE = 'vitrine-panel-hide';
 
 /** The card answers its key here. */
 const keyed = () => {};
@@ -192,7 +190,7 @@ export function PanelPage(): ReactNode {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (!putsAway(event, { written: writing(), covered: dialogOpen() })) return;
-      window.dispatchEvent(new CustomEvent(HIDE));
+      window.dispatchEvent(new CustomEvent(PANEL_HIDE));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

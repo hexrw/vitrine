@@ -330,6 +330,8 @@ export const TERMINAL = {
   noWorktrees: 'No worktree yet',
   notGit: 'Not a git repository',
   chooseFolder: 'Choose a folder',
+  /** Beside the folder typed, in the desktop app only: opens the system's own dialog. */
+  chooseInDialog: 'Choose…',
   chooseWorktree: 'Choose a worktree',
   findWorktree: 'Find a worktree',
   noWorktreeMatch: 'No worktree matches.',

@@ -5,6 +5,7 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 ## Unreleased
 
 - The keys that open the needs-you panel from any program are yours to choose: Settings, **Desktop app**, **Shortcut for the needs-you panel**. The desktop app's menu says when another program has taken them.
+- In the desktop app, New session has **Choose…** beside another folder's path: it opens the system's own folder dialog.
 
 ## 0.3.0
 
