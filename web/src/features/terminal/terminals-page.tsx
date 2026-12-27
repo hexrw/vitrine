@@ -223,7 +223,7 @@ import { SlotIndicator } from './slot-indicator';
 import { StateMark } from './state-mark';
 import { StateMarks } from './state-marks';
 import { TerminalView, type TerminalViewHandle } from './terminal-view';
-import { ThreadMark } from './thread-mark';
+import { ThreadEntries, ThreadMark } from './thread-mark';
 import { useArrivalFocus } from './use-arrival-focus';
 import { useSeen } from './use-seen';
 import { useWakeOnOpen } from './use-wake-on-open';
@@ -1751,6 +1751,7 @@ export function TerminalsPage({
                       view === 'overview' ? openOverview(current) : showView(current, view)
                     }
                   />
+                  <ThreadEntries session={current} sessions={sessions} />
                   {barMenuBody(current)}
                 </SheetMenu>
               </>

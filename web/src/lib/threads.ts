@@ -217,6 +217,40 @@ export interface ThreadLink {
   by?: ThreadSession['by'];
 }
 
+/** A group of a thread's sessions, under its words. */
+export interface ThreadGroup {
+  title: string;
+  links: ThreadLink[];
+}
+
+/**
+ * The open session's thread in groups, as its bar's menu and a phone's sheet list it: what it was
+ * branched from, the other branches of that session, its own branches, and its conversations from
+ * before a rewind. Empty for a session in no thread.
+ */
+export function threadGroups(
+  current: HostedSession,
+  sessions: readonly HostedSession[],
+  titleOf: (s: HostedSession) => string,
+): ThreadGroup[] {
+  const { from, siblings, branches } = threadLinks(current, sessions, titleOf);
+  const before = (current.rewoundFrom ?? []).map((was) => ({
+    id: was.id,
+    title: was.title,
+    hosted: null,
+  }));
+  return [
+    { title: from ? fromWords(from) : '', links: from ? [from] : [] },
+    { title: THREADS.siblings, links: siblings },
+    { title: THREADS.branches, links: branches },
+    { title: THREADS.rewoundFrom, links: before },
+  ].filter((group) => group.links.length > 0);
+}
+
+/** Where a session of the thread opens: here when Vitrine runs it, else on its own page. */
+export const threadPath = (link: ThreadLink): string =>
+  link.hosted ? `/sessions/${link.hosted}` : `/s/${link.id}`;
+
 /** What comes before the title of the session one was branched from, on its page and in its bar. */
 export const fromWords = (from: Pick<ThreadSession, 'by'>): string =>
   from.by === 'wake' ? THREADS.wokenFrom : THREADS.from;
