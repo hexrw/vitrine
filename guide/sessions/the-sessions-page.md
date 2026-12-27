@@ -39,7 +39,7 @@ A branch is a copy of a session's conversation that goes on as a session of its 
 - A thread is folded unless you have one of its sessions open, or a branch was made since you last looked. What you fold or open by hand stays so in this browser. A filter shows every branch it matched.
 - After **Rewind to here** the conversation as it was folds under the session too, marked "before rewind" ([Go back to an earlier prompt](rewind-a-session.md)).
 - A branch you put in another group stays there, with "branch of" and its session's title under it. Moving a session into a group takes the branches under it along.
-- On a branch's page and in its bar, **Branched from** leads to the session it came from (**Woken as a branch of**, when that session's own wake-up made it); that session lists its **Branches**. A session made on another computer, or removed, shows as "a session Vitrine does not have".
+- On a branch's page and in its bar, **Branched from** leads to the session it came from (**Woken as a branch of**, when that session's own wake-up made it); under it stand that session's other branches (**Also branched from it**); the session itself lists its **Branches**. A session made on another computer, or removed, shows as "a session Vitrine does not have".
 
 ## Actions
 

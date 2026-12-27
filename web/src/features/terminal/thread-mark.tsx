@@ -1,6 +1,6 @@
 // The open session's thread in its bar (docs/sessions.md, "Threads"): a button that says what the
-// session was branched from, or how many branches it has, and lists both with a way to each. For
-// a session in no thread, nothing.
+// session was branched from, or how many branches it has, and lists both, and the other branches of
+// the same session, with a way to each. For a session in no thread, nothing.
 import type { HostedSession } from '@shared/types';
 import { Link } from '@tanstack/react-router';
 import { Split } from 'lucide-react';
@@ -25,7 +25,7 @@ export function ThreadMark({
   /** Every session Vitrine runs: its branches are found among them. */
   sessions: readonly HostedSession[];
 }) {
-  const { from, branches } = threadLinks(session, sessions, hostedTitle);
+  const { from, siblings, branches } = threadLinks(session, sessions, hostedTitle);
   const before = session.rewoundFrom ?? [];
   if (!from && branches.length === 0 && before.length === 0) return null;
   const words = [
@@ -53,6 +53,14 @@ export function ThreadMark({
           <DropdownMenuGroup>
             <DropdownMenuLabel>{fromWords(from)}</DropdownMenuLabel>
             <ThreadItem link={from} />
+          </DropdownMenuGroup>
+        )}
+        {siblings.length > 0 && (
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{THREADS.siblings}</DropdownMenuLabel>
+            {siblings.map((link) => (
+              <ThreadItem key={link.id} link={link} />
+            ))}
           </DropdownMenuGroup>
         )}
         {branches.length > 0 && (

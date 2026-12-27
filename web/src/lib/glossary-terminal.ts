@@ -1044,6 +1044,8 @@ export const THREADS = {
   wokenFrom: 'Woken as a branch of',
   /** On the original's page, after the title of a branch its own wake-up made. */
   woken: 'woken as a branch',
+  /** In a branch's bar, under the session it was copied from: that one's other branches. */
+  siblings: 'Also branched from it',
   /** On a session's page and bar: those copied from it. */
   branches: 'Branches',
   unknown: NO_PARENT,

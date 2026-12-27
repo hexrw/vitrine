@@ -241,13 +241,20 @@ describe("the open session's bar", () => {
   test('names what it was branched from and its own branches, each where it opens', () => {
     expect(links(cart)).toEqual({
       from: null,
+      siblings: [],
       branches: [
         { id: 'c-cache', title: 'CACHE', hosted: 'cache' },
         { id: 'c-layout', title: 'LAYOUT', hosted: 'layout' },
       ],
     });
     expect(links(deep).from).toEqual({ id: 'c-layout', title: 'LAYOUT', hosted: 'layout' });
-    expect(links(notes)).toEqual({ from: null, branches: [] });
+    expect(links(notes)).toEqual({ from: null, siblings: [], branches: [] });
+  });
+
+  test('names the other branches of what it was branched from, never itself', () => {
+    expect(links(layout).siblings).toEqual([{ id: 'c-cache', title: 'CACHE', hosted: 'cache' }]);
+    expect(links(cache).siblings.map((s) => s.hosted)).toEqual(['layout']);
+    expect(links(deep).siblings).toEqual([]);
   });
 
   test('a parent not among them opens on its own page; one Vitrine does not have, nowhere', () => {

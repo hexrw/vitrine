@@ -999,6 +999,11 @@ export function TerminalsPage({
     wakeOnOpen.mark('step');
     chooseSession(next, inList());
   };
+  /** Opens the thread around a session, and the headings and groups given, where they are folded. */
+  const unfoldTo = (to: string, keys: readonly string[] = []) => {
+    const collapsed = unfoldAround(groups, to, threads).filter((k) => !keys.includes(k));
+    if (collapsed.length !== view.collapsed.length) setView({ ...view, collapsed });
+  };
   // w: the next session that needs the owner, in the list's order; one a filter hides, too.
   const nextNeeds = () => {
     const pool = sorted.some((s) => stateOf(s) === 'needs')
@@ -1008,11 +1013,7 @@ export function TerminalsPage({
     if (!next) return false;
     // Its heading, and its group's when it is in one, unfold so its row shows.
     const around = keysAround(groups, next.id);
-    const keys = around.length > 0 ? around : [groupKeyOf(next, view.group)];
-    const unfolded = unfoldAround(groups, next.id, threads);
-    if (unfolded.length !== view.collapsed.length || keys.some((k) => unfolded.includes(k))) {
-      setView({ ...view, collapsed: unfolded.filter((k) => !keys.includes(k)) });
-    }
+    unfoldTo(next.id, around.length > 0 ? around : [groupKeyOf(next, view.group)]);
     wakeOnOpen.mark('step');
     chooseSession(next.id, inList());
   };
@@ -1020,14 +1021,24 @@ export function TerminalsPage({
   useEffect(() =>
     onBranched((_made, { session }) => {
       setFocusOnAttach(true);
-      if (!session) return;
-      const unfolded = unfoldAround(groups, session.id, threads);
-      const keys = keysAround(groups, session.id);
-      if (unfolded.length !== view.collapsed.length || keys.some((k) => unfolded.includes(k))) {
-        setView({ ...view, collapsed: unfolded.filter((k) => !keys.includes(k)) });
-      }
+      if (session) unfoldTo(session.id, keysAround(groups, session.id));
     }),
   );
+  // The open session's row shows, however it was opened (its address, a link, the palette): a
+  // thread folded by hand opens around it once, and the list scrolls to it. Folded again while it
+  // is open, it stays folded.
+  const shownFor = useRef<string | null>(null);
+  useEffect(() => {
+    const open = current?.id ?? null;
+    if (open === shownFor.current || (open && settingsRead.isPending)) return;
+    shownFor.current = open;
+    if (!open) return;
+    unfoldTo(open);
+    // Once the thread has drawn.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => rowLink(open)?.scrollIntoView({ block: 'nearest' })),
+    );
+  });
   // o: folds the group of the heading in focus, else the chosen session's.
   const foldGroup = () => {
     if (view.group === 'none') return false;

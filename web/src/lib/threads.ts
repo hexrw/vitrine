@@ -226,14 +226,15 @@ export const strayWords = (of: ThreadSession): string =>
   of.by === 'wake' ? THREADS.wokenOf(of.title) : THREADS.branchOf(of.title);
 
 /**
- * What the open session's bar says of its thread: what it was branched from, and its branches
- * among the sessions Vitrine runs, in the order they were made. `titleOf` names a session.
+ * What the open session's bar says of its thread: what it was branched from, the other branches of
+ * that session, and its own branches, among the sessions Vitrine runs, in the order they were made.
+ * `titleOf` names a session.
  */
 export function threadLinks(
   current: HostedSession,
   sessions: readonly HostedSession[],
   titleOf: (s: HostedSession) => string,
-): { from: ThreadLink | null; branches: ThreadLink[] } {
+): { from: ThreadLink | null; siblings: ThreadLink[]; branches: ThreadLink[] } {
   const parent = current.parentId
     ? sessions.find((s) => s.claudeSessionId === current.parentId)
     : undefined;
@@ -245,9 +246,14 @@ export function threadLinks(
         ...(current.branchOf?.by ? { by: current.branchOf.by } : {}),
       }
     : null;
-  const branches = sessions
-    .filter((s) => s.parentId && s.parentId === current.claudeSessionId && s.id !== current.id)
-    .sort((a, b) => madeAt(a) - madeAt(b))
-    .map((s) => ({ id: s.claudeSessionId ?? s.id, title: titleOf(s), hosted: s.id }));
-  return { from, branches };
+  const branchesOf = (id: string | null): ThreadLink[] =>
+    sessions
+      .filter((s) => id && s.parentId === id && s.id !== current.id)
+      .sort((a, b) => madeAt(a) - madeAt(b))
+      .map((s) => ({ id: s.claudeSessionId ?? s.id, title: titleOf(s), hosted: s.id }));
+  return {
+    from,
+    siblings: branchesOf(current.parentId ?? null),
+    branches: branchesOf(current.claudeSessionId),
+  };
 }

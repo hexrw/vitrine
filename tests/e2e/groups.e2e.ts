@@ -303,11 +303,30 @@ test('a thread: branches fold under their session, by click and keys; in another
       await expect(page).toHaveURL(new RegExp(`/sessions/${thread.branches[0]?.hosted}`));
       const bar = page.getByRole('toolbar', { name: 'Session bar' });
       await bar.getByRole('button', { name: `Branched from ${HEAD}` }).click();
+      // The other branch of the same session is one press away too.
+      await expect(page.getByText('Also branched from it', { exact: true })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: NARROW })).toBeVisible();
       await page.getByRole('menuitem', { name: HEAD }).click();
       await expect(page).toHaveURL(new RegExp(`/sessions/${thread.head.hosted}`));
       await bar.getByRole('button', { name: '2 branches' }).click();
       await expect(page.getByRole('menuitem', { name: NARROW })).toBeVisible();
       await page.keyboard.press('Escape');
+    });
+
+    await test.step('a branch opened by its address has its marked row, its thread folded by hand', async () => {
+      await page.goto('/sessions');
+      // Opened by hand above, so one press folds it for good.
+      await expect(fold('2 branches')).toHaveAttribute('aria-expanded', 'true');
+      await fold('2 branches').click();
+      await expect(row(page, WIDE)).toHaveCount(0);
+      await page.goto(`/sessions/${thread.branches[0]?.hosted}`);
+      await expect(fold('2 branches')).toHaveAttribute('aria-expanded', 'true');
+      const link = row(page, WIDE).locator('[data-session-link]');
+      await expect(link).toHaveAttribute('aria-current', 'page');
+      await expect(link).toBeInViewport();
+      // Folded while it is open, it stays folded.
+      await fold('2 branches').click();
+      await expect(fold('2 branches')).toHaveAttribute('aria-expanded', 'false');
     });
 
     await test.step('a branch in another group stays there and says what it came from', async () => {
