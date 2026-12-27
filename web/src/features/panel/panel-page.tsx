@@ -258,7 +258,7 @@ export function PanelPage(): ReactNode {
               aria-labelledby={who}
               data-panel-card=""
               // The page's own part scrolls, and a plan leaves room for its buttons.
-              className="min-w-0 rounded-xl outline-none **:data-request-card:max-h-none **:data-plan-text:max-h-[34dvh] **:data-[asked=edit]:max-h-[40dvh]"
+              className="min-w-0 rounded-xl outline-none **:data-request-card:max-h-none **:data-plan-text:max-h-[34dvh] **:data-[asked=edit]:max-h-[30dvh]"
             >
               <SessionTab.Provider value={TAB}>
                 {ask.request ? (
