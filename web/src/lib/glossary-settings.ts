@@ -22,6 +22,10 @@ export const SETTINGS = {
     `“${word}” is not a time of day: write hours and minutes from 00:00 to 23:59, such as 09:00 or 17:30.`,
   /** New sessions' other folders: one absolute folder to add. */
   folderPlaceholder: 'Such as /Users/me/shared-docs',
+  /** The accounts file: an example of its path, and the link to the guide's page on what it holds. */
+  accountsFilePlaceholder: '/Users/me/switcher/usage.json',
+  accountsFileHolds: 'What the file must hold',
+  accountsFilePage: 'usage/plan-limits',
   /** A folder the field cannot take. */
   folderRefused: (word: string) => `“${word}” is not an absolute folder path: start it with /.`,
   /** A list of words already as long as it may be. */

@@ -17,6 +17,7 @@ import type {
   SidebarItem,
 } from '@shared/types';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { ChevronLeft, Monitor, Moon, Search, Sun, X } from 'lucide-react';
 import {
   Fragment,
@@ -235,6 +236,7 @@ function Setting({
   title,
   description,
   ownReset = false,
+  placeholder,
   children,
 }: {
   ctx: Ctx;
@@ -245,6 +247,8 @@ function Setting({
   description?: ReactNode;
   /** Its control has a reset of its own. */
   ownReset?: boolean;
+  /** An example in a text's empty field. */
+  placeholder?: string;
   children?: (id: string) => ReactNode;
 }) {
   const id = useId();
@@ -319,6 +323,7 @@ function Setting({
           id={id}
           def={def}
           value={String(value ?? '')}
+          placeholder={placeholder}
           disabled={disabled}
           onSave={change}
         />
