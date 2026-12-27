@@ -2,7 +2,13 @@
 // Mac, said of any other computer. The word is given here, never read from the platform.
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: the strings are source code
 import { describe, expect, test } from 'bun:test';
-import { computerWord, sayComputer, sayComputerInSource } from '../src/shared/computer-word.ts';
+import { join, resolve } from 'node:path';
+import {
+  COMPUTER_WORD_FILES,
+  computerWord,
+  sayComputer,
+  sayComputerInSource,
+} from '../src/shared/computer-word.ts';
 
 describe('which word applies', () => {
   test('Mac on macOS, computer elsewhere', () => {
@@ -157,6 +163,9 @@ switch (word) { case 'Mac': break; }
     expect(sayComputerInSource(code)).toBe(
       "const re = /the Mac's [/'] (Mac)/; const a = 'the computer'; const b = c / 2 / d;",
     );
+    expect(sayComputerInSource("const f = () => /[`']/.test(x); f('the Mac')")).toBe(
+      "const f = () => /[`']/.test(x); f('the computer')",
+    );
     expect(sayComputerInSource("return /'/.test(x) ? 'the Mac' : ''")).toBe(
       "return /'/.test(x) ? 'the computer' : ''",
     );
@@ -178,5 +187,29 @@ switch (word) { case 'Mac': break; }
   test('a file without the word is the same text', () => {
     const code = "export const A = 'a machine';";
     expect(sayComputerInSource(code)).toBe(code);
+  });
+});
+
+describe('the files a build says it in', () => {
+  const web = resolve(import.meta.dir, '../web/src');
+  const covered = (file: string) => COMPUTER_WORD_FILES.some((words) => words.test(file));
+
+  test('the glossaries and the shared words, not this module or a test', () => {
+    expect(covered('/v/web/src/lib/glossary.ts')).toBe(true);
+    expect(covered('/v/web/src/lib/glossary-remote.ts')).toBe(true);
+    expect(covered('/v/src/shared/settings-registry.ts')).toBe(true);
+    expect(covered('/v/src/shared/computer-word.ts')).toBe(false);
+    expect(covered('/v/web/src/lib/menus.test.ts')).toBe(false);
+  });
+
+  test('no other page file has a sentence that would stay wrong', async () => {
+    const wrong: string[] = [];
+    for await (const name of new Bun.Glob('**/*.{ts,tsx}').scan(web)) {
+      const file = join(web, name);
+      if (name.endsWith('.test.ts') || covered(file)) continue;
+      const code = await Bun.file(file).text();
+      if (sayComputerInSource(code) !== code) wrong.push(name);
+    }
+    expect(wrong).toEqual([]);
   });
 });

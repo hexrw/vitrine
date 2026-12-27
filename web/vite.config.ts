@@ -4,7 +4,7 @@ import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
-import { computerWord, sayComputerInSource } from '../src/shared/computer-word.ts';
+import { COMPUTER_WORD_FILES, computerWord, sayComputerInSource } from '../src/shared/computer-word.ts';
 
 const here = import.meta.dirname;
 
@@ -113,20 +113,8 @@ function xtermPatched(): Plugin {
 }
 
 /**
- * The files whose words say "Mac" for the computer Vitrine runs on: the glossaries, what the pages
- * share with the server (the settings registry, the Inbox's kinds, the start options) and the few
- * pages with such a sentence of their own. A new sentence belongs in a glossary.
- */
-const COMPUTER_WORDS = [
-  /\/web\/src\/lib\/glossary[^/]*\.ts$/,
-  /\/src\/shared\/(?!computer-word\.ts$)[^/]+\.ts$/,
-  /\/web\/src\/lib\/keep-awake\.ts$/,
-  /\/web\/src\/features\/session\/(timeline-strip|insights\/usage-row)\.tsx$/,
-];
-
-/**
- * A build for a computer that is no Mac says "computer" where those files say "Mac"
- * (docs/web.md, "The word for this computer"). Left out of a Mac's build, which stays as it is.
+ * A build for a computer that is no Mac says "computer" where the files of COMPUTER_WORD_FILES say
+ * "Mac" (docs/web.md, "The word for this computer"). Left out of a Mac's build, which stays as it is.
  */
 function computerWords(): Plugin {
   return {
@@ -134,7 +122,7 @@ function computerWords(): Plugin {
     enforce: 'pre',
     transform(code, id) {
       const file = id.replace(/\?.*$/, '');
-      if (!COMPUTER_WORDS.some((words) => words.test(file))) return null;
+      if (!COMPUTER_WORD_FILES.some((words) => words.test(file))) return null;
       const said = sayComputerInSource(code);
       return said === code ? null : { code: said, map: null };
     },

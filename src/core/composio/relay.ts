@@ -17,6 +17,7 @@ import type {
 } from '../../shared/types.ts';
 import { type Db, newId } from '../db.ts';
 import { MAIL_TOOL_NAMES } from '../mail/composio.ts';
+import { sayHere } from '../say.ts';
 import * as t from '../schema.ts';
 import { getSettings } from '../settings.ts';
 import { type AppsContext, REFUSED_TOOLKITS } from './apps.ts';
@@ -74,7 +75,7 @@ export const RELAY_WORDS = {
   perHour: (n: number) =>
     `This session made ${n} app calls in the last hour, its limit: wait, or ask the owner to raise “Calls a session may make in an hour” in Settings, Composio.`,
   perDay: (n: number) =>
-    `Sessions made ${n} app calls in the last 24 hours, the limit for this Mac: wait, or ask the owner to raise “Calls all sessions may make in a day” in Settings, Composio.`,
+    `Sessions made ${n} app calls in the last 24 hours, ${sayHere('the limit for this Mac')}: wait, or ask the owner to raise “Calls all sessions may make in a day” in Settings, Composio.`,
   down: 'Composio could not be reached or had a problem: try again in a few minutes.',
   key: 'Composio refused Vitrine’s key: the owner checks it in Settings, Composio.',
   args: 'The arguments are not an object, or larger than 100,000 characters.',

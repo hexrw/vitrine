@@ -15,6 +15,19 @@ export function computerWord(
   return platform === 'darwin' ? 'Mac' : 'computer';
 }
 
+/**
+ * The files of the pages whose words say "Mac" for the computer Vitrine runs on, by path: the
+ * glossaries, what the pages share with the server (the settings registry, the Inbox's kinds, the
+ * start options) and the few with such a sentence of their own. A new sentence belongs in a glossary;
+ * tests/computer-word.test.ts fails for one in any other file.
+ */
+export const COMPUTER_WORD_FILES: readonly RegExp[] = [
+  /\/web\/src\/lib\/glossary[^/]*\.ts$/,
+  /\/src\/shared\/(?!computer-word\.ts$)[^/]+\.ts$/,
+  /\/web\/src\/lib\/keep-awake\.ts$/,
+  /\/web\/src\/features\/session\/(?:timeline-strip|insights\/usage-row)\.tsx$/,
+];
+
 /** A piece of a text and what takes its place. */
 interface Edit {
   at: number;
@@ -119,6 +132,7 @@ const BEFORE_REGEX = new Set(
 /** Whether a slash after this token begins a regular expression ('' is the start of the code). */
 const regexAfter = (token: string) =>
   token === '' ||
+  token === '=>' ||
   BEFORE_REGEX.has(token) ||
   (token.length === 1 && '(,=:[!&|?{;+-*%~^'.includes(token));
 
@@ -266,7 +280,8 @@ function scan(code: string, from: number, inTemplate: boolean, edits: Edit[]): n
       }
     }
     i++;
-    last = ch;
+    // An arrow is one token: a regular expression may follow it, and none follows a tag's `>`.
+    last = ch === '>' && last === '=' ? '=>' : ch;
   }
   return i;
 }

@@ -7,6 +7,7 @@
 // marker, and the words of a held one. The rows are after-sleep-store.ts, the clock that acts on it
 // src/server/after-sleep.ts. Nothing here reads a file or the store.
 import type { AfterSleepChoice, AppSettings } from '../shared/types.ts';
+import { sayHere } from './say.ts';
 import { DAY, type Gap, MINUTE, type ScheduleWhy, type WakeLimits, wakePlan } from './schedule.ts';
 
 /** Automatic carry-ons a session gets in 24 hours: the Mac may sleep again seconds after a dark wake. */
@@ -304,7 +305,7 @@ export function heldWords(
   f: { stoppedAt: number; tokens: number | null; coldUsd: number | null },
   time: (ms: number) => string = clock,
 ): string {
-  const stopped = `Stopped when the Mac slept at ${time(f.stoppedAt)}.`;
+  const stopped = sayHere(`Stopped when the Mac slept at ${time(f.stoppedAt)}.`);
   const reads =
     f.tokens !== null
       ? `about ${tokensShort(f.tokens)} tokens again${f.coldUsd !== null ? `, about ${usd(f.coldUsd)} at list price` : ''}`

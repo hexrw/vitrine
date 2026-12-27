@@ -58,6 +58,7 @@ import { MacAwake, type MacAwakeOptions } from './awake/keeper.ts';
 import { ChatLive } from './chat-live.ts';
 import { isChatStream, longRequest } from './chat-routes.ts';
 import { compressor } from './compress.ts';
+import { errorsSaid } from './errors.ts';
 import { followsOwner } from './follow-routes.ts';
 import {
   answerWhileOn,
@@ -618,7 +619,7 @@ export function serve({
   function answerTo(req: Request, srv: typeof server) {
     const caller = verdictOf(req, () => null);
     // From outside, a write without the board access token goes no further, whatever its route.
-    const answer = outsideRefusal(req, () => secret('boardToken')) ?? route(req, srv);
+    const answer = errorsSaid(outsideRefusal(req, () => secret('boardToken')) ?? route(req, srv));
     // A WebSocket upgrade answers nothing here; the bridge holds the socket (terminals.ts).
     if (caller.kind === 'local' || answer === undefined) return answer;
     // Beyond this machine what is sent is made smaller first, so that forDevice still holds the

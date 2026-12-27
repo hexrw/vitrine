@@ -18,6 +18,7 @@ import { clockText, type TimePrefs, whenText } from '../shared/time-format.ts';
 import type { AppSettings, ReminderEntry, ReminderKind, ReminderState } from '../shared/types.ts';
 import { atomic, type Db } from './db.ts';
 import { getHosted } from './hosted.ts';
+import { sayHere } from './say.ts';
 import { MINUTE } from './schedule.ts';
 import {
   addRun,
@@ -257,7 +258,7 @@ export interface Raised {
 }
 
 const LATE_WORDS = {
-  asleep: 'shown late: the Mac was asleep at the time',
+  asleep: sayHere('shown late: the Mac was asleep at the time'),
   down: 'shown late: Vitrine was not running at the time',
 } as const;
 
