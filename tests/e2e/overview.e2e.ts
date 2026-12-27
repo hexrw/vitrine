@@ -94,6 +94,10 @@ test('the Overview: the answer block, the story in time order, the index, no vie
   await expect(verified).toHaveCount(0);
   await entry(page, 'Verified').click();
   await expect(verified).toBeVisible();
+  await expect(verified.getByRole('button', { name: /^Verified/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
   await expect(story).toHaveCount(0);
   await expect(page).toHaveURL(/#verified/);
   // One number per entry, nothing cut: the rest is the entry's tooltip.

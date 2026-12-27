@@ -94,12 +94,11 @@ test('Improvements: the entry, the tabs’ counts, a filter and the search, deta
   await expect(page.getByRole('menuitem', { name: /^Withdraw/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  // The cart session's page: its Suggestions block, closed to its counts, open to its two.
+  // The cart session's page: its Suggestions block, its counts in its line and open to its two.
   await page.goto(`/s/${SESSIONS.cart.id}`);
   await showEntry(page, 'Suggestions');
   const block = page.getByRole('region', { name: 'Suggestions', exact: true });
   await expect(block).toContainText('1 new, 1 withdrawn');
-  await block.getByRole('button', { name: /^Suggestions/ }).click();
   await expect(block.locator('li[data-suggestion]')).toHaveCount(2);
   await expect(block.locator('li[data-suggestion]').first()).toContainText(SUGGESTIONS.skill.text);
   await expect(

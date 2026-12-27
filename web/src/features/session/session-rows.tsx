@@ -976,9 +976,10 @@ export function SessionRows({
     setPick(value);
     const entry = entries.find((e) => e.value === value);
     if (!entry) return;
-    // The address names it, so a reload or a shared link comes back to it. A block keeps the
-    // state it was left in (collapsed to its line by default); a link to it opens it.
-    setHash(value === 'story' ? null : (entry.anchor ?? value));
+    // The address names it, so a reload or a shared link comes back to it. An entry that is one
+    // block opens it: closed, the page would hold one line and ask for a second click.
+    if (entry.anchor) setOpen(entry.anchor, true);
+    else setHash(value === 'story' ? null : value);
   };
 
   return (
