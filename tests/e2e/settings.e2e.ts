@@ -779,13 +779,13 @@ test('carry on after the Mac slept: three choices in Scheduling, the cache’s o
   expect((await read()).afterSleep).toBe('cache');
 });
 
-test('a long group stands in titled sections; their names at its top jump to each', async ({
+test('a long group stands in titled sections; their names in the index jump to each', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/settings?group=sessions');
   const main = page.getByRole('main');
-  const links = main.getByRole('navigation', { name: 'Sections of Sessions' });
+  const links = main.getByRole('list', { name: 'Sections of Sessions' });
   await expect(links.getByRole('link').first()).toBeVisible();
   // The list names every section, in the page's order.
   const titles = await main.locator('[data-group="settings-sessions"] h3').allTextContents();
@@ -797,7 +797,7 @@ test('a long group stands in titled sections; their names at its top jump to eac
   await expect(sleep).toBeInViewport();
   await expect(sleep).toBeFocused();
   await expect(main.getByText('Sleep when idle for', { exact: true })).toBeInViewport();
-  // A search shows the group whole in its sections, without the list of them.
+  // A search shows the rows it finds, without the list of the sections.
   await main
     .getByRole('searchbox', { name: 'Search the settings by name or description' })
     .fill('Task-type classifier');
@@ -805,6 +805,11 @@ test('a long group stands in titled sections; their names at its top jump to eac
   await expect(
     main.getByRole('switch', { name: 'Task-type classifier', exact: true }),
   ).toBeVisible();
+  // The index fits the window, however long the group's list of sections is.
+  await page.goto('/settings?group=sessions');
+  const index = page.getByRole('navigation', { name: 'Groups of settings' });
+  const at = await index.boundingBox();
+  expect((at?.y ?? 0) + (at?.height ?? 999)).toBeLessThanOrEqual(900);
   // A phone has the headings; the list of them is for a wide window.
   await page.setViewportSize({ width: 393, height: 852 });
   await page.goto('/settings?group=sessions');

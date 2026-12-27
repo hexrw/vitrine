@@ -83,6 +83,7 @@ import {
   matchesText,
   pageGroups,
   sectionsOf,
+  sectionTitles,
   settingValue,
   stepGroup,
   valueText,
@@ -560,16 +561,7 @@ function RegistryGroup({
           />
         </>
       }
-      sections={
-        inSections && (
-          <GroupSections
-            group={id}
-            label={group.label}
-            sections={sections}
-            plain={ctx.query !== ''}
-          />
-        )
-      }
+      sections={inSections && <GroupSections group={id} sections={sections} />}
     >
       {children}
       {!inSections && draw(defs)}
@@ -751,7 +743,13 @@ export function SettingsPage({
         className={cn('mt-5', indexed && 'xl:grid xl:grid-cols-[11rem_minmax(0,1fr)] xl:gap-x-10')}
       >
         {!indexed ? null : settings ? (
-          <GroupIndex groups={shown} current={current} onJump={go} />
+          <GroupIndex
+            groups={shown}
+            current={current}
+            onJump={go}
+            // While a search shows several groups, by their rows: the groups alone.
+            sections={query || !group ? [] : sectionTitles(defsOf(group as SettingGroupId))}
+          />
         ) : (
           <div className="hidden xl:block" />
         )}

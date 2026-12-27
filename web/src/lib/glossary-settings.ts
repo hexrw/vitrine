@@ -48,7 +48,7 @@ export const SETTINGS = {
   /** The group index: the groups beside the page (a chooser at its top on a narrow screen). */
   groups: 'Groups',
   groupsLabel: 'Groups of settings',
-  /** The list of a long group's sections, at its top on a wide screen. */
+  /** The list of a long group's sections, under its name in the index. */
   sectionsLabel: (group: string) => `Sections of ${group}`,
   /** On a phone, over one group: back to the list of them. */
   allGroups: 'All groups',

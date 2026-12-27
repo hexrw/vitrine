@@ -155,6 +155,10 @@ export function sectionsOf(defs: readonly SettingDefinition[]): PageSection[] {
   return rest.length > 0 ? [...sections, { title: null, defs: rest }] : sections;
 }
 
+/** The names of a group's sections, in order, for the index; none for a group with one card. */
+export const sectionTitles = (defs: readonly SettingDefinition[]): string[] =>
+  sectionsOf(defs).flatMap((s) => (s.title === null ? [] : [s.title]));
+
 /** A section's id in the page: "section-sessions-sleep-and-archive". */
 export const sectionAnchor = (group: string, title: string): string =>
   `section-${group}-${title

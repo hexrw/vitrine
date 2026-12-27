@@ -10,9 +10,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { SETTINGS } from '@/lib/glossary-settings';
-import { groupHref, markWords, matchesText, namesGroup, sectionAnchor } from '@/lib/settings-page';
+import { markWords, matchesText, namesGroup, sectionAnchor } from '@/lib/settings-page';
 import { cn } from '@/lib/utils';
-import { jumpToSection } from './group-index';
 
 /** What the page is searched for ('' for nothing): a group then shows the rows it finds alone. */
 export const SearchedFor = createContext('');
@@ -133,62 +132,17 @@ export interface GroupSection {
   rows: ReactNode;
 }
 
-/** A long group's sections in one line at its top, on a wide screen: each jumps to its heading. */
-function SectionLinks({
-  group,
-  label,
-  sections,
-}: {
-  group: string;
-  label: string;
-  sections: readonly GroupSection[];
-}): ReactNode {
-  return (
-    <nav
-      aria-label={SETTINGS.sectionsLabel(label)}
-      data-section-links=""
-      className="hidden flex-wrap gap-2 xl:flex"
-    >
-      {sections.map(({ title }) => {
-        if (title === null) return null;
-        const anchor = sectionAnchor(group, title);
-        return (
-          <Button key={anchor} asChild variant="outline" size="sm">
-            <a
-              href={`${groupHref(group)}#${anchor}`}
-              onClick={(event) => {
-                // A new tab or window opens the group; a plain press jumps here.
-                if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-                event.preventDefault();
-                jumpToSection(anchor);
-              }}
-            >
-              {title}
-            </a>
-          </Button>
-        );
-      })}
-    </nav>
-  );
-}
-
-/** A long group's settings: a titled card per section, their list over them unless `plain`. */
+/** A long group's settings: a titled card per section; the page's index lists them by name. */
 export function GroupSections({
   group,
-  label,
   sections,
-  plain = false,
 }: {
-  /** The group's id and its name. */
+  /** The group's id. */
   group: string;
-  label: string;
   sections: readonly GroupSection[];
-  /** Without the list of sections: while a search shows several groups. */
-  plain?: boolean;
 }): ReactNode {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-      {!plain && <SectionLinks group={group} label={label} sections={sections} />}
       {sections.map(({ title, rows }) => (
         <div
           key={title ?? ''}

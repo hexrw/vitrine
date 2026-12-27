@@ -1,6 +1,6 @@
 // The Settings page's group index: every group of the page, in its order, beside the one group
-// shown on a wide screen, as a chooser at the top of a narrow one, and on a phone as a page of its
-// own (GroupList). Choosing a group shows it, its heading taking the focus; while a search shows
+// shown on a wide screen (with the sections of a long one under its name), as a chooser at the top
+// of a narrow one, and on a phone as a page of its own (GroupList). Choosing a group shows it, its heading taking the focus; while a search shows
 // several, it follows the scroll and jumps to one. It comes first in the tab order; ] and [ step
 // through the groups (the page's keys, listed in the ? overlay and offered in the palette).
 import { ChevronRight } from 'lucide-react';
@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { SETTINGS } from '@/lib/glossary-settings';
-import { anchorOf, groupHref, type PageGroup } from '@/lib/settings-page';
+import { anchorOf, groupHref, type PageGroup, sectionAnchor } from '@/lib/settings-page';
 import { cn } from '@/lib/utils';
 
 /**
@@ -92,14 +92,54 @@ export function GroupList({
   );
 }
 
+/** The sections of the group shown, under its name in the index: each jumps to its heading. */
+function SectionEntries({
+  group,
+  sections,
+}: {
+  group: PageGroup;
+  sections: readonly string[];
+}): ReactNode {
+  return (
+    <ul
+      aria-label={SETTINGS.sectionsLabel(group.label)}
+      data-section-links=""
+      className="mt-0.5 mb-1 ml-3 grid gap-0.5 border-l pl-2"
+    >
+      {sections.map((title) => {
+        const anchor = sectionAnchor(group.id, title);
+        return (
+          <li key={anchor}>
+            <a
+              href={`${groupHref(group.id)}#${anchor}`}
+              onClick={(event) => {
+                // A new tab or window opens the group; a plain press jumps here.
+                if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                event.preventDefault();
+                jumpToSection(anchor);
+              }}
+              className="block rounded-lg px-2 py-1 text-muted-foreground text-xs outline-none transition-colors hover:bg-fill hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              {title}
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function GroupIndex({
   groups,
   current,
+  sections = [],
   onJump,
 }: {
   /** The page's groups, or those the search leaves on it. */
   groups: readonly PageGroup[];
   current: string | null;
+  /** The names of the current group's sections, when it has them. */
+  sections?: readonly string[];
   onJump: (id: string) => void;
 }): ReactNode {
   // A choice from the narrow chooser jumps once the chooser has closed, and the focus goes to the
@@ -111,7 +151,10 @@ export function GroupIndex({
   const at = current && groups.some((g) => g.id === current) ? current : (groups[0]?.id ?? '');
   return (
     <>
-      <nav aria-label={SETTINGS.groupsLabel} className="sticky top-20 hidden self-start xl:block">
+      <nav
+        aria-label={SETTINGS.groupsLabel}
+        className="-mx-1 sticky top-20 hidden max-h-[calc(100dvh-6rem)] self-start overflow-y-auto px-1 pb-1 xl:block"
+      >
         <p className="px-3 pb-2 font-medium text-muted-foreground text-xs">{SETTINGS.groups}</p>
         <ul className="grid gap-0.5">
           {groups.map((g) => (
@@ -134,6 +177,9 @@ export function GroupIndex({
               >
                 {g.label}
               </a>
+              {g.id === at && sections.length > 0 && (
+                <SectionEntries group={g} sections={sections} />
+              )}
             </li>
           ))}
         </ul>
