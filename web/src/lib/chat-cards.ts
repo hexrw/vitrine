@@ -314,6 +314,28 @@ export function cardState(
   return null;
 }
 
+/** How long the line over the message box says how the last request ended. */
+export const NOTE_MS = 6000;
+/** One that ended longer ago than this when the page first hears of it is no news (a reload). */
+const NOTE_LATE_MS = 15_000;
+
+/** From when that line counts, for an end first heard of at `now`: the page's clock, not `at`'s. */
+export const noteSince = (ended: Pick<ChatRequestEnd, 'at'>, now: number): number =>
+  now - ended.at > NOTE_LATE_MS ? ended.at : now;
+
+/**
+ * Whether that line still stands: for a few seconds, and gone with the next prompt, which it would
+ * seem to speak of. `sentAt`: the last one sent from this page, by its clock; `promptAt`: the last
+ * one in the transcript, by the clock `ended.at` is from.
+ */
+export const noteStays = (
+  ended: Pick<ChatRequestEnd, 'at'>,
+  at: { since: number; now: number; sentAt: number | null; promptAt: number | null },
+): boolean =>
+  at.now - at.since < NOTE_MS &&
+  (at.sentAt === null || at.sentAt < at.since) &&
+  (at.promptAt === null || at.promptAt <= ended.at);
+
 /**
  * Whole seconds left before a request is accepted by itself; null when it will not be, as one kept
  * for a person never is.

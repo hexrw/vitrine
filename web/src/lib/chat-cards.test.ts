@@ -15,6 +15,9 @@ import {
   endedAnswered,
   endWords,
   goneWords,
+  NOTE_MS,
+  noteSince,
+  noteStays,
   OTHER,
   offeredSuggestions,
   otherOpen,
@@ -205,6 +208,33 @@ describe('which card shows', () => {
     });
     expect(cardState(request('r1'), { request: null, ended: null }, false)).toBeNull();
     expect(cardState(null, null, true)).toBeNull();
+  });
+});
+
+describe('the line that says how the last request ended', () => {
+  const end = { at: 100_000 };
+  const at = { since: 100_200, now: 101_000, sentAt: null, promptAt: null };
+
+  test('stands for a few seconds from when the page heard of it', () => {
+    expect(noteSince(end, 100_200)).toBe(100_200);
+    expect(noteStays(end, at)).toBe(true);
+    expect(noteStays(end, { ...at, now: 100_200 + NOTE_MS - 1 })).toBe(true);
+    expect(noteStays(end, { ...at, now: 100_200 + NOTE_MS })).toBe(false);
+  });
+
+  test('goes with the next prompt, sent here or read in the transcript', () => {
+    expect(noteStays(end, { ...at, sentAt: 100_900 })).toBe(false);
+    expect(noteStays(end, { ...at, promptAt: 100_900 })).toBe(false);
+    // The prompt the request came from was before it.
+    expect(noteStays(end, { ...at, sentAt: 90_000, promptAt: 90_100 })).toBe(true);
+  });
+
+  test('an old one is no news to a page just opened; another clock a little off does not hide one', () => {
+    const now = 130_000;
+    expect(noteStays(end, { ...at, since: noteSince(end, now), now })).toBe(false);
+    for (const off of [90_000, 110_000]) {
+      expect(noteStays(end, { ...at, since: noteSince(end, off), now: off + 1000 })).toBe(true);
+    }
   });
 });
 

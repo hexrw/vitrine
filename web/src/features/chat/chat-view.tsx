@@ -8,6 +8,7 @@
 // The view follows the end while it is there.
 import type {
   ChatRequest,
+  ChatRequestEnd,
   HostedRewindResponse,
   HostedSession,
   LiveWhere,
@@ -53,7 +54,14 @@ import { usePhoneLayout } from '@/hooks/use-phone';
 import { withImages } from '@/lib/attachments';
 import { type DrawnRow, foldCalls, lastCopied, rowHolds, withOpened } from '@/lib/call-fold';
 import { requestWaits } from '@/lib/card-sheet';
-import { type CardKeySays, cardKeyLine, cardState } from '@/lib/chat-cards';
+import {
+  type CardKeySays,
+  cardKeyLine,
+  cardState,
+  NOTE_MS,
+  noteSince,
+  noteStays,
+} from '@/lib/chat-cards';
 import { withLines } from '@/lib/chat-lines';
 import { outsideQueue, queueView, type Withdrawal, withoutWithdrawn } from '@/lib/chat-queue';
 import { chatStrips } from '@/lib/chat-strips';
@@ -166,6 +174,31 @@ const ROWS = oneTabStop({
   itemsTakeFocus: true,
 });
 const CURRENT = 'data-chat-current';
+
+/**
+ * How the last request ended, while the line over the box still says so (noteStays in
+ * lib/chat-cards.ts); null once it has said it.
+ */
+function useEndedNote(
+  ended: ChatRequestEnd | null,
+  prompts: { sentAt: number | null; promptAt: number | null },
+): ChatRequestEnd | null {
+  const [heard, setHeard] = useState<{ id: string; since: number } | null>(null);
+  if (ended && heard?.id !== ended.id) {
+    setHeard({ id: ended.id, since: noteSince(ended, Date.now()) });
+  }
+  // Drawn again once its time is up.
+  const [, setOver] = useState<string | null>(null);
+  useEffect(() => {
+    if (!heard) return;
+    const left = heard.since + NOTE_MS - Date.now();
+    if (left <= 0) return;
+    const timer = window.setTimeout(() => setOver(heard.id), left + 20);
+    return () => window.clearTimeout(timer);
+  }, [heard]);
+  if (!ended || heard?.id !== ended.id) return null;
+  return noteStays(ended, { since: heard.since, now: Date.now(), ...prompts }) ? ended : null;
+}
 
 export default function ChatView({
   sessionId,
@@ -319,6 +352,10 @@ export default function ChatView({
   if (liveRequest && liveRequest.id !== shownRequest?.id) setShownRequest(liveRequest);
   if (!liveRequest && shownRequest && status !== 'waiting') setShownRequest(null);
   const card = cardState(shownRequest, live, status === 'waiting');
+  const endedNote = useEndedNote(card?.kind === 'ended' ? card.ended : null, {
+    sentAt: sent.at(-1)?.at ?? null,
+    promptAt: items.findLast((i) => i.kind === 'prompt')?.at ?? null,
+  });
   /** What ⌘Enter presses on the card now, from the message box too while nothing is written. */
   const [cardKey, setCardKey] = useState<CardKeySays | null>(null);
 
@@ -1018,7 +1055,7 @@ export default function ChatView({
             />
           )}
           {!inSheet && lostCard}
-          {card?.kind === 'ended' && <EndedNote ended={card.ended} />}
+          {endedNote && <EndedNote ended={endedNote} />}
           {!(inSheet && notice?.question) && noticeCard}
           {rows.length > 0 && trustNote}
           {sessionId && !inSheet && <ChatQuestions sessionId={sessionId} />}

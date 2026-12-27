@@ -139,6 +139,8 @@ test('cards: permission, questions, plan, resolved in the terminal, To do, anoth
     await card.getByRole('button', { name: 'Allow once' }).click();
     expect(await decision(answer)).toEqual({ behavior: 'allow' });
     await expect(chat.locator('[data-request-ended="answered"]')).toContainText('Allowed once');
+    // It says so for a few seconds, not for the minute the server keeps it.
+    await expect(chat.locator('[data-request-ended]')).toHaveCount(0, { timeout: 8_000 });
     // The card gone, the focus is in the message box, not on the page.
     const message = chat.locator('[data-chat-input]');
     await expect(message).toBeFocused();
