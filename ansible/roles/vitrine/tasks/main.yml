@@ -98,7 +98,7 @@
   ansible.builtin.command:
     argv: "{{ vitrine_install_args }}"
     removes: "{{ (vitrine_dir ~ '/install.sh') if vitrine_state == 'absent' else omit }}"
-  environment: "{{ vitrine_install_env | combine(vitrine_systemd_env if ansible_facts.system == 'Linux' else {}) }}"
+  environment: "{{ vitrine_install_env | combine(vitrine_config_env, vitrine_systemd_env if ansible_facts.system == 'Linux' else {}) }}"
   register: vitrine_install
   changed_when: "vitrine_install.stdout is search('^(changed|would change): ', multiline=True)"
   check_mode: false
