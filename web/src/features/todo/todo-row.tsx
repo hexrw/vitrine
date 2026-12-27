@@ -54,7 +54,7 @@ import {
   settledText,
   todoSessionTitle,
 } from '@/lib/todo';
-import { type TodoAction, todoMain, todoMenu, whereLink } from '@/lib/todo-menu';
+import { type TodoAction, todoMain, todoMenu, whereLink, whereWords } from '@/lib/todo-menu';
 import { cn } from '@/lib/utils';
 import { TodoHistory } from './todo-history';
 import type { TodoRunner } from './todo-run';
@@ -119,11 +119,12 @@ function Where({ where }: { where: string }) {
   return url ? (
     <OutLink
       url={url}
+      title={url}
       className="inline-flex min-w-0 max-w-full items-center gap-1"
       linkClassName="text-link no-underline hover:underline"
       icon={<ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />}
     >
-      <span className="truncate">{url}</span>
+      <span className="truncate">{whereWords(url)}</span>
     </OutLink>
   ) : (
     <span className="break-words">{where}</span>
