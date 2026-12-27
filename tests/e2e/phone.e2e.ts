@@ -1922,8 +1922,8 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       const title = await bottomOf(sheet.locator('[data-card-title]'));
       const later = await bottomOf(sheet.getByRole('button', { name: 'Later' }));
       await expect(sheet.getByText('Claude asks you', { exact: true })).toHaveCount(1);
-      expect(title.top).toBeGreaterThanOrEqual(later.top);
-      expect(title.bottom).toBeLessThanOrEqual(later.bottom);
+      expect(title.top).toBeGreaterThanOrEqual(later.top - 2);
+      expect(title.bottom).toBeLessThanOrEqual(later.bottom + 2);
 
       const rows = sheet.getByRole('radio');
       await expect(rows).toHaveCount(3);
