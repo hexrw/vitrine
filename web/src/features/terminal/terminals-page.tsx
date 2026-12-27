@@ -1768,7 +1768,7 @@ export function TerminalsPage({
                   if (!open) return;
                   setSelected(terminal.current?.hasSelection() ?? false);
                   // Drawn and wide enough to show: a container query hides it (sdk-controls.tsx).
-                  const controls = boxRef.current?.querySelector('[data-sdk-controls]:enabled');
+                  const controls = document.querySelector('[data-sdk-controls]:enabled');
                   setControlsInBar((controls?.getClientRects().length ?? 0) > 0);
                 }}
               >

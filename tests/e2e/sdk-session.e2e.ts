@@ -321,6 +321,15 @@ test('its header names the permission mode and the model, and changes them', asy
       .poll(async () => (await hostedSessions(page)).find((s) => s.id === id)?.sdk?.mode)
       .toBe('plan');
     await expect(mode).toHaveText('Plan only');
+    // The bar's menu leaves out what that button does.
+    await page.keyboard.press('Escape');
+    await page
+      .locator('[data-terminal-bar]')
+      .getByRole('button', { name: /: more$/ })
+      .click();
+    await expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Permission mode' })).toHaveCount(0);
+    await expect(menu.getByRole('menuitem', { name: 'Model', exact: true })).toHaveCount(0);
   });
 });
 
