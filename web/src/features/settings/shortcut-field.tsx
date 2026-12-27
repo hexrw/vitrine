@@ -50,6 +50,9 @@ export function ShortcutField({
             size="sm"
             aria-label={SHORTCUT_FIELD.resetLabel(usual)}
             title={SHORTCUT_FIELD.resetLabel(usual)}
+            // The field keeps the focus: without it the line below goes, the row closes up, and the
+            // button is no longer under the pointer when the press ends.
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
               setWhy(null);
               onReset();
