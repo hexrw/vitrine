@@ -1,5 +1,5 @@
 // The needs-you panel, /panel (docs/web.md, "The needs-you panel"): the sessions that wait on the
-// owner one at a time, the longest wait first, each with the chat's own card. No column and no bars
+// owner one at a time, those it can answer first, each with the chat's own card. No column and no bars
 // (routes/root.tsx), for a window of about 420 by 560 and the keyboard alone. The queue is
 // lib/panel.ts. Nothing here acts as the page loads or from its address, and every answer goes
 // through the calls the cards make anywhere else.

@@ -136,6 +136,27 @@ describe('the order', () => {
     expect(order(PANEL_START, w)).toEqual(['a', 'b', 'x']);
   });
 
+  test('those answered here first, however long one waits that only its terminal answers', () => {
+    const asking = {
+      callId: 'q1',
+      questions: [{ question: 'Which one?', header: null, multiSelect: false, options: [] }],
+    } as unknown as TodoDialog['asking'];
+    const at = (id: string, hostedState: string | null) =>
+      ({ id, name: id, hostedId: hostedState && `h-${id}`, hostedState }) as TodoDialog['session'];
+    const w = from({
+      dialogs: [
+        dialog('terminal', 10),
+        dialog('away', 20, { kind: 'question', asking, session: at('away', null) }),
+        dialog('screen', 30, { kind: 'other', session: at('screen', 'running') }),
+        dialog('typed', 40, { kind: 'question', asking, session: at('typed', 'running') }),
+        dialog('held', 50),
+      ],
+      requests: [request('r', 'held', 50)],
+    });
+    expect(order(PANEL_START, w)).toEqual(['typed', 'held', 'screen', 'terminal', 'away']);
+    expect(follow(PANEL_START, w, NOW).shown?.session).toBe('typed');
+  });
+
   test('waits as long: a prompt, then a question, then a plan', () => {
     const w = from({
       dialogs: [dialog('p', 100), dialog('q', 100), dialog('b', 100)],

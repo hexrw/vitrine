@@ -10,6 +10,7 @@ import type {
   TodoDialog,
   TodoSession,
 } from '@shared/types';
+import { dialogPlan } from './answers';
 import { endWords } from './chat-cards';
 import { PANEL } from './glossary-panel';
 import type { KeyPress } from './keys';
@@ -106,7 +107,21 @@ function rank(ask: Ask): number {
   return kind === 'plan' ? 2 : 3;
 }
 
+/**
+ * How sure it is that its card here answers it: 0 it does, 1 a dialog on a screen that may have an
+ * answer box, 2 it is answered in its own terminal only.
+ */
+function elsewhere({ request, dialog, session }: Ask): number {
+  if (request) return 0;
+  if (dialog.kind === 'question' && dialog.asking) {
+    return 'buttons' in dialogPlan(session, dialog.asking, 0) ? 0 : 2;
+  }
+  return dialog.kind === 'other' && session.hostedState === 'running' ? 1 : 2;
+}
+
+/** The queue's order: those the panel can answer first, and of those the longest wait. */
 const longestFirst = (a: Ask, b: Ask): number =>
+  elsewhere(a) - elsewhere(b) ||
   (a.since ?? Number.MAX_SAFE_INTEGER) - (b.since ?? Number.MAX_SAFE_INTEGER) ||
   rank(a) - rank(b) ||
   a.key.localeCompare(b.key);
@@ -182,7 +197,10 @@ const shownOf = (ask: Ask): Shown => ({
   autoAt: ask.request?.auto?.at ?? null,
 });
 
-/** The queue: the longest wait first, then those skipped, in the order they were. */
+/**
+ * The queue: those answered here before those that are not, the longest wait first; then those
+ * skipped, in the order they were.
+ */
 export function queueOf(state: PanelState, from: Waiting): Ask[] {
   const done = new Set(state.settled.flatMap((s) => s.request ?? []));
   const asks = asksNow(from, done).filter(
@@ -223,7 +241,7 @@ function gone(shown: Shown, now: number): string {
 
 /**
  * What the panel shows after its answers were read again: the one it showed for as long as that
- * waits, whatever came since; else what became of it, and the longest wait. The state itself when
+ * waits, whatever came since; else what became of it, and the first of the queue. The state itself when
  * nothing changed, so it can be asked as the page draws and no card that is gone is ever drawn.
  */
 export function follow(state: PanelState, from: Waiting, now: number): PanelState {
