@@ -87,13 +87,17 @@ export function Source({ session, inMenu = false }: { session: TodoSession; inMe
       <Link
         to="/s/$id"
         params={{ id: session.id }}
+        data-touch={inMenu ? undefined : ''}
         className={cn(
-          'min-w-0 truncate text-foreground no-underline hover:underline',
+          'min-w-0 text-foreground no-underline hover:underline',
           inMenu && 'phone:leading-11',
         )}
       >
-        {title.ticket && <span className="mr-1 font-medium">{title.ticket}</span>}
-        {title.name}
+        {/* Cut inside the link: its touch area is wider than its words. */}
+        <span className="block truncate">
+          {title.ticket && <span className="mr-1 font-medium">{title.ticket}</span>}
+          {title.name}
+        </span>
       </Link>
       {session.hostedId && (
         <Link

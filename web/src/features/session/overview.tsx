@@ -91,13 +91,14 @@ function Summary({ summary }: { summary: OverviewSummary }) {
           {from && <span> ({from})</span>}
         </span>
         {report ? (
-          <button type="button" onClick={openRow('report')} className={ROW_LINK}>
+          <button type="button" data-touch="" onClick={openRow('report')} className={ROW_LINK}>
             Read the report
           </button>
         ) : (
           (cut || all) && (
             <button
               type="button"
+              data-touch=""
               aria-expanded={all}
               onClick={() => setAll((a) => !a)}
               className={ROW_LINK}
@@ -143,11 +144,12 @@ function Goal({ text }: { text: string }) {
       <span className="shrink-0 text-muted-foreground">{ANSWER.goal}:</span>
       <button
         type="button"
+        data-touch=""
         title={text}
         onClick={openRow('goal')}
-        className={cn(ROW_LINK, 'min-w-0 truncate font-medium pointer-coarse:py-3')}
+        className={cn(ROW_LINK, 'min-w-0 font-medium')}
       >
-        {text}
+        <span className="block truncate">{text}</span>
       </button>
     </p>
   );
@@ -208,7 +210,12 @@ function WorkChips({
         </span>
       )}
       {rest.length > 0 && (
-        <button type="button" onClick={openRow('links')} className={cn(ROW_LINK, 'text-sm')}>
+        <button
+          type="button"
+          data-touch=""
+          onClick={openRow('links')}
+          className={cn(ROW_LINK, 'text-sm')}
+        >
           {rest.join(', ')}
         </button>
       )}
@@ -261,8 +268,9 @@ function AnswerLine({
         <button
           type="button"
           data-answer-criteria=""
+          data-touch=""
           onClick={openRow('goal')}
-          className={cn(ROW_LINK, 'pointer-coarse:py-3')}
+          className={ROW_LINK}
         >
           {criteria}
         </button>
