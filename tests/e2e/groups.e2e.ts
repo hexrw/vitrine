@@ -475,7 +475,7 @@ test('Ask: a side panel answers from a copy, is stopped, and keeps what was aske
   }
 });
 
-test('Rewind to here: the prompt comes back to the box, and the conversation before is kept', async ({
+test('Rewind to before this: the prompt comes back to the box, and the conversation before is kept', async ({
   page,
 }) => {
   const HEAD = 'Thread epsilon the checkout';
@@ -493,7 +493,7 @@ test('Rewind to here: the prompt comes back to the box, and the conversation bef
     await test.step('it asks once more, with Cancel in focus, and Cancel changes nothing', async () => {
       await asked.hover();
       await asked.getByRole('button', { name: 'Try another way: more' }).click();
-      await page.getByRole('menuitem', { name: 'Rewind to here' }).click();
+      await page.getByRole('menuitem', { name: 'Rewind to before this' }).click();
       await expect(ask).toContainText('just before “Try another way”');
       await expect(ask).toContainText('files are not changed');
       await expect(ask.getByRole('button', { name: 'Cancel' })).toBeFocused();
@@ -505,7 +505,7 @@ test('Rewind to here: the prompt comes back to the box, and the conversation bef
     await test.step('the session goes on from before it, the prompt in the box', async () => {
       await asked.hover();
       await asked.getByRole('button', { name: 'Try another way: more' }).click();
-      await page.getByRole('menuitem', { name: 'Rewind to here' }).click();
+      await page.getByRole('menuitem', { name: 'Rewind to before this' }).click();
       await ask.getByRole('button', { name: 'Rewind', exact: true }).click();
       await expect(ask).toHaveCount(0, { timeout: 30_000 });
       await expect(page).toHaveURL(new RegExp(`/sessions/${second.hosted}`));

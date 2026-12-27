@@ -1,4 +1,4 @@
-// Rewind to here and Restore files (docs/sessions.md), each asked once more: a rewind changes what
+// Rewind to before this and Restore files (docs/sessions.md), each asked once more: a rewind changes what
 // the session goes on from, and Claude Code's own menu takes over the terminal. Cancel has the
 // focus. When it cannot be done the dialog stays, with why.
 import type { HostedRewindResponse, HostedSession } from '@shared/types';

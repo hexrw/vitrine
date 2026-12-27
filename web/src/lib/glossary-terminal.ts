@@ -1054,7 +1054,7 @@ export const THREADS = {
   /** On a session's page and bar: those copied from it. */
   branches: 'Branches',
   unknown: NO_PARENT,
-  /** After Rewind to here: the conversation as it was, under the session that went on. */
+  /** After Rewind to before this: the conversation as it was, under the session that went on. */
   before: 'before rewind',
   beforeCount: (n: number) => `${n} before rewind`,
   /** The same on a page and in the bar, before its title. */
@@ -1139,11 +1139,11 @@ export const NO_CLAUDE = {
 } as const;
 
 /**
- * Rewind to here (docs/sessions.md): a session goes on from just before one of the owner's prompts,
+ * Rewind to before this (docs/sessions.md): a session goes on from just before one of the owner's prompts,
  * in a copy. Restore files is Claude Code's own menu, in the terminal.
  */
 export const REWIND = {
-  action: 'Rewind to here',
+  action: 'Rewind to before this',
   title: 'Rewind to before this prompt?',
   body: (words: string) =>
     `The session goes on in a copy of the conversation that ends just before “${words}”, and the prompt comes back to the box to change and send again. The conversation as it is now stays under the session as “${THREADS.before}”, and files are not changed.`,

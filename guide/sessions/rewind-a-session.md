@@ -12,7 +12,7 @@ When a prompt led the wrong way, you can take the session back to just before it
 ## Rewind to a prompt
 
 1. In the Chat of a session Vitrine runs, right-click your prompt, or press its "more" button (on a phone, always the button). With the keyboard, move to the prompt and press the menu key or Shift+F10.
-2. Choose **Rewind to here**. The dialog says what will happen, and what it costs when the session was idle for more than about an hour.
+2. Choose **Rewind to before this**. The dialog says what will happen, and what it costs when the session was idle for more than about an hour.
 3. Press **Rewind**.
 
 The session goes on in a copy of the conversation that ends just before the prompt. The prompt's text comes back to the box: change it and send it. Images it had are not brought back; attach them again.
@@ -27,7 +27,7 @@ It folds under the session on the Sessions page, with "before rewind" and the ti
 
 A rewind changes the conversation only. To put files back as well, choose **Restore files…** in the same menu, then **Open the menu**: Vitrine types `/rewind` in the session's terminal and shows it. Claude Code's own menu there offers to restore the files that Claude's edit tools changed since a prompt; what a command changed is not restored. Vitrine does not change files itself. The entry is there in Advanced mode, for a session that runs in a terminal.
 
-Do this before **Rewind to here** if you want both: the copy has no saved files from before it.
+Do this before **Rewind to before this** if you want both: the copy has no saved files from before it.
 
 ## Rewound in the terminal
 
@@ -35,7 +35,7 @@ Do this before **Rewind to here** if you want both: the copy has no saved files 
 
 ## If it does not work
 
-- **Rewind to here** is grey while Claude works or waits on a question: once it has finished, or you have answered, try again.
+- **Rewind to before this** is grey while Claude works or waits on a question: once it has finished, or you have answered, try again.
 - "The terminal's input box holds unsent text": send it or clear it in the terminal first, since what Vitrine types would be added to it.
 - "Nothing comes before the first prompt": start a new session with the prompt instead.
 - "Claude Code did not go on in the copy": the session is as it was. Look at its terminal; something may be open there.

@@ -6,11 +6,10 @@
 import type { SpendGroup, TopAgent, TopSession, UsageHistoryResponse } from '@shared/types';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { ArrowDownRight, ArrowUpRight, ChartColumn, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useEffect, useId, useState } from 'react';
 import { settingsQuery, usageHistoryQuery } from '@/api/queries';
 import { DatePicker } from '@/components/date-picker';
-import { EmptyState } from '@/components/empty-state';
 import { HeavyMark } from '@/components/heavy-mark';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';

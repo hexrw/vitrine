@@ -89,7 +89,7 @@ describe('a message’s menu', () => {
   });
 });
 
-describe('Rewind to here and Restore files', () => {
+describe('Rewind to before this and Restore files', () => {
   const runs = (over: Partial<RewindOf> = {}): RewindOf => ({
     state: 'running',
     status: 'idle',
