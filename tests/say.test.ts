@@ -7,7 +7,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { guideIndex, readGuide } from '../src/core/guide.ts';
 import { computerRule, sayHere, sayOutput } from '../src/core/say.ts';
+import { sayRegistry } from '../src/core/settings.ts';
 import { errorsSaid } from '../src/server/errors.ts';
+import { sayComputerInSource } from '../src/shared/computer-word.ts';
+import type { SettingDefinition, SettingGroup } from '../src/shared/types.ts';
 import { forRuns, makeCli } from './run-cli.ts';
 
 const cli = makeCli('vitrine-say-', '3f6c1f0a-1111-4222-8333-444455556666');
@@ -45,6 +48,39 @@ test('what a command prints: its text, and nothing that is not text', () => {
     ['log', 'on this computer', 4],
     ['error', 'the computer slept'],
   ]);
+});
+
+test('a setting has the name its page has, so a link that searches for it finds it', async () => {
+  const group = (): SettingGroup => ({
+    id: 'vault',
+    label: 'Vault',
+    description: 'Kept on this Mac.',
+  });
+  const awake = (): SettingDefinition => ({
+    key: 'keepAwakeOnBattery',
+    group: 'sessions',
+    section: 'The Mac’s own sleep',
+    label: 'Keep this Mac awake on battery too',
+    description: 'Off: this Mac may sleep.',
+    type: 'boolean',
+    default: false,
+  });
+  const [onMac, other] = [awake(), awake()];
+  sayRegistry('Mac', [], [onMac]);
+  expect(onMac).toEqual(awake());
+  const groups = [group()];
+  sayRegistry('computer', groups, [other]);
+  expect(groups[0]).toEqual({ ...group(), description: 'Kept on this computer.' });
+  expect(other).toEqual({
+    ...awake(),
+    section: 'The computer’s own sleep',
+    label: 'Keep this computer awake on battery too',
+    description: 'Off: this computer may sleep.',
+  });
+  // The build's words, from the registry's source (web/vite.config.ts).
+  const file = join(import.meta.dir, '../src/shared/settings-registry.ts');
+  const built = sayComputerInSource(await Bun.file(file).text());
+  expect(built).toContain(`label: '${other.label}'`);
 });
 
 describe('the guide', () => {
