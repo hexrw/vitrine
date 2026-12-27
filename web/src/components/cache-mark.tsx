@@ -73,8 +73,8 @@ function Ring({ state, share, ink }: { state: CacheState; share: number; ink: st
 
 /**
  * The mark. `minutes`: when the minutes left show beside the ring: once it runs out (rows and
- * cards), whenever it is alive (the terminal's bar). `words`: the sentence beside it instead (the
- * session page). `focusable`: the sentence in a tooltip that keyboard focus opens too, for a place
+ * cards), whenever it is alive (the terminal's bar). `words`: the sentence beside it instead, two
+ * words of it once expired (the session page). `focusable`: the sentence in a tooltip that keyboard focus opens too, for a place
  * outside a link. `quiet`: its last minutes in the muted inks, on the row of a session that sleeps
  * (session-row.ts factTone).
  */
@@ -106,13 +106,23 @@ export function CacheMark({
   const ring = <Ring state={state} share={cacheShare(cache, now)} ink={RING[inked]} />;
   // The sentence wraps where the line ends, the ring beside its first line.
   if (words) {
+    // Expired there is nothing to hurry for: said in two words, the sentence on hover.
+    const brief = state === 'expired';
     return (
       <span
         data-cache-mark={state}
+        title={brief ? `${sentence}\n${CACHE.why}` : undefined}
         className={cn('inline-flex gap-1 text-pretty text-sm tabular-nums', INK[state], className)}
       >
         <span className="flex h-lh shrink-0 items-center">{ring}</span>
-        <span>{sentence}</span>
+        {brief ? (
+          <>
+            <span aria-hidden="true">{CACHE.gone}</span>
+            <span className="sr-only">{sentence}</span>
+          </>
+        ) : (
+          <span>{sentence}</span>
+        )}
       </span>
     );
   }
