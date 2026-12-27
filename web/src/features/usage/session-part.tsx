@@ -8,6 +8,7 @@ import { sessionSpendQuery } from '@/api/page-queries';
 import { HeavyMark } from '@/components/heavy-mark';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { InlineError } from '@/features/errors/error-box';
 import { USAGE } from '@/lib/glossary-usage';
 import { displayTitle } from '@/lib/names';
 import { duration } from '@/lib/timeline';
@@ -24,7 +25,7 @@ export function SessionPart({
   cost: boolean;
   onClose: () => void;
 }) {
-  const { data, error } = useQuery(sessionSpendQuery(sessionId));
+  const { data, error, refetch, isFetching } = useQuery(sessionSpendQuery(sessionId));
   return (
     <section
       aria-labelledby="usage-session"
@@ -66,7 +67,13 @@ export function SessionPart({
       </div>
       {!data ? (
         error ? (
-          <p className="mt-3 text-sm">{USAGE.failed(error.message)}</p>
+          <InlineError
+            error={error}
+            title={USAGE.failed}
+            onTryAgain={() => void refetch()}
+            retrying={isFetching}
+            className="mt-3"
+          />
         ) : (
           <Skeleton className="mt-3 h-24 w-full rounded-xl" />
         )
