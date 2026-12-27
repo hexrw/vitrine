@@ -806,8 +806,9 @@ test('To do: a session’s title over its items is one compact line, so the firs
   expect((await box(list.locator('li[data-todo]').first())).y - top).toBeLessThanOrEqual(30);
   // One line, its end cut; the link still takes a finger, and opens the session from its lower edge.
   const link = title.locator('a[href^="/s/"]');
-  await expect(link).toHaveCSS('text-overflow', 'ellipsis');
-  await expect(link).toHaveCSS('white-space', 'nowrap');
+  const words = link.locator('> span');
+  await expect(words).toHaveCSS('text-overflow', 'ellipsis');
+  await expect(words).toHaveCSS('white-space', 'nowrap');
   const area = await box(link);
   expect(area.height).toBeGreaterThanOrEqual(44);
   const href = (await link.getAttribute('href')) ?? '';
