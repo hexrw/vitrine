@@ -36,8 +36,9 @@ export interface SummaryPart {
   lines: { at: number; text: string }[];
 }
 
-/** A line that only names a link, "Pull request: https://…", or is one. */
-const LINK_LINE = /^(?:[^\s:]+(?:\s[^\s:]+){0,3}:\s*)?https?:\/\/\S+$/;
+/** A line that only gives the pull request's address, after "Pull request:" or alone. */
+const LINK_LINE =
+  /^(?:(?:pull request|merge request|PR|MR):\s*https?:\/\/\S+|https?:\/\/\S+\/(?:pull|pull-requests|merge_requests)\/\d+\S*)$/i;
 /** The same at the end of a line of words, for the link reports end with. */
 const LINK_END = /(?<=[.!?])\s+(?:pull request|merge request|PR|MR):\s*https?:\/\/\S+$/i;
 const POINT = /^\s*[•*-]\s+/;

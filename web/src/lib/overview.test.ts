@@ -62,6 +62,9 @@ describe('summaryParts', () => {
     ]);
     expect(drawn(`Read more at ${url}`)).toEqual([['text', `Read more at ${url}`]]);
     expect(drawn(url)).toEqual([['text', url]]);
+    // Another address stands nowhere else on the page.
+    const preview = 'Preview: https://preview.example.com/cart';
+    expect(drawn(`Done.\n${preview}`)).toEqual([['text', 'Done.', preview]]);
   });
 });
 
