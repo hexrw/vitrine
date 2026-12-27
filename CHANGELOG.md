@@ -4,9 +4,15 @@ What changed in Vitrine, for the person who installs or updates it. How to updat
 
 ## Unreleased
 
-- Agents can ask whether you are at the computer before they show a window, take the keyboard or load the machine: `vitrine presence`. **This computer** in Settings, Sessions, says whether it is your own or a server; by default Vitrine decides by itself and shows what it found. It is read when asked and never recorded. The next install adds one line about it to Vitrine's block in your CLAUDE.md.
+- Agents can ask whether you are at the computer before they show a window, take the keyboard or load the machine: `vitrine presence`. **This computer** in Settings, Sessions, says whether it is your own or a server; by default Vitrine decides by itself and shows what it found. It is read when asked and never recorded. The next install adds one line about it to Vitrine's block in your CLAUDE.md, and an allow rule, so no session asks you before it runs the command.
 - The keys that open the needs-you panel from any program are yours to choose: Settings, **Desktop app**, **Shortcut for the needs-you panel**. The desktop app's menu says when another program has taken them.
 - In the desktop app, New session has **Choose…** beside another folder's path: it opens the system's own folder dialog.
+- When a session cannot wake because this computer has no Claude Code, its chat says so and how to get it, with **Wake** to try again. Before, only the terminal did.
+- A terminal that takes a moment to open no longer pulls the keyboard away from the box or button you have gone to meanwhile.
+- A setting you change stays as you set it. Before, the old value could show again for a moment.
+- The first install says that it starts Vitrine's services, and warns that running sessions end only when their service is running. On Linux it names a service file that was there as rewritten.
+- `./install.sh` builds on a computer without Node also when another account there has installed Vitrine or run Bun before.
+- For Ansible, `vitrine_xdg_config_home` names the folder the systemd units go to ([ansible/README.md](ansible/README.md)).
 
 ## 0.3.0
 
