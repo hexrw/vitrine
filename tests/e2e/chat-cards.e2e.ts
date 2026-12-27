@@ -506,7 +506,17 @@ test('the needs-you panel: what waits one at a time, by its keys alone, at 420 p
   await expect(panel.getByRole('heading', { level: 1 })).toHaveText(`1 of ${before + 2} waiting`);
   await expect(page.locator('[data-slot="sidebar"]')).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Back' })).toBeVisible();
+  // In a wide window Skip and Open stand under the card, not at the window's foot; in the small
+  // one at its foot.
+  const under = async () => {
+    const card = await panel.locator('[data-panel-card]').boundingBox();
+    const footer = await panel.locator('footer').boundingBox();
+    if (!card || !footer) throw new Error('no card');
+    return { gap: footer.y - card.y - card.height, foot: footer.y + footer.height };
+  };
+  await expect.poll(async () => (await under()).gap).toBeLessThanOrEqual(16);
   await page.setViewportSize({ width: 420, height: 560 });
+  await expect.poll(async () => Math.round((await under()).foot)).toBe(560);
 
   const held = panel.locator('[data-panel-card]');
   /** The header with `n` that wait, whichever of them is shown. */

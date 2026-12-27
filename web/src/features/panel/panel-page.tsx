@@ -36,6 +36,7 @@ import {
   turnOf,
 } from '@/lib/panel';
 import { todoSessionTitle } from '@/lib/todo';
+import { cn } from '@/lib/utils';
 import { useSettledClicks } from './use-settled-clicks';
 import { useWaiting } from './use-waiting';
 
@@ -240,7 +241,14 @@ export function PanelPage(): ReactNode {
           {to.said?.text}
         </p>
       </header>
-      <div ref={region} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3">
+      <div
+        ref={region}
+        className={cn(
+          'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3',
+          // In a window, not the small panel: as tall as the card, so Skip and Open stand under it.
+          ask && 'sm:flex-initial',
+        )}
+      >
         {ask ? (
           <>
             <Who ask={ask} now={now} id={who} />
