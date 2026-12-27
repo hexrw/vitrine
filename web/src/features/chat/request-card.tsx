@@ -750,16 +750,16 @@ function OwnAnswer({
         aria-label={CARD.otherLabel(question)}
         placeholder={CARD.otherPlaceholder}
         onChange={(event) => onText(event.target.value)}
-        className="h-8 bg-card"
+        className="h-8 bg-card phone:h-11"
       />
-      <VoiceButton field={field} text={text} disabled={disabled} className="size-8" />
+      <VoiceButton field={field} text={text} disabled={disabled} className="size-8 phone:size-11" />
     </div>
   );
 }
 
 /**
  * One question: its options as rows. The person's own words are a last row, Something else, which
- * opens their field; on a phone the field stands open under the options.
+ * opens their field.
  */
 function Question({
   question: q,
@@ -791,11 +791,10 @@ function Question({
       {q.options.map((o) =>
         item(o.label, o.label, described(o) ? o.description : null, draft.chosen.includes(o.label)),
       )}
-      {!phone && item(OTHER, CARD.other, null, otherOpen(draft))}
+      {item(OTHER, CARD.other, null, otherOpen(draft))}
     </>
   );
-  // With the field always there (a phone), one choice takes the place of the words in it.
-  const pick = (values: string[]) => onDraft(picked(q, draft, values, phone));
+  const pick = (values: string[]) => onDraft(picked(q, draft, values));
   const group = {
     variant: 'outline',
     size: 'sm',
@@ -803,7 +802,7 @@ function Question({
     'aria-label': q.question,
     className: 'flex w-full flex-wrap justify-start',
   } as const;
-  const values = phone ? draft.chosen : pickedIn(draft);
+  const values = pickedIn(draft);
   return (
     // Around the fieldset, not in it: Chrome drew no options once the field came under them.
     <div className="@container">
@@ -829,12 +828,12 @@ function Question({
             {items}
           </ToggleGroup>
         )}
-        {(phone || otherOpen(draft)) && (
+        {otherOpen(draft) && (
           <OwnAnswer
             question={q.question}
             text={draft.own}
             disabled={pending}
-            autoFocus={!phone}
+            autoFocus
             onText={(own) => onDraft({ ...draft, own, ...(several ? {} : { chosen: [] }) })}
           />
         )}

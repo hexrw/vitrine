@@ -91,28 +91,19 @@ describe('a question card', () => {
   test('Something else is a row: it opens the field, and put away its words do not count', () => {
     const none = { chosen: [], own: '' };
     expect(otherOpen(none)).toBe(false);
-    const open = picked(colour, { chosen: ['Red'], own: '' }, [OTHER], false);
+    const open = picked(colour, { chosen: ['Red'], own: '' }, [OTHER]);
     expect(open).toEqual({ chosen: [], own: '', other: true });
     expect(pickedIn(open)).toEqual([OTHER]);
     const written = { ...open, own: 'Teal' };
     expect(answersOf([colour], [written])).toEqual({ 'Favourite colour?': 'Teal' });
-    const away = picked(colour, written, ['Blue'], false);
+    const away = picked(colour, written, ['Blue']);
     expect(away).toEqual({ chosen: ['Blue'], own: 'Teal', other: false });
     expect(answersOf([colour], [away])).toEqual({ 'Favourite colour?': 'Blue' });
     // Several: beside the others, in the same answer.
-    const both = picked(fruit, { chosen: [], own: 'quince' }, ['Plum', OTHER], false);
+    const both = picked(fruit, { chosen: [], own: 'quince' }, ['Plum', OTHER]);
     expect(answersOf([fruit], [both])).toEqual({ 'Which fruits?': 'Plum, quince' });
-    expect(answersOf([fruit], [picked(fruit, both, ['Plum'], false)])).toEqual({
+    expect(answersOf([fruit], [picked(fruit, both, ['Plum'])])).toEqual({
       'Which fruits?': 'Plum',
-    });
-  });
-
-  test('where the field always shows, one choice takes the place of its words', () => {
-    const own = { chosen: [], own: 'Teal' };
-    expect(picked(colour, own, ['Red'], true)).toEqual({ chosen: ['Red'], own: '' });
-    expect(picked(fruit, { chosen: [], own: 'quince' }, ['Plum'], true)).toEqual({
-      chosen: ['Plum'],
-      own: 'quince',
     });
   });
 

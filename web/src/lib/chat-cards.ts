@@ -34,19 +34,14 @@ export const pickedIn = (draft: AnswerDraft): string[] => [
   ...(otherOpen(draft) ? [OTHER] : []),
 ];
 
-/**
- * A question's draft with these rows chosen. `field`: the field of their own words always shows
- * and is no row; one choice then takes the place of the words in it.
- */
+/** A question's draft with these rows chosen. */
 export function picked(
   q: AskedQuestion,
   draft: AnswerDraft,
   values: readonly string[],
-  field: boolean,
 ): AnswerDraft {
   const chosen = values.filter((v) => q.options.some((o) => o.label === v));
-  if (!field) return { ...draft, chosen, other: values.includes(OTHER) };
-  return { chosen, own: q.multiSelect ? draft.own : '' };
+  return { ...draft, chosen, other: values.includes(OTHER) };
 }
 
 /** The answer to one question as it is sent; empty while it has none. */
