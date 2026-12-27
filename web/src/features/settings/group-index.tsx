@@ -154,7 +154,8 @@ export function GroupIndex({
     <>
       <nav
         aria-label={SETTINGS.groupsLabel}
-        className="-mx-1 sticky top-20 hidden max-h-[calc(100dvh-6rem)] self-start overflow-y-auto px-1 pb-1 xl:block"
+        // Its own height at the page's top, where it starts lower than it sticks: it ends in the window.
+        className="-mx-1 sticky top-20 hidden max-h-[calc(100dvh-10rem)] self-start overflow-y-auto px-1 pb-1 xl:block"
       >
         <p className="px-3 pb-2 font-medium text-muted-foreground text-xs">{SETTINGS.groups}</p>
         <ul className="grid gap-0.5">
@@ -170,7 +171,7 @@ export function GroupIndex({
                 // The current group as the sidebar marks its chosen row: the blue tint, a blue
                 // label and weight; a hovered one the grey fill (docs/web.md, design system).
                 className={cn(
-                  'block rounded-lg px-3 py-1.5 text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                  'block rounded-lg px-3 py-[0.3125rem] text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
                   g.id === at
                     ? 'bg-tint font-medium text-tint-ink'
                     : 'text-muted-foreground hover:bg-fill hover:text-foreground',
