@@ -1,5 +1,6 @@
 // What the desktop app's menu bar item shows (GET /api/desktop/status): how much waits on the
-// owner, which sessions ask now and what, and which are at work. The count is the pages' own
+// owner, which sessions ask now and what, and which are at work; and the shortcut the owner chose for
+// the needs-you panel. The count is the pages' own
 // (src/shared/needs-you.ts). Asked every few seconds all day, so it reads what the rule needs and
 // builds no board card.
 import { asc, inArray } from 'drizzle-orm';
@@ -19,6 +20,7 @@ import { withBoardFacts } from './hosted-rows.ts';
 import { openCounts, openQuestionCounts } from './records.ts';
 import { clip } from './redact.ts';
 import * as t from './schema.ts';
+import { getSettings } from './settings.ts';
 
 /** The longest line of what a session asks. */
 const LINE = 80;
@@ -97,7 +99,7 @@ const onScreen = (s: HostedSession): DesktopAsking => ({
 export function desktopNow(
   db: Db,
   hosted: readonly HostedSession[],
-): Required<Pick<DesktopStatusResponse, 'count' | 'asking' | 'working'>> {
+): Required<Pick<DesktopStatusResponse, 'count' | 'asking' | 'working' | 'panelShortcut'>> {
   const rows: Row[] = db
     .select({
       id: t.sessions.id,
@@ -160,5 +162,6 @@ export function desktopNow(
       ...(screens.length > 0 ? withBoardFacts(db, screens) : []).map(onScreen),
     ],
     working: { total: working.length, sessions: named.map(nameOf) },
+    panelShortcut: getSettings(db).panelShortcut || null,
   };
 }

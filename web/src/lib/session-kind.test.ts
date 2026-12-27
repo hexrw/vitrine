@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { BACKINGS } from '@shared/start-options';
 import type { HostedSession } from '@shared/types';
 import { TERMINAL } from './glossary-terminal';
+import { startProblem } from './hosted';
 import {
   asleepLine,
   continueCommand,
@@ -96,6 +97,8 @@ describe('asleep, with opening waking nothing', () => {
   const asleep = (over: Partial<HostedSession> = {}) => ({
     ...session(),
     archivedAt: null as HostedSession['archivedAt'],
+    exitReason: null as HostedSession['exitReason'],
+    exitCode: null as HostedSession['exitCode'],
     ...over,
   });
 
@@ -120,6 +123,25 @@ describe('asleep, with opening waking nothing', () => {
     expect(asleepLine({ ...terminal, archivedAt: 1 }, true, true)).toBeNull();
     // Through the Agent SDK opening wakes nothing anyway: its own line.
     expect(asleepLine(asleep(), true, true)).toBe('Asleep. Sending a message wakes it.');
+  });
+
+  test('one whose wake found no Claude Code: the words of the bar under the terminal', () => {
+    const missing = asleep({
+      backing: 'terminal',
+      state: 'exited',
+      exitReason: 'crashed',
+      exitCode: 127,
+    });
+    expect(asleepLine(missing, true)).toBe(startProblem(missing));
+    expect(asleepLine(missing, true)).toContain('no claude command was found');
+    // Before why it was left asleep: a message would meet the same end.
+    expect(asleepLine(missing, true, true)).toBe(startProblem(missing));
+    // Gone while a wake waits its turn, once it runs, for any other end and when archived.
+    expect(asleepLine({ ...missing, wakeAhead: 0 }, true)).toBeNull();
+    expect(asleepLine({ ...missing, state: 'running' }, true)).toBeNull();
+    expect(asleepLine({ ...missing, exitCode: 1 }, true)).toBeNull();
+    expect(asleepLine({ ...missing, archivedAt: 1 }, true)).toBeNull();
+    expect(asleepLine(missing, false)).toBeNull();
   });
 });
 

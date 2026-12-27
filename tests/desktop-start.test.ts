@@ -1,7 +1,8 @@
 // What the desktop app runs in the page before its own scripts (desktop/src-tauri/src/start.js), on
 // a stand-in for the page: which click asks for a new window, the only way a link to another site
 // reaches the browser, and that no click asks twice; in the panel's window also which click leaves
-// for the main window, and what the page's word on Escape calls.
+// for the main window, and what the page's word on Escape calls; and in the main window the one
+// thing the page may ask of the app.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -23,6 +24,7 @@ interface Click {
 function page(mac: boolean, { panel = false } = {}) {
   const opened: string[] = [];
   const called: string[] = [];
+  const passed: unknown[][] = [];
   const handlers = new Map<string, (event: unknown) => void>();
   const window: Record<string, unknown> = {
     addEventListener: (type: string, handler: (event: unknown) => void, capture?: boolean) => {
@@ -32,8 +34,10 @@ function page(mac: boolean, { panel = false } = {}) {
     },
     open: (href: string) => opened.push(href),
     __TAURI_INTERNALS__: {
-      invoke: async (command: string) => {
+      invoke: async (command: string, ...given: unknown[]) => {
         called.push(command);
+        passed.push(given);
+        return command === 'choose_folder' ? '/Users/me/projects/shop' : null;
       },
     },
   };
@@ -53,7 +57,11 @@ function page(mac: boolean, { panel = false } = {}) {
   );
   return {
     version: window.__VITRINE_DESKTOP__,
+    bridge: window.__VITRINE_DESKTOP_BRIDGE__ as
+      | { chooseFolder: (...given: unknown[]) => Promise<unknown> }
+      | undefined,
     called,
+    passed,
     says: (event: string) => handlers.get(event)?.({}),
     click: async (href: string, { target = '', download = false } = {}, given: Click = {}) => {
       opened.length = 0;
@@ -117,6 +125,17 @@ describe('the desktop app’s start script', () => {
       expect(await click('http://localhost:4747/panel#next')).toEqual([]);
       expect(await click(SITE)).toEqual([SITE]);
     }
+  });
+
+  test('the main window’s page may ask for a folder, and says nothing with it; the panel’s may not', async () => {
+    const main = page(true);
+    expect(await main.bridge?.chooseFolder('/etc', { title: 'Look here' })).toBe(
+      '/Users/me/projects/shop',
+    );
+    expect(main.called).toEqual(['choose_folder']);
+    expect(main.passed).toEqual([[]]);
+    expect(Object.keys(main.bridge ?? {})).toEqual(['chooseFolder']);
+    expect(page(true, { panel: true }).bridge).toBeUndefined();
   });
 
   test('the page’s word on Escape hides the panel, and the main window knows no such word', () => {

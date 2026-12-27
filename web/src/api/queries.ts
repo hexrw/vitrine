@@ -20,6 +20,7 @@ import type {
   WorkItemResponse,
 } from '@shared/types';
 import { QueryClient, queryOptions } from '@tanstack/react-query';
+import { Overtaken } from '@/lib/overtaken';
 import { ApiError, api } from './client';
 
 export const boardQuery = queryOptions({
@@ -93,9 +94,16 @@ export const workItemQuery = (id: string) =>
       api<WorkItemResponse>(`/api/work-items/${encodeURIComponent(id)}`, { signal }),
   });
 
+/** The page's writes of the settings, which no read from before them may undo. */
+export const settingsWrites = new Overtaken();
+
 export const settingsQuery = queryOptions({
   queryKey: ['settings'],
-  queryFn: ({ signal }) => api<SettingsResponse>('/api/settings', { signal }),
+  queryFn: ({ signal, client, queryKey }) =>
+    settingsWrites.read(
+      () => api<SettingsResponse>('/api/settings', { signal }),
+      () => client.getQueryData<SettingsResponse>(queryKey),
+    ),
 });
 
 export const projectsQuery = queryOptions({

@@ -63,13 +63,13 @@ impl State {
     }
 }
 
-/// Lets the panel's page call `hide_panel`, the one command a page of the server may call: in this
-/// window, on this install's origin, and nothing else.
+/// Lets the panel's page call `hide_panel`, the one command a page of the server may call in this
+/// window: on this install's origin, and nothing else.
 pub fn allow_hiding(app: &AppHandle) -> tauri::Result<()> {
     app.add_capability(
         CapabilityBuilder::new("panel")
             .local(false)
-            .remote(rules::panel_origin(&app.state::<Desk>().address))
+            .remote(rules::install_origin(&app.state::<Desk>().address))
             .window(PANEL)
             .permission("allow-hide-panel"),
     )

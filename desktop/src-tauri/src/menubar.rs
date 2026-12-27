@@ -10,7 +10,7 @@ use tauri::{include_image, AppHandle, Manager, Wry};
 
 use crate::rules::{self, By};
 use crate::waiting::{self, Act, Row, Seen};
-use crate::{open_page, panel, service, show, Desk};
+use crate::{open_page, panel, service, show, take_shortcut, Desk};
 
 const TRAY: &str = "tray";
 
@@ -46,12 +46,13 @@ fn menu(app: &AppHandle, rows: &[Row]) -> tauri::Result<Menu<Wry>> {
                     .map_or_else(|| format!("tray:said {at}"), Act::id);
                 let mut text = waiting::for_menu(text);
                 // A Linux desktop draws the menu itself and is told of no keys, so they are words.
-                if *keys && cfg!(target_os = "linux") {
-                    text = format!("{text} ({})", rules::SHORTCUT);
+                let in_words = cfg!(target_os = "linux");
+                if let Some(keys) = keys.as_deref().filter(|_| in_words) {
+                    text = format!("{text} ({})", rules::shortcut_words(keys));
                 }
                 let mut item = MenuItemBuilder::with_id(id, text).enabled(act.is_some());
-                if *keys && cfg!(not(target_os = "linux")) {
-                    item = item.accelerator(rules::SHORTCUT);
+                if let Some(keys) = keys.as_deref().filter(|_| !in_words) {
+                    item = item.accelerator(keys);
                 }
                 menu.item(&item.build(app)?)
             }
@@ -77,6 +78,7 @@ pub fn watch(app: &AppHandle, nudge: Receiver<()>) {
                     desk.say(format_args!("the panel could not be made: {error}"));
                 }
             }
+            take_shortcut(&app, waiting::shortcut(&seen));
             *desk.seen.lock().unwrap() = seen;
             tell(&app);
         }
@@ -87,7 +89,7 @@ pub fn watch(app: &AppHandle, nudge: Receiver<()>) {
 pub fn tell(app: &AppHandle) {
     let desk = app.state::<Desk>();
     let seen = desk.seen.lock().unwrap().clone();
-    let rows = waiting::rows(&seen, desk.keys());
+    let rows = waiting::rows(&seen, &desk.keys());
     let count = waiting::count(&seen);
     if std::mem::replace(&mut *desk.count.lock().unwrap(), count) != count {
         if let Some(tray) = app.tray_by_id(TRAY) {

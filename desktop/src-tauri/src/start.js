@@ -33,8 +33,17 @@
   window.addEventListener('click', open, true);
   window.addEventListener('auxclick', open, true);
 
+  // New session's folder: the page's Choose… asks for the system's dialog, and gets the path the
+  // person chose there or null (folder.rs). The one thing the main window's page may ask of the app.
+  // It takes no argument, and what the page passes is not handed on.
+  if (!inPanel) {
+    window.__VITRINE_DESKTOP_BRIDGE__ = Object.freeze({
+      chooseFolder: () => window.__TAURI_INTERNALS__.invoke('choose_folder'),
+    });
+  }
+
   // Escape in the panel: its page says so with this event, and the app hides the window and gives
-  // the keyboard back. The one command a page of the server may call, in this window alone.
+  // the keyboard back. The one command the panel's page may call.
   if (inPanel) {
     window.addEventListener('vitrine-panel-hide', () => {
       window.__TAURI_INTERNALS__.invoke('hide_panel').catch(() => {});

@@ -32,6 +32,7 @@ import { ErrorDetails } from '@/features/errors/error-details';
 import { errorView } from '@/features/errors/view';
 import { usePhoneLayout } from '@/hooks/use-phone';
 import { readStored, writeStored } from '@/hooks/use-stored';
+import { attachTakesFocus } from '@/lib/attach-focus';
 import { cleanSelection, type ScreenRow, shownText } from '@/lib/clean-copy';
 import { ERRORS } from '@/lib/glossary-errors';
 import { REMOTE } from '@/lib/glossary-remote';
@@ -58,6 +59,7 @@ import { putOnClipboard } from './clipboard';
 import { KeyRow } from './key-row';
 import { fitHeard, offerFit, toggleFit, usePhoneFit } from './phone-fit-store';
 import { contrastNow, useTerminalLook } from './terminal-look';
+import { useAttachFocus } from './use-attach-focus';
 
 const PALETTE: [keyof ITheme, string][] = [
   ['background', '--term-bg'],
@@ -163,7 +165,7 @@ export interface TerminalViewHandle {
 
 export interface TerminalViewProps {
   sessionId: string;
-  /** Focus the terminal once it is attached. */
+  /** Focus the terminal once it is attached, unless the person has gone elsewhere meanwhile. */
   autoFocus?: boolean;
   /**
    * Kept under the Chat view: it draws the session at the size it has and never says one
@@ -231,6 +233,7 @@ export function TerminalView({
   ref,
 }: TerminalViewProps) {
   const screenRef = useRef<HTMLDivElement>(null);
+  const focusHeld = useAttachFocus(sessionId, screenRef);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const connRef = useRef<TerminalConnection | null>(null);
@@ -638,10 +641,12 @@ export function TerminalView({
           setSession(s);
           setExit(null);
           callbacks.current.onSession?.(s);
-          // Once per session shown: coming back after a drop leaves the focus where it is. One
-          // that never ran here has no screen to type in.
+          // Once per session shown: coming back after a drop leaves the focus where it is, and
+          // so does a person who has gone to another control since. One that never ran here has
+          // no screen to type in.
           const screenless = s.state !== 'running' && s.startedAt === null;
-          if (callbacks.current.autoFocus && !attachedOnce && !screenless) term.focus();
+          const takes = callbacks.current.autoFocus && !attachedOnce && !screenless;
+          if (takes && attachTakesFocus(focusHeld())) term.focus();
           attachedOnce = true;
         },
         size: (size) => {

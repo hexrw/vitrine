@@ -50,6 +50,7 @@ Role variables, set per host in `inventory.yml` or for all in `group_vars/all/va
 | `vitrine_data_mode` | `0700` | Mode of the data folder |
 | `vitrine_bin_dir` | `~/.local/bin` | Where `vitrine` is linked |
 | `vitrine_claude_dir` | `~/.claude` | Claude Code's folder: skills, `CLAUDE.md` and the hooks in `settings.json` |
+| `vitrine_xdg_config_home` | `""` | Linux: an absolute path passed to `install.sh` as `XDG_CONFIG_HOME`, so the systemd units go to its `systemd/user`. Set it where the user's own shell sets the variable, so a deploy and an install by hand use one folder; empty passes nothing (`~/.config`) |
 | `vitrine_host` / `vitrine_port` | `127.0.0.1` / `4747` | Where the server listens |
 | `vitrine_url` | `""` | Address agents print; empty is `http://localhost:<port>`, or the tailnet one |
 | `vitrine_build` | `true` | `false` is `--no-build` |

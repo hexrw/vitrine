@@ -642,14 +642,15 @@ export function TerminalsPage({
     anchor.current = s.id;
   };
 
+  const wakeSession = (s: HostedSession) =>
+    openHosted.mutate({ id: s.id }, { onError: fail(`${TERMINAL.wake}: ${hostedTitle(s)}`) });
   // Opening a sleeping session wakes it: at once for a click, Enter, a link or the page loaded on
   // it; after the choice rests for j and k (none while rows are being chosen); not when a link or
   // a command from outside Vitrine opened the tab on it.
   const wakeOnOpen = useWakeOnOpen(
     id,
     kind.wakeOnOpen ? current : undefined,
-    (s) =>
-      openHosted.mutate({ id: s.id }, { onError: fail(`${TERMINAL.wake}: ${hostedTitle(s)}`) }),
+    wakeSession,
     chosen.length > 0,
   );
 
@@ -1891,6 +1892,7 @@ export function TerminalsPage({
                       find={findAsk}
                       bringBack={isArchived(current) ? () => actions.bringBack(current) : null}
                       leftAsleep={wakeOnOpen.leftAsleep ? wakeOnOpen.wakeNow : null}
+                      wake={() => wakeSession(current)}
                     />
                   </Suspense>
                 </PartBoundary>
