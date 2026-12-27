@@ -1520,7 +1520,7 @@ export interface SessionResponse {
   branchOf?: ThreadSession | null;
   /** The sessions branched from it that Vitrine has, in the order they were made. */
   branches?: ThreadSession[];
-  /** The sessions it went on from by Rewind to here, the newest first; absent when there is none. */
+  /** The sessions it went on from by Rewind to before this, the newest first; absent when there is none. */
   rewoundFrom?: RewoundSession[];
   /** The session that went on in its place after a rewind; absent when none did. */
   rewoundTo?: RewoundSession;
@@ -4585,7 +4585,7 @@ export interface ThreadSession {
   by?: 'wake';
 }
 
-/** A session of a rewind (docs/sessions.md, "Rewind to here"), and when it was. */
+/** A session of a rewind (docs/sessions.md, "Rewind to before this"), and when it was. */
 export interface RewoundSession extends ThreadSession {
   at: number;
 }
@@ -4762,7 +4762,7 @@ export interface HostedSession {
   threadRoot?: string | null;
   /** When it was branched, as near as is known. */
   branchedAt?: number | null;
-  /** The sessions it went on from by Rewind to here, kept as they were, the newest first. */
+  /** The sessions it went on from by Rewind to before this, kept as they were, the newest first. */
   rewoundFrom?: RewoundSession[];
   /**
    * The start options it was made with (src/shared/start-options.ts), applied at each start of
@@ -5322,7 +5322,7 @@ export interface SessionRemovalResponse {
   /** True for the removal, false for the preview. */
   removed: boolean;
   /**
-   * The conversations these sessions went on from by Rewind to here, kept as they were. They go
+   * The conversations these sessions went on from by Rewind to before this, kept as they were. They go
    * too and are counted above (in `sessions`, `rows`, `files`), unless the request keeps them.
    * Absent when there are none, and from older servers.
    */

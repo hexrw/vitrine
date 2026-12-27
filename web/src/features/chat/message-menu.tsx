@@ -1,5 +1,5 @@
 // A message's menu in the chat (lib/branch.ts, messageMenu): Branch from here, on a prompt of a
-// session Vitrine runs also Rewind to here and Restore files, and its text. It
+// session Vitrine runs also Rewind to before this and Restore files, and its text. It
 // opens by a right-click, the menu key or Shift+F10 on the message, and its "more" button (on a phone
 // as a sheet). One menu for the whole conversation. Unlike a row's (docs/web.md, "Where an action
 // lives") it never opens by a long press: that chooses text, as people copy a part of an answer. A

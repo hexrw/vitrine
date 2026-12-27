@@ -657,7 +657,7 @@ export default function ChatView({
         taking.current = false;
       });
   };
-  // Rewind to here: the prompt comes back to the box. On a session's own page that conversation is
+  // Rewind to before this: the prompt comes back to the box. On a session's own page that conversation is
   // the one before now, so the session opens on the Sessions page, the prompt in its box's draft.
   const rewound = (done: HostedRewindResponse) => {
     const note = done.images > 0 ? REWIND.backImages : REWIND.back;

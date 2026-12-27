@@ -1,4 +1,4 @@
-// Rewind to here (docs/sessions.md): a hosted session goes on from just before one of the owner's
+// Rewind to before this (docs/sessions.md): a hosted session goes on from just before one of the owner's
 // prompts. Claude Code's own rewind has no command to name a prompt, so the conversation is copied
 // up to the message before it (as Branch copies, branch.ts) and the session continues on the copy;
 // the original is only read, and kept as the session before the rewind. Every refusal comes before
