@@ -6,6 +6,7 @@ import { type ColdRule, coldSend } from '@shared/cold-send';
 import { BACKINGS } from '@shared/start-options';
 import type {
   ChatAnswer,
+  HelperRow,
   HelperStep,
   MasterActs,
   MasterCard,
@@ -13,6 +14,7 @@ import type {
   MasterMessage,
   MasterNote,
   MasterState,
+  MasterTarget,
 } from '@shared/types';
 import { CARD as CHAT_CARD } from './glossary-chat';
 import { CARD, CARD_TITLE, MASTER_STEP, MASTER_TEXT, NOTE } from './glossary-master';
@@ -274,13 +276,12 @@ const thousands = (n: number) => `${Math.round(n / 1000).toLocaleString('en')}k`
 export function cardLines(card: MasterCard): [string, string][] {
   const lines: [string, string | null | undefined][] = [];
   if (card.target?.project) lines.push([CARD.project, card.target.project]);
-  const s = card.start;
+  // A session resumed; a new one's card says it in its own way (startWords).
+  const s = card.kind === 'start' ? null : card.start;
   if (s) {
     lines.push([CARD.project, s.projectName]);
     lines.push([CARD.where, cardWhere(s.where, s.folder) || s.folder]);
     lines.push([CARD.ticket, s.ticket]);
-    if (card.kind === 'start') lines.push([CARD.titleField, s.title]);
-    // A ticket's own first message, made by the server, where nothing was written for it.
     lines.push([CARD.prompt, s.prompt || s.ticketPrompt]);
     lines.push([CARD.model, s.model ? MASTER_TEXT.model(s.model) : CARD.modelDefault]);
     // Only when it was asked for by name: else the setting decides as it starts.
@@ -415,6 +416,60 @@ export function sendTicks(card: MasterCard): string[] {
     .filter((x) => x.ticked && !x.refused)
     .map((x) => x.target.hosted);
 }
+
+/** One session of a card that was sent: what became of the message, and what came back. */
+export interface SentRow {
+  target: MasterTarget;
+  /** "Sent.", "Not ticked.", why it could not take it; null while nothing is known. */
+  said: string | null;
+  notes: MasterNote[];
+}
+
+/** A sent card's sessions, one row each, with the notes that came back for each. */
+export function sentRows(card: MasterCard, notes: readonly MasterNote[]): SentRow[] {
+  return (card.send?.targets ?? []).map((x) => ({
+    target: x.target,
+    said: x.refused ?? x.outcome,
+    notes: notes.filter((n) => n.target.hosted === x.target.hosted),
+  }));
+}
+
+/**
+ * The rows to open under an answer: those of its tools and its links, without a session a send
+ * card of the same answer names already, as a link in its own row.
+ */
+export function rowsUnder(message: MasterMessage): HelperRow[] {
+  const named = new Set(
+    message.cards.flatMap((c) =>
+      (c.send?.targets ?? []).map((x) => `/sessions/${x.target.hosted}`),
+    ),
+  );
+  return [...message.rows, ...message.links].filter((row) => !named.has(row.path));
+}
+
+/**
+ * What a start card asks to be approved: the first message, and beside it in one line where it
+ * starts and what it runs.
+ */
+export function startWords(card: MasterCard): { message: string; line: string } | null {
+  const s = card.kind === 'start' ? card.start : null;
+  if (!s) return null;
+  const backing = BACKINGS.find((b) => b.value === s.backing)?.label;
+  const line = [
+    s.projectName,
+    cardWhere(s.where, s.folder) || s.folder,
+    s.ticket,
+    s.title ? `${CARD.titleField}: ${s.title}` : null,
+    `${CARD.model}: ${s.model ? MASTER_TEXT.model(s.model) : CARD.modelDefault}`,
+    backing ? `${CARD.runsIn}: ${backing}` : null,
+  ].filter(Boolean);
+  // A ticket's own first message, made by the server, where nothing was written for it.
+  return { message: s.prompt || s.ticketPrompt || '', line: line.join(' · ') };
+}
+
+/** A note longer than its two lines in a card's row: the rest is a press away. */
+export const longNote = (text: string): boolean =>
+  text.trim().length > 160 || text.trim().split('\n').length > 2;
 
 /**
  * Notes a watch posted about a card's send, by card: the page shows them under the card and not
