@@ -2,40 +2,13 @@
 // sleeps"). macOS gives it to no file a process can read, so ONE read-only `pmset -g batt` through
 // runCommand, at most once a minute; Linux has it in /sys/class/power_supply, read without a child.
 // Anything else, or a read that fails, is unknown, which counts as battery (src/core/keep-awake.ts).
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { linuxPower, type PowerSupply, parsePmsetBatt } from '../../core/keep-awake.ts';
+import { readSupplies } from '../../core/machine-reads.ts';
 import { runCommand } from '../../core/run.ts';
 import type { PowerSource } from '../../shared/types.ts';
 
 /** A read is kept this long. */
 export const POWER_KEPT_MS = 60_000;
-
-const SUPPLIES = '/sys/class/power_supply';
-
-/** Linux's power supplies, each one's type, online and status files. */
-export function readSupplies(dir = SUPPLIES): PowerSupply[] {
-  const text = (path: string) => {
-    try {
-      return readFileSync(path, 'utf8');
-    } catch {
-      return null;
-    }
-  };
-  let names: string[];
-  try {
-    names = readdirSync(dir);
-  } catch {
-    return [];
-  }
-  return names.flatMap((name) => {
-    const type = text(join(dir, name, 'type'));
-    if (type === null) return [];
-    return [
-      { type, online: text(join(dir, name, 'online')), status: text(join(dir, name, 'status')) },
-    ];
-  });
-}
 
 export interface PowerReaderOptions {
   platform?: string;

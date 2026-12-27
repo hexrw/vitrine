@@ -1685,6 +1685,11 @@ export interface AppSettings {
   /** Rule C: a session cut off in the middle of a turn gets a short continue prompt once resumed. Default false. */
   sessionContinueAfterRestart?: boolean;
   /**
+   * What this computer is (docs/machine.md): decided by itself (`auto`, the default), the person's
+   * own, or a server nobody sits at. Agents are told by it. Mac-only, never the helper's.
+   */
+  thisComputer?: ThisComputer;
+  /**
    * Keep this Mac awake (docs/remote.md, "While the Mac sleeps"): the web server holds the
    * system's idle sleep off while the condition holds: never (`off`, the default), while a
    * session works, while remote access is on, either, or always. Mac-only, never the helper's.
@@ -2068,6 +2073,55 @@ export interface KeepAwakeState {
 }
 export interface KeepAwakeResponse {
   keepAwake: KeepAwakeState;
+}
+
+/** This computer (the setting): decided by itself, the person's own, or a server. */
+export type ThisComputer = 'auto' | 'own' | 'server';
+/** What a computer is: the person's own, who sits at it, or a server, at which nobody sits. */
+export type MachineKind = 'own' | 'server';
+/**
+ * What says so when it is decided by itself: a built-in `battery`, a `lid`, a person logged in at
+ * its `screen`; for a server a `container`, or `none` of them; `unread`: it could not be told, and
+ * counts as the person's own.
+ */
+export type MachineWhy = 'battery' | 'lid' | 'screen' | 'container' | 'none' | 'unread';
+/** `none`: this computer has no lid. */
+export type LidState = 'open' | 'closed' | 'none' | 'unknown';
+/**
+ * Whether the person is at this computer, in one word (`vitrine presence --word`): `here`, `near`,
+ * `away`, `nobody` (a server) or `unknown`; the rule is `presenceWord` in src/core/machine.ts.
+ */
+export type PresenceWord = 'here' | 'near' | 'away' | 'nobody' | 'unknown';
+/**
+ * What this computer is and whether its person is at it now (GET /api/machine, `vitrine presence
+ * --json`): read when asked, never recorded (docs/machine.md).
+ */
+export interface MachineState {
+  /** The setting This computer. */
+  choice: ThisComputer;
+  /** What this computer counts as: the setting, or what was detected. */
+  kind: MachineKind;
+  /** What it was detected as, whatever the setting says, and by what. */
+  detected: MachineKind;
+  why: MachineWhy;
+  word: PresenceWord;
+  /** Seconds since the last input at this computer (keyboard, mouse, trackpad); null: not known. */
+  idleSeconds: number | null;
+  lid: LidState;
+  /** The screen is locked; null: not known. */
+  locked: boolean | null;
+  power: PowerSource;
+  /** The built-in battery's charge; null without one. */
+  batteryPercent: number | null;
+  /** Keep this Mac awake holds the computer awake now; null: the server was not asked. */
+  keptAwake: boolean | null;
+  /** What the word means for an agent, in a sentence or two. */
+  advice: string;
+  /** When it was read, in milliseconds since the epoch. */
+  at: number;
+}
+export interface MachineResponse {
+  machine: MachineState;
 }
 /** auto, "16 Dec 2026", "Dec 16, 2026", "2026-12-16". */
 export type DateFormat = 'auto' | 'd MMM yyyy' | 'MMM d, yyyy' | 'yyyy-MM-dd';

@@ -31,6 +31,8 @@ import {
   setIssueKeyPrefix,
 } from '../core/issue-keys.ts';
 import { awakeDoctorLine } from '../core/keep-awake.ts';
+import { computerChoice, machineDoctorLine, machineState } from '../core/machine.ts';
+import { readMachine } from '../core/machine-reads.ts';
 import {
   claudeDir,
   dbPath,
@@ -571,6 +573,16 @@ async function doctor(input: Input): Promise<void> {
     });
     line('awake', await awakeLine());
   }
+  // What `vitrine presence` says, in one line; what keeps it awake is the line above.
+  line(
+    'computer',
+    machineDoctorLine(
+      machineState(computerChoice(getSettings(db)), await readMachine(), {
+        keptAwake: null,
+        at: Date.now(),
+      }),
+    ),
+  );
   const beyond = listenWarning(listenHost());
   if (beyond) line('listens', beyond);
   hostNameLines().forEach((text, i) => {

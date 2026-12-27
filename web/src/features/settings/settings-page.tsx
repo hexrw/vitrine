@@ -30,7 +30,7 @@ import { toast } from 'sonner';
 import { startOptionsQuery } from '@/api/hosted';
 import { usePatchSettings } from '@/api/mutations';
 import { projectsQuery, settingsQuery } from '@/api/queries';
-import { keepAwakeQuery, useResetSettings } from '@/api/settings';
+import { keepAwakeQuery, machineQuery, useResetSettings } from '@/api/settings';
 import { PageFrame, PageTitle } from '@/components/page-frame';
 import {
   AlertDialog,
@@ -64,9 +64,10 @@ import { GROUP_BY, GROUP_LABEL, LAYOUT_LABEL } from '@/lib/glossary';
 import { HOOKS } from '@/lib/glossary-chat';
 import { COMPOSIO, COMPOSIO_APPS } from '@/lib/glossary-composio';
 import { REMOTE, REMOTE_WORDS } from '@/lib/glossary-remote';
-import { KEEP_MAC_AWAKE, SETTINGS, SETTINGS_PAGE } from '@/lib/glossary-settings';
+import { KEEP_MAC_AWAKE, SETTINGS, SETTINGS_PAGE, THIS_COMPUTER } from '@/lib/glossary-settings';
 import { SLOT } from '@/lib/glossary-terminal';
 import { KEEP_MAC_AWAKE_ANCHOR, keepAwakeLine } from '@/lib/keep-awake';
+import { machineLine } from '@/lib/machine';
 import { type ModeContext, partShows, settingsGroupShows } from '@/lib/modes';
 import type { SettingsSearch } from '@/lib/route-search';
 import { type BoardView, defaultViewWord, parseDefaultView } from '@/lib/search';
@@ -343,6 +344,19 @@ function KeepMacAwakeRows({ ctx }: { ctx: Ctx }) {
       <Setting ctx={ctx} setting="keepAwakeOnBattery" />
       <p className="px-5 py-3 text-muted-foreground text-sm" role="status" data-keep-awake-state>
         {state ? keepAwakeLine(state) : KEEP_MAC_AWAKE.reading}
+      </p>
+    </div>
+  );
+}
+
+/** This computer, and under it what was detected and whether you are at it now (docs/machine.md). */
+function ThisComputerRow({ ctx }: { ctx: Ctx }) {
+  const { data, isError } = useQuery(machineQuery);
+  return (
+    <div className="divide-y">
+      <Setting ctx={ctx} setting="thisComputer" />
+      <p className="px-5 py-3 text-muted-foreground text-sm" data-machine-state>
+        {data ? machineLine(data.machine) : isError ? THIS_COMPUTER.failed : THIS_COMPUTER.reading}
       </p>
     </div>
   );
@@ -1222,6 +1236,7 @@ function Groups({
               />
             </>
           ),
+          thisComputer: <ThisComputerRow ctx={ctx} />,
           // Both of its settings and the line on what it does now.
           keepMacAwake: <KeepMacAwakeRows ctx={ctx} />,
           keepAwakeOnBattery: null,

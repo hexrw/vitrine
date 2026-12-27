@@ -115,6 +115,8 @@ Type them as written, `--why` first and no ids: these forms run without a permis
 
 ## Heavy commands
 
+Before work that loads the machine for long, or that opens a window or an app, run `vitrine presence`: when it says `here` or `near`, the person is at this computer, so keep it small, wait, or tell them first.
+
 Only when the machine's heavy slot is on: a Vitrine hook granted or refused a heavy command, or `vitrine slot status` says `on`. Then a limited number of heavy processes run at a time across every session on the machine (one by default on a small machine; `vitrine slot status` says how many): a dev server, an end-to-end run, a test run, a build or an install.
 
 - The hook gives a free slot to a session that starts one. Its next heavy commands go through, and its subagents share the hold.

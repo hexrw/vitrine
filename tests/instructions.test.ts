@@ -152,9 +152,20 @@ describe("the block's forms", () => {
     const sum = (flags: BlockFlags) =>
       new Bun.CryptoHasher('sha256').update(inForm('full', flags)).digest('hex');
     expect(sum({ ...ALL_OFF, improvements: true, questionTool: true })).toBe(
-      '7bd2de9212bfce317032663f5798408fdf40b6836e2c546b153f573e21982be9',
+      '85af879612b9e60b5aa478c155cb81b79f380646981f6e4fc781b97337ae586d',
     );
-    expect(sum(ALL_ON)).toBe('50b934b14495dc26671dc33c3e7919a4abc10d5fcb1ea1aac5656ee7f2f78326');
+    expect(sum(ALL_ON)).toBe('152cd0191633716201e8bfb8f749353713c70687f4465e6e21d8c68135d9c549');
+  });
+
+  test('both forms say, in the same line, to ask whether I am here before a window opens', () => {
+    const asks = (text: string) =>
+      text.split('\n').filter((line) => line.includes('`vitrine presence`'));
+    for (const flags of [ALL_ON, ALL_OFF]) {
+      const full = asks(instructionsBody(source, flags));
+      expect(full).toHaveLength(1);
+      expect(full[0]).toStartWith('- Before anything that shows a window, takes the keyboard');
+      expect(asks(instructionsBody(sources.short, flags))).toEqual(full);
+    }
   });
 
   test('short keeps the rule to look in Vitrine first, whatever is on', () => {
