@@ -235,6 +235,12 @@ describe('sectionsOf: a long group’s settings under titles', () => {
     expect(long).toContain('sessions');
   });
 
+  test('the index lists their names, and none for a group of one card', () => {
+    expect(sectionTitles(inGroup('sessions'))).toContain('Instructions');
+    expect(sectionTitles(inGroup('sessions'))).toHaveLength(sectionsOf(inGroup('sessions')).length);
+    expect(sectionTitles(inGroup('retention'))).toEqual([]);
+  });
+
   test('each setting of such a group is in one section, none is left over or drawn twice', () => {
     for (const group of sectioned) {
       const defs = inGroup(group.id);

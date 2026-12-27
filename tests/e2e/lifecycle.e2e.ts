@@ -259,6 +259,12 @@ test('Wake on a machine without Claude Code: the bar says why nothing runs and h
       timeout: 15_000,
     });
     await (await answered).finished();
+    // Said once, with the way to fix it; Wake can only fail again, so it is not the filled button.
+    await expect(page.locator('[data-ended-note]')).not.toContainText('Waking resumes');
+    await expect(problem.getByRole('link', { name: 'How to install' })).toHaveAttribute(
+      'href',
+      /\/guide\?page=.*a-session-will-not-start/,
+    );
     // Wake is there again once the page has taken the answer in; the words stay.
     await expect(wake.first()).toBeEnabled();
     await expect(problem).toContainText('https://claude.com/claude-code');

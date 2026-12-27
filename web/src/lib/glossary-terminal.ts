@@ -4,7 +4,12 @@
 // only pages loaded on demand show them (the Sessions page, the palette, a session's terminal,
 // the settings), so the board's first load does not carry them. The same rule holds: one label
 // per concept, taken from here.
-import { CLAUDE_MISSING, COMMAND_NOT_FOUND } from '@shared/claude-missing';
+import {
+  CLAUDE_MISSING,
+  CLAUDE_NOT_FOUND,
+  COMMAND_NOT_FOUND,
+  GET_CLAUDE,
+} from '@shared/claude-missing';
 import type { RewindBlock } from '@shared/rewind-now';
 import type { HostedResumableHeld, HostedResumableSource, HostedState } from '@shared/types';
 import {
@@ -1122,6 +1127,15 @@ export const ASK = {
   failed: 'Could not ask the session',
   stopFailed: 'Could not stop it',
   listFailed: 'Could not read what it was asked before',
+} as const;
+
+/** Under the last screen of a session that found no Claude Code to run: why, and the way out. */
+export const NO_CLAUDE = {
+  cause: CLAUDE_NOT_FOUND,
+  link: 'How to install',
+  how: `${GET_CLAUDE}.`,
+  /** The guide's page the link opens. */
+  page: 'troubleshooting/a-session-will-not-start',
 } as const;
 
 /**

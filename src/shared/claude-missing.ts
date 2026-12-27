@@ -11,4 +11,8 @@ export const GET_CLAUDE = `Install ${MIN_CLAUDE} or newer (https://claude.com/cl
 /** A shell's exit code for a command it did not find: here `claude`. */
 export const COMMAND_NOT_FOUND = 127;
 
-export const CLAUDE_MISSING = `Claude Code did not start: no claude command was found on the PATH your login shell sets up. ${GET_CLAUDE}.`;
+/** Why a session did not start there, without what to do. */
+export const CLAUDE_NOT_FOUND =
+  'Claude Code did not start: no claude command was found on the PATH your login shell sets up.';
+
+export const CLAUDE_MISSING = `${CLAUDE_NOT_FOUND} ${GET_CLAUDE}.`;
