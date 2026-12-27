@@ -833,7 +833,14 @@ export default function ChatView({
         data-code-root=""
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]"
       >
-        <ConversationColumn className="px-4 pt-4 pb-6 sm:px-6">
+        <ConversationColumn
+          className={cn(
+            'px-4 pt-4 pb-6 sm:px-6',
+            // Nothing said yet: at a desk where to write is said just over the box, not a screen away.
+            !phone &&
+              'has-[[data-chat-empty]]:flex has-[[data-chat-empty]]:min-h-full has-[[data-chat-empty]]:flex-col has-[[data-chat-empty]]:justify-end',
+          )}
+        >
           <div ref={top} aria-hidden="true" />
           {older === 'reading' && (
             <p role="status" className="flex items-center gap-2 pb-3 text-muted-foreground text-xs">
