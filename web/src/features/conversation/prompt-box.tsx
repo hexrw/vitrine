@@ -437,8 +437,10 @@ let ruler: CanvasRenderingContext2D | null = null;
 function widthIn(field: HTMLElement, text: string): number {
   ruler ??= document.createElement('canvas').getContext('2d');
   if (!ruler) return 0;
-  const { font, letterSpacing } = getComputedStyle(field);
-  ruler.font = font;
+  // From its parts: the shorthand reads as empty where a part has no place in it, and the canvas
+  // would then measure in its own 10 px type.
+  const { fontStyle, fontWeight, fontSize, fontFamily, letterSpacing } = getComputedStyle(field);
+  ruler.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;
   return ruler.measureText(text).width + text.length * (Number.parseFloat(letterSpacing) || 0);
 }
 
