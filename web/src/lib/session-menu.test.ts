@@ -179,6 +179,20 @@ describe('a row’s menu, by state', () => {
       true,
     ]);
     expect(flat.some((e) => e.arg === 'bypassPermissions')).toBe(false);
+    // The bar's menu leaves both out while the bar shows their button, not in a narrow pane.
+    const bar = (controlsInBar: boolean) =>
+      ids(
+        barMenu(hosted({ backing: 'chat', sdk }), {
+          ...ctx({ sdkOn: true }),
+          selection: false,
+          asShown: false,
+          controlsInBar,
+        }),
+      );
+    expect(bar(true)).not.toContain('setMode');
+    expect(bar(true)).not.toContain('setModel');
+    expect(bar(true)).toContain('inTerminal');
+    expect(bar(false)).toEqual(expect.arrayContaining(['setMode', 'setModel']));
     // Asleep, both stay and say why.
     const asleep = sessionMenu(hosted({ backing: 'chat', state: 'sleeping', status: null }), ctx());
     expect(asleep.find((e) => e.id === 'setModel')?.disabled).toBeTruthy();

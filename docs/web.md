@@ -203,6 +203,8 @@ A new feature goes through this before it ships:
 7. It works at 390 px, by a long press or the "more" button, and with a screen reader's basics (real menus and buttons with names).
 8. `lib/menus.test.ts` and the row's menu test pass, and the mode table answers for it (`lib/modes.test.ts`, "Simple mode and Advanced mode").
 
+The menu of an Agent SDK session's bar has no Permission mode and Model while the bar shows their button beside it (`controlsInBar`, `barMenu` in `lib/session-menu.ts`); in a narrow pane, on a phone, in the row's menu and in the palette they stay.
+
 ## A session's three views
 
 The switch has one form and one place in both bars: right before the menu, at the same distance from the window's edge, its words folding at the same width, so it does not move when the view changes (`overview.e2e.ts` measures it at 1440 and 1280).

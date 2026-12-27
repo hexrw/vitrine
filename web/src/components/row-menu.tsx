@@ -463,6 +463,13 @@ function Entry<Id extends string>({
   if (entry.checked !== undefined) {
     return (
       <kit.CheckboxItem {...props} checked={entry.checked}>
+        {/* In the tick's place while there is none, on the line of the other entries' icons. */}
+        {Icon && !entry.checked && (
+          <Icon
+            aria-hidden="true"
+            className={cn('absolute left-2', below ? 'top-2' : 'top-1/2 -translate-y-1/2')}
+          />
+        )}
         {words}
         {shortcut}
       </kit.CheckboxItem>

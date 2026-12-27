@@ -362,6 +362,8 @@ export function TerminalsPage({
     raw === 'plain' ? 'plain' : 'markdown',
   );
   const [selected, setSelected] = useState(false);
+  // The bar's own Mode and Model button showed as its menu opened.
+  const [controlsInBar, setControlsInBar] = useState(false);
   const statusSeen = useRef<string | null>(null);
   const status = current ? `${current.id}:${current.state}:${current.status ?? ''}` : null;
   useEffect(() => {
@@ -1447,6 +1449,7 @@ export function TerminalsPage({
       selection={selected}
       asShown={asShown}
       viewsAbove={phone}
+      controlsInBar={controlsInBar}
     />
   );
   const box = (
@@ -1762,7 +1765,11 @@ export function TerminalsPage({
                 open={barMenu === current.id}
                 onOpenChange={(open) => {
                   setBarMenu(open ? current.id : null);
-                  if (open) setSelected(terminal.current?.hasSelection() ?? false);
+                  if (!open) return;
+                  setSelected(terminal.current?.hasSelection() ?? false);
+                  // Drawn and wide enough to show: a container query hides it (sdk-controls.tsx).
+                  const controls = boxRef.current?.querySelector('[data-sdk-controls]:enabled');
+                  setControlsInBar((controls?.getClientRects().length ?? 0) > 0);
                 }}
               >
                 <DropdownMenuTrigger asChild>
