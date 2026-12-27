@@ -622,21 +622,21 @@ describe('acting right away', () => {
       doneLine(card({ kind: 'start', target: null, started: 'h-new', start: ticketStart }))?.field,
     ).toEqual(['First message', 'Start work on PRJ-4: Round the total.']);
     expect(
-      cardLines(card({ kind: 'start', state: 'open', target: null, start: ticketStart })),
-    ).toContainEqual(['First message', 'Start work on PRJ-4: Round the total.']);
+      startWords(card({ kind: 'start', state: 'open', target: null, start: ticketStart }))?.message,
+    ).toBe('Start work on PRJ-4: Round the total.');
     // What it runs in, in New session's words, only when it was asked for.
-    const runsIn = (backing?: 'chat' | 'terminal') =>
-      cardLines(
+    const line = (backing?: 'chat' | 'terminal') =>
+      startWords(
         card({
           kind: 'start',
           state: 'open',
           target: null,
           start: { ...ticketStart, ...(backing ? { backing } : {}) },
         }),
-      ).find(([label]) => label === 'Runs in')?.[1];
-    expect(runsIn('chat')).toBe('The Agent SDK');
-    expect(runsIn('terminal')).toBe('A terminal');
-    expect(runsIn()).toBeUndefined();
+      )?.line;
+    expect(line('chat')).toContain(' · Runs in: The Agent SDK');
+    expect(line('terminal')).toContain(' · Runs in: A terminal');
+    expect(line()).not.toContain('Runs in');
     // Any other card keeps its own look.
     expect(doneLine(card({ decidedBy: 'asked-now' }))).toBeNull();
     expect(doneLine(card({ state: 'failed' }))).toBeNull();
