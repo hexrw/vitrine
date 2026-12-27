@@ -494,6 +494,10 @@ test('two settings changed at once both stand, though the first answer knows onl
   await page.waitForTimeout(700);
   await expect(pick('Theme', 'Dark')).toBeChecked();
   await expect(pick('Density', 'Compact')).toBeChecked();
+  // The second answer, too: it holds both.
+  await page.unrouteAll({ behavior: 'wait' });
+  await expect(pick('Theme', 'Dark')).toBeChecked();
+  await expect(pick('Density', 'Compact')).toBeChecked();
 });
 
 test('the shortcut for the needs-you panel is the combination pressed in its field', async ({
