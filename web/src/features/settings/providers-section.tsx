@@ -14,6 +14,7 @@ import { useNow } from '@/hooks/use-now';
 import { CONNECTIONS_WORDS } from '@/lib/connections';
 import { ago } from '@/lib/format';
 import { TERMINAL } from '@/lib/glossary-terminal';
+import { CONNECTIONS } from '@/lib/glossary-tickets';
 import {
   credentialText,
   PROVIDER_LABEL,
