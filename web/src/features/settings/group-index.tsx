@@ -1,8 +1,9 @@
 // The Settings page's group index: every group of the page, in its order, beside the one group
 // shown on a wide screen (with the sections of a long one under its name), as a chooser at the top
-// of a narrow one, and on a phone as a page of its own (GroupList). Choosing a group shows it, its heading taking the focus; while a search shows
-// several, it follows the scroll and jumps to one. It comes first in the tab order; ] and [ step
-// through the groups (the page's keys, listed in the ? overlay and offered in the palette).
+// of a narrow one, and on a phone as a page of its own (GroupList). Choosing a group shows it, its
+// heading taking the focus; while a search shows several, it follows the scroll and jumps to one.
+// It comes first in the tab order; ] and [ step through the groups (the page's keys, listed in the
+// ? overlay and offered in the palette).
 import { ChevronRight } from 'lucide-react';
 import { type ReactNode, useRef } from 'react';
 import {

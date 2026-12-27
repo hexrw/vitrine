@@ -1054,6 +1054,8 @@ export const THREADS = {
   /** On a session's page and bar: those copied from it. */
   branches: 'Branches',
   unknown: NO_PARENT,
+  /** Under it in a phone's sheet: why it opens nothing. */
+  unknownWhy: 'Made on another computer, or removed',
   /** After Rewind to before this: the conversation as it was, under the session that went on. */
   before: 'before rewind',
   beforeCount: (n: number) => `${n} before rewind`,

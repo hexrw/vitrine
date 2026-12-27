@@ -82,8 +82,7 @@ export function ThreadEntries({
         label: link.title ?? THREADS.unknown,
         group: 'open' as const,
         arg: threadPath(link),
-        // It has no page to open; its name says so.
-        disabled: link.title === null ? THREADS.unknown : null,
+        disabled: link.title === null ? THREADS.unknownWhy : null,
       }))}
       run={(_id, path) => path && router.history.push(path)}
     />
