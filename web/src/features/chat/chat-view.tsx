@@ -931,7 +931,9 @@ export default function ChatView({
                     : {})}
                   className={cn(
                     'group/message relative min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-4 focus-visible:ring-offset-card',
-                    gapHolds(row) && 'pointer-coarse:pb-5',
+                    // The gap is this alone, not the last paragraph's margin over it too.
+                    gapHolds(row) &&
+                      'pointer-coarse:pb-5 pointer-coarse:[&_.chat-prose>:last-child]:mb-0!',
                   )}
                 >
                   {row.kind === 'item' && sessionId ? (
