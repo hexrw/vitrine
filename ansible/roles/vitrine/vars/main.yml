@@ -43,6 +43,8 @@ vitrine_install_env:
   VITRINE_URL: "{{ vitrine_board_url }}"
   VITRINE_ALLOWED_HOSTS: "{{ vitrine_allowed_hosts | join(',') }}"
   VITRINE_CLASSIFIER_MODEL: "{{ vitrine_classifier_model }}"
+# Only when set: an empty one would hide what the user's environment says.
+vitrine_config_env: "{{ {'XDG_CONFIG_HOME': vitrine_xdg_config_home} if vitrine_xdg_config_home else {} }}"
 # systemctl --user needs the user's bus, which a become_user session does not set
 vitrine_systemd_env:
   XDG_RUNTIME_DIR: "/run/user/{{ vitrine_uid.stdout | default('') }}"

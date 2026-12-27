@@ -42,6 +42,7 @@ import type { HostedSession, SessionStatus } from '../src/shared/types.ts';
 const HOME = mkdtempSync(join(tmpdir(), 'vitrine-self-control-'));
 process.env.VITRINE_HOME = HOME;
 process.env.CLAUDE_CONFIG_DIR = join(HOME, 'claude');
+delete process.env.VITRINE_SESSIONS_SOCKET;
 const db: Db = open();
 const T0 = new Date(2026, 2, 2, 9, 10).getTime();
 const LATER = T0 + 60_000;
@@ -214,6 +215,26 @@ describe('what stands in an archive’s way', () => {
 });
 
 describe('on the scheduler’s tick', () => {
+  test('the server’s own archive: its record and the board’s row say that it archived itself', async () => {
+    const s = hosted();
+    ask(s, 'archive', { why: 'Coupon form shipped' });
+    // Without the acts above, so with archiveSessions; no daemon answers in this data folder.
+    const server = new SelfControl({
+      db,
+      notify: () => {},
+      daemon: {
+        list: async () => db.select().from(hostedSessions).all().map(view),
+        read: async () => ({ draft: '' }),
+      },
+      live: () => new Map(),
+    });
+    expect(await server.tick(LATER)).toBe(true);
+    expect(getHosted(db, s.id)?.archivedWhy).toBe('self');
+    expect(
+      db.sqlite.query('SELECT archived, archived_why FROM sessions WHERE id = ?').get(s.sid),
+    ).toEqual({ archived: 1, archived_why: 'self' });
+  });
+
   test('nothing while the turn runs; then the archive, once, with one notification', async () => {
     const s = hosted();
     const entry = ask(s, 'archive', { why: 'Coupon form shipped' });

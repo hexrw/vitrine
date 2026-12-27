@@ -198,6 +198,68 @@ test('Tab reaches a session row, the terminal and a board card in a few presses'
   }
 });
 
+test('a terminal that attaches late takes the focus from the page, not from where the person went', async ({
+  page,
+}) => {
+  const { token } = (await (await page.request.get('/api/hosted-sessions/token')).json()) as {
+    token: string;
+  };
+  const headers = { 'X-Vitrine-Token': token };
+  const { projects } = (await (await page.request.get('/api/projects')).json()) as ProjectsResponse;
+  const res = await page.request.post('/api/hosted-sessions', {
+    headers,
+    data: {
+      cwd: projects.find((p) => p.name === 'shop')?.roots[0]?.path,
+      title: 'Reach late',
+      cols: 100,
+      rows: 30,
+    },
+  });
+  const { id } = ((await res.json()) as HostedSessionResponse).session;
+  // What the daemon says to the terminal waits until `attach` is called.
+  let attach = () => {};
+  let waits = Promise.resolve();
+  const hold = () => {
+    waits = new Promise<void>((resolve) => {
+      attach = resolve;
+    });
+  };
+  await page.routeWebSocket(new RegExp(`/api/hosted-sessions/${id}/`), (ws) => {
+    const server = ws.connectToServer();
+    const until = waits;
+    server.onMessage((message) => {
+      void until.then(() => ws.send(message));
+    });
+  });
+  const input = page.locator('[data-terminal] .xterm-helper-textarea');
+  const live = page.locator('[data-terminal][data-link="live"]');
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    hold();
+    await page.goto(`/sessions/${id}`);
+    await expect(input).toBeAttached();
+    await page.getByRole('radiogroup', { name: 'Chat or terminal' }).waitFor();
+    await page.keyboard.press('Tab');
+    const went = page.locator(':focus');
+    await expect(went).toHaveCount(1);
+    const name = await went.textContent();
+    attach();
+    await expect(live).toBeVisible();
+    await expect(input).not.toBeFocused();
+    await expect(went).toHaveText(name ?? '');
+
+    // Nobody went anywhere: the terminal takes it.
+    hold();
+    await page.reload();
+    await expect(input).toBeAttached();
+    await expect(input).not.toBeFocused();
+    attach();
+    await expect(input).toBeFocused();
+  } finally {
+    await page.request.delete(`/api/hosted-sessions/${id}`, { headers });
+  }
+});
+
 test('Esc leaves the empty message box for the page’s keys, and i goes back into it', async ({
   page,
 }) => {

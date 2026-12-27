@@ -263,6 +263,14 @@ test('Wake on a machine without Claude Code: the bar says why nothing runs and h
     await expect(wake.first()).toBeEnabled();
     await expect(problem).toContainText('https://claude.com/claude-code');
     await page.unroute(answer);
+    // The Chat view says the same above its box, with a Wake of its own.
+    const switcher = page.getByRole('radiogroup', { name: /chat or terminal/i });
+    await switcher.getByRole('radio', { name: 'Chat' }).click();
+    const line = page.locator('[data-chat-asleep]');
+    await expect(line).toContainText('Claude Code did not start: no claude command was found');
+    await expect(line.getByRole('button', { name: 'Wake', exact: true })).toBeVisible();
+    await switcher.getByRole('radio', { name: 'Terminal' }).click();
+    await expect(problem).toBeVisible();
     // Once it is there, the same button starts the session and the words go.
     renameSync(`${claude}.away`, claude);
     await wake.first().click();

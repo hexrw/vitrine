@@ -11,6 +11,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -80,8 +81,12 @@ esac`,
   const asked = join(base, 'systemctl.log');
   program(
     join(bin, 'systemctl'),
+    // A service runs once it was asked to (re)start.
     manager === 'answers'
-      ? `echo "$*" >> '${asked}'`
+      ? `echo "$*" >> '${asked}'
+case "$*" in
+  "--user is-active "*) for unit; do :; done; grep -qxF -e "--user restart $unit" '${asked}' ;;
+esac`
       : `echo "$*" >> '${asked}'\necho 'Failed to connect to bus: No medium found' >&2\nexit 1`,
   );
   const units = join(home, '.config/systemd/user');
@@ -144,6 +149,85 @@ describe('install.sh on Linux', () => {
     expect(answered).toBeGreaterThan(-1);
     expect(answered).toBeLessThan(lines.findIndex((l) => l.startsWith('Vitrine is installed.')));
   }, 30_000);
+
+  test('a first install starts the services; an update that rewrites a unit says so, and that sessions end', async () => {
+    const m = machine('words', 'answers');
+    const [server, daemon] = ['vitrine.service', 'vitrine-sessions.service'].map((unit) =>
+      join(m.units, unit),
+    ) as [string, string];
+    const first = await m.install('--no-build', '--yes');
+    expect(first.code).toBe(0);
+    expect(first.out).toContain(`  the server: systemd user unit ${server}, started now; `);
+    expect(first.out).toContain(`  the session daemon: systemd user unit ${daemon}, started now; `);
+    expect(first.out).toContain('changed: server start (systemd user unit: vitrine.service)\n');
+    expect(first.out).toContain(
+      'changed: session daemon start (systemd user unit: vitrine-sessions.service)\n',
+    );
+    expect(first.out).not.toMatch(/sessions? .*\bend\b|restart|rewritten/);
+
+    for (const unit of [server, daemon]) {
+      writeFileSync(unit, `# from an older version\n${readFileSync(unit, 'utf8')}`);
+    }
+    const update = await m.install('--no-build', '--yes');
+    expect(update.code).toBe(0);
+    expect(update.out).toContain(
+      `  the server's systemd user unit ${server} rewritten, and the server started again with it\n`,
+    );
+    expect(update.out).toContain(`  the session daemon's systemd user unit ${daemon} rewritten\n`);
+    expect(update.out).toContain(
+      '  restart the session daemon because its systemd unit changed: the sessions running in it end and come back sleeping\n',
+    );
+    expect(update.out).toContain('changed: server restart (systemd user unit: vitrine.service)\n');
+    expect(update.out).toContain(
+      'changed: session daemon restart (systemd user unit: vitrine-sessions.service) because its systemd unit changed; running sessions end and come back sleeping\n',
+    );
+    expect(update.out).not.toContain('started now');
+  }, 60_000);
+
+  test('the same words on a Mac, for its launchd agents', async () => {
+    const m = machine('words-mac', 'answers');
+    const loaded = join(m.home, 'loaded');
+    mkdirSync(loaded);
+    program(join(m.bin, 'uname'), 'echo Darwin');
+    program(
+      join(m.bin, 'launchctl'),
+      `case "$1" in
+  print) [ -f "${loaded}/\${2##*/}" ] ;;
+  bootstrap) : > "${loaded}/$(basename "$3" .plist)" ;;
+  bootout) rm "${loaded}/\${2##*/}" ;;
+esac`,
+    );
+    const [server, daemon] = ['com.vitrine.server', 'com.vitrine.sessions'].map((label) =>
+      join(m.home, 'Library/LaunchAgents', `${label}.plist`),
+    ) as [string, string];
+    const first = await m.install('--no-build', '--yes');
+    expect(first.code).toBe(0);
+    expect(first.out).toContain(
+      `  the server: launchd agent ${server}, started now and at login; `,
+    );
+    expect(first.out).toContain(
+      `  the session daemon: launchd agent ${daemon}, started now and at login; `,
+    );
+    expect(first.out).toContain('changed: server start (launchd: com.vitrine.server)\n');
+    expect(first.out).toContain('changed: session daemon start (launchd: com.vitrine.sessions)\n');
+    expect(first.out).not.toMatch(/sessions? .*\bend\b|restart|rewritten/);
+
+    for (const agent of [server, daemon]) {
+      writeFileSync(agent, `${readFileSync(agent, 'utf8')}<!-- from an older version -->\n`);
+    }
+    const update = await m.install('--no-build', '--yes');
+    expect(update.code).toBe(0);
+    expect(update.out).toContain(
+      `  the server's launchd agent ${server} rewritten, and the server started again with it\n`,
+    );
+    expect(update.out).toContain(
+      `  the session daemon's launchd agent ${daemon} rewritten\n  restart the session daemon because its launchd agent changed: the sessions running in it end and come back sleeping\n`,
+    );
+    expect(update.out).toContain(
+      'changed: session daemon restart (launchd: com.vitrine.sessions) because its launchd agent changed; running sessions end and come back sleeping\n',
+    );
+    expect(m.reached()).toBe(false);
+  }, 60_000);
 
   test('a server that does not answer: the install and an update say so and exit 3', async () => {
     const m = machine('no-answer', 'answers');
@@ -283,6 +367,7 @@ esac`,
     const servers = count('--user restart vitrine.service');
     const again = await install();
     expect(again.code).toBe(0);
+    expect(again.out).toContain('rewritten: another PATH, which it takes at its next start\n');
     expect(readFileSync(join(m.units, 'vitrine-sessions.service'), 'utf8')).not.toContain('.cargo');
     expect(count('--user restart vitrine.service')).toBe(servers + 1);
     expect(count('--user restart vitrine-sessions.service')).toBe(daemons);
@@ -469,6 +554,89 @@ esac`,
     },
     30_000,
   );
+});
+
+describe('the build where no Node is on the PATH', () => {
+  /** The system's programs without a Node: its own folders, or links to all but that. */
+  const system = (dir: string): string => {
+    const folders = ['/usr/bin', '/bin'];
+    if (!folders.some((from) => existsSync(join(from, 'node')))) return folders.join(':');
+    mkdirSync(dir);
+    for (const from of folders) {
+      for (const name of readdirSync(from)) {
+        if (/^node(js)?$/.test(name) || existsSync(join(dir, name))) continue;
+        if (!linked(join(dir, name))) symlinkSync(join(from, name), join(dir, name));
+      }
+    }
+    return dir;
+  };
+
+  /** A checkout to build whose Bun and pinned Bun only note the `node` they are given. */
+  function building(name: string) {
+    const m = machine(name, 'answers');
+    const base = join(m.root, '..');
+    const log = join(base, 'nodes.log');
+    const note = (step: string) => `at=$(command -v node) || at=none
+echo "${step} $at $(readlink "$at") $(ls -ld "$(dirname "$at")" | cut -c1-10)" >> '${log}'`;
+    // A link to the Bun that runs this test: gone before a file takes its name.
+    rmSync(join(m.bin, 'bun'));
+    program(
+      join(m.bin, 'bun'),
+      `if [ "$1" = install ]; then
+${note('install')}
+exit 0
+fi
+exec '${process.execPath}' "$@"`,
+    );
+    const pinned = join(base, 'pinned');
+    program(pinned, 'exit 0');
+    mkdirSync(join(m.root, 'scripts'));
+    program(
+      join(m.root, 'scripts/pinned-bun'),
+      `if [ "$1" = --path ]; then echo '${pinned}'; exit 0; fi
+${note('build')}`,
+    );
+    const path = `${m.bin}:${system(join(base, 'system'))}`;
+    return {
+      ...m,
+      pinned,
+      build: () =>
+        child(['/bin/sh', join(m.root, 'install.sh'), '--yes', '--no-instructions', '--no-hooks'], {
+          cwd: base,
+          env: { HOME: m.home, PATH: path, TMPDIR: base },
+        }),
+      nodes: () =>
+        readFileSync(log, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => line.split(' ')),
+    };
+  }
+
+  test('its own Bun stands in for it, in a folder of this account’s that is gone afterwards', async () => {
+    const m = building('no-node');
+    const ran = await m.build();
+    expect(ran.err).not.toContain('install.sh:');
+    expect(ran.code).toBe(0);
+    const nodes = m.nodes();
+    expect(nodes.map(([step]) => step)).toEqual(['install', 'install', 'build']);
+    for (const [, at, , mode] of nodes) {
+      expect(at).toMatch(/\/vitrine-node\.[^/]+\/node$/);
+      expect(mode).toBe('drwx------');
+      expect(existsSync(at ?? '')).toBe(false);
+    }
+    const target = (at: number) => realpathSync(nodes[at]?.[2] ?? '');
+    expect(target(0)).toBe(realpathSync(process.execPath));
+    // The build's is the Bun that builds.
+    expect(target(2)).toBe(realpathSync(m.pinned));
+  }, 60_000);
+
+  test('a Node that is there stays the one', async () => {
+    const m = building('with-node');
+    program(join(m.bin, 'node'), 'exit 0');
+    expect((await m.build()).code).toBe(0);
+    expect(m.nodes().map(([, at]) => at)).toEqual(Array(3).fill(join(m.bin, 'node')));
+  }, 60_000);
 });
 
 describe("Vitrine's block in Claude Code's instructions", () => {

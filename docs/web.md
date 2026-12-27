@@ -361,6 +361,8 @@ What keeps it there:
 
 Shortcuts go through one listener (`features/shortcuts/registry.ts`), with the key map in `lib/keymap.ts` and the help text in `lib/shortcuts.ts`. `allowShortcut` in `lib/keys.ts` lets a shortcut fire only when no dialog is open, nothing that takes text has focus, and Cmd, Ctrl and Alt are up.
 
+A terminal takes the focus once, as it attaches, from the page itself, from what opened it and from a control a closing dialog gave the focus back to; a control, a menu, a dialog or a field the person has gone to since by a key or a click keeps it (`lib/attach-focus.ts`; what has the focus is read by `features/terminal/use-attach-focus.ts`).
+
 xterm takes its keys through a hidden textarea, so while a terminal has focus the page's shortcuts are off and every key goes to Claude Code. The exceptions are in `attachCustomKeyEventHandler` in `features/terminal/terminal-view.tsx`:
 
 - Ctrl+\ hands the keys back to the page, as `vitrine session attach` detaches: it focuses the session's row in the list when the list shows, else the terminal bar's first visible button. Tab inside the terminal is Claude Code's, so a keyboard user who Tabs in is told where they look: a note over the terminal says Ctrl+\ leaves it (shown when Tab brought the focus there), its input carries the same words as its `aria-description`, and while the terminal has the focus the bar's second line names the key in place of the details after the state (a fine pointer only). It takes the details' box, so nothing in the bar moves as the focus comes and goes: a click that takes the focus from the terminal lands where it was aimed.
