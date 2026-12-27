@@ -398,6 +398,15 @@ test('Branch: from the row’s menu the copy opens under its session; from a mes
       await asked.getByRole('button', { name: 'Lay out the cart: more' }).click();
       await page.getByRole('menuitem', { name: 'Branch from here' }).click();
       await expect(dialog.locator('[data-branch-end]')).toHaveText('Up to: Lay out the cart');
+      // Escape gives the focus back to the message the menu was opened on.
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await expect
+        .poll(() => page.evaluate(() => document.activeElement?.closest('article')?.textContent))
+        .toContain('Lay out the cart');
+      await asked.hover();
+      await asked.getByRole('button', { name: 'Lay out the cart: more' }).click();
+      await page.getByRole('menuitem', { name: 'Branch from here' }).click();
       await expect(dialog.locator('[data-branch-cost]')).toBeVisible();
       await dialog.getByLabel('Name').fill('Another layout');
       await dialog.getByRole('button', { name: 'Branch', exact: true }).click();
