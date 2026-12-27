@@ -14,6 +14,7 @@ import { runWord } from '../core/after-sleep-store.ts';
 import { DEFAULT_LIFETIME } from '../core/cache.ts';
 import type { Db } from '../core/db.ts';
 import { getHosted, TERMINAL_ENV } from '../core/hosted.ts';
+import { sayHere } from '../core/say.ts';
 import { coldCost, markerId, wakeLimits } from '../core/schedule.ts';
 import {
   deliver,
@@ -66,7 +67,7 @@ function markerNote(db: Db, id: string, now: number): string | null {
         ]
       : []),
     late
-      ? `Due ${clock(due)}, delivered ${clock(firedAt)}, ${span(firedAt - due)} late${gap ? (gap.why === 'asleep' ? ': the Mac was asleep' : ': Vitrine was not running') : ''}.`
+      ? `Due ${clock(due)}, delivered ${clock(firedAt)}, ${span(firedAt - due)} late${gap ? (gap.why === 'asleep' ? sayHere(': the Mac was asleep') : ': Vitrine was not running') : ''}.`
       : `Due ${clock(due)}, delivered on time.`,
   ];
   if (run?.why === 'owner') parts.push('The owner woke it now with Wake now.');

@@ -47,6 +47,7 @@
 // the log; every refusal is counted by name for `vitrine doctor` (GET /api/gate).
 import type { Context } from 'hono';
 import { type HostHeader, parseHost } from '../core/host-names.ts';
+import { sayHere } from '../core/say.ts';
 import {
   ofRead,
   type PeerAddress,
@@ -394,7 +395,7 @@ export function gate(
   context.log?.refused(refusal, req);
   if (refusal.json) {
     return Response.json(
-      { error: refusal.reason },
+      { error: sayHere(refusal.reason) },
       { status: refusal.status, headers: { 'Cache-Control': 'no-store' } },
     );
   }

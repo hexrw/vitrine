@@ -18,6 +18,7 @@ import {
 } from '../../core/devices.ts';
 import { raiseQuietly } from '../../core/inbox.ts';
 import { listenPort } from '../../core/paths.ts';
+import { sayHere } from '../../core/say.ts';
 import { localZone } from '../../shared/repeat.ts';
 import type {
   RemoteDevicesResponse,
@@ -120,9 +121,11 @@ export function warnOwner(db: Db, title: string, body: string, notify?: () => vo
 
 /** Where a request on this Mac says it came from: a browser's page, else a command by its name. */
 export function askedFrom(userAgent: string | null | undefined): string {
-  if (/^Mozilla\//.test(userAgent ?? '')) return 'from the Settings page on this Mac';
+  if (/^Mozilla\//.test(userAgent ?? '')) {
+    return sayHere('from the Settings page on this Mac');
+  }
   const name = /^[\w.-]{1,40}/.exec(userAgent ?? '')?.[0];
-  return `by a command on this Mac${name ? ` (${name})` : ''}`;
+  return `${sayHere('by a command on this Mac')}${name ? ` (${name})` : ''}`;
 }
 
 /** The Inbox's line for a device revoked (kind remote-device). */
@@ -162,7 +165,12 @@ export function remoteRoutes(
     }
     // Its open answers, streams and WebSockets end now; its cookie lets it in no more.
     gate.endDevice(id);
-    tell(db, 'A device was revoked', `${device.name}, from Settings on this Mac`, notify);
+    tell(
+      db,
+      'A device was revoked',
+      `${device.name}, ${sayHere('from Settings on this Mac')}`,
+      notify,
+    );
     return c.json(devicesResponse(db), 200, NO_STORE);
   });
 
@@ -304,7 +312,7 @@ export function openRemoteApp({
         warnOwner(
           db,
           `A device was paired: ${device.name}`,
-          `From ${/^[\da-f.:]{2,45}$/i.test(forwarded) ? forwarded : 'an address not given'} through ${way}, with a code from Settings on this Mac. If that was not you, revoke it in Settings, Remote access.`,
+          `From ${/^[\da-f.:]{2,45}$/i.test(forwarded) ? forwarded : 'an address not given'} through ${way}, ${sayHere('with a code from Settings on this Mac')}. If that was not you, revoke it in Settings, Remote access.`,
           notify,
         );
         const paired: RemotePairResponse = {

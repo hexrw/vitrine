@@ -4,6 +4,7 @@ import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { COMPUTER_WORD_FILES, computerWord, sayComputerInSource } from '../src/shared/computer-word.ts';
 
 const here = import.meta.dirname;
 
@@ -111,6 +112,23 @@ function xtermPatched(): Plugin {
   };
 }
 
+/**
+ * A build for a computer that is no Mac says "computer" where the files of COMPUTER_WORD_FILES say
+ * "Mac" (docs/web.md, "The word for this computer"). Left out of a Mac's build, which stays as it is.
+ */
+function computerWords(): Plugin {
+  return {
+    name: 'vitrine:computer-words',
+    enforce: 'pre',
+    transform(code, id) {
+      const file = id.replace(/\?.*$/, '');
+      if (!COMPUTER_WORD_FILES.some((words) => words.test(file))) return null;
+      const said = sayComputerInSource(code);
+      return said === code ? null : { code: said, map: null };
+    },
+  };
+}
+
 /** `__VITRINE_DEV__`: true under the dev server, false in a build (web/src/build.ts DEV). */
 function devFlag(): Plugin {
   return {
@@ -128,6 +146,7 @@ export default defineConfig({
     xtermPatched(),
     lazySidebarSheet(),
     lazyTooltip(),
+    ...(computerWord(process.env, process.platform) === 'computer' ? [computerWords()] : []),
     react(),
     babel({ presets: [reactCompilerPreset()] }),
     tailwindcss(),

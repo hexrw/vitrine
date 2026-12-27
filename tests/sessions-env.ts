@@ -394,8 +394,9 @@ export function sandbox(prefix = 'vitrine-sessions-'): Sandbox {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value === undefined) continue;
-    if (key.startsWith('VITRINE_') || key.startsWith('CLAUDE') || key.startsWith('HERDR_'))
-      continue;
+    // The word the tests expect stays as the run has it (docs/testing.md).
+    if (key.startsWith('VITRINE_') && key !== 'VITRINE_COMPUTER_WORD') continue;
+    if (key.startsWith('CLAUDE') || key.startsWith('HERDR_')) continue;
     env[key] = value;
   }
   Object.assign(env, {

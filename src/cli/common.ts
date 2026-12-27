@@ -6,6 +6,7 @@ import { type Db, open } from '../core/db.ts';
 import { getHosted, TERMINAL_ENV } from '../core/hosted.ts';
 import { dbPath, sessionUrl } from '../core/paths.ts';
 import { addEvidence, findRecord, getRecord } from '../core/records.ts';
+import { sayHere } from '../core/say.ts';
 import { type OwnerToldAct, tellOwnerOfAct } from '../core/session-sends.ts';
 import { ensureSession, getSession, sessionItems, setSession } from '../core/store.ts';
 import type { Item, WorkRecord } from '../shared/types.ts';
@@ -147,7 +148,7 @@ export function printAdded(
 }
 
 export function warn(message: string): void {
-  process.stderr.write(`vitrine: ${message}\n`);
+  process.stderr.write(`vitrine: ${sayHere(message)}\n`);
 }
 
 export function isFile(path: string): boolean {

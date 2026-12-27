@@ -41,6 +41,7 @@ import { withBoardFacts } from '../core/hosted-rows.ts';
 import { raiseNotification } from '../core/inbox.ts';
 import { locateTranscript } from '../core/indexer.ts';
 import { timePrefs } from '../core/reminders.ts';
+import { sayHere } from '../core/say.ts';
 import { DAY, type Gap, MINUTE, wakeLimits } from '../core/schedule.ts';
 import {
   cancelEntry,
@@ -382,7 +383,7 @@ export class AfterSleep {
       );
       raiseNotification(this.#db, {
         kind: 'after-sleep',
-        title: `Not carried on after the Mac slept: ${row.title ?? 'a session'}`,
+        title: `${sayHere('Not carried on after the Mac slept')}: ${row.title ?? 'a session'}`,
         body: `${words}\n\nCarry on from the session’s page (Scheduled).`,
         key: `after-sleep:${row.id}`,
         about: sid && getSession(this.#db, sid) ? { type: 'session', id: sid } : null,

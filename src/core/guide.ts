@@ -7,7 +7,9 @@
 // path made from someone's words (docs/guide.md).
 import { type Dirent, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
+import { type ComputerWord, sayComputer } from '../shared/computer-word.ts';
 import { rootDir } from './paths.ts';
+import { COMPUTER_WORD } from './say.ts';
 
 /**
  * Where the guide is, for code at `here` (this file's folder): in the compiled binary, where
@@ -202,10 +204,34 @@ const idOf = (dir: string, file: string) =>
 
 const cache = new Map<string, { stamp: string; index: GuideIndex }>();
 
+/**
+ * A page said with the word for this computer (docs/web.md): its title, summary and body, and the
+ * links to a heading that names it. Its keywords stay: a person may still search for "Mac".
+ */
+function pageSaid(page: GuidePage, word: ComputerWord): GuidePage {
+  if (word === 'Mac') return page;
+  const body = sayComputer(page.body).replace(
+    /(\]\([^()\s#]*#)([^()\s]+)(?=\))/g,
+    (_, link: string, anchor: string) =>
+      link + anchor.replace(/(?<![^-])mac(s?)(?![^-])/g, 'computer$1'),
+  );
+  return {
+    ...page,
+    title: sayComputer(page.title),
+    summary: sayComputer(page.summary),
+    headings: headingsOf(body),
+    body,
+  };
+}
+
 /** The index of the guide in `dir`, built at first use and again when a file's time changes. */
-export function guideIndex(dir: string = guideDir()): GuideIndex {
+export function guideIndex(
+  dir: string = guideDir(),
+  word: ComputerWord = COMPUTER_WORD,
+): GuideIndex {
+  const kept = `${word} ${dir}`;
   const { files, stamp } = stampOf(dir);
-  const held = cache.get(dir);
+  const held = cache.get(kept);
   if (held && held.stamp === stamp) return held.index;
   const pages: GuidePage[] = [];
   const problems: GuideIndex['problems'] = [];
@@ -218,12 +244,12 @@ export function guideIndex(dir: string = guideDir()): GuideIndex {
       continue;
     }
     const read = readPage(idOf(dir, file), text);
-    if (read.page) pages.push(read.page);
+    if (read.page) pages.push(pageSaid(read.page, word));
     else problems.push({ file, problem: read.problem });
   }
   pages.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
   const index = { dir, pages, byId: new Map(pages.map((p) => [p.id, p])), problems };
-  cache.set(dir, { stamp, index });
+  cache.set(kept, { stamp, index });
   return index;
 }
 

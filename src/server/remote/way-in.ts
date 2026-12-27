@@ -3,6 +3,7 @@
 // built: Tailscale's own proxy (tailscale.ts), the only file that names it. Another way, a VPN's
 // address with the owner's own certificate, would be a second implementation of the same four
 // calls; nothing outside this folder would change.
+import { sayHere } from '../../core/say.ts';
 import type { RemoteRefusal, RemoteRefusalCode } from '../../shared/types.ts';
 
 /** What the way in found: the Mac's remote name and the owner's login on it. */
@@ -59,4 +60,4 @@ export const refusal = (
   code: RemoteRefusalCode,
   words: string,
   todo: string | null = null,
-): RemoteRefusal => ({ code, words, todo });
+): RemoteRefusal => ({ code, words: sayHere(words), todo: todo === null ? null : sayHere(todo) });
