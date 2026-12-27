@@ -5,6 +5,7 @@
 import { BACKINGS } from '@shared/start-options';
 import type { HostedBacking, HostedSession, SessionDefaultView } from '@shared/types';
 import { RUNS_IN, TERMINAL } from './glossary-terminal';
+import { startProblem } from './hosted';
 import { resumeCommand } from './names';
 
 export interface KindOffer {
@@ -84,14 +85,23 @@ export function runsInLine(s: OfKind): string | null {
 /**
  * The line above the box of one that sleeps and that opening did not wake, `sends` while the box
  * takes a message; null for one whose opening wakes it, unless it was `leftAsleep`: a tab opened
- * on it from outside Vitrine. An archived one has a line of its own.
+ * on it from outside Vitrine. One whose last wake found no Claude Code says that, as the bar under
+ * the terminal does, until a wake is asked for again. An archived one has a line of its own.
  */
 export const asleepLine = (
-  s: Pick<HostedSession, 'backing' | 'state' | 'archivedAt'> | null | undefined,
+  s:
+    | Pick<
+        HostedSession,
+        'backing' | 'state' | 'archivedAt' | 'exitReason' | 'exitCode' | 'wakeAhead'
+      >
+    | null
+    | undefined,
   sends: boolean,
   leftAsleep = false,
 ): string | null => {
   if (!s || s.state === 'running' || !sends || s.archivedAt != null) return null;
+  const problem = s.wakeAhead == null ? startProblem(s) : null;
+  if (problem) return problem;
   if (!kindOffer(s).wakeOnOpen) return s.state === 'sleeping' ? RUNS_IN.asleep : null;
   return leftAsleep ? TERMINAL.leftAsleep : null;
 };

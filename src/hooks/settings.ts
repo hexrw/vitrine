@@ -128,10 +128,11 @@ export const RETIRED_RULES: readonly string[] = ['Bash(vitrine vault *)'];
  * page; inside a session the command only lists, shows and proposes), `vitrine suggest` files
  * an improvement, `vitrine vault` finds, reads or stores a login the owner keeps in the vault
  * (each use recorded; not `vault run`: VAULT_RULES), `vitrine mail` reads a code, a link or a mail
- * from a mailbox the owner added (read-only, each read recorded) and `vitrine access` looks for
- * what a session lacks before it says so: things a session must be able to do by itself (Claude
- * Code asks before any unlisted command in Manual and accept-edits mode). The question tool's rule
- * is here for the same reason:
+ * from a mailbox the owner added (read-only, each read recorded), `vitrine access` looks for
+ * what a session lacks before it says so and `vitrine presence` says whether the person is at the
+ * computer (it reads, and takes nothing but --word and --json): things a session must be able to do
+ * by itself (Claude Code asks before any unlisted command in Manual and accept-edits mode). The
+ * question tool's rule is here for the same reason:
  * a session's question for the owner must not wait behind a permission prompt first. A rule
  * matches any arguments, so before one goes in here: can they make the command run another one,
  * read or write a file of the caller's choosing, or act on another session? Every rule an install
@@ -151,6 +152,7 @@ export const ALLOW_RULES: readonly string[] = [
   'Bash(vitrine suggest *)',
   ...VAULT_RULES,
   'Bash(vitrine access *)',
+  'Bash(vitrine presence *)',
   'Bash(vitrine mail *)',
   'mcp__vitrine__app_read_*',
 ];

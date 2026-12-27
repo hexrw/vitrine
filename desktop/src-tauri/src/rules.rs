@@ -1,11 +1,12 @@
 //! The app's rules, as plain functions of what they are given: which address it opens, which page may
 //! load in its windows, where a link goes, what a `vitrine://` link may ask, when the panel shows and
-//! where, and when the app refuses to start. No window, no file and no process here, so the tests
+//! where, which shortcut shows it, and when the app refuses to start. No window, no file and no process here, so the tests
 //! below need none. What the menu bar item says is in waiting.rs.
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tauri::Url;
+use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
 
 /// Where an install answers unless it was told otherwise (install.sh).
 const DEFAULT_ADDRESS: &str = "http://localhost:4747";
@@ -76,7 +77,7 @@ pub fn install_address(install_json: Option<&str>) -> Url {
 pub enum Shown {
     /// Its own page, "Vitrine is not running" (ui/), which may ask the app to start the services.
     Own,
-    /// The page the server serves, which may ask the app nothing.
+    /// The page the server serves, which may ask the app for a folder (folder.rs) and nothing else.
     Server,
 }
 
@@ -234,17 +235,156 @@ pub fn panel_may_load(url: &Url, address: &Url) -> bool {
     }
 }
 
-/// The origin whose page may call `hide_panel`, as the run-time capability names it: a URL pattern,
-/// in which the colons of `[::1]` would each start a name.
-pub fn panel_origin(address: &Url) -> String {
+/// The origin whose page may call `hide_panel` in the panel and `choose_folder` in the main window,
+/// as the run-time capabilities name it: a URL pattern, in which the colons of `[::1]` would each
+/// start a name.
+pub fn install_origin(address: &Url) -> String {
     address
         .origin()
         .ascii_serialization()
         .replace("[::1]", r"[\:\:1]")
 }
 
-/// The shortcut that shows and hides the panel, from any program: Ctrl+Option+Space on a Mac.
-pub const SHORTCUT: &str = "Ctrl+Alt+Space";
+/// Whether a page is the install's own.
+pub fn is_install(page: &Url, address: &Url) -> bool {
+    page.origin() == address.origin()
+}
+
+/// What the page is told of the folder the person chose: its whole path. None for one that is not
+/// whole or that no text can hold.
+pub fn folder_answer(chosen: &Path) -> Option<String> {
+    let path = chosen.to_str().filter(|_| chosen.is_absolute())?;
+    Some(path.into())
+}
+
+/// The shortcut that shows and hides the panel, from any program, until the owner sets another
+/// (`panelShortcut` in Settings). Spelled as the server spells one (src/shared/shortcut.ts).
+pub const SHORTCUT: &str = "Ctrl+Option+Space";
+
+/// A combination in the server's spelling, for the system: one to four modifiers, each once and not
+/// Shift alone, then one key. None for any other text.
+pub fn shortcut(text: &str) -> Option<Shortcut> {
+    let (held, key) = text.rsplit_once('+')?;
+    let mut modifiers = Modifiers::empty();
+    for name in held.split('+') {
+        let modifier = match name {
+            "Ctrl" => Modifiers::CONTROL,
+            "Option" => Modifiers::ALT,
+            "Shift" => Modifiers::SHIFT,
+            "Command" => Modifiers::SUPER,
+            _ => return None,
+        };
+        if modifiers.contains(modifier) {
+            return None;
+        }
+        modifiers.insert(modifier);
+    }
+    if modifiers == Modifiers::SHIFT {
+        return None;
+    }
+    Some(Shortcut::new(Some(modifiers), key_code(key)?))
+}
+
+/// A key by its name in a combination.
+fn key_code(name: &str) -> Option<Code> {
+    Some(match name {
+        "A" => Code::KeyA,
+        "B" => Code::KeyB,
+        "C" => Code::KeyC,
+        "D" => Code::KeyD,
+        "E" => Code::KeyE,
+        "F" => Code::KeyF,
+        "G" => Code::KeyG,
+        "H" => Code::KeyH,
+        "I" => Code::KeyI,
+        "J" => Code::KeyJ,
+        "K" => Code::KeyK,
+        "L" => Code::KeyL,
+        "M" => Code::KeyM,
+        "N" => Code::KeyN,
+        "O" => Code::KeyO,
+        "P" => Code::KeyP,
+        "Q" => Code::KeyQ,
+        "R" => Code::KeyR,
+        "S" => Code::KeyS,
+        "T" => Code::KeyT,
+        "U" => Code::KeyU,
+        "V" => Code::KeyV,
+        "W" => Code::KeyW,
+        "X" => Code::KeyX,
+        "Y" => Code::KeyY,
+        "Z" => Code::KeyZ,
+        "0" => Code::Digit0,
+        "1" => Code::Digit1,
+        "2" => Code::Digit2,
+        "3" => Code::Digit3,
+        "4" => Code::Digit4,
+        "5" => Code::Digit5,
+        "6" => Code::Digit6,
+        "7" => Code::Digit7,
+        "8" => Code::Digit8,
+        "9" => Code::Digit9,
+        "F1" => Code::F1,
+        "F2" => Code::F2,
+        "F3" => Code::F3,
+        "F4" => Code::F4,
+        "F5" => Code::F5,
+        "F6" => Code::F6,
+        "F7" => Code::F7,
+        "F8" => Code::F8,
+        "F9" => Code::F9,
+        "F10" => Code::F10,
+        "F11" => Code::F11,
+        "F12" => Code::F12,
+        "Space" => Code::Space,
+        "Enter" => Code::Enter,
+        "Up" => Code::ArrowUp,
+        "Down" => Code::ArrowDown,
+        "Left" => Code::ArrowLeft,
+        "Right" => Code::ArrowRight,
+        "Home" => Code::Home,
+        "End" => Code::End,
+        "PageUp" => Code::PageUp,
+        "PageDown" => Code::PageDown,
+        _ => return None,
+    })
+}
+
+/// A combination in words for a Linux desktop, whose keys have other names.
+pub fn shortcut_words(text: &str) -> String {
+    text.replace("Option", "Alt").replace("Command", "Super")
+}
+
+/// How the panel's shortcut is with this app.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Keys {
+    /// Not asked for yet.
+    #[default]
+    Unasked,
+    /// The app's, as the server spells it.
+    Ours(String),
+    /// The system did not give this one: another program has it.
+    Taken(String),
+    /// The desktop gives a program none (Wayland).
+    Never,
+}
+
+impl Keys {
+    /// The one the app has.
+    pub fn ours(&self) -> Option<&str> {
+        match self {
+            Keys::Ours(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
+/// Whether to register `wanted` now, the one the app has going first. One that was taken is asked
+/// for again at each look, since the program that has it may quit. None wanted (the server is down)
+/// leaves things as they are.
+pub fn registers(wanted: Option<&str>, keys: &Keys) -> bool {
+    wanted.is_some() && *keys != Keys::Never && keys.ours() != wanted
+}
 
 /// Whether the desktop hands a program its global shortcut. Wayland gives none, and an X11 program
 /// under it would hold one that fires only over other X11 programs: worse than none.
@@ -394,6 +534,11 @@ pub enum Order {
     Menu(usize),
     /// `link vitrine://open`: as another program opens it.
     Link(String),
+    /// `folder /Users/me/shop` or `folder none`: what the person chooses in the folder dialog, which
+    /// does not open under test.
+    Folder(Option<PathBuf>),
+    /// `choose`: the main window's page asks for a folder, and has the answer as its title.
+    Choose,
     /// `close`: the main window's close button.
     Close,
     Quit,
@@ -404,8 +549,11 @@ pub fn order(line: &str) -> Option<Order> {
     let (word, rest) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
     match (word, rest.trim()) {
         ("panel", "") => Some(Order::Panel),
+        ("choose", "") => Some(Order::Choose),
         ("close", "") => Some(Order::Close),
         ("quit", "") => Some(Order::Quit),
+        ("folder", "none") => Some(Order::Folder(None)),
+        ("folder", path) if path.starts_with('/') => Some(Order::Folder(Some(path.into()))),
         ("menu", row) => row.parse().ok().map(Order::Menu),
         ("link", link) if !link.is_empty() => Some(Order::Link(link.into())),
         _ => None,
@@ -716,7 +864,7 @@ mod tests {
     }
 
     #[test]
-    fn hiding_the_panel_is_allowed_to_one_origin() {
+    fn a_command_is_allowed_to_one_origin() {
         use tauri::utils::url::UrlPattern;
         for (address, others) in [
             (
@@ -737,12 +885,26 @@ mod tests {
             ),
         ] {
             let address = url(address);
-            let pattern: UrlPattern = panel_origin(&address).parse().unwrap();
-            assert!(pattern.test(&panel_page(&address)), "{address}");
+            let pattern: UrlPattern = install_origin(&address).parse().unwrap();
+            let form = page(&address, "/sessions?new=1").unwrap();
+            for own in [panel_page(&address), form] {
+                assert!(pattern.test(&own), "{own}");
+                assert!(is_install(&own, &address), "{own}");
+            }
             for other in others {
                 assert!(!pattern.test(&url(other)), "{address} and {other}");
+                assert!(!is_install(&url(other), &address), "{address} and {other}");
             }
         }
+    }
+
+    #[test]
+    fn the_page_is_told_the_whole_path_of_the_folder_chosen() {
+        let told = |path: &str| folder_answer(Path::new(path));
+        let shop = "/Users/me/projects/shop é";
+        assert_eq!(told(shop).as_deref(), Some(shop));
+        assert_eq!(told("projects/shop"), None);
+        assert_eq!(told(""), None);
     }
 
     #[test]
@@ -760,6 +922,95 @@ mod tests {
             "XDG_SESSION_TYPE",
             "wayland"
         )])));
+    }
+
+    #[test]
+    fn a_combination_is_read_with_every_modifier() {
+        let space = |modifiers| Some(Shortcut::new(Some(modifiers), Code::Space));
+        assert_eq!(
+            shortcut(SHORTCUT),
+            space(Modifiers::CONTROL | Modifiers::ALT)
+        );
+        assert_eq!(shortcut("Ctrl+Space"), space(Modifiers::CONTROL));
+        assert_eq!(shortcut("Option+Space"), space(Modifiers::ALT));
+        assert_eq!(shortcut("Command+Space"), space(Modifiers::SUPER));
+        assert_eq!(
+            shortcut("Ctrl+Option+Shift+Command+Space"),
+            space(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT | Modifiers::SUPER)
+        );
+    }
+
+    /// The keys of `SHORTCUT_KEYS` in src/shared/shortcut.ts.
+    fn keys_of_the_list() -> Vec<String> {
+        let letters = ('A'..='Z').chain('0'..='9').map(String::from);
+        let numbered = (1..=12).map(|n| format!("F{n}"));
+        let named = [
+            "Space", "Enter", "Up", "Down", "Left", "Right", "Home", "End", "PageUp", "PageDown",
+        ];
+        letters
+            .chain(numbered)
+            .chain(named.map(String::from))
+            .collect()
+    }
+
+    #[test]
+    fn a_combination_is_read_with_every_key_of_the_list() {
+        let keys = keys_of_the_list();
+        let mut ids: Vec<u32> = keys
+            .iter()
+            .map(|key| {
+                let text = format!("Ctrl+{key}");
+                let read = shortcut(&text).unwrap_or_else(|| panic!("{text}"));
+                // The menu is given the text itself and reads it as this does.
+                assert_eq!(text.parse::<Shortcut>().ok(), Some(read), "{text}");
+                read.id()
+            })
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), keys.len());
+    }
+
+    #[test]
+    fn anything_else_is_no_combination() {
+        for text in [
+            "",
+            "+",
+            "K",
+            "Ctrl",
+            "Ctrl+",
+            "+K",
+            "Shift+K",
+            "Ctrl+Ctrl+K",
+            "Ctrl+K+J",
+            "ctrl+k",
+            "Alt+K",
+            "Ctrl+F13",
+            "Ctrl+Escape",
+            "Ctrl + K",
+        ] {
+            assert_eq!(shortcut(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_linux_desktop_names_the_keys_its_own_way() {
+        assert_eq!(shortcut_words(SHORTCUT), "Ctrl+Alt+Space");
+        assert_eq!(shortcut_words("Shift+Command+K"), "Shift+Super+K");
+    }
+
+    #[test]
+    fn a_shortcut_is_registered_when_another_one_is_wanted() {
+        let ours = Keys::Ours("Ctrl+K".into());
+        assert!(!registers(Some("Ctrl+K"), &ours));
+        assert!(registers(Some("Ctrl+J"), &ours));
+        assert!(registers(Some("Ctrl+K"), &Keys::Unasked));
+        // Taken: at each look again.
+        assert!(registers(Some("Ctrl+K"), &Keys::Taken("Ctrl+K".into())));
+        // The server is down: the last one stays.
+        assert!(!registers(None, &ours));
+        assert!(!registers(None, &Keys::Unasked));
+        assert!(!registers(Some("Ctrl+K"), &Keys::Never));
     }
 
     #[test]
@@ -849,7 +1100,7 @@ mod tests {
     }
 
     #[test]
-    fn a_test_s_orders_are_five() {
+    fn a_test_s_orders() {
         assert_eq!(order("panel\n"), Some(Order::Panel));
         assert_eq!(order("menu 3"), Some(Order::Menu(3)));
         assert_eq!(
@@ -858,7 +1109,23 @@ mod tests {
         );
         assert_eq!(order("close"), Some(Order::Close));
         assert_eq!(order("quit"), Some(Order::Quit));
-        for line in ["", "menu", "menu x", "link", "panel now", "allow"] {
+        assert_eq!(order("choose"), Some(Order::Choose));
+        assert_eq!(order("folder none"), Some(Order::Folder(None)));
+        assert_eq!(
+            order("folder /Users/me/my shop\n"),
+            Some(Order::Folder(Some("/Users/me/my shop".into())))
+        );
+        for line in [
+            "",
+            "menu",
+            "menu x",
+            "link",
+            "panel now",
+            "allow",
+            "folder",
+            "folder shop",
+            "choose /Users/me",
+        ] {
             assert_eq!(order(line), None, "{line}");
         }
     }

@@ -173,6 +173,15 @@ sessions_restart_plan() {
   [ -n "$PLAN" ] && [ "$2" = running ] || return 0
   echo "plan: restart the session daemon because $1: the sessions running in it end and come back sleeping"
 }
+# sessions_change <its service> <why> <running|stopped>: the change line for the same. One that does
+# not run, as on a first install, only starts: there is no session to end.
+sessions_change() {
+  if [ "$3" = running ]; then
+    run_change "session daemon restart ($1) because $2; running sessions end and come back sleeping"
+  else
+    run_change "session daemon start ($1)"
+  fi
+}
 # Runs a command, except in a dry run.
 apply() { [ -n "$DRY" ] || "$@"; }
 
@@ -902,6 +911,21 @@ if [ -n "$UNINSTALL" ]; then
   exit 0
 fi
 
+# stand_in_node: where no Node is on the PATH, NODE_DIR is a folder of this account's own (mktemp:
+# mode 0700) whose `node` is its Bun, for the packages' scripts and the build; empty with a Node.
+# Bun's own stand-in is /tmp/bun-node-<revision>, one for all accounts of the machine and linked into
+# the ~/.bun of the first that needed it: a second account finds no node it may run there.
+NODE_DIR=
+stand_in_node() {
+  case $(command -v node 2>/dev/null || true) in
+    '' | */bun-node-*/node) ;;
+    *) return 0 ;;
+  esac
+  NODE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/vitrine-node.XXXXXX")
+  trap 'rm -rf "$NODE_DIR"' EXIT
+  ln -s "$(cd / && "$BUN" -e 'console.log(process.execPath)')" "$NODE_DIR/node"
+}
+
 # packages, the UI (web/dist) and the single binary (dist/vitrine), when the sources changed
 BUILT=
 if [ -n "$BUILD" ]; then
@@ -910,14 +934,22 @@ if [ -n "$BUILD" ]; then
     [ "$(cat "$STAMP" 2>/dev/null)" != "$want" ]; then
     change "build (web/dist, dist/vitrine)"
     if [ -z "$DRY" ]; then
+      stand_in_node
+      build_path=${NODE_DIR:+$NODE_DIR:}$PATH
       # build output goes to stderr, so stdout keeps only the lines about changes
       {
-        (cd / && "$BUN" install --cwd "$ROOT" --frozen-lockfile)
-        (cd / && "$BUN" install --cwd "$ROOT/web" --frozen-lockfile)
+        (cd / && PATH=$build_path "$BUN" install --cwd "$ROOT" --frozen-lockfile)
+        (cd / && PATH=$build_path "$BUN" install --cwd "$ROOT/web" --frozen-lockfile)
       } >&2
       keep_store "$ROOT/scripts/pinned-bun" "$ROOT/src/cli/main.ts"
-      (cd "$ROOT" && scripts/pinned-bun run build) >&2
+      # The build's `node` is the Bun that builds: the pinned one, there since the install above.
+      [ -z "$NODE_DIR" ] || ln -sfn "$("$ROOT/scripts/pinned-bun" --path)" "$NODE_DIR/node"
+      (cd "$ROOT" && PATH=$build_path scripts/pinned-bun run build) >&2
       printf '%s\n' "$want" > "$STAMP"
+      if [ -n "$NODE_DIR" ]; then
+        rm -rf "$NODE_DIR"
+        trap - EXIT
+      fi
     else
       keep_store "$ROOT/scripts/pinned-bun" "$ROOT/src/cli/main.ts"
     fi
@@ -1038,7 +1070,7 @@ SERVICE_PATH=$(service_path)
 if [ -z "$SERVICE" ]; then
   echo "no server installed (--no-service). Run it with: vitrine serve"
 elif [ "$(uname)" = Darwin ]; then
-  what="the server: launchd agent $PLIST, started at login; the board at $OPEN (listening on $LISTEN)"
+  what="the server: launchd agent $PLIST, started now and at login; the board at $OPEN (listening on $LISTEN)"
   if [ -f "$PLIST" ]; then
     what="the server's launchd agent $PLIST rewritten, and the server started again with it"
     # An agent written before the server ran at normal priority.
@@ -1047,9 +1079,10 @@ elif [ "$(uname)" = Darwin ]; then
   fi
   # A changed agent is registered again (bootout, bootstrap) below.
   write_file "$PLIST" "$(plist "$SERVICE_PATH")" "$what" && RESTART=1
-  launchd_loaded || RESTART=1
+  start=restart
+  launchd_loaded || { start=start; RESTART=1; }
   if [ -n "$RESTART" ]; then
-    run_change "server restart (launchd: $LABEL)"
+    run_change "server $start (launchd: $LABEL)"
     if [ -z "$DRY" ]; then
       launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
       launchd_start "$PLIST" || exit 1
@@ -1057,8 +1090,9 @@ elif [ "$(uname)" = Darwin ]; then
   fi
 elif [ "$MANAGER" = systemd ]; then
   old_unit vitrine.service
-  if write_file "$UNIT" "$(unit "$SERVICE_PATH")" \
-    "the server: systemd user unit $UNIT; the board at $OPEN (listening on $LISTEN)"; then
+  what="the server: systemd user unit $UNIT, started now; the board at $OPEN (listening on $LISTEN)"
+  [ ! -f "$UNIT" ] || what="the server's systemd user unit $UNIT rewritten, and the server started again with it"
+  if write_file "$UNIT" "$(unit "$SERVICE_PATH")" "$what"; then
     RESTART=1
     apply systemctl --user daemon-reload
   fi
@@ -1068,9 +1102,10 @@ elif [ "$MANAGER" = systemd ]; then
       "the server, started at login (systemctl --user enable vitrine.service)"
     [ -n "$DRY" ] || systemctl --user enable vitrine.service >/dev/null 2>&1 || true
   fi
-  systemctl --user is-active --quiet vitrine.service 2>/dev/null || RESTART=1
+  start=restart
+  systemctl --user is-active --quiet vitrine.service 2>/dev/null || { start=start; RESTART=1; }
   if [ -n "$RESTART" ]; then
-    run_change "server restart (systemd user unit: vitrine.service)"
+    run_change "server $start (systemd user unit: vitrine.service)"
     apply systemctl --user restart vitrine.service
   fi
   [ -e "/var/lib/systemd/linger/$(id -un)" ] ||
@@ -1093,15 +1128,15 @@ if [ -z "$SERVICE" ]; then
 elif [ -z "$SESSIONS" ]; then
   echo "no session daemon installed (--no-sessions). Run it with: vitrine session daemon"
 elif [ "$(uname)" = Darwin ]; then
-  write_file "$SPLIST" "$(sessions_plist "$SERVICE_PATH")" \
-    "the session daemon: launchd agent $SPLIST, started at login; it runs the terminals of the sessions Vitrine starts" &&
-    SRESTART="its launchd agent changed"
+  what="the session daemon: launchd agent $SPLIST, started now and at login; it runs the terminals of the sessions Vitrine starts"
+  [ ! -f "$SPLIST" ] || what="the session daemon's launchd agent $SPLIST rewritten"
+  write_file "$SPLIST" "$(sessions_plist "$SERVICE_PATH")" "$what" && SRESTART="its launchd agent changed"
   srunning=running
   launchd_loaded "$SLABEL" || { srunning=stopped; SRESTART=${SRESTART:-"it was not running"}; }
   SRESTART=${SRESTART:-$(sessions_restart_reason)}
   if [ -n "$SRESTART" ]; then
     sessions_restart_plan "$SRESTART" "$srunning"
-    run_change "session daemon restart (launchd: $SLABEL) because $SRESTART; running sessions end and come back sleeping"
+    sessions_change "launchd: $SLABEL" "$SRESTART" "$srunning"
     if [ -z "$DRY" ]; then
       mark_sessions_stop
       launchctl bootout "gui/$(id -u)/$SLABEL" 2>/dev/null || true
@@ -1114,9 +1149,14 @@ elif [ "$MANAGER" = systemd ]; then
   old_unit vitrine-sessions.service
   wanted=$(sessions_unit "$SERVICE_PATH")
   was=
-  [ ! -f "$SUNIT" ] || was=$(without_path "$(cat "$SUNIT")")
-  if write_file "$SUNIT" "$wanted" \
-    "the session daemon: systemd user unit $SUNIT; it runs the terminals of the sessions Vitrine starts"; then
+  what="the session daemon: systemd user unit $SUNIT, started now; it runs the terminals of the sessions Vitrine starts"
+  if [ -f "$SUNIT" ]; then
+    was=$(without_path "$(cat "$SUNIT")")
+    what="the session daemon's systemd user unit $SUNIT rewritten"
+    [ "$was" != "$(without_path "$wanted")" ] ||
+      what="$what: another PATH, which it takes at its next start"
+  fi
+  if write_file "$SUNIT" "$wanted" "$what"; then
     [ "$was" = "$(without_path "$wanted")" ] || SRESTART="its systemd unit changed"
     apply systemctl --user daemon-reload
   fi
@@ -1132,7 +1172,7 @@ elif [ "$MANAGER" = systemd ]; then
   SRESTART=${SRESTART:-$(sessions_restart_reason)}
   if [ -n "$SRESTART" ]; then
     sessions_restart_plan "$SRESTART" "$srunning"
-    run_change "session daemon restart (systemd user unit: vitrine-sessions.service) because $SRESTART; running sessions end and come back sleeping"
+    sessions_change "systemd user unit: vitrine-sessions.service" "$SRESTART" "$srunning"
     mark_sessions_stop
     apply systemctl --user restart vitrine-sessions.service
   fi

@@ -1,6 +1,7 @@
 // The owner's settings against the e2e server: appearance (theme, accent, density, text size)
-// applied at once, before first paint after a reload and in another tab without one; the
-// contrast of text on every accent in both themes, by computed colours; a terminal's font size
+// applied at once, before first paint after a reload and in another tab without one, and kept
+// while an older read is answered; the contrast of text on every accent in both themes, by
+// computed colours; a terminal's font size
 // changing while it is open; the sidebar's pages reordered from the keyboard and hidden; the
 // start page; the search; a setting and a group reset; every group of the registry, the
 // helper's with its owner-only settings; the page at 390 px. Every test starts and
@@ -159,6 +160,49 @@ test('appearance: at once, after a reload before first paint, and in another tab
   await confirm.getByRole('button', { name: 'Reset all' }).click();
   await expect.poll(() => look(page)).toMatchObject({ dark: false, accent: 'blue' });
   await expect(page.getByRole('button', { name: 'Reset all Appearance settings' })).toHaveCount(0);
+});
+
+test('a change stays on the page while a read from before it is answered', async ({
+  page,
+  request,
+}) => {
+  await page.goto('/settings?group=appearance');
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  let send = () => {};
+  const sent = new Promise<void>((resolve) => {
+    send = resolve;
+  });
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() === 'PATCH') await sent;
+    await route.continue();
+  });
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/settings') && r.request().method() === 'PATCH',
+  );
+  await page
+    .getByRole('main')
+    .getByRole('radiogroup', { name: 'Text size', exact: true })
+    .getByRole('radio', { name: 'Largest', exact: true })
+    .click();
+  await expect.poll(() => look(page)).toMatchObject({ rootFont: '20px' });
+  // Every size the page has from here on, also one of a moment.
+  const sizes = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    new MutationObserver(() =>
+      seen.push(getComputedStyle(document.documentElement).fontSize),
+    ).observe(document.documentElement, { attributes: true });
+    return seen;
+  });
+  // Another program's change has the page ask again while its own write is under way.
+  const read = page.waitForResponse(
+    (r) => r.url().endsWith('/api/settings') && r.request().method() === 'GET',
+  );
+  await patch(request, { accent: 'pink' });
+  expect(((await (await read).json()) as SettingsResponse).settings.accent).toBe('pink');
+  send();
+  await saved;
+  await expect.poll(() => look(page)).toMatchObject({ rootFont: '20px', accent: 'pink' });
+  expect((await sizes.jsonValue()).filter((size) => size !== '20px')).toEqual([]);
 });
 
 test('text on every accent holds its contrast in light and dark, by computed colours', async ({
@@ -382,6 +426,47 @@ test('every group of the registry shows; the helper’s settings change here', a
   await main.getByRole('switch', { name: 'Helper', exact: true }).click();
   await saved;
   expect((await read()).helper).toBe(false);
+});
+
+test('the shortcut for the needs-you panel is the combination pressed in its field', async ({
+  page,
+}) => {
+  await page.goto('/settings?group=desktop');
+  const group = page.getByRole('region', { name: 'Desktop app', exact: true });
+  await expect(group.getByText('Used by Vitrine’s own app on this computer')).toBeVisible();
+  const field = group.getByRole('textbox', { name: 'Shortcut for the needs-you panel' });
+  const reset = group.getByRole('button', { name: /^Reset to Ctrl/ });
+  const kept = async () =>
+    ((await (await page.request.get('/api/settings')).json()) as SettingsResponse).settings
+      .panelShortcut;
+  await expect(field).toHaveValue('');
+  await expect(reset).toHaveCount(0);
+  await field.focus();
+  await page.keyboard.press('Control+Shift+F9');
+  await expect(field).toHaveValue('Ctrl+Shift+F9');
+  await expect.poll(kept).toBe('Ctrl+Shift+F9');
+  // One that is none says why, and it, like Escape, leaves the one there.
+  for (const everyday of ['Shift+F9', 'Control+c']) {
+    await page.keyboard.press(everyday);
+    await expect(group.getByRole('alert')).toContainText(
+      'Not saved: hold two of Ctrl, Option, Shift and Command',
+    );
+    await expect(field).toHaveValue('Ctrl+Shift+F9');
+  }
+  await page.keyboard.press('Escape');
+  await expect(group.getByRole('alert')).toHaveCount(0);
+  expect(await kept()).toBe('Ctrl+Shift+F9');
+  await page.keyboard.press('Backspace');
+  await expect(field).toHaveValue('');
+  await expect.poll(kept).toBe('');
+  await page.keyboard.press('Control+Shift+F9');
+  await reset.click();
+  await expect.poll(kept).toBe('');
+  // The server holds to the same rule.
+  const refused = await page.request.patch('/api/settings', {
+    data: { panelShortcut: 'Command+C' },
+  });
+  expect(refused.status()).toBe(400);
 });
 
 test('the classifier’s and the vault’s switches show; the last group ends with Uninstall', async ({

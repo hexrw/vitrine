@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::rules::{is_id, record_page};
+use crate::rules::{self, is_id, record_page, Keys};
 
 /// A session as the server names it (`DesktopSession` in src/shared/types.ts).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -39,6 +39,9 @@ pub struct Waiting {
     pub count: usize,
     pub asking: Vec<Asking>,
     pub working: Working,
+    /// The shortcut the owner set for the panel; None for the app's own, and from an older server.
+    #[serde(rename = "panelShortcut")]
+    pub shortcut: Option<String>,
 }
 
 /// What the last look at the server gave.
@@ -55,6 +58,18 @@ pub enum Seen {
 pub fn next_look(seen: &Seen) -> Duration {
     let lively = matches!(seen, Seen::Now(now) if !now.asking.is_empty() || now.working.total > 0);
     Duration::from_secs(if lively { 5 } else { 15 })
+}
+
+/// The shortcut this answer asks for: the owner's, else the app's own, which also stands in for one
+/// this app cannot read. None when nothing answered.
+pub fn shortcut(seen: &Seen) -> Option<&str> {
+    let set = match seen {
+        Seen::Down => return None,
+        Seen::Older => None,
+        Seen::Now(now) => now.shortcut.as_deref(),
+    };
+    let known = set.filter(|text| rules::shortcut(text).is_some());
+    Some(known.unwrap_or(rules::SHORTCUT))
 }
 
 /// The number beside the icon and on the Dock's; None for none.
@@ -102,12 +117,12 @@ impl Act {
 /// A row of the menu.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
-    /// `act`: what a click does; None for a line that only says something. `keys`: whether the
-    /// panel's shortcut stands beside it.
+    /// `act`: what a click does; None for a line that only says something. `keys`: the shortcut that
+    /// stands beside it.
     Line {
         text: String,
         act: Option<Act>,
-        keys: bool,
+        keys: Option<String>,
     },
     Split,
 }
@@ -119,8 +134,12 @@ const WORKING: usize = 5;
 const TITLE: usize = 48;
 const PROJECT: usize = 24;
 
-/// The menu's rows. `keys`: whether the panel's shortcut is this app's.
-pub fn rows(seen: &Seen, keys: bool) -> Vec<Row> {
+/// Said under the panel's row when there is no shortcut to show beside it.
+const TAKEN: &str = "The shortcut is taken by another program";
+const NEVER: &str = "Wayland gives programs no shortcut";
+
+/// The menu's rows. `keys`: how the panel's shortcut is with this app.
+pub fn rows(seen: &Seen, keys: &Keys) -> Vec<Row> {
     let mut rows = match seen {
         Seen::Down => vec![said("Vitrine is not running")],
         Seen::Older => vec![said("Update Vitrine to see here what waits on you")],
@@ -131,8 +150,13 @@ pub fn rows(seen: &Seen, keys: bool) -> Vec<Row> {
         text: "Needs you panel".into(),
         // There is none without the server, and Open Vitrine offers to start it.
         act: (*seen != Seen::Down).then_some(Act::Panel),
-        keys,
+        keys: keys.ours().map(String::from),
     });
+    match keys {
+        Keys::Taken(_) => rows.push(said(TAKEN)),
+        Keys::Never => rows.push(said(NEVER)),
+        Keys::Ours(_) | Keys::Unasked => {}
+    }
     rows.push(does("Open Vitrine".into(), Act::Open));
     rows.push(does("Quit Vitrine".into(), Act::Quit));
     rows
@@ -167,7 +191,7 @@ fn said(text: &str) -> Row {
     Row::Line {
         text: text.into(),
         act: None,
-        keys: false,
+        keys: None,
     }
 }
 
@@ -175,7 +199,7 @@ fn does(text: String, act: Act) -> Row {
     Row::Line {
         text,
         act: Some(act),
-        keys: false,
+        keys: None,
     }
 }
 
@@ -191,7 +215,7 @@ fn leads_to(session: &Session, asks: Option<&str>) -> Row {
     Row::Line {
         text,
         act: page_of(session).map(Act::Page),
-        keys: false,
+        keys: None,
     }
 }
 
@@ -227,7 +251,7 @@ pub fn told(seen: &Seen, rows: &[Row]) -> String {
         row: usize,
         text: &'a str,
         does: Option<String>,
-        shortcut: bool,
+        shortcut: Option<&'a str>,
     }
     let rows: Vec<Told> = rows
         .iter()
@@ -237,7 +261,7 @@ pub fn told(seen: &Seen, rows: &[Row]) -> String {
                 row: at + 1,
                 text,
                 does: act.as_ref().map(Act::id),
-                shortcut: *keys,
+                shortcut: keys.as_deref(),
             }),
             Row::Split => None,
         })
@@ -275,7 +299,12 @@ mod tests {
                 total,
                 sessions: working,
             },
+            shortcut: None,
         })
+    }
+
+    fn ours() -> Keys {
+        Keys::Ours("Ctrl+Option+K".into())
     }
 
     /// The rows as text and act; "-" for a separator.
@@ -313,6 +342,7 @@ mod tests {
         assert_eq!(read.asking[0].session.hosted_id.as_deref(), Some("h"));
         assert_eq!(read.asking[0].text, "Blue?");
         assert_eq!(read.working.sessions[0], session("b", None, "Shop", "Tax"));
+        assert_eq!(read.shortcut, None);
         // Without them it is an older server's.
         let older = r#"{"version":"1.2.3","daemon":true}"#;
         assert!(serde_json::from_str::<Waiting>(older).is_err());
@@ -340,16 +370,16 @@ mod tests {
             line("Shop · Search", Some("tray:/sessions/w")),
         ];
         wanted.extend(tail(true));
-        assert_eq!(read(&rows(&seen, true)), wanted);
+        assert_eq!(read(&rows(&seen, &ours())), wanted);
     }
 
     #[test]
     fn nothing_waits_or_only_to_do_does() {
-        let quiet = read(&rows(&now(0, vec![], vec![]), false));
+        let quiet = read(&rows(&now(0, vec![], vec![]), &Keys::Unasked));
         assert_eq!(quiet[0], line("Nothing waits on you", None));
         assert_eq!(quiet[2], line("Working: 0", None));
         assert_eq!(quiet[3..], tail(true));
-        let items = read(&rows(&now(4, vec![], vec![]), false));
+        let items = read(&rows(&now(4, vec![], vec![]), &Keys::Unasked));
         assert_eq!(items[0], line("4 in To do", Some("tray:/todo")));
         assert_eq!(items[1], line("-", None));
     }
@@ -362,7 +392,7 @@ mod tests {
                 .collect()
         };
         let asks = many(14).into_iter().map(|s| asking(s, "Yes?")).collect();
-        let shown = read(&rows(&now(14, asks, many(9)), false));
+        let shown = read(&rows(&now(14, asks, many(9)), &Keys::Unasked));
         assert_eq!(shown[9].1.as_deref(), Some("tray:/s/s9"));
         assert_eq!(shown[10], line("4 more in To do", Some("tray:/todo")));
         assert_eq!(shown[12], line("Working: 9", None));
@@ -374,8 +404,8 @@ mod tests {
     fn a_server_that_is_down_or_older_says_so_and_counts_nothing() {
         let mut down = vec![line("Vitrine is not running", None)];
         down.extend(tail(false));
-        assert_eq!(read(&rows(&Seen::Down, true)), down);
-        let older = read(&rows(&Seen::Older, true));
+        assert_eq!(read(&rows(&Seen::Down, &ours())), down);
+        let older = read(&rows(&Seen::Older, &ours()));
         assert!(older[0].0.starts_with("Update Vitrine"));
         assert_eq!(older[1..], tail(true));
         assert_eq!(count(&Seen::Down), None);
@@ -386,16 +416,53 @@ mod tests {
 
     #[test]
     fn the_shortcut_stands_beside_the_panel_only_when_it_is_ours() {
-        for keys in [true, false] {
-            let beside: Vec<bool> = rows(&now(0, vec![], vec![]), keys)
-                .iter()
-                .filter_map(|row| match row {
-                    Row::Line { keys, .. } => Some(*keys),
-                    Row::Split => None,
-                })
-                .collect();
-            assert_eq!(beside, [false, false, keys, false, false]);
+        let quiet = now(0, vec![], vec![]);
+        let beside = |keys: &Keys| -> Vec<Option<String>> {
+            let rows = rows(&quiet, keys).into_iter();
+            rows.filter_map(|row| match row {
+                Row::Line { keys, .. } => Some(keys),
+                Row::Split => None,
+            })
+            .collect()
+        };
+        let set = Some("Ctrl+Option+K".to_string());
+        assert_eq!(beside(&ours()), [None, None, set, None, None]);
+        assert_eq!(beside(&Keys::Unasked), vec![None; 5]);
+        let taken = Keys::Taken("Ctrl+Option+K".into());
+        assert_eq!(beside(&taken), vec![None; 6]);
+    }
+
+    #[test]
+    fn a_line_under_the_panel_says_why_it_has_no_shortcut() {
+        for seen in [now(0, vec![], vec![]), Seen::Down] {
+            for (keys, says) in [
+                (Keys::Taken("Ctrl+Option+K".into()), TAKEN),
+                (Keys::Never, NEVER),
+            ] {
+                let shown = read(&rows(&seen, &keys));
+                let panel = shown.iter().position(|row| row.0 == "Needs you panel");
+                assert_eq!(shown[panel.unwrap() + 1], line(says, None));
+            }
         }
+    }
+
+    #[test]
+    fn the_server_says_which_shortcut_and_a_silent_one_changes_nothing() {
+        let set = |text: Option<&str>| {
+            Seen::Now(Waiting {
+                shortcut: text.map(String::from),
+                ..Waiting::default()
+            })
+        };
+        assert_eq!(shortcut(&set(Some("Command+F5"))), Some("Command+F5"));
+        assert_eq!(shortcut(&set(None)), Some(rules::SHORTCUT));
+        assert_eq!(shortcut(&set(Some("Hyper+F5"))), Some(rules::SHORTCUT));
+        assert_eq!(shortcut(&Seen::Older), Some(rules::SHORTCUT));
+        assert_eq!(shortcut(&Seen::Down), None);
+        let said = r#"{"count":0,"asking":[],"working":{"total":0,"sessions":[]},
+            "panelShortcut":"Ctrl+Option+K"}"#;
+        let read: Waiting = serde_json::from_str(said).unwrap();
+        assert_eq!(read.shortcut.as_deref(), Some("Ctrl+Option+K"));
     }
 
     #[test]
@@ -405,7 +472,10 @@ mod tests {
             vec![asking(session("../x", None, "Shop", "Odd"), "?")],
             vec![],
         );
-        assert_eq!(read(&rows(&odd, false))[0], line("Shop · Odd: ?", None));
+        assert_eq!(
+            read(&rows(&odd, &Keys::Unasked))[0],
+            line("Shop · Odd: ?", None)
+        );
         let half = session("a", Some("../x"), "Shop", "Odd");
         assert_eq!(page_of(&half).as_deref(), Some("/s/a"));
     }
@@ -453,12 +523,14 @@ mod tests {
             vec![],
         );
         let told: serde_json::Value =
-            serde_json::from_str(&told(&seen, &rows(&seen, true))).unwrap();
+            serde_json::from_str(&told(&seen, &rows(&seen, &ours()))).unwrap();
         assert_eq!(told["count"], 1);
         assert_eq!(told["up"], true);
         assert_eq!(told["rows"][0]["does"], "tray:/s/a");
         assert_eq!(told["rows"][0]["row"], 1);
         // The separator after it is counted, not told.
         assert_eq!(told["rows"][1]["row"], 3);
+        assert_eq!(told["rows"][1]["shortcut"], serde_json::Value::Null);
+        assert_eq!(told["rows"][2]["shortcut"], "Ctrl+Option+K");
     }
 }

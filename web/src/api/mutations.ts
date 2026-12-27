@@ -7,7 +7,7 @@ import type {
 } from '@shared/types';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, jsonBody } from './client';
-import { boardQuery, sessionQuery, settingsQuery } from './queries';
+import { boardQuery, sessionQuery, settingsQuery, settingsWrites } from './queries';
 
 const sessionPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}`;
 
@@ -47,7 +47,9 @@ export function usePatchSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (patch: SettingsPatch) =>
-      api<SettingsResponse>('/api/settings', { method: 'PATCH', body: jsonBody(patch) }),
+      settingsWrites.write(() =>
+        api<SettingsResponse>('/api/settings', { method: 'PATCH', body: jsonBody(patch) }),
+      ),
     onMutate: async (patch) => {
       await queryClient.cancelQueries({ queryKey: settingsQuery.queryKey });
       const before = queryClient.getQueryData(settingsQuery.queryKey);

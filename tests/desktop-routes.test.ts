@@ -1,7 +1,7 @@
 // What the desktop app asks (src/server/desktop-routes.ts): the version, and whether the session
 // daemon answers, against a daemon that is not there, one that answers and one that says nothing;
 // what waits on the owner, by the pages' own rule, with what each session asks in one line, and
-// what is at work; and who hears none of that.
+// what is at work; the shortcut chosen for the panel; and who hears none of that.
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,6 +13,7 @@ import { open } from '../src/core/db.ts';
 import { createHosted, toHosted } from '../src/core/hosted.ts';
 import { createRecord } from '../src/core/records.ts';
 import * as t from '../src/core/schema.ts';
+import { parseSettingsPatch, resetSettings, setSettings } from '../src/core/settings.ts';
 import { ensureSession, listSessions } from '../src/core/store.ts';
 import { FrameReader, jsonFrame, parseMessage } from '../src/daemon/protocol.ts';
 import { desktopRoutes } from '../src/server/desktop-routes.ts';
@@ -38,7 +39,12 @@ const ask = async (socket: string, headers: Record<string, string> = {}) => {
   return (await res.json()) as DesktopStatusResponse;
 };
 
-const NOTHING = { count: 0, asking: [], working: { total: 0, sessions: [] } };
+const NOTHING = {
+  count: 0,
+  asking: [],
+  working: { total: 0, sessions: [] },
+  panelShortcut: null,
+};
 
 /** A daemon on a socket of its own, with these sessions; null: it says nothing. */
 const daemon = (name: string, sessions: HostedSession[] | null) => {
@@ -183,6 +189,13 @@ describe('what waits and what works', () => {
     expect(working?.sessions).toHaveLength(10);
     expect(working?.sessions[0]?.id).toBe('busy-12');
     expect(count).toBe(0);
+  });
+
+  test('the shortcut for the panel, as the setting spells it; null while it is the default', async () => {
+    setSettings(db, parseSettingsPatch({ panelShortcut: 'ctrl+alt+k' }));
+    expect((await ask(NONE)).panelShortcut).toBe('Ctrl+Option+K');
+    resetSettings(db, ['panelShortcut']);
+    expect((await ask(NONE)).panelShortcut).toBeNull();
   });
 
   test('a caller from outside hears the version and the daemon only', async () => {

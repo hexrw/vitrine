@@ -480,10 +480,10 @@ describe('what the simple mode shows', () => {
       if (e.sub) expect(e.sub.length).toBeGreaterThan(0);
   });
 
-  test('Settings: the mode, Appearance, Sessions, the Inbox and the chat’s hooks', () => {
+  test('Settings: the mode, Appearance, Sessions, the Inbox, the chat’s hooks and the desktop app', () => {
     const shown = Object.keys(SETTINGS_GROUPS).filter((g) => settingsGroupShows(g, SIMPLE));
     expect(shown.sort()).toEqual(
-      ['appearance', 'chat-hooks', 'inbox', 'mode', 'remote', 'sessions'].sort(),
+      ['appearance', 'chat-hooks', 'desktop', 'inbox', 'mode', 'remote', 'sessions'].sort(),
     );
     expect(settingsGroupShows('vault', SIMPLE_VAULT)).toBe(true);
     expect(settingsGroupShows('anything-new', SIMPLE)).toBe(false);
