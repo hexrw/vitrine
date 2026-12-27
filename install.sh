@@ -911,6 +911,21 @@ if [ -n "$UNINSTALL" ]; then
   exit 0
 fi
 
+# stand_in_node: where no Node is on the PATH, NODE_DIR is a folder of this account's own (mktemp:
+# mode 0700) whose `node` is its Bun, for the packages' scripts and the build; empty with a Node.
+# Bun's own stand-in is /tmp/bun-node-<revision>, one for all accounts of the machine and linked into
+# the ~/.bun of the first that needed it: a second account finds no node it may run there.
+NODE_DIR=
+stand_in_node() {
+  case $(command -v node 2>/dev/null || true) in
+    '' | */bun-node-*/node) ;;
+    *) return 0 ;;
+  esac
+  NODE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/vitrine-node.XXXXXX")
+  trap 'rm -rf "$NODE_DIR"' EXIT
+  ln -s "$(cd / && "$BUN" -e 'console.log(process.execPath)')" "$NODE_DIR/node"
+}
+
 # packages, the UI (web/dist) and the single binary (dist/vitrine), when the sources changed
 BUILT=
 if [ -n "$BUILD" ]; then
@@ -919,14 +934,22 @@ if [ -n "$BUILD" ]; then
     [ "$(cat "$STAMP" 2>/dev/null)" != "$want" ]; then
     change "build (web/dist, dist/vitrine)"
     if [ -z "$DRY" ]; then
+      stand_in_node
+      build_path=${NODE_DIR:+$NODE_DIR:}$PATH
       # build output goes to stderr, so stdout keeps only the lines about changes
       {
-        (cd / && "$BUN" install --cwd "$ROOT" --frozen-lockfile)
-        (cd / && "$BUN" install --cwd "$ROOT/web" --frozen-lockfile)
+        (cd / && PATH=$build_path "$BUN" install --cwd "$ROOT" --frozen-lockfile)
+        (cd / && PATH=$build_path "$BUN" install --cwd "$ROOT/web" --frozen-lockfile)
       } >&2
       keep_store "$ROOT/scripts/pinned-bun" "$ROOT/src/cli/main.ts"
-      (cd "$ROOT" && scripts/pinned-bun run build) >&2
+      # The build's `node` is the Bun that builds: the pinned one, there since the install above.
+      [ -z "$NODE_DIR" ] || ln -sfn "$("$ROOT/scripts/pinned-bun" --path)" "$NODE_DIR/node"
+      (cd "$ROOT" && PATH=$build_path scripts/pinned-bun run build) >&2
       printf '%s\n' "$want" > "$STAMP"
+      if [ -n "$NODE_DIR" ]; then
+        rm -rf "$NODE_DIR"
+        trap - EXIT
+      fi
     else
       keep_store "$ROOT/scripts/pinned-bun" "$ROOT/src/cli/main.ts"
     fi

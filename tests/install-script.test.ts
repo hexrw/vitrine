@@ -11,6 +11,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -553,6 +554,89 @@ esac`,
     },
     30_000,
   );
+});
+
+describe('the build where no Node is on the PATH', () => {
+  /** The system's programs without a Node: its own folders, or links to all but that. */
+  const system = (dir: string): string => {
+    const folders = ['/usr/bin', '/bin'];
+    if (!folders.some((from) => existsSync(join(from, 'node')))) return folders.join(':');
+    mkdirSync(dir);
+    for (const from of folders) {
+      for (const name of readdirSync(from)) {
+        if (/^node(js)?$/.test(name) || existsSync(join(dir, name))) continue;
+        if (!linked(join(dir, name))) symlinkSync(join(from, name), join(dir, name));
+      }
+    }
+    return dir;
+  };
+
+  /** A checkout to build whose Bun and pinned Bun only note the `node` they are given. */
+  function building(name: string) {
+    const m = machine(name, 'answers');
+    const base = join(m.root, '..');
+    const log = join(base, 'nodes.log');
+    const note = (step: string) => `at=$(command -v node) || at=none
+echo "${step} $at $(readlink "$at") $(ls -ld "$(dirname "$at")" | cut -c1-10)" >> '${log}'`;
+    // A link to the Bun that runs this test: gone before a file takes its name.
+    rmSync(join(m.bin, 'bun'));
+    program(
+      join(m.bin, 'bun'),
+      `if [ "$1" = install ]; then
+${note('install')}
+exit 0
+fi
+exec '${process.execPath}' "$@"`,
+    );
+    const pinned = join(base, 'pinned');
+    program(pinned, 'exit 0');
+    mkdirSync(join(m.root, 'scripts'));
+    program(
+      join(m.root, 'scripts/pinned-bun'),
+      `if [ "$1" = --path ]; then echo '${pinned}'; exit 0; fi
+${note('build')}`,
+    );
+    const path = `${m.bin}:${system(join(base, 'system'))}`;
+    return {
+      ...m,
+      pinned,
+      build: () =>
+        child(['/bin/sh', join(m.root, 'install.sh'), '--yes', '--no-instructions', '--no-hooks'], {
+          cwd: base,
+          env: { HOME: m.home, PATH: path, TMPDIR: base },
+        }),
+      nodes: () =>
+        readFileSync(log, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => line.split(' ')),
+    };
+  }
+
+  test('its own Bun stands in for it, in a folder of this account’s that is gone afterwards', async () => {
+    const m = building('no-node');
+    const ran = await m.build();
+    expect(ran.err).not.toContain('install.sh:');
+    expect(ran.code).toBe(0);
+    const nodes = m.nodes();
+    expect(nodes.map(([step]) => step)).toEqual(['install', 'install', 'build']);
+    for (const [, at, , mode] of nodes) {
+      expect(at).toMatch(/\/vitrine-node\.[^/]+\/node$/);
+      expect(mode).toBe('drwx------');
+      expect(existsSync(at ?? '')).toBe(false);
+    }
+    const target = (at: number) => realpathSync(nodes[at]?.[2] ?? '');
+    expect(target(0)).toBe(realpathSync(process.execPath));
+    // The build's is the Bun that builds.
+    expect(target(2)).toBe(realpathSync(m.pinned));
+  }, 60_000);
+
+  test('a Node that is there stays the one', async () => {
+    const m = building('with-node');
+    program(join(m.bin, 'node'), 'exit 0');
+    expect((await m.build()).code).toBe(0);
+    expect(m.nodes().map(([, at]) => at)).toEqual(Array(3).fill(join(m.bin, 'node')));
+  }, 60_000);
 });
 
 describe("Vitrine's block in Claude Code's instructions", () => {
