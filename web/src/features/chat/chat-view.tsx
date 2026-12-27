@@ -73,6 +73,7 @@ import { firstSent, transcriptHasFirst } from '@/lib/first-prompt';
 import { BOX, CARD, CARD_SHEET, CHAT } from '@/lib/glossary-chat';
 import { LIFECYCLE, REWIND, RUNS_IN, TERMINAL } from '@/lib/glossary-terminal';
 import { hooksNote, lastTextAt, ownSince, SILENT_AFTER_MS } from '@/lib/hooks-note';
+import { startProblem } from '@/lib/hosted';
 import { archivedChat, DEFAULT_LIMITS } from '@/lib/lifecycle';
 import { phoneStateLine } from '@/lib/phone-box';
 import { sessionBox } from '@/lib/prompt-box';
@@ -132,6 +133,8 @@ export interface ChatViewProps {
    * which calls this. Null for any other.
    */
   leftAsleep?: (() => void) | null;
+  /** Wakes it: Wake beside why its last wake started nothing (no Claude Code found). */
+  wake?: (() => void) | null;
   /** The Claude session and where it runs, on its own page: what is said when it is not hosted. */
   session?: Session | null;
   liveWhere?: LiveWhere | null;
@@ -177,6 +180,7 @@ export default function ChatView({
   find = 0,
   bringBack = null,
   leftAsleep = null,
+  wake = null,
   session = null,
   liveWhere = null,
   className,
@@ -513,6 +517,7 @@ export default function ChatView({
     }).data ?? DEFAULT_LIMITS.archiveAfterDays;
   const archived = archivedChat(hosted, { ...DEFAULT_LIMITS, archiveAfterDays });
   const asleep = asleepLine(hosted, state === 'asleep', leftAsleep !== null);
+  const wakeIt = leftAsleep ?? (hosted && startProblem(hosted) ? wake : null);
   // Without a terminal its Claude session is known only once the first message went.
   const canType = (Boolean(sessionId) || !kind.terminal) && canSend(state);
   const history = promptHistory(items, mine);
@@ -1028,8 +1033,8 @@ export default function ChatView({
               data-chat-asleep=""
             >
               <span>{asleep}</span>
-              {leftAsleep && (
-                <Button variant="outline" size="xs" onClick={leftAsleep}>
+              {wakeIt && (
+                <Button variant="outline" size="xs" onClick={wakeIt}>
                   {TERMINAL.wake}
                 </Button>
               )}

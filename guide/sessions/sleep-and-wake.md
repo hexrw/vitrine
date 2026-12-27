@@ -12,6 +12,8 @@ A sleeping session's Claude Code process is closed, so it costs nothing and hold
 
 Open it: click its row or press Enter on it, follow a link to it in Vitrine, or reload its page in a visible tab. A new tab opened on it from outside Vitrine (a link in another app, a command) leaves it asleep and says so, since a session can open one too: press **Wake**, or its row. You can also choose **Wake** in its menu. Its row reads **Waking**; when several wake at once they go one at a time ("Waking, 2 ahead").
 
+When this machine has no Claude Code to run, the session stays asleep: the bar under the terminal and the line above the chat's box say so and how to get it, each with **Wake** to try again.
+
 Moving through the list with j and k only shows a sleeping session's last screen; it wakes once you rest on it for a moment.
 
 A session that runs [without a terminal](run-without-a-terminal.md) does not wake when you open it: a message or **Wake** does.
