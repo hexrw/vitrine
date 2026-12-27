@@ -1,7 +1,9 @@
 //! Vitrine's desktop app: a window onto the server that already runs on this computer, an item in the
 //! menu bar that says what waits (menubar.rs), and the "needs you" panel (panel.rs). The page in the
-//! window is the server's own, as a browser shows it, and can ask the app nothing. The app starts no
-//! server or daemon of its own and stops none (docs/desktop.md).
+//! window is the server's own, as a browser shows it, and can ask the app for a folder the person
+//! chooses (folder.rs) and nothing else. The app starts no server or daemon of its own and stops none
+//! (docs/desktop.md).
+mod folder;
 #[cfg(target_os = "macos")]
 mod front;
 mod menubar;
@@ -58,6 +60,7 @@ struct Desk {
     /// How the panel's shortcut is with this app.
     keys: Mutex<Keys>,
     panel: panel::State,
+    folder: folder::State,
     /// A debug build under test (rules::switches).
     test: bool,
 }
@@ -112,6 +115,7 @@ fn main() {
             },
         ))
         .plugin(tauri_plugin_deep_link::init())
+        .plugin(folder::dialogs())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(
             tauri_plugin_window_state::Builder::new()
@@ -122,7 +126,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             start_service,
             retry,
-            panel::hide_panel
+            panel::hide_panel,
+            folder::choose_folder
         ])
         .on_window_event(|window, event| {
             if window.label() == PANEL {
@@ -188,6 +193,7 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
         item: AtomicBool::new(false),
         keys: Mutex::new(Keys::default()),
         panel: panel::State::new(),
+        folder: folder::State::default(),
         test: switches.test,
     };
     desk.say(format_args!("address {}", desk.address));
@@ -197,6 +203,7 @@ fn set_up(app: &AppHandle, switches: Switches) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     menu(app)?;
     panel::allow_hiding(app)?;
+    folder::allow(app)?;
     open_window(app, shown)?;
     if shown == Shown::Server {
         panel::make(app)?;
@@ -311,6 +318,17 @@ fn take_orders(app: &AppHandle) {
                     }
                 }
                 Some(Order::Link(link)) => follow(&app, &link),
+                Some(Order::Folder(path)) => *desk.folder.said.lock().unwrap() = path,
+                Some(Order::Choose) => {
+                    if let Some(window) = app.get_webview_window(MAIN) {
+                        let _ = window.eval(
+                            "window.__VITRINE_DESKTOP_BRIDGE__.chooseFolder().then(
+                                (path) => { document.title = `chose ${path}`; },
+                                (error) => { document.title = `refused: ${error}`; },
+                            )",
+                        );
+                    }
+                }
                 Some(Order::Close) => {
                     if let Some(window) = app.get_webview_window(MAIN) {
                         let _ = window.close();

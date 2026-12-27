@@ -77,7 +77,7 @@ pub fn install_address(install_json: Option<&str>) -> Url {
 pub enum Shown {
     /// Its own page, "Vitrine is not running" (ui/), which may ask the app to start the services.
     Own,
-    /// The page the server serves, which may ask the app nothing.
+    /// The page the server serves, which may ask the app for a folder (folder.rs) and nothing else.
     Server,
 }
 
@@ -235,13 +235,26 @@ pub fn panel_may_load(url: &Url, address: &Url) -> bool {
     }
 }
 
-/// The origin whose page may call `hide_panel`, as the run-time capability names it: a URL pattern,
-/// in which the colons of `[::1]` would each start a name.
-pub fn panel_origin(address: &Url) -> String {
+/// The origin whose page may call `hide_panel` in the panel and `choose_folder` in the main window,
+/// as the run-time capabilities name it: a URL pattern, in which the colons of `[::1]` would each
+/// start a name.
+pub fn install_origin(address: &Url) -> String {
     address
         .origin()
         .ascii_serialization()
         .replace("[::1]", r"[\:\:1]")
+}
+
+/// Whether a page is the install's own.
+pub fn is_install(page: &Url, address: &Url) -> bool {
+    page.origin() == address.origin()
+}
+
+/// What the page is told of the folder the person chose: its whole path. None for one that is not
+/// whole or that no text can hold.
+pub fn folder_answer(chosen: &Path) -> Option<String> {
+    let path = chosen.to_str().filter(|_| chosen.is_absolute())?;
+    Some(path.into())
 }
 
 /// The shortcut that shows and hides the panel, from any program, until the owner sets another
@@ -521,6 +534,11 @@ pub enum Order {
     Menu(usize),
     /// `link vitrine://open`: as another program opens it.
     Link(String),
+    /// `folder /Users/me/shop` or `folder none`: what the person chooses in the folder dialog, which
+    /// does not open under test.
+    Folder(Option<PathBuf>),
+    /// `choose`: the main window's page asks for a folder, and has the answer as its title.
+    Choose,
     /// `close`: the main window's close button.
     Close,
     Quit,
@@ -531,8 +549,11 @@ pub fn order(line: &str) -> Option<Order> {
     let (word, rest) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
     match (word, rest.trim()) {
         ("panel", "") => Some(Order::Panel),
+        ("choose", "") => Some(Order::Choose),
         ("close", "") => Some(Order::Close),
         ("quit", "") => Some(Order::Quit),
+        ("folder", "none") => Some(Order::Folder(None)),
+        ("folder", path) if path.starts_with('/') => Some(Order::Folder(Some(path.into()))),
         ("menu", row) => row.parse().ok().map(Order::Menu),
         ("link", link) if !link.is_empty() => Some(Order::Link(link.into())),
         _ => None,
@@ -843,7 +864,7 @@ mod tests {
     }
 
     #[test]
-    fn hiding_the_panel_is_allowed_to_one_origin() {
+    fn a_command_is_allowed_to_one_origin() {
         use tauri::utils::url::UrlPattern;
         for (address, others) in [
             (
@@ -864,12 +885,26 @@ mod tests {
             ),
         ] {
             let address = url(address);
-            let pattern: UrlPattern = panel_origin(&address).parse().unwrap();
-            assert!(pattern.test(&panel_page(&address)), "{address}");
+            let pattern: UrlPattern = install_origin(&address).parse().unwrap();
+            let form = page(&address, "/sessions?new=1").unwrap();
+            for own in [panel_page(&address), form] {
+                assert!(pattern.test(&own), "{own}");
+                assert!(is_install(&own, &address), "{own}");
+            }
             for other in others {
                 assert!(!pattern.test(&url(other)), "{address} and {other}");
+                assert!(!is_install(&url(other), &address), "{address} and {other}");
             }
         }
+    }
+
+    #[test]
+    fn the_page_is_told_the_whole_path_of_the_folder_chosen() {
+        let told = |path: &str| folder_answer(Path::new(path));
+        let shop = "/Users/me/projects/shop é";
+        assert_eq!(told(shop).as_deref(), Some(shop));
+        assert_eq!(told("projects/shop"), None);
+        assert_eq!(told(""), None);
     }
 
     #[test]
@@ -1065,7 +1100,7 @@ mod tests {
     }
 
     #[test]
-    fn a_test_s_orders_are_five() {
+    fn a_test_s_orders() {
         assert_eq!(order("panel\n"), Some(Order::Panel));
         assert_eq!(order("menu 3"), Some(Order::Menu(3)));
         assert_eq!(
@@ -1074,7 +1109,23 @@ mod tests {
         );
         assert_eq!(order("close"), Some(Order::Close));
         assert_eq!(order("quit"), Some(Order::Quit));
-        for line in ["", "menu", "menu x", "link", "panel now", "allow"] {
+        assert_eq!(order("choose"), Some(Order::Choose));
+        assert_eq!(order("folder none"), Some(Order::Folder(None)));
+        assert_eq!(
+            order("folder /Users/me/my shop\n"),
+            Some(Order::Folder(Some("/Users/me/my shop".into())))
+        );
+        for line in [
+            "",
+            "menu",
+            "menu x",
+            "link",
+            "panel now",
+            "allow",
+            "folder",
+            "folder shop",
+            "choose /Users/me",
+        ] {
             assert_eq!(order(line), None, "{line}");
         }
     }
