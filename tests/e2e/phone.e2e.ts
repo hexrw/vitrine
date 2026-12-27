@@ -1667,7 +1667,7 @@ async function chatWithCards(page: Page, title: string) {
       return id;
     },
     /** Claude Code's PermissionRequest hook, held until the owner answers. */
-    ask: (command: string) =>
+    ask: (command: string, input: object = {}) =>
       page.request.post('/api/hooks/PermissionRequest', {
         headers: { 'X-Vitrine-Hook': secret },
         timeout: 60_000,
@@ -1687,6 +1687,7 @@ async function chatWithCards(page: Page, title: string) {
               destination: 'localSettings',
             },
           ],
+          ...input,
         },
       }),
   };
@@ -1875,6 +1876,60 @@ test.describe('what waits on the owner, in the chat on a phone', () => {
       expect(await decided(answer)).toEqual({ behavior: 'allow' });
       await expect(line(page)).toHaveCount(0);
       await expect(input).toHaveValue('Half a thought');
+    } finally {
+      await chat.remove();
+    }
+  });
+
+  test('questions: the title on the line of Later, one corner for all rows, the own answer a row', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const chat = await chatWithCards(page, 'Phone rows');
+    try {
+      const long = 'It keeps for a week, and it needs a day more in the basket before it is baked.';
+      const answer = chat.ask('', {
+        tool_name: 'AskUserQuestion',
+        tool_input: {
+          questions: [
+            {
+              question: 'Which loaf first?',
+              header: 'Loaf',
+              multiSelect: false,
+              options: [{ label: 'Rye', description: long }, { label: 'Wheat' }],
+            },
+          ],
+        },
+        permission_suggestions: [],
+      });
+      const sheet = up(page);
+      await expect(sheet).toContainText('Which loaf first?', { timeout: 15_000 });
+      await expect(sheet).not.toHaveAttribute('data-settling', '');
+      await expect.poll(async () => Math.round((await bottomOf(sheet)).bottom)).toBe(852);
+      const title = await bottomOf(sheet.locator('[data-card-title]'));
+      const later = await bottomOf(sheet.getByRole('button', { name: 'Later' }));
+      await expect(sheet.getByText('Claude asks you', { exact: true })).toHaveCount(1);
+      expect(title.top).toBeGreaterThanOrEqual(later.top);
+      expect(title.bottom).toBeLessThanOrEqual(later.bottom);
+
+      const rows = sheet.getByRole('radio');
+      await expect(rows).toHaveCount(3);
+      const corners = await rows.evaluateAll((all) =>
+        all.map((el) => getComputedStyle(el).borderRadius),
+      );
+      expect(corners).toEqual(['12px', '12px', '12px']);
+      // No open field until it is asked for; then 44 px of it, with the caret in it.
+      const own = sheet.getByRole('textbox');
+      await expect(own).toHaveCount(0);
+      await rows.filter({ hasText: 'Something else' }).tap();
+      await expect(own).toBeFocused();
+      expect((await bottomOf(own)).height).toBeGreaterThanOrEqual(44);
+      await own.fill('The spelt one');
+      await sheet.getByRole('button', { name: 'Send answers' }).tap();
+      expect(await decided(answer)).toMatchObject({
+        behavior: 'allow',
+        updatedInput: { answers: { 'Which loaf first?': 'The spelt one' } },
+      });
     } finally {
       await chat.remove();
     }

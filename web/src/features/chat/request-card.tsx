@@ -684,7 +684,8 @@ const described = (o: { label: string; description: string | null }) =>
  * An option: a row the width of the card with its mark, its label and what it means. On a phone the
  * meaning stands beneath the label; in a wide card beside it, the meanings in one column.
  */
-const ROW = 'min-h-11 w-full justify-start gap-2.5 px-3 py-2.5 text-left';
+// One corner whatever the row's height: the group's own is half of it, a capsule for a tall row.
+const ROW = 'min-h-11 w-full justify-start gap-2.5 rounded-[0.75rem] px-3 py-2.5 text-left';
 const DESK_ROW = 'w-full justify-start gap-2.5 px-2.5 py-1.5 text-left';
 function OptionRow({
   label,
